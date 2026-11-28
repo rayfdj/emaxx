@@ -3951,3 +3951,172 @@ fn the_unused_cells_of_the_image_s_last_string_block_are_free() {
         "the rest of the last block is free cells"
     );
 }
+
+/// A native subr as comp.c:make_subr makes one, its function not yet
+/// resolved: the image keeps it whole, as pdumper.c's dump_subr writes
+/// the Lisp_Subr, for RELOC_NATIVE_SUBR to resolve.
+fn unresolved_native_subr() -> crate::lisp::types::NativeFunctionRef {
+    use crate::lisp::alloc::vectors::native_functions::NativeFunctionSpec;
+    let c_name = |name: &str| std::ffi::CString::new(name).expect("a name without NUL");
+    crate::lisp::types::NativeFunctionRef::new(NativeFunctionSpec {
+        target: std::ptr::null(),
+        min_args: 1,
+        max_args: -2,
+        name: c_name("zz-mapped-subr"),
+        c_name: c_name("F7a7a2d6d61707065642d73756272_zz_mapped_subr_0"),
+        doc: 42,
+        fields: [
+            Value::string("p"),
+            Value::list([Value::symbol("text-mode")]),
+            Value::Nil,
+            Value::Nil,
+            Value::list([
+                Value::symbol("function"),
+                Value::list([Value::symbol("t")]),
+                Value::symbol("t"),
+            ]),
+        ],
+    })
+}
+
+/// What Lisp and the loader see of the native subr ROOT holds twice.
+fn native_subr_answers(
+    interp: &mut Interpreter,
+    root: Value,
+) -> (String, crate::lisp::types::NativeFunctionRef) {
+    let Some(Kind::NativeFunction(function)) = root.car().ok().map(|car| car.kind()) else {
+        panic!("the root holds the native subr: {root}")
+    };
+    interp.select_symbol_owner();
+    interp.set_symbol_value_cell("zz-subrs", root);
+    let answers = lisp_step(
+        interp,
+        "(let ((subr (car zz-subrs)))
+           (list (eq subr (car (cdr zz-subrs))) (subr-name subr) (subr-arity subr)
+                 (func-arity subr) (interactive-form subr) (command-modes subr)))",
+    );
+    let state = format!(
+        "{answers} {} {} {} {} {} {} {}",
+        function.name(),
+        function.c_name(),
+        function.min_args(),
+        function.max_args_word(),
+        function.doc_index(),
+        function.native_type(),
+        function.unit(),
+    );
+    (state, function)
+}
+
+#[test]
+fn a_native_subr_is_mapped_where_the_image_holds_it() {
+    // pdumper.c:dump_subr writes a native subr as the Lisp_Subr it is,
+    // its function pointer null, its names C strings of the cold section
+    // its words point at, its Lisp fields relocated where they lie; the
+    // load makes nothing for it, and RELOC_NATIVE_SUBR (VERY_LATE_RELOCS)
+    // names it for its function to be found.  The subr is the image's
+    // object, collected as a dumped one is (never swept), and an image of
+    // the loaded process holds it as the first did.
+    let mut interp = Interpreter::new();
+    let subr = Value::NativeFunction(unresolved_native_subr());
+    let root = Value::list([subr, subr]);
+    let (expected, _) = native_subr_answers(&mut interp, root);
+    let bytes = dump(&mut interp, vec![(RootSlot::LoadPath, root)]);
+    let mut target = Interpreter::new();
+    let image = load_image(&bytes, &mut target).expect("the image loads");
+    let loaded = loaded_root(&image, RootSlot::LoadPath);
+    let (answers, function) = native_subr_answers(&mut target, loaded);
+    assert_eq!(
+        answers, expected,
+        "the loaded subr answers as the dumped one"
+    );
+    assert!(
+        crate::lisp::alloc::DUMP.contains(function.identity()),
+        "the subr is the image's object, where the image is mapped"
+    );
+    assert_eq!(
+        image
+            .native_functions
+            .iter()
+            .map(|dumped| dumped.function.identity())
+            .collect::<Vec<_>>(),
+        vec![function.identity()],
+        "RELOC_NATIVE_SUBR names the mapped subr"
+    );
+    assert!(
+        function.target().is_null() && function.register_counts() == 0,
+        "no function until the very late relocation resolves it"
+    );
+    drop(image);
+    lisp_step(
+        &mut target,
+        "(progn (garbage-collect) (garbage-collect) nil)",
+    );
+    let (collected, _) = native_subr_answers(&mut target, loaded);
+    assert_eq!(
+        collected, expected,
+        "collections leave the mapped subr whole"
+    );
+    let again = dump(&mut target, vec![(RootSlot::LoadPath, loaded)]);
+    let mut third = Interpreter::new();
+    let image = load_image(&again, &mut third).expect("the second image loads");
+    let (reloaded, function) =
+        native_subr_answers(&mut third, loaded_root(&image, RootSlot::LoadPath));
+    assert_eq!(
+        reloaded, expected,
+        "an image of the loaded process holds the same subr"
+    );
+    assert!(crate::lisp::alloc::DUMP.contains(function.identity()));
+}
+
+#[test]
+fn an_image_whose_native_subr_has_no_very_late_relocation_is_refused() {
+    // Every native subr of the image is named by its RELOC_NATIVE_SUBR,
+    // without which its function would stay null: an image that lacks
+    // one is refused, not loaded with a subr no call can reach.
+    let mut interp = Interpreter::new();
+    let subr = Value::NativeFunction(unresolved_native_subr());
+    let mut bytes = dump(&mut interp, vec![(RootSlot::LoadPath, Value::list([subr]))]);
+    let header = validate_header(&bytes).expect("a valid header");
+    assert_eq!(header.dump_relocs[VERY_LATE_RELOCS].nr_entries, 1);
+    // The locator's count: dump_relocs[VERY_LATE_RELOCS].nr_entries.
+    let at = 48 + 8 * VERY_LATE_RELOCS + 4;
+    bytes[at..at + 4].copy_from_slice(&0_u32.to_le_bytes());
+    match load_image(&bytes, &mut Interpreter::new()) {
+        Err(LoadError::Error(message)) => {
+            assert!(message.contains("native subr"), "{message}");
+        }
+        Err(other) => panic!("refused for another reason: {other:?}"),
+        Ok(_) => panic!("a native subr without its very late relocation was loaded"),
+    }
+}
+
+#[test]
+fn an_image_naming_the_former_native_subr_record_is_refused() {
+    // Record code 15 was a native subr written as a record of its fields,
+    // which the loader made a subr of; a native subr is now the image's
+    // Lisp_Subr, mapped.  Another build's image is refused by its
+    // fingerprint first; one that names the code anyway is refused as a
+    // record of no kind, not made a subr.
+    let mut interp = Interpreter::new();
+    let obarray = lisp_step(&mut interp, "(obarray-make)");
+    let bytes = dump(&mut interp, vec![(RootSlot::LoadPath, obarray)]);
+    let header = validate_header(&bytes).expect("a valid header");
+    let obarray_code = (DumpType::Obarray as u32).to_le_bytes();
+    let start = (0..header.object_starts.nr_entries)
+        .map(|index| (header.object_starts.offset + index * 8) as usize)
+        .find(|at| bytes[at + 4..at + 8] == obarray_code)
+        .map(|at| u32::from_le_bytes(bytes[at..at + 4].try_into().expect("four bytes")))
+        .expect("the obarray's object start");
+    let kind = start as usize + 8;
+    let mut renamed = bytes.clone();
+    renamed[kind..kind + 8].copy_from_slice(&15_u64.to_le_bytes());
+    match load_image(&renamed, &mut Interpreter::new()) {
+        Err(LoadError::Error(message)) => {
+            assert!(message.starts_with("unknown record kind 15"), "{message}");
+        }
+        Err(other) => panic!("refused for another reason: {other:?}"),
+        Ok(_) => panic!("a record of code 15 was loaded"),
+    }
+    load_image(&bytes, &mut Interpreter::new()).expect("the image as written loads");
+}
