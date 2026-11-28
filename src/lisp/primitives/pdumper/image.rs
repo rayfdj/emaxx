@@ -21,7 +21,7 @@ pub(crate) const FINGERPRINT_LEN: usize = 32;
 pub(crate) const DUMP_ALIGNMENT: usize = 8;
 /// `dump_off' is `int_least32_t'.
 pub(crate) const DUMP_OFF_MAX: usize = i32::MAX as usize;
-pub(crate) const HEADER_LEN: usize = 148;
+pub(crate) const HEADER_LEN: usize = 156;
 pub(crate) const RELOC_NUM_PHASES: usize = 3;
 pub(crate) const EARLY_RELOCS: usize = 0;
 /// pdumper.c:reloc_phase: the native compilation units are loaded in
@@ -136,6 +136,9 @@ pub(crate) struct DumpHeader {
     /// The native subrs' names in the cold section, one C string after
     /// another: the first one's offset, and their bytes.
     pub(crate) native_names: TableLocator,
+    /// The first float block's offset, at the cold section's start, and
+    /// the number of floats.
+    pub(crate) float_blocks: TableLocator,
 }
 
 impl DumpHeader {
@@ -157,6 +160,7 @@ impl DumpHeader {
             large_vectors: TableLocator::default(),
             symbol_blocks: TableLocator::default(),
             native_names: TableLocator::default(),
+            float_blocks: TableLocator::default(),
         }
     }
 
@@ -192,6 +196,8 @@ impl DumpHeader {
         put(self.symbol_blocks.nr_entries);
         put(self.native_names.offset);
         put(self.native_names.nr_entries);
+        put(self.float_blocks.offset);
+        put(self.float_blocks.nr_entries);
         out
     }
 
@@ -250,6 +256,10 @@ impl DumpHeader {
             offset: get(),
             nr_entries: get(),
         };
+        let float_blocks = TableLocator {
+            offset: get(),
+            nr_entries: get(),
+        };
         Some(Self {
             magic,
             fingerprint,
@@ -265,6 +275,7 @@ impl DumpHeader {
             large_vectors,
             symbol_blocks,
             native_names,
+            float_blocks,
         })
     }
 }
@@ -288,6 +299,7 @@ pub(crate) enum DumpType {
     Vector = 5,
     /// alloc.c's `zero_vector': the one empty vector, an object start.
     ZeroVector = 31,
+    /// A float of the image's float blocks.
     Float = 6,
     Bignum = 7,
     /// A built-in function, addressed by name (a copied object in GNU).
@@ -417,6 +429,8 @@ pub(crate) enum RelocType {
     DumpToEmacsSubr = 9,
     /// The running process's main thread, through its copied record.
     DumpToEmacsMainThread = 10,
+    /// Of Lisp_Float: a cell of the float blocks.
+    DumpToDumpFloat = 11,
 }
 
 impl RelocType {
@@ -433,6 +447,7 @@ impl RelocType {
             8 => Self::DumpToDumpObject,
             9 => Self::DumpToEmacsSubr,
             10 => Self::DumpToEmacsMainThread,
+            11 => Self::DumpToDumpFloat,
             _ => return None,
         })
     }
@@ -798,6 +813,7 @@ mod tests {
             RelocType::DumpToDumpCons,
             RelocType::DumpToDumpObject,
             RelocType::DumpToEmacsMainThread,
+            RelocType::DumpToDumpFloat,
         ] {
             let entry = dump_reloc(8 * 12_345, kind);
             assert_eq!(RelocType::from_u32(dump_reloc_type(entry)), Some(kind));
@@ -805,7 +821,9 @@ mod tests {
         }
         let last = DUMP_RELOC_OFFSET_LIMIT - 8;
         assert_eq!(dump_reloc_offset(dump_reloc(last, RelocType::Bignum)), last);
-        assert_eq!(RelocType::from_u32(11), None);
+        // Code 11 names a float of the image's float blocks; past it none.
+        assert_eq!(RelocType::from_u32(11), Some(RelocType::DumpToDumpFloat));
+        assert_eq!(RelocType::from_u32(12), None);
         for kind in [
             EmacsRelocKind::Immediate,
             EmacsRelocKind::DumpLv(DumpType::Obarray),

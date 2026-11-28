@@ -233,7 +233,8 @@ impl Fixup {
 }
 
 enum ColdOp {
-    Object(Value),
+    /// COLD_OP_OBJECT: a float.
+    Float(Value),
     String(Value),
     Bignum(Value),
     /// COLD_OP_BUFFER: a buffer's text.
@@ -1092,7 +1093,7 @@ impl DumpContext {
             if state != Some(ObjectState::OnColdQueue) {
                 assert!(matches!(state, None | Some(ObjectState::OnNormalQueue)));
                 self.remember_object(object, ObjectState::OnColdQueue);
-                self.remember_cold_op(ColdOp::Object(*object));
+                self.remember_cold_op(ColdOp::Float(*object));
             }
             return Ok(ObjectState::OnColdQueue);
         }
@@ -1136,7 +1137,7 @@ impl DumpContext {
             Kind::Vector(vector) => self.dump_vector(&vector)?,
             Kind::Symbol(_) => (self.dump_symbol(interp, object)?, DumpType::Symbol),
             Kind::Cons(cell) => (self.dump_cons(&cell)?, DumpType::Cons),
-            Kind::Float(float) => (self.dump_float(*float)?, DumpType::Float),
+            Kind::Float(_) => unreachable!("a float is written with the float blocks"),
             Kind::BigInteger(_) | Kind::Integer(_) => (self.dump_bignum(object)?, DumpType::Bignum),
             Kind::BuiltinFunc(name) => (self.dump_subr(&name)?, DumpType::Subr),
             Kind::NativeCompUnit(unit) => {
@@ -1704,11 +1705,37 @@ impl DumpContext {
         Ok(start)
     }
 
-    /// dump_float: the IEEE word, in the cold section.
-    fn dump_float(&mut self, value: f64) -> Result<u32, DumpError> {
+    /// dump_float for each of FLOATS, the cold queue's: its IEEE word, a
+    /// cell of the image's float blocks (`alloc::image_float_blocks') at
+    /// the cold section's start, which the loader maps where they lie.
+    fn dump_float_blocks(&mut self, floats: &[Value]) -> Result<(), DumpError> {
         assert!(self.header.cold_start != 0);
-        self.object_start()?;
-        self.object_finish(&[value.to_bits()])
+        assert_eq!(
+            self.offset, self.header.cold_start,
+            "the float blocks start the cold section"
+        );
+        let values = floats
+            .iter()
+            .map(|float| match float.kind() {
+                Kind::Float(float) => float.get(),
+                _ => unreachable!("a cold object is a float"),
+            })
+            .collect::<Vec<_>>();
+        let start = self.offset;
+        self.write(&crate::lisp::alloc::image_float_blocks(&values))?;
+        for (index, float) in floats.iter().enumerate() {
+            let offset = start + crate::lisp::alloc::image_float_offset(index) as u32;
+            self.remember_object(float, ObjectState::Dumped(offset));
+            self.object_types.insert(
+                object_key(float).expect("a float's identity"),
+                DumpType::Float,
+            );
+        }
+        self.header.float_blocks = TableLocator {
+            offset: start,
+            nr_entries: u32::try_from(floats.len()).expect("float count fits a word"),
+        };
+        Ok(())
     }
 
     /// dump_bignum: the record holds the sign and limb count and, through
@@ -2428,15 +2455,21 @@ impl DumpContext {
         self.flags.assert_already_seen = true;
         self.flags.defer_cold_objects = false;
         let mut native_subrs = Vec::new();
+        let (floats, cold_queue): (Vec<_>, Vec<_>) = cold_queue
+            .into_iter()
+            .partition(|op| matches!(op, ColdOp::Float(_)));
+        let floats = floats
+            .into_iter()
+            .map(|op| match op {
+                ColdOp::Float(float) => float,
+                _ => unreachable!("partitioned"),
+            })
+            .collect::<Vec<_>>();
+        self.dump_float_blocks(&floats)?;
         for op in cold_queue {
             match op {
                 ColdOp::String(string) => self.dump_cold_string(&string)?,
-                ColdOp::Object(object) => {
-                    assert!(self.dump_queue.is_empty());
-                    assert!(self.flags.dump_object_contents);
-                    self.dump_object(interp, &object)?;
-                    assert!(self.dump_queue.is_empty());
-                }
+                ColdOp::Float(_) => unreachable!("partitioned"),
                 ColdOp::Bignum(object) => self.dump_cold_bignum(&object)?,
                 ColdOp::Buffer(object) => self.dump_cold_buffer(interp, &object)?,
                 ColdOp::NativeSubr { subr, name, c_name } => {
@@ -2611,6 +2644,7 @@ impl DumpContext {
                             | DumpType::BoolVector
                             | DumpType::NativeSubr
                             | DumpType::HashTable => RelocType::DumpToDumpVectorlike,
+                            DumpType::Float => RelocType::DumpToDumpFloat,
                             other => panic!("{other:?} at {target} is not a cell of the blocks"),
                         };
                         (target, reloc)

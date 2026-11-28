@@ -363,6 +363,7 @@ pub(crate) fn load_permanent_image(
         strings: ImageStrings::default(),
         vectors: ImageVectors::default(),
         symbols: ImageSymbols::default(),
+        floats: ImageFloats::default(),
         subrs: HashMap::default(),
         reader,
         image,
@@ -571,6 +572,8 @@ struct Loader<'a> {
     vectors: ImageVectors,
     /// The image's symbol blocks, once adopted.
     symbols: ImageSymbols,
+    /// The image's float blocks, once adopted.
+    floats: ImageFloats,
     /// The subr each copied record of the Emacs image names.
     subrs: HashMap<
         u32,
@@ -765,6 +768,44 @@ impl ImageSymbols {
     }
 }
 
+/// The type of RELOC_DUMP_TO_DUMP_LV naming a float of the float blocks.
+pub(super) const FLOAT_LV: u32 = RelocType::DumpToDumpFloat as u32;
+
+/// The image's float blocks where the image is mapped: BASE the image's
+/// address, START the first block's offset, COUNT the floats.
+#[derive(Default)]
+struct ImageFloats {
+    base: usize,
+    start: usize,
+    count: usize,
+}
+
+impl ImageFloats {
+    /// The float whose cell is at OFFSET, if it is one of the floats.
+    #[inline(always)]
+    fn float_checked(&self, offset: u32) -> Option<Value> {
+        let index =
+            crate::lisp::alloc::image_float_index((offset as usize).wrapping_sub(self.start))?;
+        (index < self.count).then(|| {
+            // SAFETY: an allocated cell of the adopted blocks, by the check.
+            Value::Float(unsafe {
+                crate::lisp::alloc::FloatRef::from_raw(
+                    (self.base + offset as usize) as *mut crate::lisp::alloc::FloatCell,
+                )
+            })
+        })
+    }
+
+    /// The float whose cell is at OFFSET, which must be one of them.
+    fn float_at(&self, offset: u32) -> Result<Value, LoadError> {
+        self.float_checked(offset).ok_or_else(|| {
+            LoadError::Error(format!(
+                "float at {offset} is not a cell of the float blocks"
+            ))
+        })
+    }
+}
+
 /// The type of RELOC_DUMP_TO_DUMP_LV naming a vectorlike of the vector
 /// blocks or the large vectors.
 pub(super) const VECTORLIKE_LV: u32 = RelocType::DumpToDumpVectorlike as u32;
@@ -844,6 +885,7 @@ impl Loader<'_> {
         // The mapped symbols are the initial obarray's before anything is
         // interned by name.
         self.adopt_symbol_blocks(&header)?;
+        self.adopt_float_blocks(&header)?;
         // Each object's type, and the objects by the phases that build
         // them, each list in image order: the objects that need only their
         // own bytes, and the rest; a cons is where its block holds it.
@@ -864,6 +906,11 @@ impl Loader<'_> {
                         "object {number} is a string outside the string blocks"
                     )));
                 }
+                DumpType::Float => {
+                    return Err(LoadError::Error(format!(
+                        "object {number} is a float outside the float blocks"
+                    )));
+                }
                 DumpType::Vector
                 | DumpType::Closure
                 | DumpType::LispRecord
@@ -876,10 +923,9 @@ impl Loader<'_> {
                         "object {number} is a vector outside the vector blocks"
                     )));
                 }
-                DumpType::EmptyString
-                | DumpType::ZeroVector
-                | DumpType::Float
-                | DumpType::Bignum => own_bytes_objects.push(number as u32),
+                DumpType::EmptyString | DumpType::ZeroVector | DumpType::Bignum => {
+                    own_bytes_objects.push(number as u32)
+                }
                 _ => other_objects.push(number as u32),
             }
             kinds.push(kind);
@@ -901,10 +947,6 @@ impl Loader<'_> {
                     }
                     self.objects[number] =
                         Value::Vector(crate::lisp::types::VectorRef::filled(0, Value::Nil));
-                }
-                DumpType::Float => {
-                    let value = Value::float(f64::from_bits(self.reader.word(offset)?));
-                    self.objects[number] = value;
                 }
                 DumpType::Bignum => {
                     let value = self.load_bignum(offset)?;
@@ -1552,6 +1594,41 @@ impl Loader<'_> {
         Ok(())
     }
 
+    /// The image's float blocks (`DumpHeader::float_blocks'), at the start
+    /// of its cold section, made the heap's blocks where the image holds
+    /// them once their place is checked: dump_float's floats, which the
+    /// collector never marks and never frees.
+    fn adopt_float_blocks(&mut self, header: &DumpHeader) -> Result<(), LoadError> {
+        use crate::lisp::alloc::IMAGE_FLOAT_BLOCK_BYTES;
+        let start = header.float_blocks.offset as usize;
+        let count = header.float_blocks.nr_entries as usize;
+        self.floats = ImageFloats {
+            base: self.image.address.as_ptr() as usize,
+            start,
+            count,
+        };
+        if count == 0 {
+            return Ok(());
+        }
+        let bytes = count.div_ceil(crate::lisp::alloc::FLOATS_PER_BLOCK) * IMAGE_FLOAT_BLOCK_BYTES;
+        if !start.is_multiple_of(IMAGE_FLOAT_BLOCK_BYTES)
+            || start < header.cold_start as usize
+            || start + bytes > self.image.len
+        {
+            return Err(LoadError::Error(format!(
+                "the float blocks at {start} are not in the cold section"
+            )));
+        }
+        // SAFETY: the image is aligned to a block (`IMAGE_ALIGNMENT'), so
+        // the blocks from START are, and their bytes, inside the image by
+        // the check above, stay for the life of the process; nothing else
+        // uses them.
+        unsafe {
+            crate::lisp::alloc::adopt_image_float_blocks(self.image.at(start).as_ptr(), count)
+        }
+        .map_err(LoadError::Error)
+    }
+
     /// Phase 3 for the vectors: as for the conses (`relocate_conses'), each
     /// relocation in the vector area applied to the word it names, a Lisp
     /// word of a vector; then each closure's code is checked.
@@ -2073,7 +2150,8 @@ impl Loader<'_> {
     }
 
     /// reloc_value of the relocations `mapped_value' leaves: the other
-    /// types, and the errors.
+    /// types, among them a float's (the image's few floats keep their
+    /// type out of the relocation passes' own test), and the errors.
     #[cold]
     #[inline(never)]
     fn reloc_value_slow(&mut self, field: u32, code: u32, word: u64) -> Result<Value, LoadError> {
@@ -2082,6 +2160,7 @@ impl Loader<'_> {
             STRING_LV => self.strings.string_at(word as u32),
             SYMBOL_LV => self.symbols.symbol_at(word as u32),
             VECTORLIKE_LV => self.vectors.vector_at(word as u32),
+            FLOAT_LV => self.floats.float_at(word as u32),
             OBJECT_LV => match usize::try_from(word)
                 .ok()
                 .and_then(|number| self.object(number))
