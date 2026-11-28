@@ -1709,6 +1709,10 @@ impl DumpContext {
     /// cell of the image's float blocks (`alloc::image_float_blocks') at
     /// the cold section's start, which the loader maps where they lie.
     fn dump_float_blocks(&mut self, floats: &[Value]) -> Result<(), DumpError> {
+        // dump_drain_cold_data's COLD_OP_OBJECT: a cold object is dumped
+        // whole, its referents already dumped, and enqueues nothing.
+        assert!(self.dump_queue.is_empty());
+        assert!(self.flags.dump_object_contents);
         assert!(self.header.cold_start != 0);
         assert_eq!(
             self.offset, self.header.cold_start,
@@ -1735,6 +1739,7 @@ impl DumpContext {
             offset: start,
             nr_entries: u32::try_from(floats.len()).expect("float count fits a word"),
         };
+        assert!(self.dump_queue.is_empty());
         Ok(())
     }
 
