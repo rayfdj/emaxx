@@ -4274,67 +4274,76 @@ fn an_image_naming_a_frozen_hash_table_record_is_refused() {
     load_image(&bytes, &mut Interpreter::new()).expect("the image as written loads");
 }
 
-#[test]
-fn the_characters_of_an_image_string_are_decoded_only_by_a_checked_build() {
-    // pdumper.c's dump_string writes a string's size as it is, and
-    // pdumper_load reads none of its bytes: the loader takes the count the
-    // dumper wrote.  A checked build still decodes each multibyte string
-    // the image holds, and stops at one whose count is not its bytes'.
+/// An image of the multibyte string SOURCE, and the offsets in it of its
+/// cell and of its bytes.
+fn multibyte_string_image(source: &str) -> (Vec<u8>, usize, usize) {
     let mut interp = Interpreter::new();
-    let source = "zz-\u{e9}t\u{e9}-mapped";
     let characters = source.chars().count() as u64;
-    let text = Value::string(source);
-    let mut bytes = dump(&mut interp, vec![(RootSlot::LoadPath, text)]);
+    let bytes = dump(
+        &mut interp,
+        vec![(RootSlot::LoadPath, Value::string(source))],
+    );
     let header = validate_header(&bytes).expect("the image's header");
-    let word =
-        |bytes: &[u8], at: usize| u64::from_le_bytes(bytes[at..at + 8].try_into().expect("a word"));
+    let word = |at: usize| u64::from_le_bytes(bytes[at..at + 8].try_into().expect("a word"));
     let cell = (0..header.string_blocks.nr_entries as usize)
         .map(|index| {
             header.string_blocks.offset as usize + crate::lisp::alloc::image_string_offset(index)
         })
-        .find(|&cell| word(&bytes, cell) == characters && word(&bytes, cell + 8) == characters + 2)
+        .find(|&cell| word(cell) == characters && word(cell + 8) == source.len() as u64)
         .expect("the multibyte string's cell");
+    let data = word(cell + 24) as usize;
+    assert_eq!(&bytes[data..data + source.len()], source.as_bytes());
     load_image(&bytes, &mut Interpreter::new()).expect("the image as written loads");
-    // One character fewer than its bytes hold, still no more than its
-    // bytes: only decoding them tells.
-    bytes[cell..cell + 8].copy_from_slice(&(characters - 1).to_le_bytes());
-    let loaded = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        load_image(&bytes, &mut Interpreter::new())
-            .map(|image| loaded_root(&image, RootSlot::LoadPath))
-    }));
-    match loaded {
-        Err(payload) if cfg!(debug_assertions) => {
-            let message = payload
-                .downcast_ref::<&str>()
-                .map(|text| (*text).to_owned())
-                .or_else(|| payload.downcast_ref::<String>().cloned())
-                .unwrap_or_default();
-            assert!(
-                message.contains("an image string holds the characters its size counts"),
-                "{message}"
-            );
+    (bytes, cell, data)
+}
+
+/// Whether BYTES, an image, is refused at load because a string's count
+/// is not its bytes'.
+fn refused_for_a_string_count(bytes: &[u8]) -> bool {
+    match load_image(bytes, &mut Interpreter::new()) {
+        Err(LoadError::Error(message)) => {
+            assert!(message.contains("character count"), "{message}");
+            true
         }
-        Ok(Ok(string)) if !cfg!(debug_assertions) => {
-            let Kind::StringObject(string) = string.kind() else {
-                panic!("the root is the string")
-            };
-            assert_eq!(
-                string.borrow().len() as u64,
-                characters - 1,
-                "the count as written"
-            );
-        }
-        Err(_) => panic!("the image's string was decoded outside a checked build"),
-        Ok(result) => panic!(
-            "the image's miscounted string {} (checked build: {})",
-            if result.is_ok() {
-                "loaded"
-            } else {
-                "was refused"
-            },
-            cfg!(debug_assertions)
-        ),
+        Err(other) => panic!("refused for another reason: {other:?}"),
+        Ok(_) => false,
     }
+}
+
+#[test]
+fn an_image_string_counted_as_its_bytes_over_non_ascii_bytes_is_refused() {
+    // pdumper_load reads none of a dumped string's bytes.  Here a reader
+    // relies on the count: a multibyte string whose count is its bytes'
+    // is ASCII to StringText::new, which takes its bytes for UTF-8
+    // (from_utf8_unchecked).  The loader refuses such a string whose
+    // bytes are not ASCII, in every build.
+    let source = "zz-\u{e9}t\u{e9}-mapped";
+    let (mut bytes, cell, _) = multibyte_string_image(source);
+    bytes[cell..cell + 8].copy_from_slice(&(source.len() as u64).to_le_bytes());
+    assert!(refused_for_a_string_count(&bytes), "the image was loaded");
+}
+
+#[test]
+fn an_image_string_with_an_invalid_sequence_is_refused() {
+    // A multibyte string with fewer characters than bytes is decoded at
+    // load: its bytes must be the internal encoding of as many characters
+    // as its count, here not, a lead byte followed by an ASCII one.
+    let source = "zz-\u{e9}t\u{e9}-mapped";
+    let (mut bytes, _, data) = multibyte_string_image(source);
+    let lead = source.find('\u{e9}').expect("a non-ASCII character");
+    bytes[data + lead + 1] = b'A';
+    assert!(refused_for_a_string_count(&bytes), "the image was loaded");
+}
+
+#[test]
+fn a_miscounted_image_string_is_refused_in_every_build() {
+    // One character fewer than its valid bytes hold, still no more than
+    // its bytes: the decoding that tells is done in every build.
+    let source = "zz-\u{e9}t\u{e9}-mapped";
+    let (mut bytes, cell, _) = multibyte_string_image(source);
+    let characters = source.chars().count() as u64;
+    bytes[cell..cell + 8].copy_from_slice(&(characters - 1).to_le_bytes());
+    assert!(refused_for_a_string_count(&bytes), "the image was loaded");
 }
 
 #[test]
