@@ -4120,3 +4120,156 @@ fn an_image_naming_the_former_native_subr_record_is_refused() {
     }
     load_image(&bytes, &mut Interpreter::new()).expect("the image as written loads");
 }
+
+/// What Lisp sees of the hash tables `zz-tables' holds: their counts,
+/// tests and weakness, a lookup of keys the graph put, and the contents
+/// in order.  Not their sizes: a thawed table's is its count.
+fn hash_table_answers(interp: &mut Interpreter, tables: Value) -> String {
+    interp.select_symbol_owner();
+    interp.set_symbol_value_cell("zz-tables", tables);
+    lisp_step(
+        interp,
+        r#"(prin1-to-string
+            (mapcar
+             (function
+              (lambda (table)
+                (let ((contents nil))
+                  (maphash (function
+                            (lambda (key value)
+                              (setq contents (cons (cons key value) contents))))
+                           table)
+                  (list (hash-table-count table)
+                        (hash-table-test table) (hash-table-weakness table)
+                        (gethash 'a table) (gethash "k2" table)
+                        (gethash 1.5 table) (eq (gethash (car zz-tables) table) 'itself)
+                        (nreverse contents)))))
+             zz-tables))"#,
+    )
+    .to_string()
+}
+
+#[test]
+fn a_hash_table_is_mapped_and_thawed_where_the_image_holds_it() {
+    // pdumper.c's dump_hash_table writes the table as hash_table_freeze
+    // left it (its index, hash and next arrays and its test gone, the
+    // standard test's code in frozen_test) and its compact key/value
+    // array after it (dump_hash_table_contents); thaw_hash_tables gives
+    // each table on the dump's list its test and its arrays where it lies
+    // (fns.c:hash_table_thaw), the key/value array staying the dump's.
+    // The tables are the image's objects; a table that grows frees no
+    // dump array (alloc.c's xfree of a pdumper object does nothing); the
+    // books of hash_table_allocated_bytes count only what thaw allocates;
+    // an image of the loaded process holds the same tables.
+    let _runtime = crate::Runtime::lock();
+    let mut interp = Interpreter::new();
+    let tables = lisp_step(
+        &mut interp,
+        r#"(let ((eq-table (make-hash-table :test 'eq))
+                 (equal-table (make-hash-table :test 'equal :size 100))
+                 (weak (make-hash-table :test 'eql :weakness 'key))
+                 (empty (make-hash-table)))
+             (puthash 'a 1 eq-table)
+             (puthash 'b (list 1 2) eq-table)
+             (puthash eq-table 'itself eq-table)
+             (puthash "k1" "v1" equal-table)
+             (puthash "k2" 2 equal-table)
+             (remhash "k1" equal-table)
+             (puthash "k3" (list "v3") equal-table)
+             (puthash 1.5 'float weak)
+             (puthash 'a 'weak-a weak)
+             (list eq-table equal-table weak empty))"#,
+    );
+    let expected = hash_table_answers(&mut interp, tables);
+    let bytes = dump(&mut interp, vec![(RootSlot::LoadPath, tables)]);
+    let mut target = Interpreter::new();
+    let books = crate::lisp::alloc::vectors::hash_tables::live_array_bytes();
+    let image = load_image(&bytes, &mut target).expect("the image loads");
+    let thawed = crate::lisp::alloc::vectors::hash_tables::live_array_bytes() - books;
+    let loaded = loaded_root(&image, RootSlot::LoadPath);
+    drop(image);
+    assert_eq!(hash_table_answers(&mut target, loaded), expected);
+    let mut allocated = 0;
+    let mut table_list = loaded;
+    while let Ok(table) = table_list.car() {
+        let Kind::HashTable(table) = table.kind() else {
+            panic!("the root holds hash tables")
+        };
+        assert!(
+            crate::lisp::alloc::DUMP.contains(table.identity()),
+            "the table is the image's object, where the image is mapped"
+        );
+        assert_eq!(
+            table.capacity(),
+            table.count(),
+            "thaw allocates no room to grow"
+        );
+        assert_eq!(
+            table.count() > 0,
+            crate::lisp::alloc::DUMP.contains(table.key_and_value_address()),
+            "a table's key/value array is the image's"
+        );
+        allocated +=
+            crate::lisp::eval::gnu_hash_table_storage_bytes(table.count()) - 16 * table.count();
+        table_list = table_list.cdr().expect("a list");
+    }
+    assert_eq!(
+        thawed, allocated,
+        "hash_table_allocated_bytes counts the hash, next and index arrays thaw made"
+    );
+    // Each table grows past its thawed size, frees the arrays it had, and
+    // keeps its old entries (the fresh keys are conses: an `eq' and `eql'
+    // table holds each, an `equal' table one); collections keep the
+    // mapped tables whole.
+    lisp_step(
+        &mut target,
+        r#"(mapc (function
+                 (lambda (table)
+                   (let ((i 0))
+                     (while (< i 20) (puthash (cons 'fresh i) i table) (setq i (1+ i))))))
+                zz-tables)"#,
+    );
+    lisp_step(
+        &mut target,
+        "(progn (garbage-collect) (garbage-collect) nil)",
+    );
+    let grown = hash_table_answers(&mut target, loaded);
+    let again = dump(&mut target, vec![(RootSlot::LoadPath, loaded)]);
+    let mut third = Interpreter::new();
+    let image = load_image(&again, &mut third).expect("the second image loads");
+    assert_eq!(
+        hash_table_answers(&mut third, loaded_root(&image, RootSlot::LoadPath)),
+        grown,
+        "an image of the loaded process holds the same tables"
+    );
+}
+
+#[test]
+fn an_image_naming_a_frozen_hash_table_record_is_refused() {
+    // Object type 21 was a hash table written as a record of its frozen
+    // fields, which the loader made a table of; a hash table is now the
+    // image's Lisp_Hash_Table, one of its vectors, thawed in place.
+    // Another build's image is refused by its fingerprint first; one that
+    // names the type anyway is refused, not made a table.
+    let mut interp = Interpreter::new();
+    let obarray = lisp_step(&mut interp, "(obarray-make)");
+    let bytes = dump(&mut interp, vec![(RootSlot::LoadPath, obarray)]);
+    let header = validate_header(&bytes).expect("a valid header");
+    let obarray_code = (DumpType::Obarray as u32).to_le_bytes();
+    let entry = (0..header.object_starts.nr_entries)
+        .map(|index| (header.object_starts.offset + index * 8) as usize)
+        .find(|at| bytes[at + 4..at + 8] == obarray_code)
+        .expect("the obarray's object start");
+    let mut renamed = bytes.clone();
+    renamed[entry + 4..entry + 8].copy_from_slice(&(DumpType::HashTable as u32).to_le_bytes());
+    match load_image(&renamed, &mut Interpreter::new()) {
+        Err(LoadError::Error(message)) => {
+            assert!(
+                message.ends_with("is a vector outside the vector blocks"),
+                "{message}"
+            );
+        }
+        Err(other) => panic!("refused for another reason: {other:?}"),
+        Ok(_) => panic!("an object start of type 21 was loaded"),
+    }
+    load_image(&bytes, &mut Interpreter::new()).expect("the image as written loads");
+}

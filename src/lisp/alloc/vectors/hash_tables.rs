@@ -256,6 +256,10 @@ impl HashTableRef {
     pub(crate) fn capacity(&self) -> usize {
         self.object().table_size.get() as usize
     }
+    #[cfg(test)]
+    pub(crate) fn key_and_value_address(&self) -> usize {
+        self.object().key_and_value.get() as usize
+    }
     pub(crate) fn count(&self) -> usize {
         self.object().count.get() as usize
     }
