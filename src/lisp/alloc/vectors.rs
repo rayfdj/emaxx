@@ -840,7 +840,8 @@ pub(crate) unsafe fn header_and_footprint(identity: usize) -> (usize, usize) {
 }
 
 /// One of the image's vectors as its adoption found it: the offsets, from
-/// the first block, of its header, of its first Lisp word and past its
+/// the first block, of its header, of its first Lisp word (of its header,
+/// for a native subr, whose Lisp words lie among its others) and past its
 /// last, and its kind.
 pub(crate) struct ImageVector {
     pub(crate) start: usize,
@@ -887,6 +888,7 @@ unsafe fn image_vector_shape(
         _ if size & !CANONICAL != 0 => return invalid(),
         1 => VectorTag::Free,
         12 => VectorTag::BoolVector,
+        18 => VectorTag::Subr,
         31 => VectorTag::Closure,
         32 => VectorTag::CharTable,
         33 => VectorTag::SubCharTable,
@@ -904,6 +906,9 @@ unsafe fn image_vector_shape(
         // A bool vector's length gives its footprint; it has no Lisp words.
         VectorTag::BoolVector => traced == 0 && rest == 0,
         VectorTag::Free => traced == 0,
+        // A native subr: lisp.h's Lisp_Subr, its Lisp fields among the
+        // others, which mark_object marks one by one.
+        VectorTag::Subr => traced == 0 && rest == native_functions::PAYLOAD_WORDS,
         VectorTag::Closure => rest == 0 && traced >= 3,
         VectorTag::Record => rest == 0 && traced >= 1,
         VectorTag::CharTable => {
@@ -925,10 +930,11 @@ unsafe fn image_vector_shape(
     if !valid {
         return invalid();
     }
-    let lisp = if tag == VectorTag::BoolVector {
-        nbytes
-    } else {
-        HEADER_SIZE + usize::from(tag == VectorTag::SubCharTable) * WORD_SIZE
+    let lisp = match tag {
+        VectorTag::BoolVector => nbytes,
+        // Its words from the header's on: which hold Lisp its kind says.
+        VectorTag::Subr => 0,
+        _ => HEADER_SIZE + usize::from(tag == VectorTag::SubCharTable) * WORD_SIZE,
     };
     Ok((tag, nbytes, lisp))
 }

@@ -21,7 +21,7 @@ pub(crate) const FINGERPRINT_LEN: usize = 32;
 pub(crate) const DUMP_ALIGNMENT: usize = 8;
 /// `dump_off' is `int_least32_t'.
 pub(crate) const DUMP_OFF_MAX: usize = i32::MAX as usize;
-pub(crate) const HEADER_LEN: usize = 140;
+pub(crate) const HEADER_LEN: usize = 148;
 pub(crate) const RELOC_NUM_PHASES: usize = 3;
 pub(crate) const EARLY_RELOCS: usize = 0;
 /// pdumper.c:reloc_phase: the native compilation units are loaded in
@@ -133,6 +133,9 @@ pub(crate) struct DumpHeader {
     /// The first symbol block's offset, past the large vectors, and the
     /// number of symbols mapped in place.
     pub(crate) symbol_blocks: TableLocator,
+    /// The native subrs' names in the cold section, one C string after
+    /// another: the first one's offset, and their bytes.
+    pub(crate) native_names: TableLocator,
 }
 
 impl DumpHeader {
@@ -153,6 +156,7 @@ impl DumpHeader {
             vector_blocks: TableLocator::default(),
             large_vectors: TableLocator::default(),
             symbol_blocks: TableLocator::default(),
+            native_names: TableLocator::default(),
         }
     }
 
@@ -186,6 +190,8 @@ impl DumpHeader {
         put(self.large_vectors.nr_entries);
         put(self.symbol_blocks.offset);
         put(self.symbol_blocks.nr_entries);
+        put(self.native_names.offset);
+        put(self.native_names.nr_entries);
         out
     }
 
@@ -240,6 +246,10 @@ impl DumpHeader {
             offset: get(),
             nr_entries: get(),
         };
+        let native_names = TableLocator {
+            offset: get(),
+            nr_entries: get(),
+        };
         Some(Self {
             magic,
             fingerprint,
@@ -254,6 +264,7 @@ impl DumpHeader {
             vector_blocks,
             large_vectors,
             symbol_blocks,
+            native_names,
         })
     }
 }
@@ -281,6 +292,8 @@ pub(crate) enum DumpType {
     Bignum = 7,
     /// A built-in function, addressed by name (a copied object in GNU).
     Subr = 8,
+    /// A native subr, a Lisp_Subr of the image's vector blocks.
+    NativeSubr = 13,
     Obarray = 9,
     /// A string's text-property spans (GNU: the interval tree).
     TextProperties = 10,
@@ -346,6 +359,7 @@ impl DumpType {
             6 => Self::Float,
             7 => Self::Bignum,
             8 => Self::Subr,
+            13 => Self::NativeSubr,
             9 => Self::Obarray,
             10 => Self::TextProperties,
             11 => Self::Closure,

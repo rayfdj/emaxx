@@ -144,9 +144,6 @@ fn mapped_symbol_state(
     .then_some(state)
 }
 
-// The serialized native-subr discriminator is retained for image compatibility.
-// It never names a RecordKind or installs a detached runtime record.
-pub(crate) const NATIVE_SUBR_CODE: u32 = 15;
 pub(crate) const NATIVE_UNIT_CODE: u32 = 14;
 
 /// The record kinds the image distinguishes (eval.rs:RecordKind), as
@@ -185,7 +182,8 @@ pub(crate) fn record_kind_from_code(code: u32) -> Option<RecordKind> {
         11 => RecordKind::Thread,
         12 => RecordKind::Mutex,
         13 => RecordKind::ConditionVariable,
-        // Code 15 is the native subr codec, not a runtime host record.
+        // Former native subr record code 15: a native subr is the image's
+        // Lisp_Subr, a vector of its vector blocks.
         16 => RecordKind::TreeSitterParser,
         17 => RecordKind::TreeSitterNode,
         18 => RecordKind::TreeSitterCompiledQuery,
@@ -241,9 +239,9 @@ enum ColdOp {
     /// COLD_OP_BUFFER: a buffer's text.
     Buffer(Value),
     /// COLD_OP_NATIVE_SUBR: a native subr's `symbol_name' and
-    /// `native_c_name', the record's words at NAMES that point at them.
+    /// `native_c_name', which its words point at.
     NativeSubr {
-        names: u32,
+        subr: Value,
         name: String,
         c_name: String,
     },
@@ -644,7 +642,8 @@ impl DumpContext {
             Kind::Float(_) => DumpType::Float,
             Kind::BigInteger(_) | Kind::Integer(_) => DumpType::Bignum,
             Kind::BuiltinFunc(_) => DumpType::Subr,
-            Kind::NativeFunction(_) | Kind::NativeCompUnit(_) => DumpType::Record,
+            Kind::NativeFunction(_) => DumpType::NativeSubr,
+            Kind::NativeCompUnit(_) => DumpType::Record,
             Kind::Closure(_) => DumpType::Closure,
             Kind::CharTable(_) => DumpType::CharTable,
             Kind::HashTable(_) => DumpType::HashTable,
@@ -1144,9 +1143,10 @@ impl DumpContext {
                 let offset = self.dump_native_comp_unit(unit)?;
                 (offset, DumpType::Record)
             }
-            Kind::NativeFunction(function) => {
-                (self.dump_native_function(function)?, DumpType::Record)
-            }
+            Kind::NativeFunction(function) => (
+                self.dump_native_function(function, object)?,
+                DumpType::NativeSubr,
+            ),
             Kind::Closure(lambda) => (self.dump_closure(&lambda)?, DumpType::Closure),
             Kind::CharTable(table) => (self.dump_char_table(table)?, DumpType::CharTable),
             Kind::HashTable(table) => (self.dump_hash_table(table, object)?, DumpType::HashTable),
@@ -1636,6 +1636,28 @@ impl DumpContext {
         slots: &[Value],
         weight: LinkWeight,
     ) -> Result<u32, DumpError> {
+        let lisp = 1 + raw.len();
+        let fields = slots
+            .iter()
+            .enumerate()
+            .map(|(index, slot)| (lisp + index, *slot))
+            .collect::<Vec<_>>();
+        let mut words = raw.to_vec();
+        words.resize(raw.len() + slots.len(), 0);
+        self.dump_vectorlike_cell(identity, &words, &fields, weight)
+    }
+
+    /// `dump_vector_cell' of a vectorlike whose Lisp words lie among its
+    /// other words: PAYLOAD its words after the header as the image holds
+    /// them, FIELDS each Lisp word's index, counted from the header's,
+    /// and value.
+    fn dump_vectorlike_cell(
+        &mut self,
+        identity: usize,
+        payload: &[u64],
+        fields: &[(usize, Value)],
+        weight: LinkWeight,
+    ) -> Result<u32, DumpError> {
         use crate::lisp::alloc::vectors::ImageVectorPlace;
         assert_eq!(self.obj_offset, 0, "nested dump_object_start");
         assert!(
@@ -1644,9 +1666,8 @@ impl DumpContext {
         );
         // SAFETY: IDENTITY is the header of the live vector being dumped.
         let (size, nbytes) = unsafe { crate::lisp::alloc::vectors::header_and_footprint(identity) };
-        let lisp = 1 + raw.len();
         assert_eq!(
-            (lisp + slots.len()) * 8,
+            (1 + payload.len()) * 8,
             nbytes,
             "a vector's words are its footprint"
         );
@@ -1662,21 +1683,20 @@ impl DumpContext {
         } else {
             VECTOR_PROVISIONAL
         };
-        let mut words = Vec::with_capacity(lisp + slots.len());
+        let mut words = Vec::with_capacity(1 + payload.len());
         words.push(size as u64);
-        words.extend_from_slice(raw);
-        words.resize(lisp + slots.len(), 0);
+        words.extend_from_slice(payload);
         self.obj_offset = start;
-        for (index, slot) in slots.iter().enumerate() {
-            self.field_lv(start, &mut words, lisp + index, slot, weight);
+        for (index, field) in fields {
+            self.field_lv(start, &mut words, *index, field, weight);
         }
         self.obj_offset = 0;
         if self.flags.dump_object_contents {
             // The vector's words as the heap holds them: the loader writes
             // only the words its relocations name.
-            for word in &mut words[lisp..] {
-                if *word != FIXUP_PLACEHOLDER {
-                    *word = runtime_word(*word);
+            for &(index, _) in fields {
+                if words[index] != FIXUP_PLACEHOLDER {
+                    words[index] = runtime_word(words[index]);
                 }
             }
             self.vector_cells.push(&words);
@@ -1819,63 +1839,33 @@ impl DumpContext {
         Ok(offset)
     }
 
-    /// dump_subr for a native function: the function pointer is not
-    /// written, the Lisp fields are, and after the slots the two names GNU
-    /// keeps as C strings (symbol_name, and native_c_name through
-    /// COLD_OP_NATIVE_SUBR), for the very late relocation that resolves
-    /// the function in its reopened unit.
+    /// dump_subr for a native subr (one whose `native_comp_u' is a unit):
+    /// the Lisp_Subr as the heap holds it, one of the image's vectors (see
+    /// `dump_vector_cell'), its function pointer null, its Lisp fields
+    /// dump_field_lv's of WEIGHT_NORMAL, its names, symbol_name and native_c_name, C
+    /// strings of the cold section (COLD_OP_NATIVE_SUBR) its words point
+    /// at, and its RELOC_NATIVE_SUBR among the very late relocations,
+    /// which resolves the function in its reopened unit.
     fn dump_native_function(
         &mut self,
         function: crate::lisp::types::NativeFunctionRef,
+        object: &Value,
     ) -> Result<u32, DumpError> {
-        // Keep the existing native-subr image codec, including old images.
-        // Its obsolete host-record id is zero; object offsets own identity.
-        // No record or name registry is created while executing or loading it.
-        let id = 0;
-        let type_tag = Value::symbol("subr");
-        let slots = [
-            Value::Nil,
-            Value::Integer(i64::from(function.min_args())),
-            if function.max_args_word() < 0 {
-                Value::symbol("many")
-            } else {
-                Value::Integer(i64::from(function.max_args_word()))
-            },
-            Value::Nil,
-            function.native_type(),
-            Value::Integer(function.doc_index() as i64),
-            function.interactive(),
-            function.command_modes(),
-            function.unit(),
-            function.lambda_list(),
-            if function.is_dynamic() {
-                Value::T
-            } else {
-                Value::Nil
-            },
-        ];
-        let name = function.name();
-        let c_name = function.c_name();
-        let start = self.object_start()?;
-        let mut words = vec![id, u64::from(NATIVE_SUBR_CODE), 0, slots.len() as u64];
-        words.resize(slots.len() + 6, WORD_NIL);
-        self.field_lv(start, &mut words, 2, &type_tag, WEIGHT_STRONG);
-        for (index, slot) in slots.iter().enumerate() {
-            self.field_lv(start, &mut words, index + 4, slot, WEIGHT_STRONG);
-        }
-        // dump_subr's `dump_field_fixup_later' of both names, which
-        // dump_cold_native_subr writes as C strings.
-        let name_index = slots.len() + 4;
-        words[name_index] = FIXUP_PLACEHOLDER;
-        words[name_index + 1] = FIXUP_PLACEHOLDER;
-        let offset = self.object_finish(&words)?;
+        use crate::lisp::alloc::vectors::native_functions::IMAGE_LISP_WORDS;
+        let payload = function.image_words();
+        let fields = IMAGE_LISP_WORDS
+            .into_iter()
+            .zip(function.fields())
+            .collect::<Vec<_>>();
+        let offset =
+            self.dump_vectorlike_cell(function.identity(), &payload, &fields, WEIGHT_NORMAL)?;
         if self.flags.dump_object_contents {
             self.dump_relocs[VERY_LATE_RELOCS].push((offset, RelocType::NativeSubr));
         }
         self.remember_cold_op(ColdOp::NativeSubr {
-            names: offset + (name_index * 8) as u32,
-            name: name.to_owned(),
-            c_name: c_name.to_owned(),
+            subr: *object,
+            name: function.name().to_owned(),
+            c_name: function.c_name().to_owned(),
         });
         Ok(offset)
     }
@@ -2455,6 +2445,7 @@ impl DumpContext {
         let old_flags = self.flags;
         self.flags.assert_already_seen = true;
         self.flags.defer_cold_objects = false;
+        let mut native_subrs = Vec::new();
         for op in cold_queue {
             match op {
                 ColdOp::String(string) => self.dump_cold_string(&string)?,
@@ -2466,13 +2457,12 @@ impl DumpContext {
                 }
                 ColdOp::Bignum(object) => self.dump_cold_bignum(&object)?,
                 ColdOp::Buffer(object) => self.dump_cold_buffer(interp, &object)?,
-                ColdOp::NativeSubr {
-                    names,
-                    name,
-                    c_name,
-                } => self.dump_cold_native_subr(names, &name, &c_name)?,
+                ColdOp::NativeSubr { subr, name, c_name } => {
+                    native_subrs.push((subr, name, c_name));
+                }
             }
         }
+        self.dump_cold_native_subrs(&native_subrs)?;
         self.flags = old_flags;
         Ok(())
     }
@@ -2532,22 +2522,35 @@ impl DumpContext {
         self.write(&[0; 2 * crate::lisp::alloc::STRING_DATA_ALIGNMENT][..padding])
     }
 
-    /// dump_cold_native_subr: each name with its NUL, and the fixup that
-    /// points the record's word at it.
-    fn dump_cold_native_subr(
+    /// dump_cold_native_subr for every native subr: each of its names
+    /// with its NUL, and the fixups that point its two words at them.  GNU
+    /// writes a subr's names where its cold op comes; here they are one
+    /// run of C strings, located by `native_names', which the loader
+    /// checks once to be UTF-8 ending inside the image, as a Rust string
+    /// must be, before any subr's name is read.
+    fn dump_cold_native_subrs(
         &mut self,
-        names: u32,
-        name: &str,
-        c_name: &str,
+        subrs: &[(Value, String, String)],
     ) -> Result<(), DumpError> {
-        for (index, text) in [name, c_name].into_iter().enumerate() {
-            if text.as_bytes().contains(&0) {
-                return Err(LispError::Signal("NUL in a native function's name".into()).into());
+        use crate::lisp::alloc::vectors::native_functions::IMAGE_NAME_WORDS;
+        let start = self.offset;
+        for (subr, name, c_name) in subrs {
+            let Some(ObjectState::Dumped(offset)) = self.recall_object(subr) else {
+                panic!("cold native subr was dumped");
+            };
+            for (word, text) in IMAGE_NAME_WORDS.into_iter().zip([name, c_name]) {
+                if text.as_bytes().contains(&0) {
+                    return Err(LispError::Signal("NUL in a native function's name".into()).into());
+                }
+                self.remember_fixup_ptr_raw(offset + 8 * word as u32, self.offset);
+                self.write(text.as_bytes())?;
+                self.write(&[0])?;
             }
-            self.remember_fixup_ptr_raw(names + 8 * index as u32, self.offset);
-            self.write(text.as_bytes())?;
-            self.write(&[0])?;
         }
+        self.header.native_names = TableLocator {
+            offset: start,
+            nr_entries: self.offset - start,
+        };
         Ok(())
     }
 
@@ -2623,7 +2626,8 @@ impl DumpContext {
                             | DumpType::LispRecord
                             | DumpType::CharTable
                             | DumpType::SubCharTable
-                            | DumpType::BoolVector => RelocType::DumpToDumpVectorlike,
+                            | DumpType::BoolVector
+                            | DumpType::NativeSubr => RelocType::DumpToDumpVectorlike,
                             other => panic!("{other:?} at {target} is not a cell of the blocks"),
                         };
                         (target, reloc)
