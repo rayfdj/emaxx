@@ -4336,3 +4336,60 @@ fn the_characters_of_an_image_string_are_decoded_only_by_a_checked_build() {
         ),
     }
 }
+
+#[test]
+fn a_dumped_float_is_never_collected_as_a_dumped_one_is_not() {
+    // pdumper.c's dump_float writes each float in the cold section, where
+    // the collector never marks it (mark_object's Lisp_Float arm) and
+    // survives_gc_p counts it live: a dumped float a weak table alone
+    // holds keeps its entry through collections, where a float the
+    // process made goes.  The image's floats are its float block, mapped
+    // where the cold section holds it; an image of the loaded process
+    // holds the same floats.
+    let mut interp = Interpreter::new();
+    let floats = lisp_step(&mut interp, "(list 1.5 -0.0 1.0e+INF 0.0e+NaN 2.5)");
+    let bytes = dump(&mut interp, vec![(RootSlot::LoadPath, floats)]);
+    let mut target = Interpreter::new();
+    let image = load_image(&bytes, &mut target).expect("the image loads");
+    let loaded = loaded_root(&image, RootSlot::LoadPath);
+    drop(image);
+    target.select_symbol_owner();
+    target.set_symbol_value_cell("zz-floats", loaded);
+    let printed = "(1.5 -0.0 1.0e+INF 0.0e+NaN 2.5)";
+    assert_eq!(
+        lisp_step(&mut target, "(prin1-to-string zz-floats)").to_string(),
+        Value::string(printed).to_string()
+    );
+    lisp_step(
+        &mut target,
+        "(progn
+           (setq zz-float-witness (make-hash-table :test 'eq :weakness 'key))
+           (puthash (car zz-floats) 'dumped zz-float-witness)
+           (puthash (* (car zz-floats) 3) 'made zz-float-witness)
+           (setq zz-floats (cdr zz-floats))
+           nil)",
+    );
+    let kept = lisp_step(
+        &mut target,
+        "(progn (garbage-collect) (garbage-collect)
+           (let ((kept nil))
+             (maphash (function (lambda (key value) (setq kept (cons (cons key value) kept))))
+                      zz-float-witness)
+             (prin1-to-string kept)))",
+    );
+    assert_eq!(
+        kept.to_string(),
+        Value::string("((1.5 . dumped))").to_string(),
+        "the dumped float stays, the made one goes"
+    );
+    let rest = lisp_step(&mut target, "zz-floats");
+    let again = dump(&mut target, vec![(RootSlot::LoadPath, rest)]);
+    let mut third = Interpreter::new();
+    let image = load_image(&again, &mut third).expect("the second image loads");
+    third.select_symbol_owner();
+    third.set_symbol_value_cell("zz-floats", loaded_root(&image, RootSlot::LoadPath));
+    assert_eq!(
+        lisp_step(&mut third, "(prin1-to-string zz-floats)").to_string(),
+        Value::string("(-0.0 1.0e+INF 0.0e+NaN 2.5)").to_string()
+    );
+}
