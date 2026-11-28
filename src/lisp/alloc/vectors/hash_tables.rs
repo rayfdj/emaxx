@@ -4,6 +4,11 @@
 use super::*;
 
 const UNUSED_KEY: usize = 7; // lisp.h:INVALID_LISP_VALUE, not Lisp nil.
+/// lisp.h's `frozen_test', two bits of the flags beside the weakness:
+/// the standard test of a table the dump holds frozen.
+const FROZEN_TEST_SHIFT: u8 = 3;
+const FROZEN_TEST: u8 = 3 << FROZEN_TEST_SHIFT;
+const PURECOPY: u8 = 1 << 5;
 const MUTABLE: u8 = 1 << 6;
 /// A dumped table, which a GNU sweep never frees: its arrays stay in
 /// `hash_table_allocated_bytes' though it dies.
@@ -53,7 +58,17 @@ const _: () = {
     assert!(std::mem::offset_of!(HashTableTest, name) == 32);
     assert!(std::mem::offset_of!(HashTableTest, standard) == 40);
     assert!(std::mem::size_of::<Option<crate::lisp::eval::RuntimeHashTest>>() == 1);
+    assert!(FROZEN_TEST & (7 | PURECOPY | MUTABLE | DUMPED) == 0);
 };
+
+/// The words of a table after its header.
+pub(crate) const PAYLOAD_WORDS: usize =
+    (std::mem::size_of::<LispHashTable>() - std::mem::size_of::<VectorHeader>()) / WORD_SIZE;
+
+/// The word, counted from the header's, of a table's key_and_value, which
+/// the dump's table points at its key/value array with.
+pub(crate) const KEY_AND_VALUE_WORD: usize =
+    std::mem::offset_of!(LispHashTable, key_and_value) / WORD_SIZE;
 
 /// Allocation staging owns all arrays until all four allocations succeed.
 /// Once installed their only owner is LispHashTable; no host entry mirror.
@@ -245,20 +260,106 @@ impl HashTableRef {
             .set((self.object().flags.get() & !7) | weakness);
     }
     pub(crate) fn purecopy(&self) -> bool {
-        self.object().flags.get() & (1 << 5) != 0
-    }
-    pub(crate) fn set_purecopy(&self, purecopy: bool) {
-        let flags = self.object().flags.get() & !(1 << 5);
-        self.object()
-            .flags
-            .set(flags | if purecopy { 1 << 5 } else { 0 });
+        self.object().flags.get() & PURECOPY != 0
     }
     pub(crate) fn capacity(&self) -> usize {
         self.object().table_size.get() as usize
     }
-    #[cfg(test)]
+    /// The address of the key/value array.
     pub(crate) fn key_and_value_address(&self) -> usize {
         self.object().key_and_value.get() as usize
+    }
+
+    /// pdumper.c's dump_hash_table of the table, as hash_table_freeze
+    /// leaves it, the words after its header: no index, hash or next
+    /// array (null), no test (null), the code FROZEN_TEST of its standard
+    /// test in frozen_test, its count with no free entry and no size, its
+    /// weakness, purecopy and mutability, and the mark of a dumped table;
+    /// key_and_value is zero, for the dumper to point at the compact
+    /// contents (hash_table_contents).
+    pub(crate) fn image_words(&self, frozen_test: u8) -> [u64; PAYLOAD_WORDS] {
+        use std::mem::offset_of;
+        let o = self.object();
+        let flags = (o.flags.get() & (7 | PURECOPY | MUTABLE))
+            | DUMPED
+            | ((frozen_test << FROZEN_TEST_SHIFT) & FROZEN_TEST);
+        let mut bytes = [0_u8; PAYLOAD_WORDS * WORD_SIZE];
+        let mut put = |at: usize, value: &[u8]| {
+            let at = at - std::mem::size_of::<VectorHeader>();
+            bytes[at..at + value.len()].copy_from_slice(value);
+        };
+        put(
+            offset_of!(LispHashTable, count),
+            &o.count.get().to_le_bytes(),
+        );
+        put(
+            offset_of!(LispHashTable, next_free),
+            &(-1_i32).to_le_bytes(),
+        );
+        put(offset_of!(LispHashTable, flags), &[flags]);
+        let mut words = [0; PAYLOAD_WORDS];
+        for (word, chunk) in words.iter_mut().zip(bytes.as_chunks::<8>().0) {
+            *word = u64::from_le_bytes(*chunk);
+        }
+        words
+    }
+
+    /// The code `image_words' was given, of a table the dump holds.
+    pub(crate) fn frozen_test(&self) -> u8 {
+        (self.object().flags.get() & FROZEN_TEST) >> FROZEN_TEST_SHIFT
+    }
+
+    /// fns.c:hash_table_thaw of a table the dump holds as `image_words'
+    /// left it, its key/value array relocated where it lies: TEST its
+    /// descriptor (hash_table_test_from_std), the allocation minimal, no
+    /// room to grow -- the hash, next and index arrays allocated
+    /// (hash_table_alloc_bytes) for its count, the key/value array staying
+    /// the dump's -- and each key, hashed by HASH_OF, chained in its
+    /// bucket.  Only the three arrays are tallied in
+    /// `hash_table_allocated_bytes' and in what the load conses.
+    pub(crate) fn thaw(&self, test: &'static HashTableTest, mut hash_of: impl FnMut(Value) -> u32) {
+        let o = self.object();
+        o.test.set(test);
+        let size = o.count.get() as usize;
+        o.table_size.set(size as i32);
+        o.next_free.set(-1);
+        if size == 0 {
+            o.key_and_value.set(std::ptr::null_mut());
+            o.hash.set(std::ptr::null_mut());
+            o.next.set(std::ptr::null_mut());
+            o.index_bits.set(0);
+            o.index
+                .set(std::ptr::addr_of!(EMPTY_INDEX).cast_mut().cast());
+        } else {
+            let indices = crate::lisp::eval::gnu_hash_table_index_slots(size);
+            let hash = (0..size).map(|_| Cell::new(0_u32)).collect::<Box<[_]>>();
+            let next = (0..size).map(|_| Cell::new(-1_i32)).collect::<Box<[_]>>();
+            let index = (0..indices)
+                .map(|_| Cell::new(-1_i32))
+                .collect::<Box<[_]>>();
+            o.index_bits.set(indices.trailing_zeros() as u8);
+            o.index.set(Box::into_raw(index).cast());
+            o.hash.set(Box::into_raw(hash).cast());
+            o.next.set(Box::into_raw(next).cast());
+            for slot in 0..size {
+                // SAFETY: the dump's array holds two words for each of the
+                // table's COUNT entries, its keys live objects.
+                let key = unsafe { Value::from_word((*o.key_and_value.get().add(2 * slot)).get()) };
+                let hash = hash_of(key);
+                let bucket = self.bucket(hash);
+                // SAFETY: SLOT is below the size of the hash and next arrays
+                // just made, BUCKET below the index's.
+                unsafe {
+                    (*o.hash.get().add(slot)).set(hash);
+                    (*o.next.get().add(slot)).set((*o.index.get().add(bucket)).get());
+                    (*o.index.get().add(bucket)).set(slot as i32);
+                }
+            }
+        }
+        o.flags.set(o.flags.get() | DUMPED);
+        let made = crate::lisp::eval::gnu_hash_table_storage_bytes(size).saturating_sub(16 * size);
+        raise(&LIVE_ARRAY_BYTES, made);
+        THAWED_BYTES.fetch_add(made, Ordering::Relaxed);
     }
     pub(crate) fn count(&self) -> usize {
         self.object().count.get() as usize
@@ -523,6 +624,18 @@ impl HashTableRef {
             return None;
         }
         let o = self.object();
+        // A thawed table's key/value array is the dump's until the table
+        // grows: alloc.c's xfree of a pdumper object frees nothing.
+        let entries = if crate::lisp::alloc::DUMP.contains(o.key_and_value.get() as usize) {
+            Box::default()
+        } else {
+            unsafe {
+                Box::from_raw(std::ptr::slice_from_raw_parts_mut(
+                    o.key_and_value.get(),
+                    2 * n,
+                ))
+            }
+        };
         unsafe {
             Some(Arrays {
                 index: Box::from_raw(std::ptr::slice_from_raw_parts_mut(
@@ -530,10 +643,7 @@ impl HashTableRef {
                     self.index_size(),
                 )),
                 hash: Box::from_raw(std::ptr::slice_from_raw_parts_mut(o.hash.get(), n)),
-                entries: Box::from_raw(std::ptr::slice_from_raw_parts_mut(
-                    o.key_and_value.get(),
-                    2 * n,
-                )),
+                entries,
                 next: Box::from_raw(std::ptr::slice_from_raw_parts_mut(o.next.get(), n)),
             })
         }
@@ -559,24 +669,12 @@ pub(crate) fn live_array_bytes() -> usize {
     LIVE_ARRAY_BYTES.load(Ordering::Relaxed)
 }
 
-/// fns.c:hash_table_thaw's allocations since the last `take_thawed_bytes'.
+/// fns.c:hash_table_thaw's allocations since the last `take_thawed_bytes'
+/// (`HashTableRef::thaw'): the key_and_value array stays in the dump,
+/// never hash_table_alloc_bytes' (its later hash_table_free_bytes credits
+/// it all the same), and only the hash, next and index arrays are
+/// allocated and tallied.
 static THAWED_BYTES: AtomicUsize = AtomicUsize::new(0);
-
-/// fns.c:hash_table_thaw of a dumped TABLE, filled to its size: the
-/// key_and_value array stays in the dump, never hash_table_alloc_bytes'
-/// (its later hash_table_free_bytes credits it all the same), and only
-/// the hash, next and index arrays are allocated and tallied.
-pub(crate) fn note_thawed(table: HashTableRef) {
-    let flags = &table.object().flags;
-    flags.set(flags.get() | DUMPED);
-    let size = table.capacity();
-    let dumped = size.saturating_mul(16);
-    LIVE_ARRAY_BYTES.store(live_array_bytes().saturating_sub(dumped), Ordering::Relaxed);
-    THAWED_BYTES.fetch_add(
-        crate::lisp::eval::gnu_hash_table_storage_bytes(size).saturating_sub(dumped),
-        Ordering::Relaxed,
-    );
-}
 
 /// The bytes the thawed tables allocated, which a process loading a dump
 /// conses before anything else.
@@ -749,4 +847,23 @@ impl HashTableTest {
     pub(crate) fn standard_test(&self) -> Option<crate::lisp::eval::RuntimeHashTest> {
         self.standard
     }
+}
+
+/// fns.c:hash_table_test_from_std: the descriptor of the standard TEST.
+pub(crate) fn standard_descriptor(
+    test: crate::lisp::eval::RuntimeHashTest,
+) -> &'static HashTableTest {
+    use crate::lisp::eval::RuntimeHashTest;
+    let name = match test {
+        RuntimeHashTest::Eq => "eq",
+        RuntimeHashTest::Eql => "eql",
+        RuntimeHashTest::Equal => "equal",
+    };
+    descriptor(
+        Value::symbol(name),
+        Value::Nil,
+        Value::Nil,
+        Some(test),
+        |_, _| false,
+    )
 }

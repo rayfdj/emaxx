@@ -2303,17 +2303,22 @@ impl DumpContext {
         Ok(())
     }
 
-    /// dump_hash_table: the table frozen (hash_table_freeze: the compact
-    /// key/value contents, the standard test or GNU's refusal of a
-    /// user-defined one), with its record, count, weakness and
-    /// mutability; thawed on load.
+    /// dump_hash_table: the table as hash_table_freeze leaves it, one of
+    /// the image's vectors (see `HashTableRef::image_words'), its standard
+    /// test's code in frozen_test (a user-defined test refused, as GNU
+    /// refuses it); then dump_hash_table_contents, its compact key/value
+    /// array (hash_table_contents) after the objects dumped before it in
+    /// the hot section, aligned Lisp words as the heap holds them, which
+    /// its key_and_value points at; the table goes on the dump's list for
+    /// thaw_hash_tables, which thaws it where it lies.
     fn dump_hash_table(
         &mut self,
         table: crate::lisp::types::HashTableRef,
         object: &Value,
     ) -> Result<u32, DumpError> {
+        use crate::lisp::alloc::vectors::hash_tables::KEY_AND_VALUE_WORD;
         use crate::lisp::eval::RuntimeHashTest;
-        let test_code = match table.test().standard_test() {
+        let frozen_test = match table.test().standard_test() {
             Some(RuntimeHashTest::Eq) => HASH_TEST_EQ,
             Some(RuntimeHashTest::Eql) => HASH_TEST_EQL,
             Some(RuntimeHashTest::Equal) => HASH_TEST_EQUAL,
@@ -2326,53 +2331,30 @@ impl DumpContext {
         };
         let entries = table
             .entries()
-            .map(|(_, key, value)| (key, value))
+            .flat_map(|(_, key, value)| [key, value])
             .collect::<Vec<_>>();
-        let weakness = crate::lisp::primitives::hash_table_weakness_value(table);
-        let mutable = table.is_mutable();
-        // Preserve the existing wire format. These temporary serialization
-        // fields are never installed as a host record on either side.
-        let id = 0;
-        let type_tag = Value::symbol("hash-table");
-        let slots = [
-            table.test_name(),
-            Value::Nil,
-            Value::Integer(table.capacity() as i64),
-            Value::Nil,
-            Value::Nil,
-            weakness,
-            if table.purecopy() {
-                Value::T
-            } else {
-                Value::Nil
-            },
-        ];
         if self.flags.dump_object_contents {
             self.hash_tables.push(*object);
         }
+        let payload = table.image_words(frozen_test as u8);
+        let offset = self.dump_vectorlike_cell(table.identity(), &payload, &[], WEIGHT_STRONG)?;
+        if entries.is_empty() {
+            return Ok(offset);
+        }
+        // dump_align_output (ctx, DUMP_ALIGNMENT), then the words.
         let start = self.object_start()?;
-        let mut words = vec![id, 7, 0, slots.len() as u64];
-        self.field_lv(start, &mut words, 2, &type_tag, WEIGHT_STRONG);
-        for slot in &slots {
-            let index = words.len();
-            words.push(0);
-            self.field_lv(start, &mut words, index, slot, WEIGHT_STRONG);
+        let mut words = vec![0_u64; entries.len()];
+        for (index, entry) in entries.iter().enumerate() {
+            self.field_lv(start, &mut words, index, entry, WEIGHT_STRONG);
         }
-        words.push(entries.len() as u64);
-        let weakness_index = words.len();
-        words.push(0);
-        self.field_lv(start, &mut words, weakness_index, &weakness, WEIGHT_STRONG);
-        words.push(test_code);
-        words.push(u64::from(mutable));
-        for (key, value) in &entries {
-            let index = words.len();
-            words.push(0);
-            self.field_lv(start, &mut words, index, key, WEIGHT_STRONG);
-            let index = words.len();
-            words.push(0);
-            self.field_lv(start, &mut words, index, value, WEIGHT_STRONG);
+        for word in &mut words {
+            if *word != FIXUP_PLACEHOLDER {
+                *word = runtime_word(*word);
+            }
         }
-        self.object_finish(&words)
+        self.object_finish(&words)?;
+        self.remember_fixup_ptr_raw(offset + 8 * KEY_AND_VALUE_WORD as u32, start);
+        Ok(offset)
     }
 
     /// dump_drain_deferred_hash_tables.
@@ -2627,7 +2609,8 @@ impl DumpContext {
                             | DumpType::CharTable
                             | DumpType::SubCharTable
                             | DumpType::BoolVector
-                            | DumpType::NativeSubr => RelocType::DumpToDumpVectorlike,
+                            | DumpType::NativeSubr
+                            | DumpType::HashTable => RelocType::DumpToDumpVectorlike,
                             other => panic!("{other:?} at {target} is not a cell of the blocks"),
                         };
                         (target, reloc)

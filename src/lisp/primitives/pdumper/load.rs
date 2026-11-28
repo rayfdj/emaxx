@@ -793,6 +793,8 @@ struct ImageVectors {
     /// The native subrs' offsets from START, for their very late
     /// relocations.
     subrs: Vec<u32>,
+    /// The hash tables' offsets from START, for their thaw.
+    tables: Vec<u32>,
 }
 
 impl ImageVectors {
@@ -868,7 +870,8 @@ impl Loader<'_> {
                 | DumpType::CharTable
                 | DumpType::SubCharTable
                 | DumpType::BoolVector
-                | DumpType::NativeSubr => {
+                | DumpType::NativeSubr
+                | DumpType::HashTable => {
                     return Err(LoadError::Error(format!(
                         "object {number} is a vector outside the vector blocks"
                     )));
@@ -915,7 +918,6 @@ impl Loader<'_> {
         // containers as placeholders.
         let mut symbol_records = Vec::new();
         let mut obarray_records = Vec::new();
-        let mut hash_table_records = Vec::new();
         let mut buffers = Vec::new();
         let mut markers = Vec::new();
         let mut overlays = Vec::new();
@@ -937,40 +939,6 @@ impl Loader<'_> {
                     };
                     self.objects[number] = Value::Symbol(symbol);
                     symbol_records.push((offset, symbol, flags));
-                }
-                DumpType::HashTable => {
-                    let nslots = self.reader.word(offset + 24)? as usize;
-                    if nslots != 7 || self.reader.word(offset + 8)? != 7 {
-                        return Err(LoadError::Error(format!(
-                            "invalid frozen hash table at {offset}"
-                        )));
-                    }
-                    let at = offset + 32 + 8 * nslots as u32;
-                    let count = self.reader.word(at)? as usize;
-                    let test = match self.reader.word(at + 16)? {
-                        HASH_TEST_EQ => "eq",
-                        HASH_TEST_EQL => "eql",
-                        HASH_TEST_EQUAL => "equal",
-                        code => {
-                            return Err(LoadError::Error(format!(
-                                "invalid frozen hash test {code}"
-                            )));
-                        }
-                    };
-                    let value = crate::lisp::primitives::make_hash_table_value(
-                        self.interp,
-                        Value::symbol(test),
-                        count,
-                        Value::Nil,
-                        Value::Nil,
-                        &Env::new(),
-                    )
-                    .map_err(|error| LoadError::Error(error.to_string()))?;
-                    let Kind::HashTable(table) = value.kind() else {
-                        unreachable!()
-                    };
-                    self.objects[number] = value;
-                    hash_table_records.push((offset, table, nslots));
                 }
                 DumpType::Record | DumpType::Obarray => {
                     let id = self.reader.word(offset)?;
@@ -1203,37 +1171,9 @@ impl Loader<'_> {
             finalizer_records.push((id, next));
         }
 
-        // thaw_hash_tables: every table on the hash list, from its frozen
-        // contents. All object fields must be relocated before hashing keys.
-        let thaw_list = self.hash_list_tables(&header)?;
-        for (offset, table, nslots) in hash_table_records {
-            if !thaw_list.contains(&table) {
-                return Err(LoadError::Error(format!(
-                    "hash table at {offset} is not on the hash list"
-                )));
-            }
-            let mut at = offset + 32 + 8 * nslots as u32;
-            let count = self.reader.word(at)? as usize;
-            let weakness = self.value_at(at + 8)?;
-            let mutable = self.reader.word(at + 24)? != 0;
-            let purecopy = self.value_at(offset + 32 + 8 * 6)?;
-            table.set_weakness(
-                crate::lisp::primitives::hash_table_weakness(self.interp, weakness, &Env::new())
-                    .map_err(|error| LoadError::Error(error.to_string()))?,
-            );
-            table.set_purecopy(purecopy.is_truthy());
-            let test = table.test().standard_test().expect("frozen standard test");
-            at += 32;
-            for _ in 0..count {
-                let key = self.value_at(at)?;
-                let value = self.value_at(at + 8)?;
-                let hash = crate::lisp::primitives::standard_hash_code(self.interp, test, &key);
-                table.insert(hash, key, value);
-                at += 16;
-            }
-            table.set_mutable(mutable);
-            crate::lisp::alloc::vectors::hash_tables::note_thawed(table);
-        }
+        // thaw_hash_tables: every table on the hash list, thawed where it
+        // lies.  All object fields must be relocated before hashing keys.
+        self.thaw_hash_tables(&header)?;
 
         // Phase 5: the symbol records.
         let mut symbols = Vec::with_capacity(symbol_records.len());
@@ -1340,7 +1280,7 @@ impl Loader<'_> {
         })
     }
 
-    /// The record ids of the vector at `header.hash_list'.
+    /// The hash tables of the vector at `header.hash_list', in order.
     fn hash_list_tables(
         &mut self,
         header: &DumpHeader,
@@ -1575,6 +1515,7 @@ impl Loader<'_> {
         let mut words = Vec::new();
         let mut closures = Vec::new();
         let mut subrs = Vec::new();
+        let mut tables = Vec::new();
         // SAFETY: the image is aligned to a block (`IMAGE_ALIGNMENT'), so
         // the blocks from START are, and the LIMIT bytes from it, inside the
         // image by the check above, stay for the life of the process, and
@@ -1591,6 +1532,7 @@ impl Loader<'_> {
                     match vector.tag {
                         VectorTag::Closure => closures.push(vector.start as u32),
                         VectorTag::Subr => subrs.push(vector.start as u32),
+                        VectorTag::HashTable => tables.push(vector.start as u32),
                         _ => {}
                     }
                 },
@@ -1605,6 +1547,7 @@ impl Loader<'_> {
             words,
             closures,
             subrs,
+            tables,
         };
         Ok(())
     }
@@ -1639,10 +1582,14 @@ impl Loader<'_> {
             let slot = (base + field as usize) as *mut u64;
             // SAFETY: a word of an adopted vector, read where it is.
             let word = unsafe { slot.read() };
-            let word = if tag == VectorTag::Subr {
-                self.subr_word(field, (at - lisp) as usize / 8, entry_code(entry), word)?
-            } else {
-                self.reloc_value(field, entry_code(entry), word)?.word() as u64
+            let word = match tag {
+                VectorTag::Subr => {
+                    self.subr_word(field, (at - lisp) as usize / 8, entry_code(entry), word)?
+                }
+                VectorTag::HashTable => {
+                    self.hash_table_word(field, (at - lisp) as usize / 8, entry_code(entry), word)?
+                }
+                _ => self.reloc_value(field, entry_code(entry), word)?.word() as u64,
             };
             // SAFETY: a word of an adopted vector a relocation names, which
             // nothing has seen.
@@ -1687,6 +1634,123 @@ impl Loader<'_> {
         Err(LoadError::Error(format!(
             "relocation at {field} is not a Lisp field or a name of a native subr"
         )))
+    }
+
+    /// The relocated word INDEX of a hash table, counted from its header,
+    /// which a relocation of type CODE names at FIELD: its key_and_value,
+    /// which holds the offset of its key/value array
+    /// (RELOC_DUMP_TO_DUMP_PTR_RAW; `thaw_hash_table' checks the array is
+    /// in the hot section, before the blocks).
+    fn hash_table_word(
+        &self,
+        field: u32,
+        index: usize,
+        code: u32,
+        word: u64,
+    ) -> Result<u64, LoadError> {
+        use crate::lisp::alloc::vectors::hash_tables::KEY_AND_VALUE_WORD;
+        if index == KEY_AND_VALUE_WORD && code == PTR_RAW && word < self.image.len as u64 {
+            return Ok(self.image.address.as_ptr() as u64 + word);
+        }
+        Err(LoadError::Error(format!(
+            "relocation at {field} is not a hash table's key/value array"
+        )))
+    }
+
+    /// thaw_hash_tables: each table on the dump's list (`hash_list'),
+    /// which are the image's hash tables, each once, thawed where it lies,
+    /// once every object's fields are relocated, for their keys to be
+    /// hashed.
+    fn thaw_hash_tables(&mut self, header: &DumpHeader) -> Result<(), LoadError> {
+        let tables = self.hash_list_tables(header)?;
+        let mut listed = tables
+            .iter()
+            .map(|table| table.identity())
+            .collect::<Vec<_>>();
+        listed.sort_unstable();
+        let first = self.vectors.base + self.vectors.start;
+        if !listed.iter().copied().eq(self
+            .vectors
+            .tables
+            .iter()
+            .map(|&table| first + table as usize))
+        {
+            return Err(LoadError::Error(
+                "the hash list is not the image's hash tables".into(),
+            ));
+        }
+        let mut tests = [None; 3];
+        for table in tables {
+            self.thaw_hash_table(table, header, &mut tests)?;
+        }
+        Ok(())
+    }
+
+    /// fns.c:hash_table_thaw of TABLE, a table of the image as
+    /// hash_table_freeze left it: its key/value array, which its
+    /// key_and_value points at in the hot section before the blocks
+    /// (dump_hash_table_contents), relocated where it lies, then its test
+    /// the standard one its frozen_test names (TESTS keeps the three
+    /// descriptors) and its arrays made (`HashTableRef::thaw').
+    fn thaw_hash_table(
+        &mut self,
+        table: crate::lisp::types::HashTableRef,
+        header: &DumpHeader,
+        tests: &mut [Option<&'static crate::lisp::alloc::vectors::hash_tables::HashTableTest>; 3],
+    ) -> Result<(), LoadError> {
+        use crate::lisp::eval::RuntimeHashTest;
+        let invalid = |what: &str| {
+            LoadError::Error(format!(
+                "invalid frozen hash table at {}: {what}",
+                table.identity() - self.vectors.base
+            ))
+        };
+        let (index, test) = match u64::from(table.frozen_test()) {
+            HASH_TEST_EQ => (0, RuntimeHashTest::Eq),
+            HASH_TEST_EQL => (1, RuntimeHashTest::Eql),
+            HASH_TEST_EQUAL => (2, RuntimeHashTest::Equal),
+            _ => return Err(invalid("its frozen test")),
+        };
+        let count = table.count();
+        if count > 0 {
+            let start = table
+                .key_and_value_address()
+                .wrapping_sub(self.image.address.as_ptr() as usize);
+            let Some(end) = count
+                .checked_mul(16)
+                .and_then(|bytes| start.checked_add(bytes))
+                .filter(|&end| {
+                    start.is_multiple_of(8)
+                        && start >= HEADER_LEN
+                        && end <= header.cons_blocks.offset as usize
+                })
+            else {
+                return Err(invalid("its key/value array is not in the hot section"));
+            };
+            let (start, end) = (start as u32, end as u32);
+            let first = self.relocs.rank_from(0, start);
+            let last = self.relocs.rank_from(first, end);
+            let entries = self.relocs.entries;
+            for entry in &entries[first..last] {
+                let field = entry_offset(entry);
+                let slot = self.image.at(field as usize).as_ptr().cast::<u64>();
+                // SAFETY: a word of the table's key/value array, inside the
+                // image by the check above, read where it is.
+                let word = unsafe { slot.read() };
+                let value = self.reloc_value(field, entry_code(entry), word)?;
+                // SAFETY: as above; nothing has read the array.
+                unsafe { slot.write(value.word() as u64) };
+            }
+            self.reloc_last = u32::MAX;
+        }
+        let descriptor = *tests[index].get_or_insert_with(|| {
+            crate::lisp::alloc::vectors::hash_tables::standard_descriptor(test)
+        });
+        let interp = &*self.interp;
+        table.thaw(descriptor, |key| {
+            crate::lisp::primitives::standard_hash_code(interp, test, &key)
+        });
+        Ok(())
     }
 
     /// pdumper.c's RELOC_NATIVE_SUBR relocations (VERY_LATE_RELOCS), once
