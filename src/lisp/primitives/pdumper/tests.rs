@@ -4190,8 +4190,8 @@ fn a_hash_table_is_mapped_and_thawed_where_the_image_holds_it() {
     assert_eq!(hash_table_answers(&mut target, loaded), expected);
     let mut allocated = 0;
     let mut table_list = loaded;
-    while let Ok(table) = table_list.car() {
-        let Kind::HashTable(table) = table.kind() else {
+    while let Kind::Cons(_) = table_list.kind() {
+        let Kind::HashTable(table) = table_list.car().expect("a cons").kind() else {
             panic!("the root holds hash tables")
         };
         assert!(
