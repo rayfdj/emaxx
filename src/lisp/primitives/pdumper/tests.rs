@@ -4273,3 +4273,66 @@ fn an_image_naming_a_frozen_hash_table_record_is_refused() {
     }
     load_image(&bytes, &mut Interpreter::new()).expect("the image as written loads");
 }
+
+#[test]
+fn the_characters_of_an_image_string_are_decoded_only_by_a_checked_build() {
+    // pdumper.c's dump_string writes a string's size as it is, and
+    // pdumper_load reads none of its bytes: the loader takes the count the
+    // dumper wrote.  A checked build still decodes each multibyte string
+    // the image holds, and stops at one whose count is not its bytes'.
+    let mut interp = Interpreter::new();
+    let source = "zz-\u{e9}t\u{e9}-mapped";
+    let characters = source.chars().count() as u64;
+    let text = Value::string(source);
+    let mut bytes = dump(&mut interp, vec![(RootSlot::LoadPath, text)]);
+    let header = validate_header(&bytes).expect("the image's header");
+    let word =
+        |bytes: &[u8], at: usize| u64::from_le_bytes(bytes[at..at + 8].try_into().expect("a word"));
+    let cell = (0..header.string_blocks.nr_entries as usize)
+        .map(|index| {
+            header.string_blocks.offset as usize + crate::lisp::alloc::image_string_offset(index)
+        })
+        .find(|&cell| word(&bytes, cell) == characters && word(&bytes, cell + 8) == characters + 2)
+        .expect("the multibyte string's cell");
+    load_image(&bytes, &mut Interpreter::new()).expect("the image as written loads");
+    // One character fewer than its bytes hold, still no more than its
+    // bytes: only decoding them tells.
+    bytes[cell..cell + 8].copy_from_slice(&(characters - 1).to_le_bytes());
+    let loaded = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        load_image(&bytes, &mut Interpreter::new())
+            .map(|image| loaded_root(&image, RootSlot::LoadPath))
+    }));
+    match loaded {
+        Err(payload) if cfg!(debug_assertions) => {
+            let message = payload
+                .downcast_ref::<&str>()
+                .map(|text| (*text).to_owned())
+                .or_else(|| payload.downcast_ref::<String>().cloned())
+                .unwrap_or_default();
+            assert!(
+                message.contains("an image string holds the characters its size counts"),
+                "{message}"
+            );
+        }
+        Ok(Ok(string)) if !cfg!(debug_assertions) => {
+            let Kind::StringObject(string) = string.kind() else {
+                panic!("the root is the string")
+            };
+            assert_eq!(
+                string.borrow().len() as u64,
+                characters - 1,
+                "the count as written"
+            );
+        }
+        Err(_) => panic!("the image's string was decoded outside a checked build"),
+        Ok(result) => panic!(
+            "the image's miscounted string {} (checked build: {})",
+            if result.is_ok() {
+                "loaded"
+            } else {
+                "was refused"
+            },
+            cfg!(debug_assertions)
+        ),
+    }
+}
