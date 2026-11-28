@@ -491,8 +491,9 @@ impl SharedStringState {
 
     /// The state of an image string whose data stays where the image
     /// holds it, as pdumper.c leaves a dumped string's data in the mapped
-    /// dump: CHARACTERS in NBYTES at DATA, checked as the loader checks
-    /// what it reads (a unibyte string has a character a byte).  The entry
+    /// dump: CHARACTERS in NBYTES at DATA, the count the dumper wrote
+    /// (a unibyte string has a character a byte, a multibyte one at most
+    /// that, which only a checked build decodes to count).  The entry
     /// is no block's, so compaction never moves it (as
     /// compact_small_strings never reads the dump), and the header owns it
     /// as it owns allocated data -- retiring or resizing it within its
@@ -517,9 +518,25 @@ impl SharedStringState {
             data
         };
         if multibyte {
-            // SAFETY: the caller's entry holds NBYTES bytes at DATA.
-            let bytes = unsafe { std::slice::from_raw_parts(data.as_ptr(), nbytes) };
-            check_character_count(bytes, characters, true)?;
+            // pdumper.c's dump_string writes the size the string had, and
+            // pdumper_load reads none of its bytes; a multibyte string has
+            // at most a character a byte.  A checked build decodes them.
+            debug_assert!(
+                check_character_count(
+                    // SAFETY: the caller's entry holds NBYTES bytes at DATA.
+                    unsafe { std::slice::from_raw_parts(data.as_ptr(), nbytes) },
+                    characters,
+                    true
+                )
+                .is_ok(),
+                "an image string holds the characters its size counts"
+            );
+            if characters > nbytes {
+                return Err(LispError::Signal(
+                    "String character count does not match its bytes".into(),
+                )
+                .into());
+            }
         } else if characters != nbytes {
             return Err(LispError::Signal(
                 "String character count does not match its bytes".into(),
