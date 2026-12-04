@@ -4982,6 +4982,71 @@ fn a_scan_reads_each_syntax_entry_from_the_table_as_it_is_now() {
 }
 
 #[test]
+fn obarray_make_conses_the_two_words_of_a_lisp_obarray() {
+    // lread.c's Fobarray_make makes a struct Lisp_Obarray, two words
+    // after its header (the buckets' pointer, size_bits and count),
+    // whose buckets are allocated outside the vector cells
+    // (hash_table_alloc_bytes) whatever their number.  GNU 30.2's answer.
+    let mut interp = crate::test_support::initialized_gnu_early_lisp_interpreter();
+    assert_eq!(
+        eval_str_with(
+            &mut interp,
+            r#"(let ((cells (lambda (make)
+                              (let ((before (nth 2 (memory-use-counts))))
+                                (funcall make)
+                                (- (nth 2 (memory-use-counts)) before)))))
+                 (list (funcall cells (lambda () (obarray-make)))
+                       (funcall cells (lambda () (obarray-make 100)))))"#,
+        ),
+        Value::list([Value::Integer(2), Value::Integer(2)])
+    );
+}
+
+#[test]
+fn a_private_obarray_holds_its_symbols_and_is_reclaimed_unreachable() {
+    // alloc.c's mark_object marks a PVEC_OBARRAY's buckets, and each
+    // symbol its chain's next: the symbols a private obarray alone
+    // holds, with their plists, survive collections (EMAXX_GC_STRESS
+    // collects at every allocation besides).  An obarray nothing holds
+    // goes from a weak table, and so does a symbol only it held (twenty
+    // of each, so that no stale stack word of GNU's keeps all).  GNU
+    // 30.2's answer.
+    let mut interp = crate::test_support::initialized_gnu_early_lisp_interpreter();
+    eval_str_with(
+        &mut interp,
+        r#"(progn
+             (setq zz-ob (obarray-make))
+             (dotimes (i 40) (put (intern (format "s%d" i) zz-ob) 'v i))
+             (setq zz-w (make-hash-table :test 'eq :weakness 'key))
+             (puthash (intern "s0" zz-ob) 'kept zz-w)
+             (dotimes (_ 20)
+               (puthash (obarray-make) 'lost-obarray zz-w)
+               (puthash (intern "lost" (obarray-make)) 'lost-symbol zz-w))
+             (unintern "s1" zz-ob)
+             nil)"#,
+    );
+    crate::lisp::alloc::clobber_stack();
+    assert_eq!(
+        eval_str_with(
+            &mut interp,
+            r#"(progn
+                 (garbage-collect) (garbage-collect)
+                 (let ((ok 0) (tags nil))
+                   (dotimes (i 40)
+                     (let ((s (intern-soft (format "s%d" i) zz-ob)))
+                       (when (and s (eq (get s 'v) i)) (setq ok (1+ ok)))))
+                   (maphash (lambda (_ tag) (push tag tags)) zz-w)
+                   (list ok (length tags) (memq 'kept tags))))"#,
+        ),
+        Value::list([
+            Value::Integer(39),
+            Value::Integer(1),
+            Value::list([Value::symbol("kept")])
+        ])
+    );
+}
+
+#[test]
 fn set_case_table_completes_a_table_and_buffers_keep_the_tables_they_were_given() {
     // casetab.c:set_case_table computes a missing upcase table (identity,
     // then shuffle), canonicalization (DOWN[UP[DOWN[c]]]) and equivalences

@@ -4347,6 +4347,48 @@ fn a_miscounted_image_string_is_refused_in_every_build() {
 }
 
 #[test]
+fn a_private_obarray_is_dumped_with_its_symbols() {
+    // pdumper.c's dump_obarray writes a private obarray with its buckets,
+    // and the loaded one finds each of its symbols by name, with its
+    // plist.  GNU 30.2, an image dumped from a batch session holding one
+    // in a variable: `#<obarray n=2> 7 b nil'.
+    let mut interp = Interpreter::new();
+    let obarray = lisp_step(
+        &mut interp,
+        "(let ((ob (obarray-make))) (put (intern \"a\" ob) 'v 7) (intern \"b\" ob) ob)",
+    );
+    let bytes = dump(&mut interp, vec![(RootSlot::LoadPath, obarray)]);
+    let mut target = Interpreter::new();
+    let image = load_image(&bytes, &mut target).expect("the image loads");
+    let loaded = loaded_root(&image, RootSlot::LoadPath);
+    // The symbols' cells and plists are installed with the image.
+    target
+        .install_image(
+            &image,
+            crate::lisp::eval::PdumperLoadRecord {
+                filename: "private-obarray.pdmp".into(),
+                load_time: std::time::Duration::ZERO,
+                dump_size: bytes.len() as u64,
+            },
+        )
+        .expect("the image installs");
+    drop(image);
+    target.select_symbol_owner();
+    target.set_symbol_value_cell("zz-ob", loaded);
+    let answer = "(format \"%S %S %S %S\" zz-ob (get (intern-soft \"a\" zz-ob) 'v) \
+                  (intern-soft \"b\" zz-ob) (intern-soft \"c\" zz-ob))";
+    assert_eq!(
+        lisp_step(&mut target, answer).to_string(),
+        Value::string("#<obarray n=2> 7 b nil").to_string()
+    );
+    lisp_step(&mut target, "(garbage-collect)");
+    assert_eq!(
+        lisp_step(&mut target, answer).to_string(),
+        Value::string("#<obarray n=2> 7 b nil").to_string()
+    );
+}
+
+#[test]
 fn a_dumped_float_is_never_collected_as_a_dumped_one_is_not() {
     // pdumper.c's dump_float writes each float in the cold section, where
     // the collector never marks it (mark_object's Lisp_Float arm) and
