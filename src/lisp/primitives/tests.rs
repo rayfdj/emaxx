@@ -40990,3 +40990,90 @@ fn another_frame_s_root_window_and_minibuffer_window_are_siblings() {
         .expect("a second frame's links");
     assert_eq!(result.to_string(), expected);
 }
+
+#[test]
+fn the_walks_of_a_frame_s_windows_meet_the_minibuffer_window_where_window_c_s_do() {
+    // The minibuffer window is the root window's `next' and no child of
+    // it.  window.el's window-tree and walk-window-tree reach it through
+    // window-next-sibling of the root (the tree's last element; the walk's
+    // last window with MINIBUF t, none without); window.c's window_list_1
+    // and next_window (candidate_window_p) list it once, after the tree's
+    // windows, with MINIBUF t and never with another non-nil MINIBUF or,
+    // while no minibuffer is active, with nil; one-window-p and
+    // count-windows count it the same way; and it is not the root, the
+    // first window or a child of the root.
+    assert_oracle_contract_matches_interpreter(
+        r#"(progn
+             (require 'window)
+             (let* ((tag (lambda (w) (cond ((null w) nil)
+                                           ((eq w (minibuffer-window)) 'mini)
+                                           ((window-parameter w 'tag))
+                                           (t 'untagged))))
+                    (tags (lambda (ws) (mapcar tag ws)))
+                    (tree nil)
+                    (walk (lambda (any minibuf)
+                            (let (seen)
+                              (walk-window-tree (lambda (w) (push (funcall tag w) seen))
+                                                nil any minibuf)
+                              (nreverse seen))))
+                    (round (lambda (step minibuf)
+                             (let ((w (selected-window)) seen)
+                               (dotimes (_ 5)
+                                 (setq w (funcall step w minibuf))
+                                 (push (funcall tag w) seen))
+                               (nreverse seen))))
+                    (a (selected-window))
+                    (b (split-window))
+                    (c (split-window b nil t))
+                    (m (minibuffer-window)))
+               (setq tree (lambda (x) (cond ((windowp x) (funcall tag x))
+                                            ((consp x) (cons (funcall tree (car x))
+                                                             (funcall tree (cdr x))))
+                                            (t x))))
+               (set-window-parameter a 'tag 'a)
+               (set-window-parameter b 'tag 'b)
+               (set-window-parameter c 'tag 'c)
+               (set-window-parameter (window-parent a) 'tag 'p)
+               (set-window-parameter (window-parent b) 'tag 'q)
+               (list
+                (funcall tree (window-tree))
+                (list (funcall walk nil nil) (funcall walk t nil)
+                      (funcall walk nil t) (funcall walk t t) (funcall walk nil 'no))
+                (list (funcall tags (window-list)) (funcall tags (window-list nil t))
+                      (funcall tags (window-list nil 'no)) (funcall tags (window-list nil t b))
+                      (funcall tags (window-list nil nil m)) (funcall tags (window-list nil t m)))
+                (list (funcall tags (window-list-1)) (funcall tags (window-list-1 nil t))
+                      (funcall tags (window-list-1 nil 'no)) (funcall tags (window-list-1 c t))
+                      (funcall tags (window-list-1 m t)) (funcall tags (window-list-1 m nil))
+                      (funcall tags (window-list-1 m 'no)))
+                (list (funcall round #'next-window nil) (funcall round #'next-window t)
+                      (funcall round #'next-window 'no))
+                (list (funcall round #'previous-window nil) (funcall round #'previous-window t)
+                      (funcall round #'previous-window 'no))
+                (list (funcall tag (next-window m)) (funcall tag (next-window m t))
+                      (funcall tag (next-window m 'no)) (funcall tag (previous-window m))
+                      (funcall tag (previous-window m t)) (funcall tag (previous-window m 'no)))
+                (list (one-window-p) (one-window-p t) (one-window-p 'no)
+                      (count-windows) (count-windows t) (count-windows 'no))
+                (list (funcall tag (frame-root-window)) (funcall tag (minibuffer-window))
+                      (funcall tag (frame-first-window)) (funcall tag (frame-root-window m))
+                      (window-minibuffer-p (window-next-sibling (frame-root-window)))
+                      (funcall tag (window-main-window)) (funcall tag (window-child (frame-root-window)))
+                      (funcall tag (window-last-child (frame-root-window))))
+                (progn (delete-other-windows)
+                       (list (one-window-p) (one-window-p t) (one-window-p 'no)
+                             (count-windows) (count-windows t) (count-windows 'no)
+                             (funcall tags (window-list nil t)) (funcall tags (window-list-1 nil t))
+                             (funcall tag (next-window nil t)) (funcall tag (next-window nil nil))
+                             (funcall tag (previous-window nil t))
+                             (funcall tree (window-tree))
+                             (funcall walk t t))))))"#,
+        "(((t (0 1 80 25) a (nil (0 13 80 25) b c)) mini) ((a b c) (p a q b c) (a b c mini) (p a \
+         q b c mini) (a b c)) ((a b c) (a b c mini) (a b c) (b c mini a) (a b c) (mini a b c)) \
+         ((a b c) (a b c mini) (a b c) (c mini a b) (mini a b c) (a b c) (a b c)) ((b c a b c) (b \
+         c mini a b) (b c a b c)) ((c b a c b) (mini c b a mini) (c b a c b)) (a a a c c c) (nil \
+         nil nil 3 4 3) (p mini a p t p a q) (t t t 1 2 1 (a mini) (a mini) mini a mini (a mini) \
+         (a mini)))",
+        "the walks of a frame's windows",
+    );
+}
