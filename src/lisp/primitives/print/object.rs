@@ -1669,7 +1669,7 @@ impl Printer {
             } else {
                 Ok(())
             };
-            let restored = interp.restore_special_dynamic(restore, env);
+            let restored = interp.restore_special_binding_carrying(restore, &result, env);
             let result = result?;
             returned?;
             restored?;

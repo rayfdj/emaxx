@@ -304,7 +304,7 @@ impl Interpreter {
     /// GNU resolves and autoloads a function cell before establishing this
     /// special binding. Restricting the scope likewise keeps ordinary
     /// non-macro probes free of buffer-local writes and watcher events.
-    pub(super) fn with_macro_lexical_binding<T: Copy>(
+    pub(super) fn with_macro_lexical_binding<T>(
         &mut self,
         caller: MacroCaller,
         env: &mut Env,

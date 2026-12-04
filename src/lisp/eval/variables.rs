@@ -2549,10 +2549,11 @@ impl Interpreter {
     /// the signalling frames', where the collector finds it.  A
     /// `LispError' keeps its data in its box, which no collection reads, so
     /// the error is a root while an entry whose undo can run Lisp is undone
-    /// (`unbind_to_with_error').  A value needs none: a Copy word of the
-    /// caller's frame, read by the collector's scan of the stack.
+    /// (`unbind_to_with_error').  A value is left to the caller, as it was:
+    /// a Value word of its frame is read by the collector's scan of the
+    /// stack.
     #[inline(always)]
-    pub(crate) fn unbind_to_carrying<T: Copy>(
+    pub(crate) fn unbind_to_carrying<T>(
         &mut self,
         count: usize,
         result: &Result<T, LispError>,
@@ -2936,7 +2937,7 @@ impl Interpreter {
 
     /// `restore_special_binding' for a caller that returns RESULT once the
     /// bindings are undone (`unbind_to_carrying').
-    pub(crate) fn restore_special_binding_carrying<T: Copy>(
+    pub(crate) fn restore_special_binding_carrying<T>(
         &mut self,
         count: SpecpdlRef,
         result: &Result<T, LispError>,

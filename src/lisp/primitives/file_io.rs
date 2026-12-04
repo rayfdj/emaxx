@@ -2080,11 +2080,14 @@ pub(crate) fn with_print_overrides<T>(
         return body(interp, env);
     };
     let bindings = print_override_bindings(overrides)?;
-    let mut restores = Vec::with_capacity(bindings.len());
+    // The depth before the first binding, print.c's `count'.
+    let mut outermost = None;
     let mut bound = Ok(());
     for (variable, value) in bindings {
         match interp.bind_special_dynamic(variable, value, env) {
-            Ok(restore) => restores.push(restore),
+            Ok(restore) => {
+                outermost.get_or_insert(restore);
+            }
             Err(error) => {
                 bound = Err(error);
                 break;
@@ -2092,13 +2095,12 @@ pub(crate) fn with_print_overrides<T>(
         }
     }
     let result = bound.and_then(|()| body(interp, env));
-    let mut restored = Ok(());
-    for restore in restores.into_iter().rev() {
-        let outcome = interp.restore_special_dynamic(restore, env);
-        if restored.is_ok() {
-            restored = outcome;
-        }
-    }
+    // unbind_to (count, val): the bindings undone innermost first, the
+    // first signal of an undo the one reported (`unbind_to_carrying').
+    let restored = match outermost {
+        Some(count) => interp.restore_special_binding_carrying(count, &result, env),
+        None => Ok(()),
+    };
     restored.and(result)
 }
 

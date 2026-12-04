@@ -525,19 +525,19 @@ pub(crate) fn eval_buffer_impl(
         previous_input,
         previous_lexical_binding,
     ] {
-        if let Err(error) = interp.restore_special_binding(restore, env)
+        if let Err(error) = interp.restore_special_binding_carrying(restore, &result, env)
             && result.is_ok()
         {
             result = Err(error);
         }
     }
-    if let Err(error) = interp.unbind_to(excursion, env)
+    if let Err(error) = interp.unbind_to_carrying(excursion, &result, env)
         && result.is_ok()
     {
         result = Err(error);
     }
     for restore in [previous_output, previous_eval_buffer_list] {
-        if let Err(error) = interp.restore_special_binding(restore, env)
+        if let Err(error) = interp.restore_special_binding_carrying(restore, &result, env)
             && result.is_ok()
         {
             result = Err(error);
@@ -652,7 +652,7 @@ pub(crate) fn eval_region_impl(
     });
 
     for restore in restores.into_iter().rev() {
-        if let Err(error) = interp.restore_special_binding(restore, env)
+        if let Err(error) = interp.restore_special_binding_carrying(restore, &result, env)
             && result.is_ok()
         {
             result = Err(error);

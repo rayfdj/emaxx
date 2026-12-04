@@ -419,7 +419,7 @@ fn signal_before_change(
         *position = interp.marker_position(marker).unwrap_or(*position);
         detach_marker(interp, marker);
     }
-    let restore_result = interp.restore_special_dynamic(restore, env);
+    let restore_result = interp.restore_special_binding_carrying(restore, &result, env);
     let calls = result?;
     restore_result?;
     Ok(calls)
@@ -473,7 +473,7 @@ pub(crate) fn signal_after_change(
             }
             Ok(())
         })();
-        let restore_result = interp.restore_special_dynamic(restore, env);
+        let restore_result = interp.restore_special_binding_carrying(restore, &result, env);
         result?;
         restore_result
     })
