@@ -34,7 +34,7 @@ A round's review answers whether the round cheats or breaks something; it does
 not survey the neighbourhood of the change. Current user instructions take
 precedence over this plan as over everything here.
 
-### M2: structure and performance — 7 of 30 done
+### M2: structure and performance — 9 of 30 done
 
 **Baseline of 23 November 2026**, on `394d57de` (round 366's source) under
 Rust 1.100.0, with GNU 30.2 on this host as the oracle.
@@ -262,6 +262,22 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   Round 409: a collection, a cleanup and the loader running Lisp
   under a native call hold no such reference either, and a
   collection's exit puts the record back before it jumps.
+- **Done: A3.3** (the audit of 4 December 2026).  The mirrors plan
+  closes it after its stages R14 and R15, which landed in round 392.
+  The audit: no cons carries a serial (the word is gone from the
+  allocator; a block holds 2,016 conses), and the one piece of allocator
+  metadata GNU does not have, a cons's allocated bit, is a deviation the
+  plan names with its reason (a free cell's first word is the free
+  list's link, where GNU's is a marker) and its cost (14 conses a
+  block); `garbage-collect' reports the sweeps' own free counts; and the
+  physical record the performance harness writes states, by kind, the
+  census at GNU's size beside the cell's own (a session at startup:
+  conses 16 bytes against 16, floats 8 against 8, symbols 64 against 48,
+  strings 48 against 32), each block's size, cells and metadata (512
+  bytes of two bitmaps in a cons block of 32,768, 1,016 in a float
+  block), the image's bytes and the hash tables' arrays.  The symbol's
+  and the string's larger cells are A3.6's (the symbols plan's host
+  text; the string's two words).
 - **Done ahead of its milestone: D119** (M3's first item; round 371).
   A dump made with a variable holding one of the session's windows
   starts again, and the loaded window answers as GNU's nilled one.
@@ -295,6 +311,9 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   every probe lower.
   Round 408: a byte-code frame is entered with its arguments by one
   compare, as setup_frame's is; a `mapc' callback 293.7 against 288.9.
+  Round 411: CONSP as lisp.h's TAGGEDP and a call with no name as
+  Ffuncall with nothing on its way in; a `mapc' callback 284.6
+  against 288.9.  **D17 done.**
 
 ## Where things stand — 15 October 2026
 
@@ -22560,6 +22579,86 @@ setup_process_coding_systems's check now refuses). A 13-form
   blocks' writer, and the image's own test, where relocation code 11 is
   now the float's and 12 the first unused) and one line it reads as new
   state, a local array of three hash-table tests in the loader's thaw.
+- **Round 411: CONSP is read as lisp.h's TAGGEDP and a call from C with
+  no name is Ffuncall with nothing on its way in; a byte-compiled `mapc'
+  callback costs less than GNU's (M2, D17 closed).**  **GNU**: CONSP is
+  TAGGEDP, a subtraction of the tag and a test of the low bits, and
+  XCONS the same subtraction; Ffuncall tests maybe_gc's counter, pushes
+  its record and enters funcall_lambda, whoever calls it.  **Before**:
+  `is_cons' masked and compared (one instruction more an element in
+  every list walk), and written in TAGGEDP's form it cost more, the
+  optimizer adding a test of the untagged cell against null; a call from
+  Rust with no name went through the named call's entry, whose arguments
+  were live across calls on the way in and were moved out of their
+  registers and back.  **Now**: `is_cons', `cons_ref' and `is_list'
+  share TAGGEDP's form, with the fact the optimizer lost stated before
+  the test, as an invariant of a value: no value's word is the cons tag
+  alone, a cons-tagged word being made only from a live cell's address
+  (the constructor takes a non-null cell, the conservative scan checks
+  the address before it forms a value, a freed cell holds the free
+  list's link, the native runtime checks a cons word before it decodes
+  it); `funcall_value' is Ffuncall from Rust with no call name, which
+  settles every test on its way in by reading memory (the collection's
+  counter first, the active native call's or, with none active, the
+  interpreter's own, which is what maybe_gc reads there; the closure's
+  verified entry; room for the record with no profiler sample pending)
+  and sends every other case, from its first instructions, to the
+  general way.  The round's first form took the short way only under an
+  active native call, and the review measured a callback in a Lisp
+  thread's body, where none is active, dearer than before the round
+  (333.8 to 406.7); the last commit settles the collection's test first
+  for both cases, and that callback is 301.7.  Three forms of the map
+  loop's entry were built and dropped the round before (no gain), and
+  four placements of the collection's test here (each dearer on one
+  probe).  **Counts** (before = round 408's build, instructions): a
+  byte-compiled `mapc' callback 293.7 to 284.6 (GNU 288.9), in a
+  thread's body 333.8 to 301.7 (288.9), of `mapatoms' 294.4 to 288.4
+  (298.9), of `maphash' 295.9 to 289.8 (291.1), a closure called by
+  `mapatoms' 412.3 to 406.3 (458.6), a dynamic-binding `mapc' callback
+  887.7 to 874.6 (871.9), a `&rest' one 1,005.2 to 996.0 (889.7), `mapc'
+  of a subr 191.7 to 182.6 (178.9), the dynamic recursion 617.1 to 612.2
+  (636.2), the lexical one 339.1 to 337.1 (314.9), byte code to native
+  316.7 to 314.7 (337.0); byte code to a subr 332.7 to 334.7 and
+  `process-name' 382.7 to 385.7 run the same instructions as before and
+  two and three more alignment no-ops, the loop's code having moved.
+  **D17 is closed**: the item is the call from Rust into byte code,
+  measured since round 370 by this callback (413.7 then, 351.7 at the
+  plan), and it is under GNU's on `mapc', `mapatoms' and `maphash'.
+  What the call-path plan lists beyond it (native code's `funcall' 413.1
+  against 316.0 and `apply', the `&rest' callback, the lexical
+  recursion, a thread's body 12.8 over) is A5.3's.  **Lisp sees nothing
+  change.**  **The independent review** (the one question: does the
+  round cheat or break something) ran 31 programs from interpreted,
+  byte-compiled and native callers, with timers, threads and the C
+  stack's limit: redefinition of the callee in the middle of a `mapcar'
+  (to byte code, interpreted and native code, a subr, an alias, nil,
+  another arity, a macro), `aset' and `fillarray' of a cached callee's
+  code, the debugger at entry and exit, the profiler for time and
+  memory, collections due at entry with `post-gc-hook' counting,
+  recursion to `max-lisp-eval-depth', signals, throws and quits, every
+  `run-hook' variant: the same answers before and after, and GNU's but
+  where the build before differed already.  It sought a value whose word
+  is the cons tag alone and found none this build can make; an image
+  patched by hand can hold one, which both builds load and crash on
+  (below).  It found the cost in a thread's body, and after the fix
+  found the short way taken there as often as on the main thread,
+  collections neither missed nor doubled against the build before, and
+  the figures above.
+  Validation of the round's eight commits, recreated on round 410 (gate
+  profile, one test thread a process): their changes are the reviewed
+  branch's but for the list of names the native-code module re-exports,
+  merged by hand with round 409's (both rounds' names kept).  The
+  grouped gate 3,730 passed, 0 failed, 2 ignored; cli 30, cli_parity
+  197, ert_runner 3, native_comp_identity 1, native_thread_continuations
+  6, package_lifecycle 5, runtime_ownership 7 and
+  runtime_forgotten_handle 1; the doctests, three passing and three that
+  must fail to compile; the harness's own tests 59; clippy `-D warnings'
+  and rustfmt clean.  The implementer's run of the library at one test
+  thread and at four, at the round's last commit: every group passed.
+  The round audit reports no hard finding, 516 changed lines with 3
+  tests and 15 assertions added; its one note is the record's debug
+  assertion, moved with its body into the function both ways in now
+  reach.
 - **Round 367 is unfinished: its draft is packaged in `wip/r367/`, and
   `src/` is round 366's.**  The subject is the finding below that `nil'
   and `t' are symbols to eval_sub.  `wip/r367/impl.patch` is the change
@@ -26407,6 +26506,19 @@ ert-tests as a whole 26,307 ms against 27,211.
   The first acceptance was in round 396's run: GNU's side timed out.
 
 **Findings recorded, not fixed:**
+- **Found after the scope lock (round 411 and its reviews), within the
+  plan's later stages or outside the round.**  One line each: the image
+  loader does not check the words of mapped conses that carry no
+  relocation, so an image patched by hand can hold the cons tag alone,
+  which `car-safe' then crashes on, before the round as after; the
+  compiler's own inlining leaves this crate's small predicates as calls
+  until late, where a fact a type carries can be lost as CONSP's was, so
+  other predicates may pay as it did; a recursion a million deep through
+  `mapcar' signals at 65,534 in Emaxx where GNU 30.2 crashes;
+  `post-gc-hook' sees other byte-code offsets than GNU's under a tiny
+  threshold, before the round as after; GNU's run_hook_with_args writes
+  the hook's function over its first argument, so `backtrace-frame' in a
+  hook function reads the function where Emaxx reads the hook's name.
 - **Found after the scope lock (round 410 and its reviews), within the
   plan's later stages or outside the round.**  One line each: a batch
   dump stores a native unit loaded from `~/.emacs.d/eln-cache' by a path
