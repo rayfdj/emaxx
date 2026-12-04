@@ -40775,3 +40775,150 @@ fn a_configuration_of_a_split_frame_conses_what_window_c_s_does() {
         "a split frame's configuration",
     );
 }
+
+#[test]
+fn a_frame_s_root_window_and_minibuffer_window_are_siblings() {
+    // frame.c's make_frame: `wset_next (rw, mini_window); wset_prev (mw,
+    // root_window)'.  The two fields hold the link from then on: window.c's
+    // replace_window gives a window that takes the root's place the root's
+    // `next' and makes it the minibuffer window's `prev' (make_parent_window
+    // for a split of the root, Fdelete_window_internal for the last child
+    // of a root, delete_other_windows_internal), and the window that was
+    // the root is a child with tree siblings alone.
+    let mut interp = crate::test_support::initialized_gnu_window_lisp_interpreter();
+    let mut env = crate::lisp::types::Env::new();
+    let mut run = |interp: &mut Interpreter, program: &str| {
+        let form = Reader::new(program)
+            .read()
+            .expect("the step should parse")
+            .expect("the step should hold a form");
+        interp
+            .eval(&form, &mut env)
+            .unwrap_or_else(|error| panic!("{program}: {error:?}"))
+    };
+    let handle = |value: Value| WindowRef::from_value(&value).expect("a window");
+    // The selected frame's root window after STEP, its links and the
+    // minibuffer window's checked as the fields hold them.
+    let linked_root = |interp: &Interpreter, step: &str| {
+        let (root, mini) = {
+            let frame = interp.selected_frame_id.borrow();
+            (
+                frame.root_window.expect("a root window"),
+                frame.minibuffer_window.expect("a minibuffer window"),
+            )
+        };
+        assert_eq!(
+            (root.next_sibling(), root.prev_sibling()),
+            (Some(mini), None),
+            "the root's links after {step}"
+        );
+        assert_eq!(
+            (mini.prev_sibling(), mini.next_sibling()),
+            (Some(root), None),
+            "the minibuffer window's links after {step}"
+        );
+        assert_eq!(
+            (root.parent_window(), mini.parent_window()),
+            (None, None),
+            "{step}"
+        );
+        root
+    };
+    let a = handle(interp.selected_window_value());
+    assert_eq!(linked_root(&interp, "make_frame"), a);
+    let b = handle(run(&mut interp, "(setq zz-b (split-window))"));
+    let parent = linked_root(&interp, "a split of the root");
+    assert_eq!(a.parent_window(), Some(parent));
+    assert_eq!(
+        (
+            a.prev_sibling(),
+            a.next_sibling(),
+            b.prev_sibling(),
+            b.next_sibling()
+        ),
+        (None, Some(b), Some(a), None)
+    );
+    run(&mut interp, "(delete-other-windows zz-b)");
+    assert_eq!(linked_root(&interp, "delete-other-windows"), b);
+    let c = handle(run(&mut interp, "(setq zz-c (split-window zz-b nil t))"));
+    let parent = linked_root(&interp, "a second split of the root");
+    assert_eq!(
+        (b.parent_window(), b.next_sibling()),
+        (Some(parent), Some(c))
+    );
+    run(&mut interp, "(delete-window zz-c)");
+    assert_eq!(linked_root(&interp, "delete-window back to one"), b);
+    let d = handle(run(
+        &mut interp,
+        "(setq zz-d (split-window zz-b nil 'above))",
+    ));
+    let parent = linked_root(&interp, "a split above the root");
+    assert_eq!(
+        (d.parent_window(), d.next_sibling(), b.next_sibling()),
+        (Some(parent), Some(b), None)
+    );
+    run(&mut interp, "(delete-window zz-b)");
+    assert_eq!(linked_root(&interp, "delete-window of the last child"), d);
+}
+
+#[test]
+fn the_root_s_and_the_minibuffer_window_s_siblings_follow_splits_and_deletions() {
+    // window.c's Fwindow_next_sibling and Fwindow_prev_sibling read
+    // w->next and w->prev: of a frame's root the minibuffer window and
+    // nil, of the minibuffer window nil and the root, whichever window
+    // the root is after a split (the new parent), delete-other-windows
+    // (the window kept) and delete-window back to one (the one left).
+    assert_oracle_contract_matches_interpreter(
+        r#"(progn
+             (require 'window)
+             (let* ((tag (lambda (w) (cond ((null w) nil)
+                                           ((eq w (minibuffer-window)) 'mini)
+                                           ((window-parameter w 'tag))
+                                           (t 'untagged))))
+                    (links (lambda ()
+                             (let ((r (frame-root-window)) (m (minibuffer-window)))
+                               (list (funcall tag r)
+                                     (funcall tag (window-next-sibling r))
+                                     (funcall tag (window-prev-sibling r))
+                                     (funcall tag (window-prev-sibling m))
+                                     (funcall tag (window-next-sibling m))
+                                     (window-parent r) (window-parent m)))))
+                    (a (selected-window))
+                    out)
+               (set-window-parameter a 'tag 'a)
+               (push (funcall links) out)
+               (let ((b (split-window)))
+                 (set-window-parameter b 'tag 'b)
+                 (set-window-parameter (window-parent a) 'tag 'p)
+                 (push (funcall links) out)
+                 (push (list (funcall tag (window-next-sibling a))
+                             (funcall tag (window-next-sibling b))
+                             (funcall tag (window-prev-sibling a))
+                             (funcall tag (window-prev-sibling b)))
+                       out)
+                 (delete-other-windows b)
+                 (push (funcall links) out)
+                 (let ((c (split-window b nil t)))
+                   (set-window-parameter c 'tag 'c)
+                   (set-window-parameter (window-parent b) 'tag 'q)
+                   (push (funcall links) out)
+                   (delete-window c)
+                   (push (funcall links) out)
+                   (let ((d (split-window b nil 'above)))
+                     (set-window-parameter d 'tag 'd)
+                     (set-window-parameter (window-parent d) 'tag 'r)
+                     (push (funcall links) out)
+                     (delete-window b)
+                     (push (funcall links) out)
+                     (push (list (window-live-p a) (window-live-p b) (window-live-p c)
+                                 (window-live-p d) (window-live-p (minibuffer-window))
+                                 (condition-case e (window-next-sibling a) (error (car e))))
+                           out))))
+               (nreverse out)))"#,
+        "((a mini nil a nil nil nil) (p mini nil p nil nil nil) (b nil nil a) \
+         (b mini nil b nil nil nil) (q mini nil q nil nil nil) (b mini nil b nil nil nil) \
+         (r mini nil r nil nil nil) (d mini nil d nil nil nil) \
+         (nil nil nil t t wrong-type-argument))",
+        "the root's siblings",
+    );
+}
