@@ -126,29 +126,63 @@ pub enum VectorTag {
 }
 
 impl VectorTag {
+    /// lisp.h's PSEUDOVECTOR_FLAG | PVEC_TYPE_MASK: the bits of a size
+    /// word PSEUDOVECTOR_TYPEP reads together.
+    const TYPE_MASK: usize = PSEUDOVECTOR_FLAG | (0x3f << PSEUDOVECTOR_AREA_BITS);
+
+    /// Those bits of a pseudovector of this type.
+    const fn type_bits(self) -> usize {
+        PSEUDOVECTOR_FLAG | ((self as usize) << PSEUDOVECTOR_AREA_BITS)
+    }
+
+    /// The type a size word says, as PSEUDOVECTOR_TYPEP tests it: the
+    /// flag and the type's bits compared as one masked word, so that a
+    /// test of one type is one compare whatever the other types are.
+    /// Normal for an ordinary vector's word, whose flag is clear, and for
+    /// a type that is none of these.
     #[inline(always)]
-    fn from_word(word: usize) -> Self {
-        match word {
-            1 => Self::Free,
-            2 => Self::Bignum,
-            3 => Self::Marker,
-            4 => Self::Overlay,
-            5 => Self::Finalizer,
-            6 => Self::SymbolWithPos,
-            10 => Self::Frame,
-            11 => Self::Window,
-            12 => Self::BoolVector,
-            13 => Self::Buffer,
-            14 => Self::HashTable,
-            15 => Self::Obarray,
-            16 => Self::Terminal,
-            17 => Self::WindowConfiguration,
-            18 => Self::Subr,
-            26 => Self::NativeCompUnit,
-            31 => Self::Closure,
-            32 => Self::CharTable,
-            33 => Self::SubCharTable,
-            34 => Self::Record,
+    fn of_size(size: usize) -> Self {
+        const FREE: usize = VectorTag::Free.type_bits();
+        const BIGNUM: usize = VectorTag::Bignum.type_bits();
+        const MARKER: usize = VectorTag::Marker.type_bits();
+        const OVERLAY: usize = VectorTag::Overlay.type_bits();
+        const FINALIZER: usize = VectorTag::Finalizer.type_bits();
+        const SYMBOL_WITH_POS: usize = VectorTag::SymbolWithPos.type_bits();
+        const FRAME: usize = VectorTag::Frame.type_bits();
+        const WINDOW: usize = VectorTag::Window.type_bits();
+        const BOOL_VECTOR: usize = VectorTag::BoolVector.type_bits();
+        const BUFFER: usize = VectorTag::Buffer.type_bits();
+        const HASH_TABLE: usize = VectorTag::HashTable.type_bits();
+        const OBARRAY: usize = VectorTag::Obarray.type_bits();
+        const TERMINAL: usize = VectorTag::Terminal.type_bits();
+        const WINDOW_CONFIGURATION: usize = VectorTag::WindowConfiguration.type_bits();
+        const SUBR: usize = VectorTag::Subr.type_bits();
+        const NATIVE_COMP_UNIT: usize = VectorTag::NativeCompUnit.type_bits();
+        const CLOSURE: usize = VectorTag::Closure.type_bits();
+        const CHAR_TABLE: usize = VectorTag::CharTable.type_bits();
+        const SUB_CHAR_TABLE: usize = VectorTag::SubCharTable.type_bits();
+        const RECORD: usize = VectorTag::Record.type_bits();
+        match size & Self::TYPE_MASK {
+            FREE => Self::Free,
+            BIGNUM => Self::Bignum,
+            MARKER => Self::Marker,
+            OVERLAY => Self::Overlay,
+            FINALIZER => Self::Finalizer,
+            SYMBOL_WITH_POS => Self::SymbolWithPos,
+            FRAME => Self::Frame,
+            WINDOW => Self::Window,
+            BOOL_VECTOR => Self::BoolVector,
+            BUFFER => Self::Buffer,
+            HASH_TABLE => Self::HashTable,
+            OBARRAY => Self::Obarray,
+            TERMINAL => Self::Terminal,
+            WINDOW_CONFIGURATION => Self::WindowConfiguration,
+            SUBR => Self::Subr,
+            NATIVE_COMP_UNIT => Self::NativeCompUnit,
+            CLOSURE => Self::Closure,
+            CHAR_TABLE => Self::CharTable,
+            SUB_CHAR_TABLE => Self::SubCharTable,
+            RECORD => Self::Record,
             _ => Self::Normal,
         }
     }
@@ -320,12 +354,7 @@ impl VectorHeader {
 
     #[inline(always)]
     fn tag(&self) -> VectorTag {
-        let size = self.size.get();
-        if size & PSEUDOVECTOR_FLAG == 0 {
-            VectorTag::Normal
-        } else {
-            VectorTag::from_word((size >> PSEUDOVECTOR_AREA_BITS) & 0x3f)
-        }
+        VectorTag::of_size(self.size.get())
     }
 
     fn is_pseudovector(&self) -> bool {

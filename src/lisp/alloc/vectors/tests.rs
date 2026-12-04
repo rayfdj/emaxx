@@ -2,6 +2,61 @@ use super::*;
 use crate::lisp::types::{Env, Kind};
 
 #[test]
+fn a_size_word_says_its_type_as_pseudovector_typep_reads_it() {
+    // lisp.h's PSEUDOVECTOR_TYPEP: the flag and the type's bits as one
+    // masked word.  An ordinary vector's word is no type's, whatever its
+    // length has in those bits.
+    for length in [
+        0,
+        1,
+        0x3f << PSEUDOVECTOR_AREA_BITS,
+        (VectorTag::WindowConfiguration as usize) << PSEUDOVECTOR_AREA_BITS | 5,
+        VECTOR_ELTS_MAX,
+    ] {
+        assert_eq!(VectorTag::of_size(length), VectorTag::Normal, "{length:#x}");
+        assert_eq!(
+            VectorTag::of_size(length | ARRAY_MARK_FLAG),
+            VectorTag::Normal,
+            "{length:#x}, marked"
+        );
+    }
+    // Each type here, with size bits below the type's and the mark above.
+    for tag in [
+        VectorTag::Free,
+        VectorTag::Bignum,
+        VectorTag::Marker,
+        VectorTag::Overlay,
+        VectorTag::Finalizer,
+        VectorTag::SymbolWithPos,
+        VectorTag::Frame,
+        VectorTag::Window,
+        VectorTag::BoolVector,
+        VectorTag::Buffer,
+        VectorTag::HashTable,
+        VectorTag::Obarray,
+        VectorTag::Terminal,
+        VectorTag::WindowConfiguration,
+        VectorTag::Subr,
+        VectorTag::NativeCompUnit,
+        VectorTag::Closure,
+        VectorTag::CharTable,
+        VectorTag::SubCharTable,
+        VectorTag::Record,
+    ] {
+        let word = PSEUDOVECTOR_FLAG | (tag as usize) << PSEUDOVECTOR_AREA_BITS | 0x00ab_c123;
+        assert_eq!(VectorTag::of_size(word), tag);
+        assert_eq!(VectorTag::of_size(word | ARRAY_MARK_FLAG), tag);
+    }
+    // A pseudovector type that is none of these (PVEC_PROCESS, PVEC_OTHER,
+    // PVEC_FONT and the rest) reads as before: Normal.
+    for other in [0, 7, 8, 9, 19, 25, 27, 30, 35, 63] {
+        let word = PSEUDOVECTOR_FLAG | other << PSEUDOVECTOR_AREA_BITS | 3;
+        assert_eq!(VectorTag::of_size(word), VectorTag::Normal, "type {other}");
+    }
+    assert_eq!(VectorTag::WindowConfiguration as usize, 17);
+}
+
+#[test]
 fn vector_allocations_have_word_sized_footprints() {
     // Check real allocated headers, including both sides of the small/large
     // boundary. These are physical footprints, not Lisp's census counters.
