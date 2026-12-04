@@ -5085,6 +5085,45 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn consp_and_xcons_read_the_cons_tag_alone() {
+        // lisp.h's CONSP is TAGGEDP (x, Lisp_Cons), true of a cons alone
+        // whatever the other tags, XCONS the word less the tag, and LISTP
+        // NILP or CONSP: one value of each tag (symbols, both fixnum
+        // tags, a cons, a string, a vectorlike and a float), each read by
+        // `is_cons', `cons_ref' and `is_list' as `kind' classifies it.
+        let values = [
+            Value::Nil,
+            Value::T,
+            Value::symbol("emaxx-test-consp"),
+            Value::Integer(0),
+            Value::Integer(1),
+            Value::Integer(-1),
+            Value::Integer(-2),
+            Value::cons(Value::Integer(1), Value::Nil),
+            Value::cons(Value::Nil, Value::Nil),
+            Value::string("consp"),
+            Value::vector([Value::Integer(3)]),
+            Value::float(1.5),
+        ];
+        for value in values {
+            let tag = value.word() & 7;
+            match (value.cons_ref(), value.kind()) {
+                (Some(cell), Kind::Cons(expected)) => {
+                    assert!(SharedCons::ptr_eq(&cell, &expected), "{value:?}");
+                    assert_eq!(cell.as_ptr() as usize, value.word() - 3, "{value:?}");
+                    assert!(value.is_cons(), "{value:?}");
+                    assert!(value.is_list(), "{value:?}");
+                }
+                (None, kind) if !matches!(kind, Kind::Cons(_)) => {
+                    assert!(!value.is_cons(), "{value:?} (tag {tag})");
+                    assert_eq!(value.is_list(), value.is_nil(), "{value:?} (tag {tag})");
+                }
+                (cell, _) => panic!("{value:?} (tag {tag}): {:?}", cell.is_some()),
+            }
+        }
+    }
+
+    #[test]
     fn retained_cons_fields_use_one_word_and_preserve_slot_identity() {
         assert_eq!(
             std::mem::size_of::<super::ConsSlot>(),
