@@ -216,6 +216,9 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   Round 410: stage R17b; native subrs, hash tables and floats are
   mapped where the image holds them, and the loader's cost falls from
   62.3M to 53.5M instructions (GNU's pdumper_load 53.4M).
+  Round 413: stages R3 and R8's first part; the case and syntax
+  tables are read in place with no cache or store count, and a
+  private obarray is lread.c's struct Lisp_Obarray.
 - **In progress: A2.5, A4.7, C5.1, C5.3 and D43** (runtime ownership
   and thread access; the plan: docs/plans/runtime-ownership.md, stages
   0 to 9).  Round 388: stages 0 to 2; the runtime lock names its
@@ -22744,6 +22747,83 @@ setup_process_coding_systems's check now refuses). A 13-form
   the error it returns, and an entry undone while a later error is the
   one kept), and the anti-cheat gate's own file, which gains the check
   that holds `jump_nonlocal' to its one caller.
+- **Round 413: a search and a scan read the case and syntax tables in
+  place, and a private obarray is lread.c's struct Lisp_Obarray (M2,
+  A3.4 and A3.6, the mirrors plan's stages R3 and R8's first part; none
+  closed).**  **GNU**: search.c's RE_TRANSLATE and syntax.h's SYNTAX
+  read the table at each character, an ASCII one through the table's
+  `ascii' slot (lisp.h's CHAR_TABLE_REF_ASCII); an obarray is a
+  pseudovector of 24 bytes (its buckets' pointer, their size's bits, a
+  count), its buckets allocated by hash_table_alloc_bytes, which tallies
+  them as consing, and freed by hash_table_free_bytes, which gives them
+  back.  **Before**: a compiled pattern kept which ASCII characters it
+  admits under the translation and a stamp to know when a table changed,
+  the scanner kept the ASCII syntax entries, and every store into any
+  char-table raised a process-wide count that both compared (a shadow of
+  the tables with a notification on every store); a private obarray was
+  a generic record found by its id in the registry.  **Now**: the
+  caches, the stamp and the count are gone and the table is read at each
+  character, an ASCII one through the `ascii' slot; a private obarray is
+  a PVEC_OBARRAY whose buckets are its own, marked bucket by bucket,
+  freed when it is, written to an image and rebuilt at load; the initial
+  obarray stays the record it was until nil and t are at lispsym (the
+  plan's stage R13), and window configurations (the stage's second part)
+  are not started.  **Counts** (before = round 410's code,
+  instructions): a char-table `aset' 528.6 to 514.6 (GNU 308.0),
+  `looking-at' 1,129.6 to 1,125.6 (1,147.0), `re-search-forward' 1,972.7
+  to 1,922.6 (2,445.0), `string-match' 1,257.6 to 1,243.6 (1,148.0); a
+  character of a case-folded regexp search 32.4 to 39.4 (45.2) and of
+  `forward-word' 177.3 to 183.5 (184.8): these two cost more than with
+  the caches and less than GNU's, the caches being a mechanism GNU does
+  not have whose price every char-table store paid, removed under the
+  owner's rule and not tuned.  `obarray-make' 5,526.3 to 2,384.0
+  (3,427.5, its collections among them), an intern in a private obarray
+  3,652.5 to 3,325.6 (2,428.9), `intern-soft' there 1,189.6 to 1,108.6
+  (526.0), a symbol of `mapatoms' over one 430.0 to 374.8 (322.0), an
+  intern and unintern in the initial obarray 4,414.6 to 4,413.0
+  (2,560.9).  **Lisp sees**, each GNU's answer: `obarray-make' conses 2
+  vector cells (6 before); collections are paced by an obarray's buckets
+  as by a hash table's arrays (fifty obarrays of 100,000 symbols
+  collect, and with a fixed threshold as often as GNU's), and an obarray
+  made and cleared gives its bytes back; an error that prints an obarray
+  prints `#<obarray n=1>'.  **The independent review** (the one
+  question: does the round cheat or break something) compared GNU 30.2
+  and the builds before and after: tables changed while a scan or search
+  runs (by `modify-syntax-entry', `set-syntax-table', text properties
+  and `aset', from a `syntax-propertize-function'), 900 sets of folded
+  and unfolded searches and scans over text with the Turkish, German and
+  Greek special cases and raw bytes, 58 states of a char-table read at
+  all 128 ASCII characters (ranges, a replaced subtable, parents, a
+  copy, `optimize-char-table', the image's standard tables), 85 obarray
+  programs (sizes, interning and uninterning during `mapatoms', weak
+  tables, the census, a dump and load), GNU's own test files of these
+  subjects, the collector's verifier and valgrind: the same answers but
+  the ones named.  It found three things of the round's, fixed in it
+  with tests that failed before: the initial obarray's path 33
+  instructions dearer (the tests of the new kind made before it), the
+  collector's verifier no longer reading a private obarray's mark, and
+  the buckets not tallied as consing; and, of that fix, a cleared
+  obarray not giving its buckets back (25 collections where GNU makes
+  none).
+  Validation of the round's sixteen commits, recreated on round 412 with
+  the reviewed branches' changes unchanged apart from two hand merges:
+  the dump's test file, where round 410's three tests and this round's
+  one were added at the same place and all are kept, and the native
+  compiler's list of re-exports, which gains `note_lisp_deallocation'
+  beside round 412's names.  One test commit is folded into the commit
+  before it so that each compiles (gate profile, one test thread a
+  process).  The grouped gate 3,740 passed, 0 failed, 2 ignored (the
+  round's ten tests are there); cli 30, cli_parity 197, ert_runner 3,
+  native_comp_identity 1, native_thread_continuations 10,
+  package_lifecycle 5, runtime_ownership 7 and runtime_forgotten_handle
+  1; the doctests, three passing and three that must fail to compile;
+  the harness's own tests 59; clippy `-D warnings' and rustfmt clean.
+  The round audit reports no hard finding, 1,667 changed lines with 10
+  tests added and 17 assertions added for 2 changed; its notes are those
+  two: a debug assertion of eval.rs, restated for the obarray's own
+  record (an obarray-kind record other than the initial obarray), and
+  the vector cells a test counts for `obarray-make', which fall from the
+  host record's 6 to GNU's 2.
 - **Round 367 is unfinished: its draft is packaged in `wip/r367/`, and
   `src/` is round 366's.**  The subject is the finding below that `nil'
   and `t' are symbols to eval_sub.  `wip/r367/impl.patch` is the change
@@ -26622,6 +26702,19 @@ ert-tests as a whole 26,307 ms against 27,211.
   The first acceptance was in round 396's run: GNU's side timed out.
 
 **Findings recorded, not fixed:**
+- **Found after the scope lock (round 413 and its reviews), within the
+  plan's later stages or outside the round.**  One line each, before the
+  round as after: `obarray-clear' of the initial obarray does nothing
+  where GNU clears it; `(obarray-make (1- (expt 2 30)))' under a memory
+  limit stops Emaxx with Rust's allocation failure where GNU 30.2
+  crashes; `sleep-for' does not run a timer that is due where GNU's
+  does; with `gc-cons-percentage' at its default, large hash tables and
+  obarrays collect about twice as often as GNU's (the live bytes the
+  percentage is taken of); a char-table literal whose ASCII slot holds a
+  subtable of the wrong depth is read past its end by GNU and stopped
+  Emaxx before the round (it is read as written now); the collector's
+  stress mode acts only on native code's collection points in a release
+  build; a char-table `aset' is 514.6 instructions against GNU's 308.0.
 - **Found after the scope lock (round 412 and its review), within the
   plan's later stages or outside the round.**  One line each, all before
   the round as after: unbind_to reports the first of several watchers'
