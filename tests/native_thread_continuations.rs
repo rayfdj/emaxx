@@ -191,6 +191,48 @@ fn a_throw_out_of_a_collection_the_evaluator_began_reaches_native_code() {
     run_cases("native-collect-exit", &cases, true);
 }
 
+/// eval.c:unwind_to_catch out of alloc.c:garbage_collect's Lisp over the
+/// frames between the collection and the catch: post-gc-hook throws to a
+/// catch of the interpreted or the byte-compiled function that is consing
+/// under native code's funcall, and to a catch of that native code over
+/// interpreted unwind-protect cleanups and a watched binding, which read
+/// lexical variables and yield, or after the hook itself yielded, with the
+/// native code's interpreted caller reading its own lexical variable
+/// after.  The collector's verifier is on in each editor's environment.
+#[test]
+fn a_throw_out_of_a_collection_unwinds_the_frames_it_leaves() {
+    let cases = [
+        (
+            "evaluator-catch",
+            include_str!("fixtures/native-collect-exit-evaluator-catch.el"),
+            None,
+            "((thrown after) t 10)\n",
+        ),
+        (
+            "bytecode-catch",
+            include_str!("fixtures/native-collect-exit-bytecode-catch.el"),
+            None,
+            "(t (thrown after) t 10)\n",
+        ),
+        (
+            "cleanups",
+            include_str!("fixtures/native-collect-exit-cleanups.el"),
+            None,
+            concat!(
+                "((thrown 2000 (1 2 3)) ((watch let bound) (inner-cleanup inner) ",
+                "(watch unlet nil) (outer-cleanup (outer 5000))) 30 nil)\n"
+            ),
+        ),
+        (
+            "yield-lexical",
+            include_str!("fixtures/native-collect-exit-yield-lexical.el"),
+            None,
+            "((thrown 2000 (1 2 3)) 30)\n",
+        ),
+    ];
+    run_cases("native-collect-unwind", &cases, true);
+}
+
 /// eval.c:funcall_lambda's unbinding of a native function compiled with
 /// dynamic binding, after its body signalled: a watcher of the parameter
 /// conses enough to collect while the signal is on its way to the
