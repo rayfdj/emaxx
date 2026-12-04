@@ -539,6 +539,31 @@ fn positioned_symbols_are_rejected_as_in_gnu_dump_vectorlike() {
     }
 }
 
+#[test]
+fn a_window_configuration_is_rejected_as_in_gnu_dump_vectorlike() {
+    // pdumper.c's dump_vectorlike has no arm that dumps a
+    // PVEC_WINDOW_CONFIGURATION, lisp.h's pvec_type 17: it ends in
+    // error_unsupported_dump_object with the type's number.  GNU 30.2, a
+    // batch session that dumps with one in a variable: `(error
+    // "unsupported object type in dump: pseudovector type 17")'.
+    let mut interpreter = Interpreter::new();
+    let object = lisp_step(&mut interpreter, "(current-window-configuration)");
+    let mut context = DumpContext::new(true, interpreter.main_thread_record_id());
+    let result = write_image(
+        &mut context,
+        &interpreter,
+        RootSource::Explicit(vec![(RootSlot::LoadPath, Value::vector([object, object]))]),
+    );
+    match result {
+        Err(super::context::DumpError::Unsupported(error)) => {
+            assert_eq!(error.object.word(), object.word());
+            assert_eq!(error.message, "pseudovector type 17");
+        }
+        Err(super::context::DumpError::Lisp(error)) => panic!("unrelated dump error: {error}"),
+        Ok(_) => panic!("GNU rejects a reachable PVEC_WINDOW_CONFIGURATION"),
+    }
+}
+
 /// Structural equality with identity correspondence: every object of A
 /// maps to exactly one object of B, so sharing and cycles are preserved.
 fn graph_matches(
