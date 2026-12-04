@@ -3101,6 +3101,14 @@ impl Value {
         }
     }
 
+    /// The header of the vectorlike object this word names (VECTORLIKEP,
+    /// by the tag alone), whose size word the caller reads.
+    #[inline(always)]
+    pub(crate) fn vectorlike_header(self) -> Option<*mut crate::lisp::alloc::VectorHeader> {
+        (self.0 & TAG_MASK == TAG_VECTORLIKE)
+            .then(|| self.0.wrapping_sub(TAG_VECTORLIKE) as *mut crate::lisp::alloc::VectorHeader)
+    }
+
     /// NATIVE_COMP_FUNCTIONP: a subr allocated for native code, by the tag
     /// and the header alone.
     #[inline(always)]

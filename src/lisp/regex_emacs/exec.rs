@@ -1072,16 +1072,25 @@ fn code_admits<E: MatchEnv + ?Sized>(
     target_multibyte: bool,
     env: &mut E,
 ) -> bool {
+    code_admits_as(pattern, pattern.translate, target_multibyte, code, env)
+}
+
+/// `code_admits' with the pattern's RE_TRANSLATE_P given as TRANSLATE and
+/// the text's kind as TARGET_MULTIBYTE.
+#[inline(always)]
+fn code_admits_as<E: MatchEnv + ?Sized>(
+    pattern: &Pattern,
+    translate: bool,
+    target_multibyte: bool,
+    code: u32,
+    env: &mut E,
+) -> bool {
     let lead = if target_multibyte {
-        let c = if pattern.translate {
-            env.translate(code)
-        } else {
-            code
-        };
+        let c = if translate { env.translate(code) } else { code };
         leading_byte(c)
     } else {
         let mut c = code;
-        if !char_byte8_p(code) && pattern.translate {
+        if !char_byte8_p(code) && translate {
             let translated = env.translate(code);
             if translated != code
                 && let Some(byte) = char_to_unibyte(translated)
@@ -1092,6 +1101,46 @@ fn code_admits<E: MatchEnv + ?Sized>(
         leading_byte(c)
     };
     pattern.fastmap[usize::from(lead)]
+}
+
+/// re_search_2's forward scan with a translation or over a unibyte text:
+/// the first character in SPAN whose translation the fastmap admits, else
+/// SPAN's end.  Each caller gives TRANSLATE and TARGET_MULTIBYTE as
+/// constants, as re_search_2 writes a loop for each "to avoid testing
+/// `translate' inside the loop".
+#[inline(always)]
+fn scan_translated<E: MatchEnv + ?Sized>(
+    pattern: &Pattern,
+    translate: bool,
+    target_multibyte: bool,
+    rd: &mut Reader<'_>,
+    span: std::ops::Range<usize>,
+    has_side: bool,
+    env: &mut E,
+) -> usize {
+    let (mut d, limit) = (span.start, span.end);
+    while d < limit {
+        let rest = rd.rest(d);
+        let n = rest.len().min(limit - d);
+        let mut i = 0;
+        while i < n {
+            let byte = rest[i];
+            if byte < 0x80 {
+                if code_admits_as(pattern, translate, target_multibyte, u32::from(byte), env) {
+                    return d + i;
+                }
+                i += 1;
+            } else {
+                let (code, _) = code_at(rd, d + i, has_side, env);
+                if code_admits_as(pattern, translate, target_multibyte, code, env) {
+                    return d + i;
+                }
+                i += bytes_by_char_head(byte);
+            }
+        }
+        d += i;
+    }
+    d
 }
 
 /// re_search_2: the start of the first match of PATTERN starting between
@@ -1189,37 +1238,24 @@ pub(crate) fn re_search<E: MatchEnv + ?Sized>(
                     } else {
                         // Each character translated and tested, as
                         // re_search_2 tests it: RE_TRANSLATE through the
-                        // pattern's table, then the fastmap.
-                        'scan: while d < limit {
-                            let rest = rd.rest(d);
-                            let n = rest.len().min(limit - d);
-                            let mut i = 0;
-                            while i < n {
-                                let byte = rest[i];
-                                if byte < 0x80 {
-                                    if code_admits(pattern, u32::from(byte), target_multibyte, env)
-                                    {
-                                        d += i;
-                                        break 'scan;
-                                    }
-                                    i += 1;
-                                } else {
-                                    if fastmap_admits(
-                                        pattern,
-                                        &mut rd,
-                                        d + i,
-                                        target_multibyte,
-                                        has_side,
-                                        env,
-                                    ) {
-                                        d += i;
-                                        break 'scan;
-                                    }
-                                    i += bytes_by_char_head(byte);
-                                }
+                        // pattern's table, then the fastmap, in a loop
+                        // for the translation and the text's kind.
+                        let pattern = &*pattern;
+                        let span = d..limit;
+                        d = match (pattern.translate, target_multibyte) {
+                            (true, true) => {
+                                scan_translated(pattern, true, true, &mut rd, span, has_side, env)
                             }
-                            d += i;
-                        }
+                            (true, false) => {
+                                scan_translated(pattern, true, false, &mut rd, span, has_side, env)
+                            }
+                            (false, true) => {
+                                scan_translated(pattern, false, true, &mut rd, span, has_side, env)
+                            }
+                            (false, false) => {
+                                scan_translated(pattern, false, false, &mut rd, span, has_side, env)
+                            }
+                        };
                     }
                     let skipped = d as isize - startpos;
                     range -= skipped;
