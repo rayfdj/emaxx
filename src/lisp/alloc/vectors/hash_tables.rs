@@ -170,10 +170,7 @@ impl HashTableRef {
         flags: u8,
     ) -> Result<Self, HashTableFailure> {
         let arrays = if size > 0 {
-            Some(Arrays::try_new(
-                size,
-                crate::lisp::native_comp::note_lisp_allocation,
-            )?)
+            Some(Arrays::try_new(size, hash_table_alloc_bytes)?)
         } else {
             None
         };
@@ -209,13 +206,10 @@ impl HashTableRef {
             result.object().next_free.set(0);
         }
         // GNU charges the 72 header/payload bytes (the arrays were charged
-        // as each was asked for). Word-aligned allocation now uses that
-        // same physical footprint, with arrays owned separately.
+        // as each was asked for, hash_table_alloc_bytes). Word-aligned
+        // allocation now uses that same physical footprint, with arrays
+        // owned separately.
         crate::lisp::native_comp::note_lisp_allocation(bytes);
-        raise(
-            &LIVE_ARRAY_BYTES,
-            crate::lisp::eval::gnu_hash_table_storage_bytes(size),
-        );
         unsafe { census_on_allocate(raw.cast()) };
         Ok(result)
     }
@@ -524,10 +518,11 @@ impl HashTableRef {
         self.object().next_free.set(old_size as i32);
         self.rebuild_index();
         drop(old);
+        // maybe_resize_hash_table's hash_table_alloc_bytes of the new
+        // arrays and hash_table_free_bytes of the old: the bytes added.
         let added = crate::lisp::eval::gnu_hash_table_storage_bytes(new_size)
             - crate::lisp::eval::gnu_hash_table_storage_bytes(old_size);
-        raise(&LIVE_ARRAY_BYTES, added);
-        crate::lisp::native_comp::note_lisp_allocation(added);
+        hash_table_alloc_bytes(added);
     }
 
     /// The stored hashes survive mutation, copy and growth. Only thaw or a
@@ -669,13 +664,21 @@ pub(crate) fn live_array_bytes() -> usize {
     LIVE_ARRAY_BYTES.load(Ordering::Relaxed)
 }
 
-/// fns.c:hash_table_alloc_bytes's tally of NBYTES, as lread.c's obarray
-/// buckets are allocated.
+/// alloc.c:hash_table_alloc_bytes's tallies of NBYTES, which fns.c's
+/// hash tables and lread.c's obarray buckets are allocated with: the
+/// consing (tally_consing) and the bytes of both alive
+/// (hash_table_allocated_bytes).
 pub(crate) fn hash_table_alloc_bytes(nbytes: usize) {
+    crate::lisp::native_comp::note_lisp_allocation(nbytes);
     LIVE_ARRAY_BYTES.fetch_add(nbytes, Ordering::Relaxed);
 }
 
-/// fns.c:hash_table_free_bytes's tally of NBYTES.
+/// alloc.c:hash_table_free_bytes's tally of NBYTES alive.  Its
+/// tally_consing (-NBYTES) has none here, where the consing count only
+/// rises (native_comp's LISP_ALLOCATED_BYTES): a collection's sweep frees
+/// what it frees before the collection resets consing_until_gc, in GNU as
+/// here, and a growth, the free outside one, tallies the bytes it adds
+/// (`HashTableRef::grow', an obarray's `reset').
 pub(crate) fn hash_table_free_bytes(nbytes: usize) {
     LIVE_ARRAY_BYTES.store(live_array_bytes().saturating_sub(nbytes), Ordering::Relaxed);
 }

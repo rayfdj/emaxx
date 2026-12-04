@@ -234,9 +234,6 @@ pub(crate) trait Buckets {
     fn grow(&mut self) {
         let bits = self.size_bits() + 1;
         assert!(bits <= MAX_BITS, "Obarray too big");
-        // hash_table_alloc_bytes of the new buckets and
-        // hash_table_free_bytes of the old: the consing of the difference.
-        crate::lisp::native_comp::note_lisp_allocation(self.size().saturating_mul(8));
         let symbols = self.symbols();
         self.reset(bits);
         for symbol in symbols {
@@ -403,6 +400,14 @@ impl Buckets for StandardBuckets {
     }
 
     fn reset(&mut self, bits: u32) {
+        // grow_obarray's hash_table_alloc_bytes of the new buckets and
+        // hash_table_free_bytes of the old: the consing of the bytes
+        // added.  These buckets keep their own count of the bytes alive
+        // (`initial_bucket_bytes').
+        let added = (1_usize << bits)
+            .saturating_sub(self.size())
+            .saturating_mul(8);
+        crate::lisp::native_comp::note_lisp_allocation(added);
         self.buckets = vec![None; 1 << bits];
         self.size_bits = bits;
     }
@@ -447,10 +452,9 @@ fn bucket_layout(bits: u32) -> std::alloc::Layout {
         .expect("obarray_max_bits bounds the buckets")
 }
 
-/// hash_table_alloc_bytes of 2^BITS buckets, each the fixnum 0.
+/// 2^BITS buckets, each the fixnum 0, whose bytes the caller tallies.
 fn allocate_buckets(bits: u32) -> NonNull<Cell<Value>> {
     let layout = bucket_layout(bits);
-    crate::lisp::alloc::vectors::hash_tables::hash_table_alloc_bytes(layout.size());
     // SAFETY: the layout holds at least one word.
     let raw = unsafe { std::alloc::alloc(layout) }.cast::<Cell<Value>>();
     let Some(buckets) = NonNull::new(raw) else {
@@ -466,6 +470,9 @@ fn allocate_buckets(bits: u32) -> NonNull<Cell<Value>> {
 impl LispObarray {
     /// lread.c:make_obarray (BITS): 2^BITS empty buckets.
     pub(crate) fn make(bits: u32) -> ObarrayRef {
+        crate::lisp::alloc::vectors::hash_tables::hash_table_alloc_bytes(
+            bucket_layout(bits).size(),
+        );
         ObarrayRef::allocate(LispObarray {
             buckets: Cell::new(allocate_buckets(bits)),
             size_bits: Cell::new(bits),
@@ -548,7 +555,15 @@ impl Buckets for &LispObarray {
     fn reset(&mut self, bits: u32) {
         let old = self.buckets.replace(allocate_buckets(bits));
         let layout = bucket_layout(self.size_bits.replace(bits));
-        crate::lisp::alloc::vectors::hash_tables::hash_table_free_bytes(layout.size());
+        // hash_table_alloc_bytes of the new buckets and
+        // hash_table_free_bytes of the old, as grow_obarray and
+        // Fobarray_clear make them: their difference.
+        let made = bucket_layout(bits).size();
+        if made >= layout.size() {
+            crate::lisp::alloc::vectors::hash_tables::hash_table_alloc_bytes(made - layout.size());
+        } else {
+            crate::lisp::alloc::vectors::hash_tables::hash_table_free_bytes(layout.size() - made);
+        }
         // SAFETY: the buckets this obarray held, made with that layout.
         unsafe { std::alloc::dealloc(old.as_ptr().cast(), layout) };
     }
