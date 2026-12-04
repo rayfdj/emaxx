@@ -1862,15 +1862,14 @@ fn frame_window_tree_leaves(frame: crate::lisp::types::FrameRef) -> WindowList {
     leaves
 }
 
-/// FRAME's own minibuffer window, which window.c links into the frame's
-/// tree as the root window's `next': none for a frame whose minibuffer
-/// window is another frame's, or whose root is its minibuffer window.
+/// FRAME's own minibuffer window, the root window's `next' (frame.c
+/// make_frame: `wset_next (rw, mini_window)'): none for a frame whose
+/// minibuffer window is another frame's, or whose root is its minibuffer
+/// window (make_frame_without_minibuffer, make_minibuffer_frame), and
+/// none for a frame without its windows.
 fn frame_own_minibuffer_window(frame: crate::lisp::types::FrameRef) -> Option<WindowRef> {
-    let (root, mini) = {
-        let state = frame.borrow();
-        (state.root_window, state.minibuffer_window)
-    };
-    mini.filter(|mini| Some(*mini) != root && mini.frame() == Some(frame))
+    let root = frame.borrow().root_window?;
+    root.next_sibling()
 }
 
 /// window.c:window_list's walk without its cache: FOR_EACH_FRAME over the
