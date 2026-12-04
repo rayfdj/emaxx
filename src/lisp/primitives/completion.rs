@@ -53,7 +53,7 @@ impl WalkedObarray {
         if is_vector_value(obarray) {
             let slots = vector_items(obarray)?;
             if let Some(current) = slots.first() {
-                if is_obarray_like_value(interp, current) {
+                if is_obarray_like_value(current) {
                     return Self::of(interp, current);
                 }
                 if matches!(current.kind(), Kind::Integer(0)) {
@@ -156,13 +156,17 @@ pub(crate) fn clear_obarray(interp: &mut Interpreter, obarray: &Value) -> Result
     Ok(Value::Nil)
 }
 
-/// OBARRAYP: a private obarray or the initial one.
-pub(crate) fn is_obarray_like_value(interp: &Interpreter, value: &Value) -> bool {
-    match value.kind() {
-        Kind::Obarray(_) => true,
-        Kind::Record(id) => interp.is_standard_obarray_id(id.id),
-        _ => false,
-    }
+/// Vobarray's initial obarray, by the object alone: the one record of the
+/// obarray kind (the census asserts there is no other), tested before a
+/// private obarray's PVEC_OBARRAY.
+#[inline(always)]
+pub(crate) fn is_initial_obarray(value: &Value) -> bool {
+    matches!(value.kind(), Kind::Record(record) if record.kind == crate::lisp::eval::RecordKind::Obarray)
+}
+
+/// OBARRAYP: the initial obarray or a private one.
+pub(crate) fn is_obarray_like_value(value: &Value) -> bool {
+    is_initial_obarray(value) || matches!(value.kind(), Kind::Obarray(_))
 }
 
 pub(crate) fn obarray_symbols(
@@ -175,7 +179,7 @@ pub(crate) fn obarray_symbols(
     if is_vector_value(obarray) {
         let slots = vector_items(obarray)?;
         if let Some(current) = slots.first() {
-            if is_obarray_like_value(interp, current) {
+            if is_obarray_like_value(current) {
                 return obarray_symbols(interp, current);
             }
             if matches!(current.kind(), Kind::Integer(0)) {
@@ -220,7 +224,7 @@ pub(crate) fn obarray_bucket_lists(
     interp: &mut Interpreter,
     obarray: &Value,
 ) -> Result<Value, LispError> {
-    let obarray = &coerce_legacy_vector_obarray(interp, obarray)?;
+    let obarray = &coerce_legacy_vector_obarray(obarray)?;
     let lists = match obarray.kind() {
         Kind::Obarray(private) => {
             let buckets: &obarray::LispObarray = &private;
@@ -241,10 +245,7 @@ pub(crate) fn obarray_bucket_lists(
 /// use (the rest of the vector stays unused), and a vector already
 /// carrying one answers with it.  Everything else of vector shape is
 /// still not an obarray.
-pub(crate) fn coerce_legacy_vector_obarray(
-    interp: &mut Interpreter,
-    obarray: &Value,
-) -> Result<Value, LispError> {
+pub(crate) fn coerce_legacy_vector_obarray(obarray: &Value) -> Result<Value, LispError> {
     if !is_vector_value(obarray) {
         return Ok(*obarray);
     }
@@ -252,7 +253,7 @@ pub(crate) fn coerce_legacy_vector_obarray(
     let Some(current) = slots.first().cloned() else {
         return Err(LispError::WrongTypeArgument("obarrayp".into(), *obarray));
     };
-    if is_obarray_like_value(interp, &current) {
+    if is_obarray_like_value(&current) {
         return Ok(current);
     }
     if matches!(current.kind(), Kind::Integer(0)) {
@@ -360,13 +361,12 @@ pub(crate) fn intern_in_obarray_with_name(
     key: Option<Value>,
     make_name: impl FnOnce(&mut Interpreter) -> Result<Value, LispError>,
 ) -> Result<Value, LispError> {
-    let obarray = &coerce_legacy_vector_obarray(interp, obarray)?;
-    let private = match obarray.kind() {
-        Kind::Obarray(private) => private,
-        Kind::Record(id) if interp.is_standard_obarray_id(id.id) => {
-            return intern_in_initial_obarray(interp, symbol_name, key, make_name);
-        }
-        _ => return Err(LispError::WrongTypeArgument("obarrayp".into(), *obarray)),
+    let obarray = &coerce_legacy_vector_obarray(obarray)?;
+    if is_initial_obarray(obarray) {
+        return intern_in_initial_obarray(interp, symbol_name, key, make_name);
+    }
+    let Kind::Obarray(private) = obarray.kind() else {
+        return Err(LispError::WrongTypeArgument("obarrayp".into(), *obarray));
     };
     // oblookup, then intern_driver for a miss.
     let mut buckets: &obarray::LispObarray = &private;
@@ -461,11 +461,13 @@ pub(crate) fn unintern_from_obarray(
     target: &Value,
     env: &Env,
 ) -> Result<bool, LispError> {
-    let obarray = &coerce_legacy_vector_obarray(interp, obarray)?;
-    let private = match obarray.kind() {
-        Kind::Obarray(private) => Some(private),
-        Kind::Record(id) if interp.is_standard_obarray_id(id.id) => None,
-        _ => return Err(LispError::WrongTypeArgument("obarrayp".into(), *obarray)),
+    let obarray = &coerce_legacy_vector_obarray(obarray)?;
+    let private = if is_initial_obarray(obarray) {
+        None
+    } else if let Kind::Obarray(private) = obarray.kind() {
+        Some(private)
+    } else {
+        return Err(LispError::WrongTypeArgument("obarrayp".into(), *obarray));
     };
     // Funintern: a symbol is looked up by its own name and only it is
     // removed; a string, after its shorthand, names any symbol.
@@ -734,7 +736,7 @@ enum CompletionTable {
 fn completion_table_type(interp: &Interpreter, collection: &Value, env: &Env) -> CompletionTable {
     if matches!(collection.kind(), Kind::HashTable(_)) {
         CompletionTable::Hash
-    } else if is_vector_value(collection) || is_obarray_like_value(interp, collection) {
+    } else if is_vector_value(collection) || is_obarray_like_value(collection) {
         CompletionTable::Obarray
     } else if collection.is_nil()
         || (collection.is_cons() && !function_value_p(interp, collection, env))
@@ -820,7 +822,7 @@ impl CompletionElements {
                 roots.push(value);
             }
             (CompletionElementsKind::Hash, roots)
-        } else if is_vector_value(collection) || is_obarray_like_value(interp, collection) {
+        } else if is_vector_value(collection) || is_obarray_like_value(collection) {
             (
                 CompletionElementsKind::Obarray(
                     WalkedObarray::of(interp, collection)?,

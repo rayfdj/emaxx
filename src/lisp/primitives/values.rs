@@ -875,8 +875,8 @@ pub(crate) fn compare_record_values(
         // them) are unordered; an obarray and anything else of different
         // types.
         (Kind::Obarray(_), _) | (_, Kind::Obarray(_)) => {
-            return if crate::lisp::primitives::completion::is_obarray_like_value(interp, left)
-                && crate::lisp::primitives::completion::is_obarray_like_value(interp, right)
+            return if crate::lisp::primitives::completion::is_obarray_like_value(left)
+                && crate::lisp::primitives::completion::is_obarray_like_value(right)
             {
                 Ok(Some(ValueOrder::Unordered))
             } else {

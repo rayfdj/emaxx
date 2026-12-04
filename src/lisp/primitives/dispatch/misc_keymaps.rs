@@ -705,7 +705,7 @@ define_dispatch!(
             }
             "obarrayp" => {
                 need_args(name, args, 1)?;
-                Ok(if is_obarray_like_value(interp, &args[0]) {
+                Ok(if is_obarray_like_value(&args[0]) {
                     Value::T
                 } else {
                     Value::Nil
