@@ -5042,6 +5042,40 @@ fn obarray_make_conses_the_two_words_of_a_lisp_obarray() {
 }
 
 #[test]
+fn intern_and_unintern_check_the_initial_obarray_then_a_private_one() {
+    // lread.c's check_obarray, which Fintern, Fintern_soft and Funintern
+    // make before they read NAME: the initial obarray, Vobarray's, and a
+    // private one are obarrays, and anything else is refused with
+    // `obarrayp' whatever NAME is.  A symbol interned in either is found
+    // and uninterned there.  GNU 30.2's answer.
+    let mut interp = crate::test_support::initialized_gnu_early_lisp_interpreter();
+    assert_eq!(
+        eval_str_with(
+            &mut interp,
+            r#"(list (condition-case e (unintern 5 'zz) (error e))
+                     (condition-case e (intern "q" 'zz) (error e))
+                     (condition-case e (intern-soft "q" 'zz) (error e))
+                     (let ((o (obarray-make)))
+                       (list (eq (intern "q" o) (intern-soft "q" o))
+                             (unintern "q" o) (intern-soft "q" o)))
+                     (let ((s (intern "zz-initial-obarray-fresh")))
+                       (list (eq s (intern-soft "zz-initial-obarray-fresh"))
+                             (unintern "zz-initial-obarray-fresh" obarray)
+                             (intern-soft "zz-initial-obarray-fresh")))
+                     (obarrayp obarray) (obarrayp (obarray-make))
+                     (obarrayp [0]) (obarrayp (make-vector 3 0)))"#,
+        ),
+        Reader::new(
+            "((wrong-type-argument obarrayp zz) (wrong-type-argument obarrayp zz) \
+             (wrong-type-argument obarrayp zz) (t t nil) (t t nil) t t nil nil)"
+        )
+        .read()
+        .expect("read the expected answer")
+        .expect("an expected answer")
+    );
+}
+
+#[test]
 fn a_private_obarray_holds_its_symbols_and_is_reclaimed_unreachable() {
     // alloc.c's mark_object marks a PVEC_OBARRAY's buckets, and each
     // symbol its chain's next: the symbols a private obarray alone
