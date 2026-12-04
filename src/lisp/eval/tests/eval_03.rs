@@ -7925,6 +7925,70 @@ fn current_window_configuration_conses_window_c_s_save_window_data() {
 }
 
 #[test]
+fn a_window_configuration_holds_what_it_saved_and_is_reclaimed_unreachable() {
+    // alloc.c's mark_object marks a PVEC_WINDOW_CONFIGURATION's Lisp
+    // fields: its saved_windows, each saved window's vector, and through
+    // those the windows and the markers it alone holds.  A window deleted
+    // after the configuration was made lives through collections
+    // (EMAXX_GC_STRESS collects at every allocation besides) and is a
+    // live window again once the configuration is set; a configuration
+    // nothing holds goes from a weak table, and the deleted window with
+    // the last one that held it.  GNU 30.2 --batch gives these values.
+    let (_permit, mut interp) = upstream_batch_interpreter_with_features(&["window"]);
+    eval_str_with(
+        &mut interp,
+        r#"(progn
+             (setq zz-weak (make-hash-table :test 'eq :weakness 'key))
+             (defun zz-tags ()
+               (let (tags)
+                 (maphash (lambda (_ tag) (push tag tags)) zz-weak)
+                 (sort tags #'string<)))
+             (defun zz-window ()
+               (let (w)
+                 (maphash (lambda (k tag) (if (eq tag 'window) (setq w k))) zz-weak)
+                 w))
+             (let ((w (split-window)))
+               (set-window-buffer w (get-buffer-create "zz-r8b"))
+               (puthash w 'window zz-weak)
+               (setq zz-kept (current-window-configuration))
+               (puthash zz-kept 'kept zz-weak)
+               (dotimes (_ 20) (puthash (current-window-configuration) 'lost zz-weak))
+               (delete-window w))
+             nil)"#,
+    );
+    crate::lisp::alloc::clobber_stack();
+    assert_eq!(
+        eval_str_with(
+            &mut interp,
+            r#"(progn
+                 (garbage-collect) (garbage-collect)
+                 (list (zz-tags) (window-live-p (zz-window))
+                       (window-configuration-p zz-kept)
+                       (set-window-configuration zz-kept)
+                       (window-live-p (zz-window))
+                       (buffer-name (window-buffer (zz-window)))
+                       (length (window-list))))"#,
+        ),
+        crate::lisp::reader::Reader::new("((kept window) nil t t t \"zz-r8b\" 2)")
+            .read()
+            .unwrap()
+            .unwrap()
+    );
+    eval_str_with(
+        &mut interp,
+        "(progn (setq zz-kept nil) (delete-other-windows) nil)",
+    );
+    crate::lisp::alloc::clobber_stack();
+    assert_eq!(
+        eval_str_with(
+            &mut interp,
+            "(progn (garbage-collect) (garbage-collect) (zz-tags))"
+        ),
+        Value::Nil
+    );
+}
+
+#[test]
 fn buffer_text_pixel_size_restores_the_window_inside_the_accessible_region() {
     // xdisp.c unwind_with_echo_area_buffer: WINDOW's start comes back
     // through set_marker_restricted_both, so a measurement in a narrowed
