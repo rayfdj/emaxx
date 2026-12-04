@@ -5076,6 +5076,29 @@ fn intern_and_unintern_check_the_initial_obarray_then_a_private_one() {
 }
 
 #[test]
+fn an_obarray_s_buckets_are_consing_as_a_hash_table_s_arrays_are() {
+    // alloc.c's hash_table_alloc_bytes, which lread.c's make_obarray and
+    // fns.c's make_hash_table allocate through, tallies its bytes as
+    // consing (tally_consing): fifty obarrays of 100,000 symbols' buckets
+    // (a megabyte each) collect, as fifty hash tables of that size do.
+    // GNU 30.2 collects 50 times for each with these settings.
+    let mut interp = crate::test_support::initialized_gnu_early_lisp_interpreter();
+    assert_eq!(
+        eval_str_with(
+            &mut interp,
+            r#"(let ((gc-cons-threshold 800000) (gc-cons-percentage 0.1))
+                 (list (let ((g gcs-done))
+                         (dotimes (_ 50) (obarray-make 100000))
+                         (> (- gcs-done g) 5))
+                       (let ((g gcs-done))
+                         (dotimes (_ 50) (make-hash-table :size 100000))
+                         (> (- gcs-done g) 5))))"#,
+        ),
+        Value::list([Value::T, Value::T])
+    );
+}
+
+#[test]
 fn a_private_obarray_holds_its_symbols_and_is_reclaimed_unreachable() {
     // alloc.c's mark_object marks a PVEC_OBARRAY's buckets, and each
     // symbol its chain's next: the symbols a private obarray alone
