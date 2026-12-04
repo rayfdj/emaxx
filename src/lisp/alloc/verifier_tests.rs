@@ -42,7 +42,7 @@ fn marked_cons_edges_to_private_obarrays_are_checked() {
     // A private obarray is a PVEC_OBARRAY: the pre-sweep checker reads
     // its mark as it reads any vectorlike's, and a marked cons that names
     // an unmarked one is reported, as it was while obarrays were records.
-    let object = crate::lisp::primitives::completion::make_obarray_with_bits(3);
+    let object = Value::Obarray(crate::lisp::types::obarray::LispObarray::make(3));
     let parent = Value::cons(object, Value::Nil);
     let Kind::Cons(cell) = parent.kind() else {
         unreachable!();
