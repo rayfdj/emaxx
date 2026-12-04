@@ -7989,6 +7989,67 @@ fn a_window_configuration_holds_what_it_saved_and_is_reclaimed_unreachable() {
 }
 
 #[test]
+fn set_window_configuration_revives_the_windows_deleted_since_it_was_made() {
+    // window.c's Fset_window_configuration: the windows a configuration
+    // saved, deleted since (delete-other-windows) and held by its saved
+    // windows alone through a collection, are the frame's windows again,
+    // with their buffers, points and places in the tree; a window whose
+    // saved buffer was killed gets another buffer.  The configuration is
+    // of its own type to `type-of', `cl-typep' and the printer, `equal'
+    // to itself alone (fns.c's internal_equal: a pseudovector below
+    // PVEC_CLOSURE), and the functions that take one refuse anything
+    // else with `window-configuration-p'.  GNU 30.2 --batch gives these
+    // values.
+    assert_eq!(
+        eval_str_with_upstream_batch_features(
+            &["window", "cl-lib"],
+            r#"(let* ((w1 (selected-window))
+                      (b2 (get-buffer-create "zz-r8b"))
+                      (w2 (split-window))
+                      (w3 (split-window w2 nil t)))
+                 (set-window-buffer w2 b2)
+                 (with-current-buffer b2 (insert "one\ntwo\nthree\n"))
+                 (set-window-point w2 5)
+                 (let ((c (current-window-configuration)))
+                   (delete-other-windows w1)
+                   (let ((gone (list (window-live-p w2) (window-live-p w3)
+                                     (length (window-list)))))
+                     (garbage-collect)
+                     (list gone
+                           (set-window-configuration c)
+                           (window-live-p w2) (window-live-p w3)
+                           (length (window-list))
+                           (eq (window-buffer w2) b2)
+                           (window-point w2)
+                           (eq (window-parent w2) (window-parent w3))
+                           (eq (window-next-sibling w2) w3)
+                           (window-configuration-equal-p c (current-window-configuration))
+                           (eq (window-configuration-frame c) (selected-frame))
+                           (progn (delete-window w3) (kill-buffer b2)
+                                  (list (set-window-configuration c) (window-live-p w3)
+                                        (eq (window-buffer w2) b2) (length (window-list))))
+                           (equal c c) (equal c (current-window-configuration))
+                           (type-of c) (cl-typep c 'window-configuration) (format "%S" c)
+                           (window-configuration-p c)
+                           (window-configuration-p (selected-window))
+                           (condition-case e (set-window-configuration 5) (error e))
+                           (condition-case e (window-configuration-frame 5) (error e))
+                           (condition-case e (window-configuration-equal-p c 5) (error e))
+                           (compare-window-configurations c c)))))"#
+        ),
+        crate::lisp::reader::Reader::new(
+            "((nil nil 1) t t t 3 t 5 t t nil t (t t nil 3) t nil window-configuration t \
+             \"#<window-configuration>\" t nil (wrong-type-argument window-configuration-p 5) \
+             (wrong-type-argument window-configuration-p 5) \
+             (wrong-type-argument window-configuration-p 5) t)"
+        )
+        .read()
+        .unwrap()
+        .unwrap()
+    );
+}
+
+#[test]
 fn buffer_text_pixel_size_restores_the_window_inside_the_accessible_region() {
     // xdisp.c unwind_with_echo_area_buffer: WINDOW's start comes back
     // through set_marker_restricted_both, so a measurement in a narrowed
