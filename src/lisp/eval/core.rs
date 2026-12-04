@@ -2702,7 +2702,7 @@ impl Interpreter {
         // caller pops, reports none after this.
         self.uninstall_frame_environments(installed);
         env.truncate(depth);
-        let unbind = self.unbind_to(count, env);
+        let unbind = self.unbind_to_carrying(count, &result, env);
         if override_capture {
             self.pop_lambda_capture_override();
         }

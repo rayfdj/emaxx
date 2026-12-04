@@ -304,7 +304,7 @@ impl Interpreter {
     /// GNU resolves and autoloads a function cell before establishing this
     /// special binding. Restricting the scope likewise keeps ordinary
     /// non-macro probes free of buffer-local writes and watcher events.
-    pub(super) fn with_macro_lexical_binding<T>(
+    pub(super) fn with_macro_lexical_binding<T: Copy>(
         &mut self,
         caller: MacroCaller,
         env: &mut Env,
@@ -330,7 +330,7 @@ impl Interpreter {
         })?;
         if !lexical {
             let result = operation(self, env);
-            let unbind = self.unbind_to(count, env);
+            let unbind = self.unbind_to_carrying(count, &result, env);
             return match (result, unbind) {
                 (Err(error), _) | (Ok(_), Err(error)) => Err(error),
                 (Ok(value), Ok(())) => Ok(value),
@@ -364,11 +364,11 @@ impl Interpreter {
         if let Err(error) = cached_symbol!("macroexp--dynvars")
             .with(|symbol| self.specbind_symbol(symbol, dynvars, env))
         {
-            let _ = self.unbind_to(count, env);
+            let _ = self.unbind_to_with_error(count, &error, env);
             return Err(error);
         }
         let result = operation(self, env);
-        let unbind = self.unbind_to(count, env);
+        let unbind = self.unbind_to_carrying(count, &result, env);
         match (result, unbind) {
             (Err(error), _) | (Ok(_), Err(error)) => Err(error),
             (Ok(value), Ok(())) => Ok(value),

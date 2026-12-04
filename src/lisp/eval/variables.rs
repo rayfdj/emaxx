@@ -2523,6 +2523,50 @@ impl Interpreter {
         first_error.map_or(Ok(()), Err)
     }
 
+    /// eval.c's unbind_to (COUNT, VALUE) for a caller that returns RESULT,
+    /// its value or the signal or throw on its way out, once the entries
+    /// above COUNT are undone.  GNU's signal data is then the handler's and
+    /// the signalling frames', where the collector finds it.  A
+    /// `LispError' keeps its data in its box, which no collection reads, so
+    /// the error is a root while an entry whose undo can run Lisp is undone
+    /// (`unbind_to_with_error').  A value needs none: a Copy word of the
+    /// caller's frame, read by the collector's scan of the stack.
+    #[inline(always)]
+    pub(crate) fn unbind_to_carrying<T: Copy>(
+        &mut self,
+        count: usize,
+        result: &Result<T, LispError>,
+        env: &mut Env,
+    ) -> Result<(), LispError> {
+        match result {
+            Ok(_) => self.unbind_to(count, env),
+            Err(error) => self.unbind_to_with_error(count, error, env),
+        }
+    }
+
+    /// `unbind_to' while ERROR is on its way out: the bindings whose undo
+    /// is a plain store (`unbind_plain_innermost') undone, then from the
+    /// first entry whose undo can run Lisp (a watcher, a binding more than
+    /// plain, an unwind record) the rest, with ERROR a root.  While the
+    /// exit after a C stack overflow travels, `undo_specpdl_entry' drops
+    /// every entry undone, so none is taken as plain.
+    #[cold]
+    #[inline(never)]
+    pub(crate) fn unbind_to_with_error(
+        &mut self,
+        count: usize,
+        error: &LispError,
+        env: &mut Env,
+    ) -> Result<(), LispError> {
+        while self.specpdl.len() > count {
+            if self.c_stack_overflow_exit || !self.unbind_plain_innermost() {
+                return self
+                    .with_lisp_stack_roots(error, |interpreter| interpreter.unbind_to(count, env));
+            }
+        }
+        Ok(())
+    }
+
     /// Whether RESTORE undoes a plain symbol's SPECPDL_LET: the saved value
     /// back into the cell (a watcher added since cleared the bit).  A plain
     /// C variable's restore is the same store: its saved value is one its

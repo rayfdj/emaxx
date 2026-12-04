@@ -291,7 +291,7 @@ impl Interpreter {
             self.uninstall_frame_environments(installed);
             env.truncate(depth);
         }
-        let unbind = self.unbind_to(count, env);
+        let unbind = self.unbind_to_carrying(count, &result, env);
         match result {
             Ok(value) => unbind.map(|()| value),
             Err(error) => Err(error),
@@ -419,7 +419,7 @@ impl Interpreter {
         if let Some(depth) = lexical_restore_depth {
             env.truncate(depth);
         }
-        let unbind = self.unbind_to(count, env);
+        let unbind = self.unbind_to_carrying(count, &result, env);
         match result {
             Ok(value) => unbind.map(|()| value),
             Err(error) => Err(error),
