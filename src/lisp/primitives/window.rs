@@ -277,9 +277,13 @@ impl WindowRef {
     /// or deleted.
     #[inline]
     pub(crate) fn from_value(value: &Value) -> Option<WindowRef> {
-        match value.kind() {
-            Kind::Window(window) => Some(WindowRef(window)),
-            _ => None,
+        // WINDOWP: PSEUDOVECTOR_TYPEP of PVEC_WINDOW, a test of one type.
+        let header = value.vectorlike_header()?;
+        // SAFETY: a vectorlike value names an allocated vector, and a
+        // PVEC_WINDOW's header is a window object's.
+        unsafe {
+            crate::lisp::alloc::vectors::header_is(header, crate::lisp::alloc::VectorTag::Window)
+                .then(|| WindowRef(crate::lisp::types::WindowObjectRef::from_raw(header)))
         }
     }
 

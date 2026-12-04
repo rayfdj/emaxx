@@ -2923,8 +2923,46 @@ impl Value {
         !self.is_nil()
     }
 
+    /// INTEGERP: FIXNUMP or BIGNUMP.
     pub fn is_integer(&self) -> bool {
-        matches!(self.kind(), Kind::Integer(_) | Kind::BigInteger(_))
+        self.fixnum().is_some() || self.is_bignum()
+    }
+
+    /// BIGNUMP: PSEUDOVECTOR_TYPEP of PVEC_BIGNUM, by the tag and the
+    /// header alone.
+    #[inline(always)]
+    pub(crate) fn is_bignum(self) -> bool {
+        // SAFETY: as `kind's vectorlike arm.
+        self.vectorlike_header().is_some_and(|header| unsafe {
+            crate::lisp::alloc::vectors::header_is(header, crate::lisp::alloc::VectorTag::Bignum)
+        })
+    }
+
+    /// SYMBOL_WITH_POS_P: PSEUDOVECTOR_TYPEP of PVEC_SYMBOL_WITH_POS, by
+    /// the tag and the header alone.
+    #[inline(always)]
+    pub(crate) fn symbol_with_pos_ref(self) -> Option<SymbolWithPosRef> {
+        let header = self.vectorlike_header()?;
+        // SAFETY: as `kind's vectorlike arm.
+        unsafe {
+            crate::lisp::alloc::vectors::header_is(
+                header,
+                crate::lisp::alloc::VectorTag::SymbolWithPos,
+            )
+            .then(|| SymbolWithPosRef::from_raw(header))
+        }
+    }
+
+    /// PSEUDOVECTOR_TYPEP of PVEC_RECORD for a record this implementation
+    /// keeps as a host record (`Kind::Record'), by the tag and the header
+    /// alone.
+    #[inline(always)]
+    pub(crate) fn is_host_record(self) -> bool {
+        // SAFETY: as `kind's vectorlike arm.
+        self.vectorlike_header().is_some_and(|header| unsafe {
+            crate::lisp::alloc::vectors::header_is(header, crate::lisp::alloc::VectorTag::Record)
+                && !crate::lisp::alloc::vectors::generic_records::record_has_inline_slots(header)
+        })
     }
 
     pub fn is_string(&self) -> bool {
@@ -3062,8 +3100,7 @@ impl Value {
         let header = self.0.wrapping_sub(TAG_VECTORLIKE) as *mut crate::lisp::alloc::VectorHeader;
         // SAFETY: as `kind's vectorlike arm.
         unsafe {
-            (crate::lisp::alloc::vectors::header_tag(header)
-                == crate::lisp::alloc::VectorTag::Closure)
+            crate::lisp::alloc::vectors::header_is(header, crate::lisp::alloc::VectorTag::Closure)
                 .then(|| ClosureRef::from_raw(header))
         }
     }
@@ -3077,8 +3114,7 @@ impl Value {
         let header = self.0.wrapping_sub(TAG_VECTORLIKE) as *mut crate::lisp::alloc::VectorHeader;
         // SAFETY: as `kind's vectorlike arm.
         unsafe {
-            (crate::lisp::alloc::vectors::header_tag(header)
-                == crate::lisp::alloc::VectorTag::CharTable)
+            crate::lisp::alloc::vectors::header_is(header, crate::lisp::alloc::VectorTag::CharTable)
                 .then(|| CharTableRef::from_raw(header))
         }
     }
@@ -3092,9 +3128,11 @@ impl Value {
         let header = self.0.wrapping_sub(TAG_VECTORLIKE) as *mut crate::lisp::alloc::VectorHeader;
         // SAFETY: as `kind's vectorlike arm.
         unsafe {
-            (crate::lisp::alloc::vectors::header_tag(header)
-                == crate::lisp::alloc::VectorTag::BoolVector)
-                .then(|| BoolVectorRef::from_raw(header))
+            crate::lisp::alloc::vectors::header_is(
+                header,
+                crate::lisp::alloc::VectorTag::BoolVector,
+            )
+            .then(|| BoolVectorRef::from_raw(header))
         }
     }
 
@@ -3107,9 +3145,11 @@ impl Value {
         let header = self.0.wrapping_sub(TAG_VECTORLIKE) as *mut crate::lisp::alloc::VectorHeader;
         // SAFETY: as `kind's vectorlike arm.
         unsafe {
-            (crate::lisp::alloc::vectors::header_tag(header)
-                == crate::lisp::alloc::VectorTag::SubCharTable)
-                .then(|| SubCharTableRef::from_raw(header))
+            crate::lisp::alloc::vectors::header_is(
+                header,
+                crate::lisp::alloc::VectorTag::SubCharTable,
+            )
+            .then(|| SubCharTableRef::from_raw(header))
         }
     }
 

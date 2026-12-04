@@ -95,9 +95,9 @@ pub(crate) fn bare_symbol(interp: &Interpreter, value: Value) -> Value {
     if !interp.symbols_with_positions_enabled() || !value.is_vectorlike() {
         return value;
     }
-    match value.kind() {
-        Kind::SymbolWithPos(symbol) => symbol.symbol(),
-        _ => value,
+    match value.symbol_with_pos_ref() {
+        Some(symbol) => symbol.symbol(),
+        None => value,
     }
 }
 

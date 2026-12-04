@@ -2900,9 +2900,8 @@ fn run_verified(
                     // lisp.h:EQ reads the flag first; a symbol with
                     // position is vectorlike.
                     if vm.interp.symbols_with_positions_enabled()
-                        && (left.is_vectorlike() || right.is_vectorlike())
-                        && (matches!(left.kind(), Kind::SymbolWithPos(_))
-                            || matches!(right.kind(), Kind::SymbolWithPos(_)))
+                        && (left.symbol_with_pos_ref().is_some()
+                            || right.symbol_with_pos_ref().is_some())
                     {
                         slow!();
                     }
@@ -2913,11 +2912,14 @@ fn run_verified(
                 }
                 // Bconsp.
                 0o072 => {
-                    let is_cons = match slot!(0).kind() {
-                        Kind::Cons(_) => true,
+                    let value = *slot!(0);
+                    let is_cons = if value.is_cons() {
+                        true
+                    } else if value.is_host_record() {
                         // A keymap record reads as a cons; the full arm asks.
-                        Kind::Record(_) => slow!(),
-                        _ => false,
+                        slow!()
+                    } else {
+                        false
                     };
                     *slot!(0) = if is_cons { Value::T } else { Value::Nil };
                     at += 1;
@@ -2992,9 +2994,7 @@ fn run_verified(
                     let value = *slot!(0);
                     let symbolp = if value.is_symbol() {
                         true
-                    } else if value.is_vectorlike()
-                        && matches!(value.kind(), Kind::SymbolWithPos(_))
-                    {
+                    } else if value.symbol_with_pos_ref().is_some() {
                         slow!()
                     } else {
                         false
@@ -3018,17 +3018,14 @@ fn run_verified(
                 // Bnumberp.
                 0o247 => {
                     let value = *slot!(0);
-                    let numberp = value.fixnum().is_some()
-                        || value.is_float()
-                        || (value.is_vectorlike() && value.is_integer());
+                    let numberp = value.fixnum().is_some() || value.is_float() || value.is_bignum();
                     *slot!(0) = if numberp { Value::T } else { Value::Nil };
                     at += 1;
                 }
                 // Bintegerp.
                 0o250 => {
                     let value = *slot!(0);
-                    let integerp =
-                        value.fixnum().is_some() || (value.is_vectorlike() && value.is_integer());
+                    let integerp = value.fixnum().is_some() || value.is_bignum();
                     *slot!(0) = if integerp { Value::T } else { Value::Nil };
                     at += 1;
                 }

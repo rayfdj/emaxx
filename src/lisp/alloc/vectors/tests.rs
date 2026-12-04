@@ -3,25 +3,11 @@ use crate::lisp::types::{Env, Kind};
 
 #[test]
 fn a_size_word_says_its_type_as_pseudovector_typep_reads_it() {
-    // lisp.h's PSEUDOVECTOR_TYPEP: the flag and the type's bits as one
-    // masked word.  An ordinary vector's word is no type's, whatever its
-    // length has in those bits.
-    for length in [
-        0,
-        1,
-        0x3f << PSEUDOVECTOR_AREA_BITS,
-        (VectorTag::WindowConfiguration as usize) << PSEUDOVECTOR_AREA_BITS | 5,
-        VECTOR_ELTS_MAX,
-    ] {
-        assert_eq!(VectorTag::of_size(length), VectorTag::Normal, "{length:#x}");
-        assert_eq!(
-            VectorTag::of_size(length | ARRAY_MARK_FLAG),
-            VectorTag::Normal,
-            "{length:#x}, marked"
-        );
-    }
-    // Each type here, with size bits below the type's and the mark above.
-    for tag in [
+    // lisp.h's two readers of a size word: PSEUDOVECTOR_TYPE, the flag
+    // and then the type's bits, for a switch over every type
+    // (`VectorTag::of_size'), and PSEUDOVECTOR_TYPEP, one masked compare,
+    // for a test of one type (`VectorTag::typep').
+    const TYPES: [VectorTag; 20] = [
         VectorTag::Free,
         VectorTag::Bignum,
         VectorTag::Marker,
@@ -42,16 +28,43 @@ fn a_size_word_says_its_type_as_pseudovector_typep_reads_it() {
         VectorTag::CharTable,
         VectorTag::SubCharTable,
         VectorTag::Record,
+    ];
+    // The two agree on WORD, marked and not: it is of the type the
+    // switch's reader says, and of no other.
+    let agree = |word: usize, expected: VectorTag| {
+        for word in [word, word | ARRAY_MARK_FLAG] {
+            assert_eq!(VectorTag::of_size(word), expected, "{word:#x}");
+            for tag in TYPES {
+                assert_eq!(tag.typep(word), tag == expected, "{word:#x} {tag:?}");
+            }
+        }
+    };
+    // An ordinary vector's word is no type's, whatever its length has
+    // in the type's bits.
+    for length in [
+        0,
+        1,
+        0x3f << PSEUDOVECTOR_AREA_BITS,
+        (VectorTag::WindowConfiguration as usize) << PSEUDOVECTOR_AREA_BITS | 5,
+        VECTOR_ELTS_MAX,
     ] {
-        let word = PSEUDOVECTOR_FLAG | (tag as usize) << PSEUDOVECTOR_AREA_BITS | 0x00ab_c123;
-        assert_eq!(VectorTag::of_size(word), tag);
-        assert_eq!(VectorTag::of_size(word | ARRAY_MARK_FLAG), tag);
+        agree(length, VectorTag::Normal);
+    }
+    // Each type here, with size bits below the type's.
+    for tag in TYPES {
+        agree(
+            PSEUDOVECTOR_FLAG | (tag as usize) << PSEUDOVECTOR_AREA_BITS | 0x00ab_c123,
+            tag,
+        );
     }
     // A pseudovector type that is none of these (PVEC_PROCESS, PVEC_OTHER,
-    // PVEC_FONT and the rest) reads as before: Normal.
+    // PVEC_FONT and the rest) reads Normal in the switch and is of no
+    // type here.
     for other in [0, 7, 8, 9, 19, 25, 27, 30, 35, 63] {
-        let word = PSEUDOVECTOR_FLAG | other << PSEUDOVECTOR_AREA_BITS | 3;
-        assert_eq!(VectorTag::of_size(word), VectorTag::Normal, "type {other}");
+        agree(
+            PSEUDOVECTOR_FLAG | other << PSEUDOVECTOR_AREA_BITS | 3,
+            VectorTag::Normal,
+        );
     }
     assert_eq!(VectorTag::WindowConfiguration as usize, 17);
 }
