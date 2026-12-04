@@ -4910,6 +4910,78 @@ fn case_folded_patterns_ignore_writes_to_tables_that_are_not_case_tables() {
 }
 
 #[test]
+fn a_cached_case_folded_pattern_scans_with_the_canon_table_as_it_is_now() {
+    // re_search_2's translated scan reads the case_canon_table at each
+    // character (RE_TRANSLATE, char_table_translate), and the pattern
+    // keyed on that table object is compiled once: a store into the
+    // canonicalization between two searches is seen by the next one, in
+    // a buffer and in a string.  The pattern is not a trivial regexp.
+    // GNU 30.2's answer.
+    let mut interp = crate::test_support::initialized_gnu_early_lisp_interpreter();
+    assert_eq!(
+        eval_str_with(
+            &mut interp,
+            r#"(with-temp-buffer
+                 (set-case-table
+                  (let ((copy (copy-sequence (standard-case-table))))
+                    (set-char-table-extra-slot copy 1 nil)
+                    (set-char-table-extra-slot copy 2 nil)
+                    copy))
+                 (insert "qqqqq")
+                 (let ((case-fold-search t) (r nil))
+                   (goto-char 1) (push (re-search-forward "xy*" nil t) r)
+                   (aset (char-table-extra-slot (current-case-table) 1) ?q ?x)
+                   (goto-char 1) (push (re-search-forward "xy*" nil t) r)
+                   (push (string-match "xy*" "aqb") r)
+                   (aset (char-table-extra-slot (current-case-table) 1) ?q ?q)
+                   (goto-char 1) (push (re-search-forward "xy*" nil t) r)
+                   (push (string-match "xy*" "aqb") r)
+                   (nreverse r)))"#,
+        ),
+        Value::list([
+            Value::Nil,
+            Value::Integer(2),
+            Value::Integer(1),
+            Value::Nil,
+            Value::Nil
+        ])
+    );
+}
+
+#[test]
+fn a_scan_reads_each_syntax_entry_from_the_table_as_it_is_now() {
+    // syntax.c's SYNTAX reads SYNTAX_ENTRY, CHAR_TABLE_REF of gl_state's
+    // table, at each character: an `aset' into the syntax table between
+    // two scans, which clears no cache, is seen by the next.  GNU 30.2's
+    // answer.
+    let mut interp = crate::test_support::initialized_gnu_early_lisp_interpreter();
+    assert_eq!(
+        eval_str_with(
+            &mut interp,
+            r#"(with-temp-buffer
+                 (set-syntax-table (make-syntax-table))
+                 (insert "ab-cd ef")
+                 (let (r)
+                   (goto-char 1) (forward-word 1) (push (point) r)
+                   (aset (syntax-table) ?- '(2))
+                   (goto-char 1) (forward-word 1) (push (point) r)
+                   (push (progn (goto-char 1) (skip-syntax-forward "w")) r)
+                   (aset (syntax-table) ?- '(1))
+                   (goto-char 1) (forward-word 1) (push (point) r)
+                   (push (progn (goto-char 1) (skip-syntax-forward "w")) r)
+                   (nreverse r)))"#,
+        ),
+        Value::list([
+            Value::Integer(3),
+            Value::Integer(6),
+            Value::Integer(5),
+            Value::Integer(3),
+            Value::Integer(2)
+        ])
+    );
+}
+
+#[test]
 fn set_case_table_completes_a_table_and_buffers_keep_the_tables_they_were_given() {
     // casetab.c:set_case_table computes a missing upcase table (identity,
     // then shuffle), canonicalization (DOWN[UP[DOWN[c]]]) and equivalences
