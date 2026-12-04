@@ -41266,3 +41266,66 @@ fn resizing_a_frame_s_root_window_leaves_the_minibuffer_window_its_size() {
         "the root's and the minibuffer window's sizes",
     );
 }
+
+#[test]
+fn a_frame_made_inaccurate_from_its_root_marks_its_minibuffer_window() {
+    // xdisp.c's mark_window_display_accurate (window, false) goes
+    // `for (; !NILP (window); window = w->next)': from a frame's root
+    // window (dispnew.c's redraw_frame; window.c's Fforce_window_update
+    // of a root that is live) it goes on to the minibuffer window, the
+    // root's `next', and from a window of the tree to that window's
+    // later siblings and no further.
+    let mut interp = crate::test_support::initialized_gnu_window_lisp_interpreter();
+    let mut env = crate::lisp::types::Env::new();
+    let mut run = |interp: &mut Interpreter, program: &str| {
+        let form = Reader::new(program)
+            .read()
+            .expect("the step should parse")
+            .expect("the step should hold a form");
+        interp
+            .eval(&form, &mut env)
+            .unwrap_or_else(|error| panic!("{program}: {error:?}"))
+    };
+    let handle = |value: Value| WindowRef::from_value(&value).expect("a window");
+    // As a complete redisplay leaves a window: accurate.
+    let accurate = |windows: &[WindowRef]| {
+        for window in windows {
+            window.set_redisplay(false);
+            window.set_last_modified(7);
+        }
+    };
+    let marked = |window: WindowRef| (window.redisplay(), window.last_modified());
+    let a = handle(interp.selected_window_value());
+    let mini = handle(interp.minibuffer_window_value());
+
+    accurate(&[a, mini]);
+    run(&mut interp, "(force-window-update (frame-root-window))");
+    assert_eq!((marked(a), marked(mini)), ((true, 0), (true, 0)));
+    accurate(&[a, mini]);
+    run(&mut interp, "(redraw-frame)");
+    assert_eq!((marked(a), marked(mini)), ((true, 0), (true, 0)));
+
+    let b = handle(run(&mut interp, "(setq zz-b (split-window))"));
+    accurate(&[a, b, mini]);
+    run(&mut interp, "(redraw-frame)");
+    assert_eq!(
+        (marked(a), marked(b), marked(mini)),
+        ((true, 0), (true, 0), (true, 0))
+    );
+    // From the first child: its later sibling, and not the root's.
+    accurate(&[a, b, mini]);
+    run(
+        &mut interp,
+        "(force-window-update (window-prev-sibling zz-b))",
+    );
+    assert_eq!(
+        (marked(a), marked(b), marked(mini)),
+        ((true, 0), (true, 0), (false, 7))
+    );
+    accurate(&[a, b, mini]);
+    run(&mut interp, "(force-window-update zz-b)");
+    assert_eq!(
+        (marked(a), marked(b), marked(mini)),
+        ((false, 7), (true, 0), (false, 7))
+    );
+}
