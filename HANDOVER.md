@@ -34,7 +34,7 @@ A round's review answers whether the round cheats or breaks something; it does
 not survey the neighbourhood of the change. Current user instructions take
 precedence over this plan as over everything here.
 
-### M2: structure and performance — 9 of 30 done
+### M2: structure and performance — 10 of 30 done
 
 **Baseline of 23 November 2026**, on `394d57de` (round 366's source) under
 Rust 1.100.0, with GNU 30.2 on this host as the oracle.
@@ -87,6 +87,10 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   380: `concat' copies a unibyte argument as str_to_multibyte does; the
   first `char-from-name' is 1,052.5M instructions in all against GNU's
   980.9M.
+  Round 414: `concat' reads its string arguments in place and byte
+  code's `aset' stores into a char-table itself; the first
+  `char-from-name' is 973.4M instructions in all against GNU's 980.9M.
+  **D22 done.**
 - **What the three workloads nearest the bound are made of** (23
   November, the suite's own loops as probes `byte-calls', `conses' and
   `conses-nogc').  Byte-code calls: 463 instructions an iteration in the
@@ -22824,6 +22828,83 @@ setup_process_coding_systems's check now refuses). A 13-form
   record (an obarray-kind record other than the initial obarray), and
   the vector cells a test counts for `obarray-make', which fall from the
   host record's 6 to GNU's 2.
+- **Round 414: `concat' reads its string arguments in place, and byte
+  code's `aset' stores into a char-table itself (M2, D22 closed).**
+  **GNU**: fns.c's concat_to_string reads each argument with SCHARS,
+  SBYTES and SDATA in three loops: the sizes, the octets of the unibyte
+  strings that take two bytes in a multibyte result (counted only when
+  the result is multibyte and some argument unibyte), and the copy;
+  bytecode.c's Baset calls data.c's Faset for anything but a vector or a
+  record in range, and Faset's char-table case is CHECK_CHARACTER and
+  CHAR_TABLE_SET; chartab.c's uniprop_table reads
+  Vchar_code_property_alist, a C variable, and its sub_char_table_set
+  tests SUB_CHAR_TABLE_P first and calls itself in tail position.
+  **Before**: `concat' took a counted guard on each string in each loop,
+  counted those octets whenever the result was multibyte, and filled the
+  result in a function of its own; a compiled `aset' of a char-table
+  left the byte-code loop for the general call of the primitive; the
+  alist was read by the general read of a symbol's value, 57
+  instructions a read; the subtable's store tested the compressed form
+  first and was a call a level.  **Now**: each has GNU's shape: the
+  three loops under GNU's names with a string read in place (the guard's
+  check without its count: nothing between the first loop and the end of
+  the copy runs Lisp, stores into an argument or collects), the
+  char-table case in the loop's own Baset as Faref's is in its Baref,
+  the alist read as a variable whose cell holds its value, the store one
+  loop down the levels.  Nothing is keyed on the workload: each path has
+  its own probe.  **Counts** (instructions): the first `char-from-name'
+  of a session, the whole process, 1,002,469,037 to 973,377,831 against
+  GNU's 981,059,405 (1,052.5M at round 380); `concat' of seven words
+  1,964.5 to 1,775.5 a call (GNU 1,579.3) and of a unibyte name with a
+  multibyte character 2,653.0 to 2,568.8 (3,172.7); a compiled `aset' of
+  a char-table 505.7 to 210.7 (308.0) and of a property table 670.7 to
+  307.7 (419.0); `unicode-property-table-internal' 1,016.7 to 964.7
+  (1,320.0); the call guards as they were (a recursion in byte code
+  339.1 lexical and 615.2 dynamic, a `mapc' callback 284.1, an
+  interpreted loop 2,680.0).  **Lisp sees** no change.  **D22 is
+  closed**: the item is the first `char-from-name' of a session costing
+  more instructions than GNU's, the whole process counted, and it costs
+  7.7 million fewer.  Two of the four causes measured for it were not
+  needed and are not started (the string index's scan and the regexp's
+  syntax read; both are recorded among the findings).  **The independent
+  review** (the one question: does the round cheat or break something)
+  compared GNU 30.2 and the builds before and after: `concat' over fifty
+  arguments of every kind it takes, alone, in all 2,500 ordered pairs
+  and 8,000 triples, repeated, 300 at a time through `apply', over
+  strings of 270,000 characters, with compositions, and through
+  `mapconcat', `format', `vconcat', `append' and `key-description'; a
+  compiled, an interpreted, a funcalled and an applied `aset' of
+  char-tables at thirty indices, with a parent, with and without an
+  ASCII subtable, into compressed entries of property tables and into
+  the tables the editor reads elsewhere (syntax, case, width, display,
+  keymap, category, translation, script, composition); the alist
+  let-bound, set, local to a buffer, aliased, watched and made unbound;
+  stores into 21 states of a table at 21 characters by five ways, then
+  `map-char-table' and `optimize-char-table'; the consing counts;
+  valgrind's memcheck.  Before and after answer the same everywhere, and
+  GNU the same but in two places where the builds differed already
+  (among the findings).  It read the general `aset' at the base, which
+  did for a char-table the range check and the same store and nothing
+  else, and it measured the closing test again: 973,351,544 against
+  GNU's 980,944,011, with four of the probes within four instructions of
+  the figures above.  It found nothing of the round's.  The three new
+  tests answer as GNU on the build before as after, the round changing
+  no answer; each was seen to fail under a scratch mutation of the new
+  code.
+  Validation of the round's three commits, recreated on round 413 with
+  the reviewed branch's changes unchanged (gate profile, one test thread
+  a process).  The grouped gate 3,743 passed, 0 failed, 2 ignored (the
+  round's three tests are there); cli 30, cli_parity 197, ert_runner 3,
+  native_comp_identity 1, native_thread_continuations 10,
+  package_lifecycle 5, runtime_ownership 7 and runtime_forgotten_handle
+  1; the doctests, three passing and three that must fail to compile;
+  the harness's own tests 59; clippy `-D warnings' and rustfmt clean.
+  The first `char-from-name' measured on the validated build:
+  973,392,899 instructions.  The round audit reports no hard finding,
+  366 changed lines with 3 tests added and 6 assertions added for 2
+  changed; its note is `concat''s two closing assertions, restated under
+  GNU's names: the bytes written are the bytes counted, and the
+  characters copied the characters counted.
 - **Round 367 is unfinished: its draft is packaged in `wip/r367/`, and
   `src/` is round 366's.**  The subject is the finding below that `nil'
   and `t' are symbols to eval_sub.  `wip/r367/impl.patch` is the change
@@ -26718,6 +26799,29 @@ ert-tests as a whole 26,307 ms against 27,211.
   The first acceptance was in round 396's run: GNU's side timed out.
 
 **Findings recorded, not fixed:**
+- **Found after the scope lock (round 414 and its review), within the
+  plan's later stages or outside the round.**  One line each, before the
+  round as after: a string's allocation with its bytes costs about 210
+  instructions against GNU's about 120; `concat''s first loop is 29
+  instructions an argument against GNU's about 15; a compiled `aset' of
+  a bool-vector still leaves the byte-code loop for the primitive, 200
+  to 290 instructions over GNU's call of Faset; the general read of a
+  symbol's value costs 57 instructions for a plain C variable, and other
+  callers of it remain; chartab.c's uniprop_table refreshes the table's
+  ascii slot on every call and ours does not (no difference seen);
+  `format' copies its result twice; the string index's scan is 70
+  instructions a call against string_char_to_byte's 33, and the regexp
+  reads a character's syntax by a call where regex-emacs.c reads SYNTAX
+  inline (D22's two causes not needed); a batch session's first form
+  reads `gcs-done' 0 where GNU reads 1, GNU's first collection being in
+  its startup.  Found by the review, before the round as after: after
+  `(makunbound 'char-code-property-alist)' GNU's C still reads the
+  variable's old value and finds the property tables, where Emaxx
+  answers nil; with the alist let-bound to 5, GNU's `(upcase "\337")'
+  signals `(wrong-type-argument listp 5)' and Emaxx returns the string;
+  bytecode.c's Baset calls Faset for anything but a vector or record,
+  where ours keeps Faset's string and char-table cases in the loop's own
+  function and takes the general call of the primitive for the rest.
 - **Found after the scope lock (round 413 and its reviews), within the
   plan's later stages or outside the round.**  One line each, before the
   round as after: `obarray-clear' of the initial obarray does nothing
