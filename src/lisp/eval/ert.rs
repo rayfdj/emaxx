@@ -201,7 +201,7 @@ impl Interpreter {
             // GNU runs every test inside `save-window-excursion', nested in
             // the per-test `with-temp-buffer'.  Keep window creation,
             // selection, and display-buffer side effects test-local too.
-            let window_configuration = self.snapshot_window_configuration();
+            let window_configuration = self.current_window_configuration();
             // GNU `ert--run-test-internal' explicitly binds
             // `lexical-binding' to t inside the per-test temp buffer before
             // invoking the test body.  This is an ERT runner contract, not a

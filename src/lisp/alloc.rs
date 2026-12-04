@@ -2554,6 +2554,7 @@ fn vectorlike_is_marked(value: &super::types::Value) -> Option<bool> {
         Kind::CharTable(table) => Some(table.mark_bit().is_marked()),
         Kind::HashTable(table) => Some(table.mark_bit().is_marked()),
         Kind::Obarray(obarray) => Some(obarray.mark_bit().is_marked()),
+        Kind::WindowConfiguration(data) => Some(data.mark_bit().is_marked()),
         Kind::SubCharTable(table) => Some(table.mark_bit().is_marked()),
         Kind::Frame(frame) => Some(frame.mark_bit().is_marked()),
         Kind::Terminal(terminal) => Some(terminal.mark_bit().is_marked()),

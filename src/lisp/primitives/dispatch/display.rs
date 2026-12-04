@@ -7503,11 +7503,10 @@ define_dispatch!(
             }
             "window-configuration-p" => {
                 need_args(name, args, 1)?;
-                Ok(if interp.is_window_configuration_value(&args[0]) {
-                    Value::T
-                } else {
-                    Value::Nil
-                })
+                Ok(Value::from_bool(matches!(
+                    args[0].kind(),
+                    Kind::WindowConfiguration(_)
+                )))
             }
             "window-configuration-equal-p" => {
                 need_args(name, args, 2)?;
@@ -7519,16 +7518,10 @@ define_dispatch!(
             }
             "window-configuration-frame" => {
                 need_args(name, args, 1)?;
-                if !interp.is_window_configuration_value(&args[0]) {
-                    return Err(wrong_type_argument("window-configuration-p", args[0]));
-                }
-                let Kind::Record(id) = args[0].kind() else {
-                    unreachable!()
-                };
-                Ok(interp
-                    .find_record(id)
-                    .expect("allocated window has a record")
-                    .slots[7])
+                // CHECK_WINDOW_CONFIGURATION (config).
+                crate::lisp::eval::runtime::window_configuration_frame(&args[0])
+                    .map(Value::Frame)
+                    .ok_or_else(|| wrong_type_argument("window-configuration-p", args[0]))
             }
             "force-window-update" => {
                 need_arg_range(name, args, 0, 1)?;

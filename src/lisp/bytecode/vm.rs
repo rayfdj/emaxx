@@ -3864,16 +3864,16 @@ fn exec_op_inline(vm: &mut VmFrames<'_>, op: Op) -> Result<(), LispError> {
             // Obsolete since 24.1: TOP is a list of body forms;
             // evaluate them inside a window-configuration save.
             let body = pop!();
-            let snapshot = interp.snapshot_window_configuration();
+            let configuration = interp.current_window_configuration();
             let mut value = Value::Nil;
             let result: Result<(), LispError> =
-                interp.with_lisp_stack_roots(&(&body, &snapshot), |interp| {
+                interp.with_lisp_stack_roots(&(&body, &configuration), |interp| {
                     for form in &body.to_vec()? {
                         value = interp.eval(form, env)?;
                     }
                     Ok(())
                 });
-            let _ = interp.restore_window_configuration(snapshot);
+            let _ = interp.restore_window_configuration(configuration);
             result?;
             push!(value);
         }

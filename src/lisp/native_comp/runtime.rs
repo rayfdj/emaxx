@@ -8525,13 +8525,14 @@ mod tests {
             Kind::BoolVector(_) => 25,
             Kind::Finalizer(_) => 26,
             Kind::Obarray(_) => 27,
+            Kind::WindowConfiguration(_) => 28,
             Kind::Unbound => UNBOUND_ORDINAL,
         }
     }
 
     /// The unbound marker's place, after every kind of object: it is the
     /// one kind with no sample, being no object a subr is given.
-    const UNBOUND_ORDINAL: usize = 28;
+    const UNBOUND_ORDINAL: usize = 29;
 
     /// The samples as `sample_objects' gathers them.
     struct Samples<'a> {

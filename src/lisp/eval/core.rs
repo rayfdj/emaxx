@@ -505,6 +505,7 @@ impl Interpreter {
             | Kind::Frame(_)
             | Kind::Terminal(_)
             | Kind::Obarray(_)
+            | Kind::WindowConfiguration(_)
             | Kind::Window(_)
             | Kind::SymbolWithPos(_)
             | Kind::NativeCompUnit(_)

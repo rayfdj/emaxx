@@ -312,7 +312,6 @@ fn equal_atoms(
                 // Pseudovectors below PVEC_CLOSURE: equal only when eq.
                 RecordKind::Process
                 | RecordKind::Obarray
-                | RecordKind::WindowConfiguration
                 | RecordKind::Thread
                 | RecordKind::Mutex
                 | RecordKind::ConditionVariable
@@ -866,9 +865,15 @@ pub(crate) fn compare_record_values(
     match (left.kind(), right.kind()) {
         // fns.c:value_cmp's default for a pseudovector it does not order:
         // two windows are unordered, a window and anything else of
-        // different types.
-        (Kind::Window(_), Kind::Window(_)) => return Ok(Some(ValueOrder::Unordered)),
-        (Kind::Window(_), _) | (_, Kind::Window(_)) => {
+        // different types; two window configurations likewise.
+        (Kind::Window(_), Kind::Window(_))
+        | (Kind::WindowConfiguration(_), Kind::WindowConfiguration(_)) => {
+            return Ok(Some(ValueOrder::Unordered));
+        }
+        (Kind::Window(_), _)
+        | (_, Kind::Window(_))
+        | (Kind::WindowConfiguration(_), _)
+        | (_, Kind::WindowConfiguration(_)) => {
             return Err(type_mismatch_signal(left, right));
         }
         // Two obarrays (PVEC_OBARRAY, the initial obarray's record among
@@ -924,7 +929,6 @@ pub(crate) fn compare_record_values(
         )),
         crate::lisp::eval::RecordKind::Font
         | crate::lisp::eval::RecordKind::Obarray
-        | crate::lisp::eval::RecordKind::WindowConfiguration
         | crate::lisp::eval::RecordKind::Thread
         | crate::lisp::eval::RecordKind::Mutex
         | crate::lisp::eval::RecordKind::ConditionVariable

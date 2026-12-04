@@ -1451,6 +1451,7 @@ define_dispatch!(
                     Kind::Frame(_) => cached_symbol!("frame"),
                     Kind::Terminal(_) => cached_symbol!("terminal"),
                     Kind::Obarray(_) => cached_symbol!("obarray"),
+                    Kind::WindowConfiguration(_) => cached_symbol!("window-configuration"),
                     Kind::Window(_) => cached_symbol!("window"),
                     Kind::LispRecord(_) => return cl_type_value(interp, &args[0]),
                     Kind::BoolVector(_) => cached_symbol!("bool-vector"),

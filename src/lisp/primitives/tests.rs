@@ -26552,18 +26552,16 @@ fn native_fixed_pseudovectors_use_gnu_full_vector_footprints() {
     // alloc.c:sweep_vectors accounts the complete VECSIZE of these
     // pseudovectors, not only the Lisp fields traced by the marker.  These
     // values come from the configured GNU headers:
-    // process=42, window-configuration=13, thread=63, mutex=9, and
-    // condition-variable=8 words; a window is 68 (sizeof (struct window)
-    // is 544 bytes, the header among them), and make_window makes its
-    // three markers, 6 words each (a struct Lisp_Marker is 48 bytes).
+    // process=42, thread=63, mutex=9, and condition-variable=8 words; a
+    // window is 68 (sizeof (struct window) is 544 bytes, the header among
+    // them), and make_window makes its three markers, 6 words each (a
+    // struct Lisp_Marker is 48 bytes); a window configuration is 14
+    // (sizeof (struct save_window_data) is 112 bytes, the header among
+    // them).
     let mut interp = Interpreter::new();
     let before = interp.live_object_census();
     let mut values = [
         (crate::lisp::eval::RecordKind::Process, "process"),
-        (
-            crate::lisp::eval::RecordKind::WindowConfiguration,
-            "window-configuration",
-        ),
         (crate::lisp::eval::RecordKind::Thread, "thread"),
         (crate::lisp::eval::RecordKind::Mutex, "mutex"),
         (
@@ -26576,12 +26574,39 @@ fn native_fixed_pseudovectors_use_gnu_full_vector_footprints() {
     .collect::<Vec<_>>();
     // A window is an object of its own kind, made by make_window.
     values.push(interp.make_window().value());
+    // And a window configuration, here one that saved nothing.
+    {
+        use crate::lisp::alloc::vectors::windows::SaveWindowData;
+        let nil = || std::cell::Cell::new(Value::Nil);
+        values.push(Value::WindowConfiguration(SaveWindowData::allocate(
+            SaveWindowData {
+                selected_frame: nil(),
+                current_window: nil(),
+                f_current_buffer: nil(),
+                minibuf_scroll_window: nil(),
+                minibuf_selected_window: nil(),
+                root_window: nil(),
+                focus_frame: nil(),
+                saved_windows: nil(),
+                frame_cols: 0,
+                frame_lines: 0,
+                frame_menu_bar_lines: 0,
+                frame_tab_bar_lines: 0,
+                frame_tool_bar_lines: 0,
+                frame_text_width: 0,
+                frame_text_height: 0,
+                frame_menu_bar_height: 0,
+                frame_tab_bar_height: 0,
+                frame_tool_bar_height: 0,
+            },
+        )));
+    }
     let after = interp.live_object_census();
 
     assert_eq!(after.vectors - before.vectors, values.len() + 3);
     assert_eq!(
         after.vector_slots - before.vector_slots,
-        42 + 68 + 3 * 6 + 13 + 63 + 9 + 8
+        42 + 68 + 3 * 6 + 14 + 63 + 9 + 8
     );
     assert_eq!(values.len(), 6);
 }
@@ -27155,8 +27180,12 @@ fn host_object_constructors_count_their_vector_cells() {
     // 9 words after the header, a condition variable 17 with its mutex,
     // Lisp_Obarray 2, a configuration 121 with its saved windows); here a
     // mutex and a condition variable are host records (6 cells each), an
-    // obarray is GNU's Lisp_Obarray (R8a) and a configuration conses 60:
-    // the mirrors plan's R6 and R8b change the rest.
+    // obarray is GNU's Lisp_Obarray (R8a) and a configuration is GNU's
+    // struct save_window_data (R8b), which conses 67: GNU's less the 54
+    // of the minibuffer window's saved window, its vector's cell, its 38
+    // slots and its three markers, which save_window_save does not reach
+    // while the frame's root window has no `next'. The mirrors plan's R6
+    // changes the first two.
     let program = r#"(let ((delta (lambda (f)
                        (garbage-collect)
                        (let* ((a (memory-use-counts)) (x (funcall f)) (b (memory-use-counts)) (r nil))
@@ -27172,7 +27201,7 @@ fn host_object_constructors_count_their_vector_cells() {
                           (lambda () (obarray-make))
                           (lambda () (current-window-configuration))))))"#;
     assert_upstream_primitive_contract(&format!("(prin1 {program})"), "(9 17 2 121)");
-    assert_interpreter_prints(program, "(6 12 2 60)", "host object counts");
+    assert_interpreter_prints(program, "(6 12 2 67)", "host object counts");
 }
 
 #[test]
@@ -40022,18 +40051,13 @@ fn a_window_configuration_holds_its_current_window() {
     );
     // The configuration's current window is the selected window, the
     // object, beside its root window.
-    let slots = |interp: &Interpreter, configuration: Value| {
-        let Kind::Record(record) = configuration.kind() else {
+    let slots = |configuration: Value| {
+        let Kind::WindowConfiguration(data) = configuration.kind() else {
             panic!("a window configuration")
         };
-        let record = interp.find_record(record).expect("its record");
-        assert_eq!(
-            record.kind,
-            crate::lisp::eval::RecordKind::WindowConfiguration
-        );
-        (record.slots[1], record.slots[5])
+        (data.current_window.get(), data.root_window.get())
     };
-    let (current, root) = slots(&interp, configuration);
+    let (current, root) = slots(configuration);
     assert!(current.eq_value(second.value()));
     assert_eq!(
         WindowRef::from_value(&root),
@@ -40075,7 +40099,7 @@ fn a_window_configuration_holds_its_current_window() {
     );
     assert_eq!(interp.selected_window(), Some(first));
     assert!(!second.is_valid());
-    let (current, _) = slots(&interp, configuration);
+    let (current, _) = slots(configuration);
     assert!(current.eq_value(second.value()));
     run(&mut interp, "(set-window-configuration wc-saved)");
     assert_eq!(interp.selected_window(), Some(second));

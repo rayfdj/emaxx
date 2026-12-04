@@ -244,6 +244,7 @@ fn purecopy_inner(
         | Kind::Frame(_)
         | Kind::Terminal(_)
         | Kind::Obarray(_)
+        | Kind::WindowConfiguration(_)
         | Kind::SymbolWithPos(_)
         | Kind::Finalizer(_) => {
             let printed = render_prin1(interp, value, env)?;

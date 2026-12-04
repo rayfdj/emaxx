@@ -1766,6 +1766,10 @@ impl Printer {
                     .map_or(0, |walked| walked.count(interp));
                 self.strout(interp, env, &format!("#<obarray n={count}>"))?;
             }
+            // print.c PVEC_WINDOW_CONFIGURATION.
+            Kind::WindowConfiguration(_) => {
+                self.strout(interp, env, "#<window-configuration>")?;
+            }
             Kind::Terminal(terminal) => {
                 self.strout(interp, env, &format!("#<terminal {}", terminal.id))?;
                 let name = {
@@ -1931,7 +1935,6 @@ impl Printer {
                     .map_or(0, |walked| walked.count(interp));
                 self.strout(interp, env, &format!("#<obarray n={count}>"))
             }
-            RecordKind::WindowConfiguration => self.strout(interp, env, "#<window-configuration>"),
             RecordKind::Sqlite => {
                 let rendered = crate::lisp::sqlite::print_sqlite(interp, id.id);
                 self.strout_unreadable(interp, env, &rendered)

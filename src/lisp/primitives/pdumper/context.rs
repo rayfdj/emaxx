@@ -51,6 +51,9 @@ pub(crate) enum ObjectKey {
     Frame(usize),
     Terminal(usize),
     Window(usize),
+    /// A window configuration (PVEC_WINDOW_CONFIGURATION), by its
+    /// address: queued as any object is, and refused when it is written.
+    WindowConfiguration(usize),
     Record(u64),
     LispRecord(usize),
     BoolVector(usize),
@@ -95,6 +98,7 @@ pub(crate) fn object_key(value: &Value) -> Option<ObjectKey> {
         Kind::Window(window) => ObjectKey::Window(window.identity()),
         Kind::Record(record) => ObjectKey::Record(record.id),
         Kind::Obarray(obarray) => ObjectKey::Obarray(obarray.identity()),
+        Kind::WindowConfiguration(data) => ObjectKey::WindowConfiguration(data.identity()),
         Kind::LispRecord(record) => ObjectKey::LispRecord(record.identity()),
         Kind::BoolVector(vector) => ObjectKey::BoolVector(vector.identity()),
         Kind::Finalizer(object) => ObjectKey::Finalizer(object.identity()),
@@ -156,7 +160,6 @@ pub(crate) fn record_kind_code(kind: RecordKind) -> u32 {
         RecordKind::Font => 4,
         RecordKind::Process => 6,
         RecordKind::Obarray => 8,
-        RecordKind::WindowConfiguration => 10,
         RecordKind::Thread => 11,
         RecordKind::Mutex => 12,
         RecordKind::ConditionVariable => 13,
@@ -181,7 +184,8 @@ pub(crate) fn record_kind_from_code(code: u32) -> Option<RecordKind> {
         8 => RecordKind::Obarray,
         // Former window record code 9: a window is an object of its own
         // dump type (`DumpType::Window').
-        10 => RecordKind::WindowConfiguration,
+        // Former window-configuration record code 10: a configuration is
+        // a struct save_window_data, which no dump holds.
         11 => RecordKind::Thread,
         12 => RecordKind::Mutex,
         13 => RecordKind::ConditionVariable,
@@ -1191,6 +1195,10 @@ impl DumpContext {
             Kind::Window(_) => (self.dump_nilled_pseudovec()?, DumpType::Window),
             // pdumper.c:dump_vectorlike rejects PVEC_SYMBOL_WITH_POS.
             Kind::SymbolWithPos(_) => return Err(self.unsupported(object, "pseudovector type 6")),
+            // And PVEC_WINDOW_CONFIGURATION.
+            Kind::WindowConfiguration(_) => {
+                return Err(self.unsupported(object, "pseudovector type 17"));
+            }
         };
         self.clear_referrer();
 
@@ -1837,9 +1845,6 @@ impl DumpContext {
                 } else {
                     Err(self.unsupported(object, "thread"))
                 }
-            }
-            RecordKind::WindowConfiguration => {
-                Err(self.unsupported(object, "window configuration"))
             }
             RecordKind::Mutex => Err(self.unsupported(object, "mutex")),
             RecordKind::ConditionVariable => Err(self.unsupported(object, "condition variable")),

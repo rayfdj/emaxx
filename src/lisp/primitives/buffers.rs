@@ -864,6 +864,7 @@ pub(crate) fn cl_type_value(interp: &Interpreter, value: &Value) -> Result<Value
         Kind::Frame(_) => cached_symbol!("frame"),
         Kind::Terminal(_) => cached_symbol!("terminal"),
         Kind::Obarray(_) => cached_symbol!("obarray"),
+        Kind::WindowConfiguration(_) => cached_symbol!("window-configuration"),
         Kind::Window(_) => cached_symbol!("window"),
         Kind::SymbolWithPos(_) => cached_symbol!("symbol-with-pos"),
         Kind::BoolVector(_) => cached_symbol!("bool-vector"),
@@ -880,9 +881,6 @@ pub(crate) fn cl_type_value(interp: &Interpreter, value: &Value) -> Result<Value
                 },
                 crate::lisp::eval::RecordKind::Process => cached_symbol!("process"),
                 crate::lisp::eval::RecordKind::Obarray => cached_symbol!("obarray"),
-                crate::lisp::eval::RecordKind::WindowConfiguration => {
-                    cached_symbol!("window-configuration")
-                }
                 crate::lisp::eval::RecordKind::Thread => cached_symbol!("thread"),
                 crate::lisp::eval::RecordKind::Mutex => cached_symbol!("mutex"),
                 crate::lisp::eval::RecordKind::ConditionVariable => {

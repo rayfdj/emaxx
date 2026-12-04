@@ -1470,7 +1470,7 @@ pub(crate) struct ActiveMinibuffer {
     /// register its restore: a pop-up the setup hook makes
     /// (tmm-add-prompt's completion window) vanishes when the read
     /// finishes, on every exit path, quits included.
-    saved_windows: Option<crate::lisp::eval::WindowConfigurationSnapshot>,
+    saved_windows: Option<Value>,
     saved_buffer_id: u64,
     /// The window selected when the read began (read_minibuf's
     /// calling window).
@@ -1625,7 +1625,7 @@ pub(crate) fn activate_minibuffer_with_history(
     let saved_windows = interp
         .symbol_value_key(cached_symbol!("read-minibuffer-restore-windows"))
         .is_none_or(|restore| restore.is_truthy())
-        .then(|| interp.snapshot_window_configuration());
+        .then(|| interp.current_window_configuration());
     let depth = interp.minibuffer_depth().saturating_add(1);
     let buffer_id = get_minibuffer(interp, depth);
     let saved_buffer_id = interp.current_buffer_id();

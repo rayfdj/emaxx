@@ -1283,7 +1283,7 @@ pub use crate::lisp::alloc::StringObjectRef;
 /// PVEC_RECORD's handle: the record's state in a vector block.
 pub type RecordRef = crate::lisp::alloc::VectorlikeRef<crate::lisp::eval::RecordState>;
 pub use crate::lisp::alloc::vectors::{
-    BoolVectorRef, LispRecordRef, SymbolWithPosRef, WindowObjectRef,
+    BoolVectorRef, LispRecordRef, SymbolWithPosRef, WindowConfigurationRef, WindowObjectRef,
 };
 
 /// lisp.h:struct Lisp_Cons. Interpreter, bytecode and generated code read and
@@ -1877,6 +1877,8 @@ pub enum Kind {
     Terminal(TerminalRef),
     /// PVEC_OBARRAY: a private obarray.
     Obarray(obarray::ObarrayRef),
+    /// PVEC_WINDOW_CONFIGURATION: window.c's struct save_window_data.
+    WindowConfiguration(WindowConfigurationRef),
     /// GNU PVEC_WINDOW: a window, its Lisp words in the object.
     Window(WindowObjectRef),
     /// A record, or one of the pseudovector kinds this implementation
@@ -2024,6 +2026,10 @@ impl Value {
         Value::from_bits(obarray.identity() | TAG_VECTORLIKE)
     }
     #[inline]
+    pub fn WindowConfiguration(configuration: WindowConfigurationRef) -> Value {
+        Value::from_bits(configuration.identity() | TAG_VECTORLIKE)
+    }
+    #[inline]
     pub fn Window(window: WindowObjectRef) -> Value {
         Value::from_bits(window.identity() | TAG_VECTORLIKE)
     }
@@ -2167,6 +2173,11 @@ impl Value {
                         crate::lisp::alloc::VectorTag::Obarray => {
                             Kind::Obarray(crate::lisp::alloc::VectorlikeRef::from_raw(header))
                         }
+                        crate::lisp::alloc::VectorTag::WindowConfiguration => {
+                            Kind::WindowConfiguration(crate::lisp::alloc::VectorlikeRef::from_raw(
+                                header,
+                            ))
+                        }
                         crate::lisp::alloc::VectorTag::Closure => {
                             Kind::Closure(crate::lisp::alloc::ClosureRef::from_raw(header))
                         }
@@ -2291,6 +2302,7 @@ impl Kind {
             Kind::Frame(v) => Value::Frame(v),
             Kind::Terminal(v) => Value::Terminal(v),
             Kind::Obarray(v) => Value::Obarray(v),
+            Kind::WindowConfiguration(v) => Value::WindowConfiguration(v),
             Kind::Window(v) => Value::Window(v),
             Kind::SymbolWithPos(v) => Value::SymbolWithPos(v),
             Kind::Record(v) => Value::Record(v),
@@ -3408,6 +3420,7 @@ impl Value {
             Kind::Frame(id) => format!("frame<{}>", id.borrow().id),
             Kind::Terminal(terminal) => format!("terminal<{}>", terminal.id),
             Kind::Obarray(obarray) => format!("obarray<0x{:x}>", obarray.identity()),
+            Kind::WindowConfiguration(_) => "window-configuration".into(),
             Kind::SymbolWithPos(_) => "symbol-with-pos".into(),
             Kind::Record(record) => format!("record<{}>", record.id),
             Kind::Window(window) => format!("window<{:x}>", window.identity()),
@@ -3622,6 +3635,7 @@ fn format_value(
         Kind::Frame(id) => write!(f, "#<frame id:{}>", id.borrow().id),
         Kind::Terminal(terminal) => write!(f, "#<terminal id:{}>", terminal.id),
         Kind::Obarray(obarray) => write!(f, "#<obarray 0x{:x}>", obarray.identity()),
+        Kind::WindowConfiguration(_) => write!(f, "#<window-configuration>"),
         Kind::SymbolWithPos(object) => {
             write!(f, "#<symbol {} at {}>", object.symbol(), object.position())
         }

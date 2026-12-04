@@ -34,7 +34,7 @@ pub use native_units::NativeUnitRef;
 mod symbols_with_pos;
 pub use symbols_with_pos::SymbolWithPosRef;
 pub(crate) mod windows;
-pub use windows::WindowObjectRef;
+pub use windows::{WindowConfigurationRef, WindowObjectRef};
 
 #[cfg(test)]
 mod tests;
@@ -112,6 +112,9 @@ pub enum VectorTag {
     /// lisp.h's PVEC_OBARRAY: a private obarray (`LispObarray').
     Obarray = 15,
     Terminal = 16,
+    /// lisp.h's PVEC_WINDOW_CONFIGURATION: window.c's struct
+    /// save_window_data (`SaveWindowData').
+    WindowConfiguration = 17,
     Subr = 18,
     NativeCompUnit = 26,
     Closure = 31,
@@ -139,6 +142,7 @@ impl VectorTag {
             14 => Self::HashTable,
             15 => Self::Obarray,
             16 => Self::Terminal,
+            17 => Self::WindowConfiguration,
             18 => Self::Subr,
             26 => Self::NativeCompUnit,
             31 => Self::Closure,
@@ -1564,6 +1568,7 @@ unsafe fn census_on_allocate(header: *mut VectorHeader) {
             | VectorTag::SubCharTable
             | VectorTag::HashTable
             | VectorTag::Obarray
+            | VectorTag::WindowConfiguration
             | VectorTag::Subr
             | VectorTag::NativeCompUnit => {
                 if (*header).tag() == VectorTag::Overlay {
@@ -1669,6 +1674,9 @@ unsafe fn cleanup_vector(header: *mut VectorHeader) {
             // holds are reclaimed by this sweep as any object nothing
             // marked.
             VectorTag::Window => {}
+            // A window configuration likewise: its saved windows are
+            // vectors of their own.
+            VectorTag::WindowConfiguration => {}
         }
         if cfg!(debug_assertions) {
             let nbytes = (*header).nbytes();
@@ -1724,6 +1732,7 @@ impl SweepStats {
                 | VectorTag::SubCharTable
                 | VectorTag::HashTable
                 | VectorTag::Obarray
+                | VectorTag::WindowConfiguration
                 | VectorTag::Subr
                 | VectorTag::NativeCompUnit => {
                     self.overlays += usize::from((*header).tag() == VectorTag::Overlay);
@@ -2132,6 +2141,9 @@ pub(super) unsafe fn value_of(header: *mut VectorHeader) -> Value {
             VectorTag::SubCharTable => Value::SubCharTable(SubCharTableRef::from_raw(header)),
             VectorTag::HashTable => Value::HashTable(HashTableRef::from_raw(header)),
             VectorTag::Obarray => Value::Obarray(VectorlikeRef::from_raw(header)),
+            VectorTag::WindowConfiguration => {
+                Value::WindowConfiguration(VectorlikeRef::from_raw(header))
+            }
             VectorTag::Record if generic_records::record_has_inline_slots(header) => {
                 Value::LispRecord(LispRecordRef::from_raw(header))
             }

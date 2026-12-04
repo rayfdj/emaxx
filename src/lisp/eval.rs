@@ -1278,7 +1278,6 @@ pub(crate) enum RecordKind {
     Font,
     Process,
     Obarray,
-    WindowConfiguration,
     Thread,
     Mutex,
     ConditionVariable,
@@ -1300,9 +1299,6 @@ impl RecordKind {
             Self::Process => 42,
             Self::ModuleFunction => 9,
             Self::UserPointer => 3,
-            // window.c:struct save_window_data has eight Lisp fields and ten
-            // trailing ints; VECSIZE is 13 words on the configured ABI.
-            Self::WindowConfiguration => 13,
             // thread.c allocates the complete struct thread_state, while the
             // GC only traces its leading Lisp fields.  sweep_vectors still
             // accounts the complete VECSIZE: 63 words here.
@@ -3889,24 +3885,6 @@ struct ProcessState {
     read_fd_deleted: bool,
 }
 
-#[derive(Clone, Debug)]
-pub(crate) struct WindowConfigurationSnapshot {
-    frame_id: crate::lisp::types::FrameRef,
-    selected_frame_id: crate::lisp::types::FrameRef,
-    current_buffer_id: u64,
-    /// data->current_window: FRAME_SELECTED_WINDOW of the frame.
-    selected_window: Option<primitives::WindowRef>,
-    /// data->root_window: FRAME_ROOT_WINDOW of the frame.
-    root_window: Option<primitives::WindowRef>,
-    frame_width: i64,
-    frame_height: i64,
-    /// window.c's saved_windows: one vector of `SAVED_WINDOW_SIZE' slots
-    /// a window, in save_window_save's order, scanned by the collector
-    /// while the snapshot lives (window.c keeps a configuration as a Lisp
-    /// object, and the saved markers and buffers are held by it alone).
-    saved_windows: crate::lisp::alloc::RootedVec<Value>,
-}
-
 struct FileNotifyWatch {
     descriptor: Value,
     path: Option<String>,
@@ -4638,6 +4616,31 @@ impl ImageGraphCopier {
                 assert!(restored, "a private obarray's buckets copy as buckets");
                 copied
             }
+            Kind::WindowConfiguration(data) => {
+                // The clone's own struct save_window_data, its Lisp
+                // fields copied once it is on record.
+                use crate::lisp::alloc::vectors::windows::SaveWindowData;
+                let key = data.identity();
+                if let Some(copied) = self.vectors.get(&key) {
+                    return *copied;
+                }
+                let nil = || std::cell::Cell::new(Value::Nil);
+                let object = SaveWindowData::allocate(SaveWindowData {
+                    selected_frame: nil(),
+                    current_window: nil(),
+                    f_current_buffer: nil(),
+                    minibuf_scroll_window: nil(),
+                    minibuf_selected_window: nil(),
+                    root_window: nil(),
+                    focus_frame: nil(),
+                    saved_windows: nil(),
+                    ..*data
+                });
+                let copied = Value::WindowConfiguration(object);
+                self.vectors.insert(key, copied);
+                object.set_lisp_values(data.lisp_values().map(|field| self.copy(&field)));
+                copied
+            }
             Kind::Record(record) => {
                 // The clone's own record cell under the same id, in its
                 // id space; the slots copied after the cell is on record
@@ -4928,6 +4931,7 @@ impl LispReachability {
             | Kind::Frame(_)
             | Kind::Terminal(_)
             | Kind::Obarray(_)
+            | Kind::WindowConfiguration(_)
             | Kind::Window(_)
             | Kind::SymbolWithPos(_)
             | Kind::Record(_)
@@ -5017,6 +5021,7 @@ impl LispReachability {
             | Kind::Frame(_)
             | Kind::Terminal(_)
             | Kind::Obarray(_)
+            | Kind::WindowConfiguration(_)
             | Kind::Window(_)
             | Kind::SymbolWithPos(_)
             | Kind::Record(_)
@@ -5121,6 +5126,14 @@ impl LispReachability {
                 // mark_object's PVEC_OBARRAY: each bucket's word, whose
                 // symbol marks the rest of its chain.
                 obarray.each_bucket(|bucket| self.enqueue(bucket));
+            }
+            Kind::WindowConfiguration(data) => {
+                // mark_object's mark_vectorlike: the eight Lisp fields
+                // of the struct save_window_data, the saved windows'
+                // vector among them.
+                for child in data.lisp_values() {
+                    self.enqueue(&child);
+                }
             }
             Kind::Window(window) => {
                 // alloc.c:mark_window: every Lisp word of the window, its
