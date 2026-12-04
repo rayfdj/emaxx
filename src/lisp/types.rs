@@ -2956,10 +2956,11 @@ impl Value {
         self.0 & 3 == TAG_INT0
     }
 
-    /// `CONSP': the tag alone.
+    /// `CONSP': lisp.h's TAGGEDP (x, Lisp_Cons), the tag subtracted and
+    /// the low bits tested for zero.
     #[inline(always)]
     pub fn is_cons(&self) -> bool {
-        self.0 & TAG_MASK == TAG_CONS
+        self.0.wrapping_sub(TAG_CONS) & TAG_MASK == 0
     }
 
     /// XCONS after CONSP: the cell, by the tag alone. `kind' builds the
@@ -2967,9 +2968,22 @@ impl Value {
     /// does not need.
     #[inline(always)]
     pub(crate) fn cons_ref(self) -> Option<SharedCons> {
-        if self.0 & TAG_MASK == TAG_CONS {
+        // TAGGEDP's difference is XUNTAG's address.
+        let cell = self.0.wrapping_sub(TAG_CONS);
+        // SAFETY: no value's word is the cons tag alone: a cons-tagged
+        // word is only made from a live cell's address (`Value::Cons'
+        // from a `SharedCons', never null; `from_word' from such a word;
+        // the dump's relocations and the native runtime's cells), as
+        // `kind's cons arm and the arm below rely on.  Stated before the
+        // test, the fact reaches the callers: LLVM, which inlines this
+        // (the MIR inliner does not), folds the arm below into a select
+        // and drops the assumptions of the block it speculates,
+        // NonNull's among them, which left each caller to test the
+        // select's answer against null.
+        unsafe { std::hint::assert_unchecked(cell != 0) };
+        if cell & TAG_MASK == 0 {
             // SAFETY: as `kind's cons arm.
-            Some(unsafe { SharedCons::from_raw(self.0.wrapping_sub(TAG_CONS) as *const ConsCell) })
+            Some(unsafe { SharedCons::from_raw(cell as *const ConsCell) })
         } else {
             None
         }
@@ -3093,10 +3107,10 @@ impl Value {
         }
     }
 
-    /// `LISTP': nil or a cons, by the word alone.
+    /// `LISTP': nil or a cons (`NILP (x) || CONSP (x)'), by the word alone.
     #[inline(always)]
     pub fn is_list(&self) -> bool {
-        self.0 == 0 || self.0 & TAG_MASK == TAG_CONS
+        self.0 == 0 || self.is_cons()
     }
 
     // Accessors
