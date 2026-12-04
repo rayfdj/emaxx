@@ -262,6 +262,9 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   Round 409: a collection, a cleanup and the loader running Lisp
   under a native call hold no such reference either, and a
   collection's exit puts the record back before it jumps.
+  Round 412: a signal's data is a root while its unbinding runs
+  Lisp, at the 21 sites a test could show, and a collection's exit
+  unwinds the evaluator's frames; 37 sites are left.
 - **Done: A3.3** (the audit of 4 December 2026).  The mirrors plan
   closes it after its stages R14 and R15, which landed in round 392.
   The audit: no cons carries a serial (the word is gone from the
@@ -22659,6 +22662,88 @@ setup_process_coding_systems's check now refuses). A 13-form
   tests and 15 assertions added; its one note is the record's debug
   assertion, moved with its body into the function both ways in now
   reach.
+- **Round 412: a signal's data is a root while its unbinding runs Lisp,
+  and a collection's exit unwinds the evaluator's frames instead of
+  jumping over them (M2, A2.5, the third round of the native call's
+  context; none closed).**  **GNU**: unbind_to keeps the value it
+  returns in its own frame and a signal's data is the handler's
+  (`catch->val'), where the collector finds both while variable
+  watchers, buffer-local bindings and unwind forms run; unwind_to_catch
+  runs every unbind_to between a throw and its catch, and the C frames
+  it leaves own nothing.  **Before**: a caller held its result in a Rust
+  local across the unbinding, and an error's data lives in a Rust box no
+  collection reads, so a watcher that conses during the unbinding could
+  free it: a handler received a watcher's conses as its error data, or
+  the run ended in "peculiar error" (a `condition-case' around a `let'
+  of a watched variable whose body signals shows it).  And a throw,
+  signal or quit out of a collection the evaluator began (from
+  `post-gc-hook', a finalizer or `undo-outer-limit-function') jumped
+  from the collection to a native handler over the evaluator's and the
+  byte-code loop's Rust frames, which own catch and handler
+  registrations, cleanups, root guards and environments: a catch in the
+  evaluator said "No catch", interpreted `unwind-protect' forms between
+  were skipped, a caller's lexical variable was lost after a yield, and
+  a skipped root guard left a registered range pointing into a dead
+  frame.  **Now**: `unbind_to_carrying' is unbind_to with the value or
+  error its caller holds; a value is a word the stack scan reads, and an
+  error is rooted from the first undo that can run Lisp, on a cold path
+  (the plain stores are done first, so a call whose bindings are plain
+  pays nothing).  It is used where the sweep of the 113 unbinding sites
+  found a result held across Lisp and a test could show it: an
+  interpreted lambda's exit, `let', `let*', the three macro-expansion
+  sites, `condition-case''s handler, the three save forms and seven
+  primitives; a watcher's own signal is a root while the later watchers
+  of the same unbinding run (unbind_to, the byte-code loop's two
+  unwinders, a native dynamic function's exit, which now unbinds once
+  from its first binding).  The collection's exit is returned, not
+  jumped: the naming of round 409 puts the record back and hands the
+  exit to maybe_gc, which returns it, and its eight callers propagate it
+  as an error of their form, operation or read, so the frames between
+  unwind as any error's do and a catch in the evaluator or in byte code
+  takes it; the helper that entered the evaluator takes it from its own
+  frame.  The anti-cheat gate now fails any caller of the non-local jump
+  but that one helper.  **Counts** (before = round 409's build,
+  instructions): unchanged but two, both the same instructions and more
+  alignment no-ops, eval_sub having grown by 32 bytes for the tests of
+  what maybe_gc returns (the requirement is named in the code):
+  interpreted code to native 1,973.0 to 1,981.0 (12 no-ops) and a cons
+  in the suite's loop 2,327.8 to 2,337.8 (15); a dynamic-binding `mapc'
+  callback 886.7 to 882.7 and an interpreted dynamic call 685.3 to 683.3
+  (GNU 467.3).  **Lisp sees** GNU's answers where it saw the faults
+  above.  **Not done**: 37 more sites hold a result across an unbinding
+  that can run Lisp (the command loop's, the minibuffer's, redisplay's,
+  the processes' and file input's among them; the list is the plan's
+  working copy's) and are the next soundness round; the review probed
+  four of them from batch Lisp (`garbage-collect' with a throw from its
+  hook, `load' of a file that signals, `insert-file-contents' with a
+  signalling `after-insert-file-functions', `prin1' into a buffer, each
+  with a watcher that conses) and saw the fault in each, before the
+  round as after.  **The independent review** (the one question: does
+  the round cheat or break something) ran 56 exits out of a collection
+  (the catch interpreted, byte-compiled or native, at up to three
+  frames, with byte code, native code and subrs between, dynamic and
+  buffer-local bindings, cleanups that throw, signal or collect again, a
+  yield first, a thread's body, `handler-bind', the debugger), 9 from
+  the reader, sixty throws followed by the deepest recursion reachable
+  (nothing left on the specpdl or the handlers), and 38 signals whose
+  data only the error holds, under the collector's verifier and stress
+  and under valgrind: wherever the build after differs from the build
+  before it gives GNU's answer, and nothing else differs.  It read the
+  two risen probes instruction by instruction and found only the no-ops.
+  Validation of the round's nine commits, recreated on round 411 with
+  the reviewed branch's changes unchanged (gate profile, one test thread
+  a process).  The grouped gate 3,730 passed, 0 failed, 2 ignored; cli
+  30, cli_parity 197, ert_runner 3, native_comp_identity 1,
+  native_thread_continuations 10 (the round's four tests are there),
+  package_lifecycle 5, runtime_ownership 7 and runtime_forgotten_handle
+  1; the doctests, three passing and three that must fail to compile;
+  the harness's own tests 59; clippy `-D warnings' and rustfmt clean.
+  The round audit reports no hard finding, 800 changed lines with 4
+  tests and 1 assertion added; its notes are two results dropped where
+  they were dropped before the round (an unbinding that already carries
+  the error it returns, and an entry undone while a later error is the
+  one kept), and the anti-cheat gate's own file, which gains the check
+  that holds `jump_nonlocal' to its one caller.
 - **Round 367 is unfinished: its draft is packaged in `wip/r367/`, and
   `src/` is round 366's.**  The subject is the finding below that `nil'
   and `t' are symbols to eval_sub.  `wip/r367/impl.patch` is the change
@@ -26523,6 +26608,20 @@ ert-tests as a whole 26,307 ms against 27,211.
   The first acceptance was in round 396's run: GNU's side timed out.
 
 **Findings recorded, not fixed:**
+- **Found after the scope lock (round 412 and its review), within the
+  plan's later stages or outside the round.**  One line each, all before
+  the round as after: unbind_to reports the first of several watchers'
+  signals from one unbinding where GNU reports the last (the byte-code
+  loop already reports the last); a body's signal wins over a watcher's
+  signal of its unbinding, and a throw made during the unbinding of a
+  `let' whose body signalled is lost, where GNU delivers the throw;
+  `insert' binds no `inhibit-modification-hooks'; the collector's stress
+  mode acts only where no native call is active, so a main thread's
+  stress run collects no more often; under stress in a thread no
+  finalizer is doomed; a batch run whose error data was freed falls into
+  the command loop and reads its input, where it hangs without one; a
+  variable watcher that switches threads loses another thread's
+  notification of the same variable.
 - **Found after the scope lock (round 411 and its reviews), within the
   plan's later stages or outside the round.**  One line each: the image
   loader does not check the words of mapped conses that carry no
