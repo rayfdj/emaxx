@@ -7879,11 +7879,11 @@ fn current_window_configuration_conses_window_c_s_save_window_data() {
     // persistent parameter of each window.  GNU 30.2 --batch answers
     // (8 121) for the frame's root and minibuffer windows, (16 214) once
     // the root is split, and (1000 13100) more vectors and slots in the
-    // census with a hundred of the first alive.  Here the root window of
-    // a frame has no `next' (frame.c's make_frame makes the minibuffer
-    // window that), so save_window_save saves one window fewer: 54 cells
-    // (1 + 38 + 15) and four conses less each time, and four vectors of
-    // 58 slots less a configuration in the census.
+    // census with a hundred of the first alive.  The minibuffer window
+    // is the root window's `next' (frame.c's make_frame), where
+    // save_window_save reaches it: 54 cells (1 + 38 + 15) and four
+    // conses of each configuration are its saved window's, and four
+    // vectors of 58 slots in the census.
     assert_eq!(
         eval_str_with_upstream_batch_feature(
             "window",
@@ -7916,7 +7916,7 @@ fn current_window_configuration_conses_window_c_s_save_window_data() {
                            (length keep)))))"#
         ),
         crate::lisp::reader::Reader::new(
-            "(((context . writable) (clone-of . t)) (4 67) (12 160) (8 93) (600 7300) 100)"
+            "(((context . writable) (clone-of . t)) (8 121) (16 214) (8 93) (1000 13100) 100)"
         )
         .read()
         .unwrap()

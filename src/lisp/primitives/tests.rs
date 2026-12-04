@@ -27181,11 +27181,9 @@ fn host_object_constructors_count_their_vector_cells() {
     // Lisp_Obarray 2, a configuration 121 with its saved windows); here a
     // mutex and a condition variable are host records (6 cells each), an
     // obarray is GNU's Lisp_Obarray (R8a) and a configuration is GNU's
-    // struct save_window_data (R8b), which conses 67: GNU's less the 54
-    // of the minibuffer window's saved window, its vector's cell, its 38
-    // slots and its three markers, which save_window_save does not reach
-    // while the frame's root window has no `next'. The mirrors plan's R6
-    // changes the first two.
+    // struct save_window_data (R8b) with the frame's two saved windows,
+    // the root and, its `next', the minibuffer window (R8c). The mirrors
+    // plan's R6 changes the first two.
     let program = r#"(let ((delta (lambda (f)
                        (garbage-collect)
                        (let* ((a (memory-use-counts)) (x (funcall f)) (b (memory-use-counts)) (r nil))
@@ -27201,7 +27199,7 @@ fn host_object_constructors_count_their_vector_cells() {
                           (lambda () (obarray-make))
                           (lambda () (current-window-configuration))))))"#;
     assert_upstream_primitive_contract(&format!("(prin1 {program})"), "(9 17 2 121)");
-    assert_interpreter_prints(program, "(6 12 2 67)", "host object counts");
+    assert_interpreter_prints(program, "(6 12 2 121)", "host object counts");
 }
 
 #[test]
@@ -40749,4 +40747,31 @@ fn helper_threads_block_process_signals() {
         );
     }
     assert_eq!(blocked(), before, "the caller's own mask is as it was");
+}
+
+#[test]
+fn a_configuration_of_a_split_frame_conses_what_window_c_s_does() {
+    // window.c's Fcurrent_window_configuration after a split saves four
+    // windows: the root (the split's parent), its two children and, the
+    // root's `next' (frame.c's make_frame), the minibuffer window.  The
+    // 214 vector cells are the struct's 13, a cell of saved_windows and
+    // 38 slots for each window, and three markers of five words for each
+    // of the three leaves; the 27 conses are four for each window's two
+    // persistent parameters, the seven of the first `memory-use-counts'
+    // and the four of the two bindings made before the second.
+    assert_oracle_contract_matches_interpreter(
+        r#"(progn
+             (require 'window)
+             (require 'cl-lib)
+             (defvar zz-keep nil)
+             (setq zz-keep (split-window))
+             (eval '(let* ((before (memory-use-counts))
+                           (value (progn (setq zz-keep (current-window-configuration))))
+                           (after (memory-use-counts)))
+                      (ignore value)
+                      (cl-mapcar #'- after before))
+                   t))"#,
+        "(27 0 214 0 0 0 0)",
+        "a split frame's configuration",
+    );
 }
