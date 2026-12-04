@@ -1875,6 +1875,8 @@ pub enum Kind {
     Frame(FrameRef),
     /// An allocated terminal with address identity and directly owned state.
     Terminal(TerminalRef),
+    /// PVEC_OBARRAY: a private obarray.
+    Obarray(obarray::ObarrayRef),
     /// GNU PVEC_WINDOW: a window, its Lisp words in the object.
     Window(WindowObjectRef),
     /// A record, or one of the pseudovector kinds this implementation
@@ -2018,6 +2020,10 @@ impl Value {
         Value::from_bits(terminal.identity() | TAG_VECTORLIKE)
     }
     #[inline]
+    pub fn Obarray(obarray: obarray::ObarrayRef) -> Value {
+        Value::from_bits(obarray.identity() | TAG_VECTORLIKE)
+    }
+    #[inline]
     pub fn Window(window: WindowObjectRef) -> Value {
         Value::from_bits(window.identity() | TAG_VECTORLIKE)
     }
@@ -2158,6 +2164,9 @@ impl Value {
                         crate::lisp::alloc::VectorTag::HashTable => {
                             Kind::HashTable(HashTableRef::from_raw(header))
                         }
+                        crate::lisp::alloc::VectorTag::Obarray => {
+                            Kind::Obarray(crate::lisp::alloc::VectorlikeRef::from_raw(header))
+                        }
                         crate::lisp::alloc::VectorTag::Closure => {
                             Kind::Closure(crate::lisp::alloc::ClosureRef::from_raw(header))
                         }
@@ -2281,6 +2290,7 @@ impl Kind {
             Kind::SubCharTable(v) => Value::SubCharTable(v),
             Kind::Frame(v) => Value::Frame(v),
             Kind::Terminal(v) => Value::Terminal(v),
+            Kind::Obarray(v) => Value::Obarray(v),
             Kind::Window(v) => Value::Window(v),
             Kind::SymbolWithPos(v) => Value::SymbolWithPos(v),
             Kind::Record(v) => Value::Record(v),
@@ -2956,10 +2966,11 @@ impl Value {
         self.0 & 3 == TAG_INT0
     }
 
-    /// `CONSP': the tag alone.
+    /// `CONSP': lisp.h's TAGGEDP (x, Lisp_Cons), the tag subtracted and
+    /// the low bits tested for zero.
     #[inline(always)]
     pub fn is_cons(&self) -> bool {
-        self.0 & TAG_MASK == TAG_CONS
+        self.0.wrapping_sub(TAG_CONS) & TAG_MASK == 0
     }
 
     /// XCONS after CONSP: the cell, by the tag alone. `kind' builds the
@@ -2967,9 +2978,22 @@ impl Value {
     /// does not need.
     #[inline(always)]
     pub(crate) fn cons_ref(self) -> Option<SharedCons> {
-        if self.0 & TAG_MASK == TAG_CONS {
+        // TAGGEDP's difference is XUNTAG's address.
+        let cell = self.0.wrapping_sub(TAG_CONS);
+        // SAFETY: no value's word is the cons tag alone: a cons-tagged
+        // word is only made from a live cell's address (`Value::Cons'
+        // from a `SharedCons', never null; `from_word' from such a word;
+        // the dump's relocations and the native runtime's cells), as
+        // `kind's cons arm and the arm below rely on.  Stated before the
+        // test, the fact reaches the callers: LLVM, which inlines this
+        // (the MIR inliner does not), folds the arm below into a select
+        // and drops the assumptions of the block it speculates,
+        // NonNull's among them, which left each caller to test the
+        // select's answer against null.
+        unsafe { std::hint::assert_unchecked(cell != 0) };
+        if cell & TAG_MASK == 0 {
             // SAFETY: as `kind's cons arm.
-            Some(unsafe { SharedCons::from_raw(self.0.wrapping_sub(TAG_CONS) as *const ConsCell) })
+            Some(unsafe { SharedCons::from_raw(cell as *const ConsCell) })
         } else {
             None
         }
@@ -3077,6 +3101,14 @@ impl Value {
         }
     }
 
+    /// The header of the vectorlike object this word names (VECTORLIKEP,
+    /// by the tag alone), whose size word the caller reads.
+    #[inline(always)]
+    pub(crate) fn vectorlike_header(self) -> Option<*mut crate::lisp::alloc::VectorHeader> {
+        (self.0 & TAG_MASK == TAG_VECTORLIKE)
+            .then(|| self.0.wrapping_sub(TAG_VECTORLIKE) as *mut crate::lisp::alloc::VectorHeader)
+    }
+
     /// NATIVE_COMP_FUNCTIONP: a subr allocated for native code, by the tag
     /// and the header alone.
     #[inline(always)]
@@ -3093,10 +3125,10 @@ impl Value {
         }
     }
 
-    /// `LISTP': nil or a cons, by the word alone.
+    /// `LISTP': nil or a cons (`NILP (x) || CONSP (x)'), by the word alone.
     #[inline(always)]
     pub fn is_list(&self) -> bool {
-        self.0 == 0 || self.0 & TAG_MASK == TAG_CONS
+        self.0 == 0 || self.is_cons()
     }
 
     // Accessors
@@ -3375,6 +3407,7 @@ impl Value {
             Kind::SubCharTable(id) => format!("sub-char-table<{:x}>", id.identity()),
             Kind::Frame(id) => format!("frame<{}>", id.borrow().id),
             Kind::Terminal(terminal) => format!("terminal<{}>", terminal.id),
+            Kind::Obarray(obarray) => format!("obarray<0x{:x}>", obarray.identity()),
             Kind::SymbolWithPos(_) => "symbol-with-pos".into(),
             Kind::Record(record) => format!("record<{}>", record.id),
             Kind::Window(window) => format!("window<{:x}>", window.identity()),
@@ -3588,6 +3621,7 @@ fn format_value(
         Kind::SubCharTable(id) => write!(f, "#<sub-char-table {:x}>", id.identity()),
         Kind::Frame(id) => write!(f, "#<frame id:{}>", id.borrow().id),
         Kind::Terminal(terminal) => write!(f, "#<terminal id:{}>", terminal.id),
+        Kind::Obarray(obarray) => write!(f, "#<obarray 0x{:x}>", obarray.identity()),
         Kind::SymbolWithPos(object) => {
             write!(f, "#<symbol {} at {}>", object.symbol(), object.position())
         }
@@ -5082,6 +5116,45 @@ pub(crate) mod tests {
         };
 
         assert!(buffer.ptr_eq(&cloned_buffer));
+    }
+
+    #[test]
+    fn consp_and_xcons_read_the_cons_tag_alone() {
+        // lisp.h's CONSP is TAGGEDP (x, Lisp_Cons), true of a cons alone
+        // whatever the other tags, XCONS the word less the tag, and LISTP
+        // NILP or CONSP: one value of each tag (symbols, both fixnum
+        // tags, a cons, a string, a vectorlike and a float), each read by
+        // `is_cons', `cons_ref' and `is_list' as `kind' classifies it.
+        let values = [
+            Value::Nil,
+            Value::T,
+            Value::symbol("emaxx-test-consp"),
+            Value::Integer(0),
+            Value::Integer(1),
+            Value::Integer(-1),
+            Value::Integer(-2),
+            Value::cons(Value::Integer(1), Value::Nil),
+            Value::cons(Value::Nil, Value::Nil),
+            Value::string("consp"),
+            Value::vector([Value::Integer(3)]),
+            Value::float(1.5),
+        ];
+        for value in values {
+            let tag = value.word() & 7;
+            match (value.cons_ref(), value.kind()) {
+                (Some(cell), Kind::Cons(expected)) => {
+                    assert!(SharedCons::ptr_eq(&cell, &expected), "{value:?}");
+                    assert_eq!(cell.as_ptr() as usize, value.word() - 3, "{value:?}");
+                    assert!(value.is_cons(), "{value:?}");
+                    assert!(value.is_list(), "{value:?}");
+                }
+                (None, kind) if !matches!(kind, Kind::Cons(_)) => {
+                    assert!(!value.is_cons(), "{value:?} (tag {tag})");
+                    assert_eq!(value.is_list(), value.is_nil(), "{value:?} (tag {tag})");
+                }
+                (cell, _) => panic!("{value:?} (tag {tag}): {:?}", cell.is_some()),
+            }
+        }
     }
 
     #[test]

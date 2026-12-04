@@ -2511,16 +2511,81 @@ impl Interpreter {
     /// eval.c's unbind_to: every entry above COUNT popped and undone,
     /// innermost first; the first error is reported after all have run.
     pub(crate) fn unbind_to(&mut self, count: usize, env: &mut Env) -> Result<(), LispError> {
-        let mut first_error = None;
         while self.specpdl.len() > count {
             let entry = self.specpdl.pop().expect("above count");
-            if let Err(error) = self.undo_specpdl_entry(entry, env)
-                && first_error.is_none()
-            {
-                first_error = Some(error);
+            if let Err(error) = self.undo_specpdl_entry(entry, env) {
+                return self.unbind_to_after_error(count, error, env);
             }
         }
-        first_error.map_or(Ok(()), Err)
+        Ok(())
+    }
+
+    /// `unbind_to' from the entry whose undo signalled ERROR: the rest
+    /// undone with ERROR a root, as GNU's unwind_to_catch goes on unbinding
+    /// with the signal's data held by the handler; later errors are
+    /// dropped.
+    #[cold]
+    #[inline(never)]
+    fn unbind_to_after_error(
+        &mut self,
+        count: usize,
+        error: LispError,
+        env: &mut Env,
+    ) -> Result<(), LispError> {
+        if self.specpdl.len() > count {
+            self.with_lisp_stack_roots(&error, |interpreter| {
+                while interpreter.specpdl.len() > count {
+                    let entry = interpreter.specpdl.pop().expect("above count");
+                    let _ = interpreter.undo_specpdl_entry(entry, env);
+                }
+            });
+        }
+        Err(error)
+    }
+
+    /// eval.c's unbind_to (COUNT, VALUE) for a caller that returns RESULT,
+    /// its value or the signal or throw on its way out, once the entries
+    /// above COUNT are undone.  GNU's signal data is then the handler's and
+    /// the signalling frames', where the collector finds it.  A
+    /// `LispError' keeps its data in its box, which no collection reads, so
+    /// the error is a root while an entry whose undo can run Lisp is undone
+    /// (`unbind_to_with_error').  A value is left to the caller, as it was:
+    /// a Value word of its frame is read by the collector's scan of the
+    /// stack.
+    #[inline(always)]
+    pub(crate) fn unbind_to_carrying<T>(
+        &mut self,
+        count: usize,
+        result: &Result<T, LispError>,
+        env: &mut Env,
+    ) -> Result<(), LispError> {
+        match result {
+            Ok(_) => self.unbind_to(count, env),
+            Err(error) => self.unbind_to_with_error(count, error, env),
+        }
+    }
+
+    /// `unbind_to' while ERROR is on its way out: the bindings whose undo
+    /// is a plain store (`unbind_plain_innermost') undone, then from the
+    /// first entry whose undo can run Lisp (a watcher, a binding more than
+    /// plain, an unwind record) the rest, with ERROR a root.  While the
+    /// exit after a C stack overflow travels, `undo_specpdl_entry' drops
+    /// every entry undone, so none is taken as plain.
+    #[cold]
+    #[inline(never)]
+    pub(crate) fn unbind_to_with_error(
+        &mut self,
+        count: usize,
+        error: &LispError,
+        env: &mut Env,
+    ) -> Result<(), LispError> {
+        while self.specpdl.len() > count {
+            if self.c_stack_overflow_exit || !self.unbind_plain_innermost() {
+                return self
+                    .with_lisp_stack_roots(error, |interpreter| interpreter.unbind_to(count, env));
+            }
+        }
+        Ok(())
     }
 
     /// Whether RESTORE undoes a plain symbol's SPECPDL_LET: the saved value
@@ -2870,6 +2935,17 @@ impl Interpreter {
         self.unbind_to(count.0, env)
     }
 
+    /// `restore_special_binding' for a caller that returns RESULT once the
+    /// bindings are undone (`unbind_to_carrying').
+    pub(crate) fn restore_special_binding_carrying<T>(
+        &mut self,
+        count: SpecpdlRef,
+        result: &Result<T, LispError>,
+        env: &mut Env,
+    ) -> Result<(), LispError> {
+        self.unbind_to_carrying(count.0, result, env)
+    }
+
     /// The unbind of one record taken off the binding stack.
     pub(super) fn apply_special_restore(
         &mut self,
@@ -3070,10 +3146,27 @@ impl Interpreter {
             Self::record_profiler_samples(frames);
         }
         frames.reserve(1);
+        // SAFETY: one slot past the length was reserved above.
+        unsafe { Self::write_backtrace_frame_in_room(frames, function, args, shape) }
+    }
+
+    /// `write_backtrace_frame' into the room it reserves, which the
+    /// caller has found.
+    ///
+    /// # Safety
+    /// FRAMES' capacity is above its length.
+    #[inline(always)]
+    unsafe fn write_backtrace_frame_in_room(
+        frames: &mut Vec<BacktraceFrame>,
+        function: Value,
+        args: *const usize,
+        shape: usize,
+    ) {
         let len = frames.len();
-        // SAFETY: one slot past the length was reserved above; every field
-        // of the frame is written before the length covers the slot, and
-        // nothing reads the slot in between.
+        debug_assert!(len < frames.capacity());
+        // SAFETY: the slot past the length is the caller's room; every
+        // field of the frame is written before the length covers the slot,
+        // and nothing reads the slot in between.
         unsafe {
             let slot = frames.as_mut_ptr().add(len);
             std::ptr::addr_of_mut!((*slot).function).write(function);
@@ -3304,6 +3397,36 @@ impl InterpreterState {
             BacktraceFrame::shape(args.len(), false, true),
         );
         (depth, lisp_eval_depth)
+    }
+
+    /// `enter_plain_funcall' with no call on its way: the record written
+    /// into the room the backtrace has for it when no profiler sample is
+    /// to be filed first (`write_backtrace_frame's two out-of-line steps),
+    /// or None with nothing done.  Ffuncall from Rust
+    /// (`Interpreter::funcall_value') passes its arguments on unmoved.
+    #[inline(always)]
+    pub(crate) fn enter_fitting_funcall(
+        &mut self,
+        function: Value,
+        args: &[Value],
+    ) -> Option<usize> {
+        let depth = self.backtrace_frames.len();
+        if depth == self.backtrace_frames.capacity()
+            || crate::lisp::primitives::profiler::samples_pending()
+        {
+            return None;
+        }
+        self.lisp_eval_depth += 1;
+        // SAFETY: the capacity is above the length, tested above.
+        unsafe {
+            Interpreter::write_backtrace_frame_in_room(
+                &mut self.backtrace_frames,
+                function,
+                args.as_ptr().cast(),
+                BacktraceFrame::shape(args.len(), false, true),
+            );
+        }
+        Some(depth)
     }
 
     /// `enter_plain_funcall' for native code's Ffuncall, whose frame holds

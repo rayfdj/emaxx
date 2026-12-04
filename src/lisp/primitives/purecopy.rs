@@ -243,6 +243,7 @@ fn purecopy_inner(
         | Kind::SubCharTable(_)
         | Kind::Frame(_)
         | Kind::Terminal(_)
+        | Kind::Obarray(_)
         | Kind::SymbolWithPos(_)
         | Kind::Finalizer(_) => {
             let printed = render_prin1(interp, value, env)?;

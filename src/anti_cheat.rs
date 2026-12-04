@@ -2763,7 +2763,11 @@ pub(crate) fn runtime_threads_start_with_process_signals_blocked() {
 ///   there but a trivial value (`0', `false', `None', `Some(0)', a null
 ///   pointer, or a `return' of one);
 /// - that a crate function a jumping call is passed to inside a closure
-///   (`with_active') declares no local or parameter of an owning type.
+///   (`with_active') declares no local or parameter of an owning type;
+/// - that `jump_nonlocal' has no caller but `remember_helper_error', so
+///   that every jump is a helper's: a Rust caller of Lisp that jumped on
+///   its own would pass the frames of the Lisp's own callers, as the
+///   evaluator's collection did (a2-design.md 16).
 ///
 /// What it does not prove: that a type it cannot see (an inferred one
 /// whose initializer names none of those at its own level, or one with a
@@ -3062,6 +3066,26 @@ pub(crate) fn native_helper_errors_leave_plain_frames() {
         checked.len() > helper_calls / 2,
         "the gate must find the jumping functions' callers too, found {}",
         checked.len()
+    );
+    let mut jump_callers = 0usize;
+    for (index, function) in functions.iter().enumerate() {
+        if !calls[index]
+            .iter()
+            .any(|(called, _)| called == "jump_nonlocal")
+        {
+            continue;
+        }
+        jump_callers += 1;
+        if function.name != "remember_helper_error" {
+            violations.push(format!(
+                "{}: {}: calls jump_nonlocal, whose one caller is remember_helper_error",
+                function.path, function.name
+            ));
+        }
+    }
+    assert!(
+        jump_callers > 0,
+        "the gate must find remember_helper_error's call of jump_nonlocal"
     );
     violations.sort();
     violations.dedup();

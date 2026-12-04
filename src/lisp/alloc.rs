@@ -547,7 +547,20 @@ pub(crate) struct FloatMark<'a> {
     index: usize,
 }
 
+/// The bit of a float block's last allocation word, past its last cell,
+/// that says the block is one of the image's, mapped where the image's
+/// cold section holds it: pdumper.c's dumped floats, which mark_object
+/// never marks (pdumper_cold_object_p) and survives_gc_p counts live.
+const DUMPED_FLOAT_BLOCK: usize = 1 << (usize::BITS - 1);
+const _: () = assert!(FLOATS_PER_BLOCK < FLOAT_BITMAP_WORDS * usize::BITS as usize);
+
 impl FloatMark<'_> {
+    /// Whether the float is the image's (`DUMPED_FLOAT_BLOCK').
+    #[inline(always)]
+    fn dumped(&self) -> bool {
+        self.block.allocated[FLOAT_BITMAP_WORDS - 1].get() & DUMPED_FLOAT_BLOCK != 0
+    }
+
     #[inline(always)]
     fn bit(&self) -> (usize, usize) {
         (
@@ -562,15 +575,20 @@ impl FloatMark<'_> {
         self.block.allocated[word].get() & mask != 0
     }
 
+    /// XFLOAT_MARKED_P, or a dumped float, which survives_gc_p counts live.
     #[inline]
     pub(crate) fn is_marked(&self) -> bool {
         let (word, mask) = self.bit();
-        self.block.marked[word].get() & mask != 0
+        self.block.marked[word].get() & mask != 0 || self.dumped()
     }
 
-    /// XMARK_FLOAT: true when the float was not yet marked.
+    /// XMARK_FLOAT: true when the float was not yet marked.  A dumped float
+    /// is not marked (mark_object's Lisp_Float arm), its block not written.
     pub(crate) fn mark(&self) -> bool {
         debug_assert!(self.allocated(), "marking a free float");
+        if self.dumped() {
+            return false;
+        }
         let (word, mask) = self.bit();
         let old = self.block.marked[word].get();
         self.block.marked[word].set(old | mask);
@@ -602,6 +620,103 @@ unsafe fn float_mark<'a>(cell: *const FloatCell) -> FloatMark<'a> {
     // the caller keeps the block allocated for the returned borrow.
     let block = unsafe { &*std::ptr::addr_of!((*(base as *const FloatBlock)).marks) };
     FloatMark { block, index }
+}
+
+/// The image's floats, pdumper.c's dump_float's (cold, never marked):
+/// float blocks the dumper writes whole and the loader maps where the
+/// image's cold section holds them, each block's marks an allocation bit
+/// for each of its floats and the dumped mark (`DUMPED_FLOAT_BLOCK'), its
+/// cells the floats in order, the last block's unused cells zero.
+pub(crate) const IMAGE_FLOAT_BLOCK_BYTES: usize = FLOAT_BLOCK_ALIGN;
+
+/// The offset of the image's INDEXth float from its first float block.
+pub(crate) fn image_float_offset(index: usize) -> usize {
+    (index / FLOATS_PER_BLOCK) * FLOAT_BLOCK_ALIGN
+        + FLOAT_CELLS
+        + (index % FLOATS_PER_BLOCK) * FLOAT_CELL_SIZE
+}
+
+/// The index of the image's float whose cell is AT bytes from its first
+/// float block, if AT is a cell's offset.
+#[inline(always)]
+pub(crate) fn image_float_index(at: usize) -> Option<usize> {
+    let slot = (at % FLOAT_BLOCK_ALIGN).checked_sub(FLOAT_CELLS)?;
+    (slot.is_multiple_of(FLOAT_CELL_SIZE) && slot / FLOAT_CELL_SIZE < FLOATS_PER_BLOCK)
+        .then(|| (at / FLOAT_BLOCK_ALIGN) * FLOATS_PER_BLOCK + slot / FLOAT_CELL_SIZE)
+}
+
+/// The words of the marks of the image's float block that holds CELLS of
+/// its floats, as the dumper writes them: allocation bits, then marks.
+fn image_float_marks(cells: usize) -> [usize; 2 * FLOAT_BITMAP_WORDS] {
+    let mut words = [0; 2 * FLOAT_BITMAP_WORDS];
+    for (word, bits) in words[..FLOAT_BITMAP_WORDS].iter_mut().enumerate() {
+        let first = word * usize::BITS as usize;
+        *bits = match cells.saturating_sub(first) {
+            0 => 0,
+            rest if rest >= usize::BITS as usize => usize::MAX,
+            rest => (1 << rest) - 1,
+        };
+    }
+    words[FLOAT_BITMAP_WORDS - 1] |= DUMPED_FLOAT_BLOCK;
+    words
+}
+
+/// The image's float blocks holding FLOATS (see `IMAGE_FLOAT_BLOCK_BYTES').
+pub(crate) fn image_float_blocks(floats: &[f64]) -> Vec<u8> {
+    let blocks = floats.len().div_ceil(FLOATS_PER_BLOCK);
+    let mut bytes = vec![0_u8; blocks * FLOAT_BLOCK_ALIGN];
+    for block in 0..blocks {
+        let cells = (floats.len() - block * FLOATS_PER_BLOCK).min(FLOATS_PER_BLOCK);
+        let base = block * FLOAT_BLOCK_ALIGN + std::mem::offset_of!(FloatBlock, marks);
+        for (index, word) in image_float_marks(cells).into_iter().enumerate() {
+            let at = base + index * std::mem::size_of::<usize>();
+            bytes[at..at + std::mem::size_of::<usize>()].copy_from_slice(&word.to_le_bytes());
+        }
+    }
+    for (index, float) in floats.iter().enumerate() {
+        let at = image_float_offset(index);
+        bytes[at..at + FLOAT_CELL_SIZE].copy_from_slice(&float.to_bits().to_le_bytes());
+    }
+    bytes
+}
+
+/// pdumper's mapped floats: the image's float blocks holding COUNT floats
+/// at START become the allocator's, mapped where the image holds them --
+/// never swept, never marked, and not written: the loader reads their
+/// marks to check them as the dumper wrote them (`image_float_blocks').
+///
+/// # Safety
+/// START is aligned to `FLOAT_BLOCK_ALIGN' and the blocks' bytes from it
+/// are readable for the life of the process; no other block overlaps them.
+pub(crate) unsafe fn adopt_image_float_blocks(
+    start: *const u8,
+    count: usize,
+) -> Result<(), String> {
+    let start = start as usize;
+    assert!(
+        start.is_multiple_of(FLOAT_BLOCK_ALIGN),
+        "unaligned image floats"
+    );
+    let mut blocks = Vec::with_capacity(count.div_ceil(FLOATS_PER_BLOCK));
+    for block in 0..count.div_ceil(FLOATS_PER_BLOCK) {
+        let base = start + block * FLOAT_BLOCK_ALIGN;
+        let cells = (count - block * FLOATS_PER_BLOCK).min(FLOATS_PER_BLOCK);
+        // SAFETY: the caller's contract: the block's marks, read.
+        let marks = unsafe {
+            std::slice::from_raw_parts(
+                std::ptr::addr_of!((*(base as *const FloatBlock)).marks).cast::<usize>(),
+                2 * FLOAT_BITMAP_WORDS,
+            )
+        };
+        if marks != image_float_marks(cells) {
+            return Err(format!(
+                "the image's float block at {base:#x} has other marks"
+            ));
+        }
+        blocks.push((base, FLOAT_BLOCK_ALIGN));
+    }
+    register_image_blocks(BlockKind::Float, &blocks);
+    Ok(())
 }
 
 /// `Lisp_Object' for a float: the cell's address, copied freely, valid
@@ -2438,6 +2553,7 @@ fn vectorlike_is_marked(value: &super::types::Value) -> Option<bool> {
         Kind::BigInteger(integer) => Some(integer.mark_bit().is_marked()),
         Kind::CharTable(table) => Some(table.mark_bit().is_marked()),
         Kind::HashTable(table) => Some(table.mark_bit().is_marked()),
+        Kind::Obarray(obarray) => Some(obarray.mark_bit().is_marked()),
         Kind::SubCharTable(table) => Some(table.mark_bit().is_marked()),
         Kind::Frame(frame) => Some(frame.mark_bit().is_marked()),
         Kind::Terminal(terminal) => Some(terminal.mark_bit().is_marked()),

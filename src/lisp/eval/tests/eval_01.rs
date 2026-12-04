@@ -4910,6 +4910,261 @@ fn case_folded_patterns_ignore_writes_to_tables_that_are_not_case_tables() {
 }
 
 #[test]
+fn a_cached_case_folded_pattern_scans_with_the_canon_table_as_it_is_now() {
+    // re_search_2's translated scan reads the case_canon_table at each
+    // character (RE_TRANSLATE, char_table_translate), and the pattern
+    // keyed on that table object is compiled once: a store into the
+    // canonicalization between two searches is seen by the next one, in
+    // a buffer and in a string.  The pattern is not a trivial regexp.
+    // GNU 30.2's answer.
+    let mut interp = crate::test_support::initialized_gnu_early_lisp_interpreter();
+    assert_eq!(
+        eval_str_with(
+            &mut interp,
+            r#"(with-temp-buffer
+                 (set-case-table
+                  (let ((copy (copy-sequence (standard-case-table))))
+                    (set-char-table-extra-slot copy 1 nil)
+                    (set-char-table-extra-slot copy 2 nil)
+                    copy))
+                 (insert "qqqqq")
+                 (let ((case-fold-search t) (r nil))
+                   (goto-char 1) (push (re-search-forward "xy*" nil t) r)
+                   (aset (char-table-extra-slot (current-case-table) 1) ?q ?x)
+                   (goto-char 1) (push (re-search-forward "xy*" nil t) r)
+                   (push (string-match "xy*" "aqb") r)
+                   (aset (char-table-extra-slot (current-case-table) 1) ?q ?q)
+                   (goto-char 1) (push (re-search-forward "xy*" nil t) r)
+                   (push (string-match "xy*" "aqb") r)
+                   (nreverse r)))"#,
+        ),
+        Value::list([
+            Value::Nil,
+            Value::Integer(2),
+            Value::Integer(1),
+            Value::Nil,
+            Value::Nil
+        ])
+    );
+}
+
+#[test]
+fn a_scan_reads_each_syntax_entry_from_the_table_as_it_is_now() {
+    // syntax.c's SYNTAX reads SYNTAX_ENTRY, CHAR_TABLE_REF of gl_state's
+    // table, at each character: an `aset' into the syntax table between
+    // two scans, which clears no cache, is seen by the next.  GNU 30.2's
+    // answer.
+    let mut interp = crate::test_support::initialized_gnu_early_lisp_interpreter();
+    assert_eq!(
+        eval_str_with(
+            &mut interp,
+            r#"(with-temp-buffer
+                 (set-syntax-table (make-syntax-table))
+                 (insert "ab-cd ef")
+                 (let (r)
+                   (goto-char 1) (forward-word 1) (push (point) r)
+                   (aset (syntax-table) ?- '(2))
+                   (goto-char 1) (forward-word 1) (push (point) r)
+                   (push (progn (goto-char 1) (skip-syntax-forward "w")) r)
+                   (aset (syntax-table) ?- '(1))
+                   (goto-char 1) (forward-word 1) (push (point) r)
+                   (push (progn (goto-char 1) (skip-syntax-forward "w")) r)
+                   (nreverse r)))"#,
+        ),
+        Value::list([
+            Value::Integer(3),
+            Value::Integer(6),
+            Value::Integer(5),
+            Value::Integer(3),
+            Value::Integer(2)
+        ])
+    );
+}
+
+#[test]
+fn an_ascii_character_reads_the_subtable_a_char_table_ascii_slot_holds() {
+    // lisp.h's CHAR_TABLE_REF_ASCII and CHAR_TABLE_SET read and store an
+    // ASCII character's entry in the sub-char-table the table's `ascii'
+    // slot holds, contents[c], whatever its depth.  `set-char-table-range'
+    // with t stores a `#^^[' subtable of depth 1 (16 contents) there and
+    // in each top slot: characters 0 to 15 are its contents, a character
+    // past ASCII is char_table_ref's walk down the top slot, and (aref
+    // table 97) reads past the contents in GNU (other memory) and nil
+    // here, the table's default.  GNU 30.2's answers but that one.
+    let mut interp = crate::test_support::initialized_gnu_early_lisp_interpreter();
+    assert_eq!(
+        eval_str_with(
+            &mut interp,
+            r##"(let ((table (make-char-table 'probe))
+                      (sub (car (read-from-string
+                                 "#^^[1 0 a b c d e f g h i j k l m n o p]"))))
+                  (set-char-table-range table t sub)
+                  (let ((before (list (aref table 0) (aref table 5) (aref table 15)
+                                      (aref table 200) (aref table 97))))
+                    (aset table 3 'z)
+                    (list before (aref table 3) (aref table 4)
+                          (eq (char-table-range table nil) nil))))"##,
+        ),
+        Value::list([
+            Value::list([
+                Value::symbol("a"),
+                Value::symbol("f"),
+                Value::symbol("p"),
+                Value::symbol("a"),
+                Value::Nil,
+            ]),
+            Value::symbol("z"),
+            Value::symbol("e"),
+            Value::T,
+        ])
+    );
+}
+
+#[test]
+fn obarray_make_conses_the_two_words_of_a_lisp_obarray() {
+    // lread.c's Fobarray_make makes a struct Lisp_Obarray, two words
+    // after its header (the buckets' pointer, size_bits and count),
+    // whose buckets are allocated outside the vector cells
+    // (hash_table_alloc_bytes) whatever their number.  GNU 30.2's answer.
+    let mut interp = crate::test_support::initialized_gnu_early_lisp_interpreter();
+    assert_eq!(
+        eval_str_with(
+            &mut interp,
+            r#"(let ((cells (lambda (make)
+                              (let ((before (nth 2 (memory-use-counts))))
+                                (funcall make)
+                                (- (nth 2 (memory-use-counts)) before)))))
+                 (list (funcall cells (lambda () (obarray-make)))
+                       (funcall cells (lambda () (obarray-make 100)))))"#,
+        ),
+        Value::list([Value::Integer(2), Value::Integer(2)])
+    );
+}
+
+#[test]
+fn intern_and_unintern_check_the_initial_obarray_then_a_private_one() {
+    // lread.c's check_obarray, which Fintern, Fintern_soft and Funintern
+    // make before they read NAME: the initial obarray, Vobarray's, and a
+    // private one are obarrays, and anything else is refused with
+    // `obarrayp' whatever NAME is.  A symbol interned in either is found
+    // and uninterned there.  GNU 30.2's answer.
+    let mut interp = crate::test_support::initialized_gnu_early_lisp_interpreter();
+    assert_eq!(
+        eval_str_with(
+            &mut interp,
+            r#"(list (condition-case e (unintern 5 'zz) (error e))
+                     (condition-case e (intern "q" 'zz) (error e))
+                     (condition-case e (intern-soft "q" 'zz) (error e))
+                     (let ((o (obarray-make)))
+                       (list (eq (intern "q" o) (intern-soft "q" o))
+                             (unintern "q" o) (intern-soft "q" o)))
+                     (let ((s (intern "zz-initial-obarray-fresh")))
+                       (list (eq s (intern-soft "zz-initial-obarray-fresh"))
+                             (unintern "zz-initial-obarray-fresh" obarray)
+                             (intern-soft "zz-initial-obarray-fresh")))
+                     (obarrayp obarray) (obarrayp (obarray-make))
+                     (obarrayp [0]) (obarrayp (make-vector 3 0)))"#,
+        ),
+        Reader::new(
+            "((wrong-type-argument obarrayp zz) (wrong-type-argument obarrayp zz) \
+             (wrong-type-argument obarrayp zz) (t t nil) (t t nil) t t nil nil)"
+        )
+        .read()
+        .expect("read the expected answer")
+        .expect("an expected answer")
+    );
+}
+
+#[test]
+fn an_obarray_s_buckets_are_consing_as_a_hash_table_s_arrays_are() {
+    // alloc.c's hash_table_alloc_bytes, which lread.c's make_obarray and
+    // fns.c's make_hash_table allocate through, tallies its bytes as
+    // consing (tally_consing): fifty obarrays of 100,000 symbols' buckets
+    // (a megabyte each) collect, as fifty hash tables of that size do.
+    // GNU 30.2 collects 50 times for each with these settings.
+    let mut interp = crate::test_support::initialized_gnu_early_lisp_interpreter();
+    assert_eq!(
+        eval_str_with(
+            &mut interp,
+            r#"(let ((gc-cons-threshold 800000) (gc-cons-percentage 0.1))
+                 (list (let ((g gcs-done))
+                         (dotimes (_ 50) (obarray-make 100000))
+                         (> (- gcs-done g) 5))
+                       (let ((g gcs-done))
+                         (dotimes (_ 50) (make-hash-table :size 100000))
+                         (> (- gcs-done g) 5))))"#,
+        ),
+        Value::list([Value::T, Value::T])
+    );
+}
+
+#[test]
+fn a_cleared_obarray_gives_its_buckets_bytes_back_to_the_consing() {
+    // alloc.c's hash_table_free_bytes, through which lread.c's
+    // Fobarray_clear frees the old buckets, gives their bytes back to the
+    // consing (tally_consing of a negative count): a hundred obarrays of
+    // 100,000 symbols' buckets (a megabyte each), each cleared at once,
+    // come to nothing of a threshold of four megabytes.  GNU 30.2 collects
+    // 0 times here.
+    let mut interp = crate::test_support::initialized_gnu_early_lisp_interpreter();
+    assert_eq!(
+        eval_str_with(
+            &mut interp,
+            r#"(let ((gc-cons-threshold 4000000) (gc-cons-percentage 0.0))
+                 (garbage-collect)
+                 (let ((g gcs-done))
+                   (dotimes (_ 100) (obarray-clear (obarray-make 100000)))
+                   (< (- gcs-done g) 3)))"#,
+        ),
+        Value::T
+    );
+}
+
+#[test]
+fn a_private_obarray_holds_its_symbols_and_is_reclaimed_unreachable() {
+    // alloc.c's mark_object marks a PVEC_OBARRAY's buckets, and each
+    // symbol its chain's next: the symbols a private obarray alone
+    // holds, with their plists, survive collections (EMAXX_GC_STRESS
+    // collects at every allocation besides).  An obarray nothing holds
+    // goes from a weak table, and so does a symbol only it held (twenty
+    // of each, so that no stale stack word of GNU's keeps all).  GNU
+    // 30.2's answer.
+    let mut interp = crate::test_support::initialized_gnu_early_lisp_interpreter();
+    eval_str_with(
+        &mut interp,
+        r#"(progn
+             (setq zz-ob (obarray-make))
+             (dotimes (i 40) (put (intern (format "s%d" i) zz-ob) 'v i))
+             (setq zz-w (make-hash-table :test 'eq :weakness 'key))
+             (puthash (intern "s0" zz-ob) 'kept zz-w)
+             (dotimes (_ 20)
+               (puthash (obarray-make) 'lost-obarray zz-w)
+               (puthash (intern "lost" (obarray-make)) 'lost-symbol zz-w))
+             (unintern "s1" zz-ob)
+             nil)"#,
+    );
+    crate::lisp::alloc::clobber_stack();
+    assert_eq!(
+        eval_str_with(
+            &mut interp,
+            r#"(progn
+                 (garbage-collect) (garbage-collect)
+                 (let ((ok 0) (tags nil))
+                   (dotimes (i 40)
+                     (let ((s (intern-soft (format "s%d" i) zz-ob)))
+                       (when (and s (eq (get s 'v) i)) (setq ok (1+ ok)))))
+                   (maphash (lambda (_ tag) (push tag tags)) zz-w)
+                   (list ok (length tags) (memq 'kept tags))))"#,
+        ),
+        Value::list([
+            Value::Integer(39),
+            Value::Integer(1),
+            Value::list([Value::symbol("kept")])
+        ])
+    );
+}
+
+#[test]
 fn set_case_table_completes_a_table_and_buffers_keep_the_tables_they_were_given() {
     // casetab.c:set_case_table computes a missing upcase table (identity,
     // then shuffle), canonicalization (DOWN[UP[DOWN[c]]]) and equivalences

@@ -34,7 +34,7 @@ A round's review answers whether the round cheats or breaks something; it does
 not survey the neighbourhood of the change. Current user instructions take
 precedence over this plan as over everything here.
 
-### M2: structure and performance — 7 of 30 done
+### M2: structure and performance — 9 of 30 done
 
 **Baseline of 23 November 2026**, on `394d57de` (round 366's source) under
 Rust 1.100.0, with GNU 30.2 on this host as the oracle.
@@ -213,6 +213,12 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   string's mark is its size word's flag and strings are swept first,
   so no heap object carries the collection's number and allocation
   pays for no mark (an explicit collection 32.8M).
+  Round 410: stage R17b; native subrs, hash tables and floats are
+  mapped where the image holds them, and the loader's cost falls from
+  62.3M to 53.5M instructions (GNU's pdumper_load 53.4M).
+  Round 413: stages R3 and R8's first part; the case and syntax
+  tables are read in place with no cache or store count, and a
+  private obarray is lread.c's struct Lisp_Obarray.
 - **In progress: A2.5, A4.7, C5.1, C5.3 and D43** (runtime ownership
   and thread access; the plan: docs/plans/runtime-ownership.md, stages
   0 to 9).  Round 388: stages 0 to 2; the runtime lock names its
@@ -256,6 +262,28 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   aliasing rules forbid (a model of them passes both of Rust's
   models), and round 401's assertion states the real condition, so
   the library passes at four test threads again.
+  Round 409: a collection, a cleanup and the loader running Lisp
+  under a native call hold no such reference either, and a
+  collection's exit puts the record back before it jumps.
+  Round 412: a signal's data is a root while its unbinding runs
+  Lisp, at the 21 sites a test could show, and a collection's exit
+  unwinds the evaluator's frames; 37 sites are left.
+- **Done: A3.3** (the audit of 4 December 2026).  The mirrors plan
+  closes it after its stages R14 and R15, which landed in round 392.
+  The audit: no cons carries a serial (the word is gone from the
+  allocator; a block holds 2,016 conses), and the one piece of allocator
+  metadata GNU does not have, a cons's allocated bit, is a deviation the
+  plan names with its reason (a free cell's first word is the free
+  list's link, where GNU's is a marker) and its cost (14 conses a
+  block); `garbage-collect' reports the sweeps' own free counts; and the
+  physical record the performance harness writes states, by kind, the
+  census at GNU's size beside the cell's own (a session at startup:
+  conses 16 bytes against 16, floats 8 against 8, symbols 64 against 48,
+  strings 48 against 32), each block's size, cells and metadata (512
+  bytes of two bitmaps in a cons block of 32,768, 1,016 in a float
+  block), the image's bytes and the hash tables' arrays.  The symbol's
+  and the string's larger cells are A3.6's (the symbols plan's host
+  text; the string's two words).
 - **Done ahead of its milestone: D119** (M3's first item; round 371).
   A dump made with a variable holding one of the session's windows
   starts again, and the loaded window answers as GNU's nilled one.
@@ -287,6 +315,11 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   Round 407: the byte-code loop's state is its own, as
   exec_byte_code's locals are; a `mapc' callback 298.7 against 288.9,
   every probe lower.
+  Round 408: a byte-code frame is entered with its arguments by one
+  compare, as setup_frame's is; a `mapc' callback 293.7 against 288.9.
+  Round 411: CONSP as lisp.h's TAGGEDP and a call with no name as
+  Ffuncall with nothing on its way in; a `mapc' callback 284.6
+  against 288.9.  **D17 done.**
 
 ## Where things stand — 15 October 2026
 
@@ -22322,6 +22355,475 @@ setup_process_coding_systems's check now refuses). A 13-form
   round audit reports no hard finding, 574 changed lines with 1 test and
   5 assertions added; its one note is the entry's debug assertion,
   rewritten on the entry program with the same two conditions.
+- **Round 408: a byte-code frame is entered with its arguments by one
+  compare, as setup_frame's is (M2, D17, the plan of the call paths;
+  none closed).**  **GNU**: exec_byte_code's setup_frame tests the room
+  for a frame with one compare of the new frame's end against the
+  stack's end, writes the frame's header, and pushes the arguments;
+  Bcall's Ffuncall leaves the stack pointer where it was and stores the
+  result in the function's slot.  **Before**: the room test was two
+  compares (the frame's base, then its depth), the header and the
+  arguments were written apart with the top stored twice, and call_plain
+  kept the arguments' index live across the call to a subr, which
+  spilled it.  **Now**: the stack depth an entry program records is 32
+  bits wide (verified depths are below 65535; a byte-code object's
+  recorded depth is saturated, so 2^32 and more still signals "Bytecode
+  stack overflow"), the room is one compare, the header and arguments
+  are written in one block with the top stored once, and call_plain
+  finds the function's slot again from the stack's top after the call,
+  which the callee leaves where it found it.  The first commit is the
+  test the review of round 407 asked for: a handler pushed before the
+  verified loop leaves an activation is popped after the loop goes on
+  with it, byte code compiled by GNU 30.2 (a mutation of the handlers'
+  base at the resume fails it alone, answering `(outer (300) 2)' where
+  GNU answers `(outer (300) 1)').  Five forms were measured and dropped:
+  call_plain's change alone in two forms (one moved the recursions by 5
+  and 6, the other by 2), and the room test over them (one moved the
+  dynamic recursion by 6).  **Counts** (before = round 407's build,
+  instructions): a byte-compiled `mapc' callback 298.7 to 293.7 (GNU
+  288.9), of `mapatoms' 299.4 to 294.4 (298.9), of `maphash' 300.9 to
+  295.9 (291.1), a closure called by `mapatoms' 417.3 to 412.3 (458.6),
+  a dynamic-binding `mapc' callback 892.7 to 887.7 (871.9), a `&rest'
+  one 1,005.2 (889.7), native `funcall' of byte code 418.1 to 413.1
+  (316.0), byte-code calls 435.3 to 426.0 (468.0), the lexical recursion
+  343.1 to 339.1 (314.9), the dynamic one 617.1 (636.2), byte code to a
+  subr 331.7 to 332.7 (339.0) and `process-name' 381.7 to 382.7 (371.0),
+  each one instruction more from the register allocation of the arm to a
+  subr (a constant made again at the resume, a reload before the
+  code-changes compare), byte code to native 317.7 to 316.7 (337.0).
+  The loop's code is 173 bytes larger.  **What is left** of the `mapc'
+  callback's 4.8: Ffuncall's part and the loop's are level with GNU's
+  (148 against 148, 111 against 112); the map loop is 22 against
+  mapcar1's 17 (the environment loaded and stored as a seventh argument
+  on the stack, a name that is always none, and 2 not yet broken down)
+  and the list's length 10.1 against 9.5.  **Lisp sees nothing change.**
+  **The independent review** (the one question: does the round cheat or
+  break something) compared GNU 30.2 and the builds before and after on
+  frames at, one below and one above the room left, from C, from native
+  code and between byte-code frames, lexical and dynamic, with
+  `&optional' and `&rest' callees, wrong arity, declared depths from
+  65,534 to 2^33 and `most-positive-fixnum' (GNU crashes; both builds
+  signal), signals, throws and quits at a frame's first instruction, the
+  debugger at entry and exit, subrs called with 0 to 1,000 arguments
+  that call back, signal, throw, recurse 3,000 deep, collect, run a
+  timer or a process filter or switch threads, all with the collector's
+  verifier and stress and under valgrind: the same answers, no invalid
+  access.  It recompiled the new test's byte code in GNU and found it
+  the same, read the mutations it fails under, and measured the figures
+  above.  Of the two assertions the audit lists, the arguments' check
+  tests the same two conditions; the check of the function's slot is a
+  bounds check as before, and the invariant that a call leaves the
+  stack's top where it found it is now a debug assertion, where before a
+  release check caught a top dropped below the function's slot (no path
+  lowers it).
+  Validation of the round's commits, recreated on round 407 with changes
+  identical to the reviewed branch's (the same patch identifier), in the
+  gate profile with one test thread a process: the grouped gate 3,719
+  passed, 0 failed, 2 ignored; cli 30, cli_parity 196, ert_runner 3,
+  native_comp_identity 1, native_thread_continuations 4,
+  package_lifecycle 5, runtime_ownership 7 and runtime_forgotten_handle
+  1; the doctests, three passing and three that must fail to compile;
+  the harness's own tests 59; clippy `-D warnings' and rustfmt clean.
+  The implementer's run of the library at one test thread and at four:
+  every group passed.  The round audit reports no hard finding, 369
+  changed lines with 1 test and 8 assertions added; its notes are the
+  two assertions the entry describes.
+- **Round 409: the native call path holds no reference Rust's aliasing
+  rules forbid where a collection, a cleanup or the loader runs Lisp
+  under it, and a collection's exit puts the record back first (M2,
+  A2.5, the second round of the native call's context; none closed).**
+  **The rules** are round 406's: a Rust reference is invalidated by an
+  access through another path, and a function's `&mut' argument is
+  protected for the whole call; GNU's C reaches the interpreter through
+  current_thread and the C globals by plain pointers.  The design
+  (/home/user/emaxx-work/m2/aliasing/a2-design.md, sections 9 to 14)
+  found four more places undefined under both of Rust's models: a
+  collection the evaluator starts under a native call made its
+  references from the outer call's record while the evaluator's frames
+  held protected references (garbage_collect uses globals and passes
+  nothing); a thread switch under native code read the record's
+  environment as a root while those references were live; the pointer to
+  the thread's state handed to generated code was a reborrow of a Box
+  that later writes ended (GNU: current_thread is the one pointer both
+  use); the non-local exit held `&mut' runtime references across
+  cleanups that run native code, which writes the runtime through the
+  record (GNU's unwind_to_catch reads the handler list again at each
+  step); and the loader registered a pointer to its parameter and then
+  used the parameter, and held the runtime as a reference across the
+  reader, `defalias' and a dynamic function's watchers.  **Now**: while
+  the evaluator's collection runs, the record names the evaluator's own
+  interpreter and environment, and the outer ones come back on every way
+  out (the naming is out of line: inlined, it moved two probes); a
+  thread switch takes no environment from the record, every
+  environment's buffer being a root the collector already scans; the
+  thread's state is owned by the pointer generated code is given, as
+  round 406's shared state is; the non-local exit takes the runtime's
+  raw pointer and makes a reference per statement, none live across a
+  cleanup; the loader makes one pointer and passes it, and the thread
+  cell and the link table are owned by the pointers each unit holds. The
+  model outside the tree was extended by six findings: each is undefined
+  at round 406 under both models, and the round's shape passes all
+  twelve under both (96 runs).  **The review found a break and it was
+  fixed in the round**: a throw out of `post-gc-hook' or a finalizer,
+  during a collection the evaluator began inside `eval' (whose
+  environment is its own) and caught by a native `catch', jumped over
+  the naming's put-back, and the record named an environment in a dead
+  frame: wrong answers, and a crash once the native code collected again
+  (GNU and round 406 answered right).  Now the collection returns its
+  Lisp's error to the naming, which finds the handler and runs the
+  cleanups while still named, puts the outer pointers back, and only
+  then jumps.  The review also found, in both builds, that a
+  dynamic-binding native function's signal could be collected while its
+  parameters were unbound by watchers that cons ("peculiar error" with a
+  face's attributes in it, where GNU is right); the call's value or
+  signal is now a root while it unbinds, as the handler and the
+  signalling frames hold it in GNU.  **Tests**: three that park a thread
+  with each new path's frames on the stack (structural: they pass before
+  the fixes as well); the six exits of the break (four failing before
+  the fix, one by a crash, two controls); the unbinding's signal
+  (failing before).  **Counts** (instructions, measured against the
+  branch's own base, round 406's change before the call paths of rounds
+  405, 407 and 408 were under it): unchanged on every probe of native
+  code, byte code, the recursions, `mapc' callbacks, consing and
+  `make-symbol' (native `funcall' 453.1, byte code to native 334.6,
+  interpreted code to native 1,973.0).  **Lisp sees** the four broken
+  cases and the unbinding's signal as GNU does; nothing else changes.
+  **The independent review** (the one question: does the round cheat or
+  break something) ran signals, throws and quits through native
+  cleanups, nested calls, dynamic functions with watchers, threads
+  yielding in cleanups, loads and reloads of native units with
+  `defalias' and advice, collections during load and two threads
+  loading, values held only in lexical environments across thread
+  switches under the collector's verifier and stress, against GNU and
+  round 406; it found the break above, and after the fix it found
+  sixteen ways out of the collection's window (throws, signals and quits
+  from `post-gc-hook', a finalizer and `undo-outer-limit-function', a
+  native catch of an inner call, native code that throws, a yield then a
+  throw in a thread) all as GNU, and with gdb the record naming the live
+  environment after each.
+  Validation of the round's fourteen commits, recreated on round 408
+  with changes identical to the reviewed branch's (the same patch
+  identifier), in the gate profile with one test thread a process: the
+  grouped gate 3,719 passed, 0 failed, 2 ignored; cli 30, cli_parity
+  196, ert_runner 3, native_comp_identity 1, native_thread_continuations
+  6, package_lifecycle 5, runtime_ownership 7 and
+  runtime_forgotten_handle 1; the doctests, three passing and three that
+  must fail to compile; the harness's own tests 59; clippy `-D warnings'
+  and rustfmt clean.  The implementer's run of the library at one test
+  thread and at four, at the round's last commit: every group passed.
+  The round audit reports no hard finding, 1,082 changed lines with 2
+  tests and 2 assertions added, and no note.
+- **Round 410: native subrs, hash tables and floats are mapped where the
+  image holds them, as pdumper.c's are (M2, A4.1, the mirrors plan's
+  stage R17b; none closed).**  **GNU**: pdumper.c dumps a native subr as
+  its struct Lisp_Subr and fixes its function pointer by
+  RELOC_NATIVE_SUBR (dump_subr, dump_cold_native_subr,
+  dump_do_dump_relocation); a hash table is dumped frozen and thawed
+  where it lies (dump_hash_table, hash_table_freeze; fns.c's
+  hash_table_thaw); a float is dumped in the image (dump_float), and
+  alloc.c's mark_object and survives_gc_p treat it as never collected;
+  pdumper_load keeps a string's character count as dumped.  **Before**:
+  the loader rebuilt the 5,901 native subrs in the heap from records,
+  rebuilt the 485 hash tables by inserting every entry, made each dumped
+  float a heap float, and decoded every image string to check its count.
+  **Now**: a native subr is one of the image's vectors, relocated in
+  place (the very late relocations name each subr once; the subrs' names
+  are one run of C strings in the cold section, checked once as UTF-8,
+  which Rust's strings require where GNU writes each name beside its
+  cold object); a hash table is mapped and thawed in place, its frozen
+  test two bits of its flags, and its key and value array stays in the
+  image when the table grows, as alloc.c never frees a dumped object;
+  floats lie in the cold section's float blocks, which are never marked
+  or swept; an image string keeps its count, checked only for what
+  Rust's unsafe readers of it require (a multibyte string whose count
+  equals its bytes must be ASCII, another must hold exactly its count of
+  characters: the preconditions of `str::from_utf8_unchecked' in
+  StringText::new and `char::from_u32_unchecked' in decode_stored),
+  where GNU checks nothing.  The image's format changes, and an image of
+  the old format is refused cleanly.  **Startup** (instructions, a batch
+  session that exits at once): Loader::load 62.27M to 53.45M, the whole
+  startup 128.15M to 119.15M (GNU 167.16M, whose pdumper_load is 53.39M,
+  18.13M of it native code's units), by part: native subrs about -7.0M,
+  hash tables -1.6M, the strings' check -0.23M (the full decode cost
+  1.38M; reading the bytes for the readers' preconditions costs 1.13M of
+  it back), floats nothing measurable.  The pages made private at load
+  are the subrs' vector blocks (516 kB, written by their relocation, as
+  GNU's are) and the tables' (148 kB); the first collection writes no
+  image page.  **Lisp sees** one change, GNU's answer: a dumped float
+  that only a weak table holds keeps its entry (`((1.5 . dumped)) (2.5)'
+  where Emaxx printed `nil (2.5)').  **The independent review** (the one
+  question: does the round cheat or break something) compared GNU 30.2
+  and the builds before and after on images built with eq, eql, equal
+  and weak tables, a table of a `define-hash-table-test' test (refused
+  to dump by all three), floats (NaN, -0.0, in plists, `eq'), multibyte,
+  raw-byte and unibyte strings, grown, cleared and copied tables,
+  loaded, collected under the verifier and stress, dumped again and
+  loaded; native subrs' names, arities, interactive forms and
+  documentation, a native unit loaded at run time with `defalias' and
+  `fset' over its subrs; images of the old format: the same answers but
+  the claimed one.  It found that the first form of the strings' part
+  trusted a count that unsafe code downstream relies on, so that a
+  hand-patched image could panic or reach undefined behaviour where the
+  build before refused it; the check above was added in the round, and
+  the review then saw every patched variant (counts equal to the bytes
+  over raw bytes and a surrogate, one short and one long, invalid
+  sequences, a unibyte cell read as multibyte) refused cleanly at load.
+  Validation of the round's twelve commits, recreated on round 409 with
+  changes identical to the reviewed branch's (the same patch
+  identifier), in the gate profile with one test thread a process: the
+  grouped gate 3,728 passed, 0 failed, 2 ignored; cli 30, cli_parity
+  196, ert_runner 3, native_comp_identity 1, native_thread_continuations
+  6, package_lifecycle 5, runtime_ownership 7 and
+  runtime_forgotten_handle 1; the doctests, three passing and three that
+  must fail to compile; the harness's own tests 59; clippy `-D warnings'
+  and rustfmt clean.  The library at four test threads, on this round's
+  gate binary: every group passed, 3,728 in all (the branch itself,
+  based before round 406, stopped there at round 400's guard, which
+  round 406 corrected).  The round audit reports no hard finding, 1,746
+  changed lines with 9 tests and 34 assertions added; its notes are four
+  assertions (the cold queue's three checks, moved into the float
+  blocks' writer, and the image's own test, where relocation code 11 is
+  now the float's and 12 the first unused) and one line it reads as new
+  state, a local array of three hash-table tests in the loader's thaw.
+- **Round 411: CONSP is read as lisp.h's TAGGEDP and a call from C with
+  no name is Ffuncall with nothing on its way in; a byte-compiled `mapc'
+  callback costs less than GNU's (M2, D17 closed).**  **GNU**: CONSP is
+  TAGGEDP, a subtraction of the tag and a test of the low bits, and
+  XCONS the same subtraction; Ffuncall tests maybe_gc's counter, pushes
+  its record and enters funcall_lambda, whoever calls it.  **Before**:
+  `is_cons' masked and compared (one instruction more an element in
+  every list walk), and written in TAGGEDP's form it cost more, the
+  optimizer adding a test of the untagged cell against null; a call from
+  Rust with no name went through the named call's entry, whose arguments
+  were live across calls on the way in and were moved out of their
+  registers and back.  **Now**: `is_cons', `cons_ref' and `is_list'
+  share TAGGEDP's form, with the fact the optimizer lost stated before
+  the test, as an invariant of a value: no value's word is the cons tag
+  alone, a cons-tagged word being made only from a live cell's address
+  (the constructor takes a non-null cell, the conservative scan checks
+  the address before it forms a value, a freed cell holds the free
+  list's link, the native runtime checks a cons word before it decodes
+  it); `funcall_value' is Ffuncall from Rust with no call name, which
+  settles every test on its way in by reading memory (the collection's
+  counter first, the active native call's or, with none active, the
+  interpreter's own, which is what maybe_gc reads there; the closure's
+  verified entry; room for the record with no profiler sample pending)
+  and sends every other case, from its first instructions, to the
+  general way.  The round's first form took the short way only under an
+  active native call, and the review measured a callback in a Lisp
+  thread's body, where none is active, dearer than before the round
+  (333.8 to 406.7); the last commit settles the collection's test first
+  for both cases, and that callback is 301.7.  Three forms of the map
+  loop's entry were built and dropped the round before (no gain), and
+  four placements of the collection's test here (each dearer on one
+  probe).  **Counts** (before = round 408's build, instructions): a
+  byte-compiled `mapc' callback 293.7 to 284.6 (GNU 288.9), in a
+  thread's body 333.8 to 301.7 (288.9), of `mapatoms' 294.4 to 288.4
+  (298.9), of `maphash' 295.9 to 289.8 (291.1), a closure called by
+  `mapatoms' 412.3 to 406.3 (458.6), a dynamic-binding `mapc' callback
+  887.7 to 874.6 (871.9), a `&rest' one 1,005.2 to 996.0 (889.7), `mapc'
+  of a subr 191.7 to 182.6 (178.9), the dynamic recursion 617.1 to 612.2
+  (636.2), the lexical one 339.1 to 337.1 (314.9), byte code to native
+  316.7 to 314.7 (337.0); byte code to a subr 332.7 to 334.7 and
+  `process-name' 382.7 to 385.7 run the same instructions as before and
+  two and three more alignment no-ops, the loop's code having moved.
+  **D17 is closed**: the item is the call from Rust into byte code,
+  measured since round 370 by this callback (413.7 then, 351.7 at the
+  plan), and it is under GNU's on `mapc', `mapatoms' and `maphash'.
+  What the call-path plan lists beyond it (native code's `funcall' 413.1
+  against 316.0 and `apply', the `&rest' callback, the lexical
+  recursion, a thread's body 12.8 over) is A5.3's.  **Lisp sees nothing
+  change.**  **The independent review** (the one question: does the
+  round cheat or break something) ran 31 programs from interpreted,
+  byte-compiled and native callers, with timers, threads and the C
+  stack's limit: redefinition of the callee in the middle of a `mapcar'
+  (to byte code, interpreted and native code, a subr, an alias, nil,
+  another arity, a macro), `aset' and `fillarray' of a cached callee's
+  code, the debugger at entry and exit, the profiler for time and
+  memory, collections due at entry with `post-gc-hook' counting,
+  recursion to `max-lisp-eval-depth', signals, throws and quits, every
+  `run-hook' variant: the same answers before and after, and GNU's but
+  where the build before differed already.  It sought a value whose word
+  is the cons tag alone and found none this build can make; an image
+  patched by hand can hold one, which both builds load and crash on
+  (below).  It found the cost in a thread's body, and after the fix
+  found the short way taken there as often as on the main thread,
+  collections neither missed nor doubled against the build before, and
+  the figures above.
+  Validation of the round's eight commits, recreated on round 410 (gate
+  profile, one test thread a process): their changes are the reviewed
+  branch's but for the list of names the native-code module re-exports,
+  merged by hand with round 409's (both rounds' names kept).  The
+  grouped gate 3,730 passed, 0 failed, 2 ignored; cli 30, cli_parity
+  197, ert_runner 3, native_comp_identity 1, native_thread_continuations
+  6, package_lifecycle 5, runtime_ownership 7 and
+  runtime_forgotten_handle 1; the doctests, three passing and three that
+  must fail to compile; the harness's own tests 59; clippy `-D warnings'
+  and rustfmt clean.  The implementer's run of the library at one test
+  thread and at four, at the round's last commit: every group passed.
+  The round audit reports no hard finding, 516 changed lines with 3
+  tests and 15 assertions added; its one note is the record's debug
+  assertion, moved with its body into the function both ways in now
+  reach.
+- **Round 412: a signal's data is a root while its unbinding runs Lisp,
+  and a collection's exit unwinds the evaluator's frames instead of
+  jumping over them (M2, A2.5, the third round of the native call's
+  context; none closed).**  **GNU**: unbind_to keeps the value it
+  returns in its own frame and a signal's data is the handler's
+  (`catch->val'), where the collector finds both while variable
+  watchers, buffer-local bindings and unwind forms run; unwind_to_catch
+  runs every unbind_to between a throw and its catch, and the C frames
+  it leaves own nothing.  **Before**: a caller held its result in a Rust
+  local across the unbinding, and an error's data lives in a Rust box no
+  collection reads, so a watcher that conses during the unbinding could
+  free it: a handler received a watcher's conses as its error data, or
+  the run ended in "peculiar error" (a `condition-case' around a `let'
+  of a watched variable whose body signals shows it).  And a throw,
+  signal or quit out of a collection the evaluator began (from
+  `post-gc-hook', a finalizer or `undo-outer-limit-function') jumped
+  from the collection to a native handler over the evaluator's and the
+  byte-code loop's Rust frames, which own catch and handler
+  registrations, cleanups, root guards and environments: a catch in the
+  evaluator said "No catch", interpreted `unwind-protect' forms between
+  were skipped, a caller's lexical variable was lost after a yield, and
+  a skipped root guard left a registered range pointing into a dead
+  frame.  **Now**: `unbind_to_carrying' is unbind_to with the value or
+  error its caller holds; a value is a word the stack scan reads, and an
+  error is rooted from the first undo that can run Lisp, on a cold path
+  (the plain stores are done first, so a call whose bindings are plain
+  pays nothing).  It is used where the sweep of the 113 unbinding sites
+  found a result held across Lisp and a test could show it: an
+  interpreted lambda's exit, `let', `let*', the three macro-expansion
+  sites, `condition-case''s handler, the three save forms and seven
+  primitives; a watcher's own signal is a root while the later watchers
+  of the same unbinding run (unbind_to, the byte-code loop's two
+  unwinders, a native dynamic function's exit, which now unbinds once
+  from its first binding).  The collection's exit is returned, not
+  jumped: the naming of round 409 puts the record back and hands the
+  exit to maybe_gc, which returns it, and its eight callers propagate it
+  as an error of their form, operation or read, so the frames between
+  unwind as any error's do and a catch in the evaluator or in byte code
+  takes it; the helper that entered the evaluator takes it from its own
+  frame.  The anti-cheat gate now fails any caller of the non-local jump
+  but that one helper.  **Counts** (before = round 409's build,
+  instructions): unchanged but two, both the same instructions and more
+  alignment no-ops, eval_sub having grown by 32 bytes for the tests of
+  what maybe_gc returns (the requirement is named in the code):
+  interpreted code to native 1,973.0 to 1,981.0 (12 no-ops) and a cons
+  in the suite's loop 2,327.8 to 2,337.8 (15); a dynamic-binding `mapc'
+  callback 886.7 to 882.7 and an interpreted dynamic call 685.3 to 683.3
+  (GNU 467.3).  **Lisp sees** GNU's answers where it saw the faults
+  above.  **Not done**: 37 more sites hold a result across an unbinding
+  that can run Lisp (the command loop's, the minibuffer's, redisplay's,
+  the processes' and file input's among them; the list is the plan's
+  working copy's) and are the next soundness round; the review probed
+  four of them from batch Lisp (`garbage-collect' with a throw from its
+  hook, `load' of a file that signals, `insert-file-contents' with a
+  signalling `after-insert-file-functions', `prin1' into a buffer, each
+  with a watcher that conses) and saw the fault in each, before the
+  round as after.  **The independent review** (the one question: does
+  the round cheat or break something) ran 56 exits out of a collection
+  (the catch interpreted, byte-compiled or native, at up to three
+  frames, with byte code, native code and subrs between, dynamic and
+  buffer-local bindings, cleanups that throw, signal or collect again, a
+  yield first, a thread's body, `handler-bind', the debugger), 9 from
+  the reader, sixty throws followed by the deepest recursion reachable
+  (nothing left on the specpdl or the handlers), and 38 signals whose
+  data only the error holds, under the collector's verifier and stress
+  and under valgrind: wherever the build after differs from the build
+  before it gives GNU's answer, and nothing else differs.  It read the
+  two risen probes instruction by instruction and found only the no-ops.
+  Validation of the round's nine commits, recreated on round 411 with
+  the reviewed branch's changes unchanged (gate profile, one test thread
+  a process).  The grouped gate 3,730 passed, 0 failed, 2 ignored; cli
+  30, cli_parity 197, ert_runner 3, native_comp_identity 1,
+  native_thread_continuations 10 (the round's four tests are there),
+  package_lifecycle 5, runtime_ownership 7 and runtime_forgotten_handle
+  1; the doctests, three passing and three that must fail to compile;
+  the harness's own tests 59; clippy `-D warnings' and rustfmt clean.
+  The round audit reports no hard finding, 800 changed lines with 4
+  tests and 1 assertion added; its notes are two results dropped where
+  they were dropped before the round (an unbinding that already carries
+  the error it returns, and an entry undone while a later error is the
+  one kept), and the anti-cheat gate's own file, which gains the check
+  that holds `jump_nonlocal' to its one caller.
+- **Round 413: a search and a scan read the case and syntax tables in
+  place, and a private obarray is lread.c's struct Lisp_Obarray (M2,
+  A3.4 and A3.6, the mirrors plan's stages R3 and R8's first part; none
+  closed).**  **GNU**: search.c's RE_TRANSLATE and syntax.h's SYNTAX
+  read the table at each character, an ASCII one through the table's
+  `ascii' slot (lisp.h's CHAR_TABLE_REF_ASCII); an obarray is a
+  pseudovector of 24 bytes (its buckets' pointer, their size's bits, a
+  count), its buckets allocated by hash_table_alloc_bytes, which tallies
+  them as consing, and freed by hash_table_free_bytes, which gives them
+  back.  **Before**: a compiled pattern kept which ASCII characters it
+  admits under the translation and a stamp to know when a table changed,
+  the scanner kept the ASCII syntax entries, and every store into any
+  char-table raised a process-wide count that both compared (a shadow of
+  the tables with a notification on every store); a private obarray was
+  a generic record found by its id in the registry.  **Now**: the
+  caches, the stamp and the count are gone and the table is read at each
+  character, an ASCII one through the `ascii' slot; a private obarray is
+  a PVEC_OBARRAY whose buckets are its own, marked bucket by bucket,
+  freed when it is, written to an image and rebuilt at load; the initial
+  obarray stays the record it was until nil and t are at lispsym (the
+  plan's stage R13), and window configurations (the stage's second part)
+  are not started.  **Counts** (before = round 410's code,
+  instructions): a char-table `aset' 528.6 to 514.6 (GNU 308.0),
+  `looking-at' 1,129.6 to 1,125.6 (1,147.0), `re-search-forward' 1,972.7
+  to 1,922.6 (2,445.0), `string-match' 1,257.6 to 1,243.6 (1,148.0); a
+  character of a case-folded regexp search 32.4 to 39.4 (45.2) and of
+  `forward-word' 177.3 to 183.5 (184.8): these two cost more than with
+  the caches and less than GNU's, the caches being a mechanism GNU does
+  not have whose price every char-table store paid, removed under the
+  owner's rule and not tuned.  `obarray-make' 5,526.3 to 2,384.0
+  (3,427.5, its collections among them), an intern in a private obarray
+  3,652.5 to 3,325.6 (2,428.9), `intern-soft' there 1,189.6 to 1,108.6
+  (526.0), a symbol of `mapatoms' over one 430.0 to 374.8 (322.0), an
+  intern and unintern in the initial obarray 4,414.6 to 4,413.0
+  (2,560.9).  **Lisp sees**, each GNU's answer: `obarray-make' conses 2
+  vector cells (6 before); collections are paced by an obarray's buckets
+  as by a hash table's arrays (fifty obarrays of 100,000 symbols
+  collect, and with a fixed threshold as often as GNU's), and an obarray
+  made and cleared gives its bytes back; an error that prints an obarray
+  prints `#<obarray n=1>'.  **The independent review** (the one
+  question: does the round cheat or break something) compared GNU 30.2
+  and the builds before and after: tables changed while a scan or search
+  runs (by `modify-syntax-entry', `set-syntax-table', text properties
+  and `aset', from a `syntax-propertize-function'), 900 sets of folded
+  and unfolded searches and scans over text with the Turkish, German and
+  Greek special cases and raw bytes, 58 states of a char-table read at
+  all 128 ASCII characters (ranges, a replaced subtable, parents, a
+  copy, `optimize-char-table', the image's standard tables), 85 obarray
+  programs (sizes, interning and uninterning during `mapatoms', weak
+  tables, the census, a dump and load), GNU's own test files of these
+  subjects, the collector's verifier and valgrind: the same answers but
+  the ones named.  It found three things of the round's, fixed in it
+  with tests that failed before: the initial obarray's path 33
+  instructions dearer (the tests of the new kind made before it), the
+  collector's verifier no longer reading a private obarray's mark, and
+  the buckets not tallied as consing; and, of that fix, a cleared
+  obarray not giving its buckets back (25 collections where GNU makes
+  none).
+  Validation of the round's sixteen commits, recreated on round 412 with
+  the reviewed branches' changes unchanged apart from two hand merges:
+  the dump's test file, where round 410's three tests and this round's
+  one were added at the same place and all are kept, and the native
+  compiler's list of re-exports, which gains `note_lisp_deallocation'
+  beside round 412's names.  One test commit is folded into the commit
+  before it so that each compiles (gate profile, one test thread a
+  process).  The grouped gate 3,740 passed, 0 failed, 2 ignored (the
+  round's ten tests are there); cli 30, cli_parity 197, ert_runner 3,
+  native_comp_identity 1, native_thread_continuations 10,
+  package_lifecycle 5, runtime_ownership 7 and runtime_forgotten_handle
+  1; the doctests, three passing and three that must fail to compile;
+  the harness's own tests 59; clippy `-D warnings' and rustfmt clean.
+  The round audit reports no hard finding, 1,667 changed lines with 10
+  tests added and 17 assertions added for 2 changed; its notes are those
+  two: a debug assertion of eval.rs, restated for the obarray's own
+  record (an obarray-kind record other than the initial obarray), and
+  the vector cells a test counts for `obarray-make', which fall from the
+  host record's 6 to GNU's 2.
 - **Round 367 is unfinished: its draft is packaged in `wip/r367/`, and
   `src/` is round 366's.**  The subject is the finding below that `nil'
   and `t' are symbols to eval_sub.  `wip/r367/impl.patch` is the change
@@ -26087,6 +26589,93 @@ ert-tests as a whole 26,307 ms against 27,211.
   three doctests passing and three that must fail to compile, none
   failed.
 
+**On `3af4d90`** (round 407): the frozen run (run 46093258779) matched
+  all 7,928 outcomes with no unsuccessful execution, on its first
+  attempt, the eglot race accepted again on GNU's side (29.9 s against
+  36.0 s in that file).  Setup 52.0 s against 46.9 s (1.108), test
+  bodies 227.6 s against 228.4 s (0.997), in all 1.016 (GNU's suite took
+  275 s); without the eglot file the bodies read 1.027.  The widest body
+  gaps are tramp-tests (15.1 s against 13.6 s), comp-tests (11.9 against
+  10.8), process-tests (2.20 against 1.50), semantic-utest-ia (2.35
+  against 1.88) and mule-tests (1.83 against 1.37).  The Rust gate (run
+  46093256630) passed: 3,725 library tests (one more), the eight
+  integration targets (247), the binaries' tests (63) and the doc stage,
+  three doctests passing and three that must fail to compile, none
+  failed.
+
+**On `a45a9a7`** (round 408): the frozen run (run 46104614650) matched
+  all 7,928 outcomes with no unsuccessful execution, on its first
+  attempt, eglot passing on both sides (28.9 s against 29.6 s in that
+  file).  Setup 59.6 s against 53.6 s (1.112), test bodies 236.0 s
+  against 230.7 s (1.023), in all 1.040 (GNU's suite took 284 s);
+  without the eglot file the bodies read 1.030.  The widest body gaps
+  are tramp-tests (16.9 s against 14.8 s), comp-tests (13.7 against
+  12.9), icalendar-tests (1.03 against 0.29, a file at its usual 0.3 s
+  in earlier runs), process-tests (2.20 against 1.52) and epg-tests
+  (2.28 against 1.76).  The Rust gate (run 46104612631) passed: 3,726
+  library tests (one more), the eight integration targets (247), the
+  binaries' tests (63) and the doc stage, three doctests passing and
+  three that must fail to compile, none failed.
+
+**On `22d5804`** (round 409): the frozen run (run 46111393405) matched
+  all 7,928 outcomes with no unsuccessful execution, on its first
+  attempt, eglot passing on both sides (30.1 s against 31.3 s in that
+  file).  Setup 55.6 s against 49.4 s (1.125), test bodies 233.0 s
+  against 229.3 s (1.016), in all 1.036 (GNU's suite took 279 s);
+  without the eglot file the bodies read 1.025.  The widest body gaps
+  are tramp-tests (15.6 s against 13.9 s), comp-tests (12.7 against
+  11.7), process-tests (2.23 against 1.52), mule-tests (1.88 against
+  1.40) and semantic-utest-ia (2.54 against 2.14).  The Rust gate (run
+  46111391073) passed: 3,726 library tests (as round 408's), the eight
+  integration targets (249, two more), the binaries' tests (63) and the
+  doc stage, three doctests passing and three that must fail to compile,
+  none failed.
+
+**On `44a421c`** (round 410): the frozen run (run 47324048298) matched
+  all 7,928 outcomes with no unsuccessful execution, on its first
+  attempt, the eglot race accepted again on GNU's side (29.9 s against
+  36.6 s in that file).  Setup 51.7 s against 47.0 s (1.100), test
+  bodies 228.1 s against 230.0 s (0.992), in all 1.010 (GNU's suite took
+  277 s); without the eglot file the bodies read 1.025.  The widest body
+  gaps are tramp-tests (15.1 s against 13.6 s), comp-tests (11.8 against
+  10.8), process-tests (2.20 against 1.44), epg-tests (2.30 against
+  1.79) and semantic-utest-ia (2.47 against 1.99).  The Rust gate (run
+  47324044884) passed: 3,735 library tests (nine more), the eight
+  integration targets (249), the binaries' tests (63) and the doc stage,
+  three doctests passing and three that must fail to compile, none
+  failed.
+
+**On `be8724c`** (round 411): the frozen run (run 47338652298) matched
+  all 7,928 outcomes with no unsuccessful execution, on its first
+  attempt, the eglot test passing on both sides.  The runner was of the
+  slow kind (GNU's suite took 333 s; rounds 372, 381 and 391 met that
+  kind and read 1.130, 1.120 and 1.121 in all): setup 72.7 s against
+  63.9 s (1.138), test bodies 282.5 s against 269.5 s (1.048), in all
+  1.065; without the eglot file the bodies read 1.063.  The median of
+  the per-file body ratios, over the 36 files whose GNU body took a
+  second or more in round 410's run, is 1.014 (1.020 in that run).  The
+  widest body gaps are tramp-tests (21.7 s against 19.0 s), comp-tests
+  (16.0 against 14.4), mule-tests (2.91 against 2.00), process-tests
+  (2.77 against 1.89) and semantic-utest-ia (3.36 against 2.55).  The
+  Rust gate (run 47338648828) passed: 3,737 library tests (two more),
+  the eight integration targets (250, one more), the binaries' tests
+  (63) and the doc stage, three doctests passing and three that must
+  fail to compile, none failed.
+
+**On `a39ba53`** (round 412): the frozen run (run 47352605274) matched
+  all 7,928 outcomes with no unsuccessful execution, on its first
+  attempt, the eglot test passing on both sides: setup 59.0 s against
+  54.6 s (1.080), test bodies 234.0 s against 232.4 s (1.007), in all
+  1.021; without the eglot file the bodies read 1.016.  The median of
+  the per-file body ratios, over the same 36 files as round 411's note,
+  is 1.014 again.  The widest body gaps are tramp-tests (16.6 s against
+  15.1 s), comp-tests (13.1 against 12.1), process-tests (2.22 against
+  1.55), package-tests (6.15 against 5.64) and epg-tests (2.30 against
+  1.80).  The Rust gate (run 47352601402) passed: 3,737 library tests,
+  the eight integration targets (254, four more), the binaries' tests
+  (63) and the doc stage, three doctests passing and three that must
+  fail to compile, none failed.
+
 **The eglot mismatch of rounds 383 to 389 is GNU's own race**, found on
   25 Nov by running the one test alone.
   `eglot-test-rust-completion-exit-function' connects twice
@@ -26113,6 +26702,90 @@ ert-tests as a whole 26,307 ms against 27,211.
   The first acceptance was in round 396's run: GNU's side timed out.
 
 **Findings recorded, not fixed:**
+- **Found after the scope lock (round 413 and its reviews), within the
+  plan's later stages or outside the round.**  One line each, before the
+  round as after: `obarray-clear' of the initial obarray does nothing
+  where GNU clears it; `(obarray-make (1- (expt 2 30)))' under a memory
+  limit stops Emaxx with Rust's allocation failure where GNU 30.2
+  crashes; `sleep-for' does not run a timer that is due where GNU's
+  does; with `gc-cons-percentage' at its default, large hash tables and
+  obarrays collect about twice as often as GNU's (the live bytes the
+  percentage is taken of); a char-table literal whose ASCII slot holds a
+  subtable of the wrong depth is read past its end by GNU and stopped
+  Emaxx before the round (it is read as written now); the collector's
+  stress mode acts only on native code's collection points in a release
+  build; a char-table `aset' is 514.6 instructions against GNU's 308.0.
+- **Found after the scope lock (round 412 and its review), within the
+  plan's later stages or outside the round.**  One line each, all before
+  the round as after: unbind_to reports the first of several watchers'
+  signals from one unbinding where GNU reports the last (the byte-code
+  loop already reports the last); a body's signal wins over a watcher's
+  signal of its unbinding, and a throw made during the unbinding of a
+  `let' whose body signalled is lost, where GNU delivers the throw;
+  `insert' binds no `inhibit-modification-hooks'; the collector's stress
+  mode acts only where no native call is active, so a main thread's
+  stress run collects no more often; under stress in a thread no
+  finalizer is doomed; a batch run whose error data was freed falls into
+  the command loop and reads its input, where it hangs without one; a
+  variable watcher that switches threads loses another thread's
+  notification of the same variable.
+- **Found after the scope lock (round 411 and its reviews), within the
+  plan's later stages or outside the round.**  One line each: the image
+  loader does not check the words of mapped conses that carry no
+  relocation, so an image patched by hand can hold the cons tag alone,
+  which `car-safe' then crashes on, before the round as after; the
+  compiler's own inlining leaves this crate's small predicates as calls
+  until late, where a fact a type carries can be lost as CONSP's was, so
+  other predicates may pay as it did; a recursion a million deep through
+  `mapcar' signals at 65,534 in Emaxx where GNU 30.2 crashes;
+  `post-gc-hook' sees other byte-code offsets than GNU's under a tiny
+  threshold, before the round as after; GNU's run_hook_with_args writes
+  the hook's function over its first argument, so `backtrace-frame' in a
+  hook function reads the function where Emaxx reads the hook's name.
+- **Found after the scope lock (round 410 and its reviews), within the
+  plan's later stages or outside the round.**  One line each: a batch
+  dump stores a native unit loaded from `~/.emacs.d/eln-cache' by a path
+  relative to the binary (`../../../../emacs/native-lisp/...'), and that
+  image then fails to load, before the round as after, where GNU loads
+  it; for hand-patched images only, and older than the round: the loader
+  does not check a string's text properties' end against its length, and
+  checks a string's byte length only to lie inside the image, not
+  against its own data (an overlong one reads the image's next bytes);
+  the relocation passes cost 54 and 46 instructions a relocation against
+  GNU's 37; GNU's batch session has 3,951 native functions, Emaxx's
+  3,845; `memory-use-counts' at startup differs between image builds of
+  one source by a few hundred conses and strings, the counts the dumping
+  session recorded.
+- **Found after the scope lock (round 409 and its reviews), within the
+  plan's later stages or outside the round.**  One line each, all in
+  round 406's build as well: the interpreter's
+  funcall_interpreted_lambda holds the body's value across its unbinding
+  (a dynamic interpreted lambda's handler receives a watcher's conses as
+  its error data; GNU is right), the next soundness round's first item;
+  a watcher's own error during a native function's unbinding is not a
+  root while later watchers run (two watched parameters; not
+  reproduced); a throw from `post-gc-hook' to a catch in the evaluator
+  says "No catch" under native code and is dropped without it, a throw
+  from the collection's window to a native catch skips interpreted
+  `unwind-protect' cleanups between (the exit jumps over Rust frames),
+  and `thread-yield' in `post-gc-hook' then a throw to a native catch
+  loses the caller's lexical variable, the next soundness round's
+  (A2.5's unwinding across incompatible boundaries); a variable watcher
+  that switches threads loses another thread's notification of the same
+  variable (GNU calls it 4 times, Emaxx 2).
+- **Found after the scope lock (round 408 and its review), within the
+  plan's later stages or outside the round.**  One line each: no
+  byte-code test catches the handlers' base one lower at the entry, the
+  frames' count an operation's error leaves zeroed at a resume, or the
+  quit counter reset at a resume; every form of the room test leaves
+  byte code to a subr and `process-name' one instruction over round
+  407's, from the allocation of the arm to a subr; malformed byte code
+  (a declared depth of 0 that pushes, a return from an empty stack)
+  stops Emaxx with a Rust panic that cannot unwind, where GNU crashes on
+  the first and returns nil on the second (the finding of malformed byte
+  code recorded before); at the stack's edge the entry in the loop
+  builds an overflow error and drops it before the call's arm signals
+  its own, as before.
 - **Found after the scope lock (round 407 and its review), within the
   plan's later stages or outside the round.**  One line each: no test
   guards the handlers' base the loop takes back at a resume (the next

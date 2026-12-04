@@ -4988,7 +4988,7 @@ pub(crate) fn prin1_to_string(
         interp.set_c_variable("deactivate-mark", save_deactivate_mark);
         Ok(text)
     });
-    let restored = interp.restore_special_dynamic(restore, env);
+    let restored = interp.restore_special_binding_carrying(restore, &result, env);
     restored.and(result)
 }
 

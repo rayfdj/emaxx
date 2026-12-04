@@ -130,6 +130,17 @@ fn check_character_count(
     Ok(())
 }
 
+/// Whether BYTES, a multibyte string's, are the internal encoding of
+/// CHARACTERS characters (`check_character_count').  UTF-8 is that
+/// encoding of the characters of Unicode it holds; other bytes (an
+/// eight-bit byte, a surrogate, a character past Unicode) are decoded.
+fn holds_characters(bytes: &[u8], characters: usize) -> bool {
+    if let Ok(text) = std::str::from_utf8(bytes) {
+        return text.chars().count() == characters;
+    }
+    check_character_count(bytes, characters, true).is_ok()
+}
+
 impl StringObjectRef {
     fn from_data(
         nbytes: usize,
@@ -492,7 +503,9 @@ impl SharedStringState {
     /// The state of an image string whose data stays where the image
     /// holds it, as pdumper.c leaves a dumped string's data in the mapped
     /// dump: CHARACTERS in NBYTES at DATA, checked as the loader checks
-    /// what it reads (a unibyte string has a character a byte).  The entry
+    /// what it reads (a unibyte string has a character a byte; a
+    /// multibyte one whose count is its bytes' is ASCII; any other is
+    /// decoded).  The entry
     /// is no block's, so compaction never moves it (as
     /// compact_small_strings never reads the dump), and the header owns it
     /// as it owns allocated data -- retiring or resizing it within its
@@ -517,9 +530,28 @@ impl SharedStringState {
             data
         };
         if multibyte {
+            // pdumper.c's dump_string writes the size the string had, and
+            // pdumper_load reads none of its bytes.  Here unsafe code relies
+            // on the count: StringText::new takes a multibyte string whose
+            // count is its bytes' for ASCII, its bytes for UTF-8
+            // (from_utf8_unchecked), and the regex code makes the
+            // characters of what it takes so with char::from_u32_unchecked.
+            // So such a string's bytes must be ASCII, and any other
+            // multibyte string's bytes the internal encoding of its count of
+            // characters.
             // SAFETY: the caller's entry holds NBYTES bytes at DATA.
             let bytes = unsafe { std::slice::from_raw_parts(data.as_ptr(), nbytes) };
-            check_character_count(bytes, characters, true)?;
+            let counted = if characters == nbytes {
+                bytes.is_ascii()
+            } else {
+                characters < nbytes && holds_characters(bytes, characters)
+            };
+            if !counted {
+                return Err(LispError::Signal(
+                    "String character count does not match its bytes".into(),
+                )
+                .into());
+            }
         } else if characters != nbytes {
             return Err(LispError::Signal(
                 "String character count does not match its bytes".into(),

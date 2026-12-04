@@ -64,7 +64,15 @@ fn thread_suspension_and_signals_match_gnu_with_real_native_code() {
 /// backtrace as deep after the call as before it; and one for
 /// Ffuncall's exit debugger, whose debugger parks the thread, after a
 /// subr and a native function of the plain path and an interpreted
-/// function of the full path.
+/// function of the full path; and one for lisp.h:maybe_gc in the
+/// evaluator's frames under native code's funcall of an interpreted and
+/// of a byte-compiled allocator, whose collections' post-gc-hook parks
+/// the thread; and one for eval.c:unwind_to_catch and
+/// comp.c:helper_unbind_n from native code, an unwind-protect's native
+/// cleanup calling native code that parks the thread, after a normal
+/// exit and past a signal; and one for eval.c:funcall_lambda's binding of
+/// a native function compiled with dynamic binding, whose variable
+/// watcher calls native code that parks the thread.
 /// The collector's verifier is on in each editor's environment; GNU
 /// reads no such variable.
 #[test]
@@ -109,8 +117,210 @@ fn native_helpers_go_on_after_their_callee_parks_the_thread() {
             "(t t t ((((replaced t) after) t) (((replaced (native 1)) after) t) \
              (((replaced (interpreted 2)) after) t) 6) (exit exit exit))\n",
         ),
+        (
+            "collect-hook-yield",
+            include_str!("fixtures/thread-native-collect-hook-yield.el"),
+            None,
+            "(t t t ((((5000 after) t) 20) (((5000 after) t) 20)) t)\n",
+        ),
+        (
+            "unwind-cleanup-yield",
+            include_str!("fixtures/thread-native-unwind-cleanup-yield.el"),
+            None,
+            "(t t ((1 (caught listp 1)) (2 (caught listp 2)) 10) (1 2 11 12))\n",
+        ),
+        (
+            "dynamic-watcher-yield",
+            include_str!("fixtures/thread-native-dynamic-watcher-yield.el"),
+            None,
+            "(t t (1 . 1) ((1 body) (2 body) 10) ((watch-a let 1) (watch-a unlet nil) \
+             (watch-b let 2) (watch-b unlet nil)))\n",
+        ),
     ];
     run_cases("native-helper-yield", &cases, true);
+}
+
+/// eval.c:unwind_to_catch out of alloc.c:garbage_collect's Lisp when
+/// lisp.h:maybe_gc began the collection in the evaluator's own frames
+/// under native code's funcall: post-gc-hook (or a finalizer) throws to a
+/// catch in that native code, which goes on calling Lisp, consing and
+/// collecting.  The evaluator runs in the native call's environment, or
+/// in one of its own under `eval' (lexical and dynamic); a hook that
+/// signals, caught by safe_run_hooks, is the control with no exit.  The
+/// collector's verifier is on in each editor's environment.
+#[test]
+fn a_throw_out_of_a_collection_the_evaluator_began_reaches_native_code() {
+    let cases = [
+        (
+            "same-env",
+            include_str!("fixtures/native-collect-exit-same-env.el"),
+            None,
+            "((thrown (1 2 3) (3 4 7)) t (10 (1 2 3) (3 4 7)))\n",
+        ),
+        (
+            "eval-lexical",
+            include_str!("fixtures/native-collect-exit-eval-lexical.el"),
+            None,
+            "((thrown (1 2 3) (3 4 7)) t (10 (1 2 3) (3 4 7)))\n",
+        ),
+        (
+            "eval-dynamic",
+            include_str!("fixtures/native-collect-exit-eval-dynamic.el"),
+            None,
+            "((thrown (1 2 3) (3 4 7)) t (10 (1 2 3) (3 4 7)))\n",
+        ),
+        (
+            "then-collect",
+            include_str!("fixtures/native-collect-exit-then-collect.el"),
+            None,
+            "((thrown 2000 (1 2 3)) t)\n",
+        ),
+        (
+            "finalizer",
+            include_str!("fixtures/native-collect-exit-finalizer.el"),
+            None,
+            "((fin-thrown (1 2 3) (3 4 7)) t)\n",
+        ),
+        (
+            "hook-signal",
+            include_str!("fixtures/native-collect-exit-hook-signal.el"),
+            None,
+            "((5000 (1 2 3) (3 4 7)) t)\n",
+        ),
+    ];
+    run_cases("native-collect-exit", &cases, true);
+}
+
+/// eval.c:unwind_to_catch out of alloc.c:garbage_collect's Lisp over the
+/// frames between the collection and the catch: post-gc-hook throws to a
+/// catch of the interpreted or the byte-compiled function that is consing
+/// under native code's funcall, and to a catch of that native code over
+/// interpreted unwind-protect cleanups and a watched binding, which read
+/// lexical variables and yield, or after the hook itself yielded, with the
+/// native code's interpreted caller reading its own lexical variable
+/// after.  The collector's verifier is on in each editor's environment.
+#[test]
+fn a_throw_out_of_a_collection_unwinds_the_frames_it_leaves() {
+    let cases = [
+        (
+            "evaluator-catch",
+            include_str!("fixtures/native-collect-exit-evaluator-catch.el"),
+            None,
+            "((thrown after) t 10)\n",
+        ),
+        (
+            "bytecode-catch",
+            include_str!("fixtures/native-collect-exit-bytecode-catch.el"),
+            None,
+            "(t (thrown after) t 10)\n",
+        ),
+        (
+            "cleanups",
+            include_str!("fixtures/native-collect-exit-cleanups.el"),
+            None,
+            concat!(
+                "((thrown 2000 (1 2 3)) ((watch let bound) (inner-cleanup inner) ",
+                "(watch unlet nil) (outer-cleanup (outer 5000))) 30 nil)\n"
+            ),
+        ),
+        (
+            "yield-lexical",
+            include_str!("fixtures/native-collect-exit-yield-lexical.el"),
+            None,
+            "((thrown 2000 (1 2 3)) 30)\n",
+        ),
+    ];
+    run_cases("native-collect-unwind", &cases, true);
+}
+
+/// eval.c:funcall_lambda's unbinding of a native function compiled with
+/// dynamic binding, after its body signalled: a watcher of the parameter
+/// conses enough to collect while the signal is on its way to the
+/// handler, which then gets the signal's data whole.  The collector's
+/// verifier is on in each editor's environment.
+#[test]
+fn a_signal_out_of_a_native_dynamic_function_outlives_its_unbinding() {
+    let cases = [(
+        "dynamic-unbind-collect",
+        include_str!("fixtures/native-dynamic-unbind-collect.el"),
+        None,
+        "(t ((err (wrong-type-argument listp 3)) 5) nil ((let 2) (unlet nil) (let 4) \
+         (unlet nil)))\n",
+    )];
+    run_cases("native-dynamic-unbind", &cases, true);
+}
+
+/// eval.c:unbind_to (COUNT, VALUE) of an interpreted form's dynamic
+/// bindings while a signal or a throw leaves the form: the variable's
+/// `unlet' watcher conses enough to collect, and the handler or the catch
+/// outside gets the signal's data or the thrown value whole.  The forms
+/// are a function with dynamic binding, `let', `let*', a throw through
+/// `let', a dynamic condition-case's handler and a macro's expansion,
+/// which binds `lexical-binding'.  The collector's verifier is on in each
+/// editor's environment.
+#[test]
+fn a_signal_outlives_the_unbinding_of_the_interpreted_form_it_leaves() {
+    let cases = [(
+        "interp-unbind-collect",
+        include_str!("fixtures/interp-unbind-collect.el"),
+        None,
+        concat!(
+            "(t ((err (wrong-type-argument listp 3)) (err (error \"let\" \"lll\" (1 2))) ",
+            "(err (error \"let*\" \"sss\" (3 4))) (\"throw\" \"ttt\" (5 6)) ",
+            "(err (error \"handler\" \"hhh\" (9 10))) (err (error \"macro\" \"mmm\" (7 8)))) ",
+            "nil ((unbind-param unlet nil) (unbind-param unlet nil) (unbind-param unlet nil) ",
+            "(unbind-param unlet nil) (unbind-param unlet nil) (lexical-binding unlet t)))\n"
+        ),
+    )];
+    run_cases("interp-unbind", &cases, true);
+}
+
+/// eval.c:unbind_to of a function's two dynamic parameters as it returns,
+/// innermost first: the second's `unlet' watcher signals, and the first's
+/// then conses enough to collect while that signal waits for the
+/// unbinding to end.  The handler gets the watcher's data whole, for an
+/// interpreted, a byte-compiled and a native-compiled function.  The
+/// collector's verifier is on in each editor's environment.
+#[test]
+fn a_watchers_signal_outlives_the_rest_of_its_unbinding() {
+    let cases = [(
+        "unbind-watcher-error-collect",
+        include_str!("fixtures/unbind-watcher-error-collect.el"),
+        None,
+        concat!(
+            "(t t t ((err (error \"b's watcher\" \"bbb\" (1 2 3))) ",
+            "(err (error \"b's watcher\" \"bbb\" (1 2 3))) ",
+            "(err (error \"b's watcher\" \"bbb\" (1 2 3)))) nil 6 ",
+            "((b nil) (a nil) (b 2) (a nil) (b 4) (a nil)))\n"
+        ),
+    )];
+    run_cases("unbind-watcher-error", &cases, true);
+}
+
+/// eval.c:unbind_to (COUNT, VALUE) of a primitive's own dynamic binding
+/// while a signal from the Lisp it called leaves it: the variable's
+/// `unlet' watcher conses enough to collect, and the handler outside gets
+/// the signal's data whole.  The primitives are insdel.c's
+/// signal_before_change and signal_after_change, print.c's call of
+/// print-unreadable-function under prin1-to-string with and without
+/// OVERRIDES, lread.c's Feval_region and Feval_buffer, and dired.c's
+/// file_name_completion with a predicate that signals.  The collector's
+/// verifier is on in each editor's environment.
+#[test]
+fn a_signal_outlives_the_unbinding_of_the_primitive_it_leaves() {
+    let cases = [(
+        "prim-unbind-collect",
+        include_str!("fixtures/prim-unbind-collect.el"),
+        None,
+        concat!(
+            "(((err (error \"before\" \"xxx\" (1 2))) (err (error \"after\" \"xxx\" (1 2))) ",
+            "(err (error \"unreadable\" \"xxx\" (1 2))) ",
+            "(err (error \"overrides\" \"xxx\" (1 2))) (err (error \"region\" \"xxx\" (1 2))) ",
+            "(err (error \"buffer\" \"xxx\" (1 2))) ",
+            "(err (error \"completion\" \"xxx\" (1 2)))) t)\n"
+        ),
+    )];
+    run_cases("prim-unbind", &cases, true);
 }
 
 /// eval.c:probably_quit inhibits the collection while a quit is

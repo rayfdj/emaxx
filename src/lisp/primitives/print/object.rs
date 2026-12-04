@@ -1669,7 +1669,7 @@ impl Printer {
             } else {
                 Ok(())
             };
-            let restored = interp.restore_special_dynamic(restore, env);
+            let restored = interp.restore_special_binding_carrying(restore, &result, env);
             let result = result?;
             returned?;
             restored?;
@@ -1759,6 +1759,12 @@ impl Printer {
                 self.strout(interp, env, "#<subr ")?;
                 self.c_string(interp, env, &name)?;
                 self.printchar(interp, env, '>')?;
+            }
+            Kind::Obarray(_) => {
+                // print.c: the obarray's count.
+                let count = crate::lisp::primitives::completion::WalkedObarray::of(interp, &obj)
+                    .map_or(0, |walked| walked.count(interp));
+                self.strout(interp, env, &format!("#<obarray n={count}>"))?;
             }
             Kind::Terminal(terminal) => {
                 self.strout(interp, env, &format!("#<terminal {}", terminal.id))?;

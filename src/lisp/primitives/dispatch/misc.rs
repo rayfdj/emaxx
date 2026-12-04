@@ -760,10 +760,10 @@ define_dispatch!(
                             .symbol_value_key(cached_symbol!("obarray"))
                             .filter(|value| !value.is_nil())
                     })
-                    .map(|obarray| coerce_legacy_vector_obarray(interp, &obarray))
+                    .map(|obarray| coerce_legacy_vector_obarray(&obarray))
                     .transpose()?;
                 if let Some(obarray) = &obarray
-                    && !is_obarray_like_value(interp, obarray)
+                    && !is_obarray_like_value(obarray)
                 {
                     return Err(wrong_type_argument("obarrayp", *obarray));
                 }
@@ -821,13 +821,11 @@ define_dispatch!(
                     Some(obarray) => {
                         let coerced =
                             crate::lisp::primitives::completion::coerce_legacy_vector_obarray(
-                                interp, &obarray,
+                                &obarray,
                             )?;
                         let standard = matches!(coerced.kind(), Kind::Record(id) if interp.is_standard_obarray_id(id.id));
                         if !standard
-                            && !crate::lisp::primitives::completion::is_obarray_like_value(
-                                interp, &coerced,
-                            )
+                            && !crate::lisp::primitives::completion::is_obarray_like_value(&coerced)
                         {
                             return Err(wrong_type_argument("obarrayp", obarray));
                         }
@@ -1644,7 +1642,7 @@ define_dispatch!(
                     .cloned()
                     .or_else(|| interp.symbol_value_key(cached_symbol!("obarray")))
                     .unwrap_or(Value::Nil);
-                let obarray = coerce_legacy_vector_obarray(interp, &obarray)?;
+                let obarray = coerce_legacy_vector_obarray(&obarray)?;
                 // lread.c:map_obarray: DOOBARRAY over the buckets as they
                 // are, FUNCTION called on each symbol, then the step to the
                 // symbol's `next' as the call left it.  The current symbol

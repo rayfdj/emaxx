@@ -1894,6 +1894,58 @@ fn the_trace_of_byte_code_errors_is_written_for_an_error_no_handler_takes() {
 }
 
 #[test]
+fn a_function_c_calls_with_no_name_is_recorded_and_entered_as_ffuncall_does() {
+    // eval.c:Ffuncall from C with no call name (fns.c:mapcar1's call1, a
+    // hook's function from run_hook_with_args, `funcall' itself) records
+    // FN as given with the arguments (record_in_backtrace), takes a
+    // symbol's function cell (funcall_general), and funcall_lambda and
+    // exec_byte_code bind or push the arguments with an optional's nil;
+    // the call's exit pops the record and the depth.  Byte code of one to
+    // three arguments, by its symbol and as the closure itself, an
+    // interpreted closure of the same arguments, and the subr
+    // backtrace-frame--internal, called with too few, enough and too
+    // many arguments by `funcall', run-hook-with-args-until-success and
+    // mapcar: each answers its record as `backtrace-frame' reads it, the
+    // formals or GNU's wrong-number-of-arguments; three thousand calls by
+    // mapcar leave the depth as they found it.  The calls are made from
+    // the main thread, where a native call is active, and again in a Lisp
+    // thread's body, where none is: Emaxx's call from Rust takes its plain
+    // way in both.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "unnamed-calls.el",
+        r##";;; -*- lexical-binding: t -*-
+(progn
+  (defvar zz-f nil)
+  (defalias 'zz-bt
+    #'(lambda (nframes base)
+        (backtrace-frame--internal
+         #'(lambda (evald func args _) (cons evald (cons func args))) nframes base)))
+  (defalias 'zz-frame (make-byte-code 0 (unibyte-string #o300 #o301 #o302 #o42 #o207) [zz-bt 1 zz-frame] 3))
+  (defalias 'zz-frame2 (make-byte-code 0 (unibyte-string #o300 #o301 #o302 #o42 #o207) [zz-bt 2 zz-frame2] 3))
+  (defalias 'zz-args (make-byte-code 769 (unibyte-string 2 2 2 #o300 #o40 #o106 #o207) [zz-frame] 7)))
+(defun zz-calls ()
+  (dolist (callee '('zz-args (symbol-function 'zz-args) (eval '#'(lambda (a &optional b c) (list a b c (zz-frame2))) t) 'backtrace-frame--internal (symbol-function 'backtrace-frame--internal)))
+    (setq zz-f (eval callee))
+    (dolist (args (if (subrp (indirect-function zz-f)) (list (list 'list 0 'backtrace-frame--internal)) '(() (1) (1 2) (1 2 3) (1 2 3 4))))
+      (let ((d (condition-case e (apply #'funcall zz-f args) (error e)))
+            (r (condition-case e (apply #'run-hook-with-args-until-success 'zz-f args) (error e)))
+            (m (if (= (length args) 1) (condition-case e (mapcar zz-f args) (error e)) 'skip)))
+        (prin1 (list callee args d r m))
+        (terpri))))
+  (prin1 (list 'many (condition-case e (length (mapcar 'zz-args (make-list 3000 1))) (error e))
+               (condition-case e (length (mapcar (symbol-function 'zz-args) (make-list 3000 1))) (error e))))
+  (terpri))
+;; From the main thread, then in a Lisp thread's body, where no native
+;; call is active.
+(zz-calls)
+(thread-join (make-thread #'zz-calls))
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
 fn a_dynamic_binding_functions_formals_are_bound_before_its_frame_is_entered() {
     // eval.c:funcall_lambda specbinds a dynamic-binding function's formals
     // and then calls `exec_byte_code (fun, 0, 0, NULL)', which enters the

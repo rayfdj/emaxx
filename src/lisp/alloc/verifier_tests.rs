@@ -38,6 +38,44 @@ fn marked_cons_edges_to_positioned_symbols_are_checked() {
 }
 
 #[test]
+fn marked_cons_edges_to_private_obarrays_are_checked() {
+    // A private obarray is a PVEC_OBARRAY: the pre-sweep checker reads
+    // its mark as it reads any vectorlike's, and a marked cons that names
+    // an unmarked one is reported, as it was while obarrays were records.
+    let object = Value::Obarray(crate::lisp::types::obarray::LispObarray::make(3));
+    let parent = Value::cons(object, Value::Nil);
+    let Kind::Cons(cell) = parent.kind() else {
+        unreachable!();
+    };
+    // As `marked_cons_edges_to_positioned_symbols_are_checked': the cons
+    // marked in its block's bitmap, the obarray not, the bitmap restored.
+    let mark = unsafe { cons_mark(cell.as_ptr()) };
+    let old_words: [usize; CONS_BITMAP_WORDS] =
+        std::array::from_fn(|index| mark.block.marked[index].get());
+    mark.mark();
+    let rejected = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        verify_marking();
+    }));
+    cell.car.set(Value::Nil);
+    let accepted = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        verify_marking();
+    }));
+    for (word, saved) in mark.block.marked.iter().zip(old_words) {
+        word.set(saved);
+    }
+    assert!(
+        rejected.is_err(),
+        "checker accepted an unmarked private obarray child"
+    );
+    assert!(
+        accepted.is_ok(),
+        "checker rejected the same cons with a nil field"
+    );
+    std::hint::black_box(object);
+    std::hint::black_box(parent);
+}
+
+#[test]
 fn a_block_address_names_no_cons_or_float() {
     // Fcons and make_float reach a cell's bitmaps through its block's
     // address, and copies of that address stay in stack slots; the

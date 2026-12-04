@@ -738,7 +738,6 @@ pub(crate) fn compile(
         fastmap: [false; 256],
         fastmap_accurate: false,
         fastmap_leads: FastmapLeads::Many,
-        ascii_admits: None,
         can_be_null: false,
         used_syntax: cc.used_syntax,
         multibyte,

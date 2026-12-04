@@ -109,6 +109,8 @@ pub enum VectorTag {
     BoolVector = 12,
     Buffer = 13,
     HashTable = 14,
+    /// lisp.h's PVEC_OBARRAY: a private obarray (`LispObarray').
+    Obarray = 15,
     Terminal = 16,
     Subr = 18,
     NativeCompUnit = 26,
@@ -135,6 +137,7 @@ impl VectorTag {
             12 => Self::BoolVector,
             13 => Self::Buffer,
             14 => Self::HashTable,
+            15 => Self::Obarray,
             16 => Self::Terminal,
             18 => Self::Subr,
             26 => Self::NativeCompUnit,
@@ -840,8 +843,10 @@ pub(crate) unsafe fn header_and_footprint(identity: usize) -> (usize, usize) {
 }
 
 /// One of the image's vectors as its adoption found it: the offsets, from
-/// the first block, of its header, of its first Lisp word and past its
-/// last, and its kind.
+/// the first block, of its header, of its first Lisp word (of its header,
+/// for a native subr, whose Lisp words lie among its others, and a hash
+/// table, whose one word to relocate points at its key/value array) and
+/// past its last, and its kind.
 pub(crate) struct ImageVector {
     pub(crate) start: usize,
     pub(crate) lisp: usize,
@@ -887,6 +892,8 @@ unsafe fn image_vector_shape(
         _ if size & !CANONICAL != 0 => return invalid(),
         1 => VectorTag::Free,
         12 => VectorTag::BoolVector,
+        14 => VectorTag::HashTable,
+        18 => VectorTag::Subr,
         31 => VectorTag::Closure,
         32 => VectorTag::CharTable,
         33 => VectorTag::SubCharTable,
@@ -904,6 +911,12 @@ unsafe fn image_vector_shape(
         // A bool vector's length gives its footprint; it has no Lisp words.
         VectorTag::BoolVector => traced == 0 && rest == 0,
         VectorTag::Free => traced == 0,
+        // A native subr: lisp.h's Lisp_Subr, its Lisp fields among the
+        // others, which mark_object marks one by one.
+        VectorTag::Subr => traced == 0 && rest == native_functions::PAYLOAD_WORDS,
+        // A hash table, as hash_table_freeze left it: no Lisp word but its
+        // key/value array's.
+        VectorTag::HashTable => traced == 0 && rest == hash_tables::PAYLOAD_WORDS,
         VectorTag::Closure => rest == 0 && traced >= 3,
         VectorTag::Record => rest == 0 && traced >= 1,
         VectorTag::CharTable => {
@@ -925,10 +938,11 @@ unsafe fn image_vector_shape(
     if !valid {
         return invalid();
     }
-    let lisp = if tag == VectorTag::BoolVector {
-        nbytes
-    } else {
-        HEADER_SIZE + usize::from(tag == VectorTag::SubCharTable) * WORD_SIZE
+    let lisp = match tag {
+        VectorTag::BoolVector => nbytes,
+        // Its words from the header's on: which hold Lisp its kind says.
+        VectorTag::Subr | VectorTag::HashTable => 0,
+        _ => HEADER_SIZE + usize::from(tag == VectorTag::SubCharTable) * WORD_SIZE,
     };
     Ok((tag, nbytes, lisp))
 }
@@ -1024,10 +1038,8 @@ pub(crate) unsafe fn adopt_image_vectors(
         .collect::<Vec<_>>();
     super::register_image_blocks(BlockKind::VectorBlock, &block_list);
     super::register_image_blocks(BlockKind::LargeVector, &large_vectors);
-    // New tables, which no cached pattern has seen; and the image's
-    // vectors changed, with or without an image region open: the next
-    // sweep reads them all.
-    char_tables::note_char_table_store();
+    // The image's vectors changed, with or without an image region open:
+    // the next sweep reads them all.
     super::forget_image_live();
     Ok(at)
 }
@@ -1422,6 +1434,10 @@ impl Vectorlike for crate::lisp::eval::RecordState {
     const TAG: VectorTag = VectorTag::Record;
 }
 
+impl Vectorlike for crate::lisp::types::obarray::LispObarray {
+    const TAG: VectorTag = VectorTag::Obarray;
+}
+
 /// `Lisp_Object' for a pseudovector of kind T: the header's address.
 #[repr(transparent)]
 pub struct VectorlikeRef<T>(NonNull<VectorHeader>, PhantomData<T>);
@@ -1547,6 +1563,7 @@ unsafe fn census_on_allocate(header: *mut VectorHeader) {
             | VectorTag::CharTable
             | VectorTag::SubCharTable
             | VectorTag::HashTable
+            | VectorTag::Obarray
             | VectorTag::Subr
             | VectorTag::NativeCompUnit => {
                 if (*header).tag() == VectorTag::Overlay {
@@ -1627,6 +1644,10 @@ unsafe fn cleanup_vector(header: *mut VectorHeader) {
             | VectorTag::SubCharTable
             | VectorTag::SymbolWithPos => {}
             VectorTag::HashTable => hash_tables::cleanup(header),
+            // hash_table_free_bytes of the buckets.
+            VectorTag::Obarray => {
+                std::ptr::drop_in_place(body.cast::<crate::lisp::types::obarray::LispObarray>())
+            }
             VectorTag::Record if generic_records::record_has_inline_slots(header) => {}
             VectorTag::Record => {
                 let record = body.cast::<crate::lisp::eval::RecordState>();
@@ -1702,6 +1723,7 @@ impl SweepStats {
                 | VectorTag::CharTable
                 | VectorTag::SubCharTable
                 | VectorTag::HashTable
+                | VectorTag::Obarray
                 | VectorTag::Subr
                 | VectorTag::NativeCompUnit => {
                     self.overlays += usize::from((*header).tag() == VectorTag::Overlay);
@@ -2109,6 +2131,7 @@ pub(super) unsafe fn value_of(header: *mut VectorHeader) -> Value {
             VectorTag::CharTable => Value::CharTable(CharTableRef::from_raw(header)),
             VectorTag::SubCharTable => Value::SubCharTable(SubCharTableRef::from_raw(header)),
             VectorTag::HashTable => Value::HashTable(HashTableRef::from_raw(header)),
+            VectorTag::Obarray => Value::Obarray(VectorlikeRef::from_raw(header)),
             VectorTag::Record if generic_records::record_has_inline_slots(header) => {
                 Value::LispRecord(LispRecordRef::from_raw(header))
             }

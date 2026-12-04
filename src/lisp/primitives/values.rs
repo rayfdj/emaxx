@@ -871,6 +871,18 @@ pub(crate) fn compare_record_values(
         (Kind::Window(_), _) | (_, Kind::Window(_)) => {
             return Err(type_mismatch_signal(left, right));
         }
+        // Two obarrays (PVEC_OBARRAY, the initial obarray's record among
+        // them) are unordered; an obarray and anything else of different
+        // types.
+        (Kind::Obarray(_), _) | (_, Kind::Obarray(_)) => {
+            return if crate::lisp::primitives::completion::is_obarray_like_value(left)
+                && crate::lisp::primitives::completion::is_obarray_like_value(right)
+            {
+                Ok(Some(ValueOrder::Unordered))
+            } else {
+                Err(type_mismatch_signal(left, right))
+            };
+        }
         (Kind::Record(_), _) | (_, Kind::Record(_)) => {}
         _ => return Ok(None),
     }

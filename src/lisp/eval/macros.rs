@@ -330,7 +330,7 @@ impl Interpreter {
         })?;
         if !lexical {
             let result = operation(self, env);
-            let unbind = self.unbind_to(count, env);
+            let unbind = self.unbind_to_carrying(count, &result, env);
             return match (result, unbind) {
                 (Err(error), _) | (Ok(_), Err(error)) => Err(error),
                 (Ok(value), Ok(())) => Ok(value),
@@ -364,11 +364,11 @@ impl Interpreter {
         if let Err(error) = cached_symbol!("macroexp--dynvars")
             .with(|symbol| self.specbind_symbol(symbol, dynvars, env))
         {
-            let _ = self.unbind_to(count, env);
+            let _ = self.unbind_to_with_error(count, &error, env);
             return Err(error);
         }
         let result = operation(self, env);
-        let unbind = self.unbind_to(count, env);
+        let unbind = self.unbind_to_carrying(count, &result, env);
         match (result, unbind) {
             (Err(error), _) | (Ok(_), Err(error)) => Err(error),
             (Ok(value), Ok(())) => Ok(value),

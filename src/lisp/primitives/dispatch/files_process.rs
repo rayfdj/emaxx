@@ -4675,7 +4675,7 @@ fn file_name_completion(
     ]);
     let restore = interp.bind_special_dynamic("default-directory", dirname, env)?;
     let result = file_name_completion_1(interp, env, &mut roots, all);
-    let restored = interp.restore_special_dynamic(restore, env);
+    let restored = interp.restore_special_binding_carrying(restore, &result, env);
     result.and_then(|value| restored.map(|()| value))
 }
 
