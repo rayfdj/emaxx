@@ -213,6 +213,9 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   string's mark is its size word's flag and strings are swept first,
   so no heap object carries the collection's number and allocation
   pays for no mark (an explicit collection 32.8M).
+  Round 410: stage R17b; native subrs, hash tables and floats are
+  mapped where the image holds them, and the loader's cost falls from
+  62.3M to 53.5M instructions (GNU's pdumper_load 53.4M).
 - **In progress: A2.5, A4.7, C5.1, C5.3 and D43** (runtime ownership
   and thread access; the plan: docs/plans/runtime-ownership.md, stages
   0 to 9).  Round 388: stages 0 to 2; the runtime lock names its
@@ -22485,6 +22488,78 @@ setup_process_coding_systems's check now refuses). A 13-form
   thread and at four, at the round's last commit: every group passed.
   The round audit reports no hard finding, 1,082 changed lines with 2
   tests and 2 assertions added, and no note.
+- **Round 410: native subrs, hash tables and floats are mapped where the
+  image holds them, as pdumper.c's are (M2, A4.1, the mirrors plan's
+  stage R17b; none closed).**  **GNU**: pdumper.c dumps a native subr as
+  its struct Lisp_Subr and fixes its function pointer by
+  RELOC_NATIVE_SUBR (dump_subr, dump_cold_native_subr,
+  dump_do_dump_relocation); a hash table is dumped frozen and thawed
+  where it lies (dump_hash_table, hash_table_freeze; fns.c's
+  hash_table_thaw); a float is dumped in the image (dump_float), and
+  alloc.c's mark_object and survives_gc_p treat it as never collected;
+  pdumper_load keeps a string's character count as dumped.  **Before**:
+  the loader rebuilt the 5,901 native subrs in the heap from records,
+  rebuilt the 485 hash tables by inserting every entry, made each dumped
+  float a heap float, and decoded every image string to check its count.
+  **Now**: a native subr is one of the image's vectors, relocated in
+  place (the very late relocations name each subr once; the subrs' names
+  are one run of C strings in the cold section, checked once as UTF-8,
+  which Rust's strings require where GNU writes each name beside its
+  cold object); a hash table is mapped and thawed in place, its frozen
+  test two bits of its flags, and its key and value array stays in the
+  image when the table grows, as alloc.c never frees a dumped object;
+  floats lie in the cold section's float blocks, which are never marked
+  or swept; an image string keeps its count, checked only for what
+  Rust's unsafe readers of it require (a multibyte string whose count
+  equals its bytes must be ASCII, another must hold exactly its count of
+  characters: the preconditions of `str::from_utf8_unchecked' in
+  StringText::new and `char::from_u32_unchecked' in decode_stored),
+  where GNU checks nothing.  The image's format changes, and an image of
+  the old format is refused cleanly.  **Startup** (instructions, a batch
+  session that exits at once): Loader::load 62.27M to 53.45M, the whole
+  startup 128.15M to 119.15M (GNU 167.16M, whose pdumper_load is 53.39M,
+  18.13M of it native code's units), by part: native subrs about -7.0M,
+  hash tables -1.6M, the strings' check -0.23M (the full decode cost
+  1.38M; reading the bytes for the readers' preconditions costs 1.13M of
+  it back), floats nothing measurable.  The pages made private at load
+  are the subrs' vector blocks (516 kB, written by their relocation, as
+  GNU's are) and the tables' (148 kB); the first collection writes no
+  image page.  **Lisp sees** one change, GNU's answer: a dumped float
+  that only a weak table holds keeps its entry (`((1.5 . dumped)) (2.5)'
+  where Emaxx printed `nil (2.5)').  **The independent review** (the one
+  question: does the round cheat or break something) compared GNU 30.2
+  and the builds before and after on images built with eq, eql, equal
+  and weak tables, a table of a `define-hash-table-test' test (refused
+  to dump by all three), floats (NaN, -0.0, in plists, `eq'), multibyte,
+  raw-byte and unibyte strings, grown, cleared and copied tables,
+  loaded, collected under the verifier and stress, dumped again and
+  loaded; native subrs' names, arities, interactive forms and
+  documentation, a native unit loaded at run time with `defalias' and
+  `fset' over its subrs; images of the old format: the same answers but
+  the claimed one.  It found that the first form of the strings' part
+  trusted a count that unsafe code downstream relies on, so that a
+  hand-patched image could panic or reach undefined behaviour where the
+  build before refused it; the check above was added in the round, and
+  the review then saw every patched variant (counts equal to the bytes
+  over raw bytes and a surrogate, one short and one long, invalid
+  sequences, a unibyte cell read as multibyte) refused cleanly at load.
+  Validation of the round's twelve commits, recreated on round 409 with
+  changes identical to the reviewed branch's (the same patch
+  identifier), in the gate profile with one test thread a process: the
+  grouped gate 3,728 passed, 0 failed, 2 ignored; cli 30, cli_parity
+  196, ert_runner 3, native_comp_identity 1, native_thread_continuations
+  6, package_lifecycle 5, runtime_ownership 7 and
+  runtime_forgotten_handle 1; the doctests, three passing and three that
+  must fail to compile; the harness's own tests 59; clippy `-D warnings'
+  and rustfmt clean.  The library at four test threads, on this round's
+  gate binary: every group passed, 3,728 in all (the branch itself,
+  based before round 406, stopped there at round 400's guard, which
+  round 406 corrected).  The round audit reports no hard finding, 1,746
+  changed lines with 9 tests and 34 assertions added; its notes are four
+  assertions (the cold queue's three checks, moved into the float
+  blocks' writer, and the image's own test, where relocation code 11 is
+  now the float's and 12 the first unused) and one line it reads as new
+  state, a local array of three hash-table tests in the loader's thaw.
 - **Round 367 is unfinished: its draft is packaged in `wip/r367/`, and
   `src/` is round 366's.**  The subject is the finding below that `nil'
   and `t' are symbols to eval_sub.  `wip/r367/impl.patch` is the change
@@ -26318,6 +26393,20 @@ ert-tests as a whole 26,307 ms against 27,211.
   The first acceptance was in round 396's run: GNU's side timed out.
 
 **Findings recorded, not fixed:**
+- **Found after the scope lock (round 410 and its reviews), within the
+  plan's later stages or outside the round.**  One line each: a batch
+  dump stores a native unit loaded from `~/.emacs.d/eln-cache' by a path
+  relative to the binary (`../../../../emacs/native-lisp/...'), and that
+  image then fails to load, before the round as after, where GNU loads
+  it; for hand-patched images only, and older than the round: the loader
+  does not check a string's text properties' end against its length, and
+  checks a string's byte length only to lie inside the image, not
+  against its own data (an overlong one reads the image's next bytes);
+  the relocation passes cost 54 and 46 instructions a relocation against
+  GNU's 37; GNU's batch session has 3,951 native functions, Emaxx's
+  3,845; `memory-use-counts' at startup differs between image builds of
+  one source by a few hundred conses and strings, the counts the dumping
+  session recorded.
 - **Found after the scope lock (round 409 and its reviews), within the
   plan's later stages or outside the round.**  One line each, all in
   round 406's build as well: the interpreter's
