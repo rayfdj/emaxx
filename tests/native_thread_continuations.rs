@@ -208,6 +208,31 @@ fn a_signal_out_of_a_native_dynamic_function_outlives_its_unbinding() {
     run_cases("native-dynamic-unbind", &cases, true);
 }
 
+/// eval.c:unbind_to (COUNT, VALUE) of an interpreted form's dynamic
+/// bindings while a signal or a throw leaves the form: the variable's
+/// `unlet' watcher conses enough to collect, and the handler or the catch
+/// outside gets the signal's data or the thrown value whole.  The forms
+/// are a function with dynamic binding, `let', `let*', a throw through
+/// `let', a dynamic condition-case's handler and a macro's expansion,
+/// which binds `lexical-binding'.  The collector's verifier is on in each
+/// editor's environment.
+#[test]
+fn a_signal_outlives_the_unbinding_of_the_interpreted_form_it_leaves() {
+    let cases = [(
+        "interp-unbind-collect",
+        include_str!("fixtures/interp-unbind-collect.el"),
+        None,
+        concat!(
+            "(t ((err (wrong-type-argument listp 3)) (err (error \"let\" \"lll\" (1 2))) ",
+            "(err (error \"let*\" \"sss\" (3 4))) (\"throw\" \"ttt\" (5 6)) ",
+            "(err (error \"handler\" \"hhh\" (9 10))) (err (error \"macro\" \"mmm\" (7 8)))) ",
+            "nil ((unbind-param unlet nil) (unbind-param unlet nil) (unbind-param unlet nil) ",
+            "(unbind-param unlet nil) (unbind-param unlet nil) (lexical-binding unlet t)))\n"
+        ),
+    )];
+    run_cases("interp-unbind", &cases, true);
+}
+
 /// eval.c:probably_quit inhibits the collection while a quit is
 /// processed.  Native code sets `quit-flag' and calls `string-match' with
 /// no call entry between, so the matcher's own maybe_quit finds the quit
