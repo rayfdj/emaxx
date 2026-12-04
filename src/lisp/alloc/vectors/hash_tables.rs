@@ -673,13 +673,15 @@ pub(crate) fn hash_table_alloc_bytes(nbytes: usize) {
     LIVE_ARRAY_BYTES.fetch_add(nbytes, Ordering::Relaxed);
 }
 
-/// alloc.c:hash_table_free_bytes's tally of NBYTES alive.  Its
-/// tally_consing (-NBYTES) has none here, where the consing count only
-/// rises (native_comp's LISP_ALLOCATED_BYTES): a collection's sweep frees
-/// what it frees before the collection resets consing_until_gc, in GNU as
-/// here, and a growth, the free outside one, tallies the bytes it adds
-/// (`HashTableRef::grow', an obarray's `reset').
+/// alloc.c:hash_table_free_bytes's tallies of NBYTES: given back to the
+/// consing (tally_consing of -NBYTES) and taken from the bytes alive.  A
+/// collection's sweep frees what it frees before the collection resets
+/// consing_until_gc, in GNU as here, so only a free outside one moves the
+/// next collection: an obarray cleared (`reset').  A growth tallies the
+/// bytes it adds (`HashTableRef::grow', `reset'), the new arrays' less
+/// the old.
 pub(crate) fn hash_table_free_bytes(nbytes: usize) {
+    crate::lisp::native_comp::note_lisp_deallocation(nbytes);
     LIVE_ARRAY_BYTES.store(live_array_bytes().saturating_sub(nbytes), Ordering::Relaxed);
 }
 

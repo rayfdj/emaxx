@@ -986,6 +986,18 @@ pub(crate) fn note_lisp_allocation(bytes: usize) {
     );
 }
 
+/// alloc.c:tally_consing of a negative count, which
+/// hash_table_free_bytes makes of the bytes it frees: they are given back
+/// to the count, so a collection is as far off as it was before they were
+/// allocated.
+pub(crate) fn note_lisp_deallocation(bytes: usize) {
+    let bytes = u64::try_from(bytes).unwrap_or(u64::MAX);
+    LISP_ALLOCATED_BYTES.store(
+        lisp_allocated_bytes().saturating_sub(bytes),
+        std::sync::atomic::Ordering::Relaxed,
+    );
+}
+
 pub(crate) fn with_current_runtime<R>(body: impl FnOnce(&mut NativeRuntime) -> R) -> Option<R> {
     ACTIVE_CALL.with(|active| {
         let active = active.get();
@@ -6564,8 +6576,9 @@ struct NativeGcState {
     /// allocator's image blocks, which the sweeps leave out of the census
     /// (see `alloc::ImageRegion').
     live_bytes: usize,
-    /// Last point consumed from LISP_ALLOCATED_BYTES.  Keeping the source
-    /// monotonic makes allocations outside native activation visible here.
+    /// Last point consumed from LISP_ALLOCATED_BYTES.  The source is the
+    /// process's, so allocations outside native activation are visible
+    /// here; it falls only by bytes given back (`note_lisp_deallocation').
     observed_allocated_bytes: u64,
     /// The allocation total at which `consing_until_gc' turns negative:
     /// lisp.h's maybe_gc is one compare against it, and the counters are
@@ -6616,7 +6629,19 @@ impl NativeGcState {
 
     fn synchronize_allocations(&mut self) {
         let current = lisp_allocated_bytes();
-        let allocated = current.saturating_sub(self.observed_allocated_bytes);
+        if current < self.observed_allocated_bytes {
+            // More was given back than was consed since the last point
+            // consumed (tally_consing of a negative count):
+            // consing_until_gc rises by the difference.
+            let given_back = self.observed_allocated_bytes - current;
+            self.observed_allocated_bytes = current;
+            self.consing_until_gc = self
+                .consing_until_gc
+                .saturating_add(i64::try_from(given_back).unwrap_or(i64::MAX));
+            self.publish_trigger();
+            return;
+        }
+        let allocated = current - self.observed_allocated_bytes;
         self.observed_allocated_bytes = current;
         self.tally_consing(usize::try_from(allocated).unwrap_or(usize::MAX));
     }
