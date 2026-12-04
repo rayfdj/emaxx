@@ -41185,3 +41185,84 @@ fn set_window_configuration_restores_the_minibuffer_window_with_the_frame_s() {
         "the minibuffer window in a configuration",
     );
 }
+
+#[test]
+fn resizing_a_frame_s_root_window_leaves_the_minibuffer_window_its_size() {
+    // window.c's window_resize_check and window_resize_apply go through
+    // a window's children (w->contents, then each child's `next') and
+    // never to the window's own `next'.  When the minibuffer window
+    // grows or shrinks (window--resize-mini-window,
+    // resize_mini_window_apply) the root's staged height is applied to
+    // the root's tree alone, and the minibuffer window has the lines
+    // given it and its place below the root; a resize inside the tree
+    // leaves it as it is; window-resize refuses a root; and
+    // resize_frame_windows gives it the frame's last line again.
+    assert_oracle_contract_matches_interpreter(
+        r#"(progn
+             (require 'window)
+             (let* ((m (minibuffer-window))
+                    (sizes (lambda ()
+                             (let ((r (frame-root-window)))
+                               (list (window-total-height r) (window-total-width r)
+                                     (window-top-line r) (window-pixel-height r)
+                                     (window-total-height m) (window-total-width m)
+                                     (window-top-line m) (window-pixel-height m)
+                                     (window-pixel-top m) (window-normal-size m)
+                                     (window-normal-size r)))))
+                    out)
+               (push (funcall sizes) out)
+               (push (list (window-size (frame-root-window)) (window-size m)
+                           (window-size (frame-root-window) t) (window-size m t)
+                           (window-min-size m) (window-min-size (frame-root-window))
+                           (window-resizable (frame-root-window) 1) (window-resizable m 1)
+                           (window-size-fixed-p m) (window-combination-p (frame-root-window))
+                           (window-new-total m) (window-new-pixel m))
+                     out)
+               (push (list (condition-case e (window-resize (frame-root-window) 2) (error e))
+                           (funcall sizes))
+                     out)
+               (push (list (condition-case e (window-resize (frame-root-window) -2) (error e))
+                           (funcall sizes))
+                     out)
+               (push (list (condition-case e (window-resize m 1) (error e)) (funcall sizes)) out)
+               (push (list (condition-case e (window-resize m -1) (error e)) (funcall sizes)) out)
+               (let ((b (split-window)))
+                 (push (list (condition-case e (window-resize b 3) (error e))
+                             (window-total-height b) (window-total-height (selected-window))
+                             (funcall sizes))
+                       out)
+                 (push (list (condition-case e (window-resize (frame-root-window) 1) (error e))
+                             (funcall sizes))
+                       out)
+                 (push (list (condition-case e (window-resize m 2) (error e))
+                             (window-total-height b) (window-total-height (selected-window))
+                             (funcall sizes))
+                       out)
+                 (push (list (condition-case e (window-resize m -2) (error e))
+                             (window-total-height b) (window-total-height (selected-window))
+                             (funcall sizes))
+                       out)
+                 (push (list (condition-case e (window--resize-root-window-vertically
+                                                (frame-root-window) -1 nil)
+                               (error e))
+                             (window-new-pixel (frame-root-window)) (window-new-pixel m)
+                             (condition-case e (window-resize-apply nil) (error e))
+                             (funcall sizes))
+                       out)
+                 (delete-window b)
+                 (push (funcall sizes) out))
+               (push (list (condition-case e (progn (set-frame-size nil 70 20) t) (error e))
+                           (funcall sizes) (frame-width) (frame-height))
+                     out)
+               (nreverse out)))"#,
+        "((24 80 0 24 1 80 24 1 24 1.0 1.0) (24 1 80 80 4 4 0 0 nil nil 0 0) ((error \"Cannot \
+         resize the root window of a frame\") (24 80 0 24 1 80 24 1 24 1.0 1.0)) ((error \"Cannot \
+         resize the root window of a frame\") (24 80 0 24 1 80 24 1 24 1.0 1.0)) (t (23 80 1 23 2 \
+         80 24 2 23 1.0 1.0)) (t (24 80 1 24 1 80 25 1 24 1.0 1.0)) (t 15 9 (24 80 1 24 1 80 25 1 \
+         24 1.0 1.0)) ((error \"Cannot resize the root window of a frame\") (24 80 1 24 1 80 25 1 \
+         24 1.0 1.0)) (t 14 8 (22 80 1 22 3 80 23 3 22 1.0 1.0)) (t 15 9 (24 80 1 24 1 80 25 1 24 \
+         1.0 1.0)) (-1 23 1 nil (24 80 1 24 1 80 25 1 24 1.0 1.0)) (24 80 1 24 1 80 25 1 24 1.0 \
+         1.0) (t (19 70 1 19 1 70 20 1 20 1.0 1.0) 80 25))",
+        "the root's and the minibuffer window's sizes",
+    );
+}
