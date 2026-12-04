@@ -4982,6 +4982,45 @@ fn a_scan_reads_each_syntax_entry_from_the_table_as_it_is_now() {
 }
 
 #[test]
+fn an_ascii_character_reads_the_subtable_a_char_table_ascii_slot_holds() {
+    // lisp.h's CHAR_TABLE_REF_ASCII and CHAR_TABLE_SET read and store an
+    // ASCII character's entry in the sub-char-table the table's `ascii'
+    // slot holds, contents[c], whatever its depth.  `set-char-table-range'
+    // with t stores a `#^^[' subtable of depth 1 (16 contents) there and
+    // in each top slot: characters 0 to 15 are its contents, a character
+    // past ASCII is char_table_ref's walk down the top slot, and (aref
+    // table 97) reads past the contents in GNU (other memory) and nil
+    // here, the table's default.  GNU 30.2's answers but that one.
+    let mut interp = crate::test_support::initialized_gnu_early_lisp_interpreter();
+    assert_eq!(
+        eval_str_with(
+            &mut interp,
+            r##"(let ((table (make-char-table 'probe))
+                      (sub (car (read-from-string
+                                 "#^^[1 0 a b c d e f g h i j k l m n o p]"))))
+                  (set-char-table-range table t sub)
+                  (let ((before (list (aref table 0) (aref table 5) (aref table 15)
+                                      (aref table 200) (aref table 97))))
+                    (aset table 3 'z)
+                    (list before (aref table 3) (aref table 4)
+                          (eq (char-table-range table nil) nil))))"##,
+        ),
+        Value::list([
+            Value::list([
+                Value::symbol("a"),
+                Value::symbol("f"),
+                Value::symbol("p"),
+                Value::symbol("a"),
+                Value::Nil,
+            ]),
+            Value::symbol("z"),
+            Value::symbol("e"),
+            Value::T,
+        ])
+    );
+}
+
+#[test]
 fn obarray_make_conses_the_two_words_of_a_lisp_obarray() {
     // lread.c's Fobarray_make makes a struct Lisp_Obarray, two words
     // after its header (the buckets' pointer, size_bits and count),
