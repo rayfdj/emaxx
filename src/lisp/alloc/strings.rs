@@ -214,6 +214,22 @@ impl StringObjectRef {
         (unsafe { state.bytes_unbounded() }, state.is_multibyte())
     }
 
+    /// The string's state with no guard counted: `SCHARS', `SBYTES',
+    /// `STRING_MULTIBYTE', `string_intervals' and `SDATA' of it, for a
+    /// reader of several of them that runs no Lisp (fns.c's
+    /// concat_to_string of each argument).
+    ///
+    /// # Safety
+    /// As `bytes_unguarded's.
+    #[inline(always)]
+    pub(crate) unsafe fn state_unguarded<'a>(&self) -> &'a SharedStringState {
+        let cell = self.cell();
+        assert!(cell.borrows.get() >= 0, "string already mutably borrowed");
+        // SAFETY: as the caller's contract: no mutable guard aliases the
+        // state while the reference is used.
+        unsafe { &*cell.state.get() }
+    }
+
     /// `bytes_unguarded' for code bytes that were current when
     /// `code_changes' last read what it reads now: no mutable guard on
     /// them has been taken since (taking one counts a change), and none

@@ -152,17 +152,26 @@ impl StringObjectRef {
         validate_size(nbytes)?;
         crate::lisp::alloc::allocate_string(characters, multibyte, kind, |state| {
             assert!(nbytes < isize::MAX as usize - 16 && (multibyte || characters == nbytes));
-            if nbytes == 0 {
-                state.props = initialize(state.data.as_ptr());
-                return Ok(());
+            // An empty string keeps the data and the sizes it was made
+            // with; any other has its bytes in a new entry.  INITIALIZE
+            // is called at this one place for both.
+            let pending = if nbytes == 0 {
+                None
+            } else {
+                // SAFETY: STATE is exclusively borrowed at its final address.
+                Some(unsafe {
+                    PendingStringData::new(state, nbytes, kind == StringAllocation::Pure)
+                }?)
+            };
+            let props = initialize(match &pending {
+                Some(data) => data.as_ptr(),
+                None => state.data.as_ptr(),
+            });
+            if let Some(data) = pending {
+                state.size.set(characters);
+                state.size_byte = if multibyte { nbytes as isize } else { -1 };
+                state.data = data.install();
             }
-            // SAFETY: STATE is exclusively borrowed at its final address.
-            let data =
-                unsafe { PendingStringData::new(state, nbytes, kind == StringAllocation::Pure) }?;
-            let props = initialize(data.as_ptr());
-            state.size.set(characters);
-            state.size_byte = if multibyte { nbytes as isize } else { -1 };
-            state.data = data.install();
             state.props = props;
             Ok(())
         })

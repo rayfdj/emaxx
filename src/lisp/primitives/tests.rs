@@ -25308,6 +25308,21 @@ fn concat_converts_unibyte_arguments_of_a_multibyte_result_as_str_to_multibyte()
 }
 
 #[test]
+fn concat_sizes_a_result_made_multibyte_by_a_sequence_or_left_empty() {
+    // fns.c:concat_to_string counts the octets of its unibyte string
+    // arguments that take two bytes only when the result is multibyte
+    // and some argument is unibyte, and a character of a list or a
+    // vector makes the result multibyte as a multibyte string does; an
+    // empty result is the empty string of its kind; an argument given
+    // twice is copied twice, with its intervals, and is not the result.
+    assert_oracle_contract_matches_interpreter(
+        r#"(let* ((u (unibyte-string 65 200 255)) (m (string #x3b1 #xe9)) (e (string-to-multibyte "")) (p (propertize (string #x3b1 66) 'face 'bold)) (s (concat u (list #x3b1))) (v (concat [#x3b1] u u)) (w (concat u (list 65) u)) (q (concat p u p)) (x (concat p p))) (aset p 0 67) (list (append s nil) (string-bytes s) (multibyte-string-p s) (append v nil) (string-bytes v) (append w nil) (multibyte-string-p w) (string-bytes w) (append (concat m m m) nil) (string-bytes (concat m m m)) (multibyte-string-p (concat e "")) (multibyte-string-p (concat "" "")) (multibyte-string-p (concat e (list))) (length (concat e u e)) (string-bytes (concat e u e)) (multibyte-string-p (concat)) (multibyte-string-p (concat nil [])) (append q nil) (string-bytes q) (object-intervals q) (append x nil) (string-bytes x) (object-intervals x) (append p nil) (string-bytes p)))"#,
+        r#"((65 4194248 4194303 945) 7 t (945 65 4194248 4194303 65 4194248 4194303) 12 (65 200 255 65 65 200 255) nil 7 (945 233 945 233 945 233) 12 t nil t 3 5 nil nil (945 66 65 4194248 4194303 945 66) 11 ((0 2 (face bold)) (2 5 nil) (5 7 (face bold))) (945 66 945 66) 6 ((0 2 (face bold)) (2 4 (face bold))) (67 66) 2)"#,
+        "concat of a result made multibyte by a sequence, or empty",
+    );
+}
+
+#[test]
 fn concat_preserves_canonical_bytes_properties_and_sequence_characters() {
     assert_oracle_contract_matches_interpreter(
         include_str!("../../../tests/fixtures/canonical-concat-storage.el"),
