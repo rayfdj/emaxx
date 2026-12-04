@@ -801,24 +801,36 @@ impl SubCharTableRef {
         value
     }
 
+    /// chartab.c:sub_char_table_set, iterated down the levels as its
+    /// call of itself in tail position is: the slot for CHARACTER at
+    /// each depth, where an entry that is no subtable becomes one, a
+    /// compressed entry of a uniprop table uncompressed
+    /// (uniprop_table_uncompress), any other value the initial value of
+    /// a new subtable.
     fn set(&self, character: u32, value: Value, uniprop: bool) {
-        let depth = self.depth();
-        let index = ((character - self.min_char()) >> SHIFTS[depth]) as usize;
-        if depth == 3 {
-            self.set_slot(index, value);
-            return;
+        let mut table = *self;
+        loop {
+            let depth = table.depth();
+            let index = ((character - table.min_char()) >> SHIFTS[depth]) as usize;
+            if depth == 3 {
+                table.set_slot(index, value);
+                return;
+            }
+            let current = table.slot(index);
+            table = match subtable(current) {
+                Some(sub) => sub,
+                None if uniprop && compressed(current) => table.uncompress(index, current),
+                None => {
+                    let sub = Self::new(
+                        depth + 1,
+                        table.min_char() + ((index as u32) << SHIFTS[depth]),
+                        current,
+                    );
+                    table.set_slot(index, sub.value());
+                    sub
+                }
+            };
         }
-        let current = self.child(index, uniprop);
-        let sub = subtable(current).unwrap_or_else(|| {
-            let sub = Self::new(
-                depth + 1,
-                self.min_char() + ((index as u32) << SHIFTS[depth]),
-                current,
-            );
-            self.set_slot(index, sub.value());
-            sub
-        });
-        sub.set(character, value, uniprop);
     }
 
     fn set_range(&self, from: u32, to: u32, value: Value, uniprop: bool) {

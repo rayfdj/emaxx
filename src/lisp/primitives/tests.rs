@@ -16783,6 +16783,35 @@ fn char_table_compressed_unicode_slots_decode_into_the_canonical_tree() {
 }
 
 #[test]
+fn byte_code_aset_stores_into_a_char_table_as_faset() {
+    // bytecode.c's Baset calls data.c's Faset for anything but a vector
+    // or a record in range, and Faset's CHAR_TABLE_SET of a char-table at
+    // a character stores below ASCII through the `ascii' slot's subtable
+    // and past it down the tree (chartab.c's char_table_set and
+    // sub_char_table_set), where an entry that is no subtable becomes
+    // one: a compressed entry of a property table uncompressed, with its
+    // other characters' values kept.  An index that is no character is
+    // Faset's error.
+    assert_oracle_contract_matches_interpreter(
+        r##"(let* ((store (byte-compile (lambda (table c v) (aset table c v)))) (build (lambda (compressed) (let* ((depth2 (concat "#^^[2 4096 " (prin1-to-string compressed) (apply #'concat (make-list 31 " nil")) "]")) (depth1 (concat "#^^[1 0 nil " depth2 (apply #'concat (make-list 14 " nil")) "]"))) (read (concat "#^[default nil char-code-property-table nil " depth1 (apply #'concat (make-list 63 " nil")) " nil nil nil nil nil]"))))) (plain (make-char-table 'probe 'init)) (child (make-char-table 'probe)) (simple (funcall build (string 1 3 0 7 8))) (rle (funcall build (string 2 4 131 0 130 9)))) (set-char-table-parent child plain) (list (byte-code-function-p store) (funcall store plain 97 'low) (funcall store plain #x3b1 'greek) (funcall store plain #x3fffff 'last) (mapcar (lambda (c) (aref plain c)) '(96 97 98 #x3b0 #x3b1 #x3b2 #x3ffffe #x3fffff)) (aref child #x3b1) (funcall store child #x3b1 'own) (aref child #x3b1) (aref plain #x3b1) (aref child 97) (funcall store child 97 'mine) (aref child 97) (aref plain 97) (funcall store child 97 nil) (aref child 97) (funcall store simple 4100 'changed) (mapcar (lambda (c) (aref simple c)) '(4096 4099 4100 4101 4102 4223)) (funcall store rle 4097 'changed) (mapcar (lambda (c) (aref rle c)) '(4096 4097 4098 4099 4100 4101 4102 4223)) (condition-case err (funcall store plain #x400000 1) (error err)) (condition-case err (funcall store plain -1 1) (error err)) (condition-case err (funcall store plain 'a 1) (error err)) (condition-case err (funcall store plain 1.0 1) (error err)) (aref plain 0)))"##,
+        r#"(t low greek last (init low init init greek init init last) greek own own greek low mine mine low nil low changed (default default changed 8 default default) changed (4 changed 4 0 0 9 default default) (wrong-type-argument characterp 4194304) (wrong-type-argument characterp -1) (wrong-type-argument fixnump a) (wrong-type-argument fixnump 1.0) init)"#,
+        "byte-code aset of a char-table",
+    );
+}
+
+#[test]
+fn unicode_property_table_internal_reads_the_alist_as_the_c_variable() {
+    // chartab.c's uniprop_table reads Vchar_code_property_alist, the
+    // variable's value where C sees it: a dynamic binding's while it
+    // lasts, and in a buffer where the variable is local that buffer's.
+    assert_oracle_contract_matches_interpreter(
+        r##"(list (unicode-property-table-internal 'zz-prop) (let ((char-code-property-alist (cons (cons 'zz-prop 1) char-code-property-alist))) (list (unicode-property-table-internal 'zz-prop) (char-table-p (unicode-property-table-internal 'name)))) (with-temp-buffer (setq-local char-code-property-alist (list (cons 'zz-prop 2))) (list (unicode-property-table-internal 'zz-prop) (unicode-property-table-internal 'name) (with-temp-buffer (list (unicode-property-table-internal 'zz-prop) (char-table-p (unicode-property-table-internal 'name)))) (unicode-property-table-internal 'zz-prop))) (unicode-property-table-internal 'zz-prop) (char-table-p (unicode-property-table-internal 'name)) (get-char-code-property #x3b1 'name))"##,
+        r#"(nil (1 t) (2 nil (nil t) 2) nil t "GREEK SMALL LETTER ALPHA")"#,
+        "unicode-property-table-internal reads the alist as C does",
+    );
+}
+
+#[test]
 fn char_table_identity_callbacks_and_specialized_values_follow_gnu() {
     let program = include_str!("../../../tests/fixtures/char-table-identity.el");
     assert_oracle_contract_matches_interpreter(

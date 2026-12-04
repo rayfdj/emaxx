@@ -743,7 +743,9 @@ pub(crate) fn vector_aref_fast(value: &Value, index: usize) -> Option<Value> {
 }
 
 /// Element write for the VM's Baset, same contract as [`vector_aref_fast`]:
-/// a string takes Faset's stores that keep its size, into impure storage.
+/// a string takes Faset's stores that keep its size, into impure storage,
+/// and a char-table at a character index its CHAR_TABLE_SET, which runs
+/// no Lisp and cannot signal.
 pub(crate) fn vector_aset_fast(value: &Value, index: usize, new_value: &Value) -> Option<()> {
     match value.kind() {
         Kind::StringObject(state) => {
@@ -766,6 +768,12 @@ pub(crate) fn vector_aset_fast(value: &Value, index: usize, new_value: &Value) -
             Some(())
         }
         Kind::LispRecord(record) => record.set(index, *new_value).then_some(()),
+        Kind::CharTable(table)
+            if index <= crate::lisp::alloc::vectors::char_tables::CHAR_TABLE_MAX_CHAR as usize =>
+        {
+            table.set(index as u32, *new_value);
+            Some(())
+        }
         _ => None,
     }
 }
