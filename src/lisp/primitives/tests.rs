@@ -40758,20 +40758,24 @@ fn a_configuration_of_a_split_frame_conses_what_window_c_s_does() {
     // 38 slots for each window, and three markers of five words for each
     // of the three leaves; the 27 conses are four for each window's two
     // persistent parameters, the seven of the first `memory-use-counts'
-    // and the four of the two bindings made before the second.
+    // and the four of the two bindings made before the second.  The
+    // conses and the vector cells alone are read: a collection between
+    // the two readings conses a float (alloc.c's garbage_collect makes
+    // `gc-elapsed' anew), here as in GNU, and EMAXX_GC_STRESS collects
+    // at every allocation.
     assert_oracle_contract_matches_interpreter(
         r#"(progn
              (require 'window)
-             (require 'cl-lib)
              (defvar zz-keep nil)
              (setq zz-keep (split-window))
              (eval '(let* ((before (memory-use-counts))
                            (value (progn (setq zz-keep (current-window-configuration))))
                            (after (memory-use-counts)))
                       (ignore value)
-                      (cl-mapcar #'- after before))
+                      (list (- (car after) (car before))
+                            (- (nth 2 after) (nth 2 before))))
                    t))"#,
-        "(27 0 214 0 0 0 0)",
+        "(27 214)",
         "a split frame's configuration",
     );
 }
