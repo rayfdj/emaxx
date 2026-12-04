@@ -7162,3 +7162,174 @@ fn a_handler_pushed_before_the_verified_loop_leaves_is_popped_after_it_goes_on()
     interp.bc_stack.leave_frame();
     assert_eq!(interp.bc_stack.frame_count(), 0);
 }
+
+#[cfg(test)]
+#[test]
+fn a_function_rust_calls_with_no_name_is_recorded_and_entered_as_ffuncall_does() {
+    // Ffuncall from C with no call name (mapcar1's call1, a hook's
+    // function): record_in_backtrace records FN as given with the
+    // arguments, funcall_general takes a symbol's function cell, and
+    // exec_byte_code's setup_frame pushes the arguments and an optional's
+    // nil, as funcall_lambda binds an interpreted function's formals.
+    // GNU 30.2's byte code for
+    //   (defun zz-frame () (zz-bt 1 'zz-frame))
+    //   (defun zz-frame2 () (zz-bt 2 'zz-frame2))
+    //   (defun zz-args (a &optional b c) (list a b c (zz-frame)))
+    // where zz-bt is `backtrace-frame' over backtrace-frame--internal,
+    // and the interpreted (lambda (a &optional b c) (list a b c
+    // (zz-frame2))): each called with one to three arguments, by its
+    // symbol and as the function itself, answers (A B C (t FN ARGS...)),
+    // as GNU's do; with none or four it signals wrong-number-of-arguments
+    // (GNU's data: ((1 . 3) N) for the byte code, (FN N) for the
+    // interpreted one); the subr backtrace-frame--internal called on
+    // (list 0 backtrace-frame--internal) answers its own record, (t FN
+    // (list 0 backtrace-frame--internal) nil).  The answers are GNU 30.2's
+    // for `funcall', run-hook-with-args-until-success and mapcar of the
+    // same calls.  Each entry from Rust leaves the thread's stacks as it
+    // found them.
+    fn eval(interp: &mut Interpreter, env: &mut Env, text: &str) -> Value {
+        let form = crate::lisp::read_next_load_form(interp, text, &mut 0, env)
+            .expect("read form")
+            .expect("a form");
+        interp.eval(&form, env).expect("eval")
+    }
+    fn marks(interp: &Interpreter) -> [usize; 9] {
+        [
+            interp.bc_stack.frame,
+            interp.bc_stack.base,
+            interp.bc_stack.top,
+            interp.bc_stack.frame_count(),
+            interp.bc_frames.len(),
+            interp.bc_handlers.len(),
+            interp.specpdl_index(),
+            interp.backtrace_frames_len(),
+            interp.lisp_eval_depth,
+        ]
+    }
+    let mut interp = Interpreter::new();
+    let mut env = Env::new();
+    eval(
+        &mut interp,
+        &mut env,
+        "(progn
+           (defvar zz-f nil)
+           (defalias 'zz-bt
+             #'(lambda (nframes base)
+                 (backtrace-frame--internal
+                  #'(lambda (evald func args _) (cons evald (cons func args)))
+                  nframes base)))
+           (defalias 'zz-frame
+             (make-byte-code 0 (unibyte-string #o300 #o301 #o302 #o42 #o207)
+                             [zz-bt 1 zz-frame] 3))
+           (defalias 'zz-frame2
+             (make-byte-code 0 (unibyte-string #o300 #o301 #o302 #o42 #o207)
+                             [zz-bt 2 zz-frame2] 3))
+           (defalias 'zz-args
+             (make-byte-code 769 (unibyte-string 2 2 2 #o300 #o40 #o106 #o207)
+                             [zz-frame] 7)))",
+    );
+    interp.bc_stack.ensure_allocated();
+    // A caller's frame with an operand on it, as a Bcall's.
+    interp
+        .bc_stack
+        .enter_frame(8, Value::Nil, 0)
+        .expect("the caller's frame");
+    interp.bc_stack.push(Value::Integer(1)).expect("an operand");
+    let callees = [
+        "'zz-args",
+        "(symbol-function 'zz-args)",
+        "(eval '#'(lambda (a &optional b c) (list a b c (zz-frame2))) t)",
+        "'backtrace-frame--internal",
+        "(symbol-function 'backtrace-frame--internal)",
+    ];
+    for (index, callee) in callees.into_iter().enumerate() {
+        let function = eval(&mut interp, &mut env, &format!("(setq zz-f {callee})"));
+        let subr = index >= 3;
+        for argc in 0..=4 {
+            let (args, words, expected) = if subr {
+                if argc > 0 {
+                    continue;
+                }
+                (
+                    vec![
+                        Value::symbol("list"),
+                        Value::Integer(0),
+                        Value::symbol("backtrace-frame--internal"),
+                    ],
+                    " 'list 0 'backtrace-frame--internal".to_string(),
+                    "(list t zz-f (list 'list 0 'backtrace-frame--internal) nil)".to_string(),
+                )
+            } else {
+                let args: Vec<Value> = (1..=argc).map(Value::Integer).collect();
+                let words = args
+                    .iter()
+                    .map(|arg| format!(" {}", arg.fixnum().expect("a fixnum")))
+                    .collect::<String>();
+                let expected = if (1..=3).contains(&argc) {
+                    let mut formals: Vec<String> = (1..=argc).map(|n| n.to_string()).collect();
+                    formals.resize(3, "nil".to_string());
+                    format!("(list {} (list t zz-f{words}))", formals.join(" "))
+                } else if index == 2 {
+                    format!("(list 'wrong-number-of-arguments zz-f {argc})")
+                } else {
+                    format!("'(wrong-number-of-arguments (1 . 3) {argc})")
+                };
+                (args, words, expected)
+            };
+            let expected = eval(&mut interp, &mut env, &expected);
+            let signals = expected.car().ok() == Some(Value::symbol("wrong-number-of-arguments"));
+            let before = marks(&interp);
+            for entry in 0..4 {
+                let result = match entry {
+                    0 => interp.call_function_value(function, None, &args, &mut env),
+                    1 => crate::lisp::primitives::call_function_value(
+                        &mut interp,
+                        &function,
+                        &args,
+                        &mut env,
+                    ),
+                    2 => Ok(eval(
+                        &mut interp,
+                        &mut env,
+                        &format!(
+                            "(condition-case e (run-hook-with-args-until-success 'zz-f{words}) \
+                               (error e))"
+                        ),
+                    )),
+                    _ if argc == 1 && !subr => eval(
+                        &mut interp,
+                        &mut env,
+                        &format!(
+                            "(condition-case e (mapcar zz-f '({})) (error e))",
+                            words.trim()
+                        ),
+                    )
+                    .car(),
+                    _ => continue,
+                };
+                match result {
+                    Ok(value) => assert!(
+                        crate::lisp::primitives::values_equal(&interp, &value, &expected)
+                            .expect("equal"),
+                        "{callee} on {argc} by entry {entry}: {value:?}"
+                    ),
+                    Err(error) => assert!(
+                        signals
+                            && error
+                                .condition_symbol()
+                                .is_named("wrong-number-of-arguments"),
+                        "{callee} on {argc} by entry {entry}: {error:?}"
+                    ),
+                }
+                assert_eq!(
+                    marks(&interp),
+                    before,
+                    "{callee} on {argc} by entry {entry}"
+                );
+                assert_eq!(&*interp.bc_stack, &[Value::Integer(1)]);
+            }
+        }
+    }
+    interp.bc_stack.leave_frame();
+    assert_eq!(interp.bc_stack.frame_count(), 0);
+}
