@@ -1028,13 +1028,13 @@ pub(crate) fn current_runtime() -> *mut NativeRuntime {
 /// code entered the evaluator.  So the record names them while the
 /// collection runs, and the outer call's are put back after, as a nested
 /// call names its own (`invoke_nested', S-DERIVED).
-fn maybe_gc_active(interpreter: &mut Interpreter, environment: &mut Env) {
+fn maybe_gc_active(interpreter: &mut Interpreter, environment: &mut Env) -> Result<(), LispError> {
     if active_collection_cannot_be_due() {
-        return;
+        return Ok(());
     }
     let active = ACTIVE_CALL.with(Cell::get);
     if active.is_null() {
-        return;
+        return Ok(());
     }
     // lisp.h:maybe_gc's inline `consing_until_gc < 0' guard: the trampoline
     // spills the registers for the collector only once the active runtime's
@@ -1046,11 +1046,11 @@ fn maybe_gc_active(interpreter: &mut Interpreter, environment: &mut Env) {
         .heap
         .collection_cannot_be_due()
     {
-        return;
+        return Ok(());
     }
     // SAFETY: a non-null active call is live for its synchronous extent,
     // which contains this one.
-    collect_naming(unsafe { &*active }, interpreter, environment);
+    collect_naming(unsafe { &*active }, interpreter, environment)
 }
 
 /// `maybe_gc_active's collection, the record naming INTERPRETER and
@@ -1059,20 +1059,25 @@ fn maybe_gc_active(interpreter: &mut Interpreter, environment: &mut Env) {
 /// and alignment no-ops came to lie on the path every form takes
 /// (interp-to-native +22.0, conses +26.0 an iteration).
 ///
-/// A non-local exit out of the collection's Lisp (a throw or a signal from
-/// post-gc-hook or a finalizer, a quit) is made here, once the outer
-/// pointers are back: its target may be a catch of the active call, on
-/// the far side of frames whose environment the record would otherwise
-/// go on naming (`eval's own, on its stack).  It is prepared while this
-/// frame's pointers are named: handler-bind, the debugger and the cleanups
-/// it runs are Lisp under the evaluator's frames, which still hold their
-/// references (S-DERIVED).  Only the collection's own answer to that Lisp
-/// can leave this window for the active call's targets: every entry into
-/// generated code inside it links a call frame whose escape record
-/// catches its helpers' exits (a2-design.md 14).
+/// A non-local exit out of the collection's Lisp (a throw from post-gc-hook
+/// or a finalizer, a signal or a throw from undo-outer-limit-function, a
+/// quit) is returned once the outer pointers are back, for the evaluator's
+/// frame that asked for the collection to propagate as any error of its
+/// form.  eval.c:unwind_to_catch longjmps from here to the catch over C
+/// frames that own nothing; the frames between here and the catch are the
+/// evaluator's or byte code's, whose catches, cleanups and bindings are
+/// their own frames' work, and Rust defines a longjmp only over frames
+/// with nothing to drop.  So the exit travels as an Err, each frame doing
+/// its part, to a catch of theirs or to the helper that entered them,
+/// which takes the jump to the active call's targets from its own frame
+/// (a2-design.md 16).
 #[cold]
 #[inline(never)]
-fn collect_naming(record: &ActiveCall, interpreter: &mut Interpreter, environment: &mut Env) {
+fn collect_naming(
+    record: &ActiveCall,
+    interpreter: &mut Interpreter,
+    environment: &mut Env,
+) -> Result<(), LispError> {
     // Another interpreter's call (only a test makes one, see
     // `native_calls_are_all'): the collection is that call's, as it stands.
     let own = std::ptr::eq(record.interpreter.get(), interpreter);
@@ -1084,10 +1089,7 @@ fn collect_naming(record: &ActiveCall, interpreter: &mut Interpreter, environmen
     });
     // The registers spilled and the stack top taken as the trampoline does
     // for generated code (`emaxx_native_gc_trampoline').
-    let jump_buffer = match suspension::with_spilled_registers(collect_active) {
-        Ok(()) => std::ptr::null_mut(),
-        Err(error) => prepare_helper_exit(record, error),
-    };
+    let collected = suspension::with_spilled_registers(collect_active);
     if let Some((outer_interpreter, outer_environment)) = outer {
         // Every call nested in the collection put this frame's back.
         debug_assert!(std::ptr::eq(record.interpreter.get(), interpreter));
@@ -1095,11 +1097,7 @@ fn collect_naming(record: &ActiveCall, interpreter: &mut Interpreter, environmen
         record.interpreter.set(outer_interpreter);
         record.environment.set(outer_environment);
     }
-    if !jump_buffer.is_null() {
-        // SAFETY: the buffer prepare_helper_exit answered, a target of the
-        // active call's, live below this frame.
-        unsafe { jump_nonlocal(jump_buffer) };
-    }
+    collected
 }
 
 /// maybe_gc's tests, reading only: true when maybe_gc would return
@@ -1184,14 +1182,19 @@ pub(crate) fn gc_tuning(interpreter: &Interpreter) -> (i64, Option<f64>) {
 /// active native call takes the conservative trampoline instead.
 /// lisp.h:maybe_gc: the threshold compare inline at every call site, the
 /// collection itself out of line.
+///
+/// An exit out of the collection's Lisp is the caller's to propagate, as
+/// any error of the form, the op or the read it is at (`collect_naming').
 #[inline(always)]
-pub(crate) fn maybe_gc(interpreter: &mut Interpreter, environment: &mut Env) {
+pub(crate) fn maybe_gc(
+    interpreter: &mut Interpreter,
+    environment: &mut Env,
+) -> Result<(), LispError> {
     if active_collection_cannot_be_due() {
-        return;
+        return Ok(());
     }
     if !ACTIVE_CALL.with(|active| active.get().is_null()) {
-        maybe_gc_active(interpreter, environment);
-        return;
+        return maybe_gc_active(interpreter, environment);
     }
     // lisp.h:maybe_gc's `consing_until_gc < 0' on the owning runtime.
     // A loader/backend callback temporarily takes that owner out of the
@@ -1205,9 +1208,9 @@ pub(crate) fn maybe_gc(interpreter: &mut Interpreter, environment: &mut Env) {
             .garbage_collection_might_be_due()
     });
     if !might_be_due && !crate::lisp::alloc::stress_collections() {
-        return;
+        return Ok(());
     }
-    maybe_garbage_collect(interpreter, environment);
+    maybe_garbage_collect(interpreter, environment)
 }
 
 /// alloc.c:maybe_garbage_collect.
@@ -1239,9 +1242,12 @@ pub(crate) fn lower_consing_until_gc(interpreter: &mut Interpreter, limit: i64) 
     }
 }
 
-fn maybe_garbage_collect(interpreter: &mut Interpreter, environment: &mut Env) {
+fn maybe_garbage_collect(
+    interpreter: &mut Interpreter,
+    environment: &mut Env,
+) -> Result<(), LispError> {
     if interpreter.garbage_collection_is_inhibited() {
-        return;
+        return Ok(());
     }
     let (threshold, percentage) = gc_tuning(interpreter);
     let due = with_current_runtime(|runtime| runtime.garbage_collection_due(threshold, percentage))
@@ -1251,9 +1257,9 @@ fn maybe_garbage_collect(interpreter: &mut Interpreter, environment: &mut Env) {
                 .garbage_collection_due(threshold, percentage)
         });
     if !due && !crate::lisp::alloc::stress_collections() {
-        return;
+        return Ok(());
     }
-    let _ = super::garbage_collect_now(interpreter, environment);
+    super::garbage_collect_now(interpreter, environment).map(drop)
 }
 
 pub(crate) fn decode_active_backtrace_arguments(
@@ -5982,9 +5988,12 @@ unsafe extern "C" {
 /// (`NativeWords'): on its own stack, or held by the specpdl, whose
 /// unwinding before the jump frees it.  Every call from Rust into native
 /// code makes its own escape record, so a jump never passes the frame that
-/// made the call: the frames it passes are those of the helper native code
-/// called, from its entry down to the jumping call, which the gate
-/// `native_helper_errors_leave_plain_frames' checks.
+/// made the call, and Rust code that calls Lisp jumps on none of its exits
+/// (an exit is an `Err' it returns, as the evaluator's collection returns
+/// its Lisp's, `collect_naming'): the frames a jump passes are those of the
+/// helper native code called, from its entry down to the jumping call,
+/// which the gate `native_helper_errors_leave_plain_frames' checks, and
+/// remember_helper_error is this function's one caller.
 unsafe fn jump_nonlocal(buffer: *mut c_void) -> ! {
     // SAFETY: both kinds of buffer are larger than 68 bytes, and glibc's
     // `_setjmp' wrote the word at 64 of a handler's.

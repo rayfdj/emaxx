@@ -691,10 +691,12 @@ fn bytecode_call(
         || callee_name.is_some_and(|name| name.is_named(crate::lisp::eval::BACKTRACE_EVAL)),
         env,
     );
-    crate::lisp::native_comp::maybe_gc(interp, env);
     // `if (debug_on_next_call) do_debug_on_call (Qlambda, count1)': a
-    // signal from the debugger leaves as the call's.
-    if let Err(error) = interp.debug_on_call_entry(true, backtrace_depth, env) {
+    // signal from the debugger leaves as the call's, as an exit out of
+    // maybe_gc's collection does.
+    if let Err(error) = crate::lisp::native_comp::maybe_gc(interp, env)
+        .and_then(|()| interp.debug_on_call_entry(true, backtrace_depth, env))
+    {
         let result = interp.settle_frame_result(Err(error), env);
         interp.truncate_backtrace_frames(backtrace_depth);
         interp.end_funcall();
@@ -5326,7 +5328,7 @@ fn run_loop(
                 state.quitcounter = state.quitcounter.wrapping_add(1);
                 if state.quitcounter == 0 {
                     state.quitcounter = 1;
-                    crate::lisp::native_comp::maybe_gc(interp, env);
+                    crate::lisp::native_comp::maybe_gc(interp, env)?;
                     interp.maybe_quit(env)?;
                 }
             }
@@ -5476,7 +5478,7 @@ fn run_loop(
             let instr = match exit {
                 FastExit::Return(value) => breturn!(value),
                 FastExit::QuitCheck => {
-                    crate::lisp::native_comp::maybe_gc(interp, env);
+                    crate::lisp::native_comp::maybe_gc(interp, env)?;
                     interp.maybe_quit(env)?;
                     continue;
                 }

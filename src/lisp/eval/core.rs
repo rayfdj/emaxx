@@ -346,7 +346,7 @@ impl Interpreter {
         };
         // eval.c:2502's maybe_gc, then the depth increment (see
         // `eval_sub_general').
-        crate::lisp::native_comp::maybe_gc(self, env);
+        crate::lisp::native_comp::maybe_gc(self, env)?;
         let state: &mut InterpreterState = self;
         state.lisp_eval_depth += 1;
         // The depth counts frames on this stack, far below i64::MAX: the
@@ -387,7 +387,7 @@ impl Interpreter {
         // increment.  An active native call owns the conservative stack
         // scan; the ordinary interpreter collects when its consing counter
         // says alloc.c would.
-        crate::lisp::native_comp::maybe_gc(self, env);
+        crate::lisp::native_comp::maybe_gc(self, env)?;
         let state: &mut InterpreterState = self;
         state.lisp_eval_depth += 1;
         let deeper = i64::try_from(state.lisp_eval_depth).unwrap_or(i64::MAX)
@@ -1698,8 +1698,9 @@ impl Interpreter {
         let depth = self.backtrace_frames.len();
         self.push_backtrace_frame_borrowed(func, args);
         self.capture_current_backtrace_context(None, env, None);
-        crate::lisp::native_comp::maybe_gc(self, env);
-        let result = match self.debug_on_call_entry(true, depth, env) {
+        let entry = crate::lisp::native_comp::maybe_gc(self, env)
+            .and_then(|()| self.debug_on_call_entry(true, depth, env));
+        let result = match entry {
             Err(error) => Err(error),
             Ok(()) => match self.call_subr_directly(&func, None, args, env, true) {
                 Some(result) => result,
@@ -2054,8 +2055,8 @@ impl Interpreter {
         // makes the debug-on-next-call test. Source evaluation already
         // collected before evaluating its arguments.
         let entry = if funcall {
-            crate::lisp::native_comp::maybe_gc(self, env);
-            self.debug_on_call_entry(true, depth, env)
+            crate::lisp::native_comp::maybe_gc(self, env)
+                .and_then(|()| self.debug_on_call_entry(true, depth, env))
         } else {
             Ok(())
         };

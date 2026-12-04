@@ -1139,7 +1139,7 @@ pub(crate) fn read_char_idle(
     }
     // If there is still no input available, ask for GC.
     if !detect_input_pending_run_timers(interp, env, false)? {
-        crate::lisp::native_comp::maybe_gc(interp, env);
+        crate::lisp::native_comp::maybe_gc(interp, env)?;
     }
     Ok(())
 }
