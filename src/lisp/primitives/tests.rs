@@ -40922,3 +40922,71 @@ fn the_root_s_and_the_minibuffer_window_s_siblings_follow_splits_and_deletions()
         "the root's siblings",
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn another_frame_s_root_window_and_minibuffer_window_are_siblings() {
+    // frame.c's make_frame links every frame's root and minibuffer
+    // windows, a terminal frame's (make_terminal_frame) as the initial
+    // frame's, and window.c's Fwindow_next_sibling and
+    // Fwindow_prev_sibling read the fields of any valid window: a frame
+    // that is not selected answers as the selected one, before and after
+    // a split of its root, with either frame selected, and a
+    // configuration of the frame that is not selected restores its link.
+    // GNU 30.2 --batch makes the second frame on a pty.
+    let pty = FrameTestPty::new();
+    let program = format!(
+        r#"
+        (let* ((initial (selected-frame))
+               (f (make-terminal-frame '((tty . {:?}) (tty-type . "xterm"))))
+               (r (frame-root-window f))
+               (m (minibuffer-window f))
+               (links (lambda (frame)
+                        (let ((root (frame-root-window frame))
+                              (mini (minibuffer-window frame)))
+                          (list (eq (window-next-sibling root) mini)
+                                (eq (window-prev-sibling mini) root)
+                                (window-prev-sibling root)
+                                (window-next-sibling mini))))))
+          (unwind-protect
+              (list
+               (eq (selected-frame) initial)
+               (funcall links f) (funcall links initial)
+               (let ((w (split-window r)))
+                 (list (funcall links f)
+                       (eq (window-parent w) (frame-root-window f))
+                       (window-next-sibling w)
+                       (length (window-list f t)) (length (window-list f))
+                       (let ((seen 0))
+                         (walk-window-tree (lambda (_) (setq seen (1+ seen))) f t t)
+                         seen)
+                       (eq (cadr (window-tree f)) m)
+                       (progn (delete-window w)
+                              (list (eq (frame-root-window f) r) (funcall links f)))))
+               (progn (select-frame f)
+                      (list (eq (selected-frame) f) (funcall links f) (funcall links initial)
+                            (let ((c (current-window-configuration initial)))
+                              (list (eq (window-configuration-frame c) initial)
+                                    (progn (set-window-configuration c)
+                                           (funcall links initial))))))
+               (progn (select-frame initial)
+                      (delete-frame f)
+                      (list (frame-live-p f) (window-live-p r) (window-live-p m)
+                            (funcall links initial))))
+            (when (frame-live-p f) (delete-frame f))))
+    "#,
+        pty.path
+    );
+    let expected = "(t (t t nil nil) (t t nil nil) ((t t nil nil) t nil 3 2 4 t (t (t t nil nil))) \
+                    (t (t t nil nil) (t t nil nil) (t (t t nil nil))) (nil nil nil (t t nil nil)))";
+    assert_upstream_primitive_contract(&format!("(prin1 {program})"), expected);
+    let mut interp = crate::test_support::initialized_gnu_window_lisp_interpreter();
+    let form = Reader::new(&program)
+        .read_all()
+        .expect("valid terminal contract fixture")
+        .remove(0);
+    let result = interp
+        .eval(&form, &mut crate::lisp::types::Env::new())
+        .expect("a second frame's links");
+    assert_eq!(result.to_string(), expected);
+}
