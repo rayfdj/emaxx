@@ -223,6 +223,9 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   Round 413: stages R3 and R8's first part; the case and syntax
   tables are read in place with no cache or store count, and a
   private obarray is lread.c's struct Lisp_Obarray.
+  Round 415: stage R8's second part; a window configuration is
+  window.c's struct save_window_data, and a size word has lisp.h's two
+  readers.  Its counts wait on the root window's `next'.
 - **In progress: A2.5, A4.7, C5.1, C5.3 and D43** (runtime ownership
   and thread access; the plan: docs/plans/runtime-ownership.md, stages
   0 to 9).  Round 388: stages 0 to 2; the runtime lock names its
@@ -22905,6 +22908,93 @@ setup_process_coding_systems's check now refuses). A 13-form
   changed; its note is `concat''s two closing assertions, restated under
   GNU's names: the bytes written are the bytes counted, and the
   characters copied the characters counted.
+- **Round 415: a window configuration is window.c's struct
+  save_window_data, and a pseudovector's size word has lisp.h's two
+  readers (M2, A2.3 and B19, the mirrors plan's stage R8's second part;
+  none closed).**  **GNU**: Fcurrent_window_configuration makes a
+  PVEC_WINDOW_CONFIGURATION of 112 bytes: eight Lisp fields (the
+  selected frame, the frame's selected window, the current buffer, the
+  minibuffer's scroll window and selected window when a minibuffer is
+  active, the root window, the focus frame and the vector of saved
+  windows) and ten C ints of the frame's sizes; mark_object marks the
+  eight and dump_vectorlike refuses the type; lisp.h reads a size word
+  two ways, PSEUDOVECTOR_TYPEP for a test of one type (the flag and the
+  type's bits in one masked compare) and PSEUDOVECTOR_TYPE for a switch
+  over the types.  **Before**: a configuration was a generic record
+  holding a snapshot struct of Rust's, with root tracing of its own and
+  a dump code; every reader of a size word tested the flag and then
+  shifted the type out.  **Now**: struct save_window_data as window.c
+  has it (its offsets asserted at compile time), marked by the
+  collector's arm, refused by the dumper by its type, with the
+  printer's, `type-of''s, `cl-type-of''s, `value<''s and purecopy's
+  arms; Fset_window_configuration reads the object and
+  compare_window_configurations compares GNU's fields; the record kind,
+  the snapshot, its tracing and its dump code are gone.  The size word
+  has the two readers under GNU's names, and fifteen tests of one type
+  use the second (closures, char-tables, sub-char-tables, bool-vectors,
+  subrs, bignums, symbols with position, host records, windows, and Beq,
+  Bsymbolp, Bconsp, Bnumberp and Bintegerp in the byte-code loop).
+  **Not done**: the counts are GNU's less the minibuffer window's saved
+  window, because save_window_save reaches that window through the root
+  window's `next', which a frame's root lacks here:
+  `(current-window-configuration)' conses 4 conses and 67 vector cells
+  against GNU's 8 and 121 (4 and 60 before), and a hundred kept
+  configurations count 600 vectors of 7,300 slots against 1,000 of
+  13,100 (7,200 before).  The next round links the two windows as
+  frame.c's make_frame does.  **Counts** (instructions):
+  `current-window-configuration' 18,889 to 16,132 (GNU 38,004, its
+  collections among them); six window accessors from byte code 306.6 to
+  301.0 each (244.2); the collector's trace over a recursion's run
+  27.30M to 26.93M; the call guards as they were (a recursion in byte
+  code 339.1 lexical and 615.1 dynamic, a `mapc' callback 283.6, an
+  interpreted loop 2,677.0).  **Lisp sees**, each GNU's answer where
+  before it was not: a configuration holds the buffer that was current
+  when it was made and, made inside a minibuffer, the value of
+  `minibuffer-scroll-window'; `window-configuration-equal-p' is nil
+  after the frame's menu bar lines or its focus changed; purecopy's
+  error names a window configuration; a dump with one in a variable is
+  refused with "unsupported object type in dump: pseudovector type 17";
+  the census counts a configuration as 14 words.  **The independent
+  review** (the one question: does the round cheat or break something)
+  compared GNU 30.2 and the builds before and after: configurations set
+  and restored over splits, deleted windows, killed buffers, dedication,
+  parameters, point and start, the selected window and the current
+  buffer, with each optional argument, twice and nested;
+  `save-window-excursion' interpreted, compiled and as its opcode, left
+  by a throw, an error and a quit; minibuffer reads driven by keyboard
+  macros; registers, frame configurations, winner, tab-bar, threads and
+  timers; a second frame on a terminal; sixty generic operations on a
+  configuration; holders in a variable, a closure and a weak table
+  across collections, and in the restore's hooks; 4,000 random window
+  operations from each of three seeds; and for the two readers 112
+  objects of every type under sixty predicates and the `eq', `eql' and
+  `equal' matrices, interpreted and compiled, with
+  `symbols-with-pos-enabled' nil and t.  It found one thing of the
+  round's, fixed in it with a test that GNU's answers pin: a
+  configuration made outside a minibuffer saved
+  `minibuffer-scroll-window' and the minibuffer's selected window, where
+  window.c saves nil unless minibuf_level is above 0, so it kept that
+  value alive.  It measured the figures again: the guards and the
+  collector's trace are exact, and `current-window-configuration' reads
+  16,133 after (19,908 before and GNU's 39,378 at its iteration counts,
+  the collections falling differently); the object's layout is what gdb
+  prints of GNU's.
+  Validation of the round's eight commits, recreated on round 414 with
+  the reviewed branch's changes unchanged; the eighth is the review's
+  fix (gate profile, one test thread a process).  The grouped gate 3,749
+  passed, 0 failed, 2 ignored (the round's six tests are there); cli 30,
+  cli_parity 197, ert_runner 3, native_comp_identity 1,
+  native_thread_continuations 10, package_lifecycle 5, runtime_ownership
+  7 and runtime_forgotten_handle 1; the doctests, three passing and
+  three that must fail to compile; the harness's own tests 59; clippy
+  `-D warnings' and rustfmt clean.  The round audit reports no hard
+  finding, 1,198 changed lines with 6 tests added and 24 assertions
+  added for 2 changed; its notes are those two (the vector cells a test
+  counts for `current-window-configuration', 60 to 67 with GNU's 121
+  asserted beside them, and a record's kind asserted as the new type)
+  and two results it reads as dropped, both the base's lines carried
+  over: the value of the restore after `save-window-excursion''s body,
+  and a variable's read with its default.
 - **Round 367 is unfinished: its draft is packaged in `wip/r367/`, and
   `src/` is round 366's.**  The subject is the finding below that `nil'
   and `t' are symbols to eval_sub.  `wip/r367/impl.patch` is the change
@@ -26816,6 +26906,25 @@ ert-tests as a whole 26,307 ms against 27,211.
   The first acceptance was in round 396's run: GNU's side timed out.
 
 **Findings recorded, not fixed:**
+- **Found after the scope lock (round 415 and its review), within the
+  plan's later stages or outside the round.**  One line each, before the
+  round as after: a quit out of a minibuffer read whose
+  `minibuffer-exit-hook' collects gives a garbage condition and the next
+  such read hangs, where GNU says Quit (handed to the soundness stream
+  as a site of its sweep); Fset_window_configuration does not restore
+  `minibuffer-scroll-window' (GNU nil, here t), the minibuffer's
+  selected window or focus redirection, and skips Fset_buffer when the
+  frame is dead; a configuration taken inside a minibuffer restores `
+  *Minibuf-0*' where GNU restores ` *Minibuf-1*'; after the buffer of a
+  configuration's windows was killed, one restore of a random sequence
+  gives window heights 18 and 5 where GNU gives 12 and 11;
+  save_window_save finds a window's index by a linear search where
+  window.c reads temslot; `sxhash-equal' of two equal symbols with
+  position agrees where GNU's differ; an obarray's own 24 bytes are not
+  tallied as consing; purecopy of a host record gives a message GNU does
+  not have; other tests of one type through the full reader remain
+  (native code's runtime has ten); the collector's stress mode does not
+  act in a release build.
 - **Found after the scope lock (round 414 and its review), within the
   plan's later stages or outside the round.**  One line each, before the
   round as after: a string's allocation with its bytes costs about 210
