@@ -1524,15 +1524,16 @@ impl Interpreter {
     /// registers, as Ffuncall takes NARGS and ARGS.  When nothing else
     /// happens on the way in, `plain_funcall's two ways are taken here with
     /// every test of the way settled without a call, so that the
-    /// arguments stay where they came until they are passed on: a
-    /// byte-code closure whose entry the thread's table holds
-    /// (`cached_entry_program') is run at once, and a subr or a
-    /// native-compiled function called as Bcall's `call_plain' calls them,
-    /// each with its record written into the room the backtrace has for
-    /// it (`enter_fitting_funcall') while a collection cannot be due by
-    /// the active call's trigger.  A case those tests leave open (the
-    /// entry not yet found, no room for the record, profiler samples to
-    /// file, the trigger reached or no call active) goes on out of line
+    /// arguments stay where they came until they are passed on.  The
+    /// collection gate is settled first, as maybe_gc's test whatever runs
+    /// (`plain_collection_cannot_be_due'); then a byte-code closure whose
+    /// entry the thread's table holds (`cached_entry_program') is run at
+    /// once, and a subr or a native-compiled function called as Bcall's
+    /// `call_plain' calls them, each with its record written into the
+    /// room the backtrace has for it (`enter_fitting_funcall').  A case
+    /// those tests leave open (a collection maybe due, a runtime lent to a
+    /// loader callback, collections stressed, the entry not yet found, no
+    /// room for the record, profiler samples to file) goes on out of line
     /// (`funcall_value_otherwise'), from where it began.
     pub(crate) fn funcall_value(
         &mut self,
@@ -1540,6 +1541,9 @@ impl Interpreter {
         args: &[Value],
         env: &mut Env,
     ) -> Result<Value, LispError> {
+        if !self.plain_collection_cannot_be_due() {
+            return self.funcall_value_otherwise(func, args, env);
+        }
         let name = func.symbol_cell();
         let function = match name {
             Some(name) => name.cell().function.get(),
@@ -1550,7 +1554,6 @@ impl Interpreter {
                 return self.call_function_value_general(func, None, args, env);
             }
             if let Some(entry) = crate::lisp::bytecode::verify::cached_entry_program(closure)
-                && crate::lisp::native_comp::active_collection_cannot_be_due()
                 && let Some(depth) = self.enter_fitting_funcall(func, args)
             {
                 // The call and Ffuncall's exit of it, the record popped.
@@ -1564,9 +1567,7 @@ impl Interpreter {
                 );
             }
         } else if let Some(callee) = self.plain_bcall_callee(func, function) {
-            if crate::lisp::native_comp::active_collection_cannot_be_due()
-                && let Some(depth) = self.enter_fitting_funcall(func, args)
-            {
+            if let Some(depth) = self.enter_fitting_funcall(func, args) {
                 let result = match callee {
                     super::PlainCallee::Native(native) => {
                         crate::lisp::native_comp::call_function(self, env, native, args)
@@ -2766,6 +2767,30 @@ impl InterpreterState {
             && !primitives::atimer::signals_pending()
             && !self.edebug_may_be_entered()
             && name.is_none_or(|name| !name.is_named(BACKTRACE_EVAL))
+    }
+
+    /// alloc.c:maybe_gc's test as Ffuncall from Rust reads it on its way
+    /// in, with no call (`Interpreter::funcall_value'): true when a
+    /// collection cannot be due.  The active native call's record is read
+    /// for one thing there, whose collector's counters apply, its trigger
+    /// kept in one word (`active_collection_cannot_be_due').  With no
+    /// runtime lent to a call (`current_runtime' null: no native call
+    /// active, as in a Lisp thread's body, and no loader callback) the
+    /// counters are this interpreter's own heap's, which the full test
+    /// (`collection_cannot_be_due') reads then, as GNU's maybe_gc
+    /// compares consing_until_gc whatever runs.  False wherever that test
+    /// would read further: a runtime lent, or collections stressed.
+    #[inline(always)]
+    pub(crate) fn plain_collection_cannot_be_due(&self) -> bool {
+        if crate::lisp::native_comp::active_collection_cannot_be_due() {
+            return true;
+        }
+        // No native call active: the editor's calls from Rust mostly run
+        // under one, so this branch is kept off their way.
+        std::hint::cold_path();
+        crate::lisp::native_comp::current_runtime().is_null()
+            && !crate::lisp::alloc::stress_collections()
+            && self.native_compiler.garbage_collection_cannot_be_due()
     }
 
     /// Whether a call may have to record its frame's lexical context for
