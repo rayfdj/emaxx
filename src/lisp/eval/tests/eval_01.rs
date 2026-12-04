@@ -5099,6 +5099,28 @@ fn an_obarray_s_buckets_are_consing_as_a_hash_table_s_arrays_are() {
 }
 
 #[test]
+fn a_cleared_obarray_gives_its_buckets_bytes_back_to_the_consing() {
+    // alloc.c's hash_table_free_bytes, through which lread.c's
+    // Fobarray_clear frees the old buckets, gives their bytes back to the
+    // consing (tally_consing of a negative count): a hundred obarrays of
+    // 100,000 symbols' buckets (a megabyte each), each cleared at once,
+    // come to nothing of a threshold of four megabytes.  GNU 30.2 collects
+    // 0 times here.
+    let mut interp = crate::test_support::initialized_gnu_early_lisp_interpreter();
+    assert_eq!(
+        eval_str_with(
+            &mut interp,
+            r#"(let ((gc-cons-threshold 4000000) (gc-cons-percentage 0.0))
+                 (garbage-collect)
+                 (let ((g gcs-done))
+                   (dotimes (_ 100) (obarray-clear (obarray-make 100000)))
+                   (< (- gcs-done g) 3)))"#,
+        ),
+        Value::T
+    );
+}
+
+#[test]
 fn a_private_obarray_holds_its_symbols_and_is_reclaimed_unreachable() {
     // alloc.c's mark_object marks a PVEC_OBARRAY's buckets, and each
     // symbol its chain's next: the symbols a private obarray alone
