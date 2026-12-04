@@ -9415,6 +9415,10 @@ impl Interpreter {
             true,
             minibuffer_window_geometry,
         );
+        // make_frame: `wset_next (rw, mini_window); wset_prev (mw,
+        // root_window)'.
+        selected_window.set_next_sibling(Some(minibuffer_window));
+        minibuffer_window.set_prev_sibling(Some(selected_window));
         interp.set_minibuffer_window(Some(minibuffer_window));
         // init_window: `minibuf_window = f->minibuffer_window'.
         interp.set_minibuf_window(Some(minibuffer_window));

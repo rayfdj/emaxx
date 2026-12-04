@@ -1405,23 +1405,7 @@ fn window_link_value(
         WindowLink::Prev => window.prev_sibling(),
         WindowLink::Next => window.next_sibling(),
     };
-    if let Some(linked) = linked {
-        return Ok(linked.value());
-    }
-    // frame.c make_frame links a frame's root and its own minibuffer
-    // window as siblings (wset_next (rw, mini_window); wset_prev (mw,
-    // root_window)); window.el's frame-windows-min-size reaches the
-    // minibuffer through that link.
-    let this = window.value();
-    Ok(match link {
-        WindowLink::Next if this == frame_root_window_value(interp) => {
-            interp.minibuffer_window_value()
-        }
-        WindowLink::Prev if this == interp.minibuffer_window_value() => {
-            frame_root_window_value(interp)
-        }
-        _ => Value::Nil,
-    })
+    Ok(linked.map_or(Value::Nil, WindowRef::value))
 }
 
 /// window.c's Fwindow_top_child and Fwindow_left_child: w->contents of
@@ -1825,10 +1809,6 @@ fn frame_minibuffer_window(frame: crate::lisp::types::FrameRef) -> WindowRef {
         .borrow()
         .minibuffer_window
         .expect("a live frame has a minibuffer window")
-}
-
-fn frame_root_window_value(interp: &Interpreter) -> Value {
-    interp.root_window_value()
 }
 
 /// A live window (WINDOW_LIVE_P, of a live buffer) that is no minibuffer

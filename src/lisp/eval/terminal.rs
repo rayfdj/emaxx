@@ -1168,6 +1168,10 @@ impl Interpreter {
         );
         // make_frame: `mw->mini = 1'.
         let mini = p::make_leaf_window(self, mini_buffer_id, 1, true, (width, 1, 0, height - 1));
+        // make_frame: `wset_next (rw, mini_window); wset_prev (mw,
+        // root_window)'.
+        root.set_next_sibling(Some(mini));
+        mini.set_prev_sibling(Some(root));
         // make_frame's set_window_buffer of each: their buffers are shown
         // in a window more.
         self.adjust_window_count(root, true);
