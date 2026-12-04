@@ -1482,16 +1482,40 @@ fn unbind_frame_entries(
     env: &mut Env,
     frame: &BcFrame,
 ) -> Result<(), LispError> {
-    let mut last_error = None;
     while interp.specpdl_index() > frame.unwinds_len {
         let Some(entry) = interp.pop_specpdl_entry() else {
             break;
         };
         if let Err(error) = interp.undo_specpdl_entry(entry, env) {
-            last_error = Some(error);
+            return unbind_entries_after_error(interp, env, frame.unwinds_len, error);
         }
     }
-    last_error.map_or(Ok(()), Err)
+    Ok(())
+}
+
+/// The unbind_to of the entries above COUNT from one whose undo signalled
+/// ERROR: the rest undone in turn, the signal in flight a root while each
+/// runs (GNU's unwind_to_catch holds its data in the handler), and the
+/// last one the one that comes out.
+#[cold]
+#[inline(never)]
+fn unbind_entries_after_error(
+    interp: &mut Interpreter,
+    env: &mut Env,
+    count: usize,
+    mut error: LispError,
+) -> Result<(), LispError> {
+    while interp.specpdl_index() > count {
+        let Some(entry) = interp.pop_specpdl_entry() else {
+            break;
+        };
+        if let Err(next) =
+            interp.with_lisp_stack_roots(&error, |interp| interp.undo_specpdl_entry(entry, env))
+        {
+            error = next;
+        }
+    }
+    Err(error)
 }
 
 #[derive(Clone)]
@@ -5053,16 +5077,15 @@ fn unwind_activation(
         return result;
     }
     let balance = interp.with_lisp_stack_roots(&result, |interp| {
-        let mut last_error = None;
         while interp.specpdl_index() > unwinds_at_entry {
             let Some(entry) = interp.pop_specpdl_entry() else {
                 break;
             };
             if let Err(error) = interp.undo_specpdl_entry(entry, env) {
-                last_error = Some(error);
+                return unbind_entries_after_error(interp, env, unwinds_at_entry, error);
             }
         }
-        last_error.map_or(Ok::<_, LispError>(()), Err)
+        Ok(())
     });
     match (result, balance) {
         (_, Err(error)) => Err(error),

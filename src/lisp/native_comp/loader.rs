@@ -1407,7 +1407,9 @@ unsafe fn invoke_dynamic_function(
     let mut optional = false;
     let mut rest = false;
     let mut previous_rest = false;
-    let mut restores = Vec::new();
+    // The depth before the first parameter's binding, funcall_lambda's
+    // `count'.
+    let mut outermost = None;
     let setup = (|| -> Result<(), LispError> {
         for parameter in parameters {
             let parameter = crate::lisp::primitives::symbol_with_pos_parts(interpreter, &parameter)
@@ -1454,7 +1456,8 @@ unsafe fn invoke_dynamic_function(
                     } else {
                         return Err(wrong_number_of_arguments(native, arguments.len()));
                     };
-                    restores.push(interpreter.bind_special_symbol(&symbol, value, environment)?);
+                    let count = interpreter.bind_special_symbol(&symbol, value, environment)?;
+                    outermost.get_or_insert(count);
                     previous_rest = false;
                 }
             }
@@ -1479,21 +1482,17 @@ unsafe fn invoke_dynamic_function(
         ),
         Err(error) => Err(error),
     };
-    // The unbinding runs watchers, Lisp that can collect, while the call's
-    // value or signal is on its way out: a root meanwhile, as GNU's signal
-    // data is the handler's and the signalling frames' during unbind_to.
-    let mut restore_error = None;
-    interpreter.with_lisp_stack_roots(&result, |interpreter| {
-        for restore in restores.into_iter().rev() {
-            if let Err(error) = interpreter.restore_special_dynamic(restore, environment)
-                && restore_error.is_none()
-            {
-                restore_error = Some(error);
-            }
-        }
-    });
+    // funcall_lambda's `unbind_to (count, val)': the parameters unbound
+    // innermost first.  Their watchers are Lisp that can collect while the
+    // call's signal is on its way out, so it is a root while one runs, as
+    // GNU's signal data is the handler's and the signalling frames' during
+    // unbind_to (`unbind_to_carrying').
+    let unbound = match outermost {
+        Some(count) => interpreter.restore_special_binding_carrying(count, &result, environment),
+        None => Ok(()),
+    };
     match result {
-        Ok(value) => restore_error.map_or(Ok(value), Err),
+        Ok(value) => unbound.map(|()| value),
         Err(error) => Err(error),
     }
 }

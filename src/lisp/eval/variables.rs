@@ -2511,16 +2511,36 @@ impl Interpreter {
     /// eval.c's unbind_to: every entry above COUNT popped and undone,
     /// innermost first; the first error is reported after all have run.
     pub(crate) fn unbind_to(&mut self, count: usize, env: &mut Env) -> Result<(), LispError> {
-        let mut first_error = None;
         while self.specpdl.len() > count {
             let entry = self.specpdl.pop().expect("above count");
-            if let Err(error) = self.undo_specpdl_entry(entry, env)
-                && first_error.is_none()
-            {
-                first_error = Some(error);
+            if let Err(error) = self.undo_specpdl_entry(entry, env) {
+                return self.unbind_to_after_error(count, error, env);
             }
         }
-        first_error.map_or(Ok(()), Err)
+        Ok(())
+    }
+
+    /// `unbind_to' from the entry whose undo signalled ERROR: the rest
+    /// undone with ERROR a root, as GNU's unwind_to_catch goes on unbinding
+    /// with the signal's data held by the handler; later errors are
+    /// dropped.
+    #[cold]
+    #[inline(never)]
+    fn unbind_to_after_error(
+        &mut self,
+        count: usize,
+        error: LispError,
+        env: &mut Env,
+    ) -> Result<(), LispError> {
+        if self.specpdl.len() > count {
+            self.with_lisp_stack_roots(&error, |interpreter| {
+                while interpreter.specpdl.len() > count {
+                    let entry = interpreter.specpdl.pop().expect("above count");
+                    let _ = interpreter.undo_specpdl_entry(entry, env);
+                }
+            });
+        }
+        Err(error)
     }
 
     /// eval.c's unbind_to (COUNT, VALUE) for a caller that returns RESULT,
@@ -2912,6 +2932,17 @@ impl Interpreter {
         env: &mut Env,
     ) -> Result<(), LispError> {
         self.unbind_to(count.0, env)
+    }
+
+    /// `restore_special_binding' for a caller that returns RESULT once the
+    /// bindings are undone (`unbind_to_carrying').
+    pub(crate) fn restore_special_binding_carrying<T: Copy>(
+        &mut self,
+        count: SpecpdlRef,
+        result: &Result<T, LispError>,
+        env: &mut Env,
+    ) -> Result<(), LispError> {
+        self.unbind_to_carrying(count.0, result, env)
     }
 
     /// The unbind of one record taken off the binding stack.
