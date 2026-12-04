@@ -7870,6 +7870,61 @@ fn window_margins_are_window_state_set_as_set_window_margins_does() {
 }
 
 #[test]
+fn current_window_configuration_conses_window_c_s_save_window_data() {
+    // window.c's Fcurrent_window_configuration allocates a struct
+    // save_window_data (13 words after its header), a vector of one slot
+    // a window saved and a vector of VECSIZE (struct saved_window), 38
+    // slots, for each; save_window_save makes three markers of five
+    // words for each window with a buffer and two conses for each
+    // persistent parameter of each window.  GNU 30.2 --batch answers
+    // (8 121) for the frame's root and minibuffer windows, (16 214) once
+    // the root is split, and (1000 13100) more vectors and slots in the
+    // census with a hundred of the first alive.  Here the root window of
+    // a frame has no `next' (frame.c's make_frame makes the minibuffer
+    // window that), so save_window_save saves one window fewer: 54 cells
+    // (1 + 38 + 15) and four conses less each time, and four vectors of
+    // 58 slots less a configuration in the census.
+    assert_eq!(
+        eval_str_with_upstream_batch_feature(
+            "window",
+            r#"(let* ((counts (lambda (f)
+                               (let* ((a (memory-use-counts)) (x (funcall f))
+                                      (b (memory-use-counts)))
+                                 (ignore x)
+                                 (list (- (car b) (car a)) (- (nth 2 b) (nth 2 a))))))
+                      (delta (lambda (f)
+                               (let ((base (funcall counts (lambda () nil)))
+                                     (made (funcall counts f)))
+                                 (list (- (car made) (car base))
+                                       (- (cadr made) (cadr base))))))
+                      (census (lambda ()
+                                (garbage-collect)
+                                (let ((gc (garbage-collect)))
+                                  (list (nth 2 (assq 'vectors gc))
+                                        (nth 2 (assq 'vector-slots gc))))))
+                      (keep nil)
+                      (before (funcall census)))
+                 (dotimes (_ 100) (push (current-window-configuration) keep))
+                 (let ((after (funcall census))
+                       (one (funcall delta #'current-window-configuration)))
+                   (split-window)
+                   (let ((two (funcall delta #'current-window-configuration)))
+                     (list window-persistent-parameters one two
+                           (list (- (car two) (car one)) (- (cadr two) (cadr one)))
+                           (list (- (car after) (car before))
+                                 (- (cadr after) (cadr before)))
+                           (length keep)))))"#
+        ),
+        crate::lisp::reader::Reader::new(
+            "(((context . writable) (clone-of . t)) (4 67) (12 160) (8 93) (600 7300) 100)"
+        )
+        .read()
+        .unwrap()
+        .unwrap()
+    );
+}
+
+#[test]
 fn buffer_text_pixel_size_restores_the_window_inside_the_accessible_region() {
     // xdisp.c unwind_with_echo_area_buffer: WINDOW's start comes back
     // through set_marker_restricted_both, so a measurement in a narrowed
