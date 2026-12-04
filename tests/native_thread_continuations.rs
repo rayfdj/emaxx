@@ -233,6 +233,28 @@ fn a_signal_outlives_the_unbinding_of_the_interpreted_form_it_leaves() {
     run_cases("interp-unbind", &cases, true);
 }
 
+/// eval.c:unbind_to of a function's two dynamic parameters as it returns,
+/// innermost first: the second's `unlet' watcher signals, and the first's
+/// then conses enough to collect while that signal waits for the
+/// unbinding to end.  The handler gets the watcher's data whole, for an
+/// interpreted, a byte-compiled and a native-compiled function.  The
+/// collector's verifier is on in each editor's environment.
+#[test]
+fn a_watchers_signal_outlives_the_rest_of_its_unbinding() {
+    let cases = [(
+        "unbind-watcher-error-collect",
+        include_str!("fixtures/unbind-watcher-error-collect.el"),
+        None,
+        concat!(
+            "(t t t ((err (error \"b's watcher\" \"bbb\" (1 2 3))) ",
+            "(err (error \"b's watcher\" \"bbb\" (1 2 3))) ",
+            "(err (error \"b's watcher\" \"bbb\" (1 2 3)))) nil 6 ",
+            "((b nil) (a nil) (b 2) (a nil) (b 4) (a nil)))\n"
+        ),
+    )];
+    run_cases("unbind-watcher-error", &cases, true);
+}
+
 /// eval.c:probably_quit inhibits the collection while a quit is
 /// processed.  Native code sets `quit-flag' and calls `string-match' with
 /// no call entry between, so the matcher's own maybe_quit finds the quit
