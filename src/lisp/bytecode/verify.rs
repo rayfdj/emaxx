@@ -309,6 +309,18 @@ fn closure_slot(identity: usize) -> usize {
 /// to `forget' on this thread.
 #[inline(always)]
 pub(crate) fn entry_program(closure: ClosureRef) -> Option<NonNull<EntryProgram>> {
+    match cached_entry_program(closure) {
+        Some(program) => Some(program),
+        None => entry_program_slow(closure, closure.identity()),
+    }
+}
+
+/// `entry_program' when the thread's table holds CLOSURE's entry as it
+/// stands, read with no call; None when it does not, where
+/// `entry_program' goes on to find it.  The program stays where the
+/// answer points as `entry_program's does.
+#[inline(always)]
+pub(crate) fn cached_entry_program(closure: ClosureRef) -> Option<NonNull<EntryProgram>> {
     let identity = closure.identity();
     // SAFETY: the thread's table stays in place until its exit; nothing
     // else refers to this entry while this runs, and nothing here reenters.
@@ -321,7 +333,7 @@ pub(crate) fn entry_program(closure: ClosureRef) -> Option<NonNull<EntryProgram>
         // SAFETY: an entry with an identity holds its program.
         return Some(NonNull::from(unsafe { entry.program.assume_init_ref() }));
     }
-    entry_program_slow(closure, identity)
+    None
 }
 
 #[inline(never)]

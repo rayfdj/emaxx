@@ -11,7 +11,7 @@ pub(crate) fn call_function_value(
     args: &[Value],
     env: &mut crate::lisp::types::Env,
 ) -> Result<Value, LispError> {
-    interp.call_function_value(*function, None, args, env)
+    interp.funcall_value(*function, args, env)
 }
 
 /// The two hooks insdel.c runs around a change.

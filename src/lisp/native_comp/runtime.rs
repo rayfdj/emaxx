@@ -788,7 +788,7 @@ impl ActiveGc {
 /// cannot be due.  False with no active call, or past the trigger, where
 /// the callers' full tests decide.
 #[inline(always)]
-fn active_collection_cannot_be_due() -> bool {
+pub(crate) fn active_collection_cannot_be_due() -> bool {
     lisp_allocated_bytes() < ACTIVE_GC_TRIGGER.get()
 }
 

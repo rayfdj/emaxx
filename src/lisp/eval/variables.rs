@@ -3070,10 +3070,27 @@ impl Interpreter {
             Self::record_profiler_samples(frames);
         }
         frames.reserve(1);
+        // SAFETY: one slot past the length was reserved above.
+        unsafe { Self::write_backtrace_frame_in_room(frames, function, args, shape) }
+    }
+
+    /// `write_backtrace_frame' into the room it reserves, which the
+    /// caller has found.
+    ///
+    /// # Safety
+    /// FRAMES' capacity is above its length.
+    #[inline(always)]
+    unsafe fn write_backtrace_frame_in_room(
+        frames: &mut Vec<BacktraceFrame>,
+        function: Value,
+        args: *const usize,
+        shape: usize,
+    ) {
         let len = frames.len();
-        // SAFETY: one slot past the length was reserved above; every field
-        // of the frame is written before the length covers the slot, and
-        // nothing reads the slot in between.
+        debug_assert!(len < frames.capacity());
+        // SAFETY: the slot past the length is the caller's room; every
+        // field of the frame is written before the length covers the slot,
+        // and nothing reads the slot in between.
         unsafe {
             let slot = frames.as_mut_ptr().add(len);
             std::ptr::addr_of_mut!((*slot).function).write(function);
@@ -3304,6 +3321,36 @@ impl InterpreterState {
             BacktraceFrame::shape(args.len(), false, true),
         );
         (depth, lisp_eval_depth)
+    }
+
+    /// `enter_plain_funcall' with no call on its way: the record written
+    /// into the room the backtrace has for it when no profiler sample is
+    /// to be filed first (`write_backtrace_frame's two out-of-line steps),
+    /// or None with nothing done.  Ffuncall from Rust
+    /// (`Interpreter::funcall_value') passes its arguments on unmoved.
+    #[inline(always)]
+    pub(crate) fn enter_fitting_funcall(
+        &mut self,
+        function: Value,
+        args: &[Value],
+    ) -> Option<usize> {
+        let depth = self.backtrace_frames.len();
+        if depth == self.backtrace_frames.capacity()
+            || crate::lisp::primitives::profiler::samples_pending()
+        {
+            return None;
+        }
+        self.lisp_eval_depth += 1;
+        // SAFETY: the capacity is above the length, tested above.
+        unsafe {
+            Interpreter::write_backtrace_frame_in_room(
+                &mut self.backtrace_frames,
+                function,
+                args.as_ptr().cast(),
+                BacktraceFrame::shape(args.len(), false, true),
+            );
+        }
+        Some(depth)
     }
 
     /// `enter_plain_funcall' for native code's Ffuncall, whose frame holds

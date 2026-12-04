@@ -4525,8 +4525,24 @@ pub(crate) fn funcall_closure_recorded(
     env: &mut Env,
     record: usize,
 ) -> Result<Value, LispError> {
-    debug_assert_eq!(interp.backtrace_frames_len(), record + 1);
     let entry = super::verify::entry_program(closure);
+    funcall_entry_recorded(interp, closure, entry, args, env, record)
+}
+
+/// `funcall_closure_recorded' given ENTRY, what `entry_program' answers
+/// for CLOSURE (Ffuncall from Rust, `Interpreter::funcall_value', takes
+/// it from the thread's table before the record is written, as a test
+/// of its way in).
+#[inline(always)]
+pub(crate) fn funcall_entry_recorded(
+    interp: &mut Interpreter,
+    closure: crate::lisp::types::ClosureRef,
+    entry: Option<std::ptr::NonNull<super::verify::EntryProgram>>,
+    args: &[Value],
+    env: &mut Env,
+    record: usize,
+) -> Result<Value, LispError> {
+    debug_assert_eq!(interp.backtrace_frames_len(), record + 1);
     let result = match entry {
         // SAFETY: nothing runs Lisp or collects before the entry reads the
         // program.
@@ -7185,8 +7201,10 @@ fn a_function_rust_calls_with_no_name_is_recorded_and_entered_as_ffuncall_does()
     // (list 0 backtrace-frame--internal) answers its own record, (t FN
     // (list 0 backtrace-frame--internal) nil).  The answers are GNU 30.2's
     // for `funcall', run-hook-with-args-until-success and mapcar of the
-    // same calls.  Each entry from Rust leaves the thread's stacks as it
-    // found them.
+    // same calls, here by the interpreter's `call_function_value' with no
+    // name, the primitives' forwarder, the hook, `funcall_value' and
+    // mapcar.  Each entry from Rust leaves the thread's stacks as it found
+    // them.
     fn eval(interp: &mut Interpreter, env: &mut Env, text: &str) -> Value {
         let form = crate::lisp::read_next_load_form(interp, text, &mut 0, env)
             .expect("read form")
@@ -7279,7 +7297,7 @@ fn a_function_rust_calls_with_no_name_is_recorded_and_entered_as_ffuncall_does()
             let expected = eval(&mut interp, &mut env, &expected);
             let signals = expected.car().ok() == Some(Value::symbol("wrong-number-of-arguments"));
             let before = marks(&interp);
-            for entry in 0..4 {
+            for entry in 0..5 {
                 let result = match entry {
                     0 => interp.call_function_value(function, None, &args, &mut env),
                     1 => crate::lisp::primitives::call_function_value(
@@ -7296,6 +7314,7 @@ fn a_function_rust_calls_with_no_name_is_recorded_and_entered_as_ffuncall_does()
                                (error e))"
                         ),
                     )),
+                    3 => interp.funcall_value(function, &args, &mut env),
                     _ if argc == 1 && !subr => eval(
                         &mut interp,
                         &mut env,

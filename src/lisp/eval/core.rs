@@ -1512,12 +1512,92 @@ impl Interpreter {
         args: &[Value],
         env: &mut Env,
     ) -> Result<Value, LispError> {
-        if original_name.is_none()
-            && let Some(result) = self.plain_funcall(func, args, env)
-        {
+        match original_name {
+            None => self.funcall_value(func, args, env),
+            Some(_) => self.call_function_value_general(func, original_name, args, env),
+        }
+    }
+
+    /// eval.c:Ffuncall of FUNC on ARGS from Rust, with no call name to
+    /// record (mapcar1's `call1', a hook's function): the call's two words
+    /// and the environment Rust passes beside them, in the argument
+    /// registers, as Ffuncall takes NARGS and ARGS.  When nothing else
+    /// happens on the way in, `plain_funcall's two ways are taken here with
+    /// every test of the way settled without a call, so that the
+    /// arguments stay where they came until they are passed on: a
+    /// byte-code closure whose entry the thread's table holds
+    /// (`cached_entry_program') is run at once, and a subr or a
+    /// native-compiled function called as Bcall's `call_plain' calls them,
+    /// each with its record written into the room the backtrace has for
+    /// it (`enter_fitting_funcall') while a collection cannot be due by
+    /// the active call's trigger.  A case those tests leave open (the
+    /// entry not yet found, no room for the record, profiler samples to
+    /// file, the trigger reached or no call active) goes on out of line
+    /// (`funcall_value_otherwise'), from where it began.
+    pub(crate) fn funcall_value(
+        &mut self,
+        func: Value,
+        args: &[Value],
+        env: &mut Env,
+    ) -> Result<Value, LispError> {
+        let name = func.symbol_cell();
+        let function = match name {
+            Some(name) => name.cell().function.get(),
+            None => func,
+        };
+        if let Some(closure) = function.closure_ref() {
+            if !closure.is_bytecode() || !self.plain_bcall_entry(name) {
+                return self.call_function_value_general(func, None, args, env);
+            }
+            if let Some(entry) = crate::lisp::bytecode::verify::cached_entry_program(closure)
+                && crate::lisp::native_comp::active_collection_cannot_be_due()
+                && let Some(depth) = self.enter_fitting_funcall(func, args)
+            {
+                // The call and Ffuncall's exit of it, the record popped.
+                return crate::lisp::bytecode::vm::funcall_entry_recorded(
+                    self,
+                    closure,
+                    Some(entry),
+                    args,
+                    env,
+                    depth,
+                );
+            }
+        } else if let Some(callee) = self.plain_bcall_callee(func, function) {
+            if crate::lisp::native_comp::active_collection_cannot_be_due()
+                && let Some(depth) = self.enter_fitting_funcall(func, args)
+            {
+                let result = match callee {
+                    super::PlainCallee::Native(native) => {
+                        crate::lisp::native_comp::call_function(self, env, native, args)
+                    }
+                    super::PlainCallee::Subr(subr) => self.call_subr(subr, args, env, true),
+                };
+                let result = self.settle_call_result(depth, result, env);
+                self.leave_plain_funcall(depth);
+                return result;
+            }
+        } else {
+            return self.call_function_value_general(func, None, args, env);
+        }
+        self.funcall_value_otherwise(func, args, env)
+    }
+
+    /// `funcall_value' where a test of its way in was left open: the way
+    /// taken again from the start with the tests that call
+    /// (`plain_funcall'), and Ffuncall's general way past it.
+    #[cold]
+    #[inline(never)]
+    fn funcall_value_otherwise(
+        &mut self,
+        func: Value,
+        args: &[Value],
+        env: &mut Env,
+    ) -> Result<Value, LispError> {
+        if let Some(result) = self.plain_funcall(func, args, env) {
             return result;
         }
-        self.call_function_value_general(func, original_name, args, env)
+        self.call_function_value_general(func, None, args, env)
     }
 
     /// `call_function_value' past its plain funcall: out of line, so that
