@@ -255,6 +255,32 @@ fn a_watchers_signal_outlives_the_rest_of_its_unbinding() {
     run_cases("unbind-watcher-error", &cases, true);
 }
 
+/// eval.c:unbind_to (COUNT, VALUE) of a primitive's own dynamic binding
+/// while a signal from the Lisp it called leaves it: the variable's
+/// `unlet' watcher conses enough to collect, and the handler outside gets
+/// the signal's data whole.  The primitives are insdel.c's
+/// signal_before_change and signal_after_change, print.c's call of
+/// print-unreadable-function under prin1-to-string with and without
+/// OVERRIDES, lread.c's Feval_region and Feval_buffer, and dired.c's
+/// file_name_completion with a predicate that signals.  The collector's
+/// verifier is on in each editor's environment.
+#[test]
+fn a_signal_outlives_the_unbinding_of_the_primitive_it_leaves() {
+    let cases = [(
+        "prim-unbind-collect",
+        include_str!("fixtures/prim-unbind-collect.el"),
+        None,
+        concat!(
+            "(((err (error \"before\" \"xxx\" (1 2))) (err (error \"after\" \"xxx\" (1 2))) ",
+            "(err (error \"unreadable\" \"xxx\" (1 2))) ",
+            "(err (error \"overrides\" \"xxx\" (1 2))) (err (error \"region\" \"xxx\" (1 2))) ",
+            "(err (error \"buffer\" \"xxx\" (1 2))) ",
+            "(err (error \"completion\" \"xxx\" (1 2)))) t)\n"
+        ),
+    )];
+    run_cases("prim-unbind", &cases, true);
+}
+
 /// eval.c:probably_quit inhibits the collection while a quit is
 /// processed.  Native code sets `quit-flag' and calls `string-match' with
 /// no call entry between, so the matcher's own maybe_quit finds the quit
