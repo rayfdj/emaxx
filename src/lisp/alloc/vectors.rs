@@ -109,6 +109,8 @@ pub enum VectorTag {
     BoolVector = 12,
     Buffer = 13,
     HashTable = 14,
+    /// lisp.h's PVEC_OBARRAY: a private obarray (`LispObarray').
+    Obarray = 15,
     Terminal = 16,
     Subr = 18,
     NativeCompUnit = 26,
@@ -135,6 +137,7 @@ impl VectorTag {
             12 => Self::BoolVector,
             13 => Self::Buffer,
             14 => Self::HashTable,
+            15 => Self::Obarray,
             16 => Self::Terminal,
             18 => Self::Subr,
             26 => Self::NativeCompUnit,
@@ -1431,6 +1434,10 @@ impl Vectorlike for crate::lisp::eval::RecordState {
     const TAG: VectorTag = VectorTag::Record;
 }
 
+impl Vectorlike for crate::lisp::types::obarray::LispObarray {
+    const TAG: VectorTag = VectorTag::Obarray;
+}
+
 /// `Lisp_Object' for a pseudovector of kind T: the header's address.
 #[repr(transparent)]
 pub struct VectorlikeRef<T>(NonNull<VectorHeader>, PhantomData<T>);
@@ -1556,6 +1563,7 @@ unsafe fn census_on_allocate(header: *mut VectorHeader) {
             | VectorTag::CharTable
             | VectorTag::SubCharTable
             | VectorTag::HashTable
+            | VectorTag::Obarray
             | VectorTag::Subr
             | VectorTag::NativeCompUnit => {
                 if (*header).tag() == VectorTag::Overlay {
@@ -1636,6 +1644,10 @@ unsafe fn cleanup_vector(header: *mut VectorHeader) {
             | VectorTag::SubCharTable
             | VectorTag::SymbolWithPos => {}
             VectorTag::HashTable => hash_tables::cleanup(header),
+            // hash_table_free_bytes of the buckets.
+            VectorTag::Obarray => {
+                std::ptr::drop_in_place(body.cast::<crate::lisp::types::obarray::LispObarray>())
+            }
             VectorTag::Record if generic_records::record_has_inline_slots(header) => {}
             VectorTag::Record => {
                 let record = body.cast::<crate::lisp::eval::RecordState>();
@@ -1711,6 +1723,7 @@ impl SweepStats {
                 | VectorTag::CharTable
                 | VectorTag::SubCharTable
                 | VectorTag::HashTable
+                | VectorTag::Obarray
                 | VectorTag::Subr
                 | VectorTag::NativeCompUnit => {
                     self.overlays += usize::from((*header).tag() == VectorTag::Overlay);
@@ -2118,6 +2131,7 @@ pub(super) unsafe fn value_of(header: *mut VectorHeader) -> Value {
             VectorTag::CharTable => Value::CharTable(CharTableRef::from_raw(header)),
             VectorTag::SubCharTable => Value::SubCharTable(SubCharTableRef::from_raw(header)),
             VectorTag::HashTable => Value::HashTable(HashTableRef::from_raw(header)),
+            VectorTag::Obarray => Value::Obarray(VectorlikeRef::from_raw(header)),
             VectorTag::Record if generic_records::record_has_inline_slots(header) => {
                 Value::LispRecord(LispRecordRef::from_raw(header))
             }

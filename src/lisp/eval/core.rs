@@ -504,6 +504,7 @@ impl Interpreter {
             | Kind::SubCharTable(_)
             | Kind::Frame(_)
             | Kind::Terminal(_)
+            | Kind::Obarray(_)
             | Kind::Window(_)
             | Kind::SymbolWithPos(_)
             | Kind::NativeCompUnit(_)

@@ -1468,10 +1468,6 @@ impl RecordState {
     pub(crate) fn built_symbol_type_name_by_tag(&self) -> Option<&str> {
         self.type_tag.built_symbol_key_by_tag()
     }
-
-    pub(crate) fn has_symbol_type(&self, name: &str) -> bool {
-        self.symbol_type_name() == Some(name)
-    }
 }
 
 /// Image-template clone semantics (see ProcessState::clone): live
@@ -4623,6 +4619,25 @@ impl ImageGraphCopier {
                 }
                 copied
             }
+            Kind::Obarray(obarray) => {
+                // The clone's own private obarray, its buckets copied once
+                // it is on record (a bucket's symbol can reach it).
+                use crate::lisp::types::obarray::{Buckets, LispObarray};
+                let key = obarray.identity();
+                if let Some(copied) = self.vectors.get(&key) {
+                    return *copied;
+                }
+                let object = LispObarray::make(0);
+                let copied = Value::Obarray(object);
+                self.vectors.insert(key, copied);
+                let mut words = Vec::new();
+                obarray.each_bucket(|bucket| words.push(*bucket));
+                let words: Vec<Value> = words.iter().map(|word| self.copy(word)).collect();
+                let buckets: &LispObarray = &obarray;
+                let restored = object.restore(buckets.size_bits(), buckets.count(), &words);
+                assert!(restored, "a private obarray's buckets copy as buckets");
+                copied
+            }
             Kind::Record(record) => {
                 // The clone's own record cell under the same id, in its
                 // id space; the slots copied after the cell is on record
@@ -4912,6 +4927,7 @@ impl LispReachability {
             | Kind::SubCharTable(_)
             | Kind::Frame(_)
             | Kind::Terminal(_)
+            | Kind::Obarray(_)
             | Kind::Window(_)
             | Kind::SymbolWithPos(_)
             | Kind::Record(_)
@@ -5000,6 +5016,7 @@ impl LispReachability {
             | Kind::SubCharTable(_)
             | Kind::Frame(_)
             | Kind::Terminal(_)
+            | Kind::Obarray(_)
             | Kind::Window(_)
             | Kind::SymbolWithPos(_)
             | Kind::Record(_)
@@ -5099,6 +5116,11 @@ impl LispReachability {
             }
             Kind::Terminal(terminal) => {
                 terminal.visit_lisp_values(&mut |child| self.enqueue(child));
+            }
+            Kind::Obarray(obarray) => {
+                // mark_object's PVEC_OBARRAY: each bucket's word, whose
+                // symbol marks the rest of its chain.
+                obarray.each_bucket(|bucket| self.enqueue(bucket));
             }
             Kind::Window(window) => {
                 // alloc.c:mark_window: every Lisp word of the window, its
@@ -6258,42 +6280,18 @@ impl Interpreter {
     }
 
     fn gnu_hash_storage_bytes(&self) -> usize {
-        let mut bytes = crate::lisp::alloc::vectors::hash_tables::live_array_bytes();
-        // The census, which runs after every collection, finds the obarrays
-        // by type in the index rather than by a walk of the whole registry.
-        let obarray_ids = self
-            .record_ids_by_type_index
-            .get(crate::lisp::primitives::OBARRAY_RECORD_TYPE)
-            .into_iter()
-            .flatten()
-            .copied()
-            .filter(|&id| {
-                self.record_ref(id)
-                    .is_some_and(|record| record.kind == RecordKind::Obarray)
-            });
-        let mut obarrays = 0_usize;
-        for id in obarray_ids {
-            obarrays += 1;
-            if id == self.standard_obarray_id {
-                bytes = bytes.saturating_add(self.globals.initial_bucket_bytes());
-                continue;
-            }
-            // A private obarray's buckets, or lread.c's obarray_default_bits.
-            let capacity = self
-                .record_ref(id)
-                .filter(|record| crate::lisp::types::obarray::is_record_slots(&record.slots))
-                .map_or(1_usize << 3, |record| record.slots.len() - 2);
-            bytes = bytes.saturating_add(capacity.saturating_mul(8));
-        }
-        debug_assert_eq!(
-            obarrays,
+        // The tally (hash_table_alloc_bytes) holds the hash tables' arrays
+        // and the private obarrays' buckets, PVEC_OBARRAY objects; the
+        // initial obarray, the one obarray record, keeps its own.
+        debug_assert!(
             self.records
                 .values()
                 .filter(|record| record.kind == RecordKind::Obarray)
-                .count(),
-            "an obarray-kind record is outside the obarray type"
+                .all(|record| record.id == self.standard_obarray_id),
+            "an obarray-kind record other than the initial obarray"
         );
-        bytes
+        crate::lisp::alloc::vectors::hash_tables::live_array_bytes()
+            .saturating_add(self.globals.initial_bucket_bytes())
     }
 
     /// Issue #11: clone this interpreter for use as an independent image.

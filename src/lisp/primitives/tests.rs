@@ -23639,8 +23639,8 @@ fn intern_retains_the_supplied_name_and_does_not_replace_it_on_a_hit() {
     // alloc.c starts with purify-flag=t; exercise Fintern's ordinary
     // post-loadup path explicitly, without changing that GNU default.
     interp.define_special_variable("purify-flag", Value::Nil);
-    let first_table = make_obarray(&mut interp);
-    let second_table = make_obarray(&mut interp);
+    let first_table = make_obarray();
+    let second_table = make_obarray();
     let name = make_shared_string_value_with_multibyte("local-name".into(), None, false);
     let second_name = make_shared_string_value_with_multibyte("local-name".into(), None, false);
     let first = call(&mut interp, "intern", &[name, first_table], &mut env).expect("Fintern miss");
@@ -23681,7 +23681,7 @@ fn intern_retains_the_supplied_name_and_does_not_replace_it_on_a_hit() {
 fn intern_uses_gnu_name_copy_and_type_check_boundaries() {
     let mut interp = Interpreter::new();
     let mut env = crate::lisp::types::Env::new();
-    let table = make_obarray(&mut interp);
+    let table = make_obarray();
     let bad_name = Value::symbol("not-a-string");
     let error = call(
         &mut interp,
@@ -27109,9 +27109,10 @@ fn host_object_constructors_count_their_vector_cells() {
     // current-window-configuration, less what an empty function conses.
     // GNU allocates thread.h's, lisp.h's and window.c's structs (Lisp_Mutex
     // 9 words after the header, a condition variable 17 with its mutex,
-    // Lisp_Obarray 2, a configuration 121 with its saved windows); here
-    // each is a host record (6 cells) and a configuration conses 60: the
-    // records of the mirrors plan's R6 and R8 are what change these.
+    // Lisp_Obarray 2, a configuration 121 with its saved windows); here a
+    // mutex and a condition variable are host records (6 cells each), an
+    // obarray is GNU's Lisp_Obarray (R8a) and a configuration conses 60:
+    // the mirrors plan's R6 and R8b change the rest.
     let program = r#"(let ((delta (lambda (f)
                        (garbage-collect)
                        (let* ((a (memory-use-counts)) (x (funcall f)) (b (memory-use-counts)) (r nil))
@@ -27127,7 +27128,7 @@ fn host_object_constructors_count_their_vector_cells() {
                           (lambda () (obarray-make))
                           (lambda () (current-window-configuration))))))"#;
     assert_upstream_primitive_contract(&format!("(prin1 {program})"), "(9 17 2 121)");
-    assert_interpreter_prints(program, "(6 12 6 60)", "host object counts");
+    assert_interpreter_prints(program, "(6 12 2 60)", "host object counts");
 }
 
 #[test]

@@ -1875,6 +1875,8 @@ pub enum Kind {
     Frame(FrameRef),
     /// An allocated terminal with address identity and directly owned state.
     Terminal(TerminalRef),
+    /// PVEC_OBARRAY: a private obarray.
+    Obarray(obarray::ObarrayRef),
     /// GNU PVEC_WINDOW: a window, its Lisp words in the object.
     Window(WindowObjectRef),
     /// A record, or one of the pseudovector kinds this implementation
@@ -2018,6 +2020,10 @@ impl Value {
         Value::from_bits(terminal.identity() | TAG_VECTORLIKE)
     }
     #[inline]
+    pub fn Obarray(obarray: obarray::ObarrayRef) -> Value {
+        Value::from_bits(obarray.identity() | TAG_VECTORLIKE)
+    }
+    #[inline]
     pub fn Window(window: WindowObjectRef) -> Value {
         Value::from_bits(window.identity() | TAG_VECTORLIKE)
     }
@@ -2158,6 +2164,9 @@ impl Value {
                         crate::lisp::alloc::VectorTag::HashTable => {
                             Kind::HashTable(HashTableRef::from_raw(header))
                         }
+                        crate::lisp::alloc::VectorTag::Obarray => {
+                            Kind::Obarray(crate::lisp::alloc::VectorlikeRef::from_raw(header))
+                        }
                         crate::lisp::alloc::VectorTag::Closure => {
                             Kind::Closure(crate::lisp::alloc::ClosureRef::from_raw(header))
                         }
@@ -2281,6 +2290,7 @@ impl Kind {
             Kind::SubCharTable(v) => Value::SubCharTable(v),
             Kind::Frame(v) => Value::Frame(v),
             Kind::Terminal(v) => Value::Terminal(v),
+            Kind::Obarray(v) => Value::Obarray(v),
             Kind::Window(v) => Value::Window(v),
             Kind::SymbolWithPos(v) => Value::SymbolWithPos(v),
             Kind::Record(v) => Value::Record(v),
@@ -3389,6 +3399,7 @@ impl Value {
             Kind::SubCharTable(id) => format!("sub-char-table<{:x}>", id.identity()),
             Kind::Frame(id) => format!("frame<{}>", id.borrow().id),
             Kind::Terminal(terminal) => format!("terminal<{}>", terminal.id),
+            Kind::Obarray(obarray) => format!("obarray<0x{:x}>", obarray.identity()),
             Kind::SymbolWithPos(_) => "symbol-with-pos".into(),
             Kind::Record(record) => format!("record<{}>", record.id),
             Kind::Window(window) => format!("window<{:x}>", window.identity()),
@@ -3602,6 +3613,7 @@ fn format_value(
         Kind::SubCharTable(id) => write!(f, "#<sub-char-table {:x}>", id.identity()),
         Kind::Frame(id) => write!(f, "#<frame id:{}>", id.borrow().id),
         Kind::Terminal(terminal) => write!(f, "#<terminal id:{}>", terminal.id),
+        Kind::Obarray(obarray) => write!(f, "#<obarray 0x{:x}>", obarray.identity()),
         Kind::SymbolWithPos(object) => {
             write!(f, "#<symbol {} at {}>", object.symbol(), object.position())
         }

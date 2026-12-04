@@ -1006,6 +1006,13 @@ impl Loader<'_> {
                     let record_kind = record_kind_from_code(kind_code).ok_or_else(|| {
                         LoadError::Error(format!("unknown record kind {kind_code} at {offset}"))
                     })?;
+                    if kind == DumpType::Obarray && !self.interp.is_standard_obarray_id(id) {
+                        // A private obarray, PVEC_OBARRAY: its buckets are
+                        // filled once the symbols they hold are made.
+                        self.objects[number] =
+                            Value::Obarray(crate::lisp::types::obarray::LispObarray::make(0));
+                        continue;
+                    }
                     self.interp.install_record(record_state_for_load(
                         id,
                         record_kind,
@@ -1098,7 +1105,26 @@ impl Loader<'_> {
                     let nslots = self.reader.word(offset + 24)? as usize;
                     let mut slots = vec![Value::Nil; nslots];
                     self.fields(offset + 32, &mut slots)?;
-                    if let Kind::NativeCompUnit(unit) = self.objects[number].kind() {
+                    if let Kind::Obarray(private) = self.objects[number].kind() {
+                        // dump_obarray's size bits, count and buckets.
+                        let restored = match (slots.first(), slots.get(1)) {
+                            (Some(bits), Some(count)) => match (bits.kind(), count.kind()) {
+                                (Kind::Integer(bits), Kind::Integer(count)) => u32::try_from(bits)
+                                    .ok()
+                                    .zip(u32::try_from(count).ok())
+                                    .is_some_and(|(bits, count)| {
+                                        private.restore(bits, count, &slots[2..])
+                                    }),
+                                _ => false,
+                            },
+                            _ => false,
+                        };
+                        if !restored {
+                            return Err(LoadError::Error(format!(
+                                "invalid private obarray at {offset}"
+                            )));
+                        }
+                    } else if let Kind::NativeCompUnit(unit) = self.objects[number].kind() {
                         unit.set_fields(
                             slots
                                 .try_into()

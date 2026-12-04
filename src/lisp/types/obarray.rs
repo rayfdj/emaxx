@@ -6,10 +6,12 @@
 //! changed is found by neither name until a rehash files it anew.
 //!
 //! The buckets are the initial obarray's own (`StandardBuckets') or a
-//! private obarray record's slots (`RecordBuckets'); lread.c's algorithms
+//! private obarray's (`LispObarray', PVEC_OBARRAY); lread.c's algorithms
 //! below serve both.
 
 use super::{Kind, SymbolName, Value};
+use std::cell::Cell;
+use std::ptr::NonNull;
 
 /// lread.c's obarray_default_bits.
 pub(crate) const DEFAULT_BITS: u32 = 3;
@@ -406,35 +408,6 @@ impl Buckets for StandardBuckets {
     }
 }
 
-/// A private obarray's buckets in its record's slots: the size bits, the
-/// count, then each bucket, its first symbol or the fixnum 0.
-pub(crate) struct RecordBuckets<'a>(pub(crate) &'a mut Vec<Value>);
-
-/// The slots of a new private obarray record with 2^BITS buckets.
-pub(crate) fn record_slots(bits: u32) -> Vec<Value> {
-    let mut slots = Vec::with_capacity(2 + (1 << bits));
-    slots.push(Value::Integer(i64::from(bits)));
-    slots.push(Value::Integer(0));
-    slots.resize(2 + (1 << bits), Value::Integer(0));
-    slots
-}
-
-/// Whether SLOTS are a private obarray's: the size bits, the count and
-/// that many buckets.
-pub(crate) fn is_record_slots(slots: &[Value]) -> bool {
-    match (
-        slots.first().map(|v| v.kind()),
-        slots.get(1).map(|v| v.kind()),
-    ) {
-        (Some(Kind::Integer(bits)), Some(Kind::Integer(count))) => {
-            (0..=i64::from(MAX_BITS)).contains(&bits)
-                && count >= 0
-                && slots.len() == 2 + (1_usize << bits)
-        }
-        _ => false,
-    }
-}
-
 /// A bucket word's symbol: a private obarray chains symbols of its own,
 /// never the `nil' and `t' of the initial obarray.
 fn bucket_symbol(value: &Value) -> Option<SymbolName> {
@@ -446,104 +419,138 @@ fn bucket_symbol(value: &Value) -> Option<SymbolName> {
     }
 }
 
-impl Buckets for RecordBuckets<'_> {
-    fn size_bits(&self) -> u32 {
-        self.0[0].as_integer().unwrap_or(0) as u32
-    }
+/// lisp.h's struct Lisp_Obarray (PVEC_OBARRAY), a private obarray: its
+/// buckets, 2^size_bits words each the first symbol of a chain or the
+/// fixnum 0, allocated outside the object as hash_table_alloc_bytes
+/// allocates them, and the count.  24 bytes with the header, GNU's.
+pub struct LispObarray {
+    buckets: Cell<NonNull<Cell<Value>>>,
+    size_bits: Cell<u32>,
+    count: Cell<u32>,
+}
 
-    fn count(&self) -> u32 {
-        self.0[1].as_integer().unwrap_or(0) as u32
-    }
-
-    fn set_count(&mut self, count: u32) {
-        self.0[1] = Value::Integer(i64::from(count));
-    }
-
-    fn head(&self, index: usize) -> Option<SymbolName> {
-        bucket_symbol(&self.0[2 + index])
-    }
-
-    fn set_head(&mut self, index: usize, head: Option<SymbolName>) {
-        self.0[2 + index] = head.map_or(Value::Integer(0), Value::Symbol);
-    }
-
-    fn reset(&mut self, bits: u32) {
-        let count = self.0[1];
-        *self.0 = record_slots(bits);
-        self.0[1] = count;
+impl std::fmt::Debug for LispObarray {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LispObarray")
+            .field("size_bits", &self.size_bits.get())
+            .field("count", &self.count.get())
+            .finish()
     }
 }
 
-/// A private obarray's buckets read in place.
-pub(crate) struct RecordBucketsRef<'a>(pub(crate) &'a [Value]);
+/// A Lisp_Object of PVEC_OBARRAY.
+pub type ObarrayRef = crate::lisp::alloc::VectorlikeRef<LispObarray>;
 
-impl RecordBucketsRef<'_> {
+/// The layout of 2^BITS buckets.
+fn bucket_layout(bits: u32) -> std::alloc::Layout {
+    std::alloc::Layout::array::<Cell<Value>>(1_usize << bits)
+        .expect("obarray_max_bits bounds the buckets")
+}
+
+/// hash_table_alloc_bytes of 2^BITS buckets, each the fixnum 0.
+fn allocate_buckets(bits: u32) -> NonNull<Cell<Value>> {
+    let layout = bucket_layout(bits);
+    crate::lisp::alloc::vectors::hash_tables::hash_table_alloc_bytes(layout.size());
+    // SAFETY: the layout holds at least one word.
+    let raw = unsafe { std::alloc::alloc(layout) }.cast::<Cell<Value>>();
+    let Some(buckets) = NonNull::new(raw) else {
+        std::alloc::handle_alloc_error(layout)
+    };
+    for index in 0..1_usize << bits {
+        // SAFETY: INDEX is inside the new allocation.
+        unsafe { buckets.add(index).write(Cell::new(Value::Integer(0))) };
+    }
+    buckets
+}
+
+impl LispObarray {
+    /// lread.c:make_obarray (BITS): 2^BITS empty buckets.
+    pub(crate) fn make(bits: u32) -> ObarrayRef {
+        ObarrayRef::allocate(LispObarray {
+            buckets: Cell::new(allocate_buckets(bits)),
+            size_bits: Cell::new(bits),
+            count: Cell::new(0),
+        })
+    }
+
+    /// The buckets as they are now.
+    fn bucket_cells(&self) -> &[Cell<Value>] {
+        // SAFETY: 2^size_bits initialized buckets, replaced only by
+        // `reset', which no borrow of these outlives (no Lisp runs and no
+        // bucket is filed while one is read).
+        unsafe {
+            std::slice::from_raw_parts(self.buckets.get().as_ptr(), 1_usize << self.size_bits.get())
+        }
+    }
+
+    /// Each bucket's word, as mark_object's PVEC_OBARRAY pushes them.
+    pub(crate) fn each_bucket(&self, mut body: impl FnMut(&Value)) {
+        for bucket in self.bucket_cells() {
+            body(&bucket.get());
+        }
+    }
+
+    /// The dump's obarray as the loader rebuilds it: 2^BITS buckets
+    /// filled from WORDS, each a symbol or the fixnum 0, and COUNT.
+    pub(crate) fn restore(&self, bits: u32, count: u32, words: &[Value]) -> bool {
+        if bits > MAX_BITS
+            || words.len() != 1_usize << bits
+            || !words.iter().all(|word| {
+                bucket_symbol(word).is_some() || matches!(word.kind(), Kind::Integer(0))
+            })
+        {
+            return false;
+        }
+        let mut buckets = self;
+        buckets.reset(bits);
+        for (bucket, word) in self.bucket_cells().iter().zip(words) {
+            bucket.set(*word);
+        }
+        self.count.set(count);
+        true
+    }
+}
+
+impl Drop for LispObarray {
+    /// cleanup_vector's PVEC_OBARRAY: hash_table_free_bytes of the buckets.
+    fn drop(&mut self) {
+        let layout = bucket_layout(self.size_bits.get());
+        crate::lisp::alloc::vectors::hash_tables::hash_table_free_bytes(layout.size());
+        // SAFETY: the buckets `allocate_buckets' made with this layout.
+        unsafe { std::alloc::dealloc(self.buckets.get().as_ptr().cast(), layout) };
+    }
+}
+
+impl Buckets for &LispObarray {
+    #[inline(always)]
     fn size_bits(&self) -> u32 {
-        self.0[0].as_integer().unwrap_or(0) as u32
+        self.size_bits.get()
     }
 
-    /// oblookup of NCHARS characters in BYTES.
-    pub(crate) fn lookup(&self, bytes: &[u8], nchars: usize) -> Result<SymbolName, usize> {
-        let index = bucket_index(bytes, self.size_bits());
-        let mut next = bucket_symbol(&self.0[2 + index]);
-        while let Some(symbol) = next {
-            if name_is(symbol, bytes, nchars) {
-                return Ok(symbol);
-            }
-            next = symbol.cell().next.get();
-        }
-        Err(index)
+    #[inline(always)]
+    fn count(&self) -> u32 {
+        self.count.get()
     }
 
-    /// oblookup of the name of a Lisp string NAME; None for no string.
-    pub(crate) fn lookup_name(&self, name: Value) -> Option<Result<SymbolName, usize>> {
-        with_name_key(name, |bytes, chars| self.lookup(bytes, chars))
+    fn set_count(&mut self, count: u32) {
+        self.count.set(count);
     }
 
-    /// The first nonempty bucket at or after INDEX, with its first symbol.
-    pub(crate) fn first_from(&self, index: usize) -> Option<(usize, SymbolName)> {
-        let buckets = self.0.get(2..)?;
-        buckets
-            .get(index..)?
-            .iter()
-            .enumerate()
-            .find_map(|(offset, bucket)| {
-                bucket_symbol(bucket).map(|symbol| (index + offset, symbol))
-            })
+    #[inline(always)]
+    fn head(&self, index: usize) -> Option<SymbolName> {
+        bucket_symbol(&self.bucket_cells()[index].get())
     }
 
-    /// The obarray's count.
-    pub(crate) fn count(&self) -> usize {
-        self.0[1].as_integer().unwrap_or(0) as usize
+    fn set_head(&mut self, index: usize, head: Option<SymbolName>) {
+        self.bucket_cells()[index].set(head.map_or(Value::Integer(0), Value::Symbol));
     }
 
-    /// DOOBARRAY's walk.
-    pub(crate) fn symbols(&self) -> Vec<SymbolName> {
-        let mut symbols = Vec::new();
-        for bucket in &self.0[2..] {
-            let mut next = bucket_symbol(bucket);
-            while let Some(symbol) = next {
-                symbols.push(symbol);
-                next = symbol.cell().next.get();
-            }
-        }
-        symbols
-    }
-
-    /// Finternal__obarray_buckets.
-    pub(crate) fn bucket_lists(&self) -> Vec<Vec<SymbolName>> {
-        self.0[2..]
-            .iter()
-            .map(|bucket| {
-                let mut list = Vec::new();
-                let mut next = bucket_symbol(bucket);
-                while let Some(symbol) = next {
-                    list.push(symbol);
-                    next = symbol.cell().next.get();
-                }
-                list
-            })
-            .collect()
+    fn reset(&mut self, bits: u32) {
+        let old = self.buckets.replace(allocate_buckets(bits));
+        let layout = bucket_layout(self.size_bits.replace(bits));
+        crate::lisp::alloc::vectors::hash_tables::hash_table_free_bytes(layout.size());
+        // SAFETY: the buckets this obarray held, made with that layout.
+        unsafe { std::alloc::dealloc(old.as_ptr().cast(), layout) };
     }
 }
 

@@ -1760,6 +1760,12 @@ impl Printer {
                 self.c_string(interp, env, &name)?;
                 self.printchar(interp, env, '>')?;
             }
+            Kind::Obarray(_) => {
+                // print.c: the obarray's count.
+                let count = crate::lisp::primitives::completion::WalkedObarray::of(interp, &obj)
+                    .map_or(0, |walked| walked.count(interp));
+                self.strout(interp, env, &format!("#<obarray n={count}>"))?;
+            }
             Kind::Terminal(terminal) => {
                 self.strout(interp, env, &format!("#<terminal {}", terminal.id))?;
                 let name = {

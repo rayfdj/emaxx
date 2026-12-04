@@ -669,6 +669,17 @@ pub(crate) fn live_array_bytes() -> usize {
     LIVE_ARRAY_BYTES.load(Ordering::Relaxed)
 }
 
+/// fns.c:hash_table_alloc_bytes's tally of NBYTES, as lread.c's obarray
+/// buckets are allocated.
+pub(crate) fn hash_table_alloc_bytes(nbytes: usize) {
+    LIVE_ARRAY_BYTES.fetch_add(nbytes, Ordering::Relaxed);
+}
+
+/// fns.c:hash_table_free_bytes's tally of NBYTES.
+pub(crate) fn hash_table_free_bytes(nbytes: usize) {
+    LIVE_ARRAY_BYTES.store(live_array_bytes().saturating_sub(nbytes), Ordering::Relaxed);
+}
+
 /// fns.c:hash_table_thaw's allocations since the last `take_thawed_bytes'
 /// (`HashTableRef::thaw'): the key_and_value array stays in the dump,
 /// never hash_table_alloc_bytes' (its later hash_table_free_bytes credits

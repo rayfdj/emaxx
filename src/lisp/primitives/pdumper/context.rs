@@ -25,6 +25,8 @@ pub(crate) const WEIGHT_STRONG: LinkWeight = LinkWeight(1200);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum ObjectKey {
     Cons(usize),
+    /// A private obarray (PVEC_OBARRAY), by its address.
+    Obarray(usize),
     String(usize),
     Symbol(usize),
     SymbolWithPos(usize),
@@ -92,6 +94,7 @@ pub(crate) fn object_key(value: &Value) -> Option<ObjectKey> {
         Kind::Terminal(terminal) => ObjectKey::Terminal(terminal.identity()),
         Kind::Window(window) => ObjectKey::Window(window.identity()),
         Kind::Record(record) => ObjectKey::Record(record.id),
+        Kind::Obarray(obarray) => ObjectKey::Obarray(obarray.identity()),
         Kind::LispRecord(record) => ObjectKey::LispRecord(record.identity()),
         Kind::BoolVector(vector) => ObjectKey::BoolVector(vector.identity()),
         Kind::Finalizer(object) => ObjectKey::Finalizer(object.identity()),
@@ -650,6 +653,7 @@ impl DumpContext {
             Kind::HashTable(_) => DumpType::HashTable,
             Kind::SubCharTable(_) => DumpType::SubCharTable,
             Kind::Record(id) if id.id == self.main_thread_id => DumpType::MainThread,
+            Kind::Obarray(_) => DumpType::Obarray,
             Kind::Buffer(_) => DumpType::Buffer,
             Kind::Marker(_) => DumpType::Marker,
             Kind::Overlay(_) => DumpType::Overlay,
@@ -1153,6 +1157,22 @@ impl DumpContext {
             Kind::HashTable(table) => (self.dump_hash_table(table, object)?, DumpType::HashTable),
             Kind::SubCharTable(table) => (self.dump_sub_char_table(table)?, DumpType::SubCharTable),
             Kind::Record(id) => self.dump_record(interp, id.id, object)?,
+            Kind::Obarray(obarray) => {
+                // dump_obarray of a private obarray: its size bits, count
+                // and buckets, under no record id.
+                use crate::lisp::types::obarray::Buckets;
+                let buckets: &crate::lisp::types::obarray::LispObarray = &obarray;
+                let mut slots = vec![
+                    Value::Integer(i64::from(buckets.size_bits())),
+                    Value::Integer(i64::from(buckets.count())),
+                ];
+                obarray.each_bucket(|bucket| slots.push(*bucket));
+                let type_tag = Value::symbol(crate::lisp::primitives::OBARRAY_RECORD_TYPE);
+                (
+                    self.dump_obarray(interp, 0, &type_tag, &slots)?,
+                    DumpType::Obarray,
+                )
+            }
             Kind::LispRecord(record) => (self.dump_lisp_record(record)?, DumpType::LispRecord),
             Kind::BoolVector(vector) => (self.dump_bool_vector(vector)?, DumpType::BoolVector),
             Kind::Nil | Kind::T | Kind::Unbound => {
