@@ -1792,9 +1792,21 @@ impl Interpreter {
         let window = |window: Option<primitives::WindowRef>| {
             Cell::new(window.map_or(Value::Nil, primitives::WindowRef::value))
         };
-        let minibuf_scroll_window = self
-            .symbol_value_key(cached_symbol!("minibuffer-scroll-window"))
-            .unwrap_or(Value::Nil);
+        // window.c: `minibuf_level > 0 ? Vminibuf_scroll_window : Qnil',
+        // and the same of minibuf_selected_window: outside a minibuffer
+        // a configuration holds neither.
+        let in_minibuffer = self.minibuffer_depth() > 0;
+        let minibuf_scroll_window = if in_minibuffer {
+            self.symbol_value_key(cached_symbol!("minibuffer-scroll-window"))
+                .unwrap_or(Value::Nil)
+        } else {
+            Value::Nil
+        };
+        let minibuf_selected_window = if in_minibuffer {
+            self.minibuffer_selected_window
+        } else {
+            None
+        };
         // The frame's sizes, C ints in window.c.
         let int = |size: i64| i32::try_from(size).unwrap_or(i32::MAX);
         let frame = frame_id.borrow();
@@ -1803,7 +1815,7 @@ impl Interpreter {
             current_window: window(frame.selected_window),
             f_current_buffer: Cell::new(Value::Buffer(self.current_buffer())),
             minibuf_scroll_window: Cell::new(minibuf_scroll_window),
-            minibuf_selected_window: window(self.minibuffer_selected_window),
+            minibuf_selected_window: window(minibuf_selected_window),
             root_window: window(frame.root_window),
             focus_frame: Cell::new(frame.focus_frame_id.map_or(Value::Nil, Value::Frame)),
             saved_windows: Cell::new(saved_windows),

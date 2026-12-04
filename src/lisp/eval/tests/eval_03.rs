@@ -8050,6 +8050,69 @@ fn set_window_configuration_revives_the_windows_deleted_since_it_was_made() {
 }
 
 #[test]
+fn a_window_configuration_saves_the_minibuffer_s_windows_only_inside_one() {
+    // window.c's Fcurrent_window_configuration: `data->minibuf_scroll_window
+    // = minibuf_level > 0 ? Vminibuf_scroll_window : Qnil', and the same
+    // of minibuf_selected_window.  Fifty values, each in
+    // `minibuffer-scroll-window' while a configuration was made and
+    // kept, go from a weak table at the next collection when the
+    // configurations were made outside a minibuffer, and stay when they
+    // were made inside one.  GNU 30.2 --batch gives these values.
+    let (_permit, mut interp) = upstream_batch_interpreter_with_features(&["window"]);
+    eval_str_with(
+        &mut interp,
+        r#"(progn
+             (setq zz-weak (make-hash-table :test 'eq :weakness 'key))
+             (setq zz-kept nil)
+             (defun zz-fill ()
+               (dotimes (i 50)
+                 (let ((value (list i i i)))
+                   (puthash value i zz-weak)
+                   (setq minibuffer-scroll-window value)
+                   (push (current-window-configuration) zz-kept)))
+               (setq minibuffer-scroll-window nil))
+             (defun zz-read () (interactive) (read-string "P: "))
+             (global-set-key [f5] 'zz-read)
+             (zz-fill)
+             nil)"#,
+    );
+    crate::lisp::alloc::clobber_stack();
+    assert_eq!(
+        eval_str_with(
+            &mut interp,
+            r#"(progn
+                 (garbage-collect) (garbage-collect)
+                 (list (length zz-kept) (hash-table-count zz-weak)))"#,
+        ),
+        crate::lisp::reader::Reader::new("(50 0)")
+            .read()
+            .unwrap()
+            .unwrap()
+    );
+    eval_str_with(
+        &mut interp,
+        r#"(progn
+             (setq zz-kept nil)
+             (let ((minibuffer-setup-hook (list #'zz-fill)))
+               (execute-kbd-macro [f5 ?a return]))
+             nil)"#,
+    );
+    crate::lisp::alloc::clobber_stack();
+    assert_eq!(
+        eval_str_with(
+            &mut interp,
+            r#"(progn
+                 (garbage-collect) (garbage-collect)
+                 (list (length zz-kept) (hash-table-count zz-weak)))"#,
+        ),
+        crate::lisp::reader::Reader::new("(50 50)")
+            .read()
+            .unwrap()
+            .unwrap()
+    );
+}
+
+#[test]
 fn buffer_text_pixel_size_restores_the_window_inside_the_accessible_region() {
     // xdisp.c unwind_with_echo_area_buffer: WINDOW's start comes back
     // through set_marker_restricted_both, so a measurement in a narrowed
