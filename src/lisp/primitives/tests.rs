@@ -41077,3 +41077,111 @@ fn the_walks_of_a_frame_s_windows_meet_the_minibuffer_window_where_window_c_s_do
         "the walks of a frame's windows",
     );
 }
+
+#[test]
+fn set_window_configuration_restores_the_minibuffer_window_with_the_frame_s() {
+    // window.c's save_window_save saves the minibuffer window, the root's
+    // `next', as the frame's last saved window, and
+    // Fset_window_configuration restores it with the others:
+    // delete_all_child_windows of the root deletes it, and the saved
+    // window makes it the root's `next' again, whichever window the
+    // configuration's root is, with its saved buffer unless
+    // DONT-SET-MINIWINDOW (then the buffer it shows stays) or the buffer
+    // was killed, and with its saved persistent parameters.
+    // compare_window_configurations compares its saved window too.
+    // window.el's window-state-put of the root's state leaves the link.
+    assert_oracle_contract_matches_interpreter(
+        r#"(progn
+             (require 'window)
+             (let* ((tag (lambda (w) (cond ((null w) nil)
+                                           ((eq w (minibuffer-window)) 'mini)
+                                           ((window-parameter w 'tag))
+                                           (t 'untagged))))
+                    (links (lambda ()
+                             (let ((r (frame-root-window)) (m (minibuffer-window)))
+                               (list (funcall tag r)
+                                     (funcall tag (window-next-sibling r))
+                                     (funcall tag (window-prev-sibling r))
+                                     (funcall tag (window-prev-sibling m))
+                                     (funcall tag (window-next-sibling m))
+                                     (window-live-p m)
+                                     (buffer-name (window-buffer m))
+                                     (mapcar tag (window-list nil t))))))
+                    (a (selected-window))
+                    (c1 (progn (set-window-parameter a 'tag 'a) (current-window-configuration)))
+                    (b (split-window))
+                    (c2 (progn (set-window-parameter b 'tag 'b)
+                               (set-window-parameter (window-parent a) 'tag 'p)
+                               (current-window-configuration)))
+                    out)
+               (set-window-configuration c1)
+               (push (funcall links) out)
+               (set-window-configuration c2)
+               (push (funcall links) out)
+               (delete-other-windows b)
+               (push (funcall links) out)
+               (set-window-configuration c2)
+               (push (funcall links) out)
+               (delete-window b)
+               (push (funcall links) out)
+               (set-window-configuration c1)
+               (push (funcall links) out)
+               (set-window-configuration c2)
+               (push (list (funcall tag (window-next-sibling a)) (funcall tag (window-prev-sibling b))
+                           (funcall tag (window-next-sibling b)) (funcall tag (window-parent b)))
+                     out)
+               ;; The minibuffer window is a saved window: its buffer is
+               ;; compared and restored, unless DONT-SET-MINIWINDOW.
+               (let ((c3 (current-window-configuration))
+                     (other (get-buffer-create " r8c-mini"))
+                     (m (minibuffer-window)))
+                 (set-window-buffer m other)
+                 (push (list (compare-window-configurations c3 (current-window-configuration))
+                             (window-configuration-equal-p c3 (current-window-configuration))
+                             (buffer-name (window-buffer m))
+                             (progn (set-window-configuration c3 nil t)
+                                    (buffer-name (window-buffer m)))
+                             (progn (set-window-configuration c3)
+                                    (buffer-name (window-buffer m)))
+                             (compare-window-configurations c3 (current-window-configuration))
+                             (window-live-p m)
+                             (funcall links))
+                       out)
+                 ;; A window parameter of the minibuffer window that persists.
+                 (let ((window-persistent-parameters
+                        (cons '(r8c . t) window-persistent-parameters)))
+                   (set-window-parameter m 'r8c 1)
+                   (let ((c4 (current-window-configuration)))
+                     (set-window-parameter m 'r8c 2)
+                     (set-window-configuration c4)
+                     (push (window-parameter m 'r8c) out)))
+                 ;; A killed buffer in the minibuffer window's saved window.
+                 (let ((c5 (progn (set-window-buffer m other) (current-window-configuration))))
+                   (set-window-buffer m (get-buffer " *Minibuf-0*"))
+                   (kill-buffer other)
+                   (set-window-configuration c5)
+                   (push (list (buffer-name (window-buffer m)) (window-live-p m) (funcall links)) out)))
+               ;; window-state-put after a split and a deletion.
+               (let ((state (window-state-get (frame-root-window))))
+                 (delete-other-windows)
+                 (push (funcall links) out)
+                 (window-state-put state (frame-root-window))
+                 (push (list (window-live-p (frame-root-window)) (window-valid-p (frame-root-window))
+                             (eq (window-next-sibling (frame-root-window)) (minibuffer-window))
+                             (eq (window-prev-sibling (minibuffer-window)) (frame-root-window))
+                             (window-prev-sibling (frame-root-window))
+                             (window-next-sibling (minibuffer-window))
+                             (count-windows) (count-windows t)
+                             (length (window-list nil t)))
+                       out))
+               (nreverse out)))"#,
+        "((a mini nil a nil t \" *Minibuf-0*\" (a mini)) (p mini nil p nil t \" *Minibuf-0*\" (a \
+         b mini)) (b mini nil b nil t \" *Minibuf-0*\" (b mini)) (p mini nil p nil t \" \
+         *Minibuf-0*\" (a b mini)) (a mini nil a nil t \" *Minibuf-0*\" (a mini)) (a mini nil a \
+         nil t \" *Minibuf-0*\" (a mini)) (b a nil p) (nil nil \" r8c-mini\" \" r8c-mini\" \" \
+         *Minibuf-0*\" t t (p mini nil p nil t \" *Minibuf-0*\" (a b mini))) 1 (\" *Minibuf-0*\" \
+         t (p mini nil p nil t \" *Minibuf-0*\" (a b mini))) (a mini nil a nil t \" *Minibuf-0*\" \
+         (a mini)) (nil t t t nil nil 2 3 3))",
+        "the minibuffer window in a configuration",
+    );
+}
