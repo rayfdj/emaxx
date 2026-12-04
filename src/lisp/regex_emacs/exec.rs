@@ -1188,18 +1188,8 @@ pub(crate) fn re_search<E: MatchEnv + ?Sized>(
                         }
                     } else {
                         // Each character translated and tested, as
-                        // re_search_2 tests it; the verdict on an ASCII one
-                        // is kept with the pattern for this translation, so
-                        // each is translated once.
-                        let stamp = env.translate_stamp();
-                        let (mut known, mut admits) = match pattern.ascii_admits {
-                            Some((at, multibyte, known, admits))
-                                if at == stamp && multibyte == target_multibyte =>
-                            {
-                                (known, admits)
-                            }
-                            _ => (0u128, 0u128),
-                        };
+                        // re_search_2 tests it: RE_TRANSLATE through the
+                        // pattern's table, then the fastmap.
                         'scan: while d < limit {
                             let rest = rd.rest(d);
                             let n = rest.len().min(limit - d);
@@ -1207,19 +1197,8 @@ pub(crate) fn re_search<E: MatchEnv + ?Sized>(
                             while i < n {
                                 let byte = rest[i];
                                 if byte < 0x80 {
-                                    let bit = 1u128 << byte;
-                                    if known & bit == 0 {
-                                        known |= bit;
-                                        if code_admits(
-                                            pattern,
-                                            u32::from(byte),
-                                            target_multibyte,
-                                            env,
-                                        ) {
-                                            admits |= bit;
-                                        }
-                                    }
-                                    if admits & bit != 0 {
+                                    if code_admits(pattern, u32::from(byte), target_multibyte, env)
+                                    {
                                         d += i;
                                         break 'scan;
                                     }
@@ -1241,7 +1220,6 @@ pub(crate) fn re_search<E: MatchEnv + ?Sized>(
                             }
                             d += i;
                         }
-                        pattern.ascii_admits = Some((stamp, target_multibyte, known, admits));
                     }
                     let skipped = d as isize - startpos;
                     range -= skipped;

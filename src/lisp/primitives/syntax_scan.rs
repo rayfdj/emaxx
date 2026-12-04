@@ -306,8 +306,7 @@ pub(super) enum GlObject {
     String(Value),
 }
 
-/// syntax.h's gl_state, with SYNTAX's ASCII entries of the table in use.
-/// An interval is held by its bounds.
+/// syntax.h's gl_state.  An interval is held by its bounds.
 pub(super) struct GlState {
     object: GlObject,
     start: usize,
@@ -334,14 +333,6 @@ pub(super) struct GlState {
     /// Whether `internal--syntax-propertize' has run since this was last
     /// cleared: what a scan read of Lisp state is then stale.
     ran_lisp: bool,
-    /// SYNTAX_ENTRY of the ASCII characters read so far from
-    /// `ascii_table' as it stood at char-table store `ascii_epoch': while
-    /// no char-table has been stored into (or made) since, each is still
-    /// that table's entry, whose code SYNTAX_WITH_FLAGS reads at each use.
-    ascii: [Value; 128],
-    ascii_known: u128,
-    ascii_table: Option<CharTableRef>,
-    ascii_epoch: u64,
 }
 
 thread_local! {
@@ -394,10 +385,6 @@ impl GlState {
             lookup_properties: false,
             propertize_done: -1,
             ran_lisp: false,
-            ascii: [Value::Nil; 128],
-            ascii_known: 0,
-            ascii_table: None,
-            ascii_epoch: 0,
         }
     }
 
@@ -429,8 +416,7 @@ impl GlState {
         mark(&Value::CharTable(self.buffer_table));
     }
 
-    /// What `new' makes for OBJECT, in place, but for the ASCII entries,
-    /// which `check_ascii' keeps while they are still the table's.
+    /// What `new' makes for OBJECT, in place.
     fn reset(&mut self, interp: &Interpreter, object: GlObject) {
         let buffer_table = interp.current_syntax_table_id();
         self.object = object;
@@ -447,17 +433,14 @@ impl GlState {
         self.backward_i = None;
         self.ran_lisp = false;
         self.buffer_table = buffer_table;
-        self.check_ascii();
         self.lookup_properties = false;
         self.propertize_done = -1;
     }
 
-    /// Read what Lisp may have changed: the buffer's syntax table, the C
-    /// variables and, if a char-table has been stored into, SYNTAX's
-    /// entries.
+    /// Read what Lisp may have changed: the buffer's syntax table and the
+    /// C variables.
     fn read_state(&mut self, interp: &Interpreter) {
         self.buffer_table = interp.current_syntax_table_id();
-        self.check_ascii();
         self.lookup_properties = interp.parse_sexp_lookup_properties();
         self.propertize_done = interp
             .local_variable_value_key(cached_symbol!("syntax-propertize--done"))
@@ -466,22 +449,7 @@ impl GlState {
     }
 
     fn set_table(&mut self, table: CharTableRef) {
-        if table != self.current_syntax_table {
-            self.current_syntax_table = table;
-            self.check_ascii();
-        }
-    }
-
-    /// Forget the ASCII entries held unless they are `current_syntax_table's
-    /// and no char-table has been stored into or made since they were read
-    /// (a table freed and another made in its place is a store).
-    fn check_ascii(&mut self) {
-        let epoch = crate::lisp::alloc::vectors::char_tables::char_table_store_epoch();
-        if self.ascii_table != Some(self.current_syntax_table) || self.ascii_epoch != epoch {
-            self.ascii_known = 0;
-            self.ascii_table = Some(self.current_syntax_table);
-            self.ascii_epoch = epoch;
-        }
+        self.current_syntax_table = table;
     }
 
     /// SETUP_BUFFER_SYNTAX_TABLE.
@@ -492,28 +460,14 @@ impl GlState {
         self.set_table(table);
     }
 
-    /// SYNTAX_WITH_FLAGS through gl_state.
+    /// SYNTAX_WITH_FLAGS through gl_state: SYNTAX_ENTRY, CHAR_TABLE_REF
+    /// of `current_syntax_table'.
     #[inline(always)]
     fn syntax_with_flags(&mut self, c: u32) -> i32 {
         if self.use_global {
             return self.global_code;
         }
-        if c < 128 && self.ascii_known & (1u128 << c) != 0 {
-            return entry_flags(self.ascii[c as usize]);
-        }
-        self.table_syntax_with_flags(c)
-    }
-
-    /// SYNTAX_WITH_FLAGS read from the table, an ASCII character's entry
-    /// remembered.
-    #[inline(never)]
-    fn table_syntax_with_flags(&mut self, c: u32) -> i32 {
-        let entry = self.current_syntax_table.get(c);
-        if c < 128 {
-            self.ascii[c as usize] = entry;
-            self.ascii_known |= 1u128 << c;
-        }
-        entry_flags(entry)
+        entry_flags(self.current_syntax_table.get(c))
     }
 
     /// SETUP_SYNTAX_TABLE: gl_state for a scan of the current buffer from

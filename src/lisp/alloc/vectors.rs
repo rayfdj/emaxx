@@ -1035,10 +1035,8 @@ pub(crate) unsafe fn adopt_image_vectors(
         .collect::<Vec<_>>();
     super::register_image_blocks(BlockKind::VectorBlock, &block_list);
     super::register_image_blocks(BlockKind::LargeVector, &large_vectors);
-    // New tables, which no cached pattern has seen; and the image's
-    // vectors changed, with or without an image region open: the next
-    // sweep reads them all.
-    char_tables::note_char_table_store();
+    // The image's vectors changed, with or without an image region open:
+    // the next sweep reads them all.
     super::forget_image_live();
     Ok(at)
 }

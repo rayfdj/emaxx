@@ -168,11 +168,6 @@ pub(crate) struct Pattern {
     pub(crate) multibyte: bool,
     /// Whether matching translates text characters (case folding).
     pub(crate) translate: bool,
-    /// The fastmap's verdicts on the ASCII characters of a text met so far,
-    /// for a translation stamp and a multibyte or unibyte text: bit B of
-    /// the first mask is set once B has been tested, and of the second
-    /// when B, translated, can start a match.
-    pub(crate) ascii_admits: Option<(u64, bool, u128, u128)>,
 }
 
 /// How many bytes a pattern's fastmap admits.
@@ -462,9 +457,6 @@ impl<'a> Text<'a> {
 pub(crate) trait MatchEnv {
     /// RE_TRANSLATE with the pattern's table (case canonicalization).
     fn translate(&mut self, c: u32) -> u32;
-    /// A count that changes whenever `translate' may map a character
-    /// differently.
-    fn translate_stamp(&self) -> u64;
     /// RE_SETUP_SYNTAX_TABLE_FOR_OBJECT: ready `syntax' for a match or
     /// search starting at byte offset AT.
     fn setup_syntax(&mut self, at: usize);

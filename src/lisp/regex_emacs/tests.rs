@@ -68,10 +68,6 @@ impl MatchEnv for TestEnv {
         self.point
     }
 
-    fn translate_stamp(&self) -> u64 {
-        0
-    }
-
     fn side_table_char(&mut self, _at: usize) -> Option<u32> {
         None
     }

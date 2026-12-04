@@ -268,35 +268,14 @@ enum Object<'t> {
     },
 }
 
-/// The translate table a pattern folds with, a case_canon_table, read as
-/// char_table_translate does: CHAR_TABLE_REF (for an ASCII character the
-/// table's ascii sub-table, CHAR_TABLE_REF_ASCII), a character value,
-/// else the character.
-#[derive(Clone, Copy)]
-struct Canon {
-    table: CharTableRef,
-}
-
-impl Canon {
-    /// char_table_translate: the entry when CHARACTERP (a fixnum in
-    /// [0, MAX_CHAR]), else C.
-    #[inline(always)]
-    fn get(&self, c: u32) -> u32 {
-        self.table
-            .get(c)
-            .fixnum()
-            .and_then(|value| u32::try_from(value).ok())
-            .filter(|&value| value <= rx::MAX_CHAR)
-            .unwrap_or(c)
-    }
-}
-
 /// The matcher's view of the interpreter (GNU's current buffer, gl_state
 /// and the case and category tables).
 pub(super) struct LispMatchEnv<'a, 't> {
     interp: &'a mut Interpreter,
     env: &'a mut Env,
-    canon: Option<Canon>,
+    /// The translate table the pattern folds with, a case_canon_table
+    /// (the pattern buffer's `translate'), read at each RE_TRANSLATE.
+    canon: Option<CharTableRef>,
     syntax_table: CharTableRef,
     /// gl_state as RE_SETUP_SYNTAX_TABLE_FOR_OBJECT leaves it, when
     /// `parse-sexp-lookup-properties' is set; without it SYNTAX reads the
@@ -324,7 +303,6 @@ impl<'a, 't> LispMatchEnv<'a, 't> {
     /// An environment folding case with the canonicalization CANON (a
     /// case_canon_table), or not at all.
     fn new(interp: &'a mut Interpreter, env: &'a mut Env, canon: Option<CharTableRef>) -> Self {
-        let canon = canon.map(|table| Canon { table });
         let syntax_table = interp.current_syntax_table_id();
         LispMatchEnv {
             interp,
@@ -616,18 +594,9 @@ mod unicode {
 impl MatchEnv for LispMatchEnv<'_, '_> {
     #[inline]
     fn translate(&mut self, c: u32) -> u32 {
-        match &self.canon {
-            Some(canon) => canon.get(c),
+        match self.canon {
+            Some(canon) => canon.translate(c),
             None => c,
-        }
-    }
-
-    fn translate_stamp(&self) -> u64 {
-        match &self.canon {
-            // The canonicalization is read again when any char-table
-            // changes.
-            Some(_) => crate::lisp::alloc::vectors::char_tables::char_table_store_epoch(),
-            None => 0,
         }
     }
 
@@ -818,7 +787,7 @@ fn compile_pattern(
 ) -> Result<LentPattern, LispError> {
     let (bytes, multibyte, _) = string_bytes(regexp)
         .ok_or_else(|| LispError::WrongTypeArgument("stringp".into(), *regexp))?;
-    let translate = menv.canon.as_ref().map(|canon| canon.table.identity());
+    let translate = menv.canon.map(CharTableRef::identity);
     let fold = translate.is_some();
     let whitespace = menv
         .interp
@@ -1662,21 +1631,9 @@ fn search_buffer(
     let tables = interp
         .case_fold_search_active()
         .then(|| interp.current_case_tables());
-    let trt = tables.map(|tables| Canon {
-        table: tables.canon,
-    });
-    let inverse_trt = tables.map(|tables| Canon { table: tables.eqv });
-    non_re::search_buffer_non_re(
-        interp,
-        env,
-        string,
-        pos,
-        lim,
-        n,
-        re,
-        trt.as_ref(),
-        inverse_trt.as_ref(),
-    )
+    let trt = tables.map(|tables| tables.canon);
+    let inverse_trt = tables.map(|tables| tables.eqv);
+    non_re::search_buffer_non_re(interp, env, string, pos, lim, n, re, trt, inverse_trt)
 }
 
 /// search_buffer_re: search_buffer for a regexp that is not trivial.
