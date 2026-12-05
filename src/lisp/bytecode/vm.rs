@@ -3584,23 +3584,28 @@ fn op_in_place(vm: &mut VmFrames<'_>, offset: usize, top: usize) -> FastExit {
     let changes = crate::lisp::alloc::code_changes();
     let constants = vm.state.program.constants.len();
     // The frame's code, read where it is: nothing runs Lisp, collects or
-    // stores into a string before the instruction is decoded.
-    let decoded = vm.state.program.code.string().with_bytes(|code| {
-        // SAFETY: a verified instruction lies within the code.
-        let byte = unsafe { *code.get_unchecked(offset) };
-        match super::operandless_op(byte) {
-            Some(op) => Ok(super::Instr { offset, len: 1, op }),
-            None => match super::fetch_family_instruction(code, offset, constants) {
-                Some(instr) => Ok(instr),
-                None => super::fetch_instruction(code, offset, constants),
-            },
-        }
-    });
-    let instr = match decoded {
-        Ok(instr) => instr,
-        Err(error) => {
-            vm.state.pc = offset;
-            return FastExit::Error(error);
+    // stores into a string before the instruction is decoded.  The opcode
+    // is read through SDATA, as exec_byte_code reads it through
+    // bytestr_data, and only an op with operands takes the bytes.
+    let code = vm.state.program.code.string();
+    // SAFETY: a verified instruction lies within the code.
+    let byte = unsafe { code.data().add(offset).read() };
+    let instr = match super::operandless_op(byte) {
+        Some(op) => super::Instr { offset, len: 1, op },
+        None => {
+            let decoded = code.with_bytes(|code| {
+                match super::fetch_family_instruction(code, offset, constants) {
+                    Some(instr) => Ok(instr),
+                    None => super::fetch_instruction(code, offset, constants),
+                }
+            });
+            match decoded {
+                Ok(instr) => instr,
+                Err(error) => {
+                    vm.state.pc = offset;
+                    return FastExit::Error(error);
+                }
+            }
         }
     };
     // The verified loop runs these itself, and never leaves one to its
