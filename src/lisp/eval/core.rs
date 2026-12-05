@@ -90,6 +90,18 @@ impl<'a> CallName<'a> {
         }
     }
 
+    /// The name of the subr a call by this name stands for when its
+    /// autoload finds no file: a native caller's, or the name of the
+    /// symbol called if it is one interned when the editor was made, as
+    /// defsubr's symbol of a subr is (`unintern' leaves it that symbol,
+    /// and no symbol interned since is one).
+    fn subr_name(self) -> Option<String> {
+        match self {
+            Self::Symbol(name) => name.cell().is_builtin().then(|| name.name_text()),
+            Self::Text(name) => Some(name.to_owned()),
+        }
+    }
+
     fn original_symbol_value(self) -> Value {
         match self {
             Self::Symbol(name) => Value::Symbol(*name),
@@ -1105,9 +1117,9 @@ impl Interpreter {
                 {
                     break resolution;
                 }
-                Kind::Cons(cell) => match crate::lisp::types::eq_dispatch(cell.car.get()).kind() {
-                    Kind::Symbol(name) if name.is_named("lambda") => break resolution,
-                    Kind::Symbol(name) if name.is_named("autoload") => {
+                Kind::Cons(cell) => match function_head(cell.car.get()) {
+                    FunctionHead::Lambda => break resolution,
+                    FunctionHead::Autoload => {
                         let result = primitives::call(
                             self,
                             "autoload-do-load",
@@ -1120,7 +1132,7 @@ impl Interpreter {
                         // GNU retries the original callee after loading:
                         // the file can define a subr alias, lambda or macro.
                     }
-                    Kind::Symbol(name) if name.is_named("macro") => {
+                    FunctionHead::Macro => {
                         let result = self.with_macro_lexical_binding(
                             super::macros::MacroCaller::EvalSub,
                             env,
@@ -1138,7 +1150,7 @@ impl Interpreter {
                         self.truncate_backtrace_frames(depth);
                         return result;
                     }
-                    _ => {
+                    FunctionHead::Other => {
                         return self.eval_call_argument_error(
                             depth,
                             unevald_frame,
@@ -1993,7 +2005,7 @@ impl Interpreter {
     fn process_quit_flag(&mut self, env: &mut Env) -> Result<(), LispError> {
         let flag = self.quit_flag_value();
         self.clear_quit_flag_in_place();
-        if crate::lisp::types::eq_symbol_named(flag, "kill-emacs") {
+        if flag.is_key(cached_symbol!("kill-emacs")) {
             return primitives::call(self, "kill-emacs", &[Value::Nil, Value::Nil], env).map(drop);
         }
 
@@ -2481,7 +2493,6 @@ impl Interpreter {
                             func,
                         ])));
                     };
-                    let name = call_name.as_str();
                     // The arguments are held here, in no Lisp object, while
                     // the file loads and runs: a collection inside the
                     // load must reach them (GNU's conservative stack scan
@@ -2511,9 +2522,10 @@ impl Interpreter {
                         // broken .el invisible for every native-armed name.
                         Err(error) => {
                             if error.condition_type() == "file-missing"
-                                && crate::lisp::primitives::is_builtin(name)
+                                && let Some(name) = call_name.subr_name()
+                                && crate::lisp::primitives::is_builtin(&name)
                             {
-                                Value::BuiltinFunc(name.to_string().into())
+                                Value::BuiltinFunc(name.as_str().into())
                             } else {
                                 return Err(error);
                             }
@@ -2620,13 +2632,17 @@ impl Interpreter {
                         .callable_symbol_name(&value, env)
                         .ok_or_else(|| invalid_function(function))?,
                 };
-                if parameter.is_named("&rest") {
+                // Only a name that starts with `&' can be either keyword,
+                // and neither is a symbol of `make-symbol' no text was
+                // built for (as the byte-code walks test).
+                let keyword = parameter.host_text_starts_with(b'&');
+                if keyword && parameter.is(cached_symbol!("&rest")) {
                     if rest || previous_rest {
                         return Err(invalid_function(function));
                     }
                     rest = true;
                     previous_rest = true;
-                } else if parameter.is_named("&optional") {
+                } else if keyword && parameter.is(cached_symbol!("&optional")) {
                     if optional || rest || previous_rest {
                         return Err(invalid_function(function));
                     }
@@ -2884,6 +2900,33 @@ impl Interpreter {
         self.c_stack_overflow_exit = true;
         self.request_termination(termination.clone());
         LispError::Terminate(termination)
+    }
+}
+
+/// What eval_sub finds at the head FUNCAR of a cons function.
+enum FunctionHead {
+    Lambda,
+    Autoload,
+    Macro,
+    Other,
+}
+
+/// eval_sub's tests of a cons function's head: EQ (funcar, Qlambda),
+/// Qautoload or Qmacro.  Out of line: the keys' lookups inlined into
+/// `eval_call' took registers from every call it evaluates.
+#[inline(never)]
+fn function_head(funcar: Value) -> FunctionHead {
+    let Kind::Symbol(name) = crate::lisp::types::eq_dispatch(funcar).kind() else {
+        return FunctionHead::Other;
+    };
+    if name.is(cached_symbol!("lambda")) {
+        FunctionHead::Lambda
+    } else if name.is(cached_symbol!("autoload")) {
+        FunctionHead::Autoload
+    } else if name.is(cached_symbol!("macro")) {
+        FunctionHead::Macro
+    } else {
+        FunctionHead::Other
     }
 }
 
@@ -3731,7 +3774,9 @@ mod eval_value_buffer_tests {
             *copied
                 .detached_forwarded_variables
                 .iter()
-                .find_map(|(symbol, value)| symbol.is_named("text-quoting-style").then_some(value))
+                .find_map(|(symbol, value)| {
+                    symbol.name_bytes_eq(b"text-quoting-style").then_some(value)
+                })
                 .expect("the clone's detached slot"),
             copied.pending_thread_events[0],
             copied.coding_attrs[0].charset_list,

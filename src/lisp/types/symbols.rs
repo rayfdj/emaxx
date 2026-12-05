@@ -962,6 +962,9 @@ const KEY_NAMES: &[&str] = &[
     "mouse-position-function",
     "hide",
     "visible",
+    // The evaluator's: eval.c's and emacs.c's.
+    "kill-emacs",
+    ":documentation",
 ];
 
 struct Symbols {

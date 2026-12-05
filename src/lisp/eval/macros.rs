@@ -243,7 +243,7 @@ impl Interpreter {
         // (loaddefs.el's would fill the image's `load-history').
         let autoload = matches!(
             function.cons_values().map(|(head, _)| head.kind()),
-            Some(Kind::Symbol(head)) if head.is_named("autoload")
+            Some(Kind::Symbol(head)) if head.is(cached_symbol!("autoload"))
         );
         if !autoload || !self.will_dump() {
             self.record_symbol_definition_in_load_history("defun", &name);
@@ -406,14 +406,14 @@ impl Interpreter {
             // GNU reads (macro . EXPANDER) from the current function cell.
             // Direct/native stores must be visible without notifying a
             // per-name cache. Resolve once, including symbol aliases.
-            if crate::lisp::types::eq_symbol_named(head, "macro") {
+            if head.is_key(cached_symbol!("macro")) {
                 let expanded = self.with_macro_lexical_binding(caller, env, |interp, env| {
                     interp.call_expander(expander, symbol, args, env)
                 })?;
                 return Ok(Some(expanded));
             }
 
-            if attempted_autoload || !crate::lisp::types::eq_symbol_named(head, "autoload") {
+            if attempted_autoload || !head.is_key(cached_symbol!("autoload")) {
                 return Ok(None);
             }
             if crate::lisp::primitives::autoload_parts(&function).is_none() {

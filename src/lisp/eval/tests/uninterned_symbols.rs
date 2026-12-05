@@ -842,3 +842,71 @@ const LOCALE_CODING_OF_A_SYMBOL_ANSWERS: &[(&str, &str)] = &[
 fn locale_coding_system_t_is_a_symbol_that_is_no_coding_system() {
     assert_gnu_answers(LOCALE_CODING_OF_A_SYMBOL_ANSWERS);
 }
+
+/// eval.c:funcall_lambda compares each name of a lambda list with
+/// Qand_rest and Qand_optional, the symbols interned when Emacs
+/// started: after an `unintern' of `&rest' or `&optional' the symbol
+/// interned since under the name is an ordinary parameter, with lexical
+/// and dynamic binding, and the old one still the keyword.
+const LAMBDA_LIST_KEYWORD_OF_ITS_SYMBOL_ANSWERS: &[(&str, &str)] = &[
+    (
+        "(let* ((p (zz-pair \"&rest\")) (old (car p)) (new (cdr p))) (list (eq old new) (condition-case e (funcall (eval (list 'lambda (list 'a new 'b) '(list a b)) t) 1 2 3) (error (car e))) (condition-case e (funcall (eval (list 'lambda (list 'a old 'b) '(list a b)) t) 1 2 3) (error (car e)))))",
+        "(nil (1 3) (1 (2 3)))",
+    ),
+    (
+        "(let ((p (list (intern-soft \"&rest\")))) (list (condition-case e (funcall (eval (list 'lambda (list 'a (car p) 'b) '(list a b)) nil) 1 2 3) (error (car e))) (condition-case e (funcall (eval (list 'lambda (list 'a (car p) 'b) '(list a b)) nil) 1 2) (error (car e)))))",
+        "((1 3) wrong-number-of-arguments)",
+    ),
+    (
+        "(let* ((p (zz-pair \"&optional\")) (old (car p)) (new (cdr p))) (list (condition-case e (funcall (eval (list 'lambda (list 'a new 'b) '(list a b)) t) 1 2) (error (car e))) (condition-case e (funcall (eval (list 'lambda (list 'a new 'b) '(list a b)) t) 1) (error (car e))) (condition-case e (funcall (eval (list 'lambda (list 'a old 'b) '(list a b)) nil) 1) (error (car e)))))",
+        "(wrong-number-of-arguments wrong-number-of-arguments (1 nil))",
+    ),
+];
+
+#[test]
+fn a_lambda_list_keyword_is_its_symbol_not_its_name() {
+    assert_gnu_answers(&[TWIN_HELPERS, LAMBDA_LIST_KEYWORD_OF_ITS_SYMBOL_ANSWERS].concat());
+}
+
+/// The evaluator compares with the symbols interned when Emacs started:
+/// eval_sub a function's head with Qlambda, Qautoload and Qmacro,
+/// Fmacroexpand with Qmacro, Ffunction a lambda's head and its body's
+/// QCdocumentation and Qinteractive forms, process_quit_flag the flag
+/// with Qkill_emacs.  After an `unintern' of each name the symbol
+/// interned since is none of them.  A symbol interned since under a
+/// subr's name, whose autoload finds no file, is not that subr either.
+const EVALUATOR_HEAD_OF_ITS_SYMBOL_ANSWERS: &[(&str, &str)] = &[
+    (
+        "(let* ((p (zz-pair \"max\")) (new (cdr p))) (fset new '(autoload \"zz-no-such-file\")) (list (condition-case e (funcall new 1 2) (error (car e))) (funcall (car p) 1 2)))",
+        "(file-missing 2)",
+    ),
+    (
+        "(let ((new (cdr (zz-pair \"kill-emacs\")))) (condition-case nil (progn (setq quit-flag new) (eval '(progn 1) t) 'no-quit) (quit 'quit)))",
+        "quit",
+    ),
+    (
+        "(let* ((p (zz-pair \"interactive\"))) (list (interactive-form (eval (list 'function (list 'lambda nil (list (cdr p)) 1)) t)) (interactive-form (eval (list 'function (list 'lambda nil (list (car p)) 1)) t)) (commandp (eval (list 'function (list 'lambda nil (list (cdr p)) 1)) t))))",
+        "(nil (interactive nil) nil)",
+    ),
+    (
+        "(let* ((p (zz-pair \":documentation\"))) (list (documentation (eval (list 'function (list 'lambda nil (list (cdr p) \"zz-dyn\") 1)) t) t) (documentation (eval (list 'function (list 'lambda nil (list (car p) \"zz-dyn\") 1)) t) t)))",
+        "(nil \"zz-dyn\")",
+    ),
+    (
+        "(let* ((p (zz-pair \"autoload\")) (s (make-symbol \"zz-a\")) (s2 (make-symbol \"zz-a2\"))) (fset s (list (cdr p) \"zz-no-such-file\" \"Doc.\" t)) (fset s2 (list (car p) \"zz-no-such-file\" \"Doc.\" t)) (list (condition-case e (eval (list s) t) (error (car e))) (condition-case e (eval (list s2) t) (error (car e))) (condition-case e (documentation s t) (error (car e))) (documentation s2 t)))",
+        "(invalid-function file-missing invalid-function \"Doc.\")",
+    ),
+    (
+        "(let* ((p (zz-pair \"macro\")) (s (make-symbol \"zz-m\")) (s2 (make-symbol \"zz-m2\")) (f (lambda (x) (list 'quote x)))) (fset s (cons (cdr p) f)) (fset s2 (cons (car p) f)) (list (condition-case e (eval (list s 1) t) (error (car e))) (eval (list s2 1) t) (equal (macroexpand (list s 1)) (list s 1)) (macroexpand (list s2 1)) (macroexpand-1 (list s2 2))))",
+        "(invalid-function 1 t '1 '2)",
+    ),
+    (
+        "(let* ((p (zz-pair \"lambda\")) (old (car p)) (new (cdr p)) (s (make-symbol \"zz-f\")) (s2 (make-symbol \"zz-g\"))) (fset s (list new '(x) 'x)) (fset s2 (list old '(x) 'x)) (list (condition-case e (eval (list s 1) t) (error (car e))) (eval (list s2 1) t) (closurep (eval (list 'function (list new '(x) 'x)) t)) (closurep (eval (list 'function (list old '(x) 'x)) t)) (eval (list 'function (list new '(x) 'x)) t)))",
+        "(invalid-function 1 nil t (lambda (x) x))",
+    ),
+];
+
+#[test]
+fn the_evaluator_compares_heads_and_flags_with_their_symbols() {
+    assert_gnu_answers(&[TWIN_HELPERS, EVALUATOR_HEAD_OF_ITS_SYMBOL_ANSWERS].concat());
+}
