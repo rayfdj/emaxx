@@ -4643,6 +4643,20 @@ impl ImageGraphCopier {
                     crate::lisp::types::TerminalRef::new(terminal.id, terminal.borrow().clone());
                 let value = Value::Terminal(copied);
                 self.terminals.insert(terminal.identity(), value);
+                {
+                    let mut state = copied.borrow_mut();
+                    let state = &mut *state;
+                    for coding in [
+                        &mut state.terminal_coding,
+                        &mut state.charset_list_coding,
+                        &mut state.keyboard_coding,
+                    ]
+                    .into_iter()
+                    .flatten()
+                    {
+                        *coding = self.copy_symbol(*coding);
+                    }
+                }
                 for (source, target) in [
                     (&terminal.param_alist, &copied.param_alist),
                     (&terminal.charset_list, &copied.charset_list),
@@ -7003,6 +7017,14 @@ impl Interpreter {
                 .into_iter()
                 .map(|(name, spec)| (c.copy_symbol(name), spec))
                 .collect();
+            for name in clone.coding_category_representatives.iter_mut().flatten() {
+                *name = c.copy_symbol(*name);
+            }
+            clone.sjis_coding_system = c.copy_symbol(clone.sjis_coding_system);
+            clone.big5_coding_system = c.copy_symbol(clone.big5_coding_system);
+            if let Some(coding) = clone.safe_terminal_coding {
+                clone.safe_terminal_coding = Some(c.copy_symbol(coding));
+            }
             clone.alternative_font_family_alist =
                 c.copy(&clone.alternative_font_family_alist.clone());
             clone.alternative_font_registry_alist =
@@ -7600,9 +7622,9 @@ pub struct InterpreterState {
     /// japanese-shift-jis-2004 after japanese-shift-jis, so the
     /// primitives answer through the JIS X 0213 charsets while the
     /// `sjis' string codec stays on JIS X 0208.
-    pub(crate) sjis_coding_system: String,
+    pub(crate) sjis_coding_system: SymbolName,
     /// coding.c's Vbig5_coding_system, same contract as sjis above.
-    pub(crate) big5_coding_system: String,
+    pub(crate) big5_coding_system: SymbolName,
     /// Charsets currently unified with Unicode (charset.c's UNIFIED_P
     /// flag, set by `unify-charset').  mule-conf.el unifies the CJK
     /// offset-method charsets at load; while unified, code<->character
@@ -7650,10 +7672,10 @@ pub struct InterpreterState {
     pub(crate) ccl_statics: crate::lisp::primitives::ccl::CclStatics,
     /// coding.c's `coding_categories[].id': the coding system standing for
     /// each category in detection, by `enum coding_category' index.
-    pub(crate) coding_category_representatives: Vec<Option<String>>,
+    pub(crate) coding_category_representatives: Vec<Option<SymbolName>>,
     /// coding.c's `coding_priorities': the categories in detection order.
     pub(crate) coding_category_priorities: Vec<usize>,
-    pub(crate) safe_terminal_coding: Option<String>,
+    pub(crate) safe_terminal_coding: Option<SymbolName>,
     input_interrupt_mode: bool,
     /// Shared standard category table.
     standard_category_table_id: Option<CharTableRef>,
@@ -8418,8 +8440,8 @@ impl Interpreter {
             charset_unified: HashSet::default(),
             charset_epoch: std::cell::Cell::new(0),
             charset_table: RefCell::new(HashMap::default()),
-            sjis_coding_system: "sjis".into(),
-            big5_coding_system: "big5".into(),
+            sjis_coding_system: SymbolName::intern_str("sjis"),
+            big5_coding_system: SymbolName::intern_str("big5"),
             iso_charsets: vec![(1, 94, 'B' as u32, SymbolName::intern_str("ascii"))],
             iso_2022_charset_list: vec![SymbolName::intern_str("ascii")],
             emacs_mule_charset_list: vec![SymbolName::intern_str("ascii")],
@@ -8434,12 +8456,14 @@ impl Interpreter {
             ccl_statics: Default::default(),
             coding_category_representatives: {
                 let mut representatives = vec![None; coding::CODING_CATEGORY_COUNT];
-                representatives[coding::CODING_CATEGORY_RAW_TEXT] = Some("no-conversion".into());
-                representatives[coding::CODING_CATEGORY_UNDECIDED] = Some("undecided".into());
+                representatives[coding::CODING_CATEGORY_RAW_TEXT] =
+                    Some(SymbolName::intern_str("no-conversion"));
+                representatives[coding::CODING_CATEGORY_UNDECIDED] =
+                    Some(SymbolName::intern_str("undecided"));
                 representatives
             },
             coding_category_priorities: (0..coding::CODING_CATEGORY_COUNT).collect(),
-            safe_terminal_coding: Some("us-ascii".into()),
+            safe_terminal_coding: Some(SymbolName::intern_str("us-ascii")),
             input_interrupt_mode: true,
             standard_category_table_id: None,
             standard_case_tables: None,

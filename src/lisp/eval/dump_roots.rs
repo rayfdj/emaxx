@@ -442,10 +442,6 @@ pub(crate) const FIELDS_NOT_CARRIED: &[(&str, &str)] = &[
 /// of beyond its own frame.
 pub(crate) const TRANSIENT_ROOTS: &[&str] = &["pending_thread_events"];
 
-fn opt_symbol(value: Option<&str>) -> Value {
-    value.map_or(Value::Nil, Value::symbol)
-}
-
 fn symbol_list<'a>(names: impl IntoIterator<Item = &'a SymbolName>) -> Value {
     Value::list(names.into_iter().map(|name| Value::Symbol(*name)))
 }
@@ -590,11 +586,11 @@ impl Interpreter {
         groups.push((RootSlot::CharsetNonPreferredHead, Value::Nil));
         groups.push((
             RootSlot::SjisCodingSystem,
-            Value::symbol(&self.sjis_coding_system),
+            Value::Symbol(self.sjis_coding_system),
         ));
         groups.push((
             RootSlot::Big5CodingSystem,
-            Value::symbol(&self.big5_coding_system),
+            Value::Symbol(self.big5_coding_system),
         ));
         // coding.c: Vcoding_system_hash_table, as the specs it holds,
         // each with its names in the table, and the attribute vectors
@@ -668,7 +664,7 @@ impl Interpreter {
             Value::vector(
                 self.coding_category_representatives
                     .iter()
-                    .map(|name| opt_symbol(name.as_deref())),
+                    .map(|name| name.map_or(Value::Nil, Value::Symbol)),
             ),
         ));
         groups.push((
@@ -1051,10 +1047,10 @@ mod install {
                         opt_of(value, |v| expect_symbol_name(v, "non-preferred head"))?;
                 }
                 RootSlot::SjisCodingSystem => {
-                    self.sjis_coding_system = expect_symbol(value, "sjis coding system")?;
+                    self.sjis_coding_system = expect_symbol_name(value, "sjis coding system")?;
                 }
                 RootSlot::Big5CodingSystem => {
-                    self.big5_coding_system = expect_symbol(value, "big5 coding system")?;
+                    self.big5_coding_system = expect_symbol_name(value, "big5 coding system")?;
                 }
                 RootSlot::CodingSystems => {
                     self.coding_attrs.clear();
@@ -1114,7 +1110,7 @@ mod install {
                     let mut representatives = Vec::new();
                     for entry in expect_vector(value, "coding category representatives")? {
                         representatives
-                            .push(opt_of(&entry, |v| expect_symbol(v, "representative"))?);
+                            .push(opt_of(&entry, |v| expect_symbol_name(v, "representative"))?);
                     }
                     self.coding_category_representatives = representatives;
                 }

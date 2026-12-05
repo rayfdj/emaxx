@@ -265,7 +265,9 @@ pub(crate) fn message_to_stderr(
                 encode_coding_value_recording(
                     interp,
                     message,
-                    Some(coding.as_symbol_host_text()?),
+                    Some(crate::lisp::primitives::coding::coding_symbol_checked(
+                        interp, &coding,
+                    )?),
                     false,
                     false,
                     env,

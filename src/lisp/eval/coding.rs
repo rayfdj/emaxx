@@ -71,10 +71,10 @@ pub(crate) const ISO_FLAG_USE_OLDJIS: u32 = 0x10000;
 pub(crate) const ISO_FLAG_LEVEL_4: u32 = 0x20000;
 pub(crate) const ISO_FLAG_FULL_SUPPORT: u32 = 0x100000;
 
-/// What a conversion names a coding system by: its name, looked up in
-/// Vcoding_system_hash_table through the interned symbol of that name (the
-/// callers that still keep a coding system by its name), or the coding id
-/// already found.
+/// What a conversion names a coding system by: its symbol, the key of
+/// Vcoding_system_hash_table; the coding id already found; or the name
+/// of one C names by a string (`intern ("undecided")'), a literal, looked
+/// up through the symbol interned under it.
 pub(crate) trait CodingRef {
     /// CODING_SYSTEM_SPEC, by index.
     fn coding_spec_index_in(&self, interp: &Interpreter) -> Option<usize>;
@@ -82,6 +82,14 @@ pub(crate) trait CodingRef {
     fn coding_id_in(&self, interp: &Interpreter) -> Option<CodingId>;
     /// The name this is, as text: a coding id's canonical name.
     fn coding_text(&self) -> &str;
+    /// The coding system's symbol, as an error's data or a variable's
+    /// value holds it: a symbol itself, a name's interned symbol (C's
+    /// `intern ("...")').
+    fn coding_symbol(&self) -> SymbolName;
+    /// `coding_symbol' as a Lisp object.
+    fn coding_value(&self) -> Value {
+        Value::Symbol(self.coding_symbol())
+    }
 }
 
 impl CodingRef for str {
@@ -91,28 +99,41 @@ impl CodingRef for str {
     }
 
     fn coding_id_in(&self, interp: &Interpreter) -> Option<CodingId> {
-        interp.coding_id_symbol(&SymbolName::find_by_host_text(self)?)
+        interp.coding_id_symbol(&SymbolName::find(self)?)
     }
 
     #[inline]
     fn coding_text(&self) -> &str {
         self
+    }
+
+    fn coding_symbol(&self) -> SymbolName {
+        SymbolName::intern_str(self)
     }
 }
 
-impl CodingRef for String {
+/// A coding system symbol, the key of Vcoding_system_hash_table itself,
+/// as C holds a coding system: an uninterned symbol or a private
+/// obarray's is its own coding system or none, whatever its name.
+impl CodingRef for SymbolName {
     #[inline]
     fn coding_spec_index_in(&self, interp: &Interpreter) -> Option<usize> {
-        interp.coding_spec_index(self)
+        interp.coding_spec_index_symbol(self)
     }
 
+    #[inline]
     fn coding_id_in(&self, interp: &Interpreter) -> Option<CodingId> {
-        self.as_str().coding_id_in(interp)
+        interp.coding_id_symbol(self)
     }
 
     #[inline]
     fn coding_text(&self) -> &str {
-        self
+        self.host_text()
+    }
+
+    #[inline]
+    fn coding_symbol(&self) -> SymbolName {
+        *self
     }
 }
 
@@ -148,6 +169,11 @@ impl CodingRef for CodingId {
     fn coding_text(&self) -> &str {
         self.as_str()
     }
+
+    #[inline]
+    fn coding_symbol(&self) -> SymbolName {
+        self.name
+    }
 }
 
 impl std::fmt::Display for CodingId {
@@ -157,8 +183,8 @@ impl std::fmt::Display for CodingId {
 }
 
 /// What names a charset to the registry's readers: its symbol (charset.c's
-/// Vcharset_hash_table is an `eq' table), or for a caller that still
-/// holds a name, the symbol whose text it is.
+/// Vcharset_hash_table is an `eq' table), or the name of one C names by
+/// a string, a literal, looked up through the symbol interned under it.
 pub(crate) trait CharsetRef {
     fn charset_symbol(&self) -> Option<SymbolName>;
 }
@@ -173,14 +199,7 @@ impl CharsetRef for SymbolName {
 impl CharsetRef for str {
     #[inline]
     fn charset_symbol(&self) -> Option<SymbolName> {
-        SymbolName::find_by_host_text(self)
-    }
-}
-
-impl CharsetRef for String {
-    #[inline]
-    fn charset_symbol(&self) -> Option<SymbolName> {
-        self.as_str().charset_symbol()
+        SymbolName::find(self)
     }
 }
 
@@ -729,7 +748,7 @@ impl Interpreter {
     /// CODING_SYSTEM_SPEC: the spec Vcoding_system_hash_table holds for
     /// NAME, by index.
     pub(crate) fn coding_spec_index(&self, name: &str) -> Option<usize> {
-        self.coding_spec_index_symbol(&SymbolName::find_by_host_text(name)?)
+        self.coding_spec_index_symbol(&SymbolName::find(name)?)
     }
 
     /// CODING_SYSTEM_SPEC of the symbol CODING_SYSTEM itself:
@@ -740,7 +759,7 @@ impl Interpreter {
 
     /// `coding_system_canonical_name_symbol' of a Lisp value: the symbol
     /// it is (t among them); None for nil or any other object.
-    pub(crate) fn coding_system_canonical_name_value(&self, value: &Value) -> Option<String> {
+    pub(crate) fn coding_system_canonical_name_value(&self, value: &Value) -> Option<SymbolName> {
         let symbol = match value.kind() {
             Kind::T => crate::lisp::types::symbols::builtin_boolean(true),
             _ => value.symbol_cell()?,
@@ -784,8 +803,8 @@ impl Interpreter {
     pub(crate) fn coding_system_canonical_name(
         &self,
         coding: &(impl CodingRef + ?Sized),
-    ) -> Option<String> {
-        self.coding_id(coding).map(|id| id.as_str().to_owned())
+    ) -> Option<SymbolName> {
+        self.coding_id(coding).map(|id| id.name)
     }
 
     /// `coding_system_canonical_name' of the symbol CODING_SYSTEM, looked
@@ -793,14 +812,8 @@ impl Interpreter {
     pub fn coding_system_canonical_name_symbol(
         &self,
         coding_system: &SymbolName,
-    ) -> Option<String> {
-        self.coding_id_symbol(coding_system)
-            .map(|id| id.as_str().to_owned())
-    }
-
-    pub fn has_coding_system(&self, name: &str) -> bool {
-        SymbolName::find_by_host_text(name)
-            .is_some_and(|symbol| self.has_coding_system_symbol(&symbol))
+    ) -> Option<SymbolName> {
+        self.coding_id_symbol(coding_system).map(|id| id.name)
     }
 
     /// CODING_ID_ATTRS: the attribute vector of CODING's spec.
@@ -814,9 +827,8 @@ impl Interpreter {
     pub(crate) fn coding_system_base_name(
         &self,
         coding: &(impl CodingRef + ?Sized),
-    ) -> Option<String> {
-        self.coding_system(coding)
-            .map(|coding| coding.base.host_text().to_owned())
+    ) -> Option<SymbolName> {
+        self.coding_system(coding).map(|coding| coding.base)
     }
 
     pub(crate) fn coding_system_kind_name(
@@ -877,9 +889,9 @@ impl Interpreter {
     ) {
         let category = attrs.category;
         if attrs.kind == "shift-jis" {
-            self.sjis_coding_system = name.host_text().to_owned();
+            self.sjis_coding_system = name;
         } else if attrs.kind == "big5" {
-            self.big5_coding_system = name.host_text().to_owned();
+            self.big5_coding_system = name;
         }
         self.coding_attrs.push(attrs);
         let attrs = self.coding_attrs.len() - 1;
@@ -907,10 +919,9 @@ impl Interpreter {
         self.puthash_coding_system(name, spec);
         self.record_coding_system_name(name);
         if self.coding_category_representatives[category]
-            .as_deref()
-            .is_none_or(|representative| representative == name.host_text())
+            .is_none_or(|representative| representative == name)
         {
-            self.coding_category_representatives[category] = Some(name.host_text().to_owned());
+            self.coding_category_representatives[category] = Some(name);
         }
     }
 
@@ -952,10 +963,10 @@ impl Interpreter {
 
     /// coding.c Fcoding_system_priority_list: the representative of each
     /// category that has one, in category priority order, as base names.
-    pub fn coding_system_priority_list(&self) -> Vec<String> {
+    pub fn coding_system_priority_list(&self) -> Vec<SymbolName> {
         self.coding_category_priorities
             .iter()
-            .filter_map(|category| self.coding_category_representatives[*category].clone())
+            .filter_map(|category| self.coding_category_representatives[*category])
             .map(|name| self.coding_system_base_name(&name).unwrap_or(name))
             .collect()
     }
@@ -1123,22 +1134,22 @@ impl Interpreter {
         );
     }
 
-    pub fn terminal_coding_system(&self) -> Option<String> {
+    pub fn terminal_coding_system(&self) -> Option<SymbolName> {
         self.terminal_state(self.selected_terminal_id())
-            .and_then(|terminal| terminal.terminal_coding.clone())
+            .and_then(|terminal| terminal.terminal_coding)
     }
 
     /// The coding system whose charsets the selected terminal's
     /// t->charset_list holds, None while it is nil.
-    pub fn terminal_charset_list_coding(&self) -> Option<String> {
+    pub fn terminal_charset_list_coding(&self) -> Option<SymbolName> {
         self.terminal_state(self.selected_terminal_id())
-            .and_then(|terminal| terminal.charset_list_coding.clone())
+            .and_then(|terminal| terminal.charset_list_coding)
     }
 
     /// Return the coder term.c uses when terminal output needs encoding.
     /// A nil coder and coders that do not perform an encoding conversion use
     /// GNU's safe US-ASCII fallback instead of passing multibyte text through.
-    pub fn effective_terminal_coding_system(&self) -> String {
+    pub fn effective_terminal_coding_system(&self) -> SymbolName {
         self.terminal_coding_system()
             .filter(|coding| {
                 !matches!(
@@ -1148,8 +1159,7 @@ impl Interpreter {
             })
             .unwrap_or_else(|| {
                 self.safe_terminal_coding
-                    .clone()
-                    .unwrap_or_else(|| "us-ascii".into())
+                    .unwrap_or_else(|| SymbolName::intern_str("us-ascii"))
             })
     }
 
@@ -1158,7 +1168,9 @@ impl Interpreter {
     #[cfg(test)]
     pub fn set_terminal_coding_system(&mut self, coding: Option<String>) {
         let id = self.selected_terminal_id();
-        let charset_list_coding = Some(coding.clone().unwrap_or_else(|| "us-ascii".into()));
+        let coding = coding.map(|coding| SymbolName::intern_str(&coding));
+        let charset_list_coding =
+            Some(coding.unwrap_or_else(|| SymbolName::intern_str("us-ascii")));
         let terminal = self
             .terminals
             .iter_mut()

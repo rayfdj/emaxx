@@ -402,7 +402,7 @@ fn coding_system_utf16_options(
 pub(crate) fn sjis_primitive_charsets(
     interp: &Interpreter,
 ) -> Option<(SymbolName, SymbolName, SymbolName)> {
-    let coding = interp.sjis_coding_system.clone();
+    let coding = interp.sjis_coding_system;
     let charsets = coding_system_charset_names(interp, &coding);
     Some((*charsets.first()?, *charsets.get(1)?, *charsets.get(2)?))
 }
@@ -605,7 +605,7 @@ pub(crate) fn pre_write_for_file(
     interp: &mut Interpreter,
     source: StringLike,
     properties: impl FnOnce(&Interpreter) -> Option<crate::intervals::Intervals>,
-    coding: &str,
+    coding: &(impl CodingRef + ?Sized),
     env: &mut Env,
 ) -> Result<StringLike, LispError> {
     let pre_write = interp
@@ -778,29 +778,7 @@ fn coding_char_charset<'a>(
 pub(crate) fn checked_coding_name(
     interp: &Interpreter,
     value: &Value,
-) -> Result<Option<String>, LispError> {
-    checked_coding_name_or_unnamed(interp, value)?
-        .map(|canonical| {
-            // The callers find a coding system by its name: one defined
-            // under an uninterned or private symbol has none, which they
-            // treat as no coding system.  Not GNU, which keeps the symbol.
-            if crate::lisp::types::is_uninterned_symbol(&canonical)
-                || crate::lisp::types::is_private_obarray_symbol(&canonical)
-            {
-                Err(coding_system_error(*value))
-            } else {
-                Ok(canonical)
-            }
-        })
-        .transpose()
-}
-
-/// `checked_coding_name' that leaves a coding system defined under a
-/// marked name as that name.
-fn checked_coding_name_or_unnamed(
-    interp: &Interpreter,
-    value: &Value,
-) -> Result<Option<String>, LispError> {
+) -> Result<Option<SymbolName>, LispError> {
     // CHECK_SYMBOL: a symbol with position while symbols-with-pos-enabled
     // is its symbol.
     // NILP is BASE_EQ: a positioned nil goes on to the lookup, which
@@ -811,7 +789,7 @@ fn checked_coding_name_or_unnamed(
     let symbol = crate::lisp::primitives::lisp_symbol_identity(interp, *value)
         .ok_or_else(|| wrong_type_argument("symbolp", *value))?;
     // CODING_SYSTEM_SPEC, by EQ: an uninterned alias's spec is its
-    // target's, which an interned name stands for.
+    // target's, and so is its canonical name.
     interp
         .coding_system_canonical_name_symbol(&symbol)
         .ok_or_else(|| coding_system_error(*value))
@@ -851,55 +829,41 @@ pub(crate) fn load_coding_system(
 pub(crate) fn checked_coding_given(
     interp: &Interpreter,
     value: &Value,
-) -> Result<Option<String>, LispError> {
-    Ok(checked_coding_name(interp, value)?
-        .map(|canonical| given_coding_text(interp, value, canonical)))
-}
-
-/// The name a caller that keeps a coding system by its name keeps the
-/// coding system VALUE (a symbol whose spec is CANONICAL's) as: its own,
-/// or for an alias that no name names (uninterned, or a private
-/// obarray's) the coding system it stands for.  Not GNU, which keeps the
-/// symbol.
-fn given_coding_text(interp: &Interpreter, value: &Value, canonical: String) -> String {
-    // The check passed VALUE as a symbol: a symbol with position, while
-    // symbols-with-pos-enabled, is its bare symbol (CHECK_SYMBOL).
-    let symbol_value = crate::lisp::primitives::lisp_symbol(interp, *value).unwrap_or(*value);
-    // A coding system defined under a name no name names has none for
-    // these callers.  Not GNU, which keeps the symbol.
-    match symbol_value.symbol_cell() {
-        Some(symbol)
-            if symbol.cell().interned() != crate::lisp::alloc::SymbolInterned::InInitialObarray =>
-        {
-            canonical
-        }
-        _ => match symbol_value.symbol_host_text() {
-            Some(name) => name.to_string(),
-            None => canonical,
-        },
+) -> Result<Option<SymbolName>, LispError> {
+    if checked_coding_name(interp, value)?.is_none() {
+        return Ok(None);
     }
+    Ok(coding_symbol_of(interp, value))
 }
 
-/// `given_coding_text' of a coding system VALUE a check passed already,
-/// its symbol's text for one the table does not hold.
-pub(crate) fn coding_text_of(interp: &Interpreter, value: &Value) -> Result<String, LispError> {
-    let symbol = crate::lisp::primitives::lisp_symbol(interp, *value).unwrap_or(*value);
-    let text = symbol.as_symbol_host_text()?.to_owned();
-    Ok(match interp.coding_system_canonical_name_value(&symbol) {
-        Some(canonical) => given_coding_text(interp, &symbol, canonical),
-        None => text,
-    })
+/// The symbol a coding system VALUE is, as C keeps it: its bare symbol
+/// (a symbol with position, while symbols-with-pos-enabled, as
+/// CHECK_SYMBOL passes it), nil and t among them; None for no symbol.
+pub(crate) fn coding_symbol_of(interp: &Interpreter, value: &Value) -> Option<SymbolName> {
+    crate::lisp::primitives::lisp_symbol_identity(interp, *value)
+}
+
+/// CHECK_SYMBOL, then XSYMBOL, of a coding system VALUE: `coding_symbol_of',
+/// or `(wrong-type-argument symbolp VALUE)'.
+pub(crate) fn coding_symbol_checked(
+    interp: &Interpreter,
+    value: &Value,
+) -> Result<SymbolName, LispError> {
+    coding_symbol_of(interp, value).ok_or_else(|| wrong_type_argument("symbolp", *value))
 }
 
 /// coding.c raw_text_coding_system: what a unibyte buffer reads CODING
 /// as -- a raw-text coding stays, one with an undecided eol becomes
 /// `raw-text', and any other the raw-text subsidiary of its eol type.
-pub(crate) fn raw_text_coding_system(interp: &Interpreter, coding: &str) -> String {
+pub(crate) fn raw_text_coding_system(
+    interp: &Interpreter,
+    coding: &(impl CodingRef + ?Sized),
+) -> SymbolName {
     if interp.coding_system_kind_name(coding).as_deref() == Some("raw-text") {
-        return coding.to_string();
+        return coding.coding_symbol();
     }
     match coding_eol_type(interp, coding) {
-        None => "raw-text".into(),
+        None => "raw-text".coding_symbol(),
         Some(eol) => coding_variant_name(interp, "raw-text", Some(eol)),
     }
 }
@@ -910,37 +874,41 @@ pub(crate) fn raw_text_coding_system(interp: &Interpreter, coding: &str) -> Stri
 pub(crate) fn checked_coding_symbol(
     interp: &Interpreter,
     value: &Value,
-) -> Result<String, LispError> {
+) -> Result<SymbolName, LispError> {
     checked_coding_name(interp, value)?
         .ok_or_else(|| LispError::WrongTypeArgument("coding-system-p".into(), *value))
 }
 
+/// The subsidiary of BASE for EOL_TYPE (0 unix, 1 dos, 2 mac), as
+/// coding.c's coding_inherit_eol_type reads it: that element of the
+/// vector of subsidiaries BASE's spec has for its eol type
+/// (CODING_ID_EOL_TYPE), canonical.  BASE's own canonical name when it
+/// has no such vector or no EOL_TYPE is given, else BASE itself.
 pub(crate) fn coding_variant_name(
     interp: &Interpreter,
-    base: &str,
+    base: &(impl CodingRef + ?Sized),
     eol_type: Option<i64>,
-) -> String {
-    if let Some(eol_type) = eol_type {
-        let suffix = match eol_type {
-            0 => Some("unix"),
-            1 => Some("dos"),
-            2 => Some("mac"),
+) -> SymbolName {
+    let subsidiary = eol_type
+        .and_then(|eol_type| usize::try_from(eol_type).ok().filter(|index| *index < 3))
+        .zip(interp.coding_spec(base))
+        .and_then(|(index, spec)| match spec.eol_type.kind() {
+            Kind::Vector(subsidiaries) => subsidiaries.slots().nth(index),
             _ => None,
-        };
-        if let Some(suffix) = suffix {
-            let candidate = format!("{base}-{suffix}");
-            if let Some(canonical) = interp.coding_system_canonical_name(&candidate) {
-                return canonical;
-            }
-        }
-    }
-    interp
-        .coding_system_canonical_name(base)
-        .unwrap_or_else(|| base.to_string())
+        })
+        .and_then(|subsidiary| subsidiary.symbol_cell())
+        .and_then(|subsidiary| interp.coding_system_canonical_name_symbol(&subsidiary));
+    subsidiary
+        .or_else(|| interp.coding_system_canonical_name(base))
+        .unwrap_or_else(|| base.coding_symbol())
 }
 
-pub(crate) fn set_last_coding_system_used(interp: &mut Interpreter, coding: &str, env: &mut Env) {
-    set_last_coding_system_used_value(interp, Value::symbol(coding), env);
+pub(crate) fn set_last_coding_system_used(
+    interp: &mut Interpreter,
+    coding: &(impl CodingRef + ?Sized),
+    env: &mut Env,
+) {
+    set_last_coding_system_used_value(interp, coding.coding_value(), env);
 }
 
 /// Vlast_coding_system_used = CODING, the coding system object itself:
@@ -1864,7 +1832,7 @@ fn encode_coding_utf_8(
 pub(crate) fn encode_text_bytes(
     interp: &Interpreter,
     source: &StringLike,
-    coding: &str,
+    coding: &(impl CodingRef + ?Sized),
     inhibit_eol_conversion: bool,
     selective_display: bool,
     translation: &[Value],
@@ -1889,7 +1857,7 @@ pub(crate) fn encode_text_bytes(
 pub(crate) fn encode_text_bytes_for_write(
     interp: &Interpreter,
     source: &StringLike,
-    coding: &str,
+    coding: &(impl CodingRef + ?Sized),
     inhibit_eol_conversion: bool,
     selective_display: bool,
     translation: &[Value],
@@ -1897,7 +1865,7 @@ pub(crate) fn encode_text_bytes_for_write(
     if source.text.is_empty() {
         interp
             .coding_system_canonical_name(coding)
-            .ok_or_else(|| coding_system_error(Value::symbol(coding)))?;
+            .ok_or_else(|| coding_system_error(coding.coding_value()))?;
         return Ok(Vec::new());
     }
     encode_text_bytes_with_charsets(
@@ -2121,9 +2089,9 @@ fn encode_coding_utf_16(codes: &[u32], big_endian: bool, bom: bool, default_char
 /// (adjust_coding_eol_type); None when CODING stays.
 pub(crate) fn detect_auto_bom_coding(
     interp: &Interpreter,
-    coding: &str,
+    coding: &(impl CodingRef + ?Sized),
     source: &detect::DetectSource,
-) -> Option<String> {
+) -> Option<SymbolName> {
     if !coding_system_auto_detects_bom(interp, coding)
         || interp.coding_system_kind_name(coding).as_deref() == Some("undecided")
     {
@@ -2143,20 +2111,20 @@ pub(crate) fn detect_auto_bom_coding(
 /// whose eol is settled stays.
 pub(crate) fn adjust_coding_eol_type(
     interp: &Interpreter,
-    coding: &str,
+    coding: &(impl CodingRef + ?Sized),
     eol: Option<i64>,
-) -> String {
+) -> SymbolName {
     match eol {
         Some(eol) if coding_eol_type(interp, coding).is_none() => {
             let canonical = interp
                 .coding_system_canonical_name(coding)
-                .unwrap_or_else(|| coding.to_string());
+                .unwrap_or_else(|| coding.coding_symbol());
             let base = interp
                 .coding_system_base_name(&canonical)
                 .unwrap_or(canonical);
             coding_variant_name(interp, &base, Some(eol))
         }
-        _ => coding.to_string(),
+        _ => coding.coding_symbol(),
     }
 }
 
@@ -2212,7 +2180,7 @@ pub(crate) struct DecoderSpec {
 pub(crate) struct BlockDecoder {
     pub(crate) carryover: Vec<u8>,
     pub(crate) last_block: bool,
-    spec_coding: Option<String>,
+    spec_coding: Option<SymbolName>,
     spec: DecoderSpec,
 }
 
@@ -2270,7 +2238,7 @@ pub(crate) struct DecodedText {
     /// decoder counted, and Fput_text_property's range (START END, with
     /// the `charset' run's charset, or none for a composition) runs past
     /// what was produced.  decode_coding stops there.
-    pub(crate) overrun: Option<(usize, usize, Option<String>)>,
+    pub(crate) overrun: Option<(usize, usize, Option<SymbolName>)>,
 }
 
 /// produce_composition's COMPONENTS for compose_text: nil for a relative
@@ -2632,7 +2600,7 @@ impl DecodedText {
 pub(crate) fn decode_text_bytes(
     interp: &Interpreter,
     bytes: &[u8],
-    coding: &str,
+    coding: &(impl CodingRef + ?Sized),
 ) -> Result<String, LispError> {
     decode_text_bytes_annotated(interp, bytes, coding).map(|decoded| decoded.text)
 }
@@ -2882,11 +2850,11 @@ fn decode_translation_table_p(interp: &Interpreter, coding: &(impl CodingRef + ?
 pub(crate) fn decode_text_bytes_annotated(
     interp: &Interpreter,
     bytes: &[u8],
-    coding: &str,
+    coding: &(impl CodingRef + ?Sized),
 ) -> Result<DecodedText, LispError> {
     let canonical = interp
         .coding_system_canonical_name(coding)
-        .ok_or_else(|| coding_system_error(Value::symbol(coding)))?;
+        .ok_or_else(|| coding_system_error(coding.coding_value()))?;
     // detect_coding settles an auto-BOM coding before it decodes.
     let canonical =
         detect_auto_bom_coding(interp, &canonical, &detect::DetectSource::from_bytes(bytes))
@@ -2899,7 +2867,7 @@ pub(crate) fn decode_text_bytes_annotated(
 fn decode_bytes_with_coding(
     interp: &Interpreter,
     bytes: &[u8],
-    canonical: &str,
+    canonical: &(impl CodingRef + ?Sized),
 ) -> Result<DecodedText, LispError> {
     decode_bytes_with_coding_block(
         interp,
@@ -2914,7 +2882,7 @@ fn decode_bytes_with_coding(
 fn decode_bytes_with_coding_block(
     interp: &Interpreter,
     bytes: &[u8],
-    canonical: &str,
+    canonical: &(impl CodingRef + ?Sized),
     block: &mut DecodeBlock,
 ) -> Result<DecodedText, LispError> {
     decoders::decode_units(interp, bytes, canonical, block)
@@ -3000,7 +2968,7 @@ pub(crate) fn unencodable_char_position_value(
 ) -> Result<Value, LispError> {
     // setup_coding_system reads nil as `undecided'.
     let coding = if args[2].is_nil() {
-        "undecided".to_string()
+        "undecided".coding_symbol()
     } else {
         load_coding_system(interp, &args[2], env)?;
         checked_coding_symbol(interp, &args[2])?
@@ -3184,20 +3152,15 @@ fn encode_coding_emacs_mule(
     out
 }
 
-fn detected_names_value(names: Vec<String>, highest: bool) -> Value {
+fn detected_names_value(names: Vec<SymbolName>, highest: bool) -> Value {
     if highest {
         names
             .into_iter()
             .next()
-            .map(|name| Value::Symbol(name.into()))
+            .map(Value::Symbol)
             .unwrap_or(Value::Nil)
     } else {
-        Value::list(
-            names
-                .into_iter()
-                .map(|name| Value::Symbol(name.into()))
-                .collect::<Vec<_>>(),
-        )
+        Value::list(names.into_iter().map(Value::Symbol).collect::<Vec<_>>())
     }
 }
 
@@ -3370,11 +3333,14 @@ pub(crate) fn find_coding_systems_region_internal_value(
         {
             continue;
         }
-        let coding = coding_value.as_symbol_host_text()?;
+        let Some(coding) = coding_symbol_of(interp, &coding_value) else {
+            return Err(wrong_type_argument("symbolp", coding_value));
+        };
+        let coding = &coding;
         let Some(state) = interp.coding_system(coding) else {
             continue;
         };
-        if !state.base.is_named(coding) {
+        if state.base != *coding {
             continue;
         }
         let charsets = match crate::lisp::types::eq_dispatch(state.charset_list).kind() {
@@ -3640,10 +3606,10 @@ impl RecordUsed {
     }
 
     /// What the fast path stores for CODING.
-    fn fast_path_object(self, coding: &str) -> Value {
+    fn fast_path_object(self, coding: &(impl CodingRef + ?Sized)) -> Value {
         match self {
             Self::Given(object) => object,
-            _ => Value::symbol(coding),
+            _ => coding.coding_value(),
         }
     }
 }
@@ -3653,7 +3619,7 @@ impl RecordUsed {
 pub(crate) fn encode_coding_value(
     interp: &mut Interpreter,
     value: &Value,
-    coding: Option<&str>,
+    coding: Option<SymbolName>,
     given: Option<Value>,
     nocopy: bool,
     env: &mut Env,
@@ -3665,7 +3631,7 @@ pub(crate) fn encode_coding_value(
 pub(crate) fn encode_coding_value_recording(
     interp: &mut Interpreter,
     value: &Value,
-    coding: Option<&str>,
+    coding: Option<SymbolName>,
     nocopy: bool,
     record_used: bool,
     env: &mut Env,
@@ -3686,7 +3652,7 @@ pub(crate) fn encode_coding_value_recording(
 pub(crate) fn encode_coding_region_value(
     interp: &mut Interpreter,
     value: &Value,
-    coding: Option<&str>,
+    coding: Option<SymbolName>,
     env: &mut Env,
 ) -> Result<Value, LispError> {
     encode_coding_converted(interp, value, coding, false, RecordUsed::Name, false, env)
@@ -3699,7 +3665,7 @@ pub(crate) fn encode_coding_region_value(
 fn encode_coding_converted(
     interp: &mut Interpreter,
     value: &Value,
-    coding: Option<&str>,
+    coding: Option<SymbolName>,
     nocopy: bool,
     record: RecordUsed,
     string_conversion: bool,
@@ -3720,8 +3686,8 @@ fn encode_coding_converted(
     };
     // setup_coding_system's coding id, found once.
     let canonical = interp
-        .coding_id(coding)
-        .ok_or_else(|| coding_system_error(Value::symbol(coding)))?;
+        .coding_id(&coding)
+        .ok_or_else(|| coding_system_error(coding.coding_value()))?;
     let inhibit_eol_conversion = interp
         .symbol_value_key(cached_symbol!("inhibit-eol-conversion"))
         .is_some_and(|value| value.is_truthy());
@@ -3739,7 +3705,7 @@ fn encode_coding_converted(
     // `euc-jp' for (encode-coding-string "a" 'euc-jp)).
     if fast_path {
         if record_used {
-            set_last_coding_system_used_value(interp, record.fast_path_object(coding), env);
+            set_last_coding_system_used_value(interp, record.fast_path_object(&coding), env);
         }
         return Ok(if nocopy {
             *value
@@ -3768,7 +3734,7 @@ fn encode_coding_converted(
         None,
     )?;
     if record_used {
-        set_last_coding_system_used(interp, coding, env);
+        set_last_coding_system_used(interp, &coding, env);
     }
     Ok(bytes_to_shared_unibyte_value(&encoded))
 }
@@ -3780,7 +3746,7 @@ fn encode_coding_converted(
 pub(crate) fn encode_process_block(
     interp: &mut Interpreter,
     value: &Value,
-    coding: &str,
+    coding: &(impl CodingRef + ?Sized),
     spec: &mut EncoderSpec,
     env: &mut Env,
 ) -> Result<Vec<u8>, LispError> {
@@ -3788,7 +3754,7 @@ pub(crate) fn encode_process_block(
         string_like(value).ok_or_else(|| LispError::WrongTypeArgument("stringp".into(), *value))?;
     let canonical = interp
         .coding_system_canonical_name(coding)
-        .ok_or_else(|| coding_system_error(Value::symbol(coding)))?;
+        .ok_or_else(|| coding_system_error(coding.coding_value()))?;
     let inhibit_eol_conversion = interp
         .symbol_value_key(cached_symbol!("inhibit-eol-conversion"))
         .is_some_and(|value| value.is_truthy());
@@ -3863,7 +3829,7 @@ pub(crate) fn coding_requires_encoding(interp: &Interpreter, coding: &Value) -> 
 fn decode_multibyte_source_text(
     interp: &Interpreter,
     source: &StringLike,
-    coding: &str,
+    coding: &(impl CodingRef + ?Sized),
     raw_to_unibyte: bool,
     eol_dos: bool,
 ) -> Result<DecodedText, LispError> {
@@ -3990,7 +3956,7 @@ pub(crate) struct CodingDecode {
     /// CODING_ID_NAME once detect_coding and decode_eol have settled it:
     /// the coding as given (an alias stays its name) unless detection
     /// found another or the eol decided a subsidiary.
-    pub(crate) coding: String,
+    pub(crate) coding: SymbolName,
     /// The settled coding's CODING_FOR_UNIBYTE: a string decoded with it
     /// is unibyte.
     pub(crate) for_unibyte: bool,
@@ -4002,10 +3968,8 @@ pub(crate) fn coding_eol_type(
     interp: &Interpreter,
     coding: &(impl CodingRef + ?Sized),
 ) -> Option<i64> {
-    let canonical = interp
-        .coding_system_canonical_name(coding)
-        .unwrap_or_else(|| coding.coding_text().to_owned());
-    if matches!(canonical.as_str(), "no-conversion" | "binary") {
+    let canonical = interp.coding_system_canonical_name(coding)?;
+    if canonical.is_named("no-conversion") || canonical.is_named("binary") {
         // `binary' and `no-conversion' are unix in GNU; the native
         // accessor keeps them out of the eol-variant table.
         return Some(0);
@@ -4024,7 +3988,7 @@ pub(crate) fn coding_eol_type(
 pub(crate) fn decode_coding_object(
     interp: &Interpreter,
     source: DecodeSource<'_>,
-    coding: &str,
+    coding: &(impl CodingRef + ?Sized),
     dst_multibyte: Option<bool>,
 ) -> Result<CodingDecode, LispError> {
     decode_coding(interp, source, coding, dst_multibyte, false, None)
@@ -4037,7 +4001,7 @@ pub(crate) fn decode_coding_object(
 pub(crate) fn decode_coding_block(
     interp: &Interpreter,
     bytes: &[u8],
-    coding: &str,
+    coding: &(impl CodingRef + ?Sized),
     dst_multibyte: Option<bool>,
     decoder: &mut BlockDecoder,
 ) -> Result<CodingDecode, LispError> {
@@ -4057,7 +4021,7 @@ pub(crate) fn decode_coding_block(
 pub(crate) fn decode_coding_gap(
     interp: &Interpreter,
     bytes: Vec<u8>,
-    coding: &str,
+    coding: &(impl CodingRef + ?Sized),
     dst_multibyte: bool,
 ) -> Result<CodingDecode, LispError> {
     decode_coding(
@@ -4073,14 +4037,14 @@ pub(crate) fn decode_coding_gap(
 fn decode_coding(
     interp: &Interpreter,
     source: DecodeSource<'_>,
-    coding: &str,
+    coding: &(impl CodingRef + ?Sized),
     dst_multibyte: Option<bool>,
     gap: bool,
     mut decoder: Option<&mut BlockDecoder>,
 ) -> Result<CodingDecode, LispError> {
     let canonical = interp
         .coding_system_canonical_name(coding)
-        .ok_or_else(|| coding_system_error(Value::symbol(coding)))?;
+        .ok_or_else(|| coding_system_error(coding.coding_value()))?;
     let last_block = decoder.as_ref().is_none_or(|decoder| decoder.last_block);
     // coding->src_multibyte = chars < bytes: a multibyte text of ASCII
     // characters alone is read as its bytes.
@@ -4104,8 +4068,8 @@ fn decode_coding(
         }
         DecodeSource::Text(string) => (std::borrow::Cow::Borrowed(&[][..]), Some(string)),
     };
-    let mut name = coding.to_string();
-    let mut settled = canonical.clone();
+    let mut name = coding.coding_symbol();
+    let mut settled = canonical;
     let mut detection = detect::DetectOutcome::default();
     if interp.coding_system_kind_name(&canonical).as_deref() == Some("undecided")
         || coding_system_auto_detects_bom(interp, &canonical)
@@ -4123,9 +4087,7 @@ fn decode_coding(
         detection = detect::detect_coding_outcome(interp, &src, &canonical);
         if let Some(found) = &detection.found {
             name = adjust_coding_eol_type(interp, found, coding_eol_type(interp, &canonical));
-            settled = interp
-                .coding_system_canonical_name(&name)
-                .unwrap_or_else(|| name.clone());
+            settled = interp.coding_system_canonical_name(&name).unwrap_or(name);
         }
     }
     let for_unibyte =
@@ -4230,9 +4192,9 @@ fn decode_coding(
             let mut whole = DecoderSpec::default();
             let spec = match decoder.as_mut() {
                 Some(decoder) => {
-                    if decoder.spec_coding.as_deref() != Some(settled.as_str()) {
+                    if decoder.spec_coding != Some(settled) {
                         decoder.spec = DecoderSpec::default();
-                        decoder.spec_coding = Some(settled.clone());
+                        decoder.spec_coding = Some(settled);
                     }
                     &mut decoder.spec
                 }
@@ -4295,7 +4257,7 @@ fn decode_coding(
 pub(crate) fn decode_coding_text(
     interp: &mut Interpreter,
     value: &Value,
-    coding: Option<&str>,
+    coding: Option<SymbolName>,
     given: Option<Value>,
     nocopy: bool,
     buffer_conversion: bool,
@@ -4321,7 +4283,7 @@ pub(crate) fn decode_coding_text(
 pub(crate) fn decode_coding_text_recording(
     interp: &mut Interpreter,
     value: &Value,
-    coding: Option<&str>,
+    coding: Option<SymbolName>,
     nocopy: bool,
     buffer_conversion: bool,
     dst_multibyte: Option<bool>,
@@ -4349,7 +4311,7 @@ pub(crate) fn decode_coding_text_recording(
 fn decode_coding_parts(
     interp: &mut Interpreter,
     value: &Value,
-    coding: Option<&str>,
+    coding: Option<SymbolName>,
     nocopy: bool,
     buffer_conversion: bool,
     dst_multibyte: Option<bool>,
@@ -4388,15 +4350,15 @@ fn decode_coding_parts(
             } else {
                 shared_string_copy(value)?
             },
-            coding: "no-conversion".into(),
+            coding: "no-conversion".coding_symbol(),
             post_read: Value::Nil,
             layout: None,
             overrun: None,
         });
     };
     let canonical = interp
-        .coding_system_canonical_name(coding)
-        .ok_or_else(|| coding_system_error(Value::symbol(coding)))?;
+        .coding_system_canonical_name(&coding)
+        .ok_or_else(|| coding_system_error(coding.coding_value()))?;
     let inhibit_eol_conversion = interp
         .symbol_value_key(cached_symbol!("inhibit-eol-conversion"))
         .is_some_and(|value| value.is_truthy());
@@ -4413,7 +4375,7 @@ fn decode_coding_parts(
         // A copied result is a fresh, unpropertized multibyte ASCII string;
         // NOCOPY gives back the original object, properties and all.
         if record_used {
-            set_last_coding_system_used_value(interp, record.fast_path_object(coding), env);
+            set_last_coding_system_used_value(interp, record.fast_path_object(&coding), env);
         }
         return Ok(BufferDecode {
             value: if nocopy {
@@ -4426,7 +4388,7 @@ fn decode_coding_parts(
                 };
                 make_shared_string_value_with_multibyte(text, None, true)
             },
-            coding: coding.into(),
+            coding,
             post_read: Value::Nil,
             layout: None,
             overrun: None,
@@ -4443,7 +4405,7 @@ fn decode_coding_parts(
             (None, Some(string)) => DecodeSource::Text(string),
             (None, None) => unreachable!("a string is unibyte or multibyte"),
         },
-        coding,
+        &coding,
         dst_multibyte,
     )?;
     let overrun = decoded.overrun.take();
@@ -4515,14 +4477,14 @@ fn decode_coding_parts(
 /// detect_coding settled on and that coding's post-read conversion.
 pub(crate) struct BufferDecode {
     pub(crate) value: Value,
-    coding: String,
+    coding: SymbolName,
     post_read: Value,
     /// How decode_coding puts the text into the buffer, when it takes
     /// more than one insertion (see `DecodedText::layout').
     pub(crate) layout: Option<DecodeLayout>,
     /// `DecodedText::overrun', which the caller puts on the buffer once
     /// the text is in it.
-    pub(crate) overrun: Option<(usize, usize, Option<String>)>,
+    pub(crate) overrun: Option<(usize, usize, Option<SymbolName>)>,
 }
 
 /// decode_coding_object into a buffer destination: VALUE decoded with
@@ -4531,7 +4493,7 @@ pub(crate) struct BufferDecode {
 pub(crate) fn decode_coding_text_for_buffer(
     interp: &mut Interpreter,
     value: &Value,
-    coding: Option<&str>,
+    coding: Option<SymbolName>,
     dst_multibyte: bool,
     env: &mut Env,
 ) -> Result<BufferDecode, LispError> {

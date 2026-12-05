@@ -5052,7 +5052,7 @@ fn decode_system(
     if coding.is_nil() {
         return Ok(raw);
     }
-    let Some(coding_name) = coding.symbol_host_text().map(str::to_owned) else {
+    let Some(coding_name) = coding.symbol_cell() else {
         return Err(LispError::WrongTypeArgument(
             "coding-system-p".into(),
             coding,
@@ -5061,7 +5061,7 @@ fn decode_system(
     super::super::coding::decode_coding_text_recording(
         interp,
         &raw,
-        Some(&coding_name),
+        Some(coding_name),
         false,
         false,
         None,

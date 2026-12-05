@@ -1237,8 +1237,8 @@ define_dispatch!(
                 // CHECK_CODING_SYSTEM_GET_ID: Fcheck_coding_system's
                 // CHECK_SYMBOL first.
                 let symbol = match restriction.kind() {
-                    Kind::T => "t".to_string(),
-                    Kind::Symbol(name) => name.host_text().to_string(),
+                    Kind::T => crate::lisp::types::symbols::builtin_boolean(true),
+                    Kind::Symbol(name) => name,
                     _ => return Err(LispError::WrongTypeArgument("symbolp".into(), *restriction)),
                 };
                 let known =
@@ -1564,14 +1564,11 @@ define_dispatch!(
                     Ok(priority
                         .first()
                         .cloned()
-                        .map(|value| Value::Symbol(value.into()))
+                        .map(Value::Symbol)
                         .unwrap_or(Value::Nil))
                 } else {
                     Ok(Value::list(
-                        priority
-                            .into_iter()
-                            .map(|value| Value::Symbol(value.into()))
-                            .collect::<Vec<_>>(),
+                        priority.into_iter().map(Value::Symbol).collect::<Vec<_>>(),
                     ))
                 }
             }
@@ -1698,7 +1695,7 @@ define_dispatch!(
                 if character <= 0x7F {
                     return Ok(Value::Integer(character));
                 }
-                let coding = interp.sjis_coding_system.clone();
+                let coding = interp.sjis_coding_system;
                 let code = coding_system_charset_names(interp, &coding)
                     .iter()
                     .find_map(|charset| encode_charset_char(interp, charset, character as u32));
@@ -1734,8 +1731,7 @@ define_dispatch!(
                 {
                     return Err(invalid());
                 }
-                let charsets =
-                    coding_system_charset_names(interp, &interp.big5_coding_system.clone());
+                let charsets = coding_system_charset_names(interp, &interp.big5_coding_system);
                 let big5 = charsets.get(1).ok_or_else(invalid)?;
                 decode_charset_code(interp, big5, code as u32)
                     .map(|character| Value::Integer(i64::from(character)))
@@ -1753,7 +1749,7 @@ define_dispatch!(
                 if character <= 0x7F {
                     return Ok(Value::Integer(character));
                 }
-                let coding = interp.big5_coding_system.clone();
+                let coding = interp.big5_coding_system;
                 coding_system_charset_names(interp, &coding)
                     .iter()
                     .find_map(|charset| encode_charset_char(interp, charset, character as u32))
@@ -1779,9 +1775,10 @@ define_dispatch!(
                     &terminal.keyboard_coding
                 };
                 Ok(coding
-                    .as_deref()
-                    .filter(|coding| name != "terminal-coding-system" || *coding != "undecided")
-                    .map(Value::symbol)
+                    .filter(|coding| {
+                        name != "terminal-coding-system" || !coding.is_named("undecided")
+                    })
+                    .map(Value::Symbol)
                     .unwrap_or(Value::Nil))
             }
             "set-terminal-coding-system-internal" | "set-keyboard-coding-system-internal" => {
@@ -1798,21 +1795,22 @@ define_dispatch!(
                     // tset_charset_list: the coding's charsets when it
                     // encodes at all, else ASCII alone (nil sets up
                     // `undecided', which converts nothing).
-                    let encodes = coding.as_deref().is_some_and(|coding| {
+                    let encodes = coding.is_some_and(|coding| {
                         !matches!(
-                            interp.coding_system_kind_name(coding).as_deref(),
+                            interp.coding_system_kind_name(&coding).as_deref(),
                             Some("no-conversion" | "raw-text" | "undecided")
                         )
                     });
                     let mut terminal = terminal.borrow_mut();
-                    terminal.charset_list_coding = Some(match &coding {
-                        Some(coding) if encodes => coding.clone(),
-                        _ => "us-ascii".into(),
+                    terminal.charset_list_coding = Some(match coding {
+                        Some(coding) if encodes => coding,
+                        _ => crate::lisp::types::SymbolName::intern_str("us-ascii"),
                     });
                     terminal.terminal_coding = coding;
                 } else {
-                    terminal.borrow_mut().keyboard_coding =
-                        coding.or_else(|| Some("no-conversion".into()));
+                    terminal.borrow_mut().keyboard_coding = coding.or_else(|| {
+                        Some(crate::lisp::types::SymbolName::intern_str("no-conversion"))
+                    });
                 }
                 Ok(Value::Nil)
             }

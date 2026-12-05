@@ -1664,9 +1664,8 @@ pub(crate) fn md5_source_bytes(
     let validate = |interp: &Interpreter, coding: Value| -> Result<Value, LispError> {
         if coding.is_nil()
             || coding
-                .as_symbol_host_text()
-                .ok()
-                .is_some_and(|name| interp.has_coding_system(name))
+                .symbol_cell()
+                .is_some_and(|name| interp.has_coding_system_symbol(&name))
         {
             Ok(coding)
         } else if noerror {
@@ -1783,7 +1782,7 @@ pub(crate) fn md5_source_bytes(
                 interp
                     .coding_system_priority_list()
                     .first()
-                    .map(|name| Value::symbol(name))
+                    .map(|name| Value::Symbol(*name))
                     .unwrap_or(Value::Nil)
             } else {
                 Value::symbol("raw-text")
@@ -1819,8 +1818,8 @@ pub(crate) fn md5_source_bytes(
         let coding_name = if coding.is_nil() {
             None
         } else {
-            let name = coding.as_symbol_host_text()?;
-            if !interp.has_coding_system(name) {
+            let name = super::coding::coding_symbol_checked(interp, &coding)?;
+            if !interp.has_coding_system_symbol(&name) {
                 return Err(LispError::SignalValue(Value::list([
                     Value::symbol("coding-system-error"),
                     coding,

@@ -364,7 +364,7 @@ pub(super) struct CharsetDecode {
 }
 
 impl CharsetDecode {
-    fn new(interp: &Interpreter, canonical: &str) -> Self {
+    fn new(interp: &Interpreter, canonical: &(impl CodingRef + ?Sized)) -> Self {
         CharsetDecode {
             valids: charset_valids(interp, canonical),
             single: [Single::Unknown; 256],
@@ -391,7 +391,7 @@ pub(super) struct SjisCharsets {
 }
 
 impl SjisCharsets {
-    pub(super) fn new(interp: &Interpreter, coding: &str) -> Option<Self> {
+    pub(super) fn new(interp: &Interpreter, coding: &(impl CodingRef + ?Sized)) -> Option<Self> {
         let names = coding_system_charset_names(interp, coding);
         let info = |index: usize, default: &str| match names.get(index) {
             Some(name) => charset_info(interp, name),
@@ -1261,7 +1261,7 @@ pub(super) struct CclDecode {
 }
 
 impl CclDecode {
-    fn new(interp: &Interpreter, canonical: &str) -> Self {
+    fn new(interp: &Interpreter, canonical: &(impl CodingRef + ?Sized)) -> Self {
         let mut ccl = crate::lisp::primitives::ccl::CclProgram::default();
         let program = coding_ccl_program(interp, canonical, 0);
         if !crate::lisp::primitives::ccl::setup_ccl_program(interp, &mut ccl, &program) {
@@ -1558,7 +1558,7 @@ fn produce_translated(
 /// whose range ends past the PRODUCED characters, where a translation
 /// made the call's text shorter than the decoder counted it; with the
 /// `charset' runs and compositions put on the text before it.
-type Overrun = ((usize, usize, Option<String>), (usize, usize));
+type Overrun = ((usize, usize, Option<SymbolName>), (usize, usize));
 
 fn annotation_overrun(
     out: &DecodedText,
@@ -1570,10 +1570,7 @@ fn annotation_overrun(
         match annotation {
             Annotation::Charset(start, end, charset) => {
                 if runs >= annotated.0 && end > produced {
-                    return Some((
-                        (start, end, Some(charset.host_text().to_string())),
-                        (runs, compositions),
-                    ));
+                    return Some(((start, end, Some(*charset)), (runs, compositions)));
                 }
                 runs += 1;
             }
@@ -1605,10 +1602,10 @@ enum Decoder {
 }
 
 impl Decoder {
-    fn new(interp: &Interpreter, canonical: &str) -> Self {
+    fn new(interp: &Interpreter, canonical: &(impl CodingRef + ?Sized)) -> Self {
         let kind = interp
             .coding_system_kind_name(canonical)
-            .unwrap_or_else(|| canonical.to_string());
+            .unwrap_or_else(|| canonical.coding_text().to_owned());
         // decode_coding_charset covers every charset-type coding system, the
         // single-byte ones (koi8-r, windows-125x) included: their `charset'
         // property is the coding's charset, as the oracle reports for
@@ -1664,7 +1661,7 @@ impl Decoder {
 pub(super) fn decode_units<S: Units + ?Sized>(
     interp: &Interpreter,
     src: &S,
-    canonical: &str,
+    canonical: &(impl CodingRef + ?Sized),
     block: &mut DecodeBlock,
 ) -> Result<DecodedText, LispError> {
     let mut decoder = Decoder::new(interp, canonical);

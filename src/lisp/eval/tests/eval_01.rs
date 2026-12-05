@@ -7398,13 +7398,17 @@ fn builtin_text_codings_expose_complete_eol_variant_families() {
         for suffix in ["unix", "dos", "mac"] {
             let variant = format!("{base}-{suffix}");
             assert!(
-                interp.has_coding_system(&variant),
+                SymbolName::find(&variant)
+                    .is_some_and(|variant| interp.has_coding_system_symbol(&variant)),
                 "GNU coding-system variant `{variant}` must be registered"
             );
         }
     }
     for suffix in ["unix", "dos", "mac"] {
-        assert!(!interp.has_coding_system(&format!("no-conversion-{suffix}")));
+        assert!(
+            !SymbolName::find(&format!("no-conversion-{suffix}"))
+                .is_some_and(|variant| interp.has_coding_system_symbol(&variant))
+        );
     }
 }
 

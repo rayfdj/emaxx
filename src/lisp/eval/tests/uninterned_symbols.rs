@@ -666,3 +666,113 @@ const VALUE_OF_THE_SYMBOL_ANSWERS: &[(&str, &str)] = &[
 fn a_symbol_reads_and_unbinds_its_own_variable() {
     assert_gnu_answers(&[TWIN_HELPERS, VALUE_OF_THE_SYMBOL_ANSWERS].concat());
 }
+
+/// coding.c keeps a coding system as the symbol it was given and finds
+/// it in Vcoding_system_hash_table, an `eq' table, by that symbol: the
+/// uninterned twin of a coding system's name and the symbol interned
+/// after an `unintern' are no coding system, while the uninterned old
+/// symbol still is one -- through the checks, the string and region
+/// conversions, the attributes, `write-region' and
+/// `insert-file-contents', the terminal's coding, `md5' and the
+/// encodability checks.  A coding system defined, or aliased, under an
+/// uninterned symbol is one, as that symbol, everywhere.
+const CODING_SYSTEM_OF_THE_SYMBOL_ANSWERS: &[(&str, &str)] = &[
+    (
+        "(progn (defvar zz-koi8 (let ((p (zz-pair \"koi8-r\"))) (list (car p) (cdr p) (make-symbol \"koi8-r\")))) (list (eq (car zz-koi8) (cadr zz-koi8)) (intern-soft \"koi8-r\")))",
+        "(nil koi8-r)",
+    ),
+    (
+        "(mapcar (lambda (s) (condition-case e (list (coding-system-p s) (check-coding-system s)) (error e))) zz-koi8)",
+        "((t koi8-r) (coding-system-error koi8-r) (coding-system-error koi8-r))",
+    ),
+    (
+        "(mapcar (lambda (s) (condition-case e (list (encode-coding-string \"аb\" s) (decode-coding-string \"\\301b\" s)) (error e))) zz-koi8)",
+        "((\"\\301b\" #(\"аb\" 0 2 (charset koi8-r))) (coding-system-error koi8-r) (coding-system-error koi8-r))",
+    ),
+    (
+        "(mapcar (lambda (s) (condition-case e (with-temp-buffer (insert \"а\") (encode-coding-region 1 2 s) (list (buffer-string) last-coding-system-used)) (error e))) zz-koi8)",
+        "((\"\\301\" koi8-r) (coding-system-error koi8-r) (coding-system-error koi8-r))",
+    ),
+    (
+        "(mapcar (lambda (s) (condition-case e (list (coding-system-type s) (coding-system-eol-type s) (coding-system-aliases s) (coding-system-get s :mime-charset) (coding-system-change-eol-conversion s 'dos)) (error e))) zz-koi8)",
+        "((charset [cyrillic-koi8-unix cyrillic-koi8-dos cyrillic-koi8-mac] (cyrillic-koi8 koi8-r koi8 cp878) koi8-r cyrillic-koi8-dos) (coding-system-error koi8-r) (coding-system-error koi8-r))",
+    ),
+    (
+        "(mapcar (lambda (s) (condition-case e (let ((f (make-temp-file \"zz-s4\"))) (unwind-protect (list (let ((coding-system-for-write s)) (with-temp-buffer (insert \"а\") (write-region nil nil f nil 0)) (with-temp-buffer (set-buffer-multibyte nil) (insert-file-contents-literally f) (buffer-string))) (let ((coding-system-for-read s)) (with-temp-buffer (insert-file-contents f) (list (buffer-string) buffer-file-coding-system)))) (delete-file f))) (error e))) zz-koi8)",
+        "((\"\\301\" (#(\"а\" 0 1 (charset koi8-r)) cyrillic-koi8-unix)) (coding-system-error koi8-r) (coding-system-error koi8-r))",
+    ),
+    (
+        "(mapcar (lambda (s) (condition-case e (progn (set-terminal-coding-system s) (prog1 (list (eq (terminal-coding-system) s) (terminal-coding-system)) (set-terminal-coding-system nil))) (error e))) zz-koi8)",
+        "((t koi8-r) (coding-system-error koi8-r) (coding-system-error koi8-r))",
+    ),
+    (
+        "(mapcar (lambda (s) (condition-case e (md5 \"а\" nil nil s) (error e))) zz-koi8)",
+        "(\"194ab396eb68ebd68d476285b476abda\" (coding-system-error koi8-r) (coding-system-error koi8-r))",
+    ),
+    (
+        "(mapcar (lambda (s) (condition-case e (list (encode-coding-char ?а s) (unencodable-char-position 0 2 s nil \"а一\") (check-coding-systems-region \"а一\" nil (list s))) (error e))) zz-koi8)",
+        "((\"\\301\" 1 ((koi8-r 1))) (coding-system-error koi8-r) (coding-system-error koi8-r))",
+    ),
+    (
+        "(let ((a (make-symbol \"zz-koi8-alias\"))) (define-coding-system-alias a 'cyrillic-koi8) (list (coding-system-p a) (encode-coding-string \"а\" a) (coding-system-change-eol-conversion a 'unix) (progn (set-terminal-coding-system a) (prog1 (eq (terminal-coding-system) a) (set-terminal-coding-system nil)))))",
+        "(t \"\\301\" cyrillic-koi8-unix t)",
+    ),
+    (
+        "(let ((s (make-symbol \"zz-gensym-coding\"))) (define-coding-system s \"doc\" :coding-type 'utf-8 :mnemonic ?Z) (list (coding-system-p s) (encode-coding-string \"aé\" s) (decode-coding-string \"a\\303\\251\" s) (coding-system-eol-type s) (eq (coding-system-base s) s) (coding-system-type s) (coding-system-change-eol-conversion s 'dos) (with-temp-buffer (insert \"é\") (encode-coding-region 1 2 s) (buffer-string)) (check-coding-systems-region \"é\" nil (list s))))",
+        "(t \"a\\303\\251\" \"aé\" [zz-gensym-coding-unix zz-gensym-coding-dos zz-gensym-coding-mac] t utf-8 zz-gensym-coding-dos \"\\303\\251\" ((zz-gensym-coding 0)))",
+    ),
+    (
+        "(let ((s (make-symbol \"zz-gensym-coding\")) (f (make-temp-file \"zz-s4\"))) (define-coding-system s \"doc\" :coding-type 'utf-8 :mnemonic ?Z) (unwind-protect (list (let ((coding-system-for-write s)) (with-temp-buffer (insert \"é\") (write-region nil nil f nil 0)) (with-temp-buffer (set-buffer-multibyte nil) (insert-file-contents-literally f) (buffer-string))) (let ((coding-system-for-read s)) (with-temp-buffer (insert-file-contents f) (list (buffer-string) (eq buffer-file-coding-system (aref (coding-system-eol-type s) 0)))))) (delete-file f)))",
+        "(\"\\303\\251\" (\"é\" t))",
+    ),
+    (
+        "(let ((s (make-symbol \"zz-gensym-coding\"))) (define-coding-system s \"doc\" :coding-type 'utf-8 :mnemonic ?Z) (set-terminal-coding-system s) (prog1 (eq (terminal-coding-system) s) (set-terminal-coding-system nil)))",
+        "t",
+    ),
+    (
+        "(let ((s (make-symbol \"zz-gensym-coding\")) (old (coding-system-priority-list))) (define-coding-system s \"doc\" :coding-type 'utf-8 :mnemonic ?Z) (unwind-protect (progn (set-coding-system-priority s) (list (eq (car (coding-system-priority-list)) s) (eq (car (detect-coding-string \"a\\303\\251\")) s))) (apply #'set-coding-system-priority old)))",
+        "(t t)",
+    ),
+];
+
+#[test]
+fn a_coding_system_is_its_symbol_not_its_name() {
+    assert_gnu_answers(&[TWIN_HELPERS, CODING_SYSTEM_OF_THE_SYMBOL_ANSWERS].concat());
+}
+
+/// charset.c's Vcharset_hash_table is an `eq' table too: the uninterned
+/// twin of a charset's name and the symbol interned after an `unintern'
+/// are no charset, the uninterned old symbol still is one, through
+/// `charsetp', its plist, encoding and decoding a character, its map,
+/// the priority list and an alias.
+const CHARSET_OF_THE_SYMBOL_ANSWERS: &[(&str, &str)] = &[
+    (
+        "(progn (defvar zz-cyr (let ((p (zz-pair \"cyrillic-iso8859-5\"))) (list (car p) (cdr p) (make-symbol \"cyrillic-iso8859-5\")))) (list (eq (car zz-cyr) (cadr zz-cyr)) (intern-soft \"cyrillic-iso8859-5\")))",
+        "(nil cyrillic-iso8859-5)",
+    ),
+    (
+        "(mapcar (lambda (s) (condition-case e (list (charsetp s) (plist-get (charset-plist s) :short-name)) (error e))) zz-cyr)",
+        "((t \"RHP of ISO/IEC 8859/5\") (wrong-type-argument charsetp cyrillic-iso8859-5) (wrong-type-argument charsetp cyrillic-iso8859-5))",
+    ),
+    (
+        "(mapcar (lambda (s) (condition-case e (list (encode-char ?а s) (decode-char s 80) (make-char s #x50) (integerp (charset-id-internal s)) (char-charset ?а (list s))) (error e))) zz-cyr)",
+        "((80 1072 1072 t cyrillic-iso8859-5) (wrong-type-argument charsetp cyrillic-iso8859-5) (wrong-type-argument charsetp cyrillic-iso8859-5))",
+    ),
+    (
+        "(mapcar (lambda (s) (condition-case e (let (n) (map-charset-chars (lambda (r _) (push r n)) s) (list (length n) (get-charset-property s :short-name) (sort-charsets (list 'ascii s)))) (error e))) zz-cyr)",
+        "((8 \"RHP of ISO/IEC 8859/5\" (ascii cyrillic-iso8859-5)) (wrong-type-argument charsetp cyrillic-iso8859-5) (wrong-type-argument charsetp cyrillic-iso8859-5))",
+    ),
+    (
+        "(mapcar (lambda (s) (condition-case e (let ((old (charset-priority-list))) (unwind-protect (progn (set-charset-priority s) (eq (car (charset-priority-list)) s)) (apply #'set-charset-priority old))) (error e))) zz-cyr)",
+        "(t (wrong-type-argument charsetp cyrillic-iso8859-5) (wrong-type-argument charsetp cyrillic-iso8859-5))",
+    ),
+    (
+        "(mapcar (lambda (s) (condition-case e (let ((a (make-symbol \"zz-cyr-alias\"))) (define-charset-alias a s) (list (charsetp a) (encode-char ?а a))) (error e))) zz-cyr)",
+        "((t 80) (wrong-type-argument charsetp cyrillic-iso8859-5) (wrong-type-argument charsetp cyrillic-iso8859-5))",
+    ),
+];
+
+#[test]
+fn a_charset_is_its_symbol_not_its_name() {
+    assert_gnu_answers(&[TWIN_HELPERS, CHARSET_OF_THE_SYMBOL_ANSWERS].concat());
+}

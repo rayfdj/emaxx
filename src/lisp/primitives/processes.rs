@@ -594,8 +594,8 @@ fn preferred_coding_system(interp: &Interpreter) -> Value {
         .coding_category_priorities
         .first()
         .and_then(|&category| interp.coding_category_representatives.get(category))
-        .and_then(Option::as_deref)
-        .map_or(Value::Nil, Value::symbol)
+        .and_then(|representative| *representative)
+        .map_or(Value::Nil, Value::Symbol)
 }
 
 /// coding.c complement_process_encoding_system: CODING with the text
@@ -627,7 +627,7 @@ pub(crate) fn complement_process_encoding_system(
         {
             coding_base = interp
                 .coding_system_base_name(&canonical)
-                .map_or(Value::Nil, |base| Value::symbol(&base));
+                .map_or(Value::Nil, Value::Symbol);
         }
         if eol_base.is_nil() && interp.coding_system_eol_type_value(&canonical).is_some() {
             eol_base = *candidate;
@@ -702,28 +702,30 @@ fn encode_process_input_with(
     if multibyte {
         let complemented = name(complement_process_encoding_system(interp, encoding)?);
         interp.set_process_encoding(process_id, complemented);
-        if coding.symbol_host_text() != complemented.symbol_host_text() {
+        if !crate::lisp::types::eq(coding, complemented) {
             *encoder = EncoderSpec::default();
             coding = complemented;
             last_used = complemented;
         }
         encoder.coding = Some(coding);
     } else if coding_requires_encoding(interp, &coding) {
-        let symbol = super::coding::coding_text_of(interp, &coding)?;
+        let symbol = super::coding::coding_symbol_checked(interp, &coding)?;
         if coding_requires_flushing(interp, &symbol) {
             // The flush, send_process (proc, "", 0, Qt): its object is
             // neither a buffer nor a string, so nothing is encoded or
             // sent; only the multibyte arm's complement takes effect.
             let complemented = name(complement_process_encoding_system(interp, encoding)?);
             interp.set_process_encoding(process_id, complemented);
-            if last_used.symbol_host_text() != complemented.symbol_host_text() {
+            if !crate::lisp::types::eq(last_used, complemented) {
                 last_used = complemented;
             }
         }
-        let raw_text =
-            raw_text_coding_system(interp, &super::coding::coding_text_of(interp, &last_used)?);
+        let raw_text = raw_text_coding_system(
+            interp,
+            &super::coding::coding_symbol_checked(interp, &last_used)?,
+        );
         *encoder = EncoderSpec::default();
-        encoder.coding = Some(Value::symbol(&raw_text));
+        encoder.coding = Some(Value::Symbol(raw_text));
     }
     interp.set_symbol_value_key(cached_symbol!("last-coding-system-used"), last_used);
     send_process_bytes(interp, text, encoder, env)
@@ -739,7 +741,7 @@ fn send_process_bytes(
 ) -> Result<Vec<u8>, LispError> {
     let coding = encoder.coding.unwrap_or(Value::Nil);
     if super::coding::coding_requires_encoding(interp, &coding) {
-        let symbol = super::coding::coding_text_of(interp, &coding)?;
+        let symbol = super::coding::coding_symbol_checked(interp, &coding)?;
         super::coding::encode_process_block(interp, text, &symbol, encoder, env)
     } else {
         let string = string_like(text)
@@ -763,8 +765,8 @@ pub(crate) fn flush_process_encoder(
         .map_or(Value::Nil, |(_, encoding)| encoding);
     let mut encoder = interp.take_process_encoder(process_id);
     let coding = encoder.coding.unwrap_or(encoding);
-    let result = if coding.symbol_host_text().is_some_and(|symbol| {
-        !coding.is_nil() && super::coding::coding_requires_flushing(interp, symbol)
+    let result = if coding.symbol_cell().is_some_and(|symbol| {
+        !coding.is_nil() && super::coding::coding_requires_flushing(interp, &symbol)
     }) {
         encode_process_input_with(
             interp,
@@ -836,14 +838,14 @@ pub(crate) fn call_process_arguments(
     let coding = complement_process_encoding_system(interp, coding)?;
     // setup_coding_system reads nil as `undecided'.
     let mut coding = if coding.is_nil() {
-        "undecided".to_string()
+        crate::lisp::types::SymbolName::intern_str("undecided")
     } else {
         load_coding_system(interp, &coding, env)?;
         checked_coding_symbol(interp, &coding)?
     };
     let canonical = interp
         .coding_system_canonical_name(&coding)
-        .unwrap_or_else(|| coding.clone());
+        .unwrap_or(coding);
     if !coding_system_is_ascii_compatible(interp, &canonical) {
         coding = raw_text_coding_system(interp, &coding);
     }
@@ -853,7 +855,7 @@ pub(crate) fn call_process_arguments(
             let multibyte = matches!(argument.kind(), Kind::StringObject(state)
                 if state.borrow().is_multibyte());
             let argument = if multibyte {
-                encode_coding_value_recording(interp, argument, Some(&coding), true, false, env)?
+                encode_coding_value_recording(interp, argument, Some(coding), true, false, env)?
             } else {
                 *argument
             };
@@ -2929,7 +2931,7 @@ pub(crate) fn make_process_arguments(
                 load_coding_system(interp, &coding, env)?;
                 Some(checked_coding_symbol(interp, &coding)?)
             };
-            encode_coding_value_recording(interp, argument, name.as_deref(), false, false, env)?
+            encode_coding_value_recording(interp, argument, name, false, false, env)?
         } else {
             *argument
         };
@@ -3488,13 +3490,13 @@ pub(crate) fn append_process_bytes_to_buffer(
     let coding = match coding {
         Some(coding) if !multibyte => raw_text_coding_system(interp, &coding),
         Some(coding) => coding,
-        None => "undecided".into(),
+        None => crate::lisp::types::SymbolName::intern_str("undecided"),
     };
     let result = insert_process_output(interp, bytes, &coding, multibyte, env);
     let result = result.map(|coding_used| {
         interp.set_symbol_value_key(
             cached_symbol!("last-coding-system-used"),
-            Value::Symbol(coding_used.into()),
+            Value::Symbol(coding_used),
         );
     });
     if target_id != original_id {
@@ -3514,13 +3516,13 @@ pub(crate) fn append_process_bytes_to_buffer(
 fn insert_process_output(
     interp: &mut Interpreter,
     bytes: &[u8],
-    coding: &str,
+    coding: &crate::lisp::types::SymbolName,
     multibyte: bool,
     env: &mut Env,
-) -> Result<String, LispError> {
+) -> Result<crate::lisp::types::SymbolName, LispError> {
     let canonical = interp
         .coding_system_canonical_name(coding)
-        .unwrap_or_else(|| coding.to_string());
+        .unwrap_or(*coding);
     let inhibit_eol_conversion = interp
         .symbol_value_key(cached_symbol!("inhibit-eol-conversion"))
         .is_some_and(|value| value.is_truthy());
@@ -3544,7 +3546,7 @@ fn insert_process_output(
     let mut total_read = 0usize;
     let mut offset = 0usize;
     let mut decoder = super::coding::BlockDecoder::default();
-    let mut coding_used = coding.to_string();
+    let mut coding_used = *coding;
     loop {
         let mut nread = decoder.carryover.len();
         let start = offset;
@@ -3566,10 +3568,7 @@ fn insert_process_output(
                     let start = interp.current_buffer().pt();
                     if !multibyte && !requires_decoding {
                         interp.insert_current_buffer(&decode_raw_text_bytes(block));
-                        return Ok((
-                            Some(AfterChange::new(start, 0, block.len())),
-                            coding_used.clone(),
-                        ));
+                        return Ok((Some(AfterChange::new(start, 0, block.len())), coding_used));
                     }
                     let restore =
                         interp.bind_special_dynamic("inhibit-modification-hooks", Value::T, env)?;
@@ -3612,11 +3611,11 @@ fn insert_process_output(
 fn decode_process_bytes_at_point(
     interp: &mut Interpreter,
     bytes: &[u8],
-    coding: &str,
+    coding: &crate::lisp::types::SymbolName,
     multibyte: bool,
     decoder: &mut super::coding::BlockDecoder,
     env: &mut Env,
-) -> Result<(usize, String), LispError> {
+) -> Result<(usize, crate::lisp::types::SymbolName), LispError> {
     let CodingDecode {
         mut decoded,
         coding: coding_used,
@@ -3639,7 +3638,7 @@ fn decode_process_bytes_at_point(
         interp,
         &interp
             .coding_system_canonical_name(&coding_used)
-            .unwrap_or_else(|| coding_used.clone()),
+            .unwrap_or(coding_used),
         ":post-read-conversion",
     )
     .filter(|function| !function.is_nil());
@@ -3688,8 +3687,8 @@ fn decode_process_output(
     let coding = match checked_coding_given(interp, &decoding)? {
         Some(coding) if unibyte_buffer => raw_text_coding_system(interp, &coding),
         Some(coding) => coding,
-        None if unibyte_buffer => "raw-text".into(),
-        None => "undecided".into(),
+        None if unibyte_buffer => crate::lisp::types::SymbolName::intern_str("raw-text"),
+        None => crate::lisp::types::SymbolName::intern_str("undecided"),
     };
     // decode_coding_c_string through the process's coding struct: the
     // carryover and decoder state the last read left, the read's bytes,
@@ -3703,7 +3702,7 @@ fn decode_process_output(
         for_unibyte,
     } = decoded?;
     let text = decoded_string_value(interp, decoded, !for_unibyte, env)?;
-    let settled_value = Value::symbol(&settled);
+    let settled_value = Value::Symbol(settled);
     interp.set_symbol_value_key(cached_symbol!("last-coding-system-used"), settled_value);
     if decoding != settled_value {
         let encoding = if encoding.is_nil() && interp.process_is_live(process_id) {

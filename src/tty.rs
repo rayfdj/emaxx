@@ -23,7 +23,7 @@ use crate::lisp::primitives::{
     InvisibilitySpec, invisible_class_at, invisible_run_at, resolve_buffer_invisibility,
     visual_line_first_line,
 };
-use crate::lisp::types::{Env, Kind, LispError, LispErrorKind, Value};
+use crate::lisp::types::{Env, Kind, LispError, LispErrorKind, SymbolName, Value};
 
 mod layout;
 mod long_lines;
@@ -1053,7 +1053,7 @@ impl SharedEventQueue {
                     let Ok(decoded) = crate::lisp::primitives::coding::decode_coding_text(
                         interpreter,
                         &unibyte,
-                        Some(coding),
+                        Some(*coding),
                         None,
                         false,
                         false,
@@ -1160,7 +1160,7 @@ enum KeyboardDecoding {
     RawText,
     /// decode_coding_c_string by CODING; UTF8 when an incomplete sequence
     /// can be told (and read on).
-    Coding { coding: String, utf8: bool },
+    Coding { coding: SymbolName, utf8: bool },
 }
 
 /// The selected frame's terminal keyboard coding, when it requires
@@ -1169,17 +1169,19 @@ enum KeyboardDecoding {
 fn keyboard_decoding(interpreter: &Interpreter) -> Option<KeyboardDecoding> {
     let coding = interpreter
         .terminal_state(interpreter.selected_terminal_id())
-        .and_then(|terminal| terminal.keyboard_coding.clone())?;
+        .and_then(|terminal| terminal.keyboard_coding)?;
     let kind = interpreter.coding_system_kind_name(&coding)?;
     match kind.as_str() {
         // setup_coding_system: raw-text (no-conversion among them) needs
         // decoding only for an eol type other than unix.
         "raw-text" => {
-            let unix = interpreter.coding_spec_index(&coding).is_some_and(|spec| {
-                interpreter.coding_specs[spec]
-                    .eol_type
-                    .is_key(cached_symbol!("unix"))
-            });
+            let unix = interpreter
+                .coding_spec_index_symbol(&coding)
+                .is_some_and(|spec| {
+                    interpreter.coding_specs[spec]
+                        .eol_type
+                        .is_key(cached_symbol!("unix"))
+                });
             (!unix).then_some(KeyboardDecoding::RawText)
         }
         _ => Some(KeyboardDecoding::Coding {
@@ -2273,7 +2275,7 @@ struct CharacterDisplayContext<'a> {
     display_table: Option<crate::lisp::types::CharTableRef>,
     /// The coding whose charsets the terminal's t->charset_list holds
     /// (None: every character is drawn).
-    charset_list_coding: Option<String>,
+    charset_list_coding: Option<SymbolName>,
     buffer_id: u64,
     window: crate::lisp::primitives::WindowRef,
     /// The buffer's `word-wrap', with `word-wrap-by-category'.
@@ -2930,10 +2932,10 @@ impl<'a> CharacterDisplayContext<'a> {
         // characters always go out as their byte.
         let encodable = character.is_ascii()
             || crate::lisp::primitives::raw_byte_from_regex_char(character).is_some()
-            || self.charset_list_coding.as_deref().is_none_or(|coding| {
+            || self.charset_list_coding.is_none_or(|coding| {
                 crate::lisp::primitives::terminal_char_encodable(
                     self.interpreter,
-                    coding,
+                    &coding,
                     character as u32,
                 )
             });
@@ -11797,7 +11799,6 @@ mod tests {
         assert!(visual.raw_of_display[8..14].iter().all(|raw| *raw == 3));
         assert!(visual.raw_of_display[15..23].iter().all(|raw| *raw == 5));
 
-        drop(context);
         interpreter.set_terminal_coding_system(Some("utf-8-unix".into()));
         let context = CharacterDisplayContext::new(
             &interpreter,

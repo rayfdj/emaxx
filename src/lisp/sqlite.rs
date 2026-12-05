@@ -444,7 +444,7 @@ fn row_to_value(
                     decode_coding_text_recording(
                         interp,
                         &source,
-                        Some("utf-8"),
+                        Some(crate::lisp::types::SymbolName::intern_str("utf-8")),
                         false,
                         false,
                         None,
