@@ -2135,7 +2135,7 @@ pub(crate) fn help_describe_vector(
         },
         env,
     );
-    if let Err(error) = interp.restore_special_binding(restore, env)
+    if let Err(error) = interp.restore_special_binding_carrying(restore, &result, env)
         && result.is_ok()
     {
         result = Err(error);
@@ -2186,7 +2186,7 @@ pub(crate) fn describe_vector_primitive(
         },
         env,
     );
-    if let Err(error) = interp.restore_special_binding(restore, env)
+    if let Err(error) = interp.restore_special_binding_carrying(restore, &result, env)
         && result.is_ok()
     {
         result = Err(error);

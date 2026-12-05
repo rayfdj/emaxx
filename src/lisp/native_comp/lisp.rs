@@ -365,25 +365,33 @@ fn print_static(
         match interp.bind_special_dynamic(name, binding, env) {
             Ok(restore) => restores.push(restore),
             Err(error) => {
-                restore_bindings(interp, env, restores)?;
+                restore_bindings(interp, env, restores, Some(&error))?;
                 return Err(error);
             }
         }
     }
     let rendered = render_prin1_output(interp, value, env);
-    let restore = restore_bindings(interp, env, restores);
+    let restore = restore_bindings(interp, env, restores, rendered.as_ref().err());
     let rendered = rendered?;
     restore?;
     Ok(rendered.into_bytes())
 }
 
+/// The print bindings undone, innermost first, up to the first whose
+/// undo signals.  ERROR is the print's own signal when it is on its way
+/// out, a root while a binding's undo can run Lisp
+/// (`Interpreter::unbind_to_with_error').
 fn restore_bindings(
     interp: &mut Interpreter,
     env: &mut Env,
     restores: Vec<SpecpdlRef>,
+    error: Option<&LispError>,
 ) -> Result<(), LispError> {
     for restore in restores.into_iter().rev() {
-        interp.restore_special_dynamic(restore, env)?;
+        match error {
+            Some(error) => interp.restore_special_binding_with_error(restore, error, env)?,
+            None => interp.restore_special_dynamic(restore, env)?,
+        }
     }
     Ok(())
 }

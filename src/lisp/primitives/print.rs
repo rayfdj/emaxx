@@ -598,6 +598,12 @@ pub(crate) fn with_printer_buffer_escape<T>(
     }
     let restore = key.with(|symbol| interp.bind_special_symbol(symbol, Value::T, env))?;
     let result = body(interp, env);
+    // unbind_to (count, val): an exit is a root while the unbinding runs,
+    // taken out of the result so that a value stays where BODY put it.
+    if let Err(error) = result {
+        interp.restore_special_binding_with_error(restore, &error, env)?;
+        return Err(error);
+    }
     let restored = interp.restore_special_dynamic(restore, env);
     restored.and(result)
 }
