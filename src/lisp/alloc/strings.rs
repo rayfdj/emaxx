@@ -1168,6 +1168,98 @@ mod tests {
         }
     }
 
+    /// The address of the bytes of the string the global NAME holds.
+    fn data_of(interpreter: &Interpreter, name: &str) -> usize {
+        let value = interpreter
+            .global_binding_value(name)
+            .expect("the variable's value");
+        let Kind::StringObject(text) = value.kind() else {
+            panic!("{name} holds a string");
+        };
+        text.borrow().bytes().as_ptr() as usize
+    }
+
+    #[test]
+    fn strings_read_in_place_after_a_compaction_moved_them() {
+        // alloc.c:compact_small_strings moves the data of every string
+        // after a dead one, as SDATA's readers expect: each reads SDATA
+        // again after anything that can collect.  The strings read here
+        // were made between six hundred others, which die before the
+        // collection, so their data moves; then obarray's comparison
+        // (intern-soft), Fkeywordp, concat_to_string (its counts, its
+        // unibyte-to-multibyte copy and its intervals), Fstring_equal,
+        // Fget_buffer's comparison of names and an uninterned symbol's
+        // name read them where they are now.  GNU 30.2 prints the same
+        // list for this program (`emacs -Q --batch'), with dotimes and
+        // push for the loops.  Run as well with EMAXX_GC_VERIFY=1.
+        let _runtime = crate::Runtime::lock();
+        let mut interpreter = Interpreter::new();
+        let mut environment = Env::new();
+        crate::test_support::eval_lisp(
+            &mut interpreter,
+            &mut environment,
+            r#"(let ((n 300))
+                 (setq a4-junk nil a4-junk-after nil)
+                 (while (> n 0) (setq a4-junk (cons (make-string 30 ?j) a4-junk) n (1- n)))
+                 (setq a4-name (concat "a4-moved-" "name")
+                       a4-sym (intern a4-name)
+                       a4-key-name (concat ":a4-moved-" "key")
+                       a4-key (intern a4-key-name)
+                       a4-uni (concat "GREEK \310SMALL\377 " "x")
+                       a4-multi (string #x3b1 #x3b2)
+                       a4-prop (propertize (concat "pro" "p") 'face 'bold)
+                       a4-bufname (concat "a4 moved " "buffer")
+                       a4-buf (get-buffer-create a4-bufname)
+                       a4-uninterned-name (concat "a4-moved-" "uninterned")
+                       a4-uninterned (make-symbol a4-uninterned-name)
+                       n 300)
+                 (while (> n 0)
+                   (setq a4-junk-after (cons (make-string 30 ?k) a4-junk-after) n (1- n)))
+                 (setq a4-junk nil a4-junk-after nil))"#,
+        )
+        .expect("make the strings");
+        let watched = [
+            "a4-name",
+            "a4-key-name",
+            "a4-uni",
+            "a4-multi",
+            "a4-prop",
+            "a4-bufname",
+            "a4-uninterned-name",
+        ];
+        let before = watched.map(|name| data_of(&interpreter, name));
+        crate::lisp::alloc::clobber_stack();
+        let result = crate::test_support::eval_lisp(
+            &mut interpreter,
+            &mut environment,
+            r#"(progn
+                 (garbage-collect)
+                 (let ((both (concat a4-uni a4-multi))
+                       (props (concat a4-uni a4-prop)))
+                   (list (eq (intern-soft (concat "a4-moved-" "name")) a4-sym)
+                         (keywordp a4-key)
+                         (multibyte-string-p both) (append both nil)
+                         (append props nil) (text-properties-at 15 props)
+                         (text-properties-at 14 props)
+                         (string-equal a4-uni (copy-sequence a4-uni))
+                         (string-equal a4-multi a4-uni)
+                         (eq (get-buffer (concat "a4 moved " "buffer")) a4-buf)
+                         (symbol-name a4-uninterned)
+                         (format "%S" a4-uninterned))))"#,
+        )
+        .expect("read the strings");
+        let after = watched.map(|name| data_of(&interpreter, name));
+        for ((name, before), after) in watched.iter().zip(before).zip(after) {
+            assert_ne!(before, after, "{name}'s data moved");
+        }
+        assert_eq!(
+            result.to_string(),
+            "(t t t (71 82 69 69 75 32 4194248 83 77 65 76 76 4194303 32 120 945 946) \
+             (71 82 69 69 75 32 200 83 77 65 76 76 255 32 120 112 114 111 112) (face bold) \
+             nil t nil t \"a4-moved-uninterned\" \"a4-moved-uninterned\")"
+        );
+    }
+
     #[test]
     fn a_freed_string_s_data_is_null() {
         // alloc.c:sweep_strings puts an unmarked string on the free list
