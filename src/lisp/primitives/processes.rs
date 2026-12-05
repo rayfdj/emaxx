@@ -2982,11 +2982,12 @@ fn run_asynch_code(
         Some(list) => call(interp, "set-match-data", &[list, Value::T], env).map(|_| ()),
         None => Ok(()),
     };
-    let unbound = interp.unbind_to(count, env);
+    let result = result.and(restored);
+    let unbound = interp.unbind_to_carrying(count, &result, env);
     if interp.current_buffer_id() != saved_buffer_id && interp.has_buffer_id(saved_buffer_id) {
         interp.set_current_buffer_id(saved_buffer_id)?;
     }
-    result.and(restored).and(unbound)
+    result.and(unbound)
 }
 
 /// process.c's internal_condition_case_1 around a filter's or a
@@ -3584,7 +3585,7 @@ fn insert_process_output(
                         &mut decoder,
                         env,
                     );
-                    let restored = interp.restore_special_dynamic(restore, env);
+                    let restored = interp.restore_special_binding_carrying(restore, &decoded, env);
                     let (produced, settled) = decoded?;
                     restored?;
                     // Point moves over the characters produced from where

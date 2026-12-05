@@ -569,7 +569,8 @@ fn apply_buffer_replacement_hunks(
                     }
                     Ok(())
                 });
-            let restore_result = interp.restore_special_dynamic(restore_hooks, env);
+            let restore_result =
+                interp.restore_special_binding_carrying(restore_hooks, &edit_result, env);
             let restored_point = interp
                 .marker_position(saved_point_marker)
                 .unwrap_or(saved_point)

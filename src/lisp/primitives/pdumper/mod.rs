@@ -68,7 +68,7 @@ pub(crate) fn dump_emacs_portable(
     // every exit.
     let binding = interp.bind_special_dynamic("command-line-processed", Value::Nil, env)?;
     let result = dump_with_context(interp, env, filename, track_referrers);
-    let unbound = interp.restore_special_dynamic(binding, env);
+    let unbound = interp.restore_special_binding_carrying(binding, &result, env);
     let value = result?;
     unbound?;
     Ok(value)

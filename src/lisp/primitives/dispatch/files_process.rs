@@ -1683,7 +1683,7 @@ define_dispatch!(
                 } else {
                     call_named_function(interp, "delete-file", &[file_value, Value::Nil], env)
                 };
-                interp.restore_special_dynamic(binding, env)?;
+                interp.restore_special_binding_carrying(binding, &deleted, env)?;
                 deleted?;
                 Ok(Value::Nil)
             }

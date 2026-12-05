@@ -579,7 +579,7 @@ pub(crate) fn make_temp_file_internal(
                 Some(&mut file),
                 env,
             );
-            let unbind = interp.unbind_to(count, env);
+            let unbind = interp.unbind_to_carrying(count, &written, env);
             written?;
             unbind?;
         }
@@ -1211,7 +1211,7 @@ pub(crate) fn write_region_value_with_logical_path(
         None,
         env,
     );
-    let unbind = interp.unbind_to(count, env);
+    let unbind = interp.unbind_to_carrying(count, &result, env);
     result.and_then(|value| unbind.map(|()| value))
 }
 
@@ -1237,13 +1237,13 @@ pub(crate) fn encode_process_input(
                 interp.buffer.borrow_mut().widen();
             }
             let result = encode_region_for_write(interp, start, end, env);
-            let result = interp.unbind_to(count, env).and(result);
-            let restored = interp.restore_special_dynamic(restore_handlers, env);
+            let result = interp.unbind_to_carrying(count, &result, env).and(result);
+            let restored = interp.restore_special_binding_carrying(restore_handlers, &result, env);
             result.and_then(|bytes| restored.map(|()| bytes))
         }
         Err(error) => Err(error),
     };
-    let restored = interp.restore_special_dynamic(restore_coding, env);
+    let restored = interp.restore_special_binding_carrying(restore_coding, &result, env);
     result.and_then(|bytes| restored.map(|()| bytes))
 }
 
@@ -3191,7 +3191,8 @@ fn replace_file_contents(
         }
         Ok(())
     })();
-    let restore_result = interp.restore_special_dynamic(file_name_restore, env);
+    let restore_result =
+        interp.restore_special_binding_carrying(file_name_restore, &edit_result, env);
     edit_result?;
     restore_result?;
     Ok((coding_used, inserted_chars))
@@ -3304,7 +3305,7 @@ pub(crate) fn finish_insert_file_contents(
     };
     let old_inserted = inserted;
     let motion = interp.bind_special_dynamic("inhibit-point-motion-hooks", Value::T, env)?;
-    let modification = interp.bind_special_dynamic("inhibit-modification-hooks", Value::T, env)?;
+    interp.bind_special_dynamic("inhibit-modification-hooks", Value::T, env)?;
     let old_undo = interp.buffer.borrow().undo_list();
     interp.buffer.borrow_mut().set_undo_list(Value::T);
     let result = (|| {
@@ -3373,11 +3374,11 @@ pub(crate) fn finish_insert_file_contents(
             interp.buffer.borrow_mut().set_undo_list(undo);
         }
     }
-    let modification_restore = interp.restore_special_dynamic(modification, env);
-    let motion_restore = interp.restore_special_dynamic(motion, env);
+    // unbind_to (count, val): both bindings undone, innermost first, the
+    // first signal of an undo the one reported (`unbind_to_carrying').
+    let restored = interp.restore_special_binding_carrying(motion, &result, env);
     result?;
-    modification_restore?;
-    motion_restore?;
+    restored?;
     Ok(inserted)
 }
 

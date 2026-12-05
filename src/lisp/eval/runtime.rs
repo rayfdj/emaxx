@@ -3814,7 +3814,7 @@ impl Interpreter {
             }
             Ok(value) => Ok(value),
         };
-        self.restore_special_dynamic(restore, env)?;
+        self.restore_special_binding_carrying(restore, &result, env)?;
         result
     }
 }
