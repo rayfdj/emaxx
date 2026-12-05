@@ -1457,17 +1457,15 @@ pub(crate) fn run_active_minibuffer<T>(
     if interp.c_stack_overflow_exit {
         return result;
     }
-    let unwind = |interp: &mut Interpreter, env: &mut Env| {
-        let exit = run_exit_minibuf_hook(interp, minibuffer.buffer_id, env);
-        unwind_active_minibuffer(interp, minibuffer, env).map(|()| exit)
-    };
     // GNU runs these records from unbind_to (count, val) or
     // unwind_to_catch, a signal's data the handler's meanwhile: a signal
     // or throw on its way out is a root while the hook and the records
     // run Lisp.
     let exit = match &result {
-        Ok(_) => unwind(interp, env),
-        Err(error) => interp.with_lisp_stack_roots(error, |interp| unwind(interp, env)),
+        Ok(_) => exit_hook_and_unwind_minibuffer(interp, minibuffer, env),
+        Err(error) => interp.with_lisp_stack_roots(error, |interp| {
+            exit_hook_and_unwind_minibuffer(interp, minibuffer, env)
+        }),
     }?;
     let value = result?;
     exit.map(|()| value)
@@ -1857,8 +1855,7 @@ pub(crate) fn activate_minibuffer_with_history(
         // that hook itself exits nonlocally; the setup's error is a root
         // while they run Lisp.
         let exit_result = interp.with_lisp_stack_roots(&error, |interp| {
-            let exit_result = run_exit_minibuf_hook(interp, buffer_id, env);
-            unwind_active_minibuffer(interp, active, env).map(|()| exit_result)
+            exit_hook_and_unwind_minibuffer(interp, active, env)
         })?;
         exit_result?;
         return Err(error);
@@ -2090,6 +2087,26 @@ fn run_exit_minibuf_hook(
         interp.set_current_buffer_id(saved)?;
     }
     result
+}
+
+/// read_minibuf's unwinding: `minibuffer-exit-hook', then the rest of its
+/// unwind records.  Answers the records' error, or else the hook's own
+/// exit, which is a throw (safe_run_hooks mutes a signal).
+/// eval.c:unwind_to_catch keeps a thrown value in its catch, which the
+/// collector marks, while it undoes the records below; here the exit is a
+/// root while they run Lisp.
+fn exit_hook_and_unwind_minibuffer(
+    interp: &mut Interpreter,
+    state: ActiveMinibuffer,
+    env: &mut Env,
+) -> Result<Result<(), LispError>, LispError> {
+    let exit = run_exit_minibuf_hook(interp, state.buffer_id, env);
+    match &exit {
+        Ok(()) => unwind_active_minibuffer(interp, state, env),
+        Err(error) => interp
+            .with_lisp_stack_roots(error, |interp| unwind_active_minibuffer(interp, state, env)),
+    }
+    .map(|()| exit)
 }
 
 /// read_minibuf_unwind's erasure of the expired minibuffer, which keeps
