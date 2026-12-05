@@ -1607,7 +1607,7 @@ pub(crate) fn window_scroll(
             },
         )
     };
-    let unbind = interp.unbind_to(count, env);
+    let unbind = interp.unbind_to_carrying(count, &result, env);
     result.and(unbind)?;
     // Bug#15957: a window-end asked for before the next redisplay must
     // be computed anew.

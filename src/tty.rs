@@ -10160,11 +10160,17 @@ fn dsafe_call(
 fn with_inhibit_quit<T>(
     interpreter: &mut Interpreter,
     env: &mut Env,
-    body: impl FnOnce(&mut Interpreter, &mut Env) -> T,
-) -> T {
+    body: impl FnOnce(&mut Interpreter, &mut Env) -> Result<T, LispError>,
+) -> Result<T, LispError> {
     let count = interpreter.specpdl_index();
     let _ = interpreter.specbind_symbol(&"inhibit-quit".into(), Value::T, env);
     let value = body(interpreter, env);
+    // unbind_to (count, val): an exit is a root while the unbinding runs,
+    // taken out of the result so that a value stays where BODY put it.
+    if let Err(error) = value {
+        let _ = interpreter.unbind_to_with_error(count, &error, env);
+        return Err(error);
+    }
     let _ = interpreter.unbind_to(count, env);
     value
 }

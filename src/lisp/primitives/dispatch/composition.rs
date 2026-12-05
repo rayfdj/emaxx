@@ -967,7 +967,7 @@ fn remove_auto_composed(
         .map(|_| ());
     }
     while let Some(restore) = restores.pop() {
-        let restored = interp.restore_special_dynamic(restore, env);
+        let restored = interp.restore_special_binding_carrying(restore, &result, env);
         if result.is_ok() {
             result = restored;
         }

@@ -165,7 +165,7 @@ pub(crate) fn clear_message(
                 .forwarded_c_value("clear-message-function")
                 .unwrap_or(Value::Nil);
             let result = redisplay_safe_call(interp, function, &[], env);
-            interp.restore_special_dynamic(restore, env)?;
+            interp.restore_special_binding_carrying(restore, &result, env)?;
             result?
         } else {
             Value::Nil
@@ -239,7 +239,7 @@ pub(crate) fn redisplay_safe_call(
         }
         Ok(value) => Ok(value),
     };
-    interp.restore_special_dynamic(restore, env)?;
+    interp.restore_special_binding_carrying(restore, &result, env)?;
     result
 }
 
@@ -516,7 +516,7 @@ fn set_message(interp: &mut Interpreter, message: Value, env: &mut Env) -> Resul
             .forwarded_c_value("set-message-function")
             .unwrap_or(function);
         let result = redisplay_safe_call(interp, function, &[message], env);
-        interp.restore_special_dynamic(restore, env)?;
+        interp.restore_special_binding_carrying(restore, &result, env)?;
         let result = result?;
         if result.is_string() {
             displayed = result;
@@ -4224,7 +4224,7 @@ pub(crate) fn run_window_change_functions(
     let restore = interp.bind_special_dynamic("inhibit-redisplay", Value::T, env)?;
     let result = run_window_change_functions_body(interp, &mut record_frames, env);
     window_change_record(interp, record_frames);
-    let restored = interp.restore_special_dynamic(restore, env);
+    let restored = interp.restore_special_binding_carrying(restore, &result, env);
     result.and(restored)
 }
 
@@ -6840,7 +6840,7 @@ define_dispatch!(
                         hscroll,
                     )
                 })();
-                let unbind = interp.unbind_to(count, env);
+                let unbind = interp.unbind_to_carrying(count, &result, env);
                 result.and(unbind).map(|()| Value::Nil)
             }
             "window-text-pixel-size" => {

@@ -3769,9 +3769,7 @@ impl Interpreter {
             }
             result => result,
         };
-        self.with_lisp_stack_roots(&result, |interp| {
-            interp.restore_special_dynamic(restore, env)
-        })?;
+        self.restore_special_binding_carrying(restore, &result, env)?;
         result
     }
 
