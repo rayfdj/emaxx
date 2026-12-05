@@ -547,9 +547,12 @@ mod tests {
                 .threads
                 .insert(id.id, continuation);
             interpreter
-                .step_thread(id.id, &mut Env::new())
+                .step_thread(
+                    crate::lisp::eval::ThreadRef::from_record_id(id.id),
+                    &mut Env::new(),
+                )
                 .expect("suspend original execution frames");
-            assert!(interpreter.thread_live(id.id));
+            assert!(interpreter.thread_live(crate::lisp::eval::ThreadRef::from_record_id(id.id)));
         }
         assert_eq!(interpreter.continuations.threads.len(), 2);
         assert_eq!(dropped.get(), 0);

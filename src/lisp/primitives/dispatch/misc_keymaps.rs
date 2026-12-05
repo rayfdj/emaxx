@@ -1113,7 +1113,7 @@ define_dispatch!(
             }
             "thread-live-p" => {
                 need_args(name, args, 1)?;
-                Ok(if interp.thread_live(interp.resolve_thread_id(&args[0])?) {
+                Ok(if interp.thread_live(interp.resolve_thread(&args[0])?) {
                     Value::T
                 } else {
                     Value::Nil
@@ -1121,15 +1121,15 @@ define_dispatch!(
             }
             "thread-join" => {
                 need_args(name, args, 1)?;
-                interp.thread_join(interp.resolve_thread_id(&args[0])?, env)
+                interp.thread_join(interp.resolve_thread(&args[0])?, env)
             }
             "thread-name" => {
                 need_args(name, args, 1)?;
-                Ok(interp.thread_name(interp.resolve_thread_id(&args[0])?))
+                Ok(interp.thread_name(interp.resolve_thread(&args[0])?))
             }
             "thread-signal" => {
                 need_args(name, args, 3)?;
-                interp.signal_thread(interp.resolve_thread_id(&args[0])?, args[1], args[2], env)
+                interp.signal_thread(interp.resolve_thread(&args[0])?, args[1], args[2], env)
             }
             "thread-last-error" => {
                 need_arg_range(name, args, 0, 1)?;
@@ -1192,12 +1192,12 @@ define_dispatch!(
             }
             "thread--blocker" => {
                 need_args(name, args, 1)?;
-                Ok(interp.thread_blocker_value(interp.resolve_thread_id(&args[0])?))
+                Ok(interp.thread_blocker_value(interp.resolve_thread(&args[0])?))
             }
             "backtrace--frames-from-thread" => {
                 need_args(name, args, 1)?;
                 let frames = interp
-                    .thread_backtrace_frames_snapshot(interp.resolve_thread_id(&args[0])?)
+                    .thread_backtrace_frames_snapshot(interp.resolve_thread(&args[0])?)
                     .into_iter()
                     .map(|(evald, function, frame_args, _debug_on_exit)| {
                         let evald = if evald { Value::T } else { Value::Nil };

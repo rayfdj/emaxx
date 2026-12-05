@@ -124,14 +124,12 @@ impl Interpreter {
     }
 
     pub(super) fn park_thread_context(&mut self) {
-        let thread_id = self.active_thread_id;
+        let current = self.current_thread();
         let buffer_id = self.current_buffer_id();
         self.swap_special_bindings_for_thread_switch(0, false);
         let mut context = Box::<ThreadExecutionContext>::default();
         context.exchange(self);
-        let thread = self
-            .find_thread_state_mut(thread_id)
-            .expect("current thread");
+        let thread = current.state_mut(self).expect("current thread");
         assert!(
             thread.context.is_none(),
             "running thread owns the active context"
@@ -140,13 +138,11 @@ impl Interpreter {
         thread.context = Some(context);
     }
 
-    pub(super) fn activate_thread_context(&mut self, thread_id: u64) -> Result<(), LispError> {
-        let thread = self
-            .find_thread_state_mut(thread_id)
-            .expect("scheduled thread");
-        let buffer_id = thread.buffer_id;
-        let mut context = thread.context.take().expect("parked execution context");
-        self.active_thread_id = thread_id;
+    pub(super) fn activate_thread_context(&mut self, thread: ThreadRef) -> Result<(), LispError> {
+        let state = thread.state_mut(self).expect("scheduled thread");
+        let buffer_id = state.buffer_id;
+        let mut context = state.context.take().expect("parked execution context");
+        self.active_thread_id = thread.id();
         // Emaxx moves the selected Buffer into a direct slot. Select it
         // before rebinding buffer-local variables or the saved undo state.
         if self.has_buffer_id(buffer_id) {
@@ -207,7 +203,7 @@ impl Interpreter {
         }
         while let Some(thread_id) = self.continuations.threads.keys().next().copied() {
             match self
-                .step_thread(thread_id, &mut Env::new())
+                .step_thread(ThreadRef::from_record_id(thread_id), &mut Env::new())
                 .map_err(LispError::into_kind)
             {
                 Ok(()) | Err(LispErrorKind::Terminate(_)) => {}

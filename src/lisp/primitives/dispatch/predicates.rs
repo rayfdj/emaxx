@@ -491,7 +491,7 @@ define_dispatch!(
             }
             "threadp" => {
                 need_args(name, args, 1)?;
-                Ok(if interp.resolve_thread_id(&args[0]).is_ok() {
+                Ok(if interp.resolve_thread(&args[0]).is_ok() {
                     Value::T
                 } else {
                     Value::Nil

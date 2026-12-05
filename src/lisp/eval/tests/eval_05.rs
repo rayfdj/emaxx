@@ -5694,7 +5694,7 @@ fn backtrace_frames_from_current_thread_returns_live_frames() {
     interp.push_backtrace_frame(Value::Symbol("sample-backtrace-frame".into()), &[]);
 
     assert_eq!(
-        interp.thread_backtrace_frames_snapshot(interp.resolve_thread_id(&current_thread).unwrap()),
+        interp.thread_backtrace_frames_snapshot(interp.resolve_thread(&current_thread).unwrap()),
         vec![(
             true,
             Value::Symbol("sample-backtrace-frame".into()),

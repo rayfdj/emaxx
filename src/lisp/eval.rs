@@ -56,7 +56,7 @@ pub(crate) mod symbol_cell_flags {
     };
 }
 mod threads;
-pub(crate) use threads::{ChannelOutcome, WaitChannel};
+pub(crate) use threads::{ChannelOutcome, ThreadRef, WaitChannel};
 mod treesit;
 mod variables;
 use bootstrap::*;
@@ -5210,7 +5210,7 @@ impl LispReachability {
                 // (thread.c:run_thread unlinks it). Its result and injected
                 // error still belong to the thread object when reachable.
                 if record.kind == RecordKind::Thread
-                    && let Some(thread) = interp.find_thread_state(record.id)
+                    && let Some(thread) = ThreadRef::from_record_id(record.id).state(interp)
                 {
                     self.enqueue(&thread.name);
                     for value in thread.entry.iter() {

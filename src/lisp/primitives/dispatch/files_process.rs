@@ -2480,12 +2480,12 @@ define_dispatch!(
             "set-process-thread" => {
                 need_args(name, args, 2)?;
                 let process_id = interp.resolve_process_id(&args[0])?;
-                let thread_id = if args[1].is_nil() {
+                let thread = if args[1].is_nil() {
                     None
                 } else {
-                    Some(interp.resolve_thread_id(&args[1])?)
+                    Some(interp.resolve_thread(&args[1])?)
                 };
-                interp.set_process_thread_id(process_id, thread_id)?;
+                interp.set_process_thread(process_id, thread)?;
                 Ok(args[1])
             }
             "process-datagram-address" => {

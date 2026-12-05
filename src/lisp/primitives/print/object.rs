@@ -1903,7 +1903,7 @@ impl Printer {
                 self.strout_unreadable(interp, env, &rendered)
             }
             RecordKind::Thread => {
-                let name = interp.thread_name(id.id);
+                let name = interp.thread_name(crate::lisp::eval::ThreadRef::from_record_id(id.id));
                 self.print_named(interp, env, "#<thread ", name, id.identity())
             }
             RecordKind::Mutex => {
