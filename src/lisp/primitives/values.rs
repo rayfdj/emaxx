@@ -312,9 +312,6 @@ fn equal_atoms(
                 // Pseudovectors below PVEC_CLOSURE: equal only when eq.
                 RecordKind::Process
                 | RecordKind::Obarray
-                | RecordKind::Thread
-                | RecordKind::Mutex
-                | RecordKind::ConditionVariable
                 | RecordKind::ModuleFunction
                 | RecordKind::UserPointer
                 | RecordKind::TreeSitterParser
@@ -865,15 +862,25 @@ pub(crate) fn compare_record_values(
     match (left.kind(), right.kind()) {
         // fns.c:value_cmp's default for a pseudovector it does not order:
         // two windows are unordered, a window and anything else of
-        // different types; two window configurations likewise.
+        // different types; two window configurations, threads, mutexes
+        // or condition variables likewise.
         (Kind::Window(_), Kind::Window(_))
-        | (Kind::WindowConfiguration(_), Kind::WindowConfiguration(_)) => {
+        | (Kind::WindowConfiguration(_), Kind::WindowConfiguration(_))
+        | (Kind::Thread(_), Kind::Thread(_))
+        | (Kind::Mutex(_), Kind::Mutex(_))
+        | (Kind::CondVar(_), Kind::CondVar(_)) => {
             return Ok(Some(ValueOrder::Unordered));
         }
         (Kind::Window(_), _)
         | (_, Kind::Window(_))
         | (Kind::WindowConfiguration(_), _)
-        | (_, Kind::WindowConfiguration(_)) => {
+        | (_, Kind::WindowConfiguration(_))
+        | (Kind::Thread(_), _)
+        | (_, Kind::Thread(_))
+        | (Kind::Mutex(_), _)
+        | (_, Kind::Mutex(_))
+        | (Kind::CondVar(_), _)
+        | (_, Kind::CondVar(_)) => {
             return Err(type_mismatch_signal(left, right));
         }
         // Two obarrays (PVEC_OBARRAY, the initial obarray's record among
@@ -929,9 +936,6 @@ pub(crate) fn compare_record_values(
         )),
         crate::lisp::eval::RecordKind::Font
         | crate::lisp::eval::RecordKind::Obarray
-        | crate::lisp::eval::RecordKind::Thread
-        | crate::lisp::eval::RecordKind::Mutex
-        | crate::lisp::eval::RecordKind::ConditionVariable
         | crate::lisp::eval::RecordKind::ModuleFunction
         | crate::lisp::eval::RecordKind::UserPointer
         | crate::lisp::eval::RecordKind::TreeSitterParser

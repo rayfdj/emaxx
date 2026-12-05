@@ -718,7 +718,9 @@ fn graph_matches(
             }
             Ok(())
         }
-        (Kind::CharTable(_), Kind::CharTable(_)) | (Kind::Record(_), Kind::Record(_)) => Ok(()),
+        (Kind::CharTable(_), Kind::CharTable(_))
+        | (Kind::Record(_), Kind::Record(_))
+        | (Kind::Thread(_), Kind::Thread(_)) => Ok(()),
         (Kind::Cons(_), Kind::Cons(_)) => {
             graph_matches(&a.car().expect("car"), &b.car().expect("car"), seen)?;
             graph_matches(&a.cdr().expect("cdr"), &b.cdr().expect("cdr"), seen)
@@ -1654,10 +1656,7 @@ fn image_round_trips_closures_char_tables_records_and_bool_vectors() {
     // The main thread is the restoring process's own.  (The standard
     // obarray reaches every symbol's value, hash tables included: it joins
     // the controls with D10.)
-    assert_eq!(
-        slots[4],
-        target.record_value(target.main_thread_record_id())
-    );
+    assert_eq!(slots[4], target.main_thread().value());
     assert!(image.obarray.is_empty());
     assert_eq!(image.builtin_cells.len(), 2);
     assert_eq!(image.builtin_cells[0].symbol.host_text(), "nil");

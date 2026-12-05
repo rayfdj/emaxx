@@ -90,10 +90,6 @@ pub(crate) const ROOTS_RESET_AFTER_LOAD: &[(&str, &str)] = &[
         "process.c:init_process_emacs sets Vprocess_alist to nil after a load; process pseudovectors are nilled",
     ),
     (
-        "thread_states",
-        "thread.c: only the main thread exists at dump time (Fdump_emacs_portable refuses otherwise) and it is runtime magic",
-    ),
-    (
         "file_notify_watches",
         "inotify.c: watch_list is reset when the descriptor is first opened in the new process",
     ),
@@ -431,19 +427,14 @@ pub(crate) const FIELDS_NOT_CARRIED: &[(&str, &str)] = &[
     ),
     ("reused_workbuf_in_use", "the running conversion"),
     ("lambda_capture_overrides", "the running evaluation"),
-    ("mutex_states", "mutex objects are refused by the writer"),
-    (
-        "condition_variables",
-        "condition variable objects are refused by the writer",
-    ),
     ("combined_after_change", "the running change group"),
     ("file_notify_kqueue", "an OS descriptor of the process"),
     ("file_notify_inotify", "an OS descriptor of the process"),
     (
-        "main_thread_id",
-        "the main thread is the running process's (runtime magic)",
+        "main_thread",
+        "thread.c: the main thread, the head of all_threads, is the running process's (runtime magic); only it exists at dump time (Fdump_emacs_portable refuses otherwise)",
     ),
-    ("active_thread_id", "as main_thread_id"),
+    ("current_thread", "as main_thread"),
     ("handler_generation", "the running signal dispatch"),
     ("handler_search_memo", "the running signal dispatch"),
     ("pdumper_loaded", "set by the load itself"),

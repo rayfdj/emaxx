@@ -1165,10 +1165,7 @@ define_dispatch!(
             "condition-mutex" => {
                 need_args(name, args, 1)?;
                 let condvar = interp.resolve_condition_variable(&args[0])?;
-                let mutex = interp.condition_variable_mutex(condvar).ok_or_else(|| {
-                    LispError::WrongTypeArgument("condition-variable-p".into(), args[0])
-                })?;
-                Ok(mutex.value(interp))
+                Ok(interp.condition_variable_mutex(condvar).value())
             }
             "condition-name" => {
                 need_args(name, args, 1)?;
@@ -1450,6 +1447,9 @@ define_dispatch!(
                     Kind::Terminal(_) => cached_symbol!("terminal"),
                     Kind::Obarray(_) => cached_symbol!("obarray"),
                     Kind::WindowConfiguration(_) => cached_symbol!("window-configuration"),
+                    Kind::Thread(_) => cached_symbol!("thread"),
+                    Kind::Mutex(_) => cached_symbol!("mutex"),
+                    Kind::CondVar(_) => cached_symbol!("condition-variable"),
                     Kind::Window(_) => cached_symbol!("window"),
                     Kind::LispRecord(_) => return cl_type_value(interp, &args[0]),
                     Kind::BoolVector(_) => cached_symbol!("bool-vector"),

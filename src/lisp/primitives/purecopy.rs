@@ -135,7 +135,8 @@ fn purecopy_record(interp: &mut Interpreter, id: u64, env: &mut Env) -> Result<V
     )))
 }
 
-/// alloc.c:purecopy of a window, which it does not know how to purify:
+/// alloc.c:purecopy of a window, a thread, a mutex or a condition
+/// variable, which it does not know how to purify:
 /// the hash-consing lookup first, then `(error "Don't know how to purify:
 /// %S")'.
 fn purecopy_window(
@@ -231,7 +232,7 @@ fn purecopy_inner(
             return interp
                 .with_lisp_stack_roots(value, |interp| purecopy_record(interp, id.id, env));
         }
-        Kind::Window(_) => {
+        Kind::Window(_) | Kind::Thread(_) | Kind::Mutex(_) | Kind::CondVar(_) => {
             return interp
                 .with_lisp_stack_roots(value, |interp| purecopy_window(interp, value, env));
         }

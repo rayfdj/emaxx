@@ -4087,12 +4087,19 @@ mod runtime_index_tests {
         );
         // A host pseudovector is indexed under its type's name.
         let Kind::Record(host) = interp
-            .create_pseudovector(super::RecordKind::Mutex, "index-host-mutex", Vec::new())
+            .create_pseudovector(
+                super::RecordKind::UserPointer,
+                "index-host-user-ptr",
+                Vec::new(),
+            )
             .kind()
         else {
-            unreachable!("host mutex")
+            unreachable!("host user pointer")
         };
-        assert_eq!(interp.record_ids_by_type("index-host-mutex"), vec![host.id]);
+        assert_eq!(
+            interp.record_ids_by_type("index-host-user-ptr"),
+            vec![host.id]
+        );
         // A window, an object of its own kind that nothing names by
         // number, is in no index: the frames' window trees find it.
         assert!(interp.record_ids_by_type("window").is_empty());

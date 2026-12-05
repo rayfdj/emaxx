@@ -26588,7 +26588,9 @@ fn native_fixed_pseudovectors_use_gnu_full_vector_footprints() {
     // alloc.c:sweep_vectors accounts the complete VECSIZE of these
     // pseudovectors, not only the Lisp fields traced by the marker.  These
     // values come from the configured GNU headers:
-    // process=42, thread=63, mutex=9, and condition-variable=8 words; a
+    // process=42 words; a thread is 65 (sizeof (struct thread_state) is
+    // 520 bytes, the header among them), a mutex 10 (struct Lisp_Mutex,
+    // 80) and a condition variable 9 (struct Lisp_CondVar, 72); a
     // window is 68 (sizeof (struct window) is 544 bytes, the header among
     // them), and make_window makes its three markers, 6 words each (a
     // struct Lisp_Marker is 48 bytes); a window configuration is 14
@@ -26596,18 +26598,21 @@ fn native_fixed_pseudovectors_use_gnu_full_vector_footprints() {
     // them).
     let mut interp = Interpreter::new();
     let before = interp.live_object_census();
-    let mut values = [
-        (crate::lisp::eval::RecordKind::Process, "process"),
-        (crate::lisp::eval::RecordKind::Thread, "thread"),
-        (crate::lisp::eval::RecordKind::Mutex, "mutex"),
-        (
-            crate::lisp::eval::RecordKind::ConditionVariable,
-            "condition-variable",
-        ),
-    ]
-    .into_iter()
-    .map(|(kind, name)| interp.create_pseudovector(kind, name, Vec::new()))
-    .collect::<Vec<_>>();
+    let mut values = vec![interp.create_pseudovector(
+        crate::lisp::eval::RecordKind::Process,
+        "process",
+        Vec::new(),
+    )];
+    values.push(
+        interp
+            .make_thread(Value::symbol("ignore"), Value::Nil)
+            .expect("make a thread"),
+    );
+    let mutex = interp.make_mutex(Value::Nil);
+    values.push(mutex);
+    values.push(
+        interp.make_condition_variable(interp.resolve_mutex(&mutex).expect("a mutex"), Value::Nil),
+    );
     // A window is an object of its own kind, made by make_window.
     values.push(interp.make_window().value());
     // And a window configuration, here one that saved nothing.
@@ -26642,7 +26647,7 @@ fn native_fixed_pseudovectors_use_gnu_full_vector_footprints() {
     assert_eq!(after.vectors - before.vectors, values.len() + 3);
     assert_eq!(
         after.vector_slots - before.vector_slots,
-        42 + 68 + 3 * 6 + 14 + 63 + 9 + 8
+        42 + 68 + 3 * 6 + 14 + 65 + 10 + 9
     );
     assert_eq!(values.len(), 6);
 }
@@ -27214,12 +27219,12 @@ fn host_object_constructors_count_their_vector_cells() {
     // current-window-configuration, less what an empty function conses.
     // GNU allocates thread.h's, lisp.h's and window.c's structs (Lisp_Mutex
     // 9 words after the header, a condition variable 17 with its mutex,
-    // Lisp_Obarray 2, a configuration 121 with its saved windows); here a
-    // mutex and a condition variable are host records (6 cells each), an
-    // obarray is GNU's Lisp_Obarray (R8a) and a configuration is GNU's
-    // struct save_window_data (R8b) with the frame's two saved windows,
-    // the root and, its `next', the minibuffer window (R8c). The mirrors
-    // plan's R6 changes the first two.
+    // Lisp_Obarray 2, a configuration 121 with its saved windows), and so
+    // does the interpreter: a mutex and a condition variable are thread.h's
+    // structs (R6b), an obarray is GNU's Lisp_Obarray (R8a) and a
+    // configuration is GNU's struct save_window_data (R8b) with the
+    // frame's two saved windows, the root and, its `next', the minibuffer
+    // window (R8c).
     let program = r#"(let ((delta (lambda (f)
                        (garbage-collect)
                        (let* ((a (memory-use-counts)) (x (funcall f)) (b (memory-use-counts)) (r nil))
@@ -27235,7 +27240,7 @@ fn host_object_constructors_count_their_vector_cells() {
                           (lambda () (obarray-make))
                           (lambda () (current-window-configuration))))))"#;
     assert_upstream_primitive_contract(&format!("(prin1 {program})"), "(9 17 2 121)");
-    assert_interpreter_prints(program, "(6 12 2 121)", "host object counts");
+    assert_interpreter_prints(program, "(9 17 2 121)", "host object counts");
 }
 
 #[test]

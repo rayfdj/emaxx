@@ -1716,25 +1716,54 @@ pub(crate) fn interpreter_value_fields_are_gc_roots_or_documented() {
         }
     }
     // Signal DATA remains owned even when its condition is nil. Inventory
-    // direct Lisp fields in the thread object independently of live stacks.
-    let thread_definition = source
-        .split_once("struct ThreadState {")
-        .expect("thread state definition")
-        .1
-        .split_once("\n}")
-        .expect("end of thread state")
-        .0;
-    let thread_trace = source
-        .split_once("if record.kind == RecordKind::Thread")
-        .expect("reachable thread object visitor")
-        .1
-        .split_once("RecordKind::Mutex =>")
-        .expect("end of thread object visitor")
-        .0;
-    for field in field_pattern.captures_iter(thread_definition) {
-        let (name, kind) = (&field[1], &field[2]);
-        if kind.contains("Value") && !thread_trace.contains(&format!("thread.{name}")) {
-            undocumented.push(format!("ThreadState::{name}: {kind}"));
+    // direct Lisp fields in the thread object independently of live stacks:
+    // each Lisp field of thread.h's three structs is one that the mark
+    // phase's arm for its pseudovector type visits.
+    let objects = fs::read_to_string(repo_root().join("src/lisp/eval/threads.rs"))
+        .expect("read the thread objects");
+    let visitor = source
+        .split_once("    fn trace_fields(&mut self, interp: &Interpreter, value: &Value) {")
+        .expect("the mark phase's visitor")
+        .1;
+    for (object, holder, arm, next_arm) in [
+        (
+            "ThreadState",
+            "thread",
+            "Kind::Thread(thread) => {",
+            "Kind::Mutex(mutex) => {",
+        ),
+        (
+            "LispMutex",
+            "mutex",
+            "Kind::Mutex(mutex) => {",
+            "Kind::CondVar(condvar) => {",
+        ),
+        (
+            "LispCondVar",
+            "condvar",
+            "Kind::CondVar(condvar) => {",
+            "Kind::Window(window) => {",
+        ),
+    ] {
+        let definition = objects
+            .split_once(&format!("pub struct {object} {{"))
+            .unwrap_or_else(|| panic!("{object} definition"))
+            .1
+            .split_once("\n}")
+            .unwrap_or_else(|| panic!("end of {object}"))
+            .0;
+        let trace = visitor
+            .split_once(arm)
+            .unwrap_or_else(|| panic!("reachable {object} visitor"))
+            .1
+            .split_once(next_arm)
+            .unwrap_or_else(|| panic!("end of {object} visitor"))
+            .0;
+        for field in field_pattern.captures_iter(definition) {
+            let (name, kind) = (&field[1], &field[2]);
+            if kind.contains("Value") && !trace.contains(&format!("{holder}.{name}")) {
+                undocumented.push(format!("{object}::{name}: {kind}"));
+            }
         }
     }
     assert!(

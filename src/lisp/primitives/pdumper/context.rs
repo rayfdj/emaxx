@@ -54,6 +54,12 @@ pub(crate) enum ObjectKey {
     /// A window configuration (PVEC_WINDOW_CONFIGURATION), by its
     /// address: queued as any object is, and refused when it is written.
     WindowConfiguration(usize),
+    /// A thread, a mutex or a condition variable (PVEC_THREAD,
+    /// PVEC_MUTEX, PVEC_CONDVAR), by its address: the main thread is
+    /// kept and the others refused when they are written.
+    Thread(usize),
+    Mutex(usize),
+    CondVar(usize),
     Record(u64),
     LispRecord(usize),
     BoolVector(usize),
@@ -99,6 +105,9 @@ pub(crate) fn object_key(value: &Value) -> Option<ObjectKey> {
         Kind::Record(record) => ObjectKey::Record(record.id),
         Kind::Obarray(obarray) => ObjectKey::Obarray(obarray.identity()),
         Kind::WindowConfiguration(data) => ObjectKey::WindowConfiguration(data.identity()),
+        Kind::Thread(thread) => ObjectKey::Thread(thread.identity()),
+        Kind::Mutex(mutex) => ObjectKey::Mutex(mutex.identity()),
+        Kind::CondVar(condvar) => ObjectKey::CondVar(condvar.identity()),
         Kind::LispRecord(record) => ObjectKey::LispRecord(record.identity()),
         Kind::BoolVector(vector) => ObjectKey::BoolVector(vector.identity()),
         Kind::Finalizer(object) => ObjectKey::Finalizer(object.identity()),
@@ -160,9 +169,6 @@ pub(crate) fn record_kind_code(kind: RecordKind) -> u32 {
         RecordKind::Font => 4,
         RecordKind::Process => 6,
         RecordKind::Obarray => 8,
-        RecordKind::Thread => 11,
-        RecordKind::Mutex => 12,
-        RecordKind::ConditionVariable => 13,
         RecordKind::TreeSitterParser => 16,
         RecordKind::TreeSitterNode => 17,
         RecordKind::TreeSitterCompiledQuery => 18,
@@ -186,9 +192,9 @@ pub(crate) fn record_kind_from_code(code: u32) -> Option<RecordKind> {
         // dump type (`DumpType::Window').
         // Former window-configuration record code 10: a configuration is
         // a struct save_window_data, which no dump holds.
-        11 => RecordKind::Thread,
-        12 => RecordKind::Mutex,
-        13 => RecordKind::ConditionVariable,
+        // Former thread, mutex and condition variable record codes 11, 12
+        // and 13: those are thread.h's structs, of which a dump holds the
+        // main thread alone (`DumpType::MainThread').
         // Former native subr record code 15: a native subr is the image's
         // Lisp_Subr, a vector of its vector blocks.
         16 => RecordKind::TreeSitterParser,
@@ -629,7 +635,7 @@ impl DumpContext {
     fn in_emacs_image(&self, value: &Value) -> bool {
         match value.kind() {
             Kind::BuiltinFunc(_) => true,
-            Kind::Record(id) => id.id == self.main_thread_id,
+            Kind::Thread(thread) => thread.id() == self.main_thread_id,
             _ => false,
         }
     }
@@ -656,7 +662,7 @@ impl DumpContext {
             Kind::CharTable(_) => DumpType::CharTable,
             Kind::HashTable(_) => DumpType::HashTable,
             Kind::SubCharTable(_) => DumpType::SubCharTable,
-            Kind::Record(id) if id.id == self.main_thread_id => DumpType::MainThread,
+            Kind::Thread(thread) if thread.id() == self.main_thread_id => DumpType::MainThread,
             Kind::Obarray(_) => DumpType::Obarray,
             Kind::Buffer(_) => DumpType::Buffer,
             Kind::Marker(_) => DumpType::Marker,
@@ -1199,6 +1205,15 @@ impl DumpContext {
             Kind::WindowConfiguration(_) => {
                 return Err(self.unsupported(object, "pseudovector type 17"));
             }
+            // Its PVEC_THREAD arm keeps the main thread alone, as
+            // DUMP_OBJECT_IS_RUNTIME_MAGIC; PVEC_MUTEX and PVEC_CONDVAR
+            // it refuses.
+            Kind::Thread(thread) if thread.id() == self.main_thread_id => {
+                (self.dump_main_thread()?, DumpType::MainThread)
+            }
+            Kind::Thread(_) => return Err(self.unsupported(object, "pseudovector type 22")),
+            Kind::Mutex(_) => return Err(self.unsupported(object, "pseudovector type 23")),
+            Kind::CondVar(_) => return Err(self.unsupported(object, "pseudovector type 24")),
         };
         self.clear_referrer();
 
@@ -1838,16 +1853,6 @@ impl DumpContext {
                 let offset = self.dump_obarray(interp, id, &type_tag, &slots)?;
                 Ok((offset, DumpType::Obarray))
             }
-            RecordKind::Thread => {
-                if id == self.main_thread_id {
-                    let offset = self.dump_main_thread(id)?;
-                    Ok((offset, DumpType::MainThread))
-                } else {
-                    Err(self.unsupported(object, "thread"))
-                }
-            }
-            RecordKind::Mutex => Err(self.unsupported(object, "mutex")),
-            RecordKind::ConditionVariable => Err(self.unsupported(object, "condition variable")),
             RecordKind::TreeSitterParser => Err(self.unsupported(object, "tree-sitter parser")),
             RecordKind::TreeSitterNode => Err(self.unsupported(object, "tree-sitter node")),
             RecordKind::TreeSitterCompiledQuery => {
@@ -2007,11 +2012,12 @@ impl DumpContext {
         self.dump_vector_cell(vector.identity(), &raw, &[], WEIGHT_NORMAL)
     }
 
-    /// The main thread's copied record: DUMP_OBJECT_IS_RUNTIME_MAGIC in
-    /// GNU, the running process's own thread on load.
-    fn dump_main_thread(&mut self, id: u64) -> Result<u32, DumpError> {
+    /// The main thread's place in the image: DUMP_OBJECT_IS_RUNTIME_MAGIC
+    /// in GNU, the running process's own thread on load.  Its one word
+    /// is not read.
+    fn dump_main_thread(&mut self) -> Result<u32, DumpError> {
         self.object_start()?;
-        self.object_finish(&[id])
+        self.object_finish(&[0])
     }
 
     /// An interpreted closure: the GNU closure slots (parameters, body,

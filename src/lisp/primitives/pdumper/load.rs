@@ -2289,9 +2289,7 @@ impl Loader<'_> {
                 self.subrs.insert(offset, subr);
                 Ok(Value::BuiltinFunc(subr))
             }
-            DumpType::MainThread => Ok(self
-                .interp
-                .record_value(self.interp.main_thread_record_id())),
+            DumpType::MainThread => Ok(self.interp.main_thread().value()),
             other => Err(LoadError::Error(format!(
                 "{other:?} is not an Emacs-image object kind"
             ))),

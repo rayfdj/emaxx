@@ -1,6 +1,7 @@
 use super::*;
 use crate::lisp::types::Kind;
 use crate::lisp::types::LispErrorKind;
+use std::cell::Cell;
 
 thread_local! {
     /// The buffer a process read goes through: read_process_output's
@@ -403,141 +404,340 @@ fn terminate_child_without_blocking(mut runtime: RunningProcess) {
     }
 }
 
+/// thread.h's `struct thread_state', PVEC_THREAD: a Lisp thread, its
+/// fields in thread.h's order.  The eight Lisp words come first, which
+/// mark_object traces (PSEUDOVECSIZE (struct thread_state,
+/// event_object)); then the C part, which holds here what the scheduler
+/// keeps of the thread where thread.h keeps its C stack, specpdl, jump
+/// buffer and condition variables: those are the thread's continuation
+/// and its parked `context'.  520 bytes with the header, VECSIZE 64
+/// words, as GNU's.  The fields are cells: the object is reached through
+/// every handle of it at once.
+#[repr(C)]
+pub struct ThreadState {
+    /// m_last_thing_searched and m_saved_last_thing_searched: a parked
+    /// thread's are in its context; nil here.
+    pub(super) m_last_thing_searched: Cell<Value>,
+    pub(super) m_saved_last_thing_searched: Cell<Value>,
+    /// The NAME Fmake_thread was given: nil or the string itself.
+    pub(super) name: Cell<Value>,
+    /// The FUNCTION it runs; nil once it has ended.
+    pub(super) function: Cell<Value>,
+    /// What FUNCTION returned: nil until then, and for one that signaled.
+    pub(super) result: Cell<Value>,
+    /// The error thread-signal sent it and its data, which the thread
+    /// signals where it next runs (post_acquire_global_lock).  A nil
+    /// error_symbol keeps its data until overwritten.
+    pub(super) error_symbol: Cell<Value>,
+    pub(super) error_data: Cell<Value>,
+    /// The mutex, condition variable or thread it waits for (Fthread__blocker),
+    /// nil when it waits for none.
+    pub(super) event_object: Cell<Value>,
+    /// m_stack_bottom, stack_top, m_catchlist, m_handlerlist and
+    /// m_handlerlist_sentinel: the C stack and the handler chain, which
+    /// are the thread's continuation's and its context's here.
+    _c_stack: [usize; 5],
+    /// m_specpdl: a parked thread's specpdl, handlers, backtrace, match
+    /// data and bytecode stack (thread.h's m_specpdl to
+    /// m_lisp_eval_depth, the search registers and bc), none while it
+    /// runs or once it has ended.
+    pub(super) context: Cell<Option<Box<thread_context::ThreadExecutionContext>>>,
+    /// m_specpdl_end, m_specpdl_ptr and m_lisp_eval_depth: in the context.
+    _specpdl: [usize; 3],
+    /// m_current_buffer: the buffer current in the thread when it last
+    /// ran (the one it was made in until it runs), by its id.
+    pub(super) buffer_id: Cell<u64>,
+    /// m_search_regs and m_saved_search_regs: in the context.
+    _search_regs: [usize; 6],
+    /// m_waiting_for_user_input_p: whether the thread's event wait
+    /// services process callbacks on behalf of user input.
+    pub(super) waiting_for_user_input: Cell<bool>,
+    /// m_getcjmp and thread_id: read_char's jump buffer and the system
+    /// thread, of which a Lisp thread here has neither.
+    _getcjmp: [usize; 26],
+    /// thread_condvar: what the thread's waiting is here, the
+    /// scheduler's state of it and the time its sleep ends.
+    pub(super) status: Cell<ThreadStatus>,
+    pub(super) wake_at: Cell<Option<std::time::Instant>>,
+    _thread_condvar: [usize; 2],
+    /// wait_condvar, thread_name and not_holding_lock: the waiting's.
+    _wait_condvar: [usize; 3],
+    /// next_thread: the next of all_threads (`Interpreter::all_threads').
+    pub(super) next_thread: Cell<Option<ThreadRef>>,
+    /// bc: the bytecode stack, in the context.
+    _bc: [usize; 3],
+}
+
+/// PSEUDOVECSIZE (struct thread_state, event_object).
+const THREAD_LISP_WORDS: usize = (std::mem::offset_of!(ThreadState, event_object) + WORD) / WORD;
+/// The vector header's size, which thread.h's offsets count.
+const HEADER: usize = std::mem::size_of::<crate::lisp::alloc::VectorHeader>();
+const WORD: usize = std::mem::size_of::<usize>();
+
+// thread.h's layouts, as gdb's `ptype /o' gives them in the configured
+// GNU build, counted from the vector header.
+const _: () = {
+    use std::mem::{offset_of, size_of};
+    assert!(offset_of!(ThreadState, m_last_thing_searched) + HEADER == 8);
+    assert!(offset_of!(ThreadState, m_saved_last_thing_searched) + HEADER == 16);
+    assert!(offset_of!(ThreadState, name) + HEADER == 24);
+    assert!(offset_of!(ThreadState, function) + HEADER == 32);
+    assert!(offset_of!(ThreadState, result) + HEADER == 40);
+    assert!(offset_of!(ThreadState, error_symbol) + HEADER == 48);
+    assert!(offset_of!(ThreadState, error_data) + HEADER == 56);
+    assert!(offset_of!(ThreadState, event_object) + HEADER == 64);
+    assert!(offset_of!(ThreadState, _c_stack) + HEADER == 72);
+    assert!(offset_of!(ThreadState, context) + HEADER == 112);
+    assert!(offset_of!(ThreadState, buffer_id) + HEADER == 144);
+    assert!(offset_of!(ThreadState, _search_regs) + HEADER == 152);
+    assert!(offset_of!(ThreadState, waiting_for_user_input) + HEADER == 200);
+    assert!(offset_of!(ThreadState, _getcjmp) + HEADER == 208);
+    assert!(offset_of!(ThreadState, status) + HEADER == 416);
+    assert!(offset_of!(ThreadState, _wait_condvar) + HEADER == 464);
+    assert!(offset_of!(ThreadState, next_thread) + HEADER == 488);
+    assert!(offset_of!(ThreadState, _bc) + HEADER == 496);
+    assert!(HEADER + size_of::<ThreadState>() == 520);
+    assert!(THREAD_LISP_WORDS == 8);
+    assert!(offset_of!(LispMutex, name) + HEADER == 8);
+    assert!(offset_of!(LispMutex, owner) + HEADER == 16);
+    assert!(offset_of!(LispMutex, count) + HEADER == 24);
+    assert!(offset_of!(LispMutex, _condition) + HEADER == 32);
+    assert!(HEADER + size_of::<LispMutex>() == 80);
+    assert!(offset_of!(LispCondVar, mutex) + HEADER == 8);
+    assert!(offset_of!(LispCondVar, name) + HEADER == 16);
+    assert!(offset_of!(LispCondVar, _cond) + HEADER == 24);
+    assert!(HEADER + size_of::<LispCondVar>() == 72);
+};
+
+impl crate::lisp::alloc::vectors::Vectorlike for ThreadState {
+    const TAG: crate::lisp::alloc::VectorTag = crate::lisp::alloc::VectorTag::Thread;
+    const LISP_SLOTS: usize = THREAD_LISP_WORDS;
+}
+
+impl ThreadState {
+    /// A thread named NAME that will run FUNCTION in the buffer BUFFER_ID
+    /// (thread.c's Fmake_thread and the main thread's initializer): its
+    /// Lisp words nil but those, its C part zero but the scheduler's.
+    pub(super) fn new(name: Value, function: Value, buffer_id: u64) -> Self {
+        let nil = || Cell::new(Value::Nil);
+        Self {
+            m_last_thing_searched: nil(),
+            m_saved_last_thing_searched: nil(),
+            name: Cell::new(name),
+            function: Cell::new(function),
+            result: nil(),
+            error_symbol: nil(),
+            error_data: nil(),
+            event_object: nil(),
+            _c_stack: [0; 5],
+            context: Cell::new(None),
+            _specpdl: [0; 3],
+            buffer_id: Cell::new(buffer_id),
+            _search_regs: [0; 6],
+            waiting_for_user_input: Cell::new(false),
+            _getcjmp: [0; 26],
+            status: Cell::new(ThreadStatus::Runnable),
+            wake_at: Cell::new(None),
+            _thread_condvar: [0; 2],
+            _wait_condvar: [0; 3],
+            next_thread: Cell::new(None),
+            _bc: [0; 3],
+        }
+    }
+
+    /// thread_live_p: the thread has not ended.
+    #[inline]
+    pub(super) fn live(&self) -> bool {
+        !matches!(self.status.get(), ThreadStatus::Finished)
+    }
+
+    /// The parked context, read in place: taken out of its cell for
+    /// BODY and put back (nothing BODY does reaches this thread's).
+    pub(super) fn with_context<R>(
+        &self,
+        body: impl FnOnce(Option<&mut Box<thread_context::ThreadExecutionContext>>) -> R,
+    ) -> R {
+        let mut context = self.context.take();
+        let result = body(context.as_mut());
+        self.context.set(context);
+        result
+    }
+}
+
+/// thread.h's `struct Lisp_Mutex', PVEC_MUTEX: its name, mark_object's
+/// one Lisp word, then the lisp_mutex_t: the owner, which mark_object
+/// does not follow (a thread pointer, compared and never read here),
+/// the count of its owner's locks, and the condition its waiters wait
+/// on, which is the scheduler's here.  80 bytes with the header.
+#[repr(C)]
+pub struct LispMutex {
+    pub(super) name: Cell<Value>,
+    pub(super) owner: Cell<Option<ThreadRef>>,
+    pub(super) count: Cell<u32>,
+    _condition: [usize; 6],
+}
+
+impl LispMutex {
+    /// A free mutex named NAME (Fmake_mutex's lisp_mutex_init).
+    pub(super) fn new(name: Value) -> Self {
+        Self {
+            name: Cell::new(name),
+            owner: Cell::new(None),
+            count: Cell::new(0),
+            _condition: [0; 6],
+        }
+    }
+}
+
+impl crate::lisp::alloc::vectors::Vectorlike for LispMutex {
+    const TAG: crate::lisp::alloc::VectorTag = crate::lisp::alloc::VectorTag::Mutex;
+    const LISP_SLOTS: usize = 1;
+}
+
+/// thread.h's `struct Lisp_CondVar', PVEC_CONDVAR: its mutex and its
+/// name, mark_object's two Lisp words, then the sys_cond_t its waiters
+/// wait on, which is the scheduler's here.  72 bytes with the header.
+#[repr(C)]
+pub struct LispCondVar {
+    pub(super) mutex: Cell<Value>,
+    pub(super) name: Cell<Value>,
+    _cond: [usize; 6],
+}
+
+impl LispCondVar {
+    /// A condition variable of MUTEX named NAME (Fmake_condition_variable).
+    pub(super) fn new(mutex: Value, name: Value) -> Self {
+        Self {
+            mutex: Cell::new(mutex),
+            name: Cell::new(name),
+            _cond: [0; 6],
+        }
+    }
+}
+
+impl crate::lisp::alloc::vectors::Vectorlike for LispCondVar {
+    const TAG: crate::lisp::alloc::VectorTag = crate::lisp::alloc::VectorTag::CondVar;
+    const LISP_SLOTS: usize = 2;
+}
+
+/// The words of the object THREAD is that its fields' Debug forms show:
+/// none of its Lisp words, which are objects the printer walks.
+impl std::fmt::Debug for ThreadState {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ThreadState")
+            .field("status", &self.status.get())
+            .field("buffer_id", &self.buffer_id.get())
+            .finish_non_exhaustive()
+    }
+}
+
 /// A thread object, thread.h's `struct thread_state *' (XTHREAD of a
-/// thread): the one handle a thread's state is reached through, whatever
-/// names the thread (a value, current_thread, main_thread, a joiner's
-/// blocker, a process's lock).  The state behind it is the host record's
-/// entry in `thread_states', keyed by the record's id.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(crate) struct ThreadRef(u64);
+/// thread): the one handle a thread is reached through, whatever names
+/// it (a value, current_thread, main_thread, all_threads, a joiner's
+/// wait, a process's lock).  Two handles are the same thread when they
+/// name the same object.
+#[derive(Clone, Copy)]
+pub struct ThreadRef(crate::lisp::alloc::VectorlikeRef<ThreadState>);
 
-impl ThreadRef {
-    /// The thread whose host record has id ID, for a holder that keeps
-    /// the id (current_thread, a blocker, a process's lock).
-    #[inline]
-    pub(crate) fn from_record_id(id: u64) -> ThreadRef {
-        ThreadRef(id)
-    }
-
-    /// The id the side tables know the thread by.
-    #[inline]
-    pub(crate) fn id(self) -> u64 {
-        self.0
-    }
-
-    /// The thread as a Lisp object.
-    #[inline]
-    pub(crate) fn value(self, interp: &Interpreter) -> Value {
-        interp.record_value(self.0)
-    }
-
-    /// The thread's state, none once the sweep freed its record.
-    pub(super) fn state(self, interp: &Interpreter) -> Option<&ThreadState> {
-        interp
-            .thread_states
-            .iter()
-            .find(|thread| thread.record_id == self.0)
-    }
-
-    /// The thread's state to change, none once the sweep freed its
-    /// record.
-    pub(super) fn state_mut(self, interp: &mut Interpreter) -> Option<&mut ThreadState> {
-        interp
-            .thread_states
-            .iter_mut()
-            .find(|thread| thread.record_id == self.0)
-    }
-}
-
-/// A mutex object, thread.h's `struct Lisp_Mutex *' (XMUTEX of a mutex):
-/// the one handle a mutex's state is reached through, whatever names it
-/// (a value, a condition variable's mutex, a waiter's blocker).  The state
-/// behind it is the host record's entry in `mutex_states', keyed by the
-/// record's id.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(crate) struct MutexRef(u64);
-
-impl MutexRef {
-    /// The mutex whose host record has id ID, for a holder that keeps the
-    /// id (a condition variable, a blocker).
-    #[inline]
-    pub(crate) fn from_record_id(id: u64) -> MutexRef {
-        MutexRef(id)
-    }
-
-    /// The id the side tables know the mutex by.
-    #[inline]
-    pub(crate) fn id(self) -> u64 {
-        self.0
-    }
-
-    /// The mutex as a Lisp object.
-    #[inline]
-    pub(crate) fn value(self, interp: &Interpreter) -> Value {
-        interp.record_value(self.0)
-    }
-
-    /// The mutex's state, none once the sweep freed its record.
-    pub(super) fn state(self, interp: &Interpreter) -> Option<&MutexState> {
-        interp
-            .mutex_states
-            .iter()
-            .find(|mutex| mutex.record_id == self.0)
-    }
-
-    /// The mutex's state to change, none once the sweep freed its record.
-    pub(super) fn state_mut(self, interp: &mut Interpreter) -> Option<&mut MutexState> {
-        interp
-            .mutex_states
-            .iter_mut()
-            .find(|mutex| mutex.record_id == self.0)
-    }
-
-    /// Whether THREAD owns the mutex (mutex->owner == THREAD), in one
-    /// pass over `mutex_states' that tests the id and the owner together.
-    pub(super) fn is_owned_by(self, interp: &Interpreter, thread: ThreadRef) -> bool {
-        interp
-            .mutex_states
-            .iter()
-            .any(|mutex| mutex.record_id == self.0 && mutex.owner == Some(thread.id()))
-    }
-}
+/// A mutex object, thread.h's `struct Lisp_Mutex *' (XMUTEX of a mutex).
+#[derive(Clone, Copy)]
+pub struct MutexRef(crate::lisp::alloc::VectorlikeRef<LispMutex>);
 
 /// A condition variable object, thread.h's `struct Lisp_CondVar *'
-/// (XCONDVAR of a condition variable): the one handle its state is
-/// reached through, whatever names it (a value, a waiter's blocker).  The
-/// state behind it is the host record's entry in `condition_variables',
-/// keyed by the record's id.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(crate) struct CondVarRef(u64);
+/// (XCONDVAR of a condition variable).
+#[derive(Clone, Copy)]
+pub struct CondVarRef(crate::lisp::alloc::VectorlikeRef<LispCondVar>);
 
-impl CondVarRef {
-    /// The condition variable whose host record has id ID, for a holder
-    /// that keeps the id (a waiter's blocker).
-    #[inline]
-    pub(crate) fn from_record_id(id: u64) -> CondVarRef {
-        CondVarRef(id)
-    }
+macro_rules! thread_object_handle {
+    ($handle:ident, $object:ty, $variant:ident) => {
+        impl $handle {
+            /// The object HEADER heads.
+            ///
+            /// # Safety
+            /// HEADER is an allocated pseudovector of the handle's kind.
+            #[inline]
+            pub(crate) unsafe fn from_raw(header: *mut crate::lisp::alloc::VectorHeader) -> Self {
+                // SAFETY: the caller's contract.
+                Self(unsafe { crate::lisp::alloc::VectorlikeRef::from_raw(header) })
+            }
 
-    /// The id the side tables know the condition variable by.
+            /// allocate_pseudovector of OBJECT, with allocate_vectorlike's
+            /// tally_consing of its bytes.
+            pub(super) fn allocate(object: $object) -> Self {
+                crate::lisp::native_comp::note_lisp_allocation(
+                    HEADER + std::mem::size_of::<$object>(),
+                );
+                Self(crate::lisp::alloc::VectorlikeRef::allocate(object))
+            }
+
+            /// The object as a Lisp value.
+            #[inline]
+            pub(crate) fn value(self) -> Value {
+                Value::$variant(self)
+            }
+
+            /// The object's address.
+            #[inline]
+            pub(crate) fn identity(self) -> usize {
+                self.0.identity()
+            }
+
+            #[inline]
+            pub(crate) fn mark_bit(&self) -> crate::lisp::alloc::vectors::VectorMark<'_> {
+                self.0.mark_bit()
+            }
+        }
+
+        impl std::ops::Deref for $handle {
+            type Target = $object;
+
+            #[inline]
+            fn deref(&self) -> &$object {
+                &self.0
+            }
+        }
+
+        impl PartialEq for $handle {
+            #[inline]
+            fn eq(&self, other: &Self) -> bool {
+                self.0.ptr_eq(&other.0)
+            }
+        }
+
+        impl Eq for $handle {}
+
+        impl std::hash::Hash for $handle {
+            fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+                self.identity().hash(state);
+            }
+        }
+
+        impl std::fmt::Debug for $handle {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                write!(f, "{}<0x{:x}>", stringify!($variant), self.identity())
+            }
+        }
+    };
+}
+
+thread_object_handle!(ThreadRef, ThreadState, Thread);
+thread_object_handle!(MutexRef, LispMutex, Mutex);
+thread_object_handle!(CondVarRef, LispCondVar, CondVar);
+
+impl ThreadRef {
+    /// The thread's address, which a descriptor's lock and wait keep and
+    /// compare with the current thread's.
     #[inline]
     pub(crate) fn id(self) -> u64 {
-        self.0
+        self.identity() as u64
     }
+}
 
-    /// The condition variable as a Lisp object.
+impl MutexRef {
+    /// Whether THREAD owns the mutex (mutex->owner == THREAD).
     #[inline]
-    pub(crate) fn value(self, interp: &Interpreter) -> Value {
-        interp.record_value(self.0)
-    }
-
-    /// The condition variable's state, none once the sweep freed its
-    /// record.
-    pub(super) fn state(self, interp: &Interpreter) -> Option<&ConditionVariableState> {
-        interp
-            .condition_variables
-            .iter()
-            .find(|condvar| condvar.record_id == self.0)
+    pub(super) fn is_owned_by(self, thread: ThreadRef) -> bool {
+        self.owner.get() == Some(thread)
     }
 }
 
@@ -963,13 +1163,7 @@ impl Interpreter {
     /// CHECK_THREAD and XTHREAD of VALUE.
     pub(crate) fn resolve_thread(&self, value: &Value) -> Result<ThreadRef, LispError> {
         match value.kind() {
-            Kind::Record(id)
-                if self
-                    .find_record(id)
-                    .is_some_and(|record| record.kind == RecordKind::Thread) =>
-            {
-                Ok(ThreadRef(id.id))
-            }
+            Kind::Thread(thread) => Ok(thread),
             other => Err(wrong_type_argument("threadp", other.value())),
         }
     }
@@ -977,13 +1171,7 @@ impl Interpreter {
     /// CHECK_MUTEX and XMUTEX of VALUE.
     pub(crate) fn resolve_mutex(&self, value: &Value) -> Result<MutexRef, LispError> {
         match value.kind() {
-            Kind::Record(id)
-                if self
-                    .find_record(id)
-                    .is_some_and(|record| record.kind == RecordKind::Mutex) =>
-            {
-                Ok(MutexRef(id.id))
-            }
+            Kind::Mutex(mutex) => Ok(mutex),
             other => Err(wrong_type_argument("mutexp", other.value())),
         }
     }
@@ -994,13 +1182,7 @@ impl Interpreter {
         value: &Value,
     ) -> Result<CondVarRef, LispError> {
         match value.kind() {
-            Kind::Record(id)
-                if self
-                    .find_record(id)
-                    .is_some_and(|record| record.kind == RecordKind::ConditionVariable) =>
-            {
-                Ok(CondVarRef(id.id))
-            }
+            Kind::CondVar(condvar) => Ok(condvar),
             other => Err(wrong_type_argument("condition-variable-p", other.value())),
         }
     }
@@ -1200,7 +1382,7 @@ impl Interpreter {
         } else {
             ProcessKind::Pipe
         };
-        let thread_id = Some(self.active_thread_id);
+        let thread = self.current_thread.value();
         let readmax = self.process_readmax();
         self.process_states.push(ProcessState {
             record_id: record_id.id,
@@ -1216,7 +1398,7 @@ impl Interpreter {
             pending_status: None,
             log: None,
             name,
-            thread_id,
+            thread,
             query_on_exit_flag: true,
             traffic_stopped: false,
             inherit_coding_system_flag: false,
@@ -1319,7 +1501,7 @@ impl Interpreter {
         let initial_position =
             buffer_id.and_then(|id| self.get_buffer_by_id(id).map(|buffer| buffer.point_max()));
         self.set_marker(mark_marker_id, initial_position, buffer_id)?;
-        let thread_id = Some(self.active_thread_id);
+        let thread = self.current_thread.value();
         let readmax = self.process_readmax();
         let buffer = buffer_id
             .and_then(|id| self.buffer_value(id))
@@ -1338,7 +1520,7 @@ impl Interpreter {
             pending_status: None,
             log,
             name,
-            thread_id,
+            thread,
             query_on_exit_flag: true,
             traffic_stopped: false,
             inherit_coding_system_flag,
@@ -1422,7 +1604,7 @@ impl Interpreter {
         let initial_position =
             buffer_id.and_then(|id| self.get_buffer_by_id(id).map(|buffer| buffer.point_max()));
         self.set_marker(mark_marker_id, initial_position, buffer_id)?;
-        let thread_id = Some(self.active_thread_id);
+        let thread = self.current_thread.value();
         let readmax = self.process_readmax();
         self.process_states.push(ProcessState {
             record_id: record_id.id,
@@ -1438,7 +1620,7 @@ impl Interpreter {
             pending_status: None,
             log: None,
             name,
-            thread_id,
+            thread,
             query_on_exit_flag,
             traffic_stopped: stopped,
             inherit_coding_system_flag: false,
@@ -3615,18 +3797,15 @@ impl Interpreter {
     /// Another Lisp thread lives, which thread_select lets run while this
     /// one waits.
     pub(crate) fn other_threads_live(&self) -> bool {
-        self.thread_states.iter().any(|thread| {
-            thread.record_id != self.active_thread_id
-                && !matches!(thread.status, ThreadStatus::Finished)
-        })
+        self.all_threads()
+            .any(|thread| thread != self.current_thread && thread.live())
     }
 
     /// Another Lisp thread could run now: thread_select's release of the
     /// lock lets it, where with none ready the select itself blocks.
     pub(crate) fn other_threads_ready(&self) -> bool {
-        self.thread_states.iter().any(|thread| {
-            thread.record_id != self.active_thread_id && self.thread_ready(thread, true)
-        })
+        self.all_threads()
+            .any(|thread| thread != self.current_thread && self.thread_ready(thread, true))
     }
 
     /// thread_select's release of the global lock for a wait of at most
@@ -3644,21 +3823,28 @@ impl Interpreter {
         }
     }
 
-    /// current_thread.
+    /// current_thread's address, which a descriptor's wait keeps.
     pub(crate) fn current_thread_id(&self) -> u64 {
-        self.active_thread_id
+        self.current_thread.id()
     }
 
-    /// current_thread, as its handle.
+    /// current_thread.
     #[inline]
     pub(crate) fn current_thread(&self) -> ThreadRef {
-        ThreadRef(self.active_thread_id)
+        self.current_thread
     }
 
-    /// main_thread, as its handle.
+    /// main_thread.
     #[inline]
     pub(crate) fn main_thread(&self) -> ThreadRef {
-        ThreadRef(self.main_thread_id)
+        self.main_thread
+    }
+
+    /// thread.c's all_threads: the threads not yet ended, the main thread
+    /// first and then each in the order it was made (the order the
+    /// scheduler steps them in).
+    pub(super) fn all_threads(&self) -> impl Iterator<Item = ThreadRef> + use<> {
+        std::iter::successors(Some(self.main_thread), |thread| thread.next_thread.get())
     }
 
     /// CONSP (p->status) && EQ (XCAR (p->status), Qexit), the raw status
@@ -3672,7 +3858,7 @@ impl Interpreter {
     /// compute_input_wait_mask's (and compute_write_mask's) mark of a
     /// channel: fd_callback_info[fd].waiting_thread = current_thread.
     pub(crate) fn set_process_waiting_thread(&mut self, channel: &WaitChannel) {
-        let thread = self.active_thread_id;
+        let thread = self.current_thread.id();
         if let Some(process) = self.process_states.get_mut(channel.index)
             && process.record_id == channel.process_id
         {
@@ -3683,7 +3869,7 @@ impl Interpreter {
     /// clear_waiting_thread_state: the channels this thread's wait marked
     /// are free for another thread's.
     pub(crate) fn clear_waiting_thread_state(&mut self) {
-        let thread = self.active_thread_id;
+        let thread = self.current_thread.id();
         for process in &mut self.process_states {
             if process.waiting_thread == Some(thread) {
                 process.waiting_thread = None;
@@ -4912,11 +5098,11 @@ impl Interpreter {
     }
 
     pub(crate) fn current_thread_is_main(&self) -> bool {
-        self.active_thread_id == self.main_thread_id
+        self.current_thread == self.main_thread
     }
 
     pub fn current_thread_value(&self) -> Value {
-        self.current_thread().value(self)
+        self.current_thread.value()
     }
 
     pub(crate) fn make_thread(&mut self, function: Value, name: Value) -> Result<Value, LispError> {
@@ -4924,51 +5110,34 @@ impl Interpreter {
         // checked by the child's ordinary funcall, not by a body classifier.
         let continuation = continuations::ThreadContinuation::new(function)
             .map_err(|_| LispError::Signal("Could not start a new thread".into()))?;
-        let value = self.create_pseudovector(RecordKind::Thread, "thread", Vec::new());
-        let Kind::Record(record_id) = value.kind() else {
-            unreachable!("thread records are always record values");
-        };
-        let buffer_id = self.current_buffer_id;
-        self.thread_states.push(ThreadState {
-            record_id: record_id.id,
-            name,
-            buffer_id,
-            status: ThreadStatus::Runnable,
-            entry: Some(function),
-            outcome: None,
-            signal_condition: Value::Nil,
-            signal_data: Value::Nil,
-            wake_at: None,
-            context: Some(Box::default()),
-            waiting_for_user_input: false,
-        });
+        // Its m_current_buffer is the current thread's.
+        let thread = ThreadRef::allocate(ThreadState::new(name, function, self.current_buffer_id));
+        thread.context.set(Some(Box::default()));
+        // Linked into all_threads, at its end.
+        let last = self
+            .all_threads()
+            .last()
+            .expect("all_threads has the main thread");
+        last.next_thread.set(Some(thread));
         self.new_thread_continuations
             .threads
-            .insert(record_id.id, continuation);
-        Ok(Value::Record(record_id))
+            .insert(thread, continuation);
+        Ok(thread.value())
     }
 
     pub fn waiting_for_user_input(&self) -> bool {
-        self.current_thread()
-            .state(self)
-            .is_some_and(|thread| thread.waiting_for_user_input)
+        self.current_thread.waiting_for_user_input.get()
     }
 
     pub fn set_waiting_for_user_input(&mut self, waiting: bool) -> bool {
-        let Some(thread) = self.current_thread().state_mut(self) else {
-            return false;
-        };
-        std::mem::replace(&mut thread.waiting_for_user_input, waiting)
+        self.current_thread.waiting_for_user_input.replace(waiting)
     }
 
     pub fn process_thread_value(&self, record_id: u64) -> Result<Value, LispError> {
         let process = self
             .find_process_state(record_id)
             .ok_or_else(|| wrong_type_argument("processp", self.record_value(record_id)))?;
-        Ok(process
-            .thread_id
-            .map(|id| self.record_value(id))
-            .unwrap_or(Value::Nil))
+        Ok(process.thread)
     }
 
     pub fn set_process_thread(
@@ -4980,7 +5149,7 @@ impl Interpreter {
         let process = self
             .find_process_state_mut(record_id)
             .ok_or_else(|| wrong_type_argument("processp", record_id_value))?;
-        process.thread_id = thread.map(ThreadRef::id);
+        process.thread = thread.map_or(Value::Nil, ThreadRef::value);
         // set_proc_thread: fd_callback_info[p->infd] and [p->outfd].
         #[cfg(unix)]
         {
@@ -5003,16 +5172,16 @@ impl Interpreter {
         let process = self
             .find_process_state(record_id)
             .ok_or_else(|| wrong_type_argument("processp", self.record_value(record_id)))?;
-        let Some(thread_id) = process.thread_id else {
+        let Kind::Thread(thread) = process.thread.kind() else {
             return Ok(());
         };
-        if thread_id == self.active_thread_id {
+        if thread == self.current_thread {
             return Ok(());
         }
         // SDATA of the thread's name, or of its printed form.
-        let owner = match self.thread_name(ThreadRef(thread_id)) {
+        let owner = match thread.name.get() {
             name if matches!(name.kind(), crate::lisp::types::Kind::StringObject(_)) => name,
-            _ => Value::string(&format!("#<thread id:{thread_id}>")),
+            _ => Value::string(&format!("#<thread {:p}>", thread.identity() as *const u8)),
         };
         Err(crate::lisp::primitives::values::doprnt_error_sdata(
             None,
@@ -5026,8 +5195,8 @@ impl Interpreter {
         // already removed from it keeps the thread that locked it.
         let mut unlocked = Vec::new();
         for process in &mut self.process_states {
-            if Self::in_process_alist(process) && process.thread_id == Some(thread.id()) {
-                process.thread_id = None;
+            if Self::in_process_alist(process) && process.thread == thread.value() {
+                process.thread = Value::Nil;
                 // fd_callback_info[p->infd] and [p->outfd] unlocked.
                 #[cfg(unix)]
                 unlocked.extend([process_infd_of(process), process_outfd_of(process)]);
@@ -5039,90 +5208,51 @@ impl Interpreter {
     }
 
     pub fn make_mutex(&mut self, name: Value) -> Value {
-        let value = self.create_pseudovector(RecordKind::Mutex, "mutex", Vec::new());
-        let Kind::Record(record_id) = value.kind() else {
-            unreachable!("mutex records are always record values");
-        };
-        self.mutex_states.push(MutexState {
-            record_id: record_id.id,
-            name,
-            owner: None,
-            recursion_depth: 0,
-        });
-        Value::Record(record_id)
+        MutexRef::allocate(LispMutex::new(name)).value()
     }
 
     pub fn make_condition_variable(&mut self, mutex: MutexRef, name: Value) -> Value {
-        let value = self.create_pseudovector(
-            RecordKind::ConditionVariable,
-            "condition-variable",
-            Vec::new(),
-        );
-        let Kind::Record(record_id) = value.kind() else {
-            unreachable!("condition variables are always record values");
-        };
-        self.condition_variables.push(ConditionVariableState {
-            record_id: record_id.id,
-            mutex_id: mutex.id(),
-            name,
-        });
-        Value::Record(record_id)
+        CondVarRef::allocate(LispCondVar::new(mutex.value(), name)).value()
     }
 
     /// The NAME a thread, mutex or condition variable was made with: nil
     /// or the string itself.
     pub fn thread_name(&self, thread: ThreadRef) -> Value {
-        thread.state(self).map_or(Value::Nil, |thread| thread.name)
+        thread.name.get()
     }
 
     /// The condition variable's mutex.
-    pub fn condition_variable_mutex(&self, condvar: CondVarRef) -> Option<MutexRef> {
-        condvar
-            .state(self)
-            .map(|condvar| MutexRef(condvar.mutex_id))
+    pub fn condition_variable_mutex(&self, condvar: CondVarRef) -> MutexRef {
+        let Kind::Mutex(mutex) = condvar.mutex.get().kind() else {
+            unreachable!("a condition variable is made with a mutex");
+        };
+        mutex
     }
 
     pub fn condition_variable_name(&self, condvar: CondVarRef) -> Value {
-        condvar
-            .state(self)
-            .map_or(Value::Nil, |condvar| condvar.name)
+        condvar.name.get()
     }
 
     pub fn mutex_name(&self, mutex: MutexRef) -> Value {
-        mutex.state(self).map_or(Value::Nil, |mutex| mutex.name)
+        mutex.name.get()
     }
 
     pub fn thread_live(&self, thread: ThreadRef) -> bool {
-        thread
-            .state(self)
-            .map(|thread| !matches!(thread.status, ThreadStatus::Finished))
-            .unwrap_or(false)
+        thread.live()
     }
 
+    /// Fall_threads: the live threads of all_threads, the main thread
+    /// first.
     pub fn live_threads(&self) -> Vec<Value> {
-        let mut threads = Vec::new();
-        threads.push(self.main_thread().value(self));
-        threads.extend(
-            self.thread_states
-                .iter()
-                .filter(|thread| {
-                    thread.record_id != self.main_thread_id
-                        && !matches!(thread.status, ThreadStatus::Finished)
-                })
-                .map(|thread| self.record_value(thread.record_id)),
-        );
-        threads
+        self.all_threads()
+            .filter(|thread| thread.live())
+            .map(ThreadRef::value)
+            .collect()
     }
 
+    /// Fthread__blocker: the thread's event_object.
     pub fn thread_blocker_value(&self, thread: ThreadRef) -> Value {
-        match thread.state(self).map(|thread| &thread.status) {
-            Some(ThreadStatus::Blocked(ThreadBlocker::Mutex(id))) => self.record_value(*id),
-            Some(ThreadStatus::Blocked(ThreadBlocker::ConditionVariable(id))) => {
-                self.record_value(*id)
-            }
-            Some(ThreadStatus::Blocked(ThreadBlocker::Thread(id))) => ThreadRef(*id).value(self),
-            _ => Value::Nil,
-        }
+        thread.event_object.get()
     }
 
     pub fn thread_backtrace_frames_snapshot(
@@ -5132,28 +5262,37 @@ impl Interpreter {
         if thread == self.current_thread() {
             return self.backtrace_frames_snapshot();
         }
-        let Some(thread) = thread.state(self) else {
-            return Vec::new();
-        };
-        thread
-            .context
-            .as_ref()
-            .map(|context| {
-                context
-                    .backtrace_frames
-                    .iter()
-                    .rev()
-                    .map(|frame| {
-                        (
-                            frame.evald(),
-                            frame.function_snapshot(),
-                            frame.args_snapshot(),
-                            frame.debug_on_exit(),
-                        )
-                    })
-                    .collect()
-            })
-            .unwrap_or_default()
+        thread.with_context(|context| {
+            context
+                .map(|context| {
+                    context
+                        .backtrace_frames
+                        .iter()
+                        .rev()
+                        .map(|frame| {
+                            (
+                                frame.evald(),
+                                frame.function_snapshot(),
+                                frame.args_snapshot(),
+                                frame.debug_on_exit(),
+                            )
+                        })
+                        .collect()
+                })
+                .unwrap_or_default()
+        })
+    }
+
+    /// THREAD's status set to STATUS, and its event_object to the mutex,
+    /// condition variable or thread it now waits for, nil when none.
+    fn set_thread_status(thread: ThreadRef, status: ThreadStatus) {
+        thread.event_object.set(match status {
+            ThreadStatus::Blocked(ThreadBlocker::Mutex(mutex)) => mutex.value(),
+            ThreadStatus::Blocked(ThreadBlocker::ConditionVariable(condvar)) => condvar.value(),
+            ThreadStatus::Blocked(ThreadBlocker::Thread(other)) => other.value(),
+            _ => Value::Nil,
+        });
+        thread.status.set(status);
     }
 
     pub fn thread_last_error(&mut self, cleanup: bool) -> Value {
@@ -5178,25 +5317,22 @@ impl Interpreter {
             self.deliver_signal_to_main_thread(self.current_thread(), condition, data, env)?;
             return Ok(Value::Nil);
         }
-        let thread_value = thread.value(self);
         // thread.c:Fthread_signal stores even into a dead target. Delivery
         // occurs on the target's real stack at post_acquire_global_lock.
-        let target = thread
-            .state_mut(self)
-            .ok_or_else(|| wrong_type_argument("threadp", thread_value))?;
         // error_symbol and error_data are independent Lisp fields in GNU's
         // thread_state. A nil condition still retains DATA until overwritten
         // or until the thread object becomes unreachable.
-        target.signal_condition = condition;
-        target.signal_data = data;
-        let target_status = target.status.clone();
-        if let ThreadStatus::Blocked(ThreadBlocker::ConditionVariable(id)) = target_status {
+        thread.error_symbol.set(condition);
+        thread.error_data.set(data);
+        let target_status = thread.status.get();
+        if let ThreadStatus::Blocked(ThreadBlocker::ConditionVariable(condvar)) = target_status {
             // thread_signal_callback broadcasts the actual wait_condvar,
             // including for a nil condition and to other waiters on it.
-            for thread in &mut self.thread_states {
-                if matches!(thread.status, ThreadStatus::Blocked(ThreadBlocker::ConditionVariable(waiting)) if waiting == id)
+            for waiter in self.all_threads() {
+                if waiter.status.get()
+                    == ThreadStatus::Blocked(ThreadBlocker::ConditionVariable(condvar))
                 {
-                    thread.status = ThreadStatus::Runnable;
+                    Self::set_thread_status(waiter, ThreadStatus::Runnable);
                 }
             }
         }
@@ -5218,11 +5354,10 @@ impl Interpreter {
 
     fn check_thread_signal(&mut self) -> Result<(), LispError> {
         self.check_thread_termination()?;
-        if let Some(thread) = self.current_thread().state_mut(self)
-            && !thread.signal_condition.is_nil()
-        {
-            let condition = std::mem::replace(&mut thread.signal_condition, Value::Nil);
-            let data = std::mem::replace(&mut thread.signal_data, Value::Nil);
+        let thread = self.current_thread();
+        if !thread.error_symbol.get().is_nil() {
+            let condition = thread.error_symbol.replace(Value::Nil);
+            let data = thread.error_data.replace(Value::Nil);
             return Err(LispError::SignalValue(build_signal_value(condition, data)));
         }
         Ok(())
@@ -5241,33 +5376,28 @@ impl Interpreter {
         }
         // Fthread_join snapshots the target's injected error on entry, not
         // the eventual body error. Retain that real snapshot across GC/yields.
-        let target = thread
-            .state(self)
-            .ok_or_else(|| wrong_type_argument("threadp", thread.value(self)))?;
-        let snapshot = (target.signal_condition, target.signal_data);
+        let snapshot = (thread.error_symbol.get(), thread.error_data.get());
         let joiner = self.current_thread();
         self.with_lisp_stack_roots(&snapshot, |interpreter| {
             let wait: Result<(), LispError> = (|| {
-                while interpreter.thread_live(thread) {
-                    joiner.state_mut(interpreter).expect("joiner").status =
-                        ThreadStatus::Blocked(ThreadBlocker::Thread(thread.id()));
+                while thread.live() {
+                    Self::set_thread_status(
+                        joiner,
+                        ThreadStatus::Blocked(ThreadBlocker::Thread(thread)),
+                    );
                     interpreter.drive_threads_inner(env, true, WaitEvents::None, false)?;
                     interpreter.check_thread_signal()?;
                 }
                 Ok(())
             })();
-            joiner.state_mut(interpreter).expect("joiner").status = ThreadStatus::Runnable;
+            Self::set_thread_status(joiner, ThreadStatus::Runnable);
             wait?;
             if !snapshot.0.is_nil() {
                 return Err(LispError::SignalValue(build_signal_value(
                     snapshot.0, snapshot.1,
                 )));
             }
-            Ok(thread
-                .state(interpreter)
-                .expect("joined thread")
-                .outcome
-                .unwrap_or(Value::Nil))
+            Ok(thread.result.get())
         })
     }
 
@@ -5306,34 +5436,31 @@ impl Interpreter {
         Ok(())
     }
 
-    fn thread_ready(&self, thread: &ThreadState, wake_sleepers: bool) -> bool {
-        if matches!(thread.status, ThreadStatus::Finished) {
+    fn thread_ready(&self, thread: ThreadRef, wake_sleepers: bool) -> bool {
+        let status = thread.status.get();
+        if matches!(status, ThreadStatus::Finished) {
             return false;
         }
         if self.pending_termination().is_some() {
             return true;
         }
-        let signaled = !thread.signal_condition.is_nil();
-        match thread.status {
+        let signaled = !thread.error_symbol.get().is_nil();
+        match status {
             ThreadStatus::Runnable => true,
-            ThreadStatus::Blocked(ThreadBlocker::Mutex(id)) => {
-                signaled
-                    || MutexRef(id)
-                        .state(self)
-                        .is_some_and(|mutex| mutex.owner.is_none())
+            ThreadStatus::Blocked(ThreadBlocker::Mutex(mutex)) => {
+                signaled || mutex.owner.get().is_none()
             }
-            ThreadStatus::Blocked(ThreadBlocker::ReacquireMutex(id)) => MutexRef(id)
-                .state(self)
-                .is_some_and(|mutex| mutex.owner.is_none()),
+            ThreadStatus::Blocked(ThreadBlocker::ReacquireMutex(mutex)) => {
+                mutex.owner.get().is_none()
+            }
             ThreadStatus::Blocked(ThreadBlocker::ConditionVariable(_)) => signaled,
-            ThreadStatus::Blocked(ThreadBlocker::Thread(id)) => {
-                signaled || !self.thread_live(ThreadRef(id))
-            }
+            ThreadStatus::Blocked(ThreadBlocker::Thread(other)) => signaled || !other.live(),
             ThreadStatus::Blocked(ThreadBlocker::Sleep) => {
                 signaled
                     || wake_sleepers
                         && thread
                             .wake_at
+                            .get()
                             .is_some_and(|until| std::time::Instant::now() >= until)
             }
             ThreadStatus::Finished => false,
@@ -5357,36 +5484,36 @@ impl Interpreter {
             }
             self.with_lisp_stack_roots(&*env, continuations::suspend)?;
         } else {
+            let main = self.main_thread();
             let threads = self
-                .thread_states
-                .iter()
-                .filter(|thread| thread.record_id != self.main_thread_id)
-                .map(|thread| ThreadRef(thread.record_id))
+                .all_threads()
+                .filter(|thread| *thread != main)
                 .collect::<Vec<_>>();
-            let mut advanced = false;
-            for thread in threads {
-                if thread
-                    .state(self)
-                    .is_some_and(|state| self.thread_ready(state, wake_sleepers))
-                {
-                    self.step_thread(thread, env)?;
-                    advanced = true;
+            // Each stays an object while the others run: one that ends is
+            // unlinked from all_threads and is these words' alone.
+            let objects = threads
+                .iter()
+                .map(|thread| thread.value())
+                .collect::<Vec<_>>();
+            let advanced = self.with_lisp_stack_roots(&objects, |interpreter| {
+                let mut advanced = false;
+                for thread in threads {
+                    if interpreter.thread_ready(thread, wake_sleepers) {
+                        interpreter.step_thread(thread, env)?;
+                        advanced = true;
+                    }
                 }
-            }
+                Ok::<_, LispError>(advanced)
+            })?;
             if service_events != WaitEvents::None {
                 self.run_thread_wait_events(env, service_events == WaitEvents::All)?;
             }
             if !advanced {
-                if self
-                    .current_thread()
-                    .state(self)
-                    .is_some_and(|thread| matches!(thread.status, ThreadStatus::Blocked(_)))
-                {
+                if matches!(self.current_thread().status.get(), ThreadStatus::Blocked(_)) {
                     let now = std::time::Instant::now();
                     let nap = self
-                        .thread_states
-                        .iter()
-                        .filter_map(|thread| thread.wake_at)
+                        .all_threads()
+                        .filter_map(|thread| thread.wake_at.get())
                         .map(|until| until.saturating_duration_since(now))
                         .min()
                         .unwrap_or(std::time::Duration::from_millis(10))
@@ -5417,13 +5544,13 @@ impl Interpreter {
             return self.check_thread_signal();
         }
         let sleeper = self.current_thread();
-        let thread = sleeper.state_mut(self).expect("sleeping thread");
-        thread.status = ThreadStatus::Blocked(ThreadBlocker::Sleep);
-        thread.wake_at = Some(std::time::Instant::now() + duration);
+        Self::set_thread_status(sleeper, ThreadStatus::Blocked(ThreadBlocker::Sleep));
+        sleeper
+            .wake_at
+            .set(Some(std::time::Instant::now() + duration));
         let result = self.drive_threads_inner(env, true, WaitEvents::None, false);
-        let thread = sleeper.state_mut(self).expect("resumed thread");
-        thread.status = ThreadStatus::Runnable;
-        thread.wake_at = None;
+        Self::set_thread_status(sleeper, ThreadStatus::Runnable);
+        sleeper.wake_at.set(None);
         result?;
         self.check_thread_signal()
     }
@@ -5434,8 +5561,7 @@ impl Interpreter {
         env: &mut Env,
     ) -> Result<Value, LispError> {
         let waiter = self.current_thread();
-        waiter.state_mut(self).expect("mutex waiter").status =
-            ThreadStatus::Blocked(ThreadBlocker::Mutex(mutex.id()));
+        Self::set_thread_status(waiter, ThreadStatus::Blocked(ThreadBlocker::Mutex(mutex)));
         let result = (|| {
             while !self.try_lock_mutex(waiter, mutex) {
                 self.drive_threads_inner(env, true, WaitEvents::None, false)?;
@@ -5443,12 +5569,12 @@ impl Interpreter {
             }
             Ok(Value::Nil)
         })();
-        waiter.state_mut(self).expect("mutex waiter").status = ThreadStatus::Runnable;
+        Self::set_thread_status(waiter, ThreadStatus::Runnable);
         result
     }
 
     pub fn unlock_mutex_for_current_thread(&mut self, mutex: MutexRef) -> Result<Value, LispError> {
-        if !mutex.is_owned_by(self, self.current_thread()) {
+        if !mutex.is_owned_by(self.current_thread()) {
             return Err(LispError::Signal(
                 "Cannot unlock mutex owned by another thread".into(),
             ));
@@ -5457,15 +5583,10 @@ impl Interpreter {
         Ok(Value::Nil)
     }
 
-    fn condition_mutex_depth(&self, condvar: CondVarRef) -> Result<(MutexRef, usize), LispError> {
-        let mutex = self
-            .condition_variable_mutex(condvar)
-            .ok_or_else(|| wrong_type_argument("condition-variable-p", condvar.value(self)))?;
-        let depth = mutex
-            .state(self)
-            .filter(|mutex| mutex.owner == Some(self.active_thread_id))
-            .map(|mutex| mutex.recursion_depth)
-            .filter(|depth| *depth > 0)
+    fn condition_mutex_depth(&self, condvar: CondVarRef) -> Result<(MutexRef, u32), LispError> {
+        let mutex = self.condition_variable_mutex(condvar);
+        let depth = Some(mutex.count.get())
+            .filter(|depth| mutex.is_owned_by(self.current_thread()) && *depth > 0)
             .ok_or_else(|| {
                 LispError::Signal(format!(
                     "Condition variable{}s mutex is not held by current thread",
@@ -5480,33 +5601,31 @@ impl Interpreter {
     }
 
     fn release_condition_mutex(&mut self, mutex: MutexRef) {
-        let mutex = mutex.state_mut(self).expect("condition mutex");
-        mutex.owner = None;
-        mutex.recursion_depth = 0;
+        mutex.owner.set(None);
+        mutex.count.set(0);
     }
 
     fn reacquire_condition_mutex(
         &mut self,
         mutex: MutexRef,
-        depth: usize,
+        depth: u32,
         env: &mut Env,
     ) -> Result<(), LispError> {
         let waiter = self.current_thread();
         // thread.c clears event_object before this reacquisition. An injected
         // error cannot interrupt it: new_count != 0 restores full ownership.
-        waiter.state_mut(self).expect("condition waiter").status =
-            ThreadStatus::Blocked(ThreadBlocker::ReacquireMutex(mutex.id()));
+        Self::set_thread_status(
+            waiter,
+            ThreadStatus::Blocked(ThreadBlocker::ReacquireMutex(mutex)),
+        );
         let result: Result<(), LispError> = (|| {
             while !self.try_lock_mutex(waiter, mutex) {
                 self.drive_threads_inner(env, true, WaitEvents::None, false)?;
             }
-            mutex
-                .state_mut(self)
-                .expect("reacquired mutex")
-                .recursion_depth = depth;
+            mutex.count.set(depth);
             Ok(())
         })();
-        waiter.state_mut(self).expect("condition waiter").status = ThreadStatus::Runnable;
+        Self::set_thread_status(waiter, ThreadStatus::Runnable);
         result?;
         self.check_thread_signal()
     }
@@ -5518,16 +5637,18 @@ impl Interpreter {
     ) -> Result<Value, LispError> {
         let (mutex, depth) = self.condition_mutex_depth(condvar)?;
         let waiter = self.current_thread();
-        self.release_condition_mutex(mutex);
-        waiter.state_mut(self).expect("condition waiter").status =
-            ThreadStatus::Blocked(ThreadBlocker::ConditionVariable(condvar.id()));
-        while waiter.state(self).is_some_and(|thread| {
-            thread.signal_condition.is_nil()
-                && matches!(thread.status, ThreadStatus::Blocked(ThreadBlocker::ConditionVariable(id)) if id == condvar.id())
-        }) {
-            self.drive_threads_inner(env, true, WaitEvents::None, false)?;
-        }
-        self.reacquire_condition_mutex(mutex, depth, env)?;
+        // The condition variable, and through it the mutex the wait
+        // reacquires (which the thread's wait_condvar names and its
+        // event_object does not), live while it waits.
+        self.with_lisp_stack_roots(&condvar.value(), |interpreter| {
+            interpreter.release_condition_mutex(mutex);
+            let waiting = ThreadStatus::Blocked(ThreadBlocker::ConditionVariable(condvar));
+            Self::set_thread_status(waiter, waiting);
+            while waiter.error_symbol.get().is_nil() && waiter.status.get() == waiting {
+                interpreter.drive_threads_inner(env, true, WaitEvents::None, false)?;
+            }
+            interpreter.reacquire_condition_mutex(mutex, depth, env)
+        })?;
         Ok(Value::Nil)
     }
 
@@ -5539,10 +5660,10 @@ impl Interpreter {
     ) -> Result<(), LispError> {
         let (mutex, depth) = self.condition_mutex_depth(condvar)?;
         self.release_condition_mutex(mutex);
-        for thread in &mut self.thread_states {
-            if matches!(thread.status, ThreadStatus::Blocked(ThreadBlocker::ConditionVariable(id)) if id == condvar.id())
-            {
-                thread.status = ThreadStatus::Runnable;
+        let waiting = ThreadStatus::Blocked(ThreadBlocker::ConditionVariable(condvar));
+        for thread in self.all_threads() {
+            if thread.status.get() == waiting {
+                Self::set_thread_status(thread, ThreadStatus::Runnable);
                 if !notify_all {
                     break;
                 }
@@ -5555,25 +5676,20 @@ impl Interpreter {
     /// than the current one has BUFFER_ID current (a thread not yet run
     /// has the buffer it was made in).
     pub(crate) fn thread_check_current_buffer(&self, buffer_id: u64) -> bool {
-        self.thread_states.iter().any(|thread| {
-            thread.record_id != self.active_thread_id
-                && thread.buffer_id == buffer_id
-                && !matches!(thread.status, ThreadStatus::Finished)
+        self.all_threads().any(|thread| {
+            thread != self.current_thread && thread.buffer_id.get() == buffer_id && thread.live()
         })
     }
 
     pub(super) fn try_lock_mutex(&mut self, thread: ThreadRef, mutex: MutexRef) -> bool {
-        let Some(mutex) = mutex.state_mut(self) else {
-            return false;
-        };
-        match mutex.owner {
+        match mutex.owner.get() {
             None => {
-                mutex.owner = Some(thread.id());
-                mutex.recursion_depth = 1;
+                mutex.owner.set(Some(thread));
+                mutex.count.set(1);
                 true
             }
-            Some(owner) if owner == thread.id() => {
-                mutex.recursion_depth += 1;
+            Some(owner) if owner == thread => {
+                mutex.count.set(mutex.count.get() + 1);
                 true
             }
             Some(_) => false,
@@ -5581,27 +5697,30 @@ impl Interpreter {
     }
 
     pub(super) fn unlock_mutex(&mut self, thread: ThreadRef, mutex: MutexRef) {
-        let Some(mutex) = mutex.state_mut(self) else {
-            return;
-        };
-        if mutex.owner != Some(thread.id()) {
+        if !mutex.is_owned_by(thread) {
             return;
         }
-        if mutex.recursion_depth > 1 {
-            mutex.recursion_depth -= 1;
+        if mutex.count.get() > 1 {
+            mutex.count.set(mutex.count.get() - 1);
         } else {
-            mutex.owner = None;
-            mutex.recursion_depth = 0;
+            mutex.owner.set(None);
+            mutex.count.set(0);
         }
     }
 
     pub(super) fn finish_thread_success(&mut self, thread: ThreadRef, value: Value) {
-        if let Some(thread) = thread.state_mut(self) {
-            thread.status = ThreadStatus::Finished;
-            thread.outcome = Some(value);
-            thread.entry = None;
-            thread.context = None;
-            thread.wake_at = None;
+        thread.status.set(ThreadStatus::Finished);
+        thread.event_object.set(Value::Nil);
+        thread.result.set(value);
+        thread.function.set(Value::Nil);
+        thread.context.set(None);
+        thread.wake_at.set(None);
+        // run_thread unlinks it from all_threads.
+        if let Some(before) = self
+            .all_threads()
+            .find(|before| before.next_thread.get() == Some(thread))
+        {
+            before.next_thread.set(thread.next_thread.take());
         }
         self.unlock_processes_for_thread(thread);
     }
@@ -5622,7 +5741,7 @@ impl Interpreter {
         // the input queue; read_char runs `special-event-map's binding
         // (thread-handle-event's message) when the main thread next reads.
         let _ = env;
-        let source_value = source.value(self);
+        let source_value = source.value();
         self.pending_thread_events.push(Value::list([
             Value::symbol("thread-event"),
             source_value,
@@ -5640,7 +5759,7 @@ impl Interpreter {
         self.materialize_native_backtrace_arguments()?;
         let new = std::mem::take(&mut self.new_thread_continuations.threads);
         self.continuations.threads.extend(new);
-        let Some(mut continuation) = self.continuations.threads.remove(&thread.id()) else {
+        let Some(mut continuation) = self.continuations.threads.remove(&thread) else {
             return Ok(());
         };
         let parent = self.current_thread();
@@ -5666,7 +5785,7 @@ impl Interpreter {
             })
         });
         if !continuation.done() {
-            self.continuations.threads.insert(thread.id(), continuation);
+            self.continuations.threads.insert(thread, continuation);
         }
         let Some(completion) = result?? else {
             return Ok(());

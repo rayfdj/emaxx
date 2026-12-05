@@ -2846,8 +2846,11 @@ impl Interpreter {
                 restore.kill_local_binding();
             }
         }
-        for thread in &mut self.thread_states {
-            if let Some(context) = &mut thread.context {
+        for thread in self.all_threads() {
+            thread.with_context(|context| {
+                let Some(context) = context else {
+                    return;
+                };
                 for restore in context
                     .specpdl
                     .iter_mut()
@@ -2859,7 +2862,7 @@ impl Interpreter {
                         restore.kill_local_binding();
                     }
                 }
-            }
+            });
         }
     }
 

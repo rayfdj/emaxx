@@ -129,20 +129,15 @@ impl Interpreter {
         self.swap_special_bindings_for_thread_switch(0, false);
         let mut context = Box::<ThreadExecutionContext>::default();
         context.exchange(self);
-        let thread = current.state_mut(self).expect("current thread");
-        assert!(
-            thread.context.is_none(),
-            "running thread owns the active context"
-        );
-        thread.buffer_id = buffer_id;
-        thread.context = Some(context);
+        let parked = current.context.replace(Some(context));
+        assert!(parked.is_none(), "running thread owns the active context");
+        current.buffer_id.set(buffer_id);
     }
 
     pub(super) fn activate_thread_context(&mut self, thread: ThreadRef) -> Result<(), LispError> {
-        let state = thread.state_mut(self).expect("scheduled thread");
-        let buffer_id = state.buffer_id;
-        let mut context = state.context.take().expect("parked execution context");
-        self.active_thread_id = thread.id();
+        let buffer_id = thread.buffer_id.get();
+        let mut context = thread.context.take().expect("parked execution context");
+        self.current_thread = thread;
         // Emaxx moves the selected Buffer into a direct slot. Select it
         // before rebinding buffer-local variables or the saved undo state.
         if self.has_buffer_id(buffer_id) {
@@ -201,9 +196,9 @@ impl Interpreter {
                 c_stack_overflow: false,
             });
         }
-        while let Some(thread_id) = self.continuations.threads.keys().next().copied() {
+        while let Some(thread) = self.continuations.threads.keys().next().copied() {
             match self
-                .step_thread(ThreadRef::from_record_id(thread_id), &mut Env::new())
+                .step_thread(thread, &mut Env::new())
                 .map_err(LispError::into_kind)
             {
                 Ok(()) | Err(LispErrorKind::Terminate(_)) => {}

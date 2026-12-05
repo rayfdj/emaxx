@@ -1845,6 +1845,12 @@ pub enum Kind {
     Obarray(obarray::ObarrayRef),
     /// PVEC_WINDOW_CONFIGURATION: window.c's struct save_window_data.
     WindowConfiguration(WindowConfigurationRef),
+    /// PVEC_THREAD: thread.h's struct thread_state.
+    Thread(crate::lisp::eval::ThreadRef),
+    /// PVEC_MUTEX: thread.h's struct Lisp_Mutex.
+    Mutex(crate::lisp::eval::MutexRef),
+    /// PVEC_CONDVAR: thread.h's struct Lisp_CondVar.
+    CondVar(crate::lisp::eval::CondVarRef),
     /// GNU PVEC_WINDOW: a window, its Lisp words in the object.
     Window(WindowObjectRef),
     /// A record, or one of the pseudovector kinds this implementation
@@ -1996,6 +2002,18 @@ impl Value {
         Value::from_bits(configuration.identity() | TAG_VECTORLIKE)
     }
     #[inline]
+    pub fn Thread(thread: crate::lisp::eval::ThreadRef) -> Value {
+        Value::from_bits(thread.identity() | TAG_VECTORLIKE)
+    }
+    #[inline]
+    pub fn Mutex(mutex: crate::lisp::eval::MutexRef) -> Value {
+        Value::from_bits(mutex.identity() | TAG_VECTORLIKE)
+    }
+    #[inline]
+    pub fn CondVar(condvar: crate::lisp::eval::CondVarRef) -> Value {
+        Value::from_bits(condvar.identity() | TAG_VECTORLIKE)
+    }
+    #[inline]
     pub fn Window(window: WindowObjectRef) -> Value {
         Value::from_bits(window.identity() | TAG_VECTORLIKE)
     }
@@ -2144,6 +2162,15 @@ impl Value {
                                 header,
                             ))
                         }
+                        crate::lisp::alloc::VectorTag::Thread => {
+                            Kind::Thread(crate::lisp::eval::ThreadRef::from_raw(header))
+                        }
+                        crate::lisp::alloc::VectorTag::Mutex => {
+                            Kind::Mutex(crate::lisp::eval::MutexRef::from_raw(header))
+                        }
+                        crate::lisp::alloc::VectorTag::CondVar => {
+                            Kind::CondVar(crate::lisp::eval::CondVarRef::from_raw(header))
+                        }
                         crate::lisp::alloc::VectorTag::Closure => {
                             Kind::Closure(crate::lisp::alloc::ClosureRef::from_raw(header))
                         }
@@ -2269,6 +2296,9 @@ impl Kind {
             Kind::Terminal(v) => Value::Terminal(v),
             Kind::Obarray(v) => Value::Obarray(v),
             Kind::WindowConfiguration(v) => Value::WindowConfiguration(v),
+            Kind::Thread(v) => Value::Thread(v),
+            Kind::Mutex(v) => Value::Mutex(v),
+            Kind::CondVar(v) => Value::CondVar(v),
             Kind::Window(v) => Value::Window(v),
             Kind::SymbolWithPos(v) => Value::SymbolWithPos(v),
             Kind::Record(v) => Value::Record(v),
@@ -3419,6 +3449,9 @@ impl Value {
             Kind::Terminal(terminal) => format!("terminal<{}>", terminal.id),
             Kind::Obarray(obarray) => format!("obarray<0x{:x}>", obarray.identity()),
             Kind::WindowConfiguration(_) => "window-configuration".into(),
+            Kind::Thread(thread) => format!("thread<0x{:x}>", thread.identity()),
+            Kind::Mutex(mutex) => format!("mutex<0x{:x}>", mutex.identity()),
+            Kind::CondVar(condvar) => format!("condvar<0x{:x}>", condvar.identity()),
             Kind::SymbolWithPos(_) => "symbol-with-pos".into(),
             Kind::Record(record) => format!("record<{}>", record.id),
             Kind::Window(window) => format!("window<{:x}>", window.identity()),
@@ -3540,6 +3573,9 @@ fn values_equal_recursive(
         (Kind::HashTable(a), Kind::HashTable(b)) => a == b,
         (Kind::Record(a), Kind::Record(b)) => a.ptr_eq(&b),
         (Kind::Window(a), Kind::Window(b)) => a.ptr_eq(&b),
+        (Kind::Thread(a), Kind::Thread(b)) => a == b,
+        (Kind::Mutex(a), Kind::Mutex(b)) => a == b,
+        (Kind::CondVar(a), Kind::CondVar(b)) => a == b,
         (Kind::LispRecord(a), Kind::LispRecord(b)) => a.ptr_eq(&b),
         (Kind::BoolVector(a), Kind::BoolVector(b)) => a.identity() == b.identity(),
         (Kind::Finalizer(a), Kind::Finalizer(b)) => a == b,
@@ -3634,6 +3670,9 @@ fn format_value(
         Kind::Terminal(terminal) => write!(f, "#<terminal id:{}>", terminal.id),
         Kind::Obarray(obarray) => write!(f, "#<obarray 0x{:x}>", obarray.identity()),
         Kind::WindowConfiguration(_) => write!(f, "#<window-configuration>"),
+        Kind::Thread(thread) => write!(f, "#<thread 0x{:x}>", thread.identity()),
+        Kind::Mutex(mutex) => write!(f, "#<mutex 0x{:x}>", mutex.identity()),
+        Kind::CondVar(condvar) => write!(f, "#<condvar 0x{:x}>", condvar.identity()),
         Kind::SymbolWithPos(object) => {
             write!(f, "#<symbol {} at {}>", object.symbol(), object.position())
         }

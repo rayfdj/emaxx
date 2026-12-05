@@ -56,7 +56,8 @@ pub(crate) mod symbol_cell_flags {
     };
 }
 mod threads;
-pub(crate) use threads::{ChannelOutcome, CondVarRef, MutexRef, ThreadRef, WaitChannel};
+pub(crate) use threads::{ChannelOutcome, WaitChannel};
+pub use threads::{CondVarRef, MutexRef, ThreadRef, ThreadState};
 mod treesit;
 mod variables;
 use bootstrap::*;
@@ -1278,9 +1279,6 @@ pub(crate) enum RecordKind {
     Font,
     Process,
     Obarray,
-    Thread,
-    Mutex,
-    ConditionVariable,
     ModuleFunction,
     UserPointer,
     TreeSitterParser,
@@ -1299,14 +1297,6 @@ impl RecordKind {
             Self::Process => 42,
             Self::ModuleFunction => 9,
             Self::UserPointer => 3,
-            // thread.c allocates the complete struct thread_state, while the
-            // GC only traces its leading Lisp fields.  sweep_vectors still
-            // accounts the complete VECSIZE: 63 words here.
-            Self::Thread => 63,
-            // thread.c allocates these fixed-layout pseudovectors with their
-            // complete C structs: 9 and 8 words respectively.
-            Self::Mutex => 9,
-            Self::ConditionVariable => 8,
             // These fixed-layout host objects are added as their C allocation
             // sites are mapped; never substitute the Rust struct size.
             Self::Font
@@ -2023,54 +2013,24 @@ pub(crate) struct FrameEnvironment {
     environment: Value,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// What a blocked thread waits on, thread.h's wait_condvar: a pointer
+/// mark_object does not follow (the object it names is the thread's
+/// event_object, or held by the waiting frames).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ThreadBlocker {
-    Mutex(u64),
-    ConditionVariable(u64),
-    Thread(u64),
+    Mutex(MutexRef),
+    ConditionVariable(CondVarRef),
+    Thread(ThreadRef),
     /// condition-wait clears event_object before reacquiring its mutex.
-    ReacquireMutex(u64),
+    ReacquireMutex(MutexRef),
     Sleep,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ThreadStatus {
     Runnable,
     Blocked(ThreadBlocker),
     Finished,
-}
-
-#[derive(Clone, Debug)]
-struct ThreadState {
-    record_id: u64,
-    /// thread.h's name: nil or the string Fmake_thread was given.
-    name: Value,
-    buffer_id: u64,
-    status: ThreadStatus,
-    entry: Option<Value>,
-    outcome: Option<Value>,
-    signal_condition: Value,
-    signal_data: Value,
-    wake_at: Option<std::time::Instant>,
-    context: Option<Box<thread_context::ThreadExecutionContext>>,
-    /// Whether this thread's event wait is currently servicing process
-    /// callbacks on behalf of user input.
-    waiting_for_user_input: bool,
-}
-
-#[derive(Clone, Debug)]
-struct MutexState {
-    record_id: u64,
-    name: Value,
-    owner: Option<u64>,
-    recursion_depth: usize,
-}
-
-#[derive(Clone, Debug)]
-struct ConditionVariableState {
-    record_id: u64,
-    mutex_id: u64,
-    name: Value,
 }
 
 #[derive(Clone, Debug)]
@@ -3664,7 +3624,7 @@ impl Clone for ProcessState {
             pending_status: None,
             log: self.log,
             name: self.name,
-            thread_id: self.thread_id,
+            thread: self.thread,
             query_on_exit_flag: self.query_on_exit_flag,
             traffic_stopped: self.traffic_stopped,
             inherit_coding_system_flag: self.inherit_coding_system_flag,
@@ -3744,9 +3704,9 @@ struct ProcessState {
     /// p->name: the Lisp string `process-name' returns and Vprocess_alist
     /// pairs the process with.
     name: Value,
-    /// Thread whose event loop owns this process's descriptors.  None means
-    /// any thread may service it.
-    thread_id: Option<u64>,
+    /// p->thread: the thread whose event loop owns this process's
+    /// descriptors; nil means any thread may service it.
+    thread: Value,
     query_on_exit_flag: bool,
     /// GNU reuses p->command = t to stop traffic on connection records.
     /// Keep that flow-control bit separate from the real subprocess argv.
@@ -4641,6 +4601,87 @@ impl ImageGraphCopier {
                 object.set_lisp_values(data.lisp_values().map(|field| self.copy(&field)));
                 copied
             }
+            Kind::Thread(thread) => {
+                // The clone's own struct thread_state, its Lisp words and
+                // all_threads' link copied once it is on record.  A
+                // template copied between top-level forms parks no
+                // context in any thread (Interpreter's Clone refuses
+                // suspended ones).
+                let key = thread.identity();
+                if let Some(copied) = self.vectors.get(&key) {
+                    return *copied;
+                }
+                assert!(
+                    thread.with_context(|context| context.is_none()),
+                    "a copied thread has no parked context"
+                );
+                let object = ThreadRef::allocate(threads::ThreadState::new(
+                    Value::Nil,
+                    Value::Nil,
+                    thread.buffer_id.get(),
+                ));
+                let copied = object.value();
+                self.vectors.insert(key, copied);
+                for (to, from) in [
+                    (&object.m_last_thing_searched, &thread.m_last_thing_searched),
+                    (
+                        &object.m_saved_last_thing_searched,
+                        &thread.m_saved_last_thing_searched,
+                    ),
+                    (&object.name, &thread.name),
+                    (&object.function, &thread.function),
+                    (&object.result, &thread.result),
+                    (&object.error_symbol, &thread.error_symbol),
+                    (&object.error_data, &thread.error_data),
+                    (&object.event_object, &thread.event_object),
+                ] {
+                    to.set(self.copy(&from.get()));
+                }
+                object.status.set(thread.status.get());
+                object.wake_at.set(thread.wake_at.get());
+                object
+                    .waiting_for_user_input
+                    .set(thread.waiting_for_user_input.get());
+                if let Some(next) = thread.next_thread.get() {
+                    let Kind::Thread(next) = self.copy(&next.value()).kind() else {
+                        unreachable!("a thread's copy is a thread");
+                    };
+                    object.next_thread.set(Some(next));
+                }
+                copied
+            }
+            Kind::Mutex(mutex) => {
+                let key = mutex.identity();
+                if let Some(copied) = self.vectors.get(&key) {
+                    return *copied;
+                }
+                let owner = mutex.owner.get().map(|owner| {
+                    let Kind::Thread(owner) = self.copy(&owner.value()).kind() else {
+                        unreachable!("a thread's copy is a thread");
+                    };
+                    owner
+                });
+                let object = MutexRef::allocate(threads::LispMutex::new(Value::Nil));
+                object.owner.set(owner);
+                object.count.set(mutex.count.get());
+                let copied = object.value();
+                self.vectors.insert(key, copied);
+                object.name.set(self.copy(&mutex.name.get()));
+                copied
+            }
+            Kind::CondVar(condvar) => {
+                let key = condvar.identity();
+                if let Some(copied) = self.vectors.get(&key) {
+                    return *copied;
+                }
+                let object =
+                    CondVarRef::allocate(threads::LispCondVar::new(Value::Nil, Value::Nil));
+                let copied = object.value();
+                self.vectors.insert(key, copied);
+                object.mutex.set(self.copy(&condvar.mutex.get()));
+                object.name.set(self.copy(&condvar.name.get()));
+                copied
+            }
             Kind::Record(record) => {
                 // The clone's own record cell under the same id, in its
                 // id space; the slots copied after the cell is on record
@@ -4932,6 +4973,9 @@ impl LispReachability {
             | Kind::Terminal(_)
             | Kind::Obarray(_)
             | Kind::WindowConfiguration(_)
+            | Kind::Thread(_)
+            | Kind::Mutex(_)
+            | Kind::CondVar(_)
             | Kind::Window(_)
             | Kind::SymbolWithPos(_)
             | Kind::Record(_)
@@ -5022,6 +5066,9 @@ impl LispReachability {
             | Kind::Terminal(_)
             | Kind::Obarray(_)
             | Kind::WindowConfiguration(_)
+            | Kind::Thread(_)
+            | Kind::Mutex(_)
+            | Kind::CondVar(_)
             | Kind::Window(_)
             | Kind::SymbolWithPos(_)
             | Kind::Record(_)
@@ -5135,6 +5182,36 @@ impl LispReachability {
                     self.enqueue(&child);
                 }
             }
+            Kind::Thread(thread) => {
+                // mark_object's mark_vectorlike: the eight Lisp words of
+                // the struct thread_state.  A dead thread is no longer a
+                // root (run_thread unlinked it from all_threads); its
+                // result and injected error are its object's while the
+                // object is reached.
+                for child in [
+                    &thread.m_last_thing_searched,
+                    &thread.m_saved_last_thing_searched,
+                    &thread.name,
+                    &thread.function,
+                    &thread.result,
+                    &thread.error_symbol,
+                    &thread.error_data,
+                    &thread.event_object,
+                ] {
+                    self.enqueue(&child.get());
+                }
+            }
+            Kind::Mutex(mutex) => {
+                // The struct Lisp_Mutex's one Lisp word; its owner is a
+                // thread pointer, which mark_object does not follow.
+                self.enqueue(&mutex.name.get());
+            }
+            Kind::CondVar(condvar) => {
+                // The struct Lisp_CondVar's two Lisp words: its mutex
+                // and its name.
+                self.enqueue(&condvar.mutex.get());
+                self.enqueue(&condvar.name.get());
+            }
             Kind::Window(window) => {
                 // alloc.c:mark_window: every Lisp word of the window, its
                 // three markers, which nothing else holds, among them.
@@ -5206,33 +5283,8 @@ impl LispReachability {
                 for slot in &record.slots {
                     self.enqueue(slot);
                 }
-                // A dead thread is no longer an independent GC root
-                // (thread.c:run_thread unlinks it). Its result and injected
-                // error still belong to the thread object when reachable.
-                if record.kind == RecordKind::Thread
-                    && let Some(thread) = ThreadRef::from_record_id(record.id).state(interp)
-                {
-                    self.enqueue(&thread.name);
-                    for value in thread.entry.iter() {
-                        self.enqueue(value);
-                    }
-                    self.enqueue(&thread.signal_condition);
-                    self.enqueue(&thread.signal_data);
-                    for value in thread.outcome.iter() {
-                        self.enqueue(value);
-                    }
-                }
-                // A mutex's and a condition variable's name are theirs too,
-                // as a tree-sitter parser's and query's Lisp words are.
+                // A tree-sitter parser's and query's Lisp words are theirs.
                 match record.kind {
-                    RecordKind::Mutex => {
-                        self.enqueue(&interp.mutex_name(MutexRef::from_record_id(record.id)));
-                    }
-                    RecordKind::ConditionVariable => {
-                        self.enqueue(
-                            &interp.condition_variable_name(CondVarRef::from_record_id(record.id)),
-                        );
-                    }
                     RecordKind::TreeSitterParser | RecordKind::TreeSitterCompiledQuery => interp
                         .visit_treesit_lisp_words(record.kind, record.id, &mut |child| {
                             self.enqueue(child);
@@ -5366,7 +5418,7 @@ impl Interpreter {
 
     /// The running process's main thread object (thread.c:main_thread).
     pub(crate) fn main_thread_record_id(&self) -> u64 {
-        self.main_thread_id
+        self.main_thread.id()
     }
 
     /// Install a record with the id the image gave it (the image is the
@@ -5456,17 +5508,12 @@ impl Interpreter {
             }
             // The side tables that know an object by id go with it: the
             // sqlite handle (sqlite.c's finalizer closes the database),
-            // the tree-sitter parser, node and query states, a finished
-            // thread's, a mutex's and a condition variable's.
+            // the tree-sitter parser, node and query states.
             self.sqlite_handles
                 .retain(|(record_id, _)| *record_id != id);
             self.treesit_parsers.retain(|parser| parser.record_id != id);
             self.treesit_nodes.retain(|node| node.record_id != id);
             self.treesit_queries.retain(|query| query.record_id != id);
-            self.thread_states.retain(|thread| thread.record_id != id);
-            self.mutex_states.retain(|mutex| mutex.record_id != id);
-            self.condition_variables
-                .retain(|condvar| condvar.record_id != id);
         }
     }
 
@@ -5776,10 +5823,12 @@ impl Interpreter {
         // The thread's bytecode stack (alloc.c marks it with the thread;
         // its activations' specpdl entries are the static roots').
         roots::mark_source(self, &mut marked, &self.bc_stack);
-        for thread in &self.thread_states {
-            if let Some(context) = &thread.context {
-                roots::mark_source(self, &mut marked, &**context);
-            }
+        for thread in self.all_threads() {
+            thread.with_context(|context| {
+                if let Some(context) = context {
+                    roots::mark_source(self, &mut marked, &**context);
+                }
+            });
         }
 
         self.mark_static_roots_into(&mut marked);
@@ -6123,17 +6172,15 @@ impl Interpreter {
                 &process.contact,
                 &process.command,
                 &process.status_data,
+                &process.thread,
                 &process.gnutls.boot_parameters,
             ] {
                 mark(value);
             }
         }
-        for thread in self
-            .thread_states
-            .iter()
-            .filter(|thread| !matches!(thread.status, ThreadStatus::Finished))
-        {
-            mark(&self.record_value(thread.record_id));
+        // thread.c's mark_threads: every thread of all_threads.
+        for thread in self.all_threads() {
+            mark(&thread.value());
         }
         mark(&Value::Buffer(self.buffer));
         for (_, buffer) in &self.inactive_buffers {
@@ -6577,6 +6624,15 @@ impl Interpreter {
             if let Some(error) = &clone.last_thread_error {
                 clone.last_thread_error = Some(c.copy(error));
             }
+            // The clone's own main thread, all_threads' head, and its
+            // current thread.
+            let main = c.copy(&clone.main_thread.value());
+            let current = c.copy(&clone.current_thread.value());
+            let (Kind::Thread(main), Kind::Thread(current)) = (main.kind(), current.kind()) else {
+                unreachable!("a thread's copy is a thread");
+            };
+            clone.main_thread = main;
+            clone.current_thread = current;
             for hooks in &mut clone.interval_insert_hooks {
                 *hooks = c.copy(hooks);
             }
@@ -6688,6 +6744,7 @@ impl Interpreter {
                 process.contact = c.copy(&process.contact.clone());
                 process.command = c.copy(&process.command);
                 process.status_data = c.copy(&process.status_data);
+                process.thread = c.copy(&process.thread);
                 process.gnutls.boot_parameters = c.copy(&process.gnutls.boot_parameters);
             }
         }
@@ -7446,13 +7503,10 @@ pub struct InterpreterState {
     /// features: bounded recursive requires are part of the loader contract.
     require_nesting: Vec<SymbolName>,
     lambda_capture_overrides: Vec<bool>,
-    thread_states: Vec<ThreadState>,
     /// Newly allocated, never-started stacks. A child may create threads;
     /// the driving shell takes these before their first resume. Started
     /// continuations stay outside the movable payload in that driving shell.
     new_thread_continuations: continuations::ThreadContinuations,
-    mutex_states: Vec<MutexState>,
-    condition_variables: Vec<ConditionVariableState>,
     combined_after_change: Option<CombinedAfterChangeState>,
     /// textprop.c's interval_insert_behind_hooks and
     /// interval_insert_in_front_hooks: the hooks the last insertion check
@@ -7472,8 +7526,12 @@ pub struct InterpreterState {
     file_notify_kqueue: Option<FileNotifyHostQueue>,
     #[cfg(target_os = "linux")]
     file_notify_inotify: Option<FileNotifyHostQueue>,
-    main_thread_id: u64,
-    active_thread_id: u64,
+    /// thread.c's main_thread, the head of all_threads: the threads not
+    /// yet ended, the main thread first and then each in the order made,
+    /// linked through their next_thread (`all_threads').
+    main_thread: ThreadRef,
+    /// thread.c's current_thread.
+    current_thread: ThreadRef,
     last_thread_error: Option<Value>,
     backtrace_frames: Vec<BacktraceFrame>,
     /// The lexical environments interpreted code installed, by frame (see
@@ -7634,17 +7692,12 @@ impl Interpreter {
         primitives::install_user_signal_handlers();
         let initial_terminal =
             crate::lisp::types::TerminalRef::new(0, terminal::TerminalState::initial());
-        let main_thread_id = 1u64;
+        // thread.c's main_thread, a struct thread_state of its own; record
+        // id 1, which it had as a record, is no other's.
+        let main_thread = ThreadRef::allocate(threads::ThreadState::new(Value::Nil, Value::Nil, 0));
         let standard_obarray_id = 2u64;
         let record_owner = next_record_owner();
-        // alloc.c's allocate_record for the two records every state has.
-        let main_thread = RecordRef::allocate(RecordState {
-            id: main_thread_id,
-            owner: record_owner,
-            type_tag: Value::symbol("thread"),
-            slots: Vec::new(),
-            kind: RecordKind::Thread,
-        });
+        // alloc.c's allocate_record for the record every state has.
         let standard_obarray = RecordRef::allocate(RecordState {
             id: standard_obarray_id,
             owner: record_owner,
@@ -7723,7 +7776,7 @@ impl Interpreter {
             pending_funcalls: Vec::new(),
             timer_check_delay: None,
             globals: SymbolCells::from_bindings(vec![
-                ("main-thread".into(), Value::Record(main_thread)),
+                ("main-thread".into(), main_thread.value()),
                 ("obarray".into(), Value::Record(standard_obarray)),
                 // GNU frame.c defines this native variable before frame.el
                 // and any dumped/preloaded Lisp run.
@@ -8021,17 +8074,14 @@ impl Interpreter {
             input_interrupt_mode: true,
             standard_category_table_id: None,
             standard_case_tables: None,
-            records: record_registry::RecordRegistry::from([
-                (main_thread_id, main_thread),
-                (standard_obarray_id, standard_obarray),
-            ]),
+            records: record_registry::RecordRegistry::from([(
+                standard_obarray_id,
+                standard_obarray,
+            )]),
             record_owner,
-            record_ids_by_type_index: [
-                ("thread".into(), BTreeSet::from([main_thread_id])),
-                ("obarray".into(), BTreeSet::from([standard_obarray_id])),
-            ]
-            .into_iter()
-            .collect(),
+            record_ids_by_type_index: [("obarray".into(), BTreeSet::from([standard_obarray_id]))]
+                .into_iter()
+                .collect(),
             gc_elapsed_total: 0.0,
             sqlite_handles: Vec::new(),
             bc_stack: crate::lisp::bytecode::vm::BcStack::new(),
@@ -8110,22 +8160,7 @@ impl Interpreter {
             loads_in_progress: Value::Nil,
             require_nesting: Vec::new(),
             lambda_capture_overrides: Vec::new(),
-            thread_states: vec![ThreadState {
-                record_id: main_thread_id,
-                name: Value::Nil,
-                buffer_id: 0,
-                status: ThreadStatus::Runnable,
-                entry: None,
-                signal_condition: Value::Nil,
-                signal_data: Value::Nil,
-                wake_at: None,
-                context: None,
-                outcome: None,
-                waiting_for_user_input: false,
-            }],
             new_thread_continuations: continuations::ThreadContinuations::default(),
-            mutex_states: Vec::new(),
-            condition_variables: Vec::new(),
             combined_after_change: None,
             interval_insert_hooks: [Value::Nil, Value::Nil],
             fundamental_mode_name: Value::Nil,
@@ -8137,8 +8172,8 @@ impl Interpreter {
             file_notify_kqueue: None,
             #[cfg(target_os = "linux")]
             file_notify_inotify: None,
-            main_thread_id,
-            active_thread_id: main_thread_id,
+            main_thread,
+            current_thread: main_thread,
             last_thread_error: None,
             backtrace_frames: Vec::new(),
             frame_environments: Vec::new(),

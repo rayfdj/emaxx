@@ -116,6 +116,12 @@ pub enum VectorTag {
     /// save_window_data (`SaveWindowData').
     WindowConfiguration = 17,
     Subr = 18,
+    /// thread.h's PVEC_THREAD, PVEC_MUTEX and PVEC_CONDVAR: struct
+    /// thread_state, struct Lisp_Mutex and struct Lisp_CondVar
+    /// (`ThreadState', `LispMutex', `LispCondVar').
+    Thread = 22,
+    Mutex = 23,
+    CondVar = 24,
     NativeCompUnit = 26,
     Closure = 31,
     CharTable = 32,
@@ -161,6 +167,9 @@ impl VectorTag {
             16 => Self::Terminal,
             17 => Self::WindowConfiguration,
             18 => Self::Subr,
+            22 => Self::Thread,
+            23 => Self::Mutex,
+            24 => Self::CondVar,
             26 => Self::NativeCompUnit,
             31 => Self::Closure,
             32 => Self::CharTable,
@@ -1598,6 +1607,9 @@ unsafe fn census_on_allocate(header: *mut VectorHeader) {
             | VectorTag::HashTable
             | VectorTag::Obarray
             | VectorTag::WindowConfiguration
+            | VectorTag::Thread
+            | VectorTag::Mutex
+            | VectorTag::CondVar
             | VectorTag::Subr
             | VectorTag::NativeCompUnit => {
                 if (*header).tag() == VectorTag::Overlay {
@@ -1706,6 +1718,14 @@ unsafe fn cleanup_vector(header: *mut VectorHeader) {
             // A window configuration likewise: its saved windows are
             // vectors of their own.
             VectorTag::WindowConfiguration => {}
+            // thread.c's finalize_one_thread: what the thread kept outside
+            // the object, its parked context (an ended thread has none).
+            VectorTag::Thread => {
+                std::ptr::drop_in_place(body.cast::<crate::lisp::eval::ThreadState>())
+            }
+            // finalize_one_mutex and finalize_one_condvar destroy system
+            // condition variables, of which these have none.
+            VectorTag::Mutex | VectorTag::CondVar => {}
         }
         if cfg!(debug_assertions) {
             let nbytes = (*header).nbytes();
@@ -1762,6 +1782,9 @@ impl SweepStats {
                 | VectorTag::HashTable
                 | VectorTag::Obarray
                 | VectorTag::WindowConfiguration
+                | VectorTag::Thread
+                | VectorTag::Mutex
+                | VectorTag::CondVar
                 | VectorTag::Subr
                 | VectorTag::NativeCompUnit => {
                     self.overlays += usize::from((*header).tag() == VectorTag::Overlay);
@@ -2184,6 +2207,9 @@ pub(super) unsafe fn value_of(header: *mut VectorHeader) -> Value {
             VectorTag::WindowConfiguration => {
                 Value::WindowConfiguration(VectorlikeRef::from_raw(header))
             }
+            VectorTag::Thread => Value::Thread(crate::lisp::eval::ThreadRef::from_raw(header)),
+            VectorTag::Mutex => Value::Mutex(crate::lisp::eval::MutexRef::from_raw(header)),
+            VectorTag::CondVar => Value::CondVar(crate::lisp::eval::CondVarRef::from_raw(header)),
             VectorTag::Record if generic_records::record_has_inline_slots(header) => {
                 Value::LispRecord(LispRecordRef::from_raw(header))
             }

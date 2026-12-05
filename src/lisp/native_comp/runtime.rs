@@ -8526,13 +8526,16 @@ mod tests {
             Kind::Finalizer(_) => 26,
             Kind::Obarray(_) => 27,
             Kind::WindowConfiguration(_) => 28,
+            Kind::Thread(_) => 29,
+            Kind::Mutex(_) => 30,
+            Kind::CondVar(_) => 31,
             Kind::Unbound => UNBOUND_ORDINAL,
         }
     }
 
     /// The unbound marker's place, after every kind of object: it is the
     /// one kind with no sample, being no object a subr is given.
-    const UNBOUND_ORDINAL: usize = 29;
+    const UNBOUND_ORDINAL: usize = 32;
 
     /// The samples as `sample_objects' gathers them.
     struct Samples<'a> {
@@ -8742,6 +8745,12 @@ mod tests {
         s.make("a thread", "current-thread", &[]);
         let mutex = s.make("a mutex", "make-mutex", &[]);
         s.make("a condition variable", "make-condition-variable", &[mutex]);
+        // A host record: the initial obarray's.
+        s.make(
+            "the initial obarray",
+            "symbol-value",
+            &[Value::symbol("obarray")],
+        );
         s.objects
     }
 
@@ -18814,12 +18823,12 @@ mod tests {
         assert_ne!(first_record.word(), second_record.word());
         // Retain the overlapping-id control for the remaining host adapter.
         let first_host = first_interpreter.create_pseudovector(
-            crate::lisp::eval::RecordKind::Mutex,
+            crate::lisp::eval::RecordKind::UserPointer,
             "owner-control",
             vec![Value::Nil],
         );
         let second_host = second_interpreter.create_pseudovector(
-            crate::lisp::eval::RecordKind::Mutex,
+            crate::lisp::eval::RecordKind::UserPointer,
             "owner-control",
             vec![Value::Nil],
         );

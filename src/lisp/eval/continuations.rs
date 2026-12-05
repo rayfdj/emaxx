@@ -335,7 +335,7 @@ impl ThreadContinuation {
 
 #[derive(Default)]
 pub(super) struct ThreadContinuations {
-    pub(super) threads: HashMap<u64, ThreadContinuation>,
+    pub(super) threads: HashMap<super::ThreadRef, ThreadContinuation>,
 }
 
 impl Clone for ThreadContinuations {
@@ -517,12 +517,12 @@ mod tests {
         let table = crate::lisp::json::make_hash_table(&mut interpreter, "eq", Vec::new());
         interpreter.set_global_binding("native-suspension-weak-table", table);
         for native in [false, true] {
-            let Kind::Record(id) = interpreter
+            let Kind::Thread(thread) = interpreter
                 .make_thread(Value::symbol("ignore"), Value::Nil)
                 .expect("create registered thread")
                 .kind()
             else {
-                panic!("thread record")
+                panic!("thread object")
             };
             let dropped = Rc::clone(&dropped);
             let terminated = Rc::clone(&terminated);
@@ -545,14 +545,11 @@ mod tests {
             interpreter
                 .new_thread_continuations
                 .threads
-                .insert(id.id, continuation);
+                .insert(thread, continuation);
             interpreter
-                .step_thread(
-                    crate::lisp::eval::ThreadRef::from_record_id(id.id),
-                    &mut Env::new(),
-                )
+                .step_thread(thread, &mut Env::new())
                 .expect("suspend original execution frames");
-            assert!(interpreter.thread_live(crate::lisp::eval::ThreadRef::from_record_id(id.id)));
+            assert!(interpreter.thread_live(thread));
         }
         assert_eq!(interpreter.continuations.threads.len(), 2);
         assert_eq!(dropped.get(), 0);

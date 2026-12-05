@@ -1770,6 +1770,20 @@ impl Printer {
             Kind::WindowConfiguration(_) => {
                 self.strout(interp, env, "#<window-configuration>")?;
             }
+            // print.c PVEC_THREAD, PVEC_MUTEX and PVEC_CONDVAR: the name,
+            // or the object's address.
+            Kind::Thread(thread) => {
+                let name = interp.thread_name(thread);
+                self.print_named(interp, env, "#<thread ", name, thread.identity())?;
+            }
+            Kind::Mutex(mutex) => {
+                let name = interp.mutex_name(mutex);
+                self.print_named(interp, env, "#<mutex ", name, mutex.identity())?;
+            }
+            Kind::CondVar(condvar) => {
+                let name = interp.condition_variable_name(condvar);
+                self.print_named(interp, env, "#<condvar ", name, condvar.identity())?;
+            }
             Kind::Terminal(terminal) => {
                 self.strout(interp, env, &format!("#<terminal {}", terminal.id))?;
                 let name = {
@@ -1901,19 +1915,6 @@ impl Printer {
             RecordKind::UserPointer => {
                 let rendered = crate::lisp::modules::print_user_pointer(interp, id.id);
                 self.strout_unreadable(interp, env, &rendered)
-            }
-            RecordKind::Thread => {
-                let name = interp.thread_name(crate::lisp::eval::ThreadRef::from_record_id(id.id));
-                self.print_named(interp, env, "#<thread ", name, id.identity())
-            }
-            RecordKind::Mutex => {
-                let name = interp.mutex_name(crate::lisp::eval::MutexRef::from_record_id(id.id));
-                self.print_named(interp, env, "#<mutex ", name, id.identity())
-            }
-            RecordKind::ConditionVariable => {
-                let name = interp
-                    .condition_variable_name(crate::lisp::eval::CondVarRef::from_record_id(id.id));
-                self.print_named(interp, env, "#<condvar ", name, id.identity())
             }
             // `#<process NAME>', or the bare name when `princ' clears
             // escapeflag.
