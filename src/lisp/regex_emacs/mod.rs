@@ -501,6 +501,48 @@ impl<'a> Text<'a> {
         }
     }
 
+    /// The SIZE bytes at DATA, a string's data read where it is, as
+    /// search.c hands re_search SDATA (string).  The Lisp a quit check runs
+    /// may store into them, and the match reads what it stored
+    /// (`decode_text').
+    ///
+    /// What keeps the bytes where they are is GNU's: the inhibition of
+    /// collection by eval.c:probably_quit (Interpreter::probably_quit in
+    /// eval/core.rs), around the quit's handlers.  It suffices because a
+    /// string's match runs no other Lisp (its syntax lookups run none:
+    /// syntax-propertize is a buffer's), every Lisp thread runs on the
+    /// interpreter whose count it raises, as on GNU's one global, and a
+    /// collection asked for meanwhile, `garbage-collect' included, returns
+    /// without collecting (garbage_collect_now_impl); so no compaction
+    /// moves the data and no sweep frees it until the match has ended.  A
+    /// store that reallocates the data (Faset's resize_string_data)
+    /// retires the old entry in place, its length over its first word
+    /// (retire_string_data): new entries are made at a block's free end,
+    /// and only a collection's sweep compacts a small block or frees a
+    /// large one (alloc/strings/data.rs), so the old bytes stay allocated
+    /// until the next collection, as GNU's sblock keeps an old sdata.
+    ///
+    /// # Safety
+    /// DATA is the string's own data pointer (`SharedStringState::data',
+    /// the pointer its writers use), not one made from a reference to its
+    /// bytes, which a store through the writers' pointer would leave
+    /// invalid (Tree Borrows); it was read with nothing run since that
+    /// could collect; and the match runs no Lisp but its quit checks'.
+    pub(crate) unsafe fn from_data(
+        data: *const u8,
+        size: usize,
+        multibyte: bool,
+        has_side_table: bool,
+    ) -> Self {
+        Text {
+            source: TextSource::Str(data),
+            size,
+            has_side_table,
+            multibyte,
+            latin1_bytes: false,
+        }
+    }
+
     pub(crate) fn from_gap(range: GapRange<'a>, multibyte: bool, has_side_table: bool) -> Self {
         Text {
             size: range.len_bytes(),
