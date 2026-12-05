@@ -288,7 +288,7 @@ impl StringText {
     fn byte_to_char(&self, offset: usize) -> usize {
         match self {
             StringText::InPlace(.., string) => {
-                string.with_state(|state| state.byte_to_char(offset))
+                string.with_state(|state| state.byte_to_char_after_a_match(offset))
             }
             StringText::Decoded(text, _) => ropey::str_utils::byte_to_char_idx(text, offset),
         }
@@ -435,7 +435,7 @@ impl<'a, 't> LispMatchEnv<'a, 't> {
             Object::String {
                 in_place: Some(state),
                 ..
-            } => state.borrow().byte_to_char(at),
+            } => state.borrow().byte_to_char_after_a_match(at),
             Object::String { text, .. } => ropey::str_utils::byte_to_char_idx(text, at),
             Object::None => at,
         }
@@ -1946,7 +1946,7 @@ fn text_match(
         Err(error) => return Err(match_error(error)),
     };
     Ok(Some(match in_place {
-        Some(state) => state.borrow().byte_to_char(start),
+        Some(state) => state.borrow().byte_to_char_after_a_match(start),
         None if haystack.is_ascii() => start,
         None => ropey::str_utils::byte_to_char_idx(haystack, start),
     }))

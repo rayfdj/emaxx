@@ -709,6 +709,26 @@ impl SharedStringState {
         char_index
     }
 
+    /// `byte_to_char' of a position a match read in a string the Lisp a
+    /// quit runs in the middle of it may have narrowed (search.c converts
+    /// a match's positions by string_byte_to_char on the string as it is
+    /// after the match, which accepts any index): one past the string's
+    /// end is itself when each character is a byte, else SCHARS, where
+    /// string_byte_to_char's walk down from SBYTES stops at once, and
+    /// which it caches.
+    pub(crate) fn byte_to_char_after_a_match(&self, byte_index: usize) -> usize {
+        let (chars, bytes) = (self.len(), self.storage_bytes());
+        if byte_index <= bytes {
+            return self.byte_to_char(byte_index);
+        }
+        if chars == bytes {
+            return byte_index;
+        }
+        let cache = self.char_byte_cache();
+        self.set_char_byte_cache(chars, bytes, cache.and_then(|cache| cache.text_in_place));
+        chars
+    }
+
     /// The byte offset COUNT characters after byte offset FROM.
     pub(crate) fn bytes_after_chars(&self, from: usize, count: usize) -> usize {
         if !self.is_multibyte() || self.len() == self.storage_bytes() {
