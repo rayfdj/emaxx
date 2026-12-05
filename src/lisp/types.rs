@@ -589,9 +589,9 @@ impl SymbolName {
         let Kind::StringObject(name) = self.lisp_name().kind() else {
             return false;
         };
-        // SAFETY: the one byte is read here and now: nothing stores into
-        // the name or collects while the slice is in use.
-        unsafe { name.bytes_unguarded() }.first() == Some(&b':')
+        // The one byte is read here and now: nothing stores into the name
+        // or collects while the slice is in use.
+        name.with_bytes(|bytes| bytes.first() == Some(&b':'))
             && self.cell().interned() == crate::lisp::alloc::SymbolInterned::InInitialObarray
     }
 
@@ -1112,7 +1112,7 @@ impl BufferRef {
     /// gap's and the end's positions, and BEGV, ZV and PT with their
     /// bytes (`Buffer::match_view'), with no guard counted: for a
     /// matcher that reads it only while nothing runs that could change
-    /// it, as `StringRef::bytes_unguarded' is for a string.
+    /// it, as `StringObjectRef::data' is for a string.
     ///
     /// # Safety
     /// Neither a change of the text nor any Lisp nor a collection happens
@@ -2602,11 +2602,10 @@ fn host_text(cell: &crate::lisp::alloc::SymbolCell) -> &str {
 fn build_host_text(cell: &crate::lisp::alloc::SymbolCell) -> &str {
     let visible = match cell.lisp_name.get().kind() {
         Kind::StringObject(name) => {
-            // SAFETY: the bytes are read and decoded here and now, a read
-            // like oblookup's: nothing stores into the name or collects
-            // while they are in use.
-            let (bytes, multibyte) = unsafe { name.bytes_and_multibyte_unguarded() };
-            string_data::decode_bytes(bytes, multibyte)
+            // The bytes are read and decoded here and now, a read like
+            // oblookup's: nothing stores into the name or collects while
+            // they are in use.
+            name.with_state(|state| string_data::decode_bytes(state.bytes(), state.is_multibyte()))
                 .expect("stored string bytes have the internal encoding")
                 .0
         }

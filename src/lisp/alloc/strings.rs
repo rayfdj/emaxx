@@ -198,36 +198,90 @@ impl StringObjectRef {
         (unsafe { state.bytes_unbounded() }, state.len())
     }
 
-    /// `SDATA', `SBYTES' and `STRING_MULTIBYTE' with no guard counted:
-    /// the bytes and whether they are the multibyte encoding, for a
-    /// reader that decodes them and runs no Lisp.
+    /// The string's state where it is now -- `SDATA', `SCHARS', `SBYTES',
+    /// `STRING_MULTIBYTE', `string_intervals' -- for READ alone, with no
+    /// guard counted: GNU's C reads them per statement and fetches SDATA
+    /// again after anything that can collect, whose compaction moves the
+    /// bytes (alloc.c's compact_small_strings).  READ runs no Lisp, so
+    /// nothing collects or stores into the string while it runs.  The
+    /// closure is Rust's requirement, where GNU has a convention: what
+    /// READ returns cannot borrow the state (its type is chosen before
+    /// the state's lifetime), so no slice of the bytes outlives READ, and
+    /// none is held when a collection moves them or writes the state.  A
+    /// reader whose bytes must live across a call that can collect takes
+    /// a guard (`borrow'), which keeps them where they are.
     ///
-    /// # Safety
-    /// As `bytes_unguarded's.
-    #[inline]
-    pub(crate) unsafe fn bytes_and_multibyte_unguarded<'a>(&self) -> (&'a [u8], bool) {
+    /// ```
+    /// fn length(string: emaxx::lisp::StringObjectRef) -> usize {
+    ///     string.with_bytes(|bytes| bytes.len())
+    /// }
+    /// ```
+    ///
+    /// The bytes do not leave READ, returned:
+    ///
+    /// ```compile_fail
+    /// fn length(string: emaxx::lisp::StringObjectRef) -> usize {
+    ///     let bytes = string.with_bytes(|bytes| bytes);
+    ///     bytes.len()
+    /// }
+    /// ```
+    ///
+    /// or stored:
+    ///
+    /// ```compile_fail,E0521
+    /// fn length(string: emaxx::lisp::StringObjectRef) -> usize {
+    ///     let mut kept: &[u8] = &[];
+    ///     string.with_bytes(|bytes| kept = bytes);
+    ///     kept.len()
+    /// }
+    /// ```
+    ///
+    /// and neither does the state:
+    ///
+    /// ```compile_fail
+    /// fn length(string: emaxx::lisp::StringObjectRef) -> usize {
+    ///     let state = string.with_state(|state| state);
+    ///     state.bytes().len()
+    /// }
+    /// ```
+    #[inline(always)]
+    pub fn with_state<R>(&self, read: impl FnOnce(&SharedStringState) -> R) -> R {
         let cell = self.cell();
-        assert!(cell.borrows.get() >= 0, "string already mutably borrowed");
-        // SAFETY: as the caller's contract.
-        let state = unsafe { &*cell.state.get() };
-        // SAFETY: as the caller's contract.
-        (unsafe { state.bytes_unbounded() }, state.is_multibyte())
+        debug_assert!(cell.borrows.get() >= 0, "string already mutably borrowed");
+        let collections = cfg!(debug_assertions).then(crate::lisp::types::gcs_done);
+        // SAFETY: no mutable guard aliases the state, and READ runs no
+        // Lisp: nothing writes the state or moves its bytes meanwhile.
+        let result = read(unsafe { &*cell.state.get() });
+        debug_assert!(
+            collections.is_none_or(|count| count == crate::lisp::types::gcs_done()),
+            "a collection ran while a string was read in place"
+        );
+        result
     }
 
-    /// The string's state with no guard counted: `SCHARS', `SBYTES',
-    /// `STRING_MULTIBYTE', `string_intervals' and `SDATA' of it, for a
-    /// reader of several of them that runs no Lisp (fns.c's
-    /// concat_to_string of each argument).
-    ///
-    /// # Safety
-    /// As `bytes_unguarded's.
+    /// `with_state' of the bytes (`SDATA' for `SBYTES').
     #[inline(always)]
-    pub(crate) unsafe fn state_unguarded<'a>(&self) -> &'a SharedStringState {
+    pub fn with_bytes<R>(&self, read: impl FnOnce(&[u8]) -> R) -> R {
+        self.with_state(|state| read(state.bytes()))
+    }
+
+    /// lisp.h's `SDATA' as a pointer, for a reader that keeps it as
+    /// bytecode.c's exec_byte_code keeps `bytestr_data': no slice is
+    /// made, every read through it is the reader's own unsafe one, and
+    /// the reader fetches it again after anything that can collect.
+    ///
+    /// ```compile_fail,E0133
+    /// fn first(string: emaxx::lisp::StringObjectRef) -> u8 {
+    ///     *string.data()
+    /// }
+    /// ```
+    #[inline(always)]
+    pub fn data(&self) -> *const u8 {
         let cell = self.cell();
-        assert!(cell.borrows.get() >= 0, "string already mutably borrowed");
-        // SAFETY: as the caller's contract: no mutable guard aliases the
-        // state while the reference is used.
-        unsafe { &*cell.state.get() }
+        debug_assert!(cell.borrows.get() >= 0, "string already mutably borrowed");
+        // SAFETY: no mutable guard aliases the state while its data word
+        // is read.
+        unsafe { &*cell.state.get() }.data()
     }
 
     /// `bytes_unguarded' for code bytes that were current when
@@ -256,18 +310,30 @@ impl StringObjectRef {
         state.props.has_properties()
     }
 
-    /// The string's bytes for a report the collector makes between its
-    /// mark phase and the strings' sweep, when the size word may carry the
-    /// mark (alloc.c's `string_bytes'): no guard is counted, and none
-    /// that could store into the string is alive in a collection.
-    pub(crate) fn gc_bytes(&self) -> &[u8] {
+    /// The string's bytes for REPORT, a report the collector makes between
+    /// its mark phase and the strings' sweep, when the size word may carry
+    /// the mark (alloc.c's `string_bytes'): no guard is counted, and none
+    /// that could store into the string is alive in a collection; the
+    /// slice lives in REPORT alone, as `with_state's.
+    pub(crate) fn with_gc_bytes<R>(&self, report: impl FnOnce(&[u8]) -> R) -> R {
         let cell = self.cell();
         debug_assert!(cell.borrows.get() >= 0, "string mutably borrowed");
         // SAFETY: with no mutable guard alive, nothing changes the state
         // while this shared reference to it is read.
-        unsafe { &*cell.state.get() }.gc_bytes()
+        report(unsafe { &*cell.state.get() }.gc_bytes())
     }
 
+    /// A guard on the string's state: its bytes stay where they are while
+    /// the guard lives (a collection leaves their block out of the
+    /// compaction), and no store into the string can be made.  A slice
+    /// of them lives no longer than the guard:
+    ///
+    /// ```compile_fail,E0716
+    /// fn length(string: emaxx::lisp::StringObjectRef) -> usize {
+    ///     let bytes = string.borrow().bytes();
+    ///     bytes.len()
+    /// }
+    /// ```
     pub fn borrow(&self) -> StringBorrow<'_> {
         let cell = self.cell();
         let count = cell.borrows.get();

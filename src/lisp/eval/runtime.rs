@@ -118,24 +118,23 @@ impl Interpreter {
         let Kind::StringObject(key) = name.kind() else {
             return None;
         };
-        // SAFETY: the walk runs no Lisp, collects nothing and stores into
-        // no string.
-        let (bytes, chars) = unsafe { key.bytes_and_chars_unguarded() };
-        self.buffer_list
-            .iter()
-            .find(|(_, other)| {
-                other.word() == name.word()
-                    || match other.kind() {
-                        Kind::StringObject(other) => {
-                            // SAFETY: as above.
-                            let (other_bytes, other_chars) =
-                                unsafe { other.bytes_and_chars_unguarded() };
-                            other_chars == chars && other_bytes == bytes
+        // The walk runs no Lisp, collects nothing and stores into no
+        // string.
+        key.with_state(|key| {
+            let (bytes, chars) = (key.bytes(), key.len());
+            self.buffer_list
+                .iter()
+                .find(|(_, other)| {
+                    other.word() == name.word()
+                        || match other.kind() {
+                            // As above.
+                            Kind::StringObject(other) => other
+                                .with_state(|other| other.len() == chars && other.bytes() == bytes),
+                            _ => false,
                         }
-                        _ => false,
-                    }
-            })
-            .map(|(id, _)| *id)
+                })
+                .map(|(id, _)| *id)
+        })
     }
 
     /// Return the current buffer ID.

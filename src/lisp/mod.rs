@@ -527,6 +527,9 @@ pub(crate) mod types;
 /// Public for the examples in its documentation, which show that its
 /// buffer is never handed out as a `&mut [T]'.
 pub use alloc::RootedVec;
+/// Public for the examples in its documentation, which show that no slice
+/// of a string's bytes outlives the closure or the guard it is read in.
+pub use alloc::StringObjectRef;
 pub use primitives::{DaemonState, set_build_details, set_daemon_state};
 
 use std::path::Path;

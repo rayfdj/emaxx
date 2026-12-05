@@ -2716,10 +2716,10 @@ fn describe(value: &super::types::Value) -> String {
         // reads a size word that may carry the mark.
         Kind::StringObject(text) => format!(
             "string {:?}",
-            String::from_utf8_lossy(text.gc_bytes())
+            text.with_gc_bytes(|bytes| String::from_utf8_lossy(bytes)
                 .chars()
                 .take(24)
-                .collect::<String>()
+                .collect::<String>())
         ),
         other => other.value().type_name().to_string(),
     }

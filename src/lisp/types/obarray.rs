@@ -49,9 +49,8 @@ fn with_name_key<R>(name: Value, body: impl FnOnce(&[u8], usize) -> R) -> Option
     let Kind::StringObject(name) = name.kind() else {
         return None;
     };
-    // SAFETY: the comparison runs no Lisp and stores into no string.
-    let (bytes, chars) = unsafe { name.bytes_and_chars_unguarded() };
-    Some(body(bytes, chars))
+    // The comparison runs no Lisp and stores into no string.
+    Some(name.with_state(|state| body(state.bytes(), state.len())))
 }
 
 /// oblookup's comparison: SYMBOL's name has NCHARS characters in BYTES.

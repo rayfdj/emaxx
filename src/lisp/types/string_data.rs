@@ -785,10 +785,18 @@ impl SharedStringState {
         self.size_byte = if multibyte { nbytes as isize } else { -1 };
     }
 
-    pub(crate) fn bytes(&self) -> &[u8] {
+    /// The bytes, for as long as this reference to the state lives: a
+    /// guard's, or `StringObjectRef::with_state's READ.
+    pub fn bytes(&self) -> &[u8] {
         // SAFETY: the header owns STORAGE_BYTES initialized bytes plus NUL.
         // A zero-length header points at EMPTY_DATA; neither case is null.
         unsafe { std::slice::from_raw_parts(self.data.as_ptr(), self.storage_bytes()) }
+    }
+
+    /// lisp.h's `SDATA' as a pointer (`StringObjectRef::data').
+    #[inline(always)]
+    pub(crate) fn data(&self) -> *const u8 {
+        self.data.as_ptr()
     }
 
     /// `bytes', for a caller whose guard on the state is its own contract

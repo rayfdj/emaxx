@@ -106,15 +106,16 @@ impl StringObjectRef {
         for &arg in args {
             let (len, arg_len_byte) = match arg.kind() {
                 Kind::StringObject(string) => {
-                    // SAFETY: as above, no store or collection while the
-                    // state is read.
-                    let state = unsafe { string.state_unguarded() };
-                    if state.is_multibyte() {
-                        dest_multibyte = true;
-                    } else {
-                        some_unibyte = true;
-                    }
-                    (state.len(), state.storage_bytes())
+                    // As above, no store or collection while the state is
+                    // read.
+                    string.with_state(|state| {
+                        if state.is_multibyte() {
+                            dest_multibyte = true;
+                        } else {
+                            some_unibyte = true;
+                        }
+                        (state.len(), state.storage_bytes())
+                    })
                 }
                 _ => {
                     // A list's full spine is checked before its
@@ -149,13 +150,17 @@ impl StringObjectRef {
             // converted to multibyte -- count them and adjust the total.
             for &arg in args {
                 if let Kind::StringObject(string) = arg.kind() {
-                    // SAFETY: as above.
-                    let state = unsafe { string.state_unguarded() };
-                    if !state.is_multibyte() {
-                        let mut nonascii = 0usize;
-                        for &byte in state.bytes() {
-                            nonascii += usize::from(byte >> 7);
-                        }
+                    // As above.
+                    let nonascii = string.with_state(|state| {
+                        (!state.is_multibyte()).then(|| {
+                            let mut nonascii = 0usize;
+                            for &byte in state.bytes() {
+                                nonascii += usize::from(byte >> 7);
+                            }
+                            nonascii
+                        })
+                    });
+                    if let Some(nonascii) = nonascii {
                         result_len_byte = result_len_byte
                             .checked_add(nonascii)
                             .ok_or_else(string_overflow)?;
@@ -188,21 +193,23 @@ impl StringObjectRef {
                 for &arg in args {
                     match arg.kind() {
                         Kind::StringObject(string) => {
-                            // SAFETY: as above; DATA is the result's new
-                            // entry, no argument's.
-                            let state = unsafe { string.state_unguarded() };
-                            if state.props.has_intervals() {
-                                textprops.push((arg, toindex));
-                            }
-                            if state.is_multibyte() == dest_multibyte {
-                                // Between strings of the same kind, copy fast.
-                                bytes.extend(state.bytes());
-                            } else {
-                                // Copy a single-byte string to a multibyte
-                                // string.
-                                bytes.unibyte_as_multibyte(state.bytes());
-                            }
-                            toindex += state.len();
+                            // As above; DATA is the result's new entry, no
+                            // argument's.
+                            string.with_state(|state| {
+                                if state.props.has_intervals() {
+                                    textprops.push((arg, toindex));
+                                }
+                                if state.is_multibyte() == dest_multibyte {
+                                    // Between strings of the same kind, copy
+                                    // fast.
+                                    bytes.extend(state.bytes());
+                                } else {
+                                    // Copy a single-byte string to a
+                                    // multibyte string.
+                                    bytes.unibyte_as_multibyte(state.bytes());
+                                }
+                                toindex += state.len();
+                            });
                         }
                         Kind::Vector(vector) => {
                             for item in vector.slots() {
