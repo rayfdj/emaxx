@@ -34763,7 +34763,7 @@ fn a_running_child_whose_process_nothing_reaches_is_not_signalled_by_the_sweep()
                     (with-temp-buffer (insert-file-contents r7b-file) (buffer-string))))
         (delete-file r7b-file)
         (prin1 r7b-answer)))"#;
-    assert_oracle_file_contract_with_observer(
+    assert_oracle_file_contract_ignoring_sigpipe(
         program,
         Some(after_load),
         "r7b-answer",
@@ -34810,6 +34810,30 @@ fn assert_oracle_file_contract_with_observer(
     result_variable: &str,
     expected: &str,
 ) {
+    assert_oracle_file_contract_run(program, after_load, result_variable, expected, false);
+}
+
+/// `assert_oracle_file_contract_with_observer' with GNU run as this test
+/// process runs the editor: SIGPIPE ignored.  Rust's runtime ignores it
+/// here, and Command gives a child its default action back, which ends
+/// GNU at a write to a pipe whose reader has gone (EPIPE is what the
+/// program is to see).
+fn assert_oracle_file_contract_ignoring_sigpipe(
+    program: &str,
+    after_load: Option<&str>,
+    result_variable: &str,
+    expected: &str,
+) {
+    assert_oracle_file_contract_run(program, after_load, result_variable, expected, true);
+}
+
+fn assert_oracle_file_contract_run(
+    program: &str,
+    after_load: Option<&str>,
+    result_variable: &str,
+    expected: &str,
+    ignore_sigpipe: bool,
+) {
     let path = std::env::temp_dir().join(format!(
         "emaxx-file-contract-{}-{}.el",
         std::process::id(),
@@ -34823,7 +34847,16 @@ fn assert_oracle_file_contract_with_observer(
         .write_all(program.as_bytes())
         .expect("write contract fixture");
     crate::test_support::mark_process_test();
-    let mut command = std::process::Command::new(upstream_emacs_repo().join("src/emacs"));
+    let emacs = upstream_emacs_repo().join("src/emacs");
+    let mut command = if ignore_sigpipe {
+        let mut shell = std::process::Command::new("sh");
+        shell
+            .args(["-c", "trap '' PIPE; exec \"$0\" \"$@\""])
+            .arg(&emacs);
+        shell
+    } else {
+        std::process::Command::new(&emacs)
+    };
     command.args(["-Q", "--batch", "-l"]).arg(&path);
     if let Some(observer) = after_load {
         command.args(["--eval", observer]);
