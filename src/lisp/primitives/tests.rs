@@ -34722,6 +34722,31 @@ fn a_deleted_process_nothing_reaches_is_reclaimed_its_pty_closed_once() {
     );
 }
 
+#[test]
+fn a_process_object_outlives_its_child_s_exit() {
+    // A child's end leaves its process object: status_notify takes it
+    // off Vprocess_alist (`delete-exited-processes') and its status,
+    // exit status, name and command read through collections and other
+    // processes made and deleted since.  GNU 30.2 --batch answers so.
+    assert_oracle_contract_matches_interpreter(
+        r##"(let* ((ok (make-process :name "r7b-ok" :command '("true") :noquery t :buffer nil))
+                   (bad (make-process :name "r7b-bad" :command '("sh" "-c" "exit 3")
+                                      :noquery t :buffer nil)))
+              (while (or (process-live-p ok) (process-live-p bad))
+                (accept-process-output nil 0.05))
+              (accept-process-output nil 0.05)
+              (garbage-collect)
+              (dotimes (_ 3) (delete-process (make-pipe-process :name "r7b-other" :noquery t)))
+              (garbage-collect)
+              (list (process-name ok) (process-status ok) (process-exit-status ok)
+                    (process-name bad) (process-status bad) (process-exit-status bad)
+                    (process-live-p bad) (memq bad (process-list)) (processp bad)
+                    (process-command bad) (format "%S" bad) (integerp (process-id bad))))"##,
+        r##"("r7b-ok" exit 0 "r7b-bad" exit 3 nil nil t ("sh" "-c" "exit 3") "#<process r7b-bad>" t)"##,
+        "process objects outlive their children",
+    );
+}
+
 fn assert_oracle_file_contract_matches_interpreter(
     program: &str,
     result_variable: &str,
