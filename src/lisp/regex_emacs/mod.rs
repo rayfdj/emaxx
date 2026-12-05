@@ -393,7 +393,7 @@ pub(crate) struct Text<'a> {
 /// buffer's text in two parts.
 #[derive(Clone, Copy)]
 pub(super) enum TextSource<'a> {
-    Str(*const u8),
+    Str(std::ptr::NonNull<u8>),
     Gap(GapRange<'a>),
 }
 
@@ -405,10 +405,8 @@ pub(super) enum TextSource<'a> {
 /// Lisp is the caller's (`LispMatchEnv::keep_text').
 #[derive(Clone, Copy)]
 pub(crate) struct GapRange<'a> {
-    first: *const u8,
-    first_len: usize,
-    second: *const u8,
-    second_len: usize,
+    first: std::ptr::NonNull<[u8]>,
+    second: std::ptr::NonNull<[u8]>,
     parts: std::marker::PhantomData<&'a [u8]>,
 }
 
@@ -423,17 +421,15 @@ impl<'a> GapRange<'a> {
     #[inline(always)]
     pub(crate) fn from_parts(first: &'a [u8], second: &'a [u8]) -> Self {
         GapRange {
-            first: first.as_ptr(),
-            first_len: first.len(),
-            second: second.as_ptr(),
-            second_len: second.len(),
+            first: std::ptr::NonNull::from(first),
+            second: std::ptr::NonNull::from(second),
             parts: std::marker::PhantomData,
         }
     }
 
     #[inline]
     pub(crate) fn len_bytes(&self) -> usize {
-        self.first_len + self.second_len
+        self.first.len() + self.second.len()
     }
 
     /// The parts before the gap and after it, for a reader that runs no
@@ -442,34 +438,27 @@ impl<'a> GapRange<'a> {
     pub(crate) fn parts(&self) -> (&'a [u8], &'a [u8]) {
         // SAFETY: the two runs are the slices the range was made of, for
         // their lifetime.
-        unsafe {
-            (
-                std::slice::from_raw_parts(self.first, self.first_len),
-                std::slice::from_raw_parts(self.second, self.second_len),
-            )
-        }
+        unsafe { (self.first.as_ref(), self.second.as_ref()) }
     }
 
     /// The part holding byte D of the range and the offset of its first
     /// byte; at the end, the last part.
     #[inline]
     pub(crate) fn chunk_at_byte(&self, d: usize) -> (&'a [u8], usize) {
-        let (first, second) = self.parts();
-        if d < first.len() || second.is_empty() {
-            (first, 0)
-        } else {
-            (second, first.len())
-        }
+        let (chunk, start) = self.chunk_ptr_at_byte(d);
+        // SAFETY: CHUNK is one of the slices the range was made of, for
+        // their lifetime.
+        (unsafe { chunk.as_ref() }, start)
     }
 
-    /// `chunk_at_byte' for the matcher's reads: the part's first byte, its
-    /// length and its offset.
+    /// `chunk_at_byte' for the matcher's reads, the part as a pointer and
+    /// a length.
     #[inline]
-    pub(super) fn chunk_ptr_at_byte(&self, d: usize) -> (*const u8, usize, usize) {
-        if d < self.first_len || self.second_len == 0 {
-            (self.first, self.first_len, 0)
+    pub(super) fn chunk_ptr_at_byte(&self, d: usize) -> (std::ptr::NonNull<[u8]>, usize) {
+        if d < self.first.len() || self.second.is_empty() {
+            (self.first, 0)
         } else {
-            (self.second, self.second_len, self.first_len)
+            (self.second, self.first.len())
         }
     }
 
@@ -493,7 +482,7 @@ impl<'a> Text<'a> {
     /// caller owns (a string's decoded text).
     pub(crate) fn from_str(text: &'a str, multibyte: bool, has_side_table: bool) -> Self {
         Text {
-            source: TextSource::Str(text.as_ptr()),
+            source: TextSource::Str(std::ptr::NonNull::from(text.as_bytes()).cast()),
             size: text.len(),
             has_side_table,
             multibyte,
@@ -529,7 +518,7 @@ impl<'a> Text<'a> {
     /// invalid (Tree Borrows); it was read with nothing run since that
     /// could collect; and the match runs no Lisp but its quit checks'.
     pub(crate) unsafe fn from_data(
-        data: *const u8,
+        data: std::ptr::NonNull<u8>,
         size: usize,
         multibyte: bool,
         has_side_table: bool,
@@ -571,7 +560,7 @@ impl<'a> Text<'a> {
         match self.source {
             TextSource::Str(data) => {
                 // SAFETY: a test's text, whose bytes are where they were.
-                let bytes = unsafe { std::slice::from_raw_parts(data, self.size) };
+                let bytes = unsafe { std::slice::from_raw_parts(data.as_ptr(), self.size) };
                 let text = std::str::from_utf8(bytes).expect("a test's UTF-8 text");
                 ropey::str_utils::byte_to_char_idx(text, d)
             }

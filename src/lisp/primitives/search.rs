@@ -153,7 +153,7 @@ enum StringText {
     /// (`Text::from_data').  Its character and byte indices convert
     /// through fns.c's string_char_to_byte cache, on the string as it is
     /// when they are converted.
-    InPlace(*const u8, usize, StringObjectRef),
+    InPlace(std::ptr::NonNull<u8>, usize, StringObjectRef),
     Decoded(String, Vec<(usize, u32)>),
 }
 
@@ -169,12 +169,9 @@ fn stored_form_in_place(bytes: &[u8], multibyte: bool) -> bool {
 }
 
 impl StringText {
-    fn new(string: StringObjectRef) -> Option<StringText> {
-        string.with_state(|state| StringText::of_state(state, string))
-    }
-
-    /// `new' for STRING's STATE, read in place.
-    fn of_state(state: &SharedStringState, string: StringObjectRef) -> Option<StringText> {
+    /// The text of STRING, whose STATE is read in place
+    /// (`StringObjectRef::with_state').
+    fn new(state: &SharedStringState, string: StringObjectRef) -> Option<StringText> {
         let (bytes, multibyte, chars) = (state.bytes(), state.is_multibyte(), state.len());
         // A multibyte string of a byte a character is ASCII, and a
         // unibyte one is in place when it is; otherwise the scan is
@@ -188,7 +185,10 @@ impl StringText {
             || (!multibyte && bytes.len() <= SHORT && bytes.is_ascii())
             || state.stored_text_in_place(|bytes| stored_form_in_place(bytes, multibyte))
         {
-            return Some(StringText::InPlace(state.data(), bytes.len(), string));
+            // SAFETY: a string's data pointer is never null (an empty
+            // string's is EMPTY_DATA's).
+            let data = unsafe { std::ptr::NonNull::new_unchecked(state.data().cast_mut()) };
+            return Some(StringText::InPlace(data, bytes.len(), string));
         }
         let (text, extended) =
             crate::lisp::types::string_data::decode_bytes(bytes, multibyte).ok()?;
@@ -231,13 +231,31 @@ impl StringText {
         }
     }
 
+    /// The matcher's object for this text of STRING.
+    fn object(&self, string: Value) -> Object<'_> {
+        match self {
+            StringText::InPlace(.., in_place) => Object::String {
+                text: "",
+                extended: &[],
+                in_place: Some(*in_place),
+                string: Some(string),
+            },
+            StringText::Decoded(text, extended) => Object::String {
+                text,
+                extended,
+                in_place: None,
+                string: Some(string),
+            },
+        }
+    }
+
     /// Whether the string read in place is still a character a byte
     /// after a match, string_byte_to_char's first test on the string as
     /// it is now.
     fn still_ascii(&self) -> bool {
         match self {
             StringText::InPlace(.., string) => {
-                string.with_state(|state| state.len() == state.storage_bytes())
+                string.with_bytes_and_chars(|bytes, chars| bytes.len() == chars)
             }
             StringText::Decoded(..) => false,
         }
@@ -1486,7 +1504,10 @@ pub(super) fn string_match_1(
         return Err(LispError::WrongTypeArgument("stringp".into(), *string));
     };
     // The haystack is read where it is, with no guard (`StringText').
-    let (string_multibyte, chars) = handle.with_state(|state| (state.is_multibyte(), state.len()));
+    let (string_multibyte, chars, string_text) = handle.with_state(|state| {
+        let text = StringText::new(state, handle);
+        (state.is_multibyte(), state.len(), text)
+    });
     let pos = match start.filter(|value| !value.is_nil()) {
         None => 0,
         Some(start) => {
@@ -1510,7 +1531,7 @@ pub(super) fn string_match_1(
     let case_table = interp
         .case_fold_search_active()
         .then(|| interp.current_case_canon_table());
-    let string_text = StringText::new(handle).expect("a string");
+    let string_text = string_text.expect("a string");
     let ascii = string_text.len() == chars;
     let pos_byte = if ascii {
         pos
@@ -1524,12 +1545,7 @@ pub(super) fn string_match_1(
     let (entry, registers, result) = {
         let mut menv = LispMatchEnv::new(interp, env, case_table);
         let mut entry = compile_pattern(&mut menv, regexp, posix)?;
-        menv.object = Object::String {
-            text: string_text.decoded(),
-            extended: string_text.extended(),
-            in_place: string_text.in_place(),
-            string: Some(*string),
-        };
+        menv.object = string_text.object(*string);
         let mut registers = take_registers(menv.interp, modify_match_data);
         let result = rx::re_search(
             &mut entry.pattern,
@@ -1543,9 +1559,21 @@ pub(super) fn string_match_1(
         (entry, registers, result)
     };
     release_pattern(entry);
+    // last_thing_searched is Qt once the match data may change, whether
+    // or not this search changes it.
+    if modify_match_data {
+        interp.last_thing_searched = None;
+    }
+    let start = match result {
+        Ok(Some(start)) => start,
+        other => {
+            give_back_registers(interp, registers);
+            return other.map(|_| Value::Nil).map_err(match_error);
+        }
+    };
     // The positions convert through the string as it is now
     // (string_byte_to_char), which a quit's Lisp may have changed.
-    let ascii = ascii && (!matches!(result, Ok(Some(_))) || string_text.still_ascii());
+    let ascii = ascii && string_text.still_ascii();
     let to_char = |offset: usize| {
         if ascii {
             offset
@@ -1553,18 +1581,10 @@ pub(super) fn string_match_1(
             string_text.byte_to_char(offset)
         }
     };
-    // last_thing_searched is Qt once the match data may change, whether
-    // or not this search changes it.
-    if modify_match_data {
-        interp.last_thing_searched = None;
-    }
-    if let (Ok(Some(_)), Some(registers)) = (&result, &registers) {
+    if let Some(registers) = &registers {
         set_search_regs(interp, registers, to_char, None);
     }
     give_back_registers(interp, registers);
-    let Some(start) = result.map_err(match_error)? else {
-        return Ok(Value::Nil);
-    };
     Ok(Value::Integer(to_char(start) as i64))
 }
 
@@ -1835,8 +1855,9 @@ pub(crate) fn fast_string_match(
         return Err(LispError::WrongTypeArgument("stringp".into(), *string));
     };
     // The haystack is read where it is, with no guard (`StringText').
-    let multibyte = handle.with_state(|state| state.is_multibyte());
-    let string_text = StringText::new(handle).expect("a string");
+    let (multibyte, string_text) =
+        handle.with_state(|state| (state.is_multibyte(), StringText::new(state, handle)));
+    let string_text = string_text.expect("a string");
     text_match(
         interp,
         env,
@@ -2356,8 +2377,11 @@ pub(crate) fn fast_looking_at(
         return Err(LispError::WrongTypeArgument("stringp".into(), *string));
     };
     // The haystack is read where it is, with no guard (`StringText').
-    let (multibyte, chars) = handle.with_state(|state| (state.is_multibyte(), state.len()));
-    let string_text = StringText::new(handle).expect("a string");
+    let (multibyte, chars, string_text) = handle.with_state(|state| {
+        let text = StringText::new(state, handle);
+        (state.is_multibyte(), state.len(), text)
+    });
+    let string_text = string_text.expect("a string");
     let ascii = string_text.len() == chars;
     let byte = |index: usize| {
         if ascii {
@@ -2372,12 +2396,7 @@ pub(crate) fn fast_looking_at(
     let (entry, result) = {
         let mut menv = LispMatchEnv::new(interp, env, None);
         let mut entry = compile_pattern(&mut menv, regexp, false)?;
-        menv.object = Object::String {
-            text: string_text.decoded(),
-            extended: string_text.extended(),
-            in_place: string_text.in_place(),
-            string: Some(*string),
-        };
+        menv.object = string_text.object(*string);
         let result = rx::re_match(
             &mut entry.pattern,
             &text,

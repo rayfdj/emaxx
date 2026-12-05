@@ -29,10 +29,9 @@ struct Reader<'a> {
     /// A buffer's text read a part at a time; None for a string, whose
     /// bytes are all of `chunk'.
     halves: Option<GapRange<'a>>,
-    /// The part being read: its first byte, its length, and the offset of
-    /// its first byte in the text (`start').
-    chunk: *const u8,
-    chunk_len: usize,
+    /// The part being read, a pointer and a length, and the offset of its
+    /// first byte in the text (`start').
+    chunk: std::ptr::NonNull<[u8]>,
     start: usize,
     /// Text::latin1_bytes.
     latin1_bytes: bool,
@@ -40,14 +39,16 @@ struct Reader<'a> {
 
 impl<'a> Reader<'a> {
     fn new(text: &Text<'a>) -> Self {
-        let (halves, chunk, chunk_len) = match text.source() {
-            super::TextSource::Str(data) => (None, data, text.len()),
-            super::TextSource::Gap(halves) => (Some(halves), std::ptr::dangling(), 0),
+        let (halves, chunk) = match text.source() {
+            super::TextSource::Str(data) => (
+                None,
+                std::ptr::NonNull::slice_from_raw_parts(data, text.len()),
+            ),
+            super::TextSource::Gap(halves) => (Some(halves), std::ptr::NonNull::from(&[][..])),
         };
         Reader {
             halves,
             chunk,
-            chunk_len,
             start: 0,
             latin1_bytes: text.latin1_bytes,
         }
@@ -59,12 +60,12 @@ impl<'a> Reader<'a> {
         // SAFETY: the part's bytes are the text's (`Text::from_data's and
         // `from_str's contracts, a GapRange's slices), and the slice is
         // read in one statement, which runs no Lisp.
-        unsafe { std::slice::from_raw_parts(self.chunk, self.chunk_len) }
+        unsafe { self.chunk.as_ref() }
     }
 
     #[inline(always)]
     fn ensure(&mut self, d: usize) {
-        if d.wrapping_sub(self.start) >= self.chunk_len {
+        if d.wrapping_sub(self.start) >= self.chunk.len() {
             self.load(d);
         }
     }
@@ -76,7 +77,7 @@ impl<'a> Reader<'a> {
         let Some(halves) = self.halves else {
             return;
         };
-        (self.chunk, self.chunk_len, self.start) = halves.chunk_ptr_at_byte(d);
+        (self.chunk, self.start) = halves.chunk_ptr_at_byte(d);
     }
 
     #[inline(always)]
