@@ -237,6 +237,8 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   Round 421: stage R6's second part; threads, mutexes and condition
   variables are thread.h's pseudovectors, all_threads their list, and
   a thread's stack one pointer in its object.  Stage R6 is complete.
+  Round 422: stage R7's first part; a process is reached through
+  ProcessRef, as process.h's struct Lisp_Process *.
 - **In progress: A2.5, A4.7, C5.1, C5.3 and D43** (runtime ownership
   and thread access; the plan: docs/plans/runtime-ownership.md, stages
   0 to 9).  Round 388: stages 0 to 2; the runtime lock names its
@@ -23397,6 +23399,43 @@ setup_process_coding_systems's check now refuses). A 13-form
   round audit reports no hard finding, 2,048 changed lines with 5 tests
   and 46 assertions added and 7 changed, each replaced by an equal one
   (the review's reading).
+- **Round 422: a process is reached through a handle, as process.h's
+  struct Lisp_Process * (M2, A2.3, A3.6 and A4.3, the mirrors plan's
+  stage R7's first part; none closed).**  **GNU**: process.c reaches a
+  process through XPROCESS, a pointer to its struct Lisp_Process, and
+  every field is one read through it; its walks (FOR_EACH_PROCESS) and
+  chan_process give that pointer.  **Before**: Emaxx searched its table
+  of process records by id at every use (149 searches), and a function
+  that took a process's id searched for it again.  **Now**: ProcessRef
+  is the one way to a process, by id as before, with one search where
+  there were several; every function of the process code takes it, and
+  the walks, `get-process''s search, a wait channel's process, the
+  stderr process and an accepted connection's server give it; the
+  stage's second part makes it the object itself.  **Counts**: every
+  probe costs what it did to the tenth of an instruction: `process-name'
+  385.7, of the last of 21 processes made 525.7, `process-buffer' 392.7
+  (GNU 371.0 for each); every call guard as it was.  **Lisp sees**
+  nothing new.  **The independent review** (the one question: does the
+  round cheat or break something) read every replaced search beside its
+  replacement (the same errors and the same answers where a process is
+  gone, the walks in their order, a search's newest match kept, no
+  handle outliving its record, no reference held across a call that runs
+  Lisp) and compared GNU 30.2 and the builds before and after, with and
+  without the collector's verifier, on processes of one name,
+  `process-list' after deletions, killing a process's buffer, `:stderr',
+  a server and its connection, `set-process-thread' to a thread that
+  exited, 36 functions on a dead and a deleted process, and deletions
+  and new processes from filters and sentinels: the same answers before
+  and after.  It found nothing of the round's.
+  Validation of the round's two commits, landed on round 421 as the
+  reviewed branch made them (gate profile, one test thread a process).
+  The grouped gate 3,770 passed, 0 failed, 2 ignored; cli 30, cli_parity
+  197, ert_runner 3, native_comp_identity 1, native_thread_continuations
+  17, package_lifecycle 5, runtime_ownership 7 and
+  runtime_forgotten_handle 1; the doctests, four passing and six that
+  must fail to compile; the harness's own tests 59; clippy `-D warnings'
+  and rustfmt clean.  The round audit reports no hard finding, 1,227
+  changed lines with no test or assertion added, changed or removed.
 - **Round 367 is unfinished: its draft is packaged in `wip/r367/`, and
   `src/` is round 366's.**  The subject is the finding below that `nil'
   and `t' are symbols to eval_sub.  `wip/r367/impl.patch` is the change
@@ -27396,6 +27435,18 @@ ert-tests as a whole 26,307 ms against 27,211.
   The first acceptance was in round 396's run: GNU's side timed out.
 
 **Findings recorded, not fixed:**
+- **Found after the scope lock (round 422 and its review), outside the
+  round.**  One line each, before the round as after: the tree's
+  `procname20' probe measures the first of its 21 processes, which a
+  search finds first, so it reads as `procname' (the plan's 525.6 is the
+  last made), and the tree has no `process-buffer' probe;
+  status_notify's walk rebuilds the list of child processes for every
+  process it walks, quadratic in their number; the TLS test that
+  compares GNU's own answer fails under the collector's verifier, GNU's
+  side differing; on a deleted pipe process, `process-live-p' after
+  `stop-process' answers (stop) where GNU's answers nil, and
+  `process-mark' after `set-process-buffer' to nil is a marker in no
+  buffer where GNU's stays at its position in the buffer.
 - **Found after the scope lock (round 421 and its review), outside the
   round.**  One line each: GNU keeps a dead thread's function, Emaxx
   clears it (before as after); GNU 30.2's own batch dump with
