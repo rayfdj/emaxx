@@ -1457,8 +1457,18 @@ pub(crate) fn run_active_minibuffer<T>(
     if interp.c_stack_overflow_exit {
         return result;
     }
-    let exit = run_exit_minibuf_hook(interp, minibuffer.buffer_id, env);
-    unwind_active_minibuffer(interp, minibuffer, env)?;
+    let unwind = |interp: &mut Interpreter, env: &mut Env| {
+        let exit = run_exit_minibuf_hook(interp, minibuffer.buffer_id, env);
+        unwind_active_minibuffer(interp, minibuffer, env).map(|()| exit)
+    };
+    // GNU runs these records from unbind_to (count, val) or
+    // unwind_to_catch, a signal's data the handler's meanwhile: a signal
+    // or throw on its way out is a root while the hook and the records
+    // run Lisp.
+    let exit = match &result {
+        Ok(_) => unwind(interp, env),
+        Err(error) => interp.with_lisp_stack_roots(error, |interp| unwind(interp, env)),
+    }?;
     let value = result?;
     exit.map(|()| value)
 }
@@ -1844,9 +1854,12 @@ pub(crate) fn activate_minibuffer_with_history(
             return Err(error);
         }
         // Run the exit hook before restoring state, and restore even if
-        // that hook itself exits nonlocally.
-        let exit_result = run_exit_minibuf_hook(interp, buffer_id, env);
-        unwind_active_minibuffer(interp, active, env)?;
+        // that hook itself exits nonlocally; the setup's error is a root
+        // while they run Lisp.
+        let exit_result = interp.with_lisp_stack_roots(&error, |interp| {
+            let exit_result = run_exit_minibuf_hook(interp, buffer_id, env);
+            unwind_active_minibuffer(interp, active, env).map(|()| exit_result)
+        })?;
         exit_result?;
         return Err(error);
     }
