@@ -27119,6 +27119,20 @@ ert-tests as a whole 26,307 ms against 27,211.
   three doctests passing and three that must fail to compile, none
   failed.
 
+**On `9480b45`** (round 418): the frozen run (run 47484036725) matched
+  all 7,928 outcomes with no unsuccessful execution, on its first
+  attempt, the eglot test passing on both sides: setup 59.8 s against
+  54.7 s (1.094), test bodies 250.3 s against 247.2 s (1.013), in all
+  1.028 (GNU's suite took 302 s); without the eglot file the bodies read
+  1.019.  The median of the per-file body ratios, over the same 36
+  files, is 1.020 (1.013 in round 417's run).  The widest body gaps are
+  tramp-tests (18.66 s against 16.95 s), comp-tests (13.40 against
+  12.22), process-tests (2.52 against 1.69), semantic-utest-ia (2.67
+  against 2.18) and mule-tests (2.20 against 1.70).  The Rust gate (run
+  47484024387) passed: 3,769 library tests, the eight integration
+  targets (260), the binaries' tests (63) and the doc stage, three
+  doctests passing and three that must fail to compile, none failed.
+
 **The eglot mismatch of rounds 383 to 389 is GNU's own race**, found on
   25 Nov by running the one test alone.
   `eglot-test-rust-completion-exit-function' connects twice
