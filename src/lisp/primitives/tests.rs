@@ -34725,6 +34725,53 @@ fn a_deleted_process_nothing_reaches_is_reclaimed_its_pty_closed_once() {
 }
 
 #[test]
+fn a_running_child_whose_process_nothing_reaches_is_not_signalled_by_the_sweep() {
+    // A write to a child that closed its input fails (EPIPE), and
+    // status_notify takes the process off Vprocess_alist with the status
+    // (exit 256) while the child, which ignores SIGHUP, runs on.  Once
+    // nothing reaches the object, alloc.c's sweep_vectors frees it (the
+    // weak table loses it), and its cleanup_vector, which has no
+    // PVEC_PROCESS arm, neither signals nor waits for the child: the
+    // child runs to its end and writes `done'.  Observed after the setup
+    // file returns, as GNU's conservative stack scan may keep what the
+    // loader's frames held.  GNU 30.2 --batch answers so.
+    let program = r#";;; -*- lexical-binding: t; -*-
+        (defvar r7b-file (make-temp-file "r7b-epipe"))
+        (defvar r7b-weak (make-hash-table :test 'eq :weakness 'key))
+        (defvar r7b-answer nil)
+        (defvar r7b-sent
+          (let ((p (make-process
+                    :name "r7b-epipe" :noquery t :connection-type 'pipe :buffer nil
+                    :command (list "sh" "-c"
+                                   (format "trap '' HUP; exec 0<&- 1>/dev/null; sleep 1.5; echo done > %s"
+                                           r7b-file)))))
+            (puthash p t r7b-weak)
+            (sleep-for 0.3)
+            (let ((sent (condition-case e
+                            (progn (process-send-string p (make-string 200000 ?a)) 'sent)
+                          (error (car e)))))
+              (accept-process-output nil 0.1)
+              (list sent (process-status p) (process-exit-status p)
+                    (memq p (process-list))))))"#;
+    let after_load = r#"(progn
+      (garbage-collect)
+      (garbage-collect)
+      (let ((count (hash-table-count r7b-weak)))
+        (sleep-for 2.5)
+        (setq r7b-answer
+              (list r7b-sent count
+                    (with-temp-buffer (insert-file-contents r7b-file) (buffer-string))))
+        (delete-file r7b-file)
+        (prin1 r7b-answer)))"#;
+    assert_oracle_file_contract_with_observer(
+        program,
+        Some(after_load),
+        "r7b-answer",
+        "((error exit 256 nil) 0 \"done\n\")",
+    );
+}
+
+#[test]
 fn a_process_object_outlives_its_child_s_exit() {
     // A child's end leaves its process object: status_notify takes it
     // off Vprocess_alist (`delete-exited-processes') and its status,
