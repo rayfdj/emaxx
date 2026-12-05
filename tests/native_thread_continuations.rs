@@ -413,6 +413,54 @@ fn a_signal_outlives_the_unbinding_of_the_file_or_process_primitive_it_leaves() 
     run_cases("file-unbind", &cases, true);
 }
 
+/// eval.c:unbind_to (COUNT, VALUE) of the bindings callint.c, keyboard.c,
+/// minibuf.c and eval.c:call_debugger make around Lisp: a command and the
+/// reading of its arguments, a key sequence's translation, an input
+/// method, a timer, a recursive edit and its command hooks,
+/// auto-save-hook, the minibuffer's reads (which fail at the end of the
+/// standard input), the debugger, and cmd_error around
+/// `command-error-function'.  Each line is the handler's data or the
+/// thrown value and whether the unbinding's watcher, which conses enough
+/// to collect, ran.  The last is `internal--track-mouse', with the
+/// handler's data alone: keyboard.c:Finternal_track_mouse binds nothing.
+#[test]
+fn a_signal_outlives_the_unbinding_of_the_command_loops_primitive_it_leaves() {
+    let cases = [(
+        "command-unbind-collect",
+        concat!(
+            include_str!("fixtures/unbind-collect-prelude.el"),
+            include_str!("fixtures/command-unbind-collect.el")
+        ),
+        None,
+        concat!(
+            "((err (error \"command\" \"xxx\" (1 2))) t)\n",
+            "((err (end-of-file \"Error reading from stdin\")) t)\n",
+            "((err (end-of-file \"Error reading from stdin\")) t)\n",
+            "((err (error \"translation\" \"xxx\" (1 2))) t)\n",
+            "((err (error \"string-spec\" \"xxx\" (1 2))) t)\n",
+            "((err (error \"translation\" \"xxx\" (1 2))) t)\n",
+            "((err (error \"translation\" \"xxx\" (1 2))) t)\n",
+            "((err (error \"input-method\" \"xxx\" (1 2))) t)\n",
+            "((\"timer\" \"xxx\" (1 2)) t)\n",
+            "((err (error \"eee\")) t)\n",
+            "((\"recursive-edit\" \"xxx\" (1 2)) t)\n",
+            "((\"pre-command\" \"xxx\" (1 2)) t)\n",
+            "((\"auto-save\" \"xxx\" (1 2)) t)\n",
+            "((err (error \"read-buffer\" \"xxx\" (1 2))) t)\n",
+            "((err (end-of-file \"Error reading from stdin\")) t)\n",
+            "((err (end-of-file \"Error reading from stdin\")) t)\n",
+            "((err (error \"debugger\" \"xxx\" (1 2))) t)\n",
+            "((\"debugger-throw\" \"xxx\" (1 2)) t)\n",
+            "((err (error \"let\" \"xxx\" (1 2))) t)\n",
+            "((err (error \"command-error\" \"xxx\" (1 2))) t)\n",
+            "((err (error \"command-error-output\" \"xxx\" (1 2))) t)\n",
+            "((err (error \"let\" \"xxx\" (1 2))) t)\n",
+            "(err (error \"track-mouse\" \"xxx\" (1 2)))\n"
+        ),
+    )];
+    run_cases("command-unbind", &cases, true);
+}
+
 /// eval.c:probably_quit inhibits the collection while a quit is
 /// processed.  Native code sets `quit-flag' and calls `string-match' with
 /// no call entry between, so the matcher's own maybe_quit finds the quit
