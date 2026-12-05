@@ -3027,7 +3027,7 @@ mod eval_value_buffer_tests {
             &temporary,
             &env
         ));
-        interpreter.remove_buffer_local_value(first_buffer, "load-path");
+        interpreter.remove_buffer_local_value_symbol(first_buffer, &"load-path".into());
         assert!(primitives::values_eq_in_env(
             &interpreter,
             &interpreter.c_variables.load_path.get(),
@@ -3393,7 +3393,7 @@ mod eval_value_buffer_tests {
             .set_current_buffer_id(original_buffer)
             .expect("switch back to buffer using the local cell");
         assert!(interpreter.debug_on_next_call());
-        interpreter.remove_buffer_local_value(original_buffer, "debug-on-next-call");
+        interpreter.remove_buffer_local_value_symbol(original_buffer, &"debug-on-next-call".into());
         assert!(!interpreter.debug_on_next_call());
     }
 

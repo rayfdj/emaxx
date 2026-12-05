@@ -545,13 +545,6 @@ impl Interpreter {
         );
     }
 
-    pub fn remove_buffer_local_value(&mut self, buffer_id: u64, name: &str) {
-        // No symbol of that name, no binding of it anywhere.
-        if let Some(symbol) = SymbolName::find(name) {
-            self.remove_buffer_local_value_symbol(buffer_id, &symbol);
-        }
-    }
-
     /// The binding of SYMBOL in BUFFER_ID killed: its alist cell, or the
     /// `text-conversion-style' field's flag; a slot on the buffer record is
     /// never unmade (buffer_local_flags index -1: always local).
@@ -2122,6 +2115,24 @@ impl Interpreter {
         self.buffer_local_value(buffer_id, &resolved)
     }
 
+    /// `buffer_local_toplevel_value' of the symbol in hand: its alias
+    /// chain followed and the `let' records searched by the object.
+    pub(crate) fn buffer_local_toplevel_value_symbol(
+        &self,
+        buffer_id: u64,
+        symbol: &SymbolName,
+    ) -> Option<Value> {
+        let resolved = self.resolve_variable_symbol(symbol).unwrap_or(*symbol);
+        if let Some(restore) = self.let_records().find(|restore| {
+            !restore.local_binding_killed()
+                && restore.name == resolved
+                && matches!(restore.scope(), SpecialBindingScope::BufferLocal(id) if id == buffer_id)
+        }) {
+            return restore.previous();
+        }
+        self.buffer_local_value_symbol(buffer_id, &resolved)
+    }
+
     /// The scope a store to RESOLVED, a symbol whose alias chain is
     /// resolved, lands in.  data.c:set_internal SYMBOL_LOCALIZED: an
     /// existing alist cell (bound or void) receives the store; otherwise a
@@ -2899,12 +2910,12 @@ impl Interpreter {
                     record.set_previous(current);
                 }
                 SpecialBindingScope::BufferLocal(buffer_id) => {
-                    let current = self.buffer_local_value(buffer_id, record.name.host_text());
+                    let current = self.buffer_local_value_symbol(buffer_id, &record.name);
                     match record.take_previous() {
                         Some(value) => {
                             self.set_buffer_local_value_symbol(buffer_id, &record.name, value)
                         }
-                        None => self.remove_buffer_local_value(buffer_id, record.name.host_text()),
+                        None => self.remove_buffer_local_value_symbol(buffer_id, &record.name),
                     }
                     record.set_previous(current);
                 }
@@ -2960,7 +2971,7 @@ impl Interpreter {
         }
         if restore.name.is_named("text-conversion-style")
             && matches!(restore.scope(), SpecialBindingScope::BufferLocal(buffer_id)
-                if !self.has_buffer_local_binding(buffer_id, restore.name.host_text()))
+                if !self.has_buffer_local_binding_symbol(buffer_id, &restore.name))
         {
             // SPECPDL_LET_LOCAL restores only if Flocal_variable_p still
             // holds; the raw field alone is not a local Lisp binding.
@@ -2968,7 +2979,7 @@ impl Interpreter {
         }
         if restore.local_binding_killed()
             && matches!(restore.scope(), SpecialBindingScope::BufferLocal(buffer_id)
-                if self.buffer_local_value(buffer_id, restore.name.host_text()).is_none())
+                if self.buffer_local_value_symbol(buffer_id, &restore.name).is_none())
         {
             return Ok(());
         }
@@ -3038,7 +3049,7 @@ impl Interpreter {
                 if let Some(value) = restore.previous() {
                     self.set_buffer_local_value_symbol(buffer_id, &restore.name, value);
                 } else {
-                    self.remove_buffer_local_value(buffer_id, restore.name.host_text());
+                    self.remove_buffer_local_value_symbol(buffer_id, &restore.name);
                 }
             }
         }
@@ -3708,7 +3719,7 @@ impl Interpreter {
                             self.global_binding_value_symbol(&restore.name)
                         }
                         SpecialBindingScope::BufferLocal(buffer_id) => {
-                            self.buffer_local_value(buffer_id, restore.name.host_text())
+                            self.buffer_local_value_symbol(buffer_id, &restore.name)
                         }
                     },
                     |later| later.previous(),

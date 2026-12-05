@@ -722,7 +722,7 @@ define_dispatch!(
                 // prior-session detection reads `erc--target').  Fbuffer_local_value
                 // signals void-variable with VARIABLE as given.
                 let value = if interp.has_native_text_conversion_style(&symbol) {
-                    interp.buffer_local_value(buffer_id, symbol.host_text())
+                    interp.buffer_local_value_symbol(buffer_id, &symbol)
                 } else if undo_list && symbol.cell().has_c_slot() {
                     // BVAR (b, undo_list): BUFFER's own history, t while
                     // it keeps none, held by the buffer and not its locals.

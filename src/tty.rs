@@ -2673,8 +2673,13 @@ impl<'a> CharacterDisplayContext<'a> {
                 }
                 let value = self
                     .interpreter
-                    .buffer_local_toplevel_value(self.buffer_id, name.host_text())
-                    .or_else(|| self.interpreter.default_toplevel_value(name.host_text()))
+                    .buffer_local_toplevel_value_symbol(self.buffer_id, &name)
+                    .or_else(|| {
+                        self.interpreter
+                            .default_toplevel_value_symbol(&name)
+                            .ok()
+                            .flatten()
+                    })
                     .unwrap_or(Value::Nil);
                 if matches!(value.kind(), Kind::Symbol(_)) {
                     // A symbol naming a symbol: GNU evaluates once.
@@ -2706,8 +2711,13 @@ impl<'a> CharacterDisplayContext<'a> {
                     }
                     car = self
                         .interpreter
-                        .buffer_local_toplevel_value(self.buffer_id, name.host_text())
-                        .or_else(|| self.interpreter.default_toplevel_value(name.host_text()))
+                        .buffer_local_toplevel_value_symbol(self.buffer_id, &name)
+                        .or_else(|| {
+                            self.interpreter
+                                .default_toplevel_value_symbol(&name)
+                                .ok()
+                                .flatten()
+                        })
                         .unwrap_or(Value::Nil);
                 }
                 if matches!(car.kind(), Kind::Integer(_) | Kind::Float(_)) {
@@ -12117,6 +12127,51 @@ mod tests {
         assert_eq!(
             map.expect("display widths changed the line"),
             vec![0, 1, 1, 2, 3, 4, 6, 6, 7]
+        );
+    }
+
+    #[test]
+    fn a_width_named_by_a_symbol_is_the_value_of_that_symbol() {
+        // xdisp.c:calc_pixel_width_or_height reads a symbol with
+        // `buffer_local_value (prop, it->w->contents)': the value of the
+        // symbol it was handed, an uninterned one's, a buffer-local
+        // one's, and of two symbols of one name each its own.  The
+        // widths are those of GNU 30.2's stretch on a terminal (the
+        // column `posn-at-point' gives the character after a `(space
+        // :width WIDTH)' that starts a row).
+        let mut interp = crate::test_support::initialized_upstream_batch_interpreter();
+        let mut env: Env = crate::lisp::types::Env::new();
+        let form = crate::lisp::reader::Reader::new(
+            "(let* ((twin (make-symbol \"zz-width\"))
+                    (local (make-symbol \"zz-local\"))
+                    (old (intern \"zz-pair\"))
+                    (new (progn (unintern \"zz-pair\" obarray) (intern \"zz-pair\"))))
+               (defvar zz-width 7)
+               (set-default twin 5)
+               (set-default old 4)
+               (set-default new 9)
+               (set-default local 2)
+               (set (make-local-variable local) 6)
+               (list 'zz-width twin (cons twin 2) local old new (list '+ twin local)))",
+        )
+        .read()
+        .expect("the widths parse")
+        .expect("the widths are a form");
+        let mut tail = interp.eval(&form, &mut env).expect("the widths are made");
+        let context = CharacterDisplayContext::for_mode_line(
+            &interp,
+            interp.current_buffer_id(),
+            interp.selected_window_ref(),
+        );
+        let mut cells = Vec::new();
+        while let Some((width, rest)) = tail.cons_values() {
+            cells.push(context.pixel_width(&width, None));
+            tail = rest;
+        }
+        assert_eq!(
+            cells,
+            [7.0, 5.0, 10.0, 6.0, 4.0, 9.0, 11.0].map(Some),
+            "zz-width, its uninterned twin, (TWIN . 2), a local, the pair, (+ TWIN LOCAL)"
         );
     }
 

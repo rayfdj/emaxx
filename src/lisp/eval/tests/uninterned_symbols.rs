@@ -558,3 +558,43 @@ const LET_OF_THE_SYMBOL_ANSWERS: &[(&str, &str)] = &[
 fn a_let_of_a_symbol_shadows_no_other_symbol_of_its_name() {
     assert_gnu_answers(&[TWIN_HELPERS, LET_OF_THE_SYMBOL_ANSWERS].concat());
 }
+
+/// A `let' of a buffer-local binding is the symbol's: thread.c's
+/// unbind_for_thread_switch and rebind_for_thread_switch take it out
+/// and put it back with the symbol the specpdl entry holds, and
+/// data.c:buffer_local_value reads the symbol it is given.  An
+/// uninterned symbol's local `let' is seen by its own thread and not by
+/// another, and of two symbols of one name each keeps its own binding;
+/// the old `text-conversion-style', uninterned, is still the buffer's
+/// field.
+const LOCAL_LET_OF_THE_SYMBOL_ANSWERS: &[(&str, &str)] = &[
+    (
+        "(zz-both \"fill-column\" (lambda (s) (set-default s 'default) (set (make-local-variable s) 'old) (let* ((here (current-buffer)) seen (th (make-thread (lambda () (with-current-buffer here (setq seen (symbol-value s))))))) (list (eval `(let ((,s 'let)) (thread-join ,th) ,s) nil) seen (symbol-value s)))))",
+        "((let old old) (let old old))",
+    ),
+    (
+        "(zz-both \"default-directory\" (lambda (s) (make-local-variable s) (let* ((here (current-buffer)) seen (th (make-thread (lambda () (with-current-buffer here (setq seen (list (boundp s) (local-variable-p s)))))))) (list (eval `(let ((,s 'let)) (thread-join ,th) ,s) nil) seen (boundp s)))))",
+        "((let (nil t) nil) (let (nil t) nil))",
+    ),
+    (
+        "(zz-both \"buffer-file-name\" (lambda (s) (set-default s 'default) (set (make-local-variable s) 'old) (let* ((here (current-buffer)) (th (make-thread (lambda () (with-current-buffer here (set s 'thread)))))) (list (eval `(let ((,s 'let)) (thread-join ,th) ,s) nil) (symbol-value s) (default-value s)))))",
+        "((let thread default) (let thread default))",
+    ),
+    (
+        "(with-temp-buffer (let* ((p (zz-pair \"zz-s4-p7\")) (o (car p)) (n (cdr p))) (set-default o 'od) (set-default n 'nd) (set (make-local-variable o) 'ol) (set (make-local-variable n) 'nl) (let* ((here (current-buffer)) seen (th (make-thread (lambda () (with-current-buffer here (setq seen (list (symbol-value o) (symbol-value n)))))))) (list (eval `(progn (defvar ,o) (let ((,o 'let)) (thread-join ,th) (list (symbol-value ',o) (symbol-value ',n)))) nil) seen (symbol-value o) (symbol-value n)))))",
+        "((let nl) (ol nl) ol nl)",
+    ),
+    (
+        "(zz-both \"mode-name\" (lambda (s) (set-default s 'default) (set (make-local-variable s) 'old) (list (eval `(let ((,s 'let)) (kill-local-variable ',s) (set (make-local-variable ',s) 'remade)) nil) (symbol-value s) (progn (kill-local-variable s) (make-local-variable s) (makunbound s) (list (eval `(let ((,s 'let2)) ,s) nil) (boundp s) (local-variable-p s))))))",
+        "((remade old (let2 nil t)) (remade old (let2 nil t)))",
+    ),
+    (
+        "(with-temp-buffer (let* ((p (zz-pair \"text-conversion-style\")) (o (car p)) (n (cdr p))) (list (boundp o) (boundp n) (symbol-value o) (buffer-local-value o (current-buffer)) (condition-case e (buffer-local-value n (current-buffer)) (error e)) (progn (set-default n 'nd) (make-variable-buffer-local n) (eval `(let ((,n 'let)) (makunbound ',o) (list (boundp ',o) (local-variable-p ',o) ,n)) nil)) (boundp o) (symbol-value n))))",
+        "(t nil nil nil (void-variable text-conversion-style) (nil nil let) nil nd)",
+    ),
+];
+
+#[test]
+fn a_buffer_local_let_follows_its_symbol_across_threads() {
+    assert_gnu_answers(&[TWIN_HELPERS, LOCAL_LET_OF_THE_SYMBOL_ANSWERS].concat());
+}

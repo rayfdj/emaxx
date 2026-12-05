@@ -4117,7 +4117,7 @@ mod runtime_index_tests {
             ]
         );
 
-        interp.remove_buffer_local_value(41, "first");
+        interp.remove_buffer_local_value_symbol(41, &"first".into());
         assert_eq!(
             interp.buffer_local_variables(41),
             vec![("second".into(), Value::Integer(2))]
