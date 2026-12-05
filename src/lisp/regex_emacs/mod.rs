@@ -324,9 +324,9 @@ pub(crate) fn decode_stored(bytes: &[u8]) -> (char, usize) {
 /// matcher's other reads do, cut at the text's end, and its code is what
 /// its bits make: a surrogate's or a code past Unicode's, as GNU's
 /// STRING_CHAR reads them, and no `char'.  What this cannot read as GNU
-/// does: a 0xF8 lead (GNU's five bytes), a byte above 0x7F in a unibyte
-/// text (one character to GNU), and a real U+E080 to U+E0FF (a raw byte
-/// in the stored form).
+/// does: a 0xF8 lead (GNU's five bytes) and a real U+E080 to U+E0FF (a
+/// raw byte in the stored form).  A unibyte text's byte above 0x7F, one
+/// character to GNU, is not given to it (`Text::raw_bytes').
 ///
 /// # Safety
 /// AVAIL, at least one, bytes from P on are the text's.
@@ -386,6 +386,11 @@ pub(crate) struct Text<'a> {
     /// the matcher reads those as the raw-byte characters, and never
     /// compares their stored bytes with a pattern's.
     pub(super) latin1_bytes: bool,
+    /// Whether the text is a unibyte string's bytes read in place
+    /// (`from_data'), one character a byte as GNU reads a unibyte text:
+    /// the Lisp a quit runs may store a byte above 0x7F into it, which is
+    /// one raw byte, not the lead of a stored character.
+    pub(super) raw_bytes: bool,
 }
 
 /// Where the text's bytes are: one run of the text's size at a pointer (a
@@ -487,6 +492,7 @@ impl<'a> Text<'a> {
             has_side_table,
             multibyte,
             latin1_bytes: false,
+            raw_bytes: false,
         }
     }
 
@@ -529,6 +535,7 @@ impl<'a> Text<'a> {
             has_side_table,
             multibyte,
             latin1_bytes: false,
+            raw_bytes: !multibyte,
         }
     }
 
@@ -539,6 +546,7 @@ impl<'a> Text<'a> {
             has_side_table,
             multibyte,
             latin1_bytes: false,
+            raw_bytes: false,
         }
     }
 

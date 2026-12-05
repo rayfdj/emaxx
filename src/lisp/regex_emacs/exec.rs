@@ -35,6 +35,8 @@ struct Reader<'a> {
     start: usize,
     /// Text::latin1_bytes.
     latin1_bytes: bool,
+    /// Text::raw_bytes.
+    raw_bytes: bool,
 }
 
 impl<'a> Reader<'a> {
@@ -51,6 +53,7 @@ impl<'a> Reader<'a> {
             chunk,
             start: 0,
             latin1_bytes: text.latin1_bytes,
+            raw_bytes: text.raw_bytes,
         }
     }
 
@@ -93,8 +96,23 @@ impl<'a> Reader<'a> {
         self.ensure(d);
         let rest = &self.chunk()[d - self.start..];
         assert!(!rest.is_empty(), "a character within the text");
+        if self.raw_bytes && rest[0] >= 0x80 {
+            // A unibyte text's byte, the raw byte's stored code.
+            return (RAW_BYTE_STORAGE_BASE + u32::from(rest[0]), 1);
+        }
         // SAFETY: REST's bytes, at least one, are the text's.
         unsafe { decode_text(rest.as_ptr(), rest.len()) }
+    }
+
+    /// The length of the character whose first byte is LEAD: one in a
+    /// unibyte text read in place, BYTES_BY_CHAR_HEAD in stored text.
+    #[inline(always)]
+    fn char_len(&self, lead: u8) -> usize {
+        if lead < 0x80 || self.raw_bytes {
+            1
+        } else {
+            bytes_by_char_head(lead)
+        }
     }
 
     /// The start of the character that ends at D (D > 0).
@@ -103,7 +121,7 @@ impl<'a> Reader<'a> {
         self.ensure(d - 1);
         let chunk = self.chunk();
         let mut i = d - 1 - self.start;
-        while i > 0 && chunk[i] & 0xC0 == 0x80 {
+        while i > 0 && chunk[i] & 0xC0 == 0x80 && !self.raw_bytes {
             i -= 1;
         }
         self.start + i
@@ -537,7 +555,7 @@ fn re_match_2_internal<E: MatchEnv + ?Sized>(
                         if lead == b'\n' {
                             Next::Fail
                         } else {
-                            d += bytes_by_char_head(lead);
+                            d += rd.char_len(lead);
                             Next::Continue
                         }
                     } else {
@@ -1158,7 +1176,7 @@ fn scan_translated<E: MatchEnv + ?Sized>(
                 if code_admits_as(pattern, translate, target_multibyte, code, env) {
                     return d + i;
                 }
-                i += bytes_by_char_head(byte);
+                i += rd.char_len(byte);
             }
         }
         d += i;
@@ -1315,7 +1333,8 @@ pub(crate) fn re_search<E: MatchEnv + ?Sized>(
         if range == 0 {
             break;
         } else if range > 0 {
-            let len = bytes_by_char_head(rd.byte(startpos as usize)) as isize;
+            let lead = rd.byte(startpos as usize);
+            let len = rd.char_len(lead) as isize;
             range -= len;
             if range < 0 {
                 break;
