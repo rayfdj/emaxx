@@ -2397,6 +2397,60 @@ mod in_place_text_tests {
         assert_eq!(interp.buffer.borrow().size_total(), 5000);
         assert_eq!(snapshot.position(6), 7);
     }
+
+    #[test]
+    fn a_quit_in_a_string_match_runs_lisp_while_the_string_is_read() {
+        // search.c:string_match_1 hands re_search SDATA (string) for the
+        // whole match, and the matcher's maybe_quit runs a quit's
+        // debugger (debug-on-quit) in the middle of it; probably_quit
+        // inhibits collection meanwhile, so the debugger's
+        // garbage-collect collects nothing, and its strings, made over
+        // the haystack's old neighbours, leave the bytes the match reads
+        // as they were.  The match goes on where the quit was noticed:
+        // GNU 30.2's (string-match "b+c" (concat (make-string 40 ?a)
+        // "bbc")) is 40.  Run as well with EMAXX_GC_VERIFY=1.
+        let mut interp = initialized_upstream_batch_interpreter();
+        let mut env = Env::new();
+        eval_lisp(
+            &mut interp,
+            &mut env,
+            r#"(let ((n 300))
+                 (setq a4-junk nil a4-fill nil a4-debugged nil)
+                 (while (> n 0) (setq a4-junk (cons (make-string 30 ?j) a4-junk) n (1- n)))
+                 (setq a4-haystack (concat (make-string 40 ?a) "bbc") n 300)
+                 (while (> n 0) (setq a4-junk (cons (make-string 30 ?k) a4-junk) n (1- n)))
+                 (setq debug-on-quit t
+                       debugger (lambda (&rest _)
+                                  (setq a4-junk nil a4-debugged t)
+                                  (garbage-collect)
+                                  (let ((n 900))
+                                    (while (> n 0)
+                                      (setq a4-fill (cons (make-string 30 ?z) a4-fill)
+                                            n (1- n))))
+                                  nil)))"#,
+        )
+        .expect("set up the haystack and the debugger");
+        let haystack = interp
+            .global_binding_value("a4-haystack")
+            .expect("the haystack");
+        interp.set_symbol_value_key(cached_symbol!("quit-flag"), Value::T);
+        let found = string_match_1(
+            &mut interp,
+            &mut env,
+            &Value::string("b+c"),
+            &haystack,
+            None,
+            false,
+            true,
+        )
+        .expect("the match");
+        assert_eq!(
+            interp.global_binding_value("a4-debugged"),
+            Some(Value::T),
+            "the debugger ran in the match"
+        );
+        assert_eq!(found, Value::Integer(40));
+    }
 }
 
 #[cfg(test)]
