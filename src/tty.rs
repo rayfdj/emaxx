@@ -78,16 +78,25 @@ impl WindowViews {
             .map(|(_, view)| view)
     }
 
-    /// WINDOW's view, a new one when it has none.
-    fn entry(&mut self, window: crate::lisp::primitives::WindowRef) -> &mut WindowView {
-        let index = match self.0.iter().position(|(held, _)| *held == window) {
-            Some(index) => index,
+    /// WINDOW's view, a new one when it has none: a copy, which `set'
+    /// stores back (the table's buffer is reached as cells: see
+    /// RootedVec's `cells').
+    fn entry(&mut self, window: crate::lisp::primitives::WindowRef) -> WindowView {
+        match self.0.iter().find(|(held, _)| *held == window) {
+            Some(&(_, view)) => view,
             None => {
                 self.0.push((window, WindowView::default()));
-                self.0.len() - 1
+                WindowView::default()
             }
-        };
-        &mut self.0.as_mut_slice()[index].1
+        }
+    }
+
+    /// WINDOW's view stored as VIEW.
+    fn set(&mut self, window: crate::lisp::primitives::WindowRef, view: WindowView) {
+        match self.0.iter().position(|(held, _)| *held == window) {
+            Some(index) => self.0.set(index, (window, view)),
+            None => self.0.push((window, view)),
+        }
     }
 
     fn retain(&mut self, mut keep: impl FnMut(crate::lisp::primitives::WindowRef) -> bool) {
@@ -8140,9 +8149,11 @@ fn redraw_with_echo_policy(
     // The Lisp window records assume a one-row echo area; when the mini
     // window grew, the windows overlapping the reclaimed rows give them
     // up (grow_mini_window shrinks the tree above the same way).
-    for window in &mut layout {
+    for cell in layout.cells() {
+        let mut window = cell.get();
         if window.top + window.height > frame_rows {
             window.height = frame_rows.saturating_sub(window.top).max(2);
+            cell.set(window);
         }
     }
     let layout_fits = !layout.is_empty()
@@ -8477,7 +8488,7 @@ fn redraw_with_echo_policy(
                         lnum,
                         cursor_row_start,
                     );
-                    let view = state.views.entry(info.window);
+                    let mut view = state.views.entry(info.window);
                     let Some(buffer) = (if info.buffer_id == interpreter.current_buffer_id() {
                         Some(interpreter.buffer.borrow())
                     } else {
@@ -8490,18 +8501,20 @@ fn redraw_with_echo_policy(
                     let glyphless =
                         CharacterDisplayContext::new(interpreter, info.buffer_id, info.window)
                             .with_line_numbers(geometry.lnum.map_or(0, |layout| layout.cols));
-                    match plan_window_text(
+                    let planned = plan_window_text(
                         &buffer,
                         &invisibility,
                         Some(&glyphless),
-                        view,
+                        &mut view,
                         &start_state,
                         text_rows,
                         text_body_width,
                         geometry.truncate,
                         &geometry,
                         info.selected,
-                    ) {
+                    );
+                    state.views.set(info.window, view);
+                    match planned {
                         PlanOutcome::Hook {
                             stage,
                             start,
@@ -8874,7 +8887,7 @@ fn redraw_with_echo_policy(
         // once its display is done, `fontification-functions' and the
         // other redisplay Lisp included.
         {
-            let view = state.views.entry(info.window);
+            let mut view = state.views.entry(info.window);
             view.frame_cursor = frame_cursor;
             view.last_start = Some(info.start);
             view.last_restriction = Some(restriction);
@@ -8888,6 +8901,7 @@ fn redraw_with_echo_policy(
             view.last_top_pos = Some(plan.top_pos);
             view.last_chars_modiff = Some(chars_modiff);
             view.painted_rect = Some((info.top, info.left, info.width, info.height));
+            state.views.set(info.window, view);
         }
         let display = window_displays_mode_line(
             interpreter,
@@ -11436,7 +11450,14 @@ mod tests {
         #[inline(never)]
         fn shown(interpreter: &mut Interpreter, state: &mut TtyState) -> [usize; 2] {
             let viewed = interpreter.make_window();
-            state.views.entry(viewed).top_line = 7;
+            let view = state.views.entry(viewed);
+            state.views.set(
+                viewed,
+                WindowView {
+                    top_line: 7,
+                    ..view
+                },
+            );
             let laid_out = interpreter.make_window();
             state.last_layout.push((laid_out, 0, 1, 80, 22));
             [hidden(viewed), hidden(laid_out)]
@@ -11471,7 +11492,9 @@ mod tests {
         // A view asked for is made, and found again by its window.
         let window = interpreter.selected_window_ref();
         assert!(state.views.get(window).is_none());
-        state.views.entry(window).top_seg = 3;
+        let view = state.views.entry(window);
+        assert!(state.views.get(window).is_some());
+        state.views.set(window, WindowView { top_seg: 3, ..view });
         assert_eq!(state.views.entry(window).top_seg, 3);
         state.views.clear();
         assert!(state.views.get(window).is_none());

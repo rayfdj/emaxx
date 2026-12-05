@@ -169,7 +169,7 @@ fn prstack_pop() {
 /// The innermost entry above BASE_SP, and where it is.
 fn prstack_top(base_sp: usize) -> Option<(usize, PrintEntry)> {
     PRSTACK.with_borrow_mut(|stack| {
-        let entries = stack.as_mut_slice();
+        let entries = &stack[..];
         let sp = entries.len();
         (sp > base_sp).then(|| (sp - 1, entries[sp - 1]))
     })
@@ -179,8 +179,8 @@ fn prstack_top(base_sp: usize) -> Option<(usize, PrintEntry)> {
 /// to the entry.
 fn prstack_set(index: usize, entry: PrintEntry) {
     PRSTACK.with_borrow_mut(|stack| {
-        if let Some(slot) = stack.as_mut_slice().get_mut(index) {
-            *slot = entry;
+        if let Some(slot) = stack.cells().get(index) {
+            slot.set(entry);
         }
     });
 }

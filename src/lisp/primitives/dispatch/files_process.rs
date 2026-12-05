@@ -4744,7 +4744,7 @@ fn file_name_completion_1(
         .is_truthy()
     };
     if check_decoded && string_like(&roots[FILE]).is_some_and(|text| text.multibyte) {
-        roots[FILE] = decode_file_name(interp, &encoded_file)?;
+        roots.set(FILE, decode_file_name(interp, &encoded_file)?);
     }
     let host_directory = host_file_name(interp, &directory_file_name(&dirname))?;
     let entries = read_directory_entries(&host_directory).map_err(|(step, error)| {
@@ -4780,7 +4780,7 @@ fn file_name_completion_1(
         if len < enc_file_len || (!ignore_case && !bytes.starts_with(&encoded_file)) {
             continue;
         }
-        roots[NAME] = decode_file_name(interp, bytes)?;
+        roots.set(NAME, decode_file_name(interp, bytes)?);
         let name_text = string_text(&roots[NAME])?;
         let name_bytes = name_text.as_bytes();
         let name_len = schars(&roots[NAME]);
@@ -4881,7 +4881,7 @@ fn file_name_completion_1(
             if includeall && !canexclude {
                 // One file that cannot be excluded excludes the others.
                 includeall = false;
-                roots[BEST] = Value::Nil;
+                roots.set(BEST, Value::Nil);
                 bestmatchsize = 0;
                 matchcount = 0;
             }
@@ -4896,7 +4896,10 @@ fn file_name_completion_1(
             }
         }
         if directoryp {
-            roots[NAME] = super::call(interp, "file-name-as-directory", &[roots[NAME]], env)?;
+            roots.set(
+                NAME,
+                super::call(interp, "file-name-as-directory", &[roots[NAME]], env)?,
+            );
         }
         if !roots[PREDICATE].is_nil()
             && interp
@@ -4928,9 +4931,9 @@ fn file_name_completion_1(
             matchcount += 1;
         }
         if all {
-            roots[BEST] = Value::cons(roots[NAME], roots[BEST]);
+            roots.set(BEST, Value::cons(roots[NAME], roots[BEST]));
         } else if roots[BEST].is_nil() {
-            roots[BEST] = roots[NAME];
+            roots.set(BEST, roots[NAME]);
             bestmatchsize = schars(&roots[NAME]);
         } else {
             let name_chars = schars(&roots[NAME]);
@@ -4984,7 +4987,7 @@ fn file_name_completion_1(
                         )?
                         .eq_value(Value::T))
                 {
-                    roots[BEST] = roots[NAME];
+                    roots.set(BEST, roots[NAME]);
                 }
             }
             bestmatchsize = matchsize;

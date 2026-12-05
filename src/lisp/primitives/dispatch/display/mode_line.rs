@@ -55,9 +55,9 @@ impl Row<'_> {
     fn push(&mut self, character: char, cells: usize, face: Value, counted: bool) {
         self.text.push(character);
         if !face.is_nil() {
-            match self.faces.last_mut() {
-                Some((_, end, last)) if *end == self.length && last.word() == face.word() => {
-                    *end += 1
+            match self.faces.last().copied() {
+                Some((start, end, last)) if end == self.length && last.word() == face.word() => {
+                    self.faces.set(self.faces.len() - 1, (start, end + 1, last))
                 }
                 _ => self.faces.push((self.length, self.length + 1, face)),
             }

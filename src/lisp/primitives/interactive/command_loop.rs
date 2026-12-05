@@ -383,7 +383,7 @@ pub(crate) fn command_loop_1(interp: &mut Interpreter, env: &mut Env) -> Result<
         // Remap command through active keymaps.
         interp.set_symbol_value_key(cached_symbol!("this-original-command"), roots[0]);
         if !roots[1].is_nil() {
-            roots[0] = roots[1];
+            roots.set(0, roots[1]);
         }
         let cmd = roots[0];
         record_command_lossage(interp, cmd);
@@ -768,7 +768,7 @@ fn adjust_point_for_property(
                         ),
                     )?
                     .map(|(value, beg, end)| {
-                        roots[0] = value;
+                        roots.set(0, value);
                         (beg, end)
                     })
                 } else {

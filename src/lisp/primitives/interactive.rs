@@ -1798,7 +1798,7 @@ fn resolve_read_key_binding(
     }
     let mut roots = crate::lisp::alloc::RootedVec::from_vec(vec![binding, Value::Nil]);
     if let Some(map) = keymap_reference_map(interp, &binding, env) {
-        roots[0] = map;
+        roots.set(0, map);
         // A prefix keymap reads on: after a click, the next read_char
         // shows its menu (read_char_x_menu_prompt).
         let _ = keys;
@@ -1807,7 +1807,7 @@ fn resolve_read_key_binding(
     if roots[0].is_symbol() {
         let remapped = command_remapping(interp, &roots[0], None, env)?;
         if !remapped.is_nil() {
-            roots[0] = remapped;
+            roots.set(0, remapped);
         }
     }
     Ok(KeyResolution::Command(roots[0]))
@@ -2266,7 +2266,7 @@ pub(crate) fn run_help_form(
         cancel_echoing(interp);
         let c = read_next(interp, env)?;
         if mouse_event_head(interp, &c).is_some() {
-            saved[0] = Value::Nil;
+            saved.set(0, Value::Nil);
         }
         Ok(c)
     })();

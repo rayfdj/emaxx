@@ -375,8 +375,8 @@ impl Interpreter {
                         lexical_restore_depth = Some(original_depth);
                         installed = Some(self.install_frame_environment(newenv));
                         env.push(EnvFrame::from_alist(newenv));
-                    } else if let Some(frame) = env.last_mut() {
-                        frame.set_environment(newenv);
+                    } else if let Some(frame) = env.cells().last() {
+                        frame.set(EnvFrame::from_alist(newenv));
                         if let Some(mark) = installed {
                             self.update_frame_environment(mark, newenv);
                         }

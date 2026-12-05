@@ -524,6 +524,9 @@ pub(crate) mod runtime;
 pub(crate) mod sqlite;
 pub(crate) mod types;
 
+/// Public for the examples in its documentation, which show that its
+/// buffer is never handed out as a `&mut [T]'.
+pub use alloc::RootedVec;
 pub use primitives::{DaemonState, set_build_details, set_daemon_state};
 
 use std::path::Path;

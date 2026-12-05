@@ -989,6 +989,37 @@ const UNREGISTERED: usize = usize::MAX;
 /// length is kept zero (SAFE_ALLOCA_LISP's `memclear'; the specpdl is
 /// marked up to `specpdl_ptr'), so the scan of the whole buffer reads
 /// no word an earlier owner of the memory, or a popped element, left.
+///
+/// The buffer is written through cells (`cells', `set') or the vector's
+/// own methods, and read through `Deref''s `&[T]'; there is no `&mut [T]'
+/// to hold across a collection (see `cells'):
+///
+/// ```
+/// let mut rooted = emaxx::lisp::RootedVec::from_vec(vec![1, 2, 3]);
+/// rooted.cells()[0].set(4);
+/// rooted.set(1, 5);
+/// assert_eq!(rooted[..], [4, 5, 3]);
+/// ```
+///
+/// ```compile_fail,E0596
+/// let mut rooted = emaxx::lisp::RootedVec::from_vec(vec![1, 2, 3]);
+/// let slice: &mut [i32] = &mut rooted[..];
+/// slice[0] = 4;
+/// ```
+///
+/// ```compile_fail,E0596
+/// let mut rooted = emaxx::lisp::RootedVec::from_vec(vec![1, 2, 3]);
+/// for element in rooted.iter_mut() {
+///     *element += 1;
+/// }
+/// ```
+///
+/// ```compile_fail,E0277
+/// let mut rooted = emaxx::lisp::RootedVec::from_vec(vec![1, 2, 3]);
+/// for element in &mut rooted {
+///     *element += 1;
+/// }
+/// ```
 pub struct RootedVec<T> {
     inner: Vec<T>,
     slot: usize,
@@ -1103,6 +1134,13 @@ impl<T> RootedVec<T> {
         Cell::from_mut(self.inner.as_mut_slice()).as_slice_of_cells()
     }
 
+    /// Store VALUE at INDEX, as `args[INDEX] = VALUE' stores into the
+    /// SAFE_ALLOCA_LISP array.
+    #[inline]
+    pub fn set(&mut self, index: usize, value: T) {
+        self.cells()[index].set(value);
+    }
+
     pub fn push(&mut self, value: T) {
         // Within the capacity the buffer stays where it was registered.
         let len = self.inner.len();
@@ -1200,22 +1238,31 @@ impl<T> RootedVec<T> {
         value
     }
 
-    pub fn as_mut_slice(&mut self) -> &mut [T] {
-        self.inner.as_mut_slice()
-    }
-
-    pub fn retain(&mut self, keep: impl FnMut(&T) -> bool) {
-        let before = self.inner.len();
-        self.inner.retain(keep);
-        self.clear_popped(before - self.inner.len());
-    }
-
-    pub fn sort_by(&mut self, compare: impl FnMut(&T, &T) -> std::cmp::Ordering) {
-        self.inner.sort_by(compare);
+    /// The elements KEEP accepts, in their order.  KEEP sees a copy and
+    /// the kept elements move through the cells, so no `&mut' to the
+    /// buffer is live while it runs (see `cells').
+    pub fn retain(&mut self, mut keep: impl FnMut(&T) -> bool)
+    where
+        T: Copy,
+    {
+        let cells = self.cells();
+        let mut kept = 0;
+        for cell in cells {
+            let value = cell.get();
+            if keep(&value) {
+                cells[kept].set(value);
+                kept += 1;
+            }
+        }
+        self.truncate(kept);
     }
 
     pub fn reverse(&mut self) {
         self.inner.reverse();
+    }
+
+    pub fn rotate_left(&mut self, mid: usize) {
+        self.inner.rotate_left(mid);
     }
 
     /// The drained elements, taken at once and kept rooted until consumed.
@@ -1275,12 +1322,6 @@ impl<T> std::ops::Deref for RootedVec<T> {
     type Target = [T];
     fn deref(&self) -> &[T] {
         &self.inner
-    }
-}
-
-impl<T> std::ops::DerefMut for RootedVec<T> {
-    fn deref_mut(&mut self) -> &mut [T] {
-        &mut self.inner
     }
 }
 
@@ -1398,14 +1439,6 @@ impl<'a, T> IntoIterator for &'a RootedVec<T> {
     type IntoIter = std::slice::Iter<'a, T>;
     fn into_iter(self) -> std::slice::Iter<'a, T> {
         self.inner.iter()
-    }
-}
-
-impl<'a, T> IntoIterator for &'a mut RootedVec<T> {
-    type Item = &'a mut T;
-    type IntoIter = std::slice::IterMut<'a, T>;
-    fn into_iter(self) -> std::slice::IterMut<'a, T> {
-        self.inner.iter_mut()
     }
 }
 

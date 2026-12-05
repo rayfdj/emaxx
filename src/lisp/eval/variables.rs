@@ -952,8 +952,8 @@ impl Interpreter {
     /// global special flag.
     pub(crate) fn push_local_special_declaration(&mut self, given: Value, env: &mut Env) {
         let declared = Value::cons(given, crate::lisp::types::current_environment_value(env));
-        match env.last_mut() {
-            Some(frame) => frame.set_environment(declared),
+        match env.cells().last() {
+            Some(frame) => frame.set(EnvFrame::from_alist(declared)),
             None => env.push(EnvFrame::from_alist(declared)),
         }
     }

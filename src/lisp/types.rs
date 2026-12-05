@@ -2351,13 +2351,6 @@ impl EnvFrame {
         &self.0
     }
 
-    /// A store into the variable without a new specpdl entry: FletX's
-    /// lexical bindings after its first, Fdefvar's local declaration.
-    #[inline]
-    pub fn set_environment(&mut self, environment: Value) {
-        self.0 = environment;
-    }
-
     /// Whether the scope binds lexically (its environment is non-nil).
     #[inline]
     pub fn is_lexical(&self) -> bool {

@@ -1662,7 +1662,7 @@ pub(crate) fn map_keymap_own_entries(
         if crate::lisp::types::eq(entry, keymap_symbol()) || is_keymap_value(interp, &entry) {
             break;
         }
-        roots[2] = entry;
+        roots.set(2, entry);
         match entry.kind() {
             Kind::Cons(_) => {
                 let value = entry.cdr()?;
@@ -1708,7 +1708,7 @@ pub(crate) fn map_keymap_own_entries(
             _ => {}
         }
         tail = tail.cdr()?;
-        roots[1] = tail;
+        roots.set(1, tail);
     }
     Ok(tail)
 }
@@ -1945,8 +1945,8 @@ pub(crate) fn describe_buffer_bindings(
             env,
         )?;
     }
-    description[1] = Value::T;
-    description[6] = Value::Nil;
+    description.set(1, Value::T);
+    description.set(6, Value::Nil);
     let terminal = interp
         .symbol_value_key(cached_symbol!("overriding-terminal-local-map"))
         .unwrap_or(Value::Nil);
@@ -1958,7 +1958,7 @@ pub(crate) fn describe_buffer_bindings(
             "\x0c\nOverriding Bindings".into(),
             env,
         )?;
-        description[2] = Value::cons(description[0], description[2]);
+        description.set(2, Value::cons(description[0], description[2]));
         Value::Nil
     } else {
         interp
@@ -1973,7 +1973,7 @@ pub(crate) fn describe_buffer_bindings(
             "\x0c\nOverriding Bindings".into(),
             env,
         )?;
-        description[2] = Value::cons(description[0], description[2]);
+        description.set(2, Value::cons(description[0], description[2]));
     } else {
         let minor = with_keymap_description_buffer(interp, buffer, |interp| {
             current_minor_maps(interp, env).map(crate::lisp::alloc::RootedVec::from_vec)
@@ -1991,7 +1991,7 @@ pub(crate) fn describe_buffer_bindings(
                 "\x0c\n`keymap' Property Bindings".into(),
                 env,
             )?;
-            description[2] = Value::cons(description[0], description[2]);
+            description.set(2, Value::cons(description[0], description[2]));
         }
         for (mode, map) in minor.iter() {
             let mode = match mode.kind() {
@@ -2005,7 +2005,7 @@ pub(crate) fn describe_buffer_bindings(
                 format!("\x0c\n`{mode}' Minor Mode Bindings"),
                 env,
             )?;
-            description[2] = Value::cons(description[0], description[2]);
+            description.set(2, Value::cons(description[0], description[2]));
         }
         let (local, is_buffer_map, major) =
             with_keymap_description_buffer(interp, buffer, |interp| {
@@ -2019,7 +2019,7 @@ pub(crate) fn describe_buffer_bindings(
                 Ok((local, values_eq_in_env(interp, &local, &normal, env), major))
             })?;
         if !local.is_nil() {
-            description[0] = local;
+            description.set(0, local);
             let title = if is_buffer_map {
                 let title = call(
                     interp,
@@ -2035,10 +2035,10 @@ pub(crate) fn describe_buffer_bindings(
                 "\x0c\n`local-map' Property Bindings".into()
             };
             insert_keymap_description(interp, &mut description, local, title, env)?;
-            description[2] = Value::cons(description[0], description[2]);
+            description.set(2, Value::cons(description[0], description[2]));
         }
     }
-    description[7] = Value::T;
+    description.set(7, Value::T);
     let global = interp.current_global_map_value();
     insert_keymap_description(
         interp,
@@ -2047,10 +2047,10 @@ pub(crate) fn describe_buffer_bindings(
         "\x0c\nGlobal Bindings".into(),
         env,
     )?;
-    description[1] = Value::Nil;
-    description[2] = Value::Nil;
-    description[6] = Value::T;
-    description[7] = Value::Nil;
+    description.set(1, Value::Nil);
+    description.set(2, Value::Nil);
+    description.set(6, Value::T);
+    description.set(7, Value::Nil);
     for (variable, title) in [
         (
             cached_symbol!("local-function-key-map"),
@@ -2076,8 +2076,8 @@ fn insert_keymap_description(
     title: String,
     env: &mut Env,
 ) -> Result<(), LispError> {
-    args[0] = map;
-    args[4] = Value::String(title.into());
+    args.set(0, map);
+    args.set(4, Value::String(title.into()));
     call_function_value(interp, &Value::symbol("help--describe-map-tree"), args, env)?;
     Ok(())
 }

@@ -849,7 +849,7 @@ impl CompletionElements {
                 let Some((elt, tail)) = self.roots[0].cons_values() else {
                     return Ok(None);
                 };
-                self.roots[0] = tail;
+                self.roots.set(0, tail);
                 // minibuf.c walks the list with no cycle check; a circular
                 // one is signaled here instead of looping forever.
                 if tail.eq_value(self.roots[1]) && tail.is_cons() {
@@ -860,7 +860,7 @@ impl CompletionElements {
                 }
                 self.steps += 1;
                 if self.steps == self.limit {
-                    self.roots[1] = tail;
+                    self.roots.set(1, tail);
                     self.steps = 0;
                     self.limit *= 2;
                 }
@@ -1024,7 +1024,7 @@ pub(crate) fn try_completion(
         let eltsize = string_chars(&eltstring);
         if best[0].is_nil() {
             matchcount = 1;
-            best[0] = eltstring;
+            best.set(0, eltstring);
             bestmatchsize = eltsize;
             continue;
         }
@@ -1059,7 +1059,7 @@ pub(crate) fn try_completion(
                     && !compare_prefixes(interp, &bestmatch, size, &string, size, false, env)?
                         .eq_value(Value::T))
             {
-                best[0] = eltstring;
+                best.set(0, eltstring);
             }
         }
         if bestmatchsize != eltsize
@@ -1196,8 +1196,8 @@ pub(crate) fn test_completion(
     if let Kind::HashTable(table) = collection.kind() {
         let (_, index) = hash_insert::hash_table_lookup(interp, table, &string, env)?;
         if let Some((key, value)) = index.and_then(|index| table.entry(index)) {
-            roots[0] = key;
-            roots[1] = value;
+            roots.set(0, key);
+            roots.set(1, value);
         } else {
             let mut found = false;
             for (key, value) in table
@@ -1221,8 +1221,8 @@ pub(crate) fn test_completion(
                 )?
                 .eq_value(Value::T)
                 {
-                    roots[0] = key;
-                    roots[1] = value;
+                    roots.set(0, key);
+                    roots.set(1, value);
                     found = true;
                     break;
                 }
@@ -1263,7 +1263,7 @@ pub(crate) fn test_completion(
         let Some(tem) = tem else {
             return Ok(Value::Nil);
         };
-        roots[0] = tem;
+        roots.set(0, tem);
     } else {
         let tem = super::call(
             interp,
@@ -1278,7 +1278,7 @@ pub(crate) fn test_completion(
         if tem.is_nil() {
             return Ok(Value::Nil);
         }
-        roots[0] = tem;
+        roots.set(0, tem);
     }
     // Reject this element if it fails to match all the regexps.
     let regexps = interp
