@@ -161,6 +161,9 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   plan (docs/plans/d14-symbols.md: one name for the host text, identity
   carried as text and the comparisons with literals made symbols and
   keys, the host text deleted) belongs to A3.6 and is not done.
+  Round 418: stage S3 (one name for the host text, 316 readers left)
+  and three families of S4; a variable is found by its symbol where
+  those lookups went by the text.
 - **How a mechanism GNU does not have is judged** (the owner's rule,
   restated 25 November 2026): Emaxx does a thing GNU's way.  A way of
   its own stays only where Rust's soundness forces it, with the
@@ -23127,6 +23130,65 @@ setup_process_coding_systems's check now refuses). A 13-form
   tests added and no assertion changed; its notes are seven `let _' of
   an unbinding's result on an error path, each dropped as before and now
   carrying the error.
+- **Round 418: one name for a symbol's host text, and variables found by
+  the symbol, not its text (M2, A2.3, the symbols plan's stage S3 and
+  three families of S4; none closed).**  **GNU**: a symbol is struct
+  Lisp_Symbol, and C names a variable by its symbol (specbind,
+  let_shadows_buffer_binding_p, Fmakunbound, find_symbol_value all take
+  the object); an uninterned symbol with a variable's name is another
+  symbol and never that variable.  **Before**: a symbol also carried a
+  "host text" (its name, or for an uninterned or private-obarray symbol
+  the name with a marker and a serial), readable under several names and
+  through traits that let a symbol stand for text anywhere, and some
+  variable lookups went by that text.  **Now (S3)**: the host text has
+  one name, `host_text', the traits are gone and the compiler named each
+  of their uses, and a test of SYMBOLP reads no text; the text is built
+  and compared exactly where it was (309 changes, 262 of them a rename).
+  `grep host_text' over the source counts 316 lines, the shrinking count
+  of the readers the later stages convert.  **Now (S4, three
+  families)**: a `let''s test of a buffer-local binding
+  (let_shadows_buffer_binding_p), a buffer-local `let' across a thread
+  switch and on a terminal, a positioned symbol's evaluation,
+  `internal-make-var-non-special' and `makunbound''s kept C value go by
+  the symbol.  The rest of S4 is the next round of the stream (the
+  variable lookup that still takes the text beside the symbol,
+  `interned_cached' and `find_by_host_text', whose callers in the coding
+  and charset paths wait on S5).  **Counts**: `make-symbol' 1,344.3
+  instructions before and after, a new interned symbol 4,379.8 and
+  4,379.9, one in a private obarray 4,164.7 and 4,164.9, the call guards
+  as they were, an interpreted loop of `ignore' 2,680.0 to 2,655.0,
+  startup 7,220 fewer.  **Lisp sees**, each GNU's answer: an uninterned
+  symbol or one of a private obarray named like a DEFVAR'd,
+  always-local, `defvar'ed or let-bound variable is not taken for it by
+  `let' and `let*' (interpreted and compiled), a buffer-local `let'
+  across threads, a positioned symbol's evaluation or
+  `internal-make-var-non-special', and a symbol interned again after
+  `unintern' is not warned about as the old one was; three tables of 39
+  cases against live GNU, 24 of which the build before answered.  **The
+  independent review** (the one question: does the round cheat or break
+  something) compared GNU 30.2 and the builds before and after: such
+  twins of ten variables through 23 operations (540 cases: GNU's answer
+  in every one, where the build before differed in 60), twins made by
+  `unintern' and `intern', the real variables through the same
+  operations (the same output as before, byte for byte), the 52 changes
+  of S3 that are more than a rename, reached with uninterned and private
+  symbols through messages, error data, key descriptions, modifiers,
+  coding systems, charsets, collation, a minor mode's heading,
+  `describe-vector', the dribble file and JSON (the same text as before
+  but for the serial), the new tables on GNU, a sample of the renamed
+  assertions, and the figures.  It found nothing of the round's.
+  Validation of the round's nine commits, recreated on round 417 with
+  the reviewed branch's changes unchanged (gate profile, one test thread
+  a process).  The grouped gate 3,762 passed, 0 failed, 2 ignored (the
+  round's three tables are there); cli 30, cli_parity 197, ert_runner 3,
+  native_comp_identity 1, native_thread_continuations 16,
+  package_lifecycle 5, runtime_ownership 7 and runtime_forgotten_handle
+  1; the doctests, three passing and three that must fail to compile;
+  the harness's own tests 59; clippy `-D warnings' and rustfmt clean.
+  `grep host_text' over the source counts 316 lines on the validated
+  tree.  The round audit reports no hard finding; its notes are the 24
+  assertions whose calls were renamed (the review sampled 21 and found
+  each asserts as much).
 - **Round 367 is unfinished: its draft is packaged in `wip/r367/`, and
   `src/` is round 366's.**  The subject is the finding below that `nil'
   and `t' are symbols to eval_sub.  `wip/r367/impl.patch` is the change
@@ -27083,6 +27145,24 @@ ert-tests as a whole 26,307 ms against 27,211.
   The first acceptance was in round 396's run: GNU's side timed out.
 
 **Findings recorded, not fixed:**
+- **Found after the scope lock (round 418 and its review), within the
+  plan's later stages or outside the round.**  One line each, before the
+  round as after: the host text's marker reaches Lisp in the dribble
+  file, a minor mode's heading in `describe-mode', a key's modifiers,
+  `string-collate-equalp' and an error's text where GNU shows the plain
+  name (the symbols plan's stage S6); a void buffer-local binding
+  let-bound across a thread switch is removed where GNU keeps the void
+  cell; `makunbound' of a per-buffer C variable leaves it per-buffer
+  where GNU makes the symbol plain; after `unintern' and `intern' of a C
+  variable's name, C's readers by name read the new symbol where GNU's
+  read the C variable (stage S8); `backtrace-eval', `makunbound' inside
+  a `let' of `print-escape-newlines', and a positioned symbol compiled
+  after `makunbound' answer otherwise than GNU's; a let of a twin made
+  buffer-local earlier does not signal GNU's `(void-variable new)'
+  through a watcher as it unwinds; on a terminal and in batch, a stretch
+  of `(space :width SYMBOL)' or `(N . UNIT)' counts one column where
+  GNU's counts the width; `make-symbol''s probe has two readings 3.7
+  apart that depend on the process environment's size.
 - **Found after the scope lock (round 417 and its review), within the
   plan's later stages or outside the round.**  One line each, before the
   round as after: a variable watcher or an `unwind-protect' cleanup that
