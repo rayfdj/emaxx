@@ -302,6 +302,9 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   longer crashes the next one.
   Round 420: a RootedVec's buffer is written only as cells, so the
   sort and `let' hold no `&mut' slice of it across a collection.
+  Round 425: stage A4; a string's data is read per statement or
+  under a guard, and the matcher reads its text through pointers, so
+  a quit's Lisp may store into a matched string as in GNU.
 - **Done: A3.3** (the audit of 4 December 2026).  The mirrors plan
   closes it after its stages R14 and R15, which landed in round 392.
   The audit: no cons carries a serial (the word is gone from the
@@ -23587,6 +23590,82 @@ setup_process_coding_systems's check now refuses). A 13-form
   with the text parameter they compared, which left them nothing to
   check, and two rewritten to compare the symbol, as strong (the
   review's reading).
+- **Round 425: a string's data is read per statement or under a guard,
+  and the matcher reads its text through pointers (M2, A2.5, the
+  soundness plan's stage A4; none closed).**  **GNU**: lisp.h's SDATA is
+  a pointer into data that a collection's compaction moves, and GNU's C
+  fetches it again after anything that can collect; bytecode.c's
+  exec_byte_code keeps the code as bytestr_data, fetched again after a
+  call; regex-emacs.c reads the text through `re_char *' pointers, and a
+  quit noticed in the middle of a match may run Lisp (the debugger with
+  `debug-on-quit', `signal-hook-function'), after which eval.c's
+  signal_or_quit returns and the match goes on reading where its
+  pointers point.  **Before**: string data's slices were made with a
+  lifetime tied to nothing, some of them held across calls that run Lisp
+  or collect, so a compaction could move the bytes under a live
+  reference (undefined behaviour in Rust whatever the hardware does);
+  the matcher held the haystack so for the whole match.  **Now**: safe
+  code outside string data's own modules gets a slice only inside a
+  closure that returns nothing borrowed (23 places, fns.c's concat,
+  oblookup, Fstring_equal, Fget_buffer and the matcher's readers among
+  them), or under a guard that keeps the block out of compaction; five
+  compile_fail doctests pin the refused forms; byte code keeps its code
+  as a pointer fetched again after each call, return and thread switch,
+  as bytestr_data is.  The first form held a guard over the matched
+  string, and a store into it from a quit's debugger then panicked: the
+  regex engine now reads its text through raw pointers made from the
+  data block's own pointer, one read at a time, with no reference into
+  the text alive across its quit check; probably_quit's inhibition of
+  collection is what keeps the block in place, as GNU's; a widened
+  string's old block stays until the next collection with its length
+  over its first word, GNU's SDATA_NBYTES layout; a unibyte text's bytes
+  are read one a character; the match's positions are converted on the
+  string as it is after the match.  **Counts** (instructions an
+  iteration without the jump padding's nops): `string-match' 1,199.8 to
+  1,191.8 (GNU 1,148.0 with them), `concat' of multibyte strings 1,186.3
+  to 1,185.3, `looking-at', `re-search-forward' and the other string
+  probes and every call guard within 2 of their base.  **Lisp sees**
+  GNU's answers, match data included, where a quit's debugger or
+  `signal-hook-function' stores into the string being matched, in place,
+  widening a character, narrowing one or filling a unibyte string with
+  high bytes: the build before read freed or changed bytes, undefined,
+  or panicked.  Fifteen tests, each GNU's answer, found by making GNU
+  quit at the matcher's first quit check (a dynamic-binding file with
+  `(setq quit-flag t)' inside the argument, and gdb for the C callers),
+  each seen to fail before its change or under a scratch mutation never
+  committed.  **The independent review** (the one question: does the
+  round cheat, break something, or fail to make its property structural)
+  compiled the five refused forms against the gate library (each fails
+  for its stated reason, the allowed forms compile), traced the
+  matcher's pointer to the one the writers use, reproduced three of the
+  tests' answers on GNU, and compared GNU 30.2 and the builds before,
+  after its first part and after, plain, with the collector's verifier
+  and in stress mode, on stores of each kind from a quit's debugger and
+  hook, and on ordinary use (case folding, multibyte, unibyte and
+  raw-byte haystacks, categories, back-references, one pattern over
+  sixty strings across collections, `split-string',
+  `replace-regexp-in-string', `string-search', `concat', `string=',
+  `substring', `format', byte code over thirty functions moved by
+  collections): the same before and after, or GNU's where it moved.
+  Structural with one limit: a closure is trusted to run no Lisp, which
+  a debug build checks.  It found a rise of 3.0 instructions in `concat'
+  of multibyte strings, over the bound, and two crashes older than the
+  round: a narrowing store from the quit's debugger and a unibyte fill.
+  Six commits fix them, the tests first.
+  Validation of the round's twenty-one commits, landed on round 424 as
+  the reviewed branches made them (its first part, its second and the
+  review's fixes), with one message's file name corrected, oblookup
+  being lread.c's (gate profile, one test thread a process).  The
+  grouped gate 3,795 passed, 0 failed, 2 ignored (the round's fifteen
+  tests among them); cli 30, cli_parity 197, ert_runner 3,
+  native_comp_identity 1, native_thread_continuations 17,
+  package_lifecycle 5, runtime_ownership 7 and runtime_forgotten_handle
+  1; the doctests, five passing and eleven that must fail to compile
+  (the round's example and its five refusals added); the harness's own
+  tests 59; clippy `-D warnings' and rustfmt clean.  The round audit
+  reports no hard finding, 1,795 changed lines with 15 tests and 38
+  assertions added and one changed: a release assertion moved with its
+  reader into `with_state', which keeps it (the review's reading).
 - **Round 367 is unfinished: its draft is packaged in `wip/r367/`, and
   `src/` is round 366's.**  The subject is the finding below that `nil'
   and `t' are symbols to eval_sub.  `wip/r367/impl.patch` is the change
@@ -27654,6 +27733,24 @@ ert-tests as a whole 26,307 ms against 27,211.
   The first acceptance was in round 396's run: GNU's side timed out.
 
 **Findings recorded, not fixed:**
+- **Found after the scope lock (round 425 and its review), outside the
+  round.**  One line each: a closure over a string's data is trusted to
+  run no Lisp, which only a debug build checks; a compile-time token
+  that takes the interpreter away for the closure's call would make it
+  the compiler's, and that is for the owner to decide;
+  Interpreter::probably_quit runs a pending fatal signal's handling
+  outside the inhibition of collection, where GNU inhibits around all of
+  it; a string the matcher reads as a decoded copy (one with raw bytes)
+  is read as it was when the match began, where GNU reads a quit's
+  store; fast_looking_at and fast_string_match answer characters where
+  GNU's answer bytes; the matcher's decoding cannot read GNU's five-byte
+  leads or a real U+E080 to U+E0FF, and its byte comparisons and fastmap
+  miss a raw byte stored in GNU's 0xC0/0xC1 form; GNU's boyer_moore
+  loops forever when a quit erases the buffer it searches;
+  EMAXX_GC_STRESS starts few collections in a release build's
+  interpreted code; a list stayed alive through byte code's `(setq var
+  nil) (garbage-collect)' in a release batch run where GNU freed it,
+  likely a stale word on the stack, not confirmed.
 - **Found after the scope lock (round 424 and its review), outside the
   round.**  One line each, before the round as after: after `unintern'
   of `raw-text' a unibyte read with undecided or latin-1 still fails, as
