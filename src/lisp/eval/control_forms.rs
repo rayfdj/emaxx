@@ -208,16 +208,23 @@ impl Interpreter {
         let length = self.eval_list_length(varlist, env)?;
         if length > inline_values.len() {
             let mut values = crate::lisp::alloc::RootedVec::from(vec![Value::Nil; length]);
-            self.let_with_values(*args, &mut values, env)
+            self.let_with_values(*args, values.cells(), env)
         } else {
-            self.let_with_values(*args, &mut inline_values[..length], env)
+            let values = std::cell::Cell::from_mut(&mut inline_values[..length]);
+            self.let_with_values(*args, values.as_slice_of_cells(), env)
         }
     }
 
+    /// Flet's body with its `temps', reached as cells as GNU writes them
+    /// through a pointer: the value forms can collect, and the collection
+    /// reads the array (the RootedVec's buffer, or the stack array by the
+    /// conservative scan), which under the aliasing models (Stacked and
+    /// Tree Borrows) is a foreign read of a `&mut' to it that a store
+    /// through it after the call makes undefined; shared cells survive it.
     fn let_with_values(
         &mut self,
         args: Value,
-        values: &mut [Value],
+        values: &[std::cell::Cell<Value>],
         env: &mut Env,
     ) -> Result<Value, LispError> {
         let count = self.specpdl_index();
@@ -228,7 +235,7 @@ impl Interpreter {
             // its initial length bounds this walk, as it bounds GNU's temps.
             let mut tail = args.car()?;
             let mut initialized = 0;
-            for slot in values.iter_mut() {
+            for slot in values {
                 let Kind::Cons(cell) = tail.kind() else {
                     break;
                 };
@@ -240,14 +247,14 @@ impl Interpreter {
                         && crate::lisp::primitives::symbols_with_pos_enabled(self, env)
                         && crate::lisp::primitives::symbol_with_pos_parts(self, &binding)
                             .is_some());
-                *slot = if symbol {
+                slot.set(if symbol {
                     Value::Nil
                 } else {
                     match Self::let_binding_parts(&binding)?.1 {
                         Some(form) => self.eval(&form, env)?,
                         None => Value::Nil,
                     }
-                };
+                });
                 initialized += 1;
             }
 
@@ -272,9 +279,9 @@ impl Interpreter {
                 let name =
                     crate::lisp::primitives::checked_symbol_identity(self, &name_value, env)?;
                 if self.binding_is_dynamic_symbol(&name, env)? {
-                    self.specbind_symbol(&name, *value, env)?;
+                    self.specbind_symbol(&name, value.get(), env)?;
                 } else {
-                    lexenv = Self::cons_binding(name, *value, lexenv);
+                    lexenv = Self::cons_binding(name, value.get(), lexenv);
                 }
             }
             // Flet compares the constructed environment with the current

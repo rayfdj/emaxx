@@ -4614,6 +4614,56 @@ fn a_variable_holding_a_lambda_never_shadows_the_function_cell() {
 }
 
 #[test]
+fn a_collection_in_a_let_value_form_keeps_the_values_before_it() {
+    // eval.c's Flet keeps the values computed so far in `temps' while
+    // the next value form runs (the RootedVec past eight bindings, the
+    // stack array below), and a collection there marks them, here the
+    // only holders of these fresh lists: a value the collection lost
+    // would be free, or reused by the conses made after it, when the
+    // body read it.  Run as well with EMAXX_GC_STRESS (a collection at
+    // every call) and EMAXX_GC_VERIFY=1.
+    let mut interp = Interpreter::new();
+    let value = |name: char| format!("(list '{name} (make-string 3 ?{name}))");
+    let later = |name: char| {
+        format!(
+            "(progn (garbage-collect) (make-list 200 nil) {})",
+            value(name)
+        )
+    };
+    let varlist = |names: &str| {
+        names
+            .chars()
+            .enumerate()
+            .map(|(index, name)| {
+                let form = if index == 0 { value(name) } else { later(name) };
+                format!("({name} {form})")
+            })
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    let expected = |names: &str| {
+        let values = names
+            .chars()
+            .map(|name| format!("({name} \"{name}{name}{name}\")"))
+            .collect::<Vec<_>>();
+        format!("({})", values.join(" "))
+    };
+    for names in ["abcdefghij", "abc"] {
+        let body = names
+            .chars()
+            .map(String::from)
+            .collect::<Vec<_>>()
+            .join(" ");
+        let form = format!("(let ({}) (list {body}))", varlist(names));
+        assert_eq!(
+            eval_str_with(&mut interp, &form).to_string(),
+            expected(names),
+            "{form}"
+        );
+    }
+}
+
+#[test]
 fn let_varlists_are_read_as_flet_reads_them() {
     // eval.c's Flet and FletX: a binding with a second value form
     // signals `error' with the element's own elements as the data, a
