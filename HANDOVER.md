@@ -164,6 +164,9 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   Round 418: stage S3 (one name for the host text, 316 readers left)
   and three families of S4; a variable is found by its symbol where
   those lookups went by the text.
+  Round 424: the rest of S4 (286 readers left); a variable, a coding
+  system and a charset are found by their symbol.  Stage S4 is
+  complete.
 - **How a mechanism GNU does not have is judged** (the owner's rule,
   restated 25 November 2026): Emaxx does a thing GNU's way.  A way of
   its own stays only where Rust's soundness forces it, with the
@@ -23517,6 +23520,73 @@ setup_process_coding_systems's check now refuses). A 13-form
   round audit reports no hard finding, 2,879 changed lines with 6 tests
   and 53 assertions added and one changed, the census test's expected
   count, by the process's own mark (the review's reading: as strict).
+- **Round 424: a variable, a coding system and a charset are found by
+  their symbol, not its text (M2, A2.3, the symbols plan's stage S4's
+  rest; none closed).**  **GNU**: find_symbol_value takes the symbol;
+  coding.c and charset.c name a coding system or charset by its symbol
+  (CODING_SYSTEM_SPEC, CHARSET_SYMBOL_HASH_INDEX, Qraw_text for
+  raw-text's subsidiaries), so an uninterned symbol with a coding
+  system's name is not that coding system, and one defined under a
+  `make-symbol' name is one.  **Before**: a symbol's "host text" (round
+  418) still served as its identity in the variable lookup, which took
+  the text beside the symbol, and throughout the coding engine: 75
+  functions and 151 call sites took a coding system as a name, and a
+  coding system defined under an uninterned name was refused (the code
+  itself marked the refusal "Not GNU").  **Now**: find_symbol_value and
+  its switch over a variable's redirection take the symbol alone;
+  `interned_cached' became SymbolName::find; the coding engine takes the
+  symbol everywhere (the checked, canonical, base, subsidiary and
+  raw-text codings, detection, the categories' representatives, the
+  terminal's codings, the file, process, md5 and message paths), a
+  subsidiary is read from its base's eol-type vector instead of being
+  built as "NAME-unix", and find_by_host_text and the refusal are gone;
+  `grep host_text' counts 286 lines (316 at round 418).  **Counts**:
+  every call guard as it was; `make-symbol' 1,331.4 to 1,335.0
+  instructions and a new interned symbol 4,381.0 to 4,384.3, both in the
+  allocator's block registry, whose tree's shape after a different
+  startup costs its calls more, no function of the round among them (the
+  review's reading: +5 to +6 and +3 from that tree alone); startup
+  61,000 fewer.  **Lisp sees**, each GNU's answer: an uninterned twin of
+  a coding system's or charset's name is not it to `coding-system-p',
+  `check-coding-system', `encode-coding-string', `charsetp' and the
+  rest; the original `koi8-r' left uninterned by `unintern' and `intern'
+  still works with `md5', is the terminal's coding and is what
+  `last-coding-system-used' holds; an alias or a coding system defined
+  under a `make-symbol' name encodes, decodes, writes, reads, leads the
+  priority list and is detected.  Four tests (tables of a coding
+  system's and a charset's twins, and one for each review fix below),
+  every row GNU's and each seen to fail before its change.  **The
+  independent review** (the one question: does the round cheat or break
+  something) ran 1,567 lines of ordinary coding (38 coding systems on
+  seven texts through every operation listed, coding systems defined
+  with each eol type, charsets), 680 lines of twins (uninterned,
+  private-obarray and real, nine coding systems through 21 operations,
+  seven charsets), every row of the two tables on GNU, the variable
+  reads of every redirection, file names in eleven codings and
+  collections with uninterned coding systems held by the terminal and
+  the priority list: the same before and after where GNU's answer was
+  the before's, and the same as GNU's where it moved.  It found two
+  breaks: after `(unintern "raw-text" obarray)', a CRLF file read into a
+  unibyte buffer with a dos coding signalled coding-system-error where
+  GNU and the build before answer raw-text-dos, because the subsidiary
+  was looked up by name where GNU uses Qraw_text; and with
+  `locale-coding-system' t, `file-attributes' with 'string signalled
+  wrong-type-argument where GNU and the build before signal
+  coding-system-error.  Two commits fix them, each test first: raw-text
+  is the key interned at startup, and t is checked as a symbol.
+  Validation of the round's five commits, landed on round 423 as the
+  reviewed branch and its two review fixes made them (gate profile, one
+  test thread a process).  The grouped gate 3,780 passed, 0 failed, 2
+  ignored (the round's four tests among them); cli 30, cli_parity 197,
+  ert_runner 3, native_comp_identity 1, native_thread_continuations 17,
+  package_lifecycle 5, runtime_ownership 7 and runtime_forgotten_handle
+  1; the doctests, four passing and six that must fail to compile; the
+  harness's own tests 59; clippy `-D warnings' and rustfmt clean.  The
+  round audit reports no hard finding, 1,249 changed lines with 4 tests
+  and 6 assertions added and 4 changed: two debug assertions deleted
+  with the text parameter they compared, which left them nothing to
+  check, and two rewritten to compare the symbol, as strong (the
+  review's reading).
 - **Round 367 is unfinished: its draft is packaged in `wip/r367/`, and
   `src/` is round 366's.**  The subject is the finding below that `nil'
   and `t' are symbols to eval_sub.  `wip/r367/impl.patch` is the change
@@ -27570,6 +27640,22 @@ ert-tests as a whole 26,307 ms against 27,211.
   The first acceptance was in round 396's run: GNU's side timed out.
 
 **Findings recorded, not fixed:**
+- **Found after the scope lock (round 424 and its review), outside the
+  round.**  One line each, before the round as after: after `unintern'
+  of `raw-text' a unibyte read with undecided or latin-1 still fails, as
+  do no-conversion's `write-region' and `find-coding-systems-string';
+  with the old uninterned euc-jp leading the priority list,
+  `detect-coding-string' with its second argument gives
+  japanese-iso-8bit where GNU gives euc-jp; `unencodable-char-position'
+  answers 0 for a user's utf-8 coding system without :charset-list where
+  GNU answers nil; detect_charset's iso-8859- prefix and
+  decode_file_name's -unix suffix read an uninterned coding system's
+  marked text; coding names compared with literals remain for the
+  symbols plan's S5d, and the keyboard decoder's utf-8 test and
+  detect_charset's prefix test read the host text (S6); the allocator's
+  block registry, a balanced tree, costs its calls by its shape, so two
+  builds with the same loop code read one to six instructions apart on
+  the probes that allocate.
 - **Found after the scope lock (round 423 and its review), outside the
   round.**  One line each: GNU 30.2 crashes printing a process a dump
   nilled, where Emaxx prints its address; the first `make-pipe-process'
