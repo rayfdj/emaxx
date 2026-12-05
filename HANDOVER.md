@@ -278,6 +278,10 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   Round 412: a signal's data is a root while its unbinding runs
   Lisp, at the 21 sites a test could show, and a collection's exit
   unwinds the evaluator's frames; 37 sites are left.
+  Round 417: the 37 and 23 more the sweep had misread carry their
+  result, and the minibuffer's hand-run unwinding roots the read's
+  result and the exit hook's throw; every one of the 121 site lines
+  has its status.
 - **Done: A3.3** (the audit of 4 December 2026).  The mirrors plan
   closes it after its stages R14 and R15, which landed in round 392.
   The audit: no cons carries a serial (the word is gone from the
@@ -23065,6 +23069,64 @@ setup_process_coding_systems's check now refuses). A 13-form
   reports no hard finding, 690 changed lines with 9 tests added and 25
   assertions added for 1 changed; its note is that one, the vector cells
   a test counts for a configuration, 67 to GNU's 121.
+- **Round 417: a signal's data is a root at every unbinding that can run
+  Lisp, and at the minibuffer's unwinding (M2, A2.5, the sweep of the
+  unbinding sites; not closed).**  **GNU**: a condition's data and a
+  thrown value live in Lisp objects the collector marks (the handler's
+  or the catch's slot) while unbind_to or unwind_to_catch undoes the
+  bindings and records below, whatever Lisp those undos run.
+  **Before**: a LispError keeps its data in a Rust box no collection
+  reads; round 412 made it a root while an unbinding runs Lisp at the 21
+  sites a test could show, and its sweep of the 113 callers of unbind_to
+  listed 37 more that held a result across such an unbinding unfixed.
+  **Now**: those 37 carry their result through the same helpers
+  (`unbind_to_carrying' and its forms), and so do 23 more that the sweep
+  had read as holding none; two pairs of consecutive unbindings are one
+  unbinding from the first binding, as GNU's unbind_to undoes both, and
+  three sites take the exit out by value.  read_minibuf's unwind
+  records, which Emaxx runs by hand outside the sweep's unit, keep the
+  read's result, and `minibuffer-exit-hook''s own throw, a root while
+  they run Lisp.  Which of two exits wins and the order of the undos are
+  unchanged.  The list of all 121 site lines, each with its status, is
+  m2/aliasing/t11/sweep-list.txt.  **Counts**: `prin1' into a buffer
+  3,400.8 to 3,405.8 instructions (GNU 3,242.8), the carry's test of the
+  result's tag where nothing runs Lisp; every other probe as it was.
+  **Lisp sees** only the fault's absence: a handler or catch gets the
+  signal's data or the thrown value whole where an undo's Lisp collected
+  during the unbinding (eight fixtures of `load', file and process
+  primitives, the command loop's primitives, printing, `garbage-collect'
+  and the minibuffer, 54 cases, each GNU's answer and each failing
+  before), and a quit typed into a minibuffer whose exit hook collects
+  is a quit again, where it gave a garbage condition and the next read
+  hung.  **The independent review** (the one question: does the round
+  cheat or break something) compared GNU 30.2 and the builds before and
+  after: the fixtures; 24 arms of its own with data built fresh through
+  each family; 40 minibuffer cases (a return, a quit and a throw at
+  depths 1 and 2 with exit and setup hooks that collect, signal or
+  throw); 126 cases of the order of undos and the choice between two
+  exits without a collection; throws out of redisplay on a terminal;
+  twenty lines of the list against the code; the figures.  Order and
+  choice are as before in every case, the faults are gone, and the
+  list's statuses are true where checked.  It found one fault of the
+  round's kind left at the minibuffer's unwinding, the exit hook's own
+  throw held while the records run, which is fixed in the round with a
+  fixture that failed before; and a crash older than the round, a thread
+  that yields to a collecting thread from a watcher or a cleanup, which
+  is the next round of this stream.
+  Validation of the round's fifteen commits, recreated on round 416 with
+  the reviewed branch's changes unchanged; the last two are the review's
+  fix and its test (gate profile, one test thread a process).  The
+  grouped gate 3,758 passed, 0 failed, 2 ignored; cli 30, cli_parity
+  197, ert_runner 3, native_comp_identity 1, native_thread_continuations
+  16 (the round's six tests among them), package_lifecycle 5,
+  runtime_ownership 7 and runtime_forgotten_handle 1; the doctests,
+  three passing and three that must fail to compile; the harness's own
+  tests 59; clippy `-D warnings' and rustfmt clean.  On the validated
+  build the two minibuffer programs of the review print GNU's lines.
+  The round audit reports no hard finding, 938 changed lines with 6
+  tests added and no assertion changed; its notes are seven `let _' of
+  an unbinding's result on an error path, each dropped as before and now
+  carrying the error.
 - **Round 367 is unfinished: its draft is packaged in `wip/r367/`, and
   `src/` is round 366's.**  The subject is the finding below that `nil'
   and `t' are symbols to eval_sub.  `wip/r367/impl.patch` is the change
@@ -27006,6 +27068,28 @@ ert-tests as a whole 26,307 ms against 27,211.
   The first acceptance was in round 396's run: GNU's side timed out.
 
 **Findings recorded, not fixed:**
+- **Found after the scope lock (round 417 and its review), within the
+  plan's later stages or outside the round.**  One line each, before the
+  round as after: a variable watcher or an `unwind-protect' cleanup that
+  yields to a thread which collects makes the main thread's next
+  collection crash, where GNU runs on (the next round of this stream);
+  where a body's exit and an undo's both leave, the body's wins at
+  `insert-file-contents', `load', `describe-vector' and process filters,
+  where GNU's undo's does, and of two failing undos the first is
+  reported where GNU reports the last; a read's quit or throw wins over
+  `minibuffer-exit-hook''s throw where GNU's hook's does; redisplay
+  drops a throw out of the mode line, the header line and the window
+  hooks, where GNU's reaches its catch; internal--track-mouse binds
+  `track-mouse' where GNU stores it, so a watcher hears it only here;
+  `remove_auto_composed' binds its variables only where `auto-composed'
+  is present, and `insert' drops a signal from those bindings;
+  `call-process-region' and `write-region' do not run
+  `write-region-annotate-functions'; `format-mode-line' answers "" at
+  startup on a terminal; the compiled reader's and native code's restore
+  of bindings stop at the first undo that signals where unbind_to goes
+  on; a throw unboxed and boxed again is found by the stack's scan
+  through its dead copy, so a test of a throw can pass with the fault
+  present; memcheck cannot see this class of fault.
 - **Found after the scope lock (round 416 and its review), within the
   plan's later stages or outside the round.**  One line each, before the
   round as after: window_change_record and the window change functions
