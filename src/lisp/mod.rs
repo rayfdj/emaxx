@@ -1120,7 +1120,7 @@ fn read_lisp_file_bytes(
                     let head = form
                         .car()
                         .ok()
-                        .and_then(|value| value.symbol_str().map(str::to_owned))
+                        .and_then(|value| value.symbol_host_text().map(str::to_owned))
                         .unwrap_or_else(|| form.type_name());
                     crate::errprintln!(
                         "load error in {} at form {} ({head}): {error:?}",
@@ -1479,7 +1479,7 @@ mod tests {
         assert_eq!(
             symbols
                 .iter()
-                .map(|symbol| symbol.symbol_str().map(str::to_owned))
+                .map(|symbol| symbol.symbol_host_text().map(str::to_owned))
                 .collect::<Vec<_>>(),
             [
                 Some("list"),

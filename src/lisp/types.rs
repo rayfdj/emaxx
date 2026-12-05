@@ -584,14 +584,6 @@ impl SymbolName {
         self.0.identity()
     }
 
-    pub fn as_str(&self) -> &str {
-        self.host_text()
-    }
-
-    pub fn into_string(self) -> String {
-        self.host_text().to_owned()
-    }
-
     pub(crate) fn lisp_name(&self) -> Value {
         self.0.lisp_name.get()
     }
@@ -673,19 +665,7 @@ impl std::hash::Hash for SymbolName {
     }
 }
 
-impl AsRef<str> for SymbolName {
-    fn as_ref(&self) -> &str {
-        self.host_text()
-    }
-}
-
 impl fmt::Debug for SymbolName {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.host_text().fmt(f)
-    }
-}
-
-impl fmt::Display for SymbolName {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.host_text().fmt(f)
     }
@@ -710,27 +690,9 @@ impl From<&String> for SymbolName {
     }
 }
 
-impl From<SymbolName> for String {
-    fn from(name: SymbolName) -> Self {
-        name.into_string()
-    }
-}
-
-impl From<&SymbolName> for String {
-    fn from(name: &SymbolName) -> Self {
-        name.host_text().to_owned()
-    }
-}
-
 impl From<SharedText> for SymbolName {
     fn from(text: SharedText) -> Self {
         Self::intern(text.into_string())
-    }
-}
-
-impl From<SymbolName> for SharedText {
-    fn from(name: SymbolName) -> Self {
-        name.host_text().into()
     }
 }
 
@@ -1537,11 +1499,6 @@ impl PropertyName {
     #[inline]
     pub fn symbol_host_text(&self) -> Option<&str> {
         self.name.symbol_host_text()
-    }
-
-    #[inline]
-    pub fn symbol_str(&self) -> Option<&str> {
-        self.symbol_host_text()
     }
 }
 
@@ -3281,15 +3238,6 @@ impl Value {
             Kind::Symbol(_) => Ok(self.symbol_name_by_tag().expect("symbol tag")),
             _ => Err(LispError::WrongTypeArgument("symbolp".into(), *self)),
         }
-    }
-
-    #[inline]
-    pub fn symbol_str(&self) -> Option<&str> {
-        self.symbol_host_text()
-    }
-
-    pub fn as_symbol(&self) -> Result<&str, LispError> {
-        self.as_symbol_host_text()
     }
 
     /// lisp.h:CHECK_SYMBOL: the wrong-type-argument `symbolp' error for a

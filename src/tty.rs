@@ -2174,7 +2174,7 @@ fn margin_display_spec(display: &Value) -> Option<(Option<String>, Value)> {
     let location = match crate::lisp::types::eq_dispatch(location).kind() {
         Kind::Nil => None,
         Kind::Symbol(name) if name.is_named("left-margin") || name.is_named("right-margin") => {
-            Some(name.to_string())
+            Some(name.host_text().to_string())
         }
         _ => return None,
     };
@@ -2643,7 +2643,7 @@ impl<'a> CharacterDisplayContext<'a> {
         match prop.kind() {
             Kind::Nil => Some(0.0),
             Kind::Symbol(name) => {
-                match name.as_str() {
+                match name.host_text() {
                     // A terminal frame has no resolution for physical units.
                     "in" | "mm" | "cm" => return None,
                     "height" | "width" => return Some(1.0),
@@ -2653,7 +2653,7 @@ impl<'a> CharacterDisplayContext<'a> {
                 if let Some(target) = align_to.as_deref_mut()
                     && *target < 0
                 {
-                    let position = match name.as_str() {
+                    let position = match name.host_text() {
                         "left" | "left-margin" | "left-fringe" | "scroll-bar" => Some(0),
                         "center" => Some(self.text_area_width() as i64 / 2),
                         "right" | "right-fringe" | "right-margin" => {
@@ -2666,15 +2666,15 @@ impl<'a> CharacterDisplayContext<'a> {
                         return Some(0.0);
                     }
                 } else if matches!(
-                    name.as_str(),
+                    name.host_text(),
                     "left-fringe" | "right-fringe" | "left-margin" | "right-margin" | "scroll-bar"
                 ) {
                     return Some(0.0);
                 }
                 let value = self
                     .interpreter
-                    .buffer_local_toplevel_value(self.buffer_id, name.as_str())
-                    .or_else(|| self.interpreter.default_toplevel_value(name.as_str()))
+                    .buffer_local_toplevel_value(self.buffer_id, name.host_text())
+                    .or_else(|| self.interpreter.default_toplevel_value(name.host_text()))
                     .unwrap_or(Value::Nil);
                 if matches!(value.kind(), Kind::Symbol(_)) {
                     // A symbol naming a symbol: GNU evaluates once.
@@ -2706,8 +2706,8 @@ impl<'a> CharacterDisplayContext<'a> {
                     }
                     car = self
                         .interpreter
-                        .buffer_local_toplevel_value(self.buffer_id, name.as_str())
-                        .or_else(|| self.interpreter.default_toplevel_value(name.as_str()))
+                        .buffer_local_toplevel_value(self.buffer_id, name.host_text())
+                        .or_else(|| self.interpreter.default_toplevel_value(name.host_text()))
                         .unwrap_or(Value::Nil);
                 }
                 if matches!(car.kind(), Kind::Integer(_) | Kind::Float(_)) {
@@ -15201,7 +15201,7 @@ fn make_menu_activate(
                         crate::lisp::primitives::set_tty_showing_menu(false);
                         interpreter.set_symbol_value_cell("track-mouse", saved_mouse_tracking);
                         let name = match command.kind() {
-                            Kind::Symbol(_) => command.as_symbol().unwrap_or(""),
+                            Kind::Symbol(_) => command.as_symbol_host_text().unwrap_or(""),
                             Kind::T => "tty-menu-exit",
                             _ => "",
                         };

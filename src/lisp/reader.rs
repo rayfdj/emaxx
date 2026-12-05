@@ -2831,7 +2831,7 @@ mod tests {
             panic!("expected symbol");
         };
         assert_eq!(
-            crate::lisp::types::visible_symbol_name(symbol.as_str()),
+            crate::lisp::types::visible_symbol_name(symbol.host_text()),
             "a"
         );
         assert!(!symbol.is_named("a"));
