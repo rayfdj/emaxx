@@ -34632,6 +34632,40 @@ fn a_thread_object_outlives_its_thread_s_exit() {
     );
 }
 
+#[test]
+fn a_process_survives_reached_from_a_variable_a_filter_or_the_alist() {
+    // alloc.c's mark phase keeps a process object that a variable holds
+    // after delete-process took it off Vprocess_alist, one that only
+    // another process's filter, a closure, holds, and one that only
+    // Vprocess_alist holds (get-process finds it): their names and
+    // statuses read after collections and other processes made since.
+    // GNU 30.2 --batch answers so.
+    assert_oracle_contract_matches_interpreter(
+        r##"(let* ((held (make-pipe-process :name "r7b-held" :noquery t))
+                   (closed (make-pipe-process :name "r7b-closed" :noquery t))
+                   (filtered
+                    (make-pipe-process :name "r7b-filtered" :noquery t
+                                       :filter (apply-partially (lambda (p &rest _) p)
+                                                                closed))))
+              (make-pipe-process :name "r7b-listed" :noquery t)
+              (delete-process held)
+              (delete-process closed)
+              (setq closed nil)
+              (garbage-collect)
+              (dotimes (_ 3) (make-pipe-process :name "r7b-other" :noquery t))
+              (garbage-collect)
+              (let ((from-closure (funcall (process-filter filtered) filtered ""))
+                    (listed (get-process "r7b-listed")))
+                (list (process-name held) (process-status held) (memq held (process-list))
+                      (processp from-closure) (process-name from-closure)
+                      (process-status from-closure) (memq from-closure (process-list))
+                      (processp listed) (process-name listed) (process-status listed)
+                      (format "%S" listed) (eq listed (get-process "r7b-listed")))))"##,
+        r##"("r7b-held" closed nil t "r7b-closed" closed nil t "r7b-listed" open "#<process r7b-listed>" t)"##,
+        "processes reached from a variable, a filter and the alist",
+    );
+}
+
 fn assert_oracle_file_contract_matches_interpreter(
     program: &str,
     result_variable: &str,
