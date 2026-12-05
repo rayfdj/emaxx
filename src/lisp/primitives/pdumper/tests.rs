@@ -564,6 +564,65 @@ fn a_window_configuration_is_rejected_as_in_gnu_dump_vectorlike() {
     }
 }
 
+#[test]
+fn thread_objects_but_the_main_thread_are_rejected_as_in_dump_vectorlike() {
+    // pdumper.c's dump_vectorlike has no arm that dumps a PVEC_MUTEX (23)
+    // or a PVEC_CONDVAR (24), and its PVEC_THREAD (22) arm keeps the main
+    // thread alone (DUMP_OBJECT_IS_RUNTIME_MAGIC, the loading process's
+    // own); anything else ends in error_unsupported_dump_object with the
+    // type's number.  GNU 30.2, a batch session that dumps with one in a
+    // variable: `(error "unsupported object type in dump: pseudovector
+    // type 23")', 24 and, for a thread that ran, 22.
+    let mut interpreter = Interpreter::new();
+    for (source, message) in [
+        ("(make-mutex \"zz-m\")", "pseudovector type 23"),
+        (
+            "(make-condition-variable (make-mutex \"zz-cm\") \"zz-cv\")",
+            "pseudovector type 24",
+        ),
+        (
+            "(let ((th (make-thread 'current-thread \"zz-th\"))) (thread-join th) th)",
+            "pseudovector type 22",
+        ),
+    ] {
+        let object = lisp_step(&mut interpreter, source);
+        let mut context = DumpContext::new(true, interpreter.main_thread_record_id());
+        let result = write_image(
+            &mut context,
+            &interpreter,
+            RootSource::Explicit(vec![(RootSlot::LoadPath, Value::vector([object, object]))]),
+        );
+        match result {
+            Err(super::context::DumpError::Unsupported(error)) => {
+                assert_eq!(error.object.word(), object.word());
+                assert_eq!(error.message, message);
+            }
+            Err(super::context::DumpError::Lisp(error)) => panic!("unrelated dump error: {error}"),
+            Ok(_) => panic!("GNU rejects a reachable {source}"),
+        }
+    }
+    // The main thread is kept: it loads as the loading process's own.
+    let main = lisp_step(&mut interpreter, "main-thread");
+    let bytes = dump(
+        &mut interpreter,
+        vec![(RootSlot::LoadPath, Value::vector([main]))],
+    );
+    let mut target = Interpreter::new();
+    let image = load_image(&bytes, &mut target).expect("load the main thread");
+    let loaded = image
+        .roots
+        .iter()
+        .find(|(slot, _)| *slot == RootSlot::LoadPath)
+        .map(|(_, value)| *value)
+        .expect("root");
+    let Kind::Vector(slots) = loaded.kind() else {
+        panic!("root vector")
+    };
+    let own = lisp_step(&mut target, "main-thread");
+    assert_eq!(slots.get(0).expect("the thread").word(), own.word());
+    assert_ne!(own.word(), main.word());
+}
+
 /// Structural equality with identity correspondence: every object of A
 /// maps to exactly one object of B, so sharing and cycles are preserved.
 fn graph_matches(
