@@ -5012,12 +5012,12 @@ impl Interpreter {
         ))
     }
 
-    fn unlock_processes_for_thread(&mut self, thread_id: u64) {
+    fn unlock_processes_for_thread(&mut self, thread: ThreadRef) {
         // update_processes_for_thread_death walks Vprocess_alist: a process
         // already removed from it keeps the thread that locked it.
         let mut unlocked = Vec::new();
         for process in &mut self.process_states {
-            if Self::in_process_alist(process) && process.thread_id == Some(thread_id) {
+            if Self::in_process_alist(process) && process.thread_id == Some(thread.id()) {
                 process.thread_id = None;
                 // fd_callback_info[p->infd] and [p->outfd] unlocked.
                 #[cfg(unix)]
@@ -5597,7 +5597,7 @@ impl Interpreter {
             thread.context = None;
             thread.wake_at = None;
         }
-        self.unlock_processes_for_thread(thread.id());
+        self.unlock_processes_for_thread(thread);
     }
 
     pub(super) fn finish_thread_with_signal(&mut self, thread: ThreadRef, value: Value) {
