@@ -1468,7 +1468,7 @@ fn call_expand_file_name_handler(
     };
     let handled = interp.call_function_value(
         function,
-        original_name.as_ref().map(|name| name.as_str()),
+        original_name.as_ref().map(|name| name.host_text()),
         &[expand_file_name_operation(), name, default_directory],
         env,
     )?;
@@ -2941,7 +2941,7 @@ pub(crate) fn dispatch_file_name_handler(
             .collect::<Vec<_>>();
         let result = interp.call_function_value(
             function,
-            original_name.as_ref().map(|name| name.as_str()),
+            original_name.as_ref().map(|name| name.host_text()),
             &handler_args,
             env,
         )?;
@@ -3240,7 +3240,7 @@ pub(crate) fn default_charset_plist(
     name: &(impl crate::lisp::eval::coding::CharsetRef + ?Sized),
     interp: &Interpreter,
 ) -> Option<Value> {
-    match interp.charset_canonical_name(name)?.as_str() {
+    match interp.charset_canonical_name(name)?.host_text() {
         "ascii" => Some(Value::list([
             Value::Symbol(":short-name".into()),
             Value::String("ASCII".into()),

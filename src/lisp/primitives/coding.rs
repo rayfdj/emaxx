@@ -873,7 +873,7 @@ fn given_coding_text(interp: &Interpreter, value: &Value, canonical: String) -> 
         {
             canonical
         }
-        _ => match symbol_value.symbol_str() {
+        _ => match symbol_value.symbol_host_text() {
             Some(name) => name.to_string(),
             None => canonical,
         },
@@ -884,7 +884,7 @@ fn given_coding_text(interp: &Interpreter, value: &Value, canonical: String) -> 
 /// its symbol's text for one the table does not hold.
 pub(crate) fn coding_text_of(interp: &Interpreter, value: &Value) -> Result<String, LispError> {
     let symbol = crate::lisp::primitives::lisp_symbol(interp, *value).unwrap_or(*value);
-    let text = symbol.as_symbol()?.to_owned();
+    let text = symbol.as_symbol_host_text()?.to_owned();
     Ok(match interp.coding_system_canonical_name_value(&symbol) {
         Some(canonical) => given_coding_text(interp, &symbol, canonical),
         None => text,
@@ -3370,7 +3370,7 @@ pub(crate) fn find_coding_systems_region_internal_value(
         {
             continue;
         }
-        let coding = coding_value.as_symbol()?;
+        let coding = coding_value.as_symbol_host_text()?;
         let Some(state) = interp.coding_system(coding) else {
             continue;
         };
@@ -3501,7 +3501,7 @@ pub(crate) fn find_operation_coding_system_value(
         return Err(crate::lisp::primitives::values::doprnt_error(
             interp,
             "Too few arguments for operation `{}'",
-            &[&operation_name],
+            &[&operation_name.host_text()],
         ));
     }
     let insert = operation_name.is_named("insert-file-contents");
@@ -3518,7 +3518,7 @@ pub(crate) fn find_operation_coding_system_value(
         return Err(crate::lisp::primitives::values::doprnt_error(
             interp,
             "Invalid argument {} of operation `{}'",
-            &[&(index + 1), &operation_name],
+            &[&(index + 1), &operation_name.host_text()],
         ));
     }
     if let Some((file, _)) = target.cons_values() {

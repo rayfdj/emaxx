@@ -1554,9 +1554,9 @@ impl DumpContext {
         // identity), or the name a private obarray's symbol is keyed by
         // (the Lisp name, the obarray's id and a serial).
         let key = if symbol.cell().is_uninterned() {
-            crate::lisp::types::visible_symbol_name(symbol.as_str())
+            crate::lisp::types::visible_symbol_name(symbol.host_text())
         } else {
-            symbol.as_str()
+            symbol.host_text()
         };
         words.push(key.len() as u64);
         let at = words.len();
@@ -1618,7 +1618,7 @@ impl DumpContext {
                     runtime_word(word)
                 }
             });
-            let key = symbol.as_str();
+            let key = symbol.host_text();
             self.symbol_cells.push((
                 crate::lisp::alloc::image_cell_words((0, key.len()), lisp, cell.flags, state),
                 key.to_owned(),

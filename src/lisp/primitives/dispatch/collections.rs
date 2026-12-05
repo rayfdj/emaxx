@@ -1081,7 +1081,7 @@ define_dispatch!(
                 need_args(name, args, 1)?;
                 // fns.c:Flocale_info compares ITEM with EQ, so what is no
                 // symbol has no answer.
-                let Some(item) = args[0].symbol_str() else {
+                let Some(item) = args[0].symbol_host_text() else {
                     return Ok(Value::Nil);
                 };
                 // fns.c:Flocale_info -- real langinfo(3) answers.  This was

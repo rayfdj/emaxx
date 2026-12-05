@@ -1439,7 +1439,7 @@ fn check_display_width(
             let Some((item, next)) = rest.cons_values() else {
                 break;
             };
-            if name.symbol_str() == Some(key) {
+            if name.symbol_host_text() == Some(key) {
                 return item;
             }
             tail = next;

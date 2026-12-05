@@ -12482,7 +12482,7 @@ fn charset_helpers_cover_ascii_unicode_and_priority_mutation() {
         interp
             .charset_priority_list()
             .iter()
-            .map(|name| name.as_str())
+            .map(|name| name.host_text())
             .collect::<Vec<_>>(),
         vec!["ascii", "unicode", "iso-8859-1", "emacs", "eight-bit"]
     );

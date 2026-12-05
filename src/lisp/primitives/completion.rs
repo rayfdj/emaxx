@@ -199,7 +199,7 @@ pub(crate) fn obarray_symbols(
         return Ok(interp
             .standard_obarray_symbols()
             .into_iter()
-            .map(|symbol| match symbol.as_str() {
+            .map(|symbol| match symbol.host_text() {
                 "nil" => Value::Nil,
                 "t" => Value::T,
                 _ => Value::Symbol(symbol),
@@ -215,7 +215,7 @@ pub(crate) fn obarray_symbol_matches(value: &Value, symbol_name: &str) -> bool {
         (Kind::Nil, "nil") | (Kind::T, "t")
     ) || matches!(
         value.kind(),
-        Kind::Symbol(name) if crate::lisp::types::visible_symbol_name(name.as_str()) == symbol_name
+        Kind::Symbol(name) if crate::lisp::types::visible_symbol_name(name.host_text()) == symbol_name
     )
 }
 
@@ -2258,7 +2258,8 @@ fn interactive_form_in_body(body: &[Value]) -> Option<Vec<Value>> {
         }
         // Internal evaluator closure markers precede the interactive form
         // in lowered bodies.
-        if matches!(form.kind(), Kind::Symbol(marker) if marker.as_str().starts_with(":closure-")) {
+        if matches!(form.kind(), Kind::Symbol(marker) if marker.host_text().starts_with(":closure-"))
+        {
             continue;
         }
         if is_declare_form(form) {

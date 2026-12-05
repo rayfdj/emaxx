@@ -701,7 +701,7 @@ fn encode_process_input_with(
     if multibyte {
         let complemented = name(complement_process_encoding_system(interp, encoding)?);
         interp.set_process_encoding(process_id, complemented);
-        if coding.symbol_str() != complemented.symbol_str() {
+        if coding.symbol_host_text() != complemented.symbol_host_text() {
             *encoder = EncoderSpec::default();
             coding = complemented;
             last_used = complemented;
@@ -715,7 +715,7 @@ fn encode_process_input_with(
             // sent; only the multibyte arm's complement takes effect.
             let complemented = name(complement_process_encoding_system(interp, encoding)?);
             interp.set_process_encoding(process_id, complemented);
-            if last_used.symbol_str() != complemented.symbol_str() {
+            if last_used.symbol_host_text() != complemented.symbol_host_text() {
                 last_used = complemented;
             }
         }
@@ -762,7 +762,7 @@ pub(crate) fn flush_process_encoder(
         .map_or(Value::Nil, |(_, encoding)| encoding);
     let mut encoder = interp.take_process_encoder(process_id);
     let coding = encoder.coding.unwrap_or(encoding);
-    let result = if coding.symbol_str().is_some_and(|symbol| {
+    let result = if coding.symbol_host_text().is_some_and(|symbol| {
         !coding.is_nil() && super::coding::coding_requires_flushing(interp, symbol)
     }) {
         encode_process_input_with(
@@ -3222,7 +3222,7 @@ pub(crate) fn internal_default_process_sentinel(
 ) -> Result<(), LispError> {
     if matches!(
         interp.process_status_value(process_id).map(|v| v.kind()),
-        Some(Kind::Symbol(status)) if matches!(status.as_str(), "run" | "open")
+        Some(Kind::Symbol(status)) if matches!(status.host_text(), "run" | "open")
     ) {
         return Ok(());
     }
@@ -3981,7 +3981,10 @@ pub(crate) fn contact_plist_get(plist: &Value, key: &str) -> Value {
     };
     let mut index = 0;
     while index + 1 < items.len() {
-        if items[index].as_symbol().is_ok_and(|name| name == key) {
+        if items[index]
+            .as_symbol_host_text()
+            .is_ok_and(|name| name == key)
+        {
             return items[index + 1];
         }
         index += 2;
@@ -3994,7 +3997,10 @@ pub(crate) fn contact_plist_get(plist: &Value, key: &str) -> Value {
 fn plist_items_put(items: &mut Vec<Value>, key: &str, value: Value) {
     let mut index = 0;
     while index + 1 < items.len() {
-        if items[index].as_symbol().is_ok_and(|name| name == key) {
+        if items[index]
+            .as_symbol_host_text()
+            .is_ok_and(|name| name == key)
+        {
             items[index + 1] = value;
             return;
         }
@@ -4908,7 +4914,7 @@ pub(crate) fn connect_network_socket(
                 return Err(wrong_type_argument("symbolp", key));
             };
             let option = symbol
-                .as_symbol()
+                .as_symbol_host_text()
                 .map(|raw| crate::lisp::types::visible_symbol_name(raw).to_string())
                 .unwrap_or_default();
             if crate::lisp::primitives::dispatch::files_process::set_socket_option(

@@ -1682,8 +1682,8 @@ pub(crate) fn detect_coding_outcome(
                 .and_then(|bom| bom.cons_values())
                 .and_then(|(sig, nosig)| {
                     Some((
-                        sig.symbol_str()?.to_string(),
-                        nosig.symbol_str()?.to_string(),
+                        sig.symbol_host_text()?.to_string(),
+                        nosig.symbol_host_text()?.to_string(),
                     ))
                 })
             else {
@@ -1715,7 +1715,10 @@ pub(crate) fn detect_coding_outcome(
             let Some(pair) = coding_attr(interp, &canonical, ":bom")
                 .and_then(|bom| bom.cons_values())
                 .and_then(|(le, be)| {
-                    Some((le.symbol_str()?.to_string(), be.symbol_str()?.to_string()))
+                    Some((
+                        le.symbol_host_text()?.to_string(),
+                        be.symbol_host_text()?.to_string(),
+                    ))
                 })
             else {
                 return outcome;
@@ -1797,7 +1800,7 @@ pub(crate) fn detect_coding_outcome(
                     } else {
                         nosig
                     };
-                    return pick.symbol_str().map(str::to_string).or(Some(this));
+                    return pick.symbol_host_text().map(str::to_string).or(Some(this));
                 }
                 Some(this)
             } else if category == CODING_CATEGORY_UTF_16_AUTO {
@@ -1811,7 +1814,7 @@ pub(crate) fn detect_coding_outcome(
                     } else {
                         None
                     };
-                    return pick.and_then(|value| value.symbol_str().map(str::to_string));
+                    return pick.and_then(|value| value.symbol_host_text().map(str::to_string));
                 }
                 Some(this)
             } else {

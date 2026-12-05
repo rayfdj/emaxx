@@ -262,7 +262,7 @@ pub(crate) fn parse_event_symbol_modifiers(
     let value = &crate::lisp::primitives::interactive::check_symbol(interp, *value)?;
     let name = match value.kind() {
         Kind::Symbol(symbol) => symbol.name_text(),
-        _ => value.as_symbol()?.to_owned(),
+        _ => value.as_symbol_host_text()?.to_owned(),
     };
     let symbol = name.as_str();
     let element_mask_key = cached_symbol!("event-symbol-element-mask");
@@ -363,7 +363,7 @@ pub(crate) fn single_key_description_text(
     match key.kind() {
         Kind::Nil => Ok(describe_symbolic_key("nil", no_angles)),
         Kind::Integer(code) => Ok(describe_key_code(code)),
-        Kind::Symbol(symbol) => Ok(describe_symbolic_key(symbol.as_str(), no_angles)),
+        Kind::Symbol(symbol) => Ok(describe_symbolic_key(symbol.host_text(), no_angles)),
         Kind::T => Ok(describe_symbolic_key("t", no_angles)),
         Kind::StringObject(state) => Ok(state.borrow().text()),
         Kind::Cons(_) => list_event_key_description_text(key, no_angles),
@@ -388,7 +388,7 @@ pub(crate) fn list_event_key_description_text(
 
     let mut bits = 0;
     for modifier in modifiers {
-        bits |= match modifier.as_symbol()? {
+        bits |= match modifier.as_symbol_host_text()? {
             "alt" => KEY_DESCRIPTION_ALT_BIT,
             "control" => KEY_DESCRIPTION_CTRL_BIT,
             "hyper" => KEY_DESCRIPTION_HYPER_BIT,
@@ -407,11 +407,11 @@ pub(crate) fn list_event_key_description_text(
     match base.kind() {
         Kind::Integer(code) => Ok(describe_key_code(code | bits)),
         Kind::Symbol(symbol) => {
-            if let Some(ch) = event_name_character(symbol.as_str()) {
+            if let Some(ch) = event_name_character(symbol.host_text()) {
                 Ok(describe_key_code(ch as i64 | bits))
             } else {
                 Ok(describe_symbolic_key(
-                    &symbolic_kbd_event(bits, symbol.as_str()),
+                    &symbolic_kbd_event(bits, symbol.host_text()),
                     no_angles,
                 ))
             }

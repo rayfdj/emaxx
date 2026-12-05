@@ -788,7 +788,7 @@ fn dribble_event_bytes(event: &Value) -> Vec<u8> {
             .map(|character| character.to_string().into_bytes())
             .unwrap_or_else(|| format!("<{code}>").into_bytes()),
         Kind::StringObject(state) => state.borrow().text().as_bytes().to_vec(),
-        Kind::Symbol(symbol) => format!("<{symbol}>").into_bytes(),
+        Kind::Symbol(symbol) => format!("<{}>", symbol.host_text()).into_bytes(),
         other => format!("<{other}>").into_bytes(),
     }
 }
@@ -1079,12 +1079,12 @@ pub(crate) fn checked_symbol_name(
     value: &Value,
     env: &Env,
 ) -> Result<String, LispError> {
-    if let Ok(symbol) = value.as_symbol() {
+    if let Ok(symbol) = value.as_symbol_host_text() {
         return Ok(symbol.to_string());
     }
     if symbols_with_pos_enabled(interp, env)
         && let Some((symbol, _)) = symbol_with_pos_parts(interp, value)
-        && let Ok(symbol) = symbol.as_symbol()
+        && let Ok(symbol) = symbol.as_symbol_host_text()
     {
         return Ok(symbol.to_string());
     }
@@ -1444,7 +1444,7 @@ pub(crate) fn parse_interactive_string(
                 let Some(event) = keys.get(next_event).copied() else {
                     return Err(LispError::Signal(format!(
                         "{} must be bound to an event with parameters",
-                        function.symbol_str().unwrap_or("command")
+                        function.symbol_host_text().unwrap_or("command")
                     )));
                 };
                 values.push(event);
@@ -2656,7 +2656,7 @@ pub(crate) fn is_mouse_down_event(value: &Value) -> bool {
         .to_vec()
         .ok()
         .and_then(|items| items.first().cloned())
-        .and_then(|item| item.symbol_str().map(str::to_string))
+        .and_then(|item| item.symbol_host_text().map(str::to_string))
         .is_some_and(|name| name.contains("down-mouse"))
 }
 

@@ -697,7 +697,7 @@ define_dispatch!(
                     let killed = interp
                         .killed_buffer_local_slots(&buffer.borrow())
                         .into_iter()
-                        .find(|(name, _)| *name == symbol.as_str())
+                        .find(|(name, _)| *name == symbol.host_text())
                         .map(|(_, value)| value);
                     let value = if undo_list {
                         Some(crate::lisp::primitives::buffer_undo_list_value(
@@ -722,7 +722,7 @@ define_dispatch!(
                 // prior-session detection reads `erc--target').  Fbuffer_local_value
                 // signals void-variable with VARIABLE as given.
                 let value = if interp.has_native_text_conversion_style(&symbol) {
-                    interp.buffer_local_value(buffer_id, symbol.as_str())
+                    interp.buffer_local_value(buffer_id, symbol.host_text())
                 } else if undo_list && symbol.cell().has_c_slot() {
                     // BVAR (b, undo_list): BUFFER's own history, t while
                     // it keeps none, held by the buffer and not its locals.
@@ -879,14 +879,14 @@ define_dispatch!(
                     // A BUFFER_OBJFWD variable has its per-buffer flag set
                     // and returns; the message is a SYMBOL_LOCALIZED one's.
                     let buffer_objfwd = interp.is_buffer_objfwd_symbol(&symbol);
-                    if !buffer_objfwd && interp.let_shadows_buffer_binding(symbol.as_str()) {
+                    if !buffer_objfwd && interp.let_shadows_buffer_binding(symbol.host_text()) {
                         call_named_function(
                             interp,
                             "message",
                             &[
                                 Value::string("Making %s buffer-local while locally let-bound!"),
                                 Value::string(crate::lisp::types::visible_symbol_name(
-                                    symbol.as_str(),
+                                    symbol.host_text(),
                                 )),
                             ],
                             env,
@@ -1238,7 +1238,7 @@ define_dispatch!(
                 // CHECK_SYMBOL first.
                 let symbol = match restriction.kind() {
                     Kind::T => "t".to_string(),
-                    Kind::Symbol(name) => name.to_string(),
+                    Kind::Symbol(name) => name.host_text().to_string(),
                     _ => return Err(LispError::WrongTypeArgument("symbolp".into(), *restriction)),
                 };
                 let known =
@@ -1258,7 +1258,7 @@ define_dispatch!(
                 if charsets.is_empty() {
                     let symbolic = interp.coding_system(&coding).and_then(|state| {
                         match state.charset_list.kind() {
-                            Kind::Symbol(name) => Some(name.to_string()),
+                            Kind::Symbol(name) => Some(name.host_text().to_string()),
                             _ => None,
                         }
                     });
@@ -1514,7 +1514,7 @@ define_dispatch!(
                         default
                             if matches!(default.kind(), Kind::Symbol(_) | Kind::Nil | Kind::T) =>
                         {
-                            default.symbol_str().map_or(default, Value::string)
+                            default.symbol_host_text().map_or(default, Value::string)
                         }
                         default => default,
                     }
@@ -1918,7 +1918,9 @@ pub(super) fn check_may_be_buffer_local(
     Err(crate::lisp::primitives::values::doprnt_error(
         interp,
         "Symbol {} may not be buffer-local",
-        &[&crate::lisp::types::visible_symbol_name(variable.as_str())],
+        &[&crate::lisp::types::visible_symbol_name(
+            variable.host_text(),
+        )],
     ))
 }
 

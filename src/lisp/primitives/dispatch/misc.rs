@@ -848,7 +848,7 @@ define_dispatch!(
                             intern_soft_in_obarray(
                                 interp,
                                 value,
-                                crate::lisp::types::visible_symbol_name(symbol.as_str()),
+                                crate::lisp::types::visible_symbol_name(symbol.host_text()),
                                 Some(symbol.lisp_name()),
                             )? == Value::Symbol(symbol)
                         }
@@ -1167,7 +1167,7 @@ define_dispatch!(
                     && (interp.has_buffer_local_binding_symbol(buffer_id, &symbol)
                         || (interp.is_auto_buffer_local_symbol(&symbol)
                             && !interp.is_per_buffer_symbol(&symbol)
-                            && !interp.let_shadows_buffer_binding(symbol.as_str())));
+                            && !interp.let_shadows_buffer_binding(symbol.host_text())));
                 if localized_store {
                     // set_internal's WHERE is nil, and a `makunbound' is
                     // told without the buffer.
@@ -1183,7 +1183,9 @@ define_dispatch!(
                     // binding is forwarded to a C variable: `blv->fwd.fwdptr
                     // = NULL', and the C variable keeps the value it holds.
                     if symbol.cell().has_c_slot()
-                        && interp.forwarded_eval_cell_value(symbol.as_str()).is_some()
+                        && interp
+                            .forwarded_eval_cell_value(symbol.host_text())
+                            .is_some()
                     {
                         interp.detach_forwarded_variable_symbol(&symbol, Value::Nil);
                     }
@@ -1206,7 +1208,7 @@ define_dispatch!(
                     // C independently overwrites its slot.
                     let slot_value = if interp.has_native_text_conversion_style(&symbol) {
                         if !interp.buffer.borrow().text_conversion_style_is_local {
-                            if interp.let_shadows_buffer_binding(symbol.as_str()) {
+                            if interp.let_shadows_buffer_binding(symbol.host_text()) {
                                 // set_internal first changes the C default
                                 // under LET_DEFAULT, then disconnects the
                                 // symbol without overwriting the C field.
@@ -1223,11 +1225,14 @@ define_dispatch!(
                             }
                         }
                         interp.native_text_conversion_style_default()
-                    } else if interp.forwarded_eval_cell_value(symbol.as_str()).is_some() {
+                    } else if interp
+                        .forwarded_eval_cell_value(symbol.host_text())
+                        .is_some()
+                    {
                         Value::Nil
                     } else {
                         interp
-                            .forwarded_c_value(symbol.as_str())
+                            .forwarded_c_value(symbol.host_text())
                             .unwrap_or(Value::Nil)
                     };
                     interp.remove_global_binding_symbol(&symbol);
@@ -1256,7 +1261,7 @@ define_dispatch!(
                 if interp.is_constant_symbol(&alias) {
                     return Err(LispError::Signal(format!(
                         "Cannot make a constant an alias: {}",
-                        visible(alias.as_str())
+                        visible(alias.host_text())
                     )));
                 }
                 interp.check_variable_alias_cycle_symbol(&alias, &base)?;
@@ -1269,25 +1274,25 @@ define_dispatch!(
                 use crate::lisp::eval::symbol_cell_flags::{FORWARDED, LOCALIZED, PER_BUFFER};
                 if (flags & LOCALIZED != 0 && flags & PER_BUFFER == 0)
                     || (alias.cell().has_c_slot()
-                        && interp.is_localized_at_startup_in_gnu(alias.as_str()))
+                        && interp.is_localized_at_startup_in_gnu(alias.host_text()))
                 {
                     return Err(crate::lisp::primitives::values::doprnt_error(
                         interp,
                         "Don't know how to make a buffer-local variable an alias: {}",
-                        &[&visible(alias.as_str())],
+                        &[&visible(alias.host_text())],
                     ));
                 }
                 if flags & FORWARDED != 0 {
                     return Err(LispError::Signal(format!(
                         "Cannot make a built-in variable an alias: {}",
-                        visible(alias.as_str())
+                        visible(alias.host_text())
                     )));
                 }
                 if flags & LOCALIZED != 0 {
                     return Err(crate::lisp::primitives::values::doprnt_error(
                         interp,
                         "Don't know how to make a buffer-local variable an alias: {}",
-                        &[&visible(alias.as_str())],
+                        &[&visible(alias.host_text())],
                     ));
                 }
                 // https://lists.gnu.org/r/emacs-devel/2008-04/msg00834.html
@@ -1355,7 +1360,7 @@ define_dispatch!(
                     return Err(crate::lisp::primitives::values::doprnt_error(
                         interp,
                         "Don't know how to make a let-bound variable an alias: {}",
-                        &[&visible(alias.as_str())],
+                        &[&visible(alias.host_text())],
                     ));
                 }
                 interp.notify_variable_watchers_symbol(
@@ -1438,7 +1443,7 @@ define_dispatch!(
             "internal-make-var-non-special" => {
                 need_args(name, args, 1)?;
                 let symbol = crate::lisp::primitives::interactive::check_symbol(interp, args[0])?;
-                interp.unmark_special_variable(symbol.as_symbol()?);
+                interp.unmark_special_variable(symbol.as_symbol_host_text()?);
                 // Finternal_make_var_non_special returns nil.
                 Ok(Value::Nil)
             }
@@ -2309,7 +2314,7 @@ fn documentation(
     if doc.is_nil()
         && let Kind::Symbol(symbol) = args[0].kind()
     {
-        doc = fallback_function_documentation(interp, symbol.as_str())
+        doc = fallback_function_documentation(interp, symbol.host_text())
             .map(|value| Value::String(value.into()))
             .unwrap_or(Value::Nil);
     }

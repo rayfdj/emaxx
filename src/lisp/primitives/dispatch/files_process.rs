@@ -1945,7 +1945,7 @@ define_dispatch!(
                 let flags = args[1]
                     .to_vec()?
                     .into_iter()
-                    .filter_map(|flag| flag.symbol_str().map(str::to_string))
+                    .filter_map(|flag| flag.symbol_host_text().map(str::to_string))
                     .collect::<Vec<_>>();
                 if !function_value_p(interp, &args[2], env) {
                     return Err(wrong_type_argument("invalid-function", args[2]));
@@ -2609,7 +2609,10 @@ define_dispatch!(
                 need_arg_range(name, args, 1, 2)?;
                 let process_id = interp.resolve_process_id(&args[0])?;
                 if let Some(stream) = args.get(1).filter(|stream| stream.is_truthy())
-                    && !matches!(stream.as_symbol(), Ok("stdin" | "stdout" | "stderr"))
+                    && !matches!(
+                        stream.as_symbol_host_text(),
+                        Ok("stdin" | "stdout" | "stderr")
+                    )
                 {
                     return Err(LispError::SignalValue(Value::list([
                         Value::Symbol("error".into()),
@@ -2702,7 +2705,7 @@ define_dispatch!(
                     ])),
                     Some(key) => Ok(key
                         .value()
-                        .as_symbol()
+                        .as_symbol_host_text()
                         .map(|key| contact_plist_get(&contact, key))
                         .unwrap_or(Value::Nil)),
                 }
@@ -2738,7 +2741,7 @@ define_dispatch!(
                 // matching the raw name would silently turn a supported option
                 // into "Unknown or unsupported option".
                 let raw = args[1]
-                    .as_symbol()
+                    .as_symbol_host_text()
                     .map_err(|_| wrong_type_argument("symbolp", args[1]))?;
                 let option = crate::lisp::types::visible_symbol_name(raw).to_string();
                 if set_socket_option(interp, fd, &option, &args[1], &args[2])? {
@@ -2818,7 +2821,7 @@ define_dispatch!(
                 need_arg_range(name, args, 0, 1)?;
                 // Fdelete_process: the interactive spec passes `message'
                 // for the current buffer's process, and reports it.
-                let interactive = args.first().and_then(Value::symbol_str) == Some("message");
+                let interactive = args.first().and_then(Value::symbol_host_text) == Some("message");
                 let designator = if interactive { None } else { args.first() };
                 let process_value = get_process(interp, designator)?;
                 let process_id = interp.resolve_process_id(&process_value)?;
@@ -4107,7 +4110,7 @@ fn process_signal_code(interp: &Interpreter, value: &Value) -> Result<i32, LispE
     }
     // CHECK_SYMBOL, then SYMBOL_NAME of XSYMBOL.
     let symbol = check_symbol(interp, *value)?;
-    let symbol_name = symbol.as_symbol()?;
+    let symbol_name = symbol.as_symbol_host_text()?;
     abbr_to_signal(symbol_name)
         .ok_or_else(|| LispError::Signal(format!("Undefined signal name {symbol_name}")))
 }
@@ -5050,7 +5053,7 @@ fn decode_system(
     if coding.is_nil() {
         return Ok(raw);
     }
-    let Some(coding_name) = coding.symbol_str().map(str::to_owned) else {
+    let Some(coding_name) = coding.symbol_host_text().map(str::to_owned) else {
         return Err(LispError::WrongTypeArgument(
             "coding-system-p".into(),
             coding,

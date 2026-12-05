@@ -1995,7 +1995,7 @@ pub(crate) fn describe_buffer_bindings(
         }
         for (mode, map) in minor.iter() {
             let mode = match mode.kind() {
-                Kind::Symbol(name) => name.to_string(),
+                Kind::Symbol(name) => name.host_text().to_string(),
                 _ => "t".to_string(),
             };
             insert_keymap_description(
@@ -2423,7 +2423,7 @@ fn describe_vector(
             if let Kind::Symbol(command) = shadowed_by.kind() {
                 super::dispatch::insert_string(
                     interp,
-                    &format!("  (currently shadowed by `{command}')"),
+                    &format!("  (currently shadowed by `{}')", command.host_text()),
                     env,
                 )?;
             } else {

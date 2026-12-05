@@ -1120,7 +1120,7 @@ fn choose_write_coding(
         }
     }
     if force_raw {
-        let raw = coding.symbol_str().is_some_and(|name| {
+        let raw = coding.symbol_host_text().is_some_and(|name| {
             matches!(
                 interp.coding_system_kind_name(name).as_deref(),
                 Some("raw-text" | "no-conversion")
@@ -3336,7 +3336,7 @@ pub(crate) fn finish_insert_file_contents(
                 interp,
                 env,
                 function,
-                name.as_ref().map(|name| name.as_str()),
+                name.as_ref().map(|name| name.host_text()),
                 &[],
                 &[],
                 replace,

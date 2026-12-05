@@ -339,11 +339,7 @@ fn call_interactively_bound(
     // then recorded between funcall-interactively and the advice
     // machinery — the exact shape nadvice's called-interactively-p
     // skip function walks.
-    let call_target = if args[0].as_symbol().is_ok() {
-        args[0]
-    } else {
-        func
-    };
+    let call_target = if args[0].is_symbol() { args[0] } else { func };
     // callint.c's Ffuncall (funcall-interactively, FUNCTION, ARGS...): the
     // frame `called-interactively-p''s backtrace walk stops at, FUNCTION
     // its first argument.

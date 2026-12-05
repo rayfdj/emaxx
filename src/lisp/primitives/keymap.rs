@@ -205,7 +205,7 @@ pub(crate) fn parse_modifiers(
     interp: &mut Interpreter,
     symbol: Value,
 ) -> Result<(Value, i64), LispError> {
-    symbol.as_symbol()?;
+    symbol.check_symbol()?;
     let element_mask = cached_symbol!("event-symbol-element-mask");
     if let Some((base, rest)) = symbol_get(interp, symbol, element_mask).cons_values() {
         let mask = rest.car_if_list().unwrap_or(Value::Nil);
@@ -258,7 +258,7 @@ pub(crate) fn apply_modifiers(
         return Ok(Value::Integer(code | modifiers));
     }
     const CLICK: i64 = 1 << 3;
-    let base_name = base.as_symbol()?;
+    let base_name = base.as_symbol_host_text()?;
     let cache = symbol_get(interp, base, cached_symbol!("modifier-cache"));
     let index = Value::Integer(modifiers & !CLICK);
     let mut tail = cache;
@@ -287,7 +287,7 @@ pub(crate) fn apply_modifiers(
             symbol
         }
     };
-    new_symbol.as_symbol()?;
+    new_symbol.check_symbol()?;
     let event_kind = cached_symbol!("event-kind");
     if symbol_get(interp, new_symbol, event_kind).is_nil() {
         let kind = symbol_get(interp, base, event_kind);
@@ -1034,7 +1034,7 @@ fn define_as_prefix(
 /// characters, not function keys.
 fn silly_event_symbol_error(interp: &mut Interpreter, c: Value) -> Result<(), LispError> {
     let (base, modifiers) = parse_modifiers(interp, c)?;
-    let keystring = match base.as_symbol()? {
+    let keystring = match base.as_symbol_host_text()? {
         "DEL" => "\\d",
         "TAB" => "\\t",
         "RET" => "\\r",
@@ -1056,7 +1056,7 @@ fn silly_event_symbol_error(interp: &mut Interpreter, c: Value) -> Result<(), Li
         }
     }
     let c = reorder_modifiers(interp, c)?;
-    let name = c.as_symbol()?;
+    let name = c.as_symbol_host_text()?;
     Err(LispError::Signal(format!(
         "To bind the key {name}, use [?{new_mods}{keystring}], not [{name}]"
     )))
@@ -1433,7 +1433,7 @@ pub(crate) fn shadow_lookup(
 /// keymap.c's Vmouse_events.
 fn mouse_event_p(symbol: Value) -> bool {
     matches!(
-        symbol.as_symbol(),
+        symbol.as_symbol_host_text(),
         Ok("menu-bar"
             | "tab-bar"
             | "tool-bar"

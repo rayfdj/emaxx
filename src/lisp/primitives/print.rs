@@ -1366,7 +1366,7 @@ impl CallableReader<'_> {
         }
         let callable = resolve_callable(self.interp, &self.source, self.env)?;
         self.interp
-            .call_function_value(callable, self.source.symbol_str(), args, self.env)
+            .call_function_value(callable, self.source.symbol_host_text(), args, self.env)
     }
 }
 
@@ -1668,7 +1668,7 @@ pub(crate) fn md5_source_bytes(
     let validate = |interp: &Interpreter, coding: Value| -> Result<Value, LispError> {
         if coding.is_nil()
             || coding
-                .as_symbol()
+                .as_symbol_host_text()
                 .ok()
                 .is_some_and(|name| interp.has_coding_system(name))
         {
@@ -1823,7 +1823,7 @@ pub(crate) fn md5_source_bytes(
         let coding_name = if coding.is_nil() {
             None
         } else {
-            let name = coding.as_symbol()?;
+            let name = coding.as_symbol_host_text()?;
             if !interp.has_coding_system(name) {
                 return Err(LispError::SignalValue(Value::list([
                     Value::symbol("coding-system-error"),

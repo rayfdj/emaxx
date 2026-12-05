@@ -87,7 +87,7 @@ fn special_face_value(value: &Value) -> bool {
         value.kind(),
         Kind::Symbol(symbol)
             if matches!(
-                symbol.as_str(),
+                symbol.host_text(),
                 "unspecified" | ":ignore-defface" | "reset"
             )
     )
@@ -432,7 +432,7 @@ fn merge_face_ref(
             }
             ok = false;
         }
-    } else if matches!(first.kind(), Kind::Symbol(symbol) if symbol.as_str().starts_with(':')) {
+    } else if matches!(first.kind(), Kind::Symbol(symbol) if symbol.host_text().starts_with(':')) {
         // The property list form.
         let mut plist = face_ref;
         while let Some((keyword, tail)) = plist.cons_values()
@@ -840,7 +840,7 @@ fn underline_plist_valid(mut list: Value) -> Result<bool, LispError> {
         list = cdr(list);
         let key_is =
             |name: &str| matches!(key.kind(), Kind::Symbol(symbol) if symbol.is_named(name));
-        let val_is = |names: &[&str]| matches!(val.kind(), Kind::Symbol(symbol) if names.contains(&symbol.as_str()));
+        let val_is = |names: &[&str]| matches!(val.kind(), Kind::Symbol(symbol) if names.contains(&symbol.host_text()));
         if key.is_nil() || (val.is_nil() && !key_is(":position")) {
             return Ok(false);
         }
@@ -885,7 +885,7 @@ fn box_plist_valid(value: Value) -> Result<bool, LispError> {
         } else if key_is(":style") {
             if !val.is_nil()
                 && !matches!(val.kind(), Kind::Symbol(symbol)
-                    if matches!(symbol.as_str(), "pressed-button" | "released-button" | "flat-button"))
+                    if matches!(symbol.host_text(), "pressed-button" | "released-button" | "flat-button"))
             {
                 break;
             }
@@ -934,7 +934,7 @@ fn set_face_attribute_on(
     // keyword itself.  An uninterned symbol's (or a private obarray's)
     // name is marked, so no attribute's name is one of theirs.
     let attribute_symbol = attribute;
-    let attribute = attribute_symbol.as_symbol().unwrap_or("");
+    let attribute = attribute_symbol.as_symbol_host_text().unwrap_or("");
     if let Some((index, value)) = checked_face_attribute(
         interp,
         face,
@@ -982,7 +982,7 @@ fn frame_parameter_of_face_change(
     {
         return Ok(());
     }
-    let param = match (face.symbol_str(), attribute) {
+    let param = match (face.symbol_host_text(), attribute) {
         (Some("default"), ":foreground") => "foreground-color",
         (Some("default"), ":background") => "background-color",
         (Some("scroll-bar"), ":foreground") => "scroll-bar-foreground",
@@ -1381,7 +1381,8 @@ define_dispatch!(
                 if !matches!(args[2].kind(), Kind::StringObject(_)) {
                     return Err(wrong_type_argument("stringp", args[2]));
                 }
-                let value = resource_face_value(interp, attribute.as_symbol()?, args[2], env)?;
+                let value =
+                    resource_face_value(interp, attribute.as_symbol_host_text()?, args[2], env)?;
                 let frame = args.get(3).copied().unwrap_or(Value::Nil);
                 super::call(
                     interp,
@@ -1431,7 +1432,7 @@ define_dispatch!(
                 let attribute = face_symbol(interp, &args[1])?;
                 // The attribute names its keyword ladder knows: neither
                 // :bold nor :italic.
-                let index = match attribute.as_symbol()? {
+                let index = match attribute.as_symbol_host_text()? {
                     ":bold" | ":italic" => None,
                     keyword => face_attribute_index(keyword),
                 }
@@ -1448,7 +1449,7 @@ define_dispatch!(
             "internal-lisp-face-attribute-values" => {
                 need_args(name, args, 1)?;
                 let attribute = face_symbol(interp, &args[0])?;
-                let attribute = attribute.as_symbol()?;
+                let attribute = attribute.as_symbol_host_text()?;
                 Ok(
                     if matches!(
                         attribute,
@@ -1520,11 +1521,11 @@ define_dispatch!(
                     let weight = vector_slot_value(&vector, 5)?;
                     let slant = vector_slot_value(&vector, 6)?;
                     let mut result = Vec::new();
-                    if !matches!(weight.kind(), Kind::Symbol(symbol) if matches!(symbol.as_str(), "unspecified" | "normal"))
+                    if !matches!(weight.kind(), Kind::Symbol(symbol) if matches!(symbol.host_text(), "unspecified" | "normal"))
                     {
                         result.push(Value::symbol("bold"));
                     }
-                    if !matches!(slant.kind(), Kind::Symbol(symbol) if matches!(symbol.as_str(), "unspecified" | "normal"))
+                    if !matches!(slant.kind(), Kind::Symbol(symbol) if matches!(symbol.host_text(), "unspecified" | "normal"))
                     {
                         result.insert(0, Value::symbol("italic"));
                     }
@@ -1621,7 +1622,7 @@ define_dispatch!(
                 }
                 interp.font_selection_order = std::array::from_fn(|index| {
                     values[index]
-                        .as_symbol()
+                        .as_symbol_host_text()
                         .expect("validated font selection order item")
                         .to_string()
                 });

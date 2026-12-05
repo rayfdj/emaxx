@@ -1571,7 +1571,7 @@ fn annotation_overrun(
             Annotation::Charset(start, end, charset) => {
                 if runs >= annotated.0 && end > produced {
                     return Some((
-                        (start, end, Some(charset.to_string())),
+                        (start, end, Some(charset.host_text().to_string())),
                         (runs, compositions),
                     ));
                 }

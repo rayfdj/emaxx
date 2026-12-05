@@ -265,7 +265,7 @@ pub(crate) fn message_to_stderr(
                 encode_coding_value_recording(
                     interp,
                     message,
-                    Some(coding.as_symbol()?),
+                    Some(coding.as_symbol_host_text()?),
                     false,
                     false,
                     env,
@@ -1080,7 +1080,7 @@ fn with_selected_window_buffer<T>(
 fn image_hot_spot_contains(area: &Value, x: i64, y: i64) -> bool {
     let Ok(kind) = area
         .car()
-        .and_then(|value| value.as_symbol().map(str::to_string))
+        .and_then(|value| value.as_symbol_host_text().map(str::to_string))
     else {
         return false;
     };
@@ -1212,7 +1212,7 @@ fn mark_overlay_arrows_inaccurate(interp: &mut Interpreter) {
         .symbol_value_key(cached_symbol!("overlay-arrow-variable-list"))
         .unwrap_or(Value::Nil);
     while let Some((variable, rest)) = list.cons_values() {
-        if variable.as_symbol().is_ok() {
+        if variable.is_symbol() {
             for property in [
                 cached_symbol!("last-arrow-position"),
                 cached_symbol!("last-arrow-string"),
@@ -2388,7 +2388,7 @@ fn resolve_tty_face_reference_options(
     let Ok(items) = face.to_vec() else {
         return TtyFaceAttrOptions::default();
     };
-    if !matches!(items.first().map(|v| v.kind()), Some(Kind::Symbol(name)) if name.as_str().starts_with(':'))
+    if !matches!(items.first().map(|v| v.kind()), Some(Kind::Symbol(name)) if name.host_text().starts_with(':'))
     {
         let mut merged = TtyFaceAttrOptions::default();
         for item in items.iter().rev() {
@@ -2415,7 +2415,7 @@ fn resolve_tty_face_reference_options(
         if crate::lisp::types::eq_symbol_named(value, "unspecified") {
             continue;
         }
-        match name.as_ref() {
+        match name.host_text() {
             ":foreground" => merged.foreground = map_tty_color(interp, env, value, true),
             ":background" => merged.background = map_tty_color(interp, env, value, false),
             ":weight" => merged.bold = Some(tty_weight_bold(interp, value)),
@@ -2504,7 +2504,7 @@ pub(crate) fn window_face_spans(
                     .then(|| entry.cdr_if_list()?.to_vec().ok())?
             })
             .flatten()
-            .filter_map(|alias| alias.symbol_str().map(str::to_string))
+            .filter_map(|alias| alias.symbol_host_text().map(str::to_string))
             .collect();
         // The common frame — a plain buffer, no overlays, no active
         // region — must not pay a per-character property walk on every
@@ -3432,9 +3432,9 @@ fn split_window_tree(
     env: &mut Env,
 ) -> Result<Value, LispError> {
     let horflag = matches!(side.kind(), Kind::T)
-        || matches!(side.kind(), Kind::Symbol(side) if matches!(side.as_str(), "left" | "right"));
+        || matches!(side.kind(), Kind::Symbol(side) if matches!(side.host_text(), "left" | "right"));
     let before =
-        matches!(side.kind(), Kind::Symbol(side) if matches!(side.as_str(), "above" | "left"));
+        matches!(side.kind(), Kind::Symbol(side) if matches!(side.host_text(), "above" | "left"));
     if old.is_nil() || WindowRef::from_value(old).is_none() {
         return Err(wrong_type_argument("windowp", *old));
     }
@@ -4693,11 +4693,11 @@ fn set_window_hscroll_value(interp: &mut Interpreter, window: WindowRef, request
 fn valid_window_cursor_type(value: &Value) -> bool {
     match value.kind() {
         Kind::Nil | Kind::T => true,
-        Kind::Symbol(symbol) => matches!(symbol.as_str(), "box" | "hollow" | "bar" | "hbar"),
+        Kind::Symbol(symbol) => matches!(symbol.host_text(), "box" | "hollow" | "bar" | "hbar"),
         Kind::Cons(_) => {
             let Ok(kind) = value
                 .car()
-                .and_then(|kind| kind.as_symbol().map(str::to_owned))
+                .and_then(|kind| kind.as_symbol_host_text().map(str::to_owned))
             else {
                 return false;
             };
@@ -6069,7 +6069,7 @@ define_dispatch!(
             "init-image-library" => {
                 need_args(name, args, 1)?;
                 // lookup_image_type compares TYPE with each type's symbol.
-                let Ok(image_type) = args[0].as_symbol() else {
+                let Ok(image_type) = args[0].as_symbol_host_text() else {
                     return Ok(Value::Nil);
                 };
                 Ok(
@@ -6872,7 +6872,8 @@ define_dispatch!(
                     ("header-line", "header-line-format"),
                     ("mode-line", "mode-line-format"),
                 ] {
-                    if matches!(mode_lines.kind(), Kind::T) || mode_lines.symbol_str() == Some(line)
+                    if matches!(mode_lines.kind(), Kind::T)
+                        || mode_lines.symbol_host_text() == Some(line)
                     {
                         extra += window_line_height(interp, buffer_id, format_variable);
                     }
@@ -6995,7 +6996,7 @@ define_dispatch!(
                 // finds nothing.
                 let object = args[2];
                 let right_to_left =
-                    args.get(3).and_then(Value::symbol_str) == Some("right-to-left");
+                    args.get(3).and_then(Value::symbol_host_text) == Some("right-to-left");
                 if let Kind::StringObject(state) = object.kind() {
                     let (text, multibyte, length) = {
                         let state = state.borrow();
@@ -7384,7 +7385,7 @@ define_dispatch!(
                 if let Some(metric) = args.get(3).filter(|metric| !metric.is_nil()) {
                     return interp.call_function_value(
                         *metric,
-                        metric.symbol_str(),
+                        metric.symbol_host_text(),
                         &[as_list(left), as_list(right)],
                         env,
                     );

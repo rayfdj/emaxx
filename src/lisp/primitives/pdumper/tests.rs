@@ -624,7 +624,7 @@ fn graph_matches(
         }
         (Kind::Symbol(x), Kind::Symbol(y)) => {
             let name = |symbol: &SymbolName| string_like(&symbol.lisp_name()).map(|s| s.text);
-            if x.as_str() != y.as_str() && name(&x) != name(&y) {
+            if x.host_text() != y.host_text() && name(&x) != name(&y) {
                 return Err(format!("symbol differs: {x:?} vs {y:?}"));
             }
             if x.cell().is_uninterned() != y.cell().is_uninterned() {
@@ -827,7 +827,7 @@ fn image_round_trips_sharing_cycles_and_every_supported_object_kind() {
     let gensyms = image
         .symbols
         .iter()
-        .filter(|symbol| symbol.symbol.as_str().starts_with("gensym"))
+        .filter(|symbol| symbol.symbol.host_text().starts_with("gensym"))
         .count();
     assert_eq!(gensyms, 1);
     assert!(
@@ -1601,8 +1601,8 @@ fn image_round_trips_closures_char_tables_records_and_bool_vectors() {
     );
     assert!(image.obarray.is_empty());
     assert_eq!(image.builtin_cells.len(), 2);
-    assert_eq!(image.builtin_cells[0].symbol.as_str(), "nil");
-    assert_eq!(image.builtin_cells[1].symbol.as_str(), "t");
+    assert_eq!(image.builtin_cells[0].symbol.host_text(), "nil");
+    assert_eq!(image.builtin_cells[1].symbol.host_text(), "t");
 }
 
 #[test]

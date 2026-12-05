@@ -627,7 +627,7 @@ pub(crate) fn char_from_integer(code: i64) -> Result<char, LispError> {
 pub(crate) fn string_argument_multibyte(value: &Value) -> bool {
     match value.kind() {
         Kind::StringObject(state) => state.borrow().is_multibyte(),
-        Kind::Symbol(name) => !name.as_str().is_ascii(),
+        Kind::Symbol(name) => !name.host_text().is_ascii(),
         _ => false,
     }
 }
@@ -852,7 +852,7 @@ fn collate_operand_codes(value: &Value) -> Result<Vec<i64>, LispError> {
     let named;
     let value = match value.kind() {
         Kind::Symbol(name) => {
-            named = Value::String(name.to_string().into());
+            named = Value::String(name.host_text().to_string().into());
             &named
         }
         Kind::Nil => {

@@ -80,7 +80,7 @@ fn single_display_spec(spec: &Value) -> Option<DisplaySpec> {
         let value = tail.cons_values().map_or(Value::Nil, |(value, _)| value);
         return Some(string_spec(&value, false).unwrap_or(DisplaySpec::Other));
     }
-    match head.symbol_str()? {
+    match head.symbol_host_text()? {
         "image" | "space" => Some(DisplaySpec::Other),
         // A terminal has no fringes: POSITION has been advanced across
         // the text with this property.
@@ -106,7 +106,7 @@ fn display_spec(value: Value) -> DisplaySpec {
     let list_of_specs = spec.cons_values().is_some_and(|(head, _)| {
         !head.is_nil()
             && !matches!(
-                head.symbol_str(),
+                head.symbol_host_text(),
                 Some(
                     "image" | "slice" | "space" | "when" | "raise" | "left-fringe" | "right-fringe"
                 )

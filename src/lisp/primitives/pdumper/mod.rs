@@ -456,7 +456,7 @@ pub(crate) fn pdumper_load(
     // stand where the image recorded them, whatever this loader allocated
     // while rebuilding those objects.
     for symbol in &image.symbols {
-        let name = symbol.symbol.as_str();
+        let name = symbol.symbol.host_text();
         if let Some((_, counter)) = crate::lisp::alloc::counters::FORWARDED_COUNTERS
             .iter()
             .find(|(counter_name, _)| *counter_name == name)

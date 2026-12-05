@@ -770,7 +770,7 @@ fn mac_method_id(method: &Value, library: &GnuTlsLibrary) -> Result<c_int, LispE
         Kind::Integer(id) => c_int::try_from(id).ok(),
         Kind::Symbol(name) => algorithm_ids(library.api.mac_list).into_iter().find(|id| {
             // SAFETY: Every candidate came from `gnutls_mac_list`.
-            c_string(unsafe { (library.api.mac_name)(*id) }).as_deref() == Some(name.as_str())
+            c_string(unsafe { (library.api.mac_name)(*id) }).as_deref() == Some(name.host_text())
         }),
         Kind::Cons(..) => {
             plist_integer(&normalized, ":mac-algorithm-id").and_then(|id| c_int::try_from(id).ok())
@@ -806,7 +806,7 @@ fn cipher_method_id(method: &Value, library: &GnuTlsLibrary) -> Result<c_int, Li
             .find(|id| {
                 // SAFETY: Every candidate came from `gnutls_cipher_list`.
                 c_string(unsafe { (library.api.cipher_name)(*id) }).as_deref()
-                    == Some(name.as_str())
+                    == Some(name.host_text())
             }),
         Kind::Cons(..) => {
             plist_integer(&normalized, ":cipher-id").and_then(|id| c_int::try_from(id).ok())
@@ -1270,7 +1270,7 @@ fn key_file_flags(value: &Value) -> c_uint {
         return 0;
     };
     flags.into_iter().fold(0, |bits, flag| {
-        bits | match flag.as_symbol().unwrap_or_default() {
+        bits | match flag.as_symbol_host_text().unwrap_or_default() {
             "GNUTLS_PKCS_PLAIN" => 1,
             "GNUTLS_PKCS_PKCS12_3DES" => 1 << 1,
             "GNUTLS_PKCS_PKCS12_ARCFOUR" => 1 << 2,
@@ -1790,7 +1790,7 @@ pub(crate) fn gnutls_boot(
     let Ok(library) = gnutls_library() else {
         return boot_error(interp, process_id, "GnuTLS not available".into());
     };
-    let is_x509 = match credential_type.as_str() {
+    let is_x509 = match credential_type.host_text() {
         "gnutls-x509pki" => true,
         "gnutls-anon" => false,
         _ => return boot_error(interp, process_id, "Invalid GnuTLS credential type".into()),
@@ -2610,7 +2610,7 @@ define_dispatch!(
                 let Kind::Symbol(status) = args[0].kind() else {
                     return Err(wrong_type_argument("symbolp", args[0]));
                 };
-                Ok(peer_status_warning_description(status.as_str())
+                Ok(peer_status_warning_description(status.host_text())
                     .map(Value::string)
                     .unwrap_or(Value::Nil))
             }
