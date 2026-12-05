@@ -38,9 +38,10 @@ pub(crate) use strings::mapped_string_cells;
 pub(crate) use strings::string_data_census;
 pub(crate) use strings::{
     CodeState, IMAGE_STRING_BLOCK_BYTES, IMAGE_STRINGS_PER_BLOCK, PendingStringData,
-    STRING_DATA_ALIGNMENT, STRING_DATA_PREFIX, StringAllocation, adopt_image_string_blocks,
-    allocate_string, borrowed_string_roots, code_changes, image_string_bytes, image_string_offset,
-    live_string_object_census, retire_string_data, string_data_size, sweep_strings,
+    STRING_DATA_ALIGNMENT, STRING_DATA_PREFIX, StringAllocation, StringBorrow,
+    adopt_image_string_blocks, allocate_string, borrowed_string_roots, code_changes,
+    image_string_bytes, image_string_offset, live_string_object_census, retire_string_data,
+    string_data_size, sweep_strings,
 };
 pub(crate) mod vectors;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};

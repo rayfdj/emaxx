@@ -261,12 +261,12 @@ pub(super) fn search_buffer_non_re(
     // bytes before they run what could change them.
     let snapshot = unsafe { BufferSnapshot::take(interp) };
     let multibyte = snapshot.multibyte;
-    let (bytes, string_multibyte, _) = string_bytes(string)
+    let (pattern, string_multibyte, _) = string_bytes(string)
         .ok_or_else(|| LispError::WrongTypeArgument("stringp".into(), *string))?;
     // MULTIBYTE says whether the text to be searched is multibyte.  We
     // must convert PATTERN to match that, or we will not really find
     // things right.
-    let mut raw_pattern = pattern_codes(bytes, string_multibyte);
+    let mut raw_pattern = pattern.with_bytes(|bytes| pattern_codes(bytes, string_multibyte));
     if multibyte && !string_multibyte {
         for c in &mut raw_pattern {
             *c = unibyte_to_char(*c);
