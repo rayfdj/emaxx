@@ -347,10 +347,6 @@ impl SymbolCells {
         })
     }
 
-    pub(crate) fn has_flag_by_name(&self, name: &str, flag: u8) -> bool {
-        SymbolName::find(name).is_some_and(|symbol| self.has_flag(&symbol, flag))
-    }
-
     pub(crate) fn set_flag(&mut self, symbol: &SymbolName, flag: u8) -> bool {
         symbol.cell().set_plain_store(false);
         // A C variable made local keeps the forward beside its default

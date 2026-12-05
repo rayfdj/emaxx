@@ -6752,7 +6752,7 @@ fn native_per_buffer_manifest_is_special_and_automatically_local() {
             "GNU DEFVAR_PER_BUFFER `{name}` must become local when assigned"
         );
         assert_eq!(
-            interp.is_always_buffer_local_special(name),
+            interp.is_always_buffer_local_symbol(&SymbolName::intern_str(name)),
             variable.always_local,
             "GNU DEFVAR_PER_BUFFER `{name}` has the wrong default-inheriting/always-local subtype"
         );

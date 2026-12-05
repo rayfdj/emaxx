@@ -802,11 +802,7 @@ impl Interpreter {
 
     #[cfg(test)]
     pub fn is_per_buffer_special(&self, name: &str) -> bool {
-        self.globals.has_flag_by_name(name, PER_BUFFER)
-    }
-
-    pub fn is_always_buffer_local_special(&self, name: &str) -> bool {
-        self.globals.has_flag_by_name(name, ALWAYS_LOCAL)
+        SymbolName::find(name).is_some_and(|symbol| self.globals.has_flag(&symbol, PER_BUFFER))
     }
 
     pub(crate) fn is_always_buffer_local_symbol(&self, symbol: &SymbolName) -> bool {
@@ -1986,36 +1982,10 @@ impl Interpreter {
     /// Return the active global special binding as seen from the current
     /// buffer.  GNU's ordinary SPECPDL_LET already lives in the symbol's
     /// current value cell, so looking through the restore stack would only
-    /// rediscover `global_value'.  The bridge-specific scan is needed solely
+    /// rediscover the global value.  The bridge-specific scan is needed solely
     /// for always-buffer-local slots when the current buffer differs from the
     /// buffer that established a global restore record.
-    pub(super) fn active_global_special_value(&self, name: &str) -> Option<Option<Value>> {
-        if !self.is_always_buffer_local_special(name) {
-            return None;
-        }
-        let mut value = self.global_value(name);
-        let current_buffer_id = self.current_buffer_id();
-        let mut found = false;
-        for restore in self.let_records().rev().filter(|restore| {
-            !restore.local_binding_killed()
-                && restore.name.is_named(name)
-                && matches!(restore.scope(), SpecialBindingScope::Global)
-        }) {
-            found = true;
-            if restore
-                .binding_buffer_id()
-                .is_some_and(|buffer_id| buffer_id != current_buffer_id)
-            {
-                value = restore.previous();
-            } else {
-                break;
-            }
-        }
-        found.then_some(value)
-    }
-
-    /// `active_global_special_value' for a symbol in hand: the flag and
-    /// the records by object identity.
+    /// The flag and the records go by the symbol's identity.
     pub(super) fn active_global_special_value_symbol(
         &self,
         symbol: &SymbolName,
