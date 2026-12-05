@@ -34516,6 +34516,50 @@ fn a_condition_variable_holds_its_mutex_and_a_thread_its_result() {
     );
 }
 
+#[test]
+fn unreachable_mutexes_condition_variables_and_dead_threads_are_reclaimed() {
+    // alloc.c's sweep_vectors frees a mutex, a condition variable and its
+    // mutex, and a finished thread (run_thread unlinked it from
+    // all_threads) once nothing reaches them: their entries go from a
+    // weak table, while those kept in a variable stay, the kept
+    // condition variable's mutex with it.  The release is observed after
+    // the setup file returns, as GNU's conservative stack scan may keep
+    // what the loader's frames held.  GNU 30.2 --batch answers so.
+    let program = r#";;; -*- lexical-binding: t; -*-
+        (defvar r6b-weak (make-hash-table :test 'eq :weakness 'key))
+        (defvar r6b-kept nil)
+        (defvar r6b-tags nil)
+        (let ((cv (make-condition-variable (make-mutex "r6b-cv-mutex") "r6b-cv"))
+              (th (make-thread #'ignore "r6b-th"))
+              (kept-cv (make-condition-variable (make-mutex "r6b-kept-cv-mutex")
+                                                "r6b-kept-cv"))
+              (kept-th (make-thread #'ignore "r6b-kept-th")))
+          (thread-join th)
+          (thread-join kept-th)
+          (puthash (make-mutex "r6b-m") 'mutex r6b-weak)
+          (puthash cv 'condition-variable r6b-weak)
+          (puthash (condition-mutex cv) 'condition-mutex r6b-weak)
+          (puthash th 'thread r6b-weak)
+          (let ((kept-m (make-mutex "r6b-kept-m")))
+            (puthash kept-m 'kept-mutex r6b-weak)
+            (puthash kept-cv 'kept-condition-variable r6b-weak)
+            (puthash (condition-mutex kept-cv) 'kept-condition-mutex r6b-weak)
+            (puthash kept-th 'kept-thread r6b-weak)
+            (setq r6b-kept (list kept-m kept-cv kept-th))))"#;
+    let after_load = r#"(progn
+      (garbage-collect)
+      (garbage-collect)
+      (maphash (lambda (_ tag) (push tag r6b-tags)) r6b-weak)
+      (setq r6b-tags (sort r6b-tags #'string<))
+      (prin1 r6b-tags))"#;
+    assert_oracle_file_contract_with_observer(
+        program,
+        Some(after_load),
+        "r6b-tags",
+        "(kept-condition-mutex kept-condition-variable kept-mutex kept-thread)",
+    );
+}
+
 fn assert_oracle_file_contract_matches_interpreter(
     program: &str,
     result_variable: &str,
