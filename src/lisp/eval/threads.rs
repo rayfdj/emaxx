@@ -978,9 +978,9 @@ impl Interpreter {
         })
     }
 
-    /// The record id of the process at CELL.
-    pub(crate) fn process_alist_cell_id(&self, cell: usize) -> u64 {
-        self.process_states[cell].record_id
+    /// The process at CELL.
+    pub(crate) fn process_alist_cell_id(&self, cell: usize) -> ProcessRef {
+        ProcessRef(self.process_states[cell].record_id)
     }
 
     /// kill_buffer_processes's test as its walk reaches CELL, whose buffer
@@ -1533,7 +1533,7 @@ impl Interpreter {
         contact_host: Option<String>,
         contact_service: Option<i64>,
         remote: Option<String>,
-        parent_server_id: Option<u64>,
+        parent_server_id: Option<ProcessRef>,
         contact: Value,
         decoding: Value,
         encoding: Value,
@@ -1611,7 +1611,7 @@ impl Interpreter {
             contact_host,
             contact_service,
             remote,
-            parent_server_id,
+            parent_server_id: parent_server_id.map(ProcessRef::id),
             pending_stdout: Vec::new(),
             pending_stderr: Vec::new(),
             output_delivery_count: 0,
@@ -1796,7 +1796,7 @@ impl Interpreter {
 
     /// process.c:Fget_process's search of Vprocess_alist for the string
     /// NAME: Fassoc, so the first process whose name is `equal' to it.
-    pub(crate) fn find_process_named(&self, name: &Value) -> Option<u64> {
+    pub(crate) fn find_process_named(&self, name: &Value) -> Option<ProcessRef> {
         self.process_states
             .iter()
             .rev()
@@ -1804,7 +1804,7 @@ impl Interpreter {
                 crate::lisp::primitives::strings_equal(&process.name, name)
                     && Self::in_process_alist(process)
             })
-            .map(|process| process.record_id)
+            .map(|process| ProcessRef(process.record_id))
     }
 
     /// process.c:make_process's name for a new process: NAME itself when
@@ -1847,22 +1847,19 @@ impl Interpreter {
         true
     }
 
-    pub fn set_process_stderr(
-        &mut self,
-        process: ProcessRef,
-        stderr_process_id: Option<u64>,
-    ) -> bool {
+    pub fn set_process_stderr(&mut self, process: ProcessRef, stderr: Option<ProcessRef>) -> bool {
         let Some(process) = process.state_mut(self) else {
             return false;
         };
-        process.stderr_process_id = stderr_process_id;
+        process.stderr_process_id = stderr.map(ProcessRef::id);
         true
     }
 
-    pub fn process_stderr(&self, process: ProcessRef) -> Option<u64> {
+    pub fn process_stderr(&self, process: ProcessRef) -> Option<ProcessRef> {
         process
             .state(self)
             .and_then(|process| process.stderr_process_id)
+            .map(ProcessRef)
     }
 
     /// status_notify's `update_tick = process_tick', set before its walk
@@ -1879,11 +1876,11 @@ impl Interpreter {
     /// status_notify's FOR_EACH_PROCESS: every process, whatever thread it
     /// is locked to, newest first (`process_states' is creation order,
     /// Vprocess_alist newest first).
-    pub(crate) fn status_notify_order(&self) -> Vec<u64> {
+    pub(crate) fn status_notify_order(&self) -> Vec<ProcessRef> {
         self.process_states
             .iter()
             .rev()
-            .map(|process| process.record_id)
+            .map(|process| ProcessRef(process.record_id))
             .collect()
     }
 
@@ -1892,17 +1889,17 @@ impl Interpreter {
     #[cfg(test)]
     pub(crate) fn record_child_signals(&mut self) {
         for process_id in self.child_process_ids() {
-            let _ = self.refresh_process_id(ProcessRef(process_id));
+            let _ = self.refresh_process_id(process_id);
         }
     }
 
     /// Every process with a child, whatever thread it is locked to:
     /// handle_child_signal's walk.
-    pub(crate) fn child_process_ids(&self) -> Vec<u64> {
+    pub(crate) fn child_process_ids(&self) -> Vec<ProcessRef> {
         self.process_states
             .iter()
             .filter(|process| process.runtime.is_some())
-            .map(|process| process.record_id)
+            .map(|process| ProcessRef(process.record_id))
             .collect()
     }
 
@@ -2819,7 +2816,7 @@ impl Interpreter {
     /// FOR_EACH_PROCESS of wait_reading_process_output's asynchronous
     /// checks, in Vprocess_alist's order: the processes with a pending
     /// p->dns_request or a TLS handshake tried and not done.
-    pub(crate) fn process_ids_for_async_checks(&self) -> Vec<u64> {
+    pub(crate) fn process_ids_for_async_checks(&self) -> Vec<ProcessRef> {
         self.process_states
             .iter()
             .filter(|process| {
@@ -2827,7 +2824,7 @@ impl Interpreter {
                     && (process.dns_request.is_some()
                         || process.gnutls.initstage == super::GNUTLS_STAGE_HANDSHAKE_TRIED)
             })
-            .map(|process| process.record_id)
+            .map(|process| ProcessRef(process.record_id))
             .collect()
     }
 
@@ -3754,7 +3751,7 @@ impl Interpreter {
             && !read_fd_deleted;
         Some(WaitChannel {
             fd,
-            process_id: process.record_id,
+            process: ProcessRef(process.record_id),
             index,
             read,
             connect: process.non_blocking_connect_fd,
@@ -3943,7 +3940,7 @@ impl Interpreter {
     pub(crate) fn set_process_waiting_thread(&mut self, channel: &WaitChannel) {
         let thread = self.current_thread;
         if let Some(process) = self.process_states.get_mut(channel.index)
-            && process.record_id == channel.process_id
+            && process.record_id == channel.process.id()
         {
             process.waiting_thread = Some(thread);
         }
@@ -4084,7 +4081,7 @@ impl Interpreter {
     /// p->read_output_skip = 0.
     pub(crate) fn clear_process_read_output_skip(&mut self, channel: &WaitChannel) {
         if let Some(process) = self.process_states.get_mut(channel.index)
-            && process.record_id == channel.process_id
+            && process.record_id == channel.process.id()
         {
             process.read_output_skip = false;
         }
@@ -6199,7 +6196,8 @@ fn process_outfd_of(process: &ProcessState) -> Option<std::os::fd::RawFd> {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct WaitChannel {
     pub(crate) fd: std::os::fd::RawFd,
-    pub(crate) process_id: u64,
+    /// chan_process[fd].
+    pub(crate) process: ProcessRef,
     /// The process's place in process_states.
     pub(crate) index: usize,
     pub(crate) read: bool,

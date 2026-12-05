@@ -3729,9 +3729,7 @@ pub(crate) fn deliver_process_streams(
     // The messages a read made (emacs_gnutls_read's), shown before the
     // filter runs.
     crate::lisp::primitives::dispatch::gnutls::flush_gnutls_log(interp, env)?;
-    let stderr_process_id = interp
-        .process_stderr(process_id)
-        .map_or(process_id, ProcessRef::from_record_id);
+    let stderr_process_id = interp.process_stderr(process_id).unwrap_or(process_id);
     let mut delivered = deliver_process_reads(interp, process_id, stdout, env)?;
     delivered |= deliver_process_reads(interp, stderr_process_id, stderr, env)?;
     // A read that found a pipe's end: read_process_output sets
@@ -3824,14 +3822,13 @@ pub(crate) fn status_notify_walk(
     // handle_child_signal records every child's change as its SIGCHLD
     // comes, whatever thread the process is locked to.
     for process_id in interp.child_process_ids() {
-        interp.refresh_process_id(ProcessRef::from_record_id(process_id))?;
+        interp.refresh_process_id(process_id)?;
     }
     interp.begin_status_notify();
     let mut ran = false;
     let mut got_some_output: i64 = -1;
     for process_id in interp.status_notify_order() {
-        let process_id = ProcessRef::from_record_id(process_id);
-        if interp.child_process_ids().contains(&process_id.id()) {
+        if interp.child_process_ids().contains(&process_id) {
             interp.refresh_process_id(process_id)?;
         }
         if !interp.take_process_status_change(process_id) {
@@ -4044,7 +4041,7 @@ pub(crate) fn kill_buffer_processes(
     let cells = interp.process_alist_cells();
     let mut index = (!cells.is_empty()).then_some(0);
     while let Some(at) = index {
-        let process_id = ProcessRef::from_record_id(interp.process_alist_cell_id(cells[at]));
+        let process_id = interp.process_alist_cell_id(cells[at]);
         match interp.kill_buffer_process_action(cells[at], buffer_id) {
             Some(true) => delete_process_notifying(interp, process_id, env)?,
             Some(false) => {
@@ -5966,7 +5963,7 @@ fn wait_reading_process_output_1(
 
         // handle_child_signal's records, as the handler made them.
         for process_id in interp.child_process_ids() {
-            interp.refresh_process_id(ProcessRef::from_record_id(process_id))?;
+            interp.refresh_process_id(process_id)?;
         }
         // If status of something has changed, and no input is available,
         // notify the user of the change right away.
@@ -6290,7 +6287,7 @@ fn wait_reading_process_output_1(
                 && let Some(channel) = interp.channel_at(fd)
                 && (channel.read || channel.connect)
             {
-                let process_id = ProcessRef::from_record_id(channel.process_id);
+                let process_id = channel.process;
                 if interp.process_listening(process_id) {
                     // If this is a server stream socket, accept connection.
                     server_accept_connection(interp, env, process_id)?;
@@ -6335,7 +6332,7 @@ fn wait_reading_process_output_1(
                 && let Some(channel) = interp.channel_at(fd)
                 && channel.connect
             {
-                connect_completion(interp, env, ProcessRef::from_record_id(channel.process_id))?;
+                connect_completion(interp, env, channel.process)?;
             }
         }
     }
@@ -6502,7 +6499,6 @@ fn check_async_connections(
     let mut retry_for_async = false;
     #[cfg(unix)]
     for process_id in interp.process_ids_for_async_checks() {
-        let process_id = ProcessRef::from_record_id(process_id);
         if wait_process_id.is_some_and(|id| process_id != id) {
             continue;
         }
@@ -6775,7 +6771,7 @@ fn server_accept_connection(
         None,
         None,
         Some(remote.clone()),
-        Some(server_id.id()),
+        Some(server_id),
         Value::list(contact_items),
         child_decoding,
         child_encoding,

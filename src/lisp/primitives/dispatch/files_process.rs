@@ -2291,7 +2291,7 @@ define_dispatch!(
                 // is nil; anything else is get_process's.
                 let process = match args[0].kind() {
                     Kind::StringObject(_) => match interp.find_process_named(&args[0]) {
-                        Some(id) => interp.record_value(id),
+                        Some(id) => id.value(interp),
                         None => return Ok(Value::Nil),
                     },
                     _ => get_process(interp, args.first())?,
@@ -2644,7 +2644,7 @@ define_dispatch!(
                 }
                 Ok(interp
                     .find_process_named(&args[0])
-                    .map(|id| interp.record_value(id))
+                    .map(|id| id.value(interp))
                     .unwrap_or(Value::Nil))
             }
             "process-contact" => {
@@ -3639,7 +3639,7 @@ pub(crate) fn get_process(
     let buffer = if matches!(name.kind(), Kind::StringObject(_)) {
         // Fget_process, then Fget_buffer.
         if let Some(id) = interp.find_process_named(&name) {
-            return Ok(interp.record_value(id));
+            return Ok(id.value(interp));
         }
         interp.find_buffer_named(&name).ok_or_else(|| {
             // error ("Process %s does not exist", SDATA (name)).
@@ -4009,7 +4009,7 @@ fn make_process_value(
             (!connection_type.is_nil()).then_some(&connection_type),
             default_pty,
         )?;
-        interp.set_process_stderr(process_id, stderr_process_id.map(ProcessRef::id));
+        interp.set_process_stderr(process_id, stderr_process_id);
         let (decoding, encoding) = make_process_coding_systems(
             interp,
             env,
@@ -4319,9 +4319,7 @@ fn signal_process_target_pid(
     };
     let mut process = *target;
     if let Kind::StringObject(string) = target.kind() {
-        let found = interp
-            .find_process_named(target)
-            .map(|id| interp.record_value(id));
+        let found = interp.find_process_named(target).map(|id| id.value(interp));
         process = match found {
             Some(found) => found,
             None => {
