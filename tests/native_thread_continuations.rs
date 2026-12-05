@@ -474,6 +474,12 @@ fn a_signal_outlives_the_unbinding_of_the_command_loops_primitive_it_leaves() {
 /// collect, with the signal on its way to the handler.  Its lines are the
 /// handler's data and whether the watcher ran, then the minibuffer's depth
 /// and the current buffer afterwards.
+///
+/// The third has `minibuffer-exit-hook' itself throw (safe_run_hooks mutes
+/// a signal, not a throw), and `minibuffer-inactive-mode-hook' collect as
+/// read_minibuf_unwind runs with the thrown value on its way to its catch:
+/// six reads that exited, then six whose setup had signalled.  Each line
+/// counts the catches that got the value whole.
 #[test]
 fn a_quit_outlives_the_unbinding_of_the_minibuffer_read_it_leaves() {
     let cases = [
@@ -491,6 +497,15 @@ fn a_quit_outlives_the_unbinding_of_the_minibuffer_read_it_leaves() {
             ),
             None,
             "((err (error \"let\" \"xxx\" (1 2))) t)\n(0 \"*scratch*\")\n",
+        ),
+        (
+            "minibuffer-exit-hook-throw-collect",
+            include_str!("fixtures/minibuffer-exit-hook-throw-collect.el"),
+            None,
+            concat!(
+                "read: whole=6 reclaimed=0 hook-ran=t depth=0\n",
+                "setup: whole=6 reclaimed=0 hook-ran=t depth=0\n"
+            ),
         ),
     ];
     run_cases("minibuffer-quit", &cases, true);
