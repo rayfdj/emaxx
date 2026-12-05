@@ -347,6 +347,37 @@ fn a_collections_exit_outlives_the_unbinding_of_garbage_collect() {
     run_cases("gc-unbind", &cases, true);
 }
 
+/// eval.c:unbind_to (COUNT, VALUE) of lread.c:Fload's bindings while the
+/// signal of a form of the file leaves the load: lexical-binding and
+/// lread--unescaped-character-literals around a source file, those and
+/// load-file-name and load-in-progress around a compiled file and a
+/// native one, and the earlier bindings when the watcher of a later one
+/// signals as it is bound.  Each line is the handler's data and whether
+/// the unbinding's watcher, which conses enough to collect, ran.
+#[test]
+fn a_signal_outlives_the_unbinding_of_the_load_it_leaves() {
+    let cases = [(
+        "load-unbind-collect",
+        concat!(
+            include_str!("fixtures/unbind-collect-prelude.el"),
+            include_str!("fixtures/load-unbind-collect.el")
+        ),
+        None,
+        concat!(
+            "((err (error \"source\" \"xxx\" (1 2))) t)\n",
+            "((err (error \"source\" \"xxx\" (1 2))) t)\n",
+            "((err (error \"compiled\" \"xxx\" (1 2))) t)\n",
+            "((err (error \"compiled\" \"xxx\" (1 2))) t)\n",
+            "((err (error \"compiled\" \"xxx\" (1 2))) t)\n",
+            "((err (error \"let\" \"xxx\" (1 2))) t)\n",
+            "((err (error \"native\" \"xxx\" (1 2))) t)\n",
+            "((err (error \"native\" \"xxx\" (1 2))) t)\n",
+            "((err (error \"let\" \"xxx\" (1 2))) t)\n"
+        ),
+    )];
+    run_cases("load-unbind", &cases, true);
+}
+
 /// eval.c:probably_quit inhibits the collection while a quit is
 /// processed.  Native code sets `quit-flag' and calls `string-match' with
 /// no call entry between, so the matcher's own maybe_quit finds the quit
