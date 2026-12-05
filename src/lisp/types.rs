@@ -293,11 +293,23 @@ impl SymbolName {
         use obarray::Buckets;
         name.cell()
             .set_interned(crate::lisp::alloc::SymbolInterned::InInitialObarray);
-        symbols::note_builtin_boolean(name);
+        // The name's bytes, read once: SREF (SYMBOL_NAME (sym), 0), and
+        // whether this is the first symbol named nil or t.
+        let (keyword, boolean) = name.with_name_bytes(|bytes| {
+            let boolean = match bytes {
+                b"nil" => Some(false),
+                b"t" => Some(true),
+                _ => None,
+            };
+            (bytes.first() == Some(&b':'), boolean)
+        });
+        if let Some(truth) = boolean {
+            symbols::note_builtin_boolean(name, truth);
+        }
         // lread.c:intern_sym initializes only keywords in the initial
         // obarray. Their value is this actual object, including after
         // it is removed and another symbol takes the same spelling.
-        if name.name_first_byte() == Some(b':') {
+        if keyword {
             name.cell().set_constant(true);
             name.cell()
                 .flags
@@ -577,13 +589,6 @@ impl SymbolName {
     #[inline]
     pub(crate) fn is(&self, key: symbols::SymbolKey) -> bool {
         key.with(|symbol| symbol == self)
-    }
-
-    /// SREF (SYMBOL_NAME (symbol), 0): the first byte of the name, None
-    /// for an empty name.
-    #[inline]
-    pub(crate) fn name_first_byte(&self) -> Option<u8> {
-        self.with_name_bytes(|bytes| bytes.first().copied())
     }
 
     /// Whether the name's bytes are BYTES (SBYTES and SDATA compared).

@@ -1299,14 +1299,9 @@ impl Drop for EditorSymbolScope {
 
 pub(super) struct InternedNames;
 
-pub(super) fn note_builtin_boolean(symbol: SymbolName) {
-    let truth = if symbol.name_bytes_eq(b"nil") {
-        false
-    } else if symbol.name_bytes_eq(b"t") {
-        true
-    } else {
-        return;
-    };
+/// lread.c's Qnil or Qt (TRUTH), if SYMBOL, a new symbol of the initial
+/// obarray named nil or t, is the first of its name.
+pub(super) fn note_builtin_boolean(symbol: SymbolName, truth: bool) {
     with_current(|symbols| {
         let slot = &symbols.builtins[usize::from(truth)];
         if slot.get().is_none() {
