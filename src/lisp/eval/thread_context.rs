@@ -170,17 +170,17 @@ impl Interpreter {
     pub(crate) fn release_external_resources_for_exit(&mut self) {
         self.unwind_suspended_threads_for_shutdown();
         if self.state.is_some() {
-            if self.inhibit_sentinels {
-                std::mem::forget(std::mem::take(&mut self.process_states));
-            } else {
+            if !self.inhibit_sentinels {
                 #[cfg(unix)]
-                for process in &mut self.process_states {
-                    if let Some(runtime) = &mut process.runtime {
+                for index in 0..self.processes.len() {
+                    let process = self.processes[index].get_mut(self);
+                    if let Some(runtime) = &mut process.host.runtime {
                         runtime.hang_up_for_process_exit();
                     }
                 }
-                self.process_states.clear();
             }
+            let forget = self.inhibit_sentinels;
+            self.release_process_hosts(forget);
             self.terminals.clear();
         }
     }

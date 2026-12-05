@@ -494,6 +494,7 @@ impl Interpreter {
             | Kind::Thread(_)
             | Kind::Mutex(_)
             | Kind::CondVar(_)
+            | Kind::Process(_)
             | Kind::Window(_)
             | Kind::SymbolWithPos(_)
             | Kind::NativeCompUnit(_)

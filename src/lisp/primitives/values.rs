@@ -310,8 +310,7 @@ fn equal_atoms(
                             && left.node_id == right.node_id)
                 }
                 // Pseudovectors below PVEC_CLOSURE: equal only when eq.
-                RecordKind::Process
-                | RecordKind::Obarray
+                RecordKind::Obarray
                 | RecordKind::ModuleFunction
                 | RecordKind::UserPointer
                 | RecordKind::TreeSitterParser
@@ -857,6 +856,27 @@ pub(crate) fn compare_record_values(
         (Kind::BoolVector(_), _) | (_, Kind::BoolVector(_)) => {
             return Err(type_mismatch_signal(left, right));
         }
+        // fns.c:value_cmp's PVEC_PROCESS: the names, as strings.
+        (Kind::Process(a), Kind::Process(b)) => {
+            return Ok(Some(
+                match (
+                    interp.process_name(a).map(|name| name.kind()),
+                    interp.process_name(b).map(|name| name.kind()),
+                ) {
+                    (Some(Kind::StringObject(left)), Some(Kind::StringObject(right))) => {
+                        match left.borrow().compare_contents(&right.borrow()) {
+                            Ordering::Less => ValueOrder::Less,
+                            Ordering::Equal => ValueOrder::Equal,
+                            Ordering::Greater => ValueOrder::Greater,
+                        }
+                    }
+                    _ => ValueOrder::Unordered,
+                },
+            ));
+        }
+        (Kind::Process(_), _) | (_, Kind::Process(_)) => {
+            return Err(type_mismatch_signal(left, right));
+        }
         _ => {}
     }
     match (left.kind(), right.kind()) {
@@ -918,26 +938,6 @@ pub(crate) fn compare_record_values(
     }
 
     match left_record.kind {
-        crate::lisp::eval::RecordKind::Process => Ok(Some(
-            // fns.c:value_cmp(PVEC_PROCESS): the names, as strings.
-            match (
-                interp
-                    .process_name(crate::lisp::eval::ProcessRef::from_record_id(left_id.id))
-                    .map(|name| name.kind()),
-                interp
-                    .process_name(crate::lisp::eval::ProcessRef::from_record_id(right_id.id))
-                    .map(|name| name.kind()),
-            ) {
-                (Some(Kind::StringObject(left)), Some(Kind::StringObject(right))) => {
-                    match left.borrow().compare_contents(&right.borrow()) {
-                        Ordering::Less => ValueOrder::Less,
-                        Ordering::Equal => ValueOrder::Equal,
-                        Ordering::Greater => ValueOrder::Greater,
-                    }
-                }
-                _ => ValueOrder::Unordered,
-            },
-        )),
         crate::lisp::eval::RecordKind::Font
         | crate::lisp::eval::RecordKind::Obarray
         | crate::lisp::eval::RecordKind::ModuleFunction

@@ -2280,10 +2280,9 @@ define_dispatch!(
             "process-mark" => {
                 need_args(name, args, 1)?;
                 let process_id = interp.resolve_process_id(&args[0])?;
-                let marker_id = interp
-                    .process_mark_id(process_id)
-                    .ok_or_else(|| LispError::Signal("Invalid process mark".into()))?;
-                Ok(Value::Marker(marker_id))
+                // Fprocess_mark: p->mark itself (nil for a process a dump
+                // nilled).
+                Ok(interp.process_mark_value(process_id))
             }
             "process-status" => {
                 need_args(name, args, 1)?;
@@ -2291,7 +2290,7 @@ define_dispatch!(
                 // is nil; anything else is get_process's.
                 let process = match args[0].kind() {
                     Kind::StringObject(_) => match interp.find_process_named(&args[0]) {
-                        Some(id) => id.value(interp),
+                        Some(id) => id.value(),
                         None => return Ok(Value::Nil),
                     },
                     _ => get_process(interp, args.first())?,
@@ -2555,7 +2554,7 @@ define_dispatch!(
                 need_args(name, args, 1)?;
                 let process = get_process(interp, args.first())?;
                 let process_id = interp.resolve_process_id(&process)?;
-                Ok(Value::symbol(interp.process_type_name(process_id)?))
+                Ok(interp.process_type(process_id))
             }
             "process-inherit-coding-system-flag" => {
                 need_args(name, args, 1)?;
@@ -2629,14 +2628,12 @@ define_dispatch!(
                 // finished (2026-08-24).
                 Ok(interp
                     .process_tty_name(process_id, args.get(1))
-                    .map(|name| Value::String(name.into()))
                     .unwrap_or(Value::Nil))
             }
             "get-process" => {
                 need_args(name, args, 1)?;
                 // PROCESSP (name) answers it; anything else is CHECK_STRING'd.
-                if matches!(args[0].kind(), Kind::Record(record) if record.kind == crate::lisp::eval::RecordKind::Process)
-                {
+                if matches!(args[0].kind(), Kind::Process(_)) {
                     return Ok(args[0]);
                 }
                 if !matches!(args[0].kind(), Kind::StringObject(_)) {
@@ -2644,7 +2641,7 @@ define_dispatch!(
                 }
                 Ok(interp
                     .find_process_named(&args[0])
-                    .map(|id| id.value(interp))
+                    .map(|id| id.value())
                     .unwrap_or(Value::Nil))
             }
             "process-contact" => {
@@ -3639,7 +3636,7 @@ pub(crate) fn get_process(
     let buffer = if matches!(name.kind(), Kind::StringObject(_)) {
         // Fget_process, then Fget_buffer.
         if let Some(id) = interp.find_process_named(&name) {
-            return Ok(id.value(interp));
+            return Ok(id.value());
         }
         interp.find_buffer_named(&name).ok_or_else(|| {
             // error ("Process %s does not exist", SDATA (name)).
@@ -4319,7 +4316,7 @@ fn signal_process_target_pid(
     };
     let mut process = *target;
     if let Kind::StringObject(string) = target.kind() {
-        let found = interp.find_process_named(target).map(|id| id.value(interp));
+        let found = interp.find_process_named(target).map(|id| id.value());
         process = match found {
             Some(found) => found,
             None => {

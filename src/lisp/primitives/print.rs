@@ -355,7 +355,7 @@ fn read_print_variables(
 pub(crate) fn record_prin1_fields(interp: &Interpreter, id: u64) -> Option<Vec<Value>> {
     let record = interp.find_record(id)?;
     match record.kind {
-        crate::lisp::eval::RecordKind::Process | crate::lisp::eval::RecordKind::Obarray => None,
+        crate::lisp::eval::RecordKind::Obarray => None,
         // A node's slot is its parser (treesit.h's `parser'), which
         // print.c does not print.
         crate::lisp::eval::RecordKind::TreeSitterNode => Some(vec![record.type_tag]),

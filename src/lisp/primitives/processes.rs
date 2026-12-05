@@ -3105,7 +3105,7 @@ fn dispose_of_process_output(
         // buffer (run_asynch_code restores it after).  GNU hands the
         // filter an ordinary mutable string; filters such as eshell's
         // propertize it in place.
-        call_function_value(interp, &filter, &[process_id.value(interp), output], env)?;
+        call_function_value(interp, &filter, &[process_id.value(), output], env)?;
         return Ok(());
     }
 
@@ -5142,7 +5142,7 @@ pub(crate) fn connect_network_socket(
         let boot = crate::lisp::primitives::dispatch::gnutls::gnutls_boot(
             interp,
             env,
-            &process_id.value(interp),
+            &process_id.value(),
             &credential_type,
             &parameters,
         )?;
@@ -5197,7 +5197,7 @@ fn finish_after_tls_connection(
         result = call_function_value(
             interp,
             &Value::symbol("nsm-verify-connection"),
-            &[process_id.value(interp), host, service],
+            &[process_id.value(), host, service],
             env,
         )?;
     }
@@ -5624,10 +5624,7 @@ pub(crate) fn run_process_sentinel(
                     call_function_value(
                         interp,
                         &sentinel,
-                        &[
-                            process_id.value(interp),
-                            Value::String(event.to_string().into()),
-                        ],
+                        &[process_id.value(), Value::String(event.to_string().into())],
                         env,
                     )?;
                 } else {
@@ -5656,8 +5653,8 @@ fn run_process_log(
             interp,
             &log,
             &[
-                server_id.value(interp),
-                client_id.value(interp),
+                server_id.value(),
+                client_id.value(),
                 Value::String(message.to_string().into()),
             ],
             env,
@@ -6649,7 +6646,7 @@ fn server_accept_connection(
                     interp,
                     &log,
                     &[
-                        server_id.value(interp),
+                        server_id.value(),
                         Value::Nil,
                         Value::String(format!("accept failed with code{code}\n").into()),
                     ],

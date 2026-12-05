@@ -341,6 +341,8 @@ pub(crate) enum DumpType {
     Terminal = 27,
     /// A window, nilled likewise.
     Window = 12,
+    /// A process, nilled likewise.
+    Process = 14,
 }
 
 impl DumpType {
@@ -390,6 +392,7 @@ impl DumpType {
             26 => Self::Frame,
             27 => Self::Terminal,
             12 => Self::Window,
+            14 => Self::Process,
             _ => return None,
         })
     }

@@ -1450,6 +1450,7 @@ define_dispatch!(
                     Kind::Thread(_) => cached_symbol!("thread"),
                     Kind::Mutex(_) => cached_symbol!("mutex"),
                     Kind::CondVar(_) => cached_symbol!("condition-variable"),
+                    Kind::Process(_) => cached_symbol!("process"),
                     Kind::Window(_) => cached_symbol!("window"),
                     Kind::LispRecord(_) => return cl_type_value(interp, &args[0]),
                     Kind::BoolVector(_) => cached_symbol!("bool-vector"),

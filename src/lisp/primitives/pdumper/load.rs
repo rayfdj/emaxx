@@ -1085,6 +1085,15 @@ impl Loader<'_> {
                 DumpType::Window => {
                     self.objects[number] = self.interp.install_dead_window().value();
                 }
+                // A process as dump_nilled_pseudovec wrote it: an object of
+                // its own, on no Vprocess_alist (init_process_emacs), its
+                // Lisp words nil and its C part zero.
+                DumpType::Process => {
+                    self.objects[number] = crate::lisp::eval::ProcessRef::allocate(
+                        crate::lisp::eval::ProcessState::nilled(),
+                    )
+                    .value();
+                }
                 _ => {}
             }
         }

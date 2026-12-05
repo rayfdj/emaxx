@@ -8529,13 +8529,14 @@ mod tests {
             Kind::Thread(_) => 29,
             Kind::Mutex(_) => 30,
             Kind::CondVar(_) => 31,
+            Kind::Process(_) => 32,
             Kind::Unbound => UNBOUND_ORDINAL,
         }
     }
 
     /// The unbound marker's place, after every kind of object: it is the
     /// one kind with no sample, being no object a subr is given.
-    const UNBOUND_ORDINAL: usize = 32;
+    const UNBOUND_ORDINAL: usize = 33;
 
     /// The samples as `sample_objects' gathers them.
     struct Samples<'a> {

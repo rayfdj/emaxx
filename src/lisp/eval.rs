@@ -56,8 +56,8 @@ pub(crate) mod symbol_cell_flags {
     };
 }
 mod threads;
-pub(crate) use threads::{ChannelOutcome, ProcessRef, WaitChannel};
-pub use threads::{CondVarRef, MutexRef, ThreadRef, ThreadState};
+pub(crate) use threads::{ChannelOutcome, WaitChannel};
+pub use threads::{CondVarRef, MutexRef, ProcessRef, ThreadRef, ThreadState};
 mod treesit;
 mod variables;
 use bootstrap::*;
@@ -1277,7 +1277,6 @@ pub struct CharTableEntry {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum RecordKind {
     Font,
-    Process,
     Obarray,
     ModuleFunction,
     UserPointer,
@@ -1292,9 +1291,6 @@ impl RecordKind {
         match self {
             // Verified from the configured GNU headers: 72 and 24 bytes.
             Self::Obarray => 3,
-            // alloc.c:allocate_process uses VECSIZE(struct Lisp_Process),
-            // which is 42 words on the configured GNU 64-bit ABI.
-            Self::Process => 42,
             Self::ModuleFunction => 9,
             Self::UserPointer => 3,
             // These fixed-layout host objects are added as their C allocation
@@ -3544,7 +3540,6 @@ impl Clone for ProcessGnuTlsState {
             panic!("image-template clone with a live gnutls session");
         }
         Self {
-            boot_parameters: self.boot_parameters,
             initstage: self.initstage,
             session: None,
             certificates: None,
@@ -3558,8 +3553,8 @@ impl Clone for ProcessGnuTlsState {
     }
 }
 
+#[derive(Default)]
 struct ProcessGnuTlsState {
-    boot_parameters: Value,
     initstage: i64,
     session: Option<ProcessGnuTlsSession>,
     /// p->gnutls_certificates, which gnutls_verify_boot stores and
@@ -3584,54 +3579,20 @@ struct ProcessGnuTlsState {
     handshakes_tried: u32,
 }
 
-impl Default for ProcessGnuTlsState {
-    fn default() -> Self {
-        Self {
-            boot_parameters: Value::Nil,
-            initstage: 0,
-            session: None,
-            certificates: None,
-            peer_verification: 0,
-            extra_peer_verification: 0,
-            log_level: 0,
-            gnutls_p: false,
-            complete_negotiation_p: false,
-            handshakes_tried: 0,
-        }
-    }
-}
-
 /// Image-template clone semantics: an interpreter holding live external
 /// resources (child processes, sqlite handles, tree-sitter parsers) is not
 /// a valid template; cloning one is a caller bug and panics rather than
 /// silently sharing or dropping a live handle.
-impl Clone for ProcessState {
+impl Clone for ProcessHost {
     fn clone(&self) -> Self {
         if self.runtime.is_some() || self.network.is_some() || self.serial.is_some() {
             panic!("image-template clone with a live process runtime");
         }
         Self {
-            record_id: self.record_id,
-            kind: self.kind,
             buffer_id: self.buffer_id,
-            buffer: self.buffer,
-            mark_marker_id: self.mark_marker_id,
             status: self.status.clone(),
-            filter: self.filter,
-            sentinel: self.sentinel,
-            tick: self.tick,
-            update_tick: self.update_tick,
             pending_status: None,
-            log: self.log,
-            name: self.name,
-            thread: self.thread,
-            query_on_exit_flag: self.query_on_exit_flag,
             traffic_stopped: self.traffic_stopped,
-            inherit_coding_system_flag: self.inherit_coding_system_flag,
-            decoding: self.decoding,
-            encoding: self.encoding,
-            command: self.command,
-            status_data: self.status_data,
             failed_message: self.failed_message.clone(),
             dns_request: None,
             network_setup: self.network_setup,
@@ -3642,7 +3603,6 @@ impl Clone for ProcessState {
             exit_signal: self.exit_signal,
             core_dumped: self.core_dumped,
             os_pid: self.os_pid,
-            tty: self.tty.clone(),
             runtime: None,
             network: None,
             serial: None,
@@ -3655,10 +3615,7 @@ impl Clone for ProcessState {
             pending_stdout: self.pending_stdout.clone(),
             pending_stderr: self.pending_stderr.clone(),
             output_delivery_count: self.output_delivery_count,
-            plist: self.plist,
             gnutls: self.gnutls.clone(),
-            contact: self.contact,
-            readmax: self.readmax,
             // A template's processes have no channel left to read.
             decoder: Default::default(),
             stdout_eof: self.stdout_eof,
@@ -3671,59 +3628,411 @@ impl Clone for ProcessState {
             childless_pid: self.childless_pid,
             outfd_stale: self.outfd_stale,
             waiting_thread: None,
-            nbytes_read: self.nbytes_read,
-            adaptive_read_buffering: self.adaptive_read_buffering,
             read_output_delay: self.read_output_delay,
-            read_output_skip: self.read_output_skip,
             read_fd_deleted: self.read_fd_deleted,
         }
     }
 }
 
-struct ProcessState {
-    record_id: u64,
-    kind: ProcessKind,
-    buffer_id: Option<u64>,
-    /// process.c's buffer slot: nil or the buffer given, which stays the
-    /// process's buffer when it is killed.
+/// process.h's `struct Lisp_Process', PVEC_PROCESS: a subprocess or a
+/// network, serial or pipe connection, its fields in process.h's order.
+/// The 21 Lisp words come first, which mark_object traces
+/// (PSEUDOVECSIZE (struct Lisp_Process, thread)); then the C part, which
+/// keeps at its places the counts and flags process.h keeps there, and,
+/// in the word of `dns_request', one pointer to what the process holds
+/// of the operating system and what Rust keeps in types larger than
+/// GNU's C fields (`ProcessHost').  360 bytes with the header, VECSIZE
+/// 45 words, as GNU's.  The object is reached through its handle
+/// (`ProcessRef'), whose borrows are the interpreter's.
+#[repr(C)]
+pub(crate) struct ProcessState {
+    /// p->tty_name: the name of the terminal the child was given, kept
+    /// after it exits; nil without one.
+    tty_name: Value,
+    /// p->name: the Lisp string `process-name' returns and Vprocess_alist
+    /// pairs the process with.
+    name: Value,
+    /// p->command: Fmake_process's copy of its `:command' list (nil for
+    /// create_pty's and the connections'), which `process-command' answers
+    /// but t while a connection is stopped (`traffic_stopped').
+    command: Value,
+    /// p->filter: `internal-default-process-filter' unless set.
+    filter: Value,
+    /// p->sentinel: `internal-default-process-sentinel' unless set.
+    sentinel: Value,
+    /// p->log: a network server's :log function (server connection
+    /// events), nil for none.
+    log: Value,
+    /// p->buffer: nil or the buffer given, which stays the process's
+    /// buffer when it is killed.  Its id while it is live is the host
+    /// part's `buffer_id' (an id until the buffers' holders hold the
+    /// object), never this word.
     buffer: Value,
-    mark_marker_id: crate::lisp::types::MarkerRef,
-    status: ProcessStatus,
-    filter: Option<Value>,
-    sentinel: Option<Value>,
+    /// p->childp: t for a real child process; for a network process the
+    /// full keyword contact plist as make-network-process received it,
+    /// with :service resolved and :local/:remote address vectors appended
+    /// (process-contact with KEY t).
+    contact: Value,
+    /// p->plist: the process property list (process-put/process-get).
+    plist: Value,
+    /// p->type: `real', `network', `serial' or `pipe' (`kind').
+    process_type: Value,
+    /// p->mark: the marker at the end of the process's last output.
+    mark: Value,
+    /// p->status, of which this word holds what a status carries as a
+    /// Lisp object: the data of a (failed DATA) status (an errno,
+    /// get_file_errno_data's list, or "Name lookup of HOST failed"), nil
+    /// for any other.  `process-exit-status' answers it.  The status
+    /// itself, its code and its signal are the host part's `status'.
+    status_data: Value,
+    /// p->decode_coding_system.
+    decoding: Value,
+    /// p->decoding_buf: nil; the decoder's carryover is the host part's
+    /// `decoder'.
+    decoding_buf: Value,
+    /// p->encode_coding_system.
+    encoding: Value,
+    /// p->encoding_buf: nil; the host part's `encoder'.
+    encoding_buf: Value,
+    /// p->write_queue: nil; what send_process has yet to write is the
+    /// host part's `write_queue'.
+    write_queue_list: Value,
+    /// p->gnutls_cred_type: nil; the session holds its credential.
+    gnutls_cred_type: Value,
+    /// p->gnutls_boot_parameters: `gnutls-boot''s parameters, which
+    /// gnutls_try_handshake reads once the connection is made.
+    gnutls_boot_parameters: Value,
+    /// p->stderrproc: nil; the pipe process receiving this child's
+    /// standard error is the host part's `stderr_process_id'.
+    stderrproc: Value,
+    /// p->thread: the thread whose event loop owns this process's
+    /// descriptors; nil means any thread may service it.
+    thread: Value,
+    /// pid and infd: the host part's `os_pid', `childless_pid' and
+    /// channels.
+    _pid_infd: [i32; 2],
+    /// p->nbytes_read: what read_process_output has read from the
+    /// process's channel.
+    nbytes_read: u64,
+    /// outfd and open_fd: the host part's channels.
+    _fds: [i32; 8],
     /// p->tick: the process_tick of its last change of status.
     tick: u64,
     /// p->update_tick: the tick status_notify last reported.
     update_tick: u64,
+    /// decoding_carryover and read_output_delay: the host part's
+    /// `decoder' and `read_output_delay'.
+    _carryover_delay: [i32; 2],
+    /// p->adaptive_read_buffering: 0, 1 (t) or 2 (another non-nil value),
+    /// as `process-adaptive-read-buffering' was when Fmake_process or
+    /// Fmake_pipe_process made the process; 0 for any other.
+    adaptive_read_buffering: u8,
+    /// p->read_output_skip.
+    read_output_skip: bool,
+    _bits: [u8; 6],
+    /// p->readmax: `read-process-output-max' when the process was made,
+    /// the most one read takes.
+    readmax: usize,
+    /// p->kill_without_query: the inverse of `process-query-on-exit-flag'.
+    kill_without_query: bool,
+    /// p->pty_in and p->pty_out: which of the child's streams use the
+    /// terminal `tty_name' names.
+    pty_in: bool,
+    pty_out: bool,
+    /// p->inherit_coding_system_flag.  This is independent from the
+    /// process coding pair and can be toggled after process creation.
+    inherit_coding_system_flag: bool,
+    /// alive, raw_status_new, is_non_blocking_client, is_server,
+    /// raw_status, backlog, port and socktype: the host part's.
+    _status: [i32; 5],
+    /// dns_request: the host part, owned by the object (sweep_vectors'
+    /// cleanup_vector frees it, as alloc.c frees a font's driver data).
+    /// One pointer for the Rust types that own the process's operating
+    /// system handles, which are dropped, not freed by hand.
+    host: Box<ProcessHost>,
+    /// gnutls_initstage to gnutls_complete_negotiation_p: the host part's
+    /// `gnutls', the session's handles among them.
+    _gnutls: [usize; 8],
+}
+
+/// PSEUDOVECSIZE (struct Lisp_Process, thread).
+const PROCESS_LISP_WORDS: usize = (std::mem::offset_of!(ProcessState, thread)
+    + std::mem::size_of::<usize>())
+    / std::mem::size_of::<usize>();
+
+// process.h's layout, as gdb's `ptype /o struct Lisp_Process' gives it in
+// the configured GNU build, counted from the vector header.
+const _: () = {
+    use std::mem::{offset_of, size_of};
+    const HEADER: usize = size_of::<crate::lisp::alloc::VectorHeader>();
+    assert!(offset_of!(ProcessState, tty_name) + HEADER == 8);
+    assert!(offset_of!(ProcessState, name) + HEADER == 16);
+    assert!(offset_of!(ProcessState, command) + HEADER == 24);
+    assert!(offset_of!(ProcessState, filter) + HEADER == 32);
+    assert!(offset_of!(ProcessState, sentinel) + HEADER == 40);
+    assert!(offset_of!(ProcessState, log) + HEADER == 48);
+    assert!(offset_of!(ProcessState, buffer) + HEADER == 56);
+    assert!(offset_of!(ProcessState, contact) + HEADER == 64);
+    assert!(offset_of!(ProcessState, plist) + HEADER == 72);
+    assert!(offset_of!(ProcessState, process_type) + HEADER == 80);
+    assert!(offset_of!(ProcessState, mark) + HEADER == 88);
+    assert!(offset_of!(ProcessState, status_data) + HEADER == 96);
+    assert!(offset_of!(ProcessState, decoding) + HEADER == 104);
+    assert!(offset_of!(ProcessState, decoding_buf) + HEADER == 112);
+    assert!(offset_of!(ProcessState, encoding) + HEADER == 120);
+    assert!(offset_of!(ProcessState, encoding_buf) + HEADER == 128);
+    assert!(offset_of!(ProcessState, write_queue_list) + HEADER == 136);
+    assert!(offset_of!(ProcessState, gnutls_cred_type) + HEADER == 144);
+    assert!(offset_of!(ProcessState, gnutls_boot_parameters) + HEADER == 152);
+    assert!(offset_of!(ProcessState, stderrproc) + HEADER == 160);
+    assert!(offset_of!(ProcessState, thread) + HEADER == 168);
+    assert!(offset_of!(ProcessState, _pid_infd) + HEADER == 176);
+    assert!(offset_of!(ProcessState, nbytes_read) + HEADER == 184);
+    assert!(offset_of!(ProcessState, _fds) + HEADER == 192);
+    assert!(offset_of!(ProcessState, tick) + HEADER == 224);
+    assert!(offset_of!(ProcessState, update_tick) + HEADER == 232);
+    assert!(offset_of!(ProcessState, _carryover_delay) + HEADER == 240);
+    assert!(offset_of!(ProcessState, adaptive_read_buffering) + HEADER == 248);
+    assert!(offset_of!(ProcessState, read_output_skip) + HEADER == 249);
+    assert!(offset_of!(ProcessState, readmax) + HEADER == 256);
+    assert!(offset_of!(ProcessState, kill_without_query) + HEADER == 264);
+    assert!(offset_of!(ProcessState, pty_in) + HEADER == 265);
+    assert!(offset_of!(ProcessState, pty_out) + HEADER == 266);
+    assert!(offset_of!(ProcessState, inherit_coding_system_flag) + HEADER == 267);
+    assert!(offset_of!(ProcessState, _status) + HEADER == 268);
+    assert!(offset_of!(ProcessState, host) + HEADER == 288);
+    assert!(offset_of!(ProcessState, _gnutls) + HEADER == 296);
+    assert!(HEADER + size_of::<ProcessState>() == 360);
+    assert!(PROCESS_LISP_WORDS == 21);
+};
+
+impl crate::lisp::alloc::vectors::Vectorlike for ProcessState {
+    const TAG: crate::lisp::alloc::VectorTag = crate::lisp::alloc::VectorTag::Process;
+    const LISP_SLOTS: usize = PROCESS_LISP_WORDS;
+}
+
+impl ProcessState {
+    /// make_process's process named NAME of TYPE (`real', `network',
+    /// `serial' or `pipe'): status `run', its MARK, the thread THREAD,
+    /// filter and sentinel the default ones, every other Lisp word nil,
+    /// `read-process-output-max' READMAX, and HOST its host part.
+    fn new(
+        name: Value,
+        process_type: Value,
+        mark: Value,
+        thread: Value,
+        readmax: usize,
+        host: ProcessHost,
+    ) -> Self {
+        Self {
+            tty_name: Value::Nil,
+            name,
+            command: Value::Nil,
+            filter: Value::symbol("internal-default-process-filter"),
+            sentinel: Value::symbol("internal-default-process-sentinel"),
+            log: Value::Nil,
+            buffer: Value::Nil,
+            contact: Value::Nil,
+            plist: Value::Nil,
+            process_type,
+            mark,
+            status_data: Value::Nil,
+            decoding: Value::Nil,
+            decoding_buf: Value::Nil,
+            encoding: Value::Nil,
+            encoding_buf: Value::Nil,
+            write_queue_list: Value::Nil,
+            gnutls_cred_type: Value::Nil,
+            gnutls_boot_parameters: Value::Nil,
+            stderrproc: Value::Nil,
+            thread,
+            _pid_infd: [0; 2],
+            nbytes_read: 0,
+            _fds: [0; 8],
+            tick: 0,
+            update_tick: 0,
+            _carryover_delay: [0; 2],
+            adaptive_read_buffering: 0,
+            read_output_skip: false,
+            _bits: [0; 6],
+            readmax,
+            kill_without_query: false,
+            pty_in: false,
+            pty_out: false,
+            inherit_coding_system_flag: false,
+            _status: [0; 5],
+            host: Box::new(host),
+            _gnutls: [0; 8],
+        }
+    }
+
+    /// A process as dump_nilled_pseudovec writes it: every Lisp word nil
+    /// and the C part zero, its host part holding nothing.
+    pub(crate) fn nilled() -> Self {
+        Self {
+            filter: Value::Nil,
+            sentinel: Value::Nil,
+            ..Self::new(
+                Value::Nil,
+                Value::Nil,
+                Value::Nil,
+                Value::Nil,
+                0,
+                ProcessHost {
+                    in_alist: false,
+                    ..ProcessHost::new(ProcessStatus::Run)
+                },
+            )
+        }
+    }
+
+    /// The kind p->type names: NETCONN_P, SERIALCONN_P and PIPECONN_P
+    /// test it, and a process none of them is reads as real.
+    fn kind(&self) -> ProcessKind {
+        match self.process_type.kind() {
+            Kind::Symbol(symbol) if symbol.is_named("network") => ProcessKind::Network,
+            Kind::Symbol(symbol) if symbol.is_named("serial") => ProcessKind::Serial,
+            Kind::Symbol(symbol) if symbol.is_named("pipe") => ProcessKind::Pipe,
+            _ => ProcessKind::Real,
+        }
+    }
+
+    /// p->filter, None for `internal-default-process-filter', which the
+    /// event pump runs without calling it.
+    fn filter(&self) -> Option<Value> {
+        default_function(self.filter, "internal-default-process-filter")
+    }
+
+    /// p->sentinel, None for `internal-default-process-sentinel'.
+    fn sentinel(&self) -> Option<Value> {
+        default_function(self.sentinel, "internal-default-process-sentinel")
+    }
+
+    /// p->log, None for nil.
+    fn log(&self) -> Option<Value> {
+        (!self.log.is_nil()).then_some(self.log)
+    }
+
+    /// p->mark's marker (XMARKER (p->mark)); none for a nilled process.
+    fn mark_marker(&self) -> Option<crate::lisp::types::MarkerRef> {
+        match self.mark.kind() {
+            Kind::Marker(marker) => Some(marker),
+            _ => None,
+        }
+    }
+
+    /// The Lisp words, in process.h's order (mark_vectorlike's).
+    #[cfg(test)]
+    fn lisp_words(&self) -> [Value; PROCESS_LISP_WORDS] {
+        [
+            self.tty_name,
+            self.name,
+            self.command,
+            self.filter,
+            self.sentinel,
+            self.log,
+            self.buffer,
+            self.contact,
+            self.plist,
+            self.process_type,
+            self.mark,
+            self.status_data,
+            self.decoding,
+            self.decoding_buf,
+            self.encoding,
+            self.encoding_buf,
+            self.write_queue_list,
+            self.gnutls_cred_type,
+            self.gnutls_boot_parameters,
+            self.stderrproc,
+            self.thread,
+        ]
+    }
+}
+
+#[cfg(test)]
+impl ProcessState {
+    /// The image template's copy of the process: its C part and its host
+    /// part (whose clone panics on a live child or channel), its Lisp
+    /// words nil until the copier sets them.
+    fn template_copy(&self) -> ProcessRef {
+        ProcessRef::allocate(Self {
+            nbytes_read: self.nbytes_read,
+            tick: self.tick,
+            update_tick: self.update_tick,
+            adaptive_read_buffering: self.adaptive_read_buffering,
+            read_output_skip: self.read_output_skip,
+            kill_without_query: self.kill_without_query,
+            pty_in: self.pty_in,
+            pty_out: self.pty_out,
+            inherit_coding_system_flag: self.inherit_coding_system_flag,
+            ..Self::new(
+                Value::Nil,
+                Value::Nil,
+                Value::Nil,
+                Value::Nil,
+                self.readmax,
+                (*self.host).clone(),
+            )
+        })
+    }
+}
+
+#[cfg(test)]
+impl ProcessRef {
+    /// The copier's store of the copied Lisp words WORDS.
+    fn set_lisp_words(self, words: [Value; PROCESS_LISP_WORDS]) {
+        // SAFETY: the copier's own new object, which nothing else reads.
+        let process = unsafe { &mut *self.as_ptr() };
+        [
+            process.tty_name,
+            process.name,
+            process.command,
+            process.filter,
+            process.sentinel,
+            process.log,
+            process.buffer,
+            process.contact,
+            process.plist,
+            process.process_type,
+            process.mark,
+            process.status_data,
+            process.decoding,
+            process.decoding_buf,
+            process.encoding,
+            process.encoding_buf,
+            process.write_queue_list,
+            process.gnutls_cred_type,
+            process.gnutls_boot_parameters,
+            process.stderrproc,
+            process.thread,
+        ] = words;
+    }
+}
+
+/// FUNCTION, None when it is the symbol DEFAULT.
+fn default_function(function: Value, default: &str) -> Option<Value> {
+    match function.kind() {
+        Kind::Symbol(symbol) if symbol.is_named(default) => None,
+        _ => Some(function),
+    }
+}
+
+/// What a process holds outside process.h's fields: its child, its
+/// channels and its TLS session, the operating system's handles, and
+/// what Rust keeps in types larger than the C fields that hold it in
+/// GNU (the status with its addresses, the queues, the coding state).
+/// The process object owns it through one pointer (`ProcessState::host').
+struct ProcessHost {
+    buffer_id: Option<u64>,
+    status: ProcessStatus,
     /// p->raw_status with p->raw_status_new: the change of the child's
     /// status handle_child_signal recorded and update_status has not yet
     /// made the status.
     pending_status: Option<threads::ChildStatusEvent>,
-    /// Network process :log function (server connection events).
-    log: Option<Value>,
-    /// p->name: the Lisp string `process-name' returns and Vprocess_alist
-    /// pairs the process with.
-    name: Value,
-    /// p->thread: the thread whose event loop owns this process's
-    /// descriptors; nil means any thread may service it.
-    thread: Value,
-    query_on_exit_flag: bool,
     /// GNU reuses p->command = t to stop traffic on connection records.
     /// Keep that flow-control bit separate from the real subprocess argv.
     traffic_stopped: bool,
-    /// GNU p->inherit_coding_system_flag.  This is independent from the
-    /// process coding pair and can be toggled after process creation.
-    inherit_coding_system_flag: bool,
-    decoding: Value,
-    encoding: Value,
-    /// p->command: Fmake_process's copy of its `:command' list (nil for
-    /// create_pty's and the connections'), which `process-command' answers
-    /// but t while a connection is stopped.
-    command: Value,
-    /// The data of a (failed DATA) status: an errno, get_file_errno_data's
-    /// list, or "Name lookup of HOST failed"; nil for any other status.
-    /// `process-exit-status' answers it.
-    status_data: Value,
     /// status_message's "failed with code %s\n" of a (failed DATA) status
     /// whose DATA is no fixnum, Fformat'd when the status was set.
     failed_message: Option<String>,
@@ -3740,7 +4049,7 @@ struct ProcessState {
     /// the bytes of one batch, the front written first.
     write_queue: std::collections::VecDeque<Vec<u8>>,
     /// Optional pipe process receiving this child's standard error.
-    stderr_process_id: Option<u64>,
+    stderr_process_id: Option<threads::ProcessRef>,
     /// Child exit code, or fatal signal number for signaled termination.
     exit_code: Option<i32>,
     /// Fatal signal number when the OS reports signaled termination.
@@ -3751,9 +4060,6 @@ struct ProcessState {
     /// OS pid retained after the Child handle is reaped; nil for pipe and
     /// network process records.
     os_pid: Option<u32>,
-    /// p->tty_name with p->pty_in and p->pty_out: the terminal the child
-    /// was given and which of its streams use it, kept after it exits.
-    tty: Option<(String, bool, bool)>,
     runtime: Option<RunningProcess>,
     network: Option<NetworkRuntime>,
     serial: Option<SerialRuntime>,
@@ -3774,7 +4080,7 @@ struct ProcessState {
     /// and sentinel event strings).
     remote: Option<String>,
     /// The server process a child connection came from.
-    parent_server_id: Option<u64>,
+    parent_server_id: Option<threads::ProcessRef>,
     /// Output drained from the pipes when the child's exit was noticed
     /// before the pump ran; delivered by the next poll so no tail output
     /// is lost (epg reads gpg's final status lines this way).
@@ -3784,19 +4090,9 @@ struct ProcessState {
     /// `accept-process-output' may service other processes while it waits,
     /// but only a change to the requested process satisfies that wait.
     output_delivery_count: u64,
-    /// The process property list (process-put/process-get).
-    plist: Value,
     /// Private GnuTLS setup/session state, separate from the public process
     /// property list just as it is in GNU's `Lisp_Process`.
     gnutls: ProcessGnuTlsState,
-    /// GNU p->childp: t for a real child process; for a network process
-    /// the full keyword contact plist as make-network-process received
-    /// it, with :service resolved and :local/:remote address vectors
-    /// appended (process-contact with KEY t).
-    contact: Value,
-    /// GNU p->readmax: `read-process-output-max' when the process was
-    /// made, the most one read takes.
-    readmax: usize,
     /// proc_decode_coding_system[] for the process's input channel with
     /// p->decoding_buf: the decoder state and carryover one read leaves
     /// the next.
@@ -3830,19 +4126,60 @@ struct ProcessState {
     /// wait_reading_process_output put the channel in its select mask,
     /// until that wait ends (clear_waiting_thread_state).
     waiting_thread: Option<ThreadRef>,
-    /// p->nbytes_read: what read_process_output has read from the
-    /// process's channel.
-    nbytes_read: u64,
-    /// p->adaptive_read_buffering: 0, 1 (t) or 2 (another non-nil value),
-    /// as `process-adaptive-read-buffering' was when Fmake_process or
-    /// Fmake_pipe_process made the process; 0 for any other.
-    adaptive_read_buffering: u8,
-    /// p->read_output_delay, in nanoseconds, and p->read_output_skip.
+    /// p->read_output_delay, in nanoseconds.
     read_output_delay: i64,
-    read_output_skip: bool,
     /// delete_read_fd of a childless pty's master after its EIO: the
     /// channel stays open but leaves the select mask.
     read_fd_deleted: bool,
+}
+
+impl ProcessHost {
+    /// make_process's host part: STATUS, no buffer, channel, child or
+    /// TLS session, on Vprocess_alist.
+    fn new(status: ProcessStatus) -> Self {
+        Self {
+            buffer_id: None,
+            status,
+            pending_status: None,
+            traffic_stopped: false,
+            failed_message: None,
+            dns_request: None,
+            network_setup: Default::default(),
+            non_blocking_connect_fd: false,
+            write_queue: Default::default(),
+            stderr_process_id: None,
+            exit_code: None,
+            exit_signal: None,
+            core_dumped: false,
+            os_pid: None,
+            runtime: None,
+            network: None,
+            serial: None,
+            module_pipe: None,
+            pipe_input: None,
+            contact_host: None,
+            contact_service: None,
+            remote: None,
+            parent_server_id: None,
+            pending_stdout: Vec::new(),
+            pending_stderr: Vec::new(),
+            output_delivery_count: 0,
+            gnutls: ProcessGnuTlsState::default(),
+            decoder: Default::default(),
+            stdout_eof: false,
+            stderr_eof: false,
+            encoder: Default::default(),
+            output_to_null: false,
+            null_output: None,
+            in_alist: true,
+            alist_removal: 0,
+            childless_pid: None,
+            outfd_stale: false,
+            waiting_thread: None,
+            read_output_delay: 0,
+            read_fd_deleted: false,
+        }
+    }
 }
 
 struct FileNotifyWatch {
@@ -4682,6 +5019,22 @@ impl ImageGraphCopier {
                 object.name.set(self.copy(&condvar.name.get()));
                 copied
             }
+            Kind::Process(process) => {
+                // The clone's own struct Lisp_Process: its C part and its
+                // host part copied (a live child or channel panics there),
+                // its Lisp words copied once the object is on record (a
+                // process can reach itself through its plist).
+                let key = process.identity();
+                if let Some(copied) = self.vectors.get(&key) {
+                    return *copied;
+                }
+                let object = process.object().template_copy();
+                let copied = object.value();
+                self.vectors.insert(key, copied);
+                let words = process.object().lisp_words().map(|word| self.copy(&word));
+                object.set_lisp_words(words);
+                copied
+            }
             Kind::Record(record) => {
                 // The clone's own record cell under the same id, in its
                 // id space; the slots copied after the cell is on record
@@ -4976,6 +5329,7 @@ impl LispReachability {
             | Kind::Thread(_)
             | Kind::Mutex(_)
             | Kind::CondVar(_)
+            | Kind::Process(_)
             | Kind::Window(_)
             | Kind::SymbolWithPos(_)
             | Kind::Record(_)
@@ -5069,6 +5423,7 @@ impl LispReachability {
             | Kind::Thread(_)
             | Kind::Mutex(_)
             | Kind::CondVar(_)
+            | Kind::Process(_)
             | Kind::Window(_)
             | Kind::SymbolWithPos(_)
             | Kind::Record(_)
@@ -5264,7 +5619,9 @@ impl LispReachability {
             }
             // thread.h's three structs, which the trace meets rarely:
             // their Lisp words, out of its loop.
-            Kind::Thread(_) | Kind::Mutex(_) | Kind::CondVar(_) => self.trace_thread_object(value),
+            Kind::Thread(_) | Kind::Mutex(_) | Kind::CondVar(_) | Kind::Process(_) => {
+                self.trace_thread_object(value)
+            }
             Kind::Nil
             | Kind::T
             | Kind::Integer(_)
@@ -5279,8 +5636,9 @@ impl LispReachability {
         }
     }
 
-    /// mark_object's mark_vectorlike of a PVEC_THREAD, PVEC_MUTEX or
-    /// PVEC_CONDVAR: the Lisp words of thread.h's struct.
+    /// mark_object's mark_vectorlike of a PVEC_THREAD, PVEC_MUTEX,
+    /// PVEC_CONDVAR or PVEC_PROCESS: the Lisp words of thread.h's or
+    /// process.h's struct.
     #[cold]
     #[inline(never)]
     fn trace_thread_object(&mut self, value: &Value) {
@@ -5314,6 +5672,36 @@ impl LispReachability {
                 // and its name.
                 self.enqueue(&condvar.mutex.get());
                 self.enqueue(&condvar.name.get());
+            }
+            Kind::Process(process) => {
+                // The struct Lisp_Process's 21 Lisp words, the buffer
+                // word a buffer object (or nil) and never its id.
+                let process = process.object();
+                for child in [
+                    &process.tty_name,
+                    &process.name,
+                    &process.command,
+                    &process.filter,
+                    &process.sentinel,
+                    &process.log,
+                    &process.buffer,
+                    &process.contact,
+                    &process.plist,
+                    &process.process_type,
+                    &process.mark,
+                    &process.status_data,
+                    &process.decoding,
+                    &process.decoding_buf,
+                    &process.encoding,
+                    &process.encoding_buf,
+                    &process.write_queue_list,
+                    &process.gnutls_cred_type,
+                    &process.gnutls_boot_parameters,
+                    &process.stderrproc,
+                    &process.thread,
+                ] {
+                    self.enqueue(child);
+                }
             }
             _ => {}
         }
@@ -6157,34 +6545,9 @@ impl Interpreter {
             mark(&Value::Marker(restriction.beg_marker_id));
             mark(&Value::Marker(restriction.end_marker_id));
         }
-        for process in &self.process_states {
-            mark(&self.record_value(process.record_id));
-            mark(&process.buffer);
-            // process.c's Lisp_Process.mark slot: the process mark marker.
-            mark(&Value::Marker(process.mark_marker_id));
-            for value in [
-                process.filter.as_ref(),
-                process.sentinel.as_ref(),
-                process.log.as_ref(),
-            ]
-            .into_iter()
-            .flatten()
-            {
-                mark(value);
-            }
-            for value in [
-                &process.name,
-                &process.decoding,
-                &process.encoding,
-                &process.plist,
-                &process.contact,
-                &process.command,
-                &process.status_data,
-                &process.thread,
-                &process.gnutls.boot_parameters,
-            ] {
-                mark(value);
-            }
+        // Every process made, its object (mark_object of its Lisp words).
+        for process in &self.processes {
+            mark(&process.value());
         }
         // thread.c's mark_threads: every thread of all_threads.
         for thread in self.all_threads() {
@@ -6728,32 +7091,11 @@ impl Interpreter {
                     restriction.label = Some(c.copy(label));
                 }
             }
-            for process in &mut clone.process_states {
-                let Kind::Marker(marker) = c.copy(&Value::Marker(process.mark_marker_id)).kind()
-                else {
-                    unreachable!()
+            for process in &mut clone.processes {
+                let Kind::Process(copied) = c.copy(&process.value()).kind() else {
+                    unreachable!("a process copies to a process")
                 };
-                process.mark_marker_id = marker;
-                process.buffer = c.copy(&process.buffer);
-
-                if let Some(filter) = &process.filter {
-                    process.filter = Some(c.copy(filter));
-                }
-                if let Some(sentinel) = &process.sentinel {
-                    process.sentinel = Some(c.copy(sentinel));
-                }
-                if let Some(log) = &process.log {
-                    process.log = Some(c.copy(log));
-                }
-                process.name = c.copy(&process.name);
-                process.decoding = c.copy(&process.decoding.clone());
-                process.encoding = c.copy(&process.encoding.clone());
-                process.plist = c.copy(&process.plist.clone());
-                process.contact = c.copy(&process.contact.clone());
-                process.command = c.copy(&process.command);
-                process.status_data = c.copy(&process.status_data);
-                process.thread = c.copy(&process.thread);
-                process.gnutls.boot_parameters = c.copy(&process.gnutls.boot_parameters);
+                *process = copied;
             }
         }
 
@@ -6984,6 +7326,10 @@ impl Drop for InterpreterState {
         for thread in self.all_threads() {
             drop(thread.continuation.take());
         }
+        // What its processes hold of the operating system goes with it,
+        // as the side table of their states went: an embedding's children
+        // terminated and reaped, their descriptors closed.
+        self.release_process_hosts(false);
         // Its C variables go with it; a symbol forwarded to one, which a
         // later reader can still name, keeps the value in its cell.
         self.disconnect_forwarded_eval_cells();
@@ -7526,7 +7872,9 @@ pub struct InterpreterState {
     /// buffer.c's staticpro'd QSFundamental: the "Fundamental" every
     /// buffer's `mode-name' starts as (reset_buffer_local_variables).
     pub(crate) fundamental_mode_name: Value,
-    process_states: Vec<ProcessState>,
+    /// Every process made, in the order made: the processes of
+    /// Vprocess_alist and those taken off it, each its object.
+    processes: Vec<ProcessRef>,
     /// process.c's update_tick: process_tick when status_notify last
     /// began, which its callers compare process_tick with.
     process_update_tick: u64,
@@ -8173,7 +8521,7 @@ impl Interpreter {
             combined_after_change: None,
             interval_insert_hooks: [Value::Nil, Value::Nil],
             fundamental_mode_name: Value::Nil,
-            process_states: Vec::new(),
+            processes: Vec::new(),
             process_update_tick: 0,
             pending_file_notifications: Vec::new(),
             file_notify_watches: HashMap::new(),

@@ -1784,6 +1784,22 @@ impl Printer {
                 let name = interp.condition_variable_name(condvar);
                 self.print_named(interp, env, "#<condvar ", name, condvar.identity())?;
             }
+            // print.c PVEC_PROCESS: `#<process NAME>', or the bare name
+            // when `princ' clears escapeflag.  A process a dump nilled has
+            // no name, which GNU's print_string does not survive: its
+            // address here.
+            Kind::Process(process) => {
+                if escape {
+                    self.strout(interp, env, "#<process ")?;
+                }
+                match interp.process_name(process).map(|name| name.kind()) {
+                    Some(Kind::StringObject(name)) => self.print_string(interp, env, name)?,
+                    _ => self.strout(interp, env, &format!("0x{:x}", process.identity()))?,
+                }
+                if escape {
+                    self.printchar(interp, env, '>')?;
+                }
+            }
             Kind::Terminal(terminal) => {
                 self.strout(interp, env, &format!("#<terminal {}", terminal.id))?;
                 let name = {
@@ -1915,24 +1931,6 @@ impl Printer {
             RecordKind::UserPointer => {
                 let rendered = crate::lisp::modules::print_user_pointer(interp, id.id);
                 self.strout_unreadable(interp, env, &rendered)
-            }
-            // `#<process NAME>', or the bare name when `princ' clears
-            // escapeflag.
-            RecordKind::Process => {
-                if escape {
-                    self.strout(interp, env, "#<process ")?;
-                }
-                match interp
-                    .process_name(crate::lisp::eval::ProcessRef::from_record_id(id.id))
-                    .map(|name| name.kind())
-                {
-                    Some(Kind::StringObject(name)) => self.print_string(interp, env, name)?,
-                    _ => self.strout(interp, env, &format!("0x{:x}", id.identity()))?,
-                }
-                if escape {
-                    self.printchar(interp, env, '>')?;
-                }
-                Ok(())
             }
             RecordKind::Obarray => {
                 // print.c: the obarray's count.

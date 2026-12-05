@@ -51,6 +51,7 @@ pub(crate) enum ObjectKey {
     Frame(usize),
     Terminal(usize),
     Window(usize),
+    Process(usize),
     /// A window configuration (PVEC_WINDOW_CONFIGURATION), by its
     /// address: queued as any object is, and refused when it is written.
     WindowConfiguration(usize),
@@ -102,6 +103,7 @@ pub(crate) fn object_key(value: &Value) -> Option<ObjectKey> {
         Kind::Frame(id) => ObjectKey::Frame(id.identity()),
         Kind::Terminal(terminal) => ObjectKey::Terminal(terminal.identity()),
         Kind::Window(window) => ObjectKey::Window(window.identity()),
+        Kind::Process(process) => ObjectKey::Process(process.identity()),
         Kind::Record(record) => ObjectKey::Record(record.id),
         Kind::Obarray(obarray) => ObjectKey::Obarray(obarray.identity()),
         Kind::WindowConfiguration(data) => ObjectKey::WindowConfiguration(data.identity()),
@@ -167,7 +169,6 @@ pub(crate) const NATIVE_UNIT_CODE: u32 = 14;
 pub(crate) fn record_kind_code(kind: RecordKind) -> u32 {
     match kind {
         RecordKind::Font => 4,
-        RecordKind::Process => 6,
         RecordKind::Obarray => 8,
         RecordKind::TreeSitterParser => 16,
         RecordKind::TreeSitterNode => 17,
@@ -186,7 +187,8 @@ pub(crate) fn record_kind_from_code(code: u32) -> Option<RecordKind> {
         // Former detached byte-code record code 3 is unsupported.
         4 => RecordKind::Font,
         // Former positioned-symbol records are not a supported dump object.
-        6 => RecordKind::Process,
+        // Former process record code 6: a process is an object of its own
+        // dump type (`DumpType::Process'), nilled.
         8 => RecordKind::Obarray,
         // Former window record code 9: a window is an object of its own
         // dump type (`DumpType::Window').
@@ -671,6 +673,7 @@ impl DumpContext {
             Kind::Frame(_) => DumpType::Frame,
             Kind::Terminal(_) => DumpType::Terminal,
             Kind::Window(_) => DumpType::Window,
+            Kind::Process(_) => DumpType::Process,
             _ => panic!("no dump type recorded for {value:?}"),
         }
     }
@@ -1199,6 +1202,9 @@ impl DumpContext {
             Kind::Frame(_) => (self.dump_nilled_pseudovec()?, DumpType::Frame),
             Kind::Terminal(_) => (self.dump_nilled_pseudovec()?, DumpType::Terminal),
             Kind::Window(_) => (self.dump_nilled_pseudovec()?, DumpType::Window),
+            // PVEC_PROCESS likewise: its header, every Lisp field nil and
+            // its C part zero.
+            Kind::Process(_) => (self.dump_nilled_pseudovec()?, DumpType::Process),
             // pdumper.c:dump_vectorlike rejects PVEC_SYMBOL_WITH_POS.
             Kind::SymbolWithPos(_) => return Err(self.unsupported(object, "pseudovector type 6")),
             // And PVEC_WINDOW_CONFIGURATION.
@@ -1824,8 +1830,6 @@ impl DumpContext {
 
     /// dump_vectorlike for a record: the kinds that are plain slots are
     /// written with their id (the identity every `Value::Record' carries),
-    /// PVEC_PROCESS is nilled as dump_nilled_pseudovec does (as the
-    /// frames, terminals and windows are, objects of their own kinds),
     /// the obarray gets its symbol list, and the rest is refused as GNU
     /// refuses it.
     fn dump_record(
@@ -1842,11 +1846,7 @@ impl DumpContext {
         let slots = record.slots.clone();
         match kind {
             RecordKind::Font => {
-                let offset = self.dump_record_slots(id, kind, &type_tag, &slots, false)?;
-                Ok((offset, DumpType::Record))
-            }
-            RecordKind::Process => {
-                let offset = self.dump_record_slots(id, kind, &type_tag, &slots, true)?;
+                let offset = self.dump_record_slots(id, kind, &type_tag, &slots)?;
                 Ok((offset, DumpType::Record))
             }
             RecordKind::Obarray => {
@@ -1932,24 +1932,20 @@ impl DumpContext {
         Ok(offset)
     }
 
-    /// A record's id, kind, type tag and slots (nil for a nilled
-    /// pseudovector).
+    /// A record's id, kind, type tag and slots.
     fn dump_record_slots(
         &mut self,
         id: u64,
         kind: RecordKind,
         type_tag: &Value,
         slots: &[Value],
-        nilled: bool,
     ) -> Result<u32, DumpError> {
         let start = self.object_start()?;
         let mut words = vec![id, u64::from(record_kind_code(kind)), 0, slots.len() as u64];
         words.resize(slots.len() + 4, WORD_NIL);
         self.field_lv(start, &mut words, 2, type_tag, WEIGHT_STRONG);
-        if !nilled {
-            for (index, slot) in slots.iter().enumerate() {
-                self.field_lv(start, &mut words, index + 4, slot, WEIGHT_STRONG);
-            }
+        for (index, slot) in slots.iter().enumerate() {
+            self.field_lv(start, &mut words, index + 4, slot, WEIGHT_STRONG);
         }
         self.object_finish(&words)
     }

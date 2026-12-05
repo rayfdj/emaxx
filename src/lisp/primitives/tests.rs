@@ -26588,7 +26588,9 @@ fn native_fixed_pseudovectors_use_gnu_full_vector_footprints() {
     // alloc.c:sweep_vectors accounts the complete VECSIZE of these
     // pseudovectors, not only the Lisp fields traced by the marker.  These
     // values come from the configured GNU headers:
-    // process=42 words; a thread is 65 (sizeof (struct thread_state) is
+    // a process is 45 words (sizeof (struct Lisp_Process) is 360 bytes,
+    // the header among them), and make_process makes its mark, a struct
+    // Lisp_Marker of 6 words; a thread is 65 (sizeof (struct thread_state) is
     // 520 bytes, the header among them), a mutex 10 (struct Lisp_Mutex,
     // 80) and a condition variable 9 (struct Lisp_CondVar, 72); a
     // window is 68 (sizeof (struct window) is 544 bytes, the header among
@@ -26598,11 +26600,11 @@ fn native_fixed_pseudovectors_use_gnu_full_vector_footprints() {
     // them).
     let mut interp = Interpreter::new();
     let before = interp.live_object_census();
-    let mut values = vec![interp.create_pseudovector(
-        crate::lisp::eval::RecordKind::Process,
-        "process",
-        Vec::new(),
-    )];
+    let mut values = vec![
+        interp
+            .create_process(false, Value::string("census-process"))
+            .expect("make a process"),
+    ];
     values.push(
         interp
             .make_thread(Value::symbol("ignore"), Value::Nil)
@@ -26644,10 +26646,10 @@ fn native_fixed_pseudovectors_use_gnu_full_vector_footprints() {
     }
     let after = interp.live_object_census();
 
-    assert_eq!(after.vectors - before.vectors, values.len() + 3);
+    assert_eq!(after.vectors - before.vectors, values.len() + 4);
     assert_eq!(
         after.vector_slots - before.vector_slots,
-        42 + 68 + 3 * 6 + 14 + 65 + 10 + 9
+        45 + 6 + 68 + 3 * 6 + 14 + 65 + 10 + 9
     );
     assert_eq!(values.len(), 6);
 }

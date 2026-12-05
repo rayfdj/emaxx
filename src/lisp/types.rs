@@ -1851,6 +1851,8 @@ pub enum Kind {
     Mutex(crate::lisp::eval::MutexRef),
     /// PVEC_CONDVAR: thread.h's struct Lisp_CondVar.
     CondVar(crate::lisp::eval::CondVarRef),
+    /// PVEC_PROCESS: process.h's struct Lisp_Process.
+    Process(crate::lisp::eval::ProcessRef),
     /// GNU PVEC_WINDOW: a window, its Lisp words in the object.
     Window(WindowObjectRef),
     /// A record, or one of the pseudovector kinds this implementation
@@ -2014,6 +2016,10 @@ impl Value {
         Value::from_bits(condvar.identity() | TAG_VECTORLIKE)
     }
     #[inline]
+    pub fn Process(process: crate::lisp::eval::ProcessRef) -> Value {
+        Value::from_bits(process.identity() | TAG_VECTORLIKE)
+    }
+    #[inline]
     pub fn Window(window: WindowObjectRef) -> Value {
         Value::from_bits(window.identity() | TAG_VECTORLIKE)
     }
@@ -2171,6 +2177,9 @@ impl Value {
                         crate::lisp::alloc::VectorTag::CondVar => {
                             Kind::CondVar(crate::lisp::eval::CondVarRef::from_raw(header))
                         }
+                        crate::lisp::alloc::VectorTag::Process => {
+                            Kind::Process(crate::lisp::eval::ProcessRef::from_raw(header))
+                        }
                         crate::lisp::alloc::VectorTag::Closure => {
                             Kind::Closure(crate::lisp::alloc::ClosureRef::from_raw(header))
                         }
@@ -2299,6 +2308,7 @@ impl Kind {
             Kind::Thread(v) => Value::Thread(v),
             Kind::Mutex(v) => Value::Mutex(v),
             Kind::CondVar(v) => Value::CondVar(v),
+            Kind::Process(v) => Value::Process(v),
             Kind::Window(v) => Value::Window(v),
             Kind::SymbolWithPos(v) => Value::SymbolWithPos(v),
             Kind::Record(v) => Value::Record(v),
@@ -3452,6 +3462,7 @@ impl Value {
             Kind::Thread(thread) => format!("thread<0x{:x}>", thread.identity()),
             Kind::Mutex(mutex) => format!("mutex<0x{:x}>", mutex.identity()),
             Kind::CondVar(condvar) => format!("condvar<0x{:x}>", condvar.identity()),
+            Kind::Process(process) => format!("process<0x{:x}>", process.identity()),
             Kind::SymbolWithPos(_) => "symbol-with-pos".into(),
             Kind::Record(record) => format!("record<{}>", record.id),
             Kind::Window(window) => format!("window<{:x}>", window.identity()),
@@ -3576,6 +3587,7 @@ fn values_equal_recursive(
         (Kind::Thread(a), Kind::Thread(b)) => a == b,
         (Kind::Mutex(a), Kind::Mutex(b)) => a == b,
         (Kind::CondVar(a), Kind::CondVar(b)) => a == b,
+        (Kind::Process(a), Kind::Process(b)) => a == b,
         (Kind::LispRecord(a), Kind::LispRecord(b)) => a.ptr_eq(&b),
         (Kind::BoolVector(a), Kind::BoolVector(b)) => a.identity() == b.identity(),
         (Kind::Finalizer(a), Kind::Finalizer(b)) => a == b,
@@ -3673,6 +3685,7 @@ fn format_value(
         Kind::Thread(thread) => write!(f, "#<thread 0x{:x}>", thread.identity()),
         Kind::Mutex(mutex) => write!(f, "#<mutex 0x{:x}>", mutex.identity()),
         Kind::CondVar(condvar) => write!(f, "#<condvar 0x{:x}>", condvar.identity()),
+        Kind::Process(process) => write!(f, "#<process 0x{:x}>", process.identity()),
         Kind::SymbolWithPos(object) => {
             write!(f, "#<symbol {} at {}>", object.symbol(), object.position())
         }

@@ -104,6 +104,9 @@ pub enum VectorTag {
     Overlay = 4,
     Finalizer = 5,
     SymbolWithPos = 6,
+    /// lisp.h's PVEC_PROCESS: process.h's struct Lisp_Process
+    /// (`ProcessState').
+    Process = 9,
     Frame = 10,
     Window = 11,
     BoolVector = 12,
@@ -158,6 +161,7 @@ impl VectorTag {
             4 => Self::Overlay,
             5 => Self::Finalizer,
             6 => Self::SymbolWithPos,
+            9 => Self::Process,
             10 => Self::Frame,
             11 => Self::Window,
             12 => Self::BoolVector,
@@ -1610,6 +1614,7 @@ unsafe fn census_on_allocate(header: *mut VectorHeader) {
             | VectorTag::Thread
             | VectorTag::Mutex
             | VectorTag::CondVar
+            | VectorTag::Process
             | VectorTag::Subr
             | VectorTag::NativeCompUnit => {
                 if (*header).tag() == VectorTag::Overlay {
@@ -1726,6 +1731,13 @@ unsafe fn cleanup_vector(header: *mut VectorHeader) {
             // finalize_one_mutex and finalize_one_condvar destroy system
             // condition variables, of which these have none.
             VectorTag::Mutex | VectorTag::CondVar => {}
+            // alloc.c frees nothing of a PVEC_PROCESS, whose descriptors
+            // deactivate_process closes; here the object owns its host
+            // part (`ProcessState::host'), which goes with it: what is
+            // left of its child, channels and TLS session closes once.
+            VectorTag::Process => {
+                std::ptr::drop_in_place(body.cast::<crate::lisp::eval::ProcessState>())
+            }
         }
         if cfg!(debug_assertions) {
             let nbytes = (*header).nbytes();
@@ -1785,6 +1797,7 @@ impl SweepStats {
                 | VectorTag::Thread
                 | VectorTag::Mutex
                 | VectorTag::CondVar
+                | VectorTag::Process
                 | VectorTag::Subr
                 | VectorTag::NativeCompUnit => {
                     self.overlays += usize::from((*header).tag() == VectorTag::Overlay);
@@ -2210,6 +2223,7 @@ pub(super) unsafe fn value_of(header: *mut VectorHeader) -> Value {
             VectorTag::Thread => Value::Thread(crate::lisp::eval::ThreadRef::from_raw(header)),
             VectorTag::Mutex => Value::Mutex(crate::lisp::eval::MutexRef::from_raw(header)),
             VectorTag::CondVar => Value::CondVar(crate::lisp::eval::CondVarRef::from_raw(header)),
+            VectorTag::Process => Value::Process(crate::lisp::eval::ProcessRef::from_raw(header)),
             VectorTag::Record if generic_records::record_has_inline_slots(header) => {
                 Value::LispRecord(LispRecordRef::from_raw(header))
             }

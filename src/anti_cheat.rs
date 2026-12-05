@@ -1717,37 +1717,48 @@ pub(crate) fn interpreter_value_fields_are_gc_roots_or_documented() {
     }
     // Signal DATA remains owned even when its condition is nil. Inventory
     // direct Lisp fields in the thread object independently of live stacks:
-    // each Lisp field of thread.h's three structs is one that the mark
-    // phase's arm for its pseudovector type visits (trace_fields hands the
-    // three types to trace_thread_object, which follows it).
-    let objects = fs::read_to_string(repo_root().join("src/lisp/eval/threads.rs"))
+    // each Lisp field of thread.h's three structs and of process.h's struct
+    // Lisp_Process is one that the mark phase's arm for its pseudovector
+    // type visits (trace_fields hands the four types to
+    // trace_thread_object, which follows it).
+    let threads = fs::read_to_string(repo_root().join("src/lisp/eval/threads.rs"))
         .expect("read the thread objects");
     let visitor = source
         .split_once("    fn trace_fields(&mut self, interp: &Interpreter, value: &Value) {")
         .expect("the mark phase's visitor")
         .1;
-    for (object, holder, arm, next_arm) in [
+    for (objects, object, holder, arm, next_arm) in [
         (
-            "ThreadState",
+            &threads,
+            "pub struct ThreadState",
             "thread",
             "Kind::Thread(thread) => {",
             "Kind::Mutex(mutex) => {",
         ),
         (
-            "LispMutex",
+            &threads,
+            "pub struct LispMutex",
             "mutex",
             "Kind::Mutex(mutex) => {",
             "Kind::CondVar(condvar) => {",
         ),
         (
-            "LispCondVar",
+            &threads,
+            "pub struct LispCondVar",
             "condvar",
             "Kind::CondVar(condvar) => {",
+            "Kind::Process(process) => {",
+        ),
+        (
+            &source,
+            "pub(crate) struct ProcessState",
+            "process",
+            "Kind::Process(process) => {",
             "_ => {}",
         ),
     ] {
         let definition = objects
-            .split_once(&format!("pub struct {object} {{"))
+            .split_once(&format!("{object} {{"))
             .unwrap_or_else(|| panic!("{object} definition"))
             .1
             .split_once("\n}")

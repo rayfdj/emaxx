@@ -232,7 +232,11 @@ fn purecopy_inner(
             return interp
                 .with_lisp_stack_roots(value, |interp| purecopy_record(interp, id.id, env));
         }
-        Kind::Window(_) | Kind::Thread(_) | Kind::Mutex(_) | Kind::CondVar(_) => {
+        Kind::Window(_)
+        | Kind::Thread(_)
+        | Kind::Mutex(_)
+        | Kind::CondVar(_)
+        | Kind::Process(_) => {
             return interp
                 .with_lisp_stack_roots(value, |interp| purecopy_window(interp, value, env));
         }
