@@ -2464,6 +2464,173 @@ mod in_place_text_tests {
         );
         assert_eq!(found, Value::Integer(40));
     }
+
+    /// An interpreter whose `a4-haystack' is 44 a's and "bbc" (47
+    /// bytes, unibyte), with quit-flag set and debug-on-quit, and a
+    /// debugger that evaluates STORE once and returns nil: the matcher's
+    /// first quit check runs it (string_match_1, fast_string_match and
+    /// fast_looking_at make none before the matcher), and the match goes
+    /// on where the quit was noticed, as eval.c's signal_or_quit returns
+    /// after a quit's debugger.
+    fn haystack_stored_into_at_a_quit(store: &str) -> (Interpreter, Env, Value) {
+        let mut interp = initialized_upstream_batch_interpreter();
+        let mut env = Env::new();
+        eval_lisp(
+            &mut interp,
+            &mut env,
+            &format!(
+                r#"(progn
+                     (setq a4-haystack (concat (make-string 44 ?a) "bbc") a4-stored nil
+                           debug-on-quit t
+                           debugger (lambda (&rest _)
+                                      (unless a4-stored (setq a4-stored t) {store})
+                                      nil)))"#
+            ),
+        )
+        .expect("set up the haystack and the debugger");
+        let haystack = interp
+            .global_binding_value("a4-haystack")
+            .expect("the haystack");
+        interp.set_symbol_value_key(cached_symbol!("quit-flag"), Value::T);
+        (interp, env, haystack)
+    }
+
+    // GNU 30.2's answers, each from a quit at the matcher's first quit
+    // check: for string-match, quit-flag set by the last form but one of
+    // the `progn' that gives string-match its haystack, in a file of
+    // dynamic binding (the symbol's value is read with no quit check, and
+    // string_match_1 makes none before re_search; the debugger's
+    // backtrace shows string-match as its caller); for fast_string_match
+    // and fast_looking_at, called from gdb at a breakpoint, quit-flag set
+    // by Fset just before.  "b+c" compiles to "bb*c", whose first quit
+    // check is the loop's `jump' after the b's at 44 and 45 are read, so
+    // a store at 46 is read by the resumed match; "a*x\\|a*bbc" checks
+    // at its first `jump', after the a at 0.
+    //
+    // A store of a character as wide as the old one changes the bytes in
+    // place and the resumed match reads them.  A store that widens a
+    // character (ASCII to U+03B1 makes the unibyte string multibyte, 48
+    // bytes) goes through resize_string_data, which allocates new data
+    // and leaves the old where it is (probably_quit inhibits collection),
+    // marked free by its length written over its first eight bytes
+    // (SDATA_NBYTES): the resumed match reads the old bytes, that word
+    // included, and string-match's positions are converted through the
+    // string as it is now.
+
+    #[test]
+    fn a_quit_s_debugger_stores_a_same_width_character_into_string_match_s_haystack() {
+        let (mut interp, mut env, haystack) =
+            haystack_stored_into_at_a_quit("(aset a4-haystack 46 ?x)");
+        let found = string_match_1(
+            &mut interp,
+            &mut env,
+            &Value::string("b+c"),
+            &haystack,
+            None,
+            false,
+            true,
+        )
+        .expect("the match");
+        assert_eq!(interp.global_binding_value("a4-stored"), Some(Value::T));
+        assert_eq!(found, Value::Nil);
+    }
+
+    #[test]
+    fn a_quit_s_debugger_widens_a_character_of_string_match_s_haystack() {
+        let (mut interp, mut env, haystack) =
+            haystack_stored_into_at_a_quit(r"(aset a4-haystack 46 ?\N{U+3B1})");
+        let found = string_match_1(
+            &mut interp,
+            &mut env,
+            &Value::string("b+c"),
+            &haystack,
+            None,
+            false,
+            true,
+        )
+        .expect("the match");
+        assert_eq!(interp.global_binding_value("a4-stored"), Some(Value::T));
+        assert_eq!(found, Value::Integer(44));
+        // The end, byte 47, is inside the alpha now at bytes 46 and 47:
+        // string_byte_to_char gives that character's index, 46.
+        let data = eval_lisp(
+            &mut interp,
+            &mut env,
+            "(equal (list (match-beginning 0) (match-end 0)) '(44 46))",
+        )
+        .expect("the match data");
+        assert_eq!(data, Value::T);
+    }
+
+    #[test]
+    fn a_quit_s_debugger_stores_a_same_width_character_into_fast_string_match_s_haystack() {
+        let (mut interp, mut env, haystack) =
+            haystack_stored_into_at_a_quit("(aset a4-haystack 46 ?x)");
+        let found = fast_string_match(
+            &mut interp,
+            &mut env,
+            &Value::string("b+c"),
+            &haystack,
+            None,
+            false,
+        )
+        .expect("the match");
+        assert_eq!(interp.global_binding_value("a4-stored"), Some(Value::T));
+        assert_eq!(found, None);
+    }
+
+    #[test]
+    fn a_quit_s_debugger_widens_a_character_of_fast_string_match_s_haystack() {
+        let (mut interp, mut env, haystack) =
+            haystack_stored_into_at_a_quit(r"(aset a4-haystack 46 ?\N{U+3B1})");
+        let found = fast_string_match(
+            &mut interp,
+            &mut env,
+            &Value::string("b+c"),
+            &haystack,
+            None,
+            false,
+        )
+        .expect("the match");
+        assert_eq!(interp.global_binding_value("a4-stored"), Some(Value::T));
+        assert_eq!(found, Some(44));
+    }
+
+    #[test]
+    fn a_quit_s_debugger_stores_a_same_width_character_into_fast_looking_at_s_haystack() {
+        let (mut interp, mut env, haystack) =
+            haystack_stored_into_at_a_quit("(aset a4-haystack 45 ?x)");
+        let found = fast_looking_at(
+            &mut interp,
+            &mut env,
+            &Value::string("a*x\\|a*bbc"),
+            0,
+            47,
+            &haystack,
+        )
+        .expect("the match");
+        assert_eq!(interp.global_binding_value("a4-stored"), Some(Value::T));
+        assert_eq!(found, None);
+    }
+
+    #[test]
+    fn a_quit_s_debugger_widens_a_character_of_fast_looking_at_s_haystack() {
+        // The old bytes' first word holds their length, 47, over the a's
+        // at 0 to 7: neither alternative matches.
+        let (mut interp, mut env, haystack) =
+            haystack_stored_into_at_a_quit(r"(aset a4-haystack 45 ?\N{U+3B1})");
+        let found = fast_looking_at(
+            &mut interp,
+            &mut env,
+            &Value::string("a*x\\|a*bbc"),
+            0,
+            47,
+            &haystack,
+        )
+        .expect("the match");
+        assert_eq!(interp.global_binding_value("a4-stored"), Some(Value::T));
+        assert_eq!(found, None);
+    }
 }
 
 #[cfg(test)]
