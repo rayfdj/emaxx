@@ -509,14 +509,6 @@ impl SymbolName {
         INTERNED_SYMBOL_NAMES.with_borrow(|names| names.lookup_name(name))
     }
 
-    /// The symbol named TEXT, interned or a live uninterned one, through
-    /// `find_interned's address-keyed cache.  None for a text that is no
-    /// symbol's (the caller keeps its by-name path, which may still know
-    /// the name).
-    pub(crate) fn interned_cached(text: &str) -> Option<Self> {
-        Self::find(text)
-    }
-
     /// The interned symbol of a name a registry still keys by host text
     /// (the remaining name-keyed callers of a symbol-keyed table): None
     /// for an uninterned or private symbol's marked text, which names no

@@ -233,8 +233,7 @@ impl Interpreter {
     }
 
     pub fn symbol_value_cell(&self, name: &str) -> Result<Value, LispError> {
-        let symbol = SymbolName::interned_cached(name)
-            .ok_or_else(|| LispError::Void(Value::symbol(name)))?;
+        let symbol = SymbolName::find(name).ok_or_else(|| LispError::Void(Value::symbol(name)))?;
         self.symbol_value_cell_symbol(&symbol)
     }
 
@@ -841,7 +840,7 @@ impl Interpreter {
     }
 
     pub fn raw_function_binding(&self, name: &str, env: &Env) -> Option<Value> {
-        match SymbolName::interned_cached(name) {
+        match SymbolName::find(name) {
             Some(symbol) => self.raw_function_binding_symbol(&symbol, env),
             None => self.raw_function_binding_symbol(&SymbolName::intern_str(name), env),
         }
