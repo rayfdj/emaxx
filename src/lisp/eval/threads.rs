@@ -492,6 +492,15 @@ impl MutexRef {
             .iter_mut()
             .find(|mutex| mutex.record_id == self.0)
     }
+
+    /// Whether THREAD owns the mutex (mutex->owner == THREAD), in one
+    /// pass over `mutex_states' that tests the id and the owner together.
+    pub(super) fn is_owned_by(self, interp: &Interpreter, thread: ThreadRef) -> bool {
+        interp
+            .mutex_states
+            .iter()
+            .any(|mutex| mutex.record_id == self.0 && mutex.owner == Some(thread.id()))
+    }
 }
 
 /// A condition variable object, thread.h's `struct Lisp_CondVar *'
@@ -5439,10 +5448,7 @@ impl Interpreter {
     }
 
     pub fn unlock_mutex_for_current_thread(&mut self, mutex: MutexRef) -> Result<Value, LispError> {
-        if !mutex
-            .state(self)
-            .is_some_and(|mutex| mutex.owner == Some(self.active_thread_id))
-        {
+        if !mutex.is_owned_by(self, self.current_thread()) {
             return Err(LispError::Signal(
                 "Cannot unlock mutex owned by another thread".into(),
             ));
