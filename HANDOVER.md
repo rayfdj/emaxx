@@ -232,6 +232,8 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   Round 416: the root window's `next' is the minibuffer window, as
   make_frame links them; a window configuration conses GNU's 8 conses
   and 121 vector cells.  Stage R8 is complete.
+  Round 419: stage R6's first part; threads, mutexes and condition
+  variables are reached through ThreadRef, MutexRef and CondVarRef.
 - **In progress: A2.5, A4.7, C5.1, C5.3 and D43** (runtime ownership
   and thread access; the plan: docs/plans/runtime-ownership.md, stages
   0 to 9).  Round 388: stages 0 to 2; the runtime lock names its
@@ -285,6 +287,9 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   result, and the minibuffer's hand-run unwinding roots the read's
   result and the exit hook's throw; every one of the 121 site lines
   has its status.
+  Round 419: each Lisp thread's stack top is its own across a switch,
+  as thread_state's; a thread that yields inside its own collection no
+  longer crashes the next one.
 - **Done: A3.3** (the audit of 4 December 2026).  The mirrors plan
   closes it after its stages R14 and R15, which landed in round 392.
   The audit: no cons carries a serial (the word is gone from the
@@ -23189,6 +23194,66 @@ setup_process_coding_systems's check now refuses). A 13-form
   tree.  The round audit reports no hard finding; its notes are the 24
   assertions whose calls were renamed (the review sampled 21 and found
   each asserts as much).
+- **Round 419: each Lisp thread's stack top is its own across a thread
+  switch, and threads, mutexes and condition variables are reached
+  through handles (M2, A2.5, and A2.3 with the mirrors plan's stage R6's
+  first part; none closed).**  **GNU**: alloc.c's flush_stack_call_func
+  records where the running thread's stack ends in that thread's own
+  struct thread_state (`stack_top'), and every switch of threads in
+  thread.c leaves each thread's record with it, so a collection marks
+  every thread's stack from its own top.  **Before**: the record was one
+  cell per OS thread, shared by every Lisp thread, which here are
+  coroutines of one OS thread.  A thread that yielded in the middle of
+  its own collection (`garbage-collect' unbinds a variable, and a
+  watcher of that variable may yield) left the cell pointing into its
+  own stack, and the main thread's next collection took it for its own
+  and scanned from the other thread's stack across unmapped memory: the
+  process died of a segmentation fault where GNU runs on, from a
+  watcher, a cleanup, a finalizer, a thread that dies or is signalled
+  while parked in its collection, or a mutex or condition wait there.
+  **Now**: the record is a field of each thread's execution context,
+  exchanged with the cell at the one place a thread switch happens, as
+  thread_state's is.  **Counts**: a `thread-yield' there and back
+  9,708.6 to 9,726.5 instructions (GNU 2,505.2), the four exchanges of
+  the record; every call guard as it was.  **Lisp sees** only that the
+  crash is gone: nine programs, six of which crashed, answer as GNU's,
+  with and without the collector's verifier.  **The independent review**
+  (the one question: does the round cheat or break something) read every
+  way a thread is entered and left (its start, a yield, a mutex or
+  condition wait, a join, its exit, an error that kills it,
+  `thread-signal', the unwind at exit) and found each goes through the
+  one exchange, and compared GNU 30.2 and the builds before and after on
+  the nine programs and fifteen of its own (collections in a thread's
+  watcher, `post-gc-hook' and finalizer with the main thread collecting
+  next, two collecting threads, a thread that dies or is signalled in
+  its collection, waits inside it, the process's exit with a thread
+  parked there), with and without the verifier: every program that
+  crashed before answers as GNU's, the others as before, and a call
+  guard is unchanged.  It found nothing of the round's.  **The handles
+  (R6a)**: thread.c reaches a thread, a mutex and a condition variable
+  through pointers to struct thread_state, struct Lisp_Mutex and struct
+  Lisp_CondVar; Emaxx found each by searching its table by id at every
+  use (28 searches for threads, six for mutexes, three for condition
+  variables).  ThreadRef, MutexRef and CondVarRef are now the one way to
+  each, by id as before, every function of the threads' code takes them,
+  and the stage's second part makes them the objects themselves.
+  `mutex-unlock''s owner test stays one pass.  Nothing Lisp sees
+  changes, and every probe costs what it did, `mutex' 698.7 to 697.7
+  instructions and fifty nested locks 1,698.7 to 1,647.7 (GNU 709.0).
+  Its own review read every replaced search beside its replacement (the
+  same answers, the same errors, no reference held longer) and ran 58
+  programs on the edges of threads, mutexes and condition variables,
+  whose output is the same before and after.
+  Validation of the round's seven commits, recreated on round 418 with
+  the reviewed branches' changes unchanged (gate profile, one test
+  thread a process).  The grouped gate 3,762 passed, 0 failed, 2
+  ignored; cli 30, cli_parity 197, ert_runner 3, native_comp_identity 1,
+  native_thread_continuations 17 (the round's test among them),
+  package_lifecycle 5, runtime_ownership 7 and runtime_forgotten_handle
+  1; the doctests, three passing and three that must fail to compile;
+  the harness's own tests 59; clippy `-D warnings' and rustfmt clean.
+  The round audit reports no hard finding; its note is the one assertion
+  whose call now takes a ThreadRef (the same assertion).
 - **Round 367 is unfinished: its draft is packaged in `wip/r367/`, and
   `src/` is round 366's.**  The subject is the finding below that `nil'
   and `t' are symbols to eval_sub.  `wip/r367/impl.patch` is the change
@@ -27159,6 +27224,19 @@ ert-tests as a whole 26,307 ms against 27,211.
   The first acceptance was in round 396's run: GNU's side timed out.
 
 **Findings recorded, not fixed:**
+- **Found after the scope lock (round 419 and its review), outside the
+  round.**  One line each, before the round as after: when one thread's
+  variable watcher yields, another thread's watcher calls are lost (two
+  threads unbinding a watched variable call the watcher three times
+  where GNU calls it six), so two collecting threads beside the main one
+  count half GNU's collections; if a thread's context fails to activate
+  after the parent's was parked, the parent's is never activated again;
+  a `thread-yield' there and back costs 9.7 thousand instructions
+  against GNU's 2.5 thousand; each run of tools/build-image.sh leaves a
+  versioned binary and image beside the binary it dumps; a process keeps
+  its thread's id after it leaves the process list, so `process-thread'
+  could meet a freed record (not reproduced; GNU traces the process's
+  thread).
 - **Found after the scope lock (round 418 and its review), within the
   plan's later stages or outside the round.**  One line each, before the
   round as after: the host text's marker reaches Lisp in the dribble
