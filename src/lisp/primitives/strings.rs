@@ -540,11 +540,13 @@ pub(crate) fn strings_equal(left: &Value, right: &Value) -> bool {
         (Kind::StringObject(left), Kind::StringObject(right)) => {
             left.ptr_eq(&right) || {
                 // fns.c:Fstring_equal: SCHARS, SBYTES and the bytes, read
-                // as its SDATA reads them.  SAFETY: the comparison runs no
-                // Lisp, collects nothing and stores into neither string.
-                let (left_bytes, left_chars) = unsafe { left.bytes_and_chars_unguarded() };
-                let (right_bytes, right_chars) = unsafe { right.bytes_and_chars_unguarded() };
-                left_chars == right_chars && left_bytes == right_bytes
+                // as its SDATA reads them: the comparison runs no Lisp,
+                // collects nothing and stores into neither string.
+                left.with_state(|left| {
+                    right.with_state(|right| {
+                        left.len() == right.len() && left.bytes() == right.bytes()
+                    })
+                })
             }
         }
         _ => false,
