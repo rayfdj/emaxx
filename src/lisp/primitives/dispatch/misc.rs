@@ -1167,7 +1167,7 @@ define_dispatch!(
                     && (interp.has_buffer_local_binding_symbol(buffer_id, &symbol)
                         || (interp.is_auto_buffer_local_symbol(&symbol)
                             && !interp.is_per_buffer_symbol(&symbol)
-                            && !interp.let_shadows_buffer_binding(symbol.host_text())));
+                            && !interp.let_shadows_buffer_binding(&symbol)));
                 if localized_store {
                     // set_internal's WHERE is nil, and a `makunbound' is
                     // told without the buffer.
@@ -1208,7 +1208,7 @@ define_dispatch!(
                     // C independently overwrites its slot.
                     let slot_value = if interp.has_native_text_conversion_style(&symbol) {
                         if !interp.buffer.borrow().text_conversion_style_is_local {
-                            if interp.let_shadows_buffer_binding(symbol.host_text()) {
+                            if interp.let_shadows_buffer_binding(&symbol) {
                                 // set_internal first changes the C default
                                 // under LET_DEFAULT, then disconnects the
                                 // symbol without overwriting the C field.

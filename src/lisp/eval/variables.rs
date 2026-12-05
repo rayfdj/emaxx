@@ -918,11 +918,12 @@ impl Interpreter {
     }
 
     /// eval.c:let_shadows_buffer_binding_p: a SPECPDL_LET_DEFAULT
-    /// record for NAME made in the current buffer (not LET_LOCAL).
-    pub(crate) fn let_shadows_buffer_binding(&self, name: &str) -> bool {
+    /// record of SYMBOL itself (`symbol == let_bound_symbol') made in the
+    /// current buffer (not LET_LOCAL).
+    pub(crate) fn let_shadows_buffer_binding(&self, symbol: &SymbolName) -> bool {
         let current = self.current_buffer_id();
         self.let_records().any(|restore| {
-            restore.name.is_named(name)
+            restore.name == *symbol
                 && restore.let_default()
                 && matches!(restore.scope(), SpecialBindingScope::Global)
                 && restore.where_buffer_id() == current
@@ -1340,7 +1341,7 @@ impl Interpreter {
         if self.symbol_redirect(symbol) == super::Redirect::BufferSlot
             && !self.globals.has_flag(symbol, ALWAYS_LOCAL)
             && !self.has_buffer_local_binding_symbol(self.current_buffer_id(), symbol)
-            && self.let_shadows_buffer_binding(symbol.host_text())
+            && self.let_shadows_buffer_binding(symbol)
         {
             self.notify_variable_watchers_symbol(symbol, value, "set_default", None, env)?;
         }
@@ -2044,11 +2045,16 @@ impl Interpreter {
         found.then_some(value)
     }
 
-    pub(super) fn active_global_toplevel_value(&self, name: &str) -> Option<Option<Value>> {
+    /// eval.c:default_toplevel_binding of SYMBOL: what the outermost
+    /// `let' of the symbol itself saved, None of it for a void variable.
+    pub(super) fn active_global_toplevel_value(
+        &self,
+        symbol: &SymbolName,
+    ) -> Option<Option<Value>> {
         self.let_records()
             .find(|restore| {
                 !restore.local_binding_killed()
-                    && restore.name.is_named(name)
+                    && restore.name == *symbol
                     && matches!(restore.scope(), SpecialBindingScope::Global)
             })
             .map(|restore| restore.previous())
@@ -2066,22 +2072,6 @@ impl Interpreter {
                     && matches!(restore.scope(), SpecialBindingScope::BufferLocal(id) if id == buffer_id)
             })
             .map(|restore| restore.previous())
-    }
-
-    pub(super) fn set_active_global_toplevel_value(
-        &mut self,
-        name: &str,
-        value: Option<Value>,
-    ) -> bool {
-        let Some(restore) = self.let_records_mut().find(|restore| {
-            !restore.local_binding_killed()
-                && restore.name.is_named(name)
-                && matches!(restore.scope(), SpecialBindingScope::Global)
-        }) else {
-            return false;
-        };
-        restore.set_previous(value);
-        true
     }
 
     pub fn default_toplevel_value(&self, name: &str) -> Option<Value> {
@@ -2341,7 +2331,7 @@ impl Interpreter {
         };
         let variable = Value::Symbol(*symbol);
         if crate::lisp::primitives::call(self, "local-variable-p", &[variable], env)?.is_nil() {
-            if self.let_shadows_buffer_binding(symbol.host_text()) {
+            if self.let_shadows_buffer_binding(symbol) {
                 crate::lisp::primitives::call(self, "set-default", &[variable, value], env)?;
             } else {
                 crate::lisp::primitives::call(self, "make-local-variable", &[variable], env)?;

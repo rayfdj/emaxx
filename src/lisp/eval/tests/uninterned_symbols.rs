@@ -475,3 +475,86 @@ const NAMED_AS_THE_STRING_IS_ANSWERS: &[(&str, &str)] = &[
 fn uninterned_symbols_are_named_as_their_strings_are() {
     assert_gnu_answers(NAMED_AS_THE_STRING_IS_ANSWERS);
 }
+
+/// Helpers of the tables below, each defined by a first row.  `zz-pair'
+/// uninterns the symbol of a name from the initial obarray and interns
+/// the name again: the old symbol and the new one, two objects of one
+/// name, neither marked as an uninterned symbol of `make-symbol' is.
+/// `zz-messages' is a function's value with what it logged.  `zz-both'
+/// runs a function on an uninterned symbol of a name and on an interned
+/// symbol, each in its own buffer.
+const TWIN_HELPERS: &[(&str, &str)] = &[
+    (
+        "(defalias 'zz-pair (lambda (name) (let ((old (intern name))) (unintern name obarray) (cons old (intern name)))))",
+        "zz-pair",
+    ),
+    (
+        "(defalias 'zz-messages (lambda (body) (let ((start (with-current-buffer (messages-buffer) (point-max))) (inhibit-message t)) (list (funcall body) (with-current-buffer (messages-buffer) (buffer-substring start (point-max)))))))",
+        "zz-messages",
+    ),
+    (
+        "(defalias 'zz-both (lambda (name body) (list (with-temp-buffer (funcall body (make-symbol name))) (with-temp-buffer (funcall body (intern (concat \"zz-s4-\" name)))))))",
+        "zz-both",
+    ),
+];
+
+/// eval.c:let_shadows_buffer_binding_p asks whether SYMBOL itself is
+/// let-bound in the current buffer (`symbol == let_bound_symbol'), and
+/// default_toplevel_binding looks for SYMBOL's own record: a `let' of
+/// another symbol of that name, an uninterned twin of `fill-column' or
+/// the symbol interned after an `unintern', shadows nothing of this
+/// one.  Seen in `make-local-variable''s "while locally let-bound"
+/// message, in `makunbound' of an automatically local variable, in
+/// `defvar' under a `let' that saved no value, and in what the watchers
+/// of the old `fill-column' are told of a `set'.
+const LET_OF_THE_SYMBOL_ANSWERS: &[(&str, &str)] = &[
+    (
+        "(with-temp-buffer (let ((s (make-symbol \"fill-column\"))) (set-default s 'sd) (make-variable-buffer-local s) (list (zz-messages (lambda () (let ((fill-column 30)) (make-local-variable s) (list (symbol-value s) (local-variable-p s))))) (zz-messages (lambda () (kill-local-variable s) (eval `(let ((,s 'let)) (make-local-variable ',s) (list ,s (local-variable-p ',s))) nil))))))",
+        "(((sd t) \"\") ((let t) \"Making fill-column buffer-local while locally let-bound!\n\"))",
+    ),
+    (
+        "(with-temp-buffer (let ((s (make-symbol \"fill-column\"))) (set-default s 'sd) (make-variable-buffer-local s) (list (let ((fill-column 30)) (makunbound s) (list (boundp s) (default-boundp s) (local-variable-p s) fill-column)) (boundp s) (default-value s) fill-column)))",
+        "((nil t t 30) nil sd 70)",
+    ),
+    (
+        "(with-temp-buffer (let ((s (make-symbol \"fill-column\")) log) (set-default s 'sd) (make-variable-buffer-local s) (add-variable-watcher 'fill-column (lambda (_s new op where) (push (list new op (bufferp where)) log))) (unwind-protect (list (eval `(let ((,s 'let)) (set 'fill-column 52) (list fill-column (local-variable-p 'fill-column) (= (default-value 'fill-column) 52) ,s)) nil) (nreverse log)) (remove-variable-watcher 'fill-column (car (get-variable-watchers 'fill-column))))))",
+        "((52 t nil let) ((52 set t)))",
+    ),
+    (
+        "(let ((s (make-symbol \"zz-s4-void\"))) (set-default s 'sd) (list (eval `(progn (defvar zz-s4-void) (let ((zz-s4-void 'let)) (defvar ,s 'init) (list (symbol-value ',s) zz-s4-void))) nil) (symbol-value s) (boundp 'zz-s4-void)))",
+        "((sd let) sd nil)",
+    ),
+    (
+        "(with-temp-buffer (let* ((p (zz-pair \"zz-s4-p1\")) (o (car p)) (n (cdr p))) (set-default o 'od) (set-default n 'nd) (make-variable-buffer-local n) (zz-messages (lambda () (eval `(let ((,n 'let)) (make-local-variable ',o) (list ,n (symbol-value ',o) (local-variable-p ',o) (local-variable-p ',n))) nil)))))",
+        "((let od t nil) \"\")",
+    ),
+    (
+        "(with-temp-buffer (let* ((p (zz-pair \"zz-s4-p2\")) (o (car p))) (set-default o 'od) (make-variable-buffer-local o) (zz-messages (lambda () (eval `(let ((,o 'let)) (make-local-variable ',o) (list (symbol-value ',o) (local-variable-p ',o))) nil)))))",
+        "((let t) \"Making zz-s4-p2 buffer-local while locally let-bound!\n\")",
+    ),
+    (
+        "(with-temp-buffer (let* ((p (zz-pair \"zz-s4-p3\")) (o (car p)) (n (cdr p))) (set-default o 'od) (set-default n 'nd) (make-variable-buffer-local o) (make-variable-buffer-local n) (list (eval `(let ((,n 'let)) (makunbound ',o) (list (boundp ',o) (default-boundp ',o) (local-variable-p ',o) ,n)) nil) (boundp o) (default-boundp o) (local-variable-p o) (symbol-value n))))",
+        "((nil t t let) nil t t nd)",
+    ),
+    (
+        "(with-temp-buffer (let* ((p (zz-pair \"zz-s4-p4\")) (o (car p))) (set-default o 'od) (make-variable-buffer-local o) (list (eval `(let ((,o 'let)) (makunbound ',o) (list (boundp ',o) (default-boundp ',o) (local-variable-p ',o))) nil) (boundp o) (default-boundp o) (local-variable-p o))))",
+        "((nil nil nil) t t nil)",
+    ),
+    (
+        "(let* ((p (zz-pair \"zz-s4-p5\")) (o (car p)) (n (cdr p))) (set-default o 'od) (list (eval `(progn (defvar ,n) (let ((,n 'let)) (defvar ,o 'init) (list (symbol-value ',o) ,n))) nil) (symbol-value o) (boundp n) (and (boundp n) (symbol-value n))))",
+        "((od let) od nil nil)",
+    ),
+    (
+        "(let* ((p (zz-pair \"zz-s4-p6\")) (o (car p))) (list (eval `(progn (defvar ,o) (let ((,o 'let)) (defvar ,o 'init) (symbol-value ',o))) nil) (boundp o) (and (boundp o) (symbol-value o))))",
+        "(let t init)",
+    ),
+    (
+        "(with-temp-buffer (let* ((p (zz-pair \"fill-column\")) (o (car p)) (n (cdr p)) log) (set-default n 'nd) (make-variable-buffer-local n) (add-variable-watcher o (lambda (_s new op where) (push (list new op (bufferp where)) log))) (list (eval `(let ((,n 'let)) (set ',o 52) (list (symbol-value ',o) (local-variable-p ',o) (default-value ',o))) nil) (nreverse log) (symbol-value o) (default-value o))))",
+        "((52 t 70) ((52 set t)) 52 70)",
+    ),
+];
+
+#[test]
+fn a_let_of_a_symbol_shadows_no_other_symbol_of_its_name() {
+    assert_gnu_answers(&[TWIN_HELPERS, LET_OF_THE_SYMBOL_ANSWERS].concat());
+}

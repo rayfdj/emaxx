@@ -879,7 +879,7 @@ define_dispatch!(
                     // A BUFFER_OBJFWD variable has its per-buffer flag set
                     // and returns; the message is a SYMBOL_LOCALIZED one's.
                     let buffer_objfwd = interp.is_buffer_objfwd_symbol(&symbol);
-                    if !buffer_objfwd && interp.let_shadows_buffer_binding(symbol.host_text()) {
+                    if !buffer_objfwd && interp.let_shadows_buffer_binding(&symbol) {
                         call_named_function(
                             interp,
                             "message",
