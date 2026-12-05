@@ -2907,6 +2907,47 @@ mod in_place_text_tests {
         assert_eq!(interp.global_binding_value("a4-stored"), Some(Value::T));
         assert_eq!(found, Some(5));
     }
+
+    #[test]
+    fn a_quit_s_debugger_fills_a_unibyte_haystack_with_bytes_above_ascii() {
+        // The haystack, unibyte, is read in place, one character a byte
+        // as GNU's matcher reads a unibyte text: fillarray of U+03B1
+        // stores the byte 0xB1 in each place, and the resumed match reads
+        // each as that one raw byte.  GNU 30.2's answers, the quit made as
+        // above, "b+" first checking at its loop's jump after the b at 45:
+        // "b+c" nil, "b+." and "b+..$" 44 with the match data (44 47).
+        for (regexp, expected) in [
+            ("b+c", None),
+            ("b+.", Some((44, 47))),
+            ("b+..$", Some((44, 47))),
+        ] {
+            let (mut interp, mut env, haystack) =
+                haystack_stored_into_at_a_quit("(fillarray a4-haystack #x3b1)");
+            let found = string_match_1(
+                &mut interp,
+                &mut env,
+                &Value::string(regexp),
+                &haystack,
+                None,
+                false,
+                true,
+            )
+            .expect("the match");
+            assert_eq!(interp.global_binding_value("a4-stored"), Some(Value::T));
+            let Some((start, end)) = expected else {
+                assert_eq!(found, Value::Nil, "{regexp}");
+                continue;
+            };
+            assert_eq!(found, Value::Integer(start), "{regexp}");
+            let data = eval_lisp(
+                &mut interp,
+                &mut env,
+                &format!("(equal (list (match-beginning 0) (match-end 0)) '({start} {end}))"),
+            )
+            .expect("the match data");
+            assert_eq!(data, Value::T, "{regexp}");
+        }
+    }
 }
 
 #[cfg(test)]
