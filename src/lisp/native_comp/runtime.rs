@@ -13554,7 +13554,7 @@ mod tests {
         }
         heap.finish_call().expect("return without a cons argument");
 
-        let mut context = DumpContext::new(true, interpreter.main_thread_record_id());
+        let mut context = DumpContext::new(true, interpreter.main_thread());
         write_image(
             &mut context,
             &interpreter,

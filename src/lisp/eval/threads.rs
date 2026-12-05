@@ -724,15 +724,6 @@ thread_object_handle!(ThreadRef, ThreadState, Thread);
 thread_object_handle!(MutexRef, LispMutex, Mutex);
 thread_object_handle!(CondVarRef, LispCondVar, CondVar);
 
-impl ThreadRef {
-    /// The thread's address, which a descriptor's lock and wait keep and
-    /// compare with the current thread's.
-    #[inline]
-    pub(crate) fn id(self) -> u64 {
-        self.identity() as u64
-    }
-}
-
 impl MutexRef {
     /// Whether THREAD owns the mutex (mutex->owner == THREAD).
     #[inline]
@@ -3823,11 +3814,6 @@ impl Interpreter {
         }
     }
 
-    /// current_thread's address, which a descriptor's wait keeps.
-    pub(crate) fn current_thread_id(&self) -> u64 {
-        self.current_thread.id()
-    }
-
     /// current_thread.
     #[inline]
     pub(crate) fn current_thread(&self) -> ThreadRef {
@@ -3858,7 +3844,7 @@ impl Interpreter {
     /// compute_input_wait_mask's (and compute_write_mask's) mark of a
     /// channel: fd_callback_info[fd].waiting_thread = current_thread.
     pub(crate) fn set_process_waiting_thread(&mut self, channel: &WaitChannel) {
-        let thread = self.current_thread.id();
+        let thread = self.current_thread;
         if let Some(process) = self.process_states.get_mut(channel.index)
             && process.record_id == channel.process_id
         {
@@ -3869,7 +3855,7 @@ impl Interpreter {
     /// clear_waiting_thread_state: the channels this thread's wait marked
     /// are free for another thread's.
     pub(crate) fn clear_waiting_thread_state(&mut self) {
-        let thread = self.current_thread.id();
+        let thread = self.current_thread;
         for process in &mut self.process_states {
             if process.waiting_thread == Some(thread) {
                 process.waiting_thread = None;
@@ -5157,7 +5143,7 @@ impl Interpreter {
             for fd in fds.into_iter().flatten() {
                 match thread {
                     Some(thread) => {
-                        self.fd_thread_locks.insert(fd, thread.id());
+                        self.fd_thread_locks.insert(fd, thread);
                     }
                     None => {
                         self.fd_thread_locks.remove(&fd);
@@ -6119,8 +6105,9 @@ pub(crate) struct WaitChannel {
     pub(crate) index: usize,
     pub(crate) read: bool,
     pub(crate) connect: bool,
-    pub(crate) thread: Option<u64>,
-    pub(crate) waiting: Option<u64>,
+    /// fd_callback_info[fd].thread and .waiting_thread.
+    pub(crate) thread: Option<ThreadRef>,
+    pub(crate) waiting: Option<ThreadRef>,
     /// p->read_output_delay and p->read_output_skip.
     pub(crate) read_output_delay: i64,
     pub(crate) read_output_skip: bool,

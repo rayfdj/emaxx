@@ -3829,7 +3829,7 @@ struct ProcessState {
     /// fd_callback_info[p->infd].waiting_thread: the thread whose
     /// wait_reading_process_output put the channel in its select mask,
     /// until that wait ends (clear_waiting_thread_state).
-    waiting_thread: Option<u64>,
+    waiting_thread: Option<ThreadRef>,
     /// p->nbytes_read: what read_process_output has read from the
     /// process's channel.
     nbytes_read: u64,
@@ -5414,11 +5414,6 @@ impl Interpreter {
     /// Vobarray: the initial obarray object.
     pub(crate) fn standard_obarray_value(&self) -> Value {
         self.record_value(self.standard_obarray_id)
-    }
-
-    /// The running process's main thread object (thread.c:main_thread).
-    pub(crate) fn main_thread_record_id(&self) -> u64 {
-        self.main_thread.id()
     }
 
     /// Install a record with the id the image gave it (the image is the
@@ -7045,7 +7040,7 @@ pub struct InterpreterState {
     /// process.c's fd_callback_info[fd].thread: the descriptors
     /// `set-process-thread' locked to a thread, which no other thread's
     /// wait selects on; a descriptor keeps its lock until the thread dies.
-    pub(crate) fd_thread_locks: std::collections::HashMap<i32, u64>,
+    pub(crate) fd_thread_locks: std::collections::HashMap<i32, ThreadRef>,
     /// Ffuncall's depth bound for a call that does nothing else on its way
     /// in (`plain_bcall_entry'): MAX_LISP_EVAL_DEPTH, or below every depth
     /// while a quit or a termination is pending, calls are profiled or

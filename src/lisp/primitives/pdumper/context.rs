@@ -530,7 +530,7 @@ pub(crate) struct DumpContext {
     current_referrer: Option<Value>,
     /// The running process's main thread (dump_object_emacs_ptr's
     /// main_thread_p): an object of the Emacs image, not the heap.
-    main_thread_id: u64,
+    main_thread: crate::lisp::eval::ThreadRef,
     /// The dump type each dumped object got, for the relocations that
     /// name it later (a record's type depends on its kind).
     object_types: HashMap<ObjectKey, DumpType>,
@@ -582,7 +582,7 @@ const LARGE_VECTOR_PROVISIONAL: u32 = VECTOR_PROVISIONAL + VECTOR_PROVISIONAL_SP
 const VECTOR_PROVISIONAL_SPAN: u32 = 1 << 29;
 
 impl DumpContext {
-    pub(crate) fn new(track_referrers: bool, main_thread_id: u64) -> Self {
+    pub(crate) fn new(track_referrers: bool, main_thread: crate::lisp::eval::ThreadRef) -> Self {
         Self {
             header: DumpHeader::incomplete(),
             buf: Vec::new(),
@@ -615,7 +615,7 @@ impl DumpContext {
             number_discardable_relocations: 0,
             referrers: track_referrers.then(HashMap::new),
             current_referrer: None,
-            main_thread_id,
+            main_thread,
             object_types: HashMap::new(),
             cons_cells: Vec::new(),
             cons_blocks: None,
@@ -635,7 +635,7 @@ impl DumpContext {
     fn in_emacs_image(&self, value: &Value) -> bool {
         match value.kind() {
             Kind::BuiltinFunc(_) => true,
-            Kind::Thread(thread) => thread.id() == self.main_thread_id,
+            Kind::Thread(thread) => thread == self.main_thread,
             _ => false,
         }
     }
@@ -662,7 +662,7 @@ impl DumpContext {
             Kind::CharTable(_) => DumpType::CharTable,
             Kind::HashTable(_) => DumpType::HashTable,
             Kind::SubCharTable(_) => DumpType::SubCharTable,
-            Kind::Thread(thread) if thread.id() == self.main_thread_id => DumpType::MainThread,
+            Kind::Thread(thread) if thread == self.main_thread => DumpType::MainThread,
             Kind::Obarray(_) => DumpType::Obarray,
             Kind::Buffer(_) => DumpType::Buffer,
             Kind::Marker(_) => DumpType::Marker,
@@ -1208,7 +1208,7 @@ impl DumpContext {
             // Its PVEC_THREAD arm keeps the main thread alone, as
             // DUMP_OBJECT_IS_RUNTIME_MAGIC; PVEC_MUTEX and PVEC_CONDVAR
             // it refuses.
-            Kind::Thread(thread) if thread.id() == self.main_thread_id => {
+            Kind::Thread(thread) if thread == self.main_thread => {
                 (self.dump_main_thread()?, DumpType::MainThread)
             }
             Kind::Thread(_) => return Err(self.unsupported(object, "pseudovector type 22")),

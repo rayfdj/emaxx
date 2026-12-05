@@ -13,7 +13,7 @@ use crate::lisp::types::{Kind, LispErrorKind, SymbolName, Value};
 use std::collections::HashMap;
 
 fn dump(interp: &mut Interpreter, roots: Vec<(RootSlot, Value)>) -> Vec<u8> {
-    let mut ctx = DumpContext::new(true, interp.main_thread_record_id());
+    let mut ctx = DumpContext::new(true, interp.main_thread());
     let summary = match write_image(&mut ctx, interp, RootSource::Explicit(roots)) {
         Ok(summary) => summary,
         Err(super::context::DumpError::Unsupported(unsupported)) => {
@@ -523,7 +523,7 @@ fn text_conversion_buffer_fields_preserve_flags_sharing_and_cycles_in_images() {
 fn positioned_symbols_are_rejected_as_in_gnu_dump_vectorlike() {
     let interpreter = Interpreter::new();
     let object = Value::positioned_symbol(Value::symbol("undumpable-position"), Value::Integer(19));
-    let mut context = DumpContext::new(true, interpreter.main_thread_record_id());
+    let mut context = DumpContext::new(true, interpreter.main_thread());
     let result = write_image(
         &mut context,
         &interpreter,
@@ -548,7 +548,7 @@ fn a_window_configuration_is_rejected_as_in_gnu_dump_vectorlike() {
     // "unsupported object type in dump: pseudovector type 17")'.
     let mut interpreter = Interpreter::new();
     let object = lisp_step(&mut interpreter, "(current-window-configuration)");
-    let mut context = DumpContext::new(true, interpreter.main_thread_record_id());
+    let mut context = DumpContext::new(true, interpreter.main_thread());
     let result = write_image(
         &mut context,
         &interpreter,
@@ -586,7 +586,7 @@ fn thread_objects_but_the_main_thread_are_rejected_as_in_dump_vectorlike() {
         ),
     ] {
         let object = lisp_step(&mut interpreter, source);
-        let mut context = DumpContext::new(true, interpreter.main_thread_record_id());
+        let mut context = DumpContext::new(true, interpreter.main_thread());
         let result = write_image(
             &mut context,
             &interpreter,
@@ -1163,7 +1163,7 @@ fn supported_image_starts_in_a_fresh_process_with_new_process_values() {
         "default-directory",
         Value::string("/saved-builder-directory/"),
     );
-    let mut context = DumpContext::new(false, interpreter.main_thread_record_id());
+    let mut context = DumpContext::new(false, interpreter.main_thread());
     if let Err(error) = write_image(&mut context, &interpreter, RootSource::Interpreter) {
         match error {
             super::context::DumpError::Unsupported(unsupported) => {
@@ -1851,7 +1851,7 @@ fn image_refuses_hash_tables_with_user_defined_tests_as_gnu_does() {
         .expect("setup parses")
         .expect("setup has a form");
     let table = interp.eval(&form, &mut env).expect("setup evaluates");
-    let mut ctx = DumpContext::new(false, interp.main_thread_record_id());
+    let mut ctx = DumpContext::new(false, interp.main_thread());
     let result = write_image(
         &mut ctx,
         &interp,
@@ -2374,7 +2374,7 @@ fn image_refuses_buffers_with_overlays_as_gnu_does() {
         .expect("setup parses")
         .expect("setup has a form");
     let buffer = interp.eval(&form, &mut env).expect("setup evaluates");
-    let mut ctx = DumpContext::new(false, interp.main_thread_record_id());
+    let mut ctx = DumpContext::new(false, interp.main_thread());
     let result = write_image(
         &mut ctx,
         &interp,
@@ -2462,7 +2462,7 @@ fn image_carries_the_root_groups_as_pdumper_c_dumps_the_static_roots() {
             width: 2,
         });
     let source_groups = interp.dump_root_groups();
-    let mut ctx = DumpContext::new(true, interp.main_thread_record_id());
+    let mut ctx = DumpContext::new(true, interp.main_thread());
     let summary = match write_image(&mut ctx, &interp, RootSource::Interpreter) {
         Ok(summary) => summary,
         Err(super::context::DumpError::Unsupported(unsupported)) => {
@@ -2557,7 +2557,7 @@ fn image_carries_the_root_groups_as_pdumper_c_dumps_the_static_roots() {
 fn image_refuses_pending_transient_state_it_cannot_carry() {
     let mut interp = Interpreter::new();
     interp.pending_thread_events.push(Value::symbol("zz-event"));
-    let mut ctx = DumpContext::new(false, interp.main_thread_record_id());
+    let mut ctx = DumpContext::new(false, interp.main_thread());
     match write_image(&mut ctx, &interp, RootSource::Interpreter) {
         Err(super::context::DumpError::Lisp(error))
             if matches!(error.kind(), LispErrorKind::Signal(_)) =>
@@ -3038,7 +3038,7 @@ fn image_buffers_take_the_places_of_the_loading_process_buffers_of_their_ids() {
         let mut source = Interpreter::new();
         let graph = eval(&mut source, setup);
         source.set_global_binding("t5-image", graph);
-        let mut ctx = DumpContext::new(false, source.main_thread_record_id());
+        let mut ctx = DumpContext::new(false, source.main_thread());
         if let Err(error) = write_image(&mut ctx, &source, RootSource::Interpreter) {
             match error {
                 super::context::DumpError::Unsupported(unsupported) => {
@@ -3231,7 +3231,7 @@ fn image_killed_buffers_and_the_buffers_image_buffers_replace_are_not_live() {
              (vector (current-buffer) killed kind))"#,
     );
     source.set_global_binding("t5-image", graph);
-    let mut ctx = DumpContext::new(false, source.main_thread_record_id());
+    let mut ctx = DumpContext::new(false, source.main_thread());
     if let Err(error) = write_image(&mut ctx, &source, RootSource::Interpreter) {
         match error {
             super::context::DumpError::Unsupported(unsupported) => {
@@ -3323,7 +3323,7 @@ fn image_buffers_hold_the_images_standard_tables_or_their_own() {
                (vector plain own)))"#,
     );
     source.set_global_binding("tt-image", graph);
-    let mut ctx = DumpContext::new(false, source.main_thread_record_id());
+    let mut ctx = DumpContext::new(false, source.main_thread());
     if let Err(error) = write_image(&mut ctx, &source, RootSource::Interpreter) {
         match error {
             super::context::DumpError::Unsupported(unsupported) => {
@@ -3414,7 +3414,7 @@ fn image_carries_inhibit_changing_match_data_s_c_variable() {
                 Value::symbol("set")
             }
         );
-        let mut ctx = DumpContext::new(false, source.main_thread_record_id());
+        let mut ctx = DumpContext::new(false, source.main_thread());
         if let Err(error) = write_image(&mut ctx, &source, RootSource::Interpreter) {
             match error {
                 super::context::DumpError::Unsupported(unsupported) => {
@@ -3485,7 +3485,7 @@ fn image_refills_the_buffer_local_c_variables_from_the_current_buffer() {
                (set (make-local-variable 'case-fold-search) t)))"#,
     );
     assert!(!source.case_fold_search_active() && source.parse_sexp_lookup_properties());
-    let mut ctx = DumpContext::new(false, source.main_thread_record_id());
+    let mut ctx = DumpContext::new(false, source.main_thread());
     if let Err(error) = write_image(&mut ctx, &source, RootSource::Interpreter) {
         match error {
             super::context::DumpError::Unsupported(unsupported) => {

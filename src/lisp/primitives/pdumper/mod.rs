@@ -166,7 +166,7 @@ fn write_dump(
     .map_err(|error| {
         super::file_io::report_file_errno(interp, "Opening dump output", filename, &error)
     })?;
-    let mut ctx = DumpContext::new(track_referrers, interp.main_thread_record_id());
+    let mut ctx = DumpContext::new(track_referrers, interp.main_thread());
     let summary = match write_image(&mut ctx, interp, RootSource::Interpreter) {
         Ok(summary) => summary,
         Err(DumpError::Unsupported(unsupported)) => {

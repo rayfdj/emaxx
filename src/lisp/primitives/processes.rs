@@ -5882,7 +5882,7 @@ fn wait_reading_process_output_1(
         wait_proc,
         just_wait_proc,
     } = request;
-    let thread = interp.current_thread_id();
+    let thread = interp.current_thread();
     let mut got_some_output: i64 = -1;
     let prev_wait_proc_nbytes_read = wait_proc.map_or(0, |id| interp.process_nbytes_read(id));
     // Close to the current time if known, None otherwise.
@@ -6354,7 +6354,7 @@ fn wait_masks(
     Vec<std::os::fd::RawFd>,
     Vec<crate::lisp::eval::WaitChannel>,
 ) {
-    let thread = interp.current_thread_id();
+    let thread = interp.current_thread();
     let mut input = Vec::new();
     let mut write = Vec::new();
     let channels = interp.process_channels();
