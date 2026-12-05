@@ -226,6 +226,9 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   Round 415: stage R8's second part; a window configuration is
   window.c's struct save_window_data, and a size word has lisp.h's two
   readers.  Its counts wait on the root window's `next'.
+  Round 416: the root window's `next' is the minibuffer window, as
+  make_frame links them; a window configuration conses GNU's 8 conses
+  and 121 vector cells.  Stage R8 is complete.
 - **In progress: A2.5, A4.7, C5.1, C5.3 and D43** (runtime ownership
   and thread access; the plan: docs/plans/runtime-ownership.md, stages
   0 to 9).  Round 388: stages 0 to 2; the runtime lock names its
@@ -22995,6 +22998,73 @@ setup_process_coding_systems's check now refuses). A 13-form
   and two results it reads as dropped, both the base's lines carried
   over: the value of the restore after `save-window-excursion''s body,
   and a variable's read with its default.
+- **Round 416: a frame's root window's `next' is its minibuffer window
+  (M2, A2.3 and B19, the mirrors plan's stage R8 complete; none
+  closed).**  **GNU**: frame.c's make_frame links the frame's two
+  windows, `wset_next (rw, mini_window)' and `wset_prev (mw,
+  root_window)', and every walk that follows a window's `next' from the
+  root meets the minibuffer window there: save_window_save saves it as
+  the configuration's last saved window, delete_all_child_windows
+  unshows it and Fset_window_configuration restores it (its buffer
+  unless DONT-SET-MINIWINDOW, its markers, sizes and parameters),
+  compare_window_configurations compares it, and redisplay's mark of a
+  frame as inaccurate reaches it.  **Before**: the root window had no
+  `next', `window-next-sibling' and `window-prev-sibling' answered for
+  the two windows by a test of the selected frame's root, and a
+  configuration saved one window fewer than GNU's.  **Now**: the links
+  are set where make_frame sets them (the initial frame and a new
+  terminal frame), the Lisp-side test is gone and the fields answer, and
+  the frame's walks take the minibuffer window from the root's `next';
+  no other code changed, every reader and walk having been listed beside
+  its GNU function first.  **Counts**: `memory-use-counts' of
+  `(current-window-configuration)', conses and vector cells, 4 and 67 to
+  GNU's 8 and 121, after a split 12 and 160 to 16 and 214, and a hundred
+  kept configurations 600 vectors of 7,300 slots to GNU's 1,000 of
+  13,100; `current-window-configuration' 16,117 to 28,303 instructions
+  (GNU 38,004), as it saves a second window and conses 1.8 times the
+  bytes; six window accessors from byte code 301.0 to 287.6 (244.2); the
+  call guards as they were.  **Lisp sees**, each GNU's answer: those
+  counts; `window-next-sibling' of a frame's root and
+  `window-prev-sibling' of its minibuffer window, and `window-tree', for
+  a frame that is not selected; two configurations that differ in the
+  minibuffer window's buffer compare unequal; `set-window-configuration'
+  restores the minibuffer window's buffer, parameters, height, margins,
+  dedication, scroll, start and point.  **The independent review** (the
+  one question: does the round cheat or break something) compared GNU
+  30.2 and the builds before and after: random sequences of sixty-two
+  window operations from 56 seeds outside a minibuffer and 40 inside an
+  active read, compared by a digest of the state; 55 cases of
+  `set-window-configuration' round the minibuffer (taken in and out of a
+  read, at depths 1 and 2, with each DONT-SET-MINIWINDOW, with hooks,
+  quits, throws, errors, killed buffers and restores that signal);
+  `save-window-excursion' round a read; the screens of a terminal
+  session at 80 by 24 (splits, completions, a growing echo area, a quit,
+  the tab bar and a second frame); configurations and frames across
+  collections under the collector's verifier; a dump after splits and
+  its load; memcheck.  Every change is GNU's answer but one, which was
+  the round's and is fixed in it with a test that pins GNU's answer: in
+  a fresh session a restore with DONT-SET-MINIWINDOW (as tab-bar.el's
+  switch of tabs makes) left `*Messages*' in the minibuffer window where
+  GNU leaves ` *Minibuf-0*', because a window made at startup names its
+  buffer by id (the image's load replaces the buffer objects) and the id
+  the restore squirreled away was not taken back as a buffer; the id is
+  now resolved to its buffer when it is squirreled, as
+  delete_all_child_windows squirrels the buffer itself.  The review
+  measured the counts and figures again and found them.
+  Validation of the round's eleven commits, recreated on round 415 with
+  the reviewed branch's changes unchanged; the eleventh is the review's
+  fix (gate profile, one test thread a process).  The grouped gate 3,758
+  passed, 0 failed, 2 ignored (the round's nine tests are there); cli
+  30, cli_parity 197, ert_runner 3, native_comp_identity 1,
+  native_thread_continuations 10, package_lifecycle 5, runtime_ownership
+  7 and runtime_forgotten_handle 1; the doctests, three passing and
+  three that must fail to compile; the harness's own tests 59; clippy
+  `-D warnings' and rustfmt clean.  The validated build conses GNU's 121
+  vector cells for a configuration and keeps ` *Minibuf-0*' in the
+  minibuffer window through the review's restore.  The round audit
+  reports no hard finding, 690 changed lines with 9 tests added and 25
+  assertions added for 1 changed; its note is that one, the vector cells
+  a test counts for a configuration, 67 to GNU's 121.
 - **Round 367 is unfinished: its draft is packaged in `wip/r367/`, and
   `src/` is round 366's.**  The subject is the finding below that `nil'
   and `t' are symbols to eval_sub.  `wip/r367/impl.patch` is the change
@@ -26921,6 +26991,26 @@ ert-tests as a whole 26,307 ms against 27,211.
   The first acceptance was in round 396's run: GNU's side timed out.
 
 **Findings recorded, not fixed:**
+- **Found after the scope lock (round 416 and its review), within the
+  plan's later stages or outside the round.**  One line each, before the
+  round as after: window_change_record and the window change functions
+  walk a frame's tree without the minibuffer window, which is never
+  stamped, counted or given change functions where window.c follows the
+  root's `next'; window_at_frame_coordinates takes the frame's
+  minibuffer window, not the root's `next' (different only for a frame
+  without its own minibuffer, which none is here); a deleted window's
+  links are cleared in two places and left in a third, where GNU leaves
+  them; `(window-list)' with MINIBUF nil counts the minibuffer window
+  while a read is active and it shows another buffer, where GNU's does
+  not; the restore is two loops where GNU's is one, so GNU's muted error
+  for an empty `*scratch*' is not reproduced; `minibuffer-contents' in
+  an outer minibuffer's buffer returns the prompt; `delete-window'
+  during a read changes the selected window; `balance-windows-area'
+  sizes windows differently during a read; killed buffers linger in
+  `window-prev-buffers'; a terminal frame shows no tab-bar row; three
+  quarters of `current-window-configuration''s cost is the collector,
+  each collection marking the whole heap; the TLS process test fails
+  five times in six alone under load, before the round as after.
 - **Found after the scope lock (round 415 and its review), within the
   plan's later stages or outside the round.**  One line each, before the
   round as after: a quit out of a minibuffer read whose
