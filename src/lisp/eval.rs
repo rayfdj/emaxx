@@ -56,7 +56,7 @@ pub(crate) mod symbol_cell_flags {
     };
 }
 mod threads;
-pub(crate) use threads::{ChannelOutcome, MutexRef, ThreadRef, WaitChannel};
+pub(crate) use threads::{ChannelOutcome, CondVarRef, MutexRef, ThreadRef, WaitChannel};
 mod treesit;
 mod variables;
 use bootstrap::*;
@@ -5229,7 +5229,9 @@ impl LispReachability {
                         self.enqueue(&interp.mutex_name(MutexRef::from_record_id(record.id)));
                     }
                     RecordKind::ConditionVariable => {
-                        self.enqueue(&interp.condition_variable_name(record.id));
+                        self.enqueue(
+                            &interp.condition_variable_name(CondVarRef::from_record_id(record.id)),
+                        );
                     }
                     RecordKind::TreeSitterParser | RecordKind::TreeSitterCompiledQuery => interp
                         .visit_treesit_lisp_words(record.kind, record.id, &mut |child| {

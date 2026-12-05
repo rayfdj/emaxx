@@ -507,7 +507,7 @@ define_dispatch!(
             }
             "condition-variable-p" => {
                 need_args(name, args, 1)?;
-                Ok(if interp.resolve_condition_variable_id(&args[0]).is_ok() {
+                Ok(if interp.resolve_condition_variable(&args[0]).is_ok() {
                     Value::T
                 } else {
                     Value::Nil

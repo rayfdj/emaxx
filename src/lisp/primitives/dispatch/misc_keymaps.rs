@@ -1164,25 +1164,25 @@ define_dispatch!(
             }
             "condition-mutex" => {
                 need_args(name, args, 1)?;
-                let condvar_id = interp.resolve_condition_variable_id(&args[0])?;
-                let mutex = interp.condition_variable_mutex(condvar_id).ok_or_else(|| {
+                let condvar = interp.resolve_condition_variable(&args[0])?;
+                let mutex = interp.condition_variable_mutex(condvar).ok_or_else(|| {
                     LispError::WrongTypeArgument("condition-variable-p".into(), args[0])
                 })?;
                 Ok(mutex.value(interp))
             }
             "condition-name" => {
                 need_args(name, args, 1)?;
-                Ok(interp.condition_variable_name(interp.resolve_condition_variable_id(&args[0])?))
+                Ok(interp.condition_variable_name(interp.resolve_condition_variable(&args[0])?))
             }
             "condition-wait" => {
                 need_args(name, args, 1)?;
-                let condvar_id = interp.resolve_condition_variable_id(&args[0])?;
-                interp.wait_condition_variable(condvar_id, env)
+                let condvar = interp.resolve_condition_variable(&args[0])?;
+                interp.wait_condition_variable(condvar, env)
             }
             "condition-notify" => {
                 need_arg_range(name, args, 1, 2)?;
                 interp.notify_condition_variable(
-                    interp.resolve_condition_variable_id(&args[0])?,
+                    interp.resolve_condition_variable(&args[0])?,
                     args.get(1).is_some_and(Value::is_truthy),
                     env,
                 )?;

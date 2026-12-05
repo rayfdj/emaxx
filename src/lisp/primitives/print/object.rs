@@ -1911,7 +1911,8 @@ impl Printer {
                 self.print_named(interp, env, "#<mutex ", name, id.identity())
             }
             RecordKind::ConditionVariable => {
-                let name = interp.condition_variable_name(id.id);
+                let name = interp
+                    .condition_variable_name(crate::lisp::eval::CondVarRef::from_record_id(id.id));
                 self.print_named(interp, env, "#<condvar ", name, id.identity())
             }
             // `#<process NAME>', or the bare name when `princ' clears

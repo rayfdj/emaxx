@@ -494,16 +494,45 @@ impl MutexRef {
     }
 }
 
-impl Interpreter {
-    pub(super) fn find_condition_variable_state(
-        &self,
-        record_id: u64,
-    ) -> Option<&ConditionVariableState> {
-        self.condition_variables
-            .iter()
-            .find(|condvar| condvar.record_id == record_id)
+/// A condition variable object, thread.h's `struct Lisp_CondVar *'
+/// (XCONDVAR of a condition variable): the one handle its state is
+/// reached through, whatever names it (a value, a waiter's blocker).  The
+/// state behind it is the host record's entry in `condition_variables',
+/// keyed by the record's id.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct CondVarRef(u64);
+
+impl CondVarRef {
+    /// The condition variable whose host record has id ID, for a holder
+    /// that keeps the id (a waiter's blocker).
+    #[inline]
+    pub(crate) fn from_record_id(id: u64) -> CondVarRef {
+        CondVarRef(id)
     }
 
+    /// The id the side tables know the condition variable by.
+    #[inline]
+    pub(crate) fn id(self) -> u64 {
+        self.0
+    }
+
+    /// The condition variable as a Lisp object.
+    #[inline]
+    pub(crate) fn value(self, interp: &Interpreter) -> Value {
+        interp.record_value(self.0)
+    }
+
+    /// The condition variable's state, none once the sweep freed its
+    /// record.
+    pub(super) fn state(self, interp: &Interpreter) -> Option<&ConditionVariableState> {
+        interp
+            .condition_variables
+            .iter()
+            .find(|condvar| condvar.record_id == self.0)
+    }
+}
+
+impl Interpreter {
     pub(super) fn find_process_state(&self, record_id: u64) -> Option<&ProcessState> {
         self.process_states
             .iter()
@@ -950,14 +979,18 @@ impl Interpreter {
         }
     }
 
-    pub fn resolve_condition_variable_id(&self, value: &Value) -> Result<u64, LispError> {
+    /// CHECK_CONDVAR and XCONDVAR of VALUE.
+    pub(crate) fn resolve_condition_variable(
+        &self,
+        value: &Value,
+    ) -> Result<CondVarRef, LispError> {
         match value.kind() {
             Kind::Record(id)
                 if self
                     .find_record(id)
                     .is_some_and(|record| record.kind == RecordKind::ConditionVariable) =>
             {
-                Ok(id.id)
+                Ok(CondVarRef(id.id))
             }
             other => Err(wrong_type_argument("condition-variable-p", other.value())),
         }
@@ -5034,13 +5067,15 @@ impl Interpreter {
     }
 
     /// The condition variable's mutex.
-    pub fn condition_variable_mutex(&self, record_id: u64) -> Option<MutexRef> {
-        self.find_condition_variable_state(record_id)
+    pub fn condition_variable_mutex(&self, condvar: CondVarRef) -> Option<MutexRef> {
+        condvar
+            .state(self)
             .map(|condvar| MutexRef(condvar.mutex_id))
     }
 
-    pub fn condition_variable_name(&self, record_id: u64) -> Value {
-        self.find_condition_variable_state(record_id)
+    pub fn condition_variable_name(&self, condvar: CondVarRef) -> Value {
+        condvar
+            .state(self)
             .map_or(Value::Nil, |condvar| condvar.name)
     }
 
@@ -5416,10 +5451,10 @@ impl Interpreter {
         Ok(Value::Nil)
     }
 
-    fn condition_mutex_depth(&self, condvar_id: u64) -> Result<(MutexRef, usize), LispError> {
-        let mutex = self.condition_variable_mutex(condvar_id).ok_or_else(|| {
-            wrong_type_argument("condition-variable-p", self.record_value(condvar_id))
-        })?;
+    fn condition_mutex_depth(&self, condvar: CondVarRef) -> Result<(MutexRef, usize), LispError> {
+        let mutex = self
+            .condition_variable_mutex(condvar)
+            .ok_or_else(|| wrong_type_argument("condition-variable-p", condvar.value(self)))?;
         let depth = mutex
             .state(self)
             .filter(|mutex| mutex.owner == Some(self.active_thread_id))
@@ -5472,17 +5507,17 @@ impl Interpreter {
 
     pub fn wait_condition_variable(
         &mut self,
-        condvar_id: u64,
+        condvar: CondVarRef,
         env: &mut Env,
     ) -> Result<Value, LispError> {
-        let (mutex, depth) = self.condition_mutex_depth(condvar_id)?;
+        let (mutex, depth) = self.condition_mutex_depth(condvar)?;
         let waiter = self.current_thread();
         self.release_condition_mutex(mutex);
         waiter.state_mut(self).expect("condition waiter").status =
-            ThreadStatus::Blocked(ThreadBlocker::ConditionVariable(condvar_id));
+            ThreadStatus::Blocked(ThreadBlocker::ConditionVariable(condvar.id()));
         while waiter.state(self).is_some_and(|thread| {
             thread.signal_condition.is_nil()
-                && matches!(thread.status, ThreadStatus::Blocked(ThreadBlocker::ConditionVariable(id)) if id == condvar_id)
+                && matches!(thread.status, ThreadStatus::Blocked(ThreadBlocker::ConditionVariable(id)) if id == condvar.id())
         }) {
             self.drive_threads_inner(env, true, WaitEvents::None, false)?;
         }
@@ -5492,14 +5527,14 @@ impl Interpreter {
 
     pub fn notify_condition_variable(
         &mut self,
-        condvar_id: u64,
+        condvar: CondVarRef,
         notify_all: bool,
         env: &mut Env,
     ) -> Result<(), LispError> {
-        let (mutex, depth) = self.condition_mutex_depth(condvar_id)?;
+        let (mutex, depth) = self.condition_mutex_depth(condvar)?;
         self.release_condition_mutex(mutex);
         for thread in &mut self.thread_states {
-            if matches!(thread.status, ThreadStatus::Blocked(ThreadBlocker::ConditionVariable(id)) if id == condvar_id)
+            if matches!(thread.status, ThreadStatus::Blocked(ThreadBlocker::ConditionVariable(id)) if id == condvar.id())
             {
                 thread.status = ThreadStatus::Runnable;
                 if !notify_all {
