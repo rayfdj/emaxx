@@ -687,6 +687,16 @@ impl CodeBytes {
         self.string().code_state() == crate::lisp::alloc::CodeState::Current
     }
 
+    /// `data' and `is_current', with one read of the code string.
+    #[inline(always)]
+    pub(crate) fn data_and_current(&self) -> (*const u8, bool) {
+        let string = self.string();
+        (
+            string.data(),
+            string.code_state() == crate::lisp::alloc::CodeState::Current,
+        )
+    }
+
     /// The bytes as a pointer, SDATA as exec_byte_code keeps it in
     /// `bytestr_data': valid until Lisp runs, a collection starts or a
     /// string is stored into, after which the dispatch loop fetches it

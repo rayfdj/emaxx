@@ -2364,14 +2364,15 @@ fn run_verified(
                                     at = next;
                                     continue 'run;
                                 }
-                                if vm.state.program.code.is_current()
+                                let (bytes, current) = vm.state.program.code.data_and_current();
+                                if current
                                     && vm
                                         .state
                                         .program
                                         .verified
                                         .is_some_and(super::verify::VerifiedCode::is_current)
                                 {
-                                    code = vm.state.program.code.data();
+                                    code = bytes;
                                     // SAFETY: TOP lies within the frame.
                                     sp = unsafe { words.add(top - 1) };
                                     at = next;
@@ -2853,15 +2854,16 @@ fn run_verified(
                         // the call's successor with these operands: as
                         // the verified loop's call found them, when no
                         // verified code has changed since.
+                        let (bytes, current) = vm.state.program.code.data_and_current();
                         if unchanged
-                            || vm.state.program.code.is_current()
+                            || current
                                 && vm
                                     .state
                                     .program
                                     .verified
                                     .is_some_and(|verified| verified.admits(resume, depth))
                         {
-                            code = vm.state.program.code.data();
+                            code = bytes;
                             constants = vm.state.program.constants;
                             // SAFETY: TOP lies within the caller's frame.
                             sp = unsafe { words.add(top - 1) };
@@ -3355,8 +3357,9 @@ fn run_verified(
         if let FastExit::Switched(new_top, depth) = exit {
             // The new frame's program, stack (DEPTH operands) and pc are in
             // place.
-            code = vm.state.program.code.data();
-            if vm.state.program.code.is_current()
+            let (bytes, current) = vm.state.program.code.data_and_current();
+            code = bytes;
+            if current
                 && vm
                     .state
                     .program

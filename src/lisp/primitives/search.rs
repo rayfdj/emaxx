@@ -8,9 +8,8 @@
 //! form already.
 
 use super::*;
-use crate::lisp::alloc::StringBorrow;
 use crate::lisp::regex_emacs::{self as rx, MatchEnv, MatchError, Pattern, Registers, Text};
-use crate::lisp::types::{CharTableRef, Kind};
+use crate::lisp::types::{CharTableRef, Kind, SharedStringState};
 use std::cell::{Cell, RefCell};
 
 mod non_re;
@@ -107,8 +106,7 @@ pub(crate) fn reset_elisp_regex_compile_count() {
 
 /// A string value, whether it is multibyte and its characters
 /// (STRING_MULTIBYTE, SCHARS), read per statement; its bytes are read
-/// where they are, as re_search reads SDATA, in `with_bytes' or under a
-/// guard (`StringText').
+/// where they are, as re_search reads SDATA, in `with_bytes'.
 fn string_bytes(value: &Value) -> Option<(StringObjectRef, bool, usize)> {
     match value.kind() {
         Kind::StringObject(state) => {
@@ -149,10 +147,10 @@ fn pattern_codes_into(bytes: &[u8], multibyte: bool, codes: &mut Vec<u32>) {
 /// stored form reads otherwise), else the decoded text and its side table.
 enum StringText<'v> {
     /// The string's data, whose character and byte indices convert
-    /// through fns.c's string_char_to_byte cache, under a guard: the
-    /// match reads it across its quit checks, which run a quit's
-    /// handlers, Lisp.
-    InPlace(StringBorrow<'v>, StringObjectRef),
+    /// through fns.c's string_char_to_byte cache, under the caller's
+    /// guard: the match reads it across its quit checks, which run a
+    /// quit's handlers, Lisp.
+    InPlace(&'v str, &'v SharedStringState, StringObjectRef),
     Decoded(String, Vec<(usize, u32)>),
 }
 
@@ -168,8 +166,7 @@ fn stored_form_in_place(bytes: &[u8], multibyte: bool) -> bool {
 }
 
 impl<'v> StringText<'v> {
-    fn new(string: &'v StringObjectRef) -> Option<StringText<'v>> {
-        let state = string.borrow();
+    fn new(state: &'v SharedStringState, string: StringObjectRef) -> Option<StringText<'v>> {
         let (bytes, multibyte, chars) = (state.bytes(), state.is_multibyte(), state.len());
         // A multibyte string of a byte a character is ASCII, and a
         // unibyte one is in place when it is; otherwise the scan is
@@ -183,7 +180,12 @@ impl<'v> StringText<'v> {
             || (!multibyte && bytes.len() <= SHORT && bytes.is_ascii())
             || state.stored_text_in_place(|bytes| stored_form_in_place(bytes, multibyte))
         {
-            return Some(StringText::InPlace(state, *string));
+            // SAFETY: stored_form_in_place found the bytes UTF-8.
+            return Some(StringText::InPlace(
+                unsafe { std::str::from_utf8_unchecked(bytes) },
+                state,
+                string,
+            ));
         }
         let (text, extended) =
             crate::lisp::types::string_data::decode_bytes(bytes, multibyte).ok()?;
@@ -192,10 +194,7 @@ impl<'v> StringText<'v> {
 
     fn text(&self) -> &str {
         match self {
-            // SAFETY: `new' found the bytes UTF-8 (stored_form_in_place).
-            StringText::InPlace(state, _) => unsafe {
-                std::str::from_utf8_unchecked(state.bytes())
-            },
+            StringText::InPlace(text, ..) => text,
             StringText::Decoded(text, _) => text,
         }
     }
@@ -210,7 +209,7 @@ impl<'v> StringText<'v> {
     /// The string read in place, whose positions convert through the cache.
     fn in_place(&self) -> Option<StringObjectRef> {
         match self {
-            StringText::InPlace(_, string) => Some(*string),
+            StringText::InPlace(.., string) => Some(*string),
             StringText::Decoded(..) => None,
         }
     }
@@ -218,7 +217,7 @@ impl<'v> StringText<'v> {
     /// The byte offset in `text' of character INDEX.
     fn char_to_byte(&self, index: usize) -> usize {
         match self {
-            StringText::InPlace(state, _) => state.char_to_byte(index),
+            StringText::InPlace(_, state, _) => state.char_to_byte(index),
             StringText::Decoded(text, _) => ropey::str_utils::char_to_byte_idx(text, index),
         }
     }
@@ -226,7 +225,7 @@ impl<'v> StringText<'v> {
     /// The character index of byte offset OFFSET in `text'.
     fn byte_to_char(&self, offset: usize) -> usize {
         match self {
-            StringText::InPlace(state, _) => state.byte_to_char(offset),
+            StringText::InPlace(_, state, _) => state.byte_to_char(offset),
             StringText::Decoded(text, _) => ropey::str_utils::byte_to_char_idx(text, offset),
         }
     }
@@ -795,8 +794,8 @@ fn compile_pattern(
         .map(|(string, multibyte, _)| (string, multibyte));
     let syntax_table = menv.syntax_table;
 
-    let matches = |entry: &CacheEntry| {
-        regexp_string.with_bytes(|bytes| same_bytes(&entry.regexp, bytes))
+    let matches = |entry: &CacheEntry, bytes: &[u8]| {
+        same_bytes(&entry.regexp, bytes)
             && entry.multibyte == multibyte
             && entry.translate == translate
             && entry.posix == posix
@@ -813,50 +812,54 @@ fn compile_pattern(
     // The cell found or to compile into, marked busy and moved to the
     // front; with it, what it held and whether that is this pattern.
     // None when every cell is busy.
-    let lent = SEARCHBUFS.with(|cache| {
-        let mut cache = cache.borrow_mut();
-        let cache = &mut *cache;
-        if cache.cells.is_empty() {
-            cache.cells = (0..REGEXP_CACHE_SIZE)
-                .map(|index| SearchBuf {
-                    entry: None,
-                    busy: false,
-                    next: (index + 1 < REGEXP_CACHE_SIZE).then_some((index + 1) as u8),
-                })
-                .collect();
-            cache.head = Some(0);
-        }
-        let mut previous = None;
-        let mut current = cache.head;
-        let mut least_recent = None;
-        let mut chosen = None;
-        while let Some(index) = current {
-            let cell = &cache.cells[usize::from(index)];
-            if !cell.busy {
-                match &cell.entry {
-                    None => {
-                        chosen = Some((previous, index, false));
-                        break;
-                    }
-                    Some(entry) if matches(entry) => {
-                        chosen = Some((previous, index, true));
-                        break;
-                    }
-                    Some(_) => least_recent = Some((previous, index, false)),
-                }
+    // The regexp's bytes are read in place for the lookup, which runs no
+    // Lisp; string_bytes found no mutable guard on it.
+    let lent = regexp_string.with_bytes_and_chars(|bytes, _| {
+        SEARCHBUFS.with(|cache| {
+            let mut cache = cache.borrow_mut();
+            let cache = &mut *cache;
+            if cache.cells.is_empty() {
+                cache.cells = (0..REGEXP_CACHE_SIZE)
+                    .map(|index| SearchBuf {
+                        entry: None,
+                        busy: false,
+                        next: (index + 1 < REGEXP_CACHE_SIZE).then_some((index + 1) as u8),
+                    })
+                    .collect();
+                cache.head = Some(0);
             }
-            previous = current;
-            current = cell.next;
-        }
-        let (previous, index, found) = chosen.or(least_recent)?;
-        if let Some(previous) = previous {
-            cache.cells[usize::from(previous)].next = cache.cells[usize::from(index)].next;
-            cache.cells[usize::from(index)].next = cache.head;
-            cache.head = Some(index);
-        }
-        let cell = &mut cache.cells[usize::from(index)];
-        cell.busy = true;
-        Some((index, cell.entry.take(), found))
+            let mut previous = None;
+            let mut current = cache.head;
+            let mut least_recent = None;
+            let mut chosen = None;
+            while let Some(index) = current {
+                let cell = &cache.cells[usize::from(index)];
+                if !cell.busy {
+                    match &cell.entry {
+                        None => {
+                            chosen = Some((previous, index, false));
+                            break;
+                        }
+                        Some(entry) if matches(entry, bytes) => {
+                            chosen = Some((previous, index, true));
+                            break;
+                        }
+                        Some(_) => least_recent = Some((previous, index, false)),
+                    }
+                }
+                previous = current;
+                current = cell.next;
+            }
+            let (previous, index, found) = chosen.or(least_recent)?;
+            if let Some(previous) = previous {
+                cache.cells[usize::from(previous)].next = cache.cells[usize::from(index)].next;
+                cache.cells[usize::from(index)].next = cache.head;
+                cache.head = Some(index);
+            }
+            let cell = &mut cache.cells[usize::from(index)];
+            cell.busy = true;
+            Some((index, cell.entry.take(), found))
+        })
     });
     let Some((cell, held, found)) = lent else {
         return Err(LispError::Signal("Too much matching reentrancy".into()));
@@ -1431,9 +1434,13 @@ pub(super) fn string_match_1(
     if !matches!(regexp.kind(), Kind::StringObject(_)) {
         return Err(LispError::WrongTypeArgument("stringp".into(), *regexp));
     }
-    let Some((handle, string_multibyte, chars)) = string_bytes(string) else {
+    let Kind::StringObject(handle) = string.kind() else {
         return Err(LispError::WrongTypeArgument("stringp".into(), *string));
     };
+    // The haystack is read in place for the whole match, under a guard
+    // (`StringText').
+    let state = handle.borrow();
+    let (string_multibyte, chars) = (state.is_multibyte(), state.len());
     let pos = match start.filter(|value| !value.is_nil()) {
         None => 0,
         Some(start) => {
@@ -1457,7 +1464,7 @@ pub(super) fn string_match_1(
     let case_table = interp
         .case_fold_search_active()
         .then(|| interp.current_case_canon_table());
-    let string_text = StringText::new(&handle).expect("a string");
+    let string_text = StringText::new(&state, handle).expect("a string");
     let haystack = string_text.text();
     let ascii = haystack.len() == chars;
     let pos_byte = if ascii {
@@ -1778,10 +1785,14 @@ pub(crate) fn fast_string_match(
     case_table: Option<CharTableRef>,
     signal_overflow: bool,
 ) -> Result<Option<usize>, LispError> {
-    let Some((handle, multibyte, _)) = string_bytes(string) else {
+    let Kind::StringObject(handle) = string.kind() else {
         return Err(LispError::WrongTypeArgument("stringp".into(), *string));
     };
-    let string_text = StringText::new(&handle).expect("a string");
+    // The haystack is read in place for the whole match, under a guard
+    // (`StringText').
+    let state = handle.borrow();
+    let multibyte = state.is_multibyte();
+    let string_text = StringText::new(&state, handle).expect("a string");
     let extended = string_text.extended().to_vec();
     text_match(
         interp,
@@ -2297,10 +2308,14 @@ pub(crate) fn fast_looking_at(
         };
         return Ok(Some(snapshot.position(end) - pos));
     }
-    let Some((handle, multibyte, chars)) = string_bytes(string) else {
+    let Kind::StringObject(handle) = string.kind() else {
         return Err(LispError::WrongTypeArgument("stringp".into(), *string));
     };
-    let string_text = StringText::new(&handle).expect("a string");
+    // The haystack is read in place for the whole match, under a guard
+    // (`StringText').
+    let state = handle.borrow();
+    let (multibyte, chars) = (state.is_multibyte(), state.len());
+    let string_text = StringText::new(&state, handle).expect("a string");
     let haystack = string_text.text();
     let ascii = haystack.len() == chars;
     let byte = |index: usize| {
