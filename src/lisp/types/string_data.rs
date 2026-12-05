@@ -799,16 +799,6 @@ impl SharedStringState {
         self.data.as_ptr()
     }
 
-    /// `bytes', for a caller whose guard on the state is its own contract
-    /// (`StringObjectRef::bytes_unguarded').
-    ///
-    /// # Safety
-    /// The bytes stay in place and unchanged while the slice is used.
-    #[inline(always)]
-    pub(crate) unsafe fn bytes_unbounded<'a>(&self) -> &'a [u8] {
-        // SAFETY: as `bytes', for the caller's lifetime.
-        unsafe { std::slice::from_raw_parts(self.data.as_ptr(), self.storage_bytes()) }
-    }
     /// lisp.h's `SCHARS', with its `eassume (0 <= nchars)': no string is
     /// marked while Lisp runs.
     #[inline]

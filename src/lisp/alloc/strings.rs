@@ -167,21 +167,6 @@ impl StringObjectRef {
         }
     }
 
-    /// The string's bytes with no guard counted, for a reader that holds
-    /// them only while nothing runs that could store into the string.
-    ///
-    /// # Safety
-    /// Neither a store into the string nor a collection happens while the
-    /// slice is in use (a mutable guard alive now panics, as `borrow').
-    #[inline(always)]
-    pub(crate) unsafe fn bytes_unguarded<'a>(&self) -> &'a [u8] {
-        let cell = self.cell();
-        assert!(cell.borrows.get() >= 0, "string already mutably borrowed");
-        // SAFETY: as the caller's contract: no mutable guard aliases the
-        // state, and its bytes stay in place while the slice is used.
-        unsafe { (*cell.state.get()).bytes_unbounded() }
-    }
-
     /// The string's state where it is now -- `SDATA', `SCHARS', `SBYTES',
     /// `STRING_MULTIBYTE', `string_intervals' -- for READ alone, with no
     /// guard counted: GNU's C reads them per statement and fetches SDATA
@@ -266,19 +251,6 @@ impl StringObjectRef {
         // SAFETY: no mutable guard aliases the state while its data word
         // is read.
         unsafe { &*cell.state.get() }.data()
-    }
-
-    /// `bytes_unguarded' for code bytes that were current when
-    /// `code_changes' last read what it reads now: no mutable guard on
-    /// them has been taken since (taking one counts a change), and none
-    /// was alive then (the bytes would not have been current).
-    ///
-    /// # Safety
-    /// As `bytes_unguarded's, and the bytes are code as above.
-    #[inline(always)]
-    pub(crate) unsafe fn code_bytes_unchanged<'a>(&self) -> &'a [u8] {
-        // SAFETY: as the caller's contract.
-        unsafe { (*self.cell().state.get()).bytes_unbounded() }
     }
 
     /// Whether the string holds text properties, read with no guard

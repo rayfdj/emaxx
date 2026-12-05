@@ -680,33 +680,20 @@ impl CodeBytes {
         body(state.borrow().bytes())
     }
 
-    /// The bytes and whether the verifier's results for the string are
-    /// those of these bytes (see `verify'), with no borrow held.
-    ///
-    /// # Safety
-    /// The slice is valid only until Lisp runs, a collection starts or a
-    /// string is stored into: the caller (the dispatch loops) does none
-    /// of these while it uses it.
+    /// Whether the verifier's results for the string are those of its
+    /// bytes (see `verify').
     #[inline(always)]
-    pub(crate) unsafe fn bytes_unguarded<'a>(&self) -> (&'a [u8], bool) {
-        let string = self.string();
-        let current = string.code_state() == crate::lisp::alloc::CodeState::Current;
-        // SAFETY: the caller's contract keeps the string's bytes in place
-        // and unchanged, and no guard on them is live in the loops.
-        (unsafe { string.bytes_unguarded() }, current)
+    pub(crate) fn is_current(&self) -> bool {
+        self.string().code_state() == crate::lisp::alloc::CodeState::Current
     }
 
-    /// The bytes, read again after a call that changed no code string
-    /// (`code_changes' as before it) while they were current and
-    /// verified: still those bytes and that result, maybe moved by a
-    /// collection's compaction.
-    ///
-    /// # Safety
-    /// As `bytes_unguarded's, and the bytes were current before the call.
+    /// The bytes as a pointer, SDATA as exec_byte_code keeps it in
+    /// `bytestr_data': valid until Lisp runs, a collection starts or a
+    /// string is stored into, after which the dispatch loop fetches it
+    /// again (a collection's compaction may have moved the bytes).
     #[inline(always)]
-    pub(crate) unsafe fn bytes_unchanged<'a>(&self) -> &'a [u8] {
-        // SAFETY: the caller's contract.
-        unsafe { self.string().code_bytes_unchanged() }
+    pub(crate) fn data(&self) -> *const u8 {
+        self.string().data()
     }
 }
 

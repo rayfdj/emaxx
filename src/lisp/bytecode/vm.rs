@@ -2212,11 +2212,11 @@ fn run_verified(
         state: &mut registers,
     };
     let vm = &mut frames;
-    // SAFETY: the loop runs no Lisp, collects nothing and stores into no
-    // string while it reads the bytes, which both callers found current
-    // and verified for this pc and these operands with no code changed
-    // since: they are read as `bytes_unchanged' reads them, SDATA alone.
-    let mut code = unsafe { vm.state.program.code.bytes_unchanged() };
+    // The bytes, which both callers found current and verified for this
+    // pc and these operands with no code changed since, as bytestr_data:
+    // the loop reads them through it until it runs what can run Lisp,
+    // collect or store into a string, and fetches it again after.
+    let mut code = vm.state.program.code.data();
     // One pass of the inner loop runs one frame; a call or return that
     // switches frames starts the next pass on the new frame's program.
     let exit = 'left: loop {
@@ -2242,17 +2242,15 @@ fn run_verified(
             let offset = at;
             // SAFETY (all code reads below): verified instructions, operands
             // included, lie within the code.
-            let byte = unsafe { *code.get_unchecked(at) };
+            let byte = unsafe { *code.add(at) };
             macro_rules! fetch {
                 () => {
-                    u16::from(unsafe { *code.get_unchecked(at + 1) })
+                    u16::from(unsafe { *code.add(at + 1) })
                 };
             }
             macro_rules! fetch2 {
                 () => {
-                    u16::from_le_bytes(unsafe {
-                        [*code.get_unchecked(at + 1), *code.get_unchecked(at + 2)]
-                    })
+                    u16::from_le_bytes(unsafe { [*code.add(at + 1), *code.add(at + 2)] })
                 };
             }
             // SAFETY (stack accesses below): verification found at least the
@@ -2336,8 +2334,7 @@ fn run_verified(
                             // The callee's frame runs on from pc 0, for which
                             // `entry_program' found its code current and
                             // verified with these operands.
-                            // SAFETY: as the outer loop's slice.
-                            code = unsafe { vm.state.program.code.bytes_unguarded() }.0;
+                            code = vm.state.program.code.data();
                             constants = vm.state.program.constants;
                             // SAFETY: TOP lies within the new frame.
                             sp = unsafe { words.add(top - 1) };
@@ -2358,25 +2355,21 @@ fn run_verified(
                             ($top:expr, $depth:expr) => {{
                                 let top = $top;
                                 if crate::lisp::alloc::code_changes() == changes {
-                                    // SAFETY: as the outer loop's slice; the
-                                    // bytes were current before the call.
-                                    code = unsafe { vm.state.program.code.bytes_unchanged() };
+                                    // The bytes were current before the call.
+                                    code = vm.state.program.code.data();
                                     // SAFETY: TOP lies within the frame.
                                     sp = unsafe { words.add(top - 1) };
                                     at = next;
                                     continue 'run;
                                 }
-                                // SAFETY: as the outer loop's slice.
-                                let (bytes, current) =
-                                    unsafe { vm.state.program.code.bytes_unguarded() };
-                                if current
+                                if vm.state.program.code.is_current()
                                     && vm
                                         .state
                                         .program
                                         .verified
                                         .is_some_and(super::verify::VerifiedCode::is_current)
                                 {
-                                    code = bytes;
+                                    code = vm.state.program.code.data();
                                     // SAFETY: TOP lies within the frame.
                                     sp = unsafe { words.add(top - 1) };
                                     at = next;
@@ -2858,17 +2851,15 @@ fn run_verified(
                         // the call's successor with these operands: as
                         // the verified loop's call found them, when no
                         // verified code has changed since.
-                        // SAFETY: as the outer loop's slice.
-                        let (bytes, current) = unsafe { vm.state.program.code.bytes_unguarded() };
                         if unchanged
-                            || current
+                            || vm.state.program.code.is_current()
                                 && vm
                                     .state
                                     .program
                                     .verified
                                     .is_some_and(|verified| verified.admits(resume, depth))
                         {
-                            code = bytes;
+                            code = vm.state.program.code.data();
                             constants = vm.state.program.constants;
                             // SAFETY: TOP lies within the caller's frame.
                             sp = unsafe { words.add(top - 1) };
@@ -3349,9 +3340,9 @@ fn run_verified(
         if let FastExit::Continued(new_top) = exit {
             // The frame goes on at the op's successor, which verification
             // found with the operands the op left.
-            // SAFETY: as the caller's slice; the bytes were current before
-            // the op and it stored into no code string.
-            code = unsafe { vm.state.program.code.bytes_unchanged() };
+            // The bytes were current before the op and it stored into no
+            // code string.
+            code = vm.state.program.code.data();
             top = new_top;
             continue;
         }
@@ -3362,11 +3353,8 @@ fn run_verified(
         if let FastExit::Switched(new_top, depth) = exit {
             // The new frame's program, stack (DEPTH operands) and pc are in
             // place.
-            // SAFETY: as the caller's slice: no Lisp runs, nothing is
-            // collected and no string is stored into until this loop returns.
-            let (bytes, current) = unsafe { vm.state.program.code.bytes_unguarded() };
-            code = bytes;
-            if current
+            code = vm.state.program.code.data();
+            if vm.state.program.code.is_current()
                 && vm
                     .state
                     .program
@@ -3589,26 +3577,26 @@ fn switch_destination(
 #[inline(never)]
 fn op_in_place(vm: &mut VmFrames<'_>, offset: usize, top: usize) -> FastExit {
     let changes = crate::lisp::alloc::code_changes();
-    // The frame's code, which the loop reads only by its verified offsets
-    // and so holds without its length.
-    // SAFETY: as the verified loop's: nothing runs Lisp, collects or
-    // stores into a string before the instruction is decoded.
-    let code = unsafe { vm.state.program.code.bytes_unguarded() }.0;
     let constants = vm.state.program.constants.len();
-    // SAFETY: a verified instruction lies within the code.
-    let byte = unsafe { *code.get_unchecked(offset) };
-    let instr = match super::operandless_op(byte) {
-        Some(op) => super::Instr { offset, len: 1, op },
-        None => match super::fetch_family_instruction(code, offset, constants) {
-            Some(instr) => instr,
-            None => match super::fetch_instruction(code, offset, constants) {
-                Ok(instr) => instr,
-                Err(error) => {
-                    vm.state.pc = offset;
-                    return FastExit::Error(error);
-                }
+    // The frame's code, read where it is: nothing runs Lisp, collects or
+    // stores into a string before the instruction is decoded.
+    let decoded = vm.state.program.code.string().with_bytes(|code| {
+        // SAFETY: a verified instruction lies within the code.
+        let byte = unsafe { *code.get_unchecked(offset) };
+        match super::operandless_op(byte) {
+            Some(op) => Ok(super::Instr { offset, len: 1, op }),
+            None => match super::fetch_family_instruction(code, offset, constants) {
+                Some(instr) => Ok(instr),
+                None => super::fetch_instruction(code, offset, constants),
             },
-        },
+        }
+    });
+    let instr = match decoded {
+        Ok(instr) => instr,
+        Err(error) => {
+            vm.state.pc = offset;
+            return FastExit::Error(error);
+        }
     };
     // The verified loop runs these itself, and never leaves one to its
     // full arm.
@@ -4960,9 +4948,7 @@ fn run_dynamic(
     if lexenv {
         interp.bind_nil_environment(env);
     }
-    // SAFETY: only the string's state is read.
-    let (_, current) = unsafe { program.code.bytes_unguarded() };
-    if current && program.verified.admits(0, program.entry_depth) {
+    if program.code.is_current() && program.verified.admits(0, program.entry_depth) {
         return run_entered_above(
             interp,
             std::ptr::NonNull::from(&program),
@@ -5399,11 +5385,7 @@ fn run_loop(
                 if let Some(exit) = entry_exit.take() {
                     break exit;
                 }
-                // SAFETY: run_verified and run_fast run no Lisp, collect
-                // nothing and store into no string; the bytes stay as they
-                // are until they return.
-                let (code, current) = unsafe { state.program.code.bytes_unguarded() };
-                let verified_run = current
+                let verified_run = state.program.code.is_current()
                     && state
                         .program
                         .verified
@@ -5425,13 +5407,17 @@ fn run_loop(
                             }
                         }
                     }
-                    _ => run_fast(
-                        &state.program,
-                        code,
-                        &mut interp.bc_stack,
-                        &mut state.pc,
-                        &mut state.quitcounter,
-                    ),
+                    // run_fast runs no Lisp, collects nothing and stores into
+                    // no string: the bytes are read where they are for it.
+                    _ => state.program.code.string().with_bytes(|code| {
+                        run_fast(
+                            &state.program,
+                            code,
+                            &mut interp.bc_stack,
+                            &mut state.pc,
+                            &mut state.quitcounter,
+                        )
+                    }),
                 };
                 // The verified loop switches frames itself, and a call or
                 // return it left is not plain; one the unverified loop left
