@@ -3132,14 +3132,6 @@ pub(crate) fn next_process_tick() -> u64 {
     PROCESS_TICK.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1
 }
 
-/// The removals from Vprocess_alist so far.
-static PROCESS_ALIST_REMOVALS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
-/// A removal from Vprocess_alist: its place among the removals.
-pub(crate) fn next_process_alist_removal() -> u64 {
-    PROCESS_ALIST_REMOVALS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1
-}
-
 /// process_tick now.
 pub(crate) fn current_process_tick() -> u64 {
     PROCESS_TICK.load(std::sync::atomic::Ordering::Relaxed)
@@ -3622,7 +3614,6 @@ impl Clone for ProcessHost {
             output_to_null: self.output_to_null,
             null_output: None,
             in_alist: self.in_alist,
-            alist_removal: self.alist_removal,
             childless_pid: self.childless_pid,
             outfd_stale: self.outfd_stale,
             waiting_thread: None,
@@ -4108,9 +4099,6 @@ struct ProcessHost {
     /// The process is on Vprocess_alist: remove_process, the unwind of a
     /// make-process or make-pipe-process that signaled, takes it off.
     in_alist: bool,
-    /// When it left Vprocess_alist, as a count of the removals so far (0
-    /// while it is on): its cell's cdr is the cell that followed it then.
-    alist_removal: u64,
     /// p->pid of a process without a child: -2 for create_pty's.
     childless_pid: Option<i32>,
     /// create_process closed this `:stderr' pipe process's input but its
@@ -4164,7 +4152,6 @@ impl ProcessHost {
             output_to_null: false,
             null_output: None,
             in_alist: true,
-            alist_removal: 0,
             childless_pid: None,
             outfd_stale: false,
             waiting_thread: None,
@@ -6537,10 +6524,9 @@ impl Interpreter {
             mark(&Value::Marker(restriction.beg_marker_id));
             mark(&Value::Marker(restriction.end_marker_id));
         }
-        // Every process made, its object (mark_object of its Lisp words).
-        for process in &self.processes {
-            mark(&process.value());
-        }
+        // process.c's staticpro'd Vprocess_alist: its processes, and
+        // through their objects what each holds.
+        mark(&self.process_alist);
         // thread.c's mark_threads: every thread of all_threads.
         for thread in self.all_threads() {
             mark(&thread.value());
@@ -7083,12 +7069,7 @@ impl Interpreter {
                     restriction.label = Some(c.copy(label));
                 }
             }
-            for process in &mut clone.processes {
-                let Kind::Process(copied) = c.copy(&process.value()).kind() else {
-                    unreachable!("a process copies to a process")
-                };
-                *process = copied;
-            }
+            clone.process_alist = c.copy(&clone.process_alist);
         }
 
         // Identity-keyed caches: the copied cells have fresh identities, so
@@ -7864,9 +7845,10 @@ pub struct InterpreterState {
     /// buffer.c's staticpro'd QSFundamental: the "Fundamental" every
     /// buffer's `mode-name' starts as (reset_buffer_local_variables).
     pub(crate) fundamental_mode_name: Value,
-    /// Every process made, in the order made: the processes of
-    /// Vprocess_alist and those taken off it, each its object.
-    processes: Vec<ProcessRef>,
+    /// process.c's Vprocess_alist: (NAME . PROCESS) for each process not
+    /// yet removed, the newest first.  A process taken off it is alive
+    /// while something else reaches it.
+    process_alist: Value,
     /// process.c's update_tick: process_tick when status_notify last
     /// began, which its callers compare process_tick with.
     process_update_tick: u64,
@@ -8513,7 +8495,7 @@ impl Interpreter {
             combined_after_change: None,
             interval_insert_hooks: [Value::Nil, Value::Nil],
             fundamental_mode_name: Value::Nil,
-            processes: Vec::new(),
+            process_alist: Value::Nil,
             process_update_tick: 0,
             pending_file_notifications: Vec::new(),
             file_notify_watches: HashMap::new(),

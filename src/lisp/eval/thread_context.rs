@@ -172,8 +172,8 @@ impl Interpreter {
         if self.state.is_some() {
             if !self.inhibit_sentinels {
                 #[cfg(unix)]
-                for index in 0..self.processes.len() {
-                    let process = self.processes[index].get_mut(self);
+                for process in self.alist_processes() {
+                    let process = process.get_mut(self);
                     if let Some(runtime) = &mut process.host.runtime {
                         runtime.hang_up_for_process_exit();
                     }

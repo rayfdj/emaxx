@@ -111,6 +111,17 @@ fn descriptor_ready(fd: std::os::fd::RawFd) -> bool {
     ready > 0 && entry.revents != 0
 }
 
+/// XCDR of an entry (NAME . PROCESS) of Vprocess_alist.
+fn alist_entry_process(entry: Value) -> Option<ProcessRef> {
+    match entry.kind() {
+        Kind::Cons(entry) => match entry.cdr.get().kind() {
+            Kind::Process(process) => Some(process),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
 fn infd_open(process: &ProcessState) -> bool {
     process
         .host
@@ -762,12 +773,32 @@ impl MutexRef {
 }
 
 impl InterpreterState {
-    /// What each process made holds of the operating system, let go as
-    /// the editor ends: dropped (a child an embedding owns terminated and
+    /// FOR_EACH_PROCESS: the process of each cell of Vprocess_alist, in
+    /// its order (the newest first).  The walk holds the alist's head,
+    /// not the interpreter: a caller that runs Lisp between its steps
+    /// keeps the cells it has yet to walk on its stack, as GNU's walk
+    /// keeps its tail.
+    pub(super) fn alist_processes(&self) -> impl Iterator<Item = ProcessRef> + use<> {
+        let mut tail = self.process_alist;
+        std::iter::from_fn(move || {
+            while let Kind::Cons(cell) = tail.kind() {
+                tail = cell.cdr.get();
+                if let Some(process) = alist_entry_process(cell.car.get()) {
+                    return Some(process);
+                }
+            }
+            None
+        })
+    }
+
+    /// What each process on Vprocess_alist holds of the operating system,
+    /// let go as the editor ends: dropped (a child an embedding owns terminated and
     /// reaped, a descriptor closed), or with FORGET left to the system as
     /// Fkill_emacs's exit leaves it.  The objects stay, holding nothing.
     pub(super) fn release_process_hosts(&mut self, forget: bool) {
-        for process in std::mem::take(&mut self.processes) {
+        let processes = self.alist_processes().collect::<Vec<_>>();
+        self.process_alist = Value::Nil;
+        for process in processes {
             let host = std::mem::replace(
                 &mut *process.get_mut(self).host,
                 ProcessHost::new(ProcessStatus::Closed),
@@ -917,11 +948,29 @@ impl Interpreter {
         process.host.in_alist
     }
 
-    /// Fdelq of the process's cell from Vprocess_alist.
-    fn leave_process_alist(process: &mut ProcessState) {
-        if process.host.in_alist {
-            process.host.in_alist = false;
-            process.host.alist_removal = crate::lisp::eval::next_process_alist_removal();
+    /// remove_process's `Vprocess_alist = Fdelq (Frassq (proc,
+    /// Vprocess_alist), Vprocess_alist)': the process's cell taken off,
+    /// its cdr left as it was, so a FOR_EACH_PROCESS walk standing on it
+    /// goes on to the cells that followed it then.
+    fn leave_process_alist(&mut self, process: ProcessRef) {
+        let state = process.get_mut(self);
+        if !state.host.in_alist {
+            return;
+        }
+        state.host.in_alist = false;
+        let mut previous: Option<crate::lisp::types::SharedCons> = None;
+        let mut tail = self.process_alist;
+        while let Kind::Cons(cell) = tail.kind() {
+            let next = cell.cdr.get();
+            if alist_entry_process(cell.car.get()) == Some(process) {
+                match previous {
+                    None => self.process_alist = next,
+                    Some(previous) => previous.cdr.set(next),
+                }
+                return;
+            }
+            previous = Some(cell);
+            tail = next;
         }
     }
 
@@ -932,8 +981,8 @@ impl Interpreter {
     /// does only for a process with no child; deactivate_process signals
     /// none.
     pub(crate) fn remove_process(&mut self, process: ProcessRef) {
+        self.leave_process_alist(process);
         if let Some(process) = process.state_mut(self) {
-            Self::leave_process_alist(process);
             Self::deactivate_process_channels(process);
         }
     }
@@ -1036,59 +1085,27 @@ impl Interpreter {
         }
     }
 
+    /// Fprocess_list: Fmapcar (Qcdr, Vprocess_alist).
     pub fn process_list_value(&self) -> Value {
-        Value::list(
-            self.processes
-                .iter()
-                .rev()
-                .filter(|process| Self::in_process_alist(process.get(self)))
-                .map(|process| process.value()),
-        )
+        Value::list(self.alist_processes().map(ProcessRef::value))
     }
 
-    /// Vprocess_alist's cells, in its order, as a FOR_EACH_PROCESS walk
-    /// starts: each a process's place in `processes', which only grows,
-    /// so the place stays its own while the walk runs Lisp.
-    pub(crate) fn process_alist_cells(&self) -> Vec<usize> {
-        (0..self.processes.len())
-            .rev()
-            .filter(|&cell| Self::in_process_alist(self.processes[cell].get(self)))
-            .collect()
+    /// Vprocess_alist itself, for a FOR_EACH_PROCESS walk of its cells.
+    pub(crate) fn process_alist(&self) -> Value {
+        self.process_alist
     }
 
-    /// The index in CELLS of the cell FOR_EACH_PROCESS reaches after
-    /// CELLS[INDEX]: XCDR of a cell on Vprocess_alist is the next cell on
-    /// it, and of a cell Fdelq has taken off, the cell that followed it
-    /// then.  A process joins at the alist's head, so each cell after the
-    /// walk's first is in CELLS.
-    pub(crate) fn next_process_alist_cell(&self, cells: &[usize], index: usize) -> Option<usize> {
-        let removal = |cell: usize| self.processes[cell].get(self).host.alist_removal;
-        let left = match removal(cells[index]) {
-            0 => u64::MAX,
-            left => left,
-        };
-        (index + 1..cells.len()).find(|&next| {
-            let removed = removal(cells[next]);
-            removed == 0 || removed > left
-        })
-    }
-
-    /// The process at CELL.
-    pub(crate) fn process_alist_cell_id(&self, cell: usize) -> ProcessRef {
-        self.processes[cell]
-    }
-
-    /// kill_buffer_processes's test as its walk reaches CELL, whose buffer
+    /// kill_buffer_processes's test as its walk reaches PROCESS, whose buffer
     /// is to be BUFFER_ID (any, for None): Some(true) for a network,
     /// serial or pipe connection, which Fdelete_process deletes,
     /// Some(false) for a subprocess whose input channel is open (p->infd >=
     /// 0), which is sent SIGHUP, and None for any other.
     pub(crate) fn kill_buffer_process_action(
         &self,
-        cell: usize,
+        process: ProcessRef,
         buffer_id: Option<u64>,
     ) -> Option<bool> {
-        let process = self.processes[cell].get(self);
+        let process = process.get(self);
         if buffer_id.is_some_and(|buffer_id| process.host.buffer_id != Some(buffer_id)) {
             return None;
         }
@@ -1548,7 +1565,8 @@ impl Interpreter {
         if let Some(state) = process.state_mut(self) {
             state.mark = marker;
         }
-        self.processes.push(process);
+        // Vprocess_alist = Fcons (Fcons (name, val), Vprocess_alist).
+        self.process_alist = Value::cons(Value::cons(name, process.value()), self.process_alist);
         process
     }
 
@@ -1751,11 +1769,8 @@ impl Interpreter {
     /// process.c:Fget_process's search of Vprocess_alist for the string
     /// NAME: Fassoc, so the first process whose name is `equal' to it.
     pub(crate) fn find_process_named(&self, name: &Value) -> Option<ProcessRef> {
-        self.processes.iter().rev().copied().find(|process| {
-            let process = process.get(self);
-            crate::lisp::primitives::strings_equal(&process.name, name)
-                && Self::in_process_alist(process)
-        })
+        self.alist_processes()
+            .find(|process| crate::lisp::primitives::strings_equal(&process.get(self).name, name))
     }
 
     /// process.c:make_process's name for a new process: NAME itself when
@@ -1825,10 +1840,12 @@ impl Interpreter {
     }
 
     /// status_notify's FOR_EACH_PROCESS: every process, whatever thread it
-    /// is locked to, newest first (`processes' is creation order,
-    /// Vprocess_alist newest first).
-    pub(crate) fn status_notify_order(&self) -> Vec<ProcessRef> {
-        self.processes.iter().rev().copied().collect()
+    /// is locked to, newest first, as the walk starts.  The walk runs
+    /// sentinels: the processes are held rooted (SAFE_ALLOCA_LISP), so one
+    /// a sentinel takes off the alist and drops stays until the walk has
+    /// passed it.
+    pub(crate) fn status_notify_order(&self) -> crate::lisp::RootedVec<ProcessRef> {
+        self.alist_processes().collect()
     }
 
     /// handle_child_signal's records of the children that ended, as its
@@ -1841,11 +1858,11 @@ impl Interpreter {
     }
 
     /// Every process with a child, whatever thread it is locked to:
-    /// handle_child_signal's walk.
+    /// handle_child_signal's walk of Vprocess_alist (a child of a process
+    /// taken off it is the reaper's, deleted_pid_list's).  Its callers
+    /// run no Lisp while they hold it.
     pub(crate) fn child_process_ids(&self) -> Vec<ProcessRef> {
-        self.processes
-            .iter()
-            .copied()
+        self.alist_processes()
             .filter(|process| process.get(self).host.runtime.is_some())
             .collect()
     }
@@ -1897,21 +1914,23 @@ impl Interpreter {
         let remove = self
             .symbol_value_key(cached_symbol!("delete-exited-processes"))
             .is_none_or(|value| value.is_truthy());
+        let handle = process;
         let process = process.state_mut(self)?;
         // "Get the text to use for the message."
         update_status(process);
         let message = Self::process_status_message(process);
-        if matches!(
+        let ended = matches!(
             process.host.status,
             ProcessStatus::Signal | ProcessStatus::Exit | ProcessStatus::Closed
-        ) {
+        );
+        if ended {
             gnutls_deinit(&mut process.host.gnutls);
             Self::deactivate_process_channels(process);
-            if remove {
-                Self::leave_process_alist(process);
-            }
         }
         process.update_tick = process.tick;
+        if ended && remove {
+            self.leave_process_alist(handle);
+        }
         Some(message)
     }
 
@@ -2504,10 +2523,9 @@ impl Interpreter {
     /// Fget_buffer_process: the newest process on Vprocess_alist whose
     /// buffer it is, its status left as it is.
     pub fn process_value_for_buffer(&mut self, buffer_id: u64) -> Option<Value> {
-        let process = self.processes.iter().rev().copied().find(|process| {
-            let process = process.get(self);
-            process.host.buffer_id == Some(buffer_id) && Self::in_process_alist(process)
-        })?;
+        let process = self
+            .alist_processes()
+            .find(|process| process.get(self).host.buffer_id == Some(buffer_id))?;
         Some(process.value())
     }
 
@@ -2786,15 +2804,14 @@ impl Interpreter {
     /// FOR_EACH_PROCESS of wait_reading_process_output's asynchronous
     /// checks, in Vprocess_alist's order: the processes with a pending
     /// p->dns_request or a TLS handshake tried and not done.
-    pub(crate) fn process_ids_for_async_checks(&self) -> Vec<ProcessRef> {
-        self.processes
-            .iter()
-            .copied()
+    /// The checks connect and run sentinels: the processes are held
+    /// rooted, as status_notify_order's.
+    pub(crate) fn process_ids_for_async_checks(&self) -> crate::lisp::RootedVec<ProcessRef> {
+        self.alist_processes()
             .filter(|process| {
                 let process = process.get(self);
-                process.host.in_alist
-                    && (process.host.dns_request.is_some()
-                        || process.host.gnutls.initstage == super::GNUTLS_STAGE_HANDSHAKE_TRIED)
+                process.host.dns_request.is_some()
+                    || process.host.gnutls.initstage == super::GNUTLS_STAGE_HANDSHAKE_TRIED
             })
             .collect()
     }
@@ -3694,9 +3711,8 @@ impl Interpreter {
     #[cfg(unix)]
     pub(crate) fn process_channels(&self) -> Vec<WaitChannel> {
         let mut channels: Vec<WaitChannel> = self
-            .processes
-            .iter()
-            .filter_map(|process| self.channel_of(*process))
+            .alist_processes()
+            .filter_map(|process| self.channel_of(process))
             .collect();
         channels.sort_by_key(|channel| channel.fd);
         channels
@@ -3741,10 +3757,9 @@ impl Interpreter {
     /// now (chan_process[fd] and its flags), if a process still has it.
     #[cfg(unix)]
     pub(crate) fn channel_at(&self, fd: std::os::fd::RawFd) -> Option<WaitChannel> {
-        self.processes
-            .iter()
+        self.alist_processes()
             .find(|process| process_infd_of(process.get(self)) == Some(fd))
-            .and_then(|process| self.channel_of(*process))
+            .and_then(|process| self.channel_of(process))
     }
 
     /// PROCESS's p->infd, whatever its flags.
@@ -3762,8 +3777,7 @@ impl Interpreter {
     /// Whether any channel has NON_BLOCKING_CONNECT_FD (num_pending_connects
     /// > 0).
     pub(crate) fn connects_pending(&self) -> bool {
-        self.processes
-            .iter()
+        self.alist_processes()
             .any(|process| process.get(self).host.non_blocking_connect_fd)
     }
 
@@ -3920,8 +3934,8 @@ impl Interpreter {
     /// are free for another thread's.
     pub(crate) fn clear_waiting_thread_state(&mut self) {
         let thread = self.current_thread;
-        for index in 0..self.processes.len() {
-            let process = self.processes[index].get_mut(self);
+        for process in self.alist_processes() {
+            let process = process.get_mut(self);
             if process.host.waiting_thread == Some(thread) {
                 process.host.waiting_thread = None;
             }
@@ -5245,9 +5259,9 @@ impl Interpreter {
         // update_processes_for_thread_death walks Vprocess_alist: a process
         // already removed from it keeps the thread that locked it.
         let mut unlocked = Vec::new();
-        for index in 0..self.processes.len() {
-            let process = self.processes[index].get_mut(self);
-            if Self::in_process_alist(process) && process.thread == thread.value() {
+        for process in self.alist_processes() {
+            let process = process.get_mut(self);
+            if process.thread == thread.value() {
                 process.thread = Value::Nil;
                 // fd_callback_info[p->infd] and [p->outfd] unlocked.
                 #[cfg(unix)]

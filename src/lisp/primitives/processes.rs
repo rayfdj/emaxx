@@ -4038,19 +4038,23 @@ pub(crate) fn kill_buffer_processes(
     env: &mut Env,
     buffer_id: Option<u64>,
 ) -> Result<(), LispError> {
-    let cells = interp.process_alist_cells();
-    let mut index = (!cells.is_empty()).then_some(0);
-    while let Some(at) = index {
-        let process_id = interp.process_alist_cell_id(cells[at]);
-        match interp.kill_buffer_process_action(cells[at], buffer_id) {
-            Some(true) => delete_process_notifying(interp, process_id, env)?,
-            Some(false) => {
-                #[cfg(unix)]
-                interp.signal_process_group(process_id, libc::SIGHUP, &Value::Nil)?;
+    // FOR_EACH_PROCESS: the cell's cdr is read after its process is
+    // dealt with; the cells yet to be walked are this frame's.
+    let mut tail = interp.process_alist();
+    while let Kind::Cons(cell) = tail.kind() {
+        if let Kind::Cons(entry) = cell.car.get().kind()
+            && let Kind::Process(process_id) = entry.cdr.get().kind()
+        {
+            match interp.kill_buffer_process_action(process_id, buffer_id) {
+                Some(true) => delete_process_notifying(interp, process_id, env)?,
+                Some(false) => {
+                    #[cfg(unix)]
+                    interp.signal_process_group(process_id, libc::SIGHUP, &Value::Nil)?;
+                }
+                None => {}
             }
-            None => {}
         }
-        index = interp.next_process_alist_cell(&cells, at);
+        tail = cell.cdr.get();
     }
     Ok(())
 }
