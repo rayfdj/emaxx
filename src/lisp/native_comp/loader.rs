@@ -969,15 +969,20 @@ pub(super) unsafe fn register_with_state(
             "gethash",
             &[arguments[0], table, Value::Nil],
         )?;
-        let symbol = arguments[0].as_symbol().map(str::to_owned).or_else(|_| {
-            crate::lisp::primitives::symbols_with_pos_enabled(interpreter, environment)
-                .then(|| crate::lisp::primitives::symbol_with_pos_parts(interpreter, &arguments[0]))
-                .flatten()
-                .and_then(|(symbol, _)| symbol.symbol_str().map(str::to_owned))
-                .ok_or_else(|| {
-                    crate::lisp::primitives::wrong_type_argument("symbolp", arguments[0])
-                })
-        })?;
+        let symbol = arguments[0]
+            .as_symbol_host_text()
+            .map(str::to_owned)
+            .or_else(|_| {
+                crate::lisp::primitives::symbols_with_pos_enabled(interpreter, environment)
+                    .then(|| {
+                        crate::lisp::primitives::symbol_with_pos_parts(interpreter, &arguments[0])
+                    })
+                    .flatten()
+                    .and_then(|(symbol, _)| symbol.symbol_host_text().map(str::to_owned))
+                    .ok_or_else(|| {
+                        crate::lisp::primitives::wrong_type_argument("symbolp", arguments[0])
+                    })
+            })?;
         let current = interpreter
             .logical_function_binding(&symbol, &Env::new())
             .unwrap_or(Value::Nil);
@@ -1027,7 +1032,7 @@ pub(super) unsafe fn register_with_state(
         let symbol_name = if matches!(kind, RegistrationKind::Lambda) {
             c_name.clone()
         } else {
-            arguments[0].as_symbol()?.to_string()
+            arguments[0].as_symbol_host_text()?.to_string()
         };
         let rest = arguments[5].to_vec()?;
         let function = Value::NativeFunction(NativeFunctionRef::new(NativeFunctionSpec {
@@ -1423,7 +1428,7 @@ unsafe fn invoke_dynamic_function(
                 Kind::T => crate::lisp::types::symbols::builtin_boolean(true),
                 _ => return Err(invalid_function(Value::NativeFunction(native))),
             };
-            match symbol.as_str() {
+            match symbol.host_text() {
                 "&rest" => {
                     if rest || previous_rest {
                         return Err(invalid_function(Value::NativeFunction(native)));

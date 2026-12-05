@@ -6061,7 +6061,7 @@ extern "C" fn runtime_wrong_type_argument(predicate: NativeWord, value: NativeWo
             let predicate = decode_word(active, predicate)?;
             let value = decode_word(active, value)?;
             let predicate = predicate
-                .as_symbol()
+                .as_symbol_host_text()
                 .map_err(|_| wrong_type_argument("symbolp", predicate))?;
             Err::<(), _>(wrong_type_argument(predicate, value))
         })();
@@ -6407,7 +6407,7 @@ extern "C" fn runtime_specbind(symbol: NativeWord, value: NativeWord) {
                 }
                 None => {
                     let name = symbol
-                        .as_symbol()
+                        .as_symbol_host_text()
                         .map_err(|_| wrong_type_argument("symbolp", symbol))?;
                     interpreter.bind_special_dynamic(name, value, environment)?;
                 }
@@ -14223,7 +14223,7 @@ mod tests {
                 assert_eq!(name.identity_ptr(), address);
                 assert_eq!(name.lisp_name().word() ^ HIDE, name_word);
                 assert_eq!(name.lisp_name().as_string().expect("live name"), text);
-                assert_eq!(name.as_str(), text);
+                assert_eq!(name.host_text(), text);
             }
         }
         let mut interpreter = Interpreter::new();
@@ -14634,7 +14634,7 @@ mod tests {
                     panic!("retained symbol");
                 };
                 assert_eq!(
-                    crate::lisp::types::visible_symbol_name(symbol.as_str()),
+                    crate::lisp::types::visible_symbol_name(symbol.host_text()),
                     "retained-native-symbol"
                 );
             } else {
@@ -18572,7 +18572,7 @@ mod tests {
             assert_eq!(
                 faces
                     .entries()
-                    .find(|(_, face, _)| face.symbol_str() == Some("escaped-frame-face"))
+                    .find(|(_, face, _)| face.symbol_host_text() == Some("escaped-frame-face"))
                     .map(|(_, _, lface)| lface)
                     .expect("frame owns its face after its interpreter exits")
                     .word()
@@ -18686,7 +18686,7 @@ mod tests {
             .into_iter()
             .find_map(|entry| {
                 let (key, value) = entry.cons_values()?;
-                (key.symbol_str() == Some("frame-copy-parameter")).then_some(value)
+                (key.symbol_host_text() == Some("frame-copy-parameter")).then_some(value)
             })
             .expect("copied parameter");
         assert_ne!(copied_payload.word(), payload.word());

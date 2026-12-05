@@ -1001,7 +1001,10 @@ impl Compiler {
         mvar: &Value,
     ) -> Result<*mut LValueOpaque, LispError> {
         let slot = call_lisp_one(interp, env, "comp-mvar-slot", *mvar)?;
-        if slot.as_symbol().is_ok_and(|name| name == "scratch") {
+        if slot
+            .as_symbol_host_text()
+            .is_ok_and(|name| name == "scratch")
+        {
             let existing = self
                 .current_function()
                 .map_err(|error| super::lisp::native_ice(&error))?
@@ -1742,7 +1745,7 @@ impl Compiler {
                     std::slice::from_ref(expression),
                 )?;
                 let value = if expression_type
-                    .as_symbol()
+                    .as_symbol_host_text()
                     .is_ok_and(|name| name == "comp-mvar")
                 {
                     self.mvar_rvalue(interp, env, unit, expression)?
@@ -2726,7 +2729,7 @@ fn lisp_string(value: Value) -> Result<String, LispError> {
 }
 
 fn lisp_symbol(value: &Value) -> Result<&str, LispError> {
-    value.as_symbol()
+    value.as_symbol_host_text()
 }
 
 #[cfg(test)]
