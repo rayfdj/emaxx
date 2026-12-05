@@ -1126,12 +1126,23 @@ impl<T> RootedVec<T> {
     /// the whole buffer through the address the registry holds, which
     /// both aliasing models (Stacked and Tree Borrows) count as a foreign
     /// read of any `&mut' to it, after which a store through that `&mut'
-    /// is undefined.  A shared reference to cells survives the read.
-    /// This takes `&mut self' so that no `&[T]' of `Deref' is live while
-    /// the buffer is written through them.
+    /// is undefined.  The cells are made from the buffer's own pointer,
+    /// the one whose address the registry holds, and not from a `&mut
+    /// [T]': under Tree Borrows a shared reference to cells carries the
+    /// tag it was made from, and a `&mut''s tag, once written, is frozen
+    /// by the collection's read, after which the next store through the
+    /// cells is undefined.  This takes `&mut self' so that no `&[T]' of
+    /// `Deref' is live while the buffer is written through them.
     #[inline]
     pub fn cells(&mut self) -> &[Cell<T>] {
-        Cell::from_mut(self.inner.as_mut_slice()).as_slice_of_cells()
+        let len = self.inner.len();
+        // SAFETY: `Vec::as_mut_ptr' makes no reference to the buffer; its
+        // pointer is non-null and aligned (dangling only when LEN is 0)
+        // with LEN initialized elements behind it, and `Cell<T>' has
+        // `T''s layout.  The cells borrow `self' mutably, so while they
+        // live the buffer is neither moved nor freed, and no other
+        // reference to it is made; the collector only reads it.
+        unsafe { std::slice::from_raw_parts(self.inner.as_mut_ptr().cast::<Cell<T>>(), len) }
     }
 
     /// Store VALUE at INDEX, as `args[INDEX] = VALUE' stores into the
