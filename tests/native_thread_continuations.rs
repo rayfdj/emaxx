@@ -323,6 +323,30 @@ fn a_signal_outlives_the_unbinding_of_the_primitive_it_leaves() {
     run_cases("prim-unbind", &cases, true);
 }
 
+/// eval.c:unbind_to (COUNT, VALUE) of alloc.c:Fgarbage_collect's binding of
+/// symbols-with-pos-enabled while an exit from the collection leaves it:
+/// a throw out of post-gc-hook, and undo-outer-limit-function's signal out
+/// of compact_buffer.  The variable's watcher conses enough to collect,
+/// and the catch or the handler outside gets the thrown value or the
+/// signal's data whole.  The collector's verifier is on in each editor's
+/// environment, and the standard input is empty.
+#[test]
+fn a_collections_exit_outlives_the_unbinding_of_garbage_collect() {
+    let cases = [(
+        "gc-unbind-collect",
+        concat!(
+            include_str!("fixtures/unbind-collect-prelude.el"),
+            include_str!("fixtures/gc-unbind-collect.el")
+        ),
+        None,
+        concat!(
+            "((\"post-gc-hook\" \"xxx\" (1 2)) t)\n",
+            "((err (error \"undo-outer-limit\" \"xxx\" (1 2))) t)\n"
+        ),
+    )];
+    run_cases("gc-unbind", &cases, true);
+}
+
 /// eval.c:probably_quit inhibits the collection while a quit is
 /// processed.  Native code sets `quit-flag' and calls `string-match' with
 /// no call entry between, so the matcher's own maybe_quit finds the quit
@@ -404,7 +428,8 @@ fn collections_keep_what_parked_threads_and_outer_native_calls_hold() {
 
 /// Each case's Lisp run by GNU Emacs and by Emaxx, each in a directory of
 /// its own under one named PREFIX, with the standard output compared
-/// with the case's expectation.  VERIFY sets `EMAXX_GC_VERIFY'.
+/// with the case's expectation.  VERIFY sets `EMAXX_GC_VERIFY'.  The
+/// standard input is empty, so a read of it ends at once.
 fn run_cases(prefix: &str, cases: &[(&str, &str, Option<&str>, &str)], verify: bool) {
     let project = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let oracle = project.join("../emacs/src/emacs");
@@ -439,6 +464,7 @@ fn run_cases(prefix: &str, cases: &[(&str, &str, Option<&str>, &str)], verify: b
                 command.env("EMAXX_GC_VERIFY", "1");
             }
             let mut child = command
+                .stdin(Stdio::null())
                 .env(
                     "PATH",
                     std::env::var_os("PATH").expect("compiler toolchain PATH"),
