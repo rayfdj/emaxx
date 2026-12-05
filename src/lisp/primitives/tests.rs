@@ -41083,6 +41083,34 @@ fn the_walks_of_a_frame_s_windows_meet_the_minibuffer_window_where_window_c_s_do
 }
 
 #[test]
+fn a_new_frame_s_windows_hold_their_buffers_as_set_window_buffer_leaves_them() {
+    // frame.c's make_frame gives a frame's root and minibuffer windows
+    // their buffers through set_window_buffer, so each holds the buffer
+    // itself.  Fset_window_configuration's delete_all_child_windows
+    // squirrels a leaf's buffer away in its combination limit and the
+    // restore takes it back when it is a buffer ("If we squirreled away
+    // the buffer, restore it now"); with DONT-SET-MINIWINDOW that is the
+    // only buffer the minibuffer window is given.  In a fresh session,
+    // where nothing has shown a buffer in the minibuffer window since
+    // make_frame, it still shows ` *Minibuf-0*' afterwards, and after a
+    // split and a second restore.
+    assert_oracle_contract_matches_interpreter(
+        r#"(progn
+             (set-window-configuration (current-window-configuration) nil t)
+             (let ((m (minibuffer-window)))
+               (list (buffer-name (window-buffer m))
+                     (minibufferp (window-buffer m))
+                     (window-live-p m)
+                     (progn (split-window)
+                            (set-window-configuration (current-window-configuration) nil t)
+                            (mapcar (lambda (w) (buffer-name (window-buffer w)))
+                                    (window-list nil t))))))"#,
+        r#"(" *Minibuf-0*" t t ("*scratch*" "*scratch*" " *Minibuf-0*"))"#,
+        "a fresh frame's minibuffer window through a restore",
+    );
+}
+
+#[test]
 fn set_window_configuration_restores_the_minibuffer_window_with_the_frame_s() {
     // window.c's save_window_save saves the minibuffer window, the root's
     // `next', as the frame's last saved window, and

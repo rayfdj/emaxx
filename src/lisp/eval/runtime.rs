@@ -2566,8 +2566,16 @@ impl Interpreter {
         } else if window.contents_buffer_id().is_some() {
             self.unshow_window_buffer(window)?;
             primitives::unchain_window_markers(window);
-            // wset_combination_limit (w, w->contents).
+            // wset_combination_limit (w, w->contents): the buffer object
+            // itself, which the restore's BUFFERP takes back.  A window
+            // made by make_leaf_window names its buffer by id (the image's
+            // load replaces buffer objects after the first frame is made),
+            // so the id is resolved to the buffer it names here.
             let contents = window.contents();
+            let contents = window
+                .contents_buffer_id()
+                .and_then(|id| self.buffer_object(id))
+                .map_or(contents, Value::Buffer);
             window.set_combination_limit(contents);
             // wset_buffer (w, Qnil): no contents, as above.
             self.wset_buffer(window, Value::Nil);
