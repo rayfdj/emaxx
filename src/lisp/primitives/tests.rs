@@ -34560,6 +34560,34 @@ fn unreachable_mutexes_condition_variables_and_dead_threads_are_reclaimed() {
     );
 }
 
+#[test]
+fn a_thread_object_outlives_its_thread_s_exit() {
+    // thread.c's run_thread ends a thread (its specpdl freed, unlinked
+    // from all_threads) and leaves its object: thread-live-p answers nil,
+    // thread-join answers its result again (nil for one that signaled,
+    // whose error is thread-last-error's), its name reads and it prints
+    // by it, all-threads no longer lists it and it waits for nothing,
+    // through collections and other threads made and ended since.  GNU
+    // 30.2 --batch answers so.
+    assert_oracle_contract_matches_interpreter(
+        r#"(let* ((dead (make-thread (lambda () (error "r6b-boom")) "r6b-dead"))
+                  (done (make-thread (lambda () 'r6b-done) "r6b-done")))
+             (thread-join dead)
+             (thread-join done)
+             (garbage-collect)
+             (dotimes (_ 3) (thread-join (make-thread #'ignore)))
+             (garbage-collect)
+             (list (thread-live-p dead) (thread-live-p done)
+                   (thread-join dead) (thread-join done)
+                   (thread-name dead) (thread-name done) (thread-last-error t)
+                   (memq done (all-threads)) (length (all-threads))
+                   (thread--blocker done) (format "%S" done)
+                   (eq done done) (equal dead done)))"#,
+        r##"(nil nil nil r6b-done "r6b-dead" "r6b-done" (error "r6b-boom") nil 1 nil "#<thread r6b-done>" t nil)"##,
+        "thread objects outlive their threads",
+    );
+}
+
 fn assert_oracle_file_contract_matches_interpreter(
     program: &str,
     result_variable: &str,
