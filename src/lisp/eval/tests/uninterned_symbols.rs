@@ -814,3 +814,31 @@ const RAW_TEXT_OF_ITS_SYMBOL_ANSWERS: &[(&str, &str)] = &[
 fn a_unibyte_buffer_reads_and_writes_as_the_raw_text_of_its_symbol() {
     assert_gnu_answers(&[TWIN_HELPERS, RAW_TEXT_OF_ITS_SYMBOL_ANSWERS].concat());
 }
+
+/// files.c's DECODE_SYSTEM through code_convert_string checks
+/// `locale-coding-system' with CHECK_CODING_SYSTEM: t, a symbol, is no
+/// coding system (`coding-system-error'), and a symbol with position,
+/// while symbols-with-pos-enabled, is its symbol.
+const LOCALE_CODING_OF_A_SYMBOL_ANSWERS: &[(&str, &str)] = &[
+    (
+        "(let ((locale-coding-system t)) (file-attributes \"/tmp\" 'string))",
+        "(ERR (coding-system-error t))",
+    ),
+    (
+        "(let ((symbols-with-pos-enabled t)) (let ((locale-coding-system (position-symbol 'utf-8 1))) (car (file-attributes \"/tmp\" 'string))))",
+        "t",
+    ),
+    (
+        "(let ((locale-coding-system 'utf-8)) (car (file-attributes \"/tmp\" 'string)))",
+        "t",
+    ),
+    (
+        "(let ((locale-coding-system 'zz-no-such-coding)) (file-attributes \"/tmp\" 'string))",
+        "(ERR (coding-system-error zz-no-such-coding))",
+    ),
+];
+
+#[test]
+fn locale_coding_system_t_is_a_symbol_that_is_no_coding_system() {
+    assert_gnu_answers(LOCALE_CODING_OF_A_SYMBOL_ANSWERS);
+}

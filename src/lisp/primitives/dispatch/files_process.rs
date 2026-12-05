@@ -5052,7 +5052,8 @@ fn decode_system(
     if coding.is_nil() {
         return Ok(raw);
     }
-    let Some(coding_name) = coding.symbol_cell() else {
+    // The symbol CHECK_CODING_SYSTEM looks up, t among them.
+    let Some(coding_name) = super::super::coding::coding_symbol_of(interp, &coding) else {
         return Err(LispError::WrongTypeArgument(
             "coding-system-p".into(),
             coding,
