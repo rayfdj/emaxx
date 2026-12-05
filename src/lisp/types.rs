@@ -297,7 +297,7 @@ impl SymbolName {
         // lread.c:intern_sym initializes only keywords in the initial
         // obarray. Their value is this actual object, including after
         // it is removed and another symbol takes the same spelling.
-        if name.as_str().starts_with(':') {
+        if name.host_text().starts_with(':') {
             name.cell().set_constant(true);
             name.cell()
                 .flags
@@ -359,7 +359,7 @@ impl SymbolName {
     }
 
     /// `make_private' for a new symbol of the private obarray OBARRAY,
-    /// with no host text: `as_str' builds the marked one if a reader asks
+    /// with no host text: `host_text' builds the marked one if a reader asks
     /// (`make_fresh_obarray_symbol_name').
     pub(crate) fn make_private_pending(lisp_name: Value, obarray: u64) -> Self {
         let symbol = Self::allocate_with_text(
@@ -424,7 +424,7 @@ impl SymbolName {
         let key = (text.as_ptr() as usize) ^ (text.len() << 48);
         if let Some(symbol) = symbols::with_address_names(|cache| cache.get(key))
             && symbol.cell().interned() == crate::lisp::alloc::SymbolInterned::InInitialObarray
-            && symbol.as_str() == text
+            && symbol.host_text() == text
         {
             return Some(symbol);
         }
@@ -537,7 +537,7 @@ impl SymbolName {
 
     /// alloc.c:Fmake_symbol after its CHECK_STRING: a new uninterned
     /// symbol whose name is the string NAME itself (init_symbol).  No host
-    /// text is made for it: `as_str' builds one if a reader asks.
+    /// text is made for it: `host_text' builds one if a reader asks.
     pub(crate) fn make_symbol(name: Value) -> Self {
         let symbol = Self::allocate_with_text(crate::lisp::alloc::SymbolText::pending(), name);
         symbol.cell().mark_uninterned();
@@ -548,7 +548,7 @@ impl SymbolName {
     /// keeps while the symbol is reachable (an interned one, always).  A
     /// symbol of `make_symbol' gets its text at the first request.
     #[inline]
-    pub fn as_str(&self) -> &str {
+    pub fn host_text(&self) -> &str {
         host_text(self.cell())
     }
 
@@ -584,8 +584,12 @@ impl SymbolName {
         self.0.identity()
     }
 
+    pub fn as_str(&self) -> &str {
+        self.host_text()
+    }
+
     pub fn into_string(self) -> String {
-        self.as_str().to_owned()
+        self.host_text().to_owned()
     }
 
     pub(crate) fn lisp_name(&self) -> Value {
@@ -598,7 +602,7 @@ impl SymbolName {
     pub(crate) fn name_text(&self) -> String {
         self.lisp_name()
             .as_string()
-            .unwrap_or_else(|_| visible_symbol_name(self.as_str()).to_owned())
+            .unwrap_or_else(|_| visible_symbol_name(self.host_text()).to_owned())
     }
 
     /// data.c:Fkeywordp of a symbol, in the DEFUN's order: the first byte
@@ -657,8 +661,8 @@ impl PartialOrd for SymbolName {
 
 impl Ord for SymbolName {
     fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-        self.as_str()
-            .cmp(other.as_str())
+        self.host_text()
+            .cmp(other.host_text())
             .then_with(|| self.identity_ptr().cmp(&other.identity_ptr()))
     }
 }
@@ -671,19 +675,19 @@ impl std::hash::Hash for SymbolName {
 
 impl AsRef<str> for SymbolName {
     fn as_ref(&self) -> &str {
-        self.as_str()
+        self.host_text()
     }
 }
 
 impl fmt::Debug for SymbolName {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.as_str().fmt(f)
+        self.host_text().fmt(f)
     }
 }
 
 impl fmt::Display for SymbolName {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.as_str().fmt(f)
+        self.host_text().fmt(f)
     }
 }
 
@@ -714,7 +718,7 @@ impl From<SymbolName> for String {
 
 impl From<&SymbolName> for String {
     fn from(name: &SymbolName) -> Self {
-        name.as_str().to_owned()
+        name.host_text().to_owned()
     }
 }
 
@@ -726,7 +730,7 @@ impl From<SharedText> for SymbolName {
 
 impl From<SymbolName> for SharedText {
     fn from(name: SymbolName) -> Self {
-        name.as_str().into()
+        name.host_text().into()
     }
 }
 
@@ -1531,8 +1535,13 @@ impl PropertyName {
 
     /// The name's symbol name, for a symbol (internal markers and all).
     #[inline]
+    pub fn symbol_host_text(&self) -> Option<&str> {
+        self.name.symbol_host_text()
+    }
+
+    #[inline]
     pub fn symbol_str(&self) -> Option<&str> {
-        self.name.symbol_str()
+        self.symbol_host_text()
     }
 }
 
@@ -1615,10 +1624,10 @@ impl PropertyKey for &str {
     /// of it.
     #[inline]
     fn is(self, object: Value) -> bool {
-        object.symbol_str() == Some(self)
+        object.symbol_host_text() == Some(self)
             || (object.is_vectorlike()
                 && symbols::symbols_with_pos_enabled()
-                && matches!(object.kind(), Kind::SymbolWithPos(symbol) if symbol.symbol().symbol_str() == Some(self)))
+                && matches!(object.kind(), Kind::SymbolWithPos(symbol) if symbol.symbol().symbol_host_text() == Some(self)))
     }
 
     #[inline]
@@ -1636,7 +1645,7 @@ impl PropertyKey for symbols::SymbolKey {
 
     #[inline]
     fn is_named(self, text: &str) -> bool {
-        self.with(|symbol| symbol.as_str() == text)
+        self.with(|symbol| symbol.host_text() == text)
     }
 }
 
@@ -2478,7 +2487,7 @@ pub(crate) fn assq_binding_named(
 ) -> Result<Option<SharedCons>, LispError> {
     assq_environment(
         environment,
-        |bound| matches!(bound.kind(), Kind::Symbol(bound) if bound.as_str() == name),
+        |bound| matches!(bound.kind(), Kind::Symbol(bound) if bound.host_text() == name),
     )
 }
 
@@ -2729,7 +2738,7 @@ pub(crate) fn visible_symbol_name(symbol: &str) -> &str {
 /// print.c escapes a symbol's, `nil' and `t' as themselves.
 fn render_error_symbol(symbol: &Value) -> String {
     match symbol.kind() {
-        Kind::Symbol(symbol) => render_error_symbol_name(symbol.as_str()),
+        Kind::Symbol(symbol) => render_error_symbol_name(symbol.host_text()),
         Kind::Nil => "nil".into(),
         Kind::T => "t".into(),
         _ => format!("{symbol}"),
@@ -3253,10 +3262,10 @@ impl Value {
         PropertyKey::is(key, *self)
     }
 
-    /// `as_symbol' for a caller that only asks: None for a value that is
-    /// no symbol, with no error built.
+    /// `as_symbol_host_text' for a caller that only asks: None for a value
+    /// that is no symbol, with no error built.
     #[inline]
-    pub fn symbol_str(&self) -> Option<&str> {
+    pub fn symbol_host_text(&self) -> Option<&str> {
         match self.kind() {
             Kind::Nil => Some("nil"),
             Kind::T => Some("t"),
@@ -3265,12 +3274,32 @@ impl Value {
         }
     }
 
-    pub fn as_symbol(&self) -> Result<&str, LispError> {
+    pub fn as_symbol_host_text(&self) -> Result<&str, LispError> {
         match self.kind() {
             Kind::Nil => Ok("nil"),
             Kind::T => Ok("t"),
             Kind::Symbol(_) => Ok(self.symbol_name_by_tag().expect("symbol tag")),
             _ => Err(LispError::WrongTypeArgument("symbolp".into(), *self)),
+        }
+    }
+
+    #[inline]
+    pub fn symbol_str(&self) -> Option<&str> {
+        self.symbol_host_text()
+    }
+
+    pub fn as_symbol(&self) -> Result<&str, LispError> {
+        self.as_symbol_host_text()
+    }
+
+    /// lisp.h:CHECK_SYMBOL: the wrong-type-argument `symbolp' error for a
+    /// value that is no symbol, and nothing read of one that is.
+    #[inline]
+    pub fn check_symbol(&self) -> Result<(), LispError> {
+        if self.is_symbol() {
+            Ok(())
+        } else {
+            Err(LispError::WrongTypeArgument("symbolp".into(), *self))
         }
     }
 
@@ -3604,7 +3633,7 @@ fn format_value(
         Kind::StringObject(state) => {
             write!(f, "\"{}\"", state.borrow().text())
         }
-        Kind::Symbol(s) => write!(f, "{}", visible_symbol_name(s.as_str())),
+        Kind::Symbol(s) => write!(f, "{}", visible_symbol_name(s.host_text())),
         Kind::Vector(vector) => {
             let id = vector.identity();
             if !seen.insert(id) {
@@ -3757,7 +3786,7 @@ pub enum LispErrorKind {
 
 impl LispErrorKind {
     pub fn condition_type(&self) -> String {
-        self.condition_symbol().as_str().to_owned()
+        self.condition_symbol().host_text().to_owned()
     }
 
     /// The signaled condition: the car of a signal's data, or the symbol
@@ -4775,20 +4804,20 @@ pub(crate) mod tests {
         // The pending text is no literal's: none is built to say so.
         assert!(!first.is_named("pending"));
         assert!(first.host_text_if_built().is_none());
-        // The text read from the word alone is built as `as_str' builds it.
+        // The text read from the word alone is built as `host_text' builds it.
         let text = Value::Symbol(first)
-            .symbol_str()
+            .symbol_host_text()
             .expect("a symbol's text")
             .to_owned();
         assert!(second.host_text_if_built().is_none());
         // Built, each text is its own symbol's, and stays as it was built.
         assert_eq!(first.host_text_if_built(), Some(text.as_str()));
         assert_eq!(super::visible_symbol_name(&text), "pending");
-        assert_eq!(super::visible_symbol_name(second.as_str()), "pending");
-        assert_ne!(first.as_str(), second.as_str());
+        assert_eq!(super::visible_symbol_name(second.host_text()), "pending");
+        assert_ne!(first.host_text(), second.host_text());
         assert_ne!(first, second);
         assert!(!first.is_named("pending") && !second.is_named("pending"));
-        assert_eq!(first.as_str(), text);
+        assert_eq!(first.host_text(), text);
     }
 
     #[test]
@@ -4812,15 +4841,15 @@ pub(crate) mod tests {
             };
             assert!(before.lisp_name().eq_value(renamed));
             assert!(before.host_text_if_built().is_none());
-            assert_eq!(super::visible_symbol_name(after.as_str()), "abc");
+            assert_eq!(super::visible_symbol_name(after.host_text()), "abc");
             for string in [renamed, built] {
                 call(
                     "aset",
                     &[string, Value::Integer(0), Value::Integer('z' as i64)],
                 );
             }
-            assert_eq!(super::visible_symbol_name(before.as_str()), "zbc");
-            assert_eq!(super::visible_symbol_name(after.as_str()), "abc");
+            assert_eq!(super::visible_symbol_name(before.host_text()), "zbc");
+            assert_eq!(super::visible_symbol_name(after.host_text()), "abc");
             // CHECK_STRING, as before.
             let error = crate::lisp::primitives::call(
                 &mut interp,
@@ -4848,7 +4877,7 @@ pub(crate) mod tests {
                 let symbol = SymbolName::make_symbol(Value::string("temporary"));
                 assert!(symbol.cell().is_uninterned());
                 if index % 2 == 0 {
-                    assert_eq!(super::visible_symbol_name(symbol.as_str()), "temporary");
+                    assert_eq!(super::visible_symbol_name(symbol.host_text()), "temporary");
                 }
             }
         }
@@ -4913,9 +4942,9 @@ pub(crate) mod tests {
                 panic!("a symbol")
             };
             assert!(fresh.host_text_if_built().is_none());
-            assert!(super::is_private_obarray_symbol(fresh.as_str()));
+            assert!(super::is_private_obarray_symbol(fresh.host_text()));
             assert_eq!(
-                super::visible_symbol_name(fresh.as_str()),
+                super::visible_symbol_name(fresh.host_text()),
                 "zz-field-removed"
             );
             assert!(!fresh.is_named("zz-field-removed"));
@@ -4982,7 +5011,7 @@ pub(crate) mod tests {
         // byte read under a guard.
         let searched = |text: &str| text.contains(super::OBARRAY_SYMBOL_MARKER);
         let reference = |symbol: &SymbolName| {
-            if symbol.cell().is_uninterned() || searched(symbol.as_str()) {
+            if symbol.cell().is_uninterned() || searched(symbol.host_text()) {
                 return false;
             }
             let Kind::StringObject(name) = symbol.lisp_name().kind() else {
@@ -5062,8 +5091,8 @@ pub(crate) mod tests {
             ),
         ];
         for (symbol, keyword) in &symbols {
-            assert_eq!(symbol.is_keyword(), *keyword, "{:?}", symbol.as_str());
-            assert_eq!(reference(symbol), *keyword, "{:?}", symbol.as_str());
+            assert_eq!(symbol.is_keyword(), *keyword, "{:?}", symbol.host_text());
+            assert_eq!(reference(symbol), *keyword, "{:?}", symbol.host_text());
             // The symbol a symbol with position holds is that symbol.
             let positioned = Value::positioned_symbol(Value::Symbol(*symbol), Value::Integer(3));
             let Kind::SymbolWithPos(positioned) = positioned.kind() else {
@@ -5072,7 +5101,7 @@ pub(crate) mod tests {
             let Kind::Symbol(held) = positioned.symbol().kind() else {
                 unreachable!("the symbol it was given")
             };
-            assert_eq!(held.is_keyword(), *keyword, "{:?}", symbol.as_str());
+            assert_eq!(held.is_keyword(), *keyword, "{:?}", symbol.host_text());
         }
     }
 
@@ -5139,8 +5168,11 @@ pub(crate) mod tests {
     fn nil_and_t_count_as_symbols() {
         assert!(Value::Nil.is_symbol());
         assert!(Value::T.is_symbol());
-        assert_eq!(Value::Nil.as_symbol().expect("nil is a symbol"), "nil");
-        assert_eq!(Value::T.as_symbol().expect("t is a symbol"), "t");
+        assert_eq!(
+            Value::Nil.as_symbol_host_text().expect("nil is a symbol"),
+            "nil"
+        );
+        assert_eq!(Value::T.as_symbol_host_text().expect("t is a symbol"), "t");
     }
 
     #[test]

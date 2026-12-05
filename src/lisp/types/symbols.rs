@@ -180,7 +180,7 @@ pub(super) struct NameEntry(pub(super) SymbolName);
 
 impl std::borrow::Borrow<str> for NameEntry {
     fn borrow(&self) -> &str {
-        self.0.as_str()
+        self.0.host_text()
     }
 }
 
@@ -193,7 +193,7 @@ impl std::ops::Deref for NameEntry {
 
 impl PartialEq for NameEntry {
     fn eq(&self, other: &Self) -> bool {
-        self.0.as_str() == other.0.as_str()
+        self.0.host_text() == other.0.host_text()
     }
 }
 
@@ -201,7 +201,7 @@ impl Eq for NameEntry {}
 
 impl std::hash::Hash for NameEntry {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        std::hash::Hash::hash(self.0.as_str(), state);
+        std::hash::Hash::hash(self.0.host_text(), state);
     }
 }
 
@@ -1296,7 +1296,7 @@ impl Drop for EditorSymbolScope {
 pub(super) struct InternedNames;
 
 pub(super) fn note_builtin_boolean(symbol: SymbolName) {
-    let truth = match symbol.as_str() {
+    let truth = match symbol.host_text() {
         "nil" => false,
         "t" => true,
         _ => return,
