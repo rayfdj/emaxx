@@ -1,4 +1,5 @@
 use super::*;
+use crate::lisp::eval::ProcessRef;
 use crate::lisp::types::Kind;
 
 #[cfg(unix)]
@@ -3695,7 +3696,7 @@ pub(crate) fn get_process(
 fn process_send_signal(
     interp: &mut Interpreter,
     env: &mut Env,
-    process_id: u64,
+    process_id: ProcessRef,
     signal: i32,
     current_group: &Value,
 ) -> Result<(), LispError> {
@@ -3735,7 +3736,7 @@ fn process_send_signal(
 pub(crate) fn send_process(
     interp: &mut Interpreter,
     env: &mut Env,
-    process_id: u64,
+    process_id: ProcessRef,
     bytes: &[u8],
 ) -> Result<(), LispError> {
     if !interp.process_send_begin(process_id)? {
@@ -3823,7 +3824,7 @@ fn process_buffer_argument(
 fn setup_process_coding_systems(
     interp: &mut Interpreter,
     env: &mut Env,
-    process_id: u64,
+    process_id: ProcessRef,
     decoding: Value,
     encoding: Value,
 ) -> Result<(), LispError> {
@@ -4008,7 +4009,7 @@ fn make_process_value(
             (!connection_type.is_nil()).then_some(&connection_type),
             default_pty,
         )?;
-        interp.set_process_stderr(process_id, stderr_process_id);
+        interp.set_process_stderr(process_id, stderr_process_id.map(ProcessRef::id));
         let (decoding, encoding) = make_process_coding_systems(
             interp,
             env,

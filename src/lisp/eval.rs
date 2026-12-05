@@ -56,7 +56,7 @@ pub(crate) mod symbol_cell_flags {
     };
 }
 mod threads;
-pub(crate) use threads::{ChannelOutcome, WaitChannel};
+pub(crate) use threads::{ChannelOutcome, ProcessRef, WaitChannel};
 pub use threads::{CondVarRef, MutexRef, ThreadRef, ThreadState};
 mod treesit;
 mod variables;

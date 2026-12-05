@@ -1,5 +1,5 @@
 use super::*;
-use crate::lisp::eval::{GnuTlsSessionApi, ProcessGnuTlsSession};
+use crate::lisp::eval::{GnuTlsSessionApi, ProcessGnuTlsSession, ProcessRef};
 use crate::lisp::types::Kind;
 use chrono::{DateTime, Utc};
 use libloading::Library;
@@ -1628,7 +1628,7 @@ fn negotiated_peer_status(
 #[cfg(unix)]
 fn boot_error(
     interp: &mut Interpreter,
-    process_id: u64,
+    process_id: ProcessRef,
     message: String,
 ) -> Result<Value, LispError> {
     if interp.network_setup(process_id).non_blocking_client {
@@ -2139,7 +2139,7 @@ unsafe extern "C" fn emacs_gnutls_nonblock_errno(_transport: *mut c_void) -> c_i
 pub(crate) fn gnutls_try_handshake(
     interp: &mut Interpreter,
     env: &mut Env,
-    process_id: u64,
+    process_id: ProcessRef,
 ) -> Result<c_int, LispError> {
     let non_blocking = interp.network_setup(process_id).non_blocking_client
         && !interp.process_gnutls_complete_negotiation(process_id);
@@ -2191,7 +2191,7 @@ pub(crate) fn gnutls_try_handshake(
 #[cfg(unix)]
 pub(crate) fn gnutls_verify_boot(
     interp: &mut Interpreter,
-    process_id: u64,
+    process_id: ProcessRef,
     proplist: Value,
 ) -> Result<Value, LispError> {
     use crate::lisp::eval::gnutls_log2;

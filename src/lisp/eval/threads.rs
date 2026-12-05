@@ -768,16 +768,59 @@ impl InterpreterState {
     }
 }
 
-impl Interpreter {
-    pub(super) fn find_process_state(&self, record_id: u64) -> Option<&ProcessState> {
-        self.process_states
-            .iter()
-            .find(|process| process.record_id == record_id)
+/// A process object, process.h's `struct Lisp_Process *' (XPROCESS of a
+/// process): the one handle a process's state is reached through,
+/// whatever names the process (a value, Vprocess_alist, a channel's
+/// chan_process, a connection's server, a child's standard error).  The
+/// state behind it is the host record's entry in `process_states', keyed
+/// by the record's id.  `state' finds that entry in one pass, and a
+/// caller reads every field it needs from the one borrow; the borrow is
+/// of the interpreter, so nothing that can run Lisp, suspend or switch
+/// threads can be called while it lives.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct ProcessRef(u64);
+
+impl ProcessRef {
+    /// The process whose host record has id ID, for a holder that keeps
+    /// the id.
+    #[inline]
+    pub(crate) fn from_record_id(id: u64) -> ProcessRef {
+        ProcessRef(id)
     }
 
-    pub fn process_plist_value(&self, record_id: u64) -> Option<Value> {
-        self.find_process_state(record_id)
-            .map(|process| process.plist)
+    /// The id the side tables know the process by.
+    #[inline]
+    pub(crate) fn id(self) -> u64 {
+        self.0
+    }
+
+    /// The process as a Lisp object.
+    #[inline]
+    pub(crate) fn value(self, interp: &Interpreter) -> Value {
+        interp.record_value(self.0)
+    }
+
+    /// The process's state, none when no entry has its id (the entries
+    /// go when the editor exits).
+    pub(super) fn state(self, interp: &Interpreter) -> Option<&ProcessState> {
+        interp
+            .process_states
+            .iter()
+            .find(|process| process.record_id == self.0)
+    }
+
+    /// The process's state to change, none when no entry has its id.
+    pub(super) fn state_mut(self, interp: &mut Interpreter) -> Option<&mut ProcessState> {
+        interp
+            .process_states
+            .iter_mut()
+            .find(|process| process.record_id == self.0)
+    }
+}
+
+impl Interpreter {
+    pub fn process_plist_value(&self, process: ProcessRef) -> Option<Value> {
+        process.state(self).map(|process| process.plist)
     }
 
     /// GNU's `Vprocess_alist' membership: a process stays visible to
@@ -803,8 +846,8 @@ impl Interpreter {
     /// that signaled once the process was made, which start_process_unwind
     /// does only for a process with no child; deactivate_process signals
     /// none.
-    pub(crate) fn remove_process(&mut self, record_id: u64) {
-        if let Some(process) = self.find_process_state_mut(record_id) {
+    pub(crate) fn remove_process(&mut self, process: ProcessRef) {
+        if let Some(process) = process.state_mut(self) {
             Self::leave_process_alist(process);
             Self::deactivate_process_channels(process);
         }
@@ -843,10 +886,10 @@ impl Interpreter {
     /// the one written, and the slave stays open as WRITE_TO_SUBPROCESS.
     pub(crate) fn make_childless_pty_process(
         &mut self,
-        record_id: u64,
+        process: ProcessRef,
         pty: Option<(fs::File, Option<fs::File>, Option<String>)>,
     ) -> Result<(), LispError> {
-        let Some(process) = self.find_process_state_mut(record_id) else {
+        let Some(process) = process.state_mut(self) else {
             return Ok(());
         };
         process.kind = ProcessKind::Real;
@@ -862,15 +905,15 @@ impl Interpreter {
     }
 
     /// pset_command (p, Fcopy_sequence (command)).
-    pub(crate) fn set_process_command(&mut self, record_id: u64, command: Value) {
-        if let Some(process) = self.find_process_state_mut(record_id) {
+    pub(crate) fn set_process_command(&mut self, process: ProcessRef, command: Value) {
+        if let Some(process) = process.state_mut(self) {
             process.command = command;
         }
     }
 
-    /// create_process's child for RECORD_ID once it is forked: its pid,
+    /// create_process's child for PROCESS once it is forked: its pid,
     /// its pty's name and the channels RUNTIME holds.
-    pub(crate) fn attach_process_runtime(&mut self, record_id: u64, runtime: RunningProcess) {
+    pub(crate) fn attach_process_runtime(&mut self, process: ProcessRef, runtime: RunningProcess) {
         let os_pid = runtime.child.id();
         let tty = runtime.pty_slave_name.clone().map(|name| {
             (
@@ -879,7 +922,7 @@ impl Interpreter {
                 runtime.pty_output.is_some(),
             )
         });
-        if let Some(process) = self.find_process_state_mut(record_id) {
+        if let Some(process) = process.state_mut(self) {
             process.os_pid = Some(os_pid);
             process.tty = tty;
             process.runtime = Some(runtime);
@@ -887,8 +930,8 @@ impl Interpreter {
     }
 
     /// Fprocess_id: the child's pid, a childless pty process's -2, else nil.
-    pub(crate) fn process_id_value(&self, record_id: u64) -> Value {
-        match self.find_process_state(record_id) {
+    pub(crate) fn process_id_value(&self, process: ProcessRef) -> Value {
+        match process.state(self) {
             Some(process) => match (process.os_pid, process.childless_pid) {
                 (Some(pid), _) => Value::Integer(i64::from(pid)),
                 (None, Some(pid)) => Value::Integer(i64::from(pid)),
@@ -963,8 +1006,8 @@ impl Interpreter {
         }
     }
 
-    pub fn set_process_plist_value(&mut self, record_id: u64, plist: Value) -> bool {
-        if let Some(process) = self.find_process_state_mut(record_id) {
+    pub fn set_process_plist_value(&mut self, process: ProcessRef, plist: Value) -> bool {
+        if let Some(process) = process.state_mut(self) {
             process.plist = plist;
             true
         } else {
@@ -974,50 +1017,51 @@ impl Interpreter {
 
     pub fn set_process_gnutls_boot_parameters(
         &mut self,
-        record_id: u64,
+        process: ProcessRef,
         parameters: Value,
     ) -> bool {
-        let Some(process) = self.find_process_state_mut(record_id) else {
+        let Some(process) = process.state_mut(self) else {
             return false;
         };
         process.gnutls.boot_parameters = parameters;
         true
     }
 
-    pub(crate) fn process_gnutls_boot_parameters(&self, record_id: u64) -> Option<Value> {
-        self.find_process_state(record_id)
+    pub(crate) fn process_gnutls_boot_parameters(&self, process: ProcessRef) -> Option<Value> {
+        process
+            .state(self)
             .map(|process| process.gnutls.boot_parameters)
     }
 
-    pub(crate) fn clear_process_gnutls_boot_parameters(&mut self, record_id: u64) -> bool {
-        self.set_process_gnutls_boot_parameters(record_id, Value::Nil)
+    pub(crate) fn clear_process_gnutls_boot_parameters(&mut self, process: ProcessRef) -> bool {
+        self.set_process_gnutls_boot_parameters(process, Value::Nil)
     }
 
-    pub fn process_gnutls_initstage(&self, record_id: u64) -> Option<i64> {
-        self.find_process_state(record_id)
-            .map(|process| process.gnutls.initstage)
+    pub fn process_gnutls_initstage(&self, process: ProcessRef) -> Option<i64> {
+        process.state(self).map(|process| process.gnutls.initstage)
     }
 
     /// gnutls.c:emacs_gnutls_deinit: nil while p->gnutls_p is false, the
     /// session left as it is; else the session and its credentials freed,
     /// the stage put below GNUTLS_STAGE_INIT, p->gnutls_p cleared, and t.
-    pub fn deinit_process_gnutls(&mut self, record_id: u64) -> Option<bool> {
-        self.find_process_state_mut(record_id)
+    pub fn deinit_process_gnutls(&mut self, process: ProcessRef) -> Option<bool> {
+        process
+            .state_mut(self)
             .map(|process| gnutls_deinit(&mut process.gnutls))
     }
 
-    /// Fgnutls_boot's session for RECORD_ID, at GNUTLS_STAGE_CRED_SET,
+    /// Fgnutls_boot's session for PROCESS, at GNUTLS_STAGE_CRED_SET,
     /// with p->gnutls_complete_negotiation_p.
     pub(crate) fn install_process_gnutls(
         &mut self,
-        record_id: u64,
+        process: ProcessRef,
         session: ProcessGnuTlsSession,
         complete_negotiation: bool,
     ) -> Result<(), LispError> {
-        let record_id_value = self.record_value(record_id);
-        let process = self
-            .find_process_state_mut(record_id)
-            .ok_or_else(|| wrong_type_argument("processp", record_id_value))?;
+        let process_value = process.value(self);
+        let process = process
+            .state_mut(self)
+            .ok_or_else(|| wrong_type_argument("processp", process_value))?;
         process.gnutls.session = Some(session);
         process.gnutls.initstage = GNUTLS_STAGE_CRED_SET;
         process.gnutls.complete_negotiation_p = complete_negotiation;
@@ -1027,32 +1071,33 @@ impl Interpreter {
     /// Fgnutls_boot's "Mark PROC as a GnuTLS process": its session
     /// forgotten (a session whose gnutls_p emacs_gnutls_deinit left set
     /// aside), the stage GNUTLS_STAGE_EMPTY.
-    pub(crate) fn reset_process_gnutls(&mut self, record_id: u64) {
-        if let Some(process) = self.find_process_state_mut(record_id) {
+    pub(crate) fn reset_process_gnutls(&mut self, process: ProcessRef) {
+        if let Some(process) = process.state_mut(self) {
             process.gnutls.session = None;
             process.gnutls.initstage = GNUTLS_STAGE_EMPTY;
         }
     }
 
-    /// p->gnutls_log_level of RECORD_ID.
-    pub(crate) fn process_gnutls_log_level(&self, record_id: u64) -> i32 {
-        self.find_process_state(record_id)
+    /// p->gnutls_log_level of PROCESS.
+    pub(crate) fn process_gnutls_log_level(&self, process: ProcessRef) -> i32 {
+        process
+            .state(self)
             .map_or(0, |process| process.gnutls.log_level)
     }
 
-    pub(crate) fn set_process_gnutls_log_level(&mut self, record_id: u64, level: i32) {
-        if let Some(process) = self.find_process_state_mut(record_id) {
+    pub(crate) fn set_process_gnutls_log_level(&mut self, process: ProcessRef, level: i32) {
+        if let Some(process) = process.state_mut(self) {
             process.gnutls.log_level = level;
         }
     }
 
-    /// p->gnutls_certificates of RECORD_ID: CERTIFICATES, or none.
+    /// p->gnutls_certificates of PROCESS: CERTIFICATES, or none.
     pub(crate) fn set_process_gnutls_certificates(
         &mut self,
-        record_id: u64,
+        process: ProcessRef,
         certificates: Option<GnuTlsCertificates>,
     ) {
-        if let Some(process) = self.find_process_state_mut(record_id) {
+        if let Some(process) = process.state_mut(self) {
             process.gnutls.certificates = certificates;
         }
     }
@@ -1060,94 +1105,89 @@ impl Interpreter {
     /// p->gnutls_extra_peer_verification |= FLAGS.
     pub(crate) fn add_process_gnutls_extra_peer_verification(
         &mut self,
-        record_id: u64,
+        process: ProcessRef,
         flags: u32,
     ) {
-        if let Some(process) = self.find_process_state_mut(record_id) {
+        if let Some(process) = process.state_mut(self) {
             process.gnutls.extra_peer_verification |= flags;
         }
     }
 
-    pub(crate) fn set_process_gnutls_initstage(&mut self, record_id: u64, stage: i64) {
-        if let Some(process) = self.find_process_state_mut(record_id) {
+    pub(crate) fn set_process_gnutls_initstage(&mut self, process: ProcessRef, stage: i64) {
+        if let Some(process) = process.state_mut(self) {
             process.gnutls.initstage = stage;
         }
     }
 
-    /// p->gnutls_p of RECORD_ID.
-    pub(crate) fn process_gnutls_p(&self, record_id: u64) -> bool {
-        self.find_process_state(record_id)
+    /// p->gnutls_p of PROCESS.
+    pub(crate) fn process_gnutls_p(&self, process: ProcessRef) -> bool {
+        process
+            .state(self)
             .is_some_and(|process| process.gnutls.gnutls_p)
     }
 
-    pub(crate) fn set_process_gnutls_p(&mut self, record_id: u64, gnutls_p: bool) {
-        if let Some(process) = self.find_process_state_mut(record_id) {
+    pub(crate) fn set_process_gnutls_p(&mut self, process: ProcessRef, gnutls_p: bool) {
+        if let Some(process) = process.state_mut(self) {
             process.gnutls.gnutls_p = gnutls_p;
         }
     }
 
-    /// p->gnutls_complete_negotiation_p of RECORD_ID.
-    pub(crate) fn process_gnutls_complete_negotiation(&self, record_id: u64) -> bool {
-        self.find_process_state(record_id)
+    /// p->gnutls_complete_negotiation_p of PROCESS.
+    pub(crate) fn process_gnutls_complete_negotiation(&self, process: ProcessRef) -> bool {
+        process
+            .state(self)
             .is_some_and(|process| process.gnutls.complete_negotiation_p)
     }
 
     /// p->gnutls_handshakes_tried++, the count after it.
-    pub(crate) fn count_gnutls_handshake(&mut self, record_id: u64) -> u32 {
-        self.find_process_state_mut(record_id).map_or(0, |process| {
+    pub(crate) fn count_gnutls_handshake(&mut self, process: ProcessRef) -> u32 {
+        process.state_mut(self).map_or(0, |process| {
             process.gnutls.handshakes_tried = process.gnutls.handshakes_tried.saturating_add(1);
             process.gnutls.handshakes_tried
         })
     }
 
-    /// One gnutls_handshake of RECORD_ID's session, and whether
+    /// One gnutls_handshake of PROCESS's session, and whether
     /// emacs_gnutls_handle_error found its error fatal; None with no
     /// session.
     pub(crate) fn process_gnutls_handshake_step(
         &mut self,
-        record_id: u64,
+        process: ProcessRef,
     ) -> Option<(std::ffi::c_int, bool)> {
-        let session = self
-            .find_process_state_mut(record_id)?
-            .gnutls
-            .session
-            .as_mut()?;
+        let session = process.state_mut(self)?.gnutls.session.as_mut()?;
         Some(session.handshake_step())
     }
 
-    /// The raw state of RECORD_ID's session, which gnutls_verify_boot
+    /// The raw state of PROCESS's session, which gnutls_verify_boot
     /// queries without Lisp running.
-    pub(crate) fn process_gnutls_raw_state(&self, record_id: u64) -> Option<*mut std::ffi::c_void> {
-        Some(
-            self.find_process_state(record_id)?
-                .gnutls
-                .session
-                .as_ref()?
-                .raw_state(),
-        )
+    pub(crate) fn process_gnutls_raw_state(
+        &self,
+        process: ProcessRef,
+    ) -> Option<*mut std::ffi::c_void> {
+        Some(process.state(self)?.gnutls.session.as_ref()?.raw_state())
     }
 
     /// p->gnutls_peer_verification, which gnutls_verify_boot sets.
     pub(crate) fn set_process_gnutls_peer_verification(
         &mut self,
-        record_id: u64,
+        process: ProcessRef,
         verification: u32,
     ) {
-        if let Some(process) = self.find_process_state_mut(record_id) {
+        if let Some(process) = process.state_mut(self) {
             process.gnutls.peer_verification = verification;
         }
     }
 
-    /// What Fgnutls_peer_status reads of RECORD_ID at GNUTLS_STAGE_READY:
+    /// What Fgnutls_peer_status reads of PROCESS at GNUTLS_STAGE_READY:
     /// its session, p->gnutls_peer_verification,
     /// p->gnutls_extra_peer_verification and p->gnutls_certificates.  The
     /// caller queries them without invoking Lisp or yielding; they remain
     /// owned by this process throughout that synchronous query.
     pub(crate) fn process_gnutls_peer_state(
         &self,
-        record_id: u64,
+        process: ProcessRef,
     ) -> Option<(*mut std::ffi::c_void, u32, u32, Vec<*mut std::ffi::c_void>)> {
-        let tls = &self.find_process_state(record_id)?.gnutls;
+        let tls = &process.state(self)?.gnutls;
         if tls.initstage != GNUTLS_STAGE_READY {
             return None;
         }
@@ -1164,13 +1204,13 @@ impl Interpreter {
 
     pub(crate) fn process_gnutls_bye(
         &mut self,
-        record_id: u64,
+        process: ProcessRef,
         continue_transport: bool,
     ) -> Result<std::ffi::c_int, LispError> {
-        let record_id_value = self.record_value(record_id);
-        let process = self
-            .find_process_state_mut(record_id)
-            .ok_or_else(|| wrong_type_argument("processp", record_id_value))?;
+        let process_value = process.value(self);
+        let process = process
+            .state_mut(self)
+            .ok_or_else(|| wrong_type_argument("processp", process_value))?;
         // Fgnutls_bye: gnutls_deinit_certificates, then gnutls_bye.
         process.gnutls.certificates = None;
         let session = process
@@ -1179,12 +1219,6 @@ impl Interpreter {
             .as_mut()
             .ok_or_else(|| LispError::Signal("GnuTLS session is not initialized".into()))?;
         Ok(session.bye(continue_transport))
-    }
-
-    pub(super) fn find_process_state_mut(&mut self, record_id: u64) -> Option<&mut ProcessState> {
-        self.process_states
-            .iter_mut()
-            .find(|process| process.record_id == record_id)
     }
 
     /// CHECK_THREAD and XTHREAD of VALUE.
@@ -1214,14 +1248,15 @@ impl Interpreter {
         }
     }
 
-    pub fn resolve_process_id(&self, value: &Value) -> Result<u64, LispError> {
+    /// CHECK_PROCESS and XPROCESS of VALUE: the process's handle.
+    pub fn resolve_process_id(&self, value: &Value) -> Result<ProcessRef, LispError> {
         match value.kind() {
             Kind::Record(id)
                 if self
                     .find_record(id)
                     .is_some_and(|record| record.kind == RecordKind::Process) =>
             {
-                Ok(id.id)
+                Ok(ProcessRef(id.id))
             }
             other => Err(wrong_type_argument("processp", other.value())),
         }
@@ -1229,13 +1264,13 @@ impl Interpreter {
 
     /// process.c:open_channel_for_module duplicates the pipe's writer. The
     /// module owns the duplicate; the process retains both original ends.
-    /// Fmake_pipe_process's channels, for the pipe process RECORD_ID.
+    /// Fmake_pipe_process's channels, for the pipe process PROCESS.
     pub(crate) fn install_pipe_process_channels(
         &mut self,
-        record_id: u64,
+        process: ProcessRef,
         channels: crate::lisp::primitives::PipeProcessChannels,
     ) {
-        if let Some(process) = self.find_process_state_mut(record_id) {
+        if let Some(process) = process.state_mut(self) {
             let (reader, writer) = channels.output;
             process.module_pipe = Some((std::sync::Arc::new(reader), Some(writer)));
             let (input, writer) = channels.input;
@@ -1243,26 +1278,28 @@ impl Interpreter {
         }
     }
 
-    /// The pipe process RECORD_ID's SUBPROCESS_STDOUT, create_process's
+    /// The pipe process PROCESS's SUBPROCESS_STDOUT, create_process's
     /// forkerr as it is (no copy of it made); None once an earlier child
     /// was given it.
     #[cfg(unix)]
-    pub(crate) fn pipe_process_stderr_fd(&self, record_id: u64) -> Option<std::os::fd::RawFd> {
+    pub(crate) fn pipe_process_stderr_fd(&self, process: ProcessRef) -> Option<std::os::fd::RawFd> {
         use std::os::fd::AsRawFd;
-        self.find_process_state(record_id)
+        process
+            .state(self)
             .and_then(|process| process.module_pipe.as_ref())
             .and_then(|(_, writer)| writer.as_ref())
             .map(AsRawFd::as_raw_fd)
     }
 
-    /// A duplicate of the pipe process RECORD_ID's SUBPROCESS_STDOUT,
+    /// A duplicate of the pipe process PROCESS's SUBPROCESS_STDOUT,
     /// which create_process gives a child as its standard error; None
     /// once an earlier child was given it (forkerr -1).
     pub(crate) fn pipe_process_stderr_writer(
         &self,
-        record_id: u64,
+        process: ProcessRef,
     ) -> Result<Option<fs::File>, LispError> {
-        self.find_process_state(record_id)
+        process
+            .state(self)
             .and_then(|process| process.module_pipe.as_ref())
             .and_then(|(_, writer)| writer.as_ref())
             .map(|writer| {
@@ -1274,11 +1311,11 @@ impl Interpreter {
     }
 
     /// create_process's close_process_fd of the SUBPROCESS_STDOUT of the
-    /// pipe process RECORD_ID once a child has it as its standard error:
+    /// pipe process PROCESS once a child has it as its standard error:
     /// the pipe's end comes when the child's copies close.
-    pub(crate) fn close_pipe_process_output_writer(&mut self, record_id: u64) {
-        if let Some((_, writer)) = self
-            .find_process_state_mut(record_id)
+    pub(crate) fn close_pipe_process_output_writer(&mut self, process: ProcessRef) {
+        if let Some((_, writer)) = process
+            .state_mut(self)
             .and_then(|process| process.module_pipe.as_mut())
         {
             *writer = None;
@@ -1288,8 +1325,8 @@ impl Interpreter {
     /// wait_reading_process_output's read of zero bytes from a pipe
     /// process: deactivate_process closes its channels, and one still
     /// running turns (exit 0).
-    pub(crate) fn finish_pipe_process_at_eof(&mut self, record_id: u64) {
-        if let Some(process) = self.find_process_state_mut(record_id)
+    pub(crate) fn finish_pipe_process_at_eof(&mut self, process: ProcessRef) {
+        if let Some(process) = process.state_mut(self)
             && process.kind == ProcessKind::Pipe
         {
             // "Preserve status of processes already terminated."
@@ -1306,10 +1343,10 @@ impl Interpreter {
     }
 
     /// create_process's close_process_fd of the WRITE_TO_SUBPROCESS and
-    /// SUBPROCESS_STDIN of the pipe process RECORD_ID once it is another
+    /// SUBPROCESS_STDIN of the pipe process PROCESS once it is another
     /// process's standard error.
-    pub(crate) fn close_pipe_process_input(&mut self, record_id: u64) {
-        if let Some(process) = self.find_process_state_mut(record_id) {
+    pub(crate) fn close_pipe_process_input(&mut self, process: ProcessRef) {
+        if let Some(process) = process.state_mut(self) {
             // close_process_fd of WRITE_TO_SUBPROCESS and SUBPROCESS_STDIN,
             // p->outfd left naming the closed descriptor.
             if process.pipe_input.take().is_some() {
@@ -1322,8 +1359,8 @@ impl Interpreter {
         &mut self,
         value: &Value,
     ) -> Result<std::ffi::c_int, LispError> {
-        let id = self.resolve_process_id(value)?;
-        let process = self.find_process_state_mut(id).expect("resolved process");
+        let process = self.resolve_process_id(value)?;
+        let process = process.state_mut(self).expect("resolved process");
         if process.kind != ProcessKind::Pipe {
             return Err(wrong_type_argument("pipe-process-p", *value));
         }
@@ -1719,38 +1756,36 @@ impl Interpreter {
 
     /// GNU p->childp (process-contact with KEY t): t for a real child,
     /// the full contact plist for a network process.
-    pub fn process_contact_plist(&self, record_id: u64) -> Option<Value> {
-        self.find_process_state(record_id)
-            .map(|process| process.contact)
+    pub fn process_contact_plist(&self, process: ProcessRef) -> Option<Value> {
+        process.state(self).map(|process| process.contact)
     }
 
     /// p->name: the Lisp string itself.
-    pub fn process_name(&self, record_id: u64) -> Option<Value> {
-        self.find_process_state(record_id)
-            .map(|process| process.name)
+    pub fn process_name(&self, process: ProcessRef) -> Option<Value> {
+        process.state(self).map(|process| process.name)
     }
 
-    pub fn process_os_id(&self, record_id: u64) -> Option<u32> {
-        self.find_process_state(record_id)
-            .and_then(|process| process.os_pid)
+    pub fn process_os_id(&self, process: ProcessRef) -> Option<u32> {
+        process.state(self).and_then(|process| process.os_pid)
     }
 
     #[cfg(test)]
-    pub(crate) fn process_output_delivery_count(&self, record_id: u64) -> Option<u64> {
-        self.find_process_state(record_id)
+    pub(crate) fn process_output_delivery_count(&self, process: ProcessRef) -> Option<u64> {
+        process
+            .state(self)
             .map(|process| process.output_delivery_count)
     }
 
-    pub(crate) fn note_process_output_delivery(&mut self, record_id: u64) {
-        if let Some(process) = self.find_process_state_mut(record_id) {
+    pub(crate) fn note_process_output_delivery(&mut self, process: ProcessRef) {
+        if let Some(process) = process.state_mut(self) {
             process.output_delivery_count = process.output_delivery_count.saturating_add(1);
         }
     }
 
     /// GNU `process-command': child processes expose the program followed by
     /// its argument vector; pipe and network process records have no command.
-    pub fn process_command_value(&self, record_id: u64) -> Option<Value> {
-        self.find_process_state(record_id).map(|process| {
+    pub fn process_command_value(&self, process: ProcessRef) -> Option<Value> {
+        process.state(self).map(|process| {
             if process.traffic_stopped {
                 Value::T
             } else {
@@ -1790,39 +1825,43 @@ impl Interpreter {
         Ok(candidate)
     }
 
-    pub fn process_sentinel(&self, record_id: u64) -> Option<Value> {
-        self.find_process_state(record_id)
-            .and_then(|process| process.sentinel)
+    pub fn process_sentinel(&self, process: ProcessRef) -> Option<Value> {
+        process.state(self).and_then(|process| process.sentinel)
     }
 
     /// GNU exposes the native default sentinel as an ordinary function
     /// object.  `None' is only Emaxx's optimized internal representation.
-    pub fn process_sentinel_value(&self, record_id: u64) -> Option<Value> {
-        self.find_process_state(record_id).map(|process| {
+    pub fn process_sentinel_value(&self, process: ProcessRef) -> Option<Value> {
+        process.state(self).map(|process| {
             process
                 .sentinel
                 .unwrap_or_else(|| Value::symbol("internal-default-process-sentinel"))
         })
     }
 
-    pub fn set_process_sentinel(&mut self, record_id: u64, sentinel: Option<Value>) -> bool {
-        let Some(process) = self.find_process_state_mut(record_id) else {
+    pub fn set_process_sentinel(&mut self, process: ProcessRef, sentinel: Option<Value>) -> bool {
+        let Some(process) = process.state_mut(self) else {
             return false;
         };
         process.sentinel = sentinel;
         true
     }
 
-    pub fn set_process_stderr(&mut self, record_id: u64, stderr_process_id: Option<u64>) -> bool {
-        let Some(process) = self.find_process_state_mut(record_id) else {
+    pub fn set_process_stderr(
+        &mut self,
+        process: ProcessRef,
+        stderr_process_id: Option<u64>,
+    ) -> bool {
+        let Some(process) = process.state_mut(self) else {
             return false;
         };
         process.stderr_process_id = stderr_process_id;
         true
     }
 
-    pub fn process_stderr(&self, record_id: u64) -> Option<u64> {
-        self.find_process_state(record_id)
+    pub fn process_stderr(&self, process: ProcessRef) -> Option<u64> {
+        process
+            .state(self)
             .and_then(|process| process.stderr_process_id)
     }
 
@@ -1853,7 +1892,7 @@ impl Interpreter {
     #[cfg(test)]
     pub(crate) fn record_child_signals(&mut self) {
         for process_id in self.child_process_ids() {
-            let _ = self.refresh_process_id(process_id);
+            let _ = self.refresh_process_id(ProcessRef(process_id));
         }
     }
 
@@ -1868,10 +1907,10 @@ impl Interpreter {
     }
 
     /// status_notify's `if (p->tick != p->update_tick) { p->update_tick =
-    /// p->tick; ...': whether RECORD_ID, still on Vprocess_alist, has a
+    /// p->tick; ...': whether PROCESS, still on Vprocess_alist, has a
     /// change to report, which is then taken.
-    pub(crate) fn take_process_status_change(&mut self, record_id: u64) -> bool {
-        let Some(process) = self.find_process_state_mut(record_id) else {
+    pub(crate) fn take_process_status_change(&mut self, process: ProcessRef) -> bool {
+        let Some(process) = process.state_mut(self) else {
             return false;
         };
         if !Self::status_change_awaits_notification(process) {
@@ -1881,15 +1920,19 @@ impl Interpreter {
         true
     }
 
-    /// status_notify's `while (...)' of whether to read RECORD_ID's
+    /// status_notify's `while (...)' of whether to read PROCESS's
     /// remaining output: not with a filter of t, connecting or listening,
     /// a stopped connection (p->command t), no input channel
     /// (p->infd < 0), or when it is DELETING_PROCESS.
-    pub(crate) fn status_notify_reads_output(&self, record_id: u64, deleting: Option<u64>) -> bool {
-        if deleting == Some(record_id) {
+    pub(crate) fn status_notify_reads_output(
+        &self,
+        process: ProcessRef,
+        deleting: Option<ProcessRef>,
+    ) -> bool {
+        if deleting == Some(process) {
             return false;
         }
-        self.find_process_state(record_id).is_some_and(|process| {
+        process.state(self).is_some_and(|process| {
             !process
                 .filter
                 .as_ref()
@@ -1905,15 +1948,15 @@ impl Interpreter {
         })
     }
 
-    /// status_notify past its reads: status_message of RECORD_ID's status
+    /// status_notify past its reads: status_message of PROCESS's status
     /// now; a terminal one (signal, exit or closed) removes it from
     /// Vprocess_alist (`delete-exited-processes') or deactivates it; and
     /// p->update_tick = p->tick again, for the changes those made.
-    pub(crate) fn status_notify_message(&mut self, record_id: u64) -> Option<String> {
+    pub(crate) fn status_notify_message(&mut self, process: ProcessRef) -> Option<String> {
         let remove = self
             .symbol_value_key(cached_symbol!("delete-exited-processes"))
             .is_none_or(|value| value.is_truthy());
-        let process = self.find_process_state_mut(record_id)?;
+        let process = process.state_mut(self)?;
         // "Get the text to use for the message."
         update_status(process);
         let message = Self::process_status_message(process);
@@ -1931,15 +1974,14 @@ impl Interpreter {
         Some(message)
     }
 
-    pub fn process_log_function(&self, record_id: u64) -> Option<Value> {
-        self.find_process_state(record_id)
-            .and_then(|process| process.log)
+    pub fn process_log_function(&self, process: ProcessRef) -> Option<Value> {
+        process.state(self).and_then(|process| process.log)
     }
 
     /// NETCONN1_P || SERIALCONN1_P || PIPECONN1_P: a process whose contact
     /// is a plist.
-    pub(crate) fn is_connection_process(&self, record_id: u64) -> bool {
-        self.find_process_state(record_id).is_some_and(|process| {
+    pub(crate) fn is_connection_process(&self, process: ProcessRef) -> bool {
+        process.state(self).is_some_and(|process| {
             matches!(
                 process.kind,
                 ProcessKind::Network | ProcessKind::Serial | ProcessKind::Pipe
@@ -1947,17 +1989,18 @@ impl Interpreter {
         })
     }
 
-    pub fn is_network_process(&self, record_id: u64) -> bool {
-        self.find_process_state(record_id)
+    pub fn is_network_process(&self, process: ProcessRef) -> bool {
+        process
+            .state(self)
             .is_some_and(|process| process.kind == ProcessKind::Network)
     }
 
     /// The live socket descriptor behind a network process, or None when the
     /// process has no runtime left.  process.c:2984 reads `p->infd' here and
     /// signals "Process is not running" when it is negative.
-    pub fn network_socket_fd(&self, record_id: u64) -> Option<std::os::fd::RawFd> {
+    pub fn network_socket_fd(&self, process: ProcessRef) -> Option<std::os::fd::RawFd> {
         use std::os::fd::AsRawFd;
-        match self.find_process_state(record_id)?.network.as_ref()? {
+        match process.state(self)?.network.as_ref()? {
             crate::lisp::eval::NetworkRuntime::Listener(listener) => Some(listener.as_raw_fd()),
             crate::lisp::eval::NetworkRuntime::Stream(stream) => Some(stream.as_raw_fd()),
             crate::lisp::eval::NetworkRuntime::Datagram { socket, .. } => Some(socket.as_raw_fd()),
@@ -1966,25 +2009,27 @@ impl Interpreter {
         }
     }
 
-    pub(crate) fn is_pipe_process(&self, record_id: u64) -> bool {
-        self.find_process_state(record_id)
+    pub(crate) fn is_pipe_process(&self, process: ProcessRef) -> bool {
+        process
+            .state(self)
             .is_some_and(|process| process.kind == ProcessKind::Pipe)
     }
 
-    pub fn is_serial_process(&self, record_id: u64) -> bool {
-        self.find_process_state(record_id)
+    pub fn is_serial_process(&self, process: ProcessRef) -> bool {
+        process
+            .state(self)
             .is_some_and(|process| process.kind == ProcessKind::Serial)
     }
 
     pub fn set_process_contact_plist(
         &mut self,
-        record_id: u64,
+        process: ProcessRef,
         contact: Value,
     ) -> Result<(), LispError> {
-        let record_id_value = self.record_value(record_id);
-        let process = self
-            .find_process_state_mut(record_id)
-            .ok_or_else(|| wrong_type_argument("processp", record_id_value))?;
+        let process_value = process.value(self);
+        let process = process
+            .state_mut(self)
+            .ok_or_else(|| wrong_type_argument("processp", process_value))?;
         process.contact = contact;
         Ok(())
     }
@@ -1994,14 +2039,13 @@ impl Interpreter {
     /// list's end; a contact that is no proper plist is plistp's error.
     pub(crate) fn process_contact_plist_put(
         &mut self,
-        record_id: u64,
+        process: ProcessRef,
         key: Value,
         value: Value,
     ) -> Result<(), LispError> {
-        let Some(process) = self.find_process_state(record_id) else {
+        let Some(plist) = process.state(self).map(|process| process.contact) else {
             return Ok(());
         };
-        let plist = process.contact;
         let mut prev: Option<Value> = None;
         let mut tail = plist;
         while let Some((car, cdr)) = tail.cons_values() {
@@ -2028,7 +2072,7 @@ impl Interpreter {
         let newcell = Value::cons(key, Value::cons(value, rest));
         match prev {
             None => {
-                if let Some(process) = self.find_process_state_mut(record_id) {
+                if let Some(process) = process.state_mut(self) {
                     process.contact = newcell;
                 }
             }
@@ -2045,11 +2089,11 @@ impl Interpreter {
     /// buffer, and connect_network_socket's update_process_mark its mark.
     pub(crate) fn set_process_buffer_only(
         &mut self,
-        record_id: u64,
+        process: ProcessRef,
         buffer_id: Option<u64>,
         buffer: Value,
     ) {
-        if let Some(process) = self.find_process_state_mut(record_id) {
+        if let Some(process) = process.state_mut(self) {
             process.buffer_id = buffer_id;
             process.buffer = buffer;
         }
@@ -2057,8 +2101,8 @@ impl Interpreter {
 
     /// update_process_mark: the mark at the end (ZV) of the process's
     /// buffer, pointing nowhere when that buffer is killed or none.
-    pub(crate) fn update_process_mark(&mut self, record_id: u64) {
-        let Some(process) = self.find_process_state(record_id) else {
+    pub(crate) fn update_process_mark(&mut self, process: ProcessRef) {
+        let Some(process) = process.state(self) else {
             return;
         };
         let (mark_id, buffer_id) = (process.mark_marker_id, process.buffer_id);
@@ -2067,26 +2111,26 @@ impl Interpreter {
     }
 
     #[cfg(unix)]
-    pub fn serial_process_fd(&self, record_id: u64) -> Result<std::os::fd::RawFd, LispError> {
+    pub fn serial_process_fd(&self, process: ProcessRef) -> Result<std::os::fd::RawFd, LispError> {
         use std::os::fd::AsRawFd;
 
-        let process = self
-            .find_process_state(record_id)
-            .ok_or_else(|| wrong_type_argument("processp", self.record_value(record_id)))?;
+        let process = process
+            .state(self)
+            .ok_or_else(|| wrong_type_argument("processp", process.value(self)))?;
         let Some(serial) = process.serial.as_ref() else {
             return Err(LispError::Signal("Not a serial process".into()));
         };
         Ok(serial.port.as_raw_fd())
     }
 
-    /// datagram_address[channel] of the datagram process RECORD_ID.
+    /// datagram_address[channel] of the datagram process PROCESS.
     pub(crate) fn process_datagram_address(
         &self,
-        record_id: u64,
+        process: ProcessRef,
     ) -> Result<Option<super::RawSockaddr>, LispError> {
-        let process = self
-            .find_process_state(record_id)
-            .ok_or_else(|| wrong_type_argument("processp", self.record_value(record_id)))?;
+        let process = process
+            .state(self)
+            .ok_or_else(|| wrong_type_argument("processp", process.value(self)))?;
         let Some(NetworkRuntime::Datagram { address, .. }) = process.network.as_ref() else {
             return Ok(None);
         };
@@ -2094,16 +2138,16 @@ impl Interpreter {
     }
 
     /// Fset_process_datagram_address's store: ADDRESS replaces the
-    /// datagram address of RECORD_ID when it has the same length.
+    /// datagram address of PROCESS when it has the same length.
     pub(crate) fn set_process_datagram_address(
         &mut self,
-        record_id: u64,
+        process: ProcessRef,
         address: super::RawSockaddr,
     ) -> Result<bool, LispError> {
-        let record_id_value = self.record_value(record_id);
-        let process = self
-            .find_process_state_mut(record_id)
-            .ok_or_else(|| wrong_type_argument("processp", record_id_value))?;
+        let process_value = process.value(self);
+        let process = process
+            .state_mut(self)
+            .ok_or_else(|| wrong_type_argument("processp", process_value))?;
         let Some(NetworkRuntime::Datagram {
             address: current, ..
         }) = process.network.as_mut()
@@ -2118,22 +2162,23 @@ impl Interpreter {
         Ok(true)
     }
 
-    /// connect_network_socket's settings for RECORD_ID.
-    pub(crate) fn network_setup(&self, record_id: u64) -> super::NetworkSetup {
-        self.find_process_state(record_id)
+    /// connect_network_socket's settings for PROCESS.
+    pub(crate) fn network_setup(&self, process: ProcessRef) -> super::NetworkSetup {
+        process
+            .state(self)
             .map(|process| process.network_setup)
             .unwrap_or_default()
     }
 
-    pub(crate) fn set_network_setup(&mut self, record_id: u64, setup: super::NetworkSetup) {
-        if let Some(process) = self.find_process_state_mut(record_id) {
+    pub(crate) fn set_network_setup(&mut self, process: ProcessRef, setup: super::NetworkSetup) {
+        if let Some(process) = process.state_mut(self) {
             process.network_setup = setup;
         }
     }
 
     /// pset_log.
-    pub(crate) fn set_process_log(&mut self, record_id: u64, log: Option<Value>) {
-        if let Some(process) = self.find_process_state_mut(record_id) {
+    pub(crate) fn set_process_log(&mut self, process: ProcessRef, log: Option<Value>) {
+        if let Some(process) = process.state_mut(self) {
             process.log = log;
         }
     }
@@ -2145,9 +2190,9 @@ impl Interpreter {
     /// them (server_accept_connection closes it).
     pub(crate) fn accept_network_connection(
         &mut self,
-        server_id: u64,
+        process: ProcessRef,
     ) -> Result<Option<AcceptedConnection>, LispError> {
-        let Some(process) = self.find_process_state_mut(server_id) else {
+        let Some(process) = process.state_mut(self) else {
             return Ok(None);
         };
         let accepted = match process.network.as_ref() {
@@ -2197,8 +2242,11 @@ impl Interpreter {
     /// read_process_output's read on a connection: one read of at most
     /// p->readmax bytes, and whether it found the end of the stream.  The
     /// connection stays open; close_connection_stream acts on that end.
-    pub fn poll_connection_stream(&mut self, record_id: u64) -> Result<(Vec<u8>, bool), LispError> {
-        let Some(process) = self.find_process_state_mut(record_id) else {
+    pub fn poll_connection_stream(
+        &mut self,
+        process: ProcessRef,
+    ) -> Result<(Vec<u8>, bool), LispError> {
+        let Some(process) = process.state_mut(self) else {
             return Ok((Vec::new(), false));
         };
         let readmax = process.readmax;
@@ -2303,27 +2351,25 @@ impl Interpreter {
     /// Whether a read of the process's output pipe (or its stderr pipe)
     /// found the end since last asked: read_process_output's first zero
     /// read, which flushes the decoder's carryover.
-    pub(crate) fn take_process_pipe_eof(&mut self, record_id: u64) -> (bool, bool) {
-        self.find_process_state_mut(record_id)
-            .map_or((false, false), |process| {
-                (
-                    std::mem::take(&mut process.stdout_eof),
-                    std::mem::take(&mut process.stderr_eof),
-                )
-            })
+    pub(crate) fn take_process_pipe_eof(&mut self, process: ProcessRef) -> (bool, bool) {
+        process.state_mut(self).map_or((false, false), |process| {
+            (
+                std::mem::take(&mut process.stdout_eof),
+                std::mem::take(&mut process.stderr_eof),
+            )
+        })
     }
 
     /// Vprocess_alist membership (in_process_alist): until status_notify
     /// removes the process, its channel is still read.
-    pub(crate) fn process_in_alist(&self, record_id: u64) -> bool {
-        self.find_process_state(record_id)
-            .is_some_and(Self::in_process_alist)
+    pub(crate) fn process_in_alist(&self, process: ProcessRef) -> bool {
+        process.state(self).is_some_and(Self::in_process_alist)
     }
 
     /// Put bytes read from the process's channel back, unread, ahead of
     /// anything pending: its output stopped before they were handled.
-    pub(crate) fn unread_process_output(&mut self, record_id: u64, bytes: &[u8]) {
-        if let Some(process) = self.find_process_state_mut(record_id) {
+    pub(crate) fn unread_process_output(&mut self, process: ProcessRef, bytes: &[u8]) {
+        if let Some(process) = process.state_mut(self) {
             let mut pending = bytes.to_vec();
             pending.append(&mut process.pending_stdout);
             process.pending_stdout = pending;
@@ -2375,10 +2421,10 @@ impl Interpreter {
 
     /// send_process's and Fprocess_send_eof's check that the process
     /// runs: "Process NAME not running: STATUS-MESSAGE".
-    pub(crate) fn process_send_check(&self, record_id: u64) -> Result<(), LispError> {
-        let process = self
-            .find_process_state(record_id)
-            .ok_or_else(|| wrong_type_argument("processp", self.record_value(record_id)))?;
+    pub(crate) fn process_send_check(&self, process: ProcessRef) -> Result<(), LispError> {
+        let process = process
+            .state(self)
+            .ok_or_else(|| wrong_type_argument("processp", process.value(self)))?;
         // `! EQ (p->status, Qrun)': a connection still connecting (a
         // datagram client a name lookup made, a TLS negotiation that
         // kept its status) is not running.
@@ -2399,26 +2445,27 @@ impl Interpreter {
 
     pub(crate) fn take_process_encoder(
         &mut self,
-        record_id: u64,
+        process: ProcessRef,
     ) -> crate::lisp::primitives::coding::EncoderSpec {
-        self.find_process_state_mut(record_id)
+        process
+            .state_mut(self)
             .map(|process| std::mem::take(&mut process.encoder))
             .unwrap_or_default()
     }
 
     pub(crate) fn restore_process_encoder(
         &mut self,
-        record_id: u64,
+        process: ProcessRef,
         encoder: crate::lisp::primitives::coding::EncoderSpec,
     ) {
-        if let Some(process) = self.find_process_state_mut(record_id) {
+        if let Some(process) = process.state_mut(self) {
             process.encoder = encoder;
         }
     }
 
     /// pset_encode_coding_system alone.
-    pub(crate) fn set_process_encoding(&mut self, record_id: u64, encoding: Value) {
-        if let Some(process) = self.find_process_state_mut(record_id) {
+    pub(crate) fn set_process_encoding(&mut self, process: ProcessRef, encoding: Value) {
+        if let Some(process) = process.state_mut(self) {
             process.encoding = encoding;
         }
     }
@@ -2426,16 +2473,17 @@ impl Interpreter {
     /// setup_process_coding_systems: the coding structs set up afresh
     /// with the process's codings (spec state and CODING_MODE_LAST_BLOCK
     /// gone); the decoding carryover in p->decoding_buf stays.
-    pub(crate) fn reset_process_coding_structs(&mut self, record_id: u64) {
-        if let Some(process) = self.find_process_state_mut(record_id) {
+    pub(crate) fn reset_process_coding_structs(&mut self, process: ProcessRef) {
+        if let Some(process) = process.state_mut(self) {
             process.decoder.reset_keeping_carryover();
             process.encoder = Default::default();
         }
     }
 
     /// p->readmax.
-    pub(crate) fn process_read_max(&self, record_id: u64) -> usize {
-        self.find_process_state(record_id)
+    pub(crate) fn process_read_max(&self, process: ProcessRef) -> usize {
+        process
+            .state(self)
             .map_or(65_536, |process| process.readmax)
     }
 
@@ -2443,19 +2491,20 @@ impl Interpreter {
     /// its carryover) for one block's decoding.
     pub(crate) fn take_process_decoder(
         &mut self,
-        record_id: u64,
+        process: ProcessRef,
     ) -> crate::lisp::primitives::coding::BlockDecoder {
-        self.find_process_state_mut(record_id)
+        process
+            .state_mut(self)
             .map(|process| std::mem::take(&mut process.decoder))
             .unwrap_or_default()
     }
 
     pub(crate) fn restore_process_decoder(
         &mut self,
-        record_id: u64,
+        process: ProcessRef,
         decoder: crate::lisp::primitives::coding::BlockDecoder,
     ) {
-        if let Some(process) = self.find_process_state_mut(record_id) {
+        if let Some(process) = process.state_mut(self) {
             process.decoder = decoder;
         }
     }
@@ -2464,8 +2513,8 @@ impl Interpreter {
     /// CODING_MODE_LAST_BLOCK unless it is already set, and say whether it
     /// was (the read is then the end) and how many bytes are carried over
     /// for the flush.
-    pub(crate) fn mark_process_last_block(&mut self, record_id: u64) -> (bool, usize) {
-        let Some(process) = self.find_process_state_mut(record_id) else {
+    pub(crate) fn mark_process_last_block(&mut self, process: ProcessRef) -> (bool, usize) {
+        let Some(process) = process.state_mut(self) else {
             return (true, 0);
         };
         let was = process.decoder.last_block;
@@ -2512,18 +2561,18 @@ impl Interpreter {
         Some(self.record_value(record_id))
     }
 
-    /// update_status of RECORD_ID: its pending change made its status.
-    pub(crate) fn update_process_status(&mut self, record_id: u64) {
-        if let Some(process) = self.find_process_state_mut(record_id) {
+    /// update_status of PROCESS: its pending change made its status.
+    pub(crate) fn update_process_status(&mut self, process: ProcessRef) {
+        if let Some(process) = process.state_mut(self) {
             update_status(process);
         }
     }
 
-    pub(crate) fn refresh_process_id(&mut self, record_id: u64) -> Result<(), LispError> {
-        let record_id_value = self.record_value(record_id);
-        let process = self
-            .find_process_state_mut(record_id)
-            .ok_or_else(|| wrong_type_argument("processp", record_id_value))?;
+    pub(crate) fn refresh_process_id(&mut self, process: ProcessRef) -> Result<(), LispError> {
+        let process_value = process.value(self);
+        let process = process
+            .state_mut(self)
+            .ok_or_else(|| wrong_type_argument("processp", process_value))?;
         Self::refresh_process_state(process)
     }
 
@@ -2531,11 +2580,11 @@ impl Interpreter {
     /// process's buffer; BUFFER_ID its id while it is live.
     pub fn set_process_buffer_id(
         &mut self,
-        record_id: u64,
+        process: ProcessRef,
         buffer_id: Option<u64>,
         buffer: Value,
     ) -> bool {
-        let Some(process) = self.find_process_state_mut(record_id) else {
+        let Some(process) = process.state_mut(self) else {
             return false;
         };
         process.buffer_id = buffer_id;
@@ -2547,26 +2596,25 @@ impl Interpreter {
     }
 
     /// The process's buffer object, live or killed, or nil.
-    pub(crate) fn process_buffer_value(&self, record_id: u64) -> Value {
-        self.find_process_state(record_id)
+    pub(crate) fn process_buffer_value(&self, process: ProcessRef) -> Value {
+        process
+            .state(self)
             .map_or(Value::Nil, |process| process.buffer)
     }
 
-    pub fn process_buffer_id(&self, record_id: u64) -> Option<u64> {
-        self.find_process_state(record_id)
-            .and_then(|process| process.buffer_id)
+    pub fn process_buffer_id(&self, process: ProcessRef) -> Option<u64> {
+        process.state(self).and_then(|process| process.buffer_id)
     }
 
-    pub fn process_mark_id(&self, record_id: u64) -> Option<crate::lisp::types::MarkerRef> {
-        self.find_process_state(record_id)
-            .map(|process| process.mark_marker_id)
+    pub fn process_mark_id(&self, process: ProcessRef) -> Option<crate::lisp::types::MarkerRef> {
+        process.state(self).map(|process| process.mark_marker_id)
     }
 
     /// The process's status for Fprocess_status, after update_status.
-    pub fn process_status_value(&mut self, record_id: u64) -> Option<Value> {
-        let _ = self.refresh_process_id(record_id);
-        self.update_process_status(record_id);
-        self.find_process_state(record_id).map(|process| {
+    pub fn process_status_value(&mut self, process: ProcessRef) -> Option<Value> {
+        let _ = self.refresh_process_id(process);
+        self.update_process_status(process);
+        process.state(self).map(|process| {
             if process.traffic_stopped {
                 Value::symbol("stop")
             } else if process.kind == ProcessKind::Pipe {
@@ -2581,10 +2629,10 @@ impl Interpreter {
         })
     }
 
-    pub fn process_exit_status_value(&mut self, record_id: u64) -> Option<Value> {
-        let _ = self.refresh_process_id(record_id);
-        self.update_process_status(record_id);
-        self.find_process_state(record_id).map(|process| {
+    pub fn process_exit_status_value(&mut self, process: ProcessRef) -> Option<Value> {
+        let _ = self.refresh_process_id(process);
+        self.update_process_status(process);
+        process.state(self).map(|process| {
             // XCAR (XCDR (status)) of a (failed DATA) status.
             if matches!(process.status, ProcessStatus::Failed) && !process.status_data.is_nil() {
                 return process.status_data;
@@ -2607,9 +2655,9 @@ impl Interpreter {
     /// zero once connected.  A stream that is no TCP socket connected
     /// when it was made.
     #[cfg(unix)]
-    pub(crate) fn network_connect_error(&self, record_id: u64) -> Option<i32> {
+    pub(crate) fn network_connect_error(&self, process: ProcessRef) -> Option<i32> {
         use std::os::fd::AsRawFd;
-        let process = self.find_process_state(record_id)?;
+        let process = process.state(self)?;
         let Some(NetworkRuntime::Stream(stream)) = process.network.as_ref() else {
             return Some(0);
         };
@@ -2644,13 +2692,14 @@ impl Interpreter {
     }
 
     #[cfg(not(unix))]
-    pub(crate) fn network_connect_error(&self, _record_id: u64) -> Option<i32> {
+    pub(crate) fn network_connect_error(&self, _process: ProcessRef) -> Option<i32> {
         Some(0)
     }
 
     /// connecting_status: a non-blocking connect is still under way.
-    pub(crate) fn network_process_connecting(&self, record_id: u64) -> bool {
-        self.find_process_state(record_id)
+    pub(crate) fn network_process_connecting(&self, process: ProcessRef) -> bool {
+        process
+            .state(self)
             .is_some_and(|process| matches!(process.status, ProcessStatus::Connect(_)))
     }
 
@@ -2658,28 +2707,25 @@ impl Interpreter {
     /// its status.
     pub(crate) fn take_network_connect_addresses(
         &mut self,
-        record_id: u64,
+        process: ProcessRef,
     ) -> Vec<super::NetworkAddrinfo> {
-        match self
-            .find_process_state_mut(record_id)
-            .map(|process| &mut process.status)
-        {
+        match process.state_mut(self).map(|process| &mut process.status) {
             Some(ProcessStatus::Connect(addresses)) => std::mem::take(addresses),
             _ => Vec::new(),
         }
     }
 
-    /// connect_network_socket's channel for RECORD_ID: the socket it made,
+    /// connect_network_socket's channel for PROCESS: the socket it made,
     /// and the status it leaves, `listen' for a stream server, (connect .
     /// ADDRINFOS) for a non-blocking client, else as it was (`run', which
     /// a connection reads as `open').
     pub(crate) fn install_network_socket(
         &mut self,
-        record_id: u64,
+        process: ProcessRef,
         network: NetworkRuntime,
         status: Option<Vec<super::NetworkAddrinfo>>,
     ) {
-        if let Some(process) = self.find_process_state_mut(record_id) {
+        if let Some(process) = process.state_mut(self) {
             let listener = matches!(
                 network,
                 NetworkRuntime::Listener(_) | NetworkRuntime::UnixListener(_)
@@ -2699,8 +2745,8 @@ impl Interpreter {
 
     /// deactivate_process of a connection: emacs_gnutls_deinit, and its
     /// socket closed.
-    pub(crate) fn close_network_socket(&mut self, record_id: u64) {
-        if let Some(process) = self.find_process_state_mut(record_id) {
+    pub(crate) fn close_network_socket(&mut self, process: ProcessRef) {
+        if let Some(process) = process.state_mut(self) {
             gnutls_deinit(&mut process.gnutls);
             process.network = None;
             process.null_output = None;
@@ -2710,15 +2756,16 @@ impl Interpreter {
 
     /// delete_write_fd of a connection whose connect wait_reading_process_
     /// output saw end: NON_BLOCKING_CONNECT_FD cleared.
-    pub(crate) fn clear_non_blocking_connect_fd(&mut self, record_id: u64) {
-        if let Some(process) = self.find_process_state_mut(record_id) {
+    pub(crate) fn clear_non_blocking_connect_fd(&mut self, process: ProcessRef) {
+        if let Some(process) = process.state_mut(self) {
             process.non_blocking_connect_fd = false;
         }
     }
 
-    /// NON_BLOCKING_CONNECT_FD of RECORD_ID's live socket.
-    pub(crate) fn non_blocking_connect_fd(&self, record_id: u64) -> bool {
-        self.find_process_state(record_id)
+    /// NON_BLOCKING_CONNECT_FD of PROCESS's live socket.
+    pub(crate) fn non_blocking_connect_fd(&self, process: ProcessRef) -> bool {
+        process
+            .state(self)
             .is_some_and(|process| process.non_blocking_connect_fd && process.network.is_some())
     }
 
@@ -2727,12 +2774,12 @@ impl Interpreter {
     /// deactivate_process does.
     pub(crate) fn set_network_process_failed(
         &mut self,
-        record_id: u64,
+        process: ProcessRef,
         data: Value,
         deactivate: bool,
         message: Option<String>,
     ) {
-        if let Some(process) = self.find_process_state_mut(record_id) {
+        if let Some(process) = process.state_mut(self) {
             if deactivate {
                 gnutls_deinit(&mut process.gnutls);
                 process.network = None;
@@ -2750,17 +2797,22 @@ impl Interpreter {
         }
     }
 
-    /// p->dns_request for RECORD_ID, and its (connect) status.
-    pub(crate) fn set_network_dns_request(&mut self, record_id: u64, request: super::DnsRequest) {
-        if let Some(process) = self.find_process_state_mut(record_id) {
+    /// p->dns_request for PROCESS, and its (connect) status.
+    pub(crate) fn set_network_dns_request(
+        &mut self,
+        process: ProcessRef,
+        request: super::DnsRequest,
+    ) {
+        if let Some(process) = process.state_mut(self) {
             process.dns_request = Some(request);
             process.status = ProcessStatus::Connect(Vec::new());
         }
     }
 
-    /// Whether RECORD_ID has a p->dns_request.
-    pub(crate) fn process_has_dns_request(&self, record_id: u64) -> bool {
-        self.find_process_state(record_id)
+    /// Whether PROCESS has a p->dns_request.
+    pub(crate) fn process_has_dns_request(&self, process: ProcessRef) -> bool {
+        process
+            .state(self)
             .is_some_and(|process| process.dns_request.is_some())
     }
 
@@ -2783,9 +2835,9 @@ impl Interpreter {
     /// else the request, freed, with getaddrinfo's answer.
     pub(crate) fn take_finished_dns_request(
         &mut self,
-        record_id: u64,
+        process: ProcessRef,
     ) -> Option<(Vec<u8>, super::DnsAnswer)> {
-        let process = self.find_process_state_mut(record_id)?;
+        let process = process.state_mut(self)?;
         let answer = process.dns_request.as_ref()?.slot.lock().ok()?.take()?;
         let request = process.dns_request.take()?;
         Some((request.host, answer))
@@ -2796,9 +2848,9 @@ impl Interpreter {
     /// wait_reading_process_output's failed connect with no address left:
     /// a new tick, (failed ERRNO), and deactivate_process; status_notify
     /// runs the sentinel.
-    pub(crate) fn fail_network_connect(&mut self, record_id: u64, errno: i32) {
-        self.set_network_process_failed(record_id, Value::Integer(i64::from(errno)), true, None);
-        if let Some(process) = self.find_process_state_mut(record_id) {
+    pub(crate) fn fail_network_connect(&mut self, process: ProcessRef, errno: i32) {
+        self.set_network_process_failed(process, Value::Integer(i64::from(errno)), true, None);
+        if let Some(process) = process.state_mut(self) {
             process.tick = crate::lisp::eval::next_process_tick();
             if process.read_output_delay > 0 {
                 crate::lisp::primitives::process_output_delay_given_up();
@@ -2808,40 +2860,40 @@ impl Interpreter {
         }
     }
 
-    pub(crate) fn mark_network_process_open(&mut self, record_id: u64) -> bool {
-        let Some(process) = self.find_process_state_mut(record_id) else {
+    pub(crate) fn mark_network_process_open(&mut self, process: ProcessRef) -> bool {
+        let Some(process) = process.state_mut(self) else {
             return false;
         };
         process.status = ProcessStatus::Open;
         true
     }
 
-    pub fn process_is_live(&self, record_id: u64) -> bool {
+    pub fn process_is_live(&self, process: ProcessRef) -> bool {
         // GNU `process-live-p' observes the status last delivered by the
         // process event loop; it does not reap a fast child itself.  Eager
         // refresh here can make Eshell skip deferral before the sentinel has
         // closed handles and resumed the command.
-        self.find_process_state(record_id)
+        process
+            .state(self)
             .is_some_and(|process| process.status.is_live())
     }
 
-    pub fn process_filter(&self, record_id: u64) -> Option<Value> {
-        self.find_process_state(record_id)
-            .and_then(|process| process.filter)
+    pub fn process_filter(&self, process: ProcessRef) -> Option<Value> {
+        process.state(self).and_then(|process| process.filter)
     }
 
     /// GNU exposes the native default filter as an ordinary function object.
     /// `None' remains the direct Rust fast path inside the event pump.
-    pub fn process_filter_value(&self, record_id: u64) -> Option<Value> {
-        self.find_process_state(record_id).map(|process| {
+    pub fn process_filter_value(&self, process: ProcessRef) -> Option<Value> {
+        process.state(self).map(|process| {
             process
                 .filter
                 .unwrap_or_else(|| Value::symbol("internal-default-process-filter"))
         })
     }
 
-    pub fn process_output_paused(&self, record_id: u64) -> bool {
-        self.find_process_state(record_id).is_some_and(|process| {
+    pub fn process_output_paused(&self, process: ProcessRef) -> bool {
+        process.state(self).is_some_and(|process| {
             process.traffic_stopped
                 || process
                     .filter
@@ -2852,34 +2904,34 @@ impl Interpreter {
 
     pub fn set_process_filter(
         &mut self,
-        record_id: u64,
+        process: ProcessRef,
         filter: Option<Value>,
     ) -> Result<(), LispError> {
-        let record_id_value = self.record_value(record_id);
-        let process = self
-            .find_process_state_mut(record_id)
-            .ok_or_else(|| wrong_type_argument("processp", record_id_value))?;
+        let process_value = process.value(self);
+        let process = process
+            .state_mut(self)
+            .ok_or_else(|| wrong_type_argument("processp", process_value))?;
         process.filter = filter;
         Ok(())
     }
 
-    pub fn process_coding_system(&self, record_id: u64) -> Result<Value, LispError> {
-        let process = self
-            .find_process_state(record_id)
-            .ok_or_else(|| wrong_type_argument("processp", self.record_value(record_id)))?;
+    pub fn process_coding_system(&self, process: ProcessRef) -> Result<Value, LispError> {
+        let process = process
+            .state(self)
+            .ok_or_else(|| wrong_type_argument("processp", process.value(self)))?;
         Ok(Value::cons(process.decoding, process.encoding))
     }
 
     pub fn set_process_coding_system(
         &mut self,
-        record_id: u64,
+        process: ProcessRef,
         decoding: Value,
         encoding: Value,
     ) -> Result<(), LispError> {
-        let record_id_value = self.record_value(record_id);
-        let process = self
-            .find_process_state_mut(record_id)
-            .ok_or_else(|| wrong_type_argument("processp", record_id_value))?;
+        let process_value = process.value(self);
+        let process = process
+            .state_mut(self)
+            .ok_or_else(|| wrong_type_argument("processp", process_value))?;
         process.decoding = decoding;
         process.encoding = encoding;
         Ok(())
@@ -2887,46 +2939,51 @@ impl Interpreter {
 
     pub fn set_process_query_on_exit_flag(
         &mut self,
-        record_id: u64,
+        process: ProcessRef,
         flag: bool,
     ) -> Result<(), LispError> {
-        let record_id_value = self.record_value(record_id);
-        let process = self
-            .find_process_state_mut(record_id)
-            .ok_or_else(|| wrong_type_argument("processp", record_id_value))?;
+        let process_value = process.value(self);
+        let process = process
+            .state_mut(self)
+            .ok_or_else(|| wrong_type_argument("processp", process_value))?;
         process.query_on_exit_flag = flag;
         Ok(())
     }
 
-    pub fn process_query_on_exit_flag(&self, record_id: u64) -> Result<bool, LispError> {
-        self.find_process_state(record_id)
+    pub fn process_query_on_exit_flag(&self, process: ProcessRef) -> Result<bool, LispError> {
+        process
+            .state(self)
             .map(|process| process.query_on_exit_flag)
-            .ok_or_else(|| wrong_type_argument("processp", self.record_value(record_id)))
+            .ok_or_else(|| wrong_type_argument("processp", process.value(self)))
     }
 
     pub fn set_process_inherit_coding_system_flag(
         &mut self,
-        record_id: u64,
+        process: ProcessRef,
         flag: bool,
     ) -> Result<(), LispError> {
-        let record_id_value = self.record_value(record_id);
-        let process = self
-            .find_process_state_mut(record_id)
-            .ok_or_else(|| wrong_type_argument("processp", record_id_value))?;
+        let process_value = process.value(self);
+        let process = process
+            .state_mut(self)
+            .ok_or_else(|| wrong_type_argument("processp", process_value))?;
         process.inherit_coding_system_flag = flag;
         Ok(())
     }
 
-    pub fn process_inherit_coding_system_flag(&self, record_id: u64) -> Result<bool, LispError> {
-        self.find_process_state(record_id)
+    pub fn process_inherit_coding_system_flag(
+        &self,
+        process: ProcessRef,
+    ) -> Result<bool, LispError> {
+        process
+            .state(self)
             .map(|process| process.inherit_coding_system_flag)
-            .ok_or_else(|| wrong_type_argument("processp", self.record_value(record_id)))
+            .ok_or_else(|| wrong_type_argument("processp", process.value(self)))
     }
 
-    pub fn process_type_name(&self, record_id: u64) -> Result<&'static str, LispError> {
-        let process = self
-            .find_process_state(record_id)
-            .ok_or_else(|| wrong_type_argument("processp", self.record_value(record_id)))?;
+    pub fn process_type_name(&self, process: ProcessRef) -> Result<&'static str, LispError> {
+        let process = process
+            .state(self)
+            .ok_or_else(|| wrong_type_argument("processp", process.value(self)))?;
         Ok(match process.kind {
             ProcessKind::Real => "real",
             ProcessKind::Pipe => "pipe",
@@ -2937,14 +2994,14 @@ impl Interpreter {
 
     pub fn set_process_window_size(
         &mut self,
-        record_id: u64,
+        process: ProcessRef,
         height: u16,
         width: u16,
     ) -> Result<bool, LispError> {
-        let record_id_value = self.record_value(record_id);
-        let process = self
-            .find_process_state_mut(record_id)
-            .ok_or_else(|| wrong_type_argument("processp", record_id_value))?;
+        let process_value = process.value(self);
+        let process = process
+            .state_mut(self)
+            .ok_or_else(|| wrong_type_argument("processp", process_value))?;
         // process.c:Fset_process_window_size: nil for NETCONN_P, else
         // set_window_size of p->infd, the descriptor the process is read
         // from: a child's pty master or its stdout pipe, a childless
@@ -3002,10 +3059,10 @@ impl Interpreter {
         }
     }
 
-    pub fn process_running_child_value(&self, record_id: u64) -> Result<Value, LispError> {
-        let process = self
-            .find_process_state(record_id)
-            .ok_or_else(|| wrong_type_argument("processp", self.record_value(record_id)))?;
+    pub fn process_running_child_value(&self, process: ProcessRef) -> Result<Value, LispError> {
+        let process = process
+            .state(self)
+            .ok_or_else(|| wrong_type_argument("processp", process.value(self)))?;
         if process.kind != ProcessKind::Real {
             return Err(crate::lisp::primitives::values::doprnt_error_sdata(
                 None,
@@ -3093,13 +3150,13 @@ impl Interpreter {
 
     pub fn set_process_traffic_stopped(
         &mut self,
-        record_id: u64,
+        process: ProcessRef,
         stopped: bool,
     ) -> Result<bool, LispError> {
-        let record_id_value = self.record_value(record_id);
-        let process = self
-            .find_process_state_mut(record_id)
-            .ok_or_else(|| wrong_type_argument("processp", record_id_value))?;
+        let process_value = process.value(self);
+        let process = process
+            .state_mut(self)
+            .ok_or_else(|| wrong_type_argument("processp", process_value))?;
         if process.kind == ProcessKind::Real {
             return Ok(false);
         }
@@ -3109,10 +3166,10 @@ impl Interpreter {
 
     /// process_send_signal's checks: a `real' process ("Process %s is not
     /// a subprocess") whose channel is open ("Process %s is not active").
-    pub(crate) fn process_signal_check(&self, record_id: u64) -> Result<(), LispError> {
-        let process = self
-            .find_process_state(record_id)
-            .ok_or_else(|| wrong_type_argument("processp", self.record_value(record_id)))?;
+    pub(crate) fn process_signal_check(&self, process: ProcessRef) -> Result<(), LispError> {
+        let process = process
+            .state(self)
+            .ok_or_else(|| wrong_type_argument("processp", process.value(self)))?;
         if process.kind != ProcessKind::Real {
             return Err(crate::lisp::primitives::values::doprnt_error_sdata(
                 None,
@@ -3131,8 +3188,9 @@ impl Interpreter {
     }
 
     /// p->pty_in: the process's input is a pty.
-    pub(crate) fn process_pty_in(&self, record_id: u64) -> bool {
-        self.find_process_state(record_id)
+    pub(crate) fn process_pty_in(&self, process: ProcessRef) -> bool {
+        process
+            .state(self)
             .and_then(|process| process.tty.as_ref())
             .is_some_and(|(_, pty_in, _)| *pty_in)
     }
@@ -3141,9 +3199,9 @@ impl Interpreter {
     /// raises SIGNAL in its foreground group (VINTR, VQUIT, VSUSP), unless
     /// it is disabled or the pty's modes cannot be read.
     #[cfg(unix)]
-    pub(crate) fn pty_signal_character(&self, record_id: u64, signal: i32) -> Option<u8> {
+    pub(crate) fn pty_signal_character(&self, process: ProcessRef, signal: i32) -> Option<u8> {
         use std::os::fd::AsRawFd;
-        let process = self.find_process_state(record_id)?;
+        let process = process.state(self)?;
         let fd = match process.runtime.as_ref() {
             Some(runtime) => runtime
                 .pty_output
@@ -3171,19 +3229,19 @@ impl Interpreter {
     }
 
     /// process_send_signal past its checks: what SIGNAL goes to for
-    /// RECORD_ID (a `real' process, active), and None when CURRENT_GROUP is
+    /// PROCESS (a `real' process, active), and None when CURRENT_GROUP is
     /// `lambda' and the shell owns its terminal, which sends nothing.
     #[cfg(unix)]
     pub(crate) fn process_signal_target(
         &self,
-        record_id: u64,
+        process: ProcessRef,
         current_group: &Value,
     ) -> Result<Option<SignalTarget>, LispError> {
         use std::os::fd::AsRawFd;
 
-        let process = self
-            .find_process_state(record_id)
-            .ok_or_else(|| wrong_type_argument("processp", self.record_value(record_id)))?;
+        let process = process
+            .state(self)
+            .ok_or_else(|| wrong_type_argument("processp", process.value(self)))?;
         if process.kind != ProcessKind::Real {
             return Err(crate::lisp::primitives::values::doprnt_error_sdata(
                 None,
@@ -3240,9 +3298,9 @@ impl Interpreter {
     /// process_send_signal's SIGCONT: p->raw_status_new = 0, the status
     /// `run' and a new tick (the kernel's WCONTINUED is another).
     #[cfg(unix)]
-    pub(crate) fn record_process_continue(&mut self, record_id: u64) {
-        let _ = self.refresh_process_id(record_id);
-        if let Some(process) = self.find_process_state_mut(record_id) {
+    pub(crate) fn record_process_continue(&mut self, process: ProcessRef) {
+        let _ = self.refresh_process_id(process);
+        if let Some(process) = process.state_mut(self) {
             process.pending_status = None;
             record_child_continue(process);
             process.tick = crate::lisp::eval::next_process_tick();
@@ -3252,35 +3310,40 @@ impl Interpreter {
     /// process_send_signal's `if (p->alive) kill (- gid, signo)': nothing
     /// for a childless pty's process, which is never alive.
     #[cfg(unix)]
-    pub(crate) fn send_process_signal(&self, record_id: u64, target: &SignalTarget, signal: i32) {
+    pub(crate) fn send_process_signal(
+        &self,
+        process: ProcessRef,
+        target: &SignalTarget,
+        signal: i32,
+    ) {
         let SignalTarget::Group(group) = *target else {
             return;
         };
-        if let Some(runtime) = self
-            .find_process_state(record_id)
+        if let Some(runtime) = process
+            .state(self)
             .and_then(|process| process.runtime.as_ref())
         {
             runtime.child.signal_while_alive(-group, signal);
         }
     }
 
-    /// process_send_signal with NOMSG true: SIGNAL to RECORD_ID's process
+    /// process_send_signal with NOMSG true: SIGNAL to PROCESS's process
     /// group, a SIGCONT's `run' recorded first; false when CURRENT_GROUP is
     /// `lambda' and the shell owns the terminal.
     #[cfg(unix)]
     pub fn signal_process_group(
         &mut self,
-        record_id: u64,
+        process: ProcessRef,
         signal: i32,
         current_group: &Value,
     ) -> Result<bool, LispError> {
-        let Some(target) = self.process_signal_target(record_id, current_group)? else {
+        let Some(target) = self.process_signal_target(process, current_group)? else {
             return Ok(false);
         };
         if signal == libc::SIGCONT {
-            self.record_process_continue(record_id);
+            self.record_process_continue(process);
         }
-        self.send_process_signal(record_id, &target, signal);
+        self.send_process_signal(process, &target, signal);
         Ok(true)
     }
 
@@ -3292,13 +3355,13 @@ impl Interpreter {
     /// status_notify deactivates it) its status (signal 9) unless it
     /// already ended, and a new tick.  True when the caller is to run
     /// status_notify (P, NULL); remove_process follows either way.
-    pub fn delete_process(&mut self, record_id: u64) -> Result<bool, LispError> {
+    pub fn delete_process(&mut self, process: ProcessRef) -> Result<bool, LispError> {
         // What handle_child_signal has recorded of the child by now.
-        self.refresh_process_id(record_id)?;
-        let record_id_value = self.record_value(record_id);
-        let process = self
-            .find_process_state_mut(record_id)
-            .ok_or_else(|| wrong_type_argument("processp", record_id_value))?;
+        self.refresh_process_id(process)?;
+        let process_value = process.value(self);
+        let process = process
+            .state_mut(self)
+            .ok_or_else(|| wrong_type_argument("processp", process_value))?;
         let kind = process.kind;
         // GNU clears the connection flow-control marker while closing the
         // descriptor, so a stopped connection reports `closed' afterwards.
@@ -3349,17 +3412,18 @@ impl Interpreter {
     /// (process_send_check); a channel whose output went to the null
     /// device after Fprocess_send_eof takes the bytes and drops them.  True
     /// when the caller is to write them with process_write_some.
-    pub fn process_send_begin(&mut self, record_id: u64) -> Result<bool, LispError> {
-        self.refresh_process_id(record_id)?;
+    pub fn process_send_begin(&mut self, process: ProcessRef) -> Result<bool, LispError> {
+        self.refresh_process_id(process)?;
         // `if (p->raw_status_new) update_status (p)'.
-        self.update_process_status(record_id);
-        let record_id_value = self.record_value(record_id);
-        self.find_process_state(record_id)
-            .ok_or_else(|| wrong_type_argument("processp", record_id_value))?;
-        self.process_send_check(record_id)?;
-        let process = self
-            .find_process_state_mut(record_id)
-            .ok_or_else(|| wrong_type_argument("processp", record_id_value))?;
+        self.update_process_status(process);
+        let process_value = process.value(self);
+        process
+            .state(self)
+            .ok_or_else(|| wrong_type_argument("processp", process_value))?;
+        self.process_send_check(process)?;
+        let process = process
+            .state_mut(self)
+            .ok_or_else(|| wrong_type_argument("processp", process_value))?;
         Ok(!process.output_to_null)
     }
 
@@ -3372,28 +3436,28 @@ impl Interpreter {
     /// report_file_error ("Writing to process", PROC).
     pub(crate) fn process_write_some(
         &mut self,
-        record_id: u64,
+        process: ProcessRef,
         input: &[u8],
     ) -> Result<Option<usize>, LispError> {
-        let record_id_value = self.record_value(record_id);
-        let process = self
-            .find_process_state_mut(record_id)
-            .ok_or_else(|| wrong_type_argument("processp", record_id_value))?;
-        let name = process.name;
-        let written = if let Some(network) = process.network.as_mut() {
-            match network_write(network, &mut process.gnutls, input) {
+        let process_value = process.value(self);
+        let p = process
+            .state_mut(self)
+            .ok_or_else(|| wrong_type_argument("processp", process_value))?;
+        let name = p.name;
+        let written = if let Some(network) = p.network.as_mut() {
+            match network_write(network, &mut p.gnutls, input) {
                 NetworkWrite::Done(result) => result,
                 // report_file_error ("Sending datagram", proc).
                 NetworkWrite::DatagramTooLarge(error) => {
                     return Err(crate::lisp::primitives::report_file_errno(
                         self,
                         "Sending datagram",
-                        record_id_value,
+                        process_value,
                         &error,
                     ));
                 }
             }
-        } else if let Some(serial) = process.serial.as_mut() {
+        } else if let Some(serial) = p.serial.as_mut() {
             // emacs_write_sig on the serial port's descriptor.
             #[cfg(unix)]
             {
@@ -3405,7 +3469,7 @@ impl Interpreter {
                 let _ = serial;
                 Err(std::io::Error::from(std::io::ErrorKind::Unsupported))
             }
-        } else if let Some(runtime) = process.runtime.as_mut() {
+        } else if let Some(runtime) = p.runtime.as_mut() {
             let mut pty_writer = runtime.pty_input.as_deref();
             let stdin: &mut dyn Write = if let Some(pty) = pty_writer.as_mut() {
                 pty
@@ -3419,11 +3483,11 @@ impl Interpreter {
                 ));
             };
             stdin.write(input)
-        } else if let Some((_, writer)) = process.pipe_input.as_ref() {
+        } else if let Some((_, writer)) = p.pipe_input.as_ref() {
             // A pipe process's WRITE_TO_SUBPROCESS, which nothing reads, or
             // a childless pty's master.
             (&**writer).write(input)
-        } else if process.outfd_stale {
+        } else if p.outfd_stale {
             Err(std::io::Error::from_raw_os_error(libc::EBADF))
         } else {
             return Err(crate::lisp::primitives::values::doprnt_error_sdata(
@@ -3437,7 +3501,8 @@ impl Interpreter {
             Ok(written) => {
                 if std::env::var_os("EMAXX_DEBUG_PROCESS_IO").is_some() {
                     crate::errprintln!(
-                        "PROC-IO send#{record_id} wrote {written} of {}: {:?}",
+                        "PROC-IO send#{} wrote {written} of {}: {:?}",
+                        process.id(),
                         input.len(),
                         String::from_utf8_lossy(&input[..written.min(120)])
                     );
@@ -3447,9 +3512,9 @@ impl Interpreter {
             Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => Ok(None),
             Err(error) if error.kind() == std::io::ErrorKind::Interrupted => Ok(Some(0)),
             Err(error) if error.raw_os_error() == Some(libc::EPIPE) => {
-                let process = self
-                    .find_process_state_mut(record_id)
-                    .ok_or_else(|| wrong_type_argument("processp", record_id_value))?;
+                let process = process
+                    .state_mut(self)
+                    .ok_or_else(|| wrong_type_argument("processp", process_value))?;
                 // p->raw_status_new = 0, (exit 256) and a new tick, then
                 // deactivate_process: every channel closed, the unread
                 // output with them.
@@ -3470,7 +3535,7 @@ impl Interpreter {
             Err(error) => Err(crate::lisp::primitives::report_file_errno(
                 self,
                 "Writing to process",
-                record_id_value,
+                process_value,
                 &error,
             )),
         }
@@ -3478,8 +3543,8 @@ impl Interpreter {
 
     /// write_queue_push: BYTES at the back of the process's write queue,
     /// or at its front for the rest of a batch a full channel left.
-    pub(crate) fn write_queue_push(&mut self, record_id: u64, bytes: Vec<u8>, front: bool) {
-        if let Some(process) = self.find_process_state_mut(record_id) {
+    pub(crate) fn write_queue_push(&mut self, process: ProcessRef, bytes: Vec<u8>, front: bool) {
+        if let Some(process) = process.state_mut(self) {
             if front {
                 process.write_queue.push_front(bytes);
             } else {
@@ -3489,24 +3554,23 @@ impl Interpreter {
     }
 
     /// write_queue_pop: the front of the process's write queue.
-    pub(crate) fn write_queue_pop(&mut self, record_id: u64) -> Option<Vec<u8>> {
-        self.find_process_state_mut(record_id)?
-            .write_queue
-            .pop_front()
+    pub(crate) fn write_queue_pop(&mut self, process: ProcessRef) -> Option<Vec<u8>> {
+        process.state_mut(self)?.write_queue.pop_front()
     }
 
     /// Whether the process's write queue holds anything.
-    pub(crate) fn write_queue_pending(&self, record_id: u64) -> bool {
-        self.find_process_state(record_id)
+    pub(crate) fn write_queue_pending(&self, process: ProcessRef) -> bool {
+        process
+            .state(self)
             .is_some_and(|process| !process.write_queue.is_empty())
     }
 
     /// The bytes written down a child's input flushed.
-    pub(crate) fn process_send_flush(&mut self, record_id: u64) -> Result<(), LispError> {
-        let record_id_value = self.record_value(record_id);
-        let process = self
-            .find_process_state_mut(record_id)
-            .ok_or_else(|| wrong_type_argument("processp", record_id_value))?;
+    pub(crate) fn process_send_flush(&mut self, process: ProcessRef) -> Result<(), LispError> {
+        let process_value = process.value(self);
+        let process = process
+            .state_mut(self)
+            .ok_or_else(|| wrong_type_argument("processp", process_value))?;
         if let Some(runtime) = process.runtime.as_mut() {
             let mut pty_writer = runtime.pty_input.as_deref();
             let stdin: Option<&mut dyn Write> = if let Some(pty) = pty_writer.as_mut() {
@@ -3534,13 +3598,13 @@ impl Interpreter {
     /// either.
     pub(crate) fn process_tty_name(
         &self,
-        record_id: u64,
+        process: ProcessRef,
         stream: Option<&Value>,
     ) -> Option<String> {
         // Fprocess_tty_name: p->tty_name, for stdin when p->pty_in, for
         // stdout when p->pty_out, and for stderr when it is stdout's (no
         // p->stderrproc), whether or not the child still runs.
-        let process = self.find_process_state(record_id)?;
+        let process = process.state(self)?;
         let (name, pty_in, pty_out) = process.tty.as_ref()?;
         let stream_matches = match stream.and_then(|value| value.symbol_host_text()) {
             Some("stdin") => *pty_in,
@@ -3551,16 +3615,19 @@ impl Interpreter {
         stream_matches.then(|| name.clone())
     }
 
-    pub fn process_send_eof(&mut self, record_id: u64) -> Result<(Vec<u8>, Vec<u8>), LispError> {
-        let record_id_value = self.record_value(record_id);
+    pub fn process_send_eof(
+        &mut self,
+        process: ProcessRef,
+    ) -> Result<(Vec<u8>, Vec<u8>), LispError> {
+        let process_value = process.value(self);
         // Fprocess_send_eof: `if (XPROCESS (proc)->raw_status_new)
         // update_status', then the process must run.
-        self.refresh_process_id(record_id)?;
-        self.update_process_status(record_id);
-        self.process_send_check(record_id)?;
-        let process = self
-            .find_process_state_mut(record_id)
-            .ok_or_else(|| wrong_type_argument("processp", record_id_value))?;
+        self.refresh_process_id(process)?;
+        self.update_process_status(process);
+        self.process_send_check(process)?;
+        let process = process
+            .state_mut(self)
+            .ok_or_else(|| wrong_type_argument("processp", process_value))?;
         // Fprocess_send_eof: a serial port drains its output; a
         // connection shuts down its sending half, so the peer reads the
         // end, and the output channel becomes the null device.
@@ -3715,10 +3782,10 @@ impl Interpreter {
             .and_then(|(index, process)| self.channel_of(index, process))
     }
 
-    /// RECORD_ID's p->infd, whatever its flags.
+    /// PROCESS's p->infd, whatever its flags.
     #[cfg(unix)]
-    pub(crate) fn process_infd(&self, record_id: u64) -> Option<std::os::fd::RawFd> {
-        self.find_process_state(record_id).and_then(process_infd_of)
+    pub(crate) fn process_infd(&self, process: ProcessRef) -> Option<std::os::fd::RawFd> {
+        process.state(self).and_then(process_infd_of)
     }
 
     /// update_tick != process_tick: some status change status_notify has
@@ -3738,12 +3805,12 @@ impl Interpreter {
     /// wait_reading_process_output's test of WAIT_PROC once
     /// `if (wait_proc->raw_status_new) update_status (wait_proc)': its
     /// status `run' (a connection's open one) or connecting_status.
-    pub(crate) fn wait_proc_running(&mut self, record_id: u64) -> bool {
+    pub(crate) fn wait_proc_running(&mut self, process: ProcessRef) -> bool {
         // Only what handle_child_signal has recorded (raw_status_new): a
         // child found ended here, after the loop's look at the status
         // changes, would end the wait before status_notify ran its
         // sentinel.
-        let Some(process) = self.find_process_state_mut(record_id) else {
+        let Some(process) = process.state_mut(self) else {
             return false;
         };
         update_status(process);
@@ -3754,29 +3821,29 @@ impl Interpreter {
     }
 
     /// The status `listen' of a server.
-    pub(crate) fn process_listening(&self, record_id: u64) -> bool {
-        self.find_process_state(record_id)
+    pub(crate) fn process_listening(&self, process: ProcessRef) -> bool {
+        process
+            .state(self)
             .is_some_and(|process| matches!(process.status, ProcessStatus::Listen))
     }
 
-    /// Whether RECORD_ID is a network, serial or pipe connection
+    /// Whether PROCESS is a network, serial or pipe connection
     /// (NETCONN_P, SERIALCONN_P, PIPECONN_P), and a pipe one.
-    pub(crate) fn process_connection_kind(&self, record_id: u64) -> (bool, bool) {
-        self.find_process_state(record_id)
-            .map_or((false, false), |process| {
-                (
-                    process.kind != ProcessKind::Real,
-                    process.kind == ProcessKind::Pipe,
-                )
-            })
+    pub(crate) fn process_connection_kind(&self, process: ProcessRef) -> (bool, bool) {
+        process.state(self).map_or((false, false), |process| {
+            (
+                process.kind != ProcessKind::Real,
+                process.kind == ProcessKind::Pipe,
+            )
+        })
     }
 
     /// wait_reading_process_output after a read of zero from a connection
     /// (or an error): `p->tick = ++process_tick', deactivate_process, then
     /// for a pipe connection a `run' status made (exit 0), for any other
     /// the raw status decoded and a `run' made (exit 256).
-    pub(crate) fn end_process_channel(&mut self, record_id: u64) {
-        let Some(process) = self.find_process_state_mut(record_id) else {
+    pub(crate) fn end_process_channel(&mut self, process: ProcessRef) {
+        let Some(process) = process.state_mut(self) else {
             return;
         };
         process.tick = crate::lisp::eval::next_process_tick();
@@ -3799,8 +3866,8 @@ impl Interpreter {
     /// wait_reading_process_output's EIO on a pty: delete_read_fd, and for
     /// a process with pid -2, which no SIGCHLD reports, `p->tick =
     /// ++process_tick' and the status `failed'.
-    pub(crate) fn delete_read_fd_after_eio(&mut self, record_id: u64) {
-        let Some(process) = self.find_process_state_mut(record_id) else {
+    pub(crate) fn delete_read_fd_after_eio(&mut self, process: ProcessRef) {
+        let Some(process) = process.state_mut(self) else {
             return;
         };
         if let Some(runtime) = process.runtime.as_mut() {
@@ -3816,8 +3883,9 @@ impl Interpreter {
     }
 
     /// The carryover p->decoding_buf holds for the next read.
-    pub(crate) fn process_decoding_carryover(&self, record_id: u64) -> usize {
-        self.find_process_state(record_id)
+    pub(crate) fn process_decoding_carryover(&self, process: ProcessRef) -> usize {
+        process
+            .state(self)
             .map_or(0, |process| process.decoder.carryover.len())
     }
 
@@ -3864,8 +3932,8 @@ impl Interpreter {
 
     /// CONSP (p->status) && EQ (XCAR (p->status), Qexit), the raw status
     /// not decoded.
-    pub(crate) fn process_status_exit(&self, record_id: u64) -> bool {
-        self.find_process_state(record_id).is_some_and(|process| {
+    pub(crate) fn process_status_exit(&self, process: ProcessRef) -> bool {
+        process.state(self).is_some_and(|process| {
             matches!(process.status, ProcessStatus::Exit | ProcessStatus::Closed)
         })
     }
@@ -3894,24 +3962,22 @@ impl Interpreter {
     }
 
     /// The emacs_read (emacs_gnutls_read, recvfrom) of read_process_output
-    /// on RECORD_ID's p->infd: at most p->readmax bytes, with what an
+    /// on PROCESS's p->infd: at most p->readmax bytes, with what an
     /// earlier read handed back unread first.
     #[cfg(unix)]
     pub(crate) fn read_process_channel(
         &mut self,
-        record_id: u64,
+        process: ProcessRef,
     ) -> Result<ChannelOutcome, LispError> {
-        let Some(process) = self.find_process_state_mut(record_id) else {
+        let Some(p) = process.state_mut(self) else {
             return Ok(ChannelOutcome::Error);
         };
-        if !process.pending_stdout.is_empty() {
-            return Ok(ChannelOutcome::Data(std::mem::take(
-                &mut process.pending_stdout,
-            )));
+        if !p.pending_stdout.is_empty() {
+            return Ok(ChannelOutcome::Data(std::mem::take(&mut p.pending_stdout)));
         }
-        let readmax = process.readmax;
+        let readmax = p.readmax;
         let mut bytes = Vec::new();
-        if let Some((reader, _)) = process.module_pipe.as_ref() {
+        if let Some((reader, _)) = p.module_pipe.as_ref() {
             let mut reader: &fs::File = reader;
             return Ok(
                 match read_nonblocking_channel(&mut reader, &mut bytes, Some(readmax))? {
@@ -3922,7 +3988,7 @@ impl Interpreter {
                 },
             );
         }
-        if let Some(runtime) = process.runtime.as_mut() {
+        if let Some(runtime) = p.runtime.as_mut() {
             if let Some(mut pty) = runtime.pty_output.as_deref() {
                 return Ok(
                     match read_nonblocking_channel(&mut pty, &mut bytes, Some(readmax))? {
@@ -3948,10 +4014,10 @@ impl Interpreter {
             }
             return Ok(ChannelOutcome::Error);
         }
-        if process.network.is_none() && process.serial.is_none() {
+        if p.network.is_none() && p.serial.is_none() {
             return Ok(ChannelOutcome::Error);
         }
-        let (bytes, eof) = self.poll_connection_stream(record_id)?;
+        let (bytes, eof) = self.poll_connection_stream(process)?;
         Ok(if !bytes.is_empty() {
             ChannelOutcome::Data(bytes)
         } else if eof {
@@ -3969,13 +4035,13 @@ impl Interpreter {
     /// and whether process_output_skip is to be set.
     pub(crate) fn adapt_read_output_delay(
         &mut self,
-        record_id: u64,
+        process: ProcessRef,
         nbytes: usize,
         readmax: usize,
     ) -> (i32, bool) {
         const INCREMENT: i64 = 10_000_000;
         const MAX_MAX: i64 = INCREMENT * 7;
-        let Some(process) = self.find_process_state_mut(record_id) else {
+        let Some(process) = process.state_mut(self) else {
             return (0, false);
         };
         if process.adaptive_read_buffering == 0 {
@@ -4004,16 +4070,15 @@ impl Interpreter {
     }
 
     /// p->nbytes_read += NBYTES.
-    pub(crate) fn add_process_nbytes_read(&mut self, record_id: u64, nbytes: usize) {
-        if let Some(process) = self.find_process_state_mut(record_id) {
+    pub(crate) fn add_process_nbytes_read(&mut self, process: ProcessRef, nbytes: usize) {
+        if let Some(process) = process.state_mut(self) {
             process.nbytes_read += nbytes as u64;
         }
     }
 
     /// p->nbytes_read.
-    pub(crate) fn process_nbytes_read(&self, record_id: u64) -> u64 {
-        self.find_process_state(record_id)
-            .map_or(0, |process| process.nbytes_read)
+    pub(crate) fn process_nbytes_read(&self, process: ProcessRef) -> u64 {
+        process.state(self).map_or(0, |process| process.nbytes_read)
     }
 
     /// p->read_output_skip = 0.
@@ -4029,8 +4094,8 @@ impl Interpreter {
     /// adaptive_read_buffering 1, a delay is given up
     /// (p->read_output_delay and p->read_output_skip 0).  Whether it had
     /// one, for process_output_delay_count.
-    pub(crate) fn reset_read_output_delay_after_write(&mut self, record_id: u64) -> bool {
-        let Some(process) = self.find_process_state_mut(record_id) else {
+    pub(crate) fn reset_read_output_delay_after_write(&mut self, process: ProcessRef) -> bool {
+        let Some(process) = process.state_mut(self) else {
             return false;
         };
         if matches!(process.network, Some(NetworkRuntime::Datagram { .. })) {
@@ -4046,8 +4111,12 @@ impl Interpreter {
 
     /// Fmake_process's and Fmake_pipe_process's p->adaptive_read_buffering
     /// from `process-adaptive-read-buffering'.
-    pub(crate) fn set_process_adaptive_read_buffering(&mut self, record_id: u64, value: Value) {
-        if let Some(process) = self.find_process_state_mut(record_id) {
+    pub(crate) fn set_process_adaptive_read_buffering(
+        &mut self,
+        process: ProcessRef,
+        value: Value,
+    ) {
+        if let Some(process) = process.state_mut(self) {
             process.adaptive_read_buffering = if value.is_nil() {
                 0
             } else if value == Value::T {
@@ -5146,22 +5215,22 @@ impl Interpreter {
         self.current_thread.waiting_for_user_input.replace(waiting)
     }
 
-    pub fn process_thread_value(&self, record_id: u64) -> Result<Value, LispError> {
-        let process = self
-            .find_process_state(record_id)
-            .ok_or_else(|| wrong_type_argument("processp", self.record_value(record_id)))?;
+    pub fn process_thread_value(&self, process: ProcessRef) -> Result<Value, LispError> {
+        let process = process
+            .state(self)
+            .ok_or_else(|| wrong_type_argument("processp", process.value(self)))?;
         Ok(process.thread)
     }
 
     pub fn set_process_thread(
         &mut self,
-        record_id: u64,
+        process: ProcessRef,
         thread: Option<ThreadRef>,
     ) -> Result<(), LispError> {
-        let record_id_value = self.record_value(record_id);
-        let process = self
-            .find_process_state_mut(record_id)
-            .ok_or_else(|| wrong_type_argument("processp", record_id_value))?;
+        let process_value = process.value(self);
+        let process = process
+            .state_mut(self)
+            .ok_or_else(|| wrong_type_argument("processp", process_value))?;
         process.thread = thread.map_or(Value::Nil, ThreadRef::value);
         // set_proc_thread: fd_callback_info[p->infd] and [p->outfd].
         #[cfg(unix)]
@@ -5181,10 +5250,13 @@ impl Interpreter {
         Ok(())
     }
 
-    pub fn ensure_process_owned_by_current_thread(&self, record_id: u64) -> Result<(), LispError> {
-        let process = self
-            .find_process_state(record_id)
-            .ok_or_else(|| wrong_type_argument("processp", self.record_value(record_id)))?;
+    pub fn ensure_process_owned_by_current_thread(
+        &self,
+        process: ProcessRef,
+    ) -> Result<(), LispError> {
+        let process = process
+            .state(self)
+            .ok_or_else(|| wrong_type_argument("processp", process.value(self)))?;
         let Kind::Thread(thread) = process.thread.kind() else {
             return Ok(());
         };

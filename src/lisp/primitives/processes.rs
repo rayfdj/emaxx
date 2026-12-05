@@ -1,4 +1,5 @@
 use super::*;
+use crate::lisp::eval::ProcessRef;
 use crate::lisp::types::Kind;
 use crate::lisp::types::LispErrorKind;
 
@@ -654,7 +655,7 @@ pub(crate) fn complement_process_encoding_system(
 /// as a block that is not the last; any other sends its bytes.
 pub(crate) fn encode_process_input(
     interp: &mut Interpreter,
-    process_id: u64,
+    process_id: ProcessRef,
     text: &Value,
     multibyte: bool,
     env: &mut Env,
@@ -680,7 +681,7 @@ pub(crate) fn encode_process_input(
 
 fn encode_process_input_with(
     interp: &mut Interpreter,
-    process_id: u64,
+    process_id: ProcessRef,
     text: &Value,
     multibyte: bool,
     encoding: Value,
@@ -752,7 +753,7 @@ fn send_process_bytes(
 /// sends nothing.
 pub(crate) fn flush_process_encoder(
     interp: &mut Interpreter,
-    process_id: u64,
+    process_id: ProcessRef,
     env: &mut Env,
 ) -> Result<(), LispError> {
     interp.process_send_check(process_id)?;
@@ -1529,7 +1530,7 @@ fn set_command_environment(command: &mut Command, environment: &ChildEnvironment
 #[derive(Clone, Copy)]
 pub(crate) struct ProcessChannels {
     pub(crate) pty_modes: (bool, bool),
-    pub(crate) stderr_process_id: Option<u64>,
+    pub(crate) stderr_process_id: Option<ProcessRef>,
 }
 
 /// create_process: PROGRAM forked in DIRECTORY (get_current_directory
@@ -1799,7 +1800,7 @@ fn await_exec_monitor((read, write): (fs::File, fs::File)) {
 /// create_process's close_process_fd of the stderr pipe process's
 /// WRITE_TO_SUBPROCESS and SUBPROCESS_STDIN once the child's channels are
 /// made: what is sent to it then finds its output closed.
-fn close_stderr_process_input(interp: &mut Interpreter, stderr_process_id: Option<u64>) {
+fn close_stderr_process_input(interp: &mut Interpreter, stderr_process_id: Option<ProcessRef>) {
     if let Some(stderr_id) = stderr_process_id {
         interp.close_pipe_process_input(stderr_id);
     }
@@ -1808,7 +1809,7 @@ fn close_stderr_process_input(interp: &mut Interpreter, stderr_process_id: Optio
 /// create_process's close_process_fd of the stderr pipe process's
 /// SUBPROCESS_STDOUT once the child is made: the pipe process reads the
 /// child's errors on its own channel and ends at their end.
-fn close_stderr_process_output(interp: &mut Interpreter, stderr_process_id: Option<u64>) {
+fn close_stderr_process_output(interp: &mut Interpreter, stderr_process_id: Option<ProcessRef>) {
     if let Some(stderr_id) = stderr_process_id {
         interp.close_pipe_process_output_writer(stderr_id);
     }
@@ -3044,7 +3045,7 @@ fn call_catching_process_errors(
 
 pub(crate) fn deliver_process_output_decoded(
     interp: &mut Interpreter,
-    process_id: u64,
+    process_id: ProcessRef,
     output: Value,
     env: &mut Env,
 ) -> Result<(), LispError> {
@@ -3084,7 +3085,7 @@ pub(crate) fn deliver_process_output_decoded(
 /// the default one inserting into the process buffer).
 fn dispose_of_process_output(
     interp: &mut Interpreter,
-    process_id: u64,
+    process_id: ProcessRef,
     output: Value,
     env: &mut Env,
 ) -> Result<(), LispError> {
@@ -3104,12 +3105,7 @@ fn dispose_of_process_output(
         // buffer (run_asynch_code restores it after).  GNU hands the
         // filter an ordinary mutable string; filters such as eshell's
         // propertize it in place.
-        call_function_value(
-            interp,
-            &filter,
-            &[interp.record_value(process_id), output],
-            env,
-        )?;
+        call_function_value(interp, &filter, &[process_id.value(interp), output], env)?;
         return Ok(());
     }
 
@@ -3121,7 +3117,7 @@ fn dispose_of_process_output(
 /// when the process has no live buffer.
 pub(crate) fn internal_default_process_filter(
     interp: &mut Interpreter,
-    process_id: u64,
+    process_id: ProcessRef,
     output: Value,
     env: &mut Env,
 ) -> Result<(), LispError> {
@@ -3216,7 +3212,7 @@ fn insert_with_read_only_cleared(
 /// the caller's current buffer or point.
 pub(crate) fn internal_default_process_sentinel(
     interp: &mut Interpreter,
-    process_id: u64,
+    process_id: ProcessRef,
     message: Value,
     env: &mut Env,
 ) -> Result<(), LispError> {
@@ -3675,7 +3671,7 @@ fn decode_process_bytes_at_point(
 /// decided taking it with its eol type completed.
 fn decode_process_output(
     interp: &mut Interpreter,
-    process_id: u64,
+    process_id: ProcessRef,
     bytes: &[u8],
     env: &mut Env,
 ) -> Result<Value, LispError> {
@@ -3725,7 +3721,7 @@ fn decode_process_output(
 /// loses that observable routing during synchronous send/EOF drains.
 pub(crate) fn deliver_process_streams(
     interp: &mut Interpreter,
-    process_id: u64,
+    process_id: ProcessRef,
     stdout: &[u8],
     stderr: &[u8],
     env: &mut Env,
@@ -3733,7 +3729,9 @@ pub(crate) fn deliver_process_streams(
     // The messages a read made (emacs_gnutls_read's), shown before the
     // filter runs.
     crate::lisp::primitives::dispatch::gnutls::flush_gnutls_log(interp, env)?;
-    let stderr_process_id = interp.process_stderr(process_id).unwrap_or(process_id);
+    let stderr_process_id = interp
+        .process_stderr(process_id)
+        .map_or(process_id, ProcessRef::from_record_id);
     let mut delivered = deliver_process_reads(interp, process_id, stdout, env)?;
     delivered |= deliver_process_reads(interp, stderr_process_id, stderr, env)?;
     // A read that found a pipe's end: read_process_output sets
@@ -3756,7 +3754,7 @@ pub(crate) fn deliver_process_streams(
 /// unread for when it resumes.
 fn deliver_process_reads(
     interp: &mut Interpreter,
-    process_id: u64,
+    process_id: ProcessRef,
     bytes: &[u8],
     env: &mut Env,
 ) -> Result<bool, LispError> {
@@ -3785,7 +3783,7 @@ fn deliver_process_reads(
 /// whether anything was delivered.
 fn flush_process_decoder(
     interp: &mut Interpreter,
-    process_id: u64,
+    process_id: ProcessRef,
     env: &mut Env,
 ) -> Result<(bool, bool), LispError> {
     let (was_last, carried) = interp.mark_process_last_block(process_id);
@@ -3809,7 +3807,7 @@ fn flush_process_decoder(
 pub(crate) fn status_notify(
     interp: &mut Interpreter,
     env: &mut Env,
-    deleting: Option<u64>,
+    deleting: Option<ProcessRef>,
 ) -> Result<bool, LispError> {
     Ok(status_notify_walk(interp, env, deleting, None)?.0)
 }
@@ -3820,19 +3818,20 @@ pub(crate) fn status_notify(
 pub(crate) fn status_notify_walk(
     interp: &mut Interpreter,
     env: &mut Env,
-    deleting: Option<u64>,
-    wait_proc: Option<u64>,
+    deleting: Option<ProcessRef>,
+    wait_proc: Option<ProcessRef>,
 ) -> Result<(bool, i64), LispError> {
     // handle_child_signal records every child's change as its SIGCHLD
     // comes, whatever thread the process is locked to.
     for process_id in interp.child_process_ids() {
-        interp.refresh_process_id(process_id)?;
+        interp.refresh_process_id(ProcessRef::from_record_id(process_id))?;
     }
     interp.begin_status_notify();
     let mut ran = false;
     let mut got_some_output: i64 = -1;
     for process_id in interp.status_notify_order() {
-        if interp.child_process_ids().contains(&process_id) {
+        let process_id = ProcessRef::from_record_id(process_id);
+        if interp.child_process_ids().contains(&process_id.id()) {
             interp.refresh_process_id(process_id)?;
         }
         if !interp.take_process_status_change(process_id) {
@@ -3883,7 +3882,7 @@ pub(crate) enum ProcessRead {
 pub(crate) fn read_process_output(
     interp: &mut Interpreter,
     env: &mut Env,
-    process_id: u64,
+    process_id: ProcessRef,
 ) -> Result<ProcessRead, LispError> {
     use crate::lisp::eval::ChannelOutcome;
     let carryover = interp.process_decoding_carryover(process_id);
@@ -4017,7 +4016,7 @@ fn plist_items_put(items: &mut Vec<Value>, key: &str, value: Value) {
 /// process where the walk left it.
 pub(crate) fn delete_process_notifying(
     interp: &mut Interpreter,
-    process_id: u64,
+    process_id: ProcessRef,
     env: &mut Env,
 ) -> Result<(), LispError> {
     if interp.delete_process(process_id)? {
@@ -4045,7 +4044,7 @@ pub(crate) fn kill_buffer_processes(
     let cells = interp.process_alist_cells();
     let mut index = (!cells.is_empty()).then_some(0);
     while let Some(at) = index {
-        let process_id = interp.process_alist_cell_id(cells[at]);
+        let process_id = ProcessRef::from_record_id(interp.process_alist_cell_id(cells[at]));
         match interp.kill_buffer_process_action(cells[at], buffer_id) {
             Some(true) => delete_process_notifying(interp, process_id, env)?,
             Some(false) => {
@@ -4849,7 +4848,7 @@ fn interrupted_connect_error(
 pub(crate) fn connect_network_socket(
     interp: &mut Interpreter,
     env: &mut Env,
-    process_id: u64,
+    process_id: ProcessRef,
     addrinfos: Vec<crate::lisp::eval::NetworkAddrinfo>,
 ) -> Result<(), LispError> {
     use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
@@ -5146,7 +5145,7 @@ pub(crate) fn connect_network_socket(
         let boot = crate::lisp::primitives::dispatch::gnutls::gnutls_boot(
             interp,
             env,
-            &interp.record_value(process_id),
+            &process_id.value(interp),
             &credential_type,
             &parameters,
         )?;
@@ -5178,7 +5177,7 @@ pub(crate) fn connect_network_socket(
 fn finish_after_tls_connection(
     interp: &mut Interpreter,
     env: &mut Env,
-    process_id: u64,
+    process_id: ProcessRef,
 ) -> Result<(), LispError> {
     // Fgnutls_boot's and gnutls_verify_boot's messages, made before
     // `nsm-verify-connection' runs.
@@ -5201,7 +5200,7 @@ fn finish_after_tls_connection(
         result = call_function_value(
             interp,
             &Value::symbol("nsm-verify-connection"),
-            &[interp.record_value(process_id), host, service],
+            &[process_id.value(interp), host, service],
             env,
         )?;
     }
@@ -5486,7 +5485,10 @@ fn configure_serial_descriptor(
 
 /// process.c:Fserial_process_configure's process: the first of :process,
 /// :name, :buffer and :port that is not nil, as get_process takes it.
-fn serial_process_designator(interp: &mut Interpreter, args: &[Value]) -> Result<u64, LispError> {
+fn serial_process_designator(
+    interp: &mut Interpreter,
+    args: &[Value],
+) -> Result<ProcessRef, LispError> {
     let requested = [":process", ":name", ":buffer", ":port"]
         .into_iter()
         .find_map(|key| plist_member_value(interp, args, key).filter(Value::is_truthy));
@@ -5604,7 +5606,7 @@ pub(crate) fn make_serial_process(
 /// inhibit_sentinels.
 pub(crate) fn run_process_sentinel(
     interp: &mut Interpreter,
-    process_id: u64,
+    process_id: ProcessRef,
     event: &str,
     env: &mut Env,
 ) -> Result<(), LispError> {
@@ -5626,7 +5628,7 @@ pub(crate) fn run_process_sentinel(
                         interp,
                         &sentinel,
                         &[
-                            interp.record_value(process_id),
+                            process_id.value(interp),
                             Value::String(event.to_string().into()),
                         ],
                         env,
@@ -5647,8 +5649,8 @@ pub(crate) fn run_process_sentinel(
 
 fn run_process_log(
     interp: &mut Interpreter,
-    server_id: u64,
-    client_id: u64,
+    server_id: ProcessRef,
+    client_id: ProcessRef,
     message: &str,
     env: &mut Env,
 ) -> Result<(), LispError> {
@@ -5657,8 +5659,8 @@ fn run_process_log(
             interp,
             &log,
             &[
-                interp.record_value(server_id),
-                interp.record_value(client_id),
+                server_id.value(interp),
+                client_id.value(interp),
                 Value::String(message.to_string().into()),
             ],
             env,
@@ -5713,7 +5715,7 @@ pub(crate) struct WaitRequest {
     /// DO_DISPLAY: redisplay_preserve_echo_area after timers that ran, a
     /// status_notify and the reads (none without a frontend: batch).
     pub(crate) do_display: bool,
-    pub(crate) wait_proc: Option<u64>,
+    pub(crate) wait_proc: Option<ProcessRef>,
     pub(crate) just_wait_proc: i32,
 }
 
@@ -5964,7 +5966,7 @@ fn wait_reading_process_output_1(
 
         // handle_child_signal's records, as the handler made them.
         for process_id in interp.child_process_ids() {
-            interp.refresh_process_id(process_id)?;
+            interp.refresh_process_id(ProcessRef::from_record_id(process_id))?;
         }
         // If status of something has changed, and no input is available,
         // notify the user of the change right away.
@@ -6288,7 +6290,7 @@ fn wait_reading_process_output_1(
                 && let Some(channel) = interp.channel_at(fd)
                 && (channel.read || channel.connect)
             {
-                let process_id = channel.process_id;
+                let process_id = ProcessRef::from_record_id(channel.process_id);
                 if interp.process_listening(process_id) {
                     // If this is a server stream socket, accept connection.
                     server_accept_connection(interp, env, process_id)?;
@@ -6333,7 +6335,7 @@ fn wait_reading_process_output_1(
                 && let Some(channel) = interp.channel_at(fd)
                 && channel.connect
             {
-                connect_completion(interp, env, channel.process_id)?;
+                connect_completion(interp, env, ProcessRef::from_record_id(channel.process_id))?;
             }
         }
     }
@@ -6418,7 +6420,7 @@ fn poll_now(input: &[std::os::fd::RawFd], write: &[std::os::fd::RawFd]) -> i32 {
 pub(crate) fn wait_for_socket_fds(
     interp: &mut Interpreter,
     env: &mut Env,
-    process_id: u64,
+    process_id: ProcessRef,
     name: &str,
 ) -> Result<(), LispError> {
     while interp.network_socket_fd(process_id).is_none()
@@ -6441,7 +6443,7 @@ pub(crate) fn wait_for_socket_fds(
 pub(crate) fn wait_while_connecting(
     interp: &mut Interpreter,
     env: &mut Env,
-    process_id: u64,
+    process_id: ProcessRef,
 ) -> Result<(), LispError> {
     while interp.network_process_connecting(process_id) {
         crate::lisp::primitives::dispatch::display::add_to_log(
@@ -6461,7 +6463,7 @@ pub(crate) fn wait_while_connecting(
 pub(crate) fn wait_for_tls_negotiation(
     interp: &mut Interpreter,
     env: &mut Env,
-    process_id: u64,
+    process_id: ProcessRef,
 ) -> Result<(), LispError> {
     while interp.process_gnutls_p(process_id)
         && interp.process_gnutls_initstage(process_id)
@@ -6494,12 +6496,13 @@ const ASYNC_RETRY: std::time::Duration = std::time::Duration::from_millis(100);
 fn check_async_connections(
     interp: &mut Interpreter,
     env: &mut Env,
-    wait_process_id: Option<u64>,
+    wait_process_id: Option<ProcessRef>,
 ) -> Result<(bool, bool), LispError> {
     let mut progressed = false;
     let mut retry_for_async = false;
     #[cfg(unix)]
     for process_id in interp.process_ids_for_async_checks() {
+        let process_id = ProcessRef::from_record_id(process_id);
         if wait_process_id.is_some_and(|id| process_id != id) {
             continue;
         }
@@ -6588,7 +6591,7 @@ fn check_async_connections(
 fn connect_completion(
     interp: &mut Interpreter,
     env: &mut Env,
-    process_id: u64,
+    process_id: ProcessRef,
 ) -> Result<bool, LispError> {
     let Some(errno) = interp.network_connect_error(process_id) else {
         return Ok(false);
@@ -6634,7 +6637,7 @@ enum Accept {
 fn server_accept_connection(
     interp: &mut Interpreter,
     env: &mut Env,
-    server_id: u64,
+    server_id: ProcessRef,
 ) -> Result<Accept, LispError> {
     let (child_runtime, peer_addr) = match interp.accept_network_connection(server_id)? {
         None => return Ok(Accept::Nothing),
@@ -6650,7 +6653,7 @@ fn server_accept_connection(
                     interp,
                     &log,
                     &[
-                        interp.record_value(server_id),
+                        server_id.value(interp),
                         Value::Nil,
                         Value::String(format!("accept failed with code{code}\n").into()),
                     ],
@@ -6772,7 +6775,7 @@ fn server_accept_connection(
         None,
         None,
         Some(remote.clone()),
-        Some(server_id),
+        Some(server_id.id()),
         Value::list(contact_items),
         child_decoding,
         child_encoding,

@@ -921,8 +921,12 @@ pub(crate) fn compare_record_values(
         crate::lisp::eval::RecordKind::Process => Ok(Some(
             // fns.c:value_cmp(PVEC_PROCESS): the names, as strings.
             match (
-                interp.process_name(left_id.id).map(|name| name.kind()),
-                interp.process_name(right_id.id).map(|name| name.kind()),
+                interp
+                    .process_name(crate::lisp::eval::ProcessRef::from_record_id(left_id.id))
+                    .map(|name| name.kind()),
+                interp
+                    .process_name(crate::lisp::eval::ProcessRef::from_record_id(right_id.id))
+                    .map(|name| name.kind()),
             ) {
                 (Some(Kind::StringObject(left)), Some(Kind::StringObject(right))) => {
                     match left.borrow().compare_contents(&right.borrow()) {

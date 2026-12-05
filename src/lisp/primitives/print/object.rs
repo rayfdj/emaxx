@@ -1922,7 +1922,10 @@ impl Printer {
                 if escape {
                     self.strout(interp, env, "#<process ")?;
                 }
-                match interp.process_name(id.id).map(|name| name.kind()) {
+                match interp
+                    .process_name(crate::lisp::eval::ProcessRef::from_record_id(id.id))
+                    .map(|name| name.kind())
+                {
                     Some(Kind::StringObject(name)) => self.print_string(interp, env, name)?,
                     _ => self.strout(interp, env, &format!("0x{:x}", id.identity()))?,
                 }
