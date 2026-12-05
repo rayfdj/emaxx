@@ -5182,36 +5182,6 @@ impl LispReachability {
                     self.enqueue(&child);
                 }
             }
-            Kind::Thread(thread) => {
-                // mark_object's mark_vectorlike: the eight Lisp words of
-                // the struct thread_state.  A dead thread is no longer a
-                // root (run_thread unlinked it from all_threads); its
-                // result and injected error are its object's while the
-                // object is reached.
-                for child in [
-                    &thread.m_last_thing_searched,
-                    &thread.m_saved_last_thing_searched,
-                    &thread.name,
-                    &thread.function,
-                    &thread.result,
-                    &thread.error_symbol,
-                    &thread.error_data,
-                    &thread.event_object,
-                ] {
-                    self.enqueue(&child.get());
-                }
-            }
-            Kind::Mutex(mutex) => {
-                // The struct Lisp_Mutex's one Lisp word; its owner is a
-                // thread pointer, which mark_object does not follow.
-                self.enqueue(&mutex.name.get());
-            }
-            Kind::CondVar(condvar) => {
-                // The struct Lisp_CondVar's two Lisp words: its mutex
-                // and its name.
-                self.enqueue(&condvar.mutex.get());
-                self.enqueue(&condvar.name.get());
-            }
             Kind::Window(window) => {
                 // alloc.c:mark_window: every Lisp word of the window, its
                 // three markers, which nothing else holds, among them.
@@ -5292,6 +5262,9 @@ impl LispReachability {
                     _ => {}
                 }
             }
+            // thread.h's three structs, which the trace meets rarely:
+            // their Lisp words, out of its loop.
+            Kind::Thread(_) | Kind::Mutex(_) | Kind::CondVar(_) => self.trace_thread_object(value),
             Kind::Nil
             | Kind::T
             | Kind::Integer(_)
@@ -5303,6 +5276,46 @@ impl LispReachability {
             // it to follow.
             | Kind::BoolVector(_)
             | Kind::Unbound => {}
+        }
+    }
+
+    /// mark_object's mark_vectorlike of a PVEC_THREAD, PVEC_MUTEX or
+    /// PVEC_CONDVAR: the Lisp words of thread.h's struct.
+    #[cold]
+    #[inline(never)]
+    fn trace_thread_object(&mut self, value: &Value) {
+        match value.kind() {
+            Kind::Thread(thread) => {
+                // mark_object's mark_vectorlike: the eight Lisp words of
+                // the struct thread_state.  A dead thread is no longer a
+                // root (run_thread unlinked it from all_threads); its
+                // result and injected error are its object's while the
+                // object is reached.
+                for child in [
+                    &thread.m_last_thing_searched,
+                    &thread.m_saved_last_thing_searched,
+                    &thread.name,
+                    &thread.function,
+                    &thread.result,
+                    &thread.error_symbol,
+                    &thread.error_data,
+                    &thread.event_object,
+                ] {
+                    self.enqueue(&child.get());
+                }
+            }
+            Kind::Mutex(mutex) => {
+                // The struct Lisp_Mutex's one Lisp word; its owner is a
+                // thread pointer, which mark_object does not follow.
+                self.enqueue(&mutex.name.get());
+            }
+            Kind::CondVar(condvar) => {
+                // The struct Lisp_CondVar's two Lisp words: its mutex
+                // and its name.
+                self.enqueue(&condvar.mutex.get());
+                self.enqueue(&condvar.name.get());
+            }
+            _ => {}
         }
     }
 }
