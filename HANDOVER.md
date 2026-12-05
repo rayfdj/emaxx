@@ -234,6 +234,9 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   and 121 vector cells.  Stage R8 is complete.
   Round 419: stage R6's first part; threads, mutexes and condition
   variables are reached through ThreadRef, MutexRef and CondVarRef.
+  Round 421: stage R6's second part; threads, mutexes and condition
+  variables are thread.h's pseudovectors, all_threads their list, and
+  a thread's stack one pointer in its object.  Stage R6 is complete.
 - **In progress: A2.5, A4.7, C5.1, C5.3 and D43** (runtime ownership
   and thread access; the plan: docs/plans/runtime-ownership.md, stages
   0 to 9).  Round 388: stages 0 to 2; the runtime lock names its
@@ -23324,6 +23327,76 @@ setup_process_coding_systems's check now refuses). A 13-form
   added); the harness's own tests 59; clippy `-D warnings' and rustfmt
   clean.  The round audit reports no hard finding, 873 changed lines
   with 3 tests and 11 assertions added and none removed.
+- **Round 421: threads, mutexes and condition variables are thread.h's
+  objects (M2, A2.3, A3.6, A4.3 and B19, the mirrors plan's stage R6's
+  second part; none closed).**  **GNU**: thread.c allocates struct
+  thread_state, struct Lisp_Mutex and struct Lisp_CondVar as
+  pseudovectors (PVEC_THREAD, PVEC_MUTEX, PVEC_CONDVAR; 520, 80 and 72
+  bytes) that the collector marks and sweeps like any vector, keeps the
+  threads on one list (all_threads), and a descriptor's lock and a
+  waiting thread name the thread object.  **Before**: each was a host
+  record found by id in a table (round 419 put handles over them); a
+  thread's suspended stack lived in two maps keyed by the id; the mark
+  phase looked each record up by id; a condition variable named its
+  mutex by id, which the mark phase did not follow, so a collection
+  could free a mutex a live condition variable still held and
+  `condition-mutex' then aborted the process.  **Now**: the three are
+  pseudovectors with thread.h's layouts, every offset asserted against
+  gdb's reading of GNU's structs; all_threads replaces the table; the
+  collector, the sweep, the dumper, the printer, `type-of',
+  `cl-type-of', `value<' and `purecopy' have their arms; a descriptor's
+  lock, the waiting thread and the wait channels hold the thread object;
+  a thread's stack is one pointer in its object and both maps are gone;
+  the anti-cheat gate checks every Lisp field of the three structs
+  against the object's trace (it checked five fields of one before).
+  The trace's three new arms sit out of its loop, where a first form had
+  cost the probe of `current-window-configuration', which collects, 482
+  instructions a call.  A thread that a driver's step took but never ran
+  is no longer resumed at shutdown; its body ran in neither build, and
+  no thread's cleanup runs at exit, as in GNU.  **Counts**: `mutex'
+  676.7 to 613.7 instructions and fifty nested locks 1,626.7 to 613.7
+  (GNU 708.0), `thread-name' 340.7 to 319.7 (GNU 305.0); the call guards
+  within 2 non-nop instructions (lex-rec and dyn-rec +1, windows +2).
+  **Lisp sees** GNU's answers where it did not: `memory-use-counts'
+  vector cells of `make-mutex' 6 to 9, `make-condition-variable' 12 to
+  17 and `make-thread' 6 to 64, the census's vector slots likewise; a
+  dump with one in a variable refused as "pseudovector type 23", 24 and
+  22, and `purecopy''s "Don't know how to purify"; `condition-mutex'
+  after a collection answers instead of aborting; a weak table loses an
+  unreachable mutex, condition variable and finished thread.  Five
+  tests, each seen to fail before or under a scratch mutation never
+  committed.  **The independent review** (the one question: does the
+  round cheat or break something) checked every asserted offset and size
+  with gdb on GNU's binary, the vector cells counted by
+  allocate_vectorlike's rule, the anti-cheat gate's new check (re-run,
+  it finds every field), the seven changed assertions (each replaced by
+  an equal one, the one changed expected value GNU's), and the roots
+  (live threads through all_threads; no reference held across a call);
+  it compared GNU 30.2 and the builds before and after on the stage's
+  programs and 18 of its own (joins across collections, signals to
+  blocked threads, foreign and recursive unlocks, a dead holder,
+  notifications, `all-threads', `process-thread', printing, `equal',
+  `sxhash', `value<', weak tables of each kind), with the collector's
+  verifier and stress mode, and the shutdown with threads blocked on a
+  mutex, a condition, a join, a yield and a sleep, each with a cleanup
+  that prints and writes a file, ended by `kill-emacs' and by the end of
+  the file: the same before and after where GNU's answer is determinate,
+  the abort gone, and output, files and exit codes identical in the
+  three builds.  It found nothing of the round's; a call guard read +3.0
+  instructions by its count (+1 non-nop, the bound's measure), all of it
+  in the byte-code loop's code layout.
+  Validation of the round's eleven commits, landed as nine on round 420
+  with the reviewed branch's changes unchanged (the dump test's commit,
+  its rustfmt fix and its thread fix folded into one; gate profile, one
+  test thread a process).  The grouped gate 3,770 passed, 0 failed, 2
+  ignored (the round's five tests among them); cli 30, cli_parity 197,
+  ert_runner 3, native_comp_identity 1, native_thread_continuations 17,
+  package_lifecycle 5, runtime_ownership 7 and runtime_forgotten_handle
+  1; the doctests, four passing and six that must fail to compile; the
+  harness's own tests 59; clippy `-D warnings' and rustfmt clean.  The
+  round audit reports no hard finding, 2,048 changed lines with 5 tests
+  and 46 assertions added and 7 changed, each replaced by an equal one
+  (the review's reading).
 - **Round 367 is unfinished: its draft is packaged in `wip/r367/`, and
   `src/` is round 366's.**  The subject is the finding below that `nil'
   and `t' are symbols to eval_sub.  `wip/r367/impl.patch` is the change
@@ -27323,6 +27396,19 @@ ert-tests as a whole 26,307 ms against 27,211.
   The first acceptance was in round 396's run: GNU's side timed out.
 
 **Findings recorded, not fixed:**
+- **Found after the scope lock (round 421 and its review), outside the
+  round.**  One line each: GNU keeps a dead thread's function, Emaxx
+  clears it (before as after); GNU 30.2's own batch dump with
+  `main-thread' in a variable fails with "fixup object not dumped"; a
+  thread object's `m_last_thing_searched' stays nil, the match data
+  living in the thread's parked context; Rust's `==' on a Value has no
+  arm for an obarray or a window configuration; the thread-continuation
+  tests need the gate image built first; the inventory of the
+  interpreter's state looks only for Value-like fields, so the thread
+  handles it holds (the main and current thread, the descriptors'
+  locks) are correct but unchecked; the test support's deep copy of an
+  image follows a mutex's untraced owner, which would be undefined if
+  that dead thread had been collected.
 - **Found after the scope lock (round 420 and its review), outside the
   round.**  One line each, before the round as after: a RootedVec built
   by `collect' fills an unregistered vector first, and one grown by
