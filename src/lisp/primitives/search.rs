@@ -2791,6 +2791,122 @@ mod in_place_text_tests {
         assert_eq!(interp.global_binding_value("a4-stored"), Some(Value::T));
         assert_eq!(interp.buffer.borrow().size_total(), 100_047);
     }
+
+    /// `haystack_stored_into_at_a_quit' with the haystack HAYSTACK makes.
+    fn made_haystack_stored_into_at_a_quit(
+        haystack: &str,
+        store: &str,
+    ) -> (Interpreter, Env, Value) {
+        let mut interp = initialized_upstream_batch_interpreter();
+        let mut env = Env::new();
+        eval_lisp(
+            &mut interp,
+            &mut env,
+            &format!(
+                r#"(progn
+                     (setq a4-haystack {haystack} a4-stored nil
+                           debug-on-quit t
+                           debugger (lambda (&rest _)
+                                      (unless a4-stored (setq a4-stored t) {store})
+                                      nil)))"#
+            ),
+        )
+        .expect("set up the haystack and the debugger");
+        let haystack = interp
+            .global_binding_value("a4-haystack")
+            .expect("the haystack");
+        interp.set_symbol_value_key(cached_symbol!("quit-flag"), Value::T);
+        (interp, env, haystack)
+    }
+
+    // A store that narrows a character (a 3- or 4-byte one at 46 made an
+    // a) goes through resize_string_data too: the resumed match reads the
+    // old bytes to their old end, and its positions past the string's new
+    // end are converted by string_byte_to_char as it is now: the byte
+    // index itself when each character is a byte, else SCHARS (the walk
+    // down from SBYTES stops at once).  GNU 30.2's answers, the quit made
+    // as for the stores above: "[^ab]+" first checks at its loop's jump
+    // after the character at 46 is read.
+
+    #[test]
+    fn a_quit_s_debugger_narrows_a_character_of_string_match_s_haystack() {
+        // 44 a's, "bb" and U+20AC (3 bytes): 46, (46 49).
+        let (mut interp, mut env, haystack) = made_haystack_stored_into_at_a_quit(
+            r#"(concat (make-string 44 ?a) "bb" (string #x20AC))"#,
+            "(aset a4-haystack 46 ?a)",
+        );
+        let found = string_match_1(
+            &mut interp,
+            &mut env,
+            &Value::string("[^ab]+"),
+            &haystack,
+            None,
+            false,
+            true,
+        )
+        .expect("the match");
+        assert_eq!(interp.global_binding_value("a4-stored"), Some(Value::T));
+        assert_eq!(found, Value::Integer(46));
+        let data = eval_lisp(
+            &mut interp,
+            &mut env,
+            "(equal (list (match-beginning 0) (match-end 0)) '(46 49))",
+        )
+        .expect("the match data");
+        assert_eq!(data, Value::T);
+    }
+
+    #[test]
+    fn a_quit_s_debugger_narrows_a_character_of_a_string_left_multibyte() {
+        // 44 a's, "bb", U+1F600 (4 bytes) and U+20AC: the match ends at
+        // byte 53, past the 50 bytes of the 48 characters now: 46, (46 48).
+        let (mut interp, mut env, haystack) = made_haystack_stored_into_at_a_quit(
+            r#"(concat (make-string 44 ?a) "bb" (string #x1F600 #x20AC))"#,
+            "(aset a4-haystack 46 ?a)",
+        );
+        let found = string_match_1(
+            &mut interp,
+            &mut env,
+            &Value::string("[^ab]+"),
+            &haystack,
+            None,
+            false,
+            true,
+        )
+        .expect("the match");
+        assert_eq!(interp.global_binding_value("a4-stored"), Some(Value::T));
+        assert_eq!(found, Value::Integer(46));
+        let data = eval_lisp(
+            &mut interp,
+            &mut env,
+            "(equal (list (match-beginning 0) (match-end 0)) '(46 48))",
+        )
+        .expect("the match data");
+        assert_eq!(data, Value::T);
+    }
+
+    #[test]
+    fn a_quit_s_debugger_narrows_a_character_of_fast_looking_at_s_haystack() {
+        // fast_looking_at "b+[^ab]" at 44 of 44 a's, "bb" and U+20AC, its
+        // first quit check at the loop's jump after the b at 45: GNU's
+        // re_match_2 length, 5 bytes (44 to 49), which the string, a
+        // character a byte now, makes 5 characters.
+        let (mut interp, mut env, haystack) = made_haystack_stored_into_at_a_quit(
+            r#"(concat (make-string 44 ?a) "bb" (string #x20AC))"#,
+            "(aset a4-haystack 46 ?a)",
+        );
+        let found = fast_looking_at(
+            &mut interp,
+            &mut env,
+            &Value::string("b+[^ab]"),
+            44,
+            47,
+            &haystack,
+        )
+        .expect("the match");
+        assert_eq!(interp.global_binding_value("a4-stored"), Some(Value::T));
+        assert_eq!(found, Some(5));
+    }
 }
 
 #[cfg(test)]
