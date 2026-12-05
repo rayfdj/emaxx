@@ -378,6 +378,41 @@ fn a_signal_outlives_the_unbinding_of_the_load_it_leaves() {
     run_cases("load-unbind", &cases, true);
 }
 
+/// eval.c:unbind_to (COUNT, VALUE) of the bindings fileio.c, process.c,
+/// callproc.c, coding.c and pdumper.c make around Lisp or a failing
+/// write: Finsert_file_contents' around after-insert-file-functions and
+/// around a REPLACE's deletion, read_and_dispose_of_process_output's and
+/// exec_sentinel's around a filter and a sentinel, create_temp_file's
+/// around write_region, call_process's around the decoding with
+/// safe_call's around a conversion function, and Fdump_emacs_portable's.
+/// Each line is the handler's data or the thrown value and whether the
+/// unbinding's watcher, which conses enough to collect, ran.
+#[test]
+fn a_signal_outlives_the_unbinding_of_the_file_or_process_primitive_it_leaves() {
+    let cases = [(
+        "file-unbind-collect",
+        concat!(
+            include_str!("fixtures/unbind-collect-prelude.el"),
+            include_str!("fixtures/file-unbind-collect.el")
+        ),
+        None,
+        concat!(
+            "((err (error \"after-insert\" \"xxx\" (1 2))) t)\n",
+            "((err (error \"after-insert-motion\" \"xxx\" (1 2))) t)\n",
+            "((err (error \"replace\" \"xxx\" (1 2))) t)\n",
+            "((err (error \"filter\" \"xxx\" (1 2))) t)\n",
+            "((err (error \"sentinel\" \"xxx\" (1 2))) t)\n",
+            "((\"pre-write\" \"xxx\" (1 2)) t)\n",
+            "((\"pre-write\" \"xxx\" (1 2)) t)\n",
+            "((\"post-read\" \"xxx\" (1 2)) t)\n",
+            "((\"post-read\" \"xxx\" (1 2)) t)\n",
+            "((err (file-missing \"Opening dump output\" \"No such file or directory\" ",
+            "\"/nonexistent-unbind-directory/dump.pdmp\")) t)\n"
+        ),
+    )];
+    run_cases("file-unbind", &cases, true);
+}
+
 /// eval.c:probably_quit inhibits the collection while a quit is
 /// processed.  Native code sets `quit-flag' and calls `string-match' with
 /// no call entry between, so the matcher's own maybe_quit finds the quit
