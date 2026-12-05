@@ -5782,6 +5782,68 @@ mod tests {
         execute(&mut interp, &object, args, &mut env)
     }
 
+    /// The address of the bytes of the string the global NAME holds.
+    fn data_of(interp: &Interpreter, name: &str) -> usize {
+        let value = interp
+            .global_binding_value(name)
+            .expect("the variable's value");
+        let Kind::StringObject(text) = value.kind() else {
+            panic!("{name} holds a string");
+        };
+        text.borrow().bytes().as_ptr() as usize
+    }
+
+    #[test]
+    fn a_collection_in_a_call_moves_the_code_the_frames_go_on_reading() {
+        // bytecode.c's exec_byte_code reads its code through bytestr_data
+        // and fetches it again after a call (Breturn's `bytestr_data =
+        // SDATA (bytestr)'); GNU pins a code string as make-byte-code
+        // makes it (pin_string), Emaxx compacts it with the rest (fset,
+        // as defalias under purify-flag makes a pure copy).  Here
+        // both functions' code is made between six hundred strings that
+        // are dead as soon as made, and the callee's collection moves it:
+        // the callee goes on after its call of garbage-collect, returns
+        // into the caller, which goes on and calls it again.  The byte
+        // code is GNU's for (lambda (n) (setq a4-junk nil)
+        // (garbage-collect) (* n 3)) and (lambda (n) (let ((x (a4-callee
+        // n)) (y (+ n 1))) (list x y (a4-callee y) (+ x y 100)))); GNU
+        // 30.2 prints the same ((15 6 18 121) nil).  Run as well with
+        // EMAXX_GC_VERIFY=1.
+        let _runtime = crate::Runtime::lock();
+        let mut interp = Interpreter::new();
+        let mut env = Env::new();
+        crate::test_support::eval_lisp(
+            &mut interp,
+            &mut env,
+            r#"(let ((n 300))
+                 (setq a4-junk nil)
+                 (while (> n 0) (make-string 30 ?j) (setq n (1- n)))
+                 (fset 'a4-callee
+                   (make-byte-code 257 (unibyte-string 193 16 194 32 136 137 195 95 135)
+                                   [a4-junk nil garbage-collect 3] 3))
+                 (fset 'a4-caller
+                   (make-byte-code 257 (unibyte-string 192 1 33 1 84 1 1 192 3 33 4 4 92
+                                                       193 92 70 135)
+                                   [a4-callee 100] 8))
+                 (setq a4-callee-code (aref (symbol-function 'a4-callee) 1)
+                       a4-caller-code (aref (symbol-function 'a4-caller) 1)
+                       n 300)
+                 (while (> n 0) (make-string 30 ?k) (setq n (1- n))))"#,
+        )
+        .expect("make the functions");
+        let watched = ["a4-callee-code", "a4-caller-code"];
+        let before = watched.map(|name| data_of(&interp, name));
+        crate::lisp::alloc::clobber_stack();
+        let result =
+            crate::test_support::eval_lisp(&mut interp, &mut env, "(list (a4-caller 5) a4-junk)")
+                .expect("call the caller");
+        let after = watched.map(|name| data_of(&interp, name));
+        for ((name, before), after) in watched.iter().zip(before).zip(after) {
+            assert_ne!(before, after, "{name}'s data moved");
+        }
+        assert_eq!(result.to_string(), "((15 6 18 121) nil)");
+    }
+
     #[test]
     fn switch_targets_are_verified_with_both_operands_popped() {
         // (lambda (x) (cond ((eq x 'a) 1) ((eq x 'b) 2) (t 3))) compiled to
