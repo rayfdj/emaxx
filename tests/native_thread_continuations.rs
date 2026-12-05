@@ -616,6 +616,60 @@ fn collections_keep_what_parked_threads_and_outer_native_calls_hold() {
     run_cases("native-collection-windows", &cases, true);
 }
 
+/// thread.h keeps a `stack_top' in each thread's struct thread_state:
+/// alloc.c:flush_stack_call_func1 records the running thread's there,
+/// and thread.c:post_acquire_global_lock's switch of `current_thread'
+/// makes each collection read the collecting thread's own.  Here a
+/// thread parks inside its own collection: the watcher of
+/// `symbols-with-pos-enabled', which alloc.c:Fgarbage_collect unbinds as
+/// its collection ends, yields, and the thread that runs next collects.
+/// The main thread yields from a watcher of an unbinding after the body
+/// signalled or returned (around `eval', `prin1' into a buffer and
+/// `load'), from a watcher of `setq' and from an `unwind-protect'
+/// cleanup run while a signal unwinds.  The controls yield at top level
+/// with no watcher armed, to a collector that does not collect, and
+/// from inside the main thread's own collection (post-gc-hook throws).
+/// Once without and once with the collector's verifier on in each
+/// editor's environment.
+#[test]
+fn each_thread_collects_from_its_own_stack_top() {
+    let cases = [(
+        "yield-collect",
+        include_str!("fixtures/thread-yield-collect.el"),
+        None,
+        concat!(
+            r#"E plain yield to collector, no watcher: ((val ("plain" "xxx" (1 2))) nil)"#,
+            "\n",
+            "F prin1 buffer, signal, unlet yields, collector does not collect: ",
+            r#"((err error "print" "xxx" (1 2)) t)"#,
+            "\n",
+            r#"G gc post-gc-hook throws, unlet yields+collects: (("post-gc" "xxx" (1 2)) t)"#,
+            "\n",
+            "A round-C let, body signals, unlet yields+collects: ",
+            r#"((err error "let" "xxx" (1 2)) t)"#,
+            "\n",
+            "A2 round-C let, value, unlet yields+collects: ",
+            r#"((val ("let-val" "xxx" (1 2))) t)"#,
+            "\n",
+            "B prin1 buffer, unreadable fn signals, unlet yields+collects: ",
+            r#"((err error "print" "xxx" (1 2)) t)"#,
+            "\n",
+            "C load source signals, unlet yields+collects: ",
+            r#"((err error "load-src" "xxx" (1 2)) t)"#,
+            "\n",
+            "D setq watcher yields+collects, no exit in flight: ",
+            r#"((val ("setq" "xxx" (1 2))) t)"#,
+            "\n",
+            "H round-C let, body ok, unwind-protect form yields+collects, then signal: ",
+            r#"((err error "uwp" "xxx" (1 2)) t)"#,
+            "\n",
+            "joined\n"
+        ),
+    )];
+    run_cases("thread-yield-collect", &cases, false);
+    run_cases("thread-yield-collect-verify", &cases, true);
+}
+
 /// Each case's Lisp run by GNU Emacs and by Emaxx, each in a directory of
 /// its own under one named PREFIX, with the standard output compared
 /// with the case's expectation.  VERIFY sets `EMAXX_GC_VERIFY'.  The
