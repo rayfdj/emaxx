@@ -623,6 +623,60 @@ fn thread_objects_but_the_main_thread_are_rejected_as_in_dump_vectorlike() {
     assert_ne!(own.word(), main.word());
 }
 
+#[test]
+fn a_process_is_dumped_nilled_as_dump_vectorlike_does() {
+    // pdumper.c's dump_vectorlike writes a PVEC_PROCESS with
+    // dump_nilled_pseudovec: its header, every Lisp field nil and the C
+    // part zero.  A process a variable of the dumping session held loads
+    // as one object, on no Vprocess_alist (init_process_emacs empties
+    // it), whose readers answer from nil fields: GNU 30.2, a batch
+    // session that dumps with a pipe process in a variable and loads the
+    // image, answers `(t process nil nil nil nil nil nil nil nil nil nil
+    // nil nil nil 0 t)' below (and crashes printing it: print_string of
+    // its nil name).
+    let mut source = Interpreter::new();
+    let process = lisp_step(
+        &mut source,
+        "(make-pipe-process :name \"r7b-dumped\" :noquery t)",
+    );
+    let bytes = dump(
+        &mut source,
+        vec![(RootSlot::LoadPath, Value::vector([process, process]))],
+    );
+    let mut target = Interpreter::new();
+    let image = load_image(&bytes, &mut target).expect("load a nilled process");
+    let Kind::Vector(slots) = loaded_root(&image, RootSlot::LoadPath).kind() else {
+        panic!("root vector")
+    };
+    let restored = slots.slots().collect::<Vec<_>>();
+    assert_eq!(restored.len(), 2);
+    assert_eq!(restored[0], restored[1], "one object for one process");
+    assert_ne!(restored[0].word(), process.word());
+    target.set_global_binding("r7b-proc", restored[0]);
+    let answers = lisp_step(
+        &mut target,
+        "(list (processp r7b-proc) (type-of r7b-proc) (process-name r7b-proc) \
+           (process-status r7b-proc) (process-id r7b-proc) (process-buffer r7b-proc) \
+           (process-command r7b-proc) (process-filter r7b-proc) \
+           (process-sentinel r7b-proc) (process-plist r7b-proc) (process-type r7b-proc) \
+           (memq (process-status r7b-proc) '(run open listen connect stop)) \
+           (memq r7b-proc (process-list)) (process-contact r7b-proc) \
+           (process-mark r7b-proc) (process-tty-name r7b-proc) \
+           (process-exit-status r7b-proc) (process-query-on-exit-flag r7b-proc))",
+    );
+    let printed = crate::lisp::native_comp::call_c_primitive(
+        &mut target,
+        &mut crate::lisp::types::Env::new(),
+        "prin1-to-string",
+        &[answers],
+    )
+    .expect("print the answers");
+    assert_eq!(
+        string_like(&printed).expect("a string").text,
+        "(t process nil nil nil nil nil nil nil nil nil nil nil nil nil nil 0 t)"
+    );
+}
+
 /// Structural equality with identity correspondence: every object of A
 /// maps to exactly one object of B, so sharing and cycles are preserved.
 fn graph_matches(
