@@ -216,7 +216,25 @@ impl StringObjectRef {
     #[inline(always)]
     pub fn with_state<R>(&self, read: impl FnOnce(&SharedStringState) -> R) -> R {
         let cell = self.cell();
+        assert!(cell.borrows.get() >= 0, "string already mutably borrowed");
+        Self::read_in_place(cell, read)
+    }
+
+    /// `with_state' for a comparison of `SDATA' and `SCHARS' on every
+    /// lookup's way (oblookup's of a symbol's name, Fstring_equal's),
+    /// which checks for a mutable guard in a debug build only.
+    #[inline(always)]
+    pub(crate) fn with_bytes_and_chars<R>(&self, compare: impl FnOnce(&[u8], usize) -> R) -> R {
+        let cell = self.cell();
         debug_assert!(cell.borrows.get() >= 0, "string already mutably borrowed");
+        Self::read_in_place(cell, |state| compare(state.bytes(), state.len()))
+    }
+
+    /// READ of CELL's state where it is, the caller having found no
+    /// mutable guard alive, with a debug build's check that READ
+    /// collected nothing.
+    #[inline(always)]
+    fn read_in_place<R>(cell: &StringCell, read: impl FnOnce(&SharedStringState) -> R) -> R {
         let collections = cfg!(debug_assertions).then(crate::lisp::types::gcs_done);
         // SAFETY: no mutable guard aliases the state, and READ runs no
         // Lisp: nothing writes the state or moves its bytes meanwhile.
@@ -247,10 +265,24 @@ impl StringObjectRef {
     #[inline(always)]
     pub fn data(&self) -> *const u8 {
         let cell = self.cell();
-        debug_assert!(cell.borrows.get() >= 0, "string already mutably borrowed");
+        assert!(cell.borrows.get() >= 0, "string already mutably borrowed");
         // SAFETY: no mutable guard aliases the state while its data word
         // is read.
         unsafe { &*cell.state.get() }.data()
+    }
+
+    /// `data' for code bytes that were current when `code_changes' last
+    /// read what it reads now: no mutable guard on them has been taken
+    /// since (taking one counts a change), and none was alive then (the
+    /// bytes would not have been current).
+    ///
+    /// # Safety
+    /// The bytes are code as above.
+    #[inline(always)]
+    pub(crate) unsafe fn code_data_unchanged(&self) -> *const u8 {
+        // SAFETY: as the caller's contract, no mutable guard aliases the
+        // state while its data word is read.
+        unsafe { &*self.cell().state.get() }.data()
     }
 
     /// Whether the string holds text properties, read with no guard

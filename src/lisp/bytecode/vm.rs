@@ -2216,7 +2216,8 @@ fn run_verified(
     // pc and these operands with no code changed since, as bytestr_data:
     // the loop reads them through it until it runs what can run Lisp,
     // collect or store into a string, and fetches it again after.
-    let mut code = vm.state.program.code.data();
+    // SAFETY: the bytes are current, as above.
+    let mut code = unsafe { vm.state.program.code.data_unchanged() };
     // One pass of the inner loop runs one frame; a call or return that
     // switches frames starts the next pass on the new frame's program.
     let exit = 'left: loop {
@@ -2355,8 +2356,9 @@ fn run_verified(
                             ($top:expr, $depth:expr) => {{
                                 let top = $top;
                                 if crate::lisp::alloc::code_changes() == changes {
-                                    // The bytes were current before the call.
-                                    code = vm.state.program.code.data();
+                                    // SAFETY: the bytes were current before
+                                    // the call.
+                                    code = unsafe { vm.state.program.code.data_unchanged() };
                                     // SAFETY: TOP lies within the frame.
                                     sp = unsafe { words.add(top - 1) };
                                     at = next;
@@ -3340,9 +3342,9 @@ fn run_verified(
         if let FastExit::Continued(new_top) = exit {
             // The frame goes on at the op's successor, which verification
             // found with the operands the op left.
-            // The bytes were current before the op and it stored into no
-            // code string.
-            code = vm.state.program.code.data();
+            // SAFETY: the bytes were current before the op and it stored
+            // into no code string.
+            code = unsafe { vm.state.program.code.data_unchanged() };
             top = new_top;
             continue;
         }

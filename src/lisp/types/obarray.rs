@@ -50,7 +50,7 @@ fn with_name_key<R>(name: Value, body: impl FnOnce(&[u8], usize) -> R) -> Option
         return None;
     };
     // The comparison runs no Lisp and stores into no string.
-    Some(name.with_state(|state| body(state.bytes(), state.len())))
+    Some(name.with_bytes_and_chars(body))
 }
 
 /// oblookup's comparison: SYMBOL's name has NCHARS characters in BYTES.

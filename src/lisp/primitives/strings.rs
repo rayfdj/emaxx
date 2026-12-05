@@ -542,9 +542,9 @@ pub(crate) fn strings_equal(left: &Value, right: &Value) -> bool {
                 // fns.c:Fstring_equal: SCHARS, SBYTES and the bytes, read
                 // as its SDATA reads them: the comparison runs no Lisp,
                 // collects nothing and stores into neither string.
-                left.with_state(|left| {
-                    right.with_state(|right| {
-                        left.len() == right.len() && left.bytes() == right.bytes()
+                left.with_bytes_and_chars(|left_bytes, left_chars| {
+                    right.with_bytes_and_chars(|right_bytes, right_chars| {
+                        left_chars == right_chars && left_bytes == right_bytes
                     })
                 })
             }

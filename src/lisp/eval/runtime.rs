@@ -120,16 +120,18 @@ impl Interpreter {
         };
         // The walk runs no Lisp, collects nothing and stores into no
         // string.
-        key.with_state(|key| {
-            let (bytes, chars) = (key.bytes(), key.len());
+        key.with_bytes_and_chars(|bytes, chars| {
             self.buffer_list
                 .iter()
                 .find(|(_, other)| {
                     other.word() == name.word()
                         || match other.kind() {
                             // As above.
-                            Kind::StringObject(other) => other
-                                .with_state(|other| other.len() == chars && other.bytes() == bytes),
+                            Kind::StringObject(other) => {
+                                other.with_bytes_and_chars(|other_bytes, other_chars| {
+                                    other_chars == chars && other_bytes == bytes
+                                })
+                            }
                             _ => false,
                         }
                 })

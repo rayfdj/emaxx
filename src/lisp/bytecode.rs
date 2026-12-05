@@ -695,6 +695,19 @@ impl CodeBytes {
     pub(crate) fn data(&self) -> *const u8 {
         self.string().data()
     }
+
+    /// `data', fetched again after a call that changed no code string
+    /// (`code_changes' as before it) while the bytes were current and
+    /// verified: still those bytes, maybe moved by a collection's
+    /// compaction.
+    ///
+    /// # Safety
+    /// The bytes were current before the call.
+    #[inline(always)]
+    pub(crate) unsafe fn data_unchanged(&self) -> *const u8 {
+        // SAFETY: the caller's contract.
+        unsafe { self.string().code_data_unchanged() }
+    }
 }
 
 /// Entry fields read from the shared closure. The VM uses this same value;
