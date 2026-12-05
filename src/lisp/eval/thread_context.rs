@@ -23,6 +23,12 @@ pub(super) struct ThreadExecutionContext {
     pub(super) backtrace_frames: Vec<BacktraceFrame>,
     frame_environments: Vec<FrameEnvironment>,
     active_handlers: Vec<ActiveHandler>,
+    /// thread.h's `stack_top' of a thread not running: the record of its
+    /// collection's entry (alloc.c:flush_stack_call_func1) when it parked
+    /// inside the collection, as a watcher of its unbinding or its
+    /// post-gc-hook can park it, else zero.  The running thread's is
+    /// alloc.rs's `STACK_TOP'.
+    stack_top: usize,
 }
 
 impl ThreadExecutionContext {
@@ -53,6 +59,10 @@ impl ThreadExecutionContext {
             frame_environments,
             active_handlers
         );
+        // Each collection reads its own thread's stack top, as
+        // mark_one_thread does: a thread that comes to run must not take
+        // the parked one's record for a collection of its own underway.
+        self.stack_top = crate::lisp::alloc::replace_stack_top(self.stack_top);
         interpreter.handler_generation += 1;
     }
 }

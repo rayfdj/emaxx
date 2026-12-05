@@ -2799,6 +2799,9 @@ pub(crate) fn cons_storage_for_test() -> [usize; 4] {
 thread_local! {
     /// `current_thread->stack_top': the frame `flush_stack_call_func'
     /// recorded at the collection's entry, zero outside a collection.
+    /// The running Lisp thread's: each parked thread's is in its own
+    /// execution context, which a switch exchanges with this one
+    /// (`replace_stack_top').
     static STACK_TOP: Cell<usize> = const { Cell::new(0) };
 }
 
@@ -2852,6 +2855,14 @@ fn clear_stack_below() {
 /// The recorded `stack_top' of the running collection, or zero.
 pub(crate) fn stack_top() -> usize {
     STACK_TOP.with(Cell::get)
+}
+
+/// thread.c:post_acquire_global_lock's switch of `current_thread', for
+/// its `stack_top': TOP, the record of the thread now running, becomes
+/// the one collections read, and the record it replaces, the thread's
+/// that stopped running, is answered for that thread to keep.
+pub(crate) fn replace_stack_top(top: usize) -> usize {
+    STACK_TOP.with(|cell| cell.replace(top))
 }
 
 /// alloc.c:mark_stack for the running thread: the callee-saved registers
