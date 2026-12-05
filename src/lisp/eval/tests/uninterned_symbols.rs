@@ -932,3 +932,35 @@ const LOADER_KEYWORD_OF_ITS_SYMBOL_ANSWERS: &[(&str, &str)] = &[
 fn the_loaders_compare_keywords_with_their_symbols() {
     assert_gnu_answers(&[TWIN_HELPERS, LOADER_KEYWORD_OF_ITS_SYMBOL_ANSWERS].concat());
 }
+
+/// The primitives compare with the symbols interned when Emacs started:
+/// Fcommandp a function's head with Qautoload and Qlambda, FUNCTIONP and
+/// Ffunc_arity a lambda's head with Qlambda, and doc.c's
+/// text_quoting_style `text-quoting-style' with Qgrave and Qstraight.
+/// After an `unintern' of each name the symbol interned since is none
+/// of them, and the old one still is.  Finteractive_form finds the
+/// `interactive' form of a lambda list with Fassq, past whatever symbol
+/// is named `declare'.
+const PRIMITIVE_HEAD_OF_ITS_SYMBOL_ANSWERS: &[(&str, &str)] = &[
+    (
+        "(let* ((p (zz-pair \"autoload\")) (s (make-symbol \"zz-a\")) (s2 (make-symbol \"zz-a2\"))) (fset s (list (cdr p) \"zz-no-such-file\" \"Doc.\" t)) (fset s2 (list (car p) \"zz-no-such-file\" \"Doc.\" t)) (list (commandp s) (commandp s2) (commandp (list (cdr p) \"f\" nil t)) (commandp (list (car p) \"f\" nil t))))",
+        "(nil t nil t)",
+    ),
+    (
+        "(let* ((g (zz-pair \"grave\")) (s (zz-pair \"straight\")) (c (zz-pair \"curve\"))) (list (let ((text-quoting-style (car g))) (format-message \"`a'\")) (let ((text-quoting-style (cdr g))) (format-message \"`a'\")) (let ((text-quoting-style (car s))) (format-message \"`a'\")) (let ((text-quoting-style (cdr s))) (format-message \"`a'\")) (let ((text-quoting-style (car c))) (format-message \"`a'\")) (let ((text-quoting-style (cdr c))) (format-message \"`a'\"))))",
+        "(\"`a'\" \"‘a’\" \"'a'\" \"‘a’\" \"‘a’\" \"‘a’\")",
+    ),
+    (
+        "(let ((p (zz-pair \"declare\"))) (list (interactive-form (list 'lambda nil (list (cdr p)) '(interactive \"p\"))) (interactive-form (list 'lambda nil (list (car p)) '(interactive \"p\")))))",
+        "((interactive \"p\") (interactive \"p\"))",
+    ),
+    (
+        "(let* ((p (zz-pair \"lambda\")) (old (car p)) (new (cdr p))) (list (functionp (list new '(x) 'x)) (functionp (list old '(x) 'x)) (commandp (list new nil (list 'interactive))) (commandp (list old nil (list 'interactive))) (condition-case e (func-arity (list new '(x) 'x)) (error (car e))) (func-arity (list old '(x) 'x))))",
+        "(nil t nil t invalid-function (1 . 1))",
+    ),
+];
+
+#[test]
+fn the_primitives_compare_heads_and_styles_with_their_symbols() {
+    assert_gnu_answers(&[TWIN_HELPERS, PRIMITIVE_HEAD_OF_ITS_SYMBOL_ANSWERS].concat());
+}

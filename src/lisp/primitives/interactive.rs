@@ -915,7 +915,7 @@ pub(crate) fn function_documentation(
     };
     // doc.c Fdocumentation: a macro's documentation lives on the function
     // inside its (macro . FUNCTION) cons.
-    let value = if matches!(value.car().map(|v| v.kind()), Ok(Kind::Symbol(ref name)) if name.is_named("macro"))
+    let value = if matches!(value.car().map(|v| v.kind()), Ok(Kind::Symbol(ref name)) if name.is(cached_symbol!("macro")))
     {
         value.cdr_if_list()?
     } else {
@@ -924,7 +924,7 @@ pub(crate) fn function_documentation(
     // doc.c Fdocumentation: an autoload's documentation is the third
     // element of its (autoload FILE DOC INTERACTIVE TYPE) form, read
     // without resolving the autoload (GNU does not load the file here).
-    if matches!(value.car().map(|v| v.kind()), Ok(Kind::Symbol(ref name)) if name.is_named("autoload"))
+    if matches!(value.car().map(|v| v.kind()), Ok(Kind::Symbol(ref name)) if name.is(cached_symbol!("autoload")))
     {
         let items = value.to_vec().ok()?;
         return items.get(2).filter(|doc| !doc.is_nil()).cloned();
@@ -2985,9 +2985,9 @@ pub(crate) fn read_char_wipe_echo_area(
     env: &mut Env,
 ) -> Result<(), LispError> {
     if let Some((head, _)) = event.cons_values()
-        && (crate::lisp::types::eq_symbol_named(head, "help-echo")
-            || crate::lisp::types::eq_symbol_named(head, "switch-frame")
-            || crate::lisp::types::eq_symbol_named(head, "select-window"))
+        && (head.is_key(cached_symbol!("help-echo"))
+            || head.is_key(cached_symbol!("switch-frame"))
+            || head.is_key(cached_symbol!("select-window")))
     {
         return Ok(());
     }
@@ -3315,7 +3315,11 @@ pub(crate) fn command_loop_entry(interp: &mut Interpreter, env: &mut Env) -> Res
 
 /// Whether the error DATA's symbol has CONDITION among its
 /// `error-conditions' (Fmemq of Fget).
-fn error_data_has_condition(interp: &Interpreter, data: &Value, condition: &str) -> bool {
+fn error_data_has_condition(
+    interp: &Interpreter,
+    data: &Value,
+    condition: crate::lisp::types::symbols::SymbolKey,
+) -> bool {
     let Some(symbol) = data.cons_ref().map(|cell| cell.car.get()) else {
         return false;
     };
@@ -3329,9 +3333,9 @@ fn error_data_has_condition(interp: &Interpreter, data: &Value, condition: &str)
         )
         .and_then(|conditions| conditions.to_vec().ok())
         .is_some_and(|conditions| {
-            conditions.iter().any(
-                |entry| matches!(entry.kind(), Kind::Symbol(entry) if entry.is_named(condition)),
-            )
+            conditions
+                .iter()
+                .any(|entry| matches!(entry.kind(), Kind::Symbol(entry) if entry.is(condition)))
         })
 }
 
@@ -3355,7 +3359,7 @@ pub(crate) fn cmd_error(
     } else {
         String::new()
     };
-    if !error_data_has_condition(interp, &data, "minibuffer-quit") {
+    if !error_data_has_condition(interp, &data, cached_symbol!("minibuffer-quit")) {
         interp.set_symbol_value_key(cached_symbol!("executing-kbd-macro"), Value::Nil);
         interp.executing_kbd_macro = false;
     } else if interp
@@ -3402,8 +3406,8 @@ pub(crate) fn cmd_error_internal(
     // asynchronous (signal_quit_p).
     let quit = data.cons_ref().is_some_and(|cell| {
         let symbol = cell.car.get();
-        crate::lisp::types::eq_symbol_named(symbol, "quit")
-    }) || error_data_has_condition(interp, &data, "quit");
+        symbol.is_key(cached_symbol!("quit"))
+    }) || error_data_has_condition(interp, &data, cached_symbol!("quit"));
     if quit {
         interp.signaling_function = Value::Nil;
     }

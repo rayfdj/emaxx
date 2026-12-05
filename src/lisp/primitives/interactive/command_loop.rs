@@ -295,7 +295,7 @@ pub(crate) fn command_loop_2(
                 CommandLoopHandlers::MinibufferQuit => error_data_has_condition(
                     interp,
                     &crate::lisp::eval::error_condition_value(&error),
-                    "minibuffer-quit",
+                    cached_symbol!("minibuffer-quit"),
                 ),
             },
         };

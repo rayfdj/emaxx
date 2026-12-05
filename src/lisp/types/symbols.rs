@@ -967,6 +967,16 @@ const KEY_NAMES: &[&str] = &[
     ":documentation",
     // data.c's, which the byte-code tests read fixtures by.
     "defalias",
+    // doc.c's text quoting styles, and keyboard.c's and data.c's names
+    // of events and conditions the command loop compares.
+    "grave",
+    "straight",
+    "curve",
+    "help-echo",
+    "switch-frame",
+    "select-window",
+    "quit",
+    "minibuffer-quit",
 ];
 
 struct Symbols {
