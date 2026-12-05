@@ -1586,7 +1586,6 @@ impl Interpreter {
         contact_host: Option<String>,
         contact_service: Option<i64>,
         remote: Option<String>,
-        parent_server_id: Option<ProcessRef>,
         contact: Value,
         decoding: Value,
         encoding: Value,
@@ -1616,7 +1615,6 @@ impl Interpreter {
                 contact_host,
                 contact_service,
                 remote,
-                parent_server_id,
                 ..ProcessHost::new(status)
             },
         );
@@ -1802,14 +1800,17 @@ impl Interpreter {
         let Some(process) = process.state_mut(self) else {
             return false;
         };
-        process.host.stderr_process_id = stderr;
+        // pset_stderrproc.
+        process.stderrproc = stderr.map_or(Value::Nil, ProcessRef::value);
         true
     }
 
+    /// p->stderrproc, none when nil.
     pub fn process_stderr(&self, process: ProcessRef) -> Option<ProcessRef> {
-        process
-            .state(self)
-            .and_then(|process| process.host.stderr_process_id)
+        match process.get(self).stderrproc.kind() {
+            Kind::Process(stderr) => Some(stderr),
+            _ => None,
+        }
     }
 
     /// status_notify's `update_tick = process_tick', set before its walk
@@ -3577,7 +3578,7 @@ impl Interpreter {
         let stream_matches = match stream.and_then(|value| value.symbol_host_text()) {
             Some("stdin") => process.pty_in,
             Some("stdout") => process.pty_out,
-            Some("stderr") => process.pty_out && process.host.stderr_process_id.is_none(),
+            Some("stderr") => process.pty_out && process.stderrproc.is_nil(),
             _ => true,
         };
         stream_matches.then_some(process.tty_name)
@@ -3695,17 +3696,15 @@ impl Interpreter {
         let mut channels: Vec<WaitChannel> = self
             .processes
             .iter()
-            .enumerate()
-            .filter_map(|(index, process)| self.channel_of(index, *process))
+            .filter_map(|process| self.channel_of(*process))
             .collect();
         channels.sort_by_key(|channel| channel.fd);
         channels
     }
 
-    /// PROCESS's p->infd as a WaitChannel, INDEX its place in
-    /// `processes'.
+    /// PROCESS's p->infd as a WaitChannel.
     #[cfg(unix)]
-    fn channel_of(&self, index: usize, handle: ProcessRef) -> Option<WaitChannel> {
+    fn channel_of(&self, handle: ProcessRef) -> Option<WaitChannel> {
         let process = handle.get(self);
         let fd = process_infd_of(process)?;
         let read_fd_deleted = child_ended(process)
@@ -3722,7 +3721,6 @@ impl Interpreter {
         Some(WaitChannel {
             fd,
             process: handle,
-            index,
             read,
             connect: process.host.non_blocking_connect_fd,
             thread: self.fd_thread_locks.get(&fd).copied(),
@@ -3745,9 +3743,8 @@ impl Interpreter {
     pub(crate) fn channel_at(&self, fd: std::os::fd::RawFd) -> Option<WaitChannel> {
         self.processes
             .iter()
-            .enumerate()
-            .find(|(_, process)| process_infd_of(process.get(self)) == Some(fd))
-            .and_then(|(index, process)| self.channel_of(index, *process))
+            .find(|process| process_infd_of(process.get(self)) == Some(fd))
+            .and_then(|process| self.channel_of(*process))
     }
 
     /// PROCESS's p->infd, whatever its flags.
@@ -3916,11 +3913,7 @@ impl Interpreter {
     /// channel: fd_callback_info[fd].waiting_thread = current_thread.
     pub(crate) fn set_process_waiting_thread(&mut self, channel: &WaitChannel) {
         let thread = self.current_thread;
-        if let Some(process) = self.processes.get(channel.index).copied()
-            && process == channel.process
-        {
-            process.get_mut(self).host.waiting_thread = Some(thread);
-        }
+        channel.process.get_mut(self).host.waiting_thread = Some(thread);
     }
 
     /// clear_waiting_thread_state: the channels this thread's wait marked
@@ -4060,11 +4053,7 @@ impl Interpreter {
 
     /// p->read_output_skip = 0.
     pub(crate) fn clear_process_read_output_skip(&mut self, channel: &WaitChannel) {
-        if let Some(process) = self.processes.get(channel.index).copied()
-            && process == channel.process
-        {
-            process.get_mut(self).read_output_skip = false;
-        }
+        channel.process.get_mut(self).read_output_skip = false;
     }
 
     /// send_process after each write to a stream (not a datagram): with
@@ -6180,8 +6169,6 @@ pub(crate) struct WaitChannel {
     pub(crate) fd: std::os::fd::RawFd,
     /// chan_process[fd].
     pub(crate) process: ProcessRef,
-    /// The process's place in `processes'.
-    pub(crate) index: usize,
     pub(crate) read: bool,
     pub(crate) connect: bool,
     /// fd_callback_info[fd].thread and .waiting_thread.

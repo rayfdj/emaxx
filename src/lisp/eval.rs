@@ -3598,7 +3598,6 @@ impl Clone for ProcessHost {
             network_setup: self.network_setup,
             non_blocking_connect_fd: self.non_blocking_connect_fd,
             write_queue: self.write_queue.clone(),
-            stderr_process_id: self.stderr_process_id,
             exit_code: self.exit_code,
             exit_signal: self.exit_signal,
             core_dumped: self.core_dumped,
@@ -3611,7 +3610,6 @@ impl Clone for ProcessHost {
             contact_host: self.contact_host.clone(),
             contact_service: self.contact_service,
             remote: self.remote.clone(),
-            parent_server_id: self.parent_server_id,
             pending_stdout: self.pending_stdout.clone(),
             pending_stderr: self.pending_stderr.clone(),
             output_delivery_count: self.output_delivery_count,
@@ -3702,8 +3700,8 @@ pub(crate) struct ProcessState {
     /// p->gnutls_boot_parameters: `gnutls-boot''s parameters, which
     /// gnutls_try_handshake reads once the connection is made.
     gnutls_boot_parameters: Value,
-    /// p->stderrproc: nil; the pipe process receiving this child's
-    /// standard error is the host part's `stderr_process_id'.
+    /// p->stderrproc: the pipe process receiving this child's standard
+    /// error (`:stderr'), nil for none.
     stderrproc: Value,
     /// p->thread: the thread whose event loop owns this process's
     /// descriptors; nil means any thread may service it.
@@ -4048,8 +4046,6 @@ struct ProcessHost {
     /// p->write_queue: what send_process has yet to write, each entry
     /// the bytes of one batch, the front written first.
     write_queue: std::collections::VecDeque<Vec<u8>>,
-    /// Optional pipe process receiving this child's standard error.
-    stderr_process_id: Option<threads::ProcessRef>,
     /// Child exit code, or fatal signal number for signaled termination.
     exit_code: Option<i32>,
     /// Fatal signal number when the OS reports signaled termination.
@@ -4079,8 +4075,6 @@ struct ProcessHost {
     /// A server child's peer address (process-contact :remote-ish info
     /// and sentinel event strings).
     remote: Option<String>,
-    /// The server process a child connection came from.
-    parent_server_id: Option<threads::ProcessRef>,
     /// Output drained from the pipes when the child's exit was noticed
     /// before the pump ran; delivered by the next poll so no tail output
     /// is lost (epg reads gpg's final status lines this way).
@@ -4147,7 +4141,6 @@ impl ProcessHost {
             network_setup: Default::default(),
             non_blocking_connect_fd: false,
             write_queue: Default::default(),
-            stderr_process_id: None,
             exit_code: None,
             exit_signal: None,
             core_dumped: false,
@@ -4160,7 +4153,6 @@ impl ProcessHost {
             contact_host: None,
             contact_service: None,
             remote: None,
-            parent_server_id: None,
             pending_stdout: Vec::new(),
             pending_stderr: Vec::new(),
             output_delivery_count: 0,
