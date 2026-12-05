@@ -416,7 +416,11 @@ impl Interpreter {
                 Ok(restore) => restores.push(restore),
                 Err(error) => {
                     while let Some(restore) = restores.pop() {
-                        let _ = self.restore_special_binding(restore, &mut load_environment);
+                        let _ = self.restore_special_binding_with_error(
+                            restore,
+                            &error,
+                            &mut load_environment,
+                        );
                     }
                     self.set_current_load_file(previous_file);
                     return Err(error);
@@ -440,7 +444,9 @@ impl Interpreter {
             self.commit_entire_load_history(&Value::string(history_filename), current);
         }
         while let Some(restore) = restores.pop() {
-            if let Err(error) = self.restore_special_binding(restore, &mut load_environment) {
+            if let Err(error) =
+                self.restore_special_binding_carrying(restore, &result, &mut load_environment)
+            {
                 result = Err(error);
             }
         }

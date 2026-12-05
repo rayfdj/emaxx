@@ -334,15 +334,23 @@ fn load_with_context(
         })();
         // load_warn_unescaped_character_literals runs during unbinding,
         // before the warning list and lexical-binding are restored.
-        if let Err(error) = emit_load_warning(interp, &request.file, env) {
+        // The load's signal is the handler's in GNU while that unwinding
+        // runs: a root here while the warning's Lisp runs.
+        let warned = match &result {
+            Ok(_) => emit_load_warning(interp, &request.file, env),
+            Err(error) => interp.with_lisp_stack_roots(error, |interp| {
+                emit_load_warning(interp, &request.file, env)
+            }),
+        };
+        if let Err(error) = warned {
             result = Err(error);
         }
-        if let Err(error) = interp.restore_special_binding(warning, env) {
+        if let Err(error) = interp.restore_special_binding_carrying(warning, &result, env) {
             result = Err(error);
         }
         result.map(|(result, after_load)| (result, after_load, history))
     })();
-    let restore = interp.restore_special_binding(lexical, env);
+    let restore = interp.restore_special_binding_carrying(lexical, &result, env);
     restore?;
     let (result, after_load, history) = result?;
     Ok((

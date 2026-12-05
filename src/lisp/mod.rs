@@ -1060,8 +1060,12 @@ fn read_lisp_file_bytes(
             match interp.bind_special_dynamic(name, value, &mut env) {
                 Ok(restore) => dynamic_restores.push(restore),
                 Err(error) => {
-                    let _ =
-                        restore_special_dynamic_bindings(interp, &mut dynamic_restores, &mut env);
+                    let _ = restore_special_dynamic_bindings(
+                        interp,
+                        &mut dynamic_restores,
+                        Some(&error),
+                        &mut env,
+                    );
                     interp.set_current_load_file(previous);
                     return Err(error);
                 }
@@ -1087,8 +1091,12 @@ fn read_lisp_file_bytes(
                             form_index + 1
                         );
                     }
-                    let _ =
-                        restore_special_dynamic_bindings(interp, &mut dynamic_restores, &mut env);
+                    let _ = restore_special_dynamic_bindings(
+                        interp,
+                        &mut dynamic_restores,
+                        Some(&error),
+                        &mut env,
+                    );
                     interp.set_current_load_file(previous);
                     return Err(error);
                 }
@@ -1120,7 +1128,12 @@ fn read_lisp_file_bytes(
                         form_index + 1
                     );
                 }
-                let _ = restore_special_dynamic_bindings(interp, &mut dynamic_restores, &mut env);
+                let _ = restore_special_dynamic_bindings(
+                    interp,
+                    &mut dynamic_restores,
+                    Some(&error),
+                    &mut env,
+                );
                 interp.set_current_load_file(previous);
                 return Err(error);
             }
@@ -1149,11 +1162,16 @@ fn read_lisp_file_bytes(
                 .map(|warning| message_loading_warning(interp, &mut env, path, warning))
                 .transpose()
         }) {
-            let _ = restore_special_dynamic_bindings(interp, &mut dynamic_restores, &mut env);
+            let _ = restore_special_dynamic_bindings(
+                interp,
+                &mut dynamic_restores,
+                Some(&error),
+                &mut env,
+            );
             interp.set_current_load_file(previous);
             return Err(error);
         }
-        restore_special_dynamic_bindings(interp, &mut dynamic_restores, &mut env)?;
+        restore_special_dynamic_bindings(interp, &mut dynamic_restores, None, &mut env)?;
         interp.set_current_load_file(previous);
 
         // GNU 30.2 lread.c:Fload calls the Lisp-owned
@@ -1179,13 +1197,21 @@ fn read_lisp_file_bytes(
     loaded
 }
 
+/// The load's bindings undone, innermost first, up to the first whose
+/// undo signals.  ERROR is the load's own signal or throw when it is on
+/// its way out, a root while a binding's undo can run Lisp
+/// (`Interpreter::unbind_to_with_error').
 fn restore_special_dynamic_bindings(
     interp: &mut eval::Interpreter,
     restores: &mut Vec<eval::SpecpdlRef>,
+    error: Option<&types::LispError>,
     env: &mut types::Env,
 ) -> Result<(), types::LispError> {
     while let Some(restore) = restores.pop() {
-        interp.restore_special_dynamic(restore, env)?;
+        match error {
+            Some(error) => interp.restore_special_binding_with_error(restore, error, env)?,
+            None => interp.restore_special_dynamic(restore, env)?,
+        }
     }
     Ok(())
 }
