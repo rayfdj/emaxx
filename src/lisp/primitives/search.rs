@@ -2682,6 +2682,51 @@ mod in_place_text_tests {
         .expect("the match data");
         assert_eq!(data, Value::T);
     }
+
+    #[test]
+    fn a_quit_s_debugger_inserts_into_the_buffer_fast_looking_at_reads() {
+        // A store into the searched buffer: fast_looking_at's re_match_2
+        // on the current buffer, its quit made as above (GNU's
+        // search_buffer_re and looking_at_1 quit before they read the
+        // text's address, fast_looking_at does not), and a debugger that
+        // inserts 100000 characters at the buffer's start.  GNU 30.2's
+        // matcher goes on reading the two parts it was given, which the
+        // gap's move and enlarge_buffer_text left elsewhere: its answer is
+        // undefined (-1 when run under gdb).  Here the quit check keeps the
+        // bytes the match reads before the debugger runs
+        // (`LispMatchEnv::keep_text'); this asserts only that the match
+        // ends.
+        let mut interp = initialized_upstream_batch_interpreter();
+        let mut env = Env::new();
+        eval_lisp(
+            &mut interp,
+            &mut env,
+            r#"(progn
+                 (set-buffer (get-buffer-create "a4 searched"))
+                 (insert (make-string 44 ?a) "bbc")
+                 (goto-char 1)
+                 (setq a4-stored nil debug-on-quit t
+                       debugger (lambda (&rest _)
+                                  (unless a4-stored
+                                    (setq a4-stored t)
+                                    (goto-char 1)
+                                    (insert (make-string 100000 ?z)))
+                                  nil)))"#,
+        )
+        .expect("set up the buffer and the debugger");
+        interp.set_symbol_value_key(cached_symbol!("quit-flag"), Value::T);
+        fast_looking_at(
+            &mut interp,
+            &mut env,
+            &Value::string("a*x\\|a*bbc"),
+            1,
+            48,
+            &Value::Nil,
+        )
+        .expect("the match");
+        assert_eq!(interp.global_binding_value("a4-stored"), Some(Value::T));
+        assert_eq!(interp.buffer.borrow().size_total(), 100_047);
+    }
 }
 
 #[cfg(test)]
