@@ -290,6 +290,8 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   Round 419: each Lisp thread's stack top is its own across a switch,
   as thread_state's; a thread that yields inside its own collection no
   longer crashes the next one.
+  Round 420: a RootedVec's buffer is written only as cells, so the
+  sort and `let' hold no `&mut' slice of it across a collection.
 - **Done: A3.3** (the audit of 4 December 2026).  The mirrors plan
   closes it after its stages R14 and R15, which landed in round 392.
   The audit: no cons carries a serial (the word is gone from the
@@ -23254,6 +23256,74 @@ setup_process_coding_systems's check now refuses). A 13-form
   the harness's own tests 59; clippy `-D warnings' and rustfmt clean.
   The round audit reports no hard finding; its note is the one assertion
   whose call now takes a ThreadRef (the same assertion).
+- **Round 420: a RootedVec's buffer is written only as cells, so no
+  `&mut' slice of it lives across a collection (M2, A2.5, the soundness
+  plan's stage A3, its second part; not closed).**  **GNU**: sort.c's
+  timsort and eval.c's Flet keep the Lisp objects they work on in arrays
+  the collector marks (SAFE_ALLOCA_LISP, or the C stack), reached
+  through plain pointers while the predicate or the value forms run
+  Lisp, which may collect.  **Before**: a RootedVec, Emaxx's such array,
+  is registered with the collector, which reads it through the vector's
+  own pointer; but the vector handed out a `&mut [T]' of its buffer, and
+  two holders kept one across Lisp: the sort (its entries and its
+  merges' temporary run) and `let''s values (a RootedVec when the
+  varlist is long, a stack array otherwise).  A collection inside them
+  read memory under a live `&mut', which Rust's aliasing rules forbid
+  (Stacked Borrows pops the reference, Tree Borrows freezes it and the
+  next store through it is undefined).  **Now**: a RootedVec hands out
+  no `&mut [T]' and no `&mut T': it is written through `cells' and
+  `set', the cells made from the buffer's own pointer, the one whose
+  address the collector reads through; about 95 indexed stores are
+  converted.  Its shared Deref stays, as the borrow checker refuses it
+  while the buffer is written and the collector only reads.  The sort
+  works on `&[Cell<Entry>]' with sort.c's algorithm and order of
+  comparisons, its runs moved by sort.c's sortslice_memmove and memcpy
+  through the cells' pointer (two of the round's three new `unsafe'
+  blocks; the third makes the cells); `let''s values are cells, the
+  stack array made cells in place.  Three doctests that must fail to
+  compile pin it: a `&mut' slice by index, `iter_mut' and an iteration
+  by `&mut'. The round also lands A3's own test, a collection under a
+  live `&mut RootedVec' with pushes after it.  **Counts**: the sorts
+  fall about 32 instructions an element (a 10,000-element list with a
+  Lisp predicate 5,859.0 to 5,826.8, GNU 4,487.6; a vector with `<'
+  2,877.3 to 2,845.0, GNU 2,464.0); `let' and every call guard as they
+  were (the largest change +0.6).  On round 419's code with the review's
+  fix, both sorts read 33.0 instructions an element below round 419's
+  build, so the fix costs nothing.  **Lisp sees** nothing: the tests
+  that pin the predicate's comparisons and their order pass unchanged; a
+  sort whose predicate collects keeps every key, and a `let' whose value
+  form collects keeps the values before it (each test failed on a build
+  whose collector skipped that buffer).  **The independent review** (the
+  one question: does the round cheat, break something, or fail to make
+  its property structural) found no way outside the allocator to a
+  `&mut' slice or element of the buffer; read every path of the
+  collector and found none that writes a registered buffer's words, so
+  the shared Deref is sound; compiled the three doctests' bodies and saw
+  each fail for the error it names and compile with the removed methods
+  restored; read the sort's diff as one of types alone; and compared GNU
+  30.2 and the builds before and after on 283 sort cases (lengths 0 to
+  300, runs, equal keys, `:key', `:reverse', `:in-place', a signal and a
+  throw in the middle), the same with collections in the predicate and
+  the key function, and 22 `let' cases (3 to 60 bindings, value forms
+  that collect, throw, signal or make closures), with and without the
+  collector's stress mode and verifier: identical throughout, 80,192
+  logged calls of the predicate, and the cost as measured.  It found one
+  gap of the round's own: the cells were made from a `&mut [T]', so
+  under Tree Borrows a collection's read still froze their tag and the
+  next store through them was undefined.  The round's last commit makes
+  them from `Vec::as_mut_ptr', which makes no reference (read from the
+  model: no Miri here).
+  Validation of the round's five commits, recreated on round 419 with
+  the reviewed branch's changes unchanged; the last is the review's fix
+  (gate profile, one test thread a process).  The grouped gate 3,765
+  passed, 0 failed, 2 ignored (the round's three tests among them); cli
+  30, cli_parity 197, ert_runner 3, native_comp_identity 1,
+  native_thread_continuations 17, package_lifecycle 5, runtime_ownership
+  7 and runtime_forgotten_handle 1; the doctests, four passing and six
+  that must fail to compile (RootedVec's example and its three refusals
+  added); the harness's own tests 59; clippy `-D warnings' and rustfmt
+  clean.  The round audit reports no hard finding, 873 changed lines
+  with 3 tests and 11 assertions added and none removed.
 - **Round 367 is unfinished: its draft is packaged in `wip/r367/`, and
   `src/` is round 366's.**  The subject is the finding below that `nil'
   and `t' are symbols to eval_sub.  `wip/r367/impl.patch` is the change
@@ -27239,6 +27309,16 @@ ert-tests as a whole 26,307 ms against 27,211.
   The first acceptance was in round 396's run: GNU's side timed out.
 
 **Findings recorded, not fixed:**
+- **Found after the scope lock (round 420 and its review), outside the
+  round.**  One line each, before the round as after: a RootedVec built
+  by `collect' fills an unregistered vector first, and one grown by
+  `extend' leaves the freed old buffer registered until it returns, so
+  an iterator that ran Lisp could leave results unscanned or have a
+  collection read freed memory (none is known to run Lisp); the
+  collector's stress mode starts no collection in interpreted code of a
+  release build; RootedVec is now named outside the crate, only so that
+  its doctests can name it; a `&mut' to a stack local holding Lisp words
+  across a collection remains the stack scan's case that A3 recorded.
 - **Found after the scope lock (round 419 and its review), outside the
   round.**  One line each, before the round as after: when one thread's
   variable watcher yields, another thread's watcher calls are lost (two
