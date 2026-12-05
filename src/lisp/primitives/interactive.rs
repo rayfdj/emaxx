@@ -1479,7 +1479,7 @@ pub(crate) fn parse_interactive_string(
                 )?;
                 let events =
                     read_key_sequence_vs(interp, message, false, code == 'K', false, false, env);
-                interp.restore_special_binding(cursor, env)?;
+                interp.restore_special_binding_carrying(cursor, &events, env)?;
                 let events = events?;
                 let keys = crate::lisp::primitives::dispatch::event_array(&events, code == 'K');
                 seen = call1(interp, env, "key-description", &[keys])?;
@@ -2031,7 +2031,7 @@ fn timer_check(
         if outcome.is_ok() {
             interp.set_c_variable("deactivate-mark", old_deactivate_mark);
         }
-        interp.restore_special_binding(inhibit_quit, env)?;
+        interp.restore_special_binding_carrying(inhibit_quit, &outcome, env)?;
         outcome?;
         // The next timer_check_2 pass runs what the callback deferred.
         interp.run_pending_funcalls(env)?;
@@ -2946,7 +2946,7 @@ pub(crate) fn minibuffer_message_timeout(
             env,
         )
     })();
-    interp.unbind_to(count, env)?;
+    interp.unbind_to_carrying(count, &result, env)?;
     result?;
     if !interp.quit_flag_is_nil() {
         interp.set_c_variable("quit-flag", Value::Nil);
@@ -3095,7 +3095,7 @@ pub(crate) fn read_char_input_method(
         let recorded = READ_RECORDED.get();
         let result = interp.call_function_value(function, None, &[c], env);
         READ_RECORDED.set(recorded);
-        interp.unbind_to(count, env)?;
+        interp.unbind_to_carrying(count, &result, env)?;
         result
     });
     // The echoing and this_command_keys state, restored.
@@ -3370,7 +3370,7 @@ pub(crate) fn cmd_error(
     let input = match interp.bind_special_dynamic("standard-input", Value::T, env) {
         Ok(input) => input,
         Err(error) => {
-            interp.restore_special_dynamic(output, env)?;
+            interp.restore_special_binding_with_error(output, &error, env)?;
             return Err(error);
         }
     };
@@ -3385,8 +3385,8 @@ pub(crate) fn cmd_error(
     });
     interp.set_c_variable("quit-flag", Value::Nil);
     interp.set_c_variable("inhibit-quit", Value::Nil);
-    interp.restore_special_dynamic(input, env)?;
-    interp.restore_special_dynamic(output, env)?;
+    interp.restore_special_binding_carrying(input, &reported, env)?;
+    interp.restore_special_binding_carrying(output, &reported, env)?;
     reported
 }
 

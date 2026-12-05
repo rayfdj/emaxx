@@ -1539,7 +1539,7 @@ define_dispatch!(
                         let count = interp.specpdl_index();
                         interp.specbind_symbol(&"completion-ignore-case".into(), Value::T, env)?;
                         let result = completing_read(interp, &completion_args, env);
-                        let unbound = interp.unbind_to(count, env);
+                        let unbound = interp.unbind_to_carrying(count, &result, env);
                         match (result, unbound) {
                             (Err(error), _) | (Ok(_), Err(error)) => Err(error),
                             (Ok(value), Ok(())) => Ok(value),

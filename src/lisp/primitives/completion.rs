@@ -2045,17 +2045,14 @@ fn with_minibuffer_edits_inhibited<T>(
     body: impl FnOnce(&mut Interpreter, &mut Env) -> Result<T, LispError>,
 ) -> Result<T, LispError> {
     let read_only = interp.bind_special_dynamic("inhibit-read-only", Value::T, env)?;
-    let hooks = match interp.bind_special_dynamic("inhibit-modification-hooks", Value::T, env) {
-        Ok(restore) => restore,
-        Err(error) => {
-            interp.restore_special_dynamic(read_only, env)?;
-            return Err(error);
-        }
-    };
+    if let Err(error) = interp.bind_special_dynamic("inhibit-modification-hooks", Value::T, env) {
+        interp.restore_special_binding_with_error(read_only, &error, env)?;
+        return Err(error);
+    }
     let result = body(interp, env);
-    let restored = interp
-        .restore_special_dynamic(hooks, env)
-        .and(interp.restore_special_dynamic(read_only, env));
+    // unbind_to (count, val): both bindings undone, innermost first, the
+    // first signal of an undo the one reported (`unbind_to_carrying').
+    let restored = interp.restore_special_binding_carrying(read_only, &result, env);
     let value = result?;
     restored.map(|()| value)
 }

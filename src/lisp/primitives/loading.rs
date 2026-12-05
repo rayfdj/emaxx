@@ -259,7 +259,7 @@ fn call_interactively_checked(
         env,
     );
     if let Some(restore) = minibuffer_command {
-        interp.restore_special_binding(restore, env)?;
+        interp.restore_special_binding_carrying(restore, &result, env)?;
     }
     result
 }
@@ -307,10 +307,10 @@ fn call_interactively_bound(
     let interactive_args =
         collect_interactive_args(interp, &args[0], &func, spec, record_flag, keys, env);
     if let Some(restore) = recursive_binding {
-        interp.restore_special_binding(restore, env)?;
+        interp.restore_special_binding_carrying(restore, &interactive_args, env)?;
     }
     if string_spec && let Some(restore) = minibuffer_command.take() {
-        interp.restore_special_binding(restore, env)?;
+        interp.restore_special_binding_carrying(restore, &interactive_args, env)?;
     }
     let InteractiveArgs {
         values: interactive_args,
@@ -355,7 +355,7 @@ fn call_interactively_bound(
     interp.pop_backtrace_frame();
     interp.pop_interactive_call();
     if let Some(restore) = debug_status {
-        interp.restore_special_binding(restore, env)?;
+        interp.restore_special_binding_carrying(restore, &result, env)?;
     }
     result
 }

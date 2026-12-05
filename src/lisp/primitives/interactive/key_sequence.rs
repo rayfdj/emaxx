@@ -772,7 +772,7 @@ pub(crate) fn read_key_sequence_vs(
         false,
         env,
     );
-    interp.unbind_to(count, env)?;
+    interp.unbind_to_carrying(count, &read, env)?;
     let read = read?;
     // A rejected menu (read_key_sequence's -1) quits.
     if read.menu_rejected {

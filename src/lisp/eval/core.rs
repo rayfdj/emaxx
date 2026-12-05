@@ -1855,7 +1855,7 @@ impl Interpreter {
                 Ok(restore) => restores.push(restore),
                 Err(error) => {
                     for restore in restores.into_iter().rev() {
-                        let _ = self.restore_special_dynamic(restore, env);
+                        let _ = self.restore_special_binding_with_error(restore, &error, env);
                     }
                     return Err(error);
                 }
@@ -1870,7 +1870,7 @@ impl Interpreter {
         let args: smallvec::SmallVec<[Value; 4]> = list_forms(&arg).collect();
         let result = self.call_function_value(debugger, None, &args, env);
         for restore in restores.into_iter().rev() {
-            self.restore_special_dynamic(restore, env)?;
+            self.restore_special_binding_carrying(restore, &result, env)?;
         }
         result
     }

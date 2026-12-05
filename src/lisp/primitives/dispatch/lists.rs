@@ -1212,7 +1212,7 @@ define_dispatch!(
                 let restore =
                     interp.bind_special_key(cached_symbol!("track-mouse"), Value::T, env)?;
                 let result = call_function_value(interp, &args[0], &[], env);
-                interp.restore_special_binding(restore, env)?;
+                interp.restore_special_binding_carrying(restore, &result, env)?;
                 result
             }
             "internal-handle-focus-in" => {
@@ -1746,7 +1746,7 @@ define_dispatch!(
                     }
                     Ok(val)
                 })();
-                let unbound = interp.unbind_to(count, env);
+                let unbound = interp.unbind_to_carrying(count, &read, env);
                 let value = read?;
                 unbound.map(|()| value)
             }
@@ -1833,7 +1833,7 @@ define_dispatch!(
                         env,
                     )
                 });
-                let unbound = interp.unbind_to(count, env);
+                let unbound = interp.unbind_to_carrying(count, &result, env);
                 let value = result?;
                 unbound.map(|()| value)
             }

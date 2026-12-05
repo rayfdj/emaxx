@@ -258,7 +258,7 @@ pub(crate) fn safe_run_hooks_maybe_narrowed(
                 safe_run_hook_funcall(interp, hook, function, &[], env).map(|()| Value::Nil)
             })
         });
-    let unbound = interp.unbind_to(count, env);
+    let unbound = interp.unbind_to_carrying(count, &result, env);
     result.and(unbound).map(drop)
 }
 
@@ -282,7 +282,7 @@ pub(crate) fn safe_run_hooks_with_args(
                 safe_run_hook_funcall(interp, hook, function, args, env).map(|()| Value::Nil)
             })
         });
-    let unbound = interp.unbind_to(count, env);
+    let unbound = interp.unbind_to_carrying(count, &result, env);
     result.and(unbound)
 }
 
