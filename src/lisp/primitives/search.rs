@@ -2631,6 +2631,57 @@ mod in_place_text_tests {
         assert_eq!(interp.global_binding_value("a4-stored"), Some(Value::T));
         assert_eq!(found, None);
     }
+
+    #[test]
+    fn a_quit_s_signal_hook_function_widens_a_character_of_string_match_s_haystack() {
+        // eval.c:signal_or_quit calls `signal-hook-function' for a quit
+        // too, before the debugger.  GNU 30.2, its quit made as above, with
+        // the store made by the hook (called with quit and nil) and a
+        // debugger that returns nil: (aset a4-haystack 10 ?α) gives 43 and
+        // the match data (43 46).  The match reads the old bytes, "bbc" at
+        // 44, and its positions are converted through the string as it is
+        // now, whose bytes 44 and 47 begin its characters 43 and 46.
+        let mut interp = initialized_upstream_batch_interpreter();
+        let mut env = Env::new();
+        eval_lisp(
+            &mut interp,
+            &mut env,
+            r#"(setq a4-haystack (concat (make-string 44 ?a) "bbc") a4-stored nil
+                     debug-on-quit t
+                     signal-hook-function
+                     (lambda (symbol data)
+                       (unless a4-stored
+                         (setq a4-stored (list symbol data))
+                         (aset a4-haystack 10 ?\N{U+3B1})))
+                     debugger (lambda (&rest _) nil))"#,
+        )
+        .expect("set up the haystack and the hook");
+        let haystack = interp
+            .global_binding_value("a4-haystack")
+            .expect("the haystack");
+        interp.set_symbol_value_key(cached_symbol!("quit-flag"), Value::T);
+        let found = string_match_1(
+            &mut interp,
+            &mut env,
+            &Value::string("b+c"),
+            &haystack,
+            None,
+            false,
+            true,
+        )
+        .expect("the match");
+        let hooked = eval_lisp(&mut interp, &mut env, "(equal a4-stored '(quit nil))")
+            .expect("the hook's arguments");
+        assert_eq!(hooked, Value::T, "the hook ran for the quit");
+        assert_eq!(found, Value::Integer(43));
+        let data = eval_lisp(
+            &mut interp,
+            &mut env,
+            "(equal (list (match-beginning 0) (match-end 0)) '(43 46))",
+        )
+        .expect("the match data");
+        assert_eq!(data, Value::T);
+    }
 }
 
 #[cfg(test)]
