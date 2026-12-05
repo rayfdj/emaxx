@@ -27239,6 +27239,45 @@ fn host_object_constructors_count_their_vector_cells() {
 }
 
 #[test]
+fn make_mutex_condvar_and_thread_cons_thread_h_s_structs() {
+    // thread.c's Fmake_mutex, Fmake_condition_variable and Fmake_thread
+    // allocate thread.h's struct Lisp_Mutex (80 bytes), struct
+    // Lisp_CondVar (72) and struct thread_state (520) as pseudovectors:
+    // memory-use-counts' vector cells are each struct's words after its
+    // header (9, 8 with the condition variable's mutex's 9, 64), and
+    // garbage-collect's census counts each object's words with its
+    // header (10, 9 and 10, 65) for a hundred kept alive.  GNU 30.2
+    // --batch answers so; a condition variable keeps its mutex.
+    assert_oracle_contract_matches_interpreter(
+        r#"(let* ((cells (lambda (f)
+                          (garbage-collect)
+                          (let* ((a (memory-use-counts)) (x (funcall f))
+                                 (b (memory-use-counts)))
+                            (ignore x)
+                            (- (nth 2 b) (nth 2 a)))))
+                 (base (funcall cells (lambda () nil)))
+                 (census (lambda ()
+                           (garbage-collect)
+                           (let ((gc (garbage-collect)))
+                             (list (nth 2 (assq 'vectors gc))
+                                   (nth 2 (assq 'vector-slots gc))))))
+                 (kept (lambda (f)
+                         (let* ((keep nil) (before (funcall census)))
+                           (dotimes (_ 100) (push (funcall f) keep))
+                           (let ((after (funcall census)))
+                             (list (length keep) (- (car after) (car before))
+                                   (- (cadr after) (cadr before))))))))
+            (mapcar (lambda (f) (cons (- (funcall cells f) base) (funcall kept f)))
+                    (list (lambda () (make-mutex))
+                          (lambda () (make-condition-variable (make-mutex)))
+                          (lambda ()
+                            (let ((th (make-thread #'ignore))) (thread-join th) th)))))"#,
+        "((9 100 100 1000) (17 100 200 1900) (64 100 100 6500))",
+        "thread object counts",
+    );
+}
+
+#[test]
 fn mapatoms_and_all_completions_walk_while_the_callback_interns() {
     // A mapatoms callback and an all-completions predicate that intern
     // new symbols: the walks end, and the symbols they interned are in
