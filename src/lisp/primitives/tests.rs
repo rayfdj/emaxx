@@ -27283,6 +27283,45 @@ fn make_mutex_condvar_and_thread_cons_thread_h_s_structs() {
 }
 
 #[test]
+fn make_pipe_process_conses_process_h_s_struct() {
+    // process.c's allocate_process allocates process.h's struct
+    // Lisp_Process (360 bytes) as a pseudovector, and make_process its
+    // mark, a struct Lisp_Marker (48 bytes): memory-use-counts' vector
+    // cells of a make-pipe-process are the two structs' words after
+    // their headers (44 and 5), once its buffer, named after it, exists;
+    // garbage-collect's census counts the two objects with their headers
+    // (45 and 6 words) for a hundred kept alive.  GNU 30.2 --batch
+    // answers so.
+    assert_oracle_contract_matches_interpreter(
+        r#"(let* ((cells (lambda (f)
+                          (garbage-collect)
+                          (let* ((a (memory-use-counts)) (x (funcall f))
+                                 (b (memory-use-counts)))
+                            (when (processp x) (delete-process x))
+                            (- (nth 2 b) (nth 2 a)))))
+                 (base (funcall cells (lambda () nil)))
+                 (census (lambda ()
+                           (garbage-collect)
+                           (let ((gc (garbage-collect)))
+                             (list (nth 2 (assq 'vectors gc))
+                                   (nth 2 (assq 'vector-slots gc))))))
+                 (made (lambda ()
+                         (make-pipe-process :name "r7b" :noquery t :buffer nil))))
+            (delete-process (funcall made))
+            (let* ((one (- (funcall cells made) base))
+                   (keep nil)
+                   (before (funcall census)))
+              (dotimes (_ 100) (push (funcall made) keep))
+              (let ((after (funcall census)))
+                (mapc #'delete-process keep)
+                (list one (length keep) (- (car after) (car before))
+                      (- (cadr after) (cadr before))))))"#,
+        "(49 100 200 5100)",
+        "process object counts",
+    );
+}
+
+#[test]
 fn mapatoms_and_all_completions_walk_while_the_callback_interns() {
     // A mapatoms callback and an all-completions predicate that intern
     // new symbols: the walks end, and the symbols they interned are in
