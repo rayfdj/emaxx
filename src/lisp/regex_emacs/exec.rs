@@ -18,13 +18,21 @@ const INIT_FAIL_STACK: usize = 20 * 20;
 /// REG_UNSET, and GNU's NULL string position.
 const UNSET: isize = -1;
 
-/// Reads the text a part at a time.  The parts end on character
-/// boundaries, so a character never straddles two.
+/// Reads the text a part at a time, through the part's pointer as
+/// regex-emacs.c reads through `string1' and `string2': a byte or a
+/// character a read, or a slice (`rest') for one statement that compares
+/// or scans it and runs no Lisp.  No reference into the text is held
+/// across `MatchEnv::maybe_quit', whose Lisp may store into a string being
+/// matched.  The parts end on character boundaries, so a character never
+/// straddles two.
 struct Reader<'a> {
     /// A buffer's text read a part at a time; None for a string, whose
     /// bytes are all of `chunk'.
     halves: Option<GapRange<'a>>,
-    chunk: &'a [u8],
+    /// The part being read: its first byte, its length, and the offset of
+    /// its first byte in the text (`start').
+    chunk: *const u8,
+    chunk_len: usize,
     start: usize,
     /// Text::latin1_bytes.
     latin1_bytes: bool,
@@ -32,21 +40,31 @@ struct Reader<'a> {
 
 impl<'a> Reader<'a> {
     fn new(text: &Text<'a>) -> Self {
-        let (halves, chunk) = match text.source() {
-            super::TextSource::Str(text) => (None, text.as_bytes()),
-            super::TextSource::Gap(halves) => (Some(halves), &[][..]),
+        let (halves, chunk, chunk_len) = match text.source() {
+            super::TextSource::Str(data) => (None, data, text.len()),
+            super::TextSource::Gap(halves) => (Some(halves), std::ptr::dangling(), 0),
         };
         Reader {
             halves,
             chunk,
+            chunk_len,
             start: 0,
             latin1_bytes: text.latin1_bytes,
         }
     }
 
+    /// The part being read, as a slice for the statement that reads it.
+    #[inline(always)]
+    fn chunk(&self) -> &'a [u8] {
+        // SAFETY: the part's bytes are the text's (`Text::from_data's and
+        // `from_str's contracts, a GapRange's slices), and the slice is
+        // read in one statement, which runs no Lisp.
+        unsafe { std::slice::from_raw_parts(self.chunk, self.chunk_len) }
+    }
+
     #[inline(always)]
     fn ensure(&mut self, d: usize) {
-        if d.wrapping_sub(self.start) >= self.chunk.len() {
+        if d.wrapping_sub(self.start) >= self.chunk_len {
             self.load(d);
         }
     }
@@ -58,40 +76,44 @@ impl<'a> Reader<'a> {
         let Some(halves) = self.halves else {
             return;
         };
-        let (chunk, start) = halves.chunk_at_byte(d);
-        self.chunk = chunk;
-        self.start = start;
+        (self.chunk, self.chunk_len, self.start) = halves.chunk_ptr_at_byte(d);
     }
 
     #[inline(always)]
     fn byte(&mut self, d: usize) -> u8 {
         self.ensure(d);
-        self.chunk[d - self.start]
+        self.chunk()[d - self.start]
     }
 
-    /// The stored character at D and its length.
+    /// The stored code of the character at D and its length
+    /// (`decode_text').
     #[inline(always)]
-    fn stored(&mut self, d: usize) -> (char, usize) {
+    fn stored(&mut self, d: usize) -> (u32, usize) {
         self.ensure(d);
-        decode_stored(&self.chunk[d - self.start..])
+        let rest = &self.chunk()[d - self.start..];
+        assert!(!rest.is_empty(), "a character within the text");
+        // SAFETY: REST's bytes, at least one, are the text's.
+        unsafe { decode_text(rest.as_ptr(), rest.len()) }
     }
 
     /// The start of the character that ends at D (D > 0).
     #[inline]
     fn prev_start(&mut self, d: usize) -> usize {
         self.ensure(d - 1);
+        let chunk = self.chunk();
         let mut i = d - 1 - self.start;
-        while i > 0 && self.chunk[i] & 0xC0 == 0x80 {
+        while i > 0 && chunk[i] & 0xC0 == 0x80 {
             i -= 1;
         }
         self.start + i
     }
 
-    /// The rest of the current chunk from D on.
+    /// The rest of the current chunk from D on, for one statement that
+    /// compares or scans it and runs no Lisp (not across a quit check).
     #[inline(always)]
     fn rest(&mut self, d: usize) -> &'a [u8] {
         self.ensure(d);
-        &self.chunk[d - self.start..]
+        &self.chunk()[d - self.start..]
     }
 }
 
@@ -304,15 +326,15 @@ fn code_at<E: MatchEnv + ?Sized>(
     has_side: bool,
     env: &mut E,
 ) -> (u32, usize) {
-    let (ch, len) = rd.stored(d);
-    let mut code = code_of_stored(ch);
+    let (stored, len) = rd.stored(d);
+    let mut code = code_of_stored_code(stored);
     if rd.latin1_bytes && (0x80..0x100).contains(&code) {
         // A unibyte buffer's byte: RE_CHAR_TO_MULTIBYTE makes it the
         // raw-byte character, as a unibyte string's marker reads.
         code = unibyte_to_char(code);
     }
     if has_side
-        && stored_char_is_ambiguous(ch)
+        && stored_code_is_ambiguous(stored)
         && let Some(actual) = env.side_table_char(d)
     {
         code = actual;

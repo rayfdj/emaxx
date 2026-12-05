@@ -221,7 +221,13 @@ pub(crate) fn unibyte_to_char(b: u32) -> u32 {
 /// overrides it.
 #[inline]
 pub(crate) fn code_of_stored(ch: char) -> u32 {
-    let code = ch as u32;
+    code_of_stored_code(ch as u32)
+}
+
+/// `code_of_stored' of a stored code (`decode_text'), which need not be
+/// a `char'.
+#[inline]
+pub(crate) fn code_of_stored_code(code: u32) -> u32 {
     if (RAW_BYTE_STORAGE_BASE + 0x80..=RAW_BYTE_STORAGE_BASE + 0xFF).contains(&code) {
         BYTE8_BASE + (code - RAW_BYTE_STORAGE_BASE)
     } else {
@@ -233,8 +239,13 @@ pub(crate) fn code_of_stored(ch: char) -> u32 {
 /// marker or the placeholder, which a side-table entry can override.
 #[inline]
 pub(crate) fn stored_char_is_ambiguous(ch: char) -> bool {
-    let code = ch as u32;
-    ch == EXTENDED_PLACEHOLDER
+    stored_code_is_ambiguous(ch as u32)
+}
+
+/// `stored_char_is_ambiguous' of a stored code (`decode_text').
+#[inline]
+pub(crate) fn stored_code_is_ambiguous(code: u32) -> bool {
+    code == EXTENDED_PLACEHOLDER as u32
         || (RAW_BYTE_STORAGE_BASE + 0x80..=RAW_BYTE_STORAGE_BASE + 0xFF).contains(&code)
 }
 
@@ -299,6 +310,46 @@ pub(crate) fn decode_stored(bytes: &[u8]) -> (char, usize) {
     (unsafe { char::from_u32_unchecked(code) }, len)
 }
 
+/// character.h's string_char_and_length for the text a match reads: the
+/// stored code of the character whose bytes begin at P, and its length,
+/// whatever the bytes are.  A string's data is read in place
+/// (`Text::from_data'), and the Lisp a quit runs in the middle of the
+/// match may store into it or, widening a character, leave the old bytes
+/// with their length written over their first word
+/// (alloc.c:resize_string_data): the bytes need not be the stored form
+/// the match began on.  GNU's raw-byte form, a 0xC0 or 0xC1 lead
+/// (CHAR_BYTE8), reads as that byte's stored character, U+E080 to
+/// U+E0FF, as `code_of_stored_code' expects it.  Any other lead is read
+/// as UTF-8's, for the length BYTES_BY_CHAR_HEAD gives it as the
+/// matcher's other reads do, cut at the text's end, and its code is what
+/// its bits make: a surrogate's or a code past Unicode's, as GNU's
+/// STRING_CHAR reads them, and no `char'.  What this cannot read as GNU
+/// does: a 0xF8 lead (GNU's five bytes), a byte above 0x7F in a unibyte
+/// text (one character to GNU), and a real U+E080 to U+E0FF (a raw byte
+/// in the stored form).
+///
+/// # Safety
+/// AVAIL, at least one, bytes from P on are the text's.
+#[inline]
+pub(crate) unsafe fn decode_text(p: *const u8, avail: usize) -> (u32, usize) {
+    // SAFETY: P's first byte is one of the caller's AVAIL.
+    let lead = unsafe { p.read() };
+    if lead < 0x80 {
+        return (u32::from(lead), 1);
+    }
+    let len = bytes_by_char_head(lead).min(avail);
+    let mut code = u32::from(lead & (0x7F >> len));
+    for k in 1..len {
+        // SAFETY: K < LEN <= AVAIL.
+        code = (code << 6) | u32::from(unsafe { p.add(k).read() } & 0x3F);
+    }
+    if (lead == 0xC0 || lead == 0xC1) && len == 2 {
+        // BYTE8_STRING's two bytes: raw byte 0x80 + CODE.
+        code += RAW_BYTE_STORAGE_BASE + 0x80;
+    }
+    (code, len)
+}
+
 /// The byte length of the stored character a lead byte starts
 /// (BYTES_BY_CHAR_HEAD).
 #[inline]
@@ -315,8 +366,11 @@ pub(crate) fn bytes_by_char_head(lead: u8) -> usize {
 }
 
 /// The text a pattern is matched against: a string or the accessible part
-/// of a buffer, read in place a chunk at a time.  Byte offsets are relative
-/// to its start (search.c's offsets from BEGV_BYTE).
+/// of a buffer, read in place a chunk at a time through pointers, as
+/// regex-emacs.c reads `string1' and `string2'.  It holds no reference
+/// into the text: the matcher's quit checks (`MatchEnv::maybe_quit') run
+/// Lisp, which may store into the string being matched.  Byte offsets are
+/// relative to its start (search.c's offsets from BEGV_BYTE).
 #[derive(Clone, Copy)]
 pub(crate) struct Text<'a> {
     source: TextSource<'a>,
@@ -334,58 +388,88 @@ pub(crate) struct Text<'a> {
     pub(super) latin1_bytes: bool,
 }
 
-/// Where the text's bytes are: one run (a string's data, read in place as
-/// GNU's re_search_2 reads SDATA) or a buffer's text in two parts.
+/// Where the text's bytes are: one run of the text's size at a pointer (a
+/// string's data, read in place as GNU's re_search_2 reads SDATA) or a
+/// buffer's text in two parts.
 #[derive(Clone, Copy)]
 pub(super) enum TextSource<'a> {
-    Str(&'a str),
+    Str(*const u8),
     Gap(GapRange<'a>),
 }
 
 /// BEGV_BYTE to ZV_BYTE of a buffer's text: the part before the gap and
-/// the part after it, read in place as re_search_2 reads its two strings.
-/// Each holds whole characters.
+/// the part after it, read in place as re_search_2 reads its two strings,
+/// a pointer and a length each (`string1' and `size1', `string2' and
+/// `size2').  Each holds whole characters.  The lifetime is the one of the
+/// slices it was made of; what keeps them in place while a match runs
+/// Lisp is the caller's (`LispMatchEnv::keep_text').
 #[derive(Clone, Copy)]
 pub(crate) struct GapRange<'a> {
-    first: &'a [u8],
-    second: &'a [u8],
+    first: *const u8,
+    first_len: usize,
+    second: *const u8,
+    second_len: usize,
+    parts: std::marker::PhantomData<&'a [u8]>,
 }
 
 impl<'a> GapRange<'a> {
     /// FIRST then SECOND.
     pub(crate) fn new(first: &'a str, second: &'a str) -> Self {
-        GapRange {
-            first: first.as_bytes(),
-            second: second.as_bytes(),
-        }
+        GapRange::from_parts(first.as_bytes(), second.as_bytes())
     }
 
     /// FIRST then SECOND, the bytes of whole characters of a buffer's
     /// stored text.
     #[inline(always)]
     pub(crate) fn from_parts(first: &'a [u8], second: &'a [u8]) -> Self {
-        GapRange { first, second }
+        GapRange {
+            first: first.as_ptr(),
+            first_len: first.len(),
+            second: second.as_ptr(),
+            second_len: second.len(),
+            parts: std::marker::PhantomData,
+        }
     }
 
     #[inline]
     pub(crate) fn len_bytes(&self) -> usize {
-        self.first.len() + self.second.len()
+        self.first_len + self.second_len
     }
 
-    /// The parts before the gap and after it.
+    /// The parts before the gap and after it, for a reader that runs no
+    /// Lisp while it holds them.
     #[inline]
     pub(crate) fn parts(&self) -> (&'a [u8], &'a [u8]) {
-        (self.first, self.second)
+        // SAFETY: the two runs are the slices the range was made of, for
+        // their lifetime.
+        unsafe {
+            (
+                std::slice::from_raw_parts(self.first, self.first_len),
+                std::slice::from_raw_parts(self.second, self.second_len),
+            )
+        }
     }
 
     /// The part holding byte D of the range and the offset of its first
     /// byte; at the end, the last part.
     #[inline]
     pub(crate) fn chunk_at_byte(&self, d: usize) -> (&'a [u8], usize) {
-        if d < self.first.len() || self.second.is_empty() {
-            (self.first, 0)
+        let (first, second) = self.parts();
+        if d < first.len() || second.is_empty() {
+            (first, 0)
         } else {
-            (self.second, self.first.len())
+            (second, first.len())
+        }
+    }
+
+    /// `chunk_at_byte' for the matcher's reads: the part's first byte, its
+    /// length and its offset.
+    #[inline]
+    pub(super) fn chunk_ptr_at_byte(&self, d: usize) -> (*const u8, usize, usize) {
+        if d < self.first_len || self.second_len == 0 {
+            (self.first, self.first_len, 0)
+        } else {
+            (self.second, self.second_len, self.first_len)
         }
     }
 
@@ -397,18 +481,19 @@ impl<'a> GapRange<'a> {
 
     /// The characters bytes FROM..TO of the range begin.
     pub(crate) fn chars_between(&self, from: usize, to: usize) -> usize {
-        let split = self.first.len();
-        crate::buffer::count_chars(&self.first[from.min(split)..to.min(split)])
-            + crate::buffer::count_chars(
-                &self.second[from.max(split) - split..to.max(split) - split],
-            )
+        let (first, second) = self.parts();
+        let split = first.len();
+        crate::buffer::count_chars(&first[from.min(split)..to.min(split)])
+            + crate::buffer::count_chars(&second[from.max(split) - split..to.max(split) - split])
     }
 }
 
 impl<'a> Text<'a> {
+    /// TEXT, which nothing stores into while the match runs: a copy the
+    /// caller owns (a string's decoded text).
     pub(crate) fn from_str(text: &'a str, multibyte: bool, has_side_table: bool) -> Self {
         Text {
-            source: TextSource::Str(text),
+            source: TextSource::Str(text.as_ptr()),
             size: text.len(),
             has_side_table,
             multibyte,
@@ -442,7 +527,12 @@ impl<'a> Text<'a> {
     #[cfg(test)]
     pub(crate) fn char_offset(&self, d: usize) -> usize {
         match self.source {
-            TextSource::Str(text) => ropey::str_utils::byte_to_char_idx(text, d),
+            TextSource::Str(data) => {
+                // SAFETY: a test's text, whose bytes are where they were.
+                let bytes = unsafe { std::slice::from_raw_parts(data, self.size) };
+                let text = std::str::from_utf8(bytes).expect("a test's UTF-8 text");
+                ropey::str_utils::byte_to_char_idx(text, d)
+            }
             TextSource::Gap(range) => range.byte_to_char(d),
         }
     }
