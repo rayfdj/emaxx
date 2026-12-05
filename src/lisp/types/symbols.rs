@@ -755,6 +755,7 @@ const KEY_NAMES: &[&str] = &[
     "unix",
     "dos",
     "mac",
+    "raw-text",
     "coding-category-list",
     "file-coding-system-alist",
     "force-load-messages",

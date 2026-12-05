@@ -1127,7 +1127,11 @@ fn choose_write_coding(
                 let name = checked_coding_symbol(interp, &coding)?;
                 interp.coding_system_eol_type_value(&name)
             };
-            coding = Value::Symbol(coding_variant_name(interp, "raw-text", eol));
+            coding = Value::Symbol(coding_variant_name(
+                interp,
+                &cached_symbol!("raw-text").symbol(),
+                eol,
+            ));
         }
     }
     inherit_write_coding_eol(interp, coding, Value::Nil)

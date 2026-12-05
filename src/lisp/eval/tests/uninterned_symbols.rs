@@ -776,3 +776,41 @@ const CHARSET_OF_THE_SYMBOL_ANSWERS: &[(&str, &str)] = &[
 fn a_charset_is_its_symbol_not_its_name() {
     assert_gnu_answers(&[TWIN_HELPERS, CHARSET_OF_THE_SYMBOL_ANSWERS].concat());
 }
+
+/// coding.c:raw_text_coding_system names the raw-text coding system by
+/// Qraw_text, the symbol interned when Emacs started, whatever the
+/// obarray holds under its name later: after an `unintern' of `raw-text'
+/// a unibyte buffer still reads a file, a process's output and a
+/// synchronous process's output as the raw-text subsidiary of the eol
+/// type the coding gives, and a unibyte buffer is still written with it.
+const RAW_TEXT_OF_ITS_SYMBOL_ANSWERS: &[(&str, &str)] = &[
+    (
+        "(progn (defvar zz-crlf (make-temp-file \"zz-s5\")) (let ((coding-system-for-write 'no-conversion)) (with-temp-file zz-crlf (insert \"a\\r\\nb\\r\\n\"))) (defvar zz-raw (zz-pair \"raw-text\")) (list (eq (car zz-raw) (cdr zz-raw)) (coding-system-p (cdr zz-raw)) (coding-system-p (car zz-raw))))",
+        "(nil nil t)",
+    ),
+    (
+        "(mapcar (lambda (c) (with-temp-buffer (set-buffer-multibyte nil) (let ((coding-system-for-read c)) (insert-file-contents zz-crlf)) (list (buffer-string) last-coding-system-used))) '(utf-8-dos utf-8-unix undecided-unix latin-1-dos))",
+        "((\"a\nb\n\" raw-text-dos) (\"a\u{d}\nb\u{d}\n\" raw-text-unix) (\"a\u{d}\nb\u{d}\n\" raw-text-unix) (\"a\nb\n\" raw-text-dos))",
+    ),
+    (
+        "(mapcar (lambda (c) (with-temp-buffer (set-buffer-multibyte nil) (let ((coding-system-for-read c)) (list (call-process \"printf\" nil t nil \"a\\\\r\\\\n\") (buffer-string) last-coding-system-used)))) '(nil utf-8-dos utf-8-unix))",
+        "((0 \"a\u{d}\n\" raw-text-unix) (0 \"a\n\" raw-text-dos) (0 \"a\u{d}\n\" raw-text-unix))",
+    ),
+    (
+        "(with-temp-buffer (set-buffer-multibyte nil) (let ((pr (start-process \"zz-s5\" (current-buffer) \"printf\" \"a\\\\r\\\\n\"))) (set-process-coding-system pr 'utf-8-dos 'utf-8) (set-process-sentinel pr #'ignore) (while (accept-process-output pr 10)) (list (buffer-string) last-coding-system-used)))",
+        "(\"a\n\" raw-text-dos)",
+    ),
+    (
+        "(let ((old (default-value 'buffer-file-coding-system)) (g (make-temp-file \"zz-s5\"))) (unwind-protect (progn (setq-default buffer-file-coding-system 'utf-8-dos) (with-temp-buffer (set-buffer-multibyte nil) (insert \"x\\n\") (write-region nil nil g nil 0) (list last-coding-system-used (with-temp-buffer (set-buffer-multibyte nil) (insert-file-contents-literally g) (buffer-string))))) (setq-default buffer-file-coding-system old) (delete-file g)))",
+        "(raw-text-dos \"x\u{d}\n\")",
+    ),
+    (
+        "(progn (delete-file zz-crlf) (list (coding-system-base (car zz-raw)) (coding-system-eol-type (car zz-raw))))",
+        "(raw-text [raw-text-unix raw-text-dos raw-text-mac])",
+    ),
+];
+
+#[test]
+fn a_unibyte_buffer_reads_and_writes_as_the_raw_text_of_its_symbol() {
+    assert_gnu_answers(&[TWIN_HELPERS, RAW_TEXT_OF_ITS_SYMBOL_ANSWERS].concat());
+}

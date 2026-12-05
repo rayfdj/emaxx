@@ -864,7 +864,9 @@ pub(crate) fn raw_text_coding_system(
     }
     match coding_eol_type(interp, coding) {
         None => "raw-text".coding_symbol(),
-        Some(eol) => coding_variant_name(interp, "raw-text", Some(eol)),
+        // A subsidiary of Qraw_text, the symbol interned at startup,
+        // whatever the obarray holds under its name now.
+        Some(eol) => coding_variant_name(interp, &cached_symbol!("raw-text").symbol(), Some(eol)),
     }
 }
 
