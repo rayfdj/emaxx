@@ -107,7 +107,7 @@ fn native_arity(
                 .map_err(|_| super::lisp::native_ice("negative native maximum arity"))?;
             native_function_signature(dynamic, maximum)
         }
-        Kind::Symbol(name) if name.is_named("many") => (
+        Kind::Symbol(name) if name.is(cached_symbol!("many")) => (
             if dynamic {
                 NativeCallingConvention::Fixed
             } else {
@@ -1428,43 +1428,41 @@ unsafe fn invoke_dynamic_function(
                 Kind::T => crate::lisp::types::symbols::builtin_boolean(true),
                 _ => return Err(invalid_function(Value::NativeFunction(native))),
             };
-            match symbol.host_text() {
-                "&rest" => {
-                    if rest || previous_rest {
-                        return Err(invalid_function(Value::NativeFunction(native)));
-                    }
-                    rest = true;
-                    previous_rest = true;
+            // funcall_lambda's EQ (next, Qand_rest) and EQ (next,
+            // Qand_optional).
+            if symbol.is(cached_symbol!("&rest")) {
+                if rest || previous_rest {
+                    return Err(invalid_function(Value::NativeFunction(native)));
                 }
-                "&optional" => {
-                    if optional || rest || previous_rest {
-                        return Err(invalid_function(Value::NativeFunction(native)));
-                    }
-                    optional = true;
+                rest = true;
+                previous_rest = true;
+            } else if symbol.is(cached_symbol!("&optional")) {
+                if optional || rest || previous_rest {
+                    return Err(invalid_function(Value::NativeFunction(native)));
                 }
-                _ => {
-                    let value = if rest {
-                        let value = Value::list(
-                            arguments
-                                .get(argument_index..)
-                                .unwrap_or_default()
-                                .iter()
-                                .cloned(),
-                        );
-                        argument_index = arguments.len();
-                        value
-                    } else if let Some(value) = arguments.get(argument_index) {
-                        argument_index += 1;
-                        *value
-                    } else if optional {
-                        Value::Nil
-                    } else {
-                        return Err(wrong_number_of_arguments(native, arguments.len()));
-                    };
-                    let count = interpreter.bind_special_symbol(&symbol, value, environment)?;
-                    outermost.get_or_insert(count);
-                    previous_rest = false;
-                }
+                optional = true;
+            } else {
+                let value = if rest {
+                    let value = Value::list(
+                        arguments
+                            .get(argument_index..)
+                            .unwrap_or_default()
+                            .iter()
+                            .cloned(),
+                    );
+                    argument_index = arguments.len();
+                    value
+                } else if let Some(value) = arguments.get(argument_index) {
+                    argument_index += 1;
+                    *value
+                } else if optional {
+                    Value::Nil
+                } else {
+                    return Err(wrong_number_of_arguments(native, arguments.len()));
+                };
+                let count = interpreter.bind_special_symbol(&symbol, value, environment)?;
+                outermost.get_or_insert(count);
+                previous_rest = false;
             }
         }
         if previous_rest {

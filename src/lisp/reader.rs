@@ -1328,7 +1328,7 @@ impl<'a> Reader<'a> {
                     return Err(LispError::ReadError("#s".into()));
                 };
                 // `BASE_EQ (XCAR (elems), Qhash_table)'.
-                if matches!(kind.kind(), Kind::Symbol(kind_name) if kind_name.is_named("hash-table"))
+                if matches!(kind.kind(), Kind::Symbol(kind_name) if kind_name.is(cached_symbol!("hash-table")))
                 {
                     let fields = fields.to_vec();
                     self.literal_object(ReadLiteral::HashTable { fields })

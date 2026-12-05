@@ -965,6 +965,8 @@ const KEY_NAMES: &[&str] = &[
     // The evaluator's: eval.c's and emacs.c's.
     "kill-emacs",
     ":documentation",
+    // data.c's, which the byte-code tests read fixtures by.
+    "defalias",
 ];
 
 struct Symbols {

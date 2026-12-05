@@ -910,3 +910,25 @@ const EVALUATOR_HEAD_OF_ITS_SYMBOL_ANSWERS: &[(&str, &str)] = &[
 fn the_evaluator_compares_heads_and_flags_with_their_symbols() {
     assert_gnu_answers(&[TWIN_HELPERS, EVALUATOR_HEAD_OF_ITS_SYMBOL_ANSWERS].concat());
 }
+
+/// The loaders compare with the symbols interned when Emacs started:
+/// eval.c:funcall_lambda, binding the lambda list of a native function
+/// with dynamic binding, with Qand_rest, and lread.c's `#s(' syntax the
+/// first element with Qhash_table.  After an `unintern' of the name the
+/// symbol interned since is no keyword of the list, and a `#s(' read
+/// with it is a record of that type.
+const LOADER_KEYWORD_OF_ITS_SYMBOL_ANSWERS: &[(&str, &str)] = &[
+    (
+        "(let ((new (cdr (zz-pair \"&rest\")))) (let ((lexical-binding nil)) (condition-case e (funcall (native-compile (list 'lambda (list 'a new 'b) '(list a b))) 1 2 3) (error (car e)))))",
+        "(1 3)",
+    ),
+    (
+        "(let ((p (zz-pair \"hash-table\"))) (list (type-of (car (read-from-string \"#s(hash-table data (a 1))\"))) (eq (cdr p) (aref (car (read-from-string \"#s(hash-table data (a 1))\")) 0)) (type-of (car p))))",
+        "(hash-table t symbol)",
+    ),
+];
+
+#[test]
+fn the_loaders_compare_keywords_with_their_symbols() {
+    assert_gnu_answers(&[TWIN_HELPERS, LOADER_KEYWORD_OF_ITS_SYMBOL_ANSWERS].concat());
+}
