@@ -34493,6 +34493,29 @@ fn dead_thread_results_are_rooted_only_through_reachable_thread_objects() {
     );
 }
 
+#[test]
+fn a_condition_variable_holds_its_mutex_and_a_thread_its_result() {
+    // alloc.c's mark_object marks a PVEC_CONDVAR's Lisp words, its mutex
+    // among them, and a PVEC_THREAD's, its result among them: a mutex
+    // nothing but its condition variable holds and a joined thread's
+    // result live through collections (EMAXX_GC_STRESS collects at every
+    // allocation besides).  GNU 30.2 --batch answers so.
+    assert_oracle_contract_matches_interpreter(
+        r#"(let* ((cv (make-condition-variable (make-mutex "r6b-m") "r6b-cv"))
+                  (th (make-thread (lambda () (list 'r6b-result (make-string 3 ?x)))
+                                   "r6b-th")))
+             (thread-join th)
+             (garbage-collect)
+             (dotimes (_ 3) (make-list 100 (make-string 5 ?y)))
+             (garbage-collect)
+             (list (mutex-name (condition-mutex cv))
+                   (with-mutex (condition-mutex cv) (condition-name cv))
+                   (thread-join th) (thread-name th) (thread-live-p th)))"#,
+        r#"("r6b-m" "r6b-cv" (r6b-result "xxx") "r6b-th" nil)"#,
+        "thread objects' words survive",
+    );
+}
+
 fn assert_oracle_file_contract_matches_interpreter(
     program: &str,
     result_variable: &str,
