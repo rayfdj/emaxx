@@ -1,6 +1,6 @@
 use super::symbol_cells::LOCALIZED;
 use super::*;
-use crate::lisp::types::{Kind, SymbolName, assq_binding, assq_binding_named, current_environment};
+use crate::lisp::types::{Kind, SymbolName, assq_binding, current_environment};
 
 /// The module suffixes lread.c puts before ".elc" and ".el" in
 /// `load-suffixes': MODULES_SECONDARY_SUFFIX, defined only where it is not
@@ -390,6 +390,18 @@ impl Interpreter {
             return Some(*detached);
         }
         self.symbol_value_key(key)
+    }
+
+    /// `forwarded_c_value' of the symbol in hand, one that is none of the
+    /// evaluator's own cells: its detached C value, else its value as C
+    /// reads it.
+    pub(crate) fn forwarded_c_value_symbol(&self, symbol: &SymbolName) -> Option<Value> {
+        if !self.detached_forwarded_variables.is_empty()
+            && let Some(detached) = self.detached_forwarded_variables.get(symbol)
+        {
+            return Some(*detached);
+        }
+        self.symbol_value_symbol(symbol)
     }
 
     /// The remaining native slot adapter is reached only through the object
@@ -811,22 +823,27 @@ impl Interpreter {
         }
     }
 
-    /// Look up a variable in the given local env, then globals.
-    pub(crate) fn lookup(&self, name: &str, env: &Env) -> Result<Value, LispError> {
-        // eval.c:eval_sub ends in Fsymbol_value (form): a void cell behind
-        // an alias signals with the symbol that was evaluated, not with
-        // the end of its redirect chain.
-        let resolved = self.resolve_variable_name(name)?;
-        // eval_sub's `Fassq (form, Vinternal_interpreter_environment)': the
-        // current environment's binding of the name as written (an alias
-        // is looked up under its own name).
+    /// eval.c:eval_sub of FORM, a symbol with position whose bare symbol
+    /// is NAME: `Fassq (form, Vinternal_interpreter_environment)', which
+    /// finds the binding of the bare symbol, else Fsymbol_value (form),
+    /// whose void-variable names FORM as it was given.  Out of line: the
+    /// evaluator's own frame holds none of it.
+    #[inline(never)]
+    pub(crate) fn lookup_positioned_symbol(
+        &self,
+        name: &SymbolName,
+        form: &Value,
+        env: &Env,
+    ) -> Result<Value, LispError> {
+        let resolved = self.resolve_variable_symbol(name)?;
         if let Some(environment) = current_environment(env)
-            && let Some(binding) = assq_binding_named(environment, name)?
+            && let Some(binding) = assq_binding(environment, name)?
         {
             return Ok(binding.cdr.get());
         }
-        self.find_symbol_value_resolved(&resolved, None)
-            .ok_or_else(|| LispError::Void(Value::symbol(name)))
+        self.symbol_value_symbol(&resolved).ok_or_else(|| {
+            LispError::SignalValue(Value::list([Value::symbol("void-variable"), *form]))
+        })
     }
 
     /// Evaluate an already-interned symbol without rebuilding and rehashing

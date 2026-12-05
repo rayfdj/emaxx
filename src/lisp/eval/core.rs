@@ -470,28 +470,13 @@ impl Interpreter {
                 else {
                     return Ok(*expr);
                 };
-                let name = symbol
-                    .as_symbol_host_text()
-                    .map_err(|_| LispError::WrongTypeArgument("symbolp".into(), *expr))?;
-                if name == "t" {
-                    return Ok(Value::T);
-                }
-                if name == "nil" {
-                    return Ok(Value::Nil);
-                }
-                // Inspect the boxed error in place. Moving its large enum
-                // through this inlined evaluator reserves inactive stack
-                // payload words that can conservatively retain dead objects.
-                // Non-void errors keep their existing allocation and identity.
-                match self.lookup(name, env) {
-                    Err(error) if matches!(error.kind(), LispErrorKind::Void(_)) => {
-                        Err(LispError::SignalValue(Value::list([
-                            Value::Symbol("void-variable".into()),
-                            *expr,
-                        ])))
-                    }
-                    result => result,
-                }
+                let name = match symbol.kind() {
+                    Kind::T => return Ok(Value::T),
+                    Kind::Nil => return Ok(Value::Nil),
+                    Kind::Symbol(name) => name,
+                    _ => return Err(LispError::WrongTypeArgument("symbolp".into(), *expr)),
+                };
+                self.lookup_positioned_symbol(&name, expr, env)
             }
 
             Kind::BuiltinFunc(_)

@@ -3475,7 +3475,7 @@ fn defvar_and_defconst_use_gnu_check_symbol_for_positioned_names() {
         );
         assert_eq!(
             interp
-                .lookup(name, &env)
+                .lookup_symbol(&crate::lisp::types::SymbolName::intern_str(name), &env)
                 .expect("look up the bare definition name"),
             Value::Integer(value)
         );

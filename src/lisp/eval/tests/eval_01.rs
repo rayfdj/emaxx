@@ -8069,9 +8069,14 @@ fn customize_set_variable_runs_defcustom_setter() {
             .read_all()
             .expect("parse customize-set-variable form");
         assert_eq!(interp.eval(&forms[0], &mut env).unwrap(), Value::T);
-        assert_eq!(interp.lookup("sample-option", &env).unwrap(), Value::T);
         assert_eq!(
-            interp.lookup("sample-setter-result", &env).unwrap(),
+            interp.lookup_symbol(&"sample-option".into(), &env).unwrap(),
+            Value::T
+        );
+        assert_eq!(
+            interp
+                .lookup_symbol(&"sample-setter-result".into(), &env)
+                .unwrap(),
             Value::T
         );
     });

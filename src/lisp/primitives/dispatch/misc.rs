@@ -1232,7 +1232,7 @@ define_dispatch!(
                         Value::Nil
                     } else {
                         interp
-                            .forwarded_c_value(symbol.host_text())
+                            .forwarded_c_value_symbol(&symbol)
                             .unwrap_or(Value::Nil)
                     };
                     interp.remove_global_binding_symbol(&symbol);
@@ -1442,8 +1442,8 @@ define_dispatch!(
             }
             "internal-make-var-non-special" => {
                 need_args(name, args, 1)?;
-                let symbol = crate::lisp::primitives::interactive::check_symbol(interp, args[0])?;
-                interp.unmark_special_variable(symbol.as_symbol_host_text()?);
+                let symbol = checked_symbol_identity(interp, &args[0], env)?;
+                interp.unmark_special_variable_symbol(&symbol);
                 // Finternal_make_var_non_special returns nil.
                 Ok(Value::Nil)
             }

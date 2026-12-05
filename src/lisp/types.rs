@@ -2436,18 +2436,6 @@ pub(crate) fn assq_binding_with_pos(
     })
 }
 
-/// `assq_binding' for a name in hand: the binding whose symbol has that
-/// text.
-pub(crate) fn assq_binding_named(
-    environment: &Value,
-    name: &str,
-) -> Result<Option<SharedCons>, LispError> {
-    assq_environment(
-        environment,
-        |bound| matches!(bound.kind(), Kind::Symbol(bound) if bound.host_text() == name),
-    )
-}
-
 #[inline]
 fn assq_environment(
     environment: &Value,

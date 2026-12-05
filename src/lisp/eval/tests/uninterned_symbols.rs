@@ -598,3 +598,71 @@ const LOCAL_LET_OF_THE_SYMBOL_ANSWERS: &[(&str, &str)] = &[
 fn a_buffer_local_let_follows_its_symbol_across_threads() {
     assert_gnu_answers(&[TWIN_HELPERS, LOCAL_LET_OF_THE_SYMBOL_ANSWERS].concat());
 }
+
+/// data.c:find_symbol_value, Fmakunbound and
+/// Finternal_make_var_non_special, and eval.c:eval_sub of a symbol with
+/// position, work on the symbol they are given.  An uninterned twin of
+/// a C variable's name is no C variable and has its own value, plist
+/// and special flag; a C variable whose symbol was uninterned is still
+/// that symbol's, not that of the one interned after it under the name;
+/// a positioned symbol evaluates to the value of its bare symbol,
+/// uninterned or not.
+const VALUE_OF_THE_SYMBOL_ANSWERS: &[(&str, &str)] = &[
+    (
+        "(zz-both \"fill-column\" (lambda (s) (eval `(defvar ,s 1) nil) (list (special-variable-p s) (internal-make-var-non-special s) (special-variable-p s) (special-variable-p 'fill-column))))",
+        "((t nil nil t) (t nil nil t))",
+    ),
+    (
+        "(let* ((p (zz-pair \"zz-s4-p8\")) (o (car p)) (n (cdr p))) (eval `(progn (defvar ,o 1) (defvar ,n 2)) nil) (list (internal-make-var-non-special o) (special-variable-p o) (special-variable-p n)))",
+        "(nil nil t)",
+    ),
+    (
+        "(zz-both \"case-fold-search\" (lambda (s) (list (boundp s) (default-boundp s) (condition-case e (symbol-value s) (error e)) (progn (set-default s 'd) (set s 'v) (list (symbol-value s) (default-value s) (local-variable-p s) (eq case-fold-search t))) (progn (makunbound s) (list (boundp s) (default-boundp s) case-fold-search)) (symbol-plist s) (progn (put s 'zz 1) (list (get s 'zz) (get 'case-fold-search 'zz))))))",
+        "((nil nil (void-variable case-fold-search) (v v nil t) (nil nil t) nil (1 nil)) (nil nil (void-variable zz-s4-case-fold-search) (v v nil t) (nil nil t) nil (1 nil)))",
+    ),
+    (
+        "(let* ((s (make-symbol \"fill-column\")) (p (position-symbol s 3)) (symbols-with-pos-enabled t)) (set s 5) (list (eval p t) (eval (position-symbol 'fill-column 3) t) (eval p nil)))",
+        "(5 70 5)",
+    ),
+    (
+        "(let* ((s (make-symbol \"fill-column\")) (p (position-symbol s 3)) (symbols-with-pos-enabled t)) (condition-case e (eval p t) (error (list (car e) (symbol-with-pos-p (cadr e)) (eq (bare-symbol (cadr e)) s)))))",
+        "(void-variable t t)",
+    ),
+    (
+        "(let* ((s (make-symbol \"x\")) (p (position-symbol s 3)) (symbols-with-pos-enabled t)) (eval `(let ((,s 7)) ,p) t))",
+        "7",
+    ),
+    (
+        "(with-temp-buffer (let* ((s (make-symbol \"fill-column\")) (p (position-symbol s 3)) (symbols-with-pos-enabled t)) (set-default s 'd) (set (make-local-variable s) 'l) (list (eval p t) (with-temp-buffer (eval p t)))))",
+        "(l d)",
+    ),
+    (
+        "(let* ((pair (zz-pair \"zz-s4-p9\")) (old (car pair)) (new (cdr pair)) (symbols-with-pos-enabled t)) (set old 'o) (set new 'n) (list (eval (position-symbol old 1) t) (eval (position-symbol new 1) t)))",
+        "(o n)",
+    ),
+    (
+        "(let* ((s (make-symbol \"zz-alias\")) (symbols-with-pos-enabled t)) (defvaralias s 'fill-column) (eval (position-symbol s 1) t))",
+        "70",
+    ),
+    (
+        "(let ((symbols-with-pos-enabled t)) (list (eval (position-symbol nil 1) t) (eval (position-symbol t 1) t) (eval (position-symbol :k 1) t)))",
+        "(nil t :k)",
+    ),
+    (
+        "(let* ((p (zz-pair \"print-escape-newlines\")) (o (car p)) (n (cdr p))) (set o t) (list (boundp o) (boundp n) (prin1-to-string \"a\\nb\") (progn (set n 'new) (list (symbol-value o) (prin1-to-string \"a\\nb\"))) (progn (makunbound o) (list (boundp o) (boundp n) (symbol-value n)))))",
+        "(t nil \"\\\"a\\\\nb\\\"\" (t \"\\\"a\\\\nb\\\"\") (nil t new))",
+    ),
+    (
+        "(with-temp-buffer (let* ((p (zz-pair \"fill-column\")) (o (car p)) (n (cdr p))) (list (boundp o) (boundp n) (symbol-value o) (local-variable-if-set-p o) (local-variable-if-set-p n) (progn (set o 50) (list (symbol-value o) (local-variable-p o) (boundp n))) (progn (makunbound o) (list (boundp o) (boundp n))))))",
+        "(t nil 70 t nil (50 t nil) (nil nil))",
+    ),
+    (
+        "(with-temp-buffer (let* ((p (zz-pair \"case-fold-search\")) (o (car p)) (n (cdr p))) (list (boundp n) (symbol-value o) (progn (set o nil) (list (string-match \"A\" \"a\") (symbol-value o))) (progn (set n t) (list (string-match \"A\" \"a\") (symbol-value o) (symbol-value n))) (progn (makunbound o) (list (boundp o) (string-match \"A\" \"a\"))))))",
+        "(nil t (nil nil) (nil nil t) (nil nil))",
+    ),
+];
+
+#[test]
+fn a_symbol_reads_and_unbinds_its_own_variable() {
+    assert_gnu_answers(&[TWIN_HELPERS, VALUE_OF_THE_SYMBOL_ANSWERS].concat());
+}

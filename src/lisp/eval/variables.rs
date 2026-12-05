@@ -937,6 +937,12 @@ impl Interpreter {
         self.globals.clear_flag_by_name(name, SPECIAL);
     }
 
+    /// eval.c:Finternal_make_var_non_special: `XSYMBOL
+    /// (symbol)->u.s.declared_special = false' of the symbol in hand.
+    pub(crate) fn unmark_special_variable_symbol(&mut self, symbol: &SymbolName) {
+        self.globals.clear_flag(symbol, SPECIAL);
+    }
+
     /// Fdefvar without a value under lexical binding:
     /// `Vinternal_interpreter_environment = Fcons (sym, ...)' -- SYM as
     /// the caller gave it (a symbol with position kept) stored into the
