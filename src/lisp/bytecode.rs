@@ -1286,7 +1286,7 @@ pub(crate) mod tests {
             if let Some(slots) = slot_lists.first()
                 && let Ok(Some(object)) = ByteCodeObject::from_slots(slots)
             {
-                objects.insert(name.to_string(), object);
+                objects.insert(name.host_text().to_string(), object);
             }
         }
         objects

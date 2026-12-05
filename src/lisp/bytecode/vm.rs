@@ -3818,7 +3818,7 @@ fn exec_op_inline(vm: &mut VmFrames<'_>, op: Op) -> Result<(), LispError> {
             match name.symbol_cell() {
                 Some(symbol) => interp.specbind_symbol(&symbol, value, env)?,
                 None => {
-                    let name = name.as_symbol().map_err(|_| {
+                    let name = name.as_symbol_host_text().map_err(|_| {
                         LispError::Signal("varbind constant must be a symbol".into())
                     })?;
                     interp.bind_special_variable(name, value, env)?;
@@ -7000,7 +7000,7 @@ fn an_activation_entered_from_rust_leaves_the_threads_stacks_as_it_found_them() 
             );
         }
         let left = eval(&mut interp, &mut env, "emaxx-test-left");
-        assert_eq!(left.symbol_str(), Some("global"), "{text}");
+        assert_eq!(left.symbol_host_text(), Some("global"), "{text}");
     }
     assert_eq!(interp.bc_stack.leave_frame(), 0);
     assert_eq!(interp.bc_stack.frame_count(), 0);
