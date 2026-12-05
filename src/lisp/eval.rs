@@ -2841,6 +2841,18 @@ impl SpawnedChild {
         self.give_to_deleted_list(file, true);
     }
 
+    /// The child of a process the sweep frees (`ProcessState::
+    /// release_for_sweep'): one handle_child_signal watches put on
+    /// deleted_pid_list without a signal (record_deleted_pid), which the
+    /// handler reaps at its end; one no handler watches left alone.  Its
+    /// slot exists already, so this allocates nothing; holding it waits
+    /// only for a poll under way, and its poll is waitpid's WNOHANG.
+    pub(crate) fn give_watched_child_to_reaper(&mut self) {
+        if self.slot.is_some() {
+            self.record_deleted_pid(None);
+        }
+    }
+
     fn give_to_deleted_list(&mut self, file: Option<std::ffi::CString>, kill: bool) {
         use std::sync::atomic::Ordering;
         let pid = self.pid as i32;
@@ -3907,6 +3919,31 @@ impl ProcessState {
         match self.mark.kind() {
             Kind::Marker(marker) => Some(marker),
             _ => None,
+        }
+    }
+
+    /// What the sweep does to the operating system before it drops the
+    /// host part of a process nothing reaches: nothing but the closing of
+    /// the descriptors the drop does.  alloc.c's cleanup_vector has no
+    /// PVEC_PROCESS arm, so GNU never signals or waits for the child of a
+    /// collected process (status_notify takes a process off
+    /// Vprocess_alist when a write or read fails while its child runs
+    /// on), and neither does this sweep: the runtime's terminate-on-drop
+    /// (an embedding's end of the children it owns) is disarmed, and no
+    /// signal, wait, allocation or Lisp happens here.  The child is left
+    /// as GNU leaves it, but for one thing nothing Lisp sees can tell: a
+    /// child handle_child_signal watches is put on deleted_pid_list,
+    /// without a signal, as Fdelete_process's record_deleted_pid puts one
+    /// (`SpawnedChild::give_watched_child_to_reaper'), so the handler,
+    /// which reaps it at its end either way, also frees its slot; GNU's
+    /// pid, on neither of handle_child_signal's lists, stays a zombie.
+    /// That is better in every respect: no zombie and no slot held for
+    /// good, and no signal or wait either way.
+    pub(crate) fn release_for_sweep(&mut self) {
+        if let Some(runtime) = self.host.runtime.as_mut() {
+            runtime.terminate_on_drop = false;
+            #[cfg(unix)]
+            runtime.child.give_watched_child_to_reaper();
         }
     }
 

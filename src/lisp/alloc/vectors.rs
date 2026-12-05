@@ -1732,11 +1732,15 @@ unsafe fn cleanup_vector(header: *mut VectorHeader) {
             // condition variables, of which these have none.
             VectorTag::Mutex | VectorTag::CondVar => {}
             // alloc.c frees nothing of a PVEC_PROCESS, whose descriptors
-            // deactivate_process closes; here the object owns its host
-            // part (`ProcessState::host'), which goes with it: what is
-            // left of its child, channels and TLS session closes once.
+            // deactivate_process closes, and never signals or waits for
+            // its child; here the object owns its host part
+            // (`ProcessState::host'), which goes with it: what is left of
+            // its channels and TLS session closes once, and a child still
+            // running is let go first (`ProcessState::release_for_sweep').
             VectorTag::Process => {
-                std::ptr::drop_in_place(body.cast::<crate::lisp::eval::ProcessState>())
+                let process = body.cast::<crate::lisp::eval::ProcessState>();
+                (*process).release_for_sweep();
+                std::ptr::drop_in_place(process)
             }
         }
         if cfg!(debug_assertions) {
