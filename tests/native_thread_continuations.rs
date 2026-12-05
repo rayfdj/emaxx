@@ -461,6 +461,32 @@ fn a_signal_outlives_the_unbinding_of_the_command_loops_primitive_it_leaves() {
     run_cases("command-unbind", &cases, true);
 }
 
+/// eval.c:unbind_to (COUNT, VALUE) of print.c:PRINTPREPARE's binding of
+/// print-escape-nonascii or print-escape-multibyte around a print into a
+/// buffer, left by print-unreadable-function's signal, and of keymap.c's
+/// binding of standard-output in Fdescribe_vector and
+/// Fhelp__describe_vector, left by the describer's.  Each line is the
+/// handler's data and whether the unbinding's watcher, which conses
+/// enough to collect, ran.
+#[test]
+fn a_signal_outlives_the_unbinding_of_the_print_it_leaves() {
+    let cases = [(
+        "print-unbind-collect",
+        concat!(
+            include_str!("fixtures/unbind-collect-prelude.el"),
+            include_str!("fixtures/print-unbind-collect.el")
+        ),
+        None,
+        concat!(
+            "((err (error \"multibyte\" \"xxx\" (1 2))) t)\n",
+            "((err (error \"unibyte\" \"xxx\" (1 2))) t)\n",
+            "((err (error \"describe-vector\" \"xxx\" (1 2))) t)\n",
+            "((err (error \"help--describe-vector\" \"xxx\" (1 2))) t)\n"
+        ),
+    )];
+    run_cases("print-unbind", &cases, true);
+}
+
 /// eval.c:probably_quit inhibits the collection while a quit is
 /// processed.  Native code sets `quit-flag' and calls `string-match' with
 /// no call entry between, so the matcher's own maybe_quit finds the quit
