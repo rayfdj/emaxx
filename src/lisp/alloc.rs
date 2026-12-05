@@ -1443,6 +1443,75 @@ mod root_buffer_tests {
         assert_eq!(units.next_back(), None);
         assert_eq!(units.next(), None);
     }
+
+    /// A collection while a `&mut RootedVec' is live, a protected argument
+    /// of the frames that collect, the vector pushed to afterwards, past
+    /// its capacity, so that its buffer moves and is registered again, and
+    /// a second collection under the same borrow (aliasing-plan.md, A3).
+    /// No word but the buffer's names the conses it holds: the collector's
+    /// read of the buffer keeps them, and once the vector is dropped they
+    /// are freed.
+    #[test]
+    fn a_collection_under_a_live_mut_rooted_vec_keeps_its_buffer_and_takes_pushes() {
+        use crate::lisp::types::{Env, Kind, Value};
+        const HIDE: usize = 0x5555_5555_5555_5555;
+
+        #[inline(never)]
+        fn push_conses(roots: &mut RootedVec<Value>, hidden: &mut Vec<usize>, count: usize) {
+            for _ in 0..count {
+                let value = Value::cons(Value::Integer(hidden.len() as i64), Value::Nil);
+                hidden.push((value.word() & !7) ^ HIDE);
+                roots.push(value);
+            }
+        }
+        #[inline(never)]
+        fn collect_then_push(
+            roots: &mut RootedVec<Value>,
+            hidden: &mut Vec<usize>,
+            interpreter: &mut crate::lisp::eval::Interpreter,
+            environment: &Env,
+        ) {
+            super::clobber_stack();
+            crate::lisp::native_comp::begin_garbage_collection(interpreter, environment);
+            let region = roots.region;
+            let room = roots.inner.capacity() - roots.len();
+            push_conses(roots, hidden, room + 1);
+            assert_ne!(roots.region, region, "the push moved the buffer");
+            super::clobber_stack();
+            crate::lisp::native_comp::begin_garbage_collection(interpreter, environment);
+        }
+        #[inline(never)]
+        fn is_live(hidden: usize) -> bool {
+            // SAFETY: an address of the cons blocks, read as the scan reads.
+            matches!(unsafe { super::mem_find(hidden ^ HIDE) },
+                Some(super::Found::Cons(cell)) if cell as usize == hidden ^ HIDE)
+        }
+        #[inline(never)]
+        fn check(roots: &RootedVec<Value>) {
+            for (index, value) in roots.iter().enumerate() {
+                let Kind::Cons(cell) = value.kind() else {
+                    panic!("a cons in the buffer")
+                };
+                assert_eq!(cell.car.get(), Value::Integer(index as i64));
+            }
+        }
+        let mut interpreter = crate::lisp::eval::Interpreter::new();
+        let environment = Env::new();
+        let mut roots = RootedVec::with_capacity(4);
+        let mut hidden = Vec::new();
+        push_conses(&mut roots, &mut hidden, 3);
+        collect_then_push(&mut roots, &mut hidden, &mut interpreter, &environment);
+        assert_eq!(roots.len(), 5);
+        assert!(hidden.iter().all(|&address| is_live(address)));
+        check(&roots);
+        drop(roots);
+        super::clobber_stack();
+        crate::lisp::native_comp::begin_garbage_collection(&mut interpreter, &environment);
+        assert!(
+            hidden.iter().all(|&address| !is_live(address)),
+            "the buffer was what kept the conses"
+        );
+    }
 }
 
 /// The interpreter states alive in the process, by the address of their
