@@ -34666,6 +34666,62 @@ fn a_process_survives_reached_from_a_variable_a_filter_or_the_alist() {
     );
 }
 
+#[test]
+fn a_deleted_process_nothing_reaches_is_reclaimed_its_pty_closed_once() {
+    // alloc.c's sweep_vectors frees a process that delete-process took
+    // off Vprocess_alist once nothing else reaches it: a weak table loses
+    // a deleted pipe process and a deleted pty process, and keeps one a
+    // variable holds and one still on Vprocess_alist.  delete-process's
+    // deactivate_process closed the pty's master (the count of this
+    // process's descriptors on a pty is back to what it was), and the
+    // sweep closes nothing more.  The release is observed after the setup
+    // file returns, as GNU's conservative stack scan may keep what the
+    // loader's frames held.  GNU 30.2 --batch answers so.
+    let program = r#";;; -*- lexical-binding: t; -*-
+        (defvar r7b-weak (make-hash-table :test 'eq :weakness 'key))
+        (defvar r7b-kept nil)
+        (defvar r7b-ptys nil)
+        (defvar r7b-answer nil)
+        (defun r7b-pty-count ()
+          (let ((n 0))
+            (dolist (fd (directory-files "/proc/self/fd" t "\\`[0-9]+\\'"))
+              (when (string-match-p "\\`/dev/\\(ptmx\\|pts/\\)" (or (file-symlink-p fd) ""))
+                (setq n (1+ n))))
+            n))
+        (let ((before (r7b-pty-count)))
+          (let ((gone (make-pipe-process :name "r7b-gone" :noquery t))
+                (pty (make-process :name "r7b-pty" :command '("cat") :connection-type 'pty
+                                   :noquery t :buffer nil))
+                (kept (make-pipe-process :name "r7b-kept" :noquery t))
+                (listed (make-pipe-process :name "r7b-listed" :noquery t)))
+            (puthash gone 'gone r7b-weak)
+            (puthash pty 'pty r7b-weak)
+            (puthash kept 'kept r7b-weak)
+            (puthash listed 'listed r7b-weak)
+            (let ((with (r7b-pty-count)))
+              (delete-process gone)
+              (delete-process pty)
+              (delete-process kept)
+              (setq r7b-kept kept)
+              (setq r7b-ptys (list before with (r7b-pty-count))))))"#;
+    let after_load = r#"(progn
+      (garbage-collect)
+      (garbage-collect)
+      (let (tags)
+        (maphash (lambda (_ tag) (push tag tags)) r7b-weak)
+        (setq r7b-answer (list (sort tags #'string<)
+                               (> (nth 1 r7b-ptys) (nth 0 r7b-ptys))
+                               (- (nth 2 r7b-ptys) (nth 0 r7b-ptys))
+                               (- (r7b-pty-count) (nth 0 r7b-ptys))))
+        (prin1 r7b-answer)))"#;
+    assert_oracle_file_contract_with_observer(
+        program,
+        Some(after_load),
+        "r7b-answer",
+        "((kept listed) t 0 0)",
+    );
+}
+
 fn assert_oracle_file_contract_matches_interpreter(
     program: &str,
     result_variable: &str,
