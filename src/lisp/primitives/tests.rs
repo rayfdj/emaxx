@@ -5005,6 +5005,42 @@ fn a_signal_from_the_predicate_leaves_a_vector_as_timsort_left_it() {
 }
 
 #[test]
+fn a_collection_in_the_sort_predicate_keeps_every_key() {
+    // sort.c's Timsort reads the keys and moves the entries in its arrays
+    // while the predicate runs, and a collection there marks the keys'
+    // array and a merge's temporary one, here the only holders of the
+    // keys, fresh lists: a key the collection lost would be free, or
+    // reused by the conses made after it, when the predicate next read
+    // it.  Three hundred entries make runs of 38 and merges.  Run as well
+    // with EMAXX_GC_STRESS (a collection at every call) and
+    // EMAXX_GC_VERIFY=1.
+    let mut interp = Interpreter::new();
+    let source = r#"(let ((calls 0) (n 300) (items nil))
+         (while (> n 0) (setq items (cons n items) n (1- n)))
+         (let ((key #'(lambda (i) (list (% (* i 119) 300) (make-string 3 ?k))))
+               (lessp #'(lambda (a b)
+                          (setq calls (1+ calls))
+                          (if (= 0 (% calls 40))
+                              (progn (garbage-collect) (make-list 200 nil)))
+                          (< (car a) (car b)))))
+           (list (sort items :key key :lessp lessp)
+                 (append (sort (vconcat items) :key key :lessp lessp) nil)
+                 (> calls 2000))))"#;
+    let form = Reader::new(source)
+        .read()
+        .expect("the form parses")
+        .expect("a form");
+    let result = interp
+        .eval(&form, &mut crate::lisp::types::Env::new())
+        .expect("the sorts");
+    let mut order: Vec<i64> = (1..=300).collect();
+    order.sort_by_key(|item| item * 119 % 300);
+    let order = order.iter().map(i64::to_string).collect::<Vec<_>>();
+    let sorted = format!("({})", order.join(" "));
+    assert_eq!(result.to_string(), format!("({sorted} {sorted} t)"));
+}
+
+#[test]
 fn native_kill_emacs_is_noncatchable_runs_hooks_and_preserves_c_exit_mapping() {
     let mut interp = crate::test_support::initialized_gnu_early_lisp_interpreter();
     let form = Reader::new(

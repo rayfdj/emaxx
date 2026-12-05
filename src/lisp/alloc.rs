@@ -1088,6 +1088,21 @@ impl<T> RootedVec<T> {
         roots.free_slots.push(slot);
     }
 
+    /// The buffer as cells: the Lisp_Object array of SAFE_ALLOCA_LISP,
+    /// which GNU's code writes through a pointer while it calls Lisp.  A
+    /// holder that can run Lisp keeps these, never a `&mut [T]' or
+    /// `&mut T': a call into Lisp can collect, and the collection reads
+    /// the whole buffer through the address the registry holds, which
+    /// both aliasing models (Stacked and Tree Borrows) count as a foreign
+    /// read of any `&mut' to it, after which a store through that `&mut'
+    /// is undefined.  A shared reference to cells survives the read.
+    /// This takes `&mut self' so that no `&[T]' of `Deref' is live while
+    /// the buffer is written through them.
+    #[inline]
+    pub fn cells(&mut self) -> &[Cell<T>] {
+        Cell::from_mut(self.inner.as_mut_slice()).as_slice_of_cells()
+    }
+
     pub fn push(&mut self, value: T) {
         // Within the capacity the buffer stays where it was registered.
         let len = self.inner.len();

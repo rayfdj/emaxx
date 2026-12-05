@@ -165,7 +165,7 @@ pub(crate) fn sort_sequence_items(
         // GNU's Timsort, so the predicate sees GNU's comparisons in GNU's
         // order; the entries stay in the rooted storage as they move.
         if result.is_ok() {
-            result = timsort::tim_sort(&mut keyed, !key_function.is_nil(), |left, right| {
+            result = timsort::tim_sort(keyed.cells(), !key_function.is_nil(), |left, right| {
                 sort_inorder(interp, predicate, left, right, env)
             });
         }
