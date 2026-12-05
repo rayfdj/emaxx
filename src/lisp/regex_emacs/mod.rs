@@ -326,7 +326,7 @@ pub(crate) fn decode_stored(bytes: &[u8]) -> (char, usize) {
 /// STRING_CHAR reads them, and no `char'.  What this cannot read as GNU
 /// does: a 0xF8 lead (GNU's five bytes) and a real U+E080 to U+E0FF (a
 /// raw byte in the stored form).  A unibyte text's byte above 0x7F, one
-/// character to GNU, is not given to it (`Text::raw_bytes').
+/// character to GNU, is not given to it (`TextForm::Raw').
 ///
 /// # Safety
 /// AVAIL, at least one, bytes from P on are the text's.
@@ -381,16 +381,26 @@ pub(crate) struct Text<'a> {
     /// Whether the text is multibyte (`enable-multibyte-characters', or the
     /// string's multibyteness): RE_TARGET_MULTIBYTE_P.
     pub(crate) multibyte: bool,
-    /// Whether the text is a unibyte buffer's, which stores the bytes 0x80
-    /// to 0xFF as U+0080 to U+00FF where a string stores raw-byte markers:
-    /// the matcher reads those as the raw-byte characters, and never
-    /// compares their stored bytes with a pattern's.
-    pub(super) latin1_bytes: bool,
-    /// Whether the text is a unibyte string's bytes read in place
-    /// (`from_data'), one character a byte as GNU reads a unibyte text:
-    /// the Lisp a quit runs may store a byte above 0x7F into it, which is
-    /// one raw byte, not the lead of a stored character.
-    pub(super) raw_bytes: bool,
+    /// How the text's bytes above 0x7F read (`TextForm').
+    pub(super) form: TextForm,
+}
+
+/// How a text's bytes above 0x7F read, in one byte as the matcher's
+/// loops keep it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum TextForm {
+    /// As the stored characters they begin and continue.
+    Stored,
+    /// A unibyte buffer's, which stores the bytes 0x80 to 0xFF as U+0080
+    /// to U+00FF where a string stores raw-byte markers: the matcher reads
+    /// those as the raw-byte characters, and never compares their stored
+    /// bytes with a pattern's.
+    Latin1,
+    /// A unibyte string's bytes read in place (`Text::from_data'), one
+    /// character a byte as GNU reads a unibyte text: the Lisp a quit runs
+    /// may store a byte above 0x7F into it, which is one raw byte, not the
+    /// lead of a stored character.
+    Raw,
 }
 
 /// Where the text's bytes are: one run of the text's size at a pointer (a
@@ -491,8 +501,7 @@ impl<'a> Text<'a> {
             size: text.len(),
             has_side_table,
             multibyte,
-            latin1_bytes: false,
-            raw_bytes: false,
+            form: TextForm::Stored,
         }
     }
 
@@ -534,8 +543,11 @@ impl<'a> Text<'a> {
             size,
             has_side_table,
             multibyte,
-            latin1_bytes: false,
-            raw_bytes: !multibyte,
+            form: if multibyte {
+                TextForm::Stored
+            } else {
+                TextForm::Raw
+            },
         }
     }
 
@@ -545,15 +557,16 @@ impl<'a> Text<'a> {
             source: TextSource::Gap(range),
             has_side_table,
             multibyte,
-            latin1_bytes: false,
-            raw_bytes: false,
+            form: TextForm::Stored,
         }
     }
 
     /// The text of a unibyte buffer holding bytes above 0x7F (see
-    /// `latin1_bytes').
+    /// `TextForm::Latin1').
     pub(crate) fn with_latin1_bytes(mut self, latin1_bytes: bool) -> Self {
-        self.latin1_bytes = latin1_bytes;
+        if latin1_bytes {
+            self.form = TextForm::Latin1;
+        }
         self
     }
 

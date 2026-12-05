@@ -33,10 +33,8 @@ struct Reader<'a> {
     /// first byte in the text (`start').
     chunk: std::ptr::NonNull<[u8]>,
     start: usize,
-    /// Text::latin1_bytes.
-    latin1_bytes: bool,
-    /// Text::raw_bytes.
-    raw_bytes: bool,
+    /// Text::form.
+    form: TextForm,
 }
 
 impl<'a> Reader<'a> {
@@ -52,8 +50,7 @@ impl<'a> Reader<'a> {
             halves,
             chunk,
             start: 0,
-            latin1_bytes: text.latin1_bytes,
-            raw_bytes: text.raw_bytes,
+            form: text.form,
         }
     }
 
@@ -96,7 +93,7 @@ impl<'a> Reader<'a> {
         self.ensure(d);
         let rest = &self.chunk()[d - self.start..];
         assert!(!rest.is_empty(), "a character within the text");
-        if self.raw_bytes && rest[0] >= 0x80 {
+        if self.form == TextForm::Raw && rest[0] >= 0x80 {
             // A unibyte text's byte, the raw byte's stored code.
             return (RAW_BYTE_STORAGE_BASE + u32::from(rest[0]), 1);
         }
@@ -108,7 +105,7 @@ impl<'a> Reader<'a> {
     /// unibyte text read in place, BYTES_BY_CHAR_HEAD in stored text.
     #[inline(always)]
     fn char_len(&self, lead: u8) -> usize {
-        if lead < 0x80 || self.raw_bytes {
+        if lead < 0x80 || self.form == TextForm::Raw {
             1
         } else {
             bytes_by_char_head(lead)
@@ -121,7 +118,7 @@ impl<'a> Reader<'a> {
         self.ensure(d - 1);
         let chunk = self.chunk();
         let mut i = d - 1 - self.start;
-        while i > 0 && chunk[i] & 0xC0 == 0x80 && !self.raw_bytes {
+        while i > 0 && chunk[i] & 0xC0 == 0x80 && self.form != TextForm::Raw {
             i -= 1;
         }
         self.start + i
@@ -347,7 +344,7 @@ fn code_at<E: MatchEnv + ?Sized>(
 ) -> (u32, usize) {
     let (stored, len) = rd.stored(d);
     let mut code = code_of_stored_code(stored);
-    if rd.latin1_bytes && (0x80..0x100).contains(&code) {
+    if rd.form == TextForm::Latin1 && (0x80..0x100).contains(&code) {
         // A unibyte buffer's byte: RE_CHAR_TO_MULTIBYTE makes it the
         // raw-byte character, as a unibyte string's marker reads.
         code = unibyte_to_char(code);
@@ -467,7 +464,7 @@ fn re_match_2_internal<E: MatchEnv + ?Sized>(
                     let mut mcnt = usize::from(buf[p]);
                     p += 1;
                     let dfail = d;
-                    if !translate && !has_side && !rd.latin1_bytes {
+                    if !translate && !has_side && rd.form != TextForm::Latin1 {
                         // Equal characters are equal stored bytes.
                         if stop - d < mcnt {
                             break 'exactn Next::Fail;
@@ -1172,11 +1169,11 @@ fn scan_translated<E: MatchEnv + ?Sized>(
                 }
                 i += 1;
             } else {
-                let (code, _) = code_at(rd, d + i, has_side, env);
+                let (code, len) = code_at(rd, d + i, has_side, env);
                 if code_admits_as(pattern, translate, target_multibyte, code, env) {
                     return d + i;
                 }
-                i += rd.char_len(byte);
+                i += len;
             }
         }
         d += i;
@@ -1243,7 +1240,7 @@ pub(crate) fn re_search<E: MatchEnv + ?Sized>(
     // With no translation, the scan tests bytes: a fastmap entry is set
     // only for a character's first byte, never a continuation byte, and a
     // side-table character's lead is its stored form's.
-    let plain_scan = !pattern.translate && !text.latin1_bytes;
+    let plain_scan = !pattern.translate && text.form != TextForm::Latin1;
 
     loop {
         'attempt: {
