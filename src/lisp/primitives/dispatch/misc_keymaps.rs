@@ -1146,31 +1146,29 @@ define_dispatch!(
             }
             "mutex-name" => {
                 need_args(name, args, 1)?;
-                Ok(interp.mutex_name(interp.resolve_mutex_id(&args[0])?))
+                Ok(interp.mutex_name(interp.resolve_mutex(&args[0])?))
             }
             "mutex-lock" => {
                 need_args(name, args, 1)?;
-                interp.lock_mutex_for_current_thread(interp.resolve_mutex_id(&args[0])?, env)
+                interp.lock_mutex_for_current_thread(interp.resolve_mutex(&args[0])?, env)
             }
             "mutex-unlock" => {
                 need_args(name, args, 1)?;
-                interp.unlock_mutex_for_current_thread(interp.resolve_mutex_id(&args[0])?)
+                interp.unlock_mutex_for_current_thread(interp.resolve_mutex(&args[0])?)
             }
             "make-condition-variable" => {
                 need_arg_range(name, args, 1, 2)?;
-                let mutex_id = interp.resolve_mutex_id(&args[0])?;
+                let mutex = interp.resolve_mutex(&args[0])?;
                 let condvar_name = thread_object_name(args.get(1))?;
-                Ok(interp.make_condition_variable(mutex_id, condvar_name))
+                Ok(interp.make_condition_variable(mutex, condvar_name))
             }
             "condition-mutex" => {
                 need_args(name, args, 1)?;
                 let condvar_id = interp.resolve_condition_variable_id(&args[0])?;
-                let mutex_id = interp
-                    .condition_variable_mutex_id(condvar_id)
-                    .ok_or_else(|| {
-                        LispError::WrongTypeArgument("condition-variable-p".into(), args[0])
-                    })?;
-                Ok(interp.record_value(mutex_id))
+                let mutex = interp.condition_variable_mutex(condvar_id).ok_or_else(|| {
+                    LispError::WrongTypeArgument("condition-variable-p".into(), args[0])
+                })?;
+                Ok(mutex.value(interp))
             }
             "condition-name" => {
                 need_args(name, args, 1)?;

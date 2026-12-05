@@ -1907,7 +1907,7 @@ impl Printer {
                 self.print_named(interp, env, "#<thread ", name, id.identity())
             }
             RecordKind::Mutex => {
-                let name = interp.mutex_name(id.id);
+                let name = interp.mutex_name(crate::lisp::eval::MutexRef::from_record_id(id.id));
                 self.print_named(interp, env, "#<mutex ", name, id.identity())
             }
             RecordKind::ConditionVariable => {

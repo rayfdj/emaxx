@@ -449,13 +449,52 @@ impl ThreadRef {
     }
 }
 
-impl Interpreter {
-    pub(super) fn find_mutex_state_mut(&mut self, record_id: u64) -> Option<&mut MutexState> {
-        self.mutex_states
-            .iter_mut()
-            .find(|mutex| mutex.record_id == record_id)
+/// A mutex object, thread.h's `struct Lisp_Mutex *' (XMUTEX of a mutex):
+/// the one handle a mutex's state is reached through, whatever names it
+/// (a value, a condition variable's mutex, a waiter's blocker).  The state
+/// behind it is the host record's entry in `mutex_states', keyed by the
+/// record's id.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct MutexRef(u64);
+
+impl MutexRef {
+    /// The mutex whose host record has id ID, for a holder that keeps the
+    /// id (a condition variable, a blocker).
+    #[inline]
+    pub(crate) fn from_record_id(id: u64) -> MutexRef {
+        MutexRef(id)
     }
 
+    /// The id the side tables know the mutex by.
+    #[inline]
+    pub(crate) fn id(self) -> u64 {
+        self.0
+    }
+
+    /// The mutex as a Lisp object.
+    #[inline]
+    pub(crate) fn value(self, interp: &Interpreter) -> Value {
+        interp.record_value(self.0)
+    }
+
+    /// The mutex's state, none once the sweep freed its record.
+    pub(super) fn state(self, interp: &Interpreter) -> Option<&MutexState> {
+        interp
+            .mutex_states
+            .iter()
+            .find(|mutex| mutex.record_id == self.0)
+    }
+
+    /// The mutex's state to change, none once the sweep freed its record.
+    pub(super) fn state_mut(self, interp: &mut Interpreter) -> Option<&mut MutexState> {
+        interp
+            .mutex_states
+            .iter_mut()
+            .find(|mutex| mutex.record_id == self.0)
+    }
+}
+
+impl Interpreter {
     pub(super) fn find_condition_variable_state(
         &self,
         record_id: u64,
@@ -897,14 +936,15 @@ impl Interpreter {
         }
     }
 
-    pub fn resolve_mutex_id(&self, value: &Value) -> Result<u64, LispError> {
+    /// CHECK_MUTEX and XMUTEX of VALUE.
+    pub(crate) fn resolve_mutex(&self, value: &Value) -> Result<MutexRef, LispError> {
         match value.kind() {
             Kind::Record(id)
                 if self
                     .find_record(id)
                     .is_some_and(|record| record.kind == RecordKind::Mutex) =>
             {
-                Ok(id.id)
+                Ok(MutexRef(id.id))
             }
             other => Err(wrong_type_argument("mutexp", other.value())),
         }
@@ -4970,7 +5010,7 @@ impl Interpreter {
         Value::Record(record_id)
     }
 
-    pub fn make_condition_variable(&mut self, mutex_id: u64, name: Value) -> Value {
+    pub fn make_condition_variable(&mut self, mutex: MutexRef, name: Value) -> Value {
         let value = self.create_pseudovector(
             RecordKind::ConditionVariable,
             "condition-variable",
@@ -4981,7 +5021,7 @@ impl Interpreter {
         };
         self.condition_variables.push(ConditionVariableState {
             record_id: record_id.id,
-            mutex_id,
+            mutex_id: mutex.id(),
             name,
         });
         Value::Record(record_id)
@@ -4993,9 +5033,10 @@ impl Interpreter {
         thread.state(self).map_or(Value::Nil, |thread| thread.name)
     }
 
-    pub fn condition_variable_mutex_id(&self, record_id: u64) -> Option<u64> {
+    /// The condition variable's mutex.
+    pub fn condition_variable_mutex(&self, record_id: u64) -> Option<MutexRef> {
         self.find_condition_variable_state(record_id)
-            .map(|condvar| condvar.mutex_id)
+            .map(|condvar| MutexRef(condvar.mutex_id))
     }
 
     pub fn condition_variable_name(&self, record_id: u64) -> Value {
@@ -5003,11 +5044,8 @@ impl Interpreter {
             .map_or(Value::Nil, |condvar| condvar.name)
     }
 
-    pub fn mutex_name(&self, record_id: u64) -> Value {
-        self.mutex_states
-            .iter()
-            .find(|mutex| mutex.record_id == record_id)
-            .map_or(Value::Nil, |mutex| mutex.name)
+    pub fn mutex_name(&self, mutex: MutexRef) -> Value {
+        mutex.state(self).map_or(Value::Nil, |mutex| mutex.name)
     }
 
     pub fn thread_live(&self, thread: ThreadRef) -> bool {
@@ -5236,15 +5274,13 @@ impl Interpreter {
             ThreadStatus::Runnable => true,
             ThreadStatus::Blocked(ThreadBlocker::Mutex(id)) => {
                 signaled
-                    || self
-                        .mutex_states
-                        .iter()
-                        .any(|mutex| mutex.record_id == id && mutex.owner.is_none())
+                    || MutexRef(id)
+                        .state(self)
+                        .is_some_and(|mutex| mutex.owner.is_none())
             }
-            ThreadStatus::Blocked(ThreadBlocker::ReacquireMutex(id)) => self
-                .mutex_states
-                .iter()
-                .any(|mutex| mutex.record_id == id && mutex.owner.is_none()),
+            ThreadStatus::Blocked(ThreadBlocker::ReacquireMutex(id)) => MutexRef(id)
+                .state(self)
+                .is_some_and(|mutex| mutex.owner.is_none()),
             ThreadStatus::Blocked(ThreadBlocker::ConditionVariable(_)) => signaled,
             ThreadStatus::Blocked(ThreadBlocker::Thread(id)) => {
                 signaled || !self.thread_live(ThreadRef(id))
@@ -5350,14 +5386,14 @@ impl Interpreter {
 
     pub fn lock_mutex_for_current_thread(
         &mut self,
-        mutex_id: u64,
+        mutex: MutexRef,
         env: &mut Env,
     ) -> Result<Value, LispError> {
         let waiter = self.current_thread();
         waiter.state_mut(self).expect("mutex waiter").status =
-            ThreadStatus::Blocked(ThreadBlocker::Mutex(mutex_id));
+            ThreadStatus::Blocked(ThreadBlocker::Mutex(mutex.id()));
         let result = (|| {
-            while !self.try_lock_mutex(waiter, mutex_id) {
+            while !self.try_lock_mutex(waiter, mutex) {
                 self.drive_threads_inner(env, true, WaitEvents::None, false)?;
                 self.check_thread_signal()?;
             }
@@ -5367,30 +5403,26 @@ impl Interpreter {
         result
     }
 
-    pub fn unlock_mutex_for_current_thread(&mut self, mutex_id: u64) -> Result<Value, LispError> {
-        if !self
-            .mutex_states
-            .iter()
-            .any(|mutex| mutex.record_id == mutex_id && mutex.owner == Some(self.active_thread_id))
+    pub fn unlock_mutex_for_current_thread(&mut self, mutex: MutexRef) -> Result<Value, LispError> {
+        if !mutex
+            .state(self)
+            .is_some_and(|mutex| mutex.owner == Some(self.active_thread_id))
         {
             return Err(LispError::Signal(
                 "Cannot unlock mutex owned by another thread".into(),
             ));
         }
-        self.unlock_mutex(self.current_thread(), mutex_id);
+        self.unlock_mutex(self.current_thread(), mutex);
         Ok(Value::Nil)
     }
 
-    fn condition_mutex_depth(&self, condvar_id: u64) -> Result<(u64, usize), LispError> {
-        let mutex_id = self
-            .condition_variable_mutex_id(condvar_id)
-            .ok_or_else(|| {
-                wrong_type_argument("condition-variable-p", self.record_value(condvar_id))
-            })?;
-        let depth = self
-            .mutex_states
-            .iter()
-            .find(|mutex| mutex.record_id == mutex_id && mutex.owner == Some(self.active_thread_id))
+    fn condition_mutex_depth(&self, condvar_id: u64) -> Result<(MutexRef, usize), LispError> {
+        let mutex = self.condition_variable_mutex(condvar_id).ok_or_else(|| {
+            wrong_type_argument("condition-variable-p", self.record_value(condvar_id))
+        })?;
+        let depth = mutex
+            .state(self)
+            .filter(|mutex| mutex.owner == Some(self.active_thread_id))
             .map(|mutex| mutex.recursion_depth)
             .filter(|depth| *depth > 0)
             .ok_or_else(|| {
@@ -5403,20 +5435,18 @@ impl Interpreter {
                     },
                 ))
             })?;
-        Ok((mutex_id, depth))
+        Ok((mutex, depth))
     }
 
-    fn release_condition_mutex(&mut self, mutex_id: u64) {
-        let mutex = self
-            .find_mutex_state_mut(mutex_id)
-            .expect("condition mutex");
+    fn release_condition_mutex(&mut self, mutex: MutexRef) {
+        let mutex = mutex.state_mut(self).expect("condition mutex");
         mutex.owner = None;
         mutex.recursion_depth = 0;
     }
 
     fn reacquire_condition_mutex(
         &mut self,
-        mutex_id: u64,
+        mutex: MutexRef,
         depth: usize,
         env: &mut Env,
     ) -> Result<(), LispError> {
@@ -5424,12 +5454,13 @@ impl Interpreter {
         // thread.c clears event_object before this reacquisition. An injected
         // error cannot interrupt it: new_count != 0 restores full ownership.
         waiter.state_mut(self).expect("condition waiter").status =
-            ThreadStatus::Blocked(ThreadBlocker::ReacquireMutex(mutex_id));
+            ThreadStatus::Blocked(ThreadBlocker::ReacquireMutex(mutex.id()));
         let result: Result<(), LispError> = (|| {
-            while !self.try_lock_mutex(waiter, mutex_id) {
+            while !self.try_lock_mutex(waiter, mutex) {
                 self.drive_threads_inner(env, true, WaitEvents::None, false)?;
             }
-            self.find_mutex_state_mut(mutex_id)
+            mutex
+                .state_mut(self)
                 .expect("reacquired mutex")
                 .recursion_depth = depth;
             Ok(())
@@ -5444,9 +5475,9 @@ impl Interpreter {
         condvar_id: u64,
         env: &mut Env,
     ) -> Result<Value, LispError> {
-        let (mutex_id, depth) = self.condition_mutex_depth(condvar_id)?;
+        let (mutex, depth) = self.condition_mutex_depth(condvar_id)?;
         let waiter = self.current_thread();
-        self.release_condition_mutex(mutex_id);
+        self.release_condition_mutex(mutex);
         waiter.state_mut(self).expect("condition waiter").status =
             ThreadStatus::Blocked(ThreadBlocker::ConditionVariable(condvar_id));
         while waiter.state(self).is_some_and(|thread| {
@@ -5455,7 +5486,7 @@ impl Interpreter {
         }) {
             self.drive_threads_inner(env, true, WaitEvents::None, false)?;
         }
-        self.reacquire_condition_mutex(mutex_id, depth, env)?;
+        self.reacquire_condition_mutex(mutex, depth, env)?;
         Ok(Value::Nil)
     }
 
@@ -5465,8 +5496,8 @@ impl Interpreter {
         notify_all: bool,
         env: &mut Env,
     ) -> Result<(), LispError> {
-        let (mutex_id, depth) = self.condition_mutex_depth(condvar_id)?;
-        self.release_condition_mutex(mutex_id);
+        let (mutex, depth) = self.condition_mutex_depth(condvar_id)?;
+        self.release_condition_mutex(mutex);
         for thread in &mut self.thread_states {
             if matches!(thread.status, ThreadStatus::Blocked(ThreadBlocker::ConditionVariable(id)) if id == condvar_id)
             {
@@ -5476,7 +5507,7 @@ impl Interpreter {
                 }
             }
         }
-        self.reacquire_condition_mutex(mutex_id, depth, env)
+        self.reacquire_condition_mutex(mutex, depth, env)
     }
 
     /// thread.c:thread_check_current_buffer: whether a live thread other
@@ -5490,8 +5521,8 @@ impl Interpreter {
         })
     }
 
-    pub(super) fn try_lock_mutex(&mut self, thread: ThreadRef, mutex_id: u64) -> bool {
-        let Some(mutex) = self.find_mutex_state_mut(mutex_id) else {
+    pub(super) fn try_lock_mutex(&mut self, thread: ThreadRef, mutex: MutexRef) -> bool {
+        let Some(mutex) = mutex.state_mut(self) else {
             return false;
         };
         match mutex.owner {
@@ -5508,8 +5539,8 @@ impl Interpreter {
         }
     }
 
-    pub(super) fn unlock_mutex(&mut self, thread: ThreadRef, mutex_id: u64) {
-        let Some(mutex) = self.find_mutex_state_mut(mutex_id) else {
+    pub(super) fn unlock_mutex(&mut self, thread: ThreadRef, mutex: MutexRef) {
+        let Some(mutex) = mutex.state_mut(self) else {
             return;
         };
         if mutex.owner != Some(thread.id()) {

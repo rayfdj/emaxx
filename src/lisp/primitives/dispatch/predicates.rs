@@ -499,7 +499,7 @@ define_dispatch!(
             }
             "mutexp" => {
                 need_args(name, args, 1)?;
-                Ok(if interp.resolve_mutex_id(&args[0]).is_ok() {
+                Ok(if interp.resolve_mutex(&args[0]).is_ok() {
                     Value::T
                 } else {
                     Value::Nil
