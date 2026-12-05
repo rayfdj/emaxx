@@ -239,6 +239,8 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   a thread's stack one pointer in its object.  Stage R6 is complete.
   Round 422: stage R7's first part; a process is reached through
   ProcessRef, as process.h's struct Lisp_Process *.
+  Round 423: stage R7's second part; processes are process.h's
+  struct Lisp_Process on a Lisp Vprocess_alist.  Stage R7 is complete.
 - **In progress: A2.5, A4.7, C5.1, C5.3 and D43** (runtime ownership
   and thread access; the plan: docs/plans/runtime-ownership.md, stages
   0 to 9).  Round 388: stages 0 to 2; the runtime lock names its
@@ -23436,6 +23438,85 @@ setup_process_coding_systems's check now refuses). A 13-form
   must fail to compile; the harness's own tests 59; clippy `-D warnings'
   and rustfmt clean.  The round audit reports no hard finding, 1,227
   changed lines with no test or assertion added, changed or removed.
+- **Round 423: processes are process.h's struct Lisp_Process (M2, A2.3,
+  A3.6 and A4.3, the mirrors plan's stage R7's second part; none
+  closed).**  **GNU**: process.c allocates a process as a pseudovector
+  (PVEC_PROCESS, 360 bytes) whose 21 Lisp words the collector marks like
+  any vector's, beside its C fields; Vprocess_alist is a Lisp alist of
+  the objects; p->stderrproc names a child's stderr process; and the
+  collector frees a process nothing reaches without signalling or
+  waiting for its child (alloc.c's cleanup_vector has no process arm).
+  **Before**: a process was a host record found by id (round 422 put a
+  handle over it) whose state sat in a side table searched in one pass
+  at every reader, so `process-name' of the last of 21 processes cost
+  140 instructions more than of the first; the process list was Rust's,
+  with a static list of removals; a process nothing reached was never
+  reclaimed; a dump with a process in a variable, once loaded, signalled
+  "Invalid process state", and `process-filter' crashed on it.  **Now**:
+  PVEC_PROCESS with process.h's layout, every offset asserted against
+  gdb's reading of GNU's struct (four of GNU's bit fields at byte
+  offsets of Emaxx's own, which nothing outside reads); the 21 Lisp
+  words in GNU's order, traced as mark_vectorlike traces them; the
+  operating system's handles (the child, the pipes and sockets, the TLS
+  session, the name lookup) and the Rust state larger than GNU's C
+  fields behind one pointer in the word of dns_request, owned by the
+  object and freed by the sweep; Vprocess_alist a Lisp alist; stderrproc
+  a Lisp word; a wait channel holds the process; the server's id and the
+  static gone; the collector's, sweep's, dumper's, printer's, `type-of',
+  `cl-type-of', `value<', `purecopy' and `equal' arms; the anti-cheat
+  gate checks the 21 words against the trace (it checked nothing of
+  processes before).  Kept as Emaxx's: the status as Rust's enum (the
+  status word holds a failed status's data) and the buffer's id beside
+  GNU's buffer word, until the buffer plan's S7.  **Counts**:
+  `process-name' 385.7 to 367.7 instructions, of the last of 21
+  processes made 525.7 to 367.7, `process-buffer' 392.7 to 374.7 (GNU
+  371.0 for each); `current-window-configuration' 28,361 to 28,053;
+  every call guard as it was.  **Lisp sees** GNU's answers where it did
+  not: `make-pipe-process' conses 49 vector cells (11 before) and 15
+  conses (13), the census 5,100 vector slots for 200 processes (4,800);
+  a dump with a process in a variable loads as GNU's does
+  (`process-status' nil, `process-exit-status' 0, the query flag t,
+  `process-mark' nil); a deleted process nothing reaches is reclaimed,
+  its pty closed once, and fifty pipes made and deleted with their
+  buffers killed leave 105 vector slots (2,505 before; GNU 196); the
+  asynchronous checks walk the list newest first, as FOR_EACH_PROCESS
+  does.  Six tests, each seen to fail before or under a scratch mutation
+  never committed.  **The independent review** (the one question: does
+  the round cheat or break something) checked the layout with gdb on
+  GNU's binary, the cells counted by allocate_pseudovector's rule, the
+  trace of each word, the anti-cheat gate's new check, the one changed
+  assertion (equal) and three of the tests' programs on GNU, and
+  compared GNU 30.2 and the builds before and after, plain, with the
+  collector's verifier and in stress mode, on filters and sentinels that
+  collect, `:stderr' to a pipe and a buffer, deletions from filters and
+  sentinels, a thread given a process exiting, servers and their
+  connections, `kill-buffer' of a process's buffer, a deleted process's
+  readers, `process-list' and `get-process' after deletions, the counts
+  and the dump: the same before and after where GNU's answer is GNU's,
+  the rest moved to GNU's.  It found one break: the sweep that freed a
+  process nothing reached hung up and killed its child if the child
+  still ran (its process off the list after a write to it failed),
+  waiting for it up to two seconds inside the sweep, where GNU and the
+  build before let the child run to its end.  Three commits fix it, the
+  test first: the sweep only closes the descriptors, and a child the
+  SIGCHLD handler watches is put on its list of deleted children without
+  a signal, as `delete-process' puts one, so it is reaped when it exits.
+  That one point is Emaxx's: GNU's child stays a zombie, which
+  `process-attributes' of its pid would show; no zombie and no slot held
+  is better in every other respect, and the owner may say otherwise.
+  The reviewer's program now writes what GNU's writes.
+  Validation of the round's eleven commits, landed on round 422 as the
+  reviewed branch and its review fix made them, one message's last
+  sentence reworded to fit 72 columns (gate profile, one test thread a
+  process).  The grouped gate 3,776 passed, 0 failed, 2 ignored (the
+  round's six tests among them); cli 30, cli_parity 197, ert_runner 3,
+  native_comp_identity 1, native_thread_continuations 17,
+  package_lifecycle 5, runtime_ownership 7 and runtime_forgotten_handle
+  1; the doctests, four passing and six that must fail to compile; the
+  harness's own tests 59; clippy `-D warnings' and rustfmt clean.  The
+  round audit reports no hard finding, 2,879 changed lines with 6 tests
+  and 53 assertions added and one changed, the census test's expected
+  count, by the process's own mark (the review's reading: as strict).
 - **Round 367 is unfinished: its draft is packaged in `wip/r367/`, and
   `src/` is round 366's.**  The subject is the finding below that `nil'
   and `t' are symbols to eval_sub.  `wip/r367/impl.patch` is the change
@@ -27472,6 +27553,18 @@ ert-tests as a whole 26,307 ms against 27,211.
   The first acceptance was in round 396's run: GNU's side timed out.
 
 **Findings recorded, not fixed:**
+- **Found after the scope lock (round 423 and its review), outside the
+  round.**  One line each: GNU 30.2 crashes printing a process a dump
+  nilled, where Emaxx prints its address; the first `make-pipe-process'
+  of a session conses 177 vector cells and 6 string characters where
+  GNU's conses 147 and 9, through its buffer; a process's status, its
+  stopped traffic and its place on the list are still Emaxx's own
+  representations, and its buffer an id until the buffer plan's S7; the
+  descriptors of a process off the list close at the sweep after the
+  editor lets it go, not when the editor is dropped; the review fix's
+  hand-over of a watched child takes the lock of the reaper's list,
+  which the reaper's poll can hold for one waitpid with WNOHANG, inside
+  the sweep.
 - **Found after the scope lock (round 422 and its review), outside the
   round.**  One line each, before the round as after: the tree's
   `procname20' probe measures the first of its 21 processes, which a
