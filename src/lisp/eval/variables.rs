@@ -2946,6 +2946,18 @@ impl Interpreter {
         self.unbind_to_carrying(count.0, result, env)
     }
 
+    /// `restore_special_binding' for a caller that holds ERROR, the signal
+    /// or throw it returns once the bindings are undone
+    /// (`unbind_to_with_error').
+    pub(crate) fn restore_special_binding_with_error(
+        &mut self,
+        count: SpecpdlRef,
+        error: &LispError,
+        env: &mut Env,
+    ) -> Result<(), LispError> {
+        self.unbind_to_with_error(count.0, error, env)
+    }
+
     /// The unbind of one record taken off the binding stack.
     pub(super) fn apply_special_restore(
         &mut self,

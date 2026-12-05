@@ -389,7 +389,7 @@ fn garbage_collect_now_below_top(
     if let Err(error) = interpreter.compact_buffers(environment) {
         interpreter.truncate_backtrace_frames(gc_frame);
         if let Some(restore) = symbols_with_pos_restore {
-            interpreter.restore_special_dynamic(restore, environment)?;
+            interpreter.restore_special_binding_with_error(restore, &error, environment)?;
         }
         return Err(error);
     }
@@ -399,6 +399,13 @@ fn garbage_collect_now_below_top(
     interpreter.truncate_backtrace_frames(gc_frame);
     let result = finish_garbage_collection(interpreter, environment, started, tot_before).map(Some);
     if let Some(restore) = symbols_with_pos_restore {
+        // unbind_to (count, val): an exit (a throw out of post-gc-hook or
+        // a finalizer) is a root while the unbinding runs, taken out of
+        // the result so that the census stays where it was put.
+        if let Err(error) = result {
+            interpreter.restore_special_binding_with_error(restore, &error, environment)?;
+            return Err(error);
+        }
         interpreter.restore_special_dynamic(restore, environment)?;
     }
     result
