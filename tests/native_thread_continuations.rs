@@ -461,6 +461,41 @@ fn a_signal_outlives_the_unbinding_of_the_command_loops_primitive_it_leaves() {
     run_cases("command-unbind", &cases, true);
 }
 
+/// minibuf.c:read_minibuf records run_exit_minibuf_hook, and Fread_string
+/// leaves by unbind_to (count, val).  A keyboard macro types C-g into a
+/// command's minibuffer; keyboard.c:recursive_edit_1 signals the quit, and
+/// `minibuffer-exit-hook' collects while the minibuffer is unwound with
+/// the quit on its way to cmd_error, which rings the bell, prints "Quit"
+/// and ends the macro.  `execute-kbd-macro' then returns nil each time.
+///
+/// The second fixture leaves read_minibuf before the read: the second of
+/// the two bindings around the minibuffer's erasure signals, the first is
+/// undone and read_minibuf's records run, a watcher consing enough to
+/// collect, with the signal on its way to the handler.  Its lines are the
+/// handler's data and whether the watcher ran, then the minibuffer's depth
+/// and the current buffer afterwards.
+#[test]
+fn a_quit_outlives_the_unbinding_of_the_minibuffer_read_it_leaves() {
+    let cases = [
+        (
+            "minibuffer-quit-collect",
+            include_str!("fixtures/minibuffer-quit-collect.el"),
+            None,
+            "\x07Quitno-gc: nil\n\x07Quitgc-in-exit-hook: nil\n\x07Quitgc-in-exit-hook-2: nil\n",
+        ),
+        (
+            "minibuffer-setup-unbind-collect",
+            concat!(
+                include_str!("fixtures/unbind-collect-prelude.el"),
+                include_str!("fixtures/minibuffer-setup-unbind-collect.el")
+            ),
+            None,
+            "((err (error \"let\" \"xxx\" (1 2))) t)\n(0 \"*scratch*\")\n",
+        ),
+    ];
+    run_cases("minibuffer-quit", &cases, true);
+}
+
 /// eval.c:unbind_to (COUNT, VALUE) of print.c:PRINTPREPARE's binding of
 /// print-escape-nonascii or print-escape-multibyte around a print into a
 /// buffer, left by print-unreadable-function's signal, and of keymap.c's
