@@ -433,10 +433,18 @@ pub struct ThreadState {
     /// The mutex, condition variable or thread it waits for (Fthread__blocker),
     /// nil when it waits for none.
     pub(super) event_object: Cell<Value>,
-    /// m_stack_bottom, stack_top, m_catchlist, m_handlerlist and
-    /// m_handlerlist_sentinel: the C stack and the handler chain, which
-    /// are the thread's continuation's and its context's here.
-    _c_stack: [usize; 5],
+    /// m_stack_bottom: the thread's stack, its continuation (the
+    /// coroutine and the stack it runs on), one pointer for the Rust
+    /// types that own them; none for the main thread, whose stack is the
+    /// process's, and once the thread has ended.  Only the scheduler
+    /// frees it: step_thread when the thread returns, the editor's
+    /// shutdown for a suspended thread (it runs it to its end) and the
+    /// editor's state for a thread that never ran.
+    pub(super) continuation: Cell<Option<Box<continuations::ThreadContinuation>>>,
+    /// stack_top, m_catchlist, m_handlerlist and m_handlerlist_sentinel:
+    /// the stack's top and the handler chain, the continuation's and the
+    /// context's here.
+    _c_stack: [usize; 4],
     /// m_specpdl: a parked thread's specpdl, handlers, backtrace, match
     /// data and bytecode stack (thread.h's m_specpdl to
     /// m_lisp_eval_depth, the search registers and bc), none while it
@@ -486,7 +494,8 @@ const _: () = {
     assert!(offset_of!(ThreadState, error_symbol) + HEADER == 48);
     assert!(offset_of!(ThreadState, error_data) + HEADER == 56);
     assert!(offset_of!(ThreadState, event_object) + HEADER == 64);
-    assert!(offset_of!(ThreadState, _c_stack) + HEADER == 72);
+    assert!(offset_of!(ThreadState, continuation) + HEADER == 72);
+    assert!(offset_of!(ThreadState, _c_stack) + HEADER == 80);
     assert!(offset_of!(ThreadState, context) + HEADER == 112);
     assert!(offset_of!(ThreadState, buffer_id) + HEADER == 144);
     assert!(offset_of!(ThreadState, _search_regs) + HEADER == 152);
@@ -529,7 +538,8 @@ impl ThreadState {
             error_symbol: nil(),
             error_data: nil(),
             event_object: nil(),
-            _c_stack: [0; 5],
+            continuation: Cell::new(None),
+            _c_stack: [0; 4],
             context: Cell::new(None),
             _specpdl: [0; 3],
             buffer_id: Cell::new(buffer_id),
@@ -549,6 +559,23 @@ impl ThreadState {
     #[inline]
     pub(super) fn live(&self) -> bool {
         !matches!(self.status.get(), ThreadStatus::Finished)
+    }
+
+    /// Whether the thread has a stack: one made and not ended.
+    pub(super) fn has_stack(&self) -> bool {
+        let continuation = self.continuation.take();
+        let has_stack = continuation.is_some();
+        self.continuation.set(continuation);
+        has_stack
+    }
+
+    /// Whether the thread's continuation has run and is suspended (a
+    /// continuation that ended is gone).
+    pub(super) fn suspended(&self) -> bool {
+        let continuation = self.continuation.take();
+        let suspended = continuation.as_ref().is_some_and(|stack| stack.started());
+        self.continuation.set(continuation);
+        suspended
     }
 
     /// The parked context, read in place: taken out of its cell for
@@ -729,6 +756,15 @@ impl MutexRef {
     #[inline]
     pub(super) fn is_owned_by(self, thread: ThreadRef) -> bool {
         self.owner.get() == Some(thread)
+    }
+}
+
+impl InterpreterState {
+    /// thread.c's all_threads: the threads not yet ended, the main thread
+    /// first and then each in the order it was made (the order the
+    /// scheduler steps them in).
+    pub(super) fn all_threads(&self) -> impl Iterator<Item = ThreadRef> + use<> {
+        std::iter::successors(Some(self.main_thread), |thread| thread.next_thread.get())
     }
 }
 
@@ -3826,13 +3862,6 @@ impl Interpreter {
         self.main_thread
     }
 
-    /// thread.c's all_threads: the threads not yet ended, the main thread
-    /// first and then each in the order it was made (the order the
-    /// scheduler steps them in).
-    pub(super) fn all_threads(&self) -> impl Iterator<Item = ThreadRef> + use<> {
-        std::iter::successors(Some(self.main_thread), |thread| thread.next_thread.get())
-    }
-
     /// CONSP (p->status) && EQ (XCAR (p->status), Qexit), the raw status
     /// not decoded.
     pub(crate) fn process_status_exit(&self, record_id: u64) -> bool {
@@ -5099,15 +5128,13 @@ impl Interpreter {
         // Its m_current_buffer is the current thread's.
         let thread = ThreadRef::allocate(ThreadState::new(name, function, self.current_buffer_id));
         thread.context.set(Some(Box::default()));
+        thread.continuation.set(Some(Box::new(continuation)));
         // Linked into all_threads, at its end.
         let last = self
             .all_threads()
             .last()
             .expect("all_threads has the main thread");
         last.next_thread.set(Some(thread));
-        self.new_thread_continuations
-            .threads
-            .insert(thread, continuation);
         Ok(thread.value())
     }
 
@@ -5743,9 +5770,9 @@ impl Interpreter {
         env: &mut Env,
     ) -> Result<(), LispError> {
         self.materialize_native_backtrace_arguments()?;
-        let new = std::mem::take(&mut self.new_thread_continuations.threads);
-        self.continuations.threads.extend(new);
-        let Some(mut continuation) = self.continuations.threads.remove(&thread) else {
+        // The stack is the driver's while it runs: out of the object,
+        // which the editor state it is given reaches.
+        let Some(mut continuation) = thread.continuation.take() else {
             return Ok(());
         };
         let parent = self.current_thread();
@@ -5771,7 +5798,7 @@ impl Interpreter {
             })
         });
         if !continuation.done() {
-            self.continuations.threads.insert(thread, continuation);
+            thread.continuation.set(Some(continuation));
         }
         let Some(completion) = result?? else {
             return Ok(());

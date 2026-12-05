@@ -196,14 +196,6 @@ pub(crate) const FIELDS_NOT_CARRIED: &[(&str, &str)] = &[
         "the shell's owned editor payload (InterpreterState), whose fields this inventory covers",
     ),
     (
-        "continuations",
-        "the suspended Lisp thread stacks: only the main thread exists at dump time (Fdump_emacs_portable refuses otherwise), so there are none",
-    ),
-    (
-        "new_thread_continuations",
-        "never-started thread stacks awaiting the driving shell: none at dump time, as continuations",
-    ),
-    (
         "image_template_token",
         "the test harness's template ownership, not process state",
     ),

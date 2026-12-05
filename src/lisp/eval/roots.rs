@@ -399,7 +399,6 @@ mod tests {
             interpreter.with_lisp_stack_roots(&key, |parked| {
                 let mut active = Interpreter {
                     state: parked.state.take(),
-                    continuations: super::super::continuations::ThreadContinuations::default(),
                 };
                 assert!(parked.state.is_none());
                 assert_eq!(

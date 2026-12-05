@@ -186,7 +186,12 @@ impl Interpreter {
     }
 
     fn unwind_suspended_threads_for_shutdown(&mut self) {
-        if self.state.is_none() || self.continuations.threads.is_empty() {
+        // The driving shell runs the suspended threads: not one a resume
+        // runs on a thread's stack, nor a shell without the state.
+        if self.state.is_none()
+            || continuations::can_suspend(self)
+            || !self.all_threads().any(|thread| thread.suspended())
+        {
             return;
         }
         if self.pending_termination.is_none() {
@@ -196,7 +201,7 @@ impl Interpreter {
                 c_stack_overflow: false,
             });
         }
-        while let Some(thread) = self.continuations.threads.keys().next().copied() {
+        while let Some(thread) = self.all_threads().find(|thread| thread.suspended()) {
             match self
                 .step_thread(thread, &mut Env::new())
                 .map_err(LispError::into_kind)

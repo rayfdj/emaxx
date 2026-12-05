@@ -6819,7 +6819,6 @@ impl Drop for ImageTemplateToken {
 /// references. A parked shell must not be dereferenced until its state returns.
 pub struct Interpreter {
     state: Option<InterpreterStateOwner>,
-    continuations: continuations::ThreadContinuations,
 }
 
 /// Own one stable allocation by the raw pointer `Box::into_raw' gave.
@@ -6930,10 +6929,8 @@ impl Interpreter {
             .expect("registered state is non-null");
         // Construct all potentially fallible fields before the non-owning
         // owner-shaped reference, so unwinding cannot drop the live state.
-        let continuations = continuations::ThreadContinuations::default();
         let view = std::mem::ManuallyDrop::new(Self {
             state: Some(StateOwner(pointer)),
-            continuations,
         });
         debug_assert!(
             crate::lisp::runtime::held(),
@@ -6952,9 +6949,12 @@ impl Clone for Interpreter {
     /// A copy's state is a root set of its own from the moment it exists.
     fn clone(&self) -> Self {
         crate::lisp::runtime::ensure_held();
+        assert!(
+            self.state.is_none() || self.all_threads().all(|thread| !thread.has_stack()),
+            "cannot clone an editor with suspended threads"
+        );
         let clone = Self {
             state: self.state.clone(),
-            continuations: self.continuations.clone(),
         };
         if clone.state.is_some() {
             clone.register_state_as_root();
@@ -6965,6 +6965,12 @@ impl Clone for Interpreter {
 
 impl Drop for InterpreterState {
     fn drop(&mut self) {
+        // The stacks of the threads that never ran go with the state; the
+        // shutdown ran the others to their ends
+        // (`unwind_suspended_threads_for_shutdown').
+        for thread in self.all_threads() {
+            drop(thread.continuation.take());
+        }
         // Its C variables go with it; a symbol forwarded to one, which a
         // later reader can still name, keeps the value in its cell.
         self.disconnect_forwarded_eval_cells();
@@ -7498,10 +7504,6 @@ pub struct InterpreterState {
     /// features: bounded recursive requires are part of the loader contract.
     require_nesting: Vec<SymbolName>,
     lambda_capture_overrides: Vec<bool>,
-    /// Newly allocated, never-started stacks. A child may create threads;
-    /// the driving shell takes these before their first resume. Started
-    /// continuations stay outside the movable payload in that driving shell.
-    new_thread_continuations: continuations::ThreadContinuations,
     combined_after_change: Option<CombinedAfterChangeState>,
     /// textprop.c's interval_insert_behind_hooks and
     /// interval_insert_in_front_hooks: the hooks the last insertion check
@@ -8155,7 +8157,6 @@ impl Interpreter {
             loads_in_progress: Value::Nil,
             require_nesting: Vec::new(),
             lambda_capture_overrides: Vec::new(),
-            new_thread_continuations: continuations::ThreadContinuations::default(),
             combined_after_change: None,
             interval_insert_hooks: [Value::Nil, Value::Nil],
             fundamental_mode_name: Value::Nil,
@@ -8178,7 +8179,6 @@ impl Interpreter {
         };
         let mut interp = Interpreter {
             state: Some(InterpreterStateOwner::new(state)),
-            continuations: continuations::ThreadContinuations::default(),
         };
         // init_buffer_once's Vbuffer_alist entry for *scratch*, whose car
         // is the buffer's own name.
