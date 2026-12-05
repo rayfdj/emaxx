@@ -76,7 +76,7 @@ enum CallName<'a> {
 impl<'a> CallName<'a> {
     fn as_str(self) -> &'a str {
         match self {
-            Self::Symbol(name) => name.as_str(),
+            Self::Symbol(name) => name.host_text(),
             Self::Text(name) => name,
         }
     }
@@ -285,7 +285,7 @@ impl Interpreter {
         }
         if crate::lisp::primitives::symbols_with_pos_enabled(self, env)
             && let Some((symbol, _)) = crate::lisp::primitives::symbol_with_pos_parts(self, value)
-            && let Ok(name) = symbol.as_symbol()
+            && let Ok(name) = symbol.as_symbol_host_text()
         {
             return Some(name.into());
         }
@@ -471,7 +471,7 @@ impl Interpreter {
                     return Ok(*expr);
                 };
                 let name = symbol
-                    .as_symbol()
+                    .as_symbol_host_text()
                     .map_err(|_| LispError::WrongTypeArgument("symbolp".into(), *expr))?;
                 if name == "t" {
                     return Ok(Value::T);
@@ -1437,7 +1437,7 @@ impl Interpreter {
         if let Some((subr, facts, arity_checked)) = builtin {
             let original_name = callable_name
                 .as_ref()
-                .map_or(subr.as_str(), SymbolName::as_str);
+                .map_or(subr.as_str(), SymbolName::host_text);
             if let Some(symbol) = callable_name {
                 // The callee's symbol has a function, so it is no
                 // built-in nil or t (both constant).

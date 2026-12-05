@@ -142,7 +142,7 @@ impl Interpreter {
             resolved_owned = self.resolve_variable_symbol(symbol).unwrap_or(*symbol);
             &resolved_owned
         };
-        self.find_symbol_value_resolved(resolved.as_str(), Some(resolved))
+        self.find_symbol_value_resolved(resolved.host_text(), Some(resolved))
     }
 
     /// `symbol_value_symbol' for an interned key.
@@ -236,7 +236,7 @@ impl Interpreter {
         };
         if !localized {
             let global = if let Some(symbol) = resolved_symbol {
-                debug_assert_eq!(symbol.as_str(), resolved);
+                debug_assert_eq!(symbol.host_text(), resolved);
                 self.global_binding_value_symbol(symbol)
             } else {
                 self.global_value(resolved)
@@ -259,7 +259,7 @@ impl Interpreter {
             None => {}
         }
         if let Some(symbol) = resolved_symbol {
-            debug_assert_eq!(symbol.as_str(), resolved);
+            debug_assert_eq!(symbol.host_text(), resolved);
             return self.localized_default_symbol(symbol);
         }
         if let Some(value) = self.active_global_special_value(resolved) {
@@ -347,7 +347,7 @@ impl Interpreter {
     }
 
     fn resolved_dynamic_value(&self, resolved: &SymbolName) -> Option<Value> {
-        if (!resolved.cell().has_c_slot() || resolved.as_str() != "buffer-undo-list")
+        if (!resolved.cell().has_c_slot() || resolved.host_text() != "buffer-undo-list")
             && !self.globals.has_flag(resolved, LOCALIZED)
         {
             return self
@@ -355,7 +355,7 @@ impl Interpreter {
                 .or_else(|| self.builtin_symbol_value(resolved));
         }
         // No lexical environment: the dynamic value, as Fsymbol_value.
-        self.find_symbol_value_resolved(resolved.as_str(), Some(resolved))
+        self.find_symbol_value_resolved(resolved.host_text(), Some(resolved))
     }
 
     /// C readers keep using the C slot even after `makunbound' disconnects
@@ -400,7 +400,7 @@ impl Interpreter {
         if !symbol.cell().has_c_slot() || self.forwarded_variable_detached(symbol) {
             return None;
         }
-        self.builtin_default_value(symbol.as_str())
+        self.builtin_default_value(symbol.host_text())
     }
 
     pub(crate) fn builtin_var_value(&self, name: &str) -> Option<Value> {
@@ -857,7 +857,7 @@ impl Interpreter {
             return Ok(value);
         }
         let resolved = self.resolve_variable_symbol(name)?;
-        self.find_symbol_value_resolved(resolved.as_str(), Some(&resolved))
+        self.find_symbol_value_resolved(resolved.host_text(), Some(&resolved))
             .ok_or_else(|| {
                 LispError::SignalValue(Value::list([
                     Value::symbol("void-variable"),
@@ -1004,7 +1004,7 @@ impl Interpreter {
             return Ok(binding);
         };
 
-        let mut current = next.to_string();
+        let mut current = next.host_text().to_string();
         let mut seen = HashSet::new();
         seen.insert(name.to_string());
         loop {
@@ -1019,7 +1019,7 @@ impl Interpreter {
                 return Err(LispError::VoidFunction(Value::symbol(name)));
             };
             match binding.kind() {
-                Kind::Symbol(next) => current = next.to_string(),
+                Kind::Symbol(next) => current = next.host_text().to_string(),
                 other => return Ok(other.value()),
             }
         }
@@ -1028,7 +1028,7 @@ impl Interpreter {
     pub fn known_symbol_names(&self) -> Vec<String> {
         self.standard_obarray_symbols()
             .iter()
-            .map(|symbol| symbol.as_str().to_string())
+            .map(|symbol| symbol.host_text().to_string())
             .collect()
     }
 
@@ -1038,7 +1038,7 @@ impl Interpreter {
         self.globals
             .names()
             .into_iter()
-            .filter(|symbol| crate::lisp::types::is_visible_symbol_name(symbol.as_str()))
+            .filter(|symbol| crate::lisp::types::is_visible_symbol_name(symbol.host_text()))
             .collect()
     }
 
@@ -1168,7 +1168,7 @@ impl Interpreter {
 
     /// `set_symbol_value_cell' for a symbol whose alias chain is resolved.
     pub(crate) fn set_symbol_value_cell_resolved(&mut self, symbol: &SymbolName, value: Value) {
-        let resolved = symbol.as_str();
+        let resolved = symbol.host_text();
 
         if !symbol.cell().has_c_slot() {
             if let Some(SpecialBindingScope::BufferLocal(buffer_id)) = self.assignment_scope(symbol)

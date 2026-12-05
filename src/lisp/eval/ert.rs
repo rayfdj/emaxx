@@ -45,17 +45,17 @@ impl Interpreter {
             // tags and file-name follow.
             let expected_result = record
                 .get(5)
-                .and_then(|value| value.symbol_str().map(str::to_string))
+                .and_then(|value| value.symbol_host_text().map(str::to_string))
                 .unwrap_or_else(|| ":passed".to_string());
             let tags = record
                 .get(6)
                 .and_then(|value| value.to_vec().ok())
                 .unwrap_or_default()
                 .into_iter()
-                .filter_map(|tag| tag.symbol_str().map(str::to_string))
+                .filter_map(|tag| tag.symbol_host_text().map(str::to_string))
                 .collect::<Vec<_>>();
             tests.push(ErtTestDefinition {
-                name: symbol.as_str().to_string(),
+                name: symbol.host_text().to_string(),
                 #[cfg(test)]
                 body: record.get(3).unwrap_or(Value::Nil),
                 #[cfg(test)]
@@ -344,7 +344,7 @@ impl Interpreter {
 #[cfg(test)]
 fn selector_atom(value: &Value) -> String {
     match unquote(value).kind() {
-        Kind::Symbol(name) => name.to_string(),
+        Kind::Symbol(name) => name.host_text().to_string(),
         Kind::StringObject(value) => value.borrow().text(),
         other => other.to_string(),
     }

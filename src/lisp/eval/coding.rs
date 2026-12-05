@@ -129,7 +129,7 @@ pub(crate) struct CodingId {
 impl CodingId {
     /// The canonical name's text.
     pub(crate) fn as_str(&self) -> &str {
-        self.name.as_str()
+        self.name.host_text()
     }
 }
 
@@ -816,7 +816,7 @@ impl Interpreter {
         coding: &(impl CodingRef + ?Sized),
     ) -> Option<String> {
         self.coding_system(coding)
-            .map(|coding| coding.base.as_str().to_owned())
+            .map(|coding| coding.base.host_text().to_owned())
     }
 
     pub(crate) fn coding_system_kind_name(
@@ -877,9 +877,9 @@ impl Interpreter {
     ) {
         let category = attrs.category;
         if attrs.kind == "shift-jis" {
-            self.sjis_coding_system = name.as_str().to_owned();
+            self.sjis_coding_system = name.host_text().to_owned();
         } else if attrs.kind == "big5" {
-            self.big5_coding_system = name.as_str().to_owned();
+            self.big5_coding_system = name.host_text().to_owned();
         }
         self.coding_attrs.push(attrs);
         let attrs = self.coding_attrs.len() - 1;
@@ -908,9 +908,9 @@ impl Interpreter {
         self.record_coding_system_name(name);
         if self.coding_category_representatives[category]
             .as_deref()
-            .is_none_or(|representative| representative == name.as_str())
+            .is_none_or(|representative| representative == name.host_text())
         {
-            self.coding_category_representatives[category] = Some(name.as_str().to_owned());
+            self.coding_category_representatives[category] = Some(name.host_text().to_owned());
         }
     }
 

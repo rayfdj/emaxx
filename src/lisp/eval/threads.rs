@@ -3216,7 +3216,7 @@ impl Interpreter {
         // p->stderrproc), whether or not the child still runs.
         let process = self.find_process_state(record_id)?;
         let (name, pty_in, pty_out) = process.tty.as_ref()?;
-        let stream_matches = match stream.and_then(|value| value.symbol_str()) {
+        let stream_matches = match stream.and_then(|value| value.symbol_host_text()) {
             Some("stdin") => *pty_in,
             Some("stdout") => *pty_out,
             Some("stderr") => *pty_out && process.stderr_process_id.is_none(),
@@ -4157,7 +4157,7 @@ impl Interpreter {
                 // The aspects the mask accepted, each a known symbol.
                 flags: flags
                     .iter()
-                    .filter_map(|flag| flag.symbol_str().map(str::to_owned))
+                    .filter_map(|flag| flag.symbol_host_text().map(str::to_owned))
                     .collect(),
                 callback,
                 active: true,

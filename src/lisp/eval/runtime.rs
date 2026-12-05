@@ -3206,7 +3206,7 @@ impl Interpreter {
             crate::lisp::native_comp::note_lisp_allocation(vector_slots.saturating_mul(8));
         }
         let id = self.alloc_record_id();
-        let indexed_type = type_tag.symbol_str().map(str::to_owned);
+        let indexed_type = type_tag.symbol_host_text().map(str::to_owned);
         // alloc.c's allocate_record: the object in a vector block; the
         // registry names it by id for the side tables.
         let record = RecordRef::allocate(RecordState {
@@ -3763,7 +3763,7 @@ impl Interpreter {
                     && self
                         .error_condition_names(&error.condition_type())
                         .iter()
-                        .any(|name| name.as_str() == "error") =>
+                        .any(|name| name.host_text() == "error") =>
             {
                 Ok(Value::Nil)
             }

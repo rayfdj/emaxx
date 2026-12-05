@@ -34,7 +34,7 @@ pub(super) fn is_forwarded_eval_cell(symbol: &SymbolName) -> bool {
     // them is none of them, and the editor's key table is read only for
     // one that is.
     matches!(
-        symbol.as_str(),
+        symbol.host_text(),
         "quit-flag"
             | "inhibit-quit"
             | "throw-on-input"
@@ -50,7 +50,7 @@ pub(super) fn is_forwarded_eval_cell(symbol: &SymbolName) -> bool {
             | "inhibit-changing-match-data"
     ) && FORWARDED_EVAL_CELLS
         .iter()
-        .any(|key| key.name() == symbol.as_str() && key.with(|cell| cell == symbol))
+        .any(|key| key.name() == symbol.host_text() && key.with(|cell| cell == symbol))
 }
 
 /// Whether SYMBOL's bindings may be loaded (`LoadedBindings'): a
@@ -61,7 +61,7 @@ pub(super) fn loadable(symbol: &SymbolName) -> bool {
     symbol.cell().has_local_value_cells()
         && !is_forwarded_eval_cell(symbol)
         && !matches!(
-            symbol.as_str(),
+            symbol.host_text(),
             "text-conversion-style" | "buffer-undo-list"
         )
 }
@@ -327,7 +327,7 @@ impl Interpreter {
             symbols
                 .iter()
                 .zip(FIXED_SLOT_NAMES)
-                .all(|(symbol, name)| symbol.as_str() == name)
+                .all(|(symbol, name)| symbol.host_text() == name)
         );
         let values = [
             directory,
@@ -717,7 +717,7 @@ impl Interpreter {
         let mut values = self
             .buffer_alist_local_variables(buffer_id)
             .into_iter()
-            .map(|(symbol, value)| (symbol.as_str().to_owned(), value))
+            .map(|(symbol, value)| (symbol.host_text().to_owned(), value))
             .collect::<Vec<_>>();
         if let Some(style) = self.text_conversion_style_slot(buffer_id) {
             values.insert(0, ("text-conversion-style".into(), style));
@@ -1340,7 +1340,7 @@ impl Interpreter {
         if self.symbol_redirect(symbol) == super::Redirect::BufferSlot
             && !self.globals.has_flag(symbol, ALWAYS_LOCAL)
             && !self.has_buffer_local_binding_symbol(self.current_buffer_id(), symbol)
-            && self.let_shadows_buffer_binding(symbol.as_str())
+            && self.let_shadows_buffer_binding(symbol.host_text())
         {
             self.notify_variable_watchers_symbol(symbol, value, "set_default", None, env)?;
         }
@@ -1353,7 +1353,7 @@ impl Interpreter {
     pub(super) fn direct_variable_alias(&self, name: &str) -> Option<String> {
         self.globals
             .alias_by_name(name)
-            .map(|target| target.as_str().to_owned())
+            .map(|target| target.host_text().to_owned())
     }
 
     pub fn resolve_variable_name(&self, name: &str) -> Result<String, LispError> {
@@ -1550,7 +1550,7 @@ impl Interpreter {
         let resolved = self.resolve_variable_symbol(symbol)?;
         Ok(self
             .global_binding_value_symbol(&resolved)
-            .or_else(|| buffer_defaults_value(resolved.as_str()))
+            .or_else(|| buffer_defaults_value(resolved.host_text()))
             .or_else(|| self.builtin_symbol_value(&resolved)))
     }
 
@@ -2264,7 +2264,7 @@ impl Interpreter {
         if value.is_nil() || !symbol.cell().has_c_slot() {
             return Ok(());
         }
-        let Some(predicate) = per_buffer_predicate(symbol.as_str()) else {
+        let Some(predicate) = per_buffer_predicate(symbol.host_text()) else {
             return Ok(());
         };
         // Fget of the predicate's `choice' and `range' properties, read
@@ -2341,7 +2341,7 @@ impl Interpreter {
         };
         let variable = Value::Symbol(*symbol);
         if crate::lisp::primitives::call(self, "local-variable-p", &[variable], env)?.is_nil() {
-            if self.let_shadows_buffer_binding(symbol.as_str()) {
+            if self.let_shadows_buffer_binding(symbol.host_text()) {
                 crate::lisp::primitives::call(self, "set-default", &[variable, value], env)?;
             } else {
                 crate::lisp::primitives::call(self, "make-local-variable", &[variable], env)?;
@@ -2721,7 +2721,7 @@ impl Interpreter {
         let resolved = self.resolve_variable_symbol(symbol)?;
         let unaliased = resolved == *symbol;
         self.check_constant_assignment_symbol(&resolved, value)?;
-        let name = resolved.as_str();
+        let name = resolved.host_text();
         let buffer_id = self.current_buffer_id();
         let frame_depth = self.backtrace_frames.len();
         let undo_list = resolved.cell().has_c_slot() && name == "buffer-undo-list";
@@ -2909,12 +2909,12 @@ impl Interpreter {
                     record.set_previous(current);
                 }
                 SpecialBindingScope::BufferLocal(buffer_id) => {
-                    let current = self.buffer_local_value(buffer_id, record.name.as_str());
+                    let current = self.buffer_local_value(buffer_id, record.name.host_text());
                     match record.take_previous() {
                         Some(value) => {
                             self.set_buffer_local_value_symbol(buffer_id, &record.name, value)
                         }
-                        None => self.remove_buffer_local_value(buffer_id, record.name.as_str()),
+                        None => self.remove_buffer_local_value(buffer_id, record.name.host_text()),
                     }
                     record.set_previous(current);
                 }
@@ -2970,7 +2970,7 @@ impl Interpreter {
         }
         if restore.name.is_named("text-conversion-style")
             && matches!(restore.scope(), SpecialBindingScope::BufferLocal(buffer_id)
-                if !self.has_buffer_local_binding(buffer_id, restore.name.as_str()))
+                if !self.has_buffer_local_binding(buffer_id, restore.name.host_text()))
         {
             // SPECPDL_LET_LOCAL restores only if Flocal_variable_p still
             // holds; the raw field alone is not a local Lisp binding.
@@ -2978,7 +2978,7 @@ impl Interpreter {
         }
         if restore.local_binding_killed()
             && matches!(restore.scope(), SpecialBindingScope::BufferLocal(buffer_id)
-                if self.buffer_local_value(buffer_id, restore.name.as_str()).is_none())
+                if self.buffer_local_value(buffer_id, restore.name.host_text()).is_none())
         {
             return Ok(());
         }
@@ -3048,7 +3048,7 @@ impl Interpreter {
                 if let Some(value) = restore.previous() {
                     self.set_buffer_local_value_symbol(buffer_id, &restore.name, value);
                 } else {
-                    self.remove_buffer_local_value(buffer_id, restore.name.as_str());
+                    self.remove_buffer_local_value(buffer_id, restore.name.host_text());
                 }
             }
         }
@@ -3718,7 +3718,7 @@ impl Interpreter {
                             self.global_binding_value_symbol(&restore.name)
                         }
                         SpecialBindingScope::BufferLocal(buffer_id) => {
-                            self.buffer_local_value(buffer_id, restore.name.as_str())
+                            self.buffer_local_value(buffer_id, restore.name.host_text())
                         }
                     },
                     |later| later.previous(),
@@ -4170,7 +4170,7 @@ impl Interpreter {
                         let debug = head.to_vec().is_ok_and(|items| {
                             items.iter().any(|item| {
                                 item.symbol_cell()
-                                    .is_some_and(|symbol| symbol.as_str() == "debug")
+                                    .is_some_and(|symbol| symbol.host_text() == "debug")
                             })
                         });
                         return if debug {
@@ -4201,8 +4201,8 @@ impl Interpreter {
         let object = super::error_condition_value(error);
         let error_symbol = error.condition_symbol();
         let conditions = self.error_condition_names_of(&error_symbol);
-        let quit = error_symbol.as_str() == "quit"
-            || conditions.iter().any(|name| name.as_str() == "quit");
+        let quit = error_symbol.host_text() == "quit"
+            || conditions.iter().any(|name| name.host_text() == "quit");
         let wanted = if quit {
             self.symbol_value_key(cached_symbol!("debug-on-quit"))
                 .is_some_and(|value| value.is_truthy())

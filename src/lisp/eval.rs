@@ -1452,7 +1452,7 @@ impl RecordState {
     }
 
     pub(crate) fn symbol_type_name(&self) -> Option<&str> {
-        self.type_tag.symbol_str()
+        self.type_tag.symbol_host_text()
     }
 
     /// `symbol_type_name' for the sweep, which must not read the type
@@ -4211,16 +4211,16 @@ impl ImageGraphCopier {
         let copied = match symbol.cell().interned() {
             crate::lisp::alloc::SymbolInterned::Uninterned => SymbolName::make_uninterned(
                 Value::Nil,
-                crate::lisp::types::visible_symbol_name(symbol.as_str()),
+                crate::lisp::types::visible_symbol_name(symbol.host_text()),
                 crate::lisp::primitives::next_make_symbol_id(),
             ),
             // A private obarray's symbol: the copied obarray's buckets
             // hold the copy.
             crate::lisp::alloc::SymbolInterned::Interned => {
-                SymbolName::make_private(symbol.as_str().to_owned(), Value::Nil)
+                SymbolName::make_private(symbol.host_text().to_owned(), Value::Nil)
             }
             crate::lisp::alloc::SymbolInterned::InInitialObarray => {
-                SymbolName::intern_with_lisp_name(symbol.as_str().to_owned(), Some(Value::Nil))
+                SymbolName::intern_with_lisp_name(symbol.host_text().to_owned(), Some(Value::Nil))
             }
         };
         // Record the object before following its name: a name's properties
@@ -9737,7 +9737,7 @@ fn c_charset_plist(
 #[cfg(test)]
 fn symbol_name(value: &Value) -> Option<String> {
     match value.kind() {
-        Kind::Symbol(name) => Some(name.to_string()),
+        Kind::Symbol(name) => Some(name.host_text().to_string()),
         _ => None,
     }
 }

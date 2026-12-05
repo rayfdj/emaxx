@@ -523,7 +523,7 @@ impl Interpreter {
         // lread.c:defvar_lisp static-protects each C slot: the value a
         // forwarded variable's C slot holds after the symbol let go of it.
         let mut detached = self.detached_forwarded_variables.iter().collect::<Vec<_>>();
-        detached.sort_by(|a, b| a.0.as_str().cmp(b.0.as_str()));
+        detached.sort_by(|a, b| a.0.host_text().cmp(b.0.host_text()));
         groups.push((
             RootSlot::DetachedForwardedVariables,
             Value::list(
@@ -622,7 +622,9 @@ impl Interpreter {
                 .iter()
                 .map(|(name, spec)| (*name, *spec))
                 .collect();
-            keys.sort_by(|left, right| (left.0.as_str(), left.1).cmp(&(right.0.as_str(), right.1)));
+            keys.sort_by(|left, right| {
+                (left.0.host_text(), left.1).cmp(&(right.0.host_text(), right.1))
+            });
             let mut specs: Vec<usize> = keys.iter().map(|(_, spec)| *spec).collect();
             specs.sort_unstable();
             specs.dedup();
@@ -883,7 +885,7 @@ mod install {
 
     fn expect_symbol(value: &Value, what: &str) -> Result<String, String> {
         value
-            .as_symbol()
+            .as_symbol_host_text()
             .map(str::to_owned)
             .map_err(|_| format!("{what}: not a symbol: {value:?}"))
     }

@@ -141,13 +141,13 @@ impl Interpreter {
                 env,
             )?;
         } else if self
-            .active_global_toplevel_value(symbol.as_str())
+            .active_global_toplevel_value(symbol.host_text())
             .is_some_and(|previous| previous.is_none())
         {
             // default_toplevel_binding's saved Qunbound: a let shadows the
             // global unboundness.
             let value = init(self, env)?;
-            self.set_active_global_toplevel_value(symbol.as_str(), Some(value));
+            self.set_active_global_toplevel_value(symbol.host_text(), Some(value));
         }
         Ok(())
     }

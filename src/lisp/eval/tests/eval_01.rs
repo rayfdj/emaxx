@@ -7089,19 +7089,22 @@ fn native_overlay_arrow_cluster_matches_xdisp_startup_contract() {
 fn startup_global_values_and_special_declarations_share_one_registry() {
     let interp = Interpreter::new();
     for (name, _) in &interp.globals {
-        let special = interp
-            .is_special_variable_symbol(&crate::lisp::types::SymbolName::intern_str(name.as_str()));
+        let special = interp.is_special_variable_symbol(
+            &crate::lisp::types::SymbolName::intern_str(name.host_text()),
+        );
         if crate::lisp::eval::gnu_non_special_startup_globals()
-            .any(|global| global == name.as_str())
+            .any(|global| global == name.host_text())
         {
             assert!(
                 !special,
-                "`{name}` is a startup global GNU leaves non-special"
+                "`{}` is a startup global GNU leaves non-special",
+                name.host_text()
             );
         } else {
             assert!(
                 special,
-                "startup global `{name}` was not registered as special"
+                "startup global `{}` was not registered as special",
+                name.host_text()
             );
         }
     }
