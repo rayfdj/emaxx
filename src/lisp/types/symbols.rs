@@ -1297,10 +1297,12 @@ impl Drop for EditorSymbolScope {
 pub(super) struct InternedNames;
 
 pub(super) fn note_builtin_boolean(symbol: SymbolName) {
-    let truth = match symbol.host_text() {
-        "nil" => false,
-        "t" => true,
-        _ => return,
+    let truth = if symbol.name_bytes_eq(b"nil") {
+        false
+    } else if symbol.name_bytes_eq(b"t") {
+        true
+    } else {
+        return;
     };
     with_current(|symbols| {
         let slot = &symbols.builtins[usize::from(truth)];
@@ -1653,5 +1655,35 @@ mod tests {
         ] {
             assert_eq!(super::hash_string(name.as_bytes()), hash, "{name:?}");
         }
+    }
+
+    #[test]
+    fn intern_sym_reads_the_name_of_the_symbol_it_files() {
+        // lread.c:intern_sym makes a keyword of the initial obarray by the
+        // first byte of SYMBOL_NAME, and the first symbols named nil and t
+        // are Qnil and Qt: the bytes read are the Lisp name's, whatever
+        // text the caller interned it by.
+        let _editor = EditorSymbolScope::enter();
+        let nil = SymbolName::intern_with_lisp_name(
+            "zz-s5a-nil".into(),
+            Some(super::Value::string("nil")),
+        );
+        assert_eq!(super::builtin_boolean(false), nil);
+        assert!(nil.cell().is_constant());
+        let t =
+            SymbolName::intern_with_lisp_name("zz-s5a-t".into(), Some(super::Value::string("t")));
+        assert_eq!(super::builtin_boolean(true), t);
+        let keyword = SymbolName::intern_with_lisp_name(
+            "zz-s5a-key".into(),
+            Some(super::Value::string(":zz-s5a-key")),
+        );
+        assert!(keyword.cell().is_constant());
+        assert_eq!(keyword.cell().value(), Some(super::Value::Symbol(keyword)));
+        let plain = SymbolName::intern_with_lisp_name(
+            ":zz-s5a-plain".into(),
+            Some(super::Value::string("zz-s5a-plain")),
+        );
+        assert!(!plain.cell().is_constant());
+        assert_eq!(plain.cell().value(), None);
     }
 }

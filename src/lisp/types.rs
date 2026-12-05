@@ -297,7 +297,7 @@ impl SymbolName {
         // lread.c:intern_sym initializes only keywords in the initial
         // obarray. Their value is this actual object, including after
         // it is removed and another symbol takes the same spelling.
-        if name.host_text().starts_with(':') {
+        if name.name_first_byte() == Some(b':') {
             name.cell().set_constant(true);
             name.cell()
                 .flags
@@ -570,6 +570,38 @@ impl SymbolName {
 
     pub(crate) fn lisp_name(&self) -> Value {
         self.0.lisp_name.get()
+    }
+
+    /// EQ (symbol, Qkey) of a bare symbol: whether this is the key's own
+    /// object, which `unintern' leaves the key's.
+    #[inline]
+    pub(crate) fn is(&self, key: symbols::SymbolKey) -> bool {
+        key.with(|symbol| symbol == self)
+    }
+
+    /// SREF (SYMBOL_NAME (symbol), 0): the first byte of the name, None
+    /// for an empty name.
+    #[inline]
+    pub(crate) fn name_first_byte(&self) -> Option<u8> {
+        self.with_name_bytes(|bytes| bytes.first().copied())
+    }
+
+    /// Whether the name's bytes are BYTES (SBYTES and SDATA compared).
+    #[inline]
+    pub(crate) fn name_bytes_eq(&self, bytes: &[u8]) -> bool {
+        self.with_name_bytes(|name| name == bytes)
+    }
+
+    /// BODY of SDATA (SYMBOL_NAME (symbol)), for the byte tests GNU makes
+    /// of a name; no bytes for a name that is no string.
+    #[inline(always)]
+    fn with_name_bytes<R>(&self, body: impl FnOnce(&[u8]) -> R) -> R {
+        let Kind::StringObject(name) = self.lisp_name().kind() else {
+            return body(&[]);
+        };
+        // BODY compares the bytes, which runs no Lisp and stores into no
+        // string, and keeps no reference to them.
+        name.with_bytes_and_chars(|bytes, _| body(bytes))
     }
 
     /// SDATA (SYMBOL_NAME (symbol)) as text: the Lisp-visible name, the
