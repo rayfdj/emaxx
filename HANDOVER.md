@@ -167,6 +167,8 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   Round 424: the rest of S4 (286 readers left); a variable, a coding
   system and a charset are found by their symbol.  Stage S4 is
   complete.
+  Round 426: stage S5a; the evaluator and the loaders compare with the
+  symbols interned at startup.
 - **How a mechanism GNU does not have is judged** (the owner's rule,
   restated 25 November 2026): Emaxx does a thing GNU's way.  A way of
   its own stays only where Rust's soundness forces it, with the
@@ -23666,6 +23668,73 @@ setup_process_coding_systems's check now refuses). A 13-form
   reports no hard finding, 1,795 changed lines with 15 tests and 38
   assertions added and one changed: a release assertion moved with its
   reader into `with_state', which keeps it (the review's reading).
+- **Round 426: the evaluator and the loaders compare with the symbols
+  interned at startup (M2, A2.3, the symbols plan's stage S5a; none
+  closed).**  **GNU**: eval.c compares a function's head with Qlambda,
+  Qautoload and Qmacro, a lambda list's names with Qand_rest and
+  Qand_optional, a quit flag with Qkill_emacs, and lread.c's intern_sym
+  makes a keyword of a symbol whose name begins with a colon and files
+  the first nil and t as Qnil and Qt: each compares the symbol's object,
+  so a symbol interned after an `unintern' of the name is not the key.
+  **Before**: the evaluator, the loaders and several primitives compared
+  a symbol's host text with the literal, so the new symbol, sharing the
+  old one's text, passed for it; intern_sym read the text a caller
+  interned by, not the name.  **Now**: each comparison is a key, the
+  symbol GNU interns at startup (eval_sub's heads, funcall_lambda's
+  `&rest' and `&optional', Ffunction's `interactive' and
+  `:documentation' forms, macroexpand, defalias, process_quit_flag's
+  `kill-emacs', the byte-code loader's keywords, the reader's
+  `#s(hash-table', commandp, func-arity, keymaps, the quoting styles,
+  `documentation', read_char's events and the quit conditions; eleven
+  names join the keys, every one interned by GNU at startup); intern_sym
+  reads the Lisp name's bytes; a missing autoload calls the subr of its
+  name only for the subr's own symbol.  Left on purpose: the test of a
+  callee for `backtrace-eval', an Emaxx mechanism with no GNU
+  counterpart, stays the text's (a key cost every call four to six
+  instructions), and is_declare_form's walk stays GNU's Fassq.
+  **Counts**: every call guard as it was (a first form of the
+  evaluator's keys had cost them 4 to 47 instructions; they were found
+  and removed before landing); a new interned symbol +2.0 instructions,
+  the name's read in file_initial.  **Lisp sees**, each GNU's answer,
+  after `unintern' of a C-side name and a new `intern': the new `&rest'
+  and `&optional' are ordinary parameters (probe p4-4 GNU's); the new
+  `lambda', `macro' and `autoload' heads make `eval' signal
+  invalid-function, `commandp' nil and `func-arity' invalid-function;
+  `(function (NEW ...))' is the list; a new `interactive' or
+  `:documentation' form is not a closure's; a quit flag set to the new
+  `kill-emacs' quits, where the build before killed the editor; a
+  re-interned subr name given a missing autoload signals file-missing; a
+  new `grave' or `straight' quoting style formats as curve;
+  `#s(hash-table ...)' read with a new `hash-table' is a record.  Five
+  tests, every row GNU's, each seen to fail before or under a scratch
+  mutation never committed.  **The independent review** (the one
+  question: does the round cheat or break something) ran every new test
+  row on GNU, 25 rows of ordinary use (lambdas of each kind, closures,
+  macros, autoloads, `defalias', `commandp', `call-interactively',
+  `func-arity', four quoting styles, hash-table syntax with each
+  keyword, keymaps, events, keywords and nil and t interned from
+  strings) and twins of twelve keys made by `make-symbol' and in private
+  obarrays, with symbols with position on and off and
+  `byte-compile-file': the same before and after where GNU's answer was
+  the before's, GNU's where it moved, and the two sites left on purpose
+  honest.  It found nothing of the round's.  The round's first commit
+  reads the name through string data's per-statement reader of round
+  425, which the branch, made before that round, did not have.
+  Validation of the round's six commits, landed on round 425 as five,
+  the evaluator's keys and the commit that removed their cost from the
+  call guards folded into one, and the first commit's name reader taking
+  round 425's per-statement reader (with_bytes_and_chars) where the
+  branch, made before that round, used the unguarded one round 425
+  removed: `intern-new' then read +1.2 instructions over round 425 and
+  `lex-rec' -1.4 (gate profile, one test thread a process).  The grouped
+  gate 3,800 passed, 0 failed, 2 ignored (the round's five tests among
+  them); cli 30, cli_parity 197, ert_runner 3, native_comp_identity 1,
+  native_thread_continuations 17, package_lifecycle 5, runtime_ownership
+  7 and runtime_forgotten_handle 1; the doctests, five passing and
+  eleven that must fail to compile; the harness's own tests 59; clippy
+  `-D warnings' and rustfmt clean.  The round audit reports no hard
+  finding, 442 changed lines with 5 tests and 11 assertions added and
+  none changed or removed.
 - **Round 367 is unfinished: its draft is packaged in `wip/r367/`, and
   `src/` is round 366's.**  The subject is the finding below that `nil'
   and `t' are symbols to eval_sub.  `wip/r367/impl.patch` is the change
@@ -27747,6 +27816,24 @@ ert-tests as a whole 26,307 ms against 27,211.
   The first acceptance was in round 396's run: GNU's side timed out.
 
 **Findings recorded, not fixed:**
+- **Found after the scope lock (round 426 and its review), outside the
+  round.**  One line each, before the round as after: `(intern ":\x1e")'
+  is a keyword in GNU and not here (the symbols plan's S7); `func-arity'
+  of a missing autoload signals invalid-function where GNU signals
+  file-missing; core.rs's callable_symbol_name interns a positioned
+  symbol again by its host text, and loader.rs's late subr registration
+  reads the function by host text; `funcall' with a re-interned `lambda'
+  head still runs the function, the re-interned `autoload' head still
+  loads (loading.rs's autoload_parts), and `documentation' still unwraps
+  a re-interned `macro' head, where GNU signals or refuses; the `&'
+  tests before the lambda-list keys in core.rs and vm.rs read the host
+  text's first byte (S7); GNU 30.2 crashes writing a unibyte buffer
+  under a default buffer-file-coding-system of t; a unibyte process
+  buffer's `last-coding-system-used' is flaky, about one run in six;
+  `locale-coding-system' 5 signals coding-system-p where GNU signals
+  symbolp; in an editor started from its image a subr's symbol never
+  carries the builtin flag, so the missing-autoload reroute applies only
+  to editors built without one.
 - **Found after the scope lock (round 425 and its review), outside the
   round.**  One line each: a closure over a string's data is trusted to
   run no Lisp, which only a debug build checks; a compile-time token
