@@ -360,7 +360,7 @@ fn resolve_symbol_ccl_program(interp: &Interpreter, ccl: &Value) -> Resolved {
         }
         if let Kind::Cons(cell) = item.kind() {
             let (car, cdr) = (cell.car.get(), cell.cdr.get());
-            let (Ok(_), Ok(property)) = (car.as_symbol(), cdr.as_symbol()) else {
+            let (true, Ok(property)) = (car.is_symbol(), cdr.as_symbol_host_text()) else {
                 return Resolved::Invalid;
             };
             let val = fget(interp, &car, property);
@@ -371,7 +371,7 @@ fn resolve_symbol_ccl_program(interp: &Interpreter, ccl: &Value) -> Resolved {
             }
             continue;
         }
-        if item.as_symbol().is_ok() {
+        if item.is_symbol() {
             let found = [
                 "translation-table-id",
                 "code-conversion-map-id",
@@ -424,7 +424,7 @@ fn ccl_get_compiled_code(interp: &Interpreter, ccl_prog: &Value) -> Option<(Valu
             _ => None,
         };
     }
-    ccl_prog.as_symbol().ok()?;
+    ccl_prog.is_symbol().then_some(())?;
     let table = interp.ccl_program_table;
     let idx = match fget(interp, ccl_prog, "ccl-program-idx").map(|val| val.kind()) {
         Some(Kind::Integer(idx)) if idx >= 0 && (idx as usize) < vector_size(&table)? => idx,
@@ -487,7 +487,7 @@ pub(crate) fn ccl_program_p(interp: &Interpreter, object: &Value) -> bool {
             Resolved::Program(_)
         );
     }
-    if object.as_symbol().is_err() {
+    if !object.is_symbol() {
         return false;
     }
     match fget(interp, object, "ccl-program-idx").map(|val| val.kind()) {
@@ -1530,7 +1530,7 @@ impl Driver<'_> {
                         continue;
                     }
                 },
-                _ if content.as_symbol().is_ok() => {
+                _ if content.is_symbol() => {
                     return Err(self.call_for_map(interp, &content, fin_ic));
                 }
                 _ => return Err(self.invalid()),
@@ -1671,7 +1671,7 @@ impl Driver<'_> {
                             self.advance(rest);
                             break;
                         }
-                        _ if content.as_symbol().is_ok() => {
+                        _ if content.is_symbol() => {
                             let reg = self.reg[rrr];
                             self.push_mapping(rest, reg)?;
                             self.push_mapping(rest, op)?;
@@ -1741,7 +1741,7 @@ impl Driver<'_> {
                     self.reg[rrr] = value;
                 }
             }
-            _ if content.as_symbol().is_ok() => {
+            _ if content.is_symbol() => {
                 let ic = self.ic;
                 return Err(self.call_for_map(interp, &content, ic));
             }

@@ -130,6 +130,17 @@ fn check_character_count(
     Ok(())
 }
 
+/// Whether BYTES, a multibyte string's, are the internal encoding of
+/// CHARACTERS characters (`check_character_count').  UTF-8 is that
+/// encoding of the characters of Unicode it holds; other bytes (an
+/// eight-bit byte, a surrogate, a character past Unicode) are decoded.
+fn holds_characters(bytes: &[u8], characters: usize) -> bool {
+    if let Ok(text) = std::str::from_utf8(bytes) {
+        return text.chars().count() == characters;
+    }
+    check_character_count(bytes, characters, true).is_ok()
+}
+
 impl StringObjectRef {
     fn from_data(
         nbytes: usize,
@@ -141,17 +152,26 @@ impl StringObjectRef {
         validate_size(nbytes)?;
         crate::lisp::alloc::allocate_string(characters, multibyte, kind, |state| {
             assert!(nbytes < isize::MAX as usize - 16 && (multibyte || characters == nbytes));
-            if nbytes == 0 {
-                state.props = initialize(state.data.as_ptr());
-                return Ok(());
+            // An empty string keeps the data and the sizes it was made
+            // with; any other has its bytes in a new entry.  INITIALIZE
+            // is called at this one place for both.
+            let pending = if nbytes == 0 {
+                None
+            } else {
+                // SAFETY: STATE is exclusively borrowed at its final address.
+                Some(unsafe {
+                    PendingStringData::new(state, nbytes, kind == StringAllocation::Pure)
+                }?)
+            };
+            let props = initialize(match &pending {
+                Some(data) => data.as_ptr(),
+                None => state.data.as_ptr(),
+            });
+            if let Some(data) = pending {
+                state.size.set(characters);
+                state.size_byte = if multibyte { nbytes as isize } else { -1 };
+                state.data = data.install();
             }
-            // SAFETY: STATE is exclusively borrowed at its final address.
-            let data =
-                unsafe { PendingStringData::new(state, nbytes, kind == StringAllocation::Pure) }?;
-            let props = initialize(data.as_ptr());
-            state.size.set(characters);
-            state.size_byte = if multibyte { nbytes as isize } else { -1 };
-            state.data = data.install();
             state.props = props;
             Ok(())
         })
@@ -492,7 +512,9 @@ impl SharedStringState {
     /// The state of an image string whose data stays where the image
     /// holds it, as pdumper.c leaves a dumped string's data in the mapped
     /// dump: CHARACTERS in NBYTES at DATA, checked as the loader checks
-    /// what it reads (a unibyte string has a character a byte).  The entry
+    /// what it reads (a unibyte string has a character a byte; a
+    /// multibyte one whose count is its bytes' is ASCII; any other is
+    /// decoded).  The entry
     /// is no block's, so compaction never moves it (as
     /// compact_small_strings never reads the dump), and the header owns it
     /// as it owns allocated data -- retiring or resizing it within its
@@ -517,9 +539,28 @@ impl SharedStringState {
             data
         };
         if multibyte {
+            // pdumper.c's dump_string writes the size the string had, and
+            // pdumper_load reads none of its bytes.  Here unsafe code relies
+            // on the count: StringText::new takes a multibyte string whose
+            // count is its bytes' for ASCII, its bytes for UTF-8
+            // (from_utf8_unchecked), and the regex code makes the
+            // characters of what it takes so with char::from_u32_unchecked.
+            // So such a string's bytes must be ASCII, and any other
+            // multibyte string's bytes the internal encoding of its count of
+            // characters.
             // SAFETY: the caller's entry holds NBYTES bytes at DATA.
             let bytes = unsafe { std::slice::from_raw_parts(data.as_ptr(), nbytes) };
-            check_character_count(bytes, characters, true)?;
+            let counted = if characters == nbytes {
+                bytes.is_ascii()
+            } else {
+                characters < nbytes && holds_characters(bytes, characters)
+            };
+            if !counted {
+                return Err(LispError::Signal(
+                    "String character count does not match its bytes".into(),
+                )
+                .into());
+            }
         } else if characters != nbytes {
             return Err(LispError::Signal(
                 "String character count does not match its bytes".into(),
@@ -668,6 +709,26 @@ impl SharedStringState {
         char_index
     }
 
+    /// `byte_to_char' of a position a match read in a string the Lisp a
+    /// quit runs in the middle of it may have narrowed (search.c converts
+    /// a match's positions by string_byte_to_char on the string as it is
+    /// after the match, which accepts any index): one past the string's
+    /// end is itself when each character is a byte, else SCHARS, where
+    /// string_byte_to_char's walk down from SBYTES stops at once, and
+    /// which it caches.
+    pub(crate) fn byte_to_char_after_a_match(&self, byte_index: usize) -> usize {
+        let (chars, bytes) = (self.len(), self.storage_bytes());
+        if byte_index <= bytes {
+            return self.byte_to_char(byte_index);
+        }
+        if chars == bytes {
+            return byte_index;
+        }
+        let cache = self.char_byte_cache();
+        self.set_char_byte_cache(chars, bytes, cache.and_then(|cache| cache.text_in_place));
+        chars
+    }
+
     /// The byte offset COUNT characters after byte offset FROM.
     pub(crate) fn bytes_after_chars(&self, from: usize, count: usize) -> usize {
         if !self.is_multibyte() || self.len() == self.storage_bytes() {
@@ -744,22 +805,20 @@ impl SharedStringState {
         self.size_byte = if multibyte { nbytes as isize } else { -1 };
     }
 
-    pub(crate) fn bytes(&self) -> &[u8] {
+    /// The bytes, for as long as this reference to the state lives: a
+    /// guard's, or `StringObjectRef::with_state's READ.
+    pub fn bytes(&self) -> &[u8] {
         // SAFETY: the header owns STORAGE_BYTES initialized bytes plus NUL.
         // A zero-length header points at EMPTY_DATA; neither case is null.
         unsafe { std::slice::from_raw_parts(self.data.as_ptr(), self.storage_bytes()) }
     }
 
-    /// `bytes', for a caller whose guard on the state is its own contract
-    /// (`StringObjectRef::bytes_unguarded').
-    ///
-    /// # Safety
-    /// The bytes stay in place and unchanged while the slice is used.
+    /// lisp.h's `SDATA' as a pointer (`StringObjectRef::data').
     #[inline(always)]
-    pub(crate) unsafe fn bytes_unbounded<'a>(&self) -> &'a [u8] {
-        // SAFETY: as `bytes', for the caller's lifetime.
-        unsafe { std::slice::from_raw_parts(self.data.as_ptr(), self.storage_bytes()) }
+    pub(crate) fn data(&self) -> *const u8 {
+        self.data.as_ptr()
     }
+
     /// lisp.h's `SCHARS', with its `eassume (0 <= nchars)': no string is
     /// marked while Lisp runs.
     #[inline]

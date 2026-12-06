@@ -58,8 +58,8 @@ pub(super) fn trivial_regexp_p(regexp: &[u8]) -> bool {
 
 /// TRANSLATE: TRT's character for D, D itself without a table.
 #[inline]
-fn translate(trt: Option<&Canon>, d: u32) -> u32 {
-    trt.map_or(d, |trt| trt.get(d))
+fn translate(trt: Option<CharTableRef>, d: u32) -> u32 {
+    trt.map_or(d, |trt| trt.translate(d))
 }
 
 /// CHAR_HEAD_P.
@@ -254,19 +254,19 @@ pub(super) fn search_buffer_non_re(
     lim: usize,
     n: i64,
     re: bool,
-    trt: Option<&Canon>,
-    inverse_trt: Option<&Canon>,
+    trt: Option<CharTableRef>,
+    inverse_trt: Option<CharTableRef>,
 ) -> Result<i64, LispError> {
     // SAFETY: the search runs nothing but its quit checks, which keep the
     // bytes before they run what could change them.
     let snapshot = unsafe { BufferSnapshot::take(interp) };
     let multibyte = snapshot.multibyte;
-    let (bytes, string_multibyte, _) = string_bytes(string)
+    let (pattern, string_multibyte, _) = string_bytes(string)
         .ok_or_else(|| LispError::WrongTypeArgument("stringp".into(), *string))?;
     // MULTIBYTE says whether the text to be searched is multibyte.  We
     // must convert PATTERN to match that, or we will not really find
     // things right.
-    let mut raw_pattern = pattern_codes(bytes, string_multibyte);
+    let mut raw_pattern = pattern.with_bytes(|bytes| pattern_codes(bytes, string_multibyte));
     if multibyte && !string_multibyte {
         for c in &mut raw_pattern {
             *c = unibyte_to_char(*c);
@@ -308,7 +308,7 @@ pub(super) fn search_buffer_non_re(
             let translated = match (trt, inverse_trt) {
                 (Some(trt), Some(inverse_trt)) => {
                     // Check if C has any other case-equivalents.
-                    let mut inverse = inverse_trt.get(c);
+                    let mut inverse = inverse_trt.translate(c);
                     // If so, check if we can use boyer-moore.
                     if c != inverse && boyer_moore_ok {
                         // Check if all equivalents belong to the same group
@@ -340,10 +340,10 @@ pub(super) fn search_buffer_non_re(
                             if c == inverse {
                                 break;
                             }
-                            inverse = inverse_trt.get(inverse);
+                            inverse = inverse_trt.translate(inverse);
                         }
                     }
-                    trt.get(c)
+                    trt.translate(c)
                 }
                 (trt, _) => translate(trt, c),
             };
@@ -547,7 +547,7 @@ fn simple_search_multibyte(
     mut n: i64,
     pat: &[u32],
     len_byte: usize,
-    trt: Option<&Canon>,
+    trt: Option<CharTableRef>,
     (mut pos, mut pos_byte): (usize, usize),
     (lim, lim_byte): (usize, usize),
 ) -> Outcome {
@@ -655,7 +655,7 @@ fn simple_search_unibyte<B: SearchBytes>(
     text: &mut B,
     mut n: i64,
     pat: &[u32],
-    trt: Option<&Canon>,
+    trt: Option<CharTableRef>,
     mut pos: usize,
     lim: usize,
 ) -> Outcome {
@@ -779,8 +779,8 @@ fn boyer_moore<B: SearchBytes>(
     size: usize,
     mut n: i64,
     base_pat: &[u8],
-    trt: Option<&Canon>,
-    inverse_trt: Option<&Canon>,
+    trt: Option<CharTableRef>,
+    inverse_trt: Option<CharTableRef>,
     pos_byte: usize,
     lim_byte: usize,
     char_base: u32,
@@ -870,7 +870,7 @@ fn boyer_moore<B: SearchBytes>(
                 let starting_ch = ch;
                 let starting_j = j;
                 loop {
-                    ch = i64::from(inverse_trt.get(ch as u32));
+                    ch = i64::from(inverse_trt.translate(ch as u32));
                     j = if ch >= 0o200 && multibyte {
                         ((ch & 0x3F) | 0o200) as usize
                     } else {

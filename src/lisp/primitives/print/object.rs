@@ -169,7 +169,7 @@ fn prstack_pop() {
 /// The innermost entry above BASE_SP, and where it is.
 fn prstack_top(base_sp: usize) -> Option<(usize, PrintEntry)> {
     PRSTACK.with_borrow_mut(|stack| {
-        let entries = stack.as_mut_slice();
+        let entries = &stack[..];
         let sp = entries.len();
         (sp > base_sp).then(|| (sp - 1, entries[sp - 1]))
     })
@@ -179,8 +179,8 @@ fn prstack_top(base_sp: usize) -> Option<(usize, PrintEntry)> {
 /// to the entry.
 fn prstack_set(index: usize, entry: PrintEntry) {
     PRSTACK.with_borrow_mut(|stack| {
-        if let Some(slot) = stack.as_mut_slice().get_mut(index) {
-            *slot = entry;
+        if let Some(slot) = stack.cells().get(index) {
+            slot.set(entry);
         }
     });
 }
@@ -1073,7 +1073,7 @@ impl Printer {
         escape: bool,
     ) -> Result<(), LispError> {
         let Kind::StringObject(name) = symbol.lisp_name().kind() else {
-            let visible = crate::lisp::types::visible_symbol_name(symbol.as_str()).to_owned();
+            let visible = crate::lisp::types::visible_symbol_name(symbol.host_text()).to_owned();
             return self.printchars(interp, env, &visible);
         };
         let (size_byte, mut confusing) = {
@@ -1669,7 +1669,7 @@ impl Printer {
             } else {
                 Ok(())
             };
-            let restored = interp.restore_special_dynamic(restore, env);
+            let restored = interp.restore_special_binding_carrying(restore, &result, env);
             let result = result?;
             returned?;
             restored?;
@@ -1759,6 +1759,46 @@ impl Printer {
                 self.strout(interp, env, "#<subr ")?;
                 self.c_string(interp, env, &name)?;
                 self.printchar(interp, env, '>')?;
+            }
+            Kind::Obarray(_) => {
+                // print.c: the obarray's count.
+                let count = crate::lisp::primitives::completion::WalkedObarray::of(interp, &obj)
+                    .map_or(0, |walked| walked.count(interp));
+                self.strout(interp, env, &format!("#<obarray n={count}>"))?;
+            }
+            // print.c PVEC_WINDOW_CONFIGURATION.
+            Kind::WindowConfiguration(_) => {
+                self.strout(interp, env, "#<window-configuration>")?;
+            }
+            // print.c PVEC_THREAD, PVEC_MUTEX and PVEC_CONDVAR: the name,
+            // or the object's address.
+            Kind::Thread(thread) => {
+                let name = interp.thread_name(thread);
+                self.print_named(interp, env, "#<thread ", name, thread.identity())?;
+            }
+            Kind::Mutex(mutex) => {
+                let name = interp.mutex_name(mutex);
+                self.print_named(interp, env, "#<mutex ", name, mutex.identity())?;
+            }
+            Kind::CondVar(condvar) => {
+                let name = interp.condition_variable_name(condvar);
+                self.print_named(interp, env, "#<condvar ", name, condvar.identity())?;
+            }
+            // print.c PVEC_PROCESS: `#<process NAME>', or the bare name
+            // when `princ' clears escapeflag.  A process a dump nilled has
+            // no name, which GNU's print_string does not survive: its
+            // address here.
+            Kind::Process(process) => {
+                if escape {
+                    self.strout(interp, env, "#<process ")?;
+                }
+                match interp.process_name(process).map(|name| name.kind()) {
+                    Some(Kind::StringObject(name)) => self.print_string(interp, env, name)?,
+                    _ => self.strout(interp, env, &format!("0x{:x}", process.identity()))?,
+                }
+                if escape {
+                    self.printchar(interp, env, '>')?;
+                }
             }
             Kind::Terminal(terminal) => {
                 self.strout(interp, env, &format!("#<terminal {}", terminal.id))?;
@@ -1892,40 +1932,12 @@ impl Printer {
                 let rendered = crate::lisp::modules::print_user_pointer(interp, id.id);
                 self.strout_unreadable(interp, env, &rendered)
             }
-            RecordKind::Thread => {
-                let name = interp.thread_name(id.id);
-                self.print_named(interp, env, "#<thread ", name, id.identity())
-            }
-            RecordKind::Mutex => {
-                let name = interp.mutex_name(id.id);
-                self.print_named(interp, env, "#<mutex ", name, id.identity())
-            }
-            RecordKind::ConditionVariable => {
-                let name = interp.condition_variable_name(id.id);
-                self.print_named(interp, env, "#<condvar ", name, id.identity())
-            }
-            // `#<process NAME>', or the bare name when `princ' clears
-            // escapeflag.
-            RecordKind::Process => {
-                if escape {
-                    self.strout(interp, env, "#<process ")?;
-                }
-                match interp.process_name(id.id).map(|name| name.kind()) {
-                    Some(Kind::StringObject(name)) => self.print_string(interp, env, name)?,
-                    _ => self.strout(interp, env, &format!("0x{:x}", id.identity()))?,
-                }
-                if escape {
-                    self.printchar(interp, env, '>')?;
-                }
-                Ok(())
-            }
             RecordKind::Obarray => {
                 // print.c: the obarray's count.
                 let count = crate::lisp::primitives::completion::WalkedObarray::of(interp, obj)
                     .map_or(0, |walked| walked.count(interp));
                 self.strout(interp, env, &format!("#<obarray n={count}>"))
             }
-            RecordKind::WindowConfiguration => self.strout(interp, env, "#<window-configuration>"),
             RecordKind::Sqlite => {
                 let rendered = crate::lisp::sqlite::print_sqlite(interp, id.id);
                 self.strout_unreadable(interp, env, &rendered)

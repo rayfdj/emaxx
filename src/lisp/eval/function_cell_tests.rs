@@ -9,7 +9,7 @@ fn static_roots_trace_the_current_symbol_function_cell_only() {
     fn replace(interp: &mut Interpreter, symbol: SymbolName) -> crate::lisp::types::HashTableRef {
         let old = Value::vector([Value::Integer(17)]);
         let current = Value::vector([Value::Integer(43)]);
-        interp.set_function_binding(symbol.as_str(), Some(old));
+        interp.set_function_binding(symbol.host_text(), Some(old));
         // GNU's set_symbol_function writes one cell. Exercise that actual
         // cell here, without updating any detached function payload copy.
         interp.globals.set_function(&symbol, Some(current));
@@ -47,7 +47,7 @@ fn function_cycle_validation_follows_the_current_symbol_cells() {
     let first = SymbolName::intern_str("function-cycle-cell-first");
     let second = SymbolName::intern_str("function-cycle-cell-second");
     let third = SymbolName::intern_str("function-cycle-cell-third");
-    interp.set_function_binding(first.as_str(), Some(Value::Symbol(second)));
+    interp.set_function_binding(first.host_text(), Some(Value::Symbol(second)));
     // A direct cell write has to be visible to the same cycle check that
     // data.c:Ffset performs before installing third -> first.
     interp

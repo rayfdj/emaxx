@@ -1601,7 +1601,10 @@ fn decode_eol_preserves_embedded_cr_in_unix_text() {
     )
     .expect("undecided decodes");
     assert_eq!(outcome.decoded.text, "left\rmiddle\nnext\n");
-    assert_eq!(outcome.coding, "undecided-unix");
+    assert_eq!(
+        outcome.coding,
+        crate::lisp::types::SymbolName::intern_str("undecided-unix")
+    );
 }
 
 #[test]

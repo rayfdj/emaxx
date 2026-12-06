@@ -491,7 +491,7 @@ define_dispatch!(
             }
             "threadp" => {
                 need_args(name, args, 1)?;
-                Ok(if interp.resolve_thread_id(&args[0]).is_ok() {
+                Ok(if interp.resolve_thread(&args[0]).is_ok() {
                     Value::T
                 } else {
                     Value::Nil
@@ -499,7 +499,7 @@ define_dispatch!(
             }
             "mutexp" => {
                 need_args(name, args, 1)?;
-                Ok(if interp.resolve_mutex_id(&args[0]).is_ok() {
+                Ok(if interp.resolve_mutex(&args[0]).is_ok() {
                     Value::T
                 } else {
                     Value::Nil
@@ -507,7 +507,7 @@ define_dispatch!(
             }
             "condition-variable-p" => {
                 need_args(name, args, 1)?;
-                Ok(if interp.resolve_condition_variable_id(&args[0]).is_ok() {
+                Ok(if interp.resolve_condition_variable(&args[0]).is_ok() {
                     Value::T
                 } else {
                     Value::Nil
@@ -1013,22 +1013,22 @@ pub(crate) fn command_p(
         }
         Kind::Cons(cell) => {
             let funcar = cell.car.get();
-            let is_head = |head: &str| {
-                matches!(funcar.kind(), Kind::Symbol(symbol) if symbol.is_named(head))
+            let is_head = |head: crate::lisp::types::symbols::SymbolKey| {
+                matches!(funcar.kind(), Kind::Symbol(symbol) if symbol.is(head))
                     || (matches!(funcar.kind(), Kind::SymbolWithPos(_))
                         && matches!(
                             symbol_with_pos_parts(interp, &funcar).map(|(symbol, _)| symbol.kind()),
-                            Some(Kind::Symbol(symbol)) if symbol.is_named(head)
+                            Some(Kind::Symbol(symbol)) if symbol.is(head)
                         )
                         && symbols_with_pos_enabled(interp, env))
             };
-            if is_head("autoload") {
+            if is_head(cached_symbol!("autoload")) {
                 // Fcar (Fcdr (Fcdr (XCDR (fun)))).
                 if cell.cdr.get().cdr()?.cdr()?.car()?.is_truthy() {
                     return Ok(Value::T);
                 }
             } else {
-                if !is_head("lambda") {
+                if !is_head(cached_symbol!("lambda")) {
                     return Ok(Value::Nil);
                 }
                 let body = cell

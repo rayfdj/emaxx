@@ -540,11 +540,13 @@ pub(crate) fn strings_equal(left: &Value, right: &Value) -> bool {
         (Kind::StringObject(left), Kind::StringObject(right)) => {
             left.ptr_eq(&right) || {
                 // fns.c:Fstring_equal: SCHARS, SBYTES and the bytes, read
-                // as its SDATA reads them.  SAFETY: the comparison runs no
-                // Lisp, collects nothing and stores into neither string.
-                let (left_bytes, left_chars) = unsafe { left.bytes_and_chars_unguarded() };
-                let (right_bytes, right_chars) = unsafe { right.bytes_and_chars_unguarded() };
-                left_chars == right_chars && left_bytes == right_bytes
+                // as its SDATA reads them: the comparison runs no Lisp,
+                // collects nothing and stores into neither string.
+                left.with_bytes_and_chars(|left_bytes, left_chars| {
+                    right.with_bytes_and_chars(|right_bytes, right_chars| {
+                        left_chars == right_chars && left_bytes == right_bytes
+                    })
+                })
             }
         }
         _ => false,
@@ -627,7 +629,7 @@ pub(crate) fn char_from_integer(code: i64) -> Result<char, LispError> {
 pub(crate) fn string_argument_multibyte(value: &Value) -> bool {
     match value.kind() {
         Kind::StringObject(state) => state.borrow().is_multibyte(),
-        Kind::Symbol(name) => !name.as_str().is_ascii(),
+        Kind::Symbol(name) => !name.host_text().is_ascii(),
         _ => false,
     }
 }
@@ -852,7 +854,7 @@ fn collate_operand_codes(value: &Value) -> Result<Vec<i64>, LispError> {
     let named;
     let value = match value.kind() {
         Kind::Symbol(name) => {
-            named = Value::String(name.to_string().into());
+            named = Value::String(name.host_text().to_string().into());
             &named
         }
         Kind::Nil => {

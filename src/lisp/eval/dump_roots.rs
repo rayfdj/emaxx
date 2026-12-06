@@ -86,12 +86,8 @@ pub(crate) const ROOTS_RESET_AFTER_LOAD: &[(&str, &str)] = &[
         "a KVAR of the kboard, which is not in the image: keyboard.c:syms_of_keyboard_for_pdumper allocates initial_kboard anew",
     ),
     (
-        "process_states",
+        "process_alist",
         "process.c:init_process_emacs sets Vprocess_alist to nil after a load; process pseudovectors are nilled",
-    ),
-    (
-        "thread_states",
-        "thread.c: only the main thread exists at dump time (Fdump_emacs_portable refuses otherwise) and it is runtime magic",
     ),
     (
         "file_notify_watches",
@@ -198,14 +194,6 @@ pub(crate) const FIELDS_NOT_CARRIED: &[(&str, &str)] = &[
     (
         "state",
         "the shell's owned editor payload (InterpreterState), whose fields this inventory covers",
-    ),
-    (
-        "continuations",
-        "the suspended Lisp thread stacks: only the main thread exists at dump time (Fdump_emacs_portable refuses otherwise), so there are none",
-    ),
-    (
-        "new_thread_continuations",
-        "never-started thread stacks awaiting the driving shell: none at dump time, as continuations",
     ),
     (
         "image_template_token",
@@ -431,19 +419,14 @@ pub(crate) const FIELDS_NOT_CARRIED: &[(&str, &str)] = &[
     ),
     ("reused_workbuf_in_use", "the running conversion"),
     ("lambda_capture_overrides", "the running evaluation"),
-    ("mutex_states", "mutex objects are refused by the writer"),
-    (
-        "condition_variables",
-        "condition variable objects are refused by the writer",
-    ),
     ("combined_after_change", "the running change group"),
     ("file_notify_kqueue", "an OS descriptor of the process"),
     ("file_notify_inotify", "an OS descriptor of the process"),
     (
-        "main_thread_id",
-        "the main thread is the running process's (runtime magic)",
+        "main_thread",
+        "thread.c: the main thread, the head of all_threads, is the running process's (runtime magic); only it exists at dump time (Fdump_emacs_portable refuses otherwise)",
     ),
-    ("active_thread_id", "as main_thread_id"),
+    ("current_thread", "as main_thread"),
     ("handler_generation", "the running signal dispatch"),
     ("handler_search_memo", "the running signal dispatch"),
     ("pdumper_loaded", "set by the load itself"),
@@ -458,10 +441,6 @@ pub(crate) const FIELDS_NOT_CARRIED: &[(&str, &str)] = &[
 /// an evaluation in progress, which Fdump_emacs_portable is not inside
 /// of beyond its own frame.
 pub(crate) const TRANSIENT_ROOTS: &[&str] = &["pending_thread_events"];
-
-fn opt_symbol(value: Option<&str>) -> Value {
-    value.map_or(Value::Nil, Value::symbol)
-}
 
 fn symbol_list<'a>(names: impl IntoIterator<Item = &'a SymbolName>) -> Value {
     Value::list(names.into_iter().map(|name| Value::Symbol(*name)))
@@ -523,7 +502,7 @@ impl Interpreter {
         // lread.c:defvar_lisp static-protects each C slot: the value a
         // forwarded variable's C slot holds after the symbol let go of it.
         let mut detached = self.detached_forwarded_variables.iter().collect::<Vec<_>>();
-        detached.sort_by(|a, b| a.0.as_str().cmp(b.0.as_str()));
+        detached.sort_by(|a, b| a.0.host_text().cmp(b.0.host_text()));
         groups.push((
             RootSlot::DetachedForwardedVariables,
             Value::list(
@@ -607,11 +586,11 @@ impl Interpreter {
         groups.push((RootSlot::CharsetNonPreferredHead, Value::Nil));
         groups.push((
             RootSlot::SjisCodingSystem,
-            Value::symbol(&self.sjis_coding_system),
+            Value::Symbol(self.sjis_coding_system),
         ));
         groups.push((
             RootSlot::Big5CodingSystem,
-            Value::symbol(&self.big5_coding_system),
+            Value::Symbol(self.big5_coding_system),
         ));
         // coding.c: Vcoding_system_hash_table, as the specs it holds,
         // each with its names in the table, and the attribute vectors
@@ -622,7 +601,9 @@ impl Interpreter {
                 .iter()
                 .map(|(name, spec)| (*name, *spec))
                 .collect();
-            keys.sort_by(|left, right| (left.0.as_str(), left.1).cmp(&(right.0.as_str(), right.1)));
+            keys.sort_by(|left, right| {
+                (left.0.host_text(), left.1).cmp(&(right.0.host_text(), right.1))
+            });
             let mut specs: Vec<usize> = keys.iter().map(|(_, spec)| *spec).collect();
             specs.sort_unstable();
             specs.dedup();
@@ -683,7 +664,7 @@ impl Interpreter {
             Value::vector(
                 self.coding_category_representatives
                     .iter()
-                    .map(|name| opt_symbol(name.as_deref())),
+                    .map(|name| name.map_or(Value::Nil, Value::Symbol)),
             ),
         ));
         groups.push((
@@ -883,7 +864,7 @@ mod install {
 
     fn expect_symbol(value: &Value, what: &str) -> Result<String, String> {
         value
-            .as_symbol()
+            .as_symbol_host_text()
             .map(str::to_owned)
             .map_err(|_| format!("{what}: not a symbol: {value:?}"))
     }
@@ -1066,10 +1047,10 @@ mod install {
                         opt_of(value, |v| expect_symbol_name(v, "non-preferred head"))?;
                 }
                 RootSlot::SjisCodingSystem => {
-                    self.sjis_coding_system = expect_symbol(value, "sjis coding system")?;
+                    self.sjis_coding_system = expect_symbol_name(value, "sjis coding system")?;
                 }
                 RootSlot::Big5CodingSystem => {
-                    self.big5_coding_system = expect_symbol(value, "big5 coding system")?;
+                    self.big5_coding_system = expect_symbol_name(value, "big5 coding system")?;
                 }
                 RootSlot::CodingSystems => {
                     self.coding_attrs.clear();
@@ -1129,7 +1110,7 @@ mod install {
                     let mut representatives = Vec::new();
                     for entry in expect_vector(value, "coding category representatives")? {
                         representatives
-                            .push(opt_of(&entry, |v| expect_symbol(v, "representative"))?);
+                            .push(opt_of(&entry, |v| expect_symbol_name(v, "representative"))?);
                     }
                     self.coding_category_representatives = representatives;
                 }

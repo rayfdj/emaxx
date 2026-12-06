@@ -13,7 +13,7 @@ use crate::lisp::types::{Kind, LispErrorKind, SymbolName, Value};
 use std::collections::HashMap;
 
 fn dump(interp: &mut Interpreter, roots: Vec<(RootSlot, Value)>) -> Vec<u8> {
-    let mut ctx = DumpContext::new(true, interp.main_thread_record_id());
+    let mut ctx = DumpContext::new(true, interp.main_thread());
     let summary = match write_image(&mut ctx, interp, RootSource::Explicit(roots)) {
         Ok(summary) => summary,
         Err(super::context::DumpError::Unsupported(unsupported)) => {
@@ -523,7 +523,7 @@ fn text_conversion_buffer_fields_preserve_flags_sharing_and_cycles_in_images() {
 fn positioned_symbols_are_rejected_as_in_gnu_dump_vectorlike() {
     let interpreter = Interpreter::new();
     let object = Value::positioned_symbol(Value::symbol("undumpable-position"), Value::Integer(19));
-    let mut context = DumpContext::new(true, interpreter.main_thread_record_id());
+    let mut context = DumpContext::new(true, interpreter.main_thread());
     let result = write_image(
         &mut context,
         &interpreter,
@@ -537,6 +537,144 @@ fn positioned_symbols_are_rejected_as_in_gnu_dump_vectorlike() {
         Err(super::context::DumpError::Lisp(error)) => panic!("unrelated dump error: {error}"),
         Ok(_) => panic!("GNU rejects a reachable PVEC_SYMBOL_WITH_POS"),
     }
+}
+
+#[test]
+fn a_window_configuration_is_rejected_as_in_gnu_dump_vectorlike() {
+    // pdumper.c's dump_vectorlike has no arm that dumps a
+    // PVEC_WINDOW_CONFIGURATION, lisp.h's pvec_type 17: it ends in
+    // error_unsupported_dump_object with the type's number.  GNU 30.2, a
+    // batch session that dumps with one in a variable: `(error
+    // "unsupported object type in dump: pseudovector type 17")'.
+    let mut interpreter = Interpreter::new();
+    let object = lisp_step(&mut interpreter, "(current-window-configuration)");
+    let mut context = DumpContext::new(true, interpreter.main_thread());
+    let result = write_image(
+        &mut context,
+        &interpreter,
+        RootSource::Explicit(vec![(RootSlot::LoadPath, Value::vector([object, object]))]),
+    );
+    match result {
+        Err(super::context::DumpError::Unsupported(error)) => {
+            assert_eq!(error.object.word(), object.word());
+            assert_eq!(error.message, "pseudovector type 17");
+        }
+        Err(super::context::DumpError::Lisp(error)) => panic!("unrelated dump error: {error}"),
+        Ok(_) => panic!("GNU rejects a reachable PVEC_WINDOW_CONFIGURATION"),
+    }
+}
+
+#[test]
+fn thread_objects_but_the_main_thread_are_rejected_as_in_dump_vectorlike() {
+    // pdumper.c's dump_vectorlike has no arm that dumps a PVEC_MUTEX (23)
+    // or a PVEC_CONDVAR (24), and its PVEC_THREAD (22) arm keeps the main
+    // thread alone (DUMP_OBJECT_IS_RUNTIME_MAGIC, the loading process's
+    // own); anything else ends in error_unsupported_dump_object with the
+    // type's number.  GNU 30.2, a batch session that dumps with one in a
+    // variable: `(error "unsupported object type in dump: pseudovector
+    // type 23")', 24 and, for a thread that ran, 22.
+    let mut interpreter = Interpreter::new();
+    for (source, message) in [
+        ("(make-mutex \"zz-m\")", "pseudovector type 23"),
+        (
+            "(make-condition-variable (make-mutex \"zz-cm\") \"zz-cv\")",
+            "pseudovector type 24",
+        ),
+        (
+            "(let ((th (make-thread 'current-thread \"zz-th\"))) (thread-join th) th)",
+            "pseudovector type 22",
+        ),
+    ] {
+        let object = lisp_step(&mut interpreter, source);
+        let mut context = DumpContext::new(true, interpreter.main_thread());
+        let result = write_image(
+            &mut context,
+            &interpreter,
+            RootSource::Explicit(vec![(RootSlot::LoadPath, Value::vector([object, object]))]),
+        );
+        match result {
+            Err(super::context::DumpError::Unsupported(error)) => {
+                assert_eq!(error.object.word(), object.word());
+                assert_eq!(error.message, message);
+            }
+            Err(super::context::DumpError::Lisp(error)) => panic!("unrelated dump error: {error}"),
+            Ok(_) => panic!("GNU rejects a reachable {source}"),
+        }
+    }
+    // The main thread is kept: it loads as the loading process's own.
+    let main = lisp_step(&mut interpreter, "main-thread");
+    let bytes = dump(
+        &mut interpreter,
+        vec![(RootSlot::LoadPath, Value::vector([main]))],
+    );
+    let mut target = Interpreter::new();
+    let image = load_image(&bytes, &mut target).expect("load the main thread");
+    let loaded = image
+        .roots
+        .iter()
+        .find(|(slot, _)| *slot == RootSlot::LoadPath)
+        .map(|(_, value)| *value)
+        .expect("root");
+    let Kind::Vector(slots) = loaded.kind() else {
+        panic!("root vector")
+    };
+    let own = lisp_step(&mut target, "main-thread");
+    assert_eq!(slots.get(0).expect("the thread").word(), own.word());
+    assert_ne!(own.word(), main.word());
+}
+
+#[test]
+fn a_process_is_dumped_nilled_as_dump_vectorlike_does() {
+    // pdumper.c's dump_vectorlike writes a PVEC_PROCESS with
+    // dump_nilled_pseudovec: its header, every Lisp field nil and the C
+    // part zero.  A process a variable of the dumping session held loads
+    // as one object, on no Vprocess_alist (init_process_emacs empties
+    // it), whose readers answer from nil fields: GNU 30.2, a batch
+    // session that dumps with a pipe process in a variable and loads the
+    // image, answers `(t process nil nil nil nil nil nil nil nil nil nil
+    // nil nil nil 0 t)' below (and crashes printing it: print_string of
+    // its nil name).
+    let mut source = Interpreter::new();
+    let process = lisp_step(
+        &mut source,
+        "(make-pipe-process :name \"r7b-dumped\" :noquery t)",
+    );
+    let bytes = dump(
+        &mut source,
+        vec![(RootSlot::LoadPath, Value::vector([process, process]))],
+    );
+    let mut target = Interpreter::new();
+    let image = load_image(&bytes, &mut target).expect("load a nilled process");
+    let Kind::Vector(slots) = loaded_root(&image, RootSlot::LoadPath).kind() else {
+        panic!("root vector")
+    };
+    let restored = slots.slots().collect::<Vec<_>>();
+    assert_eq!(restored.len(), 2);
+    assert_eq!(restored[0], restored[1], "one object for one process");
+    assert_ne!(restored[0].word(), process.word());
+    target.set_global_binding("r7b-proc", restored[0]);
+    let answers = lisp_step(
+        &mut target,
+        "(list (processp r7b-proc) (type-of r7b-proc) (process-name r7b-proc) \
+           (process-status r7b-proc) (process-id r7b-proc) (process-buffer r7b-proc) \
+           (process-command r7b-proc) (process-filter r7b-proc) \
+           (process-sentinel r7b-proc) (process-plist r7b-proc) (process-type r7b-proc) \
+           (memq (process-status r7b-proc) '(run open listen connect stop)) \
+           (memq r7b-proc (process-list)) (process-contact r7b-proc) \
+           (process-mark r7b-proc) (process-tty-name r7b-proc) \
+           (process-exit-status r7b-proc) (process-query-on-exit-flag r7b-proc))",
+    );
+    let printed = crate::lisp::native_comp::call_c_primitive(
+        &mut target,
+        &mut crate::lisp::types::Env::new(),
+        "prin1-to-string",
+        &[answers],
+    )
+    .expect("print the answers");
+    assert_eq!(
+        string_like(&printed).expect("a string").text,
+        "(t process nil nil nil nil nil nil nil nil nil nil nil nil nil nil 0 t)"
+    );
 }
 
 /// Structural equality with identity correspondence: every object of A
@@ -599,7 +737,7 @@ fn graph_matches(
         }
         (Kind::Symbol(x), Kind::Symbol(y)) => {
             let name = |symbol: &SymbolName| string_like(&symbol.lisp_name()).map(|s| s.text);
-            if x.as_str() != y.as_str() && name(&x) != name(&y) {
+            if x.host_text() != y.host_text() && name(&x) != name(&y) {
                 return Err(format!("symbol differs: {x:?} vs {y:?}"));
             }
             if x.cell().is_uninterned() != y.cell().is_uninterned() {
@@ -634,7 +772,9 @@ fn graph_matches(
             }
             Ok(())
         }
-        (Kind::CharTable(_), Kind::CharTable(_)) | (Kind::Record(_), Kind::Record(_)) => Ok(()),
+        (Kind::CharTable(_), Kind::CharTable(_))
+        | (Kind::Record(_), Kind::Record(_))
+        | (Kind::Thread(_), Kind::Thread(_)) => Ok(()),
         (Kind::Cons(_), Kind::Cons(_)) => {
             graph_matches(&a.car().expect("car"), &b.car().expect("car"), seen)?;
             graph_matches(&a.cdr().expect("cdr"), &b.cdr().expect("cdr"), seen)
@@ -802,7 +942,7 @@ fn image_round_trips_sharing_cycles_and_every_supported_object_kind() {
     let gensyms = image
         .symbols
         .iter()
-        .filter(|symbol| symbol.symbol.as_str().starts_with("gensym"))
+        .filter(|symbol| symbol.symbol.host_text().starts_with("gensym"))
         .count();
     assert_eq!(gensyms, 1);
     assert!(
@@ -1077,7 +1217,7 @@ fn supported_image_starts_in_a_fresh_process_with_new_process_values() {
         "default-directory",
         Value::string("/saved-builder-directory/"),
     );
-    let mut context = DumpContext::new(false, interpreter.main_thread_record_id());
+    let mut context = DumpContext::new(false, interpreter.main_thread());
     if let Err(error) = write_image(&mut context, &interpreter, RootSource::Interpreter) {
         match error {
             super::context::DumpError::Unsupported(unsupported) => {
@@ -1570,14 +1710,11 @@ fn image_round_trips_closures_char_tables_records_and_bool_vectors() {
     // The main thread is the restoring process's own.  (The standard
     // obarray reaches every symbol's value, hash tables included: it joins
     // the controls with D10.)
-    assert_eq!(
-        slots[4],
-        target.record_value(target.main_thread_record_id())
-    );
+    assert_eq!(slots[4], target.main_thread().value());
     assert!(image.obarray.is_empty());
     assert_eq!(image.builtin_cells.len(), 2);
-    assert_eq!(image.builtin_cells[0].symbol.as_str(), "nil");
-    assert_eq!(image.builtin_cells[1].symbol.as_str(), "t");
+    assert_eq!(image.builtin_cells[0].symbol.host_text(), "nil");
+    assert_eq!(image.builtin_cells[1].symbol.host_text(), "t");
 }
 
 #[test]
@@ -1768,7 +1905,7 @@ fn image_refuses_hash_tables_with_user_defined_tests_as_gnu_does() {
         .expect("setup parses")
         .expect("setup has a form");
     let table = interp.eval(&form, &mut env).expect("setup evaluates");
-    let mut ctx = DumpContext::new(false, interp.main_thread_record_id());
+    let mut ctx = DumpContext::new(false, interp.main_thread());
     let result = write_image(
         &mut ctx,
         &interp,
@@ -2291,7 +2428,7 @@ fn image_refuses_buffers_with_overlays_as_gnu_does() {
         .expect("setup parses")
         .expect("setup has a form");
     let buffer = interp.eval(&form, &mut env).expect("setup evaluates");
-    let mut ctx = DumpContext::new(false, interp.main_thread_record_id());
+    let mut ctx = DumpContext::new(false, interp.main_thread());
     let result = write_image(
         &mut ctx,
         &interp,
@@ -2379,7 +2516,7 @@ fn image_carries_the_root_groups_as_pdumper_c_dumps_the_static_roots() {
             width: 2,
         });
     let source_groups = interp.dump_root_groups();
-    let mut ctx = DumpContext::new(true, interp.main_thread_record_id());
+    let mut ctx = DumpContext::new(true, interp.main_thread());
     let summary = match write_image(&mut ctx, &interp, RootSource::Interpreter) {
         Ok(summary) => summary,
         Err(super::context::DumpError::Unsupported(unsupported)) => {
@@ -2474,7 +2611,7 @@ fn image_carries_the_root_groups_as_pdumper_c_dumps_the_static_roots() {
 fn image_refuses_pending_transient_state_it_cannot_carry() {
     let mut interp = Interpreter::new();
     interp.pending_thread_events.push(Value::symbol("zz-event"));
-    let mut ctx = DumpContext::new(false, interp.main_thread_record_id());
+    let mut ctx = DumpContext::new(false, interp.main_thread());
     match write_image(&mut ctx, &interp, RootSource::Interpreter) {
         Err(super::context::DumpError::Lisp(error))
             if matches!(error.kind(), LispErrorKind::Signal(_)) =>
@@ -2955,7 +3092,7 @@ fn image_buffers_take_the_places_of_the_loading_process_buffers_of_their_ids() {
         let mut source = Interpreter::new();
         let graph = eval(&mut source, setup);
         source.set_global_binding("t5-image", graph);
-        let mut ctx = DumpContext::new(false, source.main_thread_record_id());
+        let mut ctx = DumpContext::new(false, source.main_thread());
         if let Err(error) = write_image(&mut ctx, &source, RootSource::Interpreter) {
             match error {
                 super::context::DumpError::Unsupported(unsupported) => {
@@ -3148,7 +3285,7 @@ fn image_killed_buffers_and_the_buffers_image_buffers_replace_are_not_live() {
              (vector (current-buffer) killed kind))"#,
     );
     source.set_global_binding("t5-image", graph);
-    let mut ctx = DumpContext::new(false, source.main_thread_record_id());
+    let mut ctx = DumpContext::new(false, source.main_thread());
     if let Err(error) = write_image(&mut ctx, &source, RootSource::Interpreter) {
         match error {
             super::context::DumpError::Unsupported(unsupported) => {
@@ -3240,7 +3377,7 @@ fn image_buffers_hold_the_images_standard_tables_or_their_own() {
                (vector plain own)))"#,
     );
     source.set_global_binding("tt-image", graph);
-    let mut ctx = DumpContext::new(false, source.main_thread_record_id());
+    let mut ctx = DumpContext::new(false, source.main_thread());
     if let Err(error) = write_image(&mut ctx, &source, RootSource::Interpreter) {
         match error {
             super::context::DumpError::Unsupported(unsupported) => {
@@ -3331,7 +3468,7 @@ fn image_carries_inhibit_changing_match_data_s_c_variable() {
                 Value::symbol("set")
             }
         );
-        let mut ctx = DumpContext::new(false, source.main_thread_record_id());
+        let mut ctx = DumpContext::new(false, source.main_thread());
         if let Err(error) = write_image(&mut ctx, &source, RootSource::Interpreter) {
             match error {
                 super::context::DumpError::Unsupported(unsupported) => {
@@ -3402,7 +3539,7 @@ fn image_refills_the_buffer_local_c_variables_from_the_current_buffer() {
                (set (make-local-variable 'case-fold-search) t)))"#,
     );
     assert!(!source.case_fold_search_active() && source.parse_sexp_lookup_properties());
-    let mut ctx = DumpContext::new(false, source.main_thread_record_id());
+    let mut ctx = DumpContext::new(false, source.main_thread());
     if let Err(error) = write_image(&mut ctx, &source, RootSource::Interpreter) {
         match error {
             super::context::DumpError::Unsupported(unsupported) => {
@@ -3949,5 +4086,498 @@ fn the_unused_cells_of_the_image_s_last_string_block_are_free() {
         free - free_before,
         unused,
         "the rest of the last block is free cells"
+    );
+}
+
+/// A native subr as comp.c:make_subr makes one, its function not yet
+/// resolved: the image keeps it whole, as pdumper.c's dump_subr writes
+/// the Lisp_Subr, for RELOC_NATIVE_SUBR to resolve.
+fn unresolved_native_subr() -> crate::lisp::types::NativeFunctionRef {
+    use crate::lisp::alloc::vectors::native_functions::NativeFunctionSpec;
+    let c_name = |name: &str| std::ffi::CString::new(name).expect("a name without NUL");
+    crate::lisp::types::NativeFunctionRef::new(NativeFunctionSpec {
+        target: std::ptr::null(),
+        min_args: 1,
+        max_args: -2,
+        name: c_name("zz-mapped-subr"),
+        c_name: c_name("F7a7a2d6d61707065642d73756272_zz_mapped_subr_0"),
+        doc: 42,
+        fields: [
+            Value::string("p"),
+            Value::list([Value::symbol("text-mode")]),
+            Value::Nil,
+            Value::Nil,
+            Value::list([
+                Value::symbol("function"),
+                Value::list([Value::symbol("t")]),
+                Value::symbol("t"),
+            ]),
+        ],
+    })
+}
+
+/// What Lisp and the loader see of the native subr ROOT holds twice.
+fn native_subr_answers(
+    interp: &mut Interpreter,
+    root: Value,
+) -> (String, crate::lisp::types::NativeFunctionRef) {
+    let Some(Kind::NativeFunction(function)) = root.car().ok().map(|car| car.kind()) else {
+        panic!("the root holds the native subr: {root}")
+    };
+    interp.select_symbol_owner();
+    interp.set_symbol_value_cell("zz-subrs", root);
+    let answers = lisp_step(
+        interp,
+        "(let ((subr (car zz-subrs)))
+           (list (eq subr (car (cdr zz-subrs))) (subr-name subr) (subr-arity subr)
+                 (func-arity subr) (interactive-form subr) (command-modes subr)))",
+    );
+    let state = format!(
+        "{answers} {} {} {} {} {} {} {}",
+        function.name(),
+        function.c_name(),
+        function.min_args(),
+        function.max_args_word(),
+        function.doc_index(),
+        function.native_type(),
+        function.unit(),
+    );
+    (state, function)
+}
+
+#[test]
+fn a_native_subr_is_mapped_where_the_image_holds_it() {
+    // pdumper.c:dump_subr writes a native subr as the Lisp_Subr it is,
+    // its function pointer null, its names C strings of the cold section
+    // its words point at, its Lisp fields relocated where they lie; the
+    // load makes nothing for it, and RELOC_NATIVE_SUBR (VERY_LATE_RELOCS)
+    // names it for its function to be found.  The subr is the image's
+    // object, collected as a dumped one is (never swept), and an image of
+    // the loaded process holds it as the first did.
+    let mut interp = Interpreter::new();
+    let subr = Value::NativeFunction(unresolved_native_subr());
+    let root = Value::list([subr, subr]);
+    let (expected, _) = native_subr_answers(&mut interp, root);
+    let bytes = dump(&mut interp, vec![(RootSlot::LoadPath, root)]);
+    let mut target = Interpreter::new();
+    let image = load_image(&bytes, &mut target).expect("the image loads");
+    let loaded = loaded_root(&image, RootSlot::LoadPath);
+    let (answers, function) = native_subr_answers(&mut target, loaded);
+    assert_eq!(
+        answers, expected,
+        "the loaded subr answers as the dumped one"
+    );
+    assert!(
+        crate::lisp::alloc::DUMP.contains(function.identity()),
+        "the subr is the image's object, where the image is mapped"
+    );
+    assert_eq!(
+        image
+            .native_functions
+            .iter()
+            .map(|dumped| dumped.function.identity())
+            .collect::<Vec<_>>(),
+        vec![function.identity()],
+        "RELOC_NATIVE_SUBR names the mapped subr"
+    );
+    assert!(
+        function.target().is_null() && function.register_counts() == 0,
+        "no function until the very late relocation resolves it"
+    );
+    drop(image);
+    lisp_step(
+        &mut target,
+        "(progn (garbage-collect) (garbage-collect) nil)",
+    );
+    let (collected, _) = native_subr_answers(&mut target, loaded);
+    assert_eq!(
+        collected, expected,
+        "collections leave the mapped subr whole"
+    );
+    let again = dump(&mut target, vec![(RootSlot::LoadPath, loaded)]);
+    let mut third = Interpreter::new();
+    let image = load_image(&again, &mut third).expect("the second image loads");
+    let (reloaded, function) =
+        native_subr_answers(&mut third, loaded_root(&image, RootSlot::LoadPath));
+    assert_eq!(
+        reloaded, expected,
+        "an image of the loaded process holds the same subr"
+    );
+    assert!(crate::lisp::alloc::DUMP.contains(function.identity()));
+}
+
+#[test]
+fn an_image_whose_native_subr_has_no_very_late_relocation_is_refused() {
+    // Every native subr of the image is named by its RELOC_NATIVE_SUBR,
+    // without which its function would stay null: an image that lacks
+    // one is refused, not loaded with a subr no call can reach.
+    let mut interp = Interpreter::new();
+    let subr = Value::NativeFunction(unresolved_native_subr());
+    let mut bytes = dump(&mut interp, vec![(RootSlot::LoadPath, Value::list([subr]))]);
+    let header = validate_header(&bytes).expect("a valid header");
+    assert_eq!(header.dump_relocs[VERY_LATE_RELOCS].nr_entries, 1);
+    // The locator's count: dump_relocs[VERY_LATE_RELOCS].nr_entries.
+    let at = 48 + 8 * VERY_LATE_RELOCS + 4;
+    bytes[at..at + 4].copy_from_slice(&0_u32.to_le_bytes());
+    match load_image(&bytes, &mut Interpreter::new()) {
+        Err(LoadError::Error(message)) => {
+            assert!(message.contains("native subr"), "{message}");
+        }
+        Err(other) => panic!("refused for another reason: {other:?}"),
+        Ok(_) => panic!("a native subr without its very late relocation was loaded"),
+    }
+}
+
+#[test]
+fn an_image_naming_the_former_native_subr_record_is_refused() {
+    // Record code 15 was a native subr written as a record of its fields,
+    // which the loader made a subr of; a native subr is now the image's
+    // Lisp_Subr, mapped.  Another build's image is refused by its
+    // fingerprint first; one that names the code anyway is refused as a
+    // record of no kind, not made a subr.
+    let mut interp = Interpreter::new();
+    let obarray = lisp_step(&mut interp, "(obarray-make)");
+    let bytes = dump(&mut interp, vec![(RootSlot::LoadPath, obarray)]);
+    let header = validate_header(&bytes).expect("a valid header");
+    let obarray_code = (DumpType::Obarray as u32).to_le_bytes();
+    let start = (0..header.object_starts.nr_entries)
+        .map(|index| (header.object_starts.offset + index * 8) as usize)
+        .find(|at| bytes[at + 4..at + 8] == obarray_code)
+        .map(|at| u32::from_le_bytes(bytes[at..at + 4].try_into().expect("four bytes")))
+        .expect("the obarray's object start");
+    let kind = start as usize + 8;
+    let mut renamed = bytes.clone();
+    renamed[kind..kind + 8].copy_from_slice(&15_u64.to_le_bytes());
+    match load_image(&renamed, &mut Interpreter::new()) {
+        Err(LoadError::Error(message)) => {
+            assert!(message.starts_with("unknown record kind 15"), "{message}");
+        }
+        Err(other) => panic!("refused for another reason: {other:?}"),
+        Ok(_) => panic!("a record of code 15 was loaded"),
+    }
+    load_image(&bytes, &mut Interpreter::new()).expect("the image as written loads");
+}
+
+/// What Lisp sees of the hash tables `zz-tables' holds: their counts,
+/// tests and weakness, a lookup of keys the graph put, and the contents
+/// in order.  Not their sizes: a thawed table's is its count.
+fn hash_table_answers(interp: &mut Interpreter, tables: Value) -> String {
+    interp.select_symbol_owner();
+    interp.set_symbol_value_cell("zz-tables", tables);
+    lisp_step(
+        interp,
+        r#"(prin1-to-string
+            (mapcar
+             (function
+              (lambda (table)
+                (let ((contents nil))
+                  (maphash (function
+                            (lambda (key value)
+                              (setq contents (cons (cons key value) contents))))
+                           table)
+                  (list (hash-table-count table)
+                        (hash-table-test table) (hash-table-weakness table)
+                        (gethash 'a table) (gethash "k2" table)
+                        (gethash 1.5 table) (eq (gethash (car zz-tables) table) 'itself)
+                        (nreverse contents)))))
+             zz-tables))"#,
+    )
+    .to_string()
+}
+
+#[test]
+fn a_hash_table_is_mapped_and_thawed_where_the_image_holds_it() {
+    // pdumper.c's dump_hash_table writes the table as hash_table_freeze
+    // left it (its index, hash and next arrays and its test gone, the
+    // standard test's code in frozen_test) and its compact key/value
+    // array after it (dump_hash_table_contents); thaw_hash_tables gives
+    // each table on the dump's list its test and its arrays where it lies
+    // (fns.c:hash_table_thaw), the key/value array staying the dump's.
+    // The tables are the image's objects; a table that grows frees no
+    // dump array (alloc.c's xfree of a pdumper object does nothing); the
+    // books of hash_table_allocated_bytes count only what thaw allocates;
+    // an image of the loaded process holds the same tables.
+    let _runtime = crate::Runtime::lock();
+    let mut interp = Interpreter::new();
+    let tables = lisp_step(
+        &mut interp,
+        r#"(let ((eq-table (make-hash-table :test 'eq))
+                 (equal-table (make-hash-table :test 'equal :size 100))
+                 (weak (make-hash-table :test 'eql :weakness 'key))
+                 (empty (make-hash-table)))
+             (puthash 'a 1 eq-table)
+             (puthash 'b (list 1 2) eq-table)
+             (puthash eq-table 'itself eq-table)
+             (puthash "k1" "v1" equal-table)
+             (puthash "k2" 2 equal-table)
+             (remhash "k1" equal-table)
+             (puthash "k3" (list "v3") equal-table)
+             (puthash 1.5 'float weak)
+             (puthash 'a 'weak-a weak)
+             (list eq-table equal-table weak empty))"#,
+    );
+    let expected = hash_table_answers(&mut interp, tables);
+    let bytes = dump(&mut interp, vec![(RootSlot::LoadPath, tables)]);
+    let mut target = Interpreter::new();
+    let books = crate::lisp::alloc::vectors::hash_tables::live_array_bytes();
+    let image = load_image(&bytes, &mut target).expect("the image loads");
+    let thawed = crate::lisp::alloc::vectors::hash_tables::live_array_bytes() - books;
+    let loaded = loaded_root(&image, RootSlot::LoadPath);
+    drop(image);
+    assert_eq!(hash_table_answers(&mut target, loaded), expected);
+    let mut allocated = 0;
+    let mut table_list = loaded;
+    while let Kind::Cons(_) = table_list.kind() {
+        let Kind::HashTable(table) = table_list.car().expect("a cons").kind() else {
+            panic!("the root holds hash tables")
+        };
+        assert!(
+            crate::lisp::alloc::DUMP.contains(table.identity()),
+            "the table is the image's object, where the image is mapped"
+        );
+        assert_eq!(
+            table.capacity(),
+            table.count(),
+            "thaw allocates no room to grow"
+        );
+        assert_eq!(
+            table.count() > 0,
+            crate::lisp::alloc::DUMP.contains(table.key_and_value_address()),
+            "a table's key/value array is the image's"
+        );
+        allocated +=
+            crate::lisp::eval::gnu_hash_table_storage_bytes(table.count()) - 16 * table.count();
+        table_list = table_list.cdr().expect("a list");
+    }
+    assert_eq!(
+        thawed, allocated,
+        "hash_table_allocated_bytes counts the hash, next and index arrays thaw made"
+    );
+    // Each table grows past its thawed size, frees the arrays it had, and
+    // keeps its old entries (the fresh keys are conses: an `eq' and `eql'
+    // table holds each, an `equal' table one); collections keep the
+    // mapped tables whole.
+    lisp_step(
+        &mut target,
+        r#"(mapc (function
+                 (lambda (table)
+                   (let ((i 0))
+                     (while (< i 20) (puthash (cons 'fresh i) i table) (setq i (1+ i))))))
+                zz-tables)"#,
+    );
+    lisp_step(
+        &mut target,
+        "(progn (garbage-collect) (garbage-collect) nil)",
+    );
+    let grown = hash_table_answers(&mut target, loaded);
+    let again = dump(&mut target, vec![(RootSlot::LoadPath, loaded)]);
+    let mut third = Interpreter::new();
+    let image = load_image(&again, &mut third).expect("the second image loads");
+    assert_eq!(
+        hash_table_answers(&mut third, loaded_root(&image, RootSlot::LoadPath)),
+        grown,
+        "an image of the loaded process holds the same tables"
+    );
+}
+
+#[test]
+fn an_image_naming_a_frozen_hash_table_record_is_refused() {
+    // Object type 21 was a hash table written as a record of its frozen
+    // fields, which the loader made a table of; a hash table is now the
+    // image's Lisp_Hash_Table, one of its vectors, thawed in place.
+    // Another build's image is refused by its fingerprint first; one that
+    // names the type anyway is refused, not made a table.
+    let mut interp = Interpreter::new();
+    let obarray = lisp_step(&mut interp, "(obarray-make)");
+    let bytes = dump(&mut interp, vec![(RootSlot::LoadPath, obarray)]);
+    let header = validate_header(&bytes).expect("a valid header");
+    let obarray_code = (DumpType::Obarray as u32).to_le_bytes();
+    let entry = (0..header.object_starts.nr_entries)
+        .map(|index| (header.object_starts.offset + index * 8) as usize)
+        .find(|at| bytes[at + 4..at + 8] == obarray_code)
+        .expect("the obarray's object start");
+    let mut renamed = bytes.clone();
+    renamed[entry + 4..entry + 8].copy_from_slice(&(DumpType::HashTable as u32).to_le_bytes());
+    match load_image(&renamed, &mut Interpreter::new()) {
+        Err(LoadError::Error(message)) => {
+            assert!(
+                message.ends_with("is a vector outside the vector blocks"),
+                "{message}"
+            );
+        }
+        Err(other) => panic!("refused for another reason: {other:?}"),
+        Ok(_) => panic!("an object start of type 21 was loaded"),
+    }
+    load_image(&bytes, &mut Interpreter::new()).expect("the image as written loads");
+}
+
+/// An image of the multibyte string SOURCE, and the offsets in it of its
+/// cell and of its bytes.
+fn multibyte_string_image(source: &str) -> (Vec<u8>, usize, usize) {
+    let mut interp = Interpreter::new();
+    let characters = source.chars().count() as u64;
+    let bytes = dump(
+        &mut interp,
+        vec![(RootSlot::LoadPath, Value::string(source))],
+    );
+    let header = validate_header(&bytes).expect("the image's header");
+    let word = |at: usize| u64::from_le_bytes(bytes[at..at + 8].try_into().expect("a word"));
+    let cell = (0..header.string_blocks.nr_entries as usize)
+        .map(|index| {
+            header.string_blocks.offset as usize + crate::lisp::alloc::image_string_offset(index)
+        })
+        .find(|&cell| word(cell) == characters && word(cell + 8) == source.len() as u64)
+        .expect("the multibyte string's cell");
+    let data = word(cell + 24) as usize;
+    assert_eq!(&bytes[data..data + source.len()], source.as_bytes());
+    load_image(&bytes, &mut Interpreter::new()).expect("the image as written loads");
+    (bytes, cell, data)
+}
+
+/// Whether BYTES, an image, is refused at load because a string's count
+/// is not its bytes'.
+fn refused_for_a_string_count(bytes: &[u8]) -> bool {
+    match load_image(bytes, &mut Interpreter::new()) {
+        Err(LoadError::Error(message)) => {
+            assert!(message.contains("character count"), "{message}");
+            true
+        }
+        Err(other) => panic!("refused for another reason: {other:?}"),
+        Ok(_) => false,
+    }
+}
+
+#[test]
+fn an_image_string_counted_as_its_bytes_over_non_ascii_bytes_is_refused() {
+    // pdumper_load reads none of a dumped string's bytes.  Here a reader
+    // relies on the count: a multibyte string whose count is its bytes'
+    // is ASCII to StringText::new, which takes its bytes for UTF-8
+    // (from_utf8_unchecked).  The loader refuses such a string whose
+    // bytes are not ASCII, in every build.
+    let source = "zz-\u{e9}t\u{e9}-mapped";
+    let (mut bytes, cell, _) = multibyte_string_image(source);
+    bytes[cell..cell + 8].copy_from_slice(&(source.len() as u64).to_le_bytes());
+    assert!(refused_for_a_string_count(&bytes), "the image was loaded");
+}
+
+#[test]
+fn an_image_string_with_an_invalid_sequence_is_refused() {
+    // A multibyte string with fewer characters than bytes is decoded at
+    // load: its bytes must be the internal encoding of as many characters
+    // as its count, here not, a lead byte followed by an ASCII one.
+    let source = "zz-\u{e9}t\u{e9}-mapped";
+    let (mut bytes, _, data) = multibyte_string_image(source);
+    let lead = source.find('\u{e9}').expect("a non-ASCII character");
+    bytes[data + lead + 1] = b'A';
+    assert!(refused_for_a_string_count(&bytes), "the image was loaded");
+}
+
+#[test]
+fn a_miscounted_image_string_is_refused_in_every_build() {
+    // One character fewer than its valid bytes hold, still no more than
+    // its bytes: the decoding that tells is done in every build.
+    let source = "zz-\u{e9}t\u{e9}-mapped";
+    let (mut bytes, cell, _) = multibyte_string_image(source);
+    let characters = source.chars().count() as u64;
+    bytes[cell..cell + 8].copy_from_slice(&(characters - 1).to_le_bytes());
+    assert!(refused_for_a_string_count(&bytes), "the image was loaded");
+}
+
+#[test]
+fn a_private_obarray_is_dumped_with_its_symbols() {
+    // pdumper.c's dump_obarray writes a private obarray with its buckets,
+    // and the loaded one finds each of its symbols by name, with its
+    // plist.  GNU 30.2, an image dumped from a batch session holding one
+    // in a variable: `#<obarray n=2> 7 b nil'.
+    let mut interp = Interpreter::new();
+    let obarray = lisp_step(
+        &mut interp,
+        "(let ((ob (obarray-make))) (put (intern \"a\" ob) 'v 7) (intern \"b\" ob) ob)",
+    );
+    let bytes = dump(&mut interp, vec![(RootSlot::LoadPath, obarray)]);
+    let mut target = Interpreter::new();
+    let image = load_image(&bytes, &mut target).expect("the image loads");
+    let loaded = loaded_root(&image, RootSlot::LoadPath);
+    // The symbols' cells and plists are installed with the image.
+    target
+        .install_image(
+            &image,
+            crate::lisp::eval::PdumperLoadRecord {
+                filename: "private-obarray.pdmp".into(),
+                load_time: std::time::Duration::ZERO,
+                dump_size: bytes.len() as u64,
+            },
+        )
+        .expect("the image installs");
+    drop(image);
+    target.select_symbol_owner();
+    target.set_symbol_value_cell("zz-ob", loaded);
+    let answer = "(format \"%S %S %S %S\" zz-ob (get (intern-soft \"a\" zz-ob) 'v) \
+                  (intern-soft \"b\" zz-ob) (intern-soft \"c\" zz-ob))";
+    assert_eq!(
+        lisp_step(&mut target, answer).to_string(),
+        Value::string("#<obarray n=2> 7 b nil").to_string()
+    );
+    lisp_step(&mut target, "(garbage-collect)");
+    assert_eq!(
+        lisp_step(&mut target, answer).to_string(),
+        Value::string("#<obarray n=2> 7 b nil").to_string()
+    );
+}
+
+#[test]
+fn a_dumped_float_is_never_collected_as_a_dumped_one_is_not() {
+    // pdumper.c's dump_float writes each float in the cold section, where
+    // the collector never marks it (mark_object's Lisp_Float arm) and
+    // survives_gc_p counts it live: a dumped float a weak table alone
+    // holds keeps its entry through collections, where a float the
+    // process made goes.  The image's floats are its float block, mapped
+    // where the cold section holds it; an image of the loaded process
+    // holds the same floats.
+    let mut interp = Interpreter::new();
+    let floats = lisp_step(&mut interp, "(list 1.5 -0.0 1.0e+INF 0.0e+NaN 2.5)");
+    let bytes = dump(&mut interp, vec![(RootSlot::LoadPath, floats)]);
+    let mut target = Interpreter::new();
+    let image = load_image(&bytes, &mut target).expect("the image loads");
+    let loaded = loaded_root(&image, RootSlot::LoadPath);
+    drop(image);
+    target.select_symbol_owner();
+    target.set_symbol_value_cell("zz-floats", loaded);
+    let printed = "(1.5 -0.0 1.0e+INF 0.0e+NaN 2.5)";
+    assert_eq!(
+        lisp_step(&mut target, "(prin1-to-string zz-floats)").to_string(),
+        Value::string(printed).to_string()
+    );
+    lisp_step(
+        &mut target,
+        "(progn
+           (setq zz-float-witness (make-hash-table :test 'eq :weakness 'key))
+           (puthash (car zz-floats) 'dumped zz-float-witness)
+           (puthash (* (car zz-floats) 3) 'made zz-float-witness)
+           (setq zz-floats (cdr zz-floats))
+           nil)",
+    );
+    let kept = lisp_step(
+        &mut target,
+        "(progn (garbage-collect) (garbage-collect)
+           (let ((kept nil))
+             (maphash (function (lambda (key value) (setq kept (cons (cons key value) kept))))
+                      zz-float-witness)
+             (prin1-to-string kept)))",
+    );
+    assert_eq!(
+        kept.to_string(),
+        Value::string("((1.5 . dumped))").to_string(),
+        "the dumped float stays, the made one goes"
+    );
+    let rest = lisp_step(&mut target, "zz-floats");
+    let again = dump(&mut target, vec![(RootSlot::LoadPath, rest)]);
+    let mut third = Interpreter::new();
+    let image = load_image(&again, &mut third).expect("the second image loads");
+    third.select_symbol_owner();
+    third.set_symbol_value_cell("zz-floats", loaded_root(&image, RootSlot::LoadPath));
+    assert_eq!(
+        lisp_step(&mut third, "(prin1-to-string zz-floats)").to_string(),
+        Value::string("(-0.0 1.0e+INF 0.0e+NaN 2.5)").to_string()
     );
 }

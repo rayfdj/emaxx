@@ -788,7 +788,7 @@ fn dribble_event_bytes(event: &Value) -> Vec<u8> {
             .map(|character| character.to_string().into_bytes())
             .unwrap_or_else(|| format!("<{code}>").into_bytes()),
         Kind::StringObject(state) => state.borrow().text().as_bytes().to_vec(),
-        Kind::Symbol(symbol) => format!("<{symbol}>").into_bytes(),
+        Kind::Symbol(symbol) => format!("<{}>", symbol.host_text()).into_bytes(),
         other => format!("<{other}>").into_bytes(),
     }
 }
@@ -915,7 +915,7 @@ pub(crate) fn function_documentation(
     };
     // doc.c Fdocumentation: a macro's documentation lives on the function
     // inside its (macro . FUNCTION) cons.
-    let value = if matches!(value.car().map(|v| v.kind()), Ok(Kind::Symbol(ref name)) if name.is_named("macro"))
+    let value = if matches!(value.car().map(|v| v.kind()), Ok(Kind::Symbol(ref name)) if name.is(cached_symbol!("macro")))
     {
         value.cdr_if_list()?
     } else {
@@ -924,7 +924,7 @@ pub(crate) fn function_documentation(
     // doc.c Fdocumentation: an autoload's documentation is the third
     // element of its (autoload FILE DOC INTERACTIVE TYPE) form, read
     // without resolving the autoload (GNU does not load the file here).
-    if matches!(value.car().map(|v| v.kind()), Ok(Kind::Symbol(ref name)) if name.is_named("autoload"))
+    if matches!(value.car().map(|v| v.kind()), Ok(Kind::Symbol(ref name)) if name.is(cached_symbol!("autoload")))
     {
         let items = value.to_vec().ok()?;
         return items.get(2).filter(|doc| !doc.is_nil()).cloned();
@@ -1079,12 +1079,12 @@ pub(crate) fn checked_symbol_name(
     value: &Value,
     env: &Env,
 ) -> Result<String, LispError> {
-    if let Ok(symbol) = value.as_symbol() {
+    if let Ok(symbol) = value.as_symbol_host_text() {
         return Ok(symbol.to_string());
     }
     if symbols_with_pos_enabled(interp, env)
         && let Some((symbol, _)) = symbol_with_pos_parts(interp, value)
-        && let Ok(symbol) = symbol.as_symbol()
+        && let Ok(symbol) = symbol.as_symbol_host_text()
     {
         return Ok(symbol.to_string());
     }
@@ -1444,7 +1444,7 @@ pub(crate) fn parse_interactive_string(
                 let Some(event) = keys.get(next_event).copied() else {
                     return Err(LispError::Signal(format!(
                         "{} must be bound to an event with parameters",
-                        function.symbol_str().unwrap_or("command")
+                        function.symbol_host_text().unwrap_or("command")
                     )));
                 };
                 values.push(event);
@@ -1479,7 +1479,7 @@ pub(crate) fn parse_interactive_string(
                 )?;
                 let events =
                     read_key_sequence_vs(interp, message, false, code == 'K', false, false, env);
-                interp.restore_special_binding(cursor, env)?;
+                interp.restore_special_binding_carrying(cursor, &events, env)?;
                 let events = events?;
                 let keys = crate::lisp::primitives::dispatch::event_array(&events, code == 'K');
                 seen = call1(interp, env, "key-description", &[keys])?;
@@ -1798,7 +1798,7 @@ fn resolve_read_key_binding(
     }
     let mut roots = crate::lisp::alloc::RootedVec::from_vec(vec![binding, Value::Nil]);
     if let Some(map) = keymap_reference_map(interp, &binding, env) {
-        roots[0] = map;
+        roots.set(0, map);
         // A prefix keymap reads on: after a click, the next read_char
         // shows its menu (read_char_x_menu_prompt).
         let _ = keys;
@@ -1807,7 +1807,7 @@ fn resolve_read_key_binding(
     if roots[0].is_symbol() {
         let remapped = command_remapping(interp, &roots[0], None, env)?;
         if !remapped.is_nil() {
-            roots[0] = remapped;
+            roots.set(0, remapped);
         }
     }
     Ok(KeyResolution::Command(roots[0]))
@@ -2031,7 +2031,7 @@ fn timer_check(
         if outcome.is_ok() {
             interp.set_c_variable("deactivate-mark", old_deactivate_mark);
         }
-        interp.restore_special_binding(inhibit_quit, env)?;
+        interp.restore_special_binding_carrying(inhibit_quit, &outcome, env)?;
         outcome?;
         // The next timer_check_2 pass runs what the callback deferred.
         interp.run_pending_funcalls(env)?;
@@ -2266,7 +2266,7 @@ pub(crate) fn run_help_form(
         cancel_echoing(interp);
         let c = read_next(interp, env)?;
         if mouse_event_head(interp, &c).is_some() {
-            saved[0] = Value::Nil;
+            saved.set(0, Value::Nil);
         }
         Ok(c)
     })();
@@ -2656,7 +2656,7 @@ pub(crate) fn is_mouse_down_event(value: &Value) -> bool {
         .to_vec()
         .ok()
         .and_then(|items| items.first().cloned())
-        .and_then(|item| item.symbol_str().map(str::to_string))
+        .and_then(|item| item.symbol_host_text().map(str::to_string))
         .is_some_and(|name| name.contains("down-mouse"))
 }
 
@@ -2946,7 +2946,7 @@ pub(crate) fn minibuffer_message_timeout(
             env,
         )
     })();
-    interp.unbind_to(count, env)?;
+    interp.unbind_to_carrying(count, &result, env)?;
     result?;
     if !interp.quit_flag_is_nil() {
         interp.set_c_variable("quit-flag", Value::Nil);
@@ -2985,9 +2985,9 @@ pub(crate) fn read_char_wipe_echo_area(
     env: &mut Env,
 ) -> Result<(), LispError> {
     if let Some((head, _)) = event.cons_values()
-        && (crate::lisp::types::eq_symbol_named(head, "help-echo")
-            || crate::lisp::types::eq_symbol_named(head, "switch-frame")
-            || crate::lisp::types::eq_symbol_named(head, "select-window"))
+        && (head.is_key(cached_symbol!("help-echo"))
+            || head.is_key(cached_symbol!("switch-frame"))
+            || head.is_key(cached_symbol!("select-window")))
     {
         return Ok(());
     }
@@ -3095,7 +3095,7 @@ pub(crate) fn read_char_input_method(
         let recorded = READ_RECORDED.get();
         let result = interp.call_function_value(function, None, &[c], env);
         READ_RECORDED.set(recorded);
-        interp.unbind_to(count, env)?;
+        interp.unbind_to_carrying(count, &result, env)?;
         result
     });
     // The echoing and this_command_keys state, restored.
@@ -3315,7 +3315,11 @@ pub(crate) fn command_loop_entry(interp: &mut Interpreter, env: &mut Env) -> Res
 
 /// Whether the error DATA's symbol has CONDITION among its
 /// `error-conditions' (Fmemq of Fget).
-fn error_data_has_condition(interp: &Interpreter, data: &Value, condition: &str) -> bool {
+fn error_data_has_condition(
+    interp: &Interpreter,
+    data: &Value,
+    condition: crate::lisp::types::symbols::SymbolKey,
+) -> bool {
     let Some(symbol) = data.cons_ref().map(|cell| cell.car.get()) else {
         return false;
     };
@@ -3329,9 +3333,9 @@ fn error_data_has_condition(interp: &Interpreter, data: &Value, condition: &str)
         )
         .and_then(|conditions| conditions.to_vec().ok())
         .is_some_and(|conditions| {
-            conditions.iter().any(
-                |entry| matches!(entry.kind(), Kind::Symbol(entry) if entry.is_named(condition)),
-            )
+            conditions
+                .iter()
+                .any(|entry| matches!(entry.kind(), Kind::Symbol(entry) if entry.is(condition)))
         })
 }
 
@@ -3355,7 +3359,7 @@ pub(crate) fn cmd_error(
     } else {
         String::new()
     };
-    if !error_data_has_condition(interp, &data, "minibuffer-quit") {
+    if !error_data_has_condition(interp, &data, cached_symbol!("minibuffer-quit")) {
         interp.set_symbol_value_key(cached_symbol!("executing-kbd-macro"), Value::Nil);
         interp.executing_kbd_macro = false;
     } else if interp
@@ -3370,7 +3374,7 @@ pub(crate) fn cmd_error(
     let input = match interp.bind_special_dynamic("standard-input", Value::T, env) {
         Ok(input) => input,
         Err(error) => {
-            interp.restore_special_dynamic(output, env)?;
+            interp.restore_special_binding_with_error(output, &error, env)?;
             return Err(error);
         }
     };
@@ -3385,8 +3389,8 @@ pub(crate) fn cmd_error(
     });
     interp.set_c_variable("quit-flag", Value::Nil);
     interp.set_c_variable("inhibit-quit", Value::Nil);
-    interp.restore_special_dynamic(input, env)?;
-    interp.restore_special_dynamic(output, env)?;
+    interp.restore_special_binding_carrying(input, &reported, env)?;
+    interp.restore_special_binding_carrying(output, &reported, env)?;
     reported
 }
 
@@ -3402,8 +3406,8 @@ pub(crate) fn cmd_error_internal(
     // asynchronous (signal_quit_p).
     let quit = data.cons_ref().is_some_and(|cell| {
         let symbol = cell.car.get();
-        crate::lisp::types::eq_symbol_named(symbol, "quit")
-    }) || error_data_has_condition(interp, &data, "quit");
+        symbol.is_key(cached_symbol!("quit"))
+    }) || error_data_has_condition(interp, &data, cached_symbol!("quit"));
     if quit {
         interp.signaling_function = Value::Nil;
     }

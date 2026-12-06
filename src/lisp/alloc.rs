@@ -547,7 +547,20 @@ pub(crate) struct FloatMark<'a> {
     index: usize,
 }
 
+/// The bit of a float block's last allocation word, past its last cell,
+/// that says the block is one of the image's, mapped where the image's
+/// cold section holds it: pdumper.c's dumped floats, which mark_object
+/// never marks (pdumper_cold_object_p) and survives_gc_p counts live.
+const DUMPED_FLOAT_BLOCK: usize = 1 << (usize::BITS - 1);
+const _: () = assert!(FLOATS_PER_BLOCK < FLOAT_BITMAP_WORDS * usize::BITS as usize);
+
 impl FloatMark<'_> {
+    /// Whether the float is the image's (`DUMPED_FLOAT_BLOCK').
+    #[inline(always)]
+    fn dumped(&self) -> bool {
+        self.block.allocated[FLOAT_BITMAP_WORDS - 1].get() & DUMPED_FLOAT_BLOCK != 0
+    }
+
     #[inline(always)]
     fn bit(&self) -> (usize, usize) {
         (
@@ -562,15 +575,20 @@ impl FloatMark<'_> {
         self.block.allocated[word].get() & mask != 0
     }
 
+    /// XFLOAT_MARKED_P, or a dumped float, which survives_gc_p counts live.
     #[inline]
     pub(crate) fn is_marked(&self) -> bool {
         let (word, mask) = self.bit();
-        self.block.marked[word].get() & mask != 0
+        self.block.marked[word].get() & mask != 0 || self.dumped()
     }
 
-    /// XMARK_FLOAT: true when the float was not yet marked.
+    /// XMARK_FLOAT: true when the float was not yet marked.  A dumped float
+    /// is not marked (mark_object's Lisp_Float arm), its block not written.
     pub(crate) fn mark(&self) -> bool {
         debug_assert!(self.allocated(), "marking a free float");
+        if self.dumped() {
+            return false;
+        }
         let (word, mask) = self.bit();
         let old = self.block.marked[word].get();
         self.block.marked[word].set(old | mask);
@@ -602,6 +620,103 @@ unsafe fn float_mark<'a>(cell: *const FloatCell) -> FloatMark<'a> {
     // the caller keeps the block allocated for the returned borrow.
     let block = unsafe { &*std::ptr::addr_of!((*(base as *const FloatBlock)).marks) };
     FloatMark { block, index }
+}
+
+/// The image's floats, pdumper.c's dump_float's (cold, never marked):
+/// float blocks the dumper writes whole and the loader maps where the
+/// image's cold section holds them, each block's marks an allocation bit
+/// for each of its floats and the dumped mark (`DUMPED_FLOAT_BLOCK'), its
+/// cells the floats in order, the last block's unused cells zero.
+pub(crate) const IMAGE_FLOAT_BLOCK_BYTES: usize = FLOAT_BLOCK_ALIGN;
+
+/// The offset of the image's INDEXth float from its first float block.
+pub(crate) fn image_float_offset(index: usize) -> usize {
+    (index / FLOATS_PER_BLOCK) * FLOAT_BLOCK_ALIGN
+        + FLOAT_CELLS
+        + (index % FLOATS_PER_BLOCK) * FLOAT_CELL_SIZE
+}
+
+/// The index of the image's float whose cell is AT bytes from its first
+/// float block, if AT is a cell's offset.
+#[inline(always)]
+pub(crate) fn image_float_index(at: usize) -> Option<usize> {
+    let slot = (at % FLOAT_BLOCK_ALIGN).checked_sub(FLOAT_CELLS)?;
+    (slot.is_multiple_of(FLOAT_CELL_SIZE) && slot / FLOAT_CELL_SIZE < FLOATS_PER_BLOCK)
+        .then(|| (at / FLOAT_BLOCK_ALIGN) * FLOATS_PER_BLOCK + slot / FLOAT_CELL_SIZE)
+}
+
+/// The words of the marks of the image's float block that holds CELLS of
+/// its floats, as the dumper writes them: allocation bits, then marks.
+fn image_float_marks(cells: usize) -> [usize; 2 * FLOAT_BITMAP_WORDS] {
+    let mut words = [0; 2 * FLOAT_BITMAP_WORDS];
+    for (word, bits) in words[..FLOAT_BITMAP_WORDS].iter_mut().enumerate() {
+        let first = word * usize::BITS as usize;
+        *bits = match cells.saturating_sub(first) {
+            0 => 0,
+            rest if rest >= usize::BITS as usize => usize::MAX,
+            rest => (1 << rest) - 1,
+        };
+    }
+    words[FLOAT_BITMAP_WORDS - 1] |= DUMPED_FLOAT_BLOCK;
+    words
+}
+
+/// The image's float blocks holding FLOATS (see `IMAGE_FLOAT_BLOCK_BYTES').
+pub(crate) fn image_float_blocks(floats: &[f64]) -> Vec<u8> {
+    let blocks = floats.len().div_ceil(FLOATS_PER_BLOCK);
+    let mut bytes = vec![0_u8; blocks * FLOAT_BLOCK_ALIGN];
+    for block in 0..blocks {
+        let cells = (floats.len() - block * FLOATS_PER_BLOCK).min(FLOATS_PER_BLOCK);
+        let base = block * FLOAT_BLOCK_ALIGN + std::mem::offset_of!(FloatBlock, marks);
+        for (index, word) in image_float_marks(cells).into_iter().enumerate() {
+            let at = base + index * std::mem::size_of::<usize>();
+            bytes[at..at + std::mem::size_of::<usize>()].copy_from_slice(&word.to_le_bytes());
+        }
+    }
+    for (index, float) in floats.iter().enumerate() {
+        let at = image_float_offset(index);
+        bytes[at..at + FLOAT_CELL_SIZE].copy_from_slice(&float.to_bits().to_le_bytes());
+    }
+    bytes
+}
+
+/// pdumper's mapped floats: the image's float blocks holding COUNT floats
+/// at START become the allocator's, mapped where the image holds them --
+/// never swept, never marked, and not written: the loader reads their
+/// marks to check them as the dumper wrote them (`image_float_blocks').
+///
+/// # Safety
+/// START is aligned to `FLOAT_BLOCK_ALIGN' and the blocks' bytes from it
+/// are readable for the life of the process; no other block overlaps them.
+pub(crate) unsafe fn adopt_image_float_blocks(
+    start: *const u8,
+    count: usize,
+) -> Result<(), String> {
+    let start = start as usize;
+    assert!(
+        start.is_multiple_of(FLOAT_BLOCK_ALIGN),
+        "unaligned image floats"
+    );
+    let mut blocks = Vec::with_capacity(count.div_ceil(FLOATS_PER_BLOCK));
+    for block in 0..count.div_ceil(FLOATS_PER_BLOCK) {
+        let base = start + block * FLOAT_BLOCK_ALIGN;
+        let cells = (count - block * FLOATS_PER_BLOCK).min(FLOATS_PER_BLOCK);
+        // SAFETY: the caller's contract: the block's marks, read.
+        let marks = unsafe {
+            std::slice::from_raw_parts(
+                std::ptr::addr_of!((*(base as *const FloatBlock)).marks).cast::<usize>(),
+                2 * FLOAT_BITMAP_WORDS,
+            )
+        };
+        if marks != image_float_marks(cells) {
+            return Err(format!(
+                "the image's float block at {base:#x} has other marks"
+            ));
+        }
+        blocks.push((base, FLOAT_BLOCK_ALIGN));
+    }
+    register_image_blocks(BlockKind::Float, &blocks);
+    Ok(())
 }
 
 /// `Lisp_Object' for a float: the cell's address, copied freely, valid
@@ -874,6 +989,37 @@ const UNREGISTERED: usize = usize::MAX;
 /// length is kept zero (SAFE_ALLOCA_LISP's `memclear'; the specpdl is
 /// marked up to `specpdl_ptr'), so the scan of the whole buffer reads
 /// no word an earlier owner of the memory, or a popped element, left.
+///
+/// The buffer is written through cells (`cells', `set') or the vector's
+/// own methods, and read through `Deref''s `&[T]'; there is no `&mut [T]'
+/// to hold across a collection (see `cells'):
+///
+/// ```
+/// let mut rooted = emaxx::lisp::RootedVec::from_vec(vec![1, 2, 3]);
+/// rooted.cells()[0].set(4);
+/// rooted.set(1, 5);
+/// assert_eq!(rooted[..], [4, 5, 3]);
+/// ```
+///
+/// ```compile_fail,E0596
+/// let mut rooted = emaxx::lisp::RootedVec::from_vec(vec![1, 2, 3]);
+/// let slice: &mut [i32] = &mut rooted[..];
+/// slice[0] = 4;
+/// ```
+///
+/// ```compile_fail,E0596
+/// let mut rooted = emaxx::lisp::RootedVec::from_vec(vec![1, 2, 3]);
+/// for element in rooted.iter_mut() {
+///     *element += 1;
+/// }
+/// ```
+///
+/// ```compile_fail,E0277
+/// let mut rooted = emaxx::lisp::RootedVec::from_vec(vec![1, 2, 3]);
+/// for element in &mut rooted {
+///     *element += 1;
+/// }
+/// ```
 pub struct RootedVec<T> {
     inner: Vec<T>,
     slot: usize,
@@ -973,6 +1119,39 @@ impl<T> RootedVec<T> {
         roots.free_slots.push(slot);
     }
 
+    /// The buffer as cells: the Lisp_Object array of SAFE_ALLOCA_LISP,
+    /// which GNU's code writes through a pointer while it calls Lisp.  A
+    /// holder that can run Lisp keeps these, never a `&mut [T]' or
+    /// `&mut T': a call into Lisp can collect, and the collection reads
+    /// the whole buffer through the address the registry holds, which
+    /// both aliasing models (Stacked and Tree Borrows) count as a foreign
+    /// read of any `&mut' to it, after which a store through that `&mut'
+    /// is undefined.  The cells are made from the buffer's own pointer,
+    /// the one whose address the registry holds, and not from a `&mut
+    /// [T]': under Tree Borrows a shared reference to cells carries the
+    /// tag it was made from, and a `&mut''s tag, once written, is frozen
+    /// by the collection's read, after which the next store through the
+    /// cells is undefined.  This takes `&mut self' so that no `&[T]' of
+    /// `Deref' is live while the buffer is written through them.
+    #[inline]
+    pub fn cells(&mut self) -> &[Cell<T>] {
+        let len = self.inner.len();
+        // SAFETY: `Vec::as_mut_ptr' makes no reference to the buffer; its
+        // pointer is non-null and aligned (dangling only when LEN is 0)
+        // with LEN initialized elements behind it, and `Cell<T>' has
+        // `T''s layout.  The cells borrow `self' mutably, so while they
+        // live the buffer is neither moved nor freed, and no other
+        // reference to it is made; the collector only reads it.
+        unsafe { std::slice::from_raw_parts(self.inner.as_mut_ptr().cast::<Cell<T>>(), len) }
+    }
+
+    /// Store VALUE at INDEX, as `args[INDEX] = VALUE' stores into the
+    /// SAFE_ALLOCA_LISP array.
+    #[inline]
+    pub fn set(&mut self, index: usize, value: T) {
+        self.cells()[index].set(value);
+    }
+
     pub fn push(&mut self, value: T) {
         // Within the capacity the buffer stays where it was registered.
         let len = self.inner.len();
@@ -1070,22 +1249,31 @@ impl<T> RootedVec<T> {
         value
     }
 
-    pub fn as_mut_slice(&mut self) -> &mut [T] {
-        self.inner.as_mut_slice()
-    }
-
-    pub fn retain(&mut self, keep: impl FnMut(&T) -> bool) {
-        let before = self.inner.len();
-        self.inner.retain(keep);
-        self.clear_popped(before - self.inner.len());
-    }
-
-    pub fn sort_by(&mut self, compare: impl FnMut(&T, &T) -> std::cmp::Ordering) {
-        self.inner.sort_by(compare);
+    /// The elements KEEP accepts, in their order.  KEEP sees a copy and
+    /// the kept elements move through the cells, so no `&mut' to the
+    /// buffer is live while it runs (see `cells').
+    pub fn retain(&mut self, mut keep: impl FnMut(&T) -> bool)
+    where
+        T: Copy,
+    {
+        let cells = self.cells();
+        let mut kept = 0;
+        for cell in cells {
+            let value = cell.get();
+            if keep(&value) {
+                cells[kept].set(value);
+                kept += 1;
+            }
+        }
+        self.truncate(kept);
     }
 
     pub fn reverse(&mut self) {
         self.inner.reverse();
+    }
+
+    pub fn rotate_left(&mut self, mid: usize) {
+        self.inner.rotate_left(mid);
     }
 
     /// The drained elements, taken at once and kept rooted until consumed.
@@ -1145,12 +1333,6 @@ impl<T> std::ops::Deref for RootedVec<T> {
     type Target = [T];
     fn deref(&self) -> &[T] {
         &self.inner
-    }
-}
-
-impl<T> std::ops::DerefMut for RootedVec<T> {
-    fn deref_mut(&mut self) -> &mut [T] {
-        &mut self.inner
     }
 }
 
@@ -1271,14 +1453,6 @@ impl<'a, T> IntoIterator for &'a RootedVec<T> {
     }
 }
 
-impl<'a, T> IntoIterator for &'a mut RootedVec<T> {
-    type Item = &'a mut T;
-    type IntoIter = std::slice::IterMut<'a, T>;
-    fn into_iter(self) -> std::slice::IterMut<'a, T> {
-        self.inner.iter_mut()
-    }
-}
-
 #[cfg(test)]
 mod root_buffer_tests {
     use super::RootedVec;
@@ -1327,6 +1501,75 @@ mod root_buffer_tests {
         assert_eq!(units.next(), Some(()));
         assert_eq!(units.next_back(), None);
         assert_eq!(units.next(), None);
+    }
+
+    /// A collection while a `&mut RootedVec' is live, a protected argument
+    /// of the frames that collect, the vector pushed to afterwards, past
+    /// its capacity, so that its buffer moves and is registered again, and
+    /// a second collection under the same borrow (aliasing-plan.md, A3).
+    /// No word but the buffer's names the conses it holds: the collector's
+    /// read of the buffer keeps them, and once the vector is dropped they
+    /// are freed.
+    #[test]
+    fn a_collection_under_a_live_mut_rooted_vec_keeps_its_buffer_and_takes_pushes() {
+        use crate::lisp::types::{Env, Kind, Value};
+        const HIDE: usize = 0x5555_5555_5555_5555;
+
+        #[inline(never)]
+        fn push_conses(roots: &mut RootedVec<Value>, hidden: &mut Vec<usize>, count: usize) {
+            for _ in 0..count {
+                let value = Value::cons(Value::Integer(hidden.len() as i64), Value::Nil);
+                hidden.push((value.word() & !7) ^ HIDE);
+                roots.push(value);
+            }
+        }
+        #[inline(never)]
+        fn collect_then_push(
+            roots: &mut RootedVec<Value>,
+            hidden: &mut Vec<usize>,
+            interpreter: &mut crate::lisp::eval::Interpreter,
+            environment: &Env,
+        ) {
+            super::clobber_stack();
+            crate::lisp::native_comp::begin_garbage_collection(interpreter, environment);
+            let region = roots.region;
+            let room = roots.inner.capacity() - roots.len();
+            push_conses(roots, hidden, room + 1);
+            assert_ne!(roots.region, region, "the push moved the buffer");
+            super::clobber_stack();
+            crate::lisp::native_comp::begin_garbage_collection(interpreter, environment);
+        }
+        #[inline(never)]
+        fn is_live(hidden: usize) -> bool {
+            // SAFETY: an address of the cons blocks, read as the scan reads.
+            matches!(unsafe { super::mem_find(hidden ^ HIDE) },
+                Some(super::Found::Cons(cell)) if cell as usize == hidden ^ HIDE)
+        }
+        #[inline(never)]
+        fn check(roots: &RootedVec<Value>) {
+            for (index, value) in roots.iter().enumerate() {
+                let Kind::Cons(cell) = value.kind() else {
+                    panic!("a cons in the buffer")
+                };
+                assert_eq!(cell.car.get(), Value::Integer(index as i64));
+            }
+        }
+        let mut interpreter = crate::lisp::eval::Interpreter::new();
+        let environment = Env::new();
+        let mut roots = RootedVec::with_capacity(4);
+        let mut hidden = Vec::new();
+        push_conses(&mut roots, &mut hidden, 3);
+        collect_then_push(&mut roots, &mut hidden, &mut interpreter, &environment);
+        assert_eq!(roots.len(), 5);
+        assert!(hidden.iter().all(|&address| is_live(address)));
+        check(&roots);
+        drop(roots);
+        super::clobber_stack();
+        crate::lisp::native_comp::begin_garbage_collection(&mut interpreter, &environment);
+        assert!(
+            hidden.iter().all(|&address| !is_live(address)),
+            "the buffer was what kept the conses"
+        );
     }
 }
 
@@ -2438,6 +2681,12 @@ fn vectorlike_is_marked(value: &super::types::Value) -> Option<bool> {
         Kind::BigInteger(integer) => Some(integer.mark_bit().is_marked()),
         Kind::CharTable(table) => Some(table.mark_bit().is_marked()),
         Kind::HashTable(table) => Some(table.mark_bit().is_marked()),
+        Kind::Obarray(obarray) => Some(obarray.mark_bit().is_marked()),
+        Kind::WindowConfiguration(data) => Some(data.mark_bit().is_marked()),
+        Kind::Thread(thread) => Some(thread.mark_bit().is_marked()),
+        Kind::Mutex(mutex) => Some(mutex.mark_bit().is_marked()),
+        Kind::CondVar(condvar) => Some(condvar.mark_bit().is_marked()),
+        Kind::Process(process) => Some(process.mark_bit().is_marked()),
         Kind::SubCharTable(table) => Some(table.mark_bit().is_marked()),
         Kind::Frame(frame) => Some(frame.mark_bit().is_marked()),
         Kind::Terminal(terminal) => Some(terminal.mark_bit().is_marked()),
@@ -2460,17 +2709,17 @@ pub(crate) use dump::DUMP;
 /// integer, a cons's address.
 fn describe(value: &super::types::Value) -> String {
     match value.kind() {
-        Kind::Symbol(symbol) => format!("symbol {}", symbol.as_str()),
+        Kind::Symbol(symbol) => format!("symbol {}", symbol.host_text()),
         Kind::Integer(n) => format!("integer {n}"),
         Kind::Cons(cell) => format!("cons {:#x}", cell.as_ptr() as usize),
         // A report made between the mark phase and the strings' sweep
         // reads a size word that may carry the mark.
         Kind::StringObject(text) => format!(
             "string {:?}",
-            String::from_utf8_lossy(text.gc_bytes())
+            text.with_gc_bytes(|bytes| String::from_utf8_lossy(bytes)
                 .chars()
                 .take(24)
-                .collect::<String>()
+                .collect::<String>())
         ),
         other => other.value().type_name().to_string(),
     }
@@ -2682,6 +2931,9 @@ pub(crate) fn cons_storage_for_test() -> [usize; 4] {
 thread_local! {
     /// `current_thread->stack_top': the frame `flush_stack_call_func'
     /// recorded at the collection's entry, zero outside a collection.
+    /// The running Lisp thread's: each parked thread's is in its own
+    /// execution context, which a switch exchanges with this one
+    /// (`replace_stack_top').
     static STACK_TOP: Cell<usize> = const { Cell::new(0) };
 }
 
@@ -2735,6 +2987,14 @@ fn clear_stack_below() {
 /// The recorded `stack_top' of the running collection, or zero.
 pub(crate) fn stack_top() -> usize {
     STACK_TOP.with(Cell::get)
+}
+
+/// thread.c:post_acquire_global_lock's switch of `current_thread', for
+/// its `stack_top': TOP, the record of the thread now running, becomes
+/// the one collections read, and the record it replaces, the thread's
+/// that stopped running, is answered for that thread to keep.
+pub(crate) fn replace_stack_top(top: usize) -> usize {
+    STACK_TOP.with(|cell| cell.replace(top))
 }
 
 /// alloc.c:mark_stack for the running thread: the callee-saved registers

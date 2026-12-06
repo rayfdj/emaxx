@@ -34,7 +34,7 @@ pub use native_units::NativeUnitRef;
 mod symbols_with_pos;
 pub use symbols_with_pos::SymbolWithPosRef;
 pub(crate) mod windows;
-pub use windows::WindowObjectRef;
+pub use windows::{WindowConfigurationRef, WindowObjectRef};
 
 #[cfg(test)]
 mod tests;
@@ -104,13 +104,27 @@ pub enum VectorTag {
     Overlay = 4,
     Finalizer = 5,
     SymbolWithPos = 6,
+    /// lisp.h's PVEC_PROCESS: process.h's struct Lisp_Process
+    /// (`ProcessState').
+    Process = 9,
     Frame = 10,
     Window = 11,
     BoolVector = 12,
     Buffer = 13,
     HashTable = 14,
+    /// lisp.h's PVEC_OBARRAY: a private obarray (`LispObarray').
+    Obarray = 15,
     Terminal = 16,
+    /// lisp.h's PVEC_WINDOW_CONFIGURATION: window.c's struct
+    /// save_window_data (`SaveWindowData').
+    WindowConfiguration = 17,
     Subr = 18,
+    /// thread.h's PVEC_THREAD, PVEC_MUTEX and PVEC_CONDVAR: struct
+    /// thread_state, struct Lisp_Mutex and struct Lisp_CondVar
+    /// (`ThreadState', `LispMutex', `LispCondVar').
+    Thread = 22,
+    Mutex = 23,
+    CondVar = 24,
     NativeCompUnit = 26,
     Closure = 31,
     CharTable = 32,
@@ -121,6 +135,23 @@ pub enum VectorTag {
 }
 
 impl VectorTag {
+    /// lisp.h's PSEUDOVECTOR_TYPE of a size word, the reader of a switch
+    /// over every type (alloc.c's mark_object and sweep, print.c's
+    /// print_vectorlike, pdumper.c's dump_vectorlike): the flag first,
+    /// then the type's bits shifted down.  Normal for an ordinary
+    /// vector's word, whose flag is clear, and for a type that is none
+    /// of these.
+    #[inline(always)]
+    fn of_size(size: usize) -> Self {
+        if size & PSEUDOVECTOR_FLAG == 0 {
+            Self::Normal
+        } else {
+            Self::from_word((size >> PSEUDOVECTOR_AREA_BITS) & 0x3f)
+        }
+    }
+
+    /// The enum pvec_type of the type's bits of a pseudovector's size
+    /// word.
     #[inline(always)]
     fn from_word(word: usize) -> Self {
         match word {
@@ -130,13 +161,19 @@ impl VectorTag {
             4 => Self::Overlay,
             5 => Self::Finalizer,
             6 => Self::SymbolWithPos,
+            9 => Self::Process,
             10 => Self::Frame,
             11 => Self::Window,
             12 => Self::BoolVector,
             13 => Self::Buffer,
             14 => Self::HashTable,
+            15 => Self::Obarray,
             16 => Self::Terminal,
+            17 => Self::WindowConfiguration,
             18 => Self::Subr,
+            22 => Self::Thread,
+            23 => Self::Mutex,
+            24 => Self::CondVar,
             26 => Self::NativeCompUnit,
             31 => Self::Closure,
             32 => Self::CharTable,
@@ -144,6 +181,17 @@ impl VectorTag {
             34 => Self::Record,
             _ => Self::Normal,
         }
+    }
+
+    /// lisp.h's PSEUDOVECTOR_TYPEP of a size word and this type, the
+    /// reader of a test of one type (PSEUDOVECTORP, SYMBOL_WITH_POS_P,
+    /// CLOSUREP and the like): the flag and the type's bits compared as
+    /// one masked word, whatever the other types are.  Not for Normal,
+    /// which is no pseudovector type.
+    #[inline(always)]
+    const fn typep(self, size: usize) -> bool {
+        size & (PSEUDOVECTOR_FLAG | (0x3f << PSEUDOVECTOR_AREA_BITS))
+            == PSEUDOVECTOR_FLAG | ((self as usize) << PSEUDOVECTOR_AREA_BITS)
     }
 }
 
@@ -313,12 +361,13 @@ impl VectorHeader {
 
     #[inline(always)]
     fn tag(&self) -> VectorTag {
-        let size = self.size.get();
-        if size & PSEUDOVECTOR_FLAG == 0 {
-            VectorTag::Normal
-        } else {
-            VectorTag::from_word((size >> PSEUDOVECTOR_AREA_BITS) & 0x3f)
-        }
+        VectorTag::of_size(self.size.get())
+    }
+
+    /// PSEUDOVECTOR_TYPEP (this header, TAG): a test of one type.
+    #[inline(always)]
+    fn is(&self, tag: VectorTag) -> bool {
+        tag.typep(self.size.get())
     }
 
     fn is_pseudovector(&self) -> bool {
@@ -840,8 +889,10 @@ pub(crate) unsafe fn header_and_footprint(identity: usize) -> (usize, usize) {
 }
 
 /// One of the image's vectors as its adoption found it: the offsets, from
-/// the first block, of its header, of its first Lisp word and past its
-/// last, and its kind.
+/// the first block, of its header, of its first Lisp word (of its header,
+/// for a native subr, whose Lisp words lie among its others, and a hash
+/// table, whose one word to relocate points at its key/value array) and
+/// past its last, and its kind.
 pub(crate) struct ImageVector {
     pub(crate) start: usize,
     pub(crate) lisp: usize,
@@ -887,6 +938,8 @@ unsafe fn image_vector_shape(
         _ if size & !CANONICAL != 0 => return invalid(),
         1 => VectorTag::Free,
         12 => VectorTag::BoolVector,
+        14 => VectorTag::HashTable,
+        18 => VectorTag::Subr,
         31 => VectorTag::Closure,
         32 => VectorTag::CharTable,
         33 => VectorTag::SubCharTable,
@@ -904,6 +957,12 @@ unsafe fn image_vector_shape(
         // A bool vector's length gives its footprint; it has no Lisp words.
         VectorTag::BoolVector => traced == 0 && rest == 0,
         VectorTag::Free => traced == 0,
+        // A native subr: lisp.h's Lisp_Subr, its Lisp fields among the
+        // others, which mark_object marks one by one.
+        VectorTag::Subr => traced == 0 && rest == native_functions::PAYLOAD_WORDS,
+        // A hash table, as hash_table_freeze left it: no Lisp word but its
+        // key/value array's.
+        VectorTag::HashTable => traced == 0 && rest == hash_tables::PAYLOAD_WORDS,
         VectorTag::Closure => rest == 0 && traced >= 3,
         VectorTag::Record => rest == 0 && traced >= 1,
         VectorTag::CharTable => {
@@ -925,10 +984,11 @@ unsafe fn image_vector_shape(
     if !valid {
         return invalid();
     }
-    let lisp = if tag == VectorTag::BoolVector {
-        nbytes
-    } else {
-        HEADER_SIZE + usize::from(tag == VectorTag::SubCharTable) * WORD_SIZE
+    let lisp = match tag {
+        VectorTag::BoolVector => nbytes,
+        // Its words from the header's on: which hold Lisp its kind says.
+        VectorTag::Subr | VectorTag::HashTable => 0,
+        _ => HEADER_SIZE + usize::from(tag == VectorTag::SubCharTable) * WORD_SIZE,
     };
     Ok((tag, nbytes, lisp))
 }
@@ -1024,10 +1084,8 @@ pub(crate) unsafe fn adopt_image_vectors(
         .collect::<Vec<_>>();
     super::register_image_blocks(BlockKind::VectorBlock, &block_list);
     super::register_image_blocks(BlockKind::LargeVector, &large_vectors);
-    // New tables, which no cached pattern has seen; and the image's
-    // vectors changed, with or without an image region open: the next
-    // sweep reads them all.
-    char_tables::note_char_table_store();
+    // The image's vectors changed, with or without an image region open:
+    // the next sweep reads them all.
     super::forget_image_live();
     Ok(at)
 }
@@ -1422,6 +1480,10 @@ impl Vectorlike for crate::lisp::eval::RecordState {
     const TAG: VectorTag = VectorTag::Record;
 }
 
+impl Vectorlike for crate::lisp::types::obarray::LispObarray {
+    const TAG: VectorTag = VectorTag::Obarray;
+}
+
 /// `Lisp_Object' for a pseudovector of kind T: the header's address.
 #[repr(transparent)]
 pub struct VectorlikeRef<T>(NonNull<VectorHeader>, PhantomData<T>);
@@ -1547,6 +1609,12 @@ unsafe fn census_on_allocate(header: *mut VectorHeader) {
             | VectorTag::CharTable
             | VectorTag::SubCharTable
             | VectorTag::HashTable
+            | VectorTag::Obarray
+            | VectorTag::WindowConfiguration
+            | VectorTag::Thread
+            | VectorTag::Mutex
+            | VectorTag::CondVar
+            | VectorTag::Process
             | VectorTag::Subr
             | VectorTag::NativeCompUnit => {
                 if (*header).tag() == VectorTag::Overlay {
@@ -1627,6 +1695,10 @@ unsafe fn cleanup_vector(header: *mut VectorHeader) {
             | VectorTag::SubCharTable
             | VectorTag::SymbolWithPos => {}
             VectorTag::HashTable => hash_tables::cleanup(header),
+            // hash_table_free_bytes of the buckets.
+            VectorTag::Obarray => {
+                std::ptr::drop_in_place(body.cast::<crate::lisp::types::obarray::LispObarray>())
+            }
             VectorTag::Record if generic_records::record_has_inline_slots(header) => {}
             VectorTag::Record => {
                 let record = body.cast::<crate::lisp::eval::RecordState>();
@@ -1648,6 +1720,28 @@ unsafe fn cleanup_vector(header: *mut VectorHeader) {
             // holds are reclaimed by this sweep as any object nothing
             // marked.
             VectorTag::Window => {}
+            // A window configuration likewise: its saved windows are
+            // vectors of their own.
+            VectorTag::WindowConfiguration => {}
+            // thread.c's finalize_one_thread: what the thread kept outside
+            // the object, its parked context (an ended thread has none).
+            VectorTag::Thread => {
+                std::ptr::drop_in_place(body.cast::<crate::lisp::eval::ThreadState>())
+            }
+            // finalize_one_mutex and finalize_one_condvar destroy system
+            // condition variables, of which these have none.
+            VectorTag::Mutex | VectorTag::CondVar => {}
+            // alloc.c frees nothing of a PVEC_PROCESS, whose descriptors
+            // deactivate_process closes, and never signals or waits for
+            // its child; here the object owns its host part
+            // (`ProcessState::host'), which goes with it: what is left of
+            // its channels and TLS session closes once, and a child still
+            // running is let go first (`ProcessState::release_for_sweep').
+            VectorTag::Process => {
+                let process = body.cast::<crate::lisp::eval::ProcessState>();
+                (*process).release_for_sweep();
+                std::ptr::drop_in_place(process)
+            }
         }
         if cfg!(debug_assertions) {
             let nbytes = (*header).nbytes();
@@ -1702,6 +1796,12 @@ impl SweepStats {
                 | VectorTag::CharTable
                 | VectorTag::SubCharTable
                 | VectorTag::HashTable
+                | VectorTag::Obarray
+                | VectorTag::WindowConfiguration
+                | VectorTag::Thread
+                | VectorTag::Mutex
+                | VectorTag::CondVar
+                | VectorTag::Process
                 | VectorTag::Subr
                 | VectorTag::NativeCompUnit => {
                     self.overlays += usize::from((*header).tag() == VectorTag::Overlay);
@@ -2024,7 +2124,9 @@ pub(crate) unsafe fn header_mark<'a>(header: *mut VectorHeader) -> VectorMark<'a
     unsafe { (*header).mark_bit() }
 }
 
-/// The kind of an allocated vector, from its header (`PSEUDOVECTOR_TYPE').
+/// The kind of an allocated vector, from its header: lisp.h's
+/// PSEUDOVECTOR_TYPE, for a switch over every type.  A test of one type
+/// is `header_is'.
 ///
 /// # Safety
 /// HEADER is an allocated vector.
@@ -2071,17 +2173,26 @@ pub(crate) unsafe fn subr_is_allocated(header: *mut VectorHeader) -> bool {
     unsafe { (*header).size.get() & ((1 << PSEUDOVECTOR_AREA_BITS) - 1) != 0 }
 }
 
-/// `header_tag(HEADER) == VectorTag::Subr' by one masked compare of the
-/// size word, where the tag's decoding branches on the flag first.
+/// lisp.h's PSEUDOVECTOR_TYPEP (HEADER, TAG): whether an allocated vector
+/// is a pseudovector of the one type TAG, by one masked compare of its
+/// size word.  `header_tag' is the reader for a switch over every type.
+///
+/// # Safety
+/// HEADER is an allocated vector.
+#[inline(always)]
+pub(crate) unsafe fn header_is(header: *mut VectorHeader, tag: VectorTag) -> bool {
+    // SAFETY: the caller's contract.
+    unsafe { (*header).is(tag) }
+}
+
+/// PSEUDOVECTOR_TYPEP (HEADER, PVEC_SUBR).
 ///
 /// # Safety
 /// HEADER is an allocated vector.
 #[inline(always)]
 pub(crate) unsafe fn is_subr(header: *mut VectorHeader) -> bool {
-    const KIND: usize = PSEUDOVECTOR_FLAG | (0x3f << PSEUDOVECTOR_AREA_BITS);
-    const SUBR: usize = PSEUDOVECTOR_FLAG | ((VectorTag::Subr as usize) << PSEUDOVECTOR_AREA_BITS);
     // SAFETY: the caller's contract.
-    unsafe { (*header).size.get() & KIND == SUBR }
+    unsafe { header_is(header, VectorTag::Subr) }
 }
 
 /// The value naming an allocated vector (for the conservative scan).
@@ -2109,6 +2220,14 @@ pub(super) unsafe fn value_of(header: *mut VectorHeader) -> Value {
             VectorTag::CharTable => Value::CharTable(CharTableRef::from_raw(header)),
             VectorTag::SubCharTable => Value::SubCharTable(SubCharTableRef::from_raw(header)),
             VectorTag::HashTable => Value::HashTable(HashTableRef::from_raw(header)),
+            VectorTag::Obarray => Value::Obarray(VectorlikeRef::from_raw(header)),
+            VectorTag::WindowConfiguration => {
+                Value::WindowConfiguration(VectorlikeRef::from_raw(header))
+            }
+            VectorTag::Thread => Value::Thread(crate::lisp::eval::ThreadRef::from_raw(header)),
+            VectorTag::Mutex => Value::Mutex(crate::lisp::eval::MutexRef::from_raw(header)),
+            VectorTag::CondVar => Value::CondVar(crate::lisp::eval::CondVarRef::from_raw(header)),
+            VectorTag::Process => Value::Process(crate::lisp::eval::ProcessRef::from_raw(header)),
             VectorTag::Record if generic_records::record_has_inline_slots(header) => {
                 Value::LispRecord(LispRecordRef::from_raw(header))
             }

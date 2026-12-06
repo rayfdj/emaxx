@@ -80,17 +80,84 @@ impl BcStack {
         unsafe { self.words.as_ptr().add(frame).cast::<BcHeader>().read() }
     }
 
+    /// setup_frame's frame of DEPTH operand slots above the active frame's
+    /// declared depth, whose footer saves the caller's frame, its top and
+    /// PC and holds FUNCTION; or the stack's overflow, with nothing
+    /// changed.  The active footer lies within the stack and DEPTH is
+    /// below 2^32, so the new footer's offset is a sum that cannot
+    /// overflow, and its one compare with the stack's end is setup_frame's
+    /// `fp->next_stack > bc->stack_end'.
     #[inline(always)]
-    fn enter_frame(&mut self, depth: usize, function: Value, pc: usize) -> Result<(), LispError> {
-        let base = self.frame + BC_HEADER_WORDS;
-        // The room above BASE bounds DEPTH, with no addition to overflow.
-        const LIMIT: usize = BC_STACK_WORDS - BC_HEADER_WORDS;
-        if base > LIMIT || depth > LIMIT - base {
+    fn enter_frame(&mut self, depth: u32, function: Value, pc: usize) -> Result<(), LispError> {
+        let Some((base, frame)) = self.frame_above(depth) else {
             return Err(stack_overflow());
-        }
-        let frame = base + depth;
+        };
         // SAFETY: the checked footer lies after the caller's entire declared
         // frame. Its slots are disjoint from all caller/backtrace slices.
+        unsafe { self.write_header(frame, function, pc) };
+        self.frame = frame;
+        self.base = base;
+        self.top = base;
+        Ok(())
+    }
+
+    /// `enter_frame' with the frame's first ENTRY_DEPTH slots filled,
+    /// ARGS and then nils, as setup_frame enters a frame and pushes the
+    /// arguments and the optionals' nils.
+    ///
+    /// # Safety
+    /// ARGS are at most ENTRY_DEPTH, and ENTRY_DEPTH is at most DEPTH.
+    #[inline(always)]
+    unsafe fn enter_frame_with_arguments(
+        &mut self,
+        depth: u32,
+        function: Value,
+        pc: usize,
+        args: &[Value],
+        entry_depth: usize,
+    ) -> Result<(), LispError> {
+        let Some((base, frame)) = self.frame_above(depth) else {
+            return Err(stack_overflow());
+        };
+        debug_assert!(
+            args.len() <= entry_depth && base + entry_depth <= frame,
+            "byte code exceeded its declared stack depth"
+        );
+        // SAFETY: as `enter_frame's footer; the first ENTRY_DEPTH slots
+        // lie below it, as the caller's contract, and ARGS lie in the
+        // caller's frame, disjoint from them.
+        unsafe {
+            self.write_header(frame, function, pc);
+            write_arguments(
+                self.words.as_mut_ptr().add(base).cast::<Value>(),
+                args,
+                entry_depth,
+            );
+        }
+        self.frame = frame;
+        self.base = base;
+        self.top = base + entry_depth;
+        Ok(())
+    }
+
+    /// The base and the footer of a frame of DEPTH slots above the active
+    /// one, when its footer fits the stack.
+    #[inline(always)]
+    fn frame_above(&self, depth: u32) -> Option<(usize, usize)> {
+        debug_assert!(self.frame <= BC_STACK_WORDS - BC_HEADER_WORDS);
+        let base = self.frame + BC_HEADER_WORDS;
+        // No sum overflows: FRAME is within the stack, DEPTH below 2^32.
+        let frame = base + depth as usize;
+        (frame <= BC_STACK_WORDS - BC_HEADER_WORDS).then_some((base, frame))
+    }
+
+    /// The footer of a frame entered at FRAME from the active one.
+    ///
+    /// # Safety
+    /// FRAME is a footer `frame_above' answered for the active frame.
+    #[inline(always)]
+    unsafe fn write_header(&mut self, frame: usize, function: Value, pc: usize) {
+        // SAFETY: as the caller's contract.
         unsafe {
             self.words
                 .as_mut_ptr()
@@ -103,10 +170,6 @@ impl BcStack {
                     function,
                 });
         }
-        self.frame = frame;
-        self.base = base;
-        self.top = base;
-        Ok(())
     }
 
     fn leave_frame(&mut self) -> usize {
@@ -194,45 +257,6 @@ impl BcStack {
         self.top += 1;
     }
 
-    /// A new frame's first ENTRY_DEPTH slots, in a frame known to hold
-    /// them: ARGS, then nils.
-    ///
-    /// # Safety
-    /// ARGS are at most ENTRY_DEPTH, and ENTRY_DEPTH slots fit below the
-    /// active footer.
-    #[inline(always)]
-    unsafe fn push_arguments_within(&mut self, args: &[Value], entry_depth: usize) {
-        debug_assert!(
-            args.len() <= entry_depth && self.top + entry_depth <= self.frame,
-            "byte code exceeded its declared stack depth"
-        );
-        // SAFETY: these free operand words precede the active footer; ARGS
-        // lie in the caller's frame, disjoint from them.
-        unsafe {
-            let slots = self.words.as_mut_ptr().add(self.top).cast::<Value>();
-            // A store for each of a few arguments, as setup_frame's PUSH
-            // loop: cheaper than a `memcpy' call, which a copy loop becomes.
-            match args {
-                [] => {}
-                [a] => slots.write(*a),
-                [a, b] => {
-                    slots.write(*a);
-                    slots.add(1).write(*b);
-                }
-                [a, b, c] => {
-                    slots.write(*a);
-                    slots.add(1).write(*b);
-                    slots.add(2).write(*c);
-                }
-                args => std::ptr::copy_nonoverlapping(args.as_ptr(), slots, args.len()),
-            }
-            for index in args.len()..entry_depth {
-                slots.add(index).write(Value::Nil);
-            }
-        }
-        self.top += entry_depth;
-    }
-
     #[inline(always)]
     pub(crate) fn pop(&mut self) -> Option<Value> {
         if self.top == self.base {
@@ -248,16 +272,15 @@ impl BcStack {
         self.top = self.base + len.min(self.top - self.base);
     }
 
-    /// A call's end: VALUE takes the function's slot, LEN operands up the
-    /// frame, and the arguments above it go (`truncate' and a push).
+    /// A call's end, the stack's top where the call found it: VALUE takes
+    /// the function's slot, ARGC operands below the top, and the arguments
+    /// above it go (`truncate' and a push), as Bcall's `TOP = val' after
+    /// `top -= op'.
     #[inline(always)]
-    fn replace_call(&mut self, len: usize, value: Value) {
-        assert!(
-            self.base + len < self.top,
-            "a call's function lies below the top"
-        );
-        // SAFETY: as asserted.
-        unsafe { self.replace_call_below_top(len, value) }
+    fn replace_call(&mut self, argc: usize, value: Value) {
+        assert!(argc < self.len(), "a call's function lies in the frame");
+        // SAFETY: as asserted, the slot lies in the frame, below the top.
+        unsafe { self.replace_call_below_top(self.len() - argc - 1, value) }
     }
 
     /// `replace_call' of a function slot known to lie below the top.
@@ -431,6 +454,44 @@ impl std::fmt::Debug for BcStack {
 
 fn stack_overflow() -> LispError {
     LispError::Signal("Bytecode stack overflow".into())
+}
+
+/// A frame's first ENTRY_DEPTH slots from SLOTS on: ARGS, then nils.
+///
+/// # Safety
+/// ARGS are at most ENTRY_DEPTH, and the ENTRY_DEPTH words from SLOTS
+/// are free words of the stack, disjoint from ARGS.
+#[inline(always)]
+unsafe fn write_arguments(slots: *mut Value, args: &[Value], entry_depth: usize) {
+    // SAFETY: as the caller's contract.
+    unsafe {
+        // A store for each of a few arguments, as setup_frame's PUSH
+        // loop: cheaper than a `memcpy' call, which a copy loop becomes.
+        match args {
+            [] => {}
+            [a] => slots.write(*a),
+            [a, b] => {
+                slots.write(*a);
+                slots.add(1).write(*b);
+            }
+            [a, b, c] => {
+                slots.write(*a);
+                slots.add(1).write(*b);
+                slots.add(2).write(*c);
+            }
+            args => std::ptr::copy_nonoverlapping(args.as_ptr(), slots, args.len()),
+        }
+        for index in args.len()..entry_depth {
+            slots.add(index).write(Value::Nil);
+        }
+    }
+}
+
+/// A byte-code object's maximum stack depth as a frame's depth: one
+/// beyond 2^32 words, which no frame holds, stays one no frame holds.
+#[inline(always)]
+fn frame_depth(depth: usize) -> u32 {
+    u32::try_from(depth).unwrap_or(u32::MAX)
 }
 
 /// exec_byte_code's arity signal for a lexbound template: the data is
@@ -630,10 +691,12 @@ fn bytecode_call(
         || callee_name.is_some_and(|name| name.is_named(crate::lisp::eval::BACKTRACE_EVAL)),
         env,
     );
-    crate::lisp::native_comp::maybe_gc(interp, env);
     // `if (debug_on_next_call) do_debug_on_call (Qlambda, count1)': a
-    // signal from the debugger leaves as the call's.
-    if let Err(error) = interp.debug_on_call_entry(true, backtrace_depth, env) {
+    // signal from the debugger leaves as the call's, as an exit out of
+    // maybe_gc's collection does.
+    if let Err(error) = crate::lisp::native_comp::maybe_gc(interp, env)
+        .and_then(|()| interp.debug_on_call_entry(true, backtrace_depth, env))
+    {
         let result = interp.settle_frame_result(Err(error), env);
         interp.truncate_backtrace_frames(backtrace_depth);
         interp.end_funcall();
@@ -649,11 +712,11 @@ fn bytecode_call(
     // packed-closure setup_frame branch does after maybe_gc.
     let callee = match interp.bcall_callee(&func) {
         crate::lisp::eval::BcallCallee::ByteCode(callee, callee_function) => {
-            if let Err(error) =
-                interp
-                    .bc_stack
-                    .enter_frame(callee.stack_depth, callee_function, return_pc)
-            {
+            if let Err(error) = interp.bc_stack.enter_frame(
+                frame_depth(callee.stack_depth),
+                callee_function,
+                return_pc,
+            ) {
                 let result = interp.settle_frame_result(Err(error), env);
                 interp.truncate_backtrace_frames(backtrace_depth);
                 interp.end_funcall();
@@ -914,8 +977,13 @@ fn call_plain(
         .settle_call_result(backtrace_depth, result, vm.env);
     let state: &mut crate::lisp::eval::InterpreterState = vm.interp;
     state.leave_plain_funcall(backtrace_depth);
+    // A call returns with the stack's top where it found it, above the
+    // arguments (exec_byte_code's `top', which the call leaves as it
+    // is), so the function's slot is found from there again: nothing
+    // of it is kept across the call.
     Some(result.map(|value| {
-        state.bc_stack.replace_call(args_start - 1, value);
+        debug_assert_eq!(state.bc_stack.top, top, "a call leaves the stack's top");
+        state.bc_stack.replace_call(argc, value);
         (state.bc_stack.top, state.bc_stack.len())
     }))
 }
@@ -970,10 +1038,19 @@ fn enter_closure_frame(
     // callers found the function and the arguments on the stack: verified
     // code, or `enter_bytecode_frame's index of the function.
     let call_args = unsafe { state.bc_stack.slice_from_unchecked(args_start, argc) };
-    if state
-        .bc_stack
-        .enter_frame(callee.stack_depth, function, return_pc)
-        .is_err()
+    // setup_frame's frame, its `PUSH (*args)' and the optionals' nils.
+    // SAFETY: the program takes ARGC arguments (`takes'), at most its entry
+    // depth, and its stack depth holds that (`EntryProgram::counts').
+    if unsafe {
+        state.bc_stack.enter_frame_with_arguments(
+            callee.stack_depth,
+            function,
+            return_pc,
+            call_args,
+            entry_depth,
+        )
+    }
+    .is_err()
     {
         return None;
     }
@@ -998,11 +1075,6 @@ fn enter_closure_frame(
     };
     state.bc_frames.push(frame);
     vm.state.program = Running::entered(callee);
-    // setup_frame's `PUSH (*args)' and the optionals' nils.
-    // SAFETY: the program takes ARGC arguments (`takes'), at most its entry
-    // depth, and the frame entered above holds its stack depth, at least
-    // that (`EntryProgram::counts').
-    unsafe { state.bc_stack.push_arguments_within(call_args, entry_depth) };
     Some((state.bc_stack.top, entry_depth))
 }
 
@@ -1412,16 +1484,40 @@ fn unbind_frame_entries(
     env: &mut Env,
     frame: &BcFrame,
 ) -> Result<(), LispError> {
-    let mut last_error = None;
     while interp.specpdl_index() > frame.unwinds_len {
         let Some(entry) = interp.pop_specpdl_entry() else {
             break;
         };
         if let Err(error) = interp.undo_specpdl_entry(entry, env) {
-            last_error = Some(error);
+            return unbind_entries_after_error(interp, env, frame.unwinds_len, error);
         }
     }
-    last_error.map_or(Ok(()), Err)
+    Ok(())
+}
+
+/// The unbind_to of the entries above COUNT from one whose undo signalled
+/// ERROR: the rest undone in turn, the signal in flight a root while each
+/// runs (GNU's unwind_to_catch holds its data in the handler), and the
+/// last one the one that comes out.
+#[cold]
+#[inline(never)]
+fn unbind_entries_after_error(
+    interp: &mut Interpreter,
+    env: &mut Env,
+    count: usize,
+    mut error: LispError,
+) -> Result<(), LispError> {
+    while interp.specpdl_index() > count {
+        let Some(entry) = interp.pop_specpdl_entry() else {
+            break;
+        };
+        if let Err(next) =
+            interp.with_lisp_stack_roots(&error, |interp| interp.undo_specpdl_entry(entry, env))
+        {
+            error = next;
+        }
+    }
+    Err(error)
 }
 
 #[derive(Clone)]
@@ -2066,8 +2162,10 @@ fn run_verified(
     left: &mut Left,
 ) -> Option<Value> {
     let state: &mut crate::lisp::eval::InterpreterState = interp;
-    // The loop's state, written where it comes from.
+    // The loop's state, written where it comes from, and the stack's
+    // words, read before the entry writes any.
     let mut registers: LoopState;
+    let words: *mut Value;
     match entry {
         Some(entry) => {
             // SAFETY: the caller's program, which stays in place while
@@ -2080,32 +2178,33 @@ fn run_verified(
                 state.bc_handlers.len(),
             );
             state.bc_stack.ensure_allocated();
-            if state
-                .bc_stack
-                .enter_frame(entry.stack_depth, function, 0)
-                .is_err()
+            words = state.bc_stack.words.as_mut_ptr().cast::<Value>();
+            // SAFETY: the caller's `takes' admits at most the list's
+            // ENTRY_DEPTH arguments, which `entry_program' gives only a
+            // program whose STACK_DEPTH holds them.
+            if unsafe {
+                state.bc_stack.enter_frame_with_arguments(
+                    entry.stack_depth,
+                    function,
+                    0,
+                    args,
+                    entry.entry_depth,
+                )
+            }
+            .is_err()
             {
                 left.exit.write(FastExit::Overflow);
                 left.activation.write(registers);
                 return None;
             }
-            // SAFETY: the caller's `takes' admits at most the list's
-            // ENTRY_DEPTH arguments, which `entry_program' gives only a
-            // program whose STACK_DEPTH holds them, and `enter_frame' has
-            // just put the frame's footer that depth above its first slot.
-            unsafe {
-                state
-                    .bc_stack
-                    .push_arguments_within(args, entry.entry_depth)
-            };
         }
         None => {
             // SAFETY: without ENTRY the caller wrote the state to go on
             // from.
             registers = unsafe { *left.activation.assume_init_ref() };
+            words = state.bc_stack.words.as_mut_ptr().cast::<Value>();
         }
     }
-    let words = state.bc_stack.words.as_mut_ptr().cast::<Value>();
     let mut top = state.bc_stack.top;
     let mut frames = VmFrames {
         interp,
@@ -2113,11 +2212,12 @@ fn run_verified(
         state: &mut registers,
     };
     let vm = &mut frames;
-    // SAFETY: the loop runs no Lisp, collects nothing and stores into no
-    // string while it reads the bytes, which both callers found current
-    // and verified for this pc and these operands with no code changed
-    // since: they are read as `bytes_unchanged' reads them, SDATA alone.
-    let mut code = unsafe { vm.state.program.code.bytes_unchanged() };
+    // The bytes, which both callers found current and verified for this
+    // pc and these operands with no code changed since, as bytestr_data:
+    // the loop reads them through it until it runs what can run Lisp,
+    // collect or store into a string, and fetches it again after.
+    // SAFETY: the bytes are current, as above.
+    let mut code = unsafe { vm.state.program.code.data_unchanged() };
     // One pass of the inner loop runs one frame; a call or return that
     // switches frames starts the next pass on the new frame's program.
     let exit = 'left: loop {
@@ -2143,17 +2243,15 @@ fn run_verified(
             let offset = at;
             // SAFETY (all code reads below): verified instructions, operands
             // included, lie within the code.
-            let byte = unsafe { *code.get_unchecked(at) };
+            let byte = unsafe { *code.add(at) };
             macro_rules! fetch {
                 () => {
-                    u16::from(unsafe { *code.get_unchecked(at + 1) })
+                    u16::from(unsafe { *code.add(at + 1) })
                 };
             }
             macro_rules! fetch2 {
                 () => {
-                    u16::from_le_bytes(unsafe {
-                        [*code.get_unchecked(at + 1), *code.get_unchecked(at + 2)]
-                    })
+                    u16::from_le_bytes(unsafe { [*code.add(at + 1), *code.add(at + 2)] })
                 };
             }
             // SAFETY (stack accesses below): verification found at least the
@@ -2237,8 +2335,7 @@ fn run_verified(
                             // The callee's frame runs on from pc 0, for which
                             // `entry_program' found its code current and
                             // verified with these operands.
-                            // SAFETY: as the outer loop's slice.
-                            code = unsafe { vm.state.program.code.bytes_unguarded() }.0;
+                            code = vm.state.program.code.data();
                             constants = vm.state.program.constants;
                             // SAFETY: TOP lies within the new frame.
                             sp = unsafe { words.add(top - 1) };
@@ -2259,17 +2356,15 @@ fn run_verified(
                             ($top:expr, $depth:expr) => {{
                                 let top = $top;
                                 if crate::lisp::alloc::code_changes() == changes {
-                                    // SAFETY: as the outer loop's slice; the
-                                    // bytes were current before the call.
-                                    code = unsafe { vm.state.program.code.bytes_unchanged() };
+                                    // SAFETY: the bytes were current before
+                                    // the call.
+                                    code = unsafe { vm.state.program.code.data_unchanged() };
                                     // SAFETY: TOP lies within the frame.
                                     sp = unsafe { words.add(top - 1) };
                                     at = next;
                                     continue 'run;
                                 }
-                                // SAFETY: as the outer loop's slice.
-                                let (bytes, current) =
-                                    unsafe { vm.state.program.code.bytes_unguarded() };
+                                let (bytes, current) = vm.state.program.code.data_and_current();
                                 if current
                                     && vm
                                         .state
@@ -2759,8 +2854,7 @@ fn run_verified(
                         // the call's successor with these operands: as
                         // the verified loop's call found them, when no
                         // verified code has changed since.
-                        // SAFETY: as the outer loop's slice.
-                        let (bytes, current) = unsafe { vm.state.program.code.bytes_unguarded() };
+                        let (bytes, current) = vm.state.program.code.data_and_current();
                         if unchanged
                             || current
                                 && vm
@@ -2801,9 +2895,8 @@ fn run_verified(
                     // lisp.h:EQ reads the flag first; a symbol with
                     // position is vectorlike.
                     if vm.interp.symbols_with_positions_enabled()
-                        && (left.is_vectorlike() || right.is_vectorlike())
-                        && (matches!(left.kind(), Kind::SymbolWithPos(_))
-                            || matches!(right.kind(), Kind::SymbolWithPos(_)))
+                        && (left.symbol_with_pos_ref().is_some()
+                            || right.symbol_with_pos_ref().is_some())
                     {
                         slow!();
                     }
@@ -2814,11 +2907,14 @@ fn run_verified(
                 }
                 // Bconsp.
                 0o072 => {
-                    let is_cons = match slot!(0).kind() {
-                        Kind::Cons(_) => true,
+                    let value = *slot!(0);
+                    let is_cons = if value.is_cons() {
+                        true
+                    } else if value.is_host_record() {
                         // A keymap record reads as a cons; the full arm asks.
-                        Kind::Record(_) => slow!(),
-                        _ => false,
+                        slow!()
+                    } else {
+                        false
                     };
                     *slot!(0) = if is_cons { Value::T } else { Value::Nil };
                     at += 1;
@@ -2893,9 +2989,7 @@ fn run_verified(
                     let value = *slot!(0);
                     let symbolp = if value.is_symbol() {
                         true
-                    } else if value.is_vectorlike()
-                        && matches!(value.kind(), Kind::SymbolWithPos(_))
-                    {
+                    } else if value.symbol_with_pos_ref().is_some() {
                         slow!()
                     } else {
                         false
@@ -2919,17 +3013,14 @@ fn run_verified(
                 // Bnumberp.
                 0o247 => {
                     let value = *slot!(0);
-                    let numberp = value.fixnum().is_some()
-                        || value.is_float()
-                        || (value.is_vectorlike() && value.is_integer());
+                    let numberp = value.fixnum().is_some() || value.is_float() || value.is_bignum();
                     *slot!(0) = if numberp { Value::T } else { Value::Nil };
                     at += 1;
                 }
                 // Bintegerp.
                 0o250 => {
                     let value = *slot!(0);
-                    let integerp =
-                        value.fixnum().is_some() || (value.is_vectorlike() && value.is_integer());
+                    let integerp = value.fixnum().is_some() || value.is_bignum();
                     *slot!(0) = if integerp { Value::T } else { Value::Nil };
                     at += 1;
                 }
@@ -3253,9 +3344,9 @@ fn run_verified(
         if let FastExit::Continued(new_top) = exit {
             // The frame goes on at the op's successor, which verification
             // found with the operands the op left.
-            // SAFETY: as the caller's slice; the bytes were current before
-            // the op and it stored into no code string.
-            code = unsafe { vm.state.program.code.bytes_unchanged() };
+            // SAFETY: the bytes were current before the op and it stored
+            // into no code string.
+            code = unsafe { vm.state.program.code.data_unchanged() };
             top = new_top;
             continue;
         }
@@ -3266,9 +3357,7 @@ fn run_verified(
         if let FastExit::Switched(new_top, depth) = exit {
             // The new frame's program, stack (DEPTH operands) and pc are in
             // place.
-            // SAFETY: as the caller's slice: no Lisp runs, nothing is
-            // collected and no string is stored into until this loop returns.
-            let (bytes, current) = unsafe { vm.state.program.code.bytes_unguarded() };
+            let (bytes, current) = vm.state.program.code.data_and_current();
             code = bytes;
             if current
                 && vm
@@ -3493,26 +3582,31 @@ fn switch_destination(
 #[inline(never)]
 fn op_in_place(vm: &mut VmFrames<'_>, offset: usize, top: usize) -> FastExit {
     let changes = crate::lisp::alloc::code_changes();
-    // The frame's code, which the loop reads only by its verified offsets
-    // and so holds without its length.
-    // SAFETY: as the verified loop's: nothing runs Lisp, collects or
-    // stores into a string before the instruction is decoded.
-    let code = unsafe { vm.state.program.code.bytes_unguarded() }.0;
     let constants = vm.state.program.constants.len();
+    // The frame's code, read where it is: nothing runs Lisp, collects or
+    // stores into a string before the instruction is decoded.  The opcode
+    // is read through SDATA, as exec_byte_code reads it through
+    // bytestr_data, and only an op with operands takes the bytes.
+    let code = vm.state.program.code.string();
     // SAFETY: a verified instruction lies within the code.
-    let byte = unsafe { *code.get_unchecked(offset) };
+    let byte = unsafe { code.data().add(offset).read() };
     let instr = match super::operandless_op(byte) {
         Some(op) => super::Instr { offset, len: 1, op },
-        None => match super::fetch_family_instruction(code, offset, constants) {
-            Some(instr) => instr,
-            None => match super::fetch_instruction(code, offset, constants) {
+        None => {
+            let decoded = code.with_bytes(|code| {
+                match super::fetch_family_instruction(code, offset, constants) {
+                    Some(instr) => Ok(instr),
+                    None => super::fetch_instruction(code, offset, constants),
+                }
+            });
+            match decoded {
                 Ok(instr) => instr,
                 Err(error) => {
                     vm.state.pc = offset;
                     return FastExit::Error(error);
                 }
-            },
-        },
+            }
+        }
     };
     // The verified loop runs these itself, and never leaves one to its
     // full arm.
@@ -3722,7 +3816,7 @@ fn exec_op_inline(vm: &mut VmFrames<'_>, op: Op) -> Result<(), LispError> {
             match name.symbol_cell() {
                 Some(symbol) => interp.specbind_symbol(&symbol, value, env)?,
                 None => {
-                    let name = name.as_symbol().map_err(|_| {
+                    let name = name.as_symbol_host_text().map_err(|_| {
                         LispError::Signal("varbind constant must be a symbol".into())
                     })?;
                     interp.bind_special_variable(name, value, env)?;
@@ -3765,16 +3859,16 @@ fn exec_op_inline(vm: &mut VmFrames<'_>, op: Op) -> Result<(), LispError> {
             // Obsolete since 24.1: TOP is a list of body forms;
             // evaluate them inside a window-configuration save.
             let body = pop!();
-            let snapshot = interp.snapshot_window_configuration();
+            let configuration = interp.current_window_configuration();
             let mut value = Value::Nil;
             let result: Result<(), LispError> =
-                interp.with_lisp_stack_roots(&(&body, &snapshot), |interp| {
+                interp.with_lisp_stack_roots(&(&body, &configuration), |interp| {
                     for form in &body.to_vec()? {
                         value = interp.eval(form, env)?;
                     }
                     Ok(())
                 });
-            let _ = interp.restore_window_configuration(snapshot);
+            let _ = interp.restore_window_configuration(configuration);
             result?;
             push!(value);
         }
@@ -4452,8 +4546,24 @@ pub(crate) fn funcall_closure_recorded(
     env: &mut Env,
     record: usize,
 ) -> Result<Value, LispError> {
-    debug_assert_eq!(interp.backtrace_frames_len(), record + 1);
     let entry = super::verify::entry_program(closure);
+    funcall_entry_recorded(interp, closure, entry, args, env, record)
+}
+
+/// `funcall_closure_recorded' given ENTRY, what `entry_program' answers
+/// for CLOSURE (Ffuncall from Rust, `Interpreter::funcall_value', takes
+/// it from the thread's table before the record is written, as a test
+/// of its way in).
+#[inline(always)]
+pub(crate) fn funcall_entry_recorded(
+    interp: &mut Interpreter,
+    closure: crate::lisp::types::ClosureRef,
+    entry: Option<std::ptr::NonNull<super::verify::EntryProgram>>,
+    args: &[Value],
+    env: &mut Env,
+    record: usize,
+) -> Result<Value, LispError> {
+    debug_assert_eq!(interp.backtrace_frames_len(), record + 1);
     let result = match entry {
         // SAFETY: nothing runs Lisp or collects before the entry reads the
         // program.
@@ -4848,9 +4958,7 @@ fn run_dynamic(
     if lexenv {
         interp.bind_nil_environment(env);
     }
-    // SAFETY: only the string's state is read.
-    let (_, current) = unsafe { program.code.bytes_unguarded() };
-    if current && program.verified.admits(0, program.entry_depth) {
+    if program.code.is_current() && program.verified.admits(0, program.entry_depth) {
         return run_entered_above(
             interp,
             std::ptr::NonNull::from(&program),
@@ -4964,16 +5072,15 @@ fn unwind_activation(
         return result;
     }
     let balance = interp.with_lisp_stack_roots(&result, |interp| {
-        let mut last_error = None;
         while interp.specpdl_index() > unwinds_at_entry {
             let Some(entry) = interp.pop_specpdl_entry() else {
                 break;
             };
             if let Err(error) = interp.undo_specpdl_entry(entry, env) {
-                last_error = Some(error);
+                return unbind_entries_after_error(interp, env, unwinds_at_entry, error);
             }
         }
-        last_error.map_or(Ok::<_, LispError>(()), Err)
+        Ok(())
     });
     match (result, balance) {
         (_, Err(error)) => Err(error),
@@ -5086,7 +5193,7 @@ fn run_frames(
         }
     }
     interp.bc_stack.enter_frame(
-        program.stack_depth,
+        frame_depth(program.stack_depth),
         if function.is_nil() {
             Value::Vector(program.constants)
         } else {
@@ -5214,7 +5321,7 @@ fn run_loop(
                 state.quitcounter = state.quitcounter.wrapping_add(1);
                 if state.quitcounter == 0 {
                     state.quitcounter = 1;
-                    crate::lisp::native_comp::maybe_gc(interp, env);
+                    crate::lisp::native_comp::maybe_gc(interp, env)?;
                     interp.maybe_quit(env)?;
                 }
             }
@@ -5288,11 +5395,7 @@ fn run_loop(
                 if let Some(exit) = entry_exit.take() {
                     break exit;
                 }
-                // SAFETY: run_verified and run_fast run no Lisp, collect
-                // nothing and store into no string; the bytes stay as they
-                // are until they return.
-                let (code, current) = unsafe { state.program.code.bytes_unguarded() };
-                let verified_run = current
+                let verified_run = state.program.code.is_current()
                     && state
                         .program
                         .verified
@@ -5314,13 +5417,17 @@ fn run_loop(
                             }
                         }
                     }
-                    _ => run_fast(
-                        &state.program,
-                        code,
-                        &mut interp.bc_stack,
-                        &mut state.pc,
-                        &mut state.quitcounter,
-                    ),
+                    // run_fast runs no Lisp, collects nothing and stores into
+                    // no string: the bytes are read where they are for it.
+                    _ => state.program.code.string().with_bytes(|code| {
+                        run_fast(
+                            &state.program,
+                            code,
+                            &mut interp.bc_stack,
+                            &mut state.pc,
+                            &mut state.quitcounter,
+                        )
+                    }),
                 };
                 // The verified loop switches frames itself, and a call or
                 // return it left is not plain; one the unverified loop left
@@ -5364,7 +5471,7 @@ fn run_loop(
             let instr = match exit {
                 FastExit::Return(value) => breturn!(value),
                 FastExit::QuitCheck => {
-                    crate::lisp::native_comp::maybe_gc(interp, env);
+                    crate::lisp::native_comp::maybe_gc(interp, env)?;
                     interp.maybe_quit(env)?;
                     continue;
                 }
@@ -5669,6 +5776,68 @@ mod tests {
             .remove(name)
             .unwrap_or_else(|| panic!("fixture {name} missing"));
         execute(&mut interp, &object, args, &mut env)
+    }
+
+    /// The address of the bytes of the string the global NAME holds.
+    fn data_of(interp: &Interpreter, name: &str) -> usize {
+        let value = interp
+            .global_binding_value(name)
+            .expect("the variable's value");
+        let Kind::StringObject(text) = value.kind() else {
+            panic!("{name} holds a string");
+        };
+        text.borrow().bytes().as_ptr() as usize
+    }
+
+    #[test]
+    fn a_collection_in_a_call_moves_the_code_the_frames_go_on_reading() {
+        // bytecode.c's exec_byte_code reads its code through bytestr_data
+        // and fetches it again after a call (Breturn's `bytestr_data =
+        // SDATA (bytestr)'); GNU pins a code string as make-byte-code
+        // makes it (pin_string), Emaxx compacts it with the rest (fset,
+        // as defalias under purify-flag makes a pure copy).  Here
+        // both functions' code is made between six hundred strings that
+        // are dead as soon as made, and the callee's collection moves it:
+        // the callee goes on after its call of garbage-collect, returns
+        // into the caller, which goes on and calls it again.  The byte
+        // code is GNU's for (lambda (n) (setq a4-junk nil)
+        // (garbage-collect) (* n 3)) and (lambda (n) (let ((x (a4-callee
+        // n)) (y (+ n 1))) (list x y (a4-callee y) (+ x y 100)))); GNU
+        // 30.2 prints the same ((15 6 18 121) nil).  Run as well with
+        // EMAXX_GC_VERIFY=1.
+        let _runtime = crate::Runtime::lock();
+        let mut interp = Interpreter::new();
+        let mut env = Env::new();
+        crate::test_support::eval_lisp(
+            &mut interp,
+            &mut env,
+            r#"(let ((n 300))
+                 (setq a4-junk nil)
+                 (while (> n 0) (make-string 30 ?j) (setq n (1- n)))
+                 (fset 'a4-callee
+                   (make-byte-code 257 (unibyte-string 193 16 194 32 136 137 195 95 135)
+                                   [a4-junk nil garbage-collect 3] 3))
+                 (fset 'a4-caller
+                   (make-byte-code 257 (unibyte-string 192 1 33 1 84 1 1 192 3 33 4 4 92
+                                                       193 92 70 135)
+                                   [a4-callee 100] 8))
+                 (setq a4-callee-code (aref (symbol-function 'a4-callee) 1)
+                       a4-caller-code (aref (symbol-function 'a4-caller) 1)
+                       n 300)
+                 (while (> n 0) (make-string 30 ?k) (setq n (1- n))))"#,
+        )
+        .expect("make the functions");
+        let watched = ["a4-callee-code", "a4-caller-code"];
+        let before = watched.map(|name| data_of(&interp, name));
+        crate::lisp::alloc::clobber_stack();
+        let result =
+            crate::test_support::eval_lisp(&mut interp, &mut env, "(list (a4-caller 5) a4-junk)")
+                .expect("call the caller");
+        let after = watched.map(|name| data_of(&interp, name));
+        for ((name, before), after) in watched.iter().zip(before).zip(after) {
+            assert_ne!(before, after, "{name}'s data moved");
+        }
+        assert_eq!(result.to_string(), "((15 6 18 121) nil)");
     }
 
     #[test]
@@ -6750,14 +6919,14 @@ fn bytecode_stack_footers_share_storage_and_preserve_borrowed_caller_arguments()
     assert!(moved.is_empty());
     assert_eq!(moved.frame_count(), 0);
     moved
-        .enter_frame(BC_STACK_WORDS - 8, Value::Integer(31), 0)
+        .enter_frame(frame_depth(BC_STACK_WORDS - 8), Value::Integer(31), 0)
         .expect("GNU's largest single frame includes both footers");
     assert!(moved.enter_frame(0, Value::Nil, 0).is_err());
     assert_eq!(moved.frame_count(), 1);
     moved.leave_frame();
     assert!(
         moved
-            .enter_frame(BC_STACK_WORDS - 7, Value::Nil, 0)
+            .enter_frame(frame_depth(BC_STACK_WORDS - 7), Value::Nil, 0)
             .is_err()
     );
     assert_eq!(moved.frame_count(), 0);
@@ -6860,7 +7029,7 @@ fn an_activation_entered_from_rust_leaves_the_threads_stacks_as_it_found_them() 
     // The caller's frame leaves room for a few small frames above it.
     interp
         .bc_stack
-        .enter_frame(BC_STACK_WORDS - 4096, Value::Nil, 0)
+        .enter_frame(frame_depth(BC_STACK_WORDS - 4096), Value::Nil, 0)
         .expect("the caller's frame");
     interp.bc_stack.push(Value::Integer(1)).expect("an operand");
     interp.bc_stack.push(Value::Integer(2)).expect("an operand");
@@ -6889,7 +7058,7 @@ fn an_activation_entered_from_rust_leaves_the_threads_stacks_as_it_found_them() 
             );
         }
         let left = eval(&mut interp, &mut env, "emaxx-test-left");
-        assert_eq!(left.symbol_str(), Some("global"), "{text}");
+        assert_eq!(left.symbol_host_text(), Some("global"), "{text}");
     }
     assert_eq!(interp.bc_stack.leave_frame(), 0);
     assert_eq!(interp.bc_stack.frame_count(), 0);
@@ -6980,6 +7149,284 @@ fn an_activation_the_verified_loop_leaves_goes_on_where_it_left_off() {
             );
             assert_eq!(marks(&interp), before, "zz-hand {n} by entry {entry}");
             assert_eq!(&*interp.bc_stack, &[Value::Integer(1)]);
+        }
+    }
+    interp.bc_stack.leave_frame();
+    assert_eq!(interp.bc_stack.frame_count(), 0);
+}
+
+#[cfg(test)]
+#[test]
+fn a_handler_pushed_before_the_verified_loop_leaves_is_popped_after_it_goes_on() {
+    // exec_byte_code's Bpophandler pops the innermost handler however many
+    // quit checks ran since its Bpushconditioncase or Bpushcatch: the
+    // handler list is the thread's, and maybe_quit leaves it as it was.
+    // Here the verified loop leaves the activation to the dispatch loop at
+    // quit checks while a condition-case of the entry's frame waits on a
+    // frame above it, and while a catch waits in the entry's frame itself;
+    // the dispatch hands the activation back and each handler is popped
+    // there, so a signal after both reaches the outer handler alone.
+    // GNU 30.2's byte code for
+    //   (defvar zz-count 0)
+    //   (defun zz-spin (n) (let ((i 0)) (while (< i n) (setq i (1+ i))) i))
+    //   (defun zz-signal (n)
+    //     (setq zz-count (1+ zz-count)) (signal 'error (list n)))
+    //   (defun zz-stale (n)
+    //     (condition-case e
+    //         (list (condition-case nil (progn (zz-spin n) 'x) (error 'y))
+    //               (catch 'c (let ((i 0)) (while (< i n) (setq i (1+ i)))) 'z)
+    //               (zz-signal n))
+    //       (error (list 'outer (cdr e) zz-count))))
+    // answers (outer (N) 1) for 3, 300 and 1000, as GNU's does, by each
+    // entry from Rust (a handler left in place would take the signal first
+    // and its code would run zz-signal again), and leaves the thread's
+    // stacks as it found them.
+    fn eval(interp: &mut Interpreter, env: &mut Env, text: &str) -> Value {
+        let form = crate::lisp::read_next_load_form(interp, text, &mut 0, env)
+            .expect("read form")
+            .expect("a form");
+        interp.eval(&form, env).expect("eval")
+    }
+    fn marks(interp: &Interpreter) -> [usize; 9] {
+        [
+            interp.bc_stack.frame,
+            interp.bc_stack.base,
+            interp.bc_stack.top,
+            interp.bc_stack.frame_count(),
+            interp.bc_frames.len(),
+            interp.bc_handlers.len(),
+            interp.specpdl_index(),
+            interp.backtrace_frames_len(),
+            interp.lisp_eval_depth,
+        ]
+    }
+    let mut interp = Interpreter::new();
+    let mut env = Env::new();
+    eval(
+        &mut interp,
+        &mut env,
+        "(progn
+           (defvar zz-count 0)
+           (defalias 'zz-spin
+             (make-byte-code 257 (unibyte-string #o300 #o211 #o2 #o127 #o203 #o13 #o0
+                                                 #o124 #o202 #o1 #o0 #o207)
+                             [0] 4))
+           (defalias 'zz-signal
+             (make-byte-code 257 (unibyte-string #o10 #o124 #o20 #o301 #o302 #o2 #o103 #o42
+                                                 #o207)
+                             [zz-count signal error] 4))
+           (defalias 'zz-stale
+             (make-byte-code 257 (unibyte-string #o301 #o61 #o53 #o0 #o302 #o61 #o21 #o0
+                                                 #o303 #o1 #o41 #o210 #o304 #o60 #o202 #o23
+                                                 #o0 #o210 #o305 #o306 #o62 #o45 #o0 #o307
+                                                 #o211 #o3 #o127 #o203 #o42 #o0 #o124 #o202
+                                                 #o30 #o0 #o210 #o310 #o60 #o311 #o3 #o41
+                                                 #o105 #o60 #o207 #o312 #o1 #o101 #o10 #o105
+                                                 #o207)
+                             [zz-count (error) (error) zz-spin x y c 0 z zz-signal outer]
+                             5)))",
+    );
+    let function = eval(&mut interp, &mut env, "(symbol-function 'zz-stale)");
+    let closure = function.closure_ref().expect("a closure");
+    interp.bc_stack.ensure_allocated();
+    // A caller's frame with operands on it, as a Bcall's.
+    interp
+        .bc_stack
+        .enter_frame(8, Value::Nil, 0)
+        .expect("the caller's frame");
+    interp.bc_stack.push(Value::Integer(1)).expect("an operand");
+    for n in [3, 300, 1000] {
+        let expected = eval(&mut interp, &mut env, &format!("'(outer ({n}) 1)"));
+        let args = [Value::Integer(n)];
+        let before = marks(&interp);
+        for entry in 0..3 {
+            eval(&mut interp, &mut env, "(setq zz-count 0)");
+            let result = match entry {
+                0 => interp.call_function_value(function, None, &args, &mut env),
+                1 => execute_closure(&mut interp, closure, &args, &mut env),
+                _ => funcall_closure(&mut interp, closure, &args, &mut env),
+            }
+            .expect("zz-stale");
+            assert!(
+                crate::lisp::primitives::values_equal(&interp, &result, &expected).expect("equal"),
+                "zz-stale {n} by entry {entry}: {result:?}"
+            );
+            assert_eq!(marks(&interp), before, "zz-stale {n} by entry {entry}");
+            assert_eq!(&*interp.bc_stack, &[Value::Integer(1)]);
+        }
+    }
+    interp.bc_stack.leave_frame();
+    assert_eq!(interp.bc_stack.frame_count(), 0);
+}
+
+#[cfg(test)]
+#[test]
+fn a_function_rust_calls_with_no_name_is_recorded_and_entered_as_ffuncall_does() {
+    // Ffuncall from C with no call name (mapcar1's call1, a hook's
+    // function): record_in_backtrace records FN as given with the
+    // arguments, funcall_general takes a symbol's function cell, and
+    // exec_byte_code's setup_frame pushes the arguments and an optional's
+    // nil, as funcall_lambda binds an interpreted function's formals.
+    // GNU 30.2's byte code for
+    //   (defun zz-frame () (zz-bt 1 'zz-frame))
+    //   (defun zz-frame2 () (zz-bt 2 'zz-frame2))
+    //   (defun zz-args (a &optional b c) (list a b c (zz-frame)))
+    // where zz-bt is `backtrace-frame' over backtrace-frame--internal,
+    // and the interpreted (lambda (a &optional b c) (list a b c
+    // (zz-frame2))): each called with one to three arguments, by its
+    // symbol and as the function itself, answers (A B C (t FN ARGS...)),
+    // as GNU's do; with none or four it signals wrong-number-of-arguments
+    // (GNU's data: ((1 . 3) N) for the byte code, (FN N) for the
+    // interpreted one); the subr backtrace-frame--internal called on
+    // (list 0 backtrace-frame--internal) answers its own record, (t FN
+    // (list 0 backtrace-frame--internal) nil).  The answers are GNU 30.2's
+    // for `funcall', run-hook-with-args-until-success and mapcar of the
+    // same calls, here by the interpreter's `call_function_value' with no
+    // name, the primitives' forwarder, the hook, `funcall_value' and
+    // mapcar.  Each entry from Rust leaves the thread's stacks as it found
+    // them.
+    fn eval(interp: &mut Interpreter, env: &mut Env, text: &str) -> Value {
+        let form = crate::lisp::read_next_load_form(interp, text, &mut 0, env)
+            .expect("read form")
+            .expect("a form");
+        interp.eval(&form, env).expect("eval")
+    }
+    fn marks(interp: &Interpreter) -> [usize; 9] {
+        [
+            interp.bc_stack.frame,
+            interp.bc_stack.base,
+            interp.bc_stack.top,
+            interp.bc_stack.frame_count(),
+            interp.bc_frames.len(),
+            interp.bc_handlers.len(),
+            interp.specpdl_index(),
+            interp.backtrace_frames_len(),
+            interp.lisp_eval_depth,
+        ]
+    }
+    let mut interp = Interpreter::new();
+    let mut env = Env::new();
+    eval(
+        &mut interp,
+        &mut env,
+        "(progn
+           (defvar zz-f nil)
+           (defalias 'zz-bt
+             #'(lambda (nframes base)
+                 (backtrace-frame--internal
+                  #'(lambda (evald func args _) (cons evald (cons func args)))
+                  nframes base)))
+           (defalias 'zz-frame
+             (make-byte-code 0 (unibyte-string #o300 #o301 #o302 #o42 #o207)
+                             [zz-bt 1 zz-frame] 3))
+           (defalias 'zz-frame2
+             (make-byte-code 0 (unibyte-string #o300 #o301 #o302 #o42 #o207)
+                             [zz-bt 2 zz-frame2] 3))
+           (defalias 'zz-args
+             (make-byte-code 769 (unibyte-string 2 2 2 #o300 #o40 #o106 #o207)
+                             [zz-frame] 7)))",
+    );
+    interp.bc_stack.ensure_allocated();
+    // A caller's frame with an operand on it, as a Bcall's.
+    interp
+        .bc_stack
+        .enter_frame(8, Value::Nil, 0)
+        .expect("the caller's frame");
+    interp.bc_stack.push(Value::Integer(1)).expect("an operand");
+    let callees = [
+        "'zz-args",
+        "(symbol-function 'zz-args)",
+        "(eval '#'(lambda (a &optional b c) (list a b c (zz-frame2))) t)",
+        "'backtrace-frame--internal",
+        "(symbol-function 'backtrace-frame--internal)",
+    ];
+    for (index, callee) in callees.into_iter().enumerate() {
+        let function = eval(&mut interp, &mut env, &format!("(setq zz-f {callee})"));
+        let subr = index >= 3;
+        for argc in 0..=4 {
+            let (args, words, expected) = if subr {
+                if argc > 0 {
+                    continue;
+                }
+                (
+                    vec![
+                        Value::symbol("list"),
+                        Value::Integer(0),
+                        Value::symbol("backtrace-frame--internal"),
+                    ],
+                    " 'list 0 'backtrace-frame--internal".to_string(),
+                    "(list t zz-f (list 'list 0 'backtrace-frame--internal) nil)".to_string(),
+                )
+            } else {
+                let args: Vec<Value> = (1..=argc).map(Value::Integer).collect();
+                let words = args
+                    .iter()
+                    .map(|arg| format!(" {}", arg.fixnum().expect("a fixnum")))
+                    .collect::<String>();
+                let expected = if (1..=3).contains(&argc) {
+                    let mut formals: Vec<String> = (1..=argc).map(|n| n.to_string()).collect();
+                    formals.resize(3, "nil".to_string());
+                    format!("(list {} (list t zz-f{words}))", formals.join(" "))
+                } else if index == 2 {
+                    format!("(list 'wrong-number-of-arguments zz-f {argc})")
+                } else {
+                    format!("'(wrong-number-of-arguments (1 . 3) {argc})")
+                };
+                (args, words, expected)
+            };
+            let expected = eval(&mut interp, &mut env, &expected);
+            let signals = expected.car().ok() == Some(Value::symbol("wrong-number-of-arguments"));
+            let before = marks(&interp);
+            for entry in 0..5 {
+                let result = match entry {
+                    0 => interp.call_function_value(function, None, &args, &mut env),
+                    1 => crate::lisp::primitives::call_function_value(
+                        &mut interp,
+                        &function,
+                        &args,
+                        &mut env,
+                    ),
+                    2 => Ok(eval(
+                        &mut interp,
+                        &mut env,
+                        &format!(
+                            "(condition-case e (run-hook-with-args-until-success 'zz-f{words}) \
+                               (error e))"
+                        ),
+                    )),
+                    3 => interp.funcall_value(function, &args, &mut env),
+                    _ if argc == 1 && !subr => eval(
+                        &mut interp,
+                        &mut env,
+                        &format!(
+                            "(condition-case e (mapcar zz-f '({})) (error e))",
+                            words.trim()
+                        ),
+                    )
+                    .car(),
+                    _ => continue,
+                };
+                match result {
+                    Ok(value) => assert!(
+                        crate::lisp::primitives::values_equal(&interp, &value, &expected)
+                            .expect("equal"),
+                        "{callee} on {argc} by entry {entry}: {value:?}"
+                    ),
+                    Err(error) => assert!(
+                        signals
+                            && error
+                                .condition_symbol()
+                                .is_named("wrong-number-of-arguments"),
+                        "{callee} on {argc} by entry {entry}: {error:?}"
+                    ),
+                }
+                assert_eq!(
+                    marks(&interp),
+                    before,
+                    "{callee} on {argc} by entry {entry}"
+                );
+                assert_eq!(&*interp.bc_stack, &[Value::Integer(1)]);
+            }
         }
     }
     interp.bc_stack.leave_frame();

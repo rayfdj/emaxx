@@ -1,15 +1,16 @@
 //! Owned, same-OS-thread continuations for Lisp thread execution.
 //!
-//! The main execution shell owns these stacks outside the movable editor
-//! payload. A resume transfers that actual payload to the child shell; a
-//! suspension transfers it back without aliasing the parked shell.
+//! A thread's stack is its thread object's (`ThreadState::continuation').
+//! The driving shell takes it out of the object for a resume, which
+//! transfers the actual editor payload to the child shell; a suspension
+//! transfers it back without aliasing the parked shell, and the stack
+//! goes back into the object.
 
 use super::{Env, Interpreter, InterpreterState, InterpreterStateOwner, LispError, Value};
 use corosensei::stack::{DefaultStack, Stack};
 use corosensei::{Coroutine, CoroutineResult, Yielder};
 use std::any::Any;
 use std::cell::Cell;
-use std::collections::HashMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
 
@@ -289,10 +290,7 @@ impl ThreadContinuation {
         let entry_yielder = Rc::clone(&yielder);
         let coroutine = Coroutine::with_stack(stack, move |yielder, state| {
             entry_yielder.set(std::ptr::from_ref(yielder));
-            let mut interpreter = Interpreter {
-                state: Some(state),
-                continuations: ThreadContinuations::default(),
-            };
+            let mut interpreter = Interpreter { state: Some(state) };
             // Recover the editor payload before propagating a Rust panic to
             // the driving shell, so that it can perform orderly stack teardown.
             let result = catch_unwind(AssertUnwindSafe(|| body(&mut interpreter)));
@@ -331,20 +329,10 @@ impl ThreadContinuation {
     pub(super) fn done(&self) -> bool {
         self.coroutine.done()
     }
-}
 
-#[derive(Default)]
-pub(super) struct ThreadContinuations {
-    pub(super) threads: HashMap<u64, ThreadContinuation>,
-}
-
-impl Clone for ThreadContinuations {
-    fn clone(&self) -> Self {
-        assert!(
-            self.threads.is_empty(),
-            "cannot clone an editor with suspended threads"
-        );
-        Self::default()
+    /// Whether it has been resumed once.
+    pub(super) fn started(&self) -> bool {
+        self.coroutine.started()
     }
 }
 
@@ -517,12 +505,12 @@ mod tests {
         let table = crate::lisp::json::make_hash_table(&mut interpreter, "eq", Vec::new());
         interpreter.set_global_binding("native-suspension-weak-table", table);
         for native in [false, true] {
-            let Kind::Record(id) = interpreter
+            let Kind::Thread(thread) = interpreter
                 .make_thread(Value::symbol("ignore"), Value::Nil)
                 .expect("create registered thread")
                 .kind()
             else {
-                panic!("thread record")
+                panic!("thread object")
             };
             let dropped = Rc::clone(&dropped);
             let terminated = Rc::clone(&terminated);
@@ -542,16 +530,19 @@ mod tests {
                 result
             })
             .expect("actual owned execution stack");
+            thread.continuation.set(Some(Box::new(continuation)));
             interpreter
-                .new_thread_continuations
-                .threads
-                .insert(id.id, continuation);
-            interpreter
-                .step_thread(id.id, &mut Env::new())
+                .step_thread(thread, &mut Env::new())
                 .expect("suspend original execution frames");
-            assert!(interpreter.thread_live(id.id));
+            assert!(interpreter.thread_live(thread));
         }
-        assert_eq!(interpreter.continuations.threads.len(), 2);
+        assert_eq!(
+            interpreter
+                .all_threads()
+                .filter(|thread| thread.suspended())
+                .count(),
+            2
+        );
         assert_eq!(dropped.get(), 0);
         assert_eq!(terminated.get(), 0);
         drop(interpreter);

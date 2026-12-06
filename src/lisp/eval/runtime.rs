@@ -118,24 +118,25 @@ impl Interpreter {
         let Kind::StringObject(key) = name.kind() else {
             return None;
         };
-        // SAFETY: the walk runs no Lisp, collects nothing and stores into
-        // no string.
-        let (bytes, chars) = unsafe { key.bytes_and_chars_unguarded() };
-        self.buffer_list
-            .iter()
-            .find(|(_, other)| {
-                other.word() == name.word()
-                    || match other.kind() {
-                        Kind::StringObject(other) => {
-                            // SAFETY: as above.
-                            let (other_bytes, other_chars) =
-                                unsafe { other.bytes_and_chars_unguarded() };
-                            other_chars == chars && other_bytes == bytes
+        // The walk runs no Lisp, collects nothing and stores into no
+        // string.
+        key.with_bytes_and_chars(|bytes, chars| {
+            self.buffer_list
+                .iter()
+                .find(|(_, other)| {
+                    other.word() == name.word()
+                        || match other.kind() {
+                            // As above.
+                            Kind::StringObject(other) => {
+                                other.with_bytes_and_chars(|other_bytes, other_chars| {
+                                    other_chars == chars && other_bytes == bytes
+                                })
+                            }
+                            _ => false,
                         }
-                        _ => false,
-                    }
-            })
-            .map(|(id, _)| *id)
+                })
+                .map(|(id, _)| *id)
+        })
     }
 
     /// Return the current buffer ID.
@@ -416,7 +417,11 @@ impl Interpreter {
                 Ok(restore) => restores.push(restore),
                 Err(error) => {
                     while let Some(restore) = restores.pop() {
-                        let _ = self.restore_special_binding(restore, &mut load_environment);
+                        let _ = self.restore_special_binding_with_error(
+                            restore,
+                            &error,
+                            &mut load_environment,
+                        );
                     }
                     self.set_current_load_file(previous_file);
                     return Err(error);
@@ -440,7 +445,9 @@ impl Interpreter {
             self.commit_entire_load_history(&Value::string(history_filename), current);
         }
         while let Some(restore) = restores.pop() {
-            if let Err(error) = self.restore_special_binding(restore, &mut load_environment) {
+            if let Err(error) =
+                self.restore_special_binding_carrying(restore, &result, &mut load_environment)
+            {
                 result = Err(error);
             }
         }
@@ -1766,39 +1773,72 @@ impl Interpreter {
         self.frame_and_buffer_state = state;
     }
 
-    pub(crate) fn snapshot_window_configuration(&mut self) -> WindowConfigurationSnapshot {
-        self.snapshot_frame_window_configuration(self.selected_frame_id)
+    /// window.c:Fcurrent_window_configuration (Qnil): the selected
+    /// frame's.
+    pub(crate) fn current_window_configuration(&mut self) -> Value {
+        self.window_configuration_value(self.selected_frame_id)
     }
 
-    /// window.c:Fcurrent_window_configuration's data: the frame's
-    /// settings and save_window_save of its window tree.
-    fn snapshot_frame_window_configuration(
+    /// window.c:Fcurrent_window_configuration of FRAME_ID: a struct
+    /// save_window_data of the frame's settings, with save_window_save
+    /// of its window tree in its saved_windows.
+    pub(crate) fn window_configuration_value(
         &mut self,
         frame_id: crate::lisp::types::FrameRef,
-    ) -> WindowConfigurationSnapshot {
+    ) -> Value {
+        use crate::lisp::alloc::vectors::windows::SaveWindowData;
+        use std::cell::Cell;
         let persistent = self.window_persistent_parameters();
-        let (selected_window, root_window, frame_width, frame_height) = {
-            let frame = frame_id.borrow();
-            (
-                frame.selected_window,
-                frame.root_window,
-                frame.width,
-                frame.height,
-            )
-        };
+        let root_window = frame_id.borrow().root_window;
+        // The saved windows' vectors, scanned by the collector until
+        // the vector of them holds them.
         let mut saved_windows = crate::lisp::alloc::RootedVec::new();
         let mut order = Vec::new();
         self.save_window_save(root_window, &persistent, &mut saved_windows, &mut order);
-        WindowConfigurationSnapshot {
-            frame_id,
-            selected_frame_id: self.selected_frame_id,
-            current_buffer_id: self.current_buffer_id(),
-            selected_window,
-            root_window,
-            frame_width,
-            frame_height,
-            saved_windows,
-        }
+        let saved_windows = Value::vector(saved_windows.iter().copied());
+        let window = |window: Option<primitives::WindowRef>| {
+            Cell::new(window.map_or(Value::Nil, primitives::WindowRef::value))
+        };
+        // window.c: `minibuf_level > 0 ? Vminibuf_scroll_window : Qnil',
+        // and the same of minibuf_selected_window: outside a minibuffer
+        // a configuration holds neither.
+        let in_minibuffer = self.minibuffer_depth() > 0;
+        let minibuf_scroll_window = if in_minibuffer {
+            self.symbol_value_key(cached_symbol!("minibuffer-scroll-window"))
+                .unwrap_or(Value::Nil)
+        } else {
+            Value::Nil
+        };
+        let minibuf_selected_window = if in_minibuffer {
+            self.minibuffer_selected_window
+        } else {
+            None
+        };
+        // The frame's sizes, C ints in window.c.
+        let int = |size: i64| i32::try_from(size).unwrap_or(i32::MAX);
+        let frame = frame_id.borrow();
+        Value::WindowConfiguration(SaveWindowData::allocate(SaveWindowData {
+            selected_frame: Cell::new(Value::Frame(self.selected_frame_id)),
+            current_window: window(frame.selected_window),
+            f_current_buffer: Cell::new(Value::Buffer(self.current_buffer())),
+            minibuf_scroll_window: Cell::new(minibuf_scroll_window),
+            minibuf_selected_window: window(minibuf_selected_window),
+            root_window: window(frame.root_window),
+            focus_frame: Cell::new(frame.focus_frame_id.map_or(Value::Nil, Value::Frame)),
+            saved_windows: Cell::new(saved_windows),
+            frame_cols: int(frame.width),
+            frame_lines: int(frame.text_height),
+            frame_menu_bar_lines: int(frame.menu_bar_lines),
+            frame_tab_bar_lines: int(frame.tab_bar_lines),
+            // A text frame has no tool bar, and its text is as wide and
+            // as high in pixels as in columns and lines.
+            frame_tool_bar_lines: 0,
+            frame_text_width: int(frame.width),
+            frame_text_height: int(frame.text_height),
+            frame_menu_bar_height: int(frame.menu_bar_lines),
+            frame_tab_bar_height: int(frame.tab_bar_lines),
+            frame_tool_bar_height: 0,
+        }))
     }
 
     /// Vwindow_persistent_parameters as save_window_save reads it: reset
@@ -1950,120 +1990,25 @@ impl Interpreter {
         }
     }
 
-    pub(crate) fn window_configuration_value(
-        &mut self,
-        frame_id: crate::lisp::types::FrameRef,
-    ) -> Value {
-        let snapshot = self.snapshot_frame_window_configuration(frame_id);
-        // The saved windows in one vector of vectors, window.c's
-        // saved_windows, read back by
-        // `window_configuration_snapshot_from_value' in place.
-        let saved = Value::vector(snapshot.saved_windows.iter().copied());
-        self.create_pseudovector(
-            RecordKind::WindowConfiguration,
-            "window-configuration",
-            vec![
-                Value::Integer(snapshot.current_buffer_id as i64),
-                // data->current_window, the window itself.
-                snapshot
-                    .selected_window
-                    .map_or(Value::Nil, primitives::WindowRef::value),
-                Value::Nil,
-                Value::Integer(snapshot.frame_width),
-                Value::Integer(snapshot.frame_height),
-                snapshot
-                    .root_window
-                    .expect("a frame whose configuration is saved has a root window")
-                    .value(),
-                saved,
-                Value::Frame(frame_id),
-                Value::Frame(snapshot.selected_frame_id),
-            ],
-        )
-    }
-
+    /// window.c:Fset_window_configuration of VALUE: whether its frame is
+    /// live, so that it was restored.
     pub(crate) fn apply_window_configuration_value(
         &mut self,
         value: &Value,
         dont_set_miniwindow: bool,
     ) -> Result<bool, LispError> {
         // CHECK_WINDOW_CONFIGURATION (configuration).
-        let Some(snapshot) = self.window_configuration_snapshot_from_value(value) else {
+        let Some(frame) = window_configuration_frame(value) else {
             return Err(LispError::WrongTypeArgument(
                 "window-configuration-p".into(),
                 *value,
             ));
         };
-        if !self.frame_is_live(snapshot.frame_id) {
+        if !self.frame_is_live(frame) {
             return Ok(false);
         }
-        self.restore_window_configuration_with(snapshot, dont_set_miniwindow)?;
+        self.restore_window_configuration_with(*value, dont_set_miniwindow)?;
         Ok(true)
-    }
-
-    fn window_configuration_snapshot_from_value(
-        &self,
-        value: &Value,
-    ) -> Option<WindowConfigurationSnapshot> {
-        let Kind::Record(id) = value.kind() else {
-            return None;
-        };
-        let record = self
-            .find_record(id)
-            .filter(|record| record.kind == RecordKind::WindowConfiguration)?;
-        let slots = &record.slots;
-        let frame = |index: usize| match slots.get(index)?.kind() {
-            Kind::Frame(frame) => Some(frame),
-            _ => None,
-        };
-        let selected_window = slots.get(1).and_then(primitives::WindowRef::from_value);
-        let saved_windows = match slots.get(6).map(|value| value.kind()) {
-            Some(Kind::Vector(saved)) => saved.slots().collect(),
-            _ => crate::lisp::alloc::RootedVec::new(),
-        };
-        Some(WindowConfigurationSnapshot {
-            frame_id: frame(7)?,
-            selected_frame_id: frame(8)?,
-            current_buffer_id: slots
-                .first()
-                .and_then(|value| value.integer_value())
-                .unwrap_or_default() as u64,
-            selected_window,
-            root_window: slots
-                .get(5)
-                .and_then(primitives::WindowRef::from_value)
-                .or(selected_window),
-            frame_width: slots
-                .get(3)
-                .and_then(|value| value.integer_value())
-                .unwrap_or(80),
-            frame_height: slots
-                .get(4)
-                .and_then(|value| value.integer_value())
-                .unwrap_or(24),
-            saved_windows,
-        })
-    }
-
-    /// Whether `window_configuration_snapshot_from_value' would find a
-    /// configuration in VALUE: a window-configuration record whose frame
-    /// slots (7 and 8) hold frames, the only parts it requires; the
-    /// windows' slot vectors it copies are not built for the test.
-    pub(crate) fn is_window_configuration_value(&self, value: &Value) -> bool {
-        let Kind::Record(id) = value.kind() else {
-            return false;
-        };
-        self.find_record(id)
-            .filter(|record| record.kind == RecordKind::WindowConfiguration)
-            .is_some_and(|record| {
-                let frame = |index: usize| {
-                    record
-                        .slots
-                        .get(index)
-                        .is_some_and(|slot| matches!(slot.kind(), Kind::Frame(_)))
-                };
-                frame(7) && frame(8)
-            })
     }
 
     pub(crate) fn window_configurations_equal(
@@ -2071,14 +2016,15 @@ impl Interpreter {
         left: &Value,
         right: &Value,
     ) -> Result<bool, LispError> {
-        let snapshot = |value: &Value| {
-            self.window_configuration_snapshot_from_value(value)
-                .ok_or_else(|| {
-                    LispError::WrongTypeArgument("window-configuration-p".into(), *value)
-                })
+        let data = |value: &Value| match value.kind() {
+            Kind::WindowConfiguration(data) => Ok(data),
+            _ => Err(LispError::WrongTypeArgument(
+                "window-configuration-p".into(),
+                *value,
+            )),
         };
-        let left = snapshot(left)?;
-        let right = snapshot(right)?;
+        let left = data(left)?;
+        let right = data(right)?;
         // window.c compare_window_configurations: the frame settings, then
         // each saved window by its layout alone (point, the start, hscroll
         // and redisplay's own state are ignored).
@@ -2100,25 +2046,42 @@ impl Interpreter {
 
     pub(crate) fn restore_window_configuration(
         &mut self,
-        snapshot: WindowConfigurationSnapshot,
+        configuration: Value,
     ) -> Result<(), LispError> {
-        self.restore_window_configuration_with(snapshot, false)
+        self.restore_window_configuration_with(configuration, false)
     }
 
     /// window.c:Fset_window_configuration.  DONT_SET_MINIWINDOW keeps the
     /// minibuffer window's buffer as it is.
     pub(crate) fn restore_window_configuration_with(
         &mut self,
-        snapshot: WindowConfigurationSnapshot,
+        configuration: Value,
         dont_set_miniwindow: bool,
     ) -> Result<(), LispError> {
-        if !self.frame_is_live(snapshot.frame_id) {
+        // CHECK_WINDOW_CONFIGURATION (configuration), and the frame of
+        // its first saved window's window.
+        let (Kind::WindowConfiguration(data), Some(frame_id)) = (
+            configuration.kind(),
+            window_configuration_frame(&configuration),
+        ) else {
+            return Err(LispError::WrongTypeArgument(
+                "window-configuration-p".into(),
+                configuration,
+            ));
+        };
+        if !self.frame_is_live(frame_id) {
             return Ok(());
         }
         // fset_redisplay (f) of the configuration's live frame, every
         // caller's (read_minibuf's restore at its exit included).
-        self.fset_redisplay(snapshot.frame_id);
-        let saved_windows = snapshot.saved_windows;
+        self.fset_redisplay(frame_id);
+        // data->saved_windows' vectors, scanned by the collector for as
+        // long as the restore reads them.
+        let saved_windows: crate::lisp::alloc::RootedVec<Value> =
+            match data.saved_windows.get().kind() {
+                Kind::Vector(saved) => saved.slots().collect(),
+                _ => crate::lisp::alloc::RootedVec::new(),
+            };
         // Each saved window's window, and the buffer save_window_save kept.
         // The saved vectors, which the collector scans, hold these
         // windows for as long as this list names them.
@@ -2131,9 +2094,12 @@ impl Interpreter {
             Kind::Integer(id) => Some(id.max(0) as u64),
             _ => None,
         };
-        let new_current_buffer =
-            Some(snapshot.current_buffer_id).filter(|id| self.has_buffer_id(*id));
-        let current_window = snapshot.selected_window;
+        // data->f_current_buffer, unless it was killed since.
+        let new_current_buffer = match data.f_current_buffer.get().kind() {
+            Kind::Buffer(buffer) => Some(buffer.id).filter(|id| self.has_buffer_id(*id)),
+            _ => None,
+        };
+        let current_window = primitives::WindowRef::from_value(&data.current_window.get());
         let current_window_buffer =
             |window: Option<primitives::WindowRef>| window.and_then(|w| w.contents_buffer_id());
         // The point of the buffer current when the configuration was saved
@@ -2194,7 +2160,7 @@ impl Interpreter {
         // (frame.c make_frame links them), is "deleted", a leaf's buffer
         // unshown and its markers unchained, the buffer squirreled away in
         // the window's combination limit in case the saved one is dead.
-        let root = snapshot.frame_id.borrow().root_window;
+        let root = frame_id.borrow().root_window;
         self.unshow_window_tree(root)?;
         // Each saved window revived: its links rebuilt from the saved
         // indices, the fields save_window_save saved written back (the
@@ -2205,7 +2171,7 @@ impl Interpreter {
         // its buffer, or the internal window its first child makes it,
         // one that combines horizontally when that child's total_cols
         // differ from its own (wset_combination).
-        let minibuffer_window = snapshot.frame_id.borrow().minibuffer_window;
+        let minibuffer_window = frame_id.borrow().minibuffer_window;
         let total_cols = |saved: &Value| {
             Some(saved_field(saved, SW_TOTAL_COLS))
                 .filter(|value| !value.is_nil())
@@ -2435,7 +2401,8 @@ impl Interpreter {
                 }
             }
         }
-        snapshot.frame_id.borrow_mut().root_window = snapshot.root_window;
+        frame_id.borrow_mut().root_window =
+            primitives::WindowRef::from_value(&data.root_window.get());
         // Arrange not to restore point in the buffer that was current when
         // the configuration was saved.
         if let Some(point) = old_point
@@ -2454,8 +2421,8 @@ impl Interpreter {
         // select_window (current_window, Qt, true): its buffer current,
         // at the point of its point marker (no point swapped out of the
         // window selected before, whose point went into it above).
-        self.note_selected_frame(snapshot.frame_id);
-        self.set_selected_window(snapshot.selected_window);
+        self.note_selected_frame(frame_id);
+        self.set_selected_window(current_window);
         if let Some(current_window) = current_window
             && let Some(buffer) = current_window
                 .contents_buffer_id()
@@ -2489,7 +2456,7 @@ impl Interpreter {
         // the frame's current size.
         let _ = primitives::adjust_frame_size(
             self,
-            snapshot.frame_id,
+            frame_id,
             -1,
             -1,
             4,
@@ -2497,7 +2464,7 @@ impl Interpreter {
             &mut crate::lisp::types::Env::new(),
         );
         // The windows whose buffers were killed, deleted when they can be.
-        let root = snapshot.frame_id.borrow().root_window;
+        let root = frame_id.borrow().root_window;
         for window in dead_windows {
             if Some(window) == root || !window.is_leaf() {
                 continue;
@@ -2513,9 +2480,7 @@ impl Interpreter {
         // Fset_window_configuration's select_window (current_window, Qnil):
         // the configuration's window gets a new use time and its buffer is
         // recorded, buffer-list-update-hook run with it current.
-        let selected = snapshot
-            .selected_window
-            .expect("a saved configuration has a current window");
+        let selected = current_window.expect("a saved configuration has a current window");
         if let Some(buffer_id) = selected
             .live_buffer_id(self)
             .filter(|buffer_id| self.has_buffer_id(*buffer_id))
@@ -2531,8 +2496,10 @@ impl Interpreter {
                 )?;
             }
         }
-        if self.frame_is_live(snapshot.selected_frame_id) {
-            self.note_selected_frame(snapshot.selected_frame_id);
+        if let Kind::Frame(selected_frame) = data.selected_frame.get().kind()
+            && self.frame_is_live(selected_frame)
+        {
+            self.note_selected_frame(selected_frame);
             let selected_window = self.selected_frame_id.borrow().selected_window;
             self.set_selected_window(selected_window);
         }
@@ -2549,7 +2516,7 @@ impl Interpreter {
             }
         }
         if restore_killed_function {
-            let frame = Value::Frame(snapshot.frame_id);
+            let frame = Value::Frame(frame_id);
             let kept = Value::list(kept_windows);
             self.safe_funcall(
                 restore_killed,
@@ -2606,8 +2573,16 @@ impl Interpreter {
         } else if window.contents_buffer_id().is_some() {
             self.unshow_window_buffer(window)?;
             primitives::unchain_window_markers(window);
-            // wset_combination_limit (w, w->contents).
+            // wset_combination_limit (w, w->contents): the buffer object
+            // itself, which the restore's BUFFERP takes back.  A window
+            // made by make_leaf_window names its buffer by id (the image's
+            // load replaces buffer objects after the first frame is made),
+            // so the id is resolved to the buffer it names here.
             let contents = window.contents();
+            let contents = window
+                .contents_buffer_id()
+                .and_then(|id| self.buffer_object(id))
+                .map_or(contents, Value::Buffer);
             window.set_combination_limit(contents);
             // wset_buffer (w, Qnil): no contents, as above.
             self.wset_buffer(window, Value::Nil);
@@ -3232,7 +3207,7 @@ impl Interpreter {
             crate::lisp::native_comp::note_lisp_allocation(vector_slots.saturating_mul(8));
         }
         let id = self.alloc_record_id();
-        let indexed_type = type_tag.symbol_str().map(str::to_owned);
+        let indexed_type = type_tag.symbol_host_text().map(str::to_owned);
         // alloc.c's allocate_record: the object in a vector block; the
         // registry names it by id for the side tables.
         let record = RecordRef::allocate(RecordState {
@@ -3690,16 +3665,17 @@ impl Interpreter {
 type SavedWindow = (bool, [Value; 12], Option<usize>, Option<usize>);
 
 fn saved_windows(
-    snapshot: &WindowConfigurationSnapshot,
-) -> (
-    (i64, i64, crate::lisp::types::FrameRef, u64),
-    Vec<SavedWindow>,
-) {
-    let windows = snapshot
-        .saved_windows
-        .iter()
+    data: &crate::lisp::alloc::vectors::windows::SaveWindowData,
+) -> ((i32, i32, i32, [usize; 3]), Vec<SavedWindow>) {
+    let current_window = data.current_window.get();
+    let saved = match data.saved_windows.get().kind() {
+        Kind::Vector(saved) => saved,
+        _ => unreachable!("Fcurrent_window_configuration stores a vector of saved windows"),
+    };
+    let windows = saved
+        .slots()
         .map(|saved| {
-            let field = |index| saved_field(saved, index);
+            let field = |index| saved_field(&saved, index);
             // A window from before the character geometry slots reads its
             // pixel geometry (primitives::window_char_geometry).
             let char_field = |index, pixel| {
@@ -3707,8 +3683,7 @@ fn saved_windows(
                     .filter(|value: &Value| !value.is_nil())
                     .unwrap_or_else(|| field(pixel))
             };
-            let current = primitives::WindowRef::from_value(&field(SW_WINDOW))
-                .is_some_and(|window| Some(window) == snapshot.selected_window);
+            let current = crate::lisp::types::eq(field(SW_WINDOW), current_window);
             (
                 current,
                 [
@@ -3725,20 +3700,43 @@ fn saved_windows(
                     field(SW_LEFT_MARGIN_COLS),
                     field(SW_RIGHT_MARGIN_COLS),
                 ],
-                saved_index(saved, SW_PARENT),
-                saved_index(saved, SW_PREV),
+                saved_index(&saved, SW_PARENT),
+                saved_index(&saved, SW_PREV),
             )
         })
         .collect();
     (
         (
-            snapshot.frame_width,
-            snapshot.frame_height,
-            snapshot.selected_frame_id,
-            snapshot.current_buffer_id,
+            data.frame_cols,
+            data.frame_lines,
+            data.frame_menu_bar_lines,
+            // By EQ: the selected frame, the current buffer and the
+            // frame's focus.
+            [
+                data.selected_frame.get().word(),
+                data.f_current_buffer.get().word(),
+                data.focus_frame.get().word(),
+            ],
         ),
         windows,
     )
+}
+
+/// window.c:Fwindow_configuration_frame: the frame of the window of
+/// VALUE's first saved window, the frame's root window when it was
+/// saved; none unless VALUE is a window configuration.
+pub(crate) fn window_configuration_frame(value: &Value) -> Option<crate::lisp::types::FrameRef> {
+    let Kind::WindowConfiguration(data) = value.kind() else {
+        return None;
+    };
+    let first = match data.saved_windows.get().kind() {
+        Kind::Vector(saved) => saved.get(0),
+        _ => None,
+    }
+    .expect("save_window_save saves a frame's root window first");
+    let frame = primitives::WindowRef::from_value(&saved_field(&first, SW_WINDOW))
+        .and_then(primitives::WindowRef::frame);
+    Some(frame.expect("a saved window's window is a window of its frame"))
 }
 
 impl Interpreter {
@@ -3766,15 +3764,13 @@ impl Interpreter {
                     && self
                         .error_condition_names(&error.condition_type())
                         .iter()
-                        .any(|name| name.as_str() == "error") =>
+                        .any(|name| name.host_text() == "error") =>
             {
                 Ok(Value::Nil)
             }
             result => result,
         };
-        self.with_lisp_stack_roots(&result, |interp| {
-            interp.restore_special_dynamic(restore, env)
-        })?;
+        self.restore_special_binding_carrying(restore, &result, env)?;
         result
     }
 
@@ -3817,7 +3813,7 @@ impl Interpreter {
             }
             Ok(value) => Ok(value),
         };
-        self.restore_special_dynamic(restore, env)?;
+        self.restore_special_binding_carrying(restore, &result, env)?;
         result
     }
 }
@@ -4092,12 +4088,19 @@ mod runtime_index_tests {
         );
         // A host pseudovector is indexed under its type's name.
         let Kind::Record(host) = interp
-            .create_pseudovector(super::RecordKind::Mutex, "index-host-mutex", Vec::new())
+            .create_pseudovector(
+                super::RecordKind::UserPointer,
+                "index-host-user-ptr",
+                Vec::new(),
+            )
             .kind()
         else {
-            unreachable!("host mutex")
+            unreachable!("host user pointer")
         };
-        assert_eq!(interp.record_ids_by_type("index-host-mutex"), vec![host.id]);
+        assert_eq!(
+            interp.record_ids_by_type("index-host-user-ptr"),
+            vec![host.id]
+        );
         // A window, an object of its own kind that nothing names by
         // number, is in no index: the frames' window trees find it.
         assert!(interp.record_ids_by_type("window").is_empty());
@@ -4122,7 +4125,7 @@ mod runtime_index_tests {
             ]
         );
 
-        interp.remove_buffer_local_value(41, "first");
+        interp.remove_buffer_local_value_symbol(41, &"first".into());
         assert_eq!(
             interp.buffer_local_variables(41),
             vec![("second".into(), Value::Integer(2))]

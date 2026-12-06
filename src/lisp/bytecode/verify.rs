@@ -185,7 +185,8 @@ pub(crate) struct EntryProgram {
     pub(crate) code: CodeBytes,
     pub(crate) constants: VectorRef,
     pub(crate) verified: &'static VerifiedCode,
-    pub(crate) stack_depth: usize,
+    /// The frame's depth, below the 65535 slots verification takes.
+    pub(crate) stack_depth: u32,
     /// The frame's first slots: the arguments, the &optional ones' nils
     /// and the &rest list's.
     pub(crate) entry_depth: usize,
@@ -308,6 +309,18 @@ fn closure_slot(identity: usize) -> usize {
 /// to `forget' on this thread.
 #[inline(always)]
 pub(crate) fn entry_program(closure: ClosureRef) -> Option<NonNull<EntryProgram>> {
+    match cached_entry_program(closure) {
+        Some(program) => Some(program),
+        None => entry_program_slow(closure, closure.identity()),
+    }
+}
+
+/// `entry_program' when the thread's table holds CLOSURE's entry as it
+/// stands, read with no call; None when it does not, where
+/// `entry_program' goes on to find it.  The program stays where the
+/// answer points as `entry_program's does.
+#[inline(always)]
+pub(crate) fn cached_entry_program(closure: ClosureRef) -> Option<NonNull<EntryProgram>> {
     let identity = closure.identity();
     // SAFETY: the thread's table stays in place until its exit; nothing
     // else refers to this entry while this runs, and nothing here reenters.
@@ -320,7 +333,7 @@ pub(crate) fn entry_program(closure: ClosureRef) -> Option<NonNull<EntryProgram>
         // SAFETY: an entry with an identity holds its program.
         return Some(NonNull::from(unsafe { entry.program.assume_init_ref() }));
     }
-    entry_program_slow(closure, identity)
+    None
 }
 
 #[inline(never)]
@@ -351,7 +364,8 @@ fn entry_program_slow(closure: ClosureRef, identity: usize) -> Option<NonNull<En
         code: program.code,
         constants: program.constants,
         verified,
-        stack_depth: program.stack_depth,
+        // Verified code's depth is below 65535.
+        stack_depth: u32::try_from(program.stack_depth).ok()?,
         entry_depth,
         counts,
         arguments,

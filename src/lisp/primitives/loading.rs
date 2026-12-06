@@ -259,7 +259,7 @@ fn call_interactively_checked(
         env,
     );
     if let Some(restore) = minibuffer_command {
-        interp.restore_special_binding(restore, env)?;
+        interp.restore_special_binding_carrying(restore, &result, env)?;
     }
     result
 }
@@ -307,10 +307,10 @@ fn call_interactively_bound(
     let interactive_args =
         collect_interactive_args(interp, &args[0], &func, spec, record_flag, keys, env);
     if let Some(restore) = recursive_binding {
-        interp.restore_special_binding(restore, env)?;
+        interp.restore_special_binding_carrying(restore, &interactive_args, env)?;
     }
     if string_spec && let Some(restore) = minibuffer_command.take() {
-        interp.restore_special_binding(restore, env)?;
+        interp.restore_special_binding_carrying(restore, &interactive_args, env)?;
     }
     let InteractiveArgs {
         values: interactive_args,
@@ -339,11 +339,7 @@ fn call_interactively_bound(
     // then recorded between funcall-interactively and the advice
     // machinery — the exact shape nadvice's called-interactively-p
     // skip function walks.
-    let call_target = if args[0].as_symbol().is_ok() {
-        args[0]
-    } else {
-        func
-    };
+    let call_target = if args[0].is_symbol() { args[0] } else { func };
     // callint.c's Ffuncall (funcall-interactively, FUNCTION, ARGS...): the
     // frame `called-interactively-p''s backtrace walk stops at, FUNCTION
     // its first argument.
@@ -355,7 +351,7 @@ fn call_interactively_bound(
     interp.pop_backtrace_frame();
     interp.pop_interactive_call();
     if let Some(restore) = debug_status {
-        interp.restore_special_binding(restore, env)?;
+        interp.restore_special_binding_carrying(restore, &result, env)?;
     }
     result
 }
@@ -525,19 +521,19 @@ pub(crate) fn eval_buffer_impl(
         previous_input,
         previous_lexical_binding,
     ] {
-        if let Err(error) = interp.restore_special_binding(restore, env)
+        if let Err(error) = interp.restore_special_binding_carrying(restore, &result, env)
             && result.is_ok()
         {
             result = Err(error);
         }
     }
-    if let Err(error) = interp.unbind_to(excursion, env)
+    if let Err(error) = interp.unbind_to_carrying(excursion, &result, env)
         && result.is_ok()
     {
         result = Err(error);
     }
     for restore in [previous_output, previous_eval_buffer_list] {
-        if let Err(error) = interp.restore_special_binding(restore, env)
+        if let Err(error) = interp.restore_special_binding_carrying(restore, &result, env)
             && result.is_ok()
         {
             result = Err(error);
@@ -652,7 +648,7 @@ pub(crate) fn eval_region_impl(
     });
 
     for restore in restores.into_iter().rev() {
-        if let Err(error) = interp.restore_special_binding(restore, env)
+        if let Err(error) = interp.restore_special_binding_carrying(restore, &result, env)
             && result.is_ok()
         {
             result = Err(error);

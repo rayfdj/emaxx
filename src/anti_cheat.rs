@@ -1716,25 +1716,66 @@ pub(crate) fn interpreter_value_fields_are_gc_roots_or_documented() {
         }
     }
     // Signal DATA remains owned even when its condition is nil. Inventory
-    // direct Lisp fields in the thread object independently of live stacks.
-    let thread_definition = source
-        .split_once("struct ThreadState {")
-        .expect("thread state definition")
-        .1
-        .split_once("\n}")
-        .expect("end of thread state")
-        .0;
-    let thread_trace = source
-        .split_once("if record.kind == RecordKind::Thread")
-        .expect("reachable thread object visitor")
-        .1
-        .split_once("RecordKind::Mutex =>")
-        .expect("end of thread object visitor")
-        .0;
-    for field in field_pattern.captures_iter(thread_definition) {
-        let (name, kind) = (&field[1], &field[2]);
-        if kind.contains("Value") && !thread_trace.contains(&format!("thread.{name}")) {
-            undocumented.push(format!("ThreadState::{name}: {kind}"));
+    // direct Lisp fields in the thread object independently of live stacks:
+    // each Lisp field of thread.h's three structs and of process.h's struct
+    // Lisp_Process is one that the mark phase's arm for its pseudovector
+    // type visits (trace_fields hands the four types to
+    // trace_thread_object, which follows it).
+    let threads = fs::read_to_string(repo_root().join("src/lisp/eval/threads.rs"))
+        .expect("read the thread objects");
+    let visitor = source
+        .split_once("    fn trace_fields(&mut self, interp: &Interpreter, value: &Value) {")
+        .expect("the mark phase's visitor")
+        .1;
+    for (objects, object, holder, arm, next_arm) in [
+        (
+            &threads,
+            "pub struct ThreadState",
+            "thread",
+            "Kind::Thread(thread) => {",
+            "Kind::Mutex(mutex) => {",
+        ),
+        (
+            &threads,
+            "pub struct LispMutex",
+            "mutex",
+            "Kind::Mutex(mutex) => {",
+            "Kind::CondVar(condvar) => {",
+        ),
+        (
+            &threads,
+            "pub struct LispCondVar",
+            "condvar",
+            "Kind::CondVar(condvar) => {",
+            "Kind::Process(process) => {",
+        ),
+        (
+            &source,
+            "pub(crate) struct ProcessState",
+            "process",
+            "Kind::Process(process) => {",
+            "_ => {}",
+        ),
+    ] {
+        let definition = objects
+            .split_once(&format!("{object} {{"))
+            .unwrap_or_else(|| panic!("{object} definition"))
+            .1
+            .split_once("\n}")
+            .unwrap_or_else(|| panic!("end of {object}"))
+            .0;
+        let trace = visitor
+            .split_once(arm)
+            .unwrap_or_else(|| panic!("reachable {object} visitor"))
+            .1
+            .split_once(next_arm)
+            .unwrap_or_else(|| panic!("end of {object} visitor"))
+            .0;
+        for field in field_pattern.captures_iter(definition) {
+            let (name, kind) = (&field[1], &field[2]);
+            if kind.contains("Value") && !trace.contains(&format!("{holder}.{name}")) {
+                undocumented.push(format!("{object}::{name}: {kind}"));
+            }
         }
     }
     assert!(
@@ -2763,7 +2804,11 @@ pub(crate) fn runtime_threads_start_with_process_signals_blocked() {
 ///   there but a trivial value (`0', `false', `None', `Some(0)', a null
 ///   pointer, or a `return' of one);
 /// - that a crate function a jumping call is passed to inside a closure
-///   (`with_active') declares no local or parameter of an owning type.
+///   (`with_active') declares no local or parameter of an owning type;
+/// - that `jump_nonlocal' has no caller but `remember_helper_error', so
+///   that every jump is a helper's: a Rust caller of Lisp that jumped on
+///   its own would pass the frames of the Lisp's own callers, as the
+///   evaluator's collection did (a2-design.md 16).
 ///
 /// What it does not prove: that a type it cannot see (an inferred one
 /// whose initializer names none of those at its own level, or one with a
@@ -3062,6 +3107,26 @@ pub(crate) fn native_helper_errors_leave_plain_frames() {
         checked.len() > helper_calls / 2,
         "the gate must find the jumping functions' callers too, found {}",
         checked.len()
+    );
+    let mut jump_callers = 0usize;
+    for (index, function) in functions.iter().enumerate() {
+        if !calls[index]
+            .iter()
+            .any(|(called, _)| called == "jump_nonlocal")
+        {
+            continue;
+        }
+        jump_callers += 1;
+        if function.name != "remember_helper_error" {
+            violations.push(format!(
+                "{}: {}: calls jump_nonlocal, whose one caller is remember_helper_error",
+                function.path, function.name
+            ));
+        }
+    }
+    assert!(
+        jump_callers > 0,
+        "the gate must find remember_helper_error's call of jump_nonlocal"
     );
     violations.sort();
     violations.dedup();

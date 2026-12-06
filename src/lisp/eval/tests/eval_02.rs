@@ -6274,7 +6274,7 @@ fn ordered_global_and_property_indexes_survive_middle_removal() {
         interp
             .globals
             .iter()
-            .filter(|(name, _)| name.as_str() == "emaxx-index-c")
+            .filter(|(name, _)| name.host_text() == "emaxx-index-c")
             .count(),
         1
     );
@@ -6282,7 +6282,7 @@ fn ordered_global_and_property_indexes_survive_middle_removal() {
         interp
             .globals
             .plists()
-            .filter(|(name, _)| name.as_str() == "emaxx-index-c")
+            .filter(|(name, _)| name.host_text() == "emaxx-index-c")
             .count(),
         1
     );

@@ -37,8 +37,10 @@ pub(crate) struct KeyboardTerminal {
 thread_local! {
     static KEYBOARD_TERMINAL: std::cell::RefCell<Option<KeyboardTerminal>> =
         const { std::cell::RefCell::new(None) };
-    /// The keyboard descriptor's fd_callback_info[fd].waiting_thread.
-    static KEYBOARD_WAITING_THREAD: std::cell::Cell<Option<u64>> =
+    /// The keyboard descriptor's fd_callback_info[fd].waiting_thread, by
+    /// the thread object's address: compared with a thread's, never
+    /// followed.
+    static KEYBOARD_WAITING_THREAD: std::cell::Cell<Option<usize>> =
         const { std::cell::Cell::new(None) };
     /// keyboard.c's force_quit_count.
     static FORCE_QUIT_COUNT: std::cell::Cell<i32> = const { std::cell::Cell::new(0) };
@@ -496,31 +498,36 @@ fn keyboard_descriptors(interp: &Interpreter) -> Vec<i32> {
 /// The keyboard descriptors compute_input_wait_mask puts in a select for
 /// THREAD: the terminals' input descriptors, unless another thread is
 /// waiting on them, marked as THREAD's when MARK.
-pub(crate) fn keyboard_wait_descriptors(interp: &Interpreter, thread: u64, mark: bool) -> Vec<i32> {
+pub(crate) fn keyboard_wait_descriptors(
+    interp: &Interpreter,
+    thread: crate::lisp::eval::ThreadRef,
+    mark: bool,
+) -> Vec<i32> {
     if KEYBOARD_WAITING_THREAD
         .get()
-        .is_some_and(|waiter| waiter != thread)
+        .is_some_and(|waiter| waiter != thread.identity())
     {
         return Vec::new();
     }
     let fds = keyboard_descriptors(interp);
     if mark && !fds.is_empty() {
-        KEYBOARD_WAITING_THREAD.set(Some(thread));
+        KEYBOARD_WAITING_THREAD.set(Some(thread.identity()));
     }
     fds
 }
 
 /// clear_waiting_thread_info for the keyboard descriptor.
-pub(crate) fn clear_keyboard_waiting_thread(thread: u64) {
-    if KEYBOARD_WAITING_THREAD.get() == Some(thread) {
+pub(crate) fn clear_keyboard_waiting_thread(thread: crate::lisp::eval::ThreadRef) {
+    if KEYBOARD_WAITING_THREAD.get() == Some(thread.identity()) {
         KEYBOARD_WAITING_THREAD.set(None);
     }
 }
 
 /// process.c's kbd_is_ours: a keyboard descriptor is being monitored by
 /// THREAD (false when there is none, as in batch).
-pub(crate) fn kbd_is_ours(interp: &Interpreter, thread: u64) -> bool {
-    !keyboard_descriptors(interp).is_empty() && KEYBOARD_WAITING_THREAD.get() == Some(thread)
+pub(crate) fn kbd_is_ours(interp: &Interpreter, thread: crate::lisp::eval::ThreadRef) -> bool {
+    !keyboard_descriptors(interp).is_empty()
+        && KEYBOARD_WAITING_THREAD.get() == Some(thread.identity())
 }
 
 /// keyboard.c:set_waiting_for_input: handle_interrupt may now throw back
@@ -1139,7 +1146,7 @@ pub(crate) fn read_char_idle(
     }
     // If there is still no input available, ask for GC.
     if !detect_input_pending_run_timers(interp, env, false)? {
-        crate::lisp::native_comp::maybe_gc(interp, env);
+        crate::lisp::native_comp::maybe_gc(interp, env)?;
     }
     Ok(())
 }

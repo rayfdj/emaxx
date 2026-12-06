@@ -1,4 +1,5 @@
 use super::*;
+use crate::lisp::eval::ProcessRef;
 use crate::lisp::types::Kind;
 
 #[cfg(unix)]
@@ -1683,7 +1684,7 @@ define_dispatch!(
                 } else {
                     call_named_function(interp, "delete-file", &[file_value, Value::Nil], env)
                 };
-                interp.restore_special_dynamic(binding, env)?;
+                interp.restore_special_binding_carrying(binding, &deleted, env)?;
                 deleted?;
                 Ok(Value::Nil)
             }
@@ -1945,7 +1946,7 @@ define_dispatch!(
                 let flags = args[1]
                     .to_vec()?
                     .into_iter()
-                    .filter_map(|flag| flag.symbol_str().map(str::to_string))
+                    .filter_map(|flag| flag.symbol_host_text().map(str::to_string))
                     .collect::<Vec<_>>();
                 if !function_value_p(interp, &args[2], env) {
                     return Err(wrong_type_argument("invalid-function", args[2]));
@@ -2279,10 +2280,9 @@ define_dispatch!(
             "process-mark" => {
                 need_args(name, args, 1)?;
                 let process_id = interp.resolve_process_id(&args[0])?;
-                let marker_id = interp
-                    .process_mark_id(process_id)
-                    .ok_or_else(|| LispError::Signal("Invalid process mark".into()))?;
-                Ok(Value::Marker(marker_id))
+                // Fprocess_mark: p->mark itself (nil for a process a dump
+                // nilled).
+                Ok(interp.process_mark_value(process_id))
             }
             "process-status" => {
                 need_args(name, args, 1)?;
@@ -2290,7 +2290,7 @@ define_dispatch!(
                 // is nil; anything else is get_process's.
                 let process = match args[0].kind() {
                     Kind::StringObject(_) => match interp.find_process_named(&args[0]) {
-                        Some(id) => interp.record_value(id),
+                        Some(id) => id.value(),
                         None => return Ok(Value::Nil),
                     },
                     _ => get_process(interp, args.first())?,
@@ -2480,12 +2480,12 @@ define_dispatch!(
             "set-process-thread" => {
                 need_args(name, args, 2)?;
                 let process_id = interp.resolve_process_id(&args[0])?;
-                let thread_id = if args[1].is_nil() {
+                let thread = if args[1].is_nil() {
                     None
                 } else {
-                    Some(interp.resolve_thread_id(&args[1])?)
+                    Some(interp.resolve_thread(&args[1])?)
                 };
-                interp.set_process_thread_id(process_id, thread_id)?;
+                interp.set_process_thread(process_id, thread)?;
                 Ok(args[1])
             }
             "process-datagram-address" => {
@@ -2554,7 +2554,7 @@ define_dispatch!(
                 need_args(name, args, 1)?;
                 let process = get_process(interp, args.first())?;
                 let process_id = interp.resolve_process_id(&process)?;
-                Ok(Value::symbol(interp.process_type_name(process_id)?))
+                Ok(interp.process_type(process_id))
             }
             "process-inherit-coding-system-flag" => {
                 need_args(name, args, 1)?;
@@ -2609,7 +2609,10 @@ define_dispatch!(
                 need_arg_range(name, args, 1, 2)?;
                 let process_id = interp.resolve_process_id(&args[0])?;
                 if let Some(stream) = args.get(1).filter(|stream| stream.is_truthy())
-                    && !matches!(stream.as_symbol(), Ok("stdin" | "stdout" | "stderr"))
+                    && !matches!(
+                        stream.as_symbol_host_text(),
+                        Ok("stdin" | "stdout" | "stderr")
+                    )
                 {
                     return Err(LispError::SignalValue(Value::list([
                         Value::Symbol("error".into()),
@@ -2625,14 +2628,12 @@ define_dispatch!(
                 // finished (2026-08-24).
                 Ok(interp
                     .process_tty_name(process_id, args.get(1))
-                    .map(|name| Value::String(name.into()))
                     .unwrap_or(Value::Nil))
             }
             "get-process" => {
                 need_args(name, args, 1)?;
                 // PROCESSP (name) answers it; anything else is CHECK_STRING'd.
-                if matches!(args[0].kind(), Kind::Record(record) if record.kind == crate::lisp::eval::RecordKind::Process)
-                {
+                if matches!(args[0].kind(), Kind::Process(_)) {
                     return Ok(args[0]);
                 }
                 if !matches!(args[0].kind(), Kind::StringObject(_)) {
@@ -2640,7 +2641,7 @@ define_dispatch!(
                 }
                 Ok(interp
                     .find_process_named(&args[0])
-                    .map(|id| interp.record_value(id))
+                    .map(|id| id.value())
                     .unwrap_or(Value::Nil))
             }
             "process-contact" => {
@@ -2702,7 +2703,7 @@ define_dispatch!(
                     ])),
                     Some(key) => Ok(key
                         .value()
-                        .as_symbol()
+                        .as_symbol_host_text()
                         .map(|key| contact_plist_get(&contact, key))
                         .unwrap_or(Value::Nil)),
                 }
@@ -2738,7 +2739,7 @@ define_dispatch!(
                 // matching the raw name would silently turn a supported option
                 // into "Unknown or unsupported option".
                 let raw = args[1]
-                    .as_symbol()
+                    .as_symbol_host_text()
                     .map_err(|_| wrong_type_argument("symbolp", args[1]))?;
                 let option = crate::lisp::types::visible_symbol_name(raw).to_string();
                 if set_socket_option(interp, fd, &option, &args[1], &args[2])? {
@@ -2818,7 +2819,7 @@ define_dispatch!(
                 need_arg_range(name, args, 0, 1)?;
                 // Fdelete_process: the interactive spec passes `message'
                 // for the current buffer's process, and reports it.
-                let interactive = args.first().and_then(Value::symbol_str) == Some("message");
+                let interactive = args.first().and_then(Value::symbol_host_text) == Some("message");
                 let designator = if interactive { None } else { args.first() };
                 let process_value = get_process(interp, designator)?;
                 let process_id = interp.resolve_process_id(&process_value)?;
@@ -3635,7 +3636,7 @@ pub(crate) fn get_process(
     let buffer = if matches!(name.kind(), Kind::StringObject(_)) {
         // Fget_process, then Fget_buffer.
         if let Some(id) = interp.find_process_named(&name) {
-            return Ok(interp.record_value(id));
+            return Ok(id.value());
         }
         interp.find_buffer_named(&name).ok_or_else(|| {
             // error ("Process %s does not exist", SDATA (name)).
@@ -3692,7 +3693,7 @@ pub(crate) fn get_process(
 fn process_send_signal(
     interp: &mut Interpreter,
     env: &mut Env,
-    process_id: u64,
+    process_id: ProcessRef,
     signal: i32,
     current_group: &Value,
 ) -> Result<(), LispError> {
@@ -3732,7 +3733,7 @@ fn process_send_signal(
 pub(crate) fn send_process(
     interp: &mut Interpreter,
     env: &mut Env,
-    process_id: u64,
+    process_id: ProcessRef,
     bytes: &[u8],
 ) -> Result<(), LispError> {
     if !interp.process_send_begin(process_id)? {
@@ -3820,7 +3821,7 @@ fn process_buffer_argument(
 fn setup_process_coding_systems(
     interp: &mut Interpreter,
     env: &mut Env,
-    process_id: u64,
+    process_id: ProcessRef,
     decoding: Value,
     encoding: Value,
 ) -> Result<(), LispError> {
@@ -4107,7 +4108,7 @@ fn process_signal_code(interp: &Interpreter, value: &Value) -> Result<i32, LispE
     }
     // CHECK_SYMBOL, then SYMBOL_NAME of XSYMBOL.
     let symbol = check_symbol(interp, *value)?;
-    let symbol_name = symbol.as_symbol()?;
+    let symbol_name = symbol.as_symbol_host_text()?;
     abbr_to_signal(symbol_name)
         .ok_or_else(|| LispError::Signal(format!("Undefined signal name {symbol_name}")))
 }
@@ -4315,9 +4316,7 @@ fn signal_process_target_pid(
     };
     let mut process = *target;
     if let Kind::StringObject(string) = target.kind() {
-        let found = interp
-            .find_process_named(target)
-            .map(|id| interp.record_value(id));
+        let found = interp.find_process_named(target).map(|id| id.value());
         process = match found {
             Some(found) => found,
             None => {
@@ -4675,7 +4674,7 @@ fn file_name_completion(
     ]);
     let restore = interp.bind_special_dynamic("default-directory", dirname, env)?;
     let result = file_name_completion_1(interp, env, &mut roots, all);
-    let restored = interp.restore_special_dynamic(restore, env);
+    let restored = interp.restore_special_binding_carrying(restore, &result, env);
     result.and_then(|value| restored.map(|()| value))
 }
 
@@ -4741,7 +4740,7 @@ fn file_name_completion_1(
         .is_truthy()
     };
     if check_decoded && string_like(&roots[FILE]).is_some_and(|text| text.multibyte) {
-        roots[FILE] = decode_file_name(interp, &encoded_file)?;
+        roots.set(FILE, decode_file_name(interp, &encoded_file)?);
     }
     let host_directory = host_file_name(interp, &directory_file_name(&dirname))?;
     let entries = read_directory_entries(&host_directory).map_err(|(step, error)| {
@@ -4777,7 +4776,7 @@ fn file_name_completion_1(
         if len < enc_file_len || (!ignore_case && !bytes.starts_with(&encoded_file)) {
             continue;
         }
-        roots[NAME] = decode_file_name(interp, bytes)?;
+        roots.set(NAME, decode_file_name(interp, bytes)?);
         let name_text = string_text(&roots[NAME])?;
         let name_bytes = name_text.as_bytes();
         let name_len = schars(&roots[NAME]);
@@ -4878,7 +4877,7 @@ fn file_name_completion_1(
             if includeall && !canexclude {
                 // One file that cannot be excluded excludes the others.
                 includeall = false;
-                roots[BEST] = Value::Nil;
+                roots.set(BEST, Value::Nil);
                 bestmatchsize = 0;
                 matchcount = 0;
             }
@@ -4893,7 +4892,10 @@ fn file_name_completion_1(
             }
         }
         if directoryp {
-            roots[NAME] = super::call(interp, "file-name-as-directory", &[roots[NAME]], env)?;
+            roots.set(
+                NAME,
+                super::call(interp, "file-name-as-directory", &[roots[NAME]], env)?,
+            );
         }
         if !roots[PREDICATE].is_nil()
             && interp
@@ -4925,9 +4927,9 @@ fn file_name_completion_1(
             matchcount += 1;
         }
         if all {
-            roots[BEST] = Value::cons(roots[NAME], roots[BEST]);
+            roots.set(BEST, Value::cons(roots[NAME], roots[BEST]));
         } else if roots[BEST].is_nil() {
-            roots[BEST] = roots[NAME];
+            roots.set(BEST, roots[NAME]);
             bestmatchsize = schars(&roots[NAME]);
         } else {
             let name_chars = schars(&roots[NAME]);
@@ -4981,7 +4983,7 @@ fn file_name_completion_1(
                         )?
                         .eq_value(Value::T))
                 {
-                    roots[BEST] = roots[NAME];
+                    roots.set(BEST, roots[NAME]);
                 }
             }
             bestmatchsize = matchsize;
@@ -5050,7 +5052,8 @@ fn decode_system(
     if coding.is_nil() {
         return Ok(raw);
     }
-    let Some(coding_name) = coding.symbol_str().map(str::to_owned) else {
+    // The symbol CHECK_CODING_SYSTEM looks up, t among them.
+    let Some(coding_name) = super::super::coding::coding_symbol_of(interp, &coding) else {
         return Err(LispError::WrongTypeArgument(
             "coding-system-p".into(),
             coding,
@@ -5059,7 +5062,7 @@ fn decode_system(
     super::super::coding::decode_coding_text_recording(
         interp,
         &raw,
-        Some(&coding_name),
+        Some(coding_name),
         false,
         false,
         None,

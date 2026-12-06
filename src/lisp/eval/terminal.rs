@@ -2,7 +2,7 @@
 use super::{Interpreter, Value};
 use crate::lisp::types::LispError;
 use crate::lisp::types::symbols::KEYBOARD_VARIABLES;
-use crate::lisp::types::{Kind, TerminalRef};
+use crate::lisp::types::{Kind, SymbolName, TerminalRef};
 use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -73,13 +73,13 @@ pub(crate) struct TerminalState {
     /// terminal, by identity (none after store_frame_param changed its
     /// `tty-color-mode').
     pub previous_frame: Option<usize>,
-    pub terminal_coding: Option<String>,
+    pub terminal_coding: Option<SymbolName>,
     /// The coding system whose charsets t->charset_list holds: the
     /// characters produce_glyphs draws rather than shows as glyphless.
     /// None until `set-terminal-coding-system-internal' sets it, when
     /// every character with a charset is drawn.
-    pub charset_list_coding: Option<String>,
-    pub keyboard_coding: Option<String>,
+    pub charset_list_coding: Option<SymbolName>,
+    pub keyboard_coding: Option<SymbolName>,
     /// terminal.h's `kboard': the terminal's KBOARD variables.
     pub kboard: Rc<Kboard>,
     pub pending_input: Vec<u8>,
@@ -99,7 +99,7 @@ impl TerminalState {
             previous_frame: None,
             terminal_coding: None,
             charset_list_coding: None,
-            keyboard_coding: Some("no-conversion".into()),
+            keyboard_coding: Some(SymbolName::intern_str("no-conversion")),
             kboard: Rc::new(Kboard::new()),
             pending_input: Vec::new(),
             top_frame: None,
@@ -1105,7 +1105,7 @@ impl Interpreter {
                     previous_frame: None,
                     terminal_coding: None,
                     charset_list_coding: None,
-                    keyboard_coding: Some("no-conversion".into()),
+                    keyboard_coding: Some(SymbolName::intern_str("no-conversion")),
                     kboard: Rc::new(kboard),
                     pending_input: Vec::new(),
                     top_frame: None,
@@ -1168,6 +1168,10 @@ impl Interpreter {
         );
         // make_frame: `mw->mini = 1'.
         let mini = p::make_leaf_window(self, mini_buffer_id, 1, true, (width, 1, 0, height - 1));
+        // make_frame: `wset_next (rw, mini_window); wset_prev (mw,
+        // root_window)'.
+        root.set_next_sibling(Some(mini));
+        mini.set_prev_sibling(Some(root));
         // make_frame's set_window_buffer of each: their buffers are shown
         // in a window more.
         self.adjust_window_count(root, true);
@@ -1465,10 +1469,9 @@ impl Interpreter {
             // never dropped or allowed to block the remaining input forever.
             let coding = terminal
                 .keyboard_coding
-                .clone()
-                .unwrap_or_else(|| "no-conversion".into());
+                .unwrap_or_else(|| SymbolName::intern_str("no-conversion"));
             let mut consumed = terminal.pending_input.len();
-            if coding.starts_with("utf-8") {
+            if coding.host_text().starts_with("utf-8") {
                 let mut offset = 0;
                 while offset < terminal.pending_input.len() {
                     match std::str::from_utf8(&terminal.pending_input[offset..]) {

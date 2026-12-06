@@ -180,7 +180,7 @@ pub(super) struct NameEntry(pub(super) SymbolName);
 
 impl std::borrow::Borrow<str> for NameEntry {
     fn borrow(&self) -> &str {
-        self.0.as_str()
+        self.0.host_text()
     }
 }
 
@@ -193,7 +193,7 @@ impl std::ops::Deref for NameEntry {
 
 impl PartialEq for NameEntry {
     fn eq(&self, other: &Self) -> bool {
-        self.0.as_str() == other.0.as_str()
+        self.0.host_text() == other.0.host_text()
     }
 }
 
@@ -201,7 +201,7 @@ impl Eq for NameEntry {}
 
 impl std::hash::Hash for NameEntry {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        std::hash::Hash::hash(self.0.as_str(), state);
+        std::hash::Hash::hash(self.0.host_text(), state);
     }
 }
 
@@ -755,6 +755,7 @@ const KEY_NAMES: &[&str] = &[
     "unix",
     "dos",
     "mac",
+    "raw-text",
     "coding-category-list",
     "file-coding-system-alist",
     "force-load-messages",
@@ -961,6 +962,21 @@ const KEY_NAMES: &[&str] = &[
     "mouse-position-function",
     "hide",
     "visible",
+    // The evaluator's: eval.c's and emacs.c's.
+    "kill-emacs",
+    ":documentation",
+    // data.c's, which the byte-code tests read fixtures by.
+    "defalias",
+    // doc.c's text quoting styles, and keyboard.c's and data.c's names
+    // of events and conditions the command loop compares.
+    "grave",
+    "straight",
+    "curve",
+    "help-echo",
+    "switch-frame",
+    "select-window",
+    "quit",
+    "minibuffer-quit",
 ];
 
 struct Symbols {
@@ -1295,12 +1311,9 @@ impl Drop for EditorSymbolScope {
 
 pub(super) struct InternedNames;
 
-pub(super) fn note_builtin_boolean(symbol: SymbolName) {
-    let truth = match symbol.as_str() {
-        "nil" => false,
-        "t" => true,
-        _ => return,
-    };
+/// lread.c's Qnil or Qt (TRUTH), if SYMBOL, a new symbol of the initial
+/// obarray named nil or t, is the first of its name.
+pub(super) fn note_builtin_boolean(symbol: SymbolName, truth: bool) {
     with_current(|symbols| {
         let slot = &symbols.builtins[usize::from(truth)];
         if slot.get().is_none() {
@@ -1652,5 +1665,35 @@ mod tests {
         ] {
             assert_eq!(super::hash_string(name.as_bytes()), hash, "{name:?}");
         }
+    }
+
+    #[test]
+    fn intern_sym_reads_the_name_of_the_symbol_it_files() {
+        // lread.c:intern_sym makes a keyword of the initial obarray by the
+        // first byte of SYMBOL_NAME, and the first symbols named nil and t
+        // are Qnil and Qt: the bytes read are the Lisp name's, whatever
+        // text the caller interned it by.
+        let _editor = EditorSymbolScope::enter();
+        let nil = SymbolName::intern_with_lisp_name(
+            "zz-s5a-nil".into(),
+            Some(super::Value::string("nil")),
+        );
+        assert_eq!(super::builtin_boolean(false), nil);
+        assert!(nil.cell().is_constant());
+        let t =
+            SymbolName::intern_with_lisp_name("zz-s5a-t".into(), Some(super::Value::string("t")));
+        assert_eq!(super::builtin_boolean(true), t);
+        let keyword = SymbolName::intern_with_lisp_name(
+            "zz-s5a-key".into(),
+            Some(super::Value::string(":zz-s5a-key")),
+        );
+        assert!(keyword.cell().is_constant());
+        assert_eq!(keyword.cell().value(), Some(super::Value::Symbol(keyword)));
+        let plain = SymbolName::intern_with_lisp_name(
+            ":zz-s5a-plain".into(),
+            Some(super::Value::string("zz-s5a-plain")),
+        );
+        assert!(!plain.cell().is_constant());
+        assert_eq!(plain.cell().value(), None);
     }
 }

@@ -46,7 +46,7 @@ fn symbol_name(interp: &Interpreter, value: &Value) -> Option<String> {
     match value.kind() {
         Kind::Nil => Some("nil".into()),
         Kind::T => Some("t".into()),
-        Kind::Symbol(name) => Some(name.to_string()),
+        Kind::Symbol(name) => Some(name.host_text().to_string()),
         _ => None,
     }
 }
@@ -562,7 +562,7 @@ pub(crate) fn coding_system_put(
     let spec = checked_coding_spec(interp, coding_system, env)?;
     let attrs = interp.coding_specs[spec].attrs;
     let mut val = *val;
-    match prop.symbol_str() {
+    match prop.symbol_host_text() {
         Some(":mnemonic") => {
             let mnemonic = check_mnemonic(&val)?;
             val = Value::Integer(mnemonic);

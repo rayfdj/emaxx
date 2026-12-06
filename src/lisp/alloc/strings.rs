@@ -167,64 +167,122 @@ impl StringObjectRef {
         }
     }
 
-    /// The string's bytes with no guard counted, for a reader that holds
-    /// them only while nothing runs that could store into the string.
+    /// The string's state where it is now -- `SDATA', `SCHARS', `SBYTES',
+    /// `STRING_MULTIBYTE', `string_intervals' -- for READ alone, with no
+    /// guard counted: GNU's C reads them per statement and fetches SDATA
+    /// again after anything that can collect, whose compaction moves the
+    /// bytes (alloc.c's compact_small_strings).  READ runs no Lisp, so
+    /// nothing collects or stores into the string while it runs.  The
+    /// closure is Rust's requirement, where GNU has a convention: what
+    /// READ returns cannot borrow the state (its type is chosen before
+    /// the state's lifetime), so no slice of the bytes outlives READ, and
+    /// none is held when a collection moves them or writes the state.  A
+    /// reader whose bytes must live across a call that can collect takes
+    /// a guard (`borrow'), which keeps them where they are.
     ///
-    /// # Safety
-    /// Neither a store into the string nor a collection happens while the
-    /// slice is in use (a mutable guard alive now panics, as `borrow').
+    /// ```
+    /// fn length(string: emaxx::lisp::StringObjectRef) -> usize {
+    ///     string.with_bytes(|bytes| bytes.len())
+    /// }
+    /// ```
+    ///
+    /// The bytes do not leave READ, returned:
+    ///
+    /// ```compile_fail
+    /// fn length(string: emaxx::lisp::StringObjectRef) -> usize {
+    ///     let bytes = string.with_bytes(|bytes| bytes);
+    ///     bytes.len()
+    /// }
+    /// ```
+    ///
+    /// or stored:
+    ///
+    /// ```compile_fail,E0521
+    /// fn length(string: emaxx::lisp::StringObjectRef) -> usize {
+    ///     let mut kept: &[u8] = &[];
+    ///     string.with_bytes(|bytes| kept = bytes);
+    ///     kept.len()
+    /// }
+    /// ```
+    ///
+    /// and neither does the state:
+    ///
+    /// ```compile_fail
+    /// fn length(string: emaxx::lisp::StringObjectRef) -> usize {
+    ///     let state = string.with_state(|state| state);
+    ///     state.bytes().len()
+    /// }
+    /// ```
     #[inline(always)]
-    pub(crate) unsafe fn bytes_unguarded<'a>(&self) -> &'a [u8] {
+    pub fn with_state<R>(&self, read: impl FnOnce(&SharedStringState) -> R) -> R {
         let cell = self.cell();
         assert!(cell.borrows.get() >= 0, "string already mutably borrowed");
-        // SAFETY: as the caller's contract: no mutable guard aliases the
-        // state, and its bytes stay in place while the slice is used.
-        unsafe { (*cell.state.get()).bytes_unbounded() }
+        Self::read_in_place(cell, read)
     }
 
-    /// `SDATA', `SBYTES' and `SCHARS' with no guard counted: the bytes and
-    /// the character count, for a comparison that runs no Lisp (oblookup's
-    /// of a symbol's name).
-    ///
-    /// # Safety
-    /// As `bytes_unguarded's.
+    /// `with_state' for a comparison of `SDATA' and `SCHARS' on every
+    /// lookup's way (oblookup's of a symbol's name, Fstring_equal's),
+    /// which checks for a mutable guard in a debug build only.
     #[inline(always)]
-    pub(crate) unsafe fn bytes_and_chars_unguarded<'a>(&self) -> (&'a [u8], usize) {
+    pub(crate) fn with_bytes_and_chars<R>(&self, compare: impl FnOnce(&[u8], usize) -> R) -> R {
         let cell = self.cell();
         debug_assert!(cell.borrows.get() >= 0, "string already mutably borrowed");
-        // SAFETY: as the caller's contract.
-        let state = unsafe { &*cell.state.get() };
-        // SAFETY: as the caller's contract.
-        (unsafe { state.bytes_unbounded() }, state.len())
+        Self::read_in_place(cell, |state| compare(state.bytes(), state.len()))
     }
 
-    /// `SDATA', `SBYTES' and `STRING_MULTIBYTE' with no guard counted:
-    /// the bytes and whether they are the multibyte encoding, for a
-    /// reader that decodes them and runs no Lisp.
+    /// READ of CELL's state where it is, the caller having found no
+    /// mutable guard alive, with a debug build's check that READ
+    /// collected nothing.
+    #[inline(always)]
+    fn read_in_place<R>(cell: &StringCell, read: impl FnOnce(&SharedStringState) -> R) -> R {
+        let collections = cfg!(debug_assertions).then(crate::lisp::types::gcs_done);
+        // SAFETY: no mutable guard aliases the state, and READ runs no
+        // Lisp: nothing writes the state or moves its bytes meanwhile.
+        let result = read(unsafe { &*cell.state.get() });
+        debug_assert!(
+            collections.is_none_or(|count| count == crate::lisp::types::gcs_done()),
+            "a collection ran while a string was read in place"
+        );
+        result
+    }
+
+    /// `with_state' of the bytes (`SDATA' for `SBYTES').
+    #[inline(always)]
+    pub fn with_bytes<R>(&self, read: impl FnOnce(&[u8]) -> R) -> R {
+        self.with_state(|state| read(state.bytes()))
+    }
+
+    /// lisp.h's `SDATA' as a pointer, for a reader that keeps it as
+    /// bytecode.c's exec_byte_code keeps `bytestr_data': no slice is
+    /// made, every read through it is the reader's own unsafe one, and
+    /// the reader fetches it again after anything that can collect.
     ///
-    /// # Safety
-    /// As `bytes_unguarded's.
-    #[inline]
-    pub(crate) unsafe fn bytes_and_multibyte_unguarded<'a>(&self) -> (&'a [u8], bool) {
+    /// ```compile_fail,E0133
+    /// fn first(string: emaxx::lisp::StringObjectRef) -> u8 {
+    ///     *string.data()
+    /// }
+    /// ```
+    #[inline(always)]
+    pub fn data(&self) -> *const u8 {
         let cell = self.cell();
         assert!(cell.borrows.get() >= 0, "string already mutably borrowed");
-        // SAFETY: as the caller's contract.
-        let state = unsafe { &*cell.state.get() };
-        // SAFETY: as the caller's contract.
-        (unsafe { state.bytes_unbounded() }, state.is_multibyte())
+        // SAFETY: no mutable guard aliases the state while its data word
+        // is read.
+        unsafe { &*cell.state.get() }.data()
     }
 
-    /// `bytes_unguarded' for code bytes that were current when
-    /// `code_changes' last read what it reads now: no mutable guard on
-    /// them has been taken since (taking one counts a change), and none
-    /// was alive then (the bytes would not have been current).
+    /// `data' for code bytes that were current when `code_changes' last
+    /// read what it reads now: no mutable guard on them has been taken
+    /// since (taking one counts a change), and none was alive then (the
+    /// bytes would not have been current).
     ///
     /// # Safety
-    /// As `bytes_unguarded's, and the bytes are code as above.
+    /// The bytes are code as above.
     #[inline(always)]
-    pub(crate) unsafe fn code_bytes_unchanged<'a>(&self) -> &'a [u8] {
-        // SAFETY: as the caller's contract.
-        unsafe { (*self.cell().state.get()).bytes_unbounded() }
+    pub(crate) unsafe fn code_data_unchanged(&self) -> *const u8 {
+        // SAFETY: as the caller's contract, no mutable guard aliases the
+        // state while its data word is read.
+        unsafe { &*self.cell().state.get() }.data()
     }
 
     /// Whether the string holds text properties, read with no guard
@@ -240,18 +298,30 @@ impl StringObjectRef {
         state.props.has_properties()
     }
 
-    /// The string's bytes for a report the collector makes between its
-    /// mark phase and the strings' sweep, when the size word may carry the
-    /// mark (alloc.c's `string_bytes'): no guard is counted, and none
-    /// that could store into the string is alive in a collection.
-    pub(crate) fn gc_bytes(&self) -> &[u8] {
+    /// The string's bytes for REPORT, a report the collector makes between
+    /// its mark phase and the strings' sweep, when the size word may carry
+    /// the mark (alloc.c's `string_bytes'): no guard is counted, and none
+    /// that could store into the string is alive in a collection; the
+    /// slice lives in REPORT alone, as `with_state's.
+    pub(crate) fn with_gc_bytes<R>(&self, report: impl FnOnce(&[u8]) -> R) -> R {
         let cell = self.cell();
         debug_assert!(cell.borrows.get() >= 0, "string mutably borrowed");
         // SAFETY: with no mutable guard alive, nothing changes the state
         // while this shared reference to it is read.
-        unsafe { &*cell.state.get() }.gc_bytes()
+        report(unsafe { &*cell.state.get() }.gc_bytes())
     }
 
+    /// A guard on the string's state: its bytes stay where they are while
+    /// the guard lives (a collection leaves their block out of the
+    /// compaction), and no store into the string can be made.  A slice
+    /// of them lives no longer than the guard:
+    ///
+    /// ```compile_fail,E0716
+    /// fn length(string: emaxx::lisp::StringObjectRef) -> usize {
+    ///     let bytes = string.borrow().bytes();
+    ///     bytes.len()
+    /// }
+    /// ```
     pub fn borrow(&self) -> StringBorrow<'_> {
         let cell = self.cell();
         let count = cell.borrows.get();
@@ -1150,6 +1220,98 @@ mod tests {
         for multibyte in [false, true] {
             assert_eq!(super::empty_string(multibyte).borrow().len(), 0);
         }
+    }
+
+    /// The address of the bytes of the string the global NAME holds.
+    fn data_of(interpreter: &Interpreter, name: &str) -> usize {
+        let value = interpreter
+            .global_binding_value(name)
+            .expect("the variable's value");
+        let Kind::StringObject(text) = value.kind() else {
+            panic!("{name} holds a string");
+        };
+        text.borrow().bytes().as_ptr() as usize
+    }
+
+    #[test]
+    fn strings_read_in_place_after_a_compaction_moved_them() {
+        // alloc.c:compact_small_strings moves the data of every string
+        // after a dead one, as SDATA's readers expect: each reads SDATA
+        // again after anything that can collect.  The strings read here
+        // were made between six hundred others, which die before the
+        // collection, so their data moves; then obarray's comparison
+        // (intern-soft), Fkeywordp, concat_to_string (its counts, its
+        // unibyte-to-multibyte copy and its intervals), Fstring_equal,
+        // Fget_buffer's comparison of names and an uninterned symbol's
+        // name read them where they are now.  GNU 30.2 prints the same
+        // list for this program (`emacs -Q --batch'), with dotimes and
+        // push for the loops.  Run as well with EMAXX_GC_VERIFY=1.
+        let _runtime = crate::Runtime::lock();
+        let mut interpreter = Interpreter::new();
+        let mut environment = Env::new();
+        crate::test_support::eval_lisp(
+            &mut interpreter,
+            &mut environment,
+            r#"(let ((n 300))
+                 (setq a4-junk nil a4-junk-after nil)
+                 (while (> n 0) (setq a4-junk (cons (make-string 30 ?j) a4-junk) n (1- n)))
+                 (setq a4-name (concat "a4-moved-" "name")
+                       a4-sym (intern a4-name)
+                       a4-key-name (concat ":a4-moved-" "key")
+                       a4-key (intern a4-key-name)
+                       a4-uni (concat "GREEK \310SMALL\377 " "x")
+                       a4-multi (string #x3b1 #x3b2)
+                       a4-prop (propertize (concat "pro" "p") 'face 'bold)
+                       a4-bufname (concat "a4 moved " "buffer")
+                       a4-buf (get-buffer-create a4-bufname)
+                       a4-uninterned-name (concat "a4-moved-" "uninterned")
+                       a4-uninterned (make-symbol a4-uninterned-name)
+                       n 300)
+                 (while (> n 0)
+                   (setq a4-junk-after (cons (make-string 30 ?k) a4-junk-after) n (1- n)))
+                 (setq a4-junk nil a4-junk-after nil))"#,
+        )
+        .expect("make the strings");
+        let watched = [
+            "a4-name",
+            "a4-key-name",
+            "a4-uni",
+            "a4-multi",
+            "a4-prop",
+            "a4-bufname",
+            "a4-uninterned-name",
+        ];
+        let before = watched.map(|name| data_of(&interpreter, name));
+        crate::lisp::alloc::clobber_stack();
+        let result = crate::test_support::eval_lisp(
+            &mut interpreter,
+            &mut environment,
+            r#"(progn
+                 (garbage-collect)
+                 (let ((both (concat a4-uni a4-multi))
+                       (props (concat a4-uni a4-prop)))
+                   (list (eq (intern-soft (concat "a4-moved-" "name")) a4-sym)
+                         (keywordp a4-key)
+                         (multibyte-string-p both) (append both nil)
+                         (append props nil) (text-properties-at 15 props)
+                         (text-properties-at 14 props)
+                         (string-equal a4-uni (copy-sequence a4-uni))
+                         (string-equal a4-multi a4-uni)
+                         (eq (get-buffer (concat "a4 moved " "buffer")) a4-buf)
+                         (symbol-name a4-uninterned)
+                         (format "%S" a4-uninterned))))"#,
+        )
+        .expect("read the strings");
+        let after = watched.map(|name| data_of(&interpreter, name));
+        for ((name, before), after) in watched.iter().zip(before).zip(after) {
+            assert_ne!(before, after, "{name}'s data moved");
+        }
+        assert_eq!(
+            result.to_string(),
+            "(t t t (71 82 69 69 75 32 4194248 83 77 65 76 76 4194303 32 120 945 946) \
+             (71 82 69 69 75 32 200 83 77 65 76 76 255 32 120 112 114 111 112) (face bold) \
+             nil t nil t \"a4-moved-uninterned\" \"a4-moved-uninterned\")"
+        );
     }
 
     #[test]

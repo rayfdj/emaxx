@@ -475,3 +475,492 @@ const NAMED_AS_THE_STRING_IS_ANSWERS: &[(&str, &str)] = &[
 fn uninterned_symbols_are_named_as_their_strings_are() {
     assert_gnu_answers(NAMED_AS_THE_STRING_IS_ANSWERS);
 }
+
+/// Helpers of the tables below, each defined by a first row.  `zz-pair'
+/// uninterns the symbol of a name from the initial obarray and interns
+/// the name again: the old symbol and the new one, two objects of one
+/// name, neither marked as an uninterned symbol of `make-symbol' is.
+/// `zz-messages' is a function's value with what it logged.  `zz-both'
+/// runs a function on an uninterned symbol of a name and on an interned
+/// symbol, each in its own buffer.
+const TWIN_HELPERS: &[(&str, &str)] = &[
+    (
+        "(defalias 'zz-pair (lambda (name) (let ((old (intern name))) (unintern name obarray) (cons old (intern name)))))",
+        "zz-pair",
+    ),
+    (
+        "(defalias 'zz-messages (lambda (body) (let ((start (with-current-buffer (messages-buffer) (point-max))) (inhibit-message t)) (list (funcall body) (with-current-buffer (messages-buffer) (buffer-substring start (point-max)))))))",
+        "zz-messages",
+    ),
+    (
+        "(defalias 'zz-both (lambda (name body) (list (with-temp-buffer (funcall body (make-symbol name))) (with-temp-buffer (funcall body (intern (concat \"zz-s4-\" name)))))))",
+        "zz-both",
+    ),
+];
+
+/// eval.c:let_shadows_buffer_binding_p asks whether SYMBOL itself is
+/// let-bound in the current buffer (`symbol == let_bound_symbol'), and
+/// default_toplevel_binding looks for SYMBOL's own record: a `let' of
+/// another symbol of that name, an uninterned twin of `fill-column' or
+/// the symbol interned after an `unintern', shadows nothing of this
+/// one.  Seen in `make-local-variable''s "while locally let-bound"
+/// message, in `makunbound' of an automatically local variable, in
+/// `defvar' under a `let' that saved no value, and in what the watchers
+/// of the old `fill-column' are told of a `set'.
+const LET_OF_THE_SYMBOL_ANSWERS: &[(&str, &str)] = &[
+    (
+        "(with-temp-buffer (let ((s (make-symbol \"fill-column\"))) (set-default s 'sd) (make-variable-buffer-local s) (list (zz-messages (lambda () (let ((fill-column 30)) (make-local-variable s) (list (symbol-value s) (local-variable-p s))))) (zz-messages (lambda () (kill-local-variable s) (eval `(let ((,s 'let)) (make-local-variable ',s) (list ,s (local-variable-p ',s))) nil))))))",
+        "(((sd t) \"\") ((let t) \"Making fill-column buffer-local while locally let-bound!\n\"))",
+    ),
+    (
+        "(with-temp-buffer (let ((s (make-symbol \"fill-column\"))) (set-default s 'sd) (make-variable-buffer-local s) (list (let ((fill-column 30)) (makunbound s) (list (boundp s) (default-boundp s) (local-variable-p s) fill-column)) (boundp s) (default-value s) fill-column)))",
+        "((nil t t 30) nil sd 70)",
+    ),
+    (
+        "(with-temp-buffer (let ((s (make-symbol \"fill-column\")) log) (set-default s 'sd) (make-variable-buffer-local s) (add-variable-watcher 'fill-column (lambda (_s new op where) (push (list new op (bufferp where)) log))) (unwind-protect (list (eval `(let ((,s 'let)) (set 'fill-column 52) (list fill-column (local-variable-p 'fill-column) (= (default-value 'fill-column) 52) ,s)) nil) (nreverse log)) (remove-variable-watcher 'fill-column (car (get-variable-watchers 'fill-column))))))",
+        "((52 t nil let) ((52 set t)))",
+    ),
+    (
+        "(let ((s (make-symbol \"zz-s4-void\"))) (set-default s 'sd) (list (eval `(progn (defvar zz-s4-void) (let ((zz-s4-void 'let)) (defvar ,s 'init) (list (symbol-value ',s) zz-s4-void))) nil) (symbol-value s) (boundp 'zz-s4-void)))",
+        "((sd let) sd nil)",
+    ),
+    (
+        "(with-temp-buffer (let* ((p (zz-pair \"zz-s4-p1\")) (o (car p)) (n (cdr p))) (set-default o 'od) (set-default n 'nd) (make-variable-buffer-local n) (zz-messages (lambda () (eval `(let ((,n 'let)) (make-local-variable ',o) (list ,n (symbol-value ',o) (local-variable-p ',o) (local-variable-p ',n))) nil)))))",
+        "((let od t nil) \"\")",
+    ),
+    (
+        "(with-temp-buffer (let* ((p (zz-pair \"zz-s4-p2\")) (o (car p))) (set-default o 'od) (make-variable-buffer-local o) (zz-messages (lambda () (eval `(let ((,o 'let)) (make-local-variable ',o) (list (symbol-value ',o) (local-variable-p ',o))) nil)))))",
+        "((let t) \"Making zz-s4-p2 buffer-local while locally let-bound!\n\")",
+    ),
+    (
+        "(with-temp-buffer (let* ((p (zz-pair \"zz-s4-p3\")) (o (car p)) (n (cdr p))) (set-default o 'od) (set-default n 'nd) (make-variable-buffer-local o) (make-variable-buffer-local n) (list (eval `(let ((,n 'let)) (makunbound ',o) (list (boundp ',o) (default-boundp ',o) (local-variable-p ',o) ,n)) nil) (boundp o) (default-boundp o) (local-variable-p o) (symbol-value n))))",
+        "((nil t t let) nil t t nd)",
+    ),
+    (
+        "(with-temp-buffer (let* ((p (zz-pair \"zz-s4-p4\")) (o (car p))) (set-default o 'od) (make-variable-buffer-local o) (list (eval `(let ((,o 'let)) (makunbound ',o) (list (boundp ',o) (default-boundp ',o) (local-variable-p ',o))) nil) (boundp o) (default-boundp o) (local-variable-p o))))",
+        "((nil nil nil) t t nil)",
+    ),
+    (
+        "(let* ((p (zz-pair \"zz-s4-p5\")) (o (car p)) (n (cdr p))) (set-default o 'od) (list (eval `(progn (defvar ,n) (let ((,n 'let)) (defvar ,o 'init) (list (symbol-value ',o) ,n))) nil) (symbol-value o) (boundp n) (and (boundp n) (symbol-value n))))",
+        "((od let) od nil nil)",
+    ),
+    (
+        "(let* ((p (zz-pair \"zz-s4-p6\")) (o (car p))) (list (eval `(progn (defvar ,o) (let ((,o 'let)) (defvar ,o 'init) (symbol-value ',o))) nil) (boundp o) (and (boundp o) (symbol-value o))))",
+        "(let t init)",
+    ),
+    (
+        "(with-temp-buffer (let* ((p (zz-pair \"fill-column\")) (o (car p)) (n (cdr p)) log) (set-default n 'nd) (make-variable-buffer-local n) (add-variable-watcher o (lambda (_s new op where) (push (list new op (bufferp where)) log))) (list (eval `(let ((,n 'let)) (set ',o 52) (list (symbol-value ',o) (local-variable-p ',o) (default-value ',o))) nil) (nreverse log) (symbol-value o) (default-value o))))",
+        "((52 t 70) ((52 set t)) 52 70)",
+    ),
+];
+
+#[test]
+fn a_let_of_a_symbol_shadows_no_other_symbol_of_its_name() {
+    assert_gnu_answers(&[TWIN_HELPERS, LET_OF_THE_SYMBOL_ANSWERS].concat());
+}
+
+/// A `let' of a buffer-local binding is the symbol's: thread.c's
+/// unbind_for_thread_switch and rebind_for_thread_switch take it out
+/// and put it back with the symbol the specpdl entry holds, and
+/// data.c:buffer_local_value reads the symbol it is given.  An
+/// uninterned symbol's local `let' is seen by its own thread and not by
+/// another, and of two symbols of one name each keeps its own binding;
+/// the old `text-conversion-style', uninterned, is still the buffer's
+/// field.
+const LOCAL_LET_OF_THE_SYMBOL_ANSWERS: &[(&str, &str)] = &[
+    (
+        "(zz-both \"fill-column\" (lambda (s) (set-default s 'default) (set (make-local-variable s) 'old) (let* ((here (current-buffer)) seen (th (make-thread (lambda () (with-current-buffer here (setq seen (symbol-value s))))))) (list (eval `(let ((,s 'let)) (thread-join ,th) ,s) nil) seen (symbol-value s)))))",
+        "((let old old) (let old old))",
+    ),
+    (
+        "(zz-both \"default-directory\" (lambda (s) (make-local-variable s) (let* ((here (current-buffer)) seen (th (make-thread (lambda () (with-current-buffer here (setq seen (list (boundp s) (local-variable-p s)))))))) (list (eval `(let ((,s 'let)) (thread-join ,th) ,s) nil) seen (boundp s)))))",
+        "((let (nil t) nil) (let (nil t) nil))",
+    ),
+    (
+        "(zz-both \"buffer-file-name\" (lambda (s) (set-default s 'default) (set (make-local-variable s) 'old) (let* ((here (current-buffer)) (th (make-thread (lambda () (with-current-buffer here (set s 'thread)))))) (list (eval `(let ((,s 'let)) (thread-join ,th) ,s) nil) (symbol-value s) (default-value s)))))",
+        "((let thread default) (let thread default))",
+    ),
+    (
+        "(with-temp-buffer (let* ((p (zz-pair \"zz-s4-p7\")) (o (car p)) (n (cdr p))) (set-default o 'od) (set-default n 'nd) (set (make-local-variable o) 'ol) (set (make-local-variable n) 'nl) (let* ((here (current-buffer)) seen (th (make-thread (lambda () (with-current-buffer here (setq seen (list (symbol-value o) (symbol-value n)))))))) (list (eval `(progn (defvar ,o) (let ((,o 'let)) (thread-join ,th) (list (symbol-value ',o) (symbol-value ',n)))) nil) seen (symbol-value o) (symbol-value n)))))",
+        "((let nl) (ol nl) ol nl)",
+    ),
+    (
+        "(zz-both \"mode-name\" (lambda (s) (set-default s 'default) (set (make-local-variable s) 'old) (list (eval `(let ((,s 'let)) (kill-local-variable ',s) (set (make-local-variable ',s) 'remade)) nil) (symbol-value s) (progn (kill-local-variable s) (make-local-variable s) (makunbound s) (list (eval `(let ((,s 'let2)) ,s) nil) (boundp s) (local-variable-p s))))))",
+        "((remade old (let2 nil t)) (remade old (let2 nil t)))",
+    ),
+    (
+        "(with-temp-buffer (let* ((p (zz-pair \"text-conversion-style\")) (o (car p)) (n (cdr p))) (list (boundp o) (boundp n) (symbol-value o) (buffer-local-value o (current-buffer)) (condition-case e (buffer-local-value n (current-buffer)) (error e)) (progn (set-default n 'nd) (make-variable-buffer-local n) (eval `(let ((,n 'let)) (makunbound ',o) (list (boundp ',o) (local-variable-p ',o) ,n)) nil)) (boundp o) (symbol-value n))))",
+        "(t nil nil nil (void-variable text-conversion-style) (nil nil let) nil nd)",
+    ),
+];
+
+#[test]
+fn a_buffer_local_let_follows_its_symbol_across_threads() {
+    assert_gnu_answers(&[TWIN_HELPERS, LOCAL_LET_OF_THE_SYMBOL_ANSWERS].concat());
+}
+
+/// data.c:find_symbol_value, Fmakunbound and
+/// Finternal_make_var_non_special, and eval.c:eval_sub of a symbol with
+/// position, work on the symbol they are given.  An uninterned twin of
+/// a C variable's name is no C variable and has its own value, plist
+/// and special flag; a C variable whose symbol was uninterned is still
+/// that symbol's, not that of the one interned after it under the name;
+/// a positioned symbol evaluates to the value of its bare symbol,
+/// uninterned or not.
+const VALUE_OF_THE_SYMBOL_ANSWERS: &[(&str, &str)] = &[
+    (
+        "(zz-both \"fill-column\" (lambda (s) (eval `(defvar ,s 1) nil) (list (special-variable-p s) (internal-make-var-non-special s) (special-variable-p s) (special-variable-p 'fill-column))))",
+        "((t nil nil t) (t nil nil t))",
+    ),
+    (
+        "(let* ((p (zz-pair \"zz-s4-p8\")) (o (car p)) (n (cdr p))) (eval `(progn (defvar ,o 1) (defvar ,n 2)) nil) (list (internal-make-var-non-special o) (special-variable-p o) (special-variable-p n)))",
+        "(nil nil t)",
+    ),
+    (
+        "(zz-both \"case-fold-search\" (lambda (s) (list (boundp s) (default-boundp s) (condition-case e (symbol-value s) (error e)) (progn (set-default s 'd) (set s 'v) (list (symbol-value s) (default-value s) (local-variable-p s) (eq case-fold-search t))) (progn (makunbound s) (list (boundp s) (default-boundp s) case-fold-search)) (symbol-plist s) (progn (put s 'zz 1) (list (get s 'zz) (get 'case-fold-search 'zz))))))",
+        "((nil nil (void-variable case-fold-search) (v v nil t) (nil nil t) nil (1 nil)) (nil nil (void-variable zz-s4-case-fold-search) (v v nil t) (nil nil t) nil (1 nil)))",
+    ),
+    (
+        "(let* ((s (make-symbol \"fill-column\")) (p (position-symbol s 3)) (symbols-with-pos-enabled t)) (set s 5) (list (eval p t) (eval (position-symbol 'fill-column 3) t) (eval p nil)))",
+        "(5 70 5)",
+    ),
+    (
+        "(let* ((s (make-symbol \"fill-column\")) (p (position-symbol s 3)) (symbols-with-pos-enabled t)) (condition-case e (eval p t) (error (list (car e) (symbol-with-pos-p (cadr e)) (eq (bare-symbol (cadr e)) s)))))",
+        "(void-variable t t)",
+    ),
+    (
+        "(let* ((s (make-symbol \"x\")) (p (position-symbol s 3)) (symbols-with-pos-enabled t)) (eval `(let ((,s 7)) ,p) t))",
+        "7",
+    ),
+    (
+        "(with-temp-buffer (let* ((s (make-symbol \"fill-column\")) (p (position-symbol s 3)) (symbols-with-pos-enabled t)) (set-default s 'd) (set (make-local-variable s) 'l) (list (eval p t) (with-temp-buffer (eval p t)))))",
+        "(l d)",
+    ),
+    (
+        "(let* ((pair (zz-pair \"zz-s4-p9\")) (old (car pair)) (new (cdr pair)) (symbols-with-pos-enabled t)) (set old 'o) (set new 'n) (list (eval (position-symbol old 1) t) (eval (position-symbol new 1) t)))",
+        "(o n)",
+    ),
+    (
+        "(let* ((s (make-symbol \"zz-alias\")) (symbols-with-pos-enabled t)) (defvaralias s 'fill-column) (eval (position-symbol s 1) t))",
+        "70",
+    ),
+    (
+        "(let ((symbols-with-pos-enabled t)) (list (eval (position-symbol nil 1) t) (eval (position-symbol t 1) t) (eval (position-symbol :k 1) t)))",
+        "(nil t :k)",
+    ),
+    (
+        "(let* ((p (zz-pair \"print-escape-newlines\")) (o (car p)) (n (cdr p))) (set o t) (list (boundp o) (boundp n) (prin1-to-string \"a\\nb\") (progn (set n 'new) (list (symbol-value o) (prin1-to-string \"a\\nb\"))) (progn (makunbound o) (list (boundp o) (boundp n) (symbol-value n)))))",
+        "(t nil \"\\\"a\\\\nb\\\"\" (t \"\\\"a\\\\nb\\\"\") (nil t new))",
+    ),
+    (
+        "(with-temp-buffer (let* ((p (zz-pair \"fill-column\")) (o (car p)) (n (cdr p))) (list (boundp o) (boundp n) (symbol-value o) (local-variable-if-set-p o) (local-variable-if-set-p n) (progn (set o 50) (list (symbol-value o) (local-variable-p o) (boundp n))) (progn (makunbound o) (list (boundp o) (boundp n))))))",
+        "(t nil 70 t nil (50 t nil) (nil nil))",
+    ),
+    (
+        "(with-temp-buffer (let* ((p (zz-pair \"case-fold-search\")) (o (car p)) (n (cdr p))) (list (boundp n) (symbol-value o) (progn (set o nil) (list (string-match \"A\" \"a\") (symbol-value o))) (progn (set n t) (list (string-match \"A\" \"a\") (symbol-value o) (symbol-value n))) (progn (makunbound o) (list (boundp o) (string-match \"A\" \"a\"))))))",
+        "(nil t (nil nil) (nil nil t) (nil nil))",
+    ),
+];
+
+#[test]
+fn a_symbol_reads_and_unbinds_its_own_variable() {
+    assert_gnu_answers(&[TWIN_HELPERS, VALUE_OF_THE_SYMBOL_ANSWERS].concat());
+}
+
+/// coding.c keeps a coding system as the symbol it was given and finds
+/// it in Vcoding_system_hash_table, an `eq' table, by that symbol: the
+/// uninterned twin of a coding system's name and the symbol interned
+/// after an `unintern' are no coding system, while the uninterned old
+/// symbol still is one -- through the checks, the string and region
+/// conversions, the attributes, `write-region' and
+/// `insert-file-contents', the terminal's coding, `md5' and the
+/// encodability checks.  A coding system defined, or aliased, under an
+/// uninterned symbol is one, as that symbol, everywhere.
+const CODING_SYSTEM_OF_THE_SYMBOL_ANSWERS: &[(&str, &str)] = &[
+    (
+        "(progn (defvar zz-koi8 (let ((p (zz-pair \"koi8-r\"))) (list (car p) (cdr p) (make-symbol \"koi8-r\")))) (list (eq (car zz-koi8) (cadr zz-koi8)) (intern-soft \"koi8-r\")))",
+        "(nil koi8-r)",
+    ),
+    (
+        "(mapcar (lambda (s) (condition-case e (list (coding-system-p s) (check-coding-system s)) (error e))) zz-koi8)",
+        "((t koi8-r) (coding-system-error koi8-r) (coding-system-error koi8-r))",
+    ),
+    (
+        "(mapcar (lambda (s) (condition-case e (list (encode-coding-string \"аb\" s) (decode-coding-string \"\\301b\" s)) (error e))) zz-koi8)",
+        "((\"\\301b\" #(\"аb\" 0 2 (charset koi8-r))) (coding-system-error koi8-r) (coding-system-error koi8-r))",
+    ),
+    (
+        "(mapcar (lambda (s) (condition-case e (with-temp-buffer (insert \"а\") (encode-coding-region 1 2 s) (list (buffer-string) last-coding-system-used)) (error e))) zz-koi8)",
+        "((\"\\301\" koi8-r) (coding-system-error koi8-r) (coding-system-error koi8-r))",
+    ),
+    (
+        "(mapcar (lambda (s) (condition-case e (list (coding-system-type s) (coding-system-eol-type s) (coding-system-aliases s) (coding-system-get s :mime-charset) (coding-system-change-eol-conversion s 'dos)) (error e))) zz-koi8)",
+        "((charset [cyrillic-koi8-unix cyrillic-koi8-dos cyrillic-koi8-mac] (cyrillic-koi8 koi8-r koi8 cp878) koi8-r cyrillic-koi8-dos) (coding-system-error koi8-r) (coding-system-error koi8-r))",
+    ),
+    (
+        "(mapcar (lambda (s) (condition-case e (let ((f (make-temp-file \"zz-s4\"))) (unwind-protect (list (let ((coding-system-for-write s)) (with-temp-buffer (insert \"а\") (write-region nil nil f nil 0)) (with-temp-buffer (set-buffer-multibyte nil) (insert-file-contents-literally f) (buffer-string))) (let ((coding-system-for-read s)) (with-temp-buffer (insert-file-contents f) (list (buffer-string) buffer-file-coding-system)))) (delete-file f))) (error e))) zz-koi8)",
+        "((\"\\301\" (#(\"а\" 0 1 (charset koi8-r)) cyrillic-koi8-unix)) (coding-system-error koi8-r) (coding-system-error koi8-r))",
+    ),
+    (
+        "(mapcar (lambda (s) (condition-case e (progn (set-terminal-coding-system s) (prog1 (list (eq (terminal-coding-system) s) (terminal-coding-system)) (set-terminal-coding-system nil))) (error e))) zz-koi8)",
+        "((t koi8-r) (coding-system-error koi8-r) (coding-system-error koi8-r))",
+    ),
+    (
+        "(mapcar (lambda (s) (condition-case e (md5 \"а\" nil nil s) (error e))) zz-koi8)",
+        "(\"194ab396eb68ebd68d476285b476abda\" (coding-system-error koi8-r) (coding-system-error koi8-r))",
+    ),
+    (
+        "(mapcar (lambda (s) (condition-case e (list (encode-coding-char ?а s) (unencodable-char-position 0 2 s nil \"а一\") (check-coding-systems-region \"а一\" nil (list s))) (error e))) zz-koi8)",
+        "((\"\\301\" 1 ((koi8-r 1))) (coding-system-error koi8-r) (coding-system-error koi8-r))",
+    ),
+    (
+        "(let ((a (make-symbol \"zz-koi8-alias\"))) (define-coding-system-alias a 'cyrillic-koi8) (list (coding-system-p a) (encode-coding-string \"а\" a) (coding-system-change-eol-conversion a 'unix) (progn (set-terminal-coding-system a) (prog1 (eq (terminal-coding-system) a) (set-terminal-coding-system nil)))))",
+        "(t \"\\301\" cyrillic-koi8-unix t)",
+    ),
+    (
+        "(let ((s (make-symbol \"zz-gensym-coding\"))) (define-coding-system s \"doc\" :coding-type 'utf-8 :mnemonic ?Z) (list (coding-system-p s) (encode-coding-string \"aé\" s) (decode-coding-string \"a\\303\\251\" s) (coding-system-eol-type s) (eq (coding-system-base s) s) (coding-system-type s) (coding-system-change-eol-conversion s 'dos) (with-temp-buffer (insert \"é\") (encode-coding-region 1 2 s) (buffer-string)) (check-coding-systems-region \"é\" nil (list s))))",
+        "(t \"a\\303\\251\" \"aé\" [zz-gensym-coding-unix zz-gensym-coding-dos zz-gensym-coding-mac] t utf-8 zz-gensym-coding-dos \"\\303\\251\" ((zz-gensym-coding 0)))",
+    ),
+    (
+        "(let ((s (make-symbol \"zz-gensym-coding\")) (f (make-temp-file \"zz-s4\"))) (define-coding-system s \"doc\" :coding-type 'utf-8 :mnemonic ?Z) (unwind-protect (list (let ((coding-system-for-write s)) (with-temp-buffer (insert \"é\") (write-region nil nil f nil 0)) (with-temp-buffer (set-buffer-multibyte nil) (insert-file-contents-literally f) (buffer-string))) (let ((coding-system-for-read s)) (with-temp-buffer (insert-file-contents f) (list (buffer-string) (eq buffer-file-coding-system (aref (coding-system-eol-type s) 0)))))) (delete-file f)))",
+        "(\"\\303\\251\" (\"é\" t))",
+    ),
+    (
+        "(let ((s (make-symbol \"zz-gensym-coding\"))) (define-coding-system s \"doc\" :coding-type 'utf-8 :mnemonic ?Z) (set-terminal-coding-system s) (prog1 (eq (terminal-coding-system) s) (set-terminal-coding-system nil)))",
+        "t",
+    ),
+    (
+        "(let ((s (make-symbol \"zz-gensym-coding\")) (old (coding-system-priority-list))) (define-coding-system s \"doc\" :coding-type 'utf-8 :mnemonic ?Z) (unwind-protect (progn (set-coding-system-priority s) (list (eq (car (coding-system-priority-list)) s) (eq (car (detect-coding-string \"a\\303\\251\")) s))) (apply #'set-coding-system-priority old)))",
+        "(t t)",
+    ),
+];
+
+#[test]
+fn a_coding_system_is_its_symbol_not_its_name() {
+    assert_gnu_answers(&[TWIN_HELPERS, CODING_SYSTEM_OF_THE_SYMBOL_ANSWERS].concat());
+}
+
+/// charset.c's Vcharset_hash_table is an `eq' table too: the uninterned
+/// twin of a charset's name and the symbol interned after an `unintern'
+/// are no charset, the uninterned old symbol still is one, through
+/// `charsetp', its plist, encoding and decoding a character, its map,
+/// the priority list and an alias.
+const CHARSET_OF_THE_SYMBOL_ANSWERS: &[(&str, &str)] = &[
+    (
+        "(progn (defvar zz-cyr (let ((p (zz-pair \"cyrillic-iso8859-5\"))) (list (car p) (cdr p) (make-symbol \"cyrillic-iso8859-5\")))) (list (eq (car zz-cyr) (cadr zz-cyr)) (intern-soft \"cyrillic-iso8859-5\")))",
+        "(nil cyrillic-iso8859-5)",
+    ),
+    (
+        "(mapcar (lambda (s) (condition-case e (list (charsetp s) (plist-get (charset-plist s) :short-name)) (error e))) zz-cyr)",
+        "((t \"RHP of ISO/IEC 8859/5\") (wrong-type-argument charsetp cyrillic-iso8859-5) (wrong-type-argument charsetp cyrillic-iso8859-5))",
+    ),
+    (
+        "(mapcar (lambda (s) (condition-case e (list (encode-char ?а s) (decode-char s 80) (make-char s #x50) (integerp (charset-id-internal s)) (char-charset ?а (list s))) (error e))) zz-cyr)",
+        "((80 1072 1072 t cyrillic-iso8859-5) (wrong-type-argument charsetp cyrillic-iso8859-5) (wrong-type-argument charsetp cyrillic-iso8859-5))",
+    ),
+    (
+        "(mapcar (lambda (s) (condition-case e (let (n) (map-charset-chars (lambda (r _) (push r n)) s) (list (length n) (get-charset-property s :short-name) (sort-charsets (list 'ascii s)))) (error e))) zz-cyr)",
+        "((8 \"RHP of ISO/IEC 8859/5\" (ascii cyrillic-iso8859-5)) (wrong-type-argument charsetp cyrillic-iso8859-5) (wrong-type-argument charsetp cyrillic-iso8859-5))",
+    ),
+    (
+        "(mapcar (lambda (s) (condition-case e (let ((old (charset-priority-list))) (unwind-protect (progn (set-charset-priority s) (eq (car (charset-priority-list)) s)) (apply #'set-charset-priority old))) (error e))) zz-cyr)",
+        "(t (wrong-type-argument charsetp cyrillic-iso8859-5) (wrong-type-argument charsetp cyrillic-iso8859-5))",
+    ),
+    (
+        "(mapcar (lambda (s) (condition-case e (let ((a (make-symbol \"zz-cyr-alias\"))) (define-charset-alias a s) (list (charsetp a) (encode-char ?а a))) (error e))) zz-cyr)",
+        "((t 80) (wrong-type-argument charsetp cyrillic-iso8859-5) (wrong-type-argument charsetp cyrillic-iso8859-5))",
+    ),
+];
+
+#[test]
+fn a_charset_is_its_symbol_not_its_name() {
+    assert_gnu_answers(&[TWIN_HELPERS, CHARSET_OF_THE_SYMBOL_ANSWERS].concat());
+}
+
+/// coding.c:raw_text_coding_system names the raw-text coding system by
+/// Qraw_text, the symbol interned when Emacs started, whatever the
+/// obarray holds under its name later: after an `unintern' of `raw-text'
+/// a unibyte buffer still reads a file, a process's output and a
+/// synchronous process's output as the raw-text subsidiary of the eol
+/// type the coding gives, and a unibyte buffer is still written with it.
+const RAW_TEXT_OF_ITS_SYMBOL_ANSWERS: &[(&str, &str)] = &[
+    (
+        "(progn (defvar zz-crlf (make-temp-file \"zz-s5\")) (let ((coding-system-for-write 'no-conversion)) (with-temp-file zz-crlf (insert \"a\\r\\nb\\r\\n\"))) (defvar zz-raw (zz-pair \"raw-text\")) (list (eq (car zz-raw) (cdr zz-raw)) (coding-system-p (cdr zz-raw)) (coding-system-p (car zz-raw))))",
+        "(nil nil t)",
+    ),
+    (
+        "(mapcar (lambda (c) (with-temp-buffer (set-buffer-multibyte nil) (let ((coding-system-for-read c)) (insert-file-contents zz-crlf)) (list (buffer-string) last-coding-system-used))) '(utf-8-dos utf-8-unix undecided-unix latin-1-dos))",
+        "((\"a\nb\n\" raw-text-dos) (\"a\u{d}\nb\u{d}\n\" raw-text-unix) (\"a\u{d}\nb\u{d}\n\" raw-text-unix) (\"a\nb\n\" raw-text-dos))",
+    ),
+    (
+        "(mapcar (lambda (c) (with-temp-buffer (set-buffer-multibyte nil) (let ((coding-system-for-read c)) (list (call-process \"printf\" nil t nil \"a\\\\r\\\\n\") (buffer-string) last-coding-system-used)))) '(nil utf-8-dos utf-8-unix))",
+        "((0 \"a\u{d}\n\" raw-text-unix) (0 \"a\n\" raw-text-dos) (0 \"a\u{d}\n\" raw-text-unix))",
+    ),
+    (
+        "(with-temp-buffer (set-buffer-multibyte nil) (let ((pr (start-process \"zz-s5\" (current-buffer) \"printf\" \"a\\\\r\\\\n\"))) (set-process-coding-system pr 'utf-8-dos 'utf-8) (set-process-sentinel pr #'ignore) (while (accept-process-output pr 10)) (list (buffer-string) last-coding-system-used)))",
+        "(\"a\n\" raw-text-dos)",
+    ),
+    (
+        "(let ((old (default-value 'buffer-file-coding-system)) (g (make-temp-file \"zz-s5\"))) (unwind-protect (progn (setq-default buffer-file-coding-system 'utf-8-dos) (with-temp-buffer (set-buffer-multibyte nil) (insert \"x\\n\") (write-region nil nil g nil 0) (list last-coding-system-used (with-temp-buffer (set-buffer-multibyte nil) (insert-file-contents-literally g) (buffer-string))))) (setq-default buffer-file-coding-system old) (delete-file g)))",
+        "(raw-text-dos \"x\u{d}\n\")",
+    ),
+    (
+        "(progn (delete-file zz-crlf) (list (coding-system-base (car zz-raw)) (coding-system-eol-type (car zz-raw))))",
+        "(raw-text [raw-text-unix raw-text-dos raw-text-mac])",
+    ),
+];
+
+#[test]
+fn a_unibyte_buffer_reads_and_writes_as_the_raw_text_of_its_symbol() {
+    assert_gnu_answers(&[TWIN_HELPERS, RAW_TEXT_OF_ITS_SYMBOL_ANSWERS].concat());
+}
+
+/// files.c's DECODE_SYSTEM through code_convert_string checks
+/// `locale-coding-system' with CHECK_CODING_SYSTEM: t, a symbol, is no
+/// coding system (`coding-system-error'), and a symbol with position,
+/// while symbols-with-pos-enabled, is its symbol.
+const LOCALE_CODING_OF_A_SYMBOL_ANSWERS: &[(&str, &str)] = &[
+    (
+        "(let ((locale-coding-system t)) (file-attributes \"/tmp\" 'string))",
+        "(ERR (coding-system-error t))",
+    ),
+    (
+        "(let ((symbols-with-pos-enabled t)) (let ((locale-coding-system (position-symbol 'utf-8 1))) (car (file-attributes \"/tmp\" 'string))))",
+        "t",
+    ),
+    (
+        "(let ((locale-coding-system 'utf-8)) (car (file-attributes \"/tmp\" 'string)))",
+        "t",
+    ),
+    (
+        "(let ((locale-coding-system 'zz-no-such-coding)) (file-attributes \"/tmp\" 'string))",
+        "(ERR (coding-system-error zz-no-such-coding))",
+    ),
+];
+
+#[test]
+fn locale_coding_system_t_is_a_symbol_that_is_no_coding_system() {
+    assert_gnu_answers(LOCALE_CODING_OF_A_SYMBOL_ANSWERS);
+}
+
+/// eval.c:funcall_lambda compares each name of a lambda list with
+/// Qand_rest and Qand_optional, the symbols interned when Emacs
+/// started: after an `unintern' of `&rest' or `&optional' the symbol
+/// interned since under the name is an ordinary parameter, with lexical
+/// and dynamic binding, and the old one still the keyword.
+const LAMBDA_LIST_KEYWORD_OF_ITS_SYMBOL_ANSWERS: &[(&str, &str)] = &[
+    (
+        "(let* ((p (zz-pair \"&rest\")) (old (car p)) (new (cdr p))) (list (eq old new) (condition-case e (funcall (eval (list 'lambda (list 'a new 'b) '(list a b)) t) 1 2 3) (error (car e))) (condition-case e (funcall (eval (list 'lambda (list 'a old 'b) '(list a b)) t) 1 2 3) (error (car e)))))",
+        "(nil (1 3) (1 (2 3)))",
+    ),
+    (
+        "(let ((p (list (intern-soft \"&rest\")))) (list (condition-case e (funcall (eval (list 'lambda (list 'a (car p) 'b) '(list a b)) nil) 1 2 3) (error (car e))) (condition-case e (funcall (eval (list 'lambda (list 'a (car p) 'b) '(list a b)) nil) 1 2) (error (car e)))))",
+        "((1 3) wrong-number-of-arguments)",
+    ),
+    (
+        "(let* ((p (zz-pair \"&optional\")) (old (car p)) (new (cdr p))) (list (condition-case e (funcall (eval (list 'lambda (list 'a new 'b) '(list a b)) t) 1 2) (error (car e))) (condition-case e (funcall (eval (list 'lambda (list 'a new 'b) '(list a b)) t) 1) (error (car e))) (condition-case e (funcall (eval (list 'lambda (list 'a old 'b) '(list a b)) nil) 1) (error (car e)))))",
+        "(wrong-number-of-arguments wrong-number-of-arguments (1 nil))",
+    ),
+];
+
+#[test]
+fn a_lambda_list_keyword_is_its_symbol_not_its_name() {
+    assert_gnu_answers(&[TWIN_HELPERS, LAMBDA_LIST_KEYWORD_OF_ITS_SYMBOL_ANSWERS].concat());
+}
+
+/// The evaluator compares with the symbols interned when Emacs started:
+/// eval_sub a function's head with Qlambda, Qautoload and Qmacro,
+/// Fmacroexpand with Qmacro, Ffunction a lambda's head and its body's
+/// QCdocumentation and Qinteractive forms, process_quit_flag the flag
+/// with Qkill_emacs.  After an `unintern' of each name the symbol
+/// interned since is none of them.  A symbol interned since under a
+/// subr's name, whose autoload finds no file, is not that subr either.
+const EVALUATOR_HEAD_OF_ITS_SYMBOL_ANSWERS: &[(&str, &str)] = &[
+    (
+        "(let* ((p (zz-pair \"max\")) (new (cdr p))) (fset new '(autoload \"zz-no-such-file\")) (list (condition-case e (funcall new 1 2) (error (car e))) (funcall (car p) 1 2)))",
+        "(file-missing 2)",
+    ),
+    (
+        "(let ((new (cdr (zz-pair \"kill-emacs\")))) (condition-case nil (progn (setq quit-flag new) (eval '(progn 1) t) 'no-quit) (quit 'quit)))",
+        "quit",
+    ),
+    (
+        "(let* ((p (zz-pair \"interactive\"))) (list (interactive-form (eval (list 'function (list 'lambda nil (list (cdr p)) 1)) t)) (interactive-form (eval (list 'function (list 'lambda nil (list (car p)) 1)) t)) (commandp (eval (list 'function (list 'lambda nil (list (cdr p)) 1)) t))))",
+        "(nil (interactive nil) nil)",
+    ),
+    (
+        "(let* ((p (zz-pair \":documentation\"))) (list (documentation (eval (list 'function (list 'lambda nil (list (cdr p) \"zz-dyn\") 1)) t) t) (documentation (eval (list 'function (list 'lambda nil (list (car p) \"zz-dyn\") 1)) t) t)))",
+        "(nil \"zz-dyn\")",
+    ),
+    (
+        "(let* ((p (zz-pair \"autoload\")) (s (make-symbol \"zz-a\")) (s2 (make-symbol \"zz-a2\"))) (fset s (list (cdr p) \"zz-no-such-file\" \"Doc.\" t)) (fset s2 (list (car p) \"zz-no-such-file\" \"Doc.\" t)) (list (condition-case e (eval (list s) t) (error (car e))) (condition-case e (eval (list s2) t) (error (car e))) (condition-case e (documentation s t) (error (car e))) (documentation s2 t)))",
+        "(invalid-function file-missing invalid-function \"Doc.\")",
+    ),
+    (
+        "(let* ((p (zz-pair \"macro\")) (s (make-symbol \"zz-m\")) (s2 (make-symbol \"zz-m2\")) (f (lambda (x) (list 'quote x)))) (fset s (cons (cdr p) f)) (fset s2 (cons (car p) f)) (list (condition-case e (eval (list s 1) t) (error (car e))) (eval (list s2 1) t) (equal (macroexpand (list s 1)) (list s 1)) (macroexpand (list s2 1)) (macroexpand-1 (list s2 2))))",
+        "(invalid-function 1 t '1 '2)",
+    ),
+    (
+        "(let* ((p (zz-pair \"lambda\")) (old (car p)) (new (cdr p)) (s (make-symbol \"zz-f\")) (s2 (make-symbol \"zz-g\"))) (fset s (list new '(x) 'x)) (fset s2 (list old '(x) 'x)) (list (condition-case e (eval (list s 1) t) (error (car e))) (eval (list s2 1) t) (closurep (eval (list 'function (list new '(x) 'x)) t)) (closurep (eval (list 'function (list old '(x) 'x)) t)) (eval (list 'function (list new '(x) 'x)) t)))",
+        "(invalid-function 1 nil t (lambda (x) x))",
+    ),
+];
+
+#[test]
+fn the_evaluator_compares_heads_and_flags_with_their_symbols() {
+    assert_gnu_answers(&[TWIN_HELPERS, EVALUATOR_HEAD_OF_ITS_SYMBOL_ANSWERS].concat());
+}
+
+/// The loaders compare with the symbols interned when Emacs started:
+/// eval.c:funcall_lambda, binding the lambda list of a native function
+/// with dynamic binding, with Qand_rest, and lread.c's `#s(' syntax the
+/// first element with Qhash_table.  After an `unintern' of the name the
+/// symbol interned since is no keyword of the list, and a `#s(' read
+/// with it is a record of that type.
+const LOADER_KEYWORD_OF_ITS_SYMBOL_ANSWERS: &[(&str, &str)] = &[
+    (
+        "(let ((new (cdr (zz-pair \"&rest\")))) (let ((lexical-binding nil)) (condition-case e (funcall (native-compile (list 'lambda (list 'a new 'b) '(list a b))) 1 2 3) (error (car e)))))",
+        "(1 3)",
+    ),
+    (
+        "(let ((p (zz-pair \"hash-table\"))) (list (type-of (car (read-from-string \"#s(hash-table data (a 1))\"))) (eq (cdr p) (aref (car (read-from-string \"#s(hash-table data (a 1))\")) 0)) (type-of (car p))))",
+        "(hash-table t symbol)",
+    ),
+];
+
+#[test]
+fn the_loaders_compare_keywords_with_their_symbols() {
+    assert_gnu_answers(&[TWIN_HELPERS, LOADER_KEYWORD_OF_ITS_SYMBOL_ANSWERS].concat());
+}
+
+/// The primitives compare with the symbols interned when Emacs started:
+/// Fcommandp a function's head with Qautoload and Qlambda, FUNCTIONP and
+/// Ffunc_arity a lambda's head with Qlambda, and doc.c's
+/// text_quoting_style `text-quoting-style' with Qgrave and Qstraight.
+/// After an `unintern' of each name the symbol interned since is none
+/// of them, and the old one still is.  Finteractive_form finds the
+/// `interactive' form of a lambda list with Fassq, past whatever symbol
+/// is named `declare'.
+const PRIMITIVE_HEAD_OF_ITS_SYMBOL_ANSWERS: &[(&str, &str)] = &[
+    (
+        "(let* ((p (zz-pair \"autoload\")) (s (make-symbol \"zz-a\")) (s2 (make-symbol \"zz-a2\"))) (fset s (list (cdr p) \"zz-no-such-file\" \"Doc.\" t)) (fset s2 (list (car p) \"zz-no-such-file\" \"Doc.\" t)) (list (commandp s) (commandp s2) (commandp (list (cdr p) \"f\" nil t)) (commandp (list (car p) \"f\" nil t))))",
+        "(nil t nil t)",
+    ),
+    (
+        "(let* ((g (zz-pair \"grave\")) (s (zz-pair \"straight\")) (c (zz-pair \"curve\"))) (list (let ((text-quoting-style (car g))) (format-message \"`a'\")) (let ((text-quoting-style (cdr g))) (format-message \"`a'\")) (let ((text-quoting-style (car s))) (format-message \"`a'\")) (let ((text-quoting-style (cdr s))) (format-message \"`a'\")) (let ((text-quoting-style (car c))) (format-message \"`a'\")) (let ((text-quoting-style (cdr c))) (format-message \"`a'\"))))",
+        "(\"`a'\" \"‘a’\" \"'a'\" \"‘a’\" \"‘a’\" \"‘a’\")",
+    ),
+    (
+        "(let ((p (zz-pair \"declare\"))) (list (interactive-form (list 'lambda nil (list (cdr p)) '(interactive \"p\"))) (interactive-form (list 'lambda nil (list (car p)) '(interactive \"p\")))))",
+        "((interactive \"p\") (interactive \"p\"))",
+    ),
+    (
+        "(let* ((p (zz-pair \"lambda\")) (old (car p)) (new (cdr p))) (list (functionp (list new '(x) 'x)) (functionp (list old '(x) 'x)) (commandp (list new nil (list 'interactive))) (commandp (list old nil (list 'interactive))) (condition-case e (func-arity (list new '(x) 'x)) (error (car e))) (func-arity (list old '(x) 'x))))",
+        "(nil t nil t invalid-function (1 . 1))",
+    ),
+];
+
+#[test]
+fn the_primitives_compare_heads_and_styles_with_their_symbols() {
+    assert_gnu_answers(&[TWIN_HELPERS, PRIMITIVE_HEAD_OF_ITS_SYMBOL_ANSWERS].concat());
+}

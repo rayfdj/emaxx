@@ -12,6 +12,7 @@
 use super::super::*;
 use super::context::*;
 use super::image::*;
+use crate::lisp::alloc::vectors::VectorTag;
 use crate::lisp::types::{CharTableRef, Kind, SymbolName};
 
 /// pdumper.c:pdumper_load_result.
@@ -53,8 +54,8 @@ pub(crate) struct LoadedImage {
     /// RELOC_NATIVE_COMP_UNIT: the native compilation unit records, in
     /// image order, for the late phase that reopens each unit.
     pub(crate) native_units: Vec<crate::lisp::types::NativeUnitRef>,
-    /// RELOC_NATIVE_SUBR: the native function records with their names,
-    /// for the very late phase that resolves each in its unit.
+    /// RELOC_NATIVE_SUBR: the image's native subrs, mapped, in image
+    /// order, for the very late phase that resolves each in its unit.
     pub(crate) native_functions: Vec<crate::lisp::native_comp::DumpedNativeFunction>,
 }
 
@@ -362,6 +363,7 @@ pub(crate) fn load_permanent_image(
         strings: ImageStrings::default(),
         vectors: ImageVectors::default(),
         symbols: ImageSymbols::default(),
+        floats: ImageFloats::default(),
         subrs: HashMap::default(),
         reader,
         image,
@@ -570,6 +572,8 @@ struct Loader<'a> {
     vectors: ImageVectors,
     /// The image's symbol blocks, once adopted.
     symbols: ImageSymbols,
+    /// The image's float blocks, once adopted.
+    floats: ImageFloats,
     /// The subr each copied record of the Emacs image names.
     subrs: HashMap<
         u32,
@@ -764,6 +768,44 @@ impl ImageSymbols {
     }
 }
 
+/// The type of RELOC_DUMP_TO_DUMP_LV naming a float of the float blocks.
+pub(super) const FLOAT_LV: u32 = RelocType::DumpToDumpFloat as u32;
+
+/// The image's float blocks where the image is mapped: BASE the image's
+/// address, START the first block's offset, COUNT the floats.
+#[derive(Default)]
+struct ImageFloats {
+    base: usize,
+    start: usize,
+    count: usize,
+}
+
+impl ImageFloats {
+    /// The float whose cell is at OFFSET, if it is one of the floats.
+    #[inline(always)]
+    fn float_checked(&self, offset: u32) -> Option<Value> {
+        let index =
+            crate::lisp::alloc::image_float_index((offset as usize).wrapping_sub(self.start))?;
+        (index < self.count).then(|| {
+            // SAFETY: an allocated cell of the adopted blocks, by the check.
+            Value::Float(unsafe {
+                crate::lisp::alloc::FloatRef::from_raw(
+                    (self.base + offset as usize) as *mut crate::lisp::alloc::FloatCell,
+                )
+            })
+        })
+    }
+
+    /// The float whose cell is at OFFSET, which must be one of them.
+    fn float_at(&self, offset: u32) -> Result<Value, LoadError> {
+        self.float_checked(offset).ok_or_else(|| {
+            LoadError::Error(format!(
+                "float at {offset} is not a cell of the float blocks"
+            ))
+        })
+    }
+}
+
 /// The type of RELOC_DUMP_TO_DUMP_LV naming a vectorlike of the vector
 /// blocks or the large vectors.
 pub(super) const VECTORLIKE_LV: u32 = RelocType::DumpToDumpVectorlike as u32;
@@ -783,11 +825,17 @@ struct ImageVectors {
     /// A bit for each word from START, set where a vector starts.
     starts: Vec<u64>,
     /// Each vector's Lisp words, from its first to past its last, as
-    /// offsets from START, in order: the words a relocation may name.
-    words: Vec<(u32, u32)>,
+    /// offsets from START, in order: the words a relocation may name (a
+    /// native subr's from its header, the kind saying which).
+    words: Vec<(u32, u32, VectorTag)>,
     /// The closures' offsets from START, for the check of their code
     /// once their words are relocated.
     closures: Vec<u32>,
+    /// The native subrs' offsets from START, for their very late
+    /// relocations.
+    subrs: Vec<u32>,
+    /// The hash tables' offsets from START, for their thaw.
+    tables: Vec<u32>,
 }
 
 impl ImageVectors {
@@ -837,6 +885,7 @@ impl Loader<'_> {
         // The mapped symbols are the initial obarray's before anything is
         // interned by name.
         self.adopt_symbol_blocks(&header)?;
+        self.adopt_float_blocks(&header)?;
         // Each object's type, and the objects by the phases that build
         // them, each list in image order: the objects that need only their
         // own bytes, and the rest; a cons is where its block holds it.
@@ -857,20 +906,26 @@ impl Loader<'_> {
                         "object {number} is a string outside the string blocks"
                     )));
                 }
+                DumpType::Float => {
+                    return Err(LoadError::Error(format!(
+                        "object {number} is a float outside the float blocks"
+                    )));
+                }
                 DumpType::Vector
                 | DumpType::Closure
                 | DumpType::LispRecord
                 | DumpType::CharTable
                 | DumpType::SubCharTable
-                | DumpType::BoolVector => {
+                | DumpType::BoolVector
+                | DumpType::NativeSubr
+                | DumpType::HashTable => {
                     return Err(LoadError::Error(format!(
                         "object {number} is a vector outside the vector blocks"
                     )));
                 }
-                DumpType::EmptyString
-                | DumpType::ZeroVector
-                | DumpType::Float
-                | DumpType::Bignum => own_bytes_objects.push(number as u32),
+                DumpType::EmptyString | DumpType::ZeroVector | DumpType::Bignum => {
+                    own_bytes_objects.push(number as u32)
+                }
                 _ => other_objects.push(number as u32),
             }
             kinds.push(kind);
@@ -893,10 +948,6 @@ impl Loader<'_> {
                     self.objects[number] =
                         Value::Vector(crate::lisp::types::VectorRef::filled(0, Value::Nil));
                 }
-                DumpType::Float => {
-                    let value = Value::float(f64::from_bits(self.reader.word(offset)?));
-                    self.objects[number] = value;
-                }
                 DumpType::Bignum => {
                     let value = self.load_bignum(offset)?;
                     self.objects[number] = value;
@@ -909,15 +960,13 @@ impl Loader<'_> {
         // containers as placeholders.
         let mut symbol_records = Vec::new();
         let mut obarray_records = Vec::new();
-        let mut hash_table_records = Vec::new();
         let mut buffers = Vec::new();
         let mut markers = Vec::new();
         let mut overlays = Vec::new();
         let mut finalizers = Vec::new();
         let mut native_units = Vec::new();
-        let mut native_function_records = Vec::new();
-        // The native records' relocations, found in object order.
-        let (mut native_subr_hint, mut native_unit_hint) = (0, 0);
+        // The native units' relocations, found in object order.
+        let mut native_unit_hint = 0;
         for &number in &other_objects {
             let number = number as usize;
             let kind = kinds[number];
@@ -933,61 +982,11 @@ impl Loader<'_> {
                     self.objects[number] = Value::Symbol(symbol);
                     symbol_records.push((offset, symbol, flags));
                 }
-                DumpType::HashTable => {
-                    let nslots = self.reader.word(offset + 24)? as usize;
-                    if nslots != 7 || self.reader.word(offset + 8)? != 7 {
-                        return Err(LoadError::Error(format!(
-                            "invalid frozen hash table at {offset}"
-                        )));
-                    }
-                    let at = offset + 32 + 8 * nslots as u32;
-                    let count = self.reader.word(at)? as usize;
-                    let test = match self.reader.word(at + 16)? {
-                        HASH_TEST_EQ => "eq",
-                        HASH_TEST_EQL => "eql",
-                        HASH_TEST_EQUAL => "equal",
-                        code => {
-                            return Err(LoadError::Error(format!(
-                                "invalid frozen hash test {code}"
-                            )));
-                        }
-                    };
-                    let value = crate::lisp::primitives::make_hash_table_value(
-                        self.interp,
-                        Value::symbol(test),
-                        count,
-                        Value::Nil,
-                        Value::Nil,
-                        &Env::new(),
-                    )
-                    .map_err(|error| LoadError::Error(error.to_string()))?;
-                    let Kind::HashTable(table) = value.kind() else {
-                        unreachable!()
-                    };
-                    self.objects[number] = value;
-                    hash_table_records.push((offset, table, nslots));
-                }
                 DumpType::Record | DumpType::Obarray => {
                     let id = self.reader.word(offset)?;
                     let kind_code = self.reader.word(offset + 8)? as u32;
                     let nslots = self.reader.word(offset + 24)? as usize;
                     let type_tag = self.symbol_or_immediate_at(offset + 16)?;
-                    if kind_code == NATIVE_SUBR_CODE {
-                        if nslots != 11
-                            || self
-                                .very_late_relocs
-                                .reloc_at_from(&mut native_subr_hint, offset)
-                                != Some(RelocType::NativeSubr)
-                        {
-                            return Err(LoadError::Error(
-                                "invalid native subr image record".into(),
-                            ));
-                        }
-                        let function = crate::lisp::types::NativeFunctionRef::blank();
-                        self.objects[number] = Value::NativeFunction(function);
-                        native_function_records.push((offset, function, nslots));
-                        continue;
-                    }
                     if kind_code == super::context::NATIVE_UNIT_CODE {
                         if nslots != 7
                             || self
@@ -1007,6 +1006,13 @@ impl Loader<'_> {
                     let record_kind = record_kind_from_code(kind_code).ok_or_else(|| {
                         LoadError::Error(format!("unknown record kind {kind_code} at {offset}"))
                     })?;
+                    if kind == DumpType::Obarray && !self.interp.is_standard_obarray_id(id) {
+                        // A private obarray, PVEC_OBARRAY: its buckets are
+                        // filled once the symbols they hold are made.
+                        self.objects[number] =
+                            Value::Obarray(crate::lisp::types::obarray::LispObarray::make(0));
+                        continue;
+                    }
                     self.interp.install_record(record_state_for_load(
                         id,
                         record_kind,
@@ -1079,6 +1085,15 @@ impl Loader<'_> {
                 DumpType::Window => {
                     self.objects[number] = self.interp.install_dead_window().value();
                 }
+                // A process as dump_nilled_pseudovec wrote it: an object of
+                // its own, on no Vprocess_alist (init_process_emacs), its
+                // Lisp words nil and its C part zero.
+                DumpType::Process => {
+                    self.objects[number] = crate::lisp::eval::ProcessRef::allocate(
+                        crate::lisp::eval::ProcessState::nilled(),
+                    )
+                    .value();
+                }
                 _ => {}
             }
         }
@@ -1099,21 +1114,25 @@ impl Loader<'_> {
                     let nslots = self.reader.word(offset + 24)? as usize;
                     let mut slots = vec![Value::Nil; nslots];
                     self.fields(offset + 32, &mut slots)?;
-                    if let Kind::NativeFunction(function) = self.objects[number].kind() {
-                        let integer = |value: Value| {
-                            value
-                                .as_integer()
-                                .map_err(|error| LoadError::Error(error.to_string()))
+                    if let Kind::Obarray(private) = self.objects[number].kind() {
+                        // dump_obarray's size bits, count and buckets.
+                        let restored = match (slots.first(), slots.get(1)) {
+                            (Some(bits), Some(count)) => match (bits.kind(), count.kind()) {
+                                (Kind::Integer(bits), Kind::Integer(count)) => u32::try_from(bits)
+                                    .ok()
+                                    .zip(u32::try_from(count).ok())
+                                    .is_some_and(|(bits, count)| {
+                                        private.restore(bits, count, &slots[2..])
+                                    }),
+                                _ => false,
+                            },
+                            _ => false,
                         };
-                        let minimum = integer(slots[1])? as i16;
-                        let maximum = if slots[2].is_key(cached_symbol!("many")) {
-                            -2
-                        } else {
-                            integer(slots[2])? as i16
-                        };
-                        function.set_arity(minimum, maximum);
-                        function.set_doc_index(integer(slots[5])? as isize);
-                        function.set_fields([slots[6], slots[7], slots[8], slots[9], slots[4]]);
+                        if !restored {
+                            return Err(LoadError::Error(format!(
+                                "invalid private obarray at {offset}"
+                            )));
+                        }
                     } else if let Kind::NativeCompUnit(unit) = self.objects[number].kind() {
                         unit.set_fields(
                             slots
@@ -1130,17 +1149,7 @@ impl Loader<'_> {
                 _ => {}
             }
         }
-        let mut native_functions = Vec::new();
-        let mut name_hint = 0;
-        for (offset, function, nslots) in native_function_records {
-            let names_at = offset + 32 + 8 * nslots as u32;
-            let name = self.image_c_string(names_at, &mut name_hint, "name")?;
-            let c_name = self.image_c_string(names_at + 8, &mut name_hint, "C name")?;
-            // SAFETY: this load's newly allocated object is unpublished, and
-            // both names are C strings of the permanent image.
-            unsafe { (*function.as_ptr()).set_image_names(name, c_name) };
-            native_functions.push(crate::lisp::native_comp::DumpedNativeFunction { function });
-        }
+        let native_functions = self.native_subrs(&header)?;
         for (offset, id, nslots) in obarray_records {
             let bits_at = offset + 32 + 8 * nslots as u32;
             let count_at = bits_at + 8;
@@ -1239,37 +1248,9 @@ impl Loader<'_> {
             finalizer_records.push((id, next));
         }
 
-        // thaw_hash_tables: every table on the hash list, from its frozen
-        // contents. All object fields must be relocated before hashing keys.
-        let thaw_list = self.hash_list_tables(&header)?;
-        for (offset, table, nslots) in hash_table_records {
-            if !thaw_list.contains(&table) {
-                return Err(LoadError::Error(format!(
-                    "hash table at {offset} is not on the hash list"
-                )));
-            }
-            let mut at = offset + 32 + 8 * nslots as u32;
-            let count = self.reader.word(at)? as usize;
-            let weakness = self.value_at(at + 8)?;
-            let mutable = self.reader.word(at + 24)? != 0;
-            let purecopy = self.value_at(offset + 32 + 8 * 6)?;
-            table.set_weakness(
-                crate::lisp::primitives::hash_table_weakness(self.interp, weakness, &Env::new())
-                    .map_err(|error| LoadError::Error(error.to_string()))?,
-            );
-            table.set_purecopy(purecopy.is_truthy());
-            let test = table.test().standard_test().expect("frozen standard test");
-            at += 32;
-            for _ in 0..count {
-                let key = self.value_at(at)?;
-                let value = self.value_at(at + 8)?;
-                let hash = crate::lisp::primitives::standard_hash_code(self.interp, test, &key);
-                table.insert(hash, key, value);
-                at += 16;
-            }
-            table.set_mutable(mutable);
-            crate::lisp::alloc::vectors::hash_tables::note_thawed(table);
-        }
+        // thaw_hash_tables: every table on the hash list, thawed where it
+        // lies.  All object fields must be relocated before hashing keys.
+        self.thaw_hash_tables(&header)?;
 
         // Phase 5: the symbol records.
         let mut symbols = Vec::with_capacity(symbol_records.len());
@@ -1376,7 +1357,7 @@ impl Loader<'_> {
         })
     }
 
-    /// The record ids of the vector at `header.hash_list'.
+    /// The hash tables of the vector at `header.hash_list', in order.
     fn hash_list_tables(
         &mut self,
         header: &DumpHeader,
@@ -1589,7 +1570,7 @@ impl Loader<'_> {
     /// section is checked: each vector's start is remembered for the words
     /// that name it, its Lisp words for the relocations that name them.
     fn adopt_vectors(&mut self, header: &DumpHeader) -> Result<(), LoadError> {
-        use crate::lisp::alloc::vectors::{IMAGE_VECTOR_BLOCK_BYTES, VectorTag};
+        use crate::lisp::alloc::vectors::IMAGE_VECTOR_BLOCK_BYTES;
         let start = header.vector_blocks.offset as usize;
         let blocks = header.vector_blocks.nr_entries as usize;
         let large = header.large_vectors.nr_entries as usize;
@@ -1610,6 +1591,8 @@ impl Loader<'_> {
         let mut starts = vec![0_u64; limit.div_ceil(512)];
         let mut words = Vec::new();
         let mut closures = Vec::new();
+        let mut subrs = Vec::new();
+        let mut tables = Vec::new();
         // SAFETY: the image is aligned to a block (`IMAGE_ALIGNMENT'), so
         // the blocks from START are, and the LIMIT bytes from it, inside the
         // image by the check above, stay for the life of the process, and
@@ -1622,9 +1605,12 @@ impl Loader<'_> {
                 limit,
                 |vector| {
                     starts[vector.start / 512] |= 1 << (vector.start / 8 % 64);
-                    words.push((vector.lisp as u32, vector.end as u32));
-                    if vector.tag == VectorTag::Closure {
-                        closures.push(vector.start as u32);
+                    words.push((vector.lisp as u32, vector.end as u32, vector.tag));
+                    match vector.tag {
+                        VectorTag::Closure => closures.push(vector.start as u32),
+                        VectorTag::Subr => subrs.push(vector.start as u32),
+                        VectorTag::HashTable => tables.push(vector.start as u32),
+                        _ => {}
                     }
                 },
             )
@@ -1637,8 +1623,45 @@ impl Loader<'_> {
             starts,
             words,
             closures,
+            subrs,
+            tables,
         };
         Ok(())
+    }
+
+    /// The image's float blocks (`DumpHeader::float_blocks'), at the start
+    /// of its cold section, made the heap's blocks where the image holds
+    /// them once their place is checked: dump_float's floats, which the
+    /// collector never marks and never frees.
+    fn adopt_float_blocks(&mut self, header: &DumpHeader) -> Result<(), LoadError> {
+        use crate::lisp::alloc::IMAGE_FLOAT_BLOCK_BYTES;
+        let start = header.float_blocks.offset as usize;
+        let count = header.float_blocks.nr_entries as usize;
+        self.floats = ImageFloats {
+            base: self.image.address.as_ptr() as usize,
+            start,
+            count,
+        };
+        if count == 0 {
+            return Ok(());
+        }
+        let bytes = count.div_ceil(crate::lisp::alloc::FLOATS_PER_BLOCK) * IMAGE_FLOAT_BLOCK_BYTES;
+        if !start.is_multiple_of(IMAGE_FLOAT_BLOCK_BYTES)
+            || start < header.cold_start as usize
+            || start + bytes > self.image.len
+        {
+            return Err(LoadError::Error(format!(
+                "the float blocks at {start} are not in the cold section"
+            )));
+        }
+        // SAFETY: the image is aligned to a block (`IMAGE_ALIGNMENT'), so
+        // the blocks from START are, and their bytes, inside the image by
+        // the check above, stay for the life of the process; nothing else
+        // uses them.
+        unsafe {
+            crate::lisp::alloc::adopt_image_float_blocks(self.image.at(start).as_ptr(), count)
+        }
+        .map_err(LoadError::Error)
     }
 
     /// Phase 3 for the vectors: as for the conses (`relocate_conses'), each
@@ -1659,21 +1682,30 @@ impl Loader<'_> {
         for entry in &entries[first..last] {
             let field = entry_offset(entry);
             let at = field - start;
-            while words.get(vector).is_some_and(|&(_, end)| end <= at) {
+            while words.get(vector).is_some_and(|&(_, end, _)| end <= at) {
                 vector += 1;
             }
-            if words.get(vector).is_none_or(|&(lisp, _)| at < lisp) {
+            let Some(&(lisp, _, tag)) = words.get(vector).filter(|&&(lisp, _, _)| at >= lisp)
+            else {
                 return Err(LoadError::Error(format!(
                     "relocation at {field} is not a Lisp word of a vector"
                 )));
-            }
-            let slot = (base + field as usize) as *mut Value;
-            // SAFETY: a Lisp word of an adopted vector, read where it is.
-            let word = unsafe { slot.cast::<u64>().read() };
-            let value = self.reloc_value(field, entry_code(entry), word)?;
-            // SAFETY: a Lisp word of an adopted vector, which nothing has
-            // seen.
-            unsafe { slot.write(value) };
+            };
+            let slot = (base + field as usize) as *mut u64;
+            // SAFETY: a word of an adopted vector, read where it is.
+            let word = unsafe { slot.read() };
+            let word = match tag {
+                VectorTag::Subr => {
+                    self.subr_word(field, (at - lisp) as usize / 8, entry_code(entry), word)?
+                }
+                VectorTag::HashTable => {
+                    self.hash_table_word(field, (at - lisp) as usize / 8, entry_code(entry), word)?
+                }
+                _ => self.reloc_value(field, entry_code(entry), word)?.word() as u64,
+            };
+            // SAFETY: a word of an adopted vector a relocation names, which
+            // nothing has seen.
+            unsafe { slot.write(word) };
         }
         // The next field read seeks its relocation afresh.
         self.reloc_last = u32::MAX;
@@ -1690,6 +1722,203 @@ impl Loader<'_> {
         }
         self.vectors.closures = Vec::new();
         Ok(())
+    }
+
+    /// The relocated word INDEX of a native subr, counted from its header,
+    /// which a relocation of type CODE names at FIELD: one of its Lisp
+    /// fields (dump_subr's dump_field_lv), or one of its names, whose word
+    /// holds the offset of a C string of the image (RELOC_DUMP_TO_DUMP_PTR_RAW;
+    /// `native_subrs' checks it is a name of the image's run of names).
+    fn subr_word(
+        &mut self,
+        field: u32,
+        index: usize,
+        code: u32,
+        word: u64,
+    ) -> Result<u64, LoadError> {
+        use crate::lisp::alloc::vectors::native_functions::{IMAGE_LISP_WORDS, IMAGE_NAME_WORDS};
+        if IMAGE_LISP_WORDS.contains(&index) {
+            return Ok(self.reloc_value(field, code, word)?.word() as u64);
+        }
+        if IMAGE_NAME_WORDS.contains(&index) && code == PTR_RAW && word < self.image.len as u64 {
+            return Ok(self.image.address.as_ptr() as u64 + word);
+        }
+        Err(LoadError::Error(format!(
+            "relocation at {field} is not a Lisp field or a name of a native subr"
+        )))
+    }
+
+    /// The relocated word INDEX of a hash table, counted from its header,
+    /// which a relocation of type CODE names at FIELD: its key_and_value,
+    /// which holds the offset of its key/value array
+    /// (RELOC_DUMP_TO_DUMP_PTR_RAW; `thaw_hash_table' checks the array is
+    /// in the hot section, before the blocks).
+    fn hash_table_word(
+        &self,
+        field: u32,
+        index: usize,
+        code: u32,
+        word: u64,
+    ) -> Result<u64, LoadError> {
+        use crate::lisp::alloc::vectors::hash_tables::KEY_AND_VALUE_WORD;
+        if index == KEY_AND_VALUE_WORD && code == PTR_RAW && word < self.image.len as u64 {
+            return Ok(self.image.address.as_ptr() as u64 + word);
+        }
+        Err(LoadError::Error(format!(
+            "relocation at {field} is not a hash table's key/value array"
+        )))
+    }
+
+    /// thaw_hash_tables: each table on the dump's list (`hash_list'),
+    /// which are the image's hash tables, each once, thawed where it lies,
+    /// once every object's fields are relocated, for their keys to be
+    /// hashed.
+    fn thaw_hash_tables(&mut self, header: &DumpHeader) -> Result<(), LoadError> {
+        let tables = self.hash_list_tables(header)?;
+        let mut listed = tables
+            .iter()
+            .map(|table| table.identity())
+            .collect::<Vec<_>>();
+        listed.sort_unstable();
+        let first = self.vectors.base + self.vectors.start;
+        if !listed.iter().copied().eq(self
+            .vectors
+            .tables
+            .iter()
+            .map(|&table| first + table as usize))
+        {
+            return Err(LoadError::Error(
+                "the hash list is not the image's hash tables".into(),
+            ));
+        }
+        let mut tests = [None; 3];
+        for table in tables {
+            self.thaw_hash_table(table, header, &mut tests)?;
+        }
+        Ok(())
+    }
+
+    /// fns.c:hash_table_thaw of TABLE, a table of the image as
+    /// hash_table_freeze left it: its key/value array, which its
+    /// key_and_value points at in the hot section before the blocks
+    /// (dump_hash_table_contents), relocated where it lies, then its test
+    /// the standard one its frozen_test names (TESTS keeps the three
+    /// descriptors) and its arrays made (`HashTableRef::thaw').
+    fn thaw_hash_table(
+        &mut self,
+        table: crate::lisp::types::HashTableRef,
+        header: &DumpHeader,
+        tests: &mut [Option<&'static crate::lisp::alloc::vectors::hash_tables::HashTableTest>; 3],
+    ) -> Result<(), LoadError> {
+        use crate::lisp::eval::RuntimeHashTest;
+        let invalid = |what: &str| {
+            LoadError::Error(format!(
+                "invalid frozen hash table at {}: {what}",
+                table.identity() - self.vectors.base
+            ))
+        };
+        let (index, test) = match u64::from(table.frozen_test()) {
+            HASH_TEST_EQ => (0, RuntimeHashTest::Eq),
+            HASH_TEST_EQL => (1, RuntimeHashTest::Eql),
+            HASH_TEST_EQUAL => (2, RuntimeHashTest::Equal),
+            _ => return Err(invalid("its frozen test")),
+        };
+        let count = table.count();
+        if count > 0 {
+            let start = table
+                .key_and_value_address()
+                .wrapping_sub(self.image.address.as_ptr() as usize);
+            let Some(end) = count
+                .checked_mul(16)
+                .and_then(|bytes| start.checked_add(bytes))
+                .filter(|&end| {
+                    start.is_multiple_of(8)
+                        && start >= HEADER_LEN
+                        && end <= header.cons_blocks.offset as usize
+                })
+            else {
+                return Err(invalid("its key/value array is not in the hot section"));
+            };
+            let (start, end) = (start as u32, end as u32);
+            let first = self.relocs.rank_from(0, start);
+            let last = self.relocs.rank_from(first, end);
+            let entries = self.relocs.entries;
+            for entry in &entries[first..last] {
+                let field = entry_offset(entry);
+                let slot = self.image.at(field as usize).as_ptr().cast::<u64>();
+                // SAFETY: a word of the table's key/value array, inside the
+                // image by the check above, read where it is.
+                let word = unsafe { slot.read() };
+                let value = self.reloc_value(field, entry_code(entry), word)?;
+                // SAFETY: as above; nothing has read the array.
+                unsafe { slot.write(value.word() as u64) };
+            }
+            self.reloc_last = u32::MAX;
+        }
+        let descriptor = *tests[index].get_or_insert_with(|| {
+            crate::lisp::alloc::vectors::hash_tables::standard_descriptor(test)
+        });
+        let interp = &*self.interp;
+        table.thaw(descriptor, |key| {
+            crate::lisp::primitives::standard_hash_code(interp, test, &key)
+        });
+        Ok(())
+    }
+
+    /// pdumper.c's RELOC_NATIVE_SUBR relocations (VERY_LATE_RELOCS), once
+    /// the subrs' words are relocated: each names one of the image's
+    /// native subrs, mapped where the image holds them, and every subr is
+    /// named by one, whose function the relocation resolves after the
+    /// units are loaded.  Each name word of each subr points at the start
+    /// of a name of the image's run of names (`DumpHeader::native_names'),
+    /// which is checked once to be UTF-8 ending in a NUL inside the image:
+    /// every name is then a nonempty C string and a Rust string.
+    fn native_subrs(
+        &self,
+        header: &DumpHeader,
+    ) -> Result<Vec<crate::lisp::native_comp::DumpedNativeFunction>, LoadError> {
+        use crate::lisp::alloc::vectors::native_functions::IMAGE_NAME_WORDS;
+        let invalid = |what: &str| LoadError::Error(format!("invalid native subr image: {what}"));
+        let start = header.native_names.offset as usize;
+        let names = start
+            .checked_add(header.native_names.nr_entries as usize)
+            .and_then(|end| self.image.bytes().get(start..end))
+            .filter(|names| {
+                names.is_empty()
+                    || names.last() == Some(&0)
+                        && (names.is_ascii() || std::str::from_utf8(names).is_ok())
+            })
+            .ok_or_else(|| invalid("its names are not C strings of the image"))?;
+        let first_name = names.as_ptr() as usize;
+        let named = |address: u64| {
+            let at = (address as usize).wrapping_sub(first_name);
+            at < names.len() && names[at] != 0 && (at == 0 || names[at - 1] == 0)
+        };
+        let relocs = &self.very_late_relocs;
+        if relocs.len() != self.vectors.subrs.len() {
+            return Err(invalid("a native subr has no very late relocation"));
+        }
+        let mut functions = Vec::with_capacity(relocs.len());
+        for (index, &subr) in self.vectors.subrs.iter().enumerate() {
+            let offset = self.vectors.start as u32 + subr;
+            if relocs.offset(index) != offset || relocs.code(index) != RelocType::NativeSubr as u32
+            {
+                return Err(invalid("a native subr has no very late relocation"));
+            }
+            let Kind::NativeFunction(function) = self.vectors.vector_at(offset)?.kind() else {
+                return Err(invalid("a very late relocation names no native subr"));
+            };
+            let header = function.identity() as *const u64;
+            // SAFETY: the name words of an adopted subr, inside it.
+            if !IMAGE_NAME_WORDS
+                .into_iter()
+                .all(|word| named(unsafe { header.add(word).read() }))
+            {
+                return Err(invalid("a name is not one of the image's names"));
+            }
+            functions.push(crate::lisp::native_comp::DumpedNativeFunction { function });
+        }
+        Ok(functions)
     }
 
     /// The image's symbol blocks (`DumpHeader::symbol_blocks'), made the
@@ -1803,7 +2032,7 @@ impl Loader<'_> {
             if let Err(existing) = filed {
                 return Err(LoadError::Error(format!(
                     "image symbol `{}' is already a symbol of this process",
-                    existing.as_str()
+                    existing.host_text()
                 )));
             }
         }
@@ -1956,7 +2185,8 @@ impl Loader<'_> {
     }
 
     /// reloc_value of the relocations `mapped_value' leaves: the other
-    /// types, and the errors.
+    /// types, among them a float's (the image's few floats keep their
+    /// type out of the relocation passes' own test), and the errors.
     #[cold]
     #[inline(never)]
     fn reloc_value_slow(&mut self, field: u32, code: u32, word: u64) -> Result<Value, LoadError> {
@@ -1965,6 +2195,7 @@ impl Loader<'_> {
             STRING_LV => self.strings.string_at(word as u32),
             SYMBOL_LV => self.symbols.symbol_at(word as u32),
             VECTORLIKE_LV => self.vectors.vector_at(word as u32),
+            FLOAT_LV => self.floats.float_at(word as u32),
             OBJECT_LV => match usize::try_from(word)
                 .ok()
                 .and_then(|number| self.object(number))
@@ -2067,9 +2298,7 @@ impl Loader<'_> {
                 self.subrs.insert(offset, subr);
                 Ok(Value::BuiltinFunc(subr))
             }
-            DumpType::MainThread => Ok(self
-                .interp
-                .record_value(self.interp.main_thread_record_id())),
+            DumpType::MainThread => Ok(self.interp.main_thread().value()),
             other => Err(LoadError::Error(format!(
                 "{other:?} is not an Emacs-image object kind"
             ))),
@@ -2137,32 +2366,6 @@ impl Loader<'_> {
             return Ok(unsafe { std::str::from_utf8_unchecked(bytes) });
         }
         std::str::from_utf8(bytes).map_err(|_| invalid())
-    }
-
-    /// The C string the raw dump pointer at FIELD names: a native subr's
-    /// name in the cold section (dump_cold_native_subr), NUL-terminated
-    /// UTF-8 that lives as long as the process.
-    /// FIELDs are asked in ascending order: the relocation's search
-    /// starts at HINT, where the last one left it.
-    fn image_c_string(
-        &self,
-        field: u32,
-        hint: &mut usize,
-        what: &str,
-    ) -> Result<*const std::ffi::c_char, LoadError> {
-        let invalid =
-            || LoadError::Error(format!("native function {what} is not an image C string"));
-        if self.relocs.reloc_at_from(hint, field) != Some(RelocType::DumpToDumpPtrRaw) {
-            return Err(invalid());
-        }
-        let start = usize::try_from(self.reader.word(field)?).map_err(|_| invalid())?;
-        let bytes = self.image.bytes().get(start..).ok_or_else(invalid)?;
-        // The NUL that ends the name, as strlen finds it.
-        let text = &bytes[..memchr::memchr(0, bytes).ok_or_else(invalid)?];
-        if text.is_empty() || (!text.is_ascii() && std::str::from_utf8(text).is_err()) {
-            return Err(invalid());
-        }
-        Ok(bytes.as_ptr().cast())
     }
 
     /// One of the singleton empty strings: the process's own, as each

@@ -6,7 +6,6 @@
 use super::{
     Env, Interpreter, LabeledRestriction, LispError, LispReachability, PendingFileNotification,
     SavedExcursion, SavedRestriction, SavedRestrictionBounds, SpecialBindingRestore, Value,
-    WindowConfigurationSnapshot,
 };
 use crate::lisp::types::LispErrorKind;
 use std::cell::RefCell;
@@ -126,29 +125,6 @@ impl<A: TraceLispRoots, B: TraceLispRoots> TraceLispRoots for (A, B) {
     fn trace_lisp_roots(&self, marker: &mut LispRootMarker<'_>) {
         self.0.trace_lisp_roots(marker);
         self.1.trace_lisp_roots(marker);
-    }
-}
-
-impl TraceLispRoots for WindowConfigurationSnapshot {
-    fn trace_lisp_roots(&self, marker: &mut LispRootMarker<'_>) {
-        marker.value(&Value::Frame(self.frame_id));
-        marker.value(&Value::Frame(self.selected_frame_id));
-        if let Some(buffer) = marker
-            .interpreter
-            .buffer_identity_value(self.current_buffer_id)
-        {
-            marker.value(&buffer);
-        }
-        // data->current_window and data->root_window, which the
-        // configuration holds as C's does.
-        for window in [self.selected_window, self.root_window]
-            .into_iter()
-            .flatten()
-        {
-            marker.value(&window.value());
-        }
-        // Each saved window's vector holds its window and what it saved.
-        self.saved_windows.trace_lisp_roots(marker);
     }
 }
 
@@ -423,7 +399,6 @@ mod tests {
             interpreter.with_lisp_stack_roots(&key, |parked| {
                 let mut active = Interpreter {
                     state: parked.state.take(),
-                    continuations: super::super::continuations::ThreadContinuations::default(),
                 };
                 assert!(parked.state.is_none());
                 assert_eq!(

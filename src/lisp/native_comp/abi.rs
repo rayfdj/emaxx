@@ -367,7 +367,7 @@ impl From<String> for BuiltinRef {
 
 impl From<crate::lisp::types::SymbolName> for BuiltinRef {
     fn from(name: crate::lisp::types::SymbolName) -> Self {
-        Self::from(name.as_str())
+        Self::from(name.host_text())
     }
 }
 

@@ -3475,7 +3475,7 @@ fn defvar_and_defconst_use_gnu_check_symbol_for_positioned_names() {
         );
         assert_eq!(
             interp
-                .lookup(name, &env)
+                .lookup_symbol(&crate::lisp::types::SymbolName::intern_str(name), &env)
                 .expect("look up the bare definition name"),
             Value::Integer(value)
         );
@@ -5002,6 +5002,42 @@ fn a_signal_from_the_predicate_leaves_a_vector_as_timsort_left_it() {
         "((50 329895207 1000 t) (1500 402671903 994 t) (done 436778830 1000 nil))",
         "vector after a sort predicate's signal",
     );
+}
+
+#[test]
+fn a_collection_in_the_sort_predicate_keeps_every_key() {
+    // sort.c's Timsort reads the keys and moves the entries in its arrays
+    // while the predicate runs, and a collection there marks the keys'
+    // array and a merge's temporary one, here the only holders of the
+    // keys, fresh lists: a key the collection lost would be free, or
+    // reused by the conses made after it, when the predicate next read
+    // it.  Three hundred entries make runs of 38 and merges.  Run as well
+    // with EMAXX_GC_STRESS (a collection at every call) and
+    // EMAXX_GC_VERIFY=1.
+    let mut interp = Interpreter::new();
+    let source = r#"(let ((calls 0) (n 300) (items nil))
+         (while (> n 0) (setq items (cons n items) n (1- n)))
+         (let ((key #'(lambda (i) (list (% (* i 119) 300) (make-string 3 ?k))))
+               (lessp #'(lambda (a b)
+                          (setq calls (1+ calls))
+                          (if (= 0 (% calls 40))
+                              (progn (garbage-collect) (make-list 200 nil)))
+                          (< (car a) (car b)))))
+           (list (sort items :key key :lessp lessp)
+                 (append (sort (vconcat items) :key key :lessp lessp) nil)
+                 (> calls 2000))))"#;
+    let form = Reader::new(source)
+        .read()
+        .expect("the form parses")
+        .expect("a form");
+    let result = interp
+        .eval(&form, &mut crate::lisp::types::Env::new())
+        .expect("the sorts");
+    let mut order: Vec<i64> = (1..=300).collect();
+    order.sort_by_key(|item| item * 119 % 300);
+    let order = order.iter().map(i64::to_string).collect::<Vec<_>>();
+    let sorted = format!("({})", order.join(" "));
+    assert_eq!(result.to_string(), format!("({sorted} {sorted} t)"));
 }
 
 #[test]
@@ -12482,7 +12518,7 @@ fn charset_helpers_cover_ascii_unicode_and_priority_mutation() {
         interp
             .charset_priority_list()
             .iter()
-            .map(|name| name.as_str())
+            .map(|name| name.host_text())
             .collect::<Vec<_>>(),
         vec!["ascii", "unicode", "iso-8859-1", "emacs", "eight-bit"]
     );
@@ -16779,6 +16815,35 @@ fn char_table_compressed_unicode_slots_decode_into_the_canonical_tree() {
         include_str!("../../../tests/fixtures/char-table-uniprop.el"),
         "(t (default default 7 8 default default) (4 4 4 0 0 9 default default) nil t (changed 7))",
         "lazy Unicode-property decompression, zero versus nil, and copied subtable ownership",
+    );
+}
+
+#[test]
+fn byte_code_aset_stores_into_a_char_table_as_faset() {
+    // bytecode.c's Baset calls data.c's Faset for anything but a vector
+    // or a record in range, and Faset's CHAR_TABLE_SET of a char-table at
+    // a character stores below ASCII through the `ascii' slot's subtable
+    // and past it down the tree (chartab.c's char_table_set and
+    // sub_char_table_set), where an entry that is no subtable becomes
+    // one: a compressed entry of a property table uncompressed, with its
+    // other characters' values kept.  An index that is no character is
+    // Faset's error.
+    assert_oracle_contract_matches_interpreter(
+        r##"(let* ((store (byte-compile (lambda (table c v) (aset table c v)))) (build (lambda (compressed) (let* ((depth2 (concat "#^^[2 4096 " (prin1-to-string compressed) (apply #'concat (make-list 31 " nil")) "]")) (depth1 (concat "#^^[1 0 nil " depth2 (apply #'concat (make-list 14 " nil")) "]"))) (read (concat "#^[default nil char-code-property-table nil " depth1 (apply #'concat (make-list 63 " nil")) " nil nil nil nil nil]"))))) (plain (make-char-table 'probe 'init)) (child (make-char-table 'probe)) (simple (funcall build (string 1 3 0 7 8))) (rle (funcall build (string 2 4 131 0 130 9)))) (set-char-table-parent child plain) (list (byte-code-function-p store) (funcall store plain 97 'low) (funcall store plain #x3b1 'greek) (funcall store plain #x3fffff 'last) (mapcar (lambda (c) (aref plain c)) '(96 97 98 #x3b0 #x3b1 #x3b2 #x3ffffe #x3fffff)) (aref child #x3b1) (funcall store child #x3b1 'own) (aref child #x3b1) (aref plain #x3b1) (aref child 97) (funcall store child 97 'mine) (aref child 97) (aref plain 97) (funcall store child 97 nil) (aref child 97) (funcall store simple 4100 'changed) (mapcar (lambda (c) (aref simple c)) '(4096 4099 4100 4101 4102 4223)) (funcall store rle 4097 'changed) (mapcar (lambda (c) (aref rle c)) '(4096 4097 4098 4099 4100 4101 4102 4223)) (condition-case err (funcall store plain #x400000 1) (error err)) (condition-case err (funcall store plain -1 1) (error err)) (condition-case err (funcall store plain 'a 1) (error err)) (condition-case err (funcall store plain 1.0 1) (error err)) (aref plain 0)))"##,
+        r#"(t low greek last (init low init init greek init init last) greek own own greek low mine mine low nil low changed (default default changed 8 default default) changed (4 changed 4 0 0 9 default default) (wrong-type-argument characterp 4194304) (wrong-type-argument characterp -1) (wrong-type-argument fixnump a) (wrong-type-argument fixnump 1.0) init)"#,
+        "byte-code aset of a char-table",
+    );
+}
+
+#[test]
+fn unicode_property_table_internal_reads_the_alist_as_the_c_variable() {
+    // chartab.c's uniprop_table reads Vchar_code_property_alist, the
+    // variable's value where C sees it: a dynamic binding's while it
+    // lasts, and in a buffer where the variable is local that buffer's.
+    assert_oracle_contract_matches_interpreter(
+        r##"(list (unicode-property-table-internal 'zz-prop) (let ((char-code-property-alist (cons (cons 'zz-prop 1) char-code-property-alist))) (list (unicode-property-table-internal 'zz-prop) (char-table-p (unicode-property-table-internal 'name)))) (with-temp-buffer (setq-local char-code-property-alist (list (cons 'zz-prop 2))) (list (unicode-property-table-internal 'zz-prop) (unicode-property-table-internal 'name) (with-temp-buffer (list (unicode-property-table-internal 'zz-prop) (char-table-p (unicode-property-table-internal 'name)))) (unicode-property-table-internal 'zz-prop))) (unicode-property-table-internal 'zz-prop) (char-table-p (unicode-property-table-internal 'name)) (get-char-code-property #x3b1 'name))"##,
+        r#"(nil (1 t) (2 nil (nil t) 2) nil t "GREEK SMALL LETTER ALPHA")"#,
+        "unicode-property-table-internal reads the alist as C does",
     );
 }
 
@@ -23639,8 +23704,8 @@ fn intern_retains_the_supplied_name_and_does_not_replace_it_on_a_hit() {
     // alloc.c starts with purify-flag=t; exercise Fintern's ordinary
     // post-loadup path explicitly, without changing that GNU default.
     interp.define_special_variable("purify-flag", Value::Nil);
-    let first_table = make_obarray(&mut interp);
-    let second_table = make_obarray(&mut interp);
+    let first_table = make_obarray();
+    let second_table = make_obarray();
     let name = make_shared_string_value_with_multibyte("local-name".into(), None, false);
     let second_name = make_shared_string_value_with_multibyte("local-name".into(), None, false);
     let first = call(&mut interp, "intern", &[name, first_table], &mut env).expect("Fintern miss");
@@ -23681,7 +23746,7 @@ fn intern_retains_the_supplied_name_and_does_not_replace_it_on_a_hit() {
 fn intern_uses_gnu_name_copy_and_type_check_boundaries() {
     let mut interp = Interpreter::new();
     let mut env = crate::lisp::types::Env::new();
-    let table = make_obarray(&mut interp);
+    let table = make_obarray();
     let bad_name = Value::symbol("not-a-string");
     let error = call(
         &mut interp,
@@ -25308,6 +25373,21 @@ fn concat_converts_unibyte_arguments_of_a_multibyte_result_as_str_to_multibyte()
 }
 
 #[test]
+fn concat_sizes_a_result_made_multibyte_by_a_sequence_or_left_empty() {
+    // fns.c:concat_to_string counts the octets of its unibyte string
+    // arguments that take two bytes only when the result is multibyte
+    // and some argument is unibyte, and a character of a list or a
+    // vector makes the result multibyte as a multibyte string does; an
+    // empty result is the empty string of its kind; an argument given
+    // twice is copied twice, with its intervals, and is not the result.
+    assert_oracle_contract_matches_interpreter(
+        r#"(let* ((u (unibyte-string 65 200 255)) (m (string #x3b1 #xe9)) (e (string-to-multibyte "")) (p (propertize (string #x3b1 66) 'face 'bold)) (s (concat u (list #x3b1))) (v (concat [#x3b1] u u)) (w (concat u (list 65) u)) (q (concat p u p)) (x (concat p p))) (aset p 0 67) (list (append s nil) (string-bytes s) (multibyte-string-p s) (append v nil) (string-bytes v) (append w nil) (multibyte-string-p w) (string-bytes w) (append (concat m m m) nil) (string-bytes (concat m m m)) (multibyte-string-p (concat e "")) (multibyte-string-p (concat "" "")) (multibyte-string-p (concat e (list))) (length (concat e u e)) (string-bytes (concat e u e)) (multibyte-string-p (concat)) (multibyte-string-p (concat nil [])) (append q nil) (string-bytes q) (object-intervals q) (append x nil) (string-bytes x) (object-intervals x) (append p nil) (string-bytes p)))"#,
+        r#"((65 4194248 4194303 945) 7 t (945 65 4194248 4194303 65 4194248 4194303) 12 (65 200 255 65 65 200 255) nil 7 (945 233 945 233 945 233) 12 t nil t 3 5 nil nil (945 66 65 4194248 4194303 945 66) 11 ((0 2 (face bold)) (2 5 nil) (5 7 (face bold))) (945 66 945 66) 6 ((0 2 (face bold)) (2 4 (face bold))) (67 66) 2)"#,
+        "concat of a result made multibyte by a sequence, or empty",
+    );
+}
+
+#[test]
 fn concat_preserves_canonical_bytes_properties_and_sequence_characters() {
     assert_oracle_contract_matches_interpreter(
         include_str!("../../../tests/fixtures/canonical-concat-storage.el"),
@@ -26508,36 +26588,68 @@ fn native_fixed_pseudovectors_use_gnu_full_vector_footprints() {
     // alloc.c:sweep_vectors accounts the complete VECSIZE of these
     // pseudovectors, not only the Lisp fields traced by the marker.  These
     // values come from the configured GNU headers:
-    // process=42, window-configuration=13, thread=63, mutex=9, and
-    // condition-variable=8 words; a window is 68 (sizeof (struct window)
-    // is 544 bytes, the header among them), and make_window makes its
-    // three markers, 6 words each (a struct Lisp_Marker is 48 bytes).
+    // a process is 45 words (sizeof (struct Lisp_Process) is 360 bytes,
+    // the header among them), and make_process makes its mark, a struct
+    // Lisp_Marker of 6 words; a thread is 65 (sizeof (struct thread_state) is
+    // 520 bytes, the header among them), a mutex 10 (struct Lisp_Mutex,
+    // 80) and a condition variable 9 (struct Lisp_CondVar, 72); a
+    // window is 68 (sizeof (struct window) is 544 bytes, the header among
+    // them), and make_window makes its three markers, 6 words each (a
+    // struct Lisp_Marker is 48 bytes); a window configuration is 14
+    // (sizeof (struct save_window_data) is 112 bytes, the header among
+    // them).
     let mut interp = Interpreter::new();
     let before = interp.live_object_census();
-    let mut values = [
-        (crate::lisp::eval::RecordKind::Process, "process"),
-        (
-            crate::lisp::eval::RecordKind::WindowConfiguration,
-            "window-configuration",
-        ),
-        (crate::lisp::eval::RecordKind::Thread, "thread"),
-        (crate::lisp::eval::RecordKind::Mutex, "mutex"),
-        (
-            crate::lisp::eval::RecordKind::ConditionVariable,
-            "condition-variable",
-        ),
-    ]
-    .into_iter()
-    .map(|(kind, name)| interp.create_pseudovector(kind, name, Vec::new()))
-    .collect::<Vec<_>>();
+    let mut values = vec![
+        interp
+            .create_process(false, Value::string("census-process"))
+            .expect("make a process"),
+    ];
+    values.push(
+        interp
+            .make_thread(Value::symbol("ignore"), Value::Nil)
+            .expect("make a thread"),
+    );
+    let mutex = interp.make_mutex(Value::Nil);
+    values.push(mutex);
+    values.push(
+        interp.make_condition_variable(interp.resolve_mutex(&mutex).expect("a mutex"), Value::Nil),
+    );
     // A window is an object of its own kind, made by make_window.
     values.push(interp.make_window().value());
+    // And a window configuration, here one that saved nothing.
+    {
+        use crate::lisp::alloc::vectors::windows::SaveWindowData;
+        let nil = || std::cell::Cell::new(Value::Nil);
+        values.push(Value::WindowConfiguration(SaveWindowData::allocate(
+            SaveWindowData {
+                selected_frame: nil(),
+                current_window: nil(),
+                f_current_buffer: nil(),
+                minibuf_scroll_window: nil(),
+                minibuf_selected_window: nil(),
+                root_window: nil(),
+                focus_frame: nil(),
+                saved_windows: nil(),
+                frame_cols: 0,
+                frame_lines: 0,
+                frame_menu_bar_lines: 0,
+                frame_tab_bar_lines: 0,
+                frame_tool_bar_lines: 0,
+                frame_text_width: 0,
+                frame_text_height: 0,
+                frame_menu_bar_height: 0,
+                frame_tab_bar_height: 0,
+                frame_tool_bar_height: 0,
+            },
+        )));
+    }
     let after = interp.live_object_census();
 
-    assert_eq!(after.vectors - before.vectors, values.len() + 3);
+    assert_eq!(after.vectors - before.vectors, values.len() + 4);
     assert_eq!(
         after.vector_slots - before.vector_slots,
-        42 + 68 + 3 * 6 + 13 + 63 + 9 + 8
+        45 + 6 + 68 + 3 * 6 + 14 + 65 + 10 + 9
     );
     assert_eq!(values.len(), 6);
 }
@@ -27109,9 +27221,12 @@ fn host_object_constructors_count_their_vector_cells() {
     // current-window-configuration, less what an empty function conses.
     // GNU allocates thread.h's, lisp.h's and window.c's structs (Lisp_Mutex
     // 9 words after the header, a condition variable 17 with its mutex,
-    // Lisp_Obarray 2, a configuration 121 with its saved windows); here
-    // each is a host record (6 cells) and a configuration conses 60: the
-    // records of the mirrors plan's R6 and R8 are what change these.
+    // Lisp_Obarray 2, a configuration 121 with its saved windows), and so
+    // does the interpreter: a mutex and a condition variable are thread.h's
+    // structs (R6b), an obarray is GNU's Lisp_Obarray (R8a) and a
+    // configuration is GNU's struct save_window_data (R8b) with the
+    // frame's two saved windows, the root and, its `next', the minibuffer
+    // window (R8c).
     let program = r#"(let ((delta (lambda (f)
                        (garbage-collect)
                        (let* ((a (memory-use-counts)) (x (funcall f)) (b (memory-use-counts)) (r nil))
@@ -27127,7 +27242,85 @@ fn host_object_constructors_count_their_vector_cells() {
                           (lambda () (obarray-make))
                           (lambda () (current-window-configuration))))))"#;
     assert_upstream_primitive_contract(&format!("(prin1 {program})"), "(9 17 2 121)");
-    assert_interpreter_prints(program, "(6 12 6 60)", "host object counts");
+    assert_interpreter_prints(program, "(9 17 2 121)", "host object counts");
+}
+
+#[test]
+fn make_mutex_condvar_and_thread_cons_thread_h_s_structs() {
+    // thread.c's Fmake_mutex, Fmake_condition_variable and Fmake_thread
+    // allocate thread.h's struct Lisp_Mutex (80 bytes), struct
+    // Lisp_CondVar (72) and struct thread_state (520) as pseudovectors:
+    // memory-use-counts' vector cells are each struct's words after its
+    // header (9, 8 with the condition variable's mutex's 9, 64), and
+    // garbage-collect's census counts each object's words with its
+    // header (10, 9 and 10, 65) for a hundred kept alive.  GNU 30.2
+    // --batch answers so; a condition variable keeps its mutex.
+    assert_oracle_contract_matches_interpreter(
+        r#"(let* ((cells (lambda (f)
+                          (garbage-collect)
+                          (let* ((a (memory-use-counts)) (x (funcall f))
+                                 (b (memory-use-counts)))
+                            (ignore x)
+                            (- (nth 2 b) (nth 2 a)))))
+                 (base (funcall cells (lambda () nil)))
+                 (census (lambda ()
+                           (garbage-collect)
+                           (let ((gc (garbage-collect)))
+                             (list (nth 2 (assq 'vectors gc))
+                                   (nth 2 (assq 'vector-slots gc))))))
+                 (kept (lambda (f)
+                         (let* ((keep nil) (before (funcall census)))
+                           (dotimes (_ 100) (push (funcall f) keep))
+                           (let ((after (funcall census)))
+                             (list (length keep) (- (car after) (car before))
+                                   (- (cadr after) (cadr before))))))))
+            (mapcar (lambda (f) (cons (- (funcall cells f) base) (funcall kept f)))
+                    (list (lambda () (make-mutex))
+                          (lambda () (make-condition-variable (make-mutex)))
+                          (lambda ()
+                            (let ((th (make-thread #'ignore))) (thread-join th) th)))))"#,
+        "((9 100 100 1000) (17 100 200 1900) (64 100 100 6500))",
+        "thread object counts",
+    );
+}
+
+#[test]
+fn make_pipe_process_conses_process_h_s_struct() {
+    // process.c's allocate_process allocates process.h's struct
+    // Lisp_Process (360 bytes) as a pseudovector, and make_process its
+    // mark, a struct Lisp_Marker (48 bytes): memory-use-counts' vector
+    // cells of a make-pipe-process are the two structs' words after
+    // their headers (44 and 5), once its buffer, named after it, exists;
+    // garbage-collect's census counts the two objects with their headers
+    // (45 and 6 words) for a hundred kept alive.  GNU 30.2 --batch
+    // answers so.
+    assert_oracle_contract_matches_interpreter(
+        r#"(let* ((cells (lambda (f)
+                          (garbage-collect)
+                          (let* ((a (memory-use-counts)) (x (funcall f))
+                                 (b (memory-use-counts)))
+                            (when (processp x) (delete-process x))
+                            (- (nth 2 b) (nth 2 a)))))
+                 (base (funcall cells (lambda () nil)))
+                 (census (lambda ()
+                           (garbage-collect)
+                           (let ((gc (garbage-collect)))
+                             (list (nth 2 (assq 'vectors gc))
+                                   (nth 2 (assq 'vector-slots gc))))))
+                 (made (lambda ()
+                         (make-pipe-process :name "r7b" :noquery t :buffer nil))))
+            (delete-process (funcall made))
+            (let* ((one (- (funcall cells made) base))
+                   (keep nil)
+                   (before (funcall census)))
+              (dotimes (_ 100) (push (funcall made) keep))
+              (let ((after (funcall census)))
+                (mapc #'delete-process keep)
+                (list one (length keep) (- (car after) (car before))
+                      (- (cadr after) (cadr before))))))"#,
+        "(49 100 200 5100)",
+        "process object counts",
+    );
 }
 
 #[test]
@@ -34346,6 +34539,263 @@ fn dead_thread_results_are_rooted_only_through_reachable_thread_objects() {
     );
 }
 
+#[test]
+fn a_condition_variable_holds_its_mutex_and_a_thread_its_result() {
+    // alloc.c's mark_object marks a PVEC_CONDVAR's Lisp words, its mutex
+    // among them, and a PVEC_THREAD's, its result among them: a mutex
+    // nothing but its condition variable holds and a joined thread's
+    // result live through collections (EMAXX_GC_STRESS collects at every
+    // allocation besides).  GNU 30.2 --batch answers so.
+    assert_oracle_contract_matches_interpreter(
+        r#"(let* ((cv (make-condition-variable (make-mutex "r6b-m") "r6b-cv"))
+                  (th (make-thread (lambda () (list 'r6b-result (make-string 3 ?x)))
+                                   "r6b-th")))
+             (thread-join th)
+             (garbage-collect)
+             (dotimes (_ 3) (make-list 100 (make-string 5 ?y)))
+             (garbage-collect)
+             (list (mutex-name (condition-mutex cv))
+                   (with-mutex (condition-mutex cv) (condition-name cv))
+                   (thread-join th) (thread-name th) (thread-live-p th)))"#,
+        r#"("r6b-m" "r6b-cv" (r6b-result "xxx") "r6b-th" nil)"#,
+        "thread objects' words survive",
+    );
+}
+
+#[test]
+fn unreachable_mutexes_condition_variables_and_dead_threads_are_reclaimed() {
+    // alloc.c's sweep_vectors frees a mutex, a condition variable and its
+    // mutex, and a finished thread (run_thread unlinked it from
+    // all_threads) once nothing reaches them: their entries go from a
+    // weak table, while those kept in a variable stay, the kept
+    // condition variable's mutex with it.  The release is observed after
+    // the setup file returns, as GNU's conservative stack scan may keep
+    // what the loader's frames held.  GNU 30.2 --batch answers so.
+    let program = r#";;; -*- lexical-binding: t; -*-
+        (defvar r6b-weak (make-hash-table :test 'eq :weakness 'key))
+        (defvar r6b-kept nil)
+        (defvar r6b-tags nil)
+        (let ((cv (make-condition-variable (make-mutex "r6b-cv-mutex") "r6b-cv"))
+              (th (make-thread #'ignore "r6b-th"))
+              (kept-cv (make-condition-variable (make-mutex "r6b-kept-cv-mutex")
+                                                "r6b-kept-cv"))
+              (kept-th (make-thread #'ignore "r6b-kept-th")))
+          (thread-join th)
+          (thread-join kept-th)
+          (puthash (make-mutex "r6b-m") 'mutex r6b-weak)
+          (puthash cv 'condition-variable r6b-weak)
+          (puthash (condition-mutex cv) 'condition-mutex r6b-weak)
+          (puthash th 'thread r6b-weak)
+          (let ((kept-m (make-mutex "r6b-kept-m")))
+            (puthash kept-m 'kept-mutex r6b-weak)
+            (puthash kept-cv 'kept-condition-variable r6b-weak)
+            (puthash (condition-mutex kept-cv) 'kept-condition-mutex r6b-weak)
+            (puthash kept-th 'kept-thread r6b-weak)
+            (setq r6b-kept (list kept-m kept-cv kept-th))))"#;
+    let after_load = r#"(progn
+      (garbage-collect)
+      (garbage-collect)
+      (maphash (lambda (_ tag) (push tag r6b-tags)) r6b-weak)
+      (setq r6b-tags (sort r6b-tags #'string<))
+      (prin1 r6b-tags))"#;
+    assert_oracle_file_contract_with_observer(
+        program,
+        Some(after_load),
+        "r6b-tags",
+        "(kept-condition-mutex kept-condition-variable kept-mutex kept-thread)",
+    );
+}
+
+#[test]
+fn a_thread_object_outlives_its_thread_s_exit() {
+    // thread.c's run_thread ends a thread (its specpdl freed, unlinked
+    // from all_threads) and leaves its object: thread-live-p answers nil,
+    // thread-join answers its result again (nil for one that signaled,
+    // whose error is thread-last-error's), its name reads and it prints
+    // by it, all-threads no longer lists it and it waits for nothing,
+    // through collections and other threads made and ended since.  GNU
+    // 30.2 --batch answers so.
+    assert_oracle_contract_matches_interpreter(
+        r#"(let* ((dead (make-thread (lambda () (error "r6b-boom")) "r6b-dead"))
+                  (done (make-thread (lambda () 'r6b-done) "r6b-done")))
+             (thread-join dead)
+             (thread-join done)
+             (garbage-collect)
+             (dotimes (_ 3) (thread-join (make-thread #'ignore)))
+             (garbage-collect)
+             (list (thread-live-p dead) (thread-live-p done)
+                   (thread-join dead) (thread-join done)
+                   (thread-name dead) (thread-name done) (thread-last-error t)
+                   (memq done (all-threads)) (length (all-threads))
+                   (thread--blocker done) (format "%S" done)
+                   (eq done done) (equal dead done)))"#,
+        r##"(nil nil nil r6b-done "r6b-dead" "r6b-done" (error "r6b-boom") nil 1 nil "#<thread r6b-done>" t nil)"##,
+        "thread objects outlive their threads",
+    );
+}
+
+#[test]
+fn a_process_survives_reached_from_a_variable_a_filter_or_the_alist() {
+    // alloc.c's mark phase keeps a process object that a variable holds
+    // after delete-process took it off Vprocess_alist, one that only
+    // another process's filter, a closure, holds, and one that only
+    // Vprocess_alist holds (get-process finds it): their names and
+    // statuses read after collections and other processes made since.
+    // GNU 30.2 --batch answers so.
+    assert_oracle_contract_matches_interpreter(
+        r##"(let* ((held (make-pipe-process :name "r7b-held" :noquery t))
+                   (closed (make-pipe-process :name "r7b-closed" :noquery t))
+                   (filtered
+                    (make-pipe-process :name "r7b-filtered" :noquery t
+                                       :filter (apply-partially (lambda (p &rest _) p)
+                                                                closed))))
+              (make-pipe-process :name "r7b-listed" :noquery t)
+              (delete-process held)
+              (delete-process closed)
+              (setq closed nil)
+              (garbage-collect)
+              (dotimes (_ 3) (make-pipe-process :name "r7b-other" :noquery t))
+              (garbage-collect)
+              (let ((from-closure (funcall (process-filter filtered) filtered ""))
+                    (listed (get-process "r7b-listed")))
+                (list (process-name held) (process-status held) (memq held (process-list))
+                      (processp from-closure) (process-name from-closure)
+                      (process-status from-closure) (memq from-closure (process-list))
+                      (processp listed) (process-name listed) (process-status listed)
+                      (format "%S" listed) (eq listed (get-process "r7b-listed")))))"##,
+        r##"("r7b-held" closed nil t "r7b-closed" closed nil t "r7b-listed" open "#<process r7b-listed>" t)"##,
+        "processes reached from a variable, a filter and the alist",
+    );
+}
+
+#[test]
+fn a_deleted_process_nothing_reaches_is_reclaimed_its_pty_closed_once() {
+    // alloc.c's sweep_vectors frees a process that delete-process took
+    // off Vprocess_alist once nothing else reaches it: a weak table loses
+    // a deleted pipe process and a deleted pty process, and keeps one a
+    // variable holds and one still on Vprocess_alist.  delete-process's
+    // deactivate_process closed the pty's master (the count of this
+    // process's descriptors on a pty is back to what it was), and the
+    // sweep closes nothing more.  The release is observed after the setup
+    // file returns, as GNU's conservative stack scan may keep what the
+    // loader's frames held.  GNU 30.2 --batch answers so.
+    let program = r#";;; -*- lexical-binding: t; -*-
+        (defvar r7b-weak (make-hash-table :test 'eq :weakness 'key))
+        (defvar r7b-kept nil)
+        (defvar r7b-ptys nil)
+        (defvar r7b-answer nil)
+        (defun r7b-pty-count ()
+          (let ((n 0))
+            (dolist (fd (directory-files "/proc/self/fd" t "\\`[0-9]+\\'"))
+              (when (string-match-p "\\`/dev/\\(ptmx\\|pts/\\)" (or (file-symlink-p fd) ""))
+                (setq n (1+ n))))
+            n))
+        (let ((before (r7b-pty-count)))
+          (let ((gone (make-pipe-process :name "r7b-gone" :noquery t))
+                (pty (make-process :name "r7b-pty" :command '("cat") :connection-type 'pty
+                                   :noquery t :buffer nil))
+                (kept (make-pipe-process :name "r7b-kept" :noquery t))
+                (listed (make-pipe-process :name "r7b-listed" :noquery t)))
+            (puthash gone 'gone r7b-weak)
+            (puthash pty 'pty r7b-weak)
+            (puthash kept 'kept r7b-weak)
+            (puthash listed 'listed r7b-weak)
+            (let ((with (r7b-pty-count)))
+              (delete-process gone)
+              (delete-process pty)
+              (delete-process kept)
+              (setq r7b-kept kept)
+              (setq r7b-ptys (list before with (r7b-pty-count))))))"#;
+    let after_load = r#"(progn
+      (garbage-collect)
+      (garbage-collect)
+      (let (tags)
+        (maphash (lambda (_ tag) (push tag tags)) r7b-weak)
+        (setq r7b-answer (list (sort tags #'string<)
+                               (> (nth 1 r7b-ptys) (nth 0 r7b-ptys))
+                               (- (nth 2 r7b-ptys) (nth 0 r7b-ptys))
+                               (- (r7b-pty-count) (nth 0 r7b-ptys))))
+        (prin1 r7b-answer)))"#;
+    assert_oracle_file_contract_with_observer(
+        program,
+        Some(after_load),
+        "r7b-answer",
+        "((kept listed) t 0 0)",
+    );
+}
+
+#[test]
+fn a_running_child_whose_process_nothing_reaches_is_not_signalled_by_the_sweep() {
+    // A write to a child that closed its input fails (EPIPE), and
+    // status_notify takes the process off Vprocess_alist with the status
+    // (exit 256) while the child, which ignores SIGHUP, runs on.  Once
+    // nothing reaches the object, alloc.c's sweep_vectors frees it (the
+    // weak table loses it), and its cleanup_vector, which has no
+    // PVEC_PROCESS arm, neither signals nor waits for the child: the
+    // child runs to its end and writes `done'.  Observed after the setup
+    // file returns, as GNU's conservative stack scan may keep what the
+    // loader's frames held.  GNU 30.2 --batch answers so.
+    let program = r#";;; -*- lexical-binding: t; -*-
+        (defvar r7b-file (make-temp-file "r7b-epipe"))
+        (defvar r7b-weak (make-hash-table :test 'eq :weakness 'key))
+        (defvar r7b-answer nil)
+        (defvar r7b-sent
+          (let ((p (make-process
+                    :name "r7b-epipe" :noquery t :connection-type 'pipe :buffer nil
+                    :command (list "sh" "-c"
+                                   (format "trap '' HUP; exec 0<&- 1>/dev/null; sleep 1.5; echo done > %s"
+                                           r7b-file)))))
+            (puthash p t r7b-weak)
+            (sleep-for 0.3)
+            (let ((sent (condition-case e
+                            (progn (process-send-string p (make-string 200000 ?a)) 'sent)
+                          (error (car e)))))
+              (accept-process-output nil 0.1)
+              (list sent (process-status p) (process-exit-status p)
+                    (memq p (process-list))))))"#;
+    let after_load = r#"(progn
+      (garbage-collect)
+      (garbage-collect)
+      (let ((count (hash-table-count r7b-weak)))
+        (sleep-for 2.5)
+        (setq r7b-answer
+              (list r7b-sent count
+                    (with-temp-buffer (insert-file-contents r7b-file) (buffer-string))))
+        (delete-file r7b-file)
+        (prin1 r7b-answer)))"#;
+    assert_oracle_file_contract_ignoring_sigpipe(
+        program,
+        Some(after_load),
+        "r7b-answer",
+        "((error exit 256 nil) 0 \"done\n\")",
+    );
+}
+
+#[test]
+fn a_process_object_outlives_its_child_s_exit() {
+    // A child's end leaves its process object: status_notify takes it
+    // off Vprocess_alist (`delete-exited-processes') and its status,
+    // exit status, name and command read through collections and other
+    // processes made and deleted since.  GNU 30.2 --batch answers so.
+    assert_oracle_contract_matches_interpreter(
+        r##"(let* ((ok (make-process :name "r7b-ok" :command '("true") :noquery t :buffer nil))
+                   (bad (make-process :name "r7b-bad" :command '("sh" "-c" "exit 3")
+                                      :noquery t :buffer nil)))
+              (while (or (process-live-p ok) (process-live-p bad))
+                (accept-process-output nil 0.05))
+              (accept-process-output nil 0.05)
+              (garbage-collect)
+              (dotimes (_ 3) (delete-process (make-pipe-process :name "r7b-other" :noquery t)))
+              (garbage-collect)
+              (list (process-name ok) (process-status ok) (process-exit-status ok)
+                    (process-name bad) (process-status bad) (process-exit-status bad)
+                    (process-live-p bad) (memq bad (process-list)) (processp bad)
+                    (process-command bad) (format "%S" bad) (integerp (process-id bad))))"##,
+        r##"("r7b-ok" exit 0 "r7b-bad" exit 3 nil nil t ("sh" "-c" "exit 3") "#<process r7b-bad>" t)"##,
+        "process objects outlive their children",
+    );
+}
+
 fn assert_oracle_file_contract_matches_interpreter(
     program: &str,
     result_variable: &str,
@@ -34360,6 +34810,30 @@ fn assert_oracle_file_contract_with_observer(
     result_variable: &str,
     expected: &str,
 ) {
+    assert_oracle_file_contract_run(program, after_load, result_variable, expected, false);
+}
+
+/// `assert_oracle_file_contract_with_observer' with GNU run as this test
+/// process runs the editor: SIGPIPE ignored.  Rust's runtime ignores it
+/// here, and Command gives a child its default action back, which ends
+/// GNU at a write to a pipe whose reader has gone (EPIPE is what the
+/// program is to see).
+fn assert_oracle_file_contract_ignoring_sigpipe(
+    program: &str,
+    after_load: Option<&str>,
+    result_variable: &str,
+    expected: &str,
+) {
+    assert_oracle_file_contract_run(program, after_load, result_variable, expected, true);
+}
+
+fn assert_oracle_file_contract_run(
+    program: &str,
+    after_load: Option<&str>,
+    result_variable: &str,
+    expected: &str,
+    ignore_sigpipe: bool,
+) {
     let path = std::env::temp_dir().join(format!(
         "emaxx-file-contract-{}-{}.el",
         std::process::id(),
@@ -34373,7 +34847,16 @@ fn assert_oracle_file_contract_with_observer(
         .write_all(program.as_bytes())
         .expect("write contract fixture");
     crate::test_support::mark_process_test();
-    let mut command = std::process::Command::new(upstream_emacs_repo().join("src/emacs"));
+    let emacs = upstream_emacs_repo().join("src/emacs");
+    let mut command = if ignore_sigpipe {
+        let mut shell = std::process::Command::new("sh");
+        shell
+            .args(["-c", "trap '' PIPE; exec \"$0\" \"$@\""])
+            .arg(&emacs);
+        shell
+    } else {
+        std::process::Command::new(&emacs)
+    };
     command.args(["-Q", "--batch", "-l"]).arg(&path);
     if let Some(observer) = after_load {
         command.args(["--eval", observer]);
@@ -39977,18 +40460,13 @@ fn a_window_configuration_holds_its_current_window() {
     );
     // The configuration's current window is the selected window, the
     // object, beside its root window.
-    let slots = |interp: &Interpreter, configuration: Value| {
-        let Kind::Record(record) = configuration.kind() else {
+    let slots = |configuration: Value| {
+        let Kind::WindowConfiguration(data) = configuration.kind() else {
             panic!("a window configuration")
         };
-        let record = interp.find_record(record).expect("its record");
-        assert_eq!(
-            record.kind,
-            crate::lisp::eval::RecordKind::WindowConfiguration
-        );
-        (record.slots[1], record.slots[5])
+        (data.current_window.get(), data.root_window.get())
     };
-    let (current, root) = slots(&interp, configuration);
+    let (current, root) = slots(configuration);
     assert!(current.eq_value(second.value()));
     assert_eq!(
         WindowRef::from_value(&root),
@@ -40030,7 +40508,7 @@ fn a_window_configuration_holds_its_current_window() {
     );
     assert_eq!(interp.selected_window(), Some(first));
     assert!(!second.is_valid());
-    let (current, _) = slots(&interp, configuration);
+    let (current, _) = slots(configuration);
     assert!(current.eq_value(second.value()));
     run(&mut interp, "(set-window-configuration wc-saved)");
     assert_eq!(interp.selected_window(), Some(second));
@@ -40680,4 +41158,617 @@ fn helper_threads_block_process_signals() {
         );
     }
     assert_eq!(blocked(), before, "the caller's own mask is as it was");
+}
+
+#[test]
+fn a_configuration_of_a_split_frame_conses_what_window_c_s_does() {
+    // window.c's Fcurrent_window_configuration after a split saves four
+    // windows: the root (the split's parent), its two children and, the
+    // root's `next' (frame.c's make_frame), the minibuffer window.  The
+    // 214 vector cells are the struct's 13, a cell of saved_windows and
+    // 38 slots for each window, and three markers of five words for each
+    // of the three leaves; the 27 conses are four for each window's two
+    // persistent parameters, the seven of the first `memory-use-counts'
+    // and the four of the two bindings made before the second.  The
+    // conses and the vector cells alone are read: a collection between
+    // the two readings conses a float (alloc.c's garbage_collect makes
+    // `gc-elapsed' anew), here as in GNU, and EMAXX_GC_STRESS collects
+    // at every allocation.
+    assert_oracle_contract_matches_interpreter(
+        r#"(progn
+             (require 'window)
+             (defvar zz-keep nil)
+             (setq zz-keep (split-window))
+             (eval '(let* ((before (memory-use-counts))
+                           (value (progn (setq zz-keep (current-window-configuration))))
+                           (after (memory-use-counts)))
+                      (ignore value)
+                      (list (- (car after) (car before))
+                            (- (nth 2 after) (nth 2 before))))
+                   t))"#,
+        "(27 214)",
+        "a split frame's configuration",
+    );
+}
+
+#[test]
+fn a_frame_s_root_window_and_minibuffer_window_are_siblings() {
+    // frame.c's make_frame: `wset_next (rw, mini_window); wset_prev (mw,
+    // root_window)'.  The two fields hold the link from then on: window.c's
+    // replace_window gives a window that takes the root's place the root's
+    // `next' and makes it the minibuffer window's `prev' (make_parent_window
+    // for a split of the root, Fdelete_window_internal for the last child
+    // of a root, delete_other_windows_internal), and the window that was
+    // the root is a child with tree siblings alone.
+    let mut interp = crate::test_support::initialized_gnu_window_lisp_interpreter();
+    let mut env = crate::lisp::types::Env::new();
+    let mut run = |interp: &mut Interpreter, program: &str| {
+        let form = Reader::new(program)
+            .read()
+            .expect("the step should parse")
+            .expect("the step should hold a form");
+        interp
+            .eval(&form, &mut env)
+            .unwrap_or_else(|error| panic!("{program}: {error:?}"))
+    };
+    let handle = |value: Value| WindowRef::from_value(&value).expect("a window");
+    // The selected frame's root window after STEP, its links and the
+    // minibuffer window's checked as the fields hold them.
+    let linked_root = |interp: &Interpreter, step: &str| {
+        let (root, mini) = {
+            let frame = interp.selected_frame_id.borrow();
+            (
+                frame.root_window.expect("a root window"),
+                frame.minibuffer_window.expect("a minibuffer window"),
+            )
+        };
+        assert_eq!(
+            (root.next_sibling(), root.prev_sibling()),
+            (Some(mini), None),
+            "the root's links after {step}"
+        );
+        assert_eq!(
+            (mini.prev_sibling(), mini.next_sibling()),
+            (Some(root), None),
+            "the minibuffer window's links after {step}"
+        );
+        assert_eq!(
+            (root.parent_window(), mini.parent_window()),
+            (None, None),
+            "{step}"
+        );
+        root
+    };
+    let a = handle(interp.selected_window_value());
+    assert_eq!(linked_root(&interp, "make_frame"), a);
+    let b = handle(run(&mut interp, "(setq zz-b (split-window))"));
+    let parent = linked_root(&interp, "a split of the root");
+    assert_eq!(a.parent_window(), Some(parent));
+    assert_eq!(
+        (
+            a.prev_sibling(),
+            a.next_sibling(),
+            b.prev_sibling(),
+            b.next_sibling()
+        ),
+        (None, Some(b), Some(a), None)
+    );
+    run(&mut interp, "(delete-other-windows zz-b)");
+    assert_eq!(linked_root(&interp, "delete-other-windows"), b);
+    let c = handle(run(&mut interp, "(setq zz-c (split-window zz-b nil t))"));
+    let parent = linked_root(&interp, "a second split of the root");
+    assert_eq!(
+        (b.parent_window(), b.next_sibling()),
+        (Some(parent), Some(c))
+    );
+    run(&mut interp, "(delete-window zz-c)");
+    assert_eq!(linked_root(&interp, "delete-window back to one"), b);
+    let d = handle(run(
+        &mut interp,
+        "(setq zz-d (split-window zz-b nil 'above))",
+    ));
+    let parent = linked_root(&interp, "a split above the root");
+    assert_eq!(
+        (d.parent_window(), d.next_sibling(), b.next_sibling()),
+        (Some(parent), Some(b), None)
+    );
+    run(&mut interp, "(delete-window zz-b)");
+    assert_eq!(linked_root(&interp, "delete-window of the last child"), d);
+}
+
+#[test]
+fn the_root_s_and_the_minibuffer_window_s_siblings_follow_splits_and_deletions() {
+    // window.c's Fwindow_next_sibling and Fwindow_prev_sibling read
+    // w->next and w->prev: of a frame's root the minibuffer window and
+    // nil, of the minibuffer window nil and the root, whichever window
+    // the root is after a split (the new parent), delete-other-windows
+    // (the window kept) and delete-window back to one (the one left).
+    assert_oracle_contract_matches_interpreter(
+        r#"(progn
+             (require 'window)
+             (let* ((tag (lambda (w) (cond ((null w) nil)
+                                           ((eq w (minibuffer-window)) 'mini)
+                                           ((window-parameter w 'tag))
+                                           (t 'untagged))))
+                    (links (lambda ()
+                             (let ((r (frame-root-window)) (m (minibuffer-window)))
+                               (list (funcall tag r)
+                                     (funcall tag (window-next-sibling r))
+                                     (funcall tag (window-prev-sibling r))
+                                     (funcall tag (window-prev-sibling m))
+                                     (funcall tag (window-next-sibling m))
+                                     (window-parent r) (window-parent m)))))
+                    (a (selected-window))
+                    out)
+               (set-window-parameter a 'tag 'a)
+               (push (funcall links) out)
+               (let ((b (split-window)))
+                 (set-window-parameter b 'tag 'b)
+                 (set-window-parameter (window-parent a) 'tag 'p)
+                 (push (funcall links) out)
+                 (push (list (funcall tag (window-next-sibling a))
+                             (funcall tag (window-next-sibling b))
+                             (funcall tag (window-prev-sibling a))
+                             (funcall tag (window-prev-sibling b)))
+                       out)
+                 (delete-other-windows b)
+                 (push (funcall links) out)
+                 (let ((c (split-window b nil t)))
+                   (set-window-parameter c 'tag 'c)
+                   (set-window-parameter (window-parent b) 'tag 'q)
+                   (push (funcall links) out)
+                   (delete-window c)
+                   (push (funcall links) out)
+                   (let ((d (split-window b nil 'above)))
+                     (set-window-parameter d 'tag 'd)
+                     (set-window-parameter (window-parent d) 'tag 'r)
+                     (push (funcall links) out)
+                     (delete-window b)
+                     (push (funcall links) out)
+                     (push (list (window-live-p a) (window-live-p b) (window-live-p c)
+                                 (window-live-p d) (window-live-p (minibuffer-window))
+                                 (condition-case e (window-next-sibling a) (error (car e))))
+                           out))))
+               (nreverse out)))"#,
+        "((a mini nil a nil nil nil) (p mini nil p nil nil nil) (b nil nil a) \
+         (b mini nil b nil nil nil) (q mini nil q nil nil nil) (b mini nil b nil nil nil) \
+         (r mini nil r nil nil nil) (d mini nil d nil nil nil) \
+         (nil nil nil t t wrong-type-argument))",
+        "the root's siblings",
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn another_frame_s_root_window_and_minibuffer_window_are_siblings() {
+    // frame.c's make_frame links every frame's root and minibuffer
+    // windows, a terminal frame's (make_terminal_frame) as the initial
+    // frame's, and window.c's Fwindow_next_sibling and
+    // Fwindow_prev_sibling read the fields of any valid window: a frame
+    // that is not selected answers as the selected one, before and after
+    // a split of its root, with either frame selected, and a
+    // configuration of the frame that is not selected restores its link.
+    // GNU 30.2 --batch makes the second frame on a pty.
+    let pty = FrameTestPty::new();
+    let program = format!(
+        r#"
+        (let* ((initial (selected-frame))
+               (f (make-terminal-frame '((tty . {:?}) (tty-type . "xterm"))))
+               (r (frame-root-window f))
+               (m (minibuffer-window f))
+               (links (lambda (frame)
+                        (let ((root (frame-root-window frame))
+                              (mini (minibuffer-window frame)))
+                          (list (eq (window-next-sibling root) mini)
+                                (eq (window-prev-sibling mini) root)
+                                (window-prev-sibling root)
+                                (window-next-sibling mini))))))
+          (unwind-protect
+              (list
+               (eq (selected-frame) initial)
+               (funcall links f) (funcall links initial)
+               (let ((w (split-window r)))
+                 (list (funcall links f)
+                       (eq (window-parent w) (frame-root-window f))
+                       (window-next-sibling w)
+                       (length (window-list f t)) (length (window-list f))
+                       (let ((seen 0))
+                         (walk-window-tree (lambda (_) (setq seen (1+ seen))) f t t)
+                         seen)
+                       (eq (cadr (window-tree f)) m)
+                       (progn (delete-window w)
+                              (list (eq (frame-root-window f) r) (funcall links f)))))
+               (progn (select-frame f)
+                      (list (eq (selected-frame) f) (funcall links f) (funcall links initial)
+                            (let ((c (current-window-configuration initial)))
+                              (list (eq (window-configuration-frame c) initial)
+                                    (progn (set-window-configuration c)
+                                           (funcall links initial))))))
+               (progn (select-frame initial)
+                      (delete-frame f)
+                      (list (frame-live-p f) (window-live-p r) (window-live-p m)
+                            (funcall links initial))))
+            (when (frame-live-p f) (delete-frame f))))
+    "#,
+        pty.path
+    );
+    let expected = "(t (t t nil nil) (t t nil nil) ((t t nil nil) t nil 3 2 4 t (t (t t nil nil))) \
+                    (t (t t nil nil) (t t nil nil) (t (t t nil nil))) (nil nil nil (t t nil nil)))";
+    assert_upstream_primitive_contract(&format!("(prin1 {program})"), expected);
+    let mut interp = crate::test_support::initialized_gnu_window_lisp_interpreter();
+    let form = Reader::new(&program)
+        .read_all()
+        .expect("valid terminal contract fixture")
+        .remove(0);
+    let result = interp
+        .eval(&form, &mut crate::lisp::types::Env::new())
+        .expect("a second frame's links");
+    assert_eq!(result.to_string(), expected);
+}
+
+#[test]
+fn the_walks_of_a_frame_s_windows_meet_the_minibuffer_window_where_window_c_s_do() {
+    // The minibuffer window is the root window's `next' and no child of
+    // it.  window.el's window-tree and walk-window-tree reach it through
+    // window-next-sibling of the root (the tree's last element; the walk's
+    // last window with MINIBUF t, none without); window.c's window_list_1
+    // and next_window (candidate_window_p) list it once, after the tree's
+    // windows, with MINIBUF t and never with another non-nil MINIBUF or,
+    // while no minibuffer is active, with nil; one-window-p and
+    // count-windows count it the same way; and it is not the root, the
+    // first window or a child of the root.
+    assert_oracle_contract_matches_interpreter(
+        r#"(progn
+             (require 'window)
+             (let* ((tag (lambda (w) (cond ((null w) nil)
+                                           ((eq w (minibuffer-window)) 'mini)
+                                           ((window-parameter w 'tag))
+                                           (t 'untagged))))
+                    (tags (lambda (ws) (mapcar tag ws)))
+                    (tree nil)
+                    (walk (lambda (any minibuf)
+                            (let (seen)
+                              (walk-window-tree (lambda (w) (push (funcall tag w) seen))
+                                                nil any minibuf)
+                              (nreverse seen))))
+                    (round (lambda (step minibuf)
+                             (let ((w (selected-window)) seen)
+                               (dotimes (_ 5)
+                                 (setq w (funcall step w minibuf))
+                                 (push (funcall tag w) seen))
+                               (nreverse seen))))
+                    (a (selected-window))
+                    (b (split-window))
+                    (c (split-window b nil t))
+                    (m (minibuffer-window)))
+               (setq tree (lambda (x) (cond ((windowp x) (funcall tag x))
+                                            ((consp x) (cons (funcall tree (car x))
+                                                             (funcall tree (cdr x))))
+                                            (t x))))
+               (set-window-parameter a 'tag 'a)
+               (set-window-parameter b 'tag 'b)
+               (set-window-parameter c 'tag 'c)
+               (set-window-parameter (window-parent a) 'tag 'p)
+               (set-window-parameter (window-parent b) 'tag 'q)
+               (list
+                (funcall tree (window-tree))
+                (list (funcall walk nil nil) (funcall walk t nil)
+                      (funcall walk nil t) (funcall walk t t) (funcall walk nil 'no))
+                (list (funcall tags (window-list)) (funcall tags (window-list nil t))
+                      (funcall tags (window-list nil 'no)) (funcall tags (window-list nil t b))
+                      (funcall tags (window-list nil nil m)) (funcall tags (window-list nil t m)))
+                (list (funcall tags (window-list-1)) (funcall tags (window-list-1 nil t))
+                      (funcall tags (window-list-1 nil 'no)) (funcall tags (window-list-1 c t))
+                      (funcall tags (window-list-1 m t)) (funcall tags (window-list-1 m nil))
+                      (funcall tags (window-list-1 m 'no)))
+                (list (funcall round #'next-window nil) (funcall round #'next-window t)
+                      (funcall round #'next-window 'no))
+                (list (funcall round #'previous-window nil) (funcall round #'previous-window t)
+                      (funcall round #'previous-window 'no))
+                (list (funcall tag (next-window m)) (funcall tag (next-window m t))
+                      (funcall tag (next-window m 'no)) (funcall tag (previous-window m))
+                      (funcall tag (previous-window m t)) (funcall tag (previous-window m 'no)))
+                (list (one-window-p) (one-window-p t) (one-window-p 'no)
+                      (count-windows) (count-windows t) (count-windows 'no))
+                (list (funcall tag (frame-root-window)) (funcall tag (minibuffer-window))
+                      (funcall tag (frame-first-window)) (funcall tag (frame-root-window m))
+                      (window-minibuffer-p (window-next-sibling (frame-root-window)))
+                      (funcall tag (window-main-window)) (funcall tag (window-child (frame-root-window)))
+                      (funcall tag (window-last-child (frame-root-window))))
+                (progn (delete-other-windows)
+                       (list (one-window-p) (one-window-p t) (one-window-p 'no)
+                             (count-windows) (count-windows t) (count-windows 'no)
+                             (funcall tags (window-list nil t)) (funcall tags (window-list-1 nil t))
+                             (funcall tag (next-window nil t)) (funcall tag (next-window nil nil))
+                             (funcall tag (previous-window nil t))
+                             (funcall tree (window-tree))
+                             (funcall walk t t))))))"#,
+        "(((t (0 1 80 25) a (nil (0 13 80 25) b c)) mini) ((a b c) (p a q b c) (a b c mini) (p a \
+         q b c mini) (a b c)) ((a b c) (a b c mini) (a b c) (b c mini a) (a b c) (mini a b c)) \
+         ((a b c) (a b c mini) (a b c) (c mini a b) (mini a b c) (a b c) (a b c)) ((b c a b c) (b \
+         c mini a b) (b c a b c)) ((c b a c b) (mini c b a mini) (c b a c b)) (a a a c c c) (nil \
+         nil nil 3 4 3) (p mini a p t p a q) (t t t 1 2 1 (a mini) (a mini) mini a mini (a mini) \
+         (a mini)))",
+        "the walks of a frame's windows",
+    );
+}
+
+#[test]
+fn a_new_frame_s_windows_hold_their_buffers_as_set_window_buffer_leaves_them() {
+    // frame.c's make_frame gives a frame's root and minibuffer windows
+    // their buffers through set_window_buffer, so each holds the buffer
+    // itself.  Fset_window_configuration's delete_all_child_windows
+    // squirrels a leaf's buffer away in its combination limit and the
+    // restore takes it back when it is a buffer ("If we squirreled away
+    // the buffer, restore it now"); with DONT-SET-MINIWINDOW that is the
+    // only buffer the minibuffer window is given.  In a fresh session,
+    // where nothing has shown a buffer in the minibuffer window since
+    // make_frame, it still shows ` *Minibuf-0*' afterwards, and after a
+    // split and a second restore.
+    assert_oracle_contract_matches_interpreter(
+        r#"(progn
+             (set-window-configuration (current-window-configuration) nil t)
+             (let ((m (minibuffer-window)))
+               (list (buffer-name (window-buffer m))
+                     (minibufferp (window-buffer m))
+                     (window-live-p m)
+                     (progn (split-window)
+                            (set-window-configuration (current-window-configuration) nil t)
+                            (mapcar (lambda (w) (buffer-name (window-buffer w)))
+                                    (window-list nil t))))))"#,
+        r#"(" *Minibuf-0*" t t ("*scratch*" "*scratch*" " *Minibuf-0*"))"#,
+        "a fresh frame's minibuffer window through a restore",
+    );
+}
+
+#[test]
+fn set_window_configuration_restores_the_minibuffer_window_with_the_frame_s() {
+    // window.c's save_window_save saves the minibuffer window, the root's
+    // `next', as the frame's last saved window, and
+    // Fset_window_configuration restores it with the others:
+    // delete_all_child_windows of the root deletes it, and the saved
+    // window makes it the root's `next' again, whichever window the
+    // configuration's root is, with its saved buffer unless
+    // DONT-SET-MINIWINDOW (then the buffer it shows stays) or the buffer
+    // was killed, and with its saved persistent parameters.
+    // compare_window_configurations compares its saved window too.
+    // window.el's window-state-put of the root's state leaves the link.
+    assert_oracle_contract_matches_interpreter(
+        r#"(progn
+             (require 'window)
+             (let* ((tag (lambda (w) (cond ((null w) nil)
+                                           ((eq w (minibuffer-window)) 'mini)
+                                           ((window-parameter w 'tag))
+                                           (t 'untagged))))
+                    (links (lambda ()
+                             (let ((r (frame-root-window)) (m (minibuffer-window)))
+                               (list (funcall tag r)
+                                     (funcall tag (window-next-sibling r))
+                                     (funcall tag (window-prev-sibling r))
+                                     (funcall tag (window-prev-sibling m))
+                                     (funcall tag (window-next-sibling m))
+                                     (window-live-p m)
+                                     (buffer-name (window-buffer m))
+                                     (mapcar tag (window-list nil t))))))
+                    (a (selected-window))
+                    (c1 (progn (set-window-parameter a 'tag 'a) (current-window-configuration)))
+                    (b (split-window))
+                    (c2 (progn (set-window-parameter b 'tag 'b)
+                               (set-window-parameter (window-parent a) 'tag 'p)
+                               (current-window-configuration)))
+                    out)
+               (set-window-configuration c1)
+               (push (funcall links) out)
+               (set-window-configuration c2)
+               (push (funcall links) out)
+               (delete-other-windows b)
+               (push (funcall links) out)
+               (set-window-configuration c2)
+               (push (funcall links) out)
+               (delete-window b)
+               (push (funcall links) out)
+               (set-window-configuration c1)
+               (push (funcall links) out)
+               (set-window-configuration c2)
+               (push (list (funcall tag (window-next-sibling a)) (funcall tag (window-prev-sibling b))
+                           (funcall tag (window-next-sibling b)) (funcall tag (window-parent b)))
+                     out)
+               ;; The minibuffer window is a saved window: its buffer is
+               ;; compared and restored, unless DONT-SET-MINIWINDOW.
+               (let ((c3 (current-window-configuration))
+                     (other (get-buffer-create " r8c-mini"))
+                     (m (minibuffer-window)))
+                 (set-window-buffer m other)
+                 (push (list (compare-window-configurations c3 (current-window-configuration))
+                             (window-configuration-equal-p c3 (current-window-configuration))
+                             (buffer-name (window-buffer m))
+                             (progn (set-window-configuration c3 nil t)
+                                    (buffer-name (window-buffer m)))
+                             (progn (set-window-configuration c3)
+                                    (buffer-name (window-buffer m)))
+                             (compare-window-configurations c3 (current-window-configuration))
+                             (window-live-p m)
+                             (funcall links))
+                       out)
+                 ;; A window parameter of the minibuffer window that persists.
+                 (let ((window-persistent-parameters
+                        (cons '(r8c . t) window-persistent-parameters)))
+                   (set-window-parameter m 'r8c 1)
+                   (let ((c4 (current-window-configuration)))
+                     (set-window-parameter m 'r8c 2)
+                     (set-window-configuration c4)
+                     (push (window-parameter m 'r8c) out)))
+                 ;; A killed buffer in the minibuffer window's saved window.
+                 (let ((c5 (progn (set-window-buffer m other) (current-window-configuration))))
+                   (set-window-buffer m (get-buffer " *Minibuf-0*"))
+                   (kill-buffer other)
+                   (set-window-configuration c5)
+                   (push (list (buffer-name (window-buffer m)) (window-live-p m) (funcall links)) out)))
+               ;; window-state-put after a split and a deletion.
+               (let ((state (window-state-get (frame-root-window))))
+                 (delete-other-windows)
+                 (push (funcall links) out)
+                 (window-state-put state (frame-root-window))
+                 (push (list (window-live-p (frame-root-window)) (window-valid-p (frame-root-window))
+                             (eq (window-next-sibling (frame-root-window)) (minibuffer-window))
+                             (eq (window-prev-sibling (minibuffer-window)) (frame-root-window))
+                             (window-prev-sibling (frame-root-window))
+                             (window-next-sibling (minibuffer-window))
+                             (count-windows) (count-windows t)
+                             (length (window-list nil t)))
+                       out))
+               (nreverse out)))"#,
+        "((a mini nil a nil t \" *Minibuf-0*\" (a mini)) (p mini nil p nil t \" *Minibuf-0*\" (a \
+         b mini)) (b mini nil b nil t \" *Minibuf-0*\" (b mini)) (p mini nil p nil t \" \
+         *Minibuf-0*\" (a b mini)) (a mini nil a nil t \" *Minibuf-0*\" (a mini)) (a mini nil a \
+         nil t \" *Minibuf-0*\" (a mini)) (b a nil p) (nil nil \" r8c-mini\" \" r8c-mini\" \" \
+         *Minibuf-0*\" t t (p mini nil p nil t \" *Minibuf-0*\" (a b mini))) 1 (\" *Minibuf-0*\" \
+         t (p mini nil p nil t \" *Minibuf-0*\" (a b mini))) (a mini nil a nil t \" *Minibuf-0*\" \
+         (a mini)) (nil t t t nil nil 2 3 3))",
+        "the minibuffer window in a configuration",
+    );
+}
+
+#[test]
+fn resizing_a_frame_s_root_window_leaves_the_minibuffer_window_its_size() {
+    // window.c's window_resize_check and window_resize_apply go through
+    // a window's children (w->contents, then each child's `next') and
+    // never to the window's own `next'.  When the minibuffer window
+    // grows or shrinks (window--resize-mini-window,
+    // resize_mini_window_apply) the root's staged height is applied to
+    // the root's tree alone, and the minibuffer window has the lines
+    // given it and its place below the root; a resize inside the tree
+    // leaves it as it is; window-resize refuses a root; and
+    // resize_frame_windows gives it the frame's last line again.
+    assert_oracle_contract_matches_interpreter(
+        r#"(progn
+             (require 'window)
+             (let* ((m (minibuffer-window))
+                    (sizes (lambda ()
+                             (let ((r (frame-root-window)))
+                               (list (window-total-height r) (window-total-width r)
+                                     (window-top-line r) (window-pixel-height r)
+                                     (window-total-height m) (window-total-width m)
+                                     (window-top-line m) (window-pixel-height m)
+                                     (window-pixel-top m) (window-normal-size m)
+                                     (window-normal-size r)))))
+                    out)
+               (push (funcall sizes) out)
+               (push (list (window-size (frame-root-window)) (window-size m)
+                           (window-size (frame-root-window) t) (window-size m t)
+                           (window-min-size m) (window-min-size (frame-root-window))
+                           (window-resizable (frame-root-window) 1) (window-resizable m 1)
+                           (window-size-fixed-p m) (window-combination-p (frame-root-window))
+                           (window-new-total m) (window-new-pixel m))
+                     out)
+               (push (list (condition-case e (window-resize (frame-root-window) 2) (error e))
+                           (funcall sizes))
+                     out)
+               (push (list (condition-case e (window-resize (frame-root-window) -2) (error e))
+                           (funcall sizes))
+                     out)
+               (push (list (condition-case e (window-resize m 1) (error e)) (funcall sizes)) out)
+               (push (list (condition-case e (window-resize m -1) (error e)) (funcall sizes)) out)
+               (let ((b (split-window)))
+                 (push (list (condition-case e (window-resize b 3) (error e))
+                             (window-total-height b) (window-total-height (selected-window))
+                             (funcall sizes))
+                       out)
+                 (push (list (condition-case e (window-resize (frame-root-window) 1) (error e))
+                             (funcall sizes))
+                       out)
+                 (push (list (condition-case e (window-resize m 2) (error e))
+                             (window-total-height b) (window-total-height (selected-window))
+                             (funcall sizes))
+                       out)
+                 (push (list (condition-case e (window-resize m -2) (error e))
+                             (window-total-height b) (window-total-height (selected-window))
+                             (funcall sizes))
+                       out)
+                 (push (list (condition-case e (window--resize-root-window-vertically
+                                                (frame-root-window) -1 nil)
+                               (error e))
+                             (window-new-pixel (frame-root-window)) (window-new-pixel m)
+                             (condition-case e (window-resize-apply nil) (error e))
+                             (funcall sizes))
+                       out)
+                 (delete-window b)
+                 (push (funcall sizes) out))
+               (push (list (condition-case e (progn (set-frame-size nil 70 20) t) (error e))
+                           (funcall sizes) (frame-width) (frame-height))
+                     out)
+               (nreverse out)))"#,
+        "((24 80 0 24 1 80 24 1 24 1.0 1.0) (24 1 80 80 4 4 0 0 nil nil 0 0) ((error \"Cannot \
+         resize the root window of a frame\") (24 80 0 24 1 80 24 1 24 1.0 1.0)) ((error \"Cannot \
+         resize the root window of a frame\") (24 80 0 24 1 80 24 1 24 1.0 1.0)) (t (23 80 1 23 2 \
+         80 24 2 23 1.0 1.0)) (t (24 80 1 24 1 80 25 1 24 1.0 1.0)) (t 15 9 (24 80 1 24 1 80 25 1 \
+         24 1.0 1.0)) ((error \"Cannot resize the root window of a frame\") (24 80 1 24 1 80 25 1 \
+         24 1.0 1.0)) (t 14 8 (22 80 1 22 3 80 23 3 22 1.0 1.0)) (t 15 9 (24 80 1 24 1 80 25 1 24 \
+         1.0 1.0)) (-1 23 1 nil (24 80 1 24 1 80 25 1 24 1.0 1.0)) (24 80 1 24 1 80 25 1 24 1.0 \
+         1.0) (t (19 70 1 19 1 70 20 1 20 1.0 1.0) 80 25))",
+        "the root's and the minibuffer window's sizes",
+    );
+}
+
+#[test]
+fn a_frame_made_inaccurate_from_its_root_marks_its_minibuffer_window() {
+    // xdisp.c's mark_window_display_accurate (window, false) goes
+    // `for (; !NILP (window); window = w->next)': from a frame's root
+    // window (dispnew.c's redraw_frame; window.c's Fforce_window_update
+    // of a root that is live) it goes on to the minibuffer window, the
+    // root's `next', and from a window of the tree to that window's
+    // later siblings and no further.
+    let mut interp = crate::test_support::initialized_gnu_window_lisp_interpreter();
+    let mut env = crate::lisp::types::Env::new();
+    let mut run = |interp: &mut Interpreter, program: &str| {
+        let form = Reader::new(program)
+            .read()
+            .expect("the step should parse")
+            .expect("the step should hold a form");
+        interp
+            .eval(&form, &mut env)
+            .unwrap_or_else(|error| panic!("{program}: {error:?}"))
+    };
+    let handle = |value: Value| WindowRef::from_value(&value).expect("a window");
+    // As a complete redisplay leaves a window: accurate.
+    let accurate = |windows: &[WindowRef]| {
+        for window in windows {
+            window.set_redisplay(false);
+            window.set_last_modified(7);
+        }
+    };
+    let marked = |window: WindowRef| (window.redisplay(), window.last_modified());
+    let a = handle(interp.selected_window_value());
+    let mini = handle(interp.minibuffer_window_value());
+
+    accurate(&[a, mini]);
+    run(&mut interp, "(force-window-update (frame-root-window))");
+    assert_eq!((marked(a), marked(mini)), ((true, 0), (true, 0)));
+    accurate(&[a, mini]);
+    run(&mut interp, "(redraw-frame)");
+    assert_eq!((marked(a), marked(mini)), ((true, 0), (true, 0)));
+
+    let b = handle(run(&mut interp, "(setq zz-b (split-window))"));
+    accurate(&[a, b, mini]);
+    run(&mut interp, "(redraw-frame)");
+    assert_eq!(
+        (marked(a), marked(b), marked(mini)),
+        ((true, 0), (true, 0), (true, 0))
+    );
+    // From the first child: its later sibling, and not the root's.
+    accurate(&[a, b, mini]);
+    run(
+        &mut interp,
+        "(force-window-update (window-prev-sibling zz-b))",
+    );
+    assert_eq!(
+        (marked(a), marked(b), marked(mini)),
+        ((true, 0), (true, 0), (false, 7))
+    );
+    accurate(&[a, b, mini]);
+    run(&mut interp, "(force-window-update zz-b)");
+    assert_eq!(
+        (marked(a), marked(b), marked(mini)),
+        ((false, 7), (true, 0), (false, 7))
+    );
 }

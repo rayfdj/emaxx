@@ -122,11 +122,11 @@ define_dispatch!(
                     None | Some(Kind::Nil) => font_type.is_some(),
                     Some(Kind::Symbol(expected))
                         if matches!(
-                            expected.as_str(),
+                            expected.host_text(),
                             "font-spec" | "font-entity" | "font-object"
                         ) =>
                     {
-                        font_type.as_deref() == Some(expected.as_str())
+                        font_type.as_deref() == Some(expected.host_text())
                     }
                     Some(extra_type) => {
                         return Err(wrong_type_argument("font-extra-type", extra_type.value()));

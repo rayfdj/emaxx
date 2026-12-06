@@ -34,7 +34,7 @@ pub(super) fn is_forwarded_eval_cell(symbol: &SymbolName) -> bool {
     // them is none of them, and the editor's key table is read only for
     // one that is.
     matches!(
-        symbol.as_str(),
+        symbol.host_text(),
         "quit-flag"
             | "inhibit-quit"
             | "throw-on-input"
@@ -50,7 +50,7 @@ pub(super) fn is_forwarded_eval_cell(symbol: &SymbolName) -> bool {
             | "inhibit-changing-match-data"
     ) && FORWARDED_EVAL_CELLS
         .iter()
-        .any(|key| key.name() == symbol.as_str() && key.with(|cell| cell == symbol))
+        .any(|key| key.name() == symbol.host_text() && key.with(|cell| cell == symbol))
 }
 
 /// Whether SYMBOL's bindings may be loaded (`LoadedBindings'): a
@@ -61,7 +61,7 @@ pub(super) fn loadable(symbol: &SymbolName) -> bool {
     symbol.cell().has_local_value_cells()
         && !is_forwarded_eval_cell(symbol)
         && !matches!(
-            symbol.as_str(),
+            symbol.host_text(),
             "text-conversion-style" | "buffer-undo-list"
         )
 }
@@ -327,7 +327,7 @@ impl Interpreter {
             symbols
                 .iter()
                 .zip(FIXED_SLOT_NAMES)
-                .all(|(symbol, name)| symbol.as_str() == name)
+                .all(|(symbol, name)| symbol.host_text() == name)
         );
         let values = [
             directory,
@@ -545,13 +545,6 @@ impl Interpreter {
         );
     }
 
-    pub fn remove_buffer_local_value(&mut self, buffer_id: u64, name: &str) {
-        // No symbol of that name, no binding of it anywhere.
-        if let Some(symbol) = SymbolName::find(name) {
-            self.remove_buffer_local_value_symbol(buffer_id, &symbol);
-        }
-    }
-
     /// The binding of SYMBOL in BUFFER_ID killed: its alist cell, or the
     /// `text-conversion-style' field's flag; a slot on the buffer record is
     /// never unmade (buffer_local_flags index -1: always local).
@@ -717,7 +710,7 @@ impl Interpreter {
         let mut values = self
             .buffer_alist_local_variables(buffer_id)
             .into_iter()
-            .map(|(symbol, value)| (symbol.as_str().to_owned(), value))
+            .map(|(symbol, value)| (symbol.host_text().to_owned(), value))
             .collect::<Vec<_>>();
         if let Some(style) = self.text_conversion_style_slot(buffer_id) {
             values.insert(0, ("text-conversion-style".into(), style));
@@ -809,11 +802,7 @@ impl Interpreter {
 
     #[cfg(test)]
     pub fn is_per_buffer_special(&self, name: &str) -> bool {
-        self.globals.has_flag_by_name(name, PER_BUFFER)
-    }
-
-    pub fn is_always_buffer_local_special(&self, name: &str) -> bool {
-        self.globals.has_flag_by_name(name, ALWAYS_LOCAL)
+        SymbolName::find(name).is_some_and(|symbol| self.globals.has_flag(&symbol, PER_BUFFER))
     }
 
     pub(crate) fn is_always_buffer_local_symbol(&self, symbol: &SymbolName) -> bool {
@@ -918,11 +907,12 @@ impl Interpreter {
     }
 
     /// eval.c:let_shadows_buffer_binding_p: a SPECPDL_LET_DEFAULT
-    /// record for NAME made in the current buffer (not LET_LOCAL).
-    pub(crate) fn let_shadows_buffer_binding(&self, name: &str) -> bool {
+    /// record of SYMBOL itself (`symbol == let_bound_symbol') made in the
+    /// current buffer (not LET_LOCAL).
+    pub(crate) fn let_shadows_buffer_binding(&self, symbol: &SymbolName) -> bool {
         let current = self.current_buffer_id();
         self.let_records().any(|restore| {
-            restore.name.is_named(name)
+            restore.name == *symbol
                 && restore.let_default()
                 && matches!(restore.scope(), SpecialBindingScope::Global)
                 && restore.where_buffer_id() == current
@@ -943,6 +933,12 @@ impl Interpreter {
         self.globals.clear_flag_by_name(name, SPECIAL);
     }
 
+    /// eval.c:Finternal_make_var_non_special: `XSYMBOL
+    /// (symbol)->u.s.declared_special = false' of the symbol in hand.
+    pub(crate) fn unmark_special_variable_symbol(&mut self, symbol: &SymbolName) {
+        self.globals.clear_flag(symbol, SPECIAL);
+    }
+
     /// Fdefvar without a value under lexical binding:
     /// `Vinternal_interpreter_environment = Fcons (sym, ...)' -- SYM as
     /// the caller gave it (a symbol with position kept) stored into the
@@ -952,8 +948,8 @@ impl Interpreter {
     /// global special flag.
     pub(crate) fn push_local_special_declaration(&mut self, given: Value, env: &mut Env) {
         let declared = Value::cons(given, crate::lisp::types::current_environment_value(env));
-        match env.last_mut() {
-            Some(frame) => frame.set_environment(declared),
+        match env.cells().last() {
+            Some(frame) => frame.set(EnvFrame::from_alist(declared)),
             None => env.push(EnvFrame::from_alist(declared)),
         }
     }
@@ -1340,7 +1336,7 @@ impl Interpreter {
         if self.symbol_redirect(symbol) == super::Redirect::BufferSlot
             && !self.globals.has_flag(symbol, ALWAYS_LOCAL)
             && !self.has_buffer_local_binding_symbol(self.current_buffer_id(), symbol)
-            && self.let_shadows_buffer_binding(symbol.as_str())
+            && self.let_shadows_buffer_binding(symbol)
         {
             self.notify_variable_watchers_symbol(symbol, value, "set_default", None, env)?;
         }
@@ -1353,7 +1349,7 @@ impl Interpreter {
     pub(super) fn direct_variable_alias(&self, name: &str) -> Option<String> {
         self.globals
             .alias_by_name(name)
-            .map(|target| target.as_str().to_owned())
+            .map(|target| target.host_text().to_owned())
     }
 
     pub fn resolve_variable_name(&self, name: &str) -> Result<String, LispError> {
@@ -1550,7 +1546,7 @@ impl Interpreter {
         let resolved = self.resolve_variable_symbol(symbol)?;
         Ok(self
             .global_binding_value_symbol(&resolved)
-            .or_else(|| buffer_defaults_value(resolved.as_str()))
+            .or_else(|| buffer_defaults_value(resolved.host_text()))
             .or_else(|| self.builtin_symbol_value(&resolved)))
     }
 
@@ -1986,36 +1982,10 @@ impl Interpreter {
     /// Return the active global special binding as seen from the current
     /// buffer.  GNU's ordinary SPECPDL_LET already lives in the symbol's
     /// current value cell, so looking through the restore stack would only
-    /// rediscover `global_value'.  The bridge-specific scan is needed solely
+    /// rediscover the global value.  The bridge-specific scan is needed solely
     /// for always-buffer-local slots when the current buffer differs from the
     /// buffer that established a global restore record.
-    pub(super) fn active_global_special_value(&self, name: &str) -> Option<Option<Value>> {
-        if !self.is_always_buffer_local_special(name) {
-            return None;
-        }
-        let mut value = self.global_value(name);
-        let current_buffer_id = self.current_buffer_id();
-        let mut found = false;
-        for restore in self.let_records().rev().filter(|restore| {
-            !restore.local_binding_killed()
-                && restore.name.is_named(name)
-                && matches!(restore.scope(), SpecialBindingScope::Global)
-        }) {
-            found = true;
-            if restore
-                .binding_buffer_id()
-                .is_some_and(|buffer_id| buffer_id != current_buffer_id)
-            {
-                value = restore.previous();
-            } else {
-                break;
-            }
-        }
-        found.then_some(value)
-    }
-
-    /// `active_global_special_value' for a symbol in hand: the flag and
-    /// the records by object identity.
+    /// The flag and the records go by the symbol's identity.
     pub(super) fn active_global_special_value_symbol(
         &self,
         symbol: &SymbolName,
@@ -2044,11 +2014,16 @@ impl Interpreter {
         found.then_some(value)
     }
 
-    pub(super) fn active_global_toplevel_value(&self, name: &str) -> Option<Option<Value>> {
+    /// eval.c:default_toplevel_binding of SYMBOL: what the outermost
+    /// `let' of the symbol itself saved, None of it for a void variable.
+    pub(super) fn active_global_toplevel_value(
+        &self,
+        symbol: &SymbolName,
+    ) -> Option<Option<Value>> {
         self.let_records()
             .find(|restore| {
                 !restore.local_binding_killed()
-                    && restore.name.is_named(name)
+                    && restore.name == *symbol
                     && matches!(restore.scope(), SpecialBindingScope::Global)
             })
             .map(|restore| restore.previous())
@@ -2066,22 +2041,6 @@ impl Interpreter {
                     && matches!(restore.scope(), SpecialBindingScope::BufferLocal(id) if id == buffer_id)
             })
             .map(|restore| restore.previous())
-    }
-
-    pub(super) fn set_active_global_toplevel_value(
-        &mut self,
-        name: &str,
-        value: Option<Value>,
-    ) -> bool {
-        let Some(restore) = self.let_records_mut().find(|restore| {
-            !restore.local_binding_killed()
-                && restore.name.is_named(name)
-                && matches!(restore.scope(), SpecialBindingScope::Global)
-        }) else {
-            return false;
-        };
-        restore.set_previous(value);
-        true
     }
 
     pub fn default_toplevel_value(&self, name: &str) -> Option<Value> {
@@ -2130,6 +2089,24 @@ impl Interpreter {
             return previous;
         }
         self.buffer_local_value(buffer_id, &resolved)
+    }
+
+    /// `buffer_local_toplevel_value' of the symbol in hand: its alias
+    /// chain followed and the `let' records searched by the object.
+    pub(crate) fn buffer_local_toplevel_value_symbol(
+        &self,
+        buffer_id: u64,
+        symbol: &SymbolName,
+    ) -> Option<Value> {
+        let resolved = self.resolve_variable_symbol(symbol).unwrap_or(*symbol);
+        if let Some(restore) = self.let_records().find(|restore| {
+            !restore.local_binding_killed()
+                && restore.name == resolved
+                && matches!(restore.scope(), SpecialBindingScope::BufferLocal(id) if id == buffer_id)
+        }) {
+            return restore.previous();
+        }
+        self.buffer_local_value_symbol(buffer_id, &resolved)
     }
 
     /// The scope a store to RESOLVED, a symbol whose alias chain is
@@ -2264,7 +2241,7 @@ impl Interpreter {
         if value.is_nil() || !symbol.cell().has_c_slot() {
             return Ok(());
         }
-        let Some(predicate) = per_buffer_predicate(symbol.as_str()) else {
+        let Some(predicate) = per_buffer_predicate(symbol.host_text()) else {
             return Ok(());
         };
         // Fget of the predicate's `choice' and `range' properties, read
@@ -2341,7 +2318,7 @@ impl Interpreter {
         };
         let variable = Value::Symbol(*symbol);
         if crate::lisp::primitives::call(self, "local-variable-p", &[variable], env)?.is_nil() {
-            if self.let_shadows_buffer_binding(symbol.as_str()) {
+            if self.let_shadows_buffer_binding(symbol) {
                 crate::lisp::primitives::call(self, "set-default", &[variable, value], env)?;
             } else {
                 crate::lisp::primitives::call(self, "make-local-variable", &[variable], env)?;
@@ -2511,16 +2488,81 @@ impl Interpreter {
     /// eval.c's unbind_to: every entry above COUNT popped and undone,
     /// innermost first; the first error is reported after all have run.
     pub(crate) fn unbind_to(&mut self, count: usize, env: &mut Env) -> Result<(), LispError> {
-        let mut first_error = None;
         while self.specpdl.len() > count {
             let entry = self.specpdl.pop().expect("above count");
-            if let Err(error) = self.undo_specpdl_entry(entry, env)
-                && first_error.is_none()
-            {
-                first_error = Some(error);
+            if let Err(error) = self.undo_specpdl_entry(entry, env) {
+                return self.unbind_to_after_error(count, error, env);
             }
         }
-        first_error.map_or(Ok(()), Err)
+        Ok(())
+    }
+
+    /// `unbind_to' from the entry whose undo signalled ERROR: the rest
+    /// undone with ERROR a root, as GNU's unwind_to_catch goes on unbinding
+    /// with the signal's data held by the handler; later errors are
+    /// dropped.
+    #[cold]
+    #[inline(never)]
+    fn unbind_to_after_error(
+        &mut self,
+        count: usize,
+        error: LispError,
+        env: &mut Env,
+    ) -> Result<(), LispError> {
+        if self.specpdl.len() > count {
+            self.with_lisp_stack_roots(&error, |interpreter| {
+                while interpreter.specpdl.len() > count {
+                    let entry = interpreter.specpdl.pop().expect("above count");
+                    let _ = interpreter.undo_specpdl_entry(entry, env);
+                }
+            });
+        }
+        Err(error)
+    }
+
+    /// eval.c's unbind_to (COUNT, VALUE) for a caller that returns RESULT,
+    /// its value or the signal or throw on its way out, once the entries
+    /// above COUNT are undone.  GNU's signal data is then the handler's and
+    /// the signalling frames', where the collector finds it.  A
+    /// `LispError' keeps its data in its box, which no collection reads, so
+    /// the error is a root while an entry whose undo can run Lisp is undone
+    /// (`unbind_to_with_error').  A value is left to the caller, as it was:
+    /// a Value word of its frame is read by the collector's scan of the
+    /// stack.
+    #[inline(always)]
+    pub(crate) fn unbind_to_carrying<T>(
+        &mut self,
+        count: usize,
+        result: &Result<T, LispError>,
+        env: &mut Env,
+    ) -> Result<(), LispError> {
+        match result {
+            Ok(_) => self.unbind_to(count, env),
+            Err(error) => self.unbind_to_with_error(count, error, env),
+        }
+    }
+
+    /// `unbind_to' while ERROR is on its way out: the bindings whose undo
+    /// is a plain store (`unbind_plain_innermost') undone, then from the
+    /// first entry whose undo can run Lisp (a watcher, a binding more than
+    /// plain, an unwind record) the rest, with ERROR a root.  While the
+    /// exit after a C stack overflow travels, `undo_specpdl_entry' drops
+    /// every entry undone, so none is taken as plain.
+    #[cold]
+    #[inline(never)]
+    pub(crate) fn unbind_to_with_error(
+        &mut self,
+        count: usize,
+        error: &LispError,
+        env: &mut Env,
+    ) -> Result<(), LispError> {
+        while self.specpdl.len() > count {
+            if self.c_stack_overflow_exit || !self.unbind_plain_innermost() {
+                return self
+                    .with_lisp_stack_roots(error, |interpreter| interpreter.unbind_to(count, env));
+            }
+        }
+        Ok(())
     }
 
     /// Whether RESTORE undoes a plain symbol's SPECPDL_LET: the saved value
@@ -2656,7 +2698,7 @@ impl Interpreter {
         let resolved = self.resolve_variable_symbol(symbol)?;
         let unaliased = resolved == *symbol;
         self.check_constant_assignment_symbol(&resolved, value)?;
-        let name = resolved.as_str();
+        let name = resolved.host_text();
         let buffer_id = self.current_buffer_id();
         let frame_depth = self.backtrace_frames.len();
         let undo_list = resolved.cell().has_c_slot() && name == "buffer-undo-list";
@@ -2774,8 +2816,11 @@ impl Interpreter {
                 restore.kill_local_binding();
             }
         }
-        for thread in &mut self.thread_states {
-            if let Some(context) = &mut thread.context {
+        for thread in self.all_threads() {
+            thread.with_context(|context| {
+                let Some(context) = context else {
+                    return;
+                };
                 for restore in context
                     .specpdl
                     .iter_mut()
@@ -2787,7 +2832,7 @@ impl Interpreter {
                         restore.kill_local_binding();
                     }
                 }
-            }
+            });
         }
     }
 
@@ -2844,12 +2889,12 @@ impl Interpreter {
                     record.set_previous(current);
                 }
                 SpecialBindingScope::BufferLocal(buffer_id) => {
-                    let current = self.buffer_local_value(buffer_id, record.name.as_str());
+                    let current = self.buffer_local_value_symbol(buffer_id, &record.name);
                     match record.take_previous() {
                         Some(value) => {
                             self.set_buffer_local_value_symbol(buffer_id, &record.name, value)
                         }
-                        None => self.remove_buffer_local_value(buffer_id, record.name.as_str()),
+                        None => self.remove_buffer_local_value_symbol(buffer_id, &record.name),
                     }
                     record.set_previous(current);
                 }
@@ -2870,6 +2915,29 @@ impl Interpreter {
         self.unbind_to(count.0, env)
     }
 
+    /// `restore_special_binding' for a caller that returns RESULT once the
+    /// bindings are undone (`unbind_to_carrying').
+    pub(crate) fn restore_special_binding_carrying<T>(
+        &mut self,
+        count: SpecpdlRef,
+        result: &Result<T, LispError>,
+        env: &mut Env,
+    ) -> Result<(), LispError> {
+        self.unbind_to_carrying(count.0, result, env)
+    }
+
+    /// `restore_special_binding' for a caller that holds ERROR, the signal
+    /// or throw it returns once the bindings are undone
+    /// (`unbind_to_with_error').
+    pub(crate) fn restore_special_binding_with_error(
+        &mut self,
+        count: SpecpdlRef,
+        error: &LispError,
+        env: &mut Env,
+    ) -> Result<(), LispError> {
+        self.unbind_to_with_error(count.0, error, env)
+    }
+
     /// The unbind of one record taken off the binding stack.
     pub(super) fn apply_special_restore(
         &mut self,
@@ -2882,7 +2950,7 @@ impl Interpreter {
         }
         if restore.name.is_named("text-conversion-style")
             && matches!(restore.scope(), SpecialBindingScope::BufferLocal(buffer_id)
-                if !self.has_buffer_local_binding(buffer_id, restore.name.as_str()))
+                if !self.has_buffer_local_binding_symbol(buffer_id, &restore.name))
         {
             // SPECPDL_LET_LOCAL restores only if Flocal_variable_p still
             // holds; the raw field alone is not a local Lisp binding.
@@ -2890,7 +2958,7 @@ impl Interpreter {
         }
         if restore.local_binding_killed()
             && matches!(restore.scope(), SpecialBindingScope::BufferLocal(buffer_id)
-                if self.buffer_local_value(buffer_id, restore.name.as_str()).is_none())
+                if self.buffer_local_value_symbol(buffer_id, &restore.name).is_none())
         {
             return Ok(());
         }
@@ -2960,7 +3028,7 @@ impl Interpreter {
                 if let Some(value) = restore.previous() {
                     self.set_buffer_local_value_symbol(buffer_id, &restore.name, value);
                 } else {
-                    self.remove_buffer_local_value(buffer_id, restore.name.as_str());
+                    self.remove_buffer_local_value_symbol(buffer_id, &restore.name);
                 }
             }
         }
@@ -3070,10 +3138,27 @@ impl Interpreter {
             Self::record_profiler_samples(frames);
         }
         frames.reserve(1);
+        // SAFETY: one slot past the length was reserved above.
+        unsafe { Self::write_backtrace_frame_in_room(frames, function, args, shape) }
+    }
+
+    /// `write_backtrace_frame' into the room it reserves, which the
+    /// caller has found.
+    ///
+    /// # Safety
+    /// FRAMES' capacity is above its length.
+    #[inline(always)]
+    unsafe fn write_backtrace_frame_in_room(
+        frames: &mut Vec<BacktraceFrame>,
+        function: Value,
+        args: *const usize,
+        shape: usize,
+    ) {
         let len = frames.len();
-        // SAFETY: one slot past the length was reserved above; every field
-        // of the frame is written before the length covers the slot, and
-        // nothing reads the slot in between.
+        debug_assert!(len < frames.capacity());
+        // SAFETY: the slot past the length is the caller's room; every
+        // field of the frame is written before the length covers the slot,
+        // and nothing reads the slot in between.
         unsafe {
             let slot = frames.as_mut_ptr().add(len);
             std::ptr::addr_of_mut!((*slot).function).write(function);
@@ -3304,6 +3389,36 @@ impl InterpreterState {
             BacktraceFrame::shape(args.len(), false, true),
         );
         (depth, lisp_eval_depth)
+    }
+
+    /// `enter_plain_funcall' with no call on its way: the record written
+    /// into the room the backtrace has for it when no profiler sample is
+    /// to be filed first (`write_backtrace_frame's two out-of-line steps),
+    /// or None with nothing done.  Ffuncall from Rust
+    /// (`Interpreter::funcall_value') passes its arguments on unmoved.
+    #[inline(always)]
+    pub(crate) fn enter_fitting_funcall(
+        &mut self,
+        function: Value,
+        args: &[Value],
+    ) -> Option<usize> {
+        let depth = self.backtrace_frames.len();
+        if depth == self.backtrace_frames.capacity()
+            || crate::lisp::primitives::profiler::samples_pending()
+        {
+            return None;
+        }
+        self.lisp_eval_depth += 1;
+        // SAFETY: the capacity is above the length, tested above.
+        unsafe {
+            Interpreter::write_backtrace_frame_in_room(
+                &mut self.backtrace_frames,
+                function,
+                args.as_ptr().cast(),
+                BacktraceFrame::shape(args.len(), false, true),
+            );
+        }
+        Some(depth)
     }
 
     /// `enter_plain_funcall' for native code's Ffuncall, whose frame holds
@@ -3583,7 +3698,7 @@ impl Interpreter {
                             self.global_binding_value_symbol(&restore.name)
                         }
                         SpecialBindingScope::BufferLocal(buffer_id) => {
-                            self.buffer_local_value(buffer_id, restore.name.as_str())
+                            self.buffer_local_value_symbol(buffer_id, &restore.name)
                         }
                     },
                     |later| later.previous(),
@@ -4035,7 +4150,7 @@ impl Interpreter {
                         let debug = head.to_vec().is_ok_and(|items| {
                             items.iter().any(|item| {
                                 item.symbol_cell()
-                                    .is_some_and(|symbol| symbol.as_str() == "debug")
+                                    .is_some_and(|symbol| symbol.host_text() == "debug")
                             })
                         });
                         return if debug {
@@ -4066,8 +4181,8 @@ impl Interpreter {
         let object = super::error_condition_value(error);
         let error_symbol = error.condition_symbol();
         let conditions = self.error_condition_names_of(&error_symbol);
-        let quit = error_symbol.as_str() == "quit"
-            || conditions.iter().any(|name| name.as_str() == "quit");
+        let quit = error_symbol.host_text() == "quit"
+            || conditions.iter().any(|name| name.host_text() == "quit");
         let wanted = if quit {
             self.symbol_value_key(cached_symbol!("debug-on-quit"))
                 .is_some_and(|value| value.is_truthy())

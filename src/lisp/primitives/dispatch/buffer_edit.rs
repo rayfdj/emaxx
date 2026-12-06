@@ -2833,7 +2833,7 @@ fn line_number_display_width_value(
             .min(last_line);
         let displayed_maximum = if matches!(
             mode.kind(),
-            Kind::Symbol(ref name) if matches!(name.as_str(), "relative" | "visual")
+            Kind::Symbol(ref name) if matches!(name.host_text(), "relative" | "visual")
         ) {
             let point_line = interp
                 .buffer

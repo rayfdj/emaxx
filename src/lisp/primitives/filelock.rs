@@ -719,7 +719,7 @@ pub(crate) fn unlock_file_primitive(
                 && interp
                     .error_condition_names(&error.condition_type())
                     .iter()
-                    .any(|name| name.as_str() == "file-error") =>
+                    .any(|name| name.host_text() == "file-error") =>
         {
             let error = crate::lisp::eval::error_condition_value(&error);
             call_named_function(interp, "userlock--handle-unlock-error", &[error], env)?;

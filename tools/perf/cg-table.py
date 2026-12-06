@@ -25,7 +25,7 @@ The counts used for HANDOVER's tables:
     princ-interp:50000:150000 windows:100000:300000 ucs-names:1:3
     read-file:2:6 mapc-bc-bc:200:600 concat-uni-multi:100000:300000
     mapc-subr:200:600 lex-dyn-calls:20000:60000 mapc-bc-dyn:200:600
-    mapc-bc-rest:200:600
+    mapc-bc-rest:200:600 mapc-bc-thread:200:600
 
 and for a subr called from native code, each at 100000:300000
 (native-base is the loop they share, with no call in it):

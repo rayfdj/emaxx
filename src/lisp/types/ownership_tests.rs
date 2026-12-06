@@ -32,7 +32,7 @@ fn a_symbol_sweep_on_another_host_thread_frees_the_creators_uninterned_symbols()
                         id,
                     );
                     // The address hidden from the stack scans.
-                    (symbol.identity_ptr() ^ HIDE, symbol.as_str().to_owned())
+                    (symbol.identity_ptr() ^ HIDE, symbol.host_text().to_owned())
                 })
                 .collect()
         }

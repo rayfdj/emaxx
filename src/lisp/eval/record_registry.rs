@@ -112,9 +112,9 @@ mod tests {
         RecordRef::allocate(RecordState {
             id,
             owner: next_record_owner(),
-            type_tag: Value::symbol("thread"),
+            type_tag: Value::symbol("user-ptr"),
             slots: Vec::new(),
-            kind: RecordKind::Thread,
+            kind: RecordKind::UserPointer,
         })
     }
 

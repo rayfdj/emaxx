@@ -701,11 +701,11 @@ define_dispatch!(
                         )));
                     }
                 }
-                Ok(make_obarray_with_bits(interp, bits))
+                Ok(make_obarray_with_bits(bits))
             }
             "obarrayp" => {
                 need_args(name, args, 1)?;
-                Ok(if is_obarray_like_value(interp, &args[0]) {
+                Ok(if is_obarray_like_value(&args[0]) {
                     Value::T
                 } else {
                     Value::Nil
@@ -1113,7 +1113,7 @@ define_dispatch!(
             }
             "thread-live-p" => {
                 need_args(name, args, 1)?;
-                Ok(if interp.thread_live(interp.resolve_thread_id(&args[0])?) {
+                Ok(if interp.thread_live(interp.resolve_thread(&args[0])?) {
                     Value::T
                 } else {
                     Value::Nil
@@ -1121,15 +1121,15 @@ define_dispatch!(
             }
             "thread-join" => {
                 need_args(name, args, 1)?;
-                interp.thread_join(interp.resolve_thread_id(&args[0])?, env)
+                interp.thread_join(interp.resolve_thread(&args[0])?, env)
             }
             "thread-name" => {
                 need_args(name, args, 1)?;
-                Ok(interp.thread_name(interp.resolve_thread_id(&args[0])?))
+                Ok(interp.thread_name(interp.resolve_thread(&args[0])?))
             }
             "thread-signal" => {
                 need_args(name, args, 3)?;
-                interp.signal_thread(interp.resolve_thread_id(&args[0])?, args[1], args[2], env)
+                interp.signal_thread(interp.resolve_thread(&args[0])?, args[1], args[2], env)
             }
             "thread-last-error" => {
                 need_arg_range(name, args, 0, 1)?;
@@ -1146,45 +1146,40 @@ define_dispatch!(
             }
             "mutex-name" => {
                 need_args(name, args, 1)?;
-                Ok(interp.mutex_name(interp.resolve_mutex_id(&args[0])?))
+                Ok(interp.mutex_name(interp.resolve_mutex(&args[0])?))
             }
             "mutex-lock" => {
                 need_args(name, args, 1)?;
-                interp.lock_mutex_for_current_thread(interp.resolve_mutex_id(&args[0])?, env)
+                interp.lock_mutex_for_current_thread(interp.resolve_mutex(&args[0])?, env)
             }
             "mutex-unlock" => {
                 need_args(name, args, 1)?;
-                interp.unlock_mutex_for_current_thread(interp.resolve_mutex_id(&args[0])?)
+                interp.unlock_mutex_for_current_thread(interp.resolve_mutex(&args[0])?)
             }
             "make-condition-variable" => {
                 need_arg_range(name, args, 1, 2)?;
-                let mutex_id = interp.resolve_mutex_id(&args[0])?;
+                let mutex = interp.resolve_mutex(&args[0])?;
                 let condvar_name = thread_object_name(args.get(1))?;
-                Ok(interp.make_condition_variable(mutex_id, condvar_name))
+                Ok(interp.make_condition_variable(mutex, condvar_name))
             }
             "condition-mutex" => {
                 need_args(name, args, 1)?;
-                let condvar_id = interp.resolve_condition_variable_id(&args[0])?;
-                let mutex_id = interp
-                    .condition_variable_mutex_id(condvar_id)
-                    .ok_or_else(|| {
-                        LispError::WrongTypeArgument("condition-variable-p".into(), args[0])
-                    })?;
-                Ok(interp.record_value(mutex_id))
+                let condvar = interp.resolve_condition_variable(&args[0])?;
+                Ok(interp.condition_variable_mutex(condvar).value())
             }
             "condition-name" => {
                 need_args(name, args, 1)?;
-                Ok(interp.condition_variable_name(interp.resolve_condition_variable_id(&args[0])?))
+                Ok(interp.condition_variable_name(interp.resolve_condition_variable(&args[0])?))
             }
             "condition-wait" => {
                 need_args(name, args, 1)?;
-                let condvar_id = interp.resolve_condition_variable_id(&args[0])?;
-                interp.wait_condition_variable(condvar_id, env)
+                let condvar = interp.resolve_condition_variable(&args[0])?;
+                interp.wait_condition_variable(condvar, env)
             }
             "condition-notify" => {
                 need_arg_range(name, args, 1, 2)?;
                 interp.notify_condition_variable(
-                    interp.resolve_condition_variable_id(&args[0])?,
+                    interp.resolve_condition_variable(&args[0])?,
                     args.get(1).is_some_and(Value::is_truthy),
                     env,
                 )?;
@@ -1192,12 +1187,12 @@ define_dispatch!(
             }
             "thread--blocker" => {
                 need_args(name, args, 1)?;
-                Ok(interp.thread_blocker_value(interp.resolve_thread_id(&args[0])?))
+                Ok(interp.thread_blocker_value(interp.resolve_thread(&args[0])?))
             }
             "backtrace--frames-from-thread" => {
                 need_args(name, args, 1)?;
                 let frames = interp
-                    .thread_backtrace_frames_snapshot(interp.resolve_thread_id(&args[0])?)
+                    .thread_backtrace_frames_snapshot(interp.resolve_thread(&args[0])?)
                     .into_iter()
                     .map(|(evald, function, frame_args, _debug_on_exit)| {
                         let evald = if evald { Value::T } else { Value::Nil };
@@ -1450,6 +1445,12 @@ define_dispatch!(
                     Kind::SubCharTable(_) => cached_symbol!("sub-char-table"),
                     Kind::Frame(_) => cached_symbol!("frame"),
                     Kind::Terminal(_) => cached_symbol!("terminal"),
+                    Kind::Obarray(_) => cached_symbol!("obarray"),
+                    Kind::WindowConfiguration(_) => cached_symbol!("window-configuration"),
+                    Kind::Thread(_) => cached_symbol!("thread"),
+                    Kind::Mutex(_) => cached_symbol!("mutex"),
+                    Kind::CondVar(_) => cached_symbol!("condition-variable"),
+                    Kind::Process(_) => cached_symbol!("process"),
                     Kind::Window(_) => cached_symbol!("window"),
                     Kind::LispRecord(_) => return cl_type_value(interp, &args[0]),
                     Kind::BoolVector(_) => cached_symbol!("bool-vector"),
@@ -1510,7 +1511,8 @@ pub(crate) fn oclosure_type_of(value: &Value) -> Option<String> {
     };
     // GNU oclosure-type recognizes a closure whose public slot four is a
     // symbol.  Read the actual slot without reconstructing closure metadata.
-    (lambda.public_len() > 4).then(|| lambda.documentation()?.symbol_str().map(String::from))?
+    (lambda.public_len() > 4)
+        .then(|| lambda.documentation()?.symbol_host_text().map(String::from))?
 }
 
 /// fns.c:Fwidget_get: PROPERTY's value in WIDGET's plist (plist_member),

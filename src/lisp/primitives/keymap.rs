@@ -205,7 +205,7 @@ pub(crate) fn parse_modifiers(
     interp: &mut Interpreter,
     symbol: Value,
 ) -> Result<(Value, i64), LispError> {
-    symbol.as_symbol()?;
+    symbol.check_symbol()?;
     let element_mask = cached_symbol!("event-symbol-element-mask");
     if let Some((base, rest)) = symbol_get(interp, symbol, element_mask).cons_values() {
         let mask = rest.car_if_list().unwrap_or(Value::Nil);
@@ -258,7 +258,7 @@ pub(crate) fn apply_modifiers(
         return Ok(Value::Integer(code | modifiers));
     }
     const CLICK: i64 = 1 << 3;
-    let base_name = base.as_symbol()?;
+    let base_name = base.as_symbol_host_text()?;
     let cache = symbol_get(interp, base, cached_symbol!("modifier-cache"));
     let index = Value::Integer(modifiers & !CLICK);
     let mut tail = cache;
@@ -287,7 +287,7 @@ pub(crate) fn apply_modifiers(
             symbol
         }
     };
-    new_symbol.as_symbol()?;
+    new_symbol.check_symbol()?;
     let event_kind = cached_symbol!("event-kind");
     if symbol_get(interp, new_symbol, event_kind).is_nil() {
         let kind = symbol_get(interp, base, event_kind);
@@ -452,7 +452,7 @@ pub(crate) fn access_keymap_1(
     ]);
     loop {
         if !roots[TAIL].is_cons() {
-            roots[TAIL] = get_keymap(interp, roots[TAIL], false, autoload, env)?;
+            roots.set(TAIL, get_keymap(interp, roots[TAIL], false, autoload, env)?);
             if !roots[TAIL].is_cons() {
                 break;
             }
@@ -487,21 +487,21 @@ pub(crate) fn access_keymap_1(
                     if roots[RETVAL_TAIL].is_cons() {
                         roots[RETVAL_TAIL].set_cdr(parent_entry)?;
                     } else {
-                        roots[RETVAL_TAIL] = Value::cons(roots[RETVAL], parent_entry);
-                        roots[RETVAL] = Value::cons(keymap_symbol, roots[RETVAL_TAIL]);
+                        roots.set(RETVAL_TAIL, Value::cons(roots[RETVAL], parent_entry));
+                        roots.set(RETVAL, Value::cons(keymap_symbol, roots[RETVAL_TAIL]));
                     }
                 }
                 break;
             }
         } else if submap.is_cons() {
-            roots[VAL] = submap;
+            roots.set(VAL, submap);
             val = access_keymap_1(interp, submap, roots[IDX], t_ok, noinherit, autoload, env)?;
         } else if let Some(cell) = binding.cons_ref() {
             let key = cell.car.get();
             if crate::lisp::types::eq(key, roots[IDX]) {
                 val = cell.cdr.get();
             } else if t_ok && crate::lisp::types::eq(key, Value::T) {
-                roots[T_BINDING] = cell.cdr.get();
+                roots.set(T_BINDING, cell.cdr.get());
                 t_ok = false;
             }
         } else if let Kind::Vector(vector) = binding.kind() {
@@ -532,34 +532,37 @@ pub(crate) fn access_keymap_1(
                 // precedence.
                 val = Value::Nil;
             }
-            roots[VAL] = val;
+            roots.set(VAL, val);
             let val = get_keyelt(interp, val, autoload, env)?;
-            roots[VAL] = val;
+            roots.set(VAL, val);
             let unset = roots[RETVAL].is_nil() || roots[RETVAL].eq_value(Value::Unbound);
             if !keymapp(interp, val, env) {
                 if unset {
-                    roots[RETVAL] = val;
+                    roots.set(RETVAL, val);
                 }
                 if !val.is_nil() {
                     // Shadows everything that follows.
                     break;
                 }
             } else if unset {
-                roots[RETVAL] = val;
+                roots.set(RETVAL, val);
             } else if roots[RETVAL_TAIL].is_cons() {
                 let next = Value::list([val]);
                 roots[RETVAL_TAIL].set_cdr(next)?;
-                roots[RETVAL_TAIL] = next;
+                roots.set(RETVAL_TAIL, next);
             } else {
-                roots[RETVAL_TAIL] = Value::list([val]);
-                roots[RETVAL] = Value::cons(
-                    keymap_symbol,
-                    Value::cons(roots[RETVAL], roots[RETVAL_TAIL]),
+                roots.set(RETVAL_TAIL, Value::list([val]));
+                roots.set(
+                    RETVAL,
+                    Value::cons(
+                        keymap_symbol,
+                        Value::cons(roots[RETVAL], roots[RETVAL_TAIL]),
+                    ),
                 );
             }
         }
         interp.maybe_quit(env)?;
-        roots[TAIL] = roots[TAIL].cdr()?;
+        roots.set(TAIL, roots[TAIL].cdr()?);
     }
     if roots[RETVAL].eq_value(Value::Unbound) {
         get_keyelt(interp, roots[T_BINDING], autoload, env)
@@ -705,7 +708,7 @@ pub(crate) fn lookup_key_1(
     loop {
         let c = read_event(interp, idx, env)?;
         idx += 1;
-        roots[1] = c;
+        roots.set(1, c);
         // A string is allowed: `menu-bar-select-buffer' binds a buffer's
         // name in the key sequence.
         if !matches!(c.kind(), Kind::Integer(_) | Kind::Cons(_))
@@ -719,12 +722,12 @@ pub(crate) fn lookup_key_1(
         if idx == length {
             return Ok(cmd);
         }
-        roots[1] = cmd;
+        roots.set(1, cmd);
         let next = get_keymap(interp, cmd, false, true, env)?;
         if !next.is_cons() {
             return Ok(Value::Integer(idx as i64));
         }
-        roots[0] = next;
+        roots.set(0, next);
         interp.maybe_quit(env)?;
     }
 }
@@ -778,7 +781,7 @@ pub(crate) fn set_keymap_parent(
     let keymap = get_keymap(interp, keymap, true, true, env)?;
     let mut roots = RootedVec::from_vec(vec![keymap, parent]);
     if !parent.is_nil() {
-        roots[1] = get_keymap(interp, parent, true, false, env)?;
+        roots.set(1, get_keymap(interp, parent, true, false, env)?);
         // Check for cycles.
         if keymap_memberp(interp, keymap, roots[1], env)? {
             return Err(LispError::Signal("Cyclic keymap inheritance".into()));
@@ -814,12 +817,12 @@ pub(crate) fn map_keymap(
         let head = cell.car.get();
         if keymapp(interp, head, env) {
             map_keymap(interp, head, fun, autoload, env)?;
-            roots[0] = roots[0].cdr()?;
+            roots.set(0, roots[0].cdr()?);
         } else {
-            roots[0] = map_keymap_own_entries(interp, roots[0], fun, env)?;
+            roots.set(0, map_keymap_own_entries(interp, roots[0], fun, env)?);
         }
         if !roots[0].is_cons() {
-            roots[0] = get_keymap(interp, roots[0], false, autoload, env)?;
+            roots.set(0, get_keymap(interp, roots[0], false, autoload, env)?);
         }
     }
     Ok(())
@@ -1034,7 +1037,7 @@ fn define_as_prefix(
 /// characters, not function keys.
 fn silly_event_symbol_error(interp: &mut Interpreter, c: Value) -> Result<(), LispError> {
     let (base, modifiers) = parse_modifiers(interp, c)?;
-    let keystring = match base.as_symbol()? {
+    let keystring = match base.as_symbol_host_text()? {
         "DEL" => "\\d",
         "TAB" => "\\t",
         "RET" => "\\r",
@@ -1056,7 +1059,7 @@ fn silly_event_symbol_error(interp: &mut Interpreter, c: Value) -> Result<(), Li
         }
     }
     let c = reorder_modifiers(interp, c)?;
-    let name = c.as_symbol()?;
+    let name = c.as_symbol_host_text()?;
     Err(LispError::Signal(format!(
         "To bind the key {name}, use [?{new_mods}{keystring}], not [{name}]"
     )))
@@ -1090,7 +1093,7 @@ pub(crate) fn define_key(
     {
         // DEF is apparently an XEmacs-style keyboard macro.
         let tmp = Value::vector(std::iter::repeat_n(Value::Nil, vector.len()));
-        roots[2] = tmp;
+        roots.set(2, tmp);
         let Kind::Vector(converted) = tmp.kind() else {
             unreachable!("a new vector")
         };
@@ -1102,7 +1105,7 @@ pub(crate) fn define_key(
             converted.set(i, defi);
         }
     }
-    roots[1] = possibly_translate_key_sequence(interp, key, env)?;
+    roots.set(1, possibly_translate_key_sequence(interp, key, env)?);
     let key = roots[1];
     if !key.eq_value(roots[1]) {
         length = check_vector_or_string(key)?;
@@ -1136,7 +1139,7 @@ pub(crate) fn define_key(
             metized = false;
             idx += 1;
         }
-        roots[3] = c;
+        roots.set(3, c);
 
         let fixnum = matches!(c.kind(), Kind::Integer(_));
         if !fixnum
@@ -1157,8 +1160,8 @@ pub(crate) fn define_key(
         if cmd.is_nil() {
             cmd = define_as_prefix(interp, roots[0], c, env)?;
         }
-        roots[4] = cmd;
-        roots[0] = get_keymap(interp, cmd, false, true, env)?;
+        roots.set(4, cmd);
+        roots.set(0, get_keymap(interp, cmd, false, true, env)?);
         if !roots[0].is_cons() {
             let trailing_esc = if crate::lisp::types::eq(c, meta_prefix_char(interp)) && metized {
                 if idx == 0 { "ESC" } else { " ESC" }
@@ -1333,18 +1336,18 @@ pub(crate) fn accessible_keymaps(
         } else {
             prefix
         };
-        roots[1] = prefix;
-        roots[2] = Value::list([Value::cons(prefix, tem)]);
+        roots.set(1, prefix);
+        roots.set(2, Value::list([Value::cons(prefix, tem)]));
     } else {
         let map = get_keymap(interp, keymap, true, false, env)?;
-        roots[2] = Value::list([Value::cons(Value::vector([]), map)]);
+        roots.set(2, Value::list([Value::cons(Value::vector([]), map)]));
     }
     let maps = roots[2];
     let meta_prefix = meta_prefix_char(interp);
     // A breadth-first traversal: TAIL is the queue, MAPS every node seen.
     let mut tail = maps;
     while tail.is_cons() {
-        roots[3] = tail;
+        roots.set(3, tail);
         let entry = tail.car()?;
         let thismap = entry.cdr()?;
         let thisseq = entry.car()?;
@@ -1433,7 +1436,7 @@ pub(crate) fn shadow_lookup(
 /// keymap.c's Vmouse_events.
 fn mouse_event_p(symbol: Value) -> bool {
     matches!(
-        symbol.as_symbol(),
+        symbol.as_symbol_host_text(),
         Ok("menu-bar"
             | "tab-bar"
             | "tool-bar"
@@ -1491,7 +1494,7 @@ fn where_is_internal(
             maps_list.push(entry.car.get());
             tail = entry.cdr.get();
         }
-        roots[2] = Value::list(maps_list.iter().copied());
+        roots.set(2, Value::list(maps_list.iter().copied()));
         found = cell.cdr.get();
     }
     let meta_prefix = meta_prefix_char(interp);
@@ -1556,7 +1559,7 @@ fn where_is_internal(
                         )?;
                     } else {
                         sequences = Value::cons(sequence, sequences);
-                        roots[3] = sequences;
+                        roots.set(3, sequences);
                     }
                     Ok(())
                 },
@@ -1630,7 +1633,7 @@ pub(crate) fn where_is_internal_command(
         &[definition, Value::Nil, keymaps],
         env,
     )?;
-    roots[2] = tem;
+    roots.set(2, tem);
     // Find the keys bound, maybe through remapping, to TEM: right for menu
     // shortcuts, the most common use.
     let definition = if !no_remap && !tem.is_nil() {
@@ -1638,7 +1641,7 @@ pub(crate) fn where_is_internal_command(
     } else {
         definition
     };
-    roots[0] = definition;
+    roots.set(0, definition);
 
     if let Some(symbol) = crate::lisp::primitives::lisp_symbol(interp, definition)
         && !firstonly.is_nil()
@@ -1649,7 +1652,7 @@ pub(crate) fn where_is_internal_command(
             .unwrap_or(Value::Nil);
         if !tem.is_nil() {
             // A list of advertised bindings.
-            roots[6] = tem;
+            roots.set(6, tem);
             while let Some(cell) = tem.cons_ref() {
                 let candidate = cell.car.get();
                 let found = shadow_lookup(interp, keymaps, candidate, false, false, env)?;
@@ -1665,9 +1668,12 @@ pub(crate) fn where_is_internal_command(
         }
     }
 
-    roots[3] = reverse_list(where_is_internal(
-        interp, definition, keymaps, noindirect, nomenus, env,
-    )?);
+    roots.set(
+        3,
+        reverse_list(where_is_internal(
+            interp, definition, keymaps, noindirect, nomenus, env,
+        )?),
+    );
     let mut remapped = false;
     loop {
         if !roots[3].is_cons() {
@@ -1675,15 +1681,15 @@ pub(crate) fn where_is_internal_command(
             if remapped {
                 break;
             }
-            roots[3] = roots[4];
+            roots.set(3, roots[4]);
             remapped = true;
             if !roots[3].is_cons() {
                 break;
             }
         }
         let sequence = roots[3].car()?;
-        roots[3] = roots[3].cdr()?;
-        roots[6] = sequence;
+        roots.set(3, roots[3].cdr()?);
+        roots.set(6, sequence);
 
         // Not shadowed by another binding for the same key.
         let looked_up = shadow_lookup(interp, keymaps, sequence, false, remapped, env)?;
@@ -1705,7 +1711,7 @@ pub(crate) fn where_is_internal_command(
             let reversed = reverse_list(seqs);
             if reversed.is_cons() {
                 nconc_onto(reversed, roots[4])?;
-                roots[4] = reversed;
+                roots.set(4, reversed);
             }
             continue;
         }
@@ -1741,7 +1747,7 @@ pub(crate) fn where_is_internal_command(
             false
         };
         if !seen && !non_key_event {
-            roots[5] = Value::cons(sequence, roots[5]);
+            roots.set(5, Value::cons(sequence, roots[5]));
         }
 
         // `non-ascii' takes the first binding; another FIRSTONLY the first

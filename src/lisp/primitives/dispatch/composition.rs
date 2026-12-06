@@ -967,7 +967,7 @@ fn remove_auto_composed(
         .map(|_| ());
     }
     while let Some(restore) = restores.pop() {
-        let restored = interp.restore_special_dynamic(restore, env);
+        let restored = interp.restore_special_binding_carrying(restore, &result, env);
         if result.is_ok() {
             result = restored;
         }
@@ -1443,7 +1443,7 @@ fn terminal_font(interp: &Interpreter, value: &Value) -> Result<Value, LispError
         || matches!(value.kind(), Kind::Terminal(terminal) if terminal.borrow().live)
         || matches!(value.kind(), Kind::Frame(id) if interp.frame_is_live(id))
     {
-        Ok(Value::symbol(&interp.effective_terminal_coding_system()))
+        Ok(Value::Symbol(interp.effective_terminal_coding_system()))
     } else {
         Err(wrong_type_argument("terminal-live-p", *value))
     }

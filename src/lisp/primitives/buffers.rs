@@ -743,7 +743,9 @@ pub(crate) fn vector_aref_fast(value: &Value, index: usize) -> Option<Value> {
 }
 
 /// Element write for the VM's Baset, same contract as [`vector_aref_fast`]:
-/// a string takes Faset's stores that keep its size, into impure storage.
+/// a string takes Faset's stores that keep its size, into impure storage,
+/// and a char-table at a character index its CHAR_TABLE_SET, which runs
+/// no Lisp and cannot signal.
 pub(crate) fn vector_aset_fast(value: &Value, index: usize, new_value: &Value) -> Option<()> {
     match value.kind() {
         Kind::StringObject(state) => {
@@ -766,6 +768,12 @@ pub(crate) fn vector_aset_fast(value: &Value, index: usize, new_value: &Value) -
             Some(())
         }
         Kind::LispRecord(record) => record.set(index, *new_value).then_some(()),
+        Kind::CharTable(table)
+            if index <= crate::lisp::alloc::vectors::char_tables::CHAR_TABLE_MAX_CHAR as usize =>
+        {
+            table.set(index as u32, *new_value);
+            Some(())
+        }
         _ => None,
     }
 }
@@ -855,6 +863,12 @@ pub(crate) fn cl_type_value(interp: &Interpreter, value: &Value) -> Result<Value
         Kind::SubCharTable(_) => cached_symbol!("sub-char-table"),
         Kind::Frame(_) => cached_symbol!("frame"),
         Kind::Terminal(_) => cached_symbol!("terminal"),
+        Kind::Obarray(_) => cached_symbol!("obarray"),
+        Kind::WindowConfiguration(_) => cached_symbol!("window-configuration"),
+        Kind::Thread(_) => cached_symbol!("thread"),
+        Kind::Mutex(_) => cached_symbol!("mutex"),
+        Kind::CondVar(_) => cached_symbol!("condition-variable"),
+        Kind::Process(_) => cached_symbol!("process"),
         Kind::Window(_) => cached_symbol!("window"),
         Kind::SymbolWithPos(_) => cached_symbol!("symbol-with-pos"),
         Kind::BoolVector(_) => cached_symbol!("bool-vector"),
@@ -869,16 +883,7 @@ pub(crate) fn cl_type_value(interp: &Interpreter, value: &Value) -> Result<Value
                     Some("font-object") => cached_symbol!("font-object"),
                     _ => cached_symbol!("font-spec"),
                 },
-                crate::lisp::eval::RecordKind::Process => cached_symbol!("process"),
                 crate::lisp::eval::RecordKind::Obarray => cached_symbol!("obarray"),
-                crate::lisp::eval::RecordKind::WindowConfiguration => {
-                    cached_symbol!("window-configuration")
-                }
-                crate::lisp::eval::RecordKind::Thread => cached_symbol!("thread"),
-                crate::lisp::eval::RecordKind::Mutex => cached_symbol!("mutex"),
-                crate::lisp::eval::RecordKind::ConditionVariable => {
-                    cached_symbol!("condition-variable")
-                }
                 crate::lisp::eval::RecordKind::ModuleFunction => cached_symbol!("module-function"),
                 crate::lisp::eval::RecordKind::UserPointer => cached_symbol!("user-ptr"),
                 crate::lisp::eval::RecordKind::TreeSitterParser => cached_symbol!("treesit-parser"),
@@ -1432,7 +1437,7 @@ fn check_display_width(
             let Some((item, next)) = rest.cons_values() else {
                 break;
             };
-            if name.symbol_str() == Some(key) {
+            if name.symbol_host_text() == Some(key) {
                 return item;
             }
             tail = next;

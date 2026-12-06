@@ -427,6 +427,7 @@ pub(crate) fn apply_symbol_shorthands_to_token(
 /// An entry of lread.c's rdstack, read_stack_entry: the syntactic
 /// context the next object read goes into, with its read_entry_type's
 /// data.  Nested data takes heap rather than Rust frames.
+#[derive(Clone, Copy)]
 enum ReadEntry {
     /// RE_list_start (no cons yet), RE_list and, once DOTTED, RE_list_dot:
     /// the list's first and last conses.
@@ -484,9 +485,17 @@ fn read_stack_reset(sp: usize) {
     });
 }
 
-/// F of read_stack_top.
+/// F of read_stack_top, on a copy of the entry that is stored back
+/// after it (the stack's buffer is reached as cells: see RootedVec's
+/// `cells').
 fn with_read_stack_top<R>(f: impl FnOnce(&mut ReadEntry) -> R) -> Option<R> {
-    RDSTACK.with_borrow_mut(|stack| stack.last_mut().map(f))
+    RDSTACK.with_borrow_mut(|stack| {
+        let top = stack.cells().last()?;
+        let mut entry = top.get();
+        let result = f(&mut entry);
+        top.set(entry);
+        Some(result)
+    })
 }
 
 /// The bracketed syntaxes whose elements read0 collects.
@@ -1319,7 +1328,7 @@ impl<'a> Reader<'a> {
                     return Err(LispError::ReadError("#s".into()));
                 };
                 // `BASE_EQ (XCAR (elems), Qhash_table)'.
-                if matches!(kind.kind(), Kind::Symbol(kind_name) if kind_name.is_named("hash-table"))
+                if matches!(kind.kind(), Kind::Symbol(kind_name) if kind_name.is(cached_symbol!("hash-table")))
                 {
                     let fields = fields.to_vec();
                     self.literal_object(ReadLiteral::HashTable { fields })
@@ -2831,7 +2840,7 @@ mod tests {
             panic!("expected symbol");
         };
         assert_eq!(
-            crate::lisp::types::visible_symbol_name(symbol.as_str()),
+            crate::lisp::types::visible_symbol_name(symbol.host_text()),
             "a"
         );
         assert!(!symbol.is_named("a"));

@@ -142,7 +142,8 @@ impl KeySequenceReader {
             }
         }
         let maps = current_active_maps(interp, env, true, Some(&position))?;
-        self.roots[6] = Value::cons(Value::symbol("keymap"), Value::list(maps));
+        self.roots
+            .set(6, Value::cons(Value::symbol("keymap"), Value::list(maps)));
         self.read = 0;
         self.first_unbound = READ_KEY_ELTS + 1;
         self.omitted.clear();
@@ -170,7 +171,7 @@ impl KeySequenceReader {
             start: position,
             end: position,
         };
-        self.roots[2 * index + 1] = self.roots[2 * index];
+        self.roots.set(2 * index + 1, self.roots[2 * index]);
     }
 
     fn step(
@@ -240,7 +241,7 @@ impl KeySequenceReader {
             return Ok(Some(diff));
         }
         if let Some(map) = keymap_reference_map(interp, &next, env) {
-            self.roots[2 * index + 1] = map;
+            self.roots.set(2 * index + 1, map);
         } else {
             self.reset_remap(index, start + 1);
         }
@@ -381,9 +382,9 @@ impl KeySequenceReader {
         // keyboard.c retries the actual command maps with the lower-case
         // event. Shifted function keys also restart fkey/keytran, allowing
         // mappings such as S-backspace -> backspace -> DEL.
-        self.roots[8] = original;
+        self.roots.set(8, original);
         self.original_uppercase_position = Some(position);
-        self.keys[position] = translated;
+        self.keys.set(position, translated);
         self.shift_translated = true;
         if reset_function_keys {
             self.reset_remap(1, 0);
@@ -411,7 +412,7 @@ impl KeySequenceReader {
             && self.read > 0
             && self.original_uppercase_position == Some(self.read - 1)
         {
-            self.keys[self.read - 1] = self.roots[8];
+            self.keys.set(self.read - 1, self.roots[8]);
             self.shift_translated = false;
         }
         if self.shift_translated {
@@ -595,7 +596,7 @@ impl KeySequenceReader {
                     if self.keys.len() + 1 >= READ_KEY_ELTS {
                         return Err(LispError::Signal("Key sequence too long".into()));
                     }
-                    self.roots[9] = Value::cons(event, self.roots[9]);
+                    self.roots.set(9, Value::cons(event, self.roots[9]));
                     self.keys.insert(self.read, position);
                     continue;
                 }
@@ -626,7 +627,7 @@ impl KeySequenceReader {
                 }
                 continue;
             }
-            self.roots[6] = binding;
+            self.roots.set(6, binding);
             load_autoloaded_prefix_map(interp, &binding, env)?;
             if self.fresh_omitted && self.read + 1 == self.keys.len() {
                 self.omitted.push(self.read);
@@ -682,7 +683,7 @@ impl KeySequenceReader {
                     let command = interp
                         .symbol_value_key(cached_symbol!("prefix-help-command"))
                         .unwrap_or(Value::Nil);
-                    self.roots[10] = command;
+                    self.roots.set(10, command);
                     return if command.is_nil() || command.is_symbol() {
                         resolve_read_key_binding(interp, env, command, &self.keys)
                     } else {
@@ -694,7 +695,7 @@ impl KeySequenceReader {
                 continue;
             }
             if !self.needs_input(interp, env) {
-                self.roots[10] = self.roots[6];
+                self.roots.set(10, self.roots[6]);
                 return resolve_read_key_binding(interp, env, self.roots[6], &self.keys);
             }
         }
@@ -772,7 +773,7 @@ pub(crate) fn read_key_sequence_vs(
         false,
         env,
     );
-    interp.unbind_to(count, env)?;
+    interp.unbind_to_carrying(count, &read, env)?;
     let read = read?;
     // A rejected menu (read_key_sequence's -1) quits.
     if read.menu_rejected {
@@ -859,7 +860,7 @@ pub(crate) fn read_key_sequence(
             let mut front: Vec<Value> = reader.keys.iter().copied().collect();
             if !delayed_switch_frame[0].is_nil() {
                 front.push(delayed_switch_frame[0]);
-                delayed_switch_frame[0] = Value::Nil;
+                delayed_switch_frame.set(0, Value::Nil);
             }
             let queue = &mut interp.keyboard_input.kbd_queue;
             queue.splice(0..0, front);
@@ -876,7 +877,7 @@ pub(crate) fn read_key_sequence(
         if switch_frame_event_p(interp, event)
             && (!reader.keys.is_empty() || !can_return_switch_frame)
         {
-            delayed_switch_frame[0] = event;
+            delayed_switch_frame.set(0, event);
             continue;
         }
         let resolution = reader.read_event(interp, event, env)?;

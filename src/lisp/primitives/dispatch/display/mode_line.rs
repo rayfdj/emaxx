@@ -55,9 +55,9 @@ impl Row<'_> {
     fn push(&mut self, character: char, cells: usize, face: Value, counted: bool) {
         self.text.push(character);
         if !face.is_nil() {
-            match self.faces.last_mut() {
-                Some((_, end, last)) if *end == self.length && last.word() == face.word() => {
-                    *end += 1
+            match self.faces.last().copied() {
+                Some((start, end, last)) if end == self.length && last.word() == face.word() => {
+                    self.faces.set(self.faces.len() - 1, (start, end + 1, last))
                 }
                 _ => self.faces.push((self.length, self.length + 1, face)),
             }
@@ -284,7 +284,7 @@ fn single_display_spec_replaces(
             env,
         )?;
         let value = interp.with_lisp_stack_roots(&spec, |interp| dsafe_eval(interp, env, form));
-        interp.unbind_to(count, env)?;
+        interp.unbind_to_carrying(count, &value, env)?;
         form = value?;
     }
     if form.is_nil() {
@@ -330,7 +330,7 @@ fn single_display_spec_replaces(
 fn dsafe_eval(interp: &mut Interpreter, env: &mut Env, sexpr: Value) -> Result<Value, LispError> {
     let restore = interp.bind_special_dynamic("inhibit-quit", Value::T, env)?;
     let result = redisplay_safe_call(interp, Value::symbol("eval"), &[sexpr, Value::T], env);
-    interp.restore_special_dynamic(restore, env)?;
+    interp.restore_special_binding_carrying(restore, &result, env)?;
     result
 }
 
@@ -1104,7 +1104,7 @@ fn handle_display_spec(
                 ];
                 let value = dsafe_eval(interp, env, form);
                 for binding in restore.into_iter().rev() {
-                    interp.restore_special_dynamic(binding, env)?;
+                    interp.restore_special_binding_carrying(binding, &value, env)?;
                 }
                 if value?.is_nil() {
                     continue;

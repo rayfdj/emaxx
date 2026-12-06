@@ -18,30 +18,49 @@ const INIT_FAIL_STACK: usize = 20 * 20;
 /// REG_UNSET, and GNU's NULL string position.
 const UNSET: isize = -1;
 
-/// Reads the text a part at a time.  The parts end on character
-/// boundaries, so a character never straddles two.
+/// Reads the text a part at a time, through the part's pointer as
+/// regex-emacs.c reads through `string1' and `string2': a byte or a
+/// character a read, or a slice (`rest') for one statement that compares
+/// or scans it and runs no Lisp.  No reference into the text is held
+/// across `MatchEnv::maybe_quit', whose Lisp may store into a string being
+/// matched.  The parts end on character boundaries, so a character never
+/// straddles two.
 struct Reader<'a> {
     /// A buffer's text read a part at a time; None for a string, whose
     /// bytes are all of `chunk'.
     halves: Option<GapRange<'a>>,
-    chunk: &'a [u8],
+    /// The part being read, a pointer and a length, and the offset of its
+    /// first byte in the text (`start').
+    chunk: std::ptr::NonNull<[u8]>,
     start: usize,
-    /// Text::latin1_bytes.
-    latin1_bytes: bool,
+    /// Text::form.
+    form: TextForm,
 }
 
 impl<'a> Reader<'a> {
     fn new(text: &Text<'a>) -> Self {
         let (halves, chunk) = match text.source() {
-            super::TextSource::Str(text) => (None, text.as_bytes()),
-            super::TextSource::Gap(halves) => (Some(halves), &[][..]),
+            super::TextSource::Str(data) => (
+                None,
+                std::ptr::NonNull::slice_from_raw_parts(data, text.len()),
+            ),
+            super::TextSource::Gap(halves) => (Some(halves), std::ptr::NonNull::from(&[][..])),
         };
         Reader {
             halves,
             chunk,
             start: 0,
-            latin1_bytes: text.latin1_bytes,
+            form: text.form,
         }
+    }
+
+    /// The part being read, as a slice for the statement that reads it.
+    #[inline(always)]
+    fn chunk(&self) -> &'a [u8] {
+        // SAFETY: the part's bytes are the text's (`Text::from_data's and
+        // `from_str's contracts, a GapRange's slices), and the slice is
+        // read in one statement, which runs no Lisp.
+        unsafe { self.chunk.as_ref() }
     }
 
     #[inline(always)]
@@ -58,40 +77,59 @@ impl<'a> Reader<'a> {
         let Some(halves) = self.halves else {
             return;
         };
-        let (chunk, start) = halves.chunk_at_byte(d);
-        self.chunk = chunk;
-        self.start = start;
+        (self.chunk, self.start) = halves.chunk_ptr_at_byte(d);
     }
 
     #[inline(always)]
     fn byte(&mut self, d: usize) -> u8 {
         self.ensure(d);
-        self.chunk[d - self.start]
+        self.chunk()[d - self.start]
     }
 
-    /// The stored character at D and its length.
+    /// The stored code of the character at D and its length
+    /// (`decode_text').
     #[inline(always)]
-    fn stored(&mut self, d: usize) -> (char, usize) {
+    fn stored(&mut self, d: usize) -> (u32, usize) {
         self.ensure(d);
-        decode_stored(&self.chunk[d - self.start..])
+        let rest = &self.chunk()[d - self.start..];
+        assert!(!rest.is_empty(), "a character within the text");
+        if self.form == TextForm::Raw && rest[0] >= 0x80 {
+            // A unibyte text's byte, the raw byte's stored code.
+            return (RAW_BYTE_STORAGE_BASE + u32::from(rest[0]), 1);
+        }
+        // SAFETY: REST's bytes, at least one, are the text's.
+        unsafe { decode_text(rest.as_ptr(), rest.len()) }
+    }
+
+    /// The length of the character whose first byte is LEAD: one in a
+    /// unibyte text read in place, BYTES_BY_CHAR_HEAD in stored text.
+    #[inline(always)]
+    fn char_len(&self, lead: u8) -> usize {
+        if lead < 0x80 || self.form == TextForm::Raw {
+            1
+        } else {
+            bytes_by_char_head(lead)
+        }
     }
 
     /// The start of the character that ends at D (D > 0).
     #[inline]
     fn prev_start(&mut self, d: usize) -> usize {
         self.ensure(d - 1);
+        let chunk = self.chunk();
         let mut i = d - 1 - self.start;
-        while i > 0 && self.chunk[i] & 0xC0 == 0x80 {
+        while i > 0 && chunk[i] & 0xC0 == 0x80 && self.form != TextForm::Raw {
             i -= 1;
         }
         self.start + i
     }
 
-    /// The rest of the current chunk from D on.
+    /// The rest of the current chunk from D on, for one statement that
+    /// compares or scans it and runs no Lisp (not across a quit check).
     #[inline(always)]
     fn rest(&mut self, d: usize) -> &'a [u8] {
         self.ensure(d);
-        &self.chunk[d - self.start..]
+        &self.chunk()[d - self.start..]
     }
 }
 
@@ -304,15 +342,15 @@ fn code_at<E: MatchEnv + ?Sized>(
     has_side: bool,
     env: &mut E,
 ) -> (u32, usize) {
-    let (ch, len) = rd.stored(d);
-    let mut code = code_of_stored(ch);
-    if rd.latin1_bytes && (0x80..0x100).contains(&code) {
+    let (stored, len) = rd.stored(d);
+    let mut code = code_of_stored_code(stored);
+    if rd.form == TextForm::Latin1 && (0x80..0x100).contains(&code) {
         // A unibyte buffer's byte: RE_CHAR_TO_MULTIBYTE makes it the
         // raw-byte character, as a unibyte string's marker reads.
         code = unibyte_to_char(code);
     }
     if has_side
-        && stored_char_is_ambiguous(ch)
+        && stored_code_is_ambiguous(stored)
         && let Some(actual) = env.side_table_char(d)
     {
         code = actual;
@@ -426,7 +464,7 @@ fn re_match_2_internal<E: MatchEnv + ?Sized>(
                     let mut mcnt = usize::from(buf[p]);
                     p += 1;
                     let dfail = d;
-                    if !translate && !has_side && !rd.latin1_bytes {
+                    if !translate && !has_side && rd.form != TextForm::Latin1 {
                         // Equal characters are equal stored bytes.
                         if stop - d < mcnt {
                             break 'exactn Next::Fail;
@@ -514,7 +552,7 @@ fn re_match_2_internal<E: MatchEnv + ?Sized>(
                         if lead == b'\n' {
                             Next::Fail
                         } else {
-                            d += bytes_by_char_head(lead);
+                            d += rd.char_len(lead);
                             Next::Continue
                         }
                     } else {
@@ -1072,16 +1110,25 @@ fn code_admits<E: MatchEnv + ?Sized>(
     target_multibyte: bool,
     env: &mut E,
 ) -> bool {
+    code_admits_as(pattern, pattern.translate, target_multibyte, code, env)
+}
+
+/// `code_admits' with the pattern's RE_TRANSLATE_P given as TRANSLATE and
+/// the text's kind as TARGET_MULTIBYTE.
+#[inline(always)]
+fn code_admits_as<E: MatchEnv + ?Sized>(
+    pattern: &Pattern,
+    translate: bool,
+    target_multibyte: bool,
+    code: u32,
+    env: &mut E,
+) -> bool {
     let lead = if target_multibyte {
-        let c = if pattern.translate {
-            env.translate(code)
-        } else {
-            code
-        };
+        let c = if translate { env.translate(code) } else { code };
         leading_byte(c)
     } else {
         let mut c = code;
-        if !char_byte8_p(code) && pattern.translate {
+        if !char_byte8_p(code) && translate {
             let translated = env.translate(code);
             if translated != code
                 && let Some(byte) = char_to_unibyte(translated)
@@ -1092,6 +1139,46 @@ fn code_admits<E: MatchEnv + ?Sized>(
         leading_byte(c)
     };
     pattern.fastmap[usize::from(lead)]
+}
+
+/// re_search_2's forward scan with a translation or over a unibyte text:
+/// the first character in SPAN whose translation the fastmap admits, else
+/// SPAN's end.  Each caller gives TRANSLATE and TARGET_MULTIBYTE as
+/// constants, as re_search_2 writes a loop for each "to avoid testing
+/// `translate' inside the loop".
+#[inline(always)]
+fn scan_translated<E: MatchEnv + ?Sized>(
+    pattern: &Pattern,
+    translate: bool,
+    target_multibyte: bool,
+    rd: &mut Reader<'_>,
+    span: std::ops::Range<usize>,
+    has_side: bool,
+    env: &mut E,
+) -> usize {
+    let (mut d, limit) = (span.start, span.end);
+    while d < limit {
+        let rest = rd.rest(d);
+        let n = rest.len().min(limit - d);
+        let mut i = 0;
+        while i < n {
+            let byte = rest[i];
+            if byte < 0x80 {
+                if code_admits_as(pattern, translate, target_multibyte, u32::from(byte), env) {
+                    return d + i;
+                }
+                i += 1;
+            } else {
+                let (code, len) = code_at(rd, d + i, has_side, env);
+                if code_admits_as(pattern, translate, target_multibyte, code, env) {
+                    return d + i;
+                }
+                i += len;
+            }
+        }
+        d += i;
+    }
+    d
 }
 
 /// re_search_2: the start of the first match of PATTERN starting between
@@ -1153,7 +1240,7 @@ pub(crate) fn re_search<E: MatchEnv + ?Sized>(
     // With no translation, the scan tests bytes: a fastmap entry is set
     // only for a character's first byte, never a continuation byte, and a
     // side-table character's lead is its stored form's.
-    let plain_scan = !pattern.translate && !text.latin1_bytes;
+    let plain_scan = !pattern.translate && text.form != TextForm::Latin1;
 
     loop {
         'attempt: {
@@ -1188,60 +1275,25 @@ pub(crate) fn re_search<E: MatchEnv + ?Sized>(
                         }
                     } else {
                         // Each character translated and tested, as
-                        // re_search_2 tests it; the verdict on an ASCII one
-                        // is kept with the pattern for this translation, so
-                        // each is translated once.
-                        let stamp = env.translate_stamp();
-                        let (mut known, mut admits) = match pattern.ascii_admits {
-                            Some((at, multibyte, known, admits))
-                                if at == stamp && multibyte == target_multibyte =>
-                            {
-                                (known, admits)
+                        // re_search_2 tests it: RE_TRANSLATE through the
+                        // pattern's table, then the fastmap, in a loop
+                        // for the translation and the text's kind.
+                        let pattern = &*pattern;
+                        let span = d..limit;
+                        d = match (pattern.translate, target_multibyte) {
+                            (true, true) => {
+                                scan_translated(pattern, true, true, &mut rd, span, has_side, env)
                             }
-                            _ => (0u128, 0u128),
+                            (true, false) => {
+                                scan_translated(pattern, true, false, &mut rd, span, has_side, env)
+                            }
+                            (false, true) => {
+                                scan_translated(pattern, false, true, &mut rd, span, has_side, env)
+                            }
+                            (false, false) => {
+                                scan_translated(pattern, false, false, &mut rd, span, has_side, env)
+                            }
                         };
-                        'scan: while d < limit {
-                            let rest = rd.rest(d);
-                            let n = rest.len().min(limit - d);
-                            let mut i = 0;
-                            while i < n {
-                                let byte = rest[i];
-                                if byte < 0x80 {
-                                    let bit = 1u128 << byte;
-                                    if known & bit == 0 {
-                                        known |= bit;
-                                        if code_admits(
-                                            pattern,
-                                            u32::from(byte),
-                                            target_multibyte,
-                                            env,
-                                        ) {
-                                            admits |= bit;
-                                        }
-                                    }
-                                    if admits & bit != 0 {
-                                        d += i;
-                                        break 'scan;
-                                    }
-                                    i += 1;
-                                } else {
-                                    if fastmap_admits(
-                                        pattern,
-                                        &mut rd,
-                                        d + i,
-                                        target_multibyte,
-                                        has_side,
-                                        env,
-                                    ) {
-                                        d += i;
-                                        break 'scan;
-                                    }
-                                    i += bytes_by_char_head(byte);
-                                }
-                            }
-                            d += i;
-                        }
-                        pattern.ascii_admits = Some((stamp, target_multibyte, known, admits));
                     }
                     let skipped = d as isize - startpos;
                     range -= skipped;
@@ -1278,7 +1330,8 @@ pub(crate) fn re_search<E: MatchEnv + ?Sized>(
         if range == 0 {
             break;
         } else if range > 0 {
-            let len = bytes_by_char_head(rd.byte(startpos as usize)) as isize;
+            let lead = rd.byte(startpos as usize);
+            let len = rd.char_len(lead) as isize;
             range -= len;
             if range < 0 {
                 break;

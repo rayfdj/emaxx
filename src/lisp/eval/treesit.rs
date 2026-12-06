@@ -42,8 +42,8 @@ fn language_override(
         let Some(entry_language) = fields.first() else {
             continue;
         };
-        entry_language.as_symbol()?;
-        if entry_language.as_symbol()? == language {
+        entry_language.check_symbol()?;
+        if entry_language.as_symbol_host_text()? == language {
             let library = fields
                 .get(1)
                 .ok_or_else(|| LispError::TypeError("stringp".into(), "nil".into()))?;
@@ -314,7 +314,7 @@ impl Interpreter {
         let buffer = self
             .buffer_identity_value(buffer_id)
             .expect("parser creation resolved a live buffer");
-        let language_name = language.as_symbol()?.to_string();
+        let language_name = language.as_symbol_host_text()?.to_string();
         let grammar = self.require_treesit_language(&language_name)?;
         let mut parser = tree_sitter::Parser::new();
         parser.set_language(&grammar).map_err(|_| {

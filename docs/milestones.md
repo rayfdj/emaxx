@@ -43,7 +43,7 @@ unfinished work pushed as a packaged draft (wip/r367).
 
 This document.
 
-## M2. Structure and performance (30 items; 7 done)
+## M2. Structure and performance (30 items; 10 done)
 
 Exit test: the remaining representation, collector and ownership engineering
 is done, the recorded per-call excesses are removed where GNU does less, and
@@ -61,6 +61,7 @@ interval within 0.97 and 1.03).
   unwinding across incompatible boundaries)
 - A3.3: Necessary allocator metadata (e.g. the cons block's 8-byte weak-
   reference serial) accounted for separately and honestly
+  **Done** (round 392's stages R14 and R15; the audit of 4 December 2026).
 - A3.4: Interpreter, bytecode and native code observe/mutate the same
   authoritative objects; duplicate payloads, agreement checks, conversions,
   mutation notif…
@@ -126,7 +127,9 @@ interval within 0.97 and 1.03).
 - D17: Rust-to-byte-code call ~120 instructions over GNU (rounds 167, 297).
   In progress (round 370: 414 against 289 a `mapc' callback, was 458;
   round 383: 352.7).
+  **Done** (round 411: 284.6 against 288.9).
 - D22: Building ucs-names costs 1,024M vs 818M instructions (round 162)
+  **Done** (round 414: the first `char-from-name' 973.4M against 980.9M).
 - D23: Reading a large file still costs 85M vs 67M instructions (rounds 161,
   175). **Done** (baseline of 23 November 2026: 60.0M against 67.2M).
 - D25: Closure entry from Rust 807 vs 639 instructions per mapatoms callback

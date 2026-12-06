@@ -25,9 +25,10 @@ mod state;
 pub(crate) use loader::{DumpedNativeFunction, RegistrationKind, UnitLibrary, open_unit};
 pub(crate) use runtime::with_thread_suspended;
 pub(crate) use runtime::{
-    MEMORY_FULL_CONS_THRESHOLD, bump_consing_until_gc, collection_cannot_be_due,
-    decode_active_backtrace_arguments, garbage_collection_maybe_due, gc_tuning,
-    lower_consing_until_gc, maybe_gc, native_calls_are_all, note_lisp_allocation,
+    MEMORY_FULL_CONS_THRESHOLD, active_collection_cannot_be_due, bump_consing_until_gc,
+    collection_cannot_be_due, current_runtime, decode_active_backtrace_arguments,
+    garbage_collection_maybe_due, gc_tuning, lower_consing_until_gc, maybe_gc,
+    native_calls_are_all, note_lisp_allocation, note_lisp_deallocation,
 };
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub(crate) use runtime::{NativeRuntime, NestedCall};
@@ -388,7 +389,7 @@ fn garbage_collect_now_below_top(
     if let Err(error) = interpreter.compact_buffers(environment) {
         interpreter.truncate_backtrace_frames(gc_frame);
         if let Some(restore) = symbols_with_pos_restore {
-            interpreter.restore_special_dynamic(restore, environment)?;
+            interpreter.restore_special_binding_with_error(restore, &error, environment)?;
         }
         return Err(error);
     }
@@ -398,6 +399,13 @@ fn garbage_collect_now_below_top(
     interpreter.truncate_backtrace_frames(gc_frame);
     let result = finish_garbage_collection(interpreter, environment, started, tot_before).map(Some);
     if let Some(restore) = symbols_with_pos_restore {
+        // unbind_to (count, val): an exit (a throw out of post-gc-hook or
+        // a finalizer) is a root while the unbinding runs, taken out of
+        // the result so that the census stays where it was put.
+        if let Err(error) = result {
+            interpreter.restore_special_binding_with_error(restore, &error, environment)?;
+            return Err(error);
+        }
         interpreter.restore_special_dynamic(restore, environment)?;
     }
     result

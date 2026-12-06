@@ -6,13 +6,57 @@
 //! `MergeState::cleanup').  The entries are the caller's rooted storage, an item and
 //! its key (the item itself without a key function), moved together as
 //! sort.c's sortslice moves keys and values; the merges' temporary array
-//! is rooted too (sort.c's merge_markmem).
+//! is rooted too (sort.c's merge_markmem).  Both are reached as cells,
+//! as sort.c reaches them through pointers: the predicate can collect,
+//! and the collection reads both arrays, which under the aliasing models
+//! (Stacked and Tree Borrows) is a foreign read of a `&mut' to them that
+//! a store through it after the call makes undefined; shared cells
+//! survive the read.
 
 use crate::lisp::alloc::RootedVec;
 use crate::lisp::types::{LispError, Value};
+use std::cell::Cell;
 
 /// An item and its sort key.
 pub(crate) type Entry = (Value, Value);
+
+/// sort.c's sortslice_memmove within one array: the entries of SRC to
+/// DEST, as `<[T]>::copy_within' moves them.  Cells have no copy of a
+/// run of their own, so this is GNU's memmove through the cells' pointer.
+fn copy_within(list: &[Cell<Entry>], src: std::ops::Range<usize>, dest: usize) {
+    let run = &list[src];
+    let count = run.len();
+    assert!(dest <= list.len() - count, "dest is out of bounds");
+    // SAFETY: RUN and the COUNT entries at DEST lie within LIST (the
+    // slicing and the assertion check it); `ptr::copy' allows them to
+    // overlap; and a pointer derived from shared cells may write them, as
+    // `Cell::as_ptr''s may.
+    unsafe { std::ptr::copy(run.as_ptr(), list.as_ptr().add(dest).cast_mut(), count) };
+}
+
+/// sort.c's sortslice_memcpy: SRC's entries into DST, of its length, as
+/// `<[T]>::copy_from_slice' copies them (see `copy_within').
+fn copy_from(dst: &[Cell<Entry>], src: &[Cell<Entry>]) {
+    assert!(
+        dst.len() == src.len(),
+        "source slice length does not match destination slice length"
+    );
+    // SAFETY: both runs have DST's length; `ptr::copy' allows them to
+    // overlap; and a pointer derived from shared cells may write them.
+    unsafe { std::ptr::copy(src.as_ptr(), dst.as_ptr().cast_mut(), dst.len()) };
+}
+
+/// sort.c's reverse_slice.
+fn reverse_slice(run: &[Cell<Entry>]) {
+    let (mut lo, mut hi) = (0, run.len());
+    while lo + 1 < hi {
+        hi -= 1;
+        let entry = run[lo].get();
+        run[lo].set(run[hi].get());
+        run[hi].set(entry);
+        lo += 1;
+    }
+}
 
 /// sort.c's MAX_MERGE_PENDING: floor(log2(n)) + 1 stretches at most.
 const MAX_MERGE_PENDING: usize = usize::BITS as usize;
@@ -56,7 +100,7 @@ struct MergeState<F> {
 /// if asked).  KEYED says a key function computed the keys, which sort.c
 /// keeps apart from the items.
 pub(crate) fn tim_sort(
-    entries: &mut [Entry],
+    entries: &[Cell<Entry>],
     keyed: bool,
     inorder: impl FnMut(Value, Value) -> Result<bool, LispError>,
 ) -> Result<(), LispError> {
@@ -92,7 +136,7 @@ pub(crate) fn tim_sort(
     while nremaining > 0 {
         let (mut n, descending) = ms.count_run(entries, lo, lo + nremaining)?;
         if descending {
-            entries[lo..lo + n].reverse();
+            reverse_slice(&entries[lo..lo + n]);
         }
         // If the run is short, extend it to min(minrun, nremaining).
         if n < minrun {
@@ -164,7 +208,7 @@ impl<F: FnMut(Value, Value) -> Result<bool, LispError>> MergeState<F> {
     /// already sorted.
     fn binarysort(
         &mut self,
-        list: &mut [Entry],
+        list: &[Cell<Entry>],
         lo: usize,
         hi: usize,
         mut start: usize,
@@ -176,10 +220,10 @@ impl<F: FnMut(Value, Value) -> Result<bool, LispError>> MergeState<F> {
         while start < hi {
             let mut l = lo;
             let mut r = start;
-            let pivot = list[r];
+            let pivot = list[r].get();
             loop {
                 let p = l + ((r - l) >> 1);
-                if self.lt(pivot.1, list[p].1)? {
+                if self.lt(pivot.1, list[p].get().1)? {
                     r = p;
                 } else {
                     l = p + 1;
@@ -188,8 +232,8 @@ impl<F: FnMut(Value, Value) -> Result<bool, LispError>> MergeState<F> {
                     break;
                 }
             }
-            list.copy_within(l..start, l + 1);
-            list[l] = pivot;
+            copy_within(list, l..start, l + 1);
+            list[l].set(pivot);
             start += 1;
         }
         Ok(())
@@ -200,7 +244,7 @@ impl<F: FnMut(Value, Value) -> Result<bool, LispError>> MergeState<F> {
     /// (DESCENDING), which can be reversed without breaking stability.
     fn count_run(
         &mut self,
-        list: &[Entry],
+        list: &[Cell<Entry>],
         lo: usize,
         hi: usize,
     ) -> Result<(usize, bool), LispError> {
@@ -210,10 +254,10 @@ impl<F: FnMut(Value, Value) -> Result<bool, LispError>> MergeState<F> {
             return Ok((1, false));
         }
         let mut n = 2;
-        let descending = self.lt(list[i].1, list[i - 1].1)?;
+        let descending = self.lt(list[i].get().1, list[i - 1].get().1)?;
         i += 1;
         while i < hi {
-            if self.lt(list[i].1, list[i - 1].1)? != descending {
+            if self.lt(list[i].get().1, list[i - 1].get().1)? != descending {
                 break;
             }
             i += 1;
@@ -224,11 +268,16 @@ impl<F: FnMut(Value, Value) -> Result<bool, LispError>> MergeState<F> {
 
     /// The insertion point of KEY in the sorted A, left of any equal
     /// elements, searching out from HINT: the K with A[K-1] < KEY <= A[K].
-    fn gallop_left(&mut self, key: Value, a: &[Entry], hint: usize) -> Result<usize, LispError> {
+    fn gallop_left(
+        &mut self,
+        key: Value,
+        a: &[Cell<Entry>],
+        hint: usize,
+    ) -> Result<usize, LispError> {
         let n = a.len() as isize;
         let hint = hint as isize;
         debug_assert!(n > 0 && hint < n);
-        let at = |index: isize| a[index as usize].1;
+        let at = |index: isize| a[index as usize].get().1;
         let mut lastofs: isize = 0;
         let mut ofs: isize = 1;
         if self.lt(at(hint), key)? {
@@ -278,11 +327,16 @@ impl<F: FnMut(Value, Value) -> Result<bool, LispError>> MergeState<F> {
 
     /// `gallop_left', but right of any elements equal to KEY: the K with
     /// A[K-1] <= KEY < A[K].
-    fn gallop_right(&mut self, key: Value, a: &[Entry], hint: usize) -> Result<usize, LispError> {
+    fn gallop_right(
+        &mut self,
+        key: Value,
+        a: &[Cell<Entry>],
+        hint: usize,
+    ) -> Result<usize, LispError> {
         let n = a.len() as isize;
         let hint = hint as isize;
         debug_assert!(n > 0 && hint < n);
-        let at = |index: isize| a[index as usize].1;
+        let at = |index: isize| a[index as usize].get().1;
         let mut lastofs: isize = 0;
         let mut ofs: isize = 1;
         if self.lt(key, at(hint))? {
@@ -352,7 +406,7 @@ impl<F: FnMut(Value, Value) -> Result<bool, LispError>> MergeState<F> {
     /// end of the merge.
     fn merge_lo(
         &mut self,
-        list: &mut [Entry],
+        list: &[Cell<Entry>],
         ssa: usize,
         mut na: usize,
         mut ssb: usize,
@@ -361,15 +415,15 @@ impl<F: FnMut(Value, Value) -> Result<bool, LispError>> MergeState<F> {
         debug_assert!(na > 0 && nb > 0 && ssa + na == ssb);
         self.needmem(na);
         let mut temp = std::mem::take(&mut self.temp);
-        let result = self.merge_lo_with(list, &mut temp, ssa, &mut na, &mut ssb, &mut nb);
+        let result = self.merge_lo_with(list, temp.cells(), ssa, &mut na, &mut ssb, &mut nb);
         self.temp = temp;
         result
     }
 
     fn merge_lo_with(
         &mut self,
-        list: &mut [Entry],
-        temp: &mut [Entry],
+        list: &[Cell<Entry>],
+        temp: &[Cell<Entry>],
         mut dest: usize,
         na: &mut usize,
         ssb: &mut usize,
@@ -379,9 +433,9 @@ impl<F: FnMut(Value, Value) -> Result<bool, LispError>> MergeState<F> {
             Succeed,
             CopyB,
         }
-        temp[..*na].copy_from_slice(&list[dest..dest + *na]);
+        copy_from(&temp[..*na], &list[dest..dest + *na]);
         let mut ssa = 0;
-        list[dest] = list[*ssb];
+        list[dest].set(list[*ssb].get());
         dest += 1;
         *ssb += 1;
         *nb -= 1;
@@ -394,7 +448,7 @@ impl<F: FnMut(Value, Value) -> Result<bool, LispError>> MergeState<F> {
                     Ok(value) => value,
                     Err(error) => {
                         if self.cleanup {
-                            list[dest..dest + *na].copy_from_slice(&temp[ssa..ssa + *na]);
+                            copy_from(&list[dest..dest + *na], &temp[ssa..ssa + *na]);
                         }
                         return Err(error);
                     }
@@ -415,8 +469,8 @@ impl<F: FnMut(Value, Value) -> Result<bool, LispError>> MergeState<F> {
                 let mut bcount = 0;
                 loop {
                     debug_assert!(*na > 1 && *nb > 0);
-                    if relocating!(self.lt(list[*ssb].1, temp[ssa].1)) {
-                        list[dest] = list[*ssb];
+                    if relocating!(self.lt(list[*ssb].get().1, temp[ssa].get().1)) {
+                        list[dest].set(list[*ssb].get());
                         dest += 1;
                         *ssb += 1;
                         bcount += 1;
@@ -429,7 +483,7 @@ impl<F: FnMut(Value, Value) -> Result<bool, LispError>> MergeState<F> {
                             break;
                         }
                     } else {
-                        list[dest] = temp[ssa];
+                        list[dest].set(temp[ssa].get());
                         dest += 1;
                         ssa += 1;
                         acount += 1;
@@ -451,10 +505,14 @@ impl<F: FnMut(Value, Value) -> Result<bool, LispError>> MergeState<F> {
                     debug_assert!(*na > 1 && *nb > 0);
                     min_gallop -= usize::from(min_gallop > 1);
                     self.min_gallop = min_gallop;
-                    let k = relocating!(self.gallop_right(list[*ssb].1, &temp[ssa..ssa + *na], 0));
+                    let k = relocating!(self.gallop_right(
+                        list[*ssb].get().1,
+                        &temp[ssa..ssa + *na],
+                        0
+                    ));
                     acount = k;
                     if k > 0 {
-                        list[dest..dest + k].copy_from_slice(&temp[ssa..ssa + k]);
+                        copy_from(&list[dest..dest + k], &temp[ssa..ssa + k]);
                         dest += k;
                         ssa += k;
                         *na -= k;
@@ -467,17 +525,21 @@ impl<F: FnMut(Value, Value) -> Result<bool, LispError>> MergeState<F> {
                             break 'merge Exit::Succeed;
                         }
                     }
-                    list[dest] = list[*ssb];
+                    list[dest].set(list[*ssb].get());
                     dest += 1;
                     *ssb += 1;
                     *nb -= 1;
                     if *nb == 0 {
                         break 'merge Exit::Succeed;
                     }
-                    let k = relocating!(self.gallop_left(temp[ssa].1, &list[*ssb..*ssb + *nb], 0));
+                    let k = relocating!(self.gallop_left(
+                        temp[ssa].get().1,
+                        &list[*ssb..*ssb + *nb],
+                        0
+                    ));
                     bcount = k;
                     if k > 0 {
-                        list.copy_within(*ssb..*ssb + k, dest);
+                        copy_within(list, *ssb..*ssb + k, dest);
                         dest += k;
                         *ssb += k;
                         *nb -= k;
@@ -485,7 +547,7 @@ impl<F: FnMut(Value, Value) -> Result<bool, LispError>> MergeState<F> {
                             break 'merge Exit::Succeed;
                         }
                     }
-                    list[dest] = temp[ssa];
+                    list[dest].set(temp[ssa].get());
                     dest += 1;
                     ssa += 1;
                     *na -= 1;
@@ -503,13 +565,13 @@ impl<F: FnMut(Value, Value) -> Result<bool, LispError>> MergeState<F> {
         };
         match exit {
             Exit::Succeed => {
-                list[dest..dest + *na].copy_from_slice(&temp[ssa..ssa + *na]);
+                copy_from(&list[dest..dest + *na], &temp[ssa..ssa + *na]);
             }
             Exit::CopyB => {
                 debug_assert!(*na == 1 && *nb > 0);
                 // The last entry of A belongs at the end of the merge.
-                list.copy_within(*ssb..*ssb + *nb, dest);
-                list[dest + *nb] = temp[ssa];
+                copy_within(list, *ssb..*ssb + *nb, dest);
+                list[dest + *nb].set(temp[ssa].get());
             }
         }
         Ok(())
@@ -520,7 +582,7 @@ impl<F: FnMut(Value, Value) -> Result<bool, LispError>> MergeState<F> {
     /// end of the merge.
     fn merge_hi(
         &mut self,
-        list: &mut [Entry],
+        list: &[Cell<Entry>],
         ssa: usize,
         na: usize,
         ssb: usize,
@@ -529,15 +591,15 @@ impl<F: FnMut(Value, Value) -> Result<bool, LispError>> MergeState<F> {
         debug_assert!(na > 0 && nb > 0 && ssa + na == ssb);
         self.needmem(nb);
         let mut temp = std::mem::take(&mut self.temp);
-        let result = self.merge_hi_with(list, &mut temp, ssa, na, ssb, nb);
+        let result = self.merge_hi_with(list, temp.cells(), ssa, na, ssb, nb);
         self.temp = temp;
         result
     }
 
     fn merge_hi_with(
         &mut self,
-        list: &mut [Entry],
-        temp: &mut [Entry],
+        list: &[Cell<Entry>],
+        temp: &[Cell<Entry>],
         basea: usize,
         na: usize,
         ssb: usize,
@@ -549,13 +611,13 @@ impl<F: FnMut(Value, Value) -> Result<bool, LispError>> MergeState<F> {
         }
         // Indices run down past the start of a run, so they are signed:
         // DEST and SSA into LIST, SSB into TEMP, which holds B.
-        let get = |slice: &[Entry], index: isize| slice[index as usize];
+        let get = |slice: &[Cell<Entry>], index: isize| slice[index as usize].get();
         let (mut na, mut nb) = (na as isize, nb as isize);
         let mut dest = (ssb as isize) + nb - 1;
-        temp[..nb as usize].copy_from_slice(&list[ssb..ssb + nb as usize]);
+        copy_from(&temp[..nb as usize], &list[ssb..ssb + nb as usize]);
         let mut ssb: isize = nb - 1;
         let mut ssa = (basea as isize) + na - 1;
-        list[dest as usize] = get(list, ssa);
+        list[dest as usize].set(get(list, ssa));
         dest -= 1;
         ssa -= 1;
         na -= 1;
@@ -569,7 +631,7 @@ impl<F: FnMut(Value, Value) -> Result<bool, LispError>> MergeState<F> {
                     Err(error) => {
                         if self.cleanup {
                             let start = (dest - (nb - 1)) as usize;
-                            list[start..start + nb as usize].copy_from_slice(&temp[..nb as usize]);
+                            copy_from(&list[start..start + nb as usize], &temp[..nb as usize]);
                         }
                         return Err(error);
                     }
@@ -591,7 +653,7 @@ impl<F: FnMut(Value, Value) -> Result<bool, LispError>> MergeState<F> {
                 loop {
                     debug_assert!(na > 0 && nb > 1);
                     if relocating!(self.lt(get(temp, ssb).1, get(list, ssa).1)) {
-                        list[dest as usize] = get(list, ssa);
+                        list[dest as usize].set(get(list, ssa));
                         dest -= 1;
                         ssa -= 1;
                         acount += 1;
@@ -604,7 +666,7 @@ impl<F: FnMut(Value, Value) -> Result<bool, LispError>> MergeState<F> {
                             break;
                         }
                     } else {
-                        list[dest as usize] = get(temp, ssb);
+                        list[dest as usize].set(get(temp, ssb));
                         dest -= 1;
                         ssb -= 1;
                         bcount += 1;
@@ -634,7 +696,8 @@ impl<F: FnMut(Value, Value) -> Result<bool, LispError>> MergeState<F> {
                     if k > 0 {
                         dest -= k;
                         ssa -= k;
-                        list.copy_within(
+                        copy_within(
+                            list,
                             (ssa + 1) as usize..(ssa + 1 + k) as usize,
                             (dest + 1) as usize,
                         );
@@ -643,7 +706,7 @@ impl<F: FnMut(Value, Value) -> Result<bool, LispError>> MergeState<F> {
                             break 'merge Exit::Succeed;
                         }
                     }
-                    list[dest as usize] = get(temp, ssb);
+                    list[dest as usize].set(get(temp, ssb));
                     dest -= 1;
                     ssb -= 1;
                     nb -= 1;
@@ -658,8 +721,10 @@ impl<F: FnMut(Value, Value) -> Result<bool, LispError>> MergeState<F> {
                     if k > 0 {
                         dest -= k;
                         ssb -= k;
-                        list[(dest + 1) as usize..(dest + 1 + k) as usize]
-                            .copy_from_slice(&temp[(ssb + 1) as usize..(ssb + 1 + k) as usize]);
+                        copy_from(
+                            &list[(dest + 1) as usize..(dest + 1 + k) as usize],
+                            &temp[(ssb + 1) as usize..(ssb + 1 + k) as usize],
+                        );
                         nb -= k;
                         if nb == 1 {
                             break 'merge Exit::CopyA;
@@ -670,7 +735,7 @@ impl<F: FnMut(Value, Value) -> Result<bool, LispError>> MergeState<F> {
                             break 'merge Exit::Succeed;
                         }
                     }
-                    list[dest as usize] = get(list, ssa);
+                    list[dest as usize].set(get(list, ssa));
                     dest -= 1;
                     ssa -= 1;
                     na -= 1;
@@ -690,25 +755,26 @@ impl<F: FnMut(Value, Value) -> Result<bool, LispError>> MergeState<F> {
             Exit::Succeed => {
                 if nb > 0 {
                     let start = (dest - (nb - 1)) as usize;
-                    list[start..start + nb as usize].copy_from_slice(&temp[..nb as usize]);
+                    copy_from(&list[start..start + nb as usize], &temp[..nb as usize]);
                 }
             }
             Exit::CopyA => {
                 debug_assert!(nb == 1 && na > 0);
                 // The first entry of B belongs at the front of the merge.
-                list.copy_within(
+                copy_within(
+                    list,
                     (ssa + 1 - na) as usize..(ssa + 1) as usize,
                     (dest + 1 - na) as usize,
                 );
                 dest -= na;
-                list[dest as usize] = get(temp, ssb);
+                list[dest as usize].set(get(temp, ssb));
             }
         }
         Ok(())
     }
 
     /// Merge the stretches at stack indices I and I + 1.
-    fn merge_at(&mut self, list: &mut [Entry], i: usize) -> Result<(), LispError> {
+    fn merge_at(&mut self, list: &[Cell<Entry>], i: usize) -> Result<(), LispError> {
         debug_assert!(self.n >= 2 && (i + 2 == self.n || i + 3 == self.n));
         let mut ssa = self.pending[i].base;
         let mut na = self.pending[i].len;
@@ -723,14 +789,14 @@ impl<F: FnMut(Value, Value) -> Result<bool, LispError>> MergeState<F> {
         }
         self.n -= 1;
         // Where B starts in A: the entries before it are in place.
-        let k = self.gallop_right(list[ssb].1, &list[ssa..ssa + na], 0)?;
+        let k = self.gallop_right(list[ssb].get().1, &list[ssa..ssa + na], 0)?;
         ssa += k;
         na -= k;
         if na == 0 {
             return Ok(());
         }
         // Where A ends in B: the entries after it are in place.
-        let nb = self.gallop_left(list[ssa + na - 1].1, &list[ssb..ssb + nb], nb - 1)?;
+        let nb = self.gallop_left(list[ssa + na - 1].get().1, &list[ssb..ssb + nb], nb - 1)?;
         if nb == 0 {
             return Ok(());
         }
@@ -745,7 +811,7 @@ impl<F: FnMut(Value, Value) -> Result<bool, LispError>> MergeState<F> {
 
     /// A run of N2 entries was found after the stretches on the stack:
     /// merge the stretches whose power exceeds the top stretch's.
-    fn found_new_run(&mut self, list: &mut [Entry], n2: usize) -> Result<(), LispError> {
+    fn found_new_run(&mut self, list: &[Cell<Entry>], n2: usize) -> Result<(), LispError> {
         if self.n > 0 {
             let s1 = self.pending[self.n - 1].base;
             let n1 = self.pending[self.n - 1].len;
@@ -760,7 +826,7 @@ impl<F: FnMut(Value, Value) -> Result<bool, LispError>> MergeState<F> {
     }
 
     /// Merge every stretch on the stack until one remains.
-    fn merge_force_collapse(&mut self, list: &mut [Entry]) -> Result<(), LispError> {
+    fn merge_force_collapse(&mut self, list: &[Cell<Entry>]) -> Result<(), LispError> {
         while self.n > 1 {
             let mut n = self.n - 2;
             if n > 0 && self.pending[n - 1].len < self.pending[n + 1].len {
@@ -783,14 +849,18 @@ mod tests {
             .map(|(index, key)| (Value::Integer(index as i64), Value::Integer(*key)))
             .collect();
         let mut comparisons = Vec::new();
-        tim_sort(&mut entries, false, |a, b| {
-            let (a, b) = (
-                a.integer_value().expect("key"),
-                b.integer_value().expect("key"),
-            );
-            comparisons.push((a, b));
-            Ok(a < b)
-        })
+        tim_sort(
+            Cell::from_mut(entries.as_mut_slice()).as_slice_of_cells(),
+            false,
+            |a, b| {
+                let (a, b) = (
+                    a.integer_value().expect("key"),
+                    b.integer_value().expect("key"),
+                );
+                comparisons.push((a, b));
+                Ok(a < b)
+            },
+        )
         .expect("integer comparisons never signal");
         let order = entries
             .iter()
@@ -841,13 +911,17 @@ mod tests {
             .map(|index| (Value::Integer(index), Value::Integer((index * 7919) % 500)))
             .collect();
         let mut calls = 0;
-        let result = tim_sort(&mut entries, false, |a, b| {
-            calls += 1;
-            if calls == 300 {
-                return Err(LispError::Signal("stop".into()));
-            }
-            Ok(a.integer_value() < b.integer_value())
-        });
+        let result = tim_sort(
+            Cell::from_mut(entries.as_mut_slice()).as_slice_of_cells(),
+            false,
+            |a, b| {
+                calls += 1;
+                if calls == 300 {
+                    return Err(LispError::Signal("stop".into()));
+                }
+                Ok(a.integer_value() < b.integer_value())
+            },
+        );
         assert!(result.is_err());
         assert_eq!(calls, 300, "no comparison runs after the signal");
     }

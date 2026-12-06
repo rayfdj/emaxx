@@ -355,11 +355,7 @@ fn read_print_variables(
 pub(crate) fn record_prin1_fields(interp: &Interpreter, id: u64) -> Option<Vec<Value>> {
     let record = interp.find_record(id)?;
     match record.kind {
-        crate::lisp::eval::RecordKind::Thread
-        | crate::lisp::eval::RecordKind::Mutex
-        | crate::lisp::eval::RecordKind::ConditionVariable
-        | crate::lisp::eval::RecordKind::Process
-        | crate::lisp::eval::RecordKind::Obarray => None,
+        crate::lisp::eval::RecordKind::Obarray => None,
         // A node's slot is its parser (treesit.h's `parser'), which
         // print.c does not print.
         crate::lisp::eval::RecordKind::TreeSitterNode => Some(vec![record.type_tag]),
@@ -598,6 +594,12 @@ pub(crate) fn with_printer_buffer_escape<T>(
     }
     let restore = key.with(|symbol| interp.bind_special_symbol(symbol, Value::T, env))?;
     let result = body(interp, env);
+    // unbind_to (count, val): an exit is a root while the unbinding runs,
+    // taken out of the result so that a value stays where BODY put it.
+    if let Err(error) = result {
+        interp.restore_special_binding_with_error(restore, &error, env)?;
+        return Err(error);
+    }
     let restored = interp.restore_special_dynamic(restore, env);
     restored.and(result)
 }
@@ -1360,7 +1362,7 @@ impl CallableReader<'_> {
         }
         let callable = resolve_callable(self.interp, &self.source, self.env)?;
         self.interp
-            .call_function_value(callable, self.source.symbol_str(), args, self.env)
+            .call_function_value(callable, self.source.symbol_host_text(), args, self.env)
     }
 }
 
@@ -1662,9 +1664,8 @@ pub(crate) fn md5_source_bytes(
     let validate = |interp: &Interpreter, coding: Value| -> Result<Value, LispError> {
         if coding.is_nil()
             || coding
-                .as_symbol()
-                .ok()
-                .is_some_and(|name| interp.has_coding_system(name))
+                .symbol_cell()
+                .is_some_and(|name| interp.has_coding_system_symbol(&name))
         {
             Ok(coding)
         } else if noerror {
@@ -1781,7 +1782,7 @@ pub(crate) fn md5_source_bytes(
                 interp
                     .coding_system_priority_list()
                     .first()
-                    .map(|name| Value::symbol(name))
+                    .map(|name| Value::Symbol(*name))
                     .unwrap_or(Value::Nil)
             } else {
                 Value::symbol("raw-text")
@@ -1817,8 +1818,8 @@ pub(crate) fn md5_source_bytes(
         let coding_name = if coding.is_nil() {
             None
         } else {
-            let name = coding.as_symbol()?;
-            if !interp.has_coding_system(name) {
+            let name = super::coding::coding_symbol_checked(interp, &coding)?;
+            if !interp.has_coding_system_symbol(&name) {
                 return Err(LispError::SignalValue(Value::list([
                     Value::symbol("coding-system-error"),
                     coding,

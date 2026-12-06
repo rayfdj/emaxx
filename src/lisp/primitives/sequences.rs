@@ -152,20 +152,21 @@ pub(crate) fn sort_sequence_items(
             if !key_function.is_nil() {
                 let item = keyed[index].0;
                 match call_function_value(interp, &key_function, &[item], env) {
-                    Ok(sort_key) => keyed[index].1 = sort_key,
+                    Ok(sort_key) => keyed.set(index, (item, sort_key)),
                     Err(error) => {
                         result = Err(error);
                         break;
                     }
                 }
             } else {
-                keyed[index].1 = keyed[index].0;
+                let item = keyed[index].0;
+                keyed.set(index, (item, item));
             }
         }
         // GNU's Timsort, so the predicate sees GNU's comparisons in GNU's
         // order; the entries stay in the rooted storage as they move.
         if result.is_ok() {
-            result = timsort::tim_sort(&mut keyed, !key_function.is_nil(), |left, right| {
+            result = timsort::tim_sort(keyed.cells(), !key_function.is_nil(), |left, right| {
                 sort_inorder(interp, predicate, left, right, env)
             });
         }

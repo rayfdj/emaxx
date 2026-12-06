@@ -8,29 +8,6 @@
 use super::*;
 use crate::lisp::types::Kind;
 
-/// Raised by every store into a char-table or sub-char-table slot. GNU's
-/// regexp engine reads the tables directly; Emaxx's backend compiles their
-/// contents into its patterns, so its caches must notice any table change.
-/// An unchanged count proves no table slot changed and no table was made:
-/// every store passes through `set_slot' or `set_extra' (the cells are
-/// private), every new table or subtable through `allocate_words', and
-/// native code cannot store into a char table inline (comp.c emits a call
-/// for `aset'; only `setcar' and `setcdr' are inlined).
-static CHAR_TABLE_STORES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
-/// The current count of char-table stores (see `CHAR_TABLE_STORES').
-pub(crate) fn char_table_store_epoch() -> u64 {
-    CHAR_TABLE_STORES.load(Ordering::Relaxed)
-}
-
-#[inline]
-pub(super) fn note_char_table_store() {
-    CHAR_TABLE_STORES.store(
-        CHAR_TABLE_STORES.load(Ordering::Relaxed).wrapping_add(1),
-        Ordering::Relaxed,
-    );
-}
-
 pub(crate) const CHAR_TABLE_STANDARD_SLOTS: usize = 68;
 pub(crate) const CHAR_TABLE_MAX_SLOTS: usize = PSEUDOVECTOR_SIZE_MASK;
 pub(crate) const CHAR_TABLE_MAX_CHAR: u32 = 0x3f_ffff;
@@ -43,6 +20,47 @@ const PARENT: usize = 1;
 const PURPOSE: usize = 2;
 const ASCII: usize = 3;
 const CONTENTS: usize = 4;
+/// The size word make_uninit_sub_char_table gives a bottom (depth 3)
+/// subtable: PVEC_SUB_CHAR_TABLE, its packed depth and minimum character
+/// (SUB_CHAR_TABLE_OFFSET) and chartab_size[3] contents.
+const BOTTOM_SUB_CHAR_TABLE_SIZE: usize = PSEUDOVECTOR_FLAG
+    | ((VectorTag::SubCharTable as usize) << PSEUDOVECTOR_AREA_BITS)
+    | (1 + SIZES[3]);
+
+/// What a table's `ascii' slot holds, as CHAR_TABLE_REF_ASCII's
+/// SUB_CHAR_TABLE_P reads it: PSEUDOVECTOR_TYPEP's test of the size word,
+/// compared whole for the bottom subtable char_table_ascii stores, so the
+/// one test also bounds its 128 contents.  The word carries no mark: a
+/// subtable (1,040 bytes at most) is a block's vector, whose mark is the
+/// block's, never ARRAY_MARK_FLAG in its header.
+enum AsciiSlot {
+    Bottom(SubCharTableRef),
+    /// A `#^^[' subtable of another depth, which `set-char-table-range'
+    /// can store there, with the count of contents its size word gives.
+    Other(SubCharTableRef, usize),
+    Value,
+}
+
+#[inline(always)]
+fn ascii_slot(ascii: Value) -> AsciiSlot {
+    const _: () = assert!(HEADER_SIZE + (1 + SIZES[3]) * WORD_SIZE <= VBLOCK_BYTES_MAX);
+    let Some(header) = ascii.vectorlike_header() else {
+        return AsciiSlot::Value;
+    };
+    // SAFETY: a vectorlike word names its object's live header.
+    let size = unsafe { (*header).size.get() };
+    if size == BOTTOM_SUB_CHAR_TABLE_SIZE {
+        // SAFETY: a sub-char-table's header.
+        return AsciiSlot::Bottom(unsafe { SubCharTableRef::from_raw(header) });
+    }
+    // The bottom subtable's word but for the slot count: PVEC_SUB_CHAR_TABLE.
+    if (size ^ BOTTOM_SUB_CHAR_TABLE_SIZE) >> PSEUDOVECTOR_SIZE_BITS == 0 {
+        let contents = (size & PSEUDOVECTOR_SIZE_MASK).saturating_sub(1);
+        // SAFETY: a sub-char-table's header.
+        return AsciiSlot::Other(unsafe { SubCharTableRef::from_raw(header) }, contents);
+    }
+    AsciiSlot::Value
+}
 
 /// chartab.c:char_table_ref_and_range shrinks these bounds while examining
 /// adjacent slots. Examining a compressed Unicode slot expands it in place,
@@ -80,10 +98,6 @@ pub struct SubCharTableRef(NonNull<VectorHeader>);
 fn allocate_words(tag: VectorTag, slots: usize) -> NonNull<VectorHeader> {
     let nbytes = vroundup(HEADER_SIZE + slots * WORD_SIZE);
     crate::lisp::native_comp::note_lisp_allocation(nbytes);
-    // A new table or subtable may occupy a dead one's address, and its
-    // slots are initialized here rather than through `set_slot': count it,
-    // so a cached graph's raw table words never vouch for a new object.
-    note_char_table_store();
     let header = allocate_vectorlike(nbytes);
     // SAFETY: freshly allocated, aligned storage; allocation does not collect.
     // The caller initializes all fields before publishing the object.
@@ -163,7 +177,6 @@ impl CharTableRef {
     #[inline]
     pub(crate) fn set_slot(&self, index: usize, value: Value) {
         self.cells()[index].set(value);
-        note_char_table_store();
     }
 
     /// One of the slots below the extras, which every char-table has (the
@@ -224,7 +237,6 @@ impl CharTableRef {
             return false;
         };
         slot.set(value);
-        note_char_table_store();
         true
     }
 
@@ -247,10 +259,7 @@ impl CharTableRef {
             if ascii.is_nil() {
                 return self.default();
             }
-            return match subtable(ascii) {
-                Some(sub) => sub.bottom_slot(character as usize),
-                None => ascii,
-            };
+            return ascii_slot_value(ascii, character as usize);
         }
         let value = self.get_non_ascii(character);
         if value.is_nil() {
@@ -291,6 +300,17 @@ impl CharTableRef {
             return self.ascii_get(character as usize);
         }
         self.get_non_ascii(character)
+    }
+
+    /// chartab.c:char_table_translate: the entry for C when it is
+    /// CHARACTERP (a fixnum in [0, MAX_CHAR]), else C.
+    #[inline(always)]
+    pub(crate) fn translate(&self, c: u32) -> u32 {
+        self.get(c)
+            .fixnum()
+            .and_then(|value| u32::try_from(value).ok())
+            .filter(|&value| value <= CHAR_TABLE_MAX_CHAR)
+            .unwrap_or(c)
     }
 
     /// CHAR_TABLE_REF of a character past ASCII: down this tree, its
@@ -343,13 +363,12 @@ impl CharTableRef {
         let mut table = *self;
         loop {
             let ascii = table.standard_slot(ASCII);
-            let bottom = subtable(ascii);
             let default = table.default();
             let mut rest = unanswered;
             while rest != 0 {
                 let index = rest.trailing_zeros() as usize;
                 rest &= rest - 1;
-                let mut value = bottom.map_or(ascii, |sub| sub.bottom_slot(index));
+                let mut value = ascii_slot_value(ascii, index);
                 if value.is_nil() {
                     value = default;
                 }
@@ -376,15 +395,10 @@ impl CharTableRef {
         self.contents_get(character)
     }
 
-    /// The ASCII slot's value for INDEX, below 128: its element when it
-    /// holds the bottom subtable (char_table_ascii stores no other).
+    /// The ASCII slot's value for INDEX, below 128 (`ascii_slot_value').
     #[inline(always)]
     fn ascii_explicit_get(&self, index: usize) -> Value {
-        let ascii = self.standard_slot(ASCII);
-        match subtable(ascii) {
-            Some(sub) => sub.bottom_slot(index),
-            None => ascii,
-        }
+        ascii_slot_value(self.standard_slot(ASCII), index)
     }
 
     /// chartab.c:char_table_ref below the ASCII cache: the top-level slot,
@@ -443,11 +457,27 @@ impl CharTableRef {
 
     pub(crate) fn set(&self, character: u32, value: Value) {
         assert!(character <= CHAR_TABLE_MAX_CHAR);
-        if character < 128
-            && let Some(ascii) = subtable(self.slot(ASCII))
-        {
-            ascii.set_slot(character as usize, value);
-            return;
+        // CHAR_TABLE_SET: an ASCII character into the subtable the
+        // `ascii' slot holds.
+        if character < 128 {
+            match ascii_slot(self.standard_slot(ASCII)) {
+                AsciiSlot::Bottom(sub) => {
+                    // SAFETY: `ascii_slot' found a bottom subtable.
+                    let contents = unsafe { sub.bottom_contents() };
+                    contents[character as usize].set(value);
+                    return;
+                }
+                // A subtable of another depth (`ascii_slot_value'): its
+                // contents[c] when C is among them, as GNU stores it; past
+                // them GNU writes other memory, and this stores through
+                // char_table_set.
+                AsciiSlot::Other(sub, count) if (character as usize) < count => {
+                    // SAFETY: C is among the COUNT contents.
+                    unsafe { sub.content_cell(character as usize) }.set(value);
+                    return;
+                }
+                _ => {}
+            }
         }
         let index = (character >> SHIFTS[0]) as usize;
         let current = self.slot(CONTENTS + index);
@@ -671,29 +701,38 @@ impl SubCharTableRef {
         self.cells()[index].get()
     }
 
-    /// Element INDEX of a bottom (depth 3) subtable's 128, read in place
-    /// as XSUB_CHAR_TABLE's contents are; another depth's checked slot.
+    /// A bottom (depth 3) subtable's 128 contents, in place as
+    /// XSUB_CHAR_TABLE's are.
+    ///
+    /// # Safety
+    /// This is a bottom subtable (`ascii_slot').
     #[inline(always)]
-    fn bottom_slot(&self, index: usize) -> Value {
-        if self.depth() == 3 && index < SIZES[3] {
-            // SAFETY: a depth-3 subtable's SIZES[3] initialized cells
-            // follow its packed word, INDEX among them.
-            unsafe {
-                (*payload(self.0.as_ptr())
-                    .add(8)
-                    .cast::<Cell<Value>>()
-                    .add(index))
-                .get()
-            }
-        } else {
-            self.slot(index)
-        }
+    unsafe fn bottom_contents(&self) -> &[Cell<Value>; 128] {
+        debug_assert_eq!(self.depth(), 3);
+        // SAFETY: the header counts the packed word and SIZES[3]
+        // initialized cells after it.
+        unsafe { &*payload(self.0.as_ptr()).add(8).cast::<[Cell<Value>; 128]>() }
     }
 
     #[inline]
     pub(crate) fn set_slot(&self, index: usize, value: Value) {
         self.cells()[index].set(value);
-        note_char_table_store();
+    }
+
+    /// Content INDEX in place, whatever the packed depth says.
+    ///
+    /// # Safety
+    /// INDEX is below the contents the header's size word counts (its
+    /// slots but the packed word).
+    #[inline(always)]
+    unsafe fn content_cell(&self, index: usize) -> &Cell<Value> {
+        // SAFETY: the caller's contract; the slots are initialized.
+        unsafe {
+            &*payload(self.0.as_ptr())
+                .add(8)
+                .cast::<Cell<Value>>()
+                .add(index)
+        }
     }
 
     #[inline]
@@ -762,24 +801,36 @@ impl SubCharTableRef {
         value
     }
 
+    /// chartab.c:sub_char_table_set, iterated down the levels as its
+    /// call of itself in tail position is: the slot for CHARACTER at
+    /// each depth, where an entry that is no subtable becomes one, a
+    /// compressed entry of a uniprop table uncompressed
+    /// (uniprop_table_uncompress), any other value the initial value of
+    /// a new subtable.
     fn set(&self, character: u32, value: Value, uniprop: bool) {
-        let depth = self.depth();
-        let index = ((character - self.min_char()) >> SHIFTS[depth]) as usize;
-        if depth == 3 {
-            self.set_slot(index, value);
-            return;
+        let mut table = *self;
+        loop {
+            let depth = table.depth();
+            let index = ((character - table.min_char()) >> SHIFTS[depth]) as usize;
+            if depth == 3 {
+                table.set_slot(index, value);
+                return;
+            }
+            let current = table.slot(index);
+            table = match subtable(current) {
+                Some(sub) => sub,
+                None if uniprop && compressed(current) => table.uncompress(index, current),
+                None => {
+                    let sub = Self::new(
+                        depth + 1,
+                        table.min_char() + ((index as u32) << SHIFTS[depth]),
+                        current,
+                    );
+                    table.set_slot(index, sub.value());
+                    sub
+                }
+            };
         }
-        let current = self.child(index, uniprop);
-        let sub = subtable(current).unwrap_or_else(|| {
-            let sub = Self::new(
-                depth + 1,
-                self.min_char() + ((index as u32) << SHIFTS[depth]),
-                current,
-            );
-            self.set_slot(index, sub.value());
-            sub
-        });
-        sub.set(character, value, uniprop);
     }
 
     fn set_range(&self, from: u32, to: u32, value: Value, uniprop: bool) {
@@ -896,6 +947,29 @@ impl SubCharTableRef {
 #[inline(always)]
 fn subtable(value: Value) -> Option<SubCharTableRef> {
     value.sub_char_table_ref()
+}
+
+/// CHAR_TABLE_REF_ASCII's read of a table's `ascii' slot ASCII for the
+/// character INDEX, below 128: XSUB_CHAR_TABLE (ascii)->contents[INDEX]
+/// when it holds a subtable, else the slot's value.
+#[inline(always)]
+fn ascii_slot_value(ascii: Value, index: usize) -> Value {
+    match ascii_slot(ascii) {
+        AsciiSlot::Bottom(sub) => {
+            // SAFETY: `ascii_slot' found a bottom subtable.
+            let contents = unsafe { sub.bottom_contents() };
+            contents[index].get()
+        }
+        // A subtable of another depth, where char_table_ascii stores none:
+        // its contents[INDEX] when INDEX is among them, as GNU reads it;
+        // past them GNU reads other memory, and this reads nil.
+        AsciiSlot::Other(sub, count) if index < count => {
+            // SAFETY: INDEX is among the COUNT contents.
+            unsafe { sub.content_cell(index) }.get()
+        }
+        AsciiSlot::Other(..) => Value::Nil,
+        AsciiSlot::Value => ascii,
+    }
 }
 
 fn compressed(value: Value) -> bool {

@@ -1468,7 +1468,7 @@ fn call_expand_file_name_handler(
     };
     let handled = interp.call_function_value(
         function,
-        original_name.as_ref().map(|name| name.as_str()),
+        original_name.as_ref().map(|name| name.host_text()),
         &[expand_file_name_operation(), name, default_directory],
         env,
     )?;
@@ -2090,7 +2090,9 @@ pub(crate) fn validate_file_name(path: &str) -> Result<(), LispError> {
 /// `file-name-coding-system', else `default-file-name-coding-system'
 /// (coding.c:encode_file_name_1 and decode_file_name), checked as
 /// code_convert_string checks it.
-fn file_name_coding(interp: &Interpreter) -> Result<Option<String>, LispError> {
+fn file_name_coding(
+    interp: &Interpreter,
+) -> Result<Option<crate::lisp::types::SymbolName>, LispError> {
     for variable in [
         cached_symbol!("file-name-coding-system"),
         cached_symbol!("default-file-name-coding-system"),
@@ -2122,9 +2124,11 @@ pub(crate) fn encode_file_name(interp: &Interpreter, name: &str) -> Result<Vec<u
             .map(|ch| raw_byte_from_regex_char(ch).unwrap_or(ch as u8))
             .collect()
     } else {
-        match file_name_coding(interp)?.as_deref() {
+        match file_name_coding(interp)? {
             None => internal_multibyte_name_bytes(name),
-            Some("utf-8" | "utf-8-unix") => super::encode_internal_multibyte_bytes(name)?,
+            Some(coding) if coding.is_named("utf-8") || coding.is_named("utf-8-unix") => {
+                super::encode_internal_multibyte_bytes(name)?
+            }
             Some(coding) => super::encode_text_bytes(
                 interp,
                 &StringLike {
@@ -2133,7 +2137,7 @@ pub(crate) fn encode_file_name(interp: &Interpreter, name: &str) -> Result<Vec<u
                     multibyte: true,
                     extended_chars: Vec::new(),
                 },
-                coding,
+                &coding,
                 false,
                 false,
                 &[],
@@ -2181,14 +2185,14 @@ pub(crate) fn decode_file_name(interp: &Interpreter, bytes: &[u8]) -> Result<Val
     let Some(coding) = file_name_coding(interp)? else {
         return Ok(super::bytes_to_unibyte_value(bytes));
     };
-    let unix = coding.ends_with("-unix");
+    let unix = coding.host_text().ends_with("-unix");
     if bytes.is_ascii()
         && super::coding_system_is_ascii_compatible(interp, &coding)
         && (unix || !bytes.contains(&b'\r'))
     {
         return Ok(super::bytes_to_unibyte_value(bytes));
     }
-    if coding == "utf-8-unix" || (coding == "utf-8" && !bytes.contains(&b'\r')) {
+    if coding.is_named("utf-8-unix") || (coding.is_named("utf-8") && !bytes.contains(&b'\r')) {
         return Ok(make_shared_string_value_with_multibyte(
             super::decode_utf8_bytes(bytes),
             None,
@@ -2232,7 +2236,7 @@ pub(crate) fn decode_host_file_name(interp: &Interpreter, path: &Path) -> Result
 fn loaded_file_name_coding(
     interp: &mut Interpreter,
     env: &mut Env,
-) -> Result<Option<String>, LispError> {
+) -> Result<Option<crate::lisp::types::SymbolName>, LispError> {
     for variable in [
         cached_symbol!("file-name-coding-system"),
         cached_symbol!("default-file-name-coding-system"),
@@ -2267,7 +2271,7 @@ pub(crate) fn encode_file_value(
     };
     let encoded = match coding {
         Some(coding) => {
-            super::encode_coding_value_recording(interp, &name, Some(&coding), true, false, env)?
+            super::encode_coding_value_recording(interp, &name, Some(coding), true, false, env)?
         }
         None => name,
     };
@@ -2291,7 +2295,7 @@ pub(crate) fn decode_file_value(
         Some(coding) => super::decode_coding_text_recording(
             interp,
             &name,
-            Some(&coding),
+            Some(coding),
             true,
             false,
             None,
@@ -2941,7 +2945,7 @@ pub(crate) fn dispatch_file_name_handler(
             .collect::<Vec<_>>();
         let result = interp.call_function_value(
             function,
-            original_name.as_ref().map(|name| name.as_str()),
+            original_name.as_ref().map(|name| name.host_text()),
             &handler_args,
             env,
         )?;
@@ -3240,7 +3244,7 @@ pub(crate) fn default_charset_plist(
     name: &(impl crate::lisp::eval::coding::CharsetRef + ?Sized),
     interp: &Interpreter,
 ) -> Option<Value> {
-    match interp.charset_canonical_name(name)?.as_str() {
+    match interp.charset_canonical_name(name)?.host_text() {
         "ascii" => Some(Value::list([
             Value::Symbol(":short-name".into()),
             Value::String("ASCII".into()),

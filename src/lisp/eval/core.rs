@@ -76,7 +76,7 @@ enum CallName<'a> {
 impl<'a> CallName<'a> {
     fn as_str(self) -> &'a str {
         match self {
-            Self::Symbol(name) => name.as_str(),
+            Self::Symbol(name) => name.host_text(),
             Self::Text(name) => name,
         }
     }
@@ -87,6 +87,18 @@ impl<'a> CallName<'a> {
         match self {
             Self::Symbol(name) => name.is_named(BACKTRACE_EVAL),
             Self::Text(name) => is_backtrace_eval_name(name),
+        }
+    }
+
+    /// The name of the subr a call by this name stands for when its
+    /// autoload finds no file: a native caller's, or the name of the
+    /// symbol called if it is one interned when the editor was made, as
+    /// defsubr's symbol of a subr is (`unintern' leaves it that symbol,
+    /// and no symbol interned since is one).
+    fn subr_name(self) -> Option<String> {
+        match self {
+            Self::Symbol(name) => name.cell().is_builtin().then(|| name.name_text()),
+            Self::Text(name) => Some(name.to_owned()),
         }
     }
 
@@ -285,7 +297,7 @@ impl Interpreter {
         }
         if crate::lisp::primitives::symbols_with_pos_enabled(self, env)
             && let Some((symbol, _)) = crate::lisp::primitives::symbol_with_pos_parts(self, value)
-            && let Ok(name) = symbol.as_symbol()
+            && let Ok(name) = symbol.as_symbol_host_text()
         {
             return Some(name.into());
         }
@@ -346,7 +358,7 @@ impl Interpreter {
         };
         // eval.c:2502's maybe_gc, then the depth increment (see
         // `eval_sub_general').
-        crate::lisp::native_comp::maybe_gc(self, env);
+        crate::lisp::native_comp::maybe_gc(self, env)?;
         let state: &mut InterpreterState = self;
         state.lisp_eval_depth += 1;
         // The depth counts frames on this stack, far below i64::MAX: the
@@ -387,7 +399,7 @@ impl Interpreter {
         // increment.  An active native call owns the conservative stack
         // scan; the ordinary interpreter collects when its consing counter
         // says alloc.c would.
-        crate::lisp::native_comp::maybe_gc(self, env);
+        crate::lisp::native_comp::maybe_gc(self, env)?;
         let state: &mut InterpreterState = self;
         state.lisp_eval_depth += 1;
         let deeper = i64::try_from(state.lisp_eval_depth).unwrap_or(i64::MAX)
@@ -470,28 +482,13 @@ impl Interpreter {
                 else {
                     return Ok(*expr);
                 };
-                let name = symbol
-                    .as_symbol()
-                    .map_err(|_| LispError::WrongTypeArgument("symbolp".into(), *expr))?;
-                if name == "t" {
-                    return Ok(Value::T);
-                }
-                if name == "nil" {
-                    return Ok(Value::Nil);
-                }
-                // Inspect the boxed error in place. Moving its large enum
-                // through this inlined evaluator reserves inactive stack
-                // payload words that can conservatively retain dead objects.
-                // Non-void errors keep their existing allocation and identity.
-                match self.lookup(name, env) {
-                    Err(error) if matches!(error.kind(), LispErrorKind::Void(_)) => {
-                        Err(LispError::SignalValue(Value::list([
-                            Value::Symbol("void-variable".into()),
-                            *expr,
-                        ])))
-                    }
-                    result => result,
-                }
+                let name = match symbol.kind() {
+                    Kind::T => return Ok(Value::T),
+                    Kind::Nil => return Ok(Value::Nil),
+                    Kind::Symbol(name) => name,
+                    _ => return Err(LispError::WrongTypeArgument("symbolp".into(), *expr)),
+                };
+                self.lookup_positioned_symbol(&name, expr, env)
             }
 
             Kind::BuiltinFunc(_)
@@ -504,6 +501,12 @@ impl Interpreter {
             | Kind::SubCharTable(_)
             | Kind::Frame(_)
             | Kind::Terminal(_)
+            | Kind::Obarray(_)
+            | Kind::WindowConfiguration(_)
+            | Kind::Thread(_)
+            | Kind::Mutex(_)
+            | Kind::CondVar(_)
+            | Kind::Process(_)
             | Kind::Window(_)
             | Kind::SymbolWithPos(_)
             | Kind::NativeCompUnit(_)
@@ -1114,9 +1117,9 @@ impl Interpreter {
                 {
                     break resolution;
                 }
-                Kind::Cons(cell) => match crate::lisp::types::eq_dispatch(cell.car.get()).kind() {
-                    Kind::Symbol(name) if name.is_named("lambda") => break resolution,
-                    Kind::Symbol(name) if name.is_named("autoload") => {
+                Kind::Cons(cell) => match function_head(cell.car.get()) {
+                    FunctionHead::Lambda => break resolution,
+                    FunctionHead::Autoload => {
                         let result = primitives::call(
                             self,
                             "autoload-do-load",
@@ -1129,7 +1132,7 @@ impl Interpreter {
                         // GNU retries the original callee after loading:
                         // the file can define a subr alias, lambda or macro.
                     }
-                    Kind::Symbol(name) if name.is_named("macro") => {
+                    FunctionHead::Macro => {
                         let result = self.with_macro_lexical_binding(
                             super::macros::MacroCaller::EvalSub,
                             env,
@@ -1147,7 +1150,7 @@ impl Interpreter {
                         self.truncate_backtrace_frames(depth);
                         return result;
                     }
-                    _ => {
+                    FunctionHead::Other => {
                         return self.eval_call_argument_error(
                             depth,
                             unevald_frame,
@@ -1435,7 +1438,7 @@ impl Interpreter {
         if let Some((subr, facts, arity_checked)) = builtin {
             let original_name = callable_name
                 .as_ref()
-                .map_or(subr.as_str(), SymbolName::as_str);
+                .map_or(subr.as_str(), SymbolName::host_text);
             if let Some(symbol) = callable_name {
                 // The callee's symbol has a function, so it is no
                 // built-in nil or t (both constant).
@@ -1512,12 +1515,93 @@ impl Interpreter {
         args: &[Value],
         env: &mut Env,
     ) -> Result<Value, LispError> {
-        if original_name.is_none()
-            && let Some(result) = self.plain_funcall(func, args, env)
-        {
+        match original_name {
+            None => self.funcall_value(func, args, env),
+            Some(_) => self.call_function_value_general(func, original_name, args, env),
+        }
+    }
+
+    /// eval.c:Ffuncall of FUNC on ARGS from Rust, with no call name to
+    /// record (mapcar1's `call1', a hook's function): the call's two words
+    /// and the environment Rust passes beside them, in the argument
+    /// registers, as Ffuncall takes NARGS and ARGS.  When nothing else
+    /// happens on the way in, `plain_funcall's two ways are taken here with
+    /// every test of the way settled without a call, so that the
+    /// arguments stay where they came until they are passed on.  The
+    /// collection gate is settled first, as maybe_gc's test whatever runs
+    /// (`plain_collection_cannot_be_due'); then a byte-code closure whose
+    /// entry the thread's table holds (`cached_entry_program') is run at
+    /// once, and a subr or a native-compiled function called as Bcall's
+    /// `call_plain' calls them, each with its record written into the
+    /// room the backtrace has for it (`enter_fitting_funcall').  A case
+    /// those tests leave open (a collection maybe due, a runtime lent to a
+    /// loader callback, collections stressed, the entry not yet found, no
+    /// room for the record, profiler samples to file) goes on out of line
+    /// (`funcall_value_otherwise'), from where it began.
+    pub(crate) fn funcall_value(
+        &mut self,
+        func: Value,
+        args: &[Value],
+        env: &mut Env,
+    ) -> Result<Value, LispError> {
+        if !self.plain_collection_cannot_be_due() {
+            return self.funcall_value_otherwise(func, args, env);
+        }
+        let name = func.symbol_cell();
+        let function = match name {
+            Some(name) => name.cell().function.get(),
+            None => func,
+        };
+        if let Some(closure) = function.closure_ref() {
+            if !closure.is_bytecode() || !self.plain_bcall_entry(name) {
+                return self.call_function_value_general(func, None, args, env);
+            }
+            if let Some(entry) = crate::lisp::bytecode::verify::cached_entry_program(closure)
+                && let Some(depth) = self.enter_fitting_funcall(func, args)
+            {
+                // The call and Ffuncall's exit of it, the record popped.
+                return crate::lisp::bytecode::vm::funcall_entry_recorded(
+                    self,
+                    closure,
+                    Some(entry),
+                    args,
+                    env,
+                    depth,
+                );
+            }
+        } else if let Some(callee) = self.plain_bcall_callee(func, function) {
+            if let Some(depth) = self.enter_fitting_funcall(func, args) {
+                let result = match callee {
+                    super::PlainCallee::Native(native) => {
+                        crate::lisp::native_comp::call_function(self, env, native, args)
+                    }
+                    super::PlainCallee::Subr(subr) => self.call_subr(subr, args, env, true),
+                };
+                let result = self.settle_call_result(depth, result, env);
+                self.leave_plain_funcall(depth);
+                return result;
+            }
+        } else {
+            return self.call_function_value_general(func, None, args, env);
+        }
+        self.funcall_value_otherwise(func, args, env)
+    }
+
+    /// `funcall_value' where a test of its way in was left open: the way
+    /// taken again from the start with the tests that call
+    /// (`plain_funcall'), and Ffuncall's general way past it.
+    #[cold]
+    #[inline(never)]
+    fn funcall_value_otherwise(
+        &mut self,
+        func: Value,
+        args: &[Value],
+        env: &mut Env,
+    ) -> Result<Value, LispError> {
+        if let Some(result) = self.plain_funcall(func, args, env) {
             return result;
         }
-        self.call_function_value_general(func, original_name, args, env)
+        self.call_function_value_general(func, None, args, env)
     }
 
     /// `call_function_value' past its plain funcall: out of line, so that
@@ -1617,8 +1701,9 @@ impl Interpreter {
         let depth = self.backtrace_frames.len();
         self.push_backtrace_frame_borrowed(func, args);
         self.capture_current_backtrace_context(None, env, None);
-        crate::lisp::native_comp::maybe_gc(self, env);
-        let result = match self.debug_on_call_entry(true, depth, env) {
+        let entry = crate::lisp::native_comp::maybe_gc(self, env)
+            .and_then(|()| self.debug_on_call_entry(true, depth, env));
+        let result = match entry {
             Err(error) => Err(error),
             Ok(()) => match self.call_subr_directly(&func, None, args, env, true) {
                 Some(result) => result,
@@ -1771,7 +1856,7 @@ impl Interpreter {
                 Ok(restore) => restores.push(restore),
                 Err(error) => {
                     for restore in restores.into_iter().rev() {
-                        let _ = self.restore_special_dynamic(restore, env);
+                        let _ = self.restore_special_binding_with_error(restore, &error, env);
                     }
                     return Err(error);
                 }
@@ -1786,7 +1871,7 @@ impl Interpreter {
         let args: smallvec::SmallVec<[Value; 4]> = list_forms(&arg).collect();
         let result = self.call_function_value(debugger, None, &args, env);
         for restore in restores.into_iter().rev() {
-            self.restore_special_dynamic(restore, env)?;
+            self.restore_special_binding_carrying(restore, &result, env)?;
         }
         result
     }
@@ -1920,7 +2005,7 @@ impl Interpreter {
     fn process_quit_flag(&mut self, env: &mut Env) -> Result<(), LispError> {
         let flag = self.quit_flag_value();
         self.clear_quit_flag_in_place();
-        if crate::lisp::types::eq_symbol_named(flag, "kill-emacs") {
+        if flag.is_key(cached_symbol!("kill-emacs")) {
             return primitives::call(self, "kill-emacs", &[Value::Nil, Value::Nil], env).map(drop);
         }
 
@@ -1973,8 +2058,8 @@ impl Interpreter {
         // makes the debug-on-next-call test. Source evaluation already
         // collected before evaluating its arguments.
         let entry = if funcall {
-            crate::lisp::native_comp::maybe_gc(self, env);
-            self.debug_on_call_entry(true, depth, env)
+            crate::lisp::native_comp::maybe_gc(self, env)
+                .and_then(|()| self.debug_on_call_entry(true, depth, env))
         } else {
             Ok(())
         };
@@ -2408,7 +2493,6 @@ impl Interpreter {
                             func,
                         ])));
                     };
-                    let name = call_name.as_str();
                     // The arguments are held here, in no Lisp object, while
                     // the file loads and runs: a collection inside the
                     // load must reach them (GNU's conservative stack scan
@@ -2438,9 +2522,10 @@ impl Interpreter {
                         // broken .el invisible for every native-armed name.
                         Err(error) => {
                             if error.condition_type() == "file-missing"
-                                && crate::lisp::primitives::is_builtin(name)
+                                && let Some(name) = call_name.subr_name()
+                                && crate::lisp::primitives::is_builtin(&name)
                             {
-                                Value::BuiltinFunc(name.to_string().into())
+                                Value::BuiltinFunc(name.as_str().into())
                             } else {
                                 return Err(error);
                             }
@@ -2547,13 +2632,17 @@ impl Interpreter {
                         .callable_symbol_name(&value, env)
                         .ok_or_else(|| invalid_function(function))?,
                 };
-                if parameter.is_named("&rest") {
+                // Only a name that starts with `&' can be either keyword,
+                // and neither is a symbol of `make-symbol' no text was
+                // built for (as the byte-code walks test).
+                let keyword = parameter.host_text_starts_with(b'&');
+                if keyword && parameter.is(cached_symbol!("&rest")) {
                     if rest || previous_rest {
                         return Err(invalid_function(function));
                     }
                     rest = true;
                     previous_rest = true;
-                } else if parameter.is_named("&optional") {
+                } else if keyword && parameter.is(cached_symbol!("&optional")) {
                     if optional || rest || previous_rest {
                         return Err(invalid_function(function));
                     }
@@ -2621,7 +2710,7 @@ impl Interpreter {
         // caller pops, reports none after this.
         self.uninstall_frame_environments(installed);
         env.truncate(depth);
-        let unbind = self.unbind_to(count, env);
+        let unbind = self.unbind_to_carrying(count, &result, env);
         if override_capture {
             self.pop_lambda_capture_override();
         }
@@ -2686,6 +2775,30 @@ impl InterpreterState {
             && !primitives::atimer::signals_pending()
             && !self.edebug_may_be_entered()
             && name.is_none_or(|name| !name.is_named(BACKTRACE_EVAL))
+    }
+
+    /// alloc.c:maybe_gc's test as Ffuncall from Rust reads it on its way
+    /// in, with no call (`Interpreter::funcall_value'): true when a
+    /// collection cannot be due.  The active native call's record is read
+    /// for one thing there, whose collector's counters apply, its trigger
+    /// kept in one word (`active_collection_cannot_be_due').  With no
+    /// runtime lent to a call (`current_runtime' null: no native call
+    /// active, as in a Lisp thread's body, and no loader callback) the
+    /// counters are this interpreter's own heap's, which the full test
+    /// (`collection_cannot_be_due') reads then, as GNU's maybe_gc
+    /// compares consing_until_gc whatever runs.  False wherever that test
+    /// would read further: a runtime lent, or collections stressed.
+    #[inline(always)]
+    pub(crate) fn plain_collection_cannot_be_due(&self) -> bool {
+        if crate::lisp::native_comp::active_collection_cannot_be_due() {
+            return true;
+        }
+        // No native call active: the editor's calls from Rust mostly run
+        // under one, so this branch is kept off their way.
+        std::hint::cold_path();
+        crate::lisp::native_comp::current_runtime().is_null()
+            && !crate::lisp::alloc::stress_collections()
+            && self.native_compiler.garbage_collection_cannot_be_due()
     }
 
     /// Whether a call may have to record its frame's lexical context for
@@ -2787,6 +2900,33 @@ impl Interpreter {
         self.c_stack_overflow_exit = true;
         self.request_termination(termination.clone());
         LispError::Terminate(termination)
+    }
+}
+
+/// What eval_sub finds at the head FUNCAR of a cons function.
+enum FunctionHead {
+    Lambda,
+    Autoload,
+    Macro,
+    Other,
+}
+
+/// eval_sub's tests of a cons function's head: EQ (funcar, Qlambda),
+/// Qautoload or Qmacro.  Out of line: the keys' lookups inlined into
+/// `eval_call' took registers from every call it evaluates.
+#[inline(never)]
+fn function_head(funcar: Value) -> FunctionHead {
+    let Kind::Symbol(name) = crate::lisp::types::eq_dispatch(funcar).kind() else {
+        return FunctionHead::Other;
+    };
+    if name.is(cached_symbol!("lambda")) {
+        FunctionHead::Lambda
+    } else if name.is(cached_symbol!("autoload")) {
+        FunctionHead::Autoload
+    } else if name.is(cached_symbol!("macro")) {
+        FunctionHead::Macro
+    } else {
+        FunctionHead::Other
     }
 }
 
@@ -2919,7 +3059,7 @@ mod eval_value_buffer_tests {
             &temporary,
             &env
         ));
-        interpreter.remove_buffer_local_value(first_buffer, "load-path");
+        interpreter.remove_buffer_local_value_symbol(first_buffer, &"load-path".into());
         assert!(primitives::values_eq_in_env(
             &interpreter,
             &interpreter.c_variables.load_path.get(),
@@ -3285,7 +3425,7 @@ mod eval_value_buffer_tests {
             .set_current_buffer_id(original_buffer)
             .expect("switch back to buffer using the local cell");
         assert!(interpreter.debug_on_next_call());
-        interpreter.remove_buffer_local_value(original_buffer, "debug-on-next-call");
+        interpreter.remove_buffer_local_value_symbol(original_buffer, &"debug-on-next-call".into());
         assert!(!interpreter.debug_on_next_call());
     }
 
@@ -3634,7 +3774,9 @@ mod eval_value_buffer_tests {
             *copied
                 .detached_forwarded_variables
                 .iter()
-                .find_map(|(symbol, value)| symbol.is_named("text-quoting-style").then_some(value))
+                .find_map(|(symbol, value)| {
+                    symbol.name_bytes_eq(b"text-quoting-style").then_some(value)
+                })
                 .expect("the clone's detached slot"),
             copied.pending_thread_events[0],
             copied.coding_attrs[0].charset_list,

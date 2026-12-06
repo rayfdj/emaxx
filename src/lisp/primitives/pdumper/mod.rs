@@ -68,7 +68,7 @@ pub(crate) fn dump_emacs_portable(
     // every exit.
     let binding = interp.bind_special_dynamic("command-line-processed", Value::Nil, env)?;
     let result = dump_with_context(interp, env, filename, track_referrers);
-    let unbound = interp.restore_special_dynamic(binding, env);
+    let unbound = interp.restore_special_binding_carrying(binding, &result, env);
     let value = result?;
     unbound?;
     Ok(value)
@@ -166,7 +166,7 @@ fn write_dump(
     .map_err(|error| {
         super::file_io::report_file_errno(interp, "Opening dump output", filename, &error)
     })?;
-    let mut ctx = DumpContext::new(track_referrers, interp.main_thread_record_id());
+    let mut ctx = DumpContext::new(track_referrers, interp.main_thread());
     let summary = match write_image(&mut ctx, interp, RootSource::Interpreter) {
         Ok(summary) => summary,
         Err(DumpError::Unsupported(unsupported)) => {
@@ -456,7 +456,7 @@ pub(crate) fn pdumper_load(
     // stand where the image recorded them, whatever this loader allocated
     // while rebuilding those objects.
     for symbol in &image.symbols {
-        let name = symbol.symbol.as_str();
+        let name = symbol.symbol.host_text();
         if let Some((_, counter)) = crate::lisp::alloc::counters::FORWARDED_COUNTERS
             .iter()
             .find(|(counter_name, _)| *counter_name == name)

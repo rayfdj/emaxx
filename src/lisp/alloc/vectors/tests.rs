@@ -2,6 +2,75 @@ use super::*;
 use crate::lisp::types::{Env, Kind};
 
 #[test]
+fn a_size_word_says_its_type_as_pseudovector_typep_reads_it() {
+    // lisp.h's two readers of a size word: PSEUDOVECTOR_TYPE, the flag
+    // and then the type's bits, for a switch over every type
+    // (`VectorTag::of_size'), and PSEUDOVECTOR_TYPEP, one masked compare,
+    // for a test of one type (`VectorTag::typep').
+    const TYPES: [VectorTag; 21] = [
+        VectorTag::Free,
+        VectorTag::Bignum,
+        VectorTag::Marker,
+        VectorTag::Overlay,
+        VectorTag::Finalizer,
+        VectorTag::SymbolWithPos,
+        VectorTag::Process,
+        VectorTag::Frame,
+        VectorTag::Window,
+        VectorTag::BoolVector,
+        VectorTag::Buffer,
+        VectorTag::HashTable,
+        VectorTag::Obarray,
+        VectorTag::Terminal,
+        VectorTag::WindowConfiguration,
+        VectorTag::Subr,
+        VectorTag::NativeCompUnit,
+        VectorTag::Closure,
+        VectorTag::CharTable,
+        VectorTag::SubCharTable,
+        VectorTag::Record,
+    ];
+    // The two agree on WORD, marked and not: it is of the type the
+    // switch's reader says, and of no other.
+    let agree = |word: usize, expected: VectorTag| {
+        for word in [word, word | ARRAY_MARK_FLAG] {
+            assert_eq!(VectorTag::of_size(word), expected, "{word:#x}");
+            for tag in TYPES {
+                assert_eq!(tag.typep(word), tag == expected, "{word:#x} {tag:?}");
+            }
+        }
+    };
+    // An ordinary vector's word is no type's, whatever its length has
+    // in the type's bits.
+    for length in [
+        0,
+        1,
+        0x3f << PSEUDOVECTOR_AREA_BITS,
+        (VectorTag::WindowConfiguration as usize) << PSEUDOVECTOR_AREA_BITS | 5,
+        VECTOR_ELTS_MAX,
+    ] {
+        agree(length, VectorTag::Normal);
+    }
+    // Each type here, with size bits below the type's.
+    for tag in TYPES {
+        agree(
+            PSEUDOVECTOR_FLAG | (tag as usize) << PSEUDOVECTOR_AREA_BITS | 0x00ab_c123,
+            tag,
+        );
+    }
+    // A pseudovector type that is none of these (PVEC_MISC_PTR,
+    // PVEC_OTHER, PVEC_FONT and the rest) reads Normal in the switch and
+    // is of no type here.
+    for other in [0, 7, 8, 19, 25, 27, 30, 35, 63] {
+        agree(
+            PSEUDOVECTOR_FLAG | other << PSEUDOVECTOR_AREA_BITS | 3,
+            VectorTag::Normal,
+        );
+    }
+    assert_eq!(VectorTag::WindowConfiguration as usize, 17);
+}
+
+#[test]
 fn vector_allocations_have_word_sized_footprints() {
     // Check real allocated headers, including both sides of the small/large
     // boundary. These are physical footprints, not Lisp's census counters.

@@ -7870,6 +7870,249 @@ fn window_margins_are_window_state_set_as_set_window_margins_does() {
 }
 
 #[test]
+fn current_window_configuration_conses_window_c_s_save_window_data() {
+    // window.c's Fcurrent_window_configuration allocates a struct
+    // save_window_data (13 words after its header), a vector of one slot
+    // a window saved and a vector of VECSIZE (struct saved_window), 38
+    // slots, for each; save_window_save makes three markers of five
+    // words for each window with a buffer and two conses for each
+    // persistent parameter of each window.  GNU 30.2 --batch answers
+    // (8 121) for the frame's root and minibuffer windows, (16 214) once
+    // the root is split, and (1000 13100) more vectors and slots in the
+    // census with a hundred of the first alive.  The minibuffer window
+    // is the root window's `next' (frame.c's make_frame), where
+    // save_window_save reaches it: 54 cells (1 + 38 + 15) and four
+    // conses of each configuration are its saved window's, and four
+    // vectors of 58 slots in the census.
+    assert_eq!(
+        eval_str_with_upstream_batch_feature(
+            "window",
+            r#"(let* ((counts (lambda (f)
+                               (let* ((a (memory-use-counts)) (x (funcall f))
+                                      (b (memory-use-counts)))
+                                 (ignore x)
+                                 (list (- (car b) (car a)) (- (nth 2 b) (nth 2 a))))))
+                      (delta (lambda (f)
+                               (let ((base (funcall counts (lambda () nil)))
+                                     (made (funcall counts f)))
+                                 (list (- (car made) (car base))
+                                       (- (cadr made) (cadr base))))))
+                      (census (lambda ()
+                                (garbage-collect)
+                                (let ((gc (garbage-collect)))
+                                  (list (nth 2 (assq 'vectors gc))
+                                        (nth 2 (assq 'vector-slots gc))))))
+                      (keep nil)
+                      (before (funcall census)))
+                 (dotimes (_ 100) (push (current-window-configuration) keep))
+                 (let ((after (funcall census))
+                       (one (funcall delta #'current-window-configuration)))
+                   (split-window)
+                   (let ((two (funcall delta #'current-window-configuration)))
+                     (list window-persistent-parameters one two
+                           (list (- (car two) (car one)) (- (cadr two) (cadr one)))
+                           (list (- (car after) (car before))
+                                 (- (cadr after) (cadr before)))
+                           (length keep)))))"#
+        ),
+        crate::lisp::reader::Reader::new(
+            "(((context . writable) (clone-of . t)) (8 121) (16 214) (8 93) (1000 13100) 100)"
+        )
+        .read()
+        .unwrap()
+        .unwrap()
+    );
+}
+
+#[test]
+fn a_window_configuration_holds_what_it_saved_and_is_reclaimed_unreachable() {
+    // alloc.c's mark_object marks a PVEC_WINDOW_CONFIGURATION's Lisp
+    // fields: its saved_windows, each saved window's vector, and through
+    // those the windows and the markers it alone holds.  A window deleted
+    // after the configuration was made lives through collections
+    // (EMAXX_GC_STRESS collects at every allocation besides) and is a
+    // live window again once the configuration is set; a configuration
+    // nothing holds goes from a weak table, and the deleted window with
+    // the last one that held it.  GNU 30.2 --batch gives these values.
+    let (_permit, mut interp) = upstream_batch_interpreter_with_features(&["window"]);
+    eval_str_with(
+        &mut interp,
+        r#"(progn
+             (setq zz-weak (make-hash-table :test 'eq :weakness 'key))
+             (defun zz-tags ()
+               (let (tags)
+                 (maphash (lambda (_ tag) (push tag tags)) zz-weak)
+                 (sort tags #'string<)))
+             (defun zz-window ()
+               (let (w)
+                 (maphash (lambda (k tag) (if (eq tag 'window) (setq w k))) zz-weak)
+                 w))
+             (let ((w (split-window)))
+               (set-window-buffer w (get-buffer-create "zz-r8b"))
+               (puthash w 'window zz-weak)
+               (setq zz-kept (current-window-configuration))
+               (puthash zz-kept 'kept zz-weak)
+               (dotimes (_ 20) (puthash (current-window-configuration) 'lost zz-weak))
+               (delete-window w))
+             nil)"#,
+    );
+    crate::lisp::alloc::clobber_stack();
+    assert_eq!(
+        eval_str_with(
+            &mut interp,
+            r#"(progn
+                 (garbage-collect) (garbage-collect)
+                 (list (zz-tags) (window-live-p (zz-window))
+                       (window-configuration-p zz-kept)
+                       (set-window-configuration zz-kept)
+                       (window-live-p (zz-window))
+                       (buffer-name (window-buffer (zz-window)))
+                       (length (window-list))))"#,
+        ),
+        crate::lisp::reader::Reader::new("((kept window) nil t t t \"zz-r8b\" 2)")
+            .read()
+            .unwrap()
+            .unwrap()
+    );
+    eval_str_with(
+        &mut interp,
+        "(progn (setq zz-kept nil) (delete-other-windows) nil)",
+    );
+    crate::lisp::alloc::clobber_stack();
+    assert_eq!(
+        eval_str_with(
+            &mut interp,
+            "(progn (garbage-collect) (garbage-collect) (zz-tags))"
+        ),
+        Value::Nil
+    );
+}
+
+#[test]
+fn set_window_configuration_revives_the_windows_deleted_since_it_was_made() {
+    // window.c's Fset_window_configuration: the windows a configuration
+    // saved, deleted since (delete-other-windows) and held by its saved
+    // windows alone through a collection, are the frame's windows again,
+    // with their buffers, points and places in the tree; a window whose
+    // saved buffer was killed gets another buffer.  The configuration is
+    // of its own type to `type-of', `cl-typep' and the printer, `equal'
+    // to itself alone (fns.c's internal_equal: a pseudovector below
+    // PVEC_CLOSURE), and the functions that take one refuse anything
+    // else with `window-configuration-p'.  GNU 30.2 --batch gives these
+    // values.
+    assert_eq!(
+        eval_str_with_upstream_batch_features(
+            &["window", "cl-lib"],
+            r#"(let* ((w1 (selected-window))
+                      (b2 (get-buffer-create "zz-r8b"))
+                      (w2 (split-window))
+                      (w3 (split-window w2 nil t)))
+                 (set-window-buffer w2 b2)
+                 (with-current-buffer b2 (insert "one\ntwo\nthree\n"))
+                 (set-window-point w2 5)
+                 (let ((c (current-window-configuration)))
+                   (delete-other-windows w1)
+                   (let ((gone (list (window-live-p w2) (window-live-p w3)
+                                     (length (window-list)))))
+                     (garbage-collect)
+                     (list gone
+                           (set-window-configuration c)
+                           (window-live-p w2) (window-live-p w3)
+                           (length (window-list))
+                           (eq (window-buffer w2) b2)
+                           (window-point w2)
+                           (eq (window-parent w2) (window-parent w3))
+                           (eq (window-next-sibling w2) w3)
+                           (window-configuration-equal-p c (current-window-configuration))
+                           (eq (window-configuration-frame c) (selected-frame))
+                           (progn (delete-window w3) (kill-buffer b2)
+                                  (list (set-window-configuration c) (window-live-p w3)
+                                        (eq (window-buffer w2) b2) (length (window-list))))
+                           (equal c c) (equal c (current-window-configuration))
+                           (type-of c) (cl-typep c 'window-configuration) (format "%S" c)
+                           (window-configuration-p c)
+                           (window-configuration-p (selected-window))
+                           (condition-case e (set-window-configuration 5) (error e))
+                           (condition-case e (window-configuration-frame 5) (error e))
+                           (condition-case e (window-configuration-equal-p c 5) (error e))
+                           (compare-window-configurations c c)))))"#
+        ),
+        crate::lisp::reader::Reader::new(
+            "((nil nil 1) t t t 3 t 5 t t nil t (t t nil 3) t nil window-configuration t \
+             \"#<window-configuration>\" t nil (wrong-type-argument window-configuration-p 5) \
+             (wrong-type-argument window-configuration-p 5) \
+             (wrong-type-argument window-configuration-p 5) t)"
+        )
+        .read()
+        .unwrap()
+        .unwrap()
+    );
+}
+
+#[test]
+fn a_window_configuration_saves_the_minibuffer_s_windows_only_inside_one() {
+    // window.c's Fcurrent_window_configuration: `data->minibuf_scroll_window
+    // = minibuf_level > 0 ? Vminibuf_scroll_window : Qnil', and the same
+    // of minibuf_selected_window.  Fifty values, each in
+    // `minibuffer-scroll-window' while a configuration was made and
+    // kept, go from a weak table at the next collection when the
+    // configurations were made outside a minibuffer, and stay when they
+    // were made inside one.  GNU 30.2 --batch gives these values.
+    let (_permit, mut interp) = upstream_batch_interpreter_with_features(&["window"]);
+    eval_str_with(
+        &mut interp,
+        r#"(progn
+             (setq zz-weak (make-hash-table :test 'eq :weakness 'key))
+             (setq zz-kept nil)
+             (defun zz-fill ()
+               (dotimes (i 50)
+                 (let ((value (list i i i)))
+                   (puthash value i zz-weak)
+                   (setq minibuffer-scroll-window value)
+                   (push (current-window-configuration) zz-kept)))
+               (setq minibuffer-scroll-window nil))
+             (defun zz-read () (interactive) (read-string "P: "))
+             (global-set-key [f5] 'zz-read)
+             (zz-fill)
+             nil)"#,
+    );
+    crate::lisp::alloc::clobber_stack();
+    assert_eq!(
+        eval_str_with(
+            &mut interp,
+            r#"(progn
+                 (garbage-collect) (garbage-collect)
+                 (list (length zz-kept) (hash-table-count zz-weak)))"#,
+        ),
+        crate::lisp::reader::Reader::new("(50 0)")
+            .read()
+            .unwrap()
+            .unwrap()
+    );
+    eval_str_with(
+        &mut interp,
+        r#"(progn
+             (setq zz-kept nil)
+             (let ((minibuffer-setup-hook (list #'zz-fill)))
+               (execute-kbd-macro [f5 ?a return]))
+             nil)"#,
+    );
+    crate::lisp::alloc::clobber_stack();
+    assert_eq!(
+        eval_str_with(
+            &mut interp,
+            r#"(progn
+                 (garbage-collect) (garbage-collect)
+                 (list (length zz-kept) (hash-table-count zz-weak)))"#,
+        ),
+        crate::lisp::reader::Reader::new("(50 50)")
+            .read()
+            .unwrap()
+            .unwrap()
+    );
+}
+
+#[test]
 fn buffer_text_pixel_size_restores_the_window_inside_the_accessible_region() {
     // xdisp.c unwind_with_echo_area_buffer: WINDOW's start comes back
     // through set_marker_restricted_both, so a measurement in a narrowed

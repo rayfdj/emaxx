@@ -165,7 +165,7 @@ pub(crate) fn clear_message(
                 .forwarded_c_value("clear-message-function")
                 .unwrap_or(Value::Nil);
             let result = redisplay_safe_call(interp, function, &[], env);
-            interp.restore_special_dynamic(restore, env)?;
+            interp.restore_special_binding_carrying(restore, &result, env)?;
             result?
         } else {
             Value::Nil
@@ -239,7 +239,7 @@ pub(crate) fn redisplay_safe_call(
         }
         Ok(value) => Ok(value),
     };
-    interp.restore_special_dynamic(restore, env)?;
+    interp.restore_special_binding_carrying(restore, &result, env)?;
     result
 }
 
@@ -265,7 +265,9 @@ pub(crate) fn message_to_stderr(
                 encode_coding_value_recording(
                     interp,
                     message,
-                    Some(coding.as_symbol()?),
+                    Some(crate::lisp::primitives::coding::coding_symbol_checked(
+                        interp, &coding,
+                    )?),
                     false,
                     false,
                     env,
@@ -516,7 +518,7 @@ fn set_message(interp: &mut Interpreter, message: Value, env: &mut Env) -> Resul
             .forwarded_c_value("set-message-function")
             .unwrap_or(function);
         let result = redisplay_safe_call(interp, function, &[message], env);
-        interp.restore_special_dynamic(restore, env)?;
+        interp.restore_special_binding_carrying(restore, &result, env)?;
         let result = result?;
         if result.is_string() {
             displayed = result;
@@ -1080,7 +1082,7 @@ fn with_selected_window_buffer<T>(
 fn image_hot_spot_contains(area: &Value, x: i64, y: i64) -> bool {
     let Ok(kind) = area
         .car()
-        .and_then(|value| value.as_symbol().map(str::to_string))
+        .and_then(|value| value.as_symbol_host_text().map(str::to_string))
     else {
         return false;
     };
@@ -1212,7 +1214,7 @@ fn mark_overlay_arrows_inaccurate(interp: &mut Interpreter) {
         .symbol_value_key(cached_symbol!("overlay-arrow-variable-list"))
         .unwrap_or(Value::Nil);
     while let Some((variable, rest)) = list.cons_values() {
-        if variable.as_symbol().is_ok() {
+        if variable.is_symbol() {
             for property in [
                 cached_symbol!("last-arrow-position"),
                 cached_symbol!("last-arrow-string"),
@@ -1405,23 +1407,7 @@ fn window_link_value(
         WindowLink::Prev => window.prev_sibling(),
         WindowLink::Next => window.next_sibling(),
     };
-    if let Some(linked) = linked {
-        return Ok(linked.value());
-    }
-    // frame.c make_frame links a frame's root and its own minibuffer
-    // window as siblings (wset_next (rw, mini_window); wset_prev (mw,
-    // root_window)); window.el's frame-windows-min-size reaches the
-    // minibuffer through that link.
-    let this = window.value();
-    Ok(match link {
-        WindowLink::Next if this == frame_root_window_value(interp) => {
-            interp.minibuffer_window_value()
-        }
-        WindowLink::Prev if this == interp.minibuffer_window_value() => {
-            frame_root_window_value(interp)
-        }
-        _ => Value::Nil,
-    })
+    Ok(linked.map_or(Value::Nil, WindowRef::value))
 }
 
 /// window.c's Fwindow_top_child and Fwindow_left_child: w->contents of
@@ -1827,10 +1813,6 @@ fn frame_minibuffer_window(frame: crate::lisp::types::FrameRef) -> WindowRef {
         .expect("a live frame has a minibuffer window")
 }
 
-fn frame_root_window_value(interp: &Interpreter) -> Value {
-    interp.root_window_value()
-}
-
 /// A live window (WINDOW_LIVE_P, of a live buffer) that is no minibuffer
 /// window.
 fn is_live_ordinary_window(interp: &Interpreter, window: WindowRef) -> bool {
@@ -1882,15 +1864,14 @@ fn frame_window_tree_leaves(frame: crate::lisp::types::FrameRef) -> WindowList {
     leaves
 }
 
-/// FRAME's own minibuffer window, which window.c links into the frame's
-/// tree as the root window's `next': none for a frame whose minibuffer
-/// window is another frame's, or whose root is its minibuffer window.
+/// FRAME's own minibuffer window, the root window's `next' (frame.c
+/// make_frame: `wset_next (rw, mini_window)'): none for a frame whose
+/// minibuffer window is another frame's, or whose root is its minibuffer
+/// window (make_frame_without_minibuffer, make_minibuffer_frame), and
+/// none for a frame without its windows.
 fn frame_own_minibuffer_window(frame: crate::lisp::types::FrameRef) -> Option<WindowRef> {
-    let (root, mini) = {
-        let state = frame.borrow();
-        (state.root_window, state.minibuffer_window)
-    };
-    mini.filter(|mini| Some(*mini) != root && mini.frame() == Some(frame))
+    let root = frame.borrow().root_window?;
+    root.next_sibling()
 }
 
 /// window.c:window_list's walk without its cache: FOR_EACH_FRAME over the
@@ -2409,7 +2390,7 @@ fn resolve_tty_face_reference_options(
     let Ok(items) = face.to_vec() else {
         return TtyFaceAttrOptions::default();
     };
-    if !matches!(items.first().map(|v| v.kind()), Some(Kind::Symbol(name)) if name.as_str().starts_with(':'))
+    if !matches!(items.first().map(|v| v.kind()), Some(Kind::Symbol(name)) if name.host_text().starts_with(':'))
     {
         let mut merged = TtyFaceAttrOptions::default();
         for item in items.iter().rev() {
@@ -2436,7 +2417,7 @@ fn resolve_tty_face_reference_options(
         if crate::lisp::types::eq_symbol_named(value, "unspecified") {
             continue;
         }
-        match name.as_ref() {
+        match name.host_text() {
             ":foreground" => merged.foreground = map_tty_color(interp, env, value, true),
             ":background" => merged.background = map_tty_color(interp, env, value, false),
             ":weight" => merged.bold = Some(tty_weight_bold(interp, value)),
@@ -2525,7 +2506,7 @@ pub(crate) fn window_face_spans(
                     .then(|| entry.cdr_if_list()?.to_vec().ok())?
             })
             .flatten()
-            .filter_map(|alias| alias.symbol_str().map(str::to_string))
+            .filter_map(|alias| alias.symbol_host_text().map(str::to_string))
             .collect();
         // The common frame — a plain buffer, no overlays, no active
         // region — must not pay a per-character property walk on every
@@ -3453,9 +3434,9 @@ fn split_window_tree(
     env: &mut Env,
 ) -> Result<Value, LispError> {
     let horflag = matches!(side.kind(), Kind::T)
-        || matches!(side.kind(), Kind::Symbol(side) if matches!(side.as_str(), "left" | "right"));
+        || matches!(side.kind(), Kind::Symbol(side) if matches!(side.host_text(), "left" | "right"));
     let before =
-        matches!(side.kind(), Kind::Symbol(side) if matches!(side.as_str(), "above" | "left"));
+        matches!(side.kind(), Kind::Symbol(side) if matches!(side.host_text(), "above" | "left"));
     if old.is_nil() || WindowRef::from_value(old).is_none() {
         return Err(wrong_type_argument("windowp", *old));
     }
@@ -4245,7 +4226,7 @@ pub(crate) fn run_window_change_functions(
     let restore = interp.bind_special_dynamic("inhibit-redisplay", Value::T, env)?;
     let result = run_window_change_functions_body(interp, &mut record_frames, env);
     window_change_record(interp, record_frames);
-    let restored = interp.restore_special_dynamic(restore, env);
+    let restored = interp.restore_special_binding_carrying(restore, &result, env);
     result.and(restored)
 }
 
@@ -4714,11 +4695,11 @@ fn set_window_hscroll_value(interp: &mut Interpreter, window: WindowRef, request
 fn valid_window_cursor_type(value: &Value) -> bool {
     match value.kind() {
         Kind::Nil | Kind::T => true,
-        Kind::Symbol(symbol) => matches!(symbol.as_str(), "box" | "hollow" | "bar" | "hbar"),
+        Kind::Symbol(symbol) => matches!(symbol.host_text(), "box" | "hollow" | "bar" | "hbar"),
         Kind::Cons(_) => {
             let Ok(kind) = value
                 .car()
-                .and_then(|kind| kind.as_symbol().map(str::to_owned))
+                .and_then(|kind| kind.as_symbol_host_text().map(str::to_owned))
             else {
                 return false;
             };
@@ -4988,7 +4969,7 @@ pub(crate) fn prin1_to_string(
         interp.set_c_variable("deactivate-mark", save_deactivate_mark);
         Ok(text)
     });
-    let restored = interp.restore_special_dynamic(restore, env);
+    let restored = interp.restore_special_binding_carrying(restore, &result, env);
     restored.and(result)
 }
 
@@ -6090,7 +6071,7 @@ define_dispatch!(
             "init-image-library" => {
                 need_args(name, args, 1)?;
                 // lookup_image_type compares TYPE with each type's symbol.
-                let Ok(image_type) = args[0].as_symbol() else {
+                let Ok(image_type) = args[0].as_symbol_host_text() else {
                     return Ok(Value::Nil);
                 };
                 Ok(
@@ -6861,7 +6842,7 @@ define_dispatch!(
                         hscroll,
                     )
                 })();
-                let unbind = interp.unbind_to(count, env);
+                let unbind = interp.unbind_to_carrying(count, &result, env);
                 result.and(unbind).map(|()| Value::Nil)
             }
             "window-text-pixel-size" => {
@@ -6893,7 +6874,8 @@ define_dispatch!(
                     ("header-line", "header-line-format"),
                     ("mode-line", "mode-line-format"),
                 ] {
-                    if matches!(mode_lines.kind(), Kind::T) || mode_lines.symbol_str() == Some(line)
+                    if matches!(mode_lines.kind(), Kind::T)
+                        || mode_lines.symbol_host_text() == Some(line)
                     {
                         extra += window_line_height(interp, buffer_id, format_variable);
                     }
@@ -7016,7 +6998,7 @@ define_dispatch!(
                 // finds nothing.
                 let object = args[2];
                 let right_to_left =
-                    args.get(3).and_then(Value::symbol_str) == Some("right-to-left");
+                    args.get(3).and_then(Value::symbol_host_text) == Some("right-to-left");
                 if let Kind::StringObject(state) = object.kind() {
                     let (text, multibyte, length) = {
                         let state = state.borrow();
@@ -7405,7 +7387,7 @@ define_dispatch!(
                 if let Some(metric) = args.get(3).filter(|metric| !metric.is_nil()) {
                     return interp.call_function_value(
                         *metric,
-                        metric.symbol_str(),
+                        metric.symbol_host_text(),
                         &[as_list(left), as_list(right)],
                         env,
                     );
@@ -7503,11 +7485,10 @@ define_dispatch!(
             }
             "window-configuration-p" => {
                 need_args(name, args, 1)?;
-                Ok(if interp.is_window_configuration_value(&args[0]) {
-                    Value::T
-                } else {
-                    Value::Nil
-                })
+                Ok(Value::from_bool(matches!(
+                    args[0].kind(),
+                    Kind::WindowConfiguration(_)
+                )))
             }
             "window-configuration-equal-p" => {
                 need_args(name, args, 2)?;
@@ -7519,16 +7500,10 @@ define_dispatch!(
             }
             "window-configuration-frame" => {
                 need_args(name, args, 1)?;
-                if !interp.is_window_configuration_value(&args[0]) {
-                    return Err(wrong_type_argument("window-configuration-p", args[0]));
-                }
-                let Kind::Record(id) = args[0].kind() else {
-                    unreachable!()
-                };
-                Ok(interp
-                    .find_record(id)
-                    .expect("allocated window has a record")
-                    .slots[7])
+                // CHECK_WINDOW_CONFIGURATION (config).
+                crate::lisp::eval::runtime::window_configuration_frame(&args[0])
+                    .map(Value::Frame)
+                    .ok_or_else(|| wrong_type_argument("window-configuration-p", args[0]))
             }
             "force-window-update" => {
                 need_arg_range(name, args, 0, 1)?;

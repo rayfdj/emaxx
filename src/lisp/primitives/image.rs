@@ -204,7 +204,7 @@ fn parse_image_spec(
         let name = match key.kind() {
             Kind::Nil => "nil",
             Kind::T => "t",
-            _ => key.symbol_str().unwrap_or(""),
+            _ => key.symbol_host_text().unwrap_or(""),
         };
         if let Some(index) = keywords.iter().position(|(keyword, _, _)| *keyword == name) {
             if values[index].is_some() {

@@ -460,7 +460,7 @@ pub(crate) fn decode_call<S: Units + ?Sized>(
     interp: &Interpreter,
     src: &S,
     start: usize,
-    coding: &str,
+    coding: &(impl crate::lisp::eval::coding::CodingRef + ?Sized),
     eol_dos: bool,
     last: bool,
     spec: &mut DecoderSpec,

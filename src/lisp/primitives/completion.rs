@@ -26,33 +26,23 @@ pub(crate) fn is_window_value(_interp: &Interpreter, value: &Value) -> bool {
 }
 
 #[cfg(test)]
-pub(crate) fn make_obarray(interp: &mut Interpreter) -> Value {
-    make_obarray_with_bits(interp, obarray::DEFAULT_BITS)
+pub(crate) fn make_obarray() -> Value {
+    make_obarray_with_bits(obarray::DEFAULT_BITS)
 }
 
 /// lread.c:make_obarray: an obarray of 2^BITS empty buckets.
-pub(crate) fn make_obarray_with_bits(interp: &mut Interpreter, bits: u32) -> Value {
-    interp.create_pseudovector(
-        crate::lisp::eval::RecordKind::Obarray,
-        OBARRAY_RECORD_TYPE,
-        obarray::record_slots(bits),
-    )
-}
-
-/// The bucket slots of the private obarray record ID.
-fn private_obarray_slots(record: &crate::lisp::eval::RecordState) -> Option<&[Value]> {
-    (record.has_symbol_type(OBARRAY_RECORD_TYPE) && obarray::is_record_slots(&record.slots))
-        .then_some(record.slots.as_slice())
+pub(crate) fn make_obarray_with_bits(bits: u32) -> Value {
+    Value::Obarray(obarray::LispObarray::make(bits))
 }
 
 /// The obarray a walk reads (lisp.h's obarray_iter_t's `o'): the initial
-/// obarray, a private obarray record, or none (a legacy vector check_obarray
+/// obarray, a private obarray, or none (a legacy vector check_obarray
 /// would give a new empty obarray).  The walk reads its buckets as they are
 /// at each advance (`obarray::ObarrayIter').
 #[derive(Clone, Copy)]
 pub(crate) enum WalkedObarray {
     Initial,
-    Record(Value),
+    Private(obarray::ObarrayRef),
     Empty,
 }
 
@@ -63,7 +53,7 @@ impl WalkedObarray {
         if is_vector_value(obarray) {
             let slots = vector_items(obarray)?;
             if let Some(current) = slots.first() {
-                if is_obarray_like_value(interp, current) {
+                if is_obarray_like_value(current) {
                     return Self::of(interp, current);
                 }
                 if matches!(current.kind(), Kind::Integer(0)) {
@@ -71,24 +61,11 @@ impl WalkedObarray {
                 }
             }
         }
-        let Kind::Record(id) = obarray.kind() else {
-            return Err(LispError::WrongTypeArgument("obarrayp".into(), *obarray));
-        };
-        if interp.is_standard_obarray_id(id.id) {
-            return Ok(Self::Initial);
+        match obarray.kind() {
+            Kind::Obarray(private) => Ok(Self::Private(private)),
+            Kind::Record(id) if interp.is_standard_obarray_id(id.id) => Ok(Self::Initial),
+            _ => Err(LispError::WrongTypeArgument("obarrayp".into(), *obarray)),
         }
-        match interp.find_record(id).and_then(private_obarray_slots) {
-            Some(_) => Ok(Self::Record(*obarray)),
-            None => Err(LispError::WrongTypeArgument("obarrayp".into(), *obarray)),
-        }
-    }
-
-    /// The slots of a private obarray, as they are now.
-    fn record_slots<'a>(interp: &'a Interpreter, obarray: &Value) -> Option<&'a [Value]> {
-        let Kind::Record(id) = obarray.kind() else {
-            return None;
-        };
-        interp.find_record(id).and_then(private_obarray_slots)
     }
 
     /// obarray_iter_at_end, then obarray_iter_symbol, of IT over this
@@ -103,7 +80,7 @@ impl WalkedObarray {
     ) -> Option<SymbolName> {
         it.current(|start| match self {
             Self::Initial => interp.standard_obarray_first_from(start),
-            Self::Record(obarray) => Self::record_first_from(interp, obarray, start),
+            Self::Private(obarray) => Self::private_first_from(*obarray, start),
             Self::Empty => None,
         })
     }
@@ -111,24 +88,24 @@ impl WalkedObarray {
     /// obarray_iter_at_end's scan past a chain's end in a private obarray:
     /// its first nonempty bucket at or after START, with its first symbol.
     #[inline(never)]
-    fn record_first_from(
-        interp: &Interpreter,
-        obarray: &Value,
+    fn private_first_from(
+        obarray: obarray::ObarrayRef,
         start: usize,
     ) -> Option<(usize, SymbolName)> {
-        Self::record_slots(interp, obarray)
-            .and_then(|slots| obarray::RecordBucketsRef(slots).first_from(start))
+        let buckets: &obarray::LispObarray = &obarray;
+        buckets.first_from(start)
     }
 
     /// oblookup of the Lisp string NAME: the symbol of that name, or None.
-    pub(crate) fn lookup(&self, interp: &Interpreter, name: Value) -> Option<SymbolName> {
+    pub(crate) fn lookup(&self, name: Value) -> Option<SymbolName> {
         match self {
             Self::Initial => {
                 crate::lisp::types::SymbolName::lookup_initial(name).and_then(Result::ok)
             }
-            Self::Record(obarray) => Self::record_slots(interp, obarray)
-                .and_then(|slots| obarray::RecordBucketsRef(slots).lookup_name(name))
-                .and_then(Result::ok),
+            Self::Private(obarray) => {
+                let buckets: &obarray::LispObarray = obarray;
+                buckets.lookup_name(name).and_then(Result::ok)
+            }
             Self::Empty => None,
         }
     }
@@ -137,8 +114,10 @@ impl WalkedObarray {
     pub(crate) fn count(&self, interp: &Interpreter) -> usize {
         match self {
             Self::Initial => interp.standard_obarray_count(),
-            Self::Record(obarray) => Self::record_slots(interp, obarray)
-                .map_or(0, |slots| obarray::RecordBucketsRef(slots).count()),
+            Self::Private(obarray) => {
+                let buckets: &obarray::LispObarray = obarray;
+                buckets.count() as usize
+            }
             Self::Empty => 0,
         }
     }
@@ -163,31 +142,31 @@ fn builtin_symbol_value(symbol: SymbolName) -> Value {
 }
 
 pub(crate) fn clear_obarray(interp: &mut Interpreter, obarray: &Value) -> Result<Value, LispError> {
-    let Kind::Record(id) = obarray.kind() else {
-        return Err(LispError::WrongTypeArgument("obarrayp".into(), *obarray));
-    };
-    let Some(record) = interp.find_record_mut(id) else {
-        return Err(LispError::WrongTypeArgument("obarrayp".into(), *obarray));
-    };
-    if record.has_symbol_type(OBARRAY_RECORD_TYPE) {
-        // Fobarray_clear.  Not GNU: the initial obarray keeps its symbols,
-        // which this implementation's own code names by their text.
-        if obarray::is_record_slots(&record.slots) {
-            obarray::RecordBuckets(&mut record.slots).clear();
+    match obarray.kind() {
+        // Fobarray_clear.
+        Kind::Obarray(private) => {
+            let mut buckets: &obarray::LispObarray = &private;
+            buckets.clear();
         }
-    } else {
-        return Err(LispError::WrongTypeArgument("obarrayp".into(), *obarray));
+        // Not GNU: the initial obarray keeps its symbols, which this
+        // implementation's own code names by their text.
+        Kind::Record(id) if interp.is_standard_obarray_id(id.id) => {}
+        _ => return Err(LispError::WrongTypeArgument("obarrayp".into(), *obarray)),
     }
     Ok(Value::Nil)
 }
 
-pub(crate) fn is_obarray_like_value(interp: &Interpreter, value: &Value) -> bool {
-    let Kind::Record(id) = value.kind() else {
-        return false;
-    };
-    interp
-        .find_record(id)
-        .is_some_and(|record| record.kind == crate::lisp::eval::RecordKind::Obarray)
+/// Vobarray's initial obarray, by the object alone: the one record of the
+/// obarray kind (the census asserts there is no other), tested before a
+/// private obarray's PVEC_OBARRAY.
+#[inline(always)]
+pub(crate) fn is_initial_obarray(value: &Value) -> bool {
+    matches!(value.kind(), Kind::Record(record) if record.kind == crate::lisp::eval::RecordKind::Obarray)
+}
+
+/// OBARRAYP: the initial obarray or a private one.
+pub(crate) fn is_obarray_like_value(value: &Value) -> bool {
+    is_initial_obarray(value) || matches!(value.kind(), Kind::Obarray(_))
 }
 
 pub(crate) fn obarray_symbols(
@@ -200,13 +179,18 @@ pub(crate) fn obarray_symbols(
     if is_vector_value(obarray) {
         let slots = vector_items(obarray)?;
         if let Some(current) = slots.first() {
-            if is_obarray_like_value(interp, current) {
+            if is_obarray_like_value(current) {
                 return obarray_symbols(interp, current);
             }
             if matches!(current.kind(), Kind::Integer(0)) {
                 return Ok(Vec::new());
             }
         }
+    }
+    if let Kind::Obarray(private) = obarray.kind() {
+        // DOOBARRAY's walk.
+        let buckets: &obarray::LispObarray = &private;
+        return Ok(buckets.symbols().into_iter().map(Value::Symbol).collect());
     }
     let Kind::Record(id) = obarray.kind() else {
         return Err(LispError::WrongTypeArgument("obarrayp".into(), *obarray));
@@ -215,22 +199,11 @@ pub(crate) fn obarray_symbols(
         return Ok(interp
             .standard_obarray_symbols()
             .into_iter()
-            .map(|symbol| match symbol.as_str() {
+            .map(|symbol| match symbol.host_text() {
                 "nil" => Value::Nil,
                 "t" => Value::T,
                 _ => Value::Symbol(symbol),
             })
-            .collect());
-    }
-    let Some(record) = interp.find_record(id) else {
-        return Err(LispError::WrongTypeArgument("obarrayp".into(), *obarray));
-    };
-    if let Some(slots) = private_obarray_slots(record) {
-        // DOOBARRAY's walk.
-        return Ok(obarray::RecordBucketsRef(slots)
-            .symbols()
-            .into_iter()
-            .map(Value::Symbol)
             .collect());
     }
     Err(LispError::WrongTypeArgument("obarrayp".into(), *obarray))
@@ -242,7 +215,7 @@ pub(crate) fn obarray_symbol_matches(value: &Value, symbol_name: &str) -> bool {
         (Kind::Nil, "nil") | (Kind::T, "t")
     ) || matches!(
         value.kind(),
-        Kind::Symbol(name) if crate::lisp::types::visible_symbol_name(name.as_str()) == symbol_name
+        Kind::Symbol(name) if crate::lisp::types::visible_symbol_name(name.host_text()) == symbol_name
     )
 }
 
@@ -251,20 +224,16 @@ pub(crate) fn obarray_bucket_lists(
     interp: &mut Interpreter,
     obarray: &Value,
 ) -> Result<Value, LispError> {
-    let obarray = &coerce_legacy_vector_obarray(interp, obarray)?;
-    let Kind::Record(id) = obarray.kind() else {
-        return Err(LispError::WrongTypeArgument("obarrayp".into(), *obarray));
-    };
-    let lists = if interp.is_standard_obarray_id(id.id) {
-        interp.standard_obarray_bucket_lists()
-    } else {
-        let Some(record) = interp.find_record(id) else {
-            return Err(LispError::WrongTypeArgument("obarrayp".into(), *obarray));
-        };
-        let Some(slots) = private_obarray_slots(record) else {
-            return Err(LispError::WrongTypeArgument("obarrayp".into(), *obarray));
-        };
-        obarray::RecordBucketsRef(slots).bucket_lists()
+    let obarray = &coerce_legacy_vector_obarray(obarray)?;
+    let lists = match obarray.kind() {
+        Kind::Obarray(private) => {
+            let buckets: &obarray::LispObarray = &private;
+            buckets.bucket_lists()
+        }
+        Kind::Record(id) if interp.is_standard_obarray_id(id.id) => {
+            interp.standard_obarray_bucket_lists()
+        }
+        _ => return Err(LispError::WrongTypeArgument("obarrayp".into(), *obarray)),
     };
     Ok(Value::list(lists.into_iter().map(|bucket| {
         Value::list(bucket.into_iter().map(Value::Symbol))
@@ -276,10 +245,7 @@ pub(crate) fn obarray_bucket_lists(
 /// use (the rest of the vector stays unused), and a vector already
 /// carrying one answers with it.  Everything else of vector shape is
 /// still not an obarray.
-pub(crate) fn coerce_legacy_vector_obarray(
-    interp: &mut Interpreter,
-    obarray: &Value,
-) -> Result<Value, LispError> {
+pub(crate) fn coerce_legacy_vector_obarray(obarray: &Value) -> Result<Value, LispError> {
     if !is_vector_value(obarray) {
         return Ok(*obarray);
     }
@@ -287,12 +253,12 @@ pub(crate) fn coerce_legacy_vector_obarray(
     let Some(current) = slots.first().cloned() else {
         return Err(LispError::WrongTypeArgument("obarrayp".into(), *obarray));
     };
-    if is_obarray_like_value(interp, &current) {
+    if is_obarray_like_value(&current) {
         return Ok(current);
     }
     if matches!(current.kind(), Kind::Integer(0)) {
         // make_obarray (0): one bucket.
-        let fresh = make_obarray_with_bits(interp, 0);
+        let fresh = make_obarray_with_bits(0);
         aset_vector_value(obarray, 0, fresh)?;
         return Ok(fresh);
     }
@@ -395,11 +361,44 @@ pub(crate) fn intern_in_obarray_with_name(
     key: Option<Value>,
     make_name: impl FnOnce(&mut Interpreter) -> Result<Value, LispError>,
 ) -> Result<Value, LispError> {
-    let obarray = &coerce_legacy_vector_obarray(interp, obarray)?;
-    let Kind::Record(id) = obarray.kind() else {
+    let obarray = &coerce_legacy_vector_obarray(obarray)?;
+    if is_initial_obarray(obarray) {
+        return intern_in_initial_obarray(interp, symbol_name, key, make_name);
+    }
+    let Kind::Obarray(private) = obarray.kind() else {
         return Err(LispError::WrongTypeArgument("obarrayp".into(), *obarray));
     };
-    if interp.is_standard_obarray_id(id.id) {
+    // oblookup, then intern_driver for a miss.
+    let mut buckets: &obarray::LispObarray = &private;
+    let found = match key {
+        Some(key) => buckets.lookup_name(key),
+        None => {
+            let (bytes, chars) = obarray::text_key(symbol_name);
+            Some(buckets.lookup(bytes, chars))
+        }
+    };
+    if let Some(Ok(existing)) = found {
+        return Ok(Value::Symbol(existing));
+    }
+    let name = make_name(interp)?;
+    // The pending host text names the obarray by its address (d14 S7
+    // removes the text).
+    let symbol =
+        crate::lisp::types::SymbolName::make_private_pending(name, private.identity() as u64);
+    // intern_sym files it in the bucket of the name oblookup compared.
+    let index = obarray::name_bucket(symbol, buckets.size_bits());
+    buckets.insert(symbol, index);
+    Ok(Value::Symbol(symbol))
+}
+
+/// intern_in_obarray_with_name in the initial obarray.
+fn intern_in_initial_obarray(
+    interp: &mut Interpreter,
+    symbol_name: &str,
+    key: Option<Value>,
+    make_name: impl FnOnce(&mut Interpreter) -> Result<Value, LispError>,
+) -> Result<Value, LispError> {
+    {
         // oblookup's hit is the bucket's symbol; intern_driver makes one
         // for a miss.
         let found = match key {
@@ -410,38 +409,13 @@ pub(crate) fn intern_in_obarray_with_name(
             return Ok(Value::Symbol(symbol));
         }
         let name = make_name(interp)?;
-        return Ok(Value::Symbol(
+        Ok(Value::Symbol(
             crate::lisp::types::SymbolName::intern_with_lisp_name(
                 symbol_name.to_owned(),
                 Some(name),
             ),
-        ));
+        ))
     }
-    let Some(record) = interp.find_record_mut(id) else {
-        return Err(LispError::WrongTypeArgument("obarrayp".into(), *obarray));
-    };
-    let Some(slots) = private_obarray_slots(record) else {
-        return Err(LispError::WrongTypeArgument("obarrayp".into(), *obarray));
-    };
-    // oblookup, then intern_driver for a miss.
-    let found = match key {
-        Some(key) => obarray::RecordBucketsRef(slots).lookup_name(key),
-        None => {
-            let (bytes, chars) = obarray::text_key(symbol_name);
-            Some(obarray::RecordBucketsRef(slots).lookup(bytes, chars))
-        }
-    };
-    if let Some(Ok(existing)) = found {
-        return Ok(Value::Symbol(existing));
-    }
-    let name = make_name(interp)?;
-    let symbol = crate::lisp::types::SymbolName::make_private_pending(name, id.id);
-    let record = interp.find_record_mut(id).expect("validated obarray");
-    let mut buckets = obarray::RecordBuckets(&mut record.slots);
-    // intern_sym files it in the bucket of the name oblookup compared.
-    let index = obarray::name_bucket(symbol, buckets.size_bits());
-    buckets.insert(symbol, index);
-    Ok(Value::Symbol(symbol))
 }
 
 /// Fintern_soft's oblookup of SYMBOL_NAME, by KEY's bytes and characters
@@ -459,15 +433,14 @@ pub(crate) fn intern_soft_in_obarray(
         };
         return Ok(found.map_or(Value::Nil, Value::Symbol));
     }
-    if let Kind::Record(id) = obarray.kind()
-        && let Some(slots) = interp.find_record(id).and_then(private_obarray_slots)
-    {
+    if let Kind::Obarray(private) = obarray.kind() {
         // oblookup.
+        let buckets: &obarray::LispObarray = &private;
         let found = match key {
-            Some(key) => obarray::RecordBucketsRef(slots).lookup_name(key),
+            Some(key) => buckets.lookup_name(key),
             None => {
                 let (bytes, chars) = obarray::text_key(symbol_name);
-                Some(obarray::RecordBucketsRef(slots).lookup(bytes, chars))
+                Some(buckets.lookup(bytes, chars))
             }
         };
         return Ok(match found {
@@ -488,8 +461,12 @@ pub(crate) fn unintern_from_obarray(
     target: &Value,
     env: &Env,
 ) -> Result<bool, LispError> {
-    let obarray = &coerce_legacy_vector_obarray(interp, obarray)?;
-    let Kind::Record(id) = obarray.kind() else {
+    let obarray = &coerce_legacy_vector_obarray(obarray)?;
+    let private = if is_initial_obarray(obarray) {
+        None
+    } else if let Kind::Obarray(private) = obarray.kind() {
+        Some(private)
+    } else {
         return Err(LispError::WrongTypeArgument("obarrayp".into(), *obarray));
     };
     // Funintern: a symbol is looked up by its own name and only it is
@@ -506,16 +483,10 @@ pub(crate) fn unintern_from_obarray(
             }
         }
     };
-    if interp.is_standard_obarray_id(id.id) {
+    let Some(private) = private else {
         return Ok(interp.unintern_standard_symbol(name, only));
-    }
-    let Some(record) = interp.find_record_mut(id) else {
-        return Err(LispError::WrongTypeArgument("obarrayp".into(), *obarray));
     };
-    if !(record.has_symbol_type(OBARRAY_RECORD_TYPE) && obarray::is_record_slots(&record.slots)) {
-        return Err(LispError::WrongTypeArgument("obarrayp".into(), *obarray));
-    }
-    let mut buckets = obarray::RecordBuckets(&mut record.slots);
+    let mut buckets: &obarray::LispObarray = &private;
     let Some(Ok(symbol)) = buckets.lookup_name(name) else {
         return Ok(false);
     };
@@ -765,7 +736,7 @@ enum CompletionTable {
 fn completion_table_type(interp: &Interpreter, collection: &Value, env: &Env) -> CompletionTable {
     if matches!(collection.kind(), Kind::HashTable(_)) {
         CompletionTable::Hash
-    } else if is_vector_value(collection) || is_obarray_like_value(interp, collection) {
+    } else if is_vector_value(collection) || is_obarray_like_value(collection) {
         CompletionTable::Obarray
     } else if collection.is_nil()
         || (collection.is_cons() && !function_value_p(interp, collection, env))
@@ -851,7 +822,7 @@ impl CompletionElements {
                 roots.push(value);
             }
             (CompletionElementsKind::Hash, roots)
-        } else if is_vector_value(collection) || is_obarray_like_value(interp, collection) {
+        } else if is_vector_value(collection) || is_obarray_like_value(collection) {
             (
                 CompletionElementsKind::Obarray(
                     WalkedObarray::of(interp, collection)?,
@@ -878,7 +849,7 @@ impl CompletionElements {
                 let Some((elt, tail)) = self.roots[0].cons_values() else {
                     return Ok(None);
                 };
-                self.roots[0] = tail;
+                self.roots.set(0, tail);
                 // minibuf.c walks the list with no cycle check; a circular
                 // one is signaled here instead of looping forever.
                 if tail.eq_value(self.roots[1]) && tail.is_cons() {
@@ -889,7 +860,7 @@ impl CompletionElements {
                 }
                 self.steps += 1;
                 if self.steps == self.limit {
-                    self.roots[1] = tail;
+                    self.roots.set(1, tail);
                     self.steps = 0;
                     self.limit *= 2;
                 }
@@ -1053,7 +1024,7 @@ pub(crate) fn try_completion(
         let eltsize = string_chars(&eltstring);
         if best[0].is_nil() {
             matchcount = 1;
-            best[0] = eltstring;
+            best.set(0, eltstring);
             bestmatchsize = eltsize;
             continue;
         }
@@ -1088,7 +1059,7 @@ pub(crate) fn try_completion(
                     && !compare_prefixes(interp, &bestmatch, size, &string, size, false, env)?
                         .eq_value(Value::T))
             {
-                best[0] = eltstring;
+                best.set(0, eltstring);
             }
         }
         if bestmatchsize != eltsize
@@ -1225,8 +1196,8 @@ pub(crate) fn test_completion(
     if let Kind::HashTable(table) = collection.kind() {
         let (_, index) = hash_insert::hash_table_lookup(interp, table, &string, env)?;
         if let Some((key, value)) = index.and_then(|index| table.entry(index)) {
-            roots[0] = key;
-            roots[1] = value;
+            roots.set(0, key);
+            roots.set(1, value);
         } else {
             let mut found = false;
             for (key, value) in table
@@ -1250,8 +1221,8 @@ pub(crate) fn test_completion(
                 )?
                 .eq_value(Value::T)
                 {
-                    roots[0] = key;
-                    roots[1] = value;
+                    roots.set(0, key);
+                    roots.set(1, value);
                     found = true;
                     break;
                 }
@@ -1264,7 +1235,7 @@ pub(crate) fn test_completion(
         // Bypass intern-soft as that loses for nil: oblookup, then for a
         // miss ignoring case DOOBARRAY's walk.
         let walked = WalkedObarray::of(interp, &collection)?;
-        let mut tem = walked.lookup(interp, string).map(obarray_symbol_value);
+        let mut tem = walked.lookup(string).map(obarray_symbol_value);
         if ignore_case && tem.is_none() {
             let string_size = string_chars(&string);
             let mut it = obarray::ObarrayIter::default();
@@ -1292,7 +1263,7 @@ pub(crate) fn test_completion(
         let Some(tem) = tem else {
             return Ok(Value::Nil);
         };
-        roots[0] = tem;
+        roots.set(0, tem);
     } else {
         let tem = super::call(
             interp,
@@ -1307,7 +1278,7 @@ pub(crate) fn test_completion(
         if tem.is_nil() {
             return Ok(Value::Nil);
         }
-        roots[0] = tem;
+        roots.set(0, tem);
     }
     // Reject this element if it fails to match all the regexps.
     let regexps = interp
@@ -1486,8 +1457,16 @@ pub(crate) fn run_active_minibuffer<T>(
     if interp.c_stack_overflow_exit {
         return result;
     }
-    let exit = run_exit_minibuf_hook(interp, minibuffer.buffer_id, env);
-    unwind_active_minibuffer(interp, minibuffer, env)?;
+    // GNU runs these records from unbind_to (count, val) or
+    // unwind_to_catch, a signal's data the handler's meanwhile: a signal
+    // or throw on its way out is a root while the hook and the records
+    // run Lisp.
+    let exit = match &result {
+        Ok(_) => exit_hook_and_unwind_minibuffer(interp, minibuffer, env),
+        Err(error) => interp.with_lisp_stack_roots(error, |interp| {
+            exit_hook_and_unwind_minibuffer(interp, minibuffer, env)
+        }),
+    }?;
     let value = result?;
     exit.map(|()| value)
 }
@@ -1499,7 +1478,7 @@ pub(crate) struct ActiveMinibuffer {
     /// register its restore: a pop-up the setup hook makes
     /// (tmm-add-prompt's completion window) vanishes when the read
     /// finishes, on every exit path, quits included.
-    saved_windows: Option<crate::lisp::eval::WindowConfigurationSnapshot>,
+    saved_windows: Option<Value>,
     saved_buffer_id: u64,
     /// The window selected when the read began (read_minibuf's
     /// calling window).
@@ -1654,7 +1633,7 @@ pub(crate) fn activate_minibuffer_with_history(
     let saved_windows = interp
         .symbol_value_key(cached_symbol!("read-minibuffer-restore-windows"))
         .is_none_or(|restore| restore.is_truthy())
-        .then(|| interp.snapshot_window_configuration());
+        .then(|| interp.current_window_configuration());
     let depth = interp.minibuffer_depth().saturating_add(1);
     let buffer_id = get_minibuffer(interp, depth);
     let saved_buffer_id = interp.current_buffer_id();
@@ -1873,9 +1852,11 @@ pub(crate) fn activate_minibuffer_with_history(
             return Err(error);
         }
         // Run the exit hook before restoring state, and restore even if
-        // that hook itself exits nonlocally.
-        let exit_result = run_exit_minibuf_hook(interp, buffer_id, env);
-        unwind_active_minibuffer(interp, active, env)?;
+        // that hook itself exits nonlocally; the setup's error is a root
+        // while they run Lisp.
+        let exit_result = interp.with_lisp_stack_roots(&error, |interp| {
+            exit_hook_and_unwind_minibuffer(interp, active, env)
+        })?;
         exit_result?;
         return Err(error);
     }
@@ -2074,17 +2055,14 @@ fn with_minibuffer_edits_inhibited<T>(
     body: impl FnOnce(&mut Interpreter, &mut Env) -> Result<T, LispError>,
 ) -> Result<T, LispError> {
     let read_only = interp.bind_special_dynamic("inhibit-read-only", Value::T, env)?;
-    let hooks = match interp.bind_special_dynamic("inhibit-modification-hooks", Value::T, env) {
-        Ok(restore) => restore,
-        Err(error) => {
-            interp.restore_special_dynamic(read_only, env)?;
-            return Err(error);
-        }
-    };
+    if let Err(error) = interp.bind_special_dynamic("inhibit-modification-hooks", Value::T, env) {
+        interp.restore_special_binding_with_error(read_only, &error, env)?;
+        return Err(error);
+    }
     let result = body(interp, env);
-    let restored = interp
-        .restore_special_dynamic(hooks, env)
-        .and(interp.restore_special_dynamic(read_only, env));
+    // unbind_to (count, val): both bindings undone, innermost first, the
+    // first signal of an undo the one reported (`unbind_to_carrying').
+    let restored = interp.restore_special_binding_carrying(read_only, &result, env);
     let value = result?;
     restored.map(|()| value)
 }
@@ -2109,6 +2087,26 @@ fn run_exit_minibuf_hook(
         interp.set_current_buffer_id(saved)?;
     }
     result
+}
+
+/// read_minibuf's unwinding: `minibuffer-exit-hook', then the rest of its
+/// unwind records.  Answers the records' error, or else the hook's own
+/// exit, which is a throw (safe_run_hooks mutes a signal).
+/// eval.c:unwind_to_catch keeps a thrown value in its catch, which the
+/// collector marks, while it undoes the records below; here the exit is a
+/// root while they run Lisp.
+fn exit_hook_and_unwind_minibuffer(
+    interp: &mut Interpreter,
+    state: ActiveMinibuffer,
+    env: &mut Env,
+) -> Result<Result<(), LispError>, LispError> {
+    let exit = run_exit_minibuf_hook(interp, state.buffer_id, env);
+    match &exit {
+        Ok(()) => unwind_active_minibuffer(interp, state, env),
+        Err(error) => interp
+            .with_lisp_stack_roots(error, |interp| unwind_active_minibuffer(interp, state, env)),
+    }
+    .map(|()| exit)
 }
 
 /// read_minibuf_unwind's erasure of the expired minibuffer, which keeps
@@ -2260,7 +2258,8 @@ fn interactive_form_in_body(body: &[Value]) -> Option<Vec<Value>> {
         }
         // Internal evaluator closure markers precede the interactive form
         // in lowered bodies.
-        if matches!(form.kind(), Kind::Symbol(marker) if marker.as_str().starts_with(":closure-")) {
+        if matches!(form.kind(), Kind::Symbol(marker) if marker.host_text().starts_with(":closure-"))
+        {
             continue;
         }
         if is_declare_form(form) {
