@@ -1800,6 +1800,15 @@ impl Printer {
                     self.printchar(interp, env, '>')?;
                 }
             }
+            // print.c PVEC_MODULE_FUNCTION and PVEC_USER_PTR.
+            Kind::ModuleFunction(function) => {
+                let rendered = crate::lisp::modules::print_function(function);
+                self.strout_unreadable(interp, env, &rendered)?;
+            }
+            Kind::UserPtr(pointer) => {
+                let rendered = crate::lisp::modules::print_user_pointer(pointer);
+                self.strout_unreadable(interp, env, &rendered)?;
+            }
             Kind::Terminal(terminal) => {
                 self.strout(interp, env, &format!("#<terminal {}", terminal.id))?;
                 let name = {
@@ -1924,14 +1933,6 @@ impl Printer {
             return self.strout(interp, env, &obj.to_string());
         };
         match kind {
-            RecordKind::ModuleFunction => {
-                let rendered = crate::lisp::modules::print_function(interp, id.id);
-                self.strout_unreadable(interp, env, &rendered)
-            }
-            RecordKind::UserPointer => {
-                let rendered = crate::lisp::modules::print_user_pointer(interp, id.id);
-                self.strout_unreadable(interp, env, &rendered)
-            }
             RecordKind::Obarray => {
                 // print.c: the obarray's count.
                 let count = crate::lisp::primitives::completion::WalkedObarray::of(interp, obj)

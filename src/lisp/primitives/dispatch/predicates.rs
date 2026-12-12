@@ -135,14 +135,11 @@ define_dispatch!(
             }
             "module-function-p" => {
                 need_args(name, args, 1)?;
-                Ok(
-                    if matches!(args[0].kind(), Kind::Record(id) if interp.find_record(id).is_some_and(|record| record.kind == crate::lisp::eval::RecordKind::ModuleFunction))
-                    {
-                        Value::T
-                    } else {
-                        Value::Nil
-                    },
-                )
+                Ok(if matches!(args[0].kind(), Kind::ModuleFunction(_)) {
+                    Value::T
+                } else {
+                    Value::Nil
+                })
             }
             "make-closure" => {
                 need_args(name, args, 1)?;
@@ -198,14 +195,11 @@ define_dispatch!(
             }
             "user-ptrp" => {
                 need_args(name, args, 1)?;
-                Ok(
-                    if matches!(args[0].kind(), Kind::Record(id) if interp.find_record(id).is_some_and(|record| record.kind == crate::lisp::eval::RecordKind::UserPointer))
-                    {
-                        Value::T
-                    } else {
-                        Value::Nil
-                    },
-                )
+                Ok(if matches!(args[0].kind(), Kind::UserPtr(_)) {
+                    Value::T
+                } else {
+                    Value::Nil
+                })
             }
             "closurep" => {
                 need_args(name, args, 1)?;
@@ -993,14 +987,8 @@ pub(crate) fn command_p(
                 genfun = !(doc.is_nil() || valid_docstring_p(&doc));
             }
         }
-        Kind::Record(id) => {
-            let Some(record) = interp
-                .find_record(id)
-                .filter(|record| record.kind == crate::lisp::eval::RecordKind::ModuleFunction)
-            else {
-                return Ok(Value::Nil);
-            };
-            if record.slots.get(1).is_some_and(|form| !form.is_nil()) {
+        Kind::ModuleFunction(function) => {
+            if !function.interactive_form.get().is_nil() {
                 return Ok(Value::T);
             }
         }

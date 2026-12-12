@@ -2216,17 +2216,12 @@ pub(crate) fn interactive_form_items(func: &Value) -> Option<Vec<Value>> {
 /// representation.  Genuine byte-code closures store SPEC in closure slot
 /// five rather than as a body form; keep that representation detail behind
 /// the same query used by `commandp', `interactive-form', and dispatch.
-pub(crate) fn callable_interactive_form_items(
-    interp: &Interpreter,
-    func: &Value,
-) -> Option<Vec<Value>> {
-    if let Kind::Record(id) = func.kind()
-        && let Some(record) = interp.find_record(id)
-        && record.kind == crate::lisp::eval::RecordKind::ModuleFunction
-    {
-        return record
-            .slots
-            .get(1)?
+pub(crate) fn callable_interactive_form_items(func: &Value) -> Option<Vec<Value>> {
+    if let Kind::ModuleFunction(function) = func.kind() {
+        // module_function_interactive_form.
+        return function
+            .interactive_form
+            .get()
             .to_vec()
             .ok()
             .filter(|items| !items.is_empty());

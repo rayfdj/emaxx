@@ -507,6 +507,8 @@ impl Interpreter {
             | Kind::Mutex(_)
             | Kind::CondVar(_)
             | Kind::Process(_)
+            | Kind::ModuleFunction(_)
+            | Kind::UserPtr(_)
             | Kind::Window(_)
             | Kind::SymbolWithPos(_)
             | Kind::NativeCompUnit(_)
@@ -1109,12 +1111,7 @@ impl Interpreter {
             // the original callee, not the object found in that cell.
             match function.kind() {
                 Kind::BuiltinFunc(subr) => break FunctionResolution::DirectBuiltin(subr),
-                Kind::Closure(_) | Kind::NativeFunction(_) => break resolution,
-                Kind::Record(id)
-                    if self.find_record(id).is_some_and(|record| {
-                        matches!(record.kind, RecordKind::ModuleFunction)
-                    }) =>
-                {
+                Kind::Closure(_) | Kind::NativeFunction(_) | Kind::ModuleFunction(_) => {
                     break resolution;
                 }
                 Kind::Cons(cell) => match function_head(cell.car.get()) {
@@ -2559,13 +2556,7 @@ impl Interpreter {
             Kind::NativeFunction(function) => {
                 crate::lisp::native_comp::call_function(self, env, function, args)
             }
-            Kind::Record(id)
-                if self
-                    .find_record(id)
-                    .is_some_and(|record| record.kind == RecordKind::ModuleFunction) =>
-            {
-                crate::lisp::modules::call(self, env, id.id, args)
-            }
+            Kind::ModuleFunction(function) => crate::lisp::modules::call(self, env, function, args),
             Kind::Closure(closure) if closure.is_bytecode() => {
                 self.execute_bytecode_funcall_body(closure, args, env)
             }

@@ -6903,7 +6903,7 @@ impl NativeHeap {
         // The mark pass queued and traced doomed finalizers before the
         // weak-table fixed point, as alloc.c does. Sweep weak entries before
         // reclaiming any object storage.
-        crate::lisp::primitives::sweep_weak_hash_tables(interpreter, reachability);
+        crate::lisp::primitives::sweep_weak_hash_tables(reachability);
         crate::lisp::alloc::verify_marking_before_sweeps();
         // alloc.c:gc_sweep, after the weak entries are gone: sweep_strings
         // first, so that the strings the collection keeps have their sizes
@@ -8530,13 +8530,15 @@ mod tests {
             Kind::Mutex(_) => 30,
             Kind::CondVar(_) => 31,
             Kind::Process(_) => 32,
+            Kind::ModuleFunction(_) => 33,
+            Kind::UserPtr(_) => 34,
             Kind::Unbound => UNBOUND_ORDINAL,
         }
     }
 
     /// The unbound marker's place, after every kind of object: it is the
     /// one kind with no sample, being no object a subr is given.
-    const UNBOUND_ORDINAL: usize = 33;
+    const UNBOUND_ORDINAL: usize = 35;
 
     /// The samples as `sample_objects' gathers them.
     struct Samples<'a> {
@@ -8746,6 +8748,9 @@ mod tests {
         s.make("a thread", "current-thread", &[]);
         let mutex = s.make("a mutex", "make-mutex", &[]);
         s.make("a condition variable", "make-condition-variable", &[mutex]);
+        let [function, pointer] = crate::lisp::modules::sample_objects();
+        s.add("a module function", function);
+        s.add("a user pointer", pointer);
         // A host record: the initial obarray's.
         s.make(
             "the initial obarray",
@@ -18824,12 +18829,12 @@ mod tests {
         assert_ne!(first_record.word(), second_record.word());
         // Retain the overlapping-id control for the remaining host adapter.
         let first_host = first_interpreter.create_pseudovector(
-            crate::lisp::eval::RecordKind::UserPointer,
+            crate::lisp::eval::RecordKind::Sqlite,
             "owner-control",
             vec![Value::Nil],
         );
         let second_host = second_interpreter.create_pseudovector(
-            crate::lisp::eval::RecordKind::UserPointer,
+            crate::lisp::eval::RecordKind::Sqlite,
             "owner-control",
             vec![Value::Nil],
         );

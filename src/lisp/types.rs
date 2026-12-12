@@ -1868,6 +1868,10 @@ pub enum Kind {
     CondVar(crate::lisp::eval::CondVarRef),
     /// PVEC_PROCESS: process.h's struct Lisp_Process.
     Process(crate::lisp::eval::ProcessRef),
+    /// PVEC_MODULE_FUNCTION: emacs-module.c's struct Lisp_Module_Function.
+    ModuleFunction(crate::lisp::modules::ModuleFunctionRef),
+    /// PVEC_USER_PTR: lisp.h's struct Lisp_User_Ptr.
+    UserPtr(crate::lisp::modules::UserPtrRef),
     /// GNU PVEC_WINDOW: a window, its Lisp words in the object.
     Window(WindowObjectRef),
     /// A record, or one of the pseudovector kinds this implementation
@@ -2035,6 +2039,14 @@ impl Value {
         Value::from_bits(process.identity() | TAG_VECTORLIKE)
     }
     #[inline]
+    pub fn ModuleFunction(function: crate::lisp::modules::ModuleFunctionRef) -> Value {
+        Value::from_bits(function.identity() | TAG_VECTORLIKE)
+    }
+    #[inline]
+    pub fn UserPtr(pointer: crate::lisp::modules::UserPtrRef) -> Value {
+        Value::from_bits(pointer.identity() | TAG_VECTORLIKE)
+    }
+    #[inline]
     pub fn Window(window: WindowObjectRef) -> Value {
         Value::from_bits(window.identity() | TAG_VECTORLIKE)
     }
@@ -2195,6 +2207,12 @@ impl Value {
                         crate::lisp::alloc::VectorTag::Process => {
                             Kind::Process(crate::lisp::eval::ProcessRef::from_raw(header))
                         }
+                        crate::lisp::alloc::VectorTag::ModuleFunction => Kind::ModuleFunction(
+                            crate::lisp::modules::ModuleFunctionRef::from_raw(header),
+                        ),
+                        crate::lisp::alloc::VectorTag::UserPtr => {
+                            Kind::UserPtr(crate::lisp::modules::UserPtrRef::from_raw(header))
+                        }
                         crate::lisp::alloc::VectorTag::Closure => {
                             Kind::Closure(crate::lisp::alloc::ClosureRef::from_raw(header))
                         }
@@ -2324,6 +2342,8 @@ impl Kind {
             Kind::Mutex(v) => Value::Mutex(v),
             Kind::CondVar(v) => Value::CondVar(v),
             Kind::Process(v) => Value::Process(v),
+            Kind::ModuleFunction(v) => Value::ModuleFunction(v),
+            Kind::UserPtr(v) => Value::UserPtr(v),
             Kind::Window(v) => Value::Window(v),
             Kind::SymbolWithPos(v) => Value::SymbolWithPos(v),
             Kind::Record(v) => Value::Record(v),
@@ -3477,6 +3497,10 @@ impl Value {
             Kind::Mutex(mutex) => format!("mutex<0x{:x}>", mutex.identity()),
             Kind::CondVar(condvar) => format!("condvar<0x{:x}>", condvar.identity()),
             Kind::Process(process) => format!("process<0x{:x}>", process.identity()),
+            Kind::ModuleFunction(function) => {
+                format!("module-function<0x{:x}>", function.identity())
+            }
+            Kind::UserPtr(pointer) => format!("user-ptr<0x{:x}>", pointer.identity()),
             Kind::SymbolWithPos(_) => "symbol-with-pos".into(),
             Kind::Record(record) => format!("record<{}>", record.id),
             Kind::Window(window) => format!("window<{:x}>", window.identity()),
@@ -3602,6 +3626,8 @@ fn values_equal_recursive(
         (Kind::Mutex(a), Kind::Mutex(b)) => a == b,
         (Kind::CondVar(a), Kind::CondVar(b)) => a == b,
         (Kind::Process(a), Kind::Process(b)) => a == b,
+        (Kind::ModuleFunction(a), Kind::ModuleFunction(b)) => a == b,
+        (Kind::UserPtr(a), Kind::UserPtr(b)) => a == b,
         (Kind::LispRecord(a), Kind::LispRecord(b)) => a.ptr_eq(&b),
         (Kind::BoolVector(a), Kind::BoolVector(b)) => a.identity() == b.identity(),
         (Kind::Finalizer(a), Kind::Finalizer(b)) => a == b,
@@ -3700,6 +3726,10 @@ fn format_value(
         Kind::Mutex(mutex) => write!(f, "#<mutex 0x{:x}>", mutex.identity()),
         Kind::CondVar(condvar) => write!(f, "#<condvar 0x{:x}>", condvar.identity()),
         Kind::Process(process) => write!(f, "#<process 0x{:x}>", process.identity()),
+        Kind::ModuleFunction(function) => {
+            write!(f, "#<module function 0x{:x}>", function.identity())
+        }
+        Kind::UserPtr(pointer) => write!(f, "#<user-ptr 0x{:x}>", pointer.identity()),
         Kind::SymbolWithPos(object) => {
             write!(f, "#<symbol {} at {}>", object.symbol(), object.position())
         }

@@ -260,26 +260,15 @@ pub(crate) fn hash_table_put(
     Ok(())
 }
 
-pub(crate) fn sweep_weak_hash_tables(
-    interp: &mut Interpreter,
-    reachability: crate::lisp::eval::WeakHashReachability,
-) {
+/// fns.c's sweep_weak_hash_tables: the entries of the weak tables whose
+/// keys or values the mark phase did not reach go.  (A module's user
+/// pointers and functions are finalized by the sweep's cleanup_vector.)
+pub(crate) fn sweep_weak_hash_tables(reachability: crate::lisp::eval::WeakHashReachability) {
     for (table, remove) in reachability.tables {
         for slot in remove {
             table.remove(slot);
         }
     }
-    let live = interp
-        .modules
-        .record_ids()
-        .into_iter()
-        .filter(|id| {
-            interp
-                .record_ref(*id)
-                .is_some_and(|record| record.mark_bit().is_marked())
-        })
-        .collect::<crate::lisp::eval::MarkedIds>();
-    interp.modules.collect(&live);
 }
 
 pub(crate) fn parse_xml_region(xml: &str, discard_comments: bool) -> Value {

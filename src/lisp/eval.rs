@@ -1278,8 +1278,6 @@ pub struct CharTableEntry {
 pub(crate) enum RecordKind {
     Font,
     Obarray,
-    ModuleFunction,
-    UserPointer,
     TreeSitterParser,
     TreeSitterNode,
     TreeSitterCompiledQuery,
@@ -1289,10 +1287,8 @@ pub(crate) enum RecordKind {
 impl RecordKind {
     fn gnu_vector_slots(self) -> usize {
         match self {
-            // Verified from the configured GNU headers: 72 and 24 bytes.
+            // Verified from the configured GNU headers: 24 bytes.
             Self::Obarray => 3,
-            Self::ModuleFunction => 9,
-            Self::UserPointer => 3,
             // These fixed-layout host objects are added as their C allocation
             // sites are mapped; never substitute the Rust struct size.
             Self::Font
@@ -5049,6 +5045,11 @@ impl ImageGraphCopier {
                 object.name.set(self.copy(&condvar.name.get()));
                 copied
             }
+            // Interpreter templates precede module loading, as
+            // ModuleState's clone asserts: no module object is copied.
+            Kind::ModuleFunction(_) | Kind::UserPtr(_) => {
+                panic!("cannot clone a live module object")
+            }
             Kind::Process(process) => {
                 // The clone's own struct Lisp_Process: its C part and its
                 // host part copied (a live child or channel panics there),
@@ -5286,11 +5287,6 @@ pub(crate) const GNU_BUFFER_SIZE: usize = 992;
 // Allocator-owned frame, buffer and terminal objects contribute their actual
 // rounded cell sizes to vector totals; their typed public rows are additional.
 
-/// The mark bits of one collection, keyed by object address or id.  The
-/// sets hash by identity (alloc.c's mark bit is a flag on the object; a
-/// SipHash of every visited address made the mark phase a quarter hashing).
-pub(crate) type MarkedIds = HashSet<u64, crate::lisp::types::IdentityBuildHasher>;
-
 pub(crate) struct LispReachability {
     /// Mark before enqueueing so cycles terminate. Drain every root's reachable
     /// graph before the weak-table fixed point or either heap can be swept.
@@ -5360,6 +5356,8 @@ impl LispReachability {
             | Kind::Mutex(_)
             | Kind::CondVar(_)
             | Kind::Process(_)
+            | Kind::ModuleFunction(_)
+            | Kind::UserPtr(_)
             | Kind::Window(_)
             | Kind::SymbolWithPos(_)
             | Kind::Record(_)
@@ -5454,6 +5452,8 @@ impl LispReachability {
             | Kind::Mutex(_)
             | Kind::CondVar(_)
             | Kind::Process(_)
+            | Kind::ModuleFunction(_)
+            | Kind::UserPtr(_)
             | Kind::Window(_)
             | Kind::SymbolWithPos(_)
             | Kind::Record(_)
@@ -5647,11 +5647,14 @@ impl LispReachability {
                     _ => {}
                 }
             }
-            // thread.h's three structs, which the trace meets rarely:
-            // their Lisp words, out of its loop.
-            Kind::Thread(_) | Kind::Mutex(_) | Kind::CondVar(_) | Kind::Process(_) => {
-                self.trace_thread_object(value)
-            }
+            // thread.h's three structs, process.h's and emacs-module.c's,
+            // which the trace meets rarely: their Lisp words, out of its
+            // loop.
+            Kind::Thread(_)
+            | Kind::Mutex(_)
+            | Kind::CondVar(_)
+            | Kind::Process(_)
+            | Kind::ModuleFunction(_) => self.trace_thread_object(value),
             Kind::Nil
             | Kind::T
             | Kind::Integer(_)
@@ -5659,16 +5662,17 @@ impl LispReachability {
             | Kind::Float(_)
             | Kind::BuiltinFunc(_)
             | Kind::Marker(_)
-            // alloc.c:mark_object marks a bool vector and has nothing in
-            // it to follow.
+            // alloc.c:mark_object marks a bool vector and a user pointer
+            // and has nothing in them to follow.
             | Kind::BoolVector(_)
+            | Kind::UserPtr(_)
             | Kind::Unbound => {}
         }
     }
 
     /// mark_object's mark_vectorlike of a PVEC_THREAD, PVEC_MUTEX,
-    /// PVEC_CONDVAR or PVEC_PROCESS: the Lisp words of thread.h's or
-    /// process.h's struct.
+    /// PVEC_CONDVAR, PVEC_PROCESS or PVEC_MODULE_FUNCTION: the Lisp words
+    /// of thread.h's, process.h's or emacs-module.c's struct.
     #[cold]
     #[inline(never)]
     fn trace_thread_object(&mut self, value: &Value) {
@@ -5731,6 +5735,16 @@ impl LispReachability {
                     &process.thread,
                 ] {
                     self.enqueue(child);
+                }
+            }
+            Kind::ModuleFunction(function) => {
+                // The struct Lisp_Module_Function's three Lisp words.
+                for child in [
+                    &function.documentation,
+                    &function.interactive_form,
+                    &function.command_modes,
+                ] {
+                    self.enqueue(&child.get());
                 }
             }
             _ => {}

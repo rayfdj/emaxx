@@ -1717,12 +1717,15 @@ pub(crate) fn interpreter_value_fields_are_gc_roots_or_documented() {
     }
     // Signal DATA remains owned even when its condition is nil. Inventory
     // direct Lisp fields in the thread object independently of live stacks:
-    // each Lisp field of thread.h's three structs and of process.h's struct
-    // Lisp_Process is one that the mark phase's arm for its pseudovector
-    // type visits (trace_fields hands the four types to
-    // trace_thread_object, which follows it).
+    // each Lisp field of thread.h's three structs, of process.h's struct
+    // Lisp_Process and of emacs-module.c's struct Lisp_Module_Function is
+    // one that the mark phase's arm for its pseudovector type visits
+    // (trace_fields hands the five types to trace_thread_object, which
+    // follows it).
     let threads = fs::read_to_string(repo_root().join("src/lisp/eval/threads.rs"))
         .expect("read the thread objects");
+    let modules = fs::read_to_string(repo_root().join("src/lisp/modules/mod.rs"))
+        .expect("read the module objects");
     let visitor = source
         .split_once("    fn trace_fields(&mut self, interp: &Interpreter, value: &Value) {")
         .expect("the mark phase's visitor")
@@ -1754,6 +1757,13 @@ pub(crate) fn interpreter_value_fields_are_gc_roots_or_documented() {
             "pub(crate) struct ProcessState",
             "process",
             "Kind::Process(process) => {",
+            "Kind::ModuleFunction(function) => {",
+        ),
+        (
+            &modules,
+            "pub struct LispModuleFunction",
+            "function",
+            "Kind::ModuleFunction(function) => {",
             "_ => {}",
         ),
     ] {

@@ -104,6 +104,8 @@ pub enum VectorTag {
     Overlay = 4,
     Finalizer = 5,
     SymbolWithPos = 6,
+    /// lisp.h's PVEC_USER_PTR: struct Lisp_User_Ptr (`LispUserPtr').
+    UserPtr = 8,
     /// lisp.h's PVEC_PROCESS: process.h's struct Lisp_Process
     /// (`ProcessState').
     Process = 9,
@@ -125,6 +127,9 @@ pub enum VectorTag {
     Thread = 22,
     Mutex = 23,
     CondVar = 24,
+    /// lisp.h's PVEC_MODULE_FUNCTION: emacs-module.c's struct
+    /// Lisp_Module_Function (`LispModuleFunction').
+    ModuleFunction = 25,
     NativeCompUnit = 26,
     Closure = 31,
     CharTable = 32,
@@ -161,6 +166,7 @@ impl VectorTag {
             4 => Self::Overlay,
             5 => Self::Finalizer,
             6 => Self::SymbolWithPos,
+            8 => Self::UserPtr,
             9 => Self::Process,
             10 => Self::Frame,
             11 => Self::Window,
@@ -174,6 +180,7 @@ impl VectorTag {
             22 => Self::Thread,
             23 => Self::Mutex,
             24 => Self::CondVar,
+            25 => Self::ModuleFunction,
             26 => Self::NativeCompUnit,
             31 => Self::Closure,
             32 => Self::CharTable,
@@ -1615,6 +1622,8 @@ unsafe fn census_on_allocate(header: *mut VectorHeader) {
             | VectorTag::Mutex
             | VectorTag::CondVar
             | VectorTag::Process
+            | VectorTag::ModuleFunction
+            | VectorTag::UserPtr
             | VectorTag::Subr
             | VectorTag::NativeCompUnit => {
                 if (*header).tag() == VectorTag::Overlay {
@@ -1742,6 +1751,11 @@ unsafe fn cleanup_vector(header: *mut VectorHeader) {
                 (*process).release_for_sweep();
                 std::ptr::drop_in_place(process)
             }
+            // alloc.c's PVEC_USER_PTR and module_finalize_function of a
+            // PVEC_MODULE_FUNCTION: the module's finalizer with its data.
+            // Neither object has anything else to drop.
+            VectorTag::UserPtr => crate::lisp::modules::cleanup_user_ptr(header),
+            VectorTag::ModuleFunction => crate::lisp::modules::cleanup_module_function(header),
         }
         if cfg!(debug_assertions) {
             let nbytes = (*header).nbytes();
@@ -1802,6 +1816,8 @@ impl SweepStats {
                 | VectorTag::Mutex
                 | VectorTag::CondVar
                 | VectorTag::Process
+                | VectorTag::ModuleFunction
+                | VectorTag::UserPtr
                 | VectorTag::Subr
                 | VectorTag::NativeCompUnit => {
                     self.overlays += usize::from((*header).tag() == VectorTag::Overlay);
@@ -2228,6 +2244,12 @@ pub(super) unsafe fn value_of(header: *mut VectorHeader) -> Value {
             VectorTag::Mutex => Value::Mutex(crate::lisp::eval::MutexRef::from_raw(header)),
             VectorTag::CondVar => Value::CondVar(crate::lisp::eval::CondVarRef::from_raw(header)),
             VectorTag::Process => Value::Process(crate::lisp::eval::ProcessRef::from_raw(header)),
+            VectorTag::ModuleFunction => {
+                Value::ModuleFunction(crate::lisp::modules::ModuleFunctionRef::from_raw(header))
+            }
+            VectorTag::UserPtr => {
+                Value::UserPtr(crate::lisp::modules::UserPtrRef::from_raw(header))
+            }
             VectorTag::Record if generic_records::record_has_inline_slots(header) => {
                 Value::LispRecord(LispRecordRef::from_raw(header))
             }

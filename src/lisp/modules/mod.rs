@@ -2,14 +2,15 @@
 //!
 //! Each foreign call has an activation and scoped value handles. Global
 //! references retain their values independently; functions and user pointers
-//! use the interpreter's typed pseudovector arena and its reachability pass.
-//! No Rust representation is exposed through emacs_value.
+//! are pseudovectors laid out as GNU's (struct Lisp_Module_Function and
+//! struct Lisp_User_Ptr), traced and swept as alloc.c's are. No Rust
+//! representation is exposed through emacs_value.
 mod abi;
 mod callbacks;
 #[cfg(test)]
 mod tests;
 
-use super::eval::{Interpreter, MarkedIds, RecordKind};
+use super::eval::Interpreter;
 use super::primitives;
 use super::types::{Env, LispError, LispErrorKind, Value};
 use abi::*;
@@ -20,26 +21,227 @@ use std::collections::HashMap;
 use std::ffi::{CStr, c_char, c_int, c_void};
 use std::rc::Rc;
 
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct ModuleFunction {
-    pub min: isize,
-    pub max: isize,
-    function: Function,
+/// emacs-module.c's `struct Lisp_Module_Function', PVEC_MODULE_FUNCTION:
+/// its three Lisp words, which mark_vectorlike traces, then the arity,
+/// the module's function, its data and its finalizer, which the sweep's
+/// cleanup_vector calls (module_finalize_function).  72 bytes with the
+/// header.
+#[repr(C)]
+pub struct LispModuleFunction {
+    pub(crate) documentation: Cell<Value>,
+    pub(crate) interactive_form: Cell<Value>,
+    pub(crate) command_modes: Cell<Value>,
+    pub(crate) min_arity: isize,
+    pub(crate) max_arity: isize,
+    subr: Function,
     data: *mut c_void,
-    finalizer: Finalizer,
+    finalizer: Cell<Finalizer>,
 }
 
-#[derive(Clone, Copy, Debug)]
-struct UserPointer {
-    data: *mut c_void,
-    finalizer: Finalizer,
+/// lisp.h's `struct Lisp_User_Ptr', PVEC_USER_PTR: the finalizer the
+/// sweep's cleanup_vector calls with the pointer, and the pointer.  No
+/// Lisp word (ALLOCATE_PLAIN_PSEUDOVECTOR).  24 bytes with the header.
+#[repr(C)]
+pub struct LispUserPtr {
+    finalizer: Cell<Finalizer>,
+    p: Cell<*mut c_void>,
+}
+
+/// The vector header's size, which GNU's offsets count.
+const HEADER: usize = std::mem::size_of::<crate::lisp::alloc::VectorHeader>();
+
+// The layouts gdb's `ptype /o' gives in the configured GNU build,
+// counted from the vector header.
+const _: () = {
+    use std::mem::{offset_of, size_of};
+    assert!(offset_of!(LispModuleFunction, documentation) + HEADER == 8);
+    assert!(offset_of!(LispModuleFunction, interactive_form) + HEADER == 16);
+    assert!(offset_of!(LispModuleFunction, command_modes) + HEADER == 24);
+    assert!(offset_of!(LispModuleFunction, min_arity) + HEADER == 32);
+    assert!(offset_of!(LispModuleFunction, max_arity) + HEADER == 40);
+    assert!(offset_of!(LispModuleFunction, subr) + HEADER == 48);
+    assert!(offset_of!(LispModuleFunction, data) + HEADER == 56);
+    assert!(offset_of!(LispModuleFunction, finalizer) + HEADER == 64);
+    assert!(HEADER + size_of::<LispModuleFunction>() == 72);
+    assert!(offset_of!(LispUserPtr, finalizer) + HEADER == 8);
+    assert!(offset_of!(LispUserPtr, p) + HEADER == 16);
+    assert!(HEADER + size_of::<LispUserPtr>() == 24);
+};
+
+impl crate::lisp::alloc::vectors::Vectorlike for LispModuleFunction {
+    const TAG: crate::lisp::alloc::VectorTag = crate::lisp::alloc::VectorTag::ModuleFunction;
+    /// PSEUDOVECSIZE (struct Lisp_Module_Function, command_modes).
+    const LISP_SLOTS: usize = 3;
+}
+
+impl crate::lisp::alloc::vectors::Vectorlike for LispUserPtr {
+    const TAG: crate::lisp::alloc::VectorTag = crate::lisp::alloc::VectorTag::UserPtr;
+}
+
+macro_rules! module_object_handle {
+    ($handle:ident, $object:ty, $variant:ident) => {
+        impl $handle {
+            /// The object HEADER heads.
+            ///
+            /// # Safety
+            /// HEADER is an allocated pseudovector of the handle's kind.
+            #[inline]
+            pub(crate) unsafe fn from_raw(header: *mut crate::lisp::alloc::VectorHeader) -> Self {
+                // SAFETY: the caller's contract.
+                Self(unsafe { crate::lisp::alloc::VectorlikeRef::from_raw(header) })
+            }
+
+            /// allocate_pseudovector of OBJECT, with allocate_vectorlike's
+            /// tally_consing of its bytes.
+            fn allocate(object: $object) -> Self {
+                crate::lisp::native_comp::note_lisp_allocation(
+                    HEADER + std::mem::size_of::<$object>(),
+                );
+                Self(crate::lisp::alloc::VectorlikeRef::allocate(object))
+            }
+
+            /// The object as a Lisp value.
+            #[inline]
+            pub(crate) fn value(self) -> Value {
+                Value::$variant(self)
+            }
+
+            /// The object's address.
+            #[inline]
+            pub(crate) fn identity(self) -> usize {
+                self.0.identity()
+            }
+        }
+
+        impl std::ops::Deref for $handle {
+            type Target = $object;
+
+            #[inline]
+            fn deref(&self) -> &$object {
+                &self.0
+            }
+        }
+
+        impl PartialEq for $handle {
+            #[inline]
+            fn eq(&self, other: &Self) -> bool {
+                self.0.ptr_eq(&other.0)
+            }
+        }
+
+        impl Eq for $handle {}
+
+        impl std::fmt::Debug for $handle {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                write!(f, "{}<0x{:x}>", stringify!($variant), self.identity())
+            }
+        }
+    };
+}
+
+/// A module function, XMODULE_FUNCTION of one: eq by address.
+#[derive(Clone, Copy)]
+pub struct ModuleFunctionRef(crate::lisp::alloc::VectorlikeRef<LispModuleFunction>);
+
+/// A user pointer, XUSER_PTR of one: eq by address.
+#[derive(Clone, Copy)]
+pub struct UserPtrRef(crate::lisp::alloc::VectorlikeRef<LispUserPtr>);
+
+module_object_handle!(ModuleFunctionRef, LispModuleFunction, ModuleFunction);
+module_object_handle!(UserPtrRef, LispUserPtr, UserPtr);
+
+impl ModuleFunctionRef {
+    /// The arity as func-arity answers it: (MIN . MAX), MAX `many' for
+    /// emacs_variadic_function.
+    pub(crate) fn arity_value(self) -> Value {
+        Value::cons(
+            Value::Integer(self.min_arity as i64),
+            if self.max_arity == -2 {
+                Value::symbol("many")
+            } else {
+                Value::Integer(self.max_arity as i64)
+            },
+        )
+    }
+}
+
+/// alloc.c's cleanup_vector of a PVEC_USER_PTR nothing reaches: its
+/// finalizer, if any, called with its pointer, once.
+///
+/// # Safety
+/// HEADER is a user pointer the sweep is freeing.
+pub(crate) unsafe fn cleanup_user_ptr(header: *mut crate::lisp::alloc::VectorHeader) {
+    // SAFETY: the caller's contract.
+    let pointer = unsafe { UserPtrRef::from_raw(header) };
+    // SAFETY: the module's finalizer, given for this pointer.
+    unsafe { finalize(pointer.finalizer.get(), pointer.p.get()) }
+}
+
+/// alloc.c's cleanup_vector of a PVEC_MODULE_FUNCTION nothing reaches:
+/// module_finalize_function, its finalizer, if any, called with its
+/// data, once.
+///
+/// # Safety
+/// HEADER is a module function the sweep is freeing.
+pub(crate) unsafe fn cleanup_module_function(header: *mut crate::lisp::alloc::VectorHeader) {
+    // SAFETY: the caller's contract.
+    let function = unsafe { ModuleFunctionRef::from_raw(header) };
+    // SAFETY: the module's finalizer, given for this function's data.
+    unsafe { finalize(function.finalizer.get(), function.data) }
+}
+
+/// FINALIZER, if any, called with DATA during the sweep.  GNU forbids a
+/// module to call Emacs from a finalizer during a collection; the API
+/// aborts if one does (MODULE_GC: module_assert_thread's check, made
+/// always, as the sweep runs in no environment).
+///
+/// # Safety
+/// FINALIZER is the module's for DATA; its library stays mapped (`load'
+/// never closes one).
+unsafe fn finalize(finalizer: Finalizer, data: *mut c_void) {
+    if let Some(finalizer) = finalizer {
+        let previous = MODULE_GC.replace(true);
+        // SAFETY: the module gave FINALIZER for DATA; its library is
+        // mapped for good.
+        unsafe { finalizer(data) };
+        MODULE_GC.set(previous);
+    }
+}
+
+/// A module function and a user pointer made as module_make_function and
+/// make_user_ptr make them, with no data and no finalizer, for the tests
+/// that need an object of each kind and no module library.  The
+/// function answers no value: calling it aborts.
+#[cfg(test)]
+pub(crate) fn sample_objects() -> [Value; 2] {
+    unsafe extern "C" fn answer_nothing(
+        _env: *mut ModuleEnv,
+        _nargs: isize,
+        _args: *mut Handle,
+        _data: *mut c_void,
+    ) -> Handle {
+        std::ptr::null_mut()
+    }
+    let function = ModuleFunctionRef::allocate(LispModuleFunction {
+        documentation: Cell::new(Value::Nil),
+        interactive_form: Cell::new(Value::Nil),
+        command_modes: Cell::new(Value::Nil),
+        min_arity: 0,
+        max_arity: 0,
+        subr: answer_nothing,
+        data: std::ptr::null_mut(),
+        finalizer: Cell::new(None),
+    });
+    let pointer = UserPtrRef::allocate(LispUserPtr {
+        finalizer: Cell::new(None),
+        p: Cell::new(std::ptr::null_mut()),
+    });
+    [function.value(), pointer.value()]
 }
 
 #[derive(Default)]
 pub(crate) struct ModuleState {
     pub assertions: bool,
-    pub functions: HashMap<u64, ModuleFunction>,
-    pointers: HashMap<u64, UserPointer>,
     // Boxes keep the opaque addresses stable when these maps grow.
     values: HashMap<usize, Box<Value>>,
     globals: HashMap<usize, usize>,
@@ -57,7 +259,7 @@ pub(crate) struct ModuleState {
 impl std::fmt::Debug for ModuleState {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ModuleState")
-            .field("functions", &self.functions.len())
+            .field("libraries", &self.libraries.len())
             .finish_non_exhaustive()
     }
 }
@@ -105,46 +307,6 @@ impl ModuleState {
             *value = Value::Nil;
             self.retired_values.push(value);
         }
-    }
-
-    /// The record ids of every module function and user pointer held.
-    pub fn record_ids(&self) -> Vec<u64> {
-        self.functions
-            .keys()
-            .chain(self.pointers.keys())
-            .copied()
-            .collect()
-    }
-
-    pub fn collect(&mut self, live: &MarkedIds) {
-        let mut finalizers = Vec::new();
-        self.functions.retain(|id, function| {
-            if live.contains(id) {
-                return true;
-            }
-            if let Some(finalizer) = function.finalizer {
-                finalizers.push((finalizer, function.data));
-            }
-            false
-        });
-        self.pointers.retain(|id, pointer| {
-            if live.contains(id) {
-                return true;
-            }
-            if let Some(finalizer) = pointer.finalizer {
-                finalizers.push((finalizer, pointer.data));
-            }
-            false
-        });
-        MODULE_GC.with(|flag| {
-            let previous = flag.replace(true);
-            for (finalizer, data) in finalizers {
-                // SAFETY: the supplying library is retained by this state;
-                // the module owns DATA and its finalizer's implementation.
-                unsafe { finalizer(data) };
-            }
-            flag.set(previous);
-        });
     }
 }
 
@@ -423,6 +585,12 @@ pub(crate) fn load(
     // Fmodule_load retains every opened library, even when a later GPL,
     // entry-point or initialization check signals. Its symbols stay visible.
     interpreter.modules.libraries.push(Rc::clone(&library));
+    // dynlib.c never closes a module, and neither does this: a user
+    // pointer's or module function's finalizer is the module's code, which
+    // the sweep calls whenever it frees the object, also after this
+    // interpreter is gone (the allocator is the process's).  The library
+    // stays mapped while any object can still call into it.
+    std::mem::forget(Rc::clone(&library));
     // SAFETY: symbol types are the documented emacs-module.h declarations.
     let init = unsafe {
         library
@@ -471,33 +639,33 @@ pub(crate) fn load(
     Ok(Value::T)
 }
 
+/// emacs-module.c's funcall_module: FUNCTION's arity checked, its C
+/// function called with ARGS in a new environment.
 pub(crate) fn call(
     interpreter: &mut Interpreter,
     environment: &mut Env,
-    id: u64,
+    function: ModuleFunctionRef,
     args: &[Value],
 ) -> Result<Value, LispError> {
-    let function = *interpreter
-        .modules
-        .functions
-        .get(&id)
-        .ok_or_else(|| condition("invalid-function", [interpreter.record_value(id)]))?;
-    if args.len() < function.min as usize
-        || (function.max >= 0 && args.len() > function.max as usize)
-    {
+    // The words read from the object before the module runs: no reference
+    // into it is kept across the call, which can run Lisp.
+    let (min, max, subr, data) = (
+        function.min_arity,
+        function.max_arity,
+        function.subr,
+        function.data,
+    );
+    if args.len() < min as usize || (max >= 0 && args.len() > max as usize) {
         return Err(condition(
             "wrong-number-of-arguments",
-            [
-                interpreter.record_value(id),
-                Value::Integer(args.len() as i64),
-            ],
+            [function.value(), Value::Integer(args.len() as i64)],
         ));
     }
     let activation = Activation::new(interpreter, environment);
     // GNU's live C call frame keeps the function reachable. A named Lisp
     // backtrace alone cannot do that after its symbol is rebound, so root
     // the function with this activation until foreign execution returns.
-    Context(&activation).make(interpreter.record_value(id));
+    Context(&activation).make(function.value());
     let mut handles: Vec<_> = args
         .iter()
         .map(|arg| Context(&activation).make(*arg))
@@ -510,21 +678,20 @@ pub(crate) fn call(
     // SAFETY: the library is retained; its function and data were registered
     // by make_function. The activation roots every argument during callbacks.
     let result = unsafe {
-        (function.function)(
+        subr(
             activation.public_ptr(),
             args.len() as isize,
             arguments,
-            function.data,
+            data,
         )
     };
     Context(&activation).finish(result)
 }
 
-pub(crate) fn print_function(interpreter: &Interpreter, id: u64) -> String {
-    let Some(function) = interpreter.modules.functions.get(&id) else {
-        return "#<module function>".into();
-    };
-    let address = function.function as *const () as *const c_void;
+/// print.c's PVEC_MODULE_FUNCTION: `#<module function NAME from FILE>',
+/// or its address, and its data.
+pub(crate) fn print_function(function: ModuleFunctionRef) -> String {
+    let address = function.subr as *const () as *const c_void;
     let mut description = format!("at {address:p}");
     let mut library = None;
     #[cfg(unix)]
@@ -557,14 +724,11 @@ pub(crate) fn print_function(interpreter: &Interpreter, id: u64) -> String {
     format!("#<module function {description}>")
 }
 
-pub(crate) fn print_user_pointer(interpreter: &Interpreter, id: u64) -> String {
-    let pointer = interpreter
-        .modules
-        .pointers
-        .get(&id)
-        .expect("live user pointer");
+/// print.c's PVEC_USER_PTR: `#<user-ptr ptr=P finalizer=F>'.
+pub(crate) fn print_user_pointer(pointer: UserPtrRef) -> String {
     let finalizer = pointer
         .finalizer
+        .get()
         .map_or(std::ptr::null(), |f| f as *const () as *const c_void);
     let mut output = [0 as c_char; 128];
     // GNU print.c uses the host's %p spelling, including its null-pointer
@@ -574,7 +738,7 @@ pub(crate) fn print_user_pointer(interpreter: &Interpreter, id: u64) -> String {
             output.as_mut_ptr(),
             output.len(),
             c"#<user-ptr ptr=%p finalizer=%p>".as_ptr(),
-            pointer.data,
+            pointer.p.get(),
             finalizer,
         );
         CStr::from_ptr(output.as_ptr())

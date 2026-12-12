@@ -4088,11 +4088,7 @@ mod runtime_index_tests {
         );
         // A host pseudovector is indexed under its type's name.
         let Kind::Record(host) = interp
-            .create_pseudovector(
-                super::RecordKind::UserPointer,
-                "index-host-user-ptr",
-                Vec::new(),
-            )
+            .create_pseudovector(super::RecordKind::Sqlite, "index-host-user-ptr", Vec::new())
             .kind()
         else {
             unreachable!("host user pointer")

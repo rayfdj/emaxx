@@ -134,24 +134,19 @@ pub(super) unsafe extern "C" fn make_function(
             // SAFETY: make_function's DOCSTRING is a NUL-terminated C string.
             utf8_value(unsafe { CStr::from_ptr(doc) }.to_bytes())?
         };
-        let value = a.interpreter_mut().create_pseudovector(
-            RecordKind::ModuleFunction,
-            "module-function",
-            vec![documentation, Value::Nil, Value::Nil],
-        );
-        let Kind::Record(id) = value.kind() else {
-            unreachable!()
-        };
-        a.interpreter_mut().modules.functions.insert(
-            id.id,
-            ModuleFunction {
-                min,
-                max,
-                function,
-                data,
-                finalizer: None,
-            },
-        );
+        // allocate_module_function, its fields as module_make_function
+        // sets them.
+        let value = ModuleFunctionRef::allocate(LispModuleFunction {
+            documentation: Cell::new(documentation),
+            interactive_form: Cell::new(Value::Nil),
+            command_modes: Cell::new(Value::Nil),
+            min_arity: min,
+            max_arity: max,
+            subr: function,
+            data,
+            finalizer: Cell::new(None),
+        })
+        .value();
         Ok(a.make(value))
     })
 }
@@ -373,21 +368,22 @@ fn string_length(length: isize) -> Result<usize, LispError> {
     Ok(length as usize)
 }
 
-fn record_id(
-    a: &Context<'_>,
-    handle: Handle,
-    kind: RecordKind,
-    predicate: &str,
-) -> Result<u64, LispError> {
+/// CHECK_USER_PTR of HANDLE's value.
+fn user_ptr(a: &Context<'_>, handle: Handle) -> Result<UserPtrRef, LispError> {
     let value = a.value(handle);
-    if let Kind::Record(id) = value.kind()
-        && a.interpreter()
-            .find_record(id)
-            .is_some_and(|record| record.kind == kind)
-    {
-        return Ok(id.id);
+    match value.kind() {
+        Kind::UserPtr(pointer) => Ok(pointer),
+        _ => Err(primitives::wrong_type_argument("user-ptrp", value)),
     }
-    Err(primitives::wrong_type_argument(predicate, value))
+}
+
+/// CHECK_MODULE_FUNCTION of HANDLE's value.
+fn module_function(a: &Context<'_>, handle: Handle) -> Result<ModuleFunctionRef, LispError> {
+    let value = a.value(handle);
+    match value.kind() {
+        Kind::ModuleFunction(function) => Ok(function),
+        _ => Err(primitives::wrong_type_argument("module-function-p", value)),
+    }
 }
 pub(super) unsafe extern "C" fn make_user_ptr(
     env: *mut ModuleEnv,
@@ -395,25 +391,18 @@ pub(super) unsafe extern "C" fn make_user_ptr(
     data: *mut c_void,
 ) -> Handle {
     api(env, NULL, |a| {
-        let value = a.interpreter_mut().create_pseudovector(
-            RecordKind::UserPointer,
-            "user-ptr",
-            Vec::new(),
-        );
-        let Kind::Record(id) = value.kind() else {
-            unreachable!()
-        };
-        a.interpreter_mut()
-            .modules
-            .pointers
-            .insert(id.id, UserPointer { data, finalizer });
+        // alloc.c's make_user_ptr.
+        let value = UserPtrRef::allocate(LispUserPtr {
+            finalizer: Cell::new(finalizer),
+            p: Cell::new(data),
+        })
+        .value();
         Ok(a.make(value))
     })
 }
 pub(super) unsafe extern "C" fn get_user_ptr(env: *mut ModuleEnv, value: Handle) -> *mut c_void {
     api(env, std::ptr::null_mut(), |a| {
-        let id = record_id(a, value, RecordKind::UserPointer, "user-ptrp")?;
-        Ok(a.interpreter().modules.pointers[&id].data)
+        Ok(user_ptr(a, value)?.p.get())
     })
 }
 pub(super) unsafe extern "C" fn set_user_ptr(
@@ -422,13 +411,7 @@ pub(super) unsafe extern "C" fn set_user_ptr(
     data: *mut c_void,
 ) {
     api(env, (), |a| {
-        let id = record_id(a, value, RecordKind::UserPointer, "user-ptrp")?;
-        a.interpreter_mut()
-            .modules
-            .pointers
-            .get_mut(&id)
-            .expect("user pointer")
-            .data = data;
+        user_ptr(a, value)?.p.set(data);
         Ok(())
     });
 }
@@ -436,10 +419,7 @@ pub(super) unsafe extern "C" fn get_user_finalizer(
     env: *mut ModuleEnv,
     value: Handle,
 ) -> Finalizer {
-    api(env, None, |a| {
-        let id = record_id(a, value, RecordKind::UserPointer, "user-ptrp")?;
-        Ok(a.interpreter().modules.pointers[&id].finalizer)
-    })
+    api(env, None, |a| Ok(user_ptr(a, value)?.finalizer.get()))
 }
 pub(super) unsafe extern "C" fn set_user_finalizer(
     env: *mut ModuleEnv,
@@ -447,13 +427,7 @@ pub(super) unsafe extern "C" fn set_user_finalizer(
     finalizer: Finalizer,
 ) {
     api(env, (), |a| {
-        let id = record_id(a, value, RecordKind::UserPointer, "user-ptrp")?;
-        a.interpreter_mut()
-            .modules
-            .pointers
-            .get_mut(&id)
-            .expect("user pointer")
-            .finalizer = finalizer;
+        user_ptr(a, value)?.finalizer.set(finalizer);
         Ok(())
     });
 }
@@ -462,8 +436,7 @@ pub(super) unsafe extern "C" fn get_function_finalizer(
     value: Handle,
 ) -> Finalizer {
     api(env, None, |a| {
-        let id = record_id(a, value, RecordKind::ModuleFunction, "module-function-p")?;
-        Ok(a.interpreter().modules.functions[&id].finalizer)
+        Ok(module_function(a, value)?.finalizer.get())
     })
 }
 pub(super) unsafe extern "C" fn set_function_finalizer(
@@ -472,13 +445,7 @@ pub(super) unsafe extern "C" fn set_function_finalizer(
     finalizer: Finalizer,
 ) {
     api(env, (), |a| {
-        let id = record_id(a, value, RecordKind::ModuleFunction, "module-function-p")?;
-        a.interpreter_mut()
-            .modules
-            .functions
-            .get_mut(&id)
-            .expect("module function")
-            .finalizer = finalizer;
+        module_function(a, value)?.finalizer.set(finalizer);
         Ok(())
     });
 }
@@ -488,17 +455,14 @@ pub(super) unsafe extern "C" fn make_interactive(
     spec: Handle,
 ) {
     api(env, (), |a| {
-        let id = record_id(a, function, RecordKind::ModuleFunction, "module-function-p")?;
+        let function = module_function(a, function)?;
         let spec = a.value(spec);
         let form = if spec.is_nil() {
             Value::list([Value::symbol("interactive")])
         } else {
             Value::list([Value::symbol("interactive"), spec])
         };
-        a.interpreter_mut()
-            .find_record_mut(id)
-            .expect("module function")
-            .slots[1] = form;
+        function.interactive_form.set(form);
         Ok(())
     });
 }

@@ -61,6 +61,10 @@ pub(crate) enum ObjectKey {
     Thread(usize),
     Mutex(usize),
     CondVar(usize),
+    /// A module function or a user pointer (PVEC_MODULE_FUNCTION,
+    /// PVEC_USER_PTR), by its address: refused when it is written.
+    ModuleFunction(usize),
+    UserPtr(usize),
     Record(u64),
     LispRecord(usize),
     BoolVector(usize),
@@ -110,6 +114,8 @@ pub(crate) fn object_key(value: &Value) -> Option<ObjectKey> {
         Kind::Thread(thread) => ObjectKey::Thread(thread.identity()),
         Kind::Mutex(mutex) => ObjectKey::Mutex(mutex.identity()),
         Kind::CondVar(condvar) => ObjectKey::CondVar(condvar.identity()),
+        Kind::ModuleFunction(function) => ObjectKey::ModuleFunction(function.identity()),
+        Kind::UserPtr(pointer) => ObjectKey::UserPtr(pointer.identity()),
         Kind::LispRecord(record) => ObjectKey::LispRecord(record.identity()),
         Kind::BoolVector(vector) => ObjectKey::BoolVector(vector.identity()),
         Kind::Finalizer(object) => ObjectKey::Finalizer(object.identity()),
@@ -174,8 +180,6 @@ pub(crate) fn record_kind_code(kind: RecordKind) -> u32 {
         RecordKind::TreeSitterNode => 17,
         RecordKind::TreeSitterCompiledQuery => 18,
         RecordKind::Sqlite => 19,
-        RecordKind::ModuleFunction => 21,
-        RecordKind::UserPointer => 22,
     }
 }
 
@@ -204,6 +208,9 @@ pub(crate) fn record_kind_from_code(code: u32) -> Option<RecordKind> {
         18 => RecordKind::TreeSitterCompiledQuery,
         19 => RecordKind::Sqlite,
         // Former keymap facade record code 20 is unsupported.
+        // Former module function and user pointer record codes 21 and
+        // 22: those are emacs-module.c's and lisp.h's structs, which no
+        // dump holds.
         _ => return None,
     })
 }
@@ -1220,6 +1227,11 @@ impl DumpContext {
             Kind::Thread(_) => return Err(self.unsupported(object, "pseudovector type 22")),
             Kind::Mutex(_) => return Err(self.unsupported(object, "pseudovector type 23")),
             Kind::CondVar(_) => return Err(self.unsupported(object, "pseudovector type 24")),
+            // And PVEC_USER_PTR and PVEC_MODULE_FUNCTION.
+            Kind::UserPtr(_) => return Err(self.unsupported(object, "pseudovector type 8")),
+            Kind::ModuleFunction(_) => {
+                return Err(self.unsupported(object, "pseudovector type 25"));
+            }
         };
         self.clear_referrer();
 
@@ -1859,8 +1871,6 @@ impl DumpContext {
                 Err(self.unsupported(object, "tree-sitter compiled query"))
             }
             RecordKind::Sqlite => Err(self.unsupported(object, "sqlite")),
-            RecordKind::ModuleFunction => Err(self.unsupported(object, "module function")),
-            RecordKind::UserPointer => Err(self.unsupported(object, "user pointer")),
         }
     }
 

@@ -112,9 +112,9 @@ mod tests {
         RecordRef::allocate(RecordState {
             id,
             owner: next_record_owner(),
-            type_tag: Value::symbol("user-ptr"),
+            type_tag: Value::symbol("sqlite"),
             slots: Vec::new(),
-            kind: RecordKind::UserPointer,
+            kind: RecordKind::Sqlite,
         })
     }
 

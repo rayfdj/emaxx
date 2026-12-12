@@ -1055,7 +1055,7 @@ define_dispatch!(
                 if interp.is_fbound("oclosure-interactive-form")
                     && super::misc_keymaps::value_is_oclosure(interp, &value, env)
                 {
-                    if let Some(items) = callable_interactive_form_items(interp, &value) {
+                    if let Some(items) = callable_interactive_form_items(&value) {
                         return Ok(Value::list(items));
                     }
                     return interp.call_function_value(
@@ -1071,7 +1071,7 @@ define_dispatch!(
                     let loaded = interp.autoload_do_load(value, args[0], Value::Nil, env)?;
                     return super::call(interp, "interactive-form", &[loaded], env);
                 }
-                Ok(callable_interactive_form_items(interp, &value)
+                Ok(callable_interactive_form_items(&value)
                     .map(Value::list)
                     .unwrap_or(Value::Nil))
             }
@@ -2285,7 +2285,7 @@ fn documentation(
     let generic_available = interp
         .lookup_function_key(cached_symbol!("function-documentation"), env)
         .is_ok();
-    let module_function = matches!(function.kind(), Kind::Record(id) if interp.find_record(id).is_some_and(|record| record.kind == crate::lisp::eval::RecordKind::ModuleFunction));
+    let module_function = matches!(function.kind(), Kind::ModuleFunction(_));
     let mut doc = if generic_available
         && !matches!(function.kind(), Kind::BuiltinFunc(_))
         && !module_function

@@ -236,7 +236,9 @@ fn purecopy_inner(
         | Kind::Thread(_)
         | Kind::Mutex(_)
         | Kind::CondVar(_)
-        | Kind::Process(_) => {
+        | Kind::Process(_)
+        | Kind::ModuleFunction(_)
+        | Kind::UserPtr(_) => {
             return interp
                 .with_lisp_stack_roots(value, |interp| purecopy_window(interp, value, env));
         }

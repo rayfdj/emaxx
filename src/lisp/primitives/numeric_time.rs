@@ -411,17 +411,7 @@ pub(crate) fn function_arity_value(
         Kind::BuiltinFunc(subr) => Ok(subr.arity_value()),
         Kind::Closure(lambda) => closure_arity_value(interp, &lambda.parameters(), function, env),
         Kind::NativeFunction(function) => Ok(function.arity_value()),
-        Kind::Record(id) if interp.modules.functions.contains_key(&id.id) => {
-            let function = &interp.modules.functions[&id.id];
-            Ok(Value::cons(
-                Value::Integer(function.min as i64),
-                if function.max == -2 {
-                    Value::symbol("many")
-                } else {
-                    Value::Integer(function.max as i64)
-                },
-            ))
-        }
+        Kind::ModuleFunction(function) => Ok(function.arity_value()),
         value if is_lambda_expression(interp, &value.value(), env) => {
             let items = value.value().to_vec()?;
             let parameters = items[1]

@@ -869,6 +869,8 @@ pub(crate) fn cl_type_value(interp: &Interpreter, value: &Value) -> Result<Value
         Kind::Mutex(_) => cached_symbol!("mutex"),
         Kind::CondVar(_) => cached_symbol!("condition-variable"),
         Kind::Process(_) => cached_symbol!("process"),
+        Kind::ModuleFunction(_) => cached_symbol!("module-function"),
+        Kind::UserPtr(_) => cached_symbol!("user-ptr"),
         Kind::Window(_) => cached_symbol!("window"),
         Kind::SymbolWithPos(_) => cached_symbol!("symbol-with-pos"),
         Kind::BoolVector(_) => cached_symbol!("bool-vector"),
@@ -884,8 +886,6 @@ pub(crate) fn cl_type_value(interp: &Interpreter, value: &Value) -> Result<Value
                     _ => cached_symbol!("font-spec"),
                 },
                 crate::lisp::eval::RecordKind::Obarray => cached_symbol!("obarray"),
-                crate::lisp::eval::RecordKind::ModuleFunction => cached_symbol!("module-function"),
-                crate::lisp::eval::RecordKind::UserPointer => cached_symbol!("user-ptr"),
                 crate::lisp::eval::RecordKind::TreeSitterParser => cached_symbol!("treesit-parser"),
                 crate::lisp::eval::RecordKind::TreeSitterNode => cached_symbol!("treesit-node"),
                 crate::lisp::eval::RecordKind::TreeSitterCompiledQuery => {

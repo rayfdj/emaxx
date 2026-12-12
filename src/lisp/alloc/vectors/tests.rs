@@ -7,13 +7,14 @@ fn a_size_word_says_its_type_as_pseudovector_typep_reads_it() {
     // and then the type's bits, for a switch over every type
     // (`VectorTag::of_size'), and PSEUDOVECTOR_TYPEP, one masked compare,
     // for a test of one type (`VectorTag::typep').
-    const TYPES: [VectorTag; 21] = [
+    const TYPES: [VectorTag; 23] = [
         VectorTag::Free,
         VectorTag::Bignum,
         VectorTag::Marker,
         VectorTag::Overlay,
         VectorTag::Finalizer,
         VectorTag::SymbolWithPos,
+        VectorTag::UserPtr,
         VectorTag::Process,
         VectorTag::Frame,
         VectorTag::Window,
@@ -24,6 +25,7 @@ fn a_size_word_says_its_type_as_pseudovector_typep_reads_it() {
         VectorTag::Terminal,
         VectorTag::WindowConfiguration,
         VectorTag::Subr,
+        VectorTag::ModuleFunction,
         VectorTag::NativeCompUnit,
         VectorTag::Closure,
         VectorTag::CharTable,
@@ -61,7 +63,7 @@ fn a_size_word_says_its_type_as_pseudovector_typep_reads_it() {
     // A pseudovector type that is none of these (PVEC_MISC_PTR,
     // PVEC_OTHER, PVEC_FONT and the rest) reads Normal in the switch and
     // is of no type here.
-    for other in [0, 7, 8, 19, 25, 27, 30, 35, 63] {
+    for other in [0, 7, 19, 27, 30, 35, 63] {
         agree(
             PSEUDOVECTOR_FLAG | other << PSEUDOVECTOR_AREA_BITS | 3,
             VectorTag::Normal,

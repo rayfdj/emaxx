@@ -311,8 +311,6 @@ fn equal_atoms(
                 }
                 // Pseudovectors below PVEC_CLOSURE: equal only when eq.
                 RecordKind::Obarray
-                | RecordKind::ModuleFunction
-                | RecordKind::UserPointer
                 | RecordKind::TreeSitterParser
                 | RecordKind::TreeSitterCompiledQuery
                 | RecordKind::Sqlite => false,
@@ -882,13 +880,16 @@ pub(crate) fn compare_record_values(
     match (left.kind(), right.kind()) {
         // fns.c:value_cmp's default for a pseudovector it does not order:
         // two windows are unordered, a window and anything else of
-        // different types; two window configurations, threads, mutexes
-        // or condition variables likewise.
+        // different types; two window configurations, threads, mutexes,
+        // condition variables, module functions or user pointers
+        // likewise.
         (Kind::Window(_), Kind::Window(_))
         | (Kind::WindowConfiguration(_), Kind::WindowConfiguration(_))
         | (Kind::Thread(_), Kind::Thread(_))
         | (Kind::Mutex(_), Kind::Mutex(_))
-        | (Kind::CondVar(_), Kind::CondVar(_)) => {
+        | (Kind::CondVar(_), Kind::CondVar(_))
+        | (Kind::ModuleFunction(_), Kind::ModuleFunction(_))
+        | (Kind::UserPtr(_), Kind::UserPtr(_)) => {
             return Ok(Some(ValueOrder::Unordered));
         }
         (Kind::Window(_), _)
@@ -900,7 +901,11 @@ pub(crate) fn compare_record_values(
         | (Kind::Mutex(_), _)
         | (_, Kind::Mutex(_))
         | (Kind::CondVar(_), _)
-        | (_, Kind::CondVar(_)) => {
+        | (_, Kind::CondVar(_))
+        | (Kind::ModuleFunction(_), _)
+        | (_, Kind::ModuleFunction(_))
+        | (Kind::UserPtr(_), _)
+        | (_, Kind::UserPtr(_)) => {
             return Err(type_mismatch_signal(left, right));
         }
         // Two obarrays (PVEC_OBARRAY, the initial obarray's record among
@@ -940,8 +945,6 @@ pub(crate) fn compare_record_values(
     match left_record.kind {
         crate::lisp::eval::RecordKind::Font
         | crate::lisp::eval::RecordKind::Obarray
-        | crate::lisp::eval::RecordKind::ModuleFunction
-        | crate::lisp::eval::RecordKind::UserPointer
         | crate::lisp::eval::RecordKind::TreeSitterParser
         | crate::lisp::eval::RecordKind::TreeSitterNode
         | crate::lisp::eval::RecordKind::TreeSitterCompiledQuery
@@ -1502,10 +1505,7 @@ pub(crate) fn function_value_p(interp: &Interpreter, value: &Value, env: &Env) -
             subr.descriptor().max_args(),
             crate::lisp::native_comp::abi::NativeMaxArgs::Unevalled
         ),
-        Kind::NativeFunction(_) | Kind::Closure(_) => true,
-        Kind::Record(id) => interp.find_record(id).is_some_and(|record| {
-            matches!(record.kind, crate::lisp::eval::RecordKind::ModuleFunction)
-        }),
+        Kind::NativeFunction(_) | Kind::Closure(_) | Kind::ModuleFunction(_) => true,
         Kind::Cons(cell) => {
             let lambda = cached_symbol!("lambda").with(|symbol| Value::Symbol(*symbol));
             values_eq_in_env(interp, &cell.car.get(), &lambda, env)

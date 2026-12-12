@@ -301,7 +301,7 @@ fn make_dead_record_of_pending_type(interp: &mut Interpreter) {
         owner: 0,
         type_tag,
         slots: Vec::new(),
-        kind: RecordKind::UserPointer,
+        kind: RecordKind::Sqlite,
     }));
 }
 
@@ -367,7 +367,7 @@ fn make_dead_record_of_dying_type(interp: &mut Interpreter, env: &mut Env) {
         owner: 0,
         type_tag: symbol,
         slots: Vec::new(),
-        kind: RecordKind::UserPointer,
+        kind: RecordKind::Sqlite,
     }));
 }
 
@@ -419,7 +419,7 @@ fn the_purge_drops_an_id_it_was_given_no_name_for() {
         owner: 0,
         type_tag: Value::symbol("zz-purged-type"),
         slots: Vec::new(),
-        kind: RecordKind::UserPointer,
+        kind: RecordKind::Sqlite,
     });
     assert_eq!(interp.record_ids_by_type("zz-purged-type"), vec![id]);
     interp.purge_freed_records(&[crate::lisp::alloc::FreedRecord {

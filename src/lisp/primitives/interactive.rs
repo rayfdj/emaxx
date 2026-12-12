@@ -929,11 +929,9 @@ pub(crate) fn function_documentation(
         let items = value.to_vec().ok()?;
         return items.get(2).filter(|doc| !doc.is_nil()).cloned();
     }
-    if let Kind::Record(id) = value.kind()
-        && let Some(record) = interp.find_record(id)
-        && record.kind == crate::lisp::eval::RecordKind::ModuleFunction
-    {
-        return record.slots.first().cloned();
+    if let Kind::ModuleFunction(function) = value.kind() {
+        // module_function_documentation.
+        return Some(function.documentation.get());
     }
     let Kind::Closure(lambda) = value.kind() else {
         return None;
