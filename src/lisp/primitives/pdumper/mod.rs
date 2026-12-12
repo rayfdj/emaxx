@@ -54,7 +54,17 @@ pub(crate) fn dump_emacs_portable(
         ));
     }
     // HAVE_NATIVE_COMP: CALLN (Ffuncall, intern_c_string ("load--fixup-all-elns")).
-    super::hooks_overlays::call_named_function(interp, "load--fixup-all-elns", &[], env)?;
+    // intern_c_string interns in Vobarray, check_obarray'd: under a private
+    // obarray the symbol is that obarray's, void unless defined there.
+    let obarray = interp
+        .symbol_value_key(cached_symbol!("obarray"))
+        .unwrap_or(Value::Nil);
+    let obarray = super::completion::coerce_legacy_vector_obarray(&obarray)?;
+    if !super::completion::is_obarray_like_value(&obarray) {
+        return Err(LispError::WrongTypeArgument("obarrayp".into(), obarray));
+    }
+    let fixup = super::completion::intern_in_obarray(interp, &obarray, "load--fixup-all-elns")?;
+    interp.funcall_value(fixup, &[], env)?;
     // check_pure_size reports a pure-space overflow; Emaxx has no pure space.
     // "Clear out any detritus in memory."
     loop {
