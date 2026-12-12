@@ -248,6 +248,10 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   struct Lisp_Process on a Lisp Vprocess_alist.  Stage R7 is complete.
   Round 428: stage R9's first part; module functions and user
   pointers are lisp.h's pseudovectors.
+  Round 429: stage R9's second part and stage R10; fonts, SQLite and
+  tree-sitter objects are GNU's pseudovectors, the initial obarray a
+  PVEC_OBARRAY, and the record registry is gone.  Stages R9 and R10
+  are complete.
 - **In progress: A2.5, A4.7, C5.1, C5.3 and D43** (runtime ownership
   and thread access; the plan: docs/plans/runtime-ownership.md, stages
   0 to 9).  Round 388: stages 0 to 2; the runtime lock names its
@@ -23858,6 +23862,79 @@ setup_process_coding_systems's check now refuses). A 13-form
   finding, 1,102 changed lines with 5 tests and 19 assertions added and
   none changed or removed; it lists the anti-cheat gate's file, whose
   inventory now takes in the module function's fields.
+- **Round 429: fonts, SQLite and tree-sitter objects are their GNU
+  pseudovectors, and the record registry is gone (M2, A2.3, A3.6, A3.8,
+  A4.2 and A4.3, the mirrors plan's stages R9's second part and R10;
+  none closed).**  **GNU**: font.h's font_spec (112 bytes), sqlite.c's
+  struct Lisp_Sqlite (48) and treesit.h's parser, node and compiled
+  query (128, 56 and 40) are pseudovectors the collector marks and
+  sweeps like any vector; cleanup_vector frees a parser and a query and
+  leaves a database and its statement as they are; lread.c's initial
+  obarray is a PVEC_OBARRAY like any other; GNU has no table of objects
+  by id.  **Before**: these five kinds and the initial obarray were the
+  last host records: each found by id in a side table or in the record
+  registry, whose ids, owners and purge pass every collection ran; a
+  node's span counted from the buffer's current point-min, so printing a
+  node after narrowing or shrinking the buffer aborted the process, and
+  `treesit-node-end' did too.  **Now**: each kind is its GNU struct,
+  every offset asserted against gdb's reading of GNU's; the four side
+  tables are gone; a library handle is one pointer in its object, a node
+  holds its parser and so its tree, the buffer holds BVAR
+  ts_parser_list; a node's span counts from its parser's visible_beg as
+  of its last parse, in bytes, as treesit.c's; the sweep frees a parser
+  and a query and leaves a database and its statement open, as GNU's
+  does; the initial obarray is a PVEC_OBARRAY (its buckets in the editor
+  until the plan's R13); RecordRegistry, its record kinds, ids, owners,
+  FREED_RECORDS, the purge pass and the image's record codes are gone
+  (1,054 lines), and the two tests and 20 assertions of that machinery,
+  gone with it, are balanced by tests of the objects that replaced it;
+  the anti-cheat gate checks the new structs against their trace.
+  **Counts**: a tree-sitter node's start 142,856 to 622.7 instructions
+  without the jump padding's nops (GNU 490.0), `font-get' 857.7 to 849.7
+  (GNU 484.0, the rest in the property lookup), a SQLite select 15,831.9
+  to 15,815.5 (GNU 16,900.1), a collection over a heap of every kind
+  about 11,000 fewer, every call guard within 1 of its base.  **Lisp
+  sees** GNU's answers: `memory-use-counts' vector cells of a font-spec
+  6 to 13, a database and a statement set 6 to 5, a parser 6 to 15, a
+  query 6 to 4, and the census; a dump keeps a font-spec and refuses the
+  others as "pseudovector type 30", 27, 28 and 29; nodes print as
+  `#<treesit-node "[" in 1-2>' and two equal nodes hash differently
+  under `sxhash-equal'; a deleted parser of an indirect buffer stays on
+  the base buffer's list, GNU's own slip followed; `purecopy' refuses
+  the initial obarray with GNU's message; a node's span after narrowing,
+  growth or shrinking is GNU's where the build before aborted; an
+  unreachable database keeps its lock after a collection, as in GNU (the
+  build before closed it in the sweep); `garbage-collect''s census
+  counts the initial obarray as GNU does.  Eleven tests, with a
+  tree-sitter grammar built for both editors, each seen to fail before
+  or under a scratch mutation never committed.  **The independent
+  reviews** (two: one of R9's second part, one of the fixes and R10)
+  checked the layouts with gdb, valgrind on churns of every kind (no
+  invalid access), GNU's sqlite-tests (12 of 12) and treesit-tests,
+  programs of every kind's readers, printing, hashing, weak tables,
+  dumps and loads, real records and 3,000 interns into each obarray
+  across 306 collections under the verifier: the same before and after
+  where GNU's answer was the before's.  The first found that printing a
+  node after narrowing aborted and that closing a database in the sweep,
+  which the build before also did, was not better than GNU's leaving it
+  in every respect; four commits, the tests first, make both GNU's.  The
+  second found nothing of the round's.
+  Validation of the round's sixteen commits, landed on round 428 as the
+  two reviewed branches made them (gate profile, one test thread a
+  process).  The grouped gate 3,827 passed, 0 failed, 2 ignored (the
+  round's eleven tests among them); cli 30, cli_parity 197, ert_runner
+  3, native_comp_identity 1, native_thread_continuations 17,
+  package_lifecycle 5, runtime_ownership 7 and runtime_forgotten_handle
+  1; the doctests, seven passing and fourteen that must fail to compile;
+  the harness's own tests 59; clippy `-D warnings' and rustfmt clean.
+  The round audit reports no hard finding, 5,024 changed lines with 11
+  tests and 74 assertions added and the two tests and 20 assertions of
+  the record registry removed with it, and two lines it lists as
+  dropping a result: a parser's printed language name falls back to no
+  text where the language is no symbol (it is always one), and a
+  substitution whose value its caller never read, an older line
+  reformatted; it lists the anti-cheat gate's file, whose inventory now
+  takes in treesit.h's three structs and font.h's font_spec.
 - **Round 367 is unfinished: its draft is packaged in `wip/r367/`, and
   `src/` is round 366's.**  The subject is the finding below that `nil'
   and `t' are symbols to eval_sub.  `wip/r367/impl.patch` is the change
@@ -27999,6 +28076,29 @@ ert-tests as a whole 26,307 ms against 27,211.
   The first acceptance was in round 396's run: GNU's side timed out.
 
 **Findings recorded, not fixed:**
+- **Found after the scope lock (round 429 and its reviews), outside the
+  round.**  One line each, before the round as after: GNU edits a
+  parser's tree in place at each change of the buffer while Emaxx
+  reparses from scratch, so an old node's span after an overlapping edit
+  differs; treesit_node_relative_byte still counts from the current
+  point-min; `query_capture''s result is not rooted across `:pred'
+  calls, so captures can come back as the wrong nodes, where GNU's are
+  right; parser notifiers never fire; `treesit-parser-buffer-killed' is
+  not an error symbol and escapes `condition-case' on `error'; a dump of
+  a buffer holding a parser succeeds where GNU refuses it;
+  treesit-range-fixup-after-edit fails with the json grammar where GNU
+  passes; `treesit-parser-root-node' of a parser whose buffer was killed
+  signals where GNU answers a node; Emaxx makes a query cursor per
+  capture where GNU keeps one in the query; `font-get' costs 850
+  instructions against GNU's 484 in font_get's property lookup; `mapcar'
+  on a record signals where GNU answers; GNU refuses to dump
+  `main-thread' held in a variable and Emaxx dumps it; with `obarray'
+  set to a private obarray GNU's dump fails while Emaxx's writes an
+  image that fails at startup (a crash: the next mirrors round takes it
+  first); `lread--substitute-object-in-subtree' drops a result GNU
+  checks; native compilation units keep the image's record layout
+  (R17's); VectorTag::Record's doc comment and sxhash.rs's comments
+  still describe host records.
 - **Found after the scope lock (round 428 and its review), outside the
   round.**  One line each, before the round as after: a module call
   costs about 2,900 instructions against GNU's 796, nearly all in the
