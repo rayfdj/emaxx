@@ -6232,6 +6232,9 @@ impl Interpreter {
             mark(&charset.attributes);
         }
         mark(&self.iso_2022_charset_list);
+        mark(&self.emacs_mule_charset_list);
+        mark(&self.charset_ordered_list);
+        mark(&self.charset_non_preferred_head);
         mark(&self.ccl_program_table);
         for event in self
             .keyboard_input
@@ -6753,6 +6756,9 @@ impl Interpreter {
             }
             clone.copy_charset_symbols(|name| c.copy_symbol(name));
             clone.iso_2022_charset_list = c.copy(&clone.iso_2022_charset_list);
+            clone.emacs_mule_charset_list = c.copy(&clone.emacs_mule_charset_list);
+            clone.charset_ordered_list = c.copy(&clone.charset_ordered_list);
+            clone.charset_non_preferred_head = c.copy(&clone.charset_non_preferred_head);
             clone.ccl_program_table = c.copy(&clone.ccl_program_table);
             let Kind::Obarray(standard_obarray) =
                 c.copy(&Value::Obarray(clone.standard_obarray)).kind()
@@ -7393,11 +7399,13 @@ pub struct InterpreterState {
     /// each charset's attribute vector (charset_attr_index's slots) under
     /// its name and each alias (Fdefine_charset_alias).
     pub(crate) charset_hash_table: crate::lisp::types::HashTableRef,
-    /// charset.c Vemacs_mule_charset_list: the charsets with an emacs-mule
-    /// id, in definition order until `set-charset-priority' reorders them.
-    pub(crate) emacs_mule_charset_list: Vec<SymbolName>,
-    /// Current charset priority order.
-    charset_priority: Vec<SymbolName>,
+    /// charset.c Vemacs_mule_charset_list (staticpro'd): a Lisp list of the
+    /// ids of the charsets with an emacs-mule id, in definition order until
+    /// `set-charset-priority' conses it anew in priority order.
+    pub(crate) emacs_mule_charset_list: Value,
+    /// charset.c Vcharset_ordered_list (staticpro'd): a Lisp list of every
+    /// charset's id in priority order, the supplementary charsets last.
+    charset_ordered_list: Value,
     /// coding.c's Vsjis_coding_system: the most recently defined
     /// shift-jis-type coding system.  decode-sjis-char/encode-sjis-char
     /// convert through ITS charset list -- japanese.el defines
@@ -7418,10 +7426,10 @@ pub struct InterpreterState {
     /// priority order; a full-support ISO-2022 coding holds the list it was
     /// set up for (setup_iso_safe_charsets' EQ test).
     iso_2022_charset_list: Value,
-    /// charset.c Vcharset_non_preferred_head: the first charset of the
-    /// ordered list that `set-charset-priority' did not move to the front;
-    /// char_charset answers `unicode' for a Unicode character on reaching it.
-    charset_non_preferred_head: Option<SymbolName>,
+    /// charset.c Vcharset_non_preferred_head: the tail of the ordered list
+    /// that `set-charset-priority' did not move to the front; char_charset
+    /// answers `unicode' for a Unicode character on reaching it (EQ).
+    charset_non_preferred_head: Value,
     /// coding.c's attribute vectors, one for each definition.
     pub(crate) coding_attrs: Vec<CodingSystemState>,
     /// coding.c's spec vectors, by index.
@@ -8086,9 +8094,7 @@ impl Interpreter {
             // ordered list keeps non-supplementary charsets first (`emacs'
             // and `eight-bit' are supplementary), and `charset-list' holds
             // newest-first.
-            charset_priority: ["ascii", "iso-8859-1", "unicode", "emacs", "eight-bit"]
-                .map(SymbolName::intern_str)
-                .to_vec(),
+            charset_ordered_list: Value::list(C_CHARSETS.map(|(_, id)| Value::Integer(id))),
             charset_table: Vec::new(),
             sjis_coding_system: SymbolName::intern_str("sjis"),
             big5_coding_system: SymbolName::intern_str("big5"),
@@ -8096,8 +8102,9 @@ impl Interpreter {
             // syms_of_charset's define_charset_internal of ascii, whose
             // final byte is `B': nconc2 (Qnil, list1i (charset_ascii)).
             iso_2022_charset_list: Value::list([Value::Integer(0)]),
-            emacs_mule_charset_list: vec![SymbolName::intern_str("ascii")],
-            charset_non_preferred_head: None,
+            // ascii's emacs-mule id is 0.
+            emacs_mule_charset_list: Value::list([Value::Integer(0)]),
+            charset_non_preferred_head: Value::Nil,
             coding_table_books: crate::lisp::alloc::vectors::hash_tables::HostTableBooks::with_keys(
                 coding_system_hash.len(),
             ),

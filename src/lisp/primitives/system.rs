@@ -3337,11 +3337,9 @@ pub(crate) fn find_charsets_in_text(
             });
         }
     } else {
-        let ordered = interp.charset_priority_list();
-        let head = interp.charset_non_preferred_head();
         for &c in codes {
             let c = translate_char(interp, table, c);
-            note(char_charset_ordered(interp, &ordered, head, c).0);
+            note(char_charset(interp, c).0);
         }
     }
     names.sort_by_key(|name| interp.charset_id(name).unwrap_or(i64::MAX));

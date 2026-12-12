@@ -3,6 +3,27 @@ use crate::lisp::primitives::coding::charset_table as table;
 use crate::lisp::types::CharTableRef;
 use crate::lisp::types::Kind;
 
+/// Fdelq (make_fixnum (ID), LIST): LIST without its cells holding ID.
+fn list_delq_id(list: Value, id: i64) -> Value {
+    let mut head = list;
+    let mut prev: Option<Value> = None;
+    let mut tail = list;
+    while let Some((item, next)) = tail.cons_values() {
+        if item.integer_value() == Some(id) {
+            match prev {
+                Some(prev) => {
+                    let _ = prev.set_cdr(next);
+                }
+                None => head = next,
+            }
+        } else {
+            prev = Some(tail);
+        }
+        tail = next;
+    }
+    head
+}
+
 /// AREF (ATTRIBUTES, INDEX) of a charset's attribute vector.
 fn attribute_slot(attributes: Value, index: usize) -> Option<Value> {
     match attributes.kind() {
@@ -432,24 +453,67 @@ impl Interpreter {
             }
         }
         if emacs_mule && new_definition {
-            self.emacs_mule_charset_list.push(canonical);
+            // Vemacs_mule_charset_list = nconc2 (..., list1i (id)).
+            self.emacs_mule_charset_list = crate::lisp::primitives::values::nconc_values(
+                &[
+                    self.emacs_mule_charset_list,
+                    Value::list([Value::Integer(id)]),
+                ],
+                || Ok(()),
+            )
+            .unwrap_or(self.emacs_mule_charset_list);
         }
         if new_definition {
             self.push_charset_list(Value::Symbol(name));
-            if supplementary {
-                self.charset_priority.push(canonical);
+            // A supplementary charset goes last in Vcharset_ordered_list,
+            // any other before the first supplementary one.
+            let mut tail = Value::Nil;
+            if !supplementary {
+                tail = self.charset_ordered_list;
+                while let Some((head, next)) = tail.cons_values() {
+                    if self
+                        .ordered_charset(head)
+                        .is_some_and(|cs| cs.supplementary_p)
+                    {
+                        break;
+                    }
+                    tail = next;
+                }
+            }
+            if !supplementary && crate::lisp::types::eq(tail, self.charset_ordered_list) {
+                self.charset_ordered_list =
+                    Value::cons(Value::Integer(id), self.charset_ordered_list);
+            } else if let Some((head, next)) = tail.cons_values() {
+                // XSETCDR (tail, Fcons (XCAR (tail), XCDR (tail)));
+                // XSETCAR (tail, make_fixnum (id)).
+                let _ = tail.set_cdr(Value::cons(head, next));
+                let _ = tail.set_car(Value::Integer(id));
             } else {
-                let position = self
-                    .charset_priority
-                    .iter()
-                    .position(|existing| {
-                        self.charset_of(existing)
-                            .is_some_and(|charset| charset.supplementary_p)
-                    })
-                    .unwrap_or(self.charset_priority.len());
-                self.charset_priority.insert(position, canonical);
+                self.charset_ordered_list = crate::lisp::primitives::values::nconc_values(
+                    &[self.charset_ordered_list, Value::list([Value::Integer(id)])],
+                    || Ok(()),
+                )
+                .unwrap_or(self.charset_ordered_list);
             }
         }
+    }
+
+    /// CHARSET_FROM_ID (XFIXNUM (ID)) of an id of the ordered lists.
+    #[inline]
+    fn ordered_charset(&self, id: Value) -> Option<&table::Charset> {
+        self.charset_table
+            .get(usize::try_from(id.integer_value()?).ok()?)
+    }
+
+    /// The charset ids of the Lisp list LIST.
+    fn list_charset_ids(list: Value) -> Vec<i64> {
+        let mut ids = Vec::new();
+        let mut tail = list;
+        while let Some((id, next)) = tail.cons_values() {
+            ids.extend(id.integer_value());
+            tail = next;
+        }
+        ids
     }
 
     /// AREF (CHARSET_ATTRIBUTES (charset), INDEX) of the struct charset
@@ -625,62 +689,91 @@ impl Interpreter {
         self.set_global_binding_key(cached_symbol!("charset-list"), Value::cons(name, current));
     }
 
+    /// Vcharset_ordered_list's charsets by name (`charset-priority-list').
     pub(crate) fn charset_priority_list(&self) -> Vec<SymbolName> {
-        self.charset_priority.clone()
+        Self::list_charset_ids(self.charset_ordered_list)
+            .into_iter()
+            .filter_map(|id| self.charset_name_of_id(id))
+            .collect()
     }
 
-    /// Vcharset_ordered_list, borrowed.
-    pub(crate) fn charset_priority(&self) -> &[SymbolName] {
-        &self.charset_priority
+    /// Vcharset_ordered_list itself, the Lisp list of charset ids.
+    pub(crate) fn charset_ordered_list_value(&self) -> Value {
+        self.charset_ordered_list
+    }
+
+    /// Vemacs_mule_charset_list's charsets by name.
+    pub(crate) fn emacs_mule_charset_names(&self) -> Vec<SymbolName> {
+        Self::list_charset_ids(self.emacs_mule_charset_list)
+            .into_iter()
+            .filter_map(|id| self.charset_name_of_id(id))
+            .collect()
     }
 
     /// Fset_charset_priority after CHECK_CHARSET_GET_ID of each of NAMES.
     pub(crate) fn set_charset_priority(&mut self, names: &[SymbolName]) {
-        // charset.c Fset_charset_priority: the given charsets move to the
-        // front in the given order; every other charset keeps its old
-        // relative order behind them.
-        let mut new_head = Vec::new();
-        for name in names {
-            if let Some(canonical) = self.charset_canonical(name)
-                && !new_head.contains(&canonical)
-                && self.charset_priority.contains(&canonical)
-            {
-                new_head.push(canonical);
-            }
-        }
-        let tail = self
-            .charset_priority
-            .iter()
-            .filter(|existing| !new_head.contains(existing))
-            .copied()
-            .collect::<Vec<_>>();
-        // Vcharset_non_preferred_head = old_list: the rest of the order.
-        self.charset_non_preferred_head = tail.first().copied();
-        new_head.extend(tail);
-        self.charset_priority = new_head;
-        // charset.c Fset_charset_priority conses Viso_2022_charset_list
-        // and Vemacs_mule_charset_list anew in the new ordered-list order:
-        // each charset of the ordered list memq in the old one.
-        let iso_2022 = self.iso_2022_charset_list_ids();
-        self.iso_2022_charset_list = Value::list(
-            self.charset_priority
-                .iter()
-                .filter_map(|charset| self.charset_of(charset))
-                .filter(|charset| iso_2022.contains(&charset.id))
-                .map(|charset| Value::Integer(charset.id as i64)),
+        // old_list = Fcopy_sequence (Vcharset_ordered_list); each given
+        // charset found there is deleted from it (Fdelq) and consed onto
+        // new_head.
+        let mut old_list = Value::list(
+            Self::list_charset_ids(self.charset_ordered_list)
+                .into_iter()
+                .map(Value::Integer),
         );
-        let emacs_mule = std::mem::take(&mut self.emacs_mule_charset_list);
-        self.emacs_mule_charset_list = self
-            .charset_priority
-            .iter()
-            .filter(|charset| emacs_mule.contains(charset))
-            .copied()
-            .collect();
+        let mut new_head = Value::Nil;
+        for name in names {
+            let Some(id) = self.charset_id(name) else {
+                continue;
+            };
+            if !Self::list_charset_ids(old_list).contains(&id) {
+                continue;
+            }
+            old_list = list_delq_id(old_list, id);
+            new_head = Value::cons(Value::Integer(id), new_head);
+        }
+        // Vcharset_non_preferred_head = old_list;
+        // Vcharset_ordered_list = nconc2 (Fnreverse (new_head), old_list).
+        self.charset_non_preferred_head = old_list;
+        let ordered = Self::list_charset_ids(new_head)
+            .into_iter()
+            .rev()
+            .collect::<Vec<_>>();
+        let mut tail = new_head;
+        for id in &ordered {
+            let _ = tail.set_car(Value::Integer(*id));
+            tail = tail.cdr().unwrap_or(Value::Nil);
+        }
+        self.charset_ordered_list =
+            crate::lisp::primitives::values::nconc_values(&[new_head, old_list], || Ok(()))
+                .unwrap_or(old_list);
+        // Viso_2022_charset_list and Vemacs_mule_charset_list consed anew
+        // in the new order: each id of the ordered list memq in the old.
+        let ordered = Self::list_charset_ids(self.charset_ordered_list);
+        let iso_2022 = Self::list_charset_ids(self.iso_2022_charset_list);
+        let emacs_mule = Self::list_charset_ids(self.emacs_mule_charset_list);
+        self.iso_2022_charset_list = Value::list(
+            ordered
+                .iter()
+                .filter(|id| iso_2022.contains(id))
+                .map(|id| Value::Integer(*id)),
+        );
+        self.emacs_mule_charset_list = Value::list(
+            ordered
+                .iter()
+                .filter(|id| emacs_mule.contains(id))
+                .map(|id| Value::Integer(*id)),
+        );
     }
 
-    /// Vcharset_non_preferred_head.
-    pub(crate) fn charset_non_preferred_head(&self) -> Option<SymbolName> {
+    /// Vcharset_non_preferred_head, the tail of Vcharset_ordered_list.
+    pub(crate) fn charset_non_preferred_head_value(&self) -> Value {
         self.charset_non_preferred_head
+    }
+
+    /// The first charset of Vcharset_non_preferred_head, by name.
+    pub(crate) fn charset_non_preferred_head(&self) -> Option<SymbolName> {
+        let (id, _) = self.charset_non_preferred_head.cons_values()?;
+        self.charset_name_of_id(id.integer_value()?)
     }
 
     /// The dump boundary for charset.c's Vcharset_non_preferred_head: the
@@ -691,19 +784,18 @@ impl Interpreter {
     /// environment nothing calls it, and `char-charset' then walks the
     /// whole ordered list without the unicode short cut.
     pub fn forget_charset_non_preferred_head(&mut self) {
-        self.charset_non_preferred_head = None;
+        self.charset_non_preferred_head = Value::Nil;
     }
 
+    /// The position of CHARSET's id in Vcharset_ordered_list
+    /// (Fsort_charsets' rank), usize::MAX for none.
     pub(crate) fn charset_priority_rank(&self, charset: &(impl CharsetRef + ?Sized)) -> usize {
-        let Some(canonical) = self
-            .charset_canonical(charset)
-            .or_else(|| charset.charset_symbol())
-        else {
+        let Some(id) = self.charset_id(charset) else {
             return usize::MAX;
         };
-        self.charset_priority
+        Self::list_charset_ids(self.charset_ordered_list)
             .iter()
-            .position(|existing| *existing == canonical)
+            .position(|existing| *existing == id)
             .unwrap_or(usize::MAX)
     }
 
@@ -746,16 +838,7 @@ impl Interpreter {
     /// names by the caller.
     #[cfg(test)]
     pub(crate) fn copy_charset_symbols(&mut self, mut copy: impl FnMut(SymbolName) -> SymbolName) {
-        for name in self.emacs_mule_charset_list.iter_mut() {
-            *name = copy(*name);
-        }
-        for name in self.charset_priority.iter_mut() {
-            *name = copy(*name);
-        }
         for (_, _, _, name) in self.iso_charsets.iter_mut() {
-            *name = copy(*name);
-        }
-        if let Some(name) = self.charset_non_preferred_head.as_mut() {
             *name = copy(*name);
         }
         for charset in self.charset_table.iter_mut() {

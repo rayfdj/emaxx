@@ -428,7 +428,6 @@ fn print_prune_string_charset(
 ) -> Result<(Option<crate::intervals::Intervals>, bool), LispError> {
     let charset_symbol = Value::symbol("charset");
     let (mut non_charset, mut unsafe_charset) = (false, false);
-    let mut ordered = None;
     for (start, end, plist) in intervals.iter() {
         if plist.is_nil() || (non_charset && unsafe_charset) {
             continue;
@@ -461,16 +460,11 @@ fn print_prune_string_charset(
             let charset = value_cell.map_or(Value::Nil, |rest| rest.car.get());
             let expected = crate::lisp::eval::coding::CharsetRef::charset_symbol(&charset)
                 .map(|name| interp.charset_canonical_name(&name).unwrap_or(name));
-            let (ordered, head) = ordered.get_or_insert_with(|| {
-                (
-                    interp.charset_priority_list(),
-                    interp.charset_non_preferred_head(),
-                )
-            });
-            unsafe_charset = codes.iter().skip(start).take(end - start).any(|&code| {
-                code >= 0x80
-                    && Some(char_charset_ordered(interp, ordered, *head, code).0) != expected
-            });
+            unsafe_charset = codes
+                .iter()
+                .skip(start)
+                .take(end - start)
+                .any(|&code| code >= 0x80 && Some(char_charset(interp, code).0) != expected);
         }
     }
     if !setting.is_nil() && unsafe_charset {

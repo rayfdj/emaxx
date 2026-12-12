@@ -1236,7 +1236,7 @@ impl Driver<'_> {
         let found = self
             .charset_list
             .and_then(|list| char_charset(interp, c, list, true))
-            .or_else(|| char_charset(interp, c, interp.charset_priority(), false));
+            .or_else(|| char_charset(interp, c, &interp.charset_priority_list(), false));
         if let Some((charset, code)) = found
             && let Some(charset_id) = interp.charset_id(&charset)
         {

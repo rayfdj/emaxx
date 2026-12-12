@@ -408,10 +408,6 @@ pub(crate) const FIELDS_NOT_CARRIED: &[(&str, &str)] = &[
 /// of beyond its own frame.
 pub(crate) const TRANSIENT_ROOTS: &[&str] = &["pending_thread_events"];
 
-fn symbol_list<'a>(names: impl IntoIterator<Item = &'a SymbolName>) -> Value {
-    Value::list(names.into_iter().map(|name| Value::Symbol(*name)))
-}
-
 fn bool_value(flag: bool) -> Value {
     if flag { Value::T } else { Value::Nil }
 }
@@ -493,18 +489,12 @@ impl Interpreter {
                 )
             })),
         ));
-        groups.push((
-            RootSlot::CharsetOrderedList,
-            symbol_list(&self.charset_priority),
-        ));
+        groups.push((RootSlot::CharsetOrderedList, self.charset_ordered_list));
         // charset.c's Vcharset_list is the variable `charset-list', dumped
         // with the other variables.
         groups.push((RootSlot::CharsetList, Value::Nil));
         groups.push((RootSlot::Iso2022CharsetList, self.iso_2022_charset_list));
-        groups.push((
-            RootSlot::EmacsMuleCharsetList,
-            symbol_list(&self.emacs_mule_charset_list),
-        ));
+        groups.push((RootSlot::EmacsMuleCharsetList, self.emacs_mule_charset_list));
         groups.push((
             RootSlot::CharsetHashTable,
             Value::HashTable(self.charset_hash_table),
@@ -945,7 +935,11 @@ mod install {
                     self.charset_table = charsets;
                 }
                 RootSlot::CharsetOrderedList => {
-                    self.charset_priority = symbol_name_list(value, "charset ordered list")?;
+                    // The Lisp list of charset ids itself.
+                    for id in expect_list(value, "charset ordered list")? {
+                        expect_int(&id, "charset ordered list id")?;
+                    }
+                    self.charset_ordered_list = *value;
                 }
                 RootSlot::CharsetList => {}
                 RootSlot::Iso2022CharsetList => {
@@ -956,8 +950,10 @@ mod install {
                     self.iso_2022_charset_list = *value;
                 }
                 RootSlot::EmacsMuleCharsetList => {
-                    self.emacs_mule_charset_list =
-                        symbol_name_list(value, "emacs-mule charset list")?;
+                    for id in expect_list(value, "emacs-mule charset list")? {
+                        expect_int(&id, "emacs-mule charset id")?;
+                    }
+                    self.emacs_mule_charset_list = *value;
                 }
                 RootSlot::CharsetHashTable => {
                     let Kind::HashTable(table) = value.kind() else {
@@ -982,8 +978,8 @@ mod install {
                     }
                 }
                 RootSlot::CharsetNonPreferredHead => {
-                    self.charset_non_preferred_head =
-                        opt_of(value, |v| expect_symbol_name(v, "non-preferred head"))?;
+                    expect_list(value, "non-preferred head")?;
+                    self.charset_non_preferred_head = *value;
                 }
                 RootSlot::SjisCodingSystem => {
                     self.sjis_coding_system = expect_symbol_name(value, "sjis coding system")?;
@@ -1233,13 +1229,6 @@ mod install {
             }
             Ok(())
         }
-    }
-
-    fn symbol_name_list(value: &Value, what: &str) -> Result<Vec<SymbolName>, String> {
-        expect_list(value, what)?
-            .iter()
-            .map(|entry| expect_symbol_name(entry, what))
-            .collect()
     }
 }
 

@@ -2617,22 +2617,28 @@ pub(crate) fn decode_text_bytes(
 /// text fetches them once).  CH is GNU's character number.
 pub(crate) fn char_charset_ordered(
     interp: &Interpreter,
-    ordered: &[SymbolName],
-    non_preferred_head: Option<SymbolName>,
+    ordered: Value,
+    non_preferred_head: Value,
     ch: u32,
 ) -> (SymbolName, u32) {
     if ch <= 0x7F {
         return (cached_symbol!("ascii").symbol(), ch);
     }
     let unicode_char = ch <= MAX_UNICODE_CHAR;
-    for (index, charset) in ordered.iter().enumerate() {
-        if let Some(code) = encode_charset_char(interp, charset, ch) {
-            return (*charset, code);
-        }
-        if unicode_char
-            && let Some(next) = ordered.get(index + 1)
-            && Some(*next) == non_preferred_head
+    // charset.c's walk of the ordered list's ids (CHARSET_FROM_ID), the
+    // unicode short cut where the rest is EQ to the non-preferred head.
+    let mut tail = ordered;
+    while let Some((id, next)) = tail.cons_values() {
+        if let Some(charset) = id
+            .integer_value()
+            .and_then(|id| usize::try_from(id).ok())
+            .and_then(|id| interp.charset_table.get(id))
+            && let Some(code) = charset.encode(interp, ch)
         {
+            return (charset.name, code);
+        }
+        tail = next;
+        if unicode_char && crate::lisp::types::eq(tail, non_preferred_head) {
             return (cached_symbol!("unicode").symbol(), ch);
         }
     }
@@ -2648,8 +2654,8 @@ pub(crate) fn char_charset_ordered(
 pub(crate) fn char_charset(interp: &Interpreter, ch: u32) -> (SymbolName, u32) {
     char_charset_ordered(
         interp,
-        interp.charset_priority(),
-        interp.charset_non_preferred_head(),
+        interp.charset_ordered_list_value(),
+        interp.charset_non_preferred_head_value(),
         ch,
     )
 }
@@ -3072,16 +3078,9 @@ fn emacs_mule_layout(interp: &Interpreter) -> EmacsMuleLayout {
 }
 
 /// charset.c Vemacs_mule_charset_list: the charsets that carry an
-/// `:emacs-mule-id', in the current priority order (Fset_charset_priority
-/// rebuilds the list in Vcharset_ordered_list order).
+/// `:emacs-mule-id', by name.
 pub(crate) fn emacs_mule_charset_list(interp: &Interpreter) -> Vec<SymbolName> {
-    interp
-        .charset_priority_list()
-        .into_iter()
-        .filter(|charset| {
-            charset_info(interp, charset).is_some_and(|info| info.emacs_mule_id.is_some())
-        })
-        .collect()
+    interp.emacs_mule_charset_names()
 }
 
 /// coding.c encode_coding_emacs_mule: ASCII and raw bytes as themselves;
