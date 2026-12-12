@@ -1561,11 +1561,11 @@ fn position_at_coordinates(
         // 1 and ascent plus descent 0 (term.c).
         let tab_line = window_line_height(interp, buffer, "tab-line-format");
         let header_line = window_line_height(interp, buffer, "header-line-format");
-        let row = if crate::lisp::types::eq_symbol_named(area, "tab-line") {
+        let row = if area.is_key(cached_symbol!("tab-line")) {
             Some(-(tab_line + header_line))
-        } else if crate::lisp::types::eq_symbol_named(area, "header-line") {
+        } else if area.is_key(cached_symbol!("header-line")) {
             Some(-header_line)
-        } else if crate::lisp::types::eq_symbol_named(area, "mode-line") {
+        } else if area.is_key(cached_symbol!("mode-line")) {
             Some(window_geometry(interp, w).1 - window_non_body_height(interp, w, Some(buffer)))
         } else {
             None
@@ -2330,22 +2330,22 @@ fn tty_underline(interp: &mut Interpreter, env: &mut Env, value: &Value) -> (u8,
                     break;
                 };
                 tail = rest;
-                if crate::lisp::types::eq_symbol_named(keyword, ":color") {
-                    if crate::lisp::types::eq_symbol_named(value, "foreground-color") {
+                if keyword.is_key(cached_symbol!(":color")) {
+                    if value.is_key(cached_symbol!("foreground-color")) {
                         color = 0;
                     } else if value.is_string() {
                         color = map_tty_color(interp, env, &value, true).unwrap_or(0);
                     }
-                } else if crate::lisp::types::eq_symbol_named(keyword, ":style") {
+                } else if keyword.is_key(cached_symbol!(":style")) {
                     kind = [
-                        ("line", FACE_UNDERLINE_SINGLE),
-                        ("double-line", FACE_UNDERLINE_DOUBLE_LINE),
-                        ("wave", FACE_UNDERLINE_WAVE),
-                        ("dots", FACE_UNDERLINE_DOTS),
-                        ("dashes", FACE_UNDERLINE_DASHES),
+                        (cached_symbol!("line"), FACE_UNDERLINE_SINGLE),
+                        (cached_symbol!("double-line"), FACE_UNDERLINE_DOUBLE_LINE),
+                        (cached_symbol!("wave"), FACE_UNDERLINE_WAVE),
+                        (cached_symbol!("dots"), FACE_UNDERLINE_DOTS),
+                        (cached_symbol!("dashes"), FACE_UNDERLINE_DASHES),
                     ]
                     .into_iter()
-                    .find(|(name, _)| crate::lisp::types::eq_symbol_named(value, name))
+                    .find(|(name, _)| value.is_key(*name))
                     .map_or(FACE_UNDERLINE_SINGLE, |(_, kind)| kind);
                 }
             }
@@ -2407,7 +2407,7 @@ fn resolve_tty_face_reference_options(
     let pairs = items.as_chunks::<2>().0;
     let inherited = pairs
         .iter()
-        .find(|pair| crate::lisp::types::eq_symbol_named(pair[0], ":inherit"))
+        .find(|pair| pair[0].is_key(cached_symbol!(":inherit")))
         .map(|pair| &pair[1])
         .filter(|value| value.is_truthy());
     let mut merged = inherited
@@ -2421,16 +2421,22 @@ fn resolve_tty_face_reference_options(
         if crate::lisp::types::eq_symbol_named(value, "unspecified") {
             continue;
         }
-        match name.host_text() {
-            ":foreground" => merged.foreground = map_tty_color(interp, env, value, true),
-            ":background" => merged.background = map_tty_color(interp, env, value, false),
-            ":weight" => merged.bold = Some(tty_weight_bold(interp, value)),
-            ":slant" => merged.italic = Some(tty_slant_italic(interp, value)),
-            ":underline" => merged.underline = Some(tty_underline(interp, env, value)),
-            ":inverse-video" => merged.reverse = Some(value.is_truthy()),
-            ":strike-through" => merged.strike_through = Some(value.is_truthy()),
-            ":extend" => merged.extend = Some(value.is_truthy()),
-            _ => {}
+        if name.is(cached_symbol!(":foreground")) {
+            merged.foreground = map_tty_color(interp, env, value, true);
+        } else if name.is(cached_symbol!(":background")) {
+            merged.background = map_tty_color(interp, env, value, false);
+        } else if name.is(cached_symbol!(":weight")) {
+            merged.bold = Some(tty_weight_bold(interp, value));
+        } else if name.is(cached_symbol!(":slant")) {
+            merged.italic = Some(tty_slant_italic(interp, value));
+        } else if name.is(cached_symbol!(":underline")) {
+            merged.underline = Some(tty_underline(interp, env, value));
+        } else if name.is(cached_symbol!(":inverse-video")) {
+            merged.reverse = Some(value.is_truthy());
+        } else if name.is(cached_symbol!(":strike-through")) {
+            merged.strike_through = Some(value.is_truthy());
+        } else if name.is(cached_symbol!(":extend")) {
+            merged.extend = Some(value.is_truthy());
         }
     }
     merged
@@ -2792,12 +2798,12 @@ pub(crate) fn render_mode_line_glass(
                 .find_map(
                     |pair| match (pair[0].kind(), pair.get(1).map(|v| v.kind())) {
                         (Kind::Symbol(key), Some(Kind::Integer(target)))
-                            if key.is_named(":align-to") =>
+                            if key.is(cached_symbol!(":align-to")) =>
                         {
                             Some((target.max(0) as usize).saturating_sub(x))
                         }
                         (Kind::Symbol(key), Some(Kind::Integer(width)))
-                            if key.is_named(":width") =>
+                            if key.is(cached_symbol!(":width")) =>
                         {
                             Some(width.max(0) as usize)
                         }
@@ -3452,9 +3458,9 @@ fn split_window_tree(
     env: &mut Env,
 ) -> Result<Value, LispError> {
     let horflag = matches!(side.kind(), Kind::T)
-        || matches!(side.kind(), Kind::Symbol(side) if matches!(side.host_text(), "left" | "right"));
-    let before =
-        matches!(side.kind(), Kind::Symbol(side) if matches!(side.host_text(), "above" | "left"));
+        || side.is_key(cached_symbol!("left"))
+        || side.is_key(cached_symbol!("right"));
+    let before = side.is_key(cached_symbol!("above")) || side.is_key(cached_symbol!("left"));
     if old.is_nil() || WindowRef::from_value(old).is_none() {
         return Err(wrong_type_argument("windowp", *old));
     }
@@ -4638,8 +4644,8 @@ pub(crate) fn window_line_number_layout(
     };
     let mode = match buffer_local(cached_symbol!("display-line-numbers")).kind() {
         Kind::Nil => return None,
-        Kind::Symbol(ref name) if name.is_named("relative") => LineNumberMode::Relative,
-        Kind::Symbol(ref name) if name.is_named("visual") => LineNumberMode::Visual,
+        Kind::Symbol(ref name) if name.is(cached_symbol!("relative")) => LineNumberMode::Relative,
+        Kind::Symbol(ref name) if name.is(cached_symbol!("visual")) => LineNumberMode::Visual,
         _ => LineNumberMode::Absolute,
     };
     let current_absolute =
@@ -4713,15 +4719,25 @@ fn set_window_hscroll_value(interp: &mut Interpreter, window: WindowRef, request
 fn valid_window_cursor_type(value: &Value) -> bool {
     match value.kind() {
         Kind::Nil | Kind::T => true,
-        Kind::Symbol(symbol) => matches!(symbol.host_text(), "box" | "hollow" | "bar" | "hbar"),
+        Kind::Symbol(symbol) => [
+            cached_symbol!("box"),
+            cached_symbol!("hollow"),
+            cached_symbol!("bar"),
+            cached_symbol!("hbar"),
+        ]
+        .into_iter()
+        .any(|key| symbol.is(key)),
         Kind::Cons(_) => {
-            let Ok(kind) = value
-                .car()
-                .and_then(|kind| kind.as_symbol_host_text().map(str::to_owned))
-            else {
+            let Ok(kind) = value.car() else {
                 return false;
             };
-            matches!(kind.as_str(), "box" | "bar" | "hbar")
+            [
+                cached_symbol!("box"),
+                cached_symbol!("bar"),
+                cached_symbol!("hbar"),
+            ]
+            .into_iter()
+            .any(|key| kind.is_key(key))
                 && value.cdr().is_ok_and(|width| width.as_integer().is_ok())
         }
         _ => false,
@@ -4762,7 +4778,7 @@ fn window_list_frames(
                     frame.borrow().terminal.expect("live frame terminal").id
                         == interp.selected_terminal_id()
                 }
-                Kind::Symbol(name) if name.is_named("visible") => {
+                Kind::Symbol(name) if name.is(cached_symbol!("visible")) => {
                     frame.borrow().terminal.expect("live frame terminal").id
                         == interp.selected_terminal_id()
                 }
@@ -5237,14 +5253,11 @@ define_dispatch!(
                     )?,
                     None => Value::Nil,
                 };
-                let minibuffer_quit =
-                    conditions
-                        .to_vec()
-                        .unwrap_or_default()
-                        .iter()
-                        .any(|condition| {
-                            crate::lisp::types::eq_symbol_named(condition, "minibuffer-quit")
-                        });
+                let minibuffer_quit = conditions
+                    .to_vec()
+                    .unwrap_or_default()
+                    .iter()
+                    .any(|condition| condition.is_key(cached_symbol!("minibuffer-quit")));
                 // CHECK_STRING (context), then its SSDATA.
                 string_text(&args[1])?;
                 let context = match args[1].kind() {
@@ -6496,7 +6509,7 @@ define_dispatch!(
                 let w = decode_valid_window(interp, &window)?;
                 let horizontal = name == "window-total-width";
                 let pixel_rounded = args.get(1).is_some_and(|round| {
-                    matches!(round.kind(), Kind::Symbol(ref round) if round.is_named("floor") || round.is_named("ceiling"))
+                    round.is_key(cached_symbol!("floor")) || round.is_key(cached_symbol!("ceiling"))
                 });
                 Ok(Value::Integer(if pixel_rounded {
                     window_pixel_size(interp, w, horizontal)
@@ -6839,7 +6852,9 @@ define_dispatch!(
                 let result = (|| -> Result<(), LispError> {
                     let (n, whole) = match args.first().map(|v| v.kind()) {
                         None | Some(Kind::Nil) => (direction, true),
-                        Some(Kind::Symbol(minus)) if minus.is_named("-") => (-direction, true),
+                        Some(Kind::Symbol(minus)) if minus.is(cached_symbol!("-")) => {
+                            (-direction, true)
+                        }
                         Some(value) => (
                             prefix_numeric_value(&value.value())?.as_integer()? * direction,
                             false,
@@ -6888,13 +6903,11 @@ define_dispatch!(
                 let mode_lines = arg(5);
                 let mut extra = 0;
                 for (line, format_variable) in [
-                    ("tab-line", "tab-line-format"),
-                    ("header-line", "header-line-format"),
-                    ("mode-line", "mode-line-format"),
+                    (cached_symbol!("tab-line"), "tab-line-format"),
+                    (cached_symbol!("header-line"), "header-line-format"),
+                    (cached_symbol!("mode-line"), "mode-line-format"),
                 ] {
-                    if matches!(mode_lines.kind(), Kind::T)
-                        || mode_lines.symbol_host_text() == Some(line)
-                    {
+                    if matches!(mode_lines.kind(), Kind::T) || mode_lines.is_key(line) {
                         extra += window_line_height(interp, buffer_id, format_variable);
                     }
                 }
@@ -7015,8 +7028,9 @@ define_dispatch!(
                 // validate_region's in that buffer, and FROM at the end
                 // finds nothing.
                 let object = args[2];
-                let right_to_left =
-                    args.get(3).and_then(Value::symbol_host_text) == Some("right-to-left");
+                let right_to_left = args
+                    .get(3)
+                    .is_some_and(|base| base.is_key(cached_symbol!("right-to-left")));
                 if let Kind::StringObject(state) = object.kind() {
                     let (text, multibyte, length) = {
                         let state = state.borrow();
@@ -7171,7 +7185,7 @@ define_dispatch!(
                     let right = (direction as i32) > 0;
                     let right_to_left = matches!(
                         current_bidi_paragraph_direction_value(interp).kind(),
-                        Kind::Symbol(ref direction) if direction.is_named("right-to-left")
+                        Kind::Symbol(ref direction) if direction.is(cached_symbol!("right-to-left"))
                     );
                     let logical_forward = right != right_to_left;
                     let point = interp.current_buffer().pt();
@@ -7205,10 +7219,20 @@ define_dispatch!(
                 let style = interp
                     .symbol_value_key(cached_symbol!("tool-bar-style"))
                     .unwrap_or(Value::Nil);
-                let known = ["image", "text", "both", "both-horiz", "text-image-horiz"]
-                    .iter()
-                    .any(|known| crate::lisp::types::eq_symbol_named(style, known));
-                Ok(if known { style } else { Value::symbol("image") })
+                let known = [
+                    cached_symbol!("image"),
+                    cached_symbol!("text"),
+                    cached_symbol!("both"),
+                    cached_symbol!("both-horiz"),
+                    cached_symbol!("text-image-horiz"),
+                ]
+                .into_iter()
+                .any(|known| style.is_key(known));
+                Ok(if known {
+                    style
+                } else {
+                    Value::Symbol(cached_symbol!("image").symbol())
+                })
             }
             "tab-bar-height" | "tool-bar-height" => {
                 need_arg_range(name, args, 0, 2)?;
@@ -8533,7 +8557,7 @@ fn set_tty_input_mode(
                 0
             } else if matches!(value.kind(), Kind::T) {
                 1
-            } else if crate::lisp::types::eq_symbol_named(value, "encoded") {
+            } else if value.is_key(cached_symbol!("encoded")) {
                 3
             } else {
                 2

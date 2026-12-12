@@ -145,27 +145,23 @@ const SVG_FORMAT: &[ImageKeyword] = &[
 
 /// image.c's image_types of the X build (librsvg, libpng, giflib,
 /// libtiff, libjpeg, libXpm and libwebp), in their order.
-const IMAGE_TYPES: &[(&str, &[ImageKeyword])] = &[
-    ("svg", SVG_FORMAT),
-    ("png", PNG_FORMAT),
-    ("gif", GIF_FORMAT),
-    ("tiff", TIFF_FORMAT),
-    ("jpeg", JPEG_FORMAT),
-    ("xpm", XPM_FORMAT),
-    ("webp", GIF_FORMAT),
-    ("xbm", XBM_FORMAT),
-    ("pbm", PBM_FORMAT),
+const IMAGE_TYPES: &[(crate::lisp::types::symbols::SymbolKey, &[ImageKeyword])] = &[
+    (cached_symbol!("svg"), SVG_FORMAT),
+    (cached_symbol!("png"), PNG_FORMAT),
+    (cached_symbol!("gif"), GIF_FORMAT),
+    (cached_symbol!("tiff"), TIFF_FORMAT),
+    (cached_symbol!("jpeg"), JPEG_FORMAT),
+    (cached_symbol!("xpm"), XPM_FORMAT),
+    (cached_symbol!("webp"), GIF_FORMAT),
+    (cached_symbol!("xbm"), XBM_FORMAT),
+    (cached_symbol!("pbm"), PBM_FORMAT),
 ];
 
 /// IMAGEP: a list headed by `image'.
 fn imagep(object: &Value) -> bool {
     object
         .cons_values()
-        .is_some_and(|(head, _)| crate::lisp::types::eq_symbol_named(head, "image"))
-}
-
-fn symbol_is(value: &Value, name: &str) -> bool {
-    matches!(value.kind(), Kind::Symbol(symbol) if symbol.is_named(name))
+        .is_some_and(|(head, _)| head.is_key(cached_symbol!("image")))
 }
 
 /// RANGED_FIXNUMP (LO, VALUE, HI).
@@ -183,7 +179,7 @@ type ParsedKeywords = Vec<Option<Value>>;
 fn parse_image_spec(
     spec: &Value,
     keywords: &[ImageKeyword],
-    type_name: &str,
+    image_type: crate::lisp::types::symbols::SymbolKey,
 ) -> Option<ParsedKeywords> {
     if !imagep(spec) {
         return None;
@@ -223,7 +219,7 @@ fn parse_image_spec(
                                 && ranged_fixnum(&cdr, 0, i32::MAX.into())
                         })
                 }
-                Ascent => symbol_is(&value, "center") || ranged_fixnum(&value, 0, 100),
+                Ascent => value.is_key(cached_symbol!("center")) || ranged_fixnum(&value, 0, 100),
                 NonNegativeInteger => matches!(value.kind(), Kind::Integer(number) if number >= 0),
                 Integer => ranged_fixnum(&value, i32::MIN.into(), i32::MAX.into()),
                 DontCheck => true,
@@ -231,7 +227,7 @@ fn parse_image_spec(
             if !valid {
                 return None;
             }
-            if name == ":type" && !symbol_is(&value, type_name) {
+            if key.is_key(cached_symbol!(":type")) && !value.is_key(image_type) {
                 return None;
             }
         }
@@ -496,7 +492,7 @@ fn xbm_image_p(interp: &Interpreter, object: &Value) -> bool {
     const DATA: usize = 5;
     const WIDTH: usize = 14;
     const HEIGHT: usize = 15;
-    let Some(kw) = parse_image_spec(object, XBM_FORMAT, "xbm") else {
+    let Some(kw) = parse_image_spec(object, XBM_FORMAT, cached_symbol!("xbm")) else {
         return false;
     };
     if kw[FILE].is_some() {
@@ -575,24 +571,24 @@ pub(crate) fn valid_image_p(interp: &Interpreter, object: &Value) -> bool {
     let mut tortoise = tail;
     let (mut steps, mut power) = (0usize, 2usize);
     while let Some((key, rest)) = tail.cons_values() {
-        if symbol_is(&key, ":type") {
+        if key.is_key(cached_symbol!(":type")) {
             let Some((type_value, _)) = rest.cons_values() else {
                 return false;
             };
-            let Some(&(type_name, format)) = IMAGE_TYPES
+            let Some(&(image_type, format)) = IMAGE_TYPES
                 .iter()
-                .find(|(name, _)| symbol_is(&type_value, name))
+                .find(|(image_type, _)| type_value.is_key(*image_type))
             else {
                 return false;
             };
-            return match type_name {
+            return match image_type.name() {
                 "xbm" => xbm_image_p(interp, object),
-                "xpm" => parse_image_spec(object, format, type_name).is_some_and(|kw| {
+                "xpm" => parse_image_spec(object, format, image_type).is_some_and(|kw| {
                     // :file or :data, and no :color-symbols or a valid one.
                     usize::from(kw[1].is_some()) + usize::from(kw[2].is_some()) == 1
                         && kw[9].is_none_or(xpm_valid_color_symbols_p)
                 }),
-                _ => parse_image_spec(object, format, type_name).is_some_and(|kw| {
+                _ => parse_image_spec(object, format, image_type).is_some_and(|kw| {
                     let file = format.iter().position(|(name, _, _)| *name == ":file");
                     let data = format.iter().position(|(name, _, _)| *name == ":data");
                     let given = |index: Option<usize>| {

@@ -1414,7 +1414,7 @@ fn check_display_width(
     let (value, overlay) = get_char_property_and_overlay(
         interp,
         &Value::Integer(pos as i64),
-        crate::lisp::types::PropertyName::new(Value::symbol("display")),
+        crate::lisp::types::PropertyName::key(cached_symbol!("display")),
         Value::Nil,
     )
     .ok()?;
@@ -1422,13 +1422,13 @@ fn check_display_width(
         return None;
     }
     const INT_MAX: i64 = i32::MAX as i64;
-    let plist_get = |plist: Value, key: &str| -> Value {
+    let plist_get = |plist: Value, key: crate::lisp::types::symbols::SymbolKey| -> Value {
         let mut tail = plist;
         while let Some((name, rest)) = tail.cons_values() {
             let Some((item, next)) = rest.cons_values() else {
                 break;
             };
-            if name.symbol_host_text() == Some(key) {
+            if name.is_key(key) {
                 return item;
             }
             tail = next;
@@ -1448,15 +1448,15 @@ fn check_display_width(
             plist = tail;
             let col = col as i64;
             let align_to_max = col.saturating_add(INT_MAX);
-            let relative = plist_get(plist, ":relative-width");
-            if let Some(width) = ranged(plist_get(plist, ":width"), 0, INT_MAX)
+            let relative = plist_get(plist, cached_symbol!(":relative-width"));
+            if let Some(width) = ranged(plist_get(plist, cached_symbol!(":width")), 0, INT_MAX)
                 .or_else(|| ranged(relative, 0, INT_MAX))
             {
                 width
             } else if let Some(f) = float(relative).filter(|f| (0.0..=INT_MAX as f64).contains(f)) {
                 (f + 0.5) as i64
             } else {
-                let align = plist_get(plist, ":align-to");
+                let align = plist_get(plist, cached_symbol!(":align-to"));
                 if let Some(to) = ranged(align, col, align_to_max) {
                     to - col
                 } else if let Some(f) =
@@ -1482,7 +1482,9 @@ fn check_display_width(
         None => text_property_range_end(&interp.buffer.borrow(), pos, cached_symbol!("display")),
     };
     let mut width = width as usize;
-    if !plist_get(plist, ":relative-width").is_nil() && interp.current_buffer().multibyte() {
+    if !plist_get(plist, cached_symbol!(":relative-width")).is_nil()
+        && interp.current_buffer().multibyte()
+    {
         // The column width of the character at POS, when above one.
         if let Some(ch) = interp.current_buffer().char_at(pos) {
             let char_width = if ch > '\u{7f}' {
@@ -1550,7 +1552,7 @@ pub(crate) fn invisibility_level(interp: &Interpreter, value: &Value) -> u8 {
 pub(crate) fn prefix_numeric_value(value: &Value) -> Result<Value, LispError> {
     Ok(match crate::lisp::types::eq_dispatch(value).kind() {
         Kind::Nil => Value::Integer(1),
-        Kind::Symbol(symbol) if symbol.is_named("-") => Value::Integer(-1),
+        Kind::Symbol(symbol) if symbol.is(cached_symbol!("-")) => Value::Integer(-1),
         Kind::Integer(_) => *value,
         Kind::Cons(_) => value
             .cons_values()

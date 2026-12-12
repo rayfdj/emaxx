@@ -1286,3 +1286,49 @@ const PROPERTY_PREFILTER_OF_ITS_SYMBOL_ANSWERS: &[(&str, &str)] = &[
 fn a_text_property_prefilter_asks_for_the_property_symbol_not_its_name() {
     assert_gnu_answers(&[TWIN_HELPERS, PROPERTY_PREFILTER_OF_ITS_SYMBOL_ANSWERS].concat());
 }
+
+/// xdisp.c, indent.c, window.c, keyboard.c, callint.c, xsettings.c and
+/// image.c compare a display spec's keys with QCwidth, QCalign_to and
+/// QCrelative_width (check_display_width), a window-text-pixel-size
+/// mode line with Qtab_line, Qheader_line and Qmode_line, a tool bar
+/// style with Qboth_horiz and the others, a split's side with Qabove
+/// (a guard: window.el decides first), a cursor type with Qhbar and the
+/// others, an image spec's head, type key, type and ascent with Qimage,
+/// QCtype, Qxbm and Qcenter, and a prefix argument with Qminus.  After
+/// an `unintern' of each name the old symbol is still that one, and the
+/// one interned since is another symbol.
+const DISPLAY_SPEC_OF_ITS_SYMBOL_ANSWERS: &[(&str, &str)] = &[
+    (
+        "(let ((w (zz-pair \":width\")) (a (zz-pair \":align-to\")) (r (zz-pair \":relative-width\")) (d (zz-pair \"display\"))) (mapcar (lambda (pair) (with-temp-buffer (insert \"abc\") (put-text-property 1 2 (car pair) (cdr pair)) (goto-char 3) (current-column))) (list (cons (car d) (list 'space (car w) 5)) (cons (car d) (list 'space (cdr w) 5)) (cons (car d) (list 'space (car a) 6)) (cons (car d) (list 'space (cdr a) 6)) (cons (car d) (list 'space (car r) 3)) (cons (car d) (list 'space (cdr r) 3)) (cons (cdr d) (list 'space (car w) 5)))))",
+        "(6 2 7 2 4 2 2)",
+    ),
+    (
+        "(let ((p (zz-pair \"mode-line\"))) (with-temp-buffer (set-window-buffer nil (current-buffer)) (insert \"abc\") (list (window-text-pixel-size nil nil nil nil nil (car p)) (window-text-pixel-size nil nil nil nil nil (cdr p)))))",
+        "((3 . 2) (3 . 1))",
+    ),
+    (
+        "(let ((p (zz-pair \"both-horiz\"))) (list (let ((tool-bar-style (car p))) (eq (tool-bar-get-system-style) (car p))) (let ((tool-bar-style (cdr p))) (eq (tool-bar-get-system-style) (cdr p)))))",
+        "(t nil)",
+    ),
+    (
+        "(let ((p (zz-pair \"above\"))) (delete-other-windows) (mapcar (lambda (side) (let ((w (split-window nil nil side))) (prog1 (list (window-top-line w) (window-top-line (selected-window))) (delete-window w)))) (list (car p) (cdr p))))",
+        "((1 13) (1 1))",
+    ),
+    (
+        "(let ((p (zz-pair \"hbar\"))) (list (progn (set-window-cursor-type nil (car p)) (eq (window-cursor-type) (car p))) (condition-case e (set-window-cursor-type nil (cdr p)) (error (cadr e))) (progn (set-window-cursor-type nil (cons (car p) 2)) (window-cursor-type)) (condition-case e (set-window-cursor-type nil (cons (cdr p) 2)) (error (cadr e)))))",
+        "(t \"Invalid cursor type\" (hbar . 2) \"Invalid cursor type\")",
+    ),
+    (
+        "(let ((p (zz-pair \"image\")) (ty (zz-pair \":type\")) (x (zz-pair \"xbm\")) (c (zz-pair \"center\"))) (mapcar (lambda (spec) (condition-case e (progn (image-flush spec) 'flushed) (error (cadr e)))) (list (list (car p) (car ty) (car x) :file \"x\") (list (cdr p) (car ty) (car x) :file \"x\") (list (car p) (cdr ty) (car x) :file \"x\") (list (car p) (car ty) (cdr x) :file \"x\") (list (car p) (car ty) (car x) :file \"x\" :ascent (car c)) (list (car p) (car ty) (car x) :file \"x\" :ascent (cdr c)))))",
+        "(\"Window system frame should be used\" \"Invalid image specification\" \"Invalid image specification\" \"Invalid image specification\" \"Window system frame should be used\" \"Invalid image specification\")",
+    ),
+    (
+        "(let ((p (zz-pair \"-\"))) (list (prefix-numeric-value (car p)) (prefix-numeric-value (cdr p))))",
+        "(-1 1)",
+    ),
+];
+
+#[test]
+fn display_specs_and_options_are_their_symbols_not_their_names() {
+    assert_gnu_answers(&[TWIN_HELPERS, DISPLAY_SPEC_OF_ITS_SYMBOL_ANSWERS].concat());
+}

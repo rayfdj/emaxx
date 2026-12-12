@@ -15084,3 +15084,33 @@ fn terminal_display_specs_and_options_are_their_symbols_not_their_names() {
     assert!(expected.is_some(), "GNU's session wrote nothing");
     assert_eq!(actual, expected, "Emaxx (left) and GNU (right) differ");
 }
+
+#[cfg(unix)]
+#[test]
+fn mode_line_constructs_are_their_symbols_not_their_names() {
+    // xdisp.c:display_mode_element compares a list's head with QCeval
+    // and QCpropertize: after an `unintern' of each name the old symbol
+    // still evaluates or propertizes, and the one interned since is a
+    // symbol whose value decides as any other's (format-mode-line on a
+    // terminal; in batch it answers "").
+    let corpus = Corpus::new();
+    let probe = corpus.write(
+        "mode-line-heads.el",
+        r#"(defun ml-pair (name) (let ((old (intern name))) (unintern name obarray) (cons old (intern name))))
+(global-set-key [f5]
+  (lambda () (interactive)
+    (let* ((e (ml-pair ":eval")) (p (ml-pair ":propertize"))
+           (log (list (format-mode-line (list "" (list (car e) '(concat "x" "y"))))
+                      (format-mode-line (list "" (list (cdr e) '(concat "x" "y"))))
+                      (format-mode-line (list "" (list (car p) "ab" 'face 'bold)))
+                      (format-mode-line (list "" (list (cdr p) "ab" 'face 'bold))))))
+      (with-temp-file (expand-file-name "mode-line-heads.out" command-line-default-directory)
+        (insert (format "%S\n" log))))
+    (kill-emacs 0)))"#,
+    );
+    let input: Vec<(f64, &[u8])> = vec![(1.0, b"\x1b[15~")];
+    let expected = corpus.run_tty(&oracle(), &probe, "mode-line-heads.out", "C.UTF-8", &input);
+    let actual = corpus.run_tty(emaxx(), &probe, "mode-line-heads.out", "C.UTF-8", &input);
+    assert!(expected.is_some(), "GNU's session wrote nothing");
+    assert_eq!(actual, expected, "Emaxx (left) and GNU (right) differ");
+}
