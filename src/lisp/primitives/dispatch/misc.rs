@@ -202,7 +202,7 @@ fn standard_oblookup(
     if args.get(1).is_some_and(|obarray| !obarray.is_nil()) {
         return None;
     }
-    let obarray = interp.symbol_value_key(cached_symbol!("obarray"))?;
+    let obarray = interp.forwarded_c_value_key(cached_symbol!("obarray"))?;
     if !crate::lisp::primitives::completion::is_initial_obarray(&obarray)
         || interp
             .symbol_value_key(cached_symbol!("read-symbol-shorthands"))
@@ -761,7 +761,7 @@ define_dispatch!(
                     .cloned()
                     .or_else(|| {
                         interp
-                            .symbol_value_key(cached_symbol!("obarray"))
+                            .forwarded_c_value_key(cached_symbol!("obarray"))
                             .filter(|value| !value.is_nil())
                     })
                     .map(|obarray| coerce_legacy_vector_obarray(&obarray))
@@ -816,7 +816,7 @@ define_dispatch!(
                     .cloned()
                     .or_else(|| {
                         interp
-                            .symbol_value_key(cached_symbol!("obarray"))
+                            .forwarded_c_value_key(cached_symbol!("obarray"))
                             .filter(|value| !value.is_nil())
                     });
                 // lread.c:Fintern_soft: check_obarray before NAME is looked
@@ -883,7 +883,7 @@ define_dispatch!(
                     .cloned()
                     .or_else(|| {
                         interp
-                            .symbol_value_key(cached_symbol!("obarray"))
+                            .forwarded_c_value_key(cached_symbol!("obarray"))
                             .filter(|value| !value.is_nil())
                     });
                 match obarray {
@@ -1648,7 +1648,7 @@ define_dispatch!(
                     .get(1)
                     .filter(|value| !value.is_nil())
                     .cloned()
-                    .or_else(|| interp.symbol_value_key(cached_symbol!("obarray")))
+                    .or_else(|| interp.forwarded_c_value_key(cached_symbol!("obarray")))
                     .unwrap_or(Value::Nil);
                 let obarray = coerce_legacy_vector_obarray(&obarray)?;
                 // lread.c:map_obarray: DOOBARRAY over the buckets as they

@@ -753,7 +753,7 @@ fn font_intern_prop(
     let name = make_name(str)?;
     let text = string_text(&name)?;
     let obarray = interp
-        .symbol_value_symbol(&SymbolName::intern_str("obarray"))
+        .forwarded_c_value_symbol(&SymbolName::intern_str("obarray"))
         .unwrap_or(Value::Nil);
     let _ = env;
     super::completion::intern_in_obarray_with_name(interp, &obarray, &text, Some(name), |_| {

@@ -57,7 +57,7 @@ pub(crate) fn dump_emacs_portable(
     // intern_c_string interns in Vobarray, check_obarray'd: under a private
     // obarray the symbol is that obarray's, void unless defined there.
     let obarray = interp
-        .symbol_value_key(cached_symbol!("obarray"))
+        .forwarded_c_value_key(cached_symbol!("obarray"))
         .unwrap_or(Value::Nil);
     let obarray = super::completion::coerce_legacy_vector_obarray(&obarray)?;
     if !super::completion::is_obarray_like_value(&obarray) {

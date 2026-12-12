@@ -1413,7 +1413,7 @@ impl crate::lisp::reader::ReaderStream for CallableReader<'_> {
         };
         let obarray = self
             .interp
-            .symbol_value_key(cached_symbol!("obarray"))
+            .forwarded_c_value_key(cached_symbol!("obarray"))
             .unwrap_or(Value::Nil);
         intern_in_obarray(self.interp, &obarray, &name)
     }

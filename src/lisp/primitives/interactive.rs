@@ -1348,7 +1348,7 @@ pub(crate) fn parse_interactive_string(
             'a' | 'C' => {
                 let message = formatted_prompt(interp, env, &visible)?;
                 let obarray = interp
-                    .symbol_value_key(cached_symbol!("obarray"))
+                    .forwarded_c_value_key(cached_symbol!("obarray"))
                     .unwrap_or(Value::Nil);
                 let predicate =
                     Value::Symbol(if code == 'a' { "fboundp" } else { "commandp" }.into());

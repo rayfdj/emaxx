@@ -53,9 +53,11 @@ impl crate::lisp::reader::ReadContext for LispReadContext<'_> {
     fn intern(&mut self, name: &str, multibyte: bool) -> Result<Value, LispError> {
         // read0 interns each symbol in `check_obarray (Vobarray)', read
         // as the symbol is: Lisp run in the middle of a read can bind it.
+        // It is the C variable, which keeps its value when `makunbound'
+        // has made the symbol plain (data.c set_internal).
         let obarray = self
             .interp
-            .symbol_value_key(cached_symbol!("obarray"))
+            .forwarded_c_value_key(cached_symbol!("obarray"))
             .unwrap_or(Value::Nil);
         crate::lisp::primitives::intern_read_symbol(self.interp, &obarray, name, multibyte)
     }

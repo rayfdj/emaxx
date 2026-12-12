@@ -1849,7 +1849,7 @@ define_dispatch!(
                     default
                 };
                 let obarray = interp
-                    .symbol_value_key(cached_symbol!("obarray"))
+                    .forwarded_c_value_key(cached_symbol!("obarray"))
                     .unwrap_or(Value::Nil);
                 let predicate = if name == "read-command" {
                     Value::Symbol("commandp".into())
