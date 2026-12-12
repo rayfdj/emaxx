@@ -27673,6 +27673,61 @@ fn unreachable_fonts_sqlite_and_treesit_objects_are_reclaimed() {
 }
 
 #[test]
+fn an_unreachable_database_is_closed_once_by_the_sweep_its_lock_released() {
+    // sqlite.c makes each database with sqlite_free as its finalizer,
+    // which closes the connection; GNU 30.2's cleanup_vector has no
+    // PVEC_SQLITE arm that calls it, so there an unreachable database
+    // stays open and keeps its file's write lock (another connection's
+    // write answers sqlite-locked-error after the collections too).  Here
+    // the sweep's cleanup_vector calls it, once: the lock is released and
+    // the other connection writes, and a further collection closes
+    // nothing again.  The locked database is made by a form of its own,
+    // which nothing of the observing form's evaluation holds.
+    let mut interp = crate::test_support::initialized_upstream_batch_interpreter();
+    let mut env = Env::new();
+    let file = std::env::temp_dir().join(format!(
+        "emaxx-r9b-lock-{}-{}.db",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("timestamp")
+            .as_nanos()
+    ));
+    let setup = format!(
+        r#"(progn
+             (setq r9b-file {:?})
+             (let ((db (sqlite-open r9b-file)))
+               (sqlite-execute db "create table t (a)")
+               (sqlite-close db))
+             (defun r9b-try-write ()
+               (let ((other (sqlite-open r9b-file)))
+                 (prog1 (condition-case e
+                            (progn (sqlite-execute other "insert into t values (2)")
+                                   'written)
+                          (error (car e)))
+                   (sqlite-close other))))
+             (let ((db (sqlite-open r9b-file)))
+               (sqlite-execute db "begin immediate")
+               (sqlite-execute db "insert into t values (1)"))
+             (setq r9b-before (r9b-try-write))
+             nil)"#,
+        file.to_string_lossy()
+    );
+    crate::test_support::eval_lisp(&mut interp, &mut env, &setup).expect("lock the database");
+    crate::lisp::alloc::clobber_stack();
+    let answer = crate::test_support::eval_lisp(
+        &mut interp,
+        &mut env,
+        "(list r9b-before
+               (progn (garbage-collect) (garbage-collect) (r9b-try-write))
+               (progn (garbage-collect) (r9b-try-write)))",
+    )
+    .expect("observe the lock");
+    std::fs::remove_file(&file).expect("remove the database file");
+    assert_eq!(answer.to_string(), "(sqlite-locked-error written written)");
+}
+
+#[test]
 fn mapatoms_and_all_completions_walk_while_the_callback_interns() {
     // A mapatoms callback and an all-completions predicate that intern
     // new symbols: the walks end, and the symbols they interned are in
