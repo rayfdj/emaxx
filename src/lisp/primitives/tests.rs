@@ -27542,6 +27542,76 @@ fn fonts_sqlite_and_treesit_objects_cons_their_gnu_structs() {
 }
 
 #[test]
+fn fonts_sqlite_and_treesit_objects_survive_reached_from_a_variable_closure_or_vector() {
+    // alloc.c's mark phase keeps a font-spec, a database, a set, a node, a
+    // compiled query and a parser that only a variable, a closure or a
+    // vector holds: a font-spec's properties are its Lisp words; a node
+    // keeps its parser (its one Lisp word) and through it the tree its
+    // TSNode lies in, here a parser no buffer lists any more
+    // (kill-all-local-variables reset the buffer's ts_parser_list); and a
+    // set's statement keeps its connection open after its database's
+    // object is gone (sqlite3_close of a connection with a statement left
+    // closes nothing).  After collections and other such objects made
+    // since, each answers.  GNU 30.2 --batch, with tree-sitter-json's
+    // grammar on `treesit-extra-load-path', answers so.
+    let grammar = crate::test_support::TreesitGrammarFixture::build();
+    assert_oracle_contract_matches_interpreter(
+        &format!(
+            r#"(progn
+          {}
+          (let* ((buffer (get-buffer-create " r9b-survive"))
+                 (font (progn (with-current-buffer buffer (insert "[1, {{\"a\": 2}}]"))
+                              (font-spec :family (concat "he" "ld") :weight 'bold)))
+                 (db (sqlite-open))
+                 (set (let ((other (sqlite-open)))
+                        (sqlite-execute other "create table u (b)")
+                        (sqlite-execute other "insert into u values (7), (8)")
+                        (sqlite-select other "select b from u" nil 'set)))
+                 (node (let ((parser (with-current-buffer buffer
+                                       (treesit-parser-create 'json))))
+                         (prog1 (treesit-parser-root-node parser)
+                           (with-current-buffer buffer (kill-all-local-variables)))))
+                 (closure (let ((f (font-spec :family (concat "clo" "sed")))
+                                (q (treesit-query-compile 'json (concat "(number)" " @n")))
+                                (d (sqlite-open)))
+                            (lambda ()
+                              (list (font-get f :family) (treesit-query-language q)
+                                    (mapcar (lambda (c) (treesit-node-start (cdr c)))
+                                            (treesit-query-capture node q))
+                                    (sqlite-select d "select 4")))))
+                 (box (vector (font-spec :size 12) (sqlite-open)
+                              (treesit-query-compile 'json (concat "(string)" " @s"))
+                              (treesit-node-child node 0))))
+            (sqlite-execute db "create table t (a)")
+            (sqlite-execute db "insert into t values (1), (2), (3)")
+            (garbage-collect)
+            (dotimes (_ 3)
+              (font-spec :family "x") (sqlite-open) (treesit-query-compile 'json "(number) @n")
+              (treesit-parser-root-node (treesit-node-parser node)))
+            (garbage-collect)
+            (prog1 (list (font-get font :family) (font-get font :weight)
+                         (sqlite-select db "select a from t")
+                         (sqlite-next set) (sqlite-next set) (sqlite-next set)
+                         (treesit-parser-list buffer)
+                         (treesit-node-type node)
+                         (treesit-node-type (treesit-node-child node 0))
+                         (treesit-parser-language (treesit-node-parser node))
+                         (funcall closure)
+                         (font-get (aref box 0) :size)
+                         (sqlite-select (aref box 1) "select 5")
+                         (mapcar (lambda (c) (treesit-node-start (cdr c)))
+                                 (treesit-query-capture node (aref box 2)))
+                         (treesit-node-start (aref box 3)) (treesit-node-end (aref box 3)))
+              (kill-buffer buffer))))"#,
+            grammar.load_path_form()
+        ),
+        r#"(held bold ((1) (2) (3)) (7) (8) nil nil "document" "array" json (closed json (2 11) ((4))) 12 ((5)) (6) 1 14)"#,
+        "font, SQLite and tree-sitter objects reached from a variable, a closure and a vector",
+    );
+    grammar.remove();
+}
+
+#[test]
 fn mapatoms_and_all_completions_walk_while_the_callback_interns() {
     // A mapatoms callback and an all-completions predicate that intern
     // new symbols: the walks end, and the symbols they interned are in
