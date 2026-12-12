@@ -27446,6 +27446,41 @@ fn unreachable_module_objects_are_reclaimed_each_finalizer_run_once() {
 }
 
 #[test]
+fn module_objects_answer_type_of_print_equal_and_purecopy_as_gnu() {
+    // A user pointer and a module function are PVEC_USER_PTR and
+    // PVEC_MODULE_FUNCTION: type-of and cl-type-of name them, print.c
+    // prints `#<user-ptr ptr=P finalizer=F>' and `#<module function at
+    // F with data D>' (addresses elided here), equal of two is eq,
+    // sxhash-eq is stable, value< of two is no ordering, and purecopy
+    // under purify-flag signals "Don't know how to purify:" with the
+    // printed object.  GNU 30.2 --batch, with the module fixture loaded,
+    // answers so.
+    let fixture = crate::test_support::ModuleFixture::build();
+    assert_oracle_contract_matches_interpreter(
+        &format!(
+            r#"(progn
+          {}
+          (let* ((strip (lambda (s) (replace-regexp-in-string "0x[0-9a-f]+" "A" s)))
+                 (u (r9-user-ptr 3)) (v (r9-user-ptr 3)) (f (r9-function 4)) (g (r9-function 4)))
+            (list (type-of u) (cl-type-of u) (type-of f) (cl-type-of f)
+                  (user-ptrp u) (user-ptrp f) (module-function-p f) (module-function-p u)
+                  (functionp f) (functionp u) (equal u v) (equal u u) (equal f g)
+                  (= (sxhash-eq u) (sxhash-eq u)) (= (sxhash-eq f) (sxhash-eq f))
+                  (value< u v) (value< f g)
+                  (funcall strip (prin1-to-string u)) (funcall strip (format "%s" f))
+                  (condition-case e (let ((purify-flag t)) (purecopy u))
+                    (error (funcall strip (cadr e))))
+                  (condition-case e (let ((purify-flag t)) (purecopy f))
+                    (error (funcall strip (cadr e)))))))"#,
+            fixture.load_form()
+        ),
+        r##"(user-ptr user-ptr module-function module-function t nil t nil t nil nil t nil t t nil nil "#<user-ptr ptr=A finalizer=A>" "#<module function at A with data A>" "Don't know how to purify: #<user-ptr ptr=A finalizer=A>" "Don't know how to purify: #<module function at A with data A>")"##,
+        "module objects' types, printing, equality and purecopy",
+    );
+    fixture.remove();
+}
+
+#[test]
 fn mapatoms_and_all_completions_walk_while_the_callback_interns() {
     // A mapatoms callback and an all-completions predicate that intern
     // new symbols: the walks end, and the symbols they interned are in
