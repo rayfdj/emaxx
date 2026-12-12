@@ -315,6 +315,9 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   a quit's Lisp may store into a matched string as in GNU.
   Round 427: stage A5; buffer text is reached as raw parts or shares,
   and a search reads it again after a quit that ran Lisp, as GNU's.
+  Round 430: stages A6 and A7, the plan's last; function pointers
+  through lisp.h's union and typed exports, and the types Send and
+  Sync by their fields, the host obarray's claim narrowed.
 - **Done: A3.3** (the audit of 4 December 2026).  The mirrors plan
   closes it after its stages R14 and R15, which landed in round 392.
   The audit: no cons carries a serial (the word is gone from the
@@ -23935,6 +23938,69 @@ setup_process_coding_systems's check now refuses). A 13-form
   substitution whose value its caller never read, an older line
   reformatted; it lists the anti-cheat gate's file, whose inventory now
   takes in treesit.h's three structs and font.h's font_spec.
+- **Round 430: function pointers through typed forms, and Send and Sync
+  by the types (M2, A2.5, the soundness plan's stages A6 and A7, its
+  last; none closed).**  **GNU**: lisp.h's Lisp_Subr holds its function
+  in a union (a0 to a8, aMANY) that eval.c's funcall_subr reads by the
+  subr's arity; dynlib.c's dynlib_func casts dlsym's `void *' to the
+  function's type; C has no Send or Sync, and one Lisp thread runs at a
+  time under the global lock.  **Before**: 21 transmutes made function
+  pointers from addresses (call_word_target's ten, a native subr's three
+  direct entries, libacl's five and libattr's two) and an enum from a
+  byte (the subr kind); seven `unsafe impl' declared Send or Sync types
+  that held raw pointers or cells: the empty closure table, the spawn's
+  exec image, the emergency terminal reset, the native subr record and
+  the host obarray.  **Now**: call_word_target reads lisp.h's union
+  (SubrFunction, one word, asserted) by the convention, as funcall_subr;
+  a direct entry is a word whose only writer stores a primitive's
+  address or a marker, read back in one place; libacl and libattr go
+  through one dynlib_func over an export whose type its declaration
+  fixes; the kind byte is read by a match, off the call's hot test; six
+  of the impls go, each type Send or Sync by its fields alone (the empty
+  closures zero words read as an entry under a layout assertion; the
+  exec image's argv and envp atomic pointers into the strings it owns,
+  filled before the fork, nothing added between fork and exec; the
+  emergency reset's every word atomic, its signal handler writing from a
+  stack buffer with no allocation or lock; the native subr's names
+  static references and its function an address made by a union read,
+  never called as that type); the host obarray's Send stays, its
+  requirement named in the code (Rc's count changes only under the
+  runtime's lock), and only a token runtime.rs alone makes can create
+  one.  **Counts**: `logand' called from native code +1 instruction
+  without the jump padding's nops (a sign extension no longer fused with
+  its load), `+' and `max' -1, every call guard, startup and a
+  `call-process' of true as they were.  **Lisp sees** nothing; the
+  emergency reset writes the same bytes in 256-byte pieces.  One test
+  reads every subr kind back from its byte; six doc examples, four of
+  them refusals, pin a mismatched export (it compiled when the types
+  were made to agree) and the host obarray moved out, its loan kept or
+  it sent to another thread (it compiled with Sync added); each removed
+  impl was shown checked by the compiler with a scratch field that is
+  not Send or Sync (E0277 each).  **The independent review** (the one
+  question: does the round cheat, break something, or fail to make its
+  property structural) checked the library types against acl.h and
+  libattr.h and the union reads against funcall_subr, and ran 24
+  `call-process' and 9 `make-process' cases (also under the collector's
+  stress mode), native compilation and a .eln reloaded with 0 to 9
+  arguments and about 50 subrs called from native and byte code, ACL,
+  SELinux and extended attributes, and the emergency reset on a pty with
+  gdb raising SIGABRT: before, after and GNU the same, the terminal
+  restored, valgrind's memcheck clean in the spawn's parent and child.
+  It found nothing of the round's; two transmutes remain outside tests,
+  a direct entry's word read back as its function and dynlib_func's one
+  copy.
+  Validation of the round's two commits, landed on round 429 as the
+  reviewed branch made them (gate profile, one test thread a process).
+  The grouped gate 3,828 passed, 0 failed, 2 ignored (the round's one
+  test among them); cli 30, cli_parity 197, ert_runner 3,
+  native_comp_identity 1, native_thread_continuations 17,
+  package_lifecycle 5, runtime_ownership 7 and runtime_forgotten_handle
+  1; the doctests, nine passing and eighteen that must fail to compile;
+  the harness's own tests 59; clippy `-D warnings' and rustfmt clean.
+  The round audit reports no hard finding, 910 changed lines with one
+  test and 8 assertions added; it lists the empty closures' static,
+  there before, which now holds plain words and no unsafe Sync, and the
+  two execve calls, now through the exec image's accessors.
 - **Round 367 is unfinished: its draft is packaged in `wip/r367/`, and
   `src/` is round 366's.**  The subject is the finding below that `nil'
   and `t' are symbols to eval_sub.  `wip/r367/impl.patch` is the change
@@ -28091,6 +28157,19 @@ ert-tests as a whole 26,307 ms against 27,211.
   The first acceptance was in round 396's run: GNU's side timed out.
 
 **Findings recorded, not fixed:**
+- **Found after the scope lock (round 430 and its review), outside the
+  round.**  One line each, before the round as after: stable rustdoc
+  1.100 does not check the error code a compile_fail doc example names,
+  so such an example passes on any error (the round's six were checked
+  by hand and by mutation); symbols.rs can still make a HostSymbols with
+  its private constructor, the token gating `new' only;
+  `Runtime::with_host_symbols' and `emaxx::lisp::acl', public only for
+  their doc examples, let safe code outside the crate deadlock on the
+  runtime's mutex by a nested call (not undefined, not Lisp-visible); no
+  test runs the emergency reset (the review drove it with gdb); the
+  transmutes in tests remain (18 in the native runtime's, one in
+  gccjit's); `NativeSubr::new' is safe and takes any address, the claim
+  carried by call_word_target's callers as GNU's union carries it.
 - **Found after the scope lock (round 429 and its reviews), outside the
   round.**  One line each, before the round as after: GNU edits a
   parser's tree in place at each change of the buffer while Emaxx
