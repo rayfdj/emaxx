@@ -524,6 +524,10 @@ pub(crate) mod runtime;
 pub(crate) mod sqlite;
 pub(crate) mod types;
 
+/// Public for the examples in their documentation, which show that a
+/// share's slices of buffer text outlive no share and that raw parts of
+/// it are read only by unsafe code.
+pub use crate::buffer::ScanText;
 /// Public for the examples in its documentation, which show that its
 /// buffer is never handed out as a `&mut [T]'.
 pub use alloc::RootedVec;
@@ -531,6 +535,7 @@ pub use alloc::RootedVec;
 /// of a string's bytes outlives the closure or the guard it is read in.
 pub use alloc::StringObjectRef;
 pub use primitives::{DaemonState, set_build_details, set_daemon_state};
+pub use regex_emacs::GapRange;
 
 use std::path::Path;
 

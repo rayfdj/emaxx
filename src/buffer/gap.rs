@@ -8,6 +8,7 @@
 //! A scan that must not hold the buffer (Lisp may run while it reads)
 //! shares the bytes: a change while one does copies them first.
 
+use std::ptr::NonNull;
 use std::rc::Rc;
 
 /// buffer.h GAP_BYTES_DFL: what a growth of the gap adds beyond the
@@ -23,8 +24,13 @@ const NEW_BUFFER_GAP: usize = 20;
 /// `inhibit_shrinking' keeps its own from moving), and the positions,
 /// counted from BEG, of the gap and the end.
 ///
-/// The text owns its bytes through the Rc; a `GapText<&[u8]>' is a view
-/// of them (`view'), which a matcher reads in place.
+/// The text owns its bytes through the Rc.  A reader that must not hold
+/// the text (a matcher, whose quit checks run Lisp) takes them as raw
+/// parts made from the allocation's own pointer (`raw_parts'), as GNU's
+/// search.c takes BEGV_ADDR and GAP_END_ADDR: no lifetime ties them to
+/// anything, and every read through them is the reader's own unsafe one,
+/// made while a share of the bytes keeps them or while nothing runs that
+/// could change them.
 #[derive(Clone, Copy, Default)]
 pub struct GapText<B = Rc<Vec<u8>>> {
     /// BEG_ADDR's bytes, the gap included.
@@ -41,19 +47,12 @@ pub struct GapText<B = Rc<Vec<u8>>> {
     gap_size: usize,
 }
 
-/// Where a gap text's bytes are: its own allocation, or a view of one.
+/// Where a gap text's bytes are: its own allocation.
 pub trait GapBytes {
     fn gap_bytes(&self) -> &[u8];
 }
 
 impl GapBytes for Rc<Vec<u8>> {
-    #[inline(always)]
-    fn gap_bytes(&self) -> &[u8] {
-        self
-    }
-}
-
-impl GapBytes for &[u8] {
     #[inline(always)]
     fn gap_bytes(&self) -> &[u8] {
         self
@@ -154,68 +153,120 @@ impl GapText {
         }
     }
 
-    /// The text as a view of its bytes.
+    /// Where the text's bytes are and how they lie (see `GapLayout').
     #[inline]
-    pub(crate) fn view(&self) -> GapText<&[u8]> {
-        GapText {
-            beg: &self.beg[..],
-            gpt: self.gpt,
+    pub(crate) fn layout(&self) -> GapLayout {
+        GapLayout {
+            bytes: Vec::as_ptr(&self.beg),
+            allocated: self.beg.len(),
             gpt_byte: self.gpt_byte,
-            z: self.z,
-            z_byte: self.z_byte,
             gap_size: self.gap_size,
+            z_byte: self.z_byte,
         }
     }
 
-    /// `view' with no lifetime of its own: a reader's that holds the bytes
-    /// in place while nothing changes the text.
-    ///
-    /// # Safety
-    /// The text does not change, and is not dropped, while the view is
-    /// used, unless a share of its bytes (a clone of the text) taken
-    /// before the first change keeps them.
-    #[inline]
-    pub(crate) unsafe fn view_unbounded<'a>(&self) -> GapText<&'a [u8]> {
-        GapText {
-            // SAFETY: as the caller's contract: the allocation stays where
-            // it is, unchanged, while the view is used.
-            beg: unsafe { &*std::ptr::from_ref::<[u8]>(&self.beg[..]) },
-            gpt: self.gpt,
-            gpt_byte: self.gpt_byte,
-            z: self.z,
-            z_byte: self.z_byte,
-            gap_size: self.gap_size,
-        }
+    /// Whether OTHER shares this text's allocation: a change of either
+    /// since the share was taken would have copied it.
+    pub(crate) fn shares_bytes_with(&self, other: &GapText) -> bool {
+        Rc::ptr_eq(&self.beg, &other.beg)
     }
 
-    /// Whether VIEW reads this text's bytes as they now are.
-    pub(crate) fn is_viewed_by(&self, view: &GapText<&[u8]>) -> bool {
-        std::ptr::eq(self.beg.as_ptr(), view.beg.as_ptr())
-            && (self.gpt_byte, self.z_byte, self.gap_size)
-                == (view.gpt_byte, view.z_byte, view.gap_size)
-    }
-}
-
-impl<'a> GapText<&'a [u8]> {
     /// The bytes START..END of the text as looking_at_1 takes BEGV_ADDR,
     /// GPT_BYTE and GAP_END_ADDR: the part before the gap and the part
     /// after it, either empty when the range lies on one side of the gap.
-    /// The ends are character boundaries.
+    /// They are raw parts made from the allocation's own pointer
+    /// (`Vec::as_ptr', no slice made on the way: a later write through the
+    /// text's own path leaves them valid), tied to no lifetime: a reader
+    /// that must not hold the text (a matcher, whose quit checks run Lisp)
+    /// keeps them, and each of its reads is its own unsafe one, made while
+    /// a share of the bytes (a clone of the text) keeps them or while
+    /// nothing runs that could change the text.
+    ///
+    /// ```
+    /// fn first(text: &emaxx::lisp::ScanText) -> u8 {
+    ///     let (before, _) = text.raw_parts(0, 1);
+    ///     // SAFETY: TEXT, borrowed, does not change while this reads.
+    ///     unsafe { before.as_ref()[0] }
+    /// }
+    /// ```
+    ///
+    /// A read through them is unsafe:
+    ///
+    /// ```compile_fail,E0133
+    /// fn first(text: &emaxx::lisp::ScanText) -> u8 {
+    ///     let (before, _) = text.raw_parts(0, 1);
+    ///     before.as_ref()[0]
+    /// }
+    /// ```
     #[inline(always)]
-    pub(crate) fn parts_of(&self, start: usize, end: usize) -> (&'a [u8], &'a [u8]) {
-        let bytes = self.beg;
-        let gpt_byte = self.gpt_byte;
-        if end <= gpt_byte {
-            (&bytes[start..end], &[])
+    pub fn raw_parts(&self, start: usize, end: usize) -> RawParts {
+        Self::raw_parts_in(&self.beg, (self.gpt_byte, self.gap_size), start, end)
+    }
+
+    /// `raw_parts' of START..END as EARLIER, a layout this text's bytes
+    /// had, laid them out: the bytes at the same offsets of the
+    /// allocation, which GNU's pointers into it read after a change made
+    /// in place.  None when the allocation is not as long as EARLIER's
+    /// (the gap grew: enlarge_buffer_text's reallocation).
+    pub(crate) fn raw_parts_as(
+        &self,
+        earlier: GapLayout,
+        start: usize,
+        end: usize,
+    ) -> Option<RawParts> {
+        (self.beg.len() == earlier.allocated).then(|| {
+            Self::raw_parts_in(&self.beg, (earlier.gpt_byte, earlier.gap_size), start, end)
+        })
+    }
+
+    /// `raw_parts' of BYTES, the gap at GPT_BYTE of GAP_SIZE bytes.
+    #[inline(always)]
+    fn raw_parts_in(
+        bytes: &Vec<u8>,
+        (gpt_byte, gap_size): (usize, usize),
+        start: usize,
+        end: usize,
+    ) -> RawParts {
+        let ((first, first_len), (second, second_len)) = if end <= gpt_byte {
+            ((start, end - start), (0, 0))
         } else if start >= gpt_byte {
-            (&[], &bytes[start + self.gap_size..end + self.gap_size])
+            ((0, 0), (start + gap_size, end - start))
         } else {
             (
-                &bytes[start..gpt_byte],
-                &bytes[gpt_byte + self.gap_size..end + self.gap_size],
+                (start, gpt_byte - start),
+                (gpt_byte + gap_size, end - gpt_byte),
+            )
+        };
+        assert!(
+            start <= end && first + first_len <= bytes.len() && second + second_len <= bytes.len(),
+            "a range within the text"
+        );
+        let base = Vec::as_ptr(bytes).cast_mut();
+        // SAFETY: each run lies within the allocation (asserted), whose
+        // pointer is not null.
+        unsafe {
+            (
+                NonNull::slice_from_raw_parts(NonNull::new_unchecked(base.add(first)), first_len),
+                NonNull::slice_from_raw_parts(NonNull::new_unchecked(base.add(second)), second_len),
             )
         }
     }
+}
+
+/// A text's bytes before the gap and after it as raw parts
+/// (`GapText::raw_parts'), a pointer and a length each.
+pub type RawParts = (NonNull<[u8]>, NonNull<[u8]>);
+
+/// Where a text's bytes are and how they lie (`GapText::layout'): the
+/// allocation's address and length and the gap's and the end's offsets,
+/// which any change of the text that moves or copies its bytes changes.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct GapLayout {
+    bytes: *const u8,
+    allocated: usize,
+    gpt_byte: usize,
+    gap_size: usize,
+    z_byte: usize,
 }
 
 impl<B: GapBytes> GapText<B> {
@@ -261,9 +312,27 @@ impl<B: GapBytes> GapText<B> {
         self.gpt_byte + self.gap_size
     }
 
-    /// The text before the gap and the text after it.
+    /// The text before the gap and the text after it.  A scan apart from
+    /// the buffer reads them from a share of its bytes (`Buffer::
+    /// scan_text'), which a change of the buffer's text copies first; they
+    /// live no longer than the share:
+    ///
+    /// ```
+    /// fn length(text: emaxx::lisp::ScanText) -> usize {
+    ///     let (before, after) = text.halves();
+    ///     before.len() + after.len()
+    /// }
+    /// ```
+    ///
+    /// ```compile_fail,E0505
+    /// fn length(text: emaxx::lisp::ScanText) -> usize {
+    ///     let (before, _) = text.halves();
+    ///     drop(text);
+    ///     before.len()
+    /// }
+    /// ```
     #[inline]
-    pub(crate) fn halves(&self) -> (&str, &str) {
+    pub fn halves(&self) -> (&str, &str) {
         let bytes = self.beg.gap_bytes();
         // SAFETY: each half holds whole characters of the valid UTF-8 the
         // text was made and changed with: the gap only ever stands at a

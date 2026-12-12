@@ -1145,25 +1145,19 @@ impl BufferRef {
         self.borrow().char_at(pos)
     }
 
-    /// The buffer's text, its halves before and after the gap with the
-    /// gap's and the end's positions, and BEGV, ZV and PT with their
-    /// bytes (`Buffer::match_view'), with no guard counted: for a
-    /// matcher that reads it only while nothing runs that could change
-    /// it, as `StringObjectRef::data' is for a string.
-    ///
-    /// # Safety
-    /// Neither a change of the text nor any Lisp nor a collection happens
-    /// while the view is in use, unless a share of the bytes
-    /// (`Buffer::scan_text') taken before the first of them keeps
-    /// them; a mutable guard of the state alive now panics.
+    /// The buffer's accessible text as raw parts before and after the
+    /// gap, and BEGV, ZV and PT with their bytes (`Buffer::match_view'),
+    /// with no guard counted: for a matcher, whose reads through the parts
+    /// are its own unsafe ones, as `StringObjectRef::data' is for a
+    /// string.  A mutable guard of the state alive now panics.
     #[inline(always)]
-    pub(crate) unsafe fn text_halves_unguarded<'a>(&self) -> crate::buffer::MatchView<'a> {
-        // SAFETY: as the caller's contract: no mutable guard aliases the
-        // state while its fields are read.
+    pub(crate) fn text_halves_unguarded(&self) -> crate::buffer::MatchView {
+        // SAFETY: no reference into the state outlives this call (the view
+        // holds raw parts, numbers and flags), and nothing here takes a
+        // mutable guard of it.
         let state =
             unsafe { self.state.try_borrow_unguarded() }.expect("buffer already mutably borrowed");
-        // SAFETY: as the caller's contract.
-        unsafe { state.match_view() }
+        state.match_view()
     }
 
     /// BVAR (b, syntax_table), when the buffer holds one.

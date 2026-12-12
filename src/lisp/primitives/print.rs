@@ -1021,8 +1021,9 @@ pub(crate) fn read_encoded_form_in_env(
 pub(crate) enum LispReaderInput<'a> {
     Encoded(&'a [u8], bool),
     /// A buffer's text, read in place in its parts before the gap and
-    /// after it, and whether the buffer is multibyte.
-    Buffer(crate::lisp::regex_emacs::GapRange<'a>, bool),
+    /// after it (slices of a share of its bytes), and whether the buffer
+    /// is multibyte.
+    Buffer((&'a [u8], &'a [u8]), bool),
     /// A buffer's text in its internal multibyte bytes, and whether the
     /// buffer is multibyte.
     BufferBytes(&'a [u8], bool),
@@ -1130,10 +1131,7 @@ impl BufferReadSource {
         match self {
             Self::Buffer(text, range, multibyte) => {
                 let (first, second) = text.range_halves(range.start + offset..range.end);
-                LispReaderInput::Buffer(
-                    crate::lisp::regex_emacs::GapRange::new(first, second),
-                    *multibyte,
-                )
+                LispReaderInput::Buffer((first.as_bytes(), second.as_bytes()), *multibyte)
             }
             Self::Encoded(bytes, multibyte) => {
                 LispReaderInput::BufferBytes(&bytes[offset..], *multibyte)

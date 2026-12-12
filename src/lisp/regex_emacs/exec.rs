@@ -23,12 +23,13 @@ const UNSET: isize = -1;
 /// character a read, or a slice (`rest') for one statement that compares
 /// or scans it and runs no Lisp.  No reference into the text is held
 /// across `MatchEnv::maybe_quit', whose Lisp may store into a string being
-/// matched.  The parts end on character boundaries, so a character never
-/// straddles two.
+/// matched, or change a buffer's text: when it changed it where it lies,
+/// the reader loads its part again (`reload').  The parts end on
+/// character boundaries, so a character never straddles two.
 struct Reader<'a> {
-    /// A buffer's text read a part at a time; None for a string, whose
-    /// bytes are all of `chunk'.
-    halves: Option<GapRange<'a>>,
+    /// A buffer's text read a part at a time, the parts its snapshot holds
+    /// now; None for a string, whose bytes are all of `chunk'.
+    halves: Option<&'a std::cell::Cell<GapRange>>,
     /// The part being read, a pointer and a length, and the offset of its
     /// first byte in the text (`start').
     chunk: std::ptr::NonNull<[u8]>,
@@ -58,8 +59,10 @@ impl<'a> Reader<'a> {
     #[inline(always)]
     fn chunk(&self) -> &'a [u8] {
         // SAFETY: the part's bytes are the text's (`Text::from_data's and
-        // `from_str's contracts, a GapRange's slices), and the slice is
-        // read in one statement, which runs no Lisp.
+        // `from_str's contracts; a buffer's parts are kept by the share
+        // its snapshot took before any Lisp could run, or, until it takes
+        // it, by its hold of the text, during which no Lisp runs), and the
+        // slice is read in one statement, which runs no Lisp.
         unsafe { self.chunk.as_ref() }
     }
 
@@ -77,7 +80,18 @@ impl<'a> Reader<'a> {
         let Some(halves) = self.halves else {
             return;
         };
-        (self.chunk, self.start) = halves.chunk_ptr_at_byte(d);
+        (self.chunk, self.start) = halves.get().chunk_ptr_at_byte(d);
+    }
+
+    /// After a quit whose Lisp changed a buffer's text where it lies: the
+    /// part is loaded again, from the parts the snapshot holds now, at the
+    /// next read.
+    #[cold]
+    fn reload(&mut self) {
+        if self.halves.is_some() {
+            self.chunk = std::ptr::NonNull::from(&[][..]);
+            self.start = 0;
+        }
     }
 
     #[inline(always)]
@@ -741,7 +755,9 @@ fn re_match_2_internal<E: MatchEnv + ?Sized>(
                 }
 
                 op::JUMP => {
-                    env.maybe_quit()?;
+                    if env.maybe_quit()? {
+                        rd.reload();
+                    }
                     let mcnt = extract_number(buf, p);
                     p = (p as isize + 2 + mcnt as isize) as usize;
                     Next::Continue
@@ -765,7 +781,9 @@ fn re_match_2_internal<E: MatchEnv + ?Sized>(
                     if mcnt != 0 {
                         let counter = p + 2;
                         st.push_number(buf, counter, mcnt - 1)?;
-                        env.maybe_quit()?;
+                        if env.maybe_quit()? {
+                            rd.reload();
+                        }
                         let offset = extract_number(buf, p);
                         p = (p as isize + 2 + offset as isize) as usize;
                     } else {
@@ -934,7 +952,9 @@ fn re_match_2_internal<E: MatchEnv + ?Sized>(
             Next::Accept => break 'matching true,
             Next::Fail => loop {
                 // fail: back to the last failure point.
-                env.maybe_quit()?;
+                if env.maybe_quit()? {
+                    rd.reload();
+                }
                 if st.frame == 0 {
                     break 'matching false;
                 }

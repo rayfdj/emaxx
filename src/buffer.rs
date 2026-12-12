@@ -7,7 +7,7 @@ use std::cell::{Cell, RefCell};
 
 mod gap;
 pub use gap::GapText;
-pub(crate) use gap::{backward_bytes, count_chars, forward_bytes};
+pub(crate) use gap::{GapLayout, RawParts, backward_bytes, count_chars, forward_bytes};
 use std::time::SystemTime;
 
 /// One edit of a buffer: the characters [START, OLD_END) became
@@ -560,18 +560,18 @@ impl PositionCache {
 /// change.
 pub type ScanText = GapText;
 
-/// A buffer's text as a matcher reads it in place (see
-/// `BufferValue::text_halves_unguarded'): its halves before and after
-/// the gap, and the gap's and the end's positions.
-pub(crate) type ScanView<'a> = GapText<&'a [u8]>;
-
 /// `Buffer::match_view': what a regexp match reads of the buffer besides
 /// its text, the region's ends and point (1-based) with their offsets in
 /// the stored bytes (0-based), and what the matcher needs to know of the
 /// text.
-pub(crate) struct MatchView<'a> {
-    /// The text in place (see `text_halves_unguarded').
-    pub(crate) text: ScanView<'a>,
+pub(crate) struct MatchView {
+    /// The accessible text's bytes in place, before the gap and after it,
+    /// as raw parts (`GapText::raw_parts'): reading them is the reader's
+    /// unsafe act.
+    pub(crate) parts: RawParts,
+    /// Where the text's bytes are and how they lie, as the parts were
+    /// made.
+    pub(crate) layout: GapLayout,
     pub(crate) begv: usize,
     pub(crate) begv_byte: usize,
     pub(crate) zv: usize,
@@ -2399,16 +2399,15 @@ impl Buffer {
 
     /// What a regexp match reads of the buffer before it starts, as
     /// looking_at_1 and search_buffer_re take BEGV, ZV, PT and their
-    /// bytes: the fields, and of the text whether each character is one
-    /// byte and whether characters beyond Unicode lie in the region.
-    ///
-    /// # Safety
-    /// As `text_halves_unguarded's, for the view of the text.
+    /// bytes: the fields, the accessible text as raw parts, and of the
+    /// text whether each character is one byte and whether characters
+    /// beyond Unicode lie in the region.
     #[inline(always)]
-    pub(crate) unsafe fn match_view<'a>(&self) -> MatchView<'a> {
+    pub(crate) fn match_view(&self) -> MatchView {
         let (point_byte, begv_byte, zv_byte) = self.position_bytes_stored();
-        // SAFETY: as the caller's contract: no change of the text, which
-        // would take a mutable guard, while the view is used.
+        // SAFETY: no reference into the text outlives this call (the view
+        // holds raw parts, numbers and flags), and nothing here takes a
+        // mutable guard of it.
         let text = unsafe { self.text.get().try_borrow_unguarded() }
             .expect("buffer text already mutably borrowed");
         let (begv, zv, point) = (self.begv, self.zv, self.pt);
@@ -2421,8 +2420,8 @@ impl Buffer {
                 .is_some_and(|(position, _)| *position < zv)
         };
         MatchView {
-            // SAFETY: as the caller's contract.
-            text: unsafe { text.text.view_unbounded() },
+            parts: text.text.raw_parts(begv_byte - 1, zv_byte - 1),
+            layout: text.text.layout(),
             begv,
             begv_byte: begv_byte - 1,
             zv,
@@ -2435,9 +2434,9 @@ impl Buffer {
         }
     }
 
-    /// Whether VIEW reads the text's bytes as they now are.
-    pub(crate) fn text_is_viewed_by(&self, view: &ScanView<'_>) -> bool {
-        self.text.get().borrow().text.is_viewed_by(view)
+    /// Where the text's bytes are and how they lie now.
+    pub(crate) fn text_layout(&self) -> GapLayout {
+        self.text.get().borrow().text.layout()
     }
 
     /// The text for a scan apart from the buffer: the gap buffer's bytes,

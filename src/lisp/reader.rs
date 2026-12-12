@@ -697,10 +697,11 @@ impl<'a> Reader<'a> {
         reader
     }
 
-    /// A buffer's text, read in place in its two parts; MULTIBYTE is the
-    /// buffer's `enable-multibyte-characters'.
+    /// A buffer's text, read in place in its two parts, slices of a share
+    /// of its bytes; MULTIBYTE is the buffer's
+    /// `enable-multibyte-characters'.
     pub(crate) fn from_buffer_parts(
-        parts: crate::lisp::regex_emacs::GapRange<'a>,
+        parts: (&'a [u8], &'a [u8]),
         multibyte: bool,
         symbol_shorthands: Vec<(String, String)>,
     ) -> Self {
@@ -712,7 +713,7 @@ impl<'a> Reader<'a> {
 
     /// `read-positioning-symbols' on a buffer's text, as on encoded text.
     pub(crate) fn from_buffer_parts_positioned(
-        parts: crate::lisp::regex_emacs::GapRange<'a>,
+        parts: (&'a [u8], &'a [u8]),
         multibyte: bool,
         symbol_shorthands: Vec<(String, String)>,
         position_base: i64,
@@ -2338,10 +2339,8 @@ impl<'a> Reader<'a> {
                 self.position_cursor_byte = 0;
                 self.position_cursor_char = 0;
             }
-            self.position_cursor_char += input
-                .parts
-                .chars_between(self.position_cursor_byte, self.pos)
-                as i64;
+            self.position_cursor_char +=
+                input.chars_between(self.position_cursor_byte, self.pos) as i64;
             self.position_cursor_byte = self.pos;
             return self.position_base + self.position_cursor_char;
         }

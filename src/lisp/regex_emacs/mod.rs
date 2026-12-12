@@ -405,41 +405,40 @@ pub(super) enum TextForm {
 
 /// Where the text's bytes are: one run of the text's size at a pointer (a
 /// string's data, read in place as GNU's re_search_2 reads SDATA) or a
-/// buffer's text in two parts.
+/// buffer's text in two parts, the ones its snapshot holds now (a quit's
+/// Lisp may have changed them: `MatchEnv::maybe_quit').
 #[derive(Clone, Copy)]
 pub(super) enum TextSource<'a> {
     Str(std::ptr::NonNull<u8>),
-    Gap(GapRange<'a>),
+    Gap(&'a std::cell::Cell<GapRange>),
 }
 
 /// BEGV_BYTE to ZV_BYTE of a buffer's text: the part before the gap and
 /// the part after it, read in place as re_search_2 reads its two strings,
 /// a pointer and a length each (`string1' and `size1', `string2' and
-/// `size2').  Each holds whole characters.  The lifetime is the one of the
-/// slices it was made of; what keeps them in place while a match runs
-/// Lisp is the caller's (`LispMatchEnv::keep_text').
+/// `size2').  The parts are raw (`GapText::raw_parts'), tied to no
+/// lifetime, and every read through them is unsafe: its caller says what
+/// keeps the bytes, a share of them taken before Lisp could run
+/// (`BufferSnapshot::keep_text') or a hold of the text no Lisp runs
+/// during (the snapshot's until it keeps them).
+///
+/// ```compile_fail,E0133
+/// fn first_len(range: emaxx::lisp::GapRange) -> usize {
+///     range.parts().0.len()
+/// }
+/// ```
 #[derive(Clone, Copy)]
-pub(crate) struct GapRange<'a> {
+pub struct GapRange {
     first: std::ptr::NonNull<[u8]>,
     second: std::ptr::NonNull<[u8]>,
-    parts: std::marker::PhantomData<&'a [u8]>,
 }
 
-impl<'a> GapRange<'a> {
-    /// FIRST then SECOND.
-    pub(crate) fn new(first: &'a str, second: &'a str) -> Self {
-        GapRange::from_parts(first.as_bytes(), second.as_bytes())
-    }
-
-    /// FIRST then SECOND, the bytes of whole characters of a buffer's
+impl GapRange {
+    /// FIRST then SECOND, raw parts of whole characters of a buffer's
     /// stored text.
     #[inline(always)]
-    pub(crate) fn from_parts(first: &'a [u8], second: &'a [u8]) -> Self {
-        GapRange {
-            first: std::ptr::NonNull::from(first),
-            second: std::ptr::NonNull::from(second),
-            parts: std::marker::PhantomData,
-        }
+    pub(crate) fn from_raw_parts((first, second): crate::buffer::RawParts) -> Self {
+        GapRange { first, second }
     }
 
     #[inline]
@@ -447,29 +446,23 @@ impl<'a> GapRange<'a> {
         self.first.len() + self.second.len()
     }
 
-    /// The parts before the gap and after it, for a reader that runs no
-    /// Lisp while it holds them.
+    /// The parts before the gap and after it, as slices for a reader that
+    /// runs no Lisp while it holds them.
+    ///
+    /// # Safety
+    /// The bytes are where they were when the parts were made and nothing
+    /// writes them while the slices are used: a share of them keeps them,
+    /// or nothing that could change the text runs meanwhile.
     #[inline]
-    pub(crate) fn parts(&self) -> (&'a [u8], &'a [u8]) {
-        // SAFETY: the two runs are the slices the range was made of, for
-        // their lifetime.
+    pub unsafe fn parts(&self) -> (&[u8], &[u8]) {
+        // SAFETY: as the caller's contract.
         unsafe { (self.first.as_ref(), self.second.as_ref()) }
     }
 
-    /// The part holding byte D of the range and the offset of its first
-    /// byte; at the end, the last part.
+    /// The part holding byte D of the range, as a pointer and a length,
+    /// and the offset of its first byte; at the end, the last part.
     #[inline]
-    pub(crate) fn chunk_at_byte(&self, d: usize) -> (&'a [u8], usize) {
-        let (chunk, start) = self.chunk_ptr_at_byte(d);
-        // SAFETY: CHUNK is one of the slices the range was made of, for
-        // their lifetime.
-        (unsafe { chunk.as_ref() }, start)
-    }
-
-    /// `chunk_at_byte' for the matcher's reads, the part as a pointer and
-    /// a length.
-    #[inline]
-    pub(super) fn chunk_ptr_at_byte(&self, d: usize) -> (std::ptr::NonNull<[u8]>, usize) {
+    pub(crate) fn chunk_ptr_at_byte(&self, d: usize) -> (std::ptr::NonNull<[u8]>, usize) {
         if d < self.first.len() || self.second.is_empty() {
             (self.first, 0)
         } else {
@@ -478,17 +471,28 @@ impl<'a> GapRange<'a> {
     }
 
     /// The character offset of byte offset D from the range's start.
+    ///
+    /// # Safety
+    /// As `parts'.
     #[cfg(test)]
-    pub(crate) fn byte_to_char(&self, d: usize) -> usize {
-        self.chars_between(0, d)
+    pub(crate) unsafe fn byte_to_char(&self, d: usize) -> usize {
+        // SAFETY: as the caller's contract.
+        unsafe { self.chars_between(0, d) }
     }
 
-    /// The characters bytes FROM..TO of the range begin.
-    pub(crate) fn chars_between(&self, from: usize, to: usize) -> usize {
-        let (first, second) = self.parts();
+    /// The characters bytes FROM..TO of the range begin: the bytes there
+    /// that continue none, counted as they are (a quit's Lisp may have
+    /// left bytes the parts' offsets cut in the middle of a character).
+    ///
+    /// # Safety
+    /// As `parts'.
+    pub(crate) unsafe fn chars_between(&self, from: usize, to: usize) -> usize {
+        // SAFETY: as the caller's contract.
+        let (first, second) = unsafe { self.parts() };
         let split = first.len();
-        crate::buffer::count_chars(&first[from.min(split)..to.min(split)])
-            + crate::buffer::count_chars(&second[from.max(split) - split..to.max(split) - split])
+        let heads = |bytes: &[u8]| bytes.iter().filter(|&&byte| byte & 0xC0 != 0x80).count();
+        heads(&first[from.min(split)..to.min(split)])
+            + heads(&second[from.max(split) - split..to.max(split) - split])
     }
 }
 
@@ -551,9 +555,15 @@ impl<'a> Text<'a> {
         }
     }
 
-    pub(crate) fn from_gap(range: GapRange<'a>, multibyte: bool, has_side_table: bool) -> Self {
+    /// A buffer's text in the two parts RANGE holds, which a quit's Lisp
+    /// may make the snapshot read again (`MatchEnv::maybe_quit').
+    pub(crate) fn from_gap(
+        range: &'a std::cell::Cell<GapRange>,
+        multibyte: bool,
+        has_side_table: bool,
+    ) -> Self {
         Text {
-            size: range.len_bytes(),
+            size: range.get().len_bytes(),
             source: TextSource::Gap(range),
             has_side_table,
             multibyte,
@@ -585,7 +595,8 @@ impl<'a> Text<'a> {
                 let text = std::str::from_utf8(bytes).expect("a test's UTF-8 text");
                 ropey::str_utils::byte_to_char_idx(text, d)
             }
-            TextSource::Gap(range) => range.byte_to_char(d),
+            // SAFETY: a test's text, whose bytes are where they were.
+            TextSource::Gap(range) => unsafe { range.get().byte_to_char(d) },
         }
     }
 
@@ -632,8 +643,12 @@ pub(crate) trait MatchEnv {
     /// The side table's character at byte offset AT, for a stored
     /// character `stored_char_is_ambiguous' accepts.
     fn side_table_char(&mut self, at: usize) -> Option<u32>;
-    /// maybe_quit, at the matcher's jumps and failures.
-    fn maybe_quit(&mut self) -> Result<(), crate::lisp::types::LispError>;
+    /// maybe_quit, at the matcher's jumps and failures; true when the
+    /// Lisp the quit ran changed the buffer text the match reads where it
+    /// lies (GNU's matcher goes on through its pointers into the same
+    /// allocation), and the text's parts (`TextSource::Gap') are the
+    /// changed bytes now: the reader loads its part again.
+    fn maybe_quit(&mut self) -> Result<bool, crate::lisp::types::LispError>;
 }
 
 /// re_match_2 and re_search_2's result for a match that did not overflow.

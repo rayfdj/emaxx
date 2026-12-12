@@ -81,18 +81,20 @@ trait SearchBytes {
 
 /// A multibyte buffer's text, or a unibyte one's that is all ASCII: its
 /// stored bytes, read in place a part (before the gap, after it) at a
-/// time.
-struct StoredBytes<'a> {
-    parts: GapRange<'a>,
-    chunk: &'a [u8],
+/// time, through the raw parts its snapshot took.  Each read is unsafe:
+/// the snapshot's share of the bytes keeps them once Lisp can run, and
+/// until then nothing changes them (`BufferSnapshot::take's contract).
+struct StoredBytes {
+    parts: GapRange,
+    chunk: std::ptr::NonNull<[u8]>,
     start: usize,
 }
 
-impl<'a> StoredBytes<'a> {
-    fn new(parts: GapRange<'a>) -> Self {
+impl StoredBytes {
+    fn new(parts: GapRange) -> Self {
         StoredBytes {
             parts,
-            chunk: &[],
+            chunk: std::ptr::NonNull::from(&[][..]),
             start: 0,
         }
     }
@@ -107,9 +109,16 @@ impl<'a> StoredBytes<'a> {
     #[cold]
     #[inline(never)]
     fn load(&mut self, at: usize) {
-        let (chunk, start) = self.parts.chunk_at_byte(at);
-        self.chunk = chunk;
-        self.start = start;
+        (self.chunk, self.start) = self.parts.chunk_ptr_at_byte(at);
+    }
+
+    /// The part being read, for the statement that reads it.
+    #[inline(always)]
+    fn chunk(&self) -> &[u8] {
+        // SAFETY: the part is the snapshot's text's, kept as the type's
+        // doc says; the slice lives no longer than this borrow, which no
+        // call that runs Lisp is made in.
+        unsafe { self.chunk.as_ref() }
     }
 
     /// The stored character at AT and its length.  The parts hold whole
@@ -117,40 +126,41 @@ impl<'a> StoredBytes<'a> {
     #[inline]
     fn stored(&mut self, at: usize) -> (char, usize) {
         self.ensure(at);
-        decode_stored(&self.chunk[at - self.start..])
+        decode_stored(&self.chunk()[at - self.start..])
     }
 
     /// The start of the character that ends at AT (AT > 0).
     #[inline]
     fn prev_start(&mut self, at: usize) -> usize {
         self.ensure(at - 1);
+        let chunk = self.chunk();
         let mut i = at - 1 - self.start;
-        while i > 0 && !char_head_p(self.chunk[i]) {
+        while i > 0 && !char_head_p(chunk[i]) {
             i -= 1;
         }
         self.start + i
     }
 }
 
-impl SearchBytes for StoredBytes<'_> {
+impl SearchBytes for StoredBytes {
     #[inline(always)]
     fn byte(&mut self, at: usize) -> u8 {
         self.ensure(at);
-        self.chunk[at - self.start]
+        self.chunk()[at - self.start]
     }
 
     #[inline]
     fn run(&mut self, at: usize) -> (&[u8], usize) {
         self.ensure(at);
-        (self.chunk, self.start)
+        (self.chunk(), self.start)
     }
 }
 
 /// A unibyte buffer's text holding bytes above 0x7F, which the text
 /// stores as U+0080..U+00FF: a window of a part read back to its bytes,
-/// at character offsets.
-struct UnibyteBytes<'a> {
-    parts: GapRange<'a>,
+/// at character offsets.  The parts are read as `StoredBytes' reads them.
+struct UnibyteBytes {
+    parts: GapRange,
     /// The characters before the gap, counted at the first load.
     first_chars: Option<usize>,
     bytes: Vec<u8>,
@@ -163,8 +173,8 @@ struct UnibyteBytes<'a> {
 /// The characters a window of `UnibyteBytes' reads back.
 const UNIBYTE_WINDOW: usize = 4096;
 
-impl<'a> UnibyteBytes<'a> {
-    fn new(parts: GapRange<'a>) -> Self {
+impl UnibyteBytes {
+    fn new(parts: GapRange) -> Self {
         UnibyteBytes {
             parts,
             first_chars: None,
@@ -177,7 +187,10 @@ impl<'a> UnibyteBytes<'a> {
     #[cold]
     #[inline(never)]
     fn load(&mut self, at: usize) {
-        let (first, second) = self.parts.parts();
+        // SAFETY: the parts are the snapshot's text's, kept as
+        // `StoredBytes' says; the slices live in this call, which runs no
+        // Lisp.
+        let (first, second) = unsafe { self.parts.parts() };
         let first_chars = *self
             .first_chars
             .get_or_insert_with(|| crate::buffer::count_chars(first));
@@ -216,7 +229,7 @@ impl<'a> UnibyteBytes<'a> {
     }
 }
 
-impl SearchBytes for UnibyteBytes<'_> {
+impl SearchBytes for UnibyteBytes {
     #[inline(always)]
     fn byte(&mut self, at: usize) -> u8 {
         if at.wrapping_sub(self.start) >= self.bytes.len() {
@@ -541,7 +554,7 @@ pub(super) fn search_buffer_non_re(
 /// regardless of what is in PAT and regardless of what is in TRT.
 #[allow(clippy::too_many_arguments)]
 fn simple_search_multibyte(
-    text: &mut StoredBytes<'_>,
+    text: &mut StoredBytes,
     has_side: bool,
     side: &mut dyn FnMut(usize) -> Option<u32>,
     mut n: i64,
@@ -556,7 +569,7 @@ fn simple_search_multibyte(
     // Number of buffer bytes matched.  Note that this may be different
     // from LEN_BYTE.
     let mut match_byte = 0usize;
-    let mut char_at = |text: &mut StoredBytes<'_>, at: usize| {
+    let mut char_at = |text: &mut StoredBytes, at: usize| {
         let (ch, charlen) = text.stored(at);
         let mut code = code_of_stored(ch);
         if has_side
