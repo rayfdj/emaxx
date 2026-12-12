@@ -22498,6 +22498,96 @@ fn plain_string_searches_are_search_c_simple_and_boyer_moore() {
     );
 }
 
+/// Evaluate SOURCE's one form in INTERP and print its value.
+fn charset_step(interp: &mut Interpreter, source: &str) -> String {
+    let mut env = crate::lisp::types::Env::new();
+    let form = Reader::new(source)
+        .read()
+        .expect("the step parses")
+        .expect("a form");
+    let value = interp.eval(&form, &mut env).expect("the step runs");
+    let printed = call(interp, "prin1-to-string", &[value], &mut env).expect("print");
+    string_like(&printed).expect("printed").text
+}
+
+#[test]
+fn a_charset_defined_at_run_time_survives_collections() {
+    // charset.c's Fdefine_charset_internal fills charset_table[id] and
+    // Vcharset_hash_table, staticpro'd, and Fdefine_charset_alias makes
+    // the alias another key to the same attributes: a charset defined at
+    // run time, its alias and the plist `set-charset-plist' stored, which
+    // only the charset holds (a weak table keyed by it keeps its entry),
+    // answer through collections as before them (EMAXX_GC_STRESS collects
+    // at every allocation besides).  GNU 30.2's answer.
+    let mut interp = crate::test_support::initialized_gnu_early_lisp_interpreter();
+    charset_step(
+        &mut interp,
+        r#"(progn
+             (define-charset-internal
+              'zz-cs 1 [32 127 0 0 0 0 0 0] nil nil nil nil nil nil nil nil
+              #x110000 nil nil nil nil '(:name zz-cs :short-name "ZZ"))
+             (define-charset-alias 'zz-alias 'zz-cs)
+             (set-charset-plist 'zz-cs (list :short-name "ZZ" :kept 7))
+             (setq zz-w (make-hash-table :test 'eq :weakness 'key))
+             (puthash (charset-plist 'zz-cs) 'plist zz-w)
+             nil)"#,
+    );
+    crate::lisp::alloc::clobber_stack();
+    assert_eq!(
+        charset_step(
+            &mut interp,
+            r#"(progn
+                 (garbage-collect) (garbage-collect)
+                 (list (charsetp 'zz-cs) (charsetp 'zz-alias)
+                       (eq (charset-id-internal 'zz-alias) (charset-id-internal 'zz-cs))
+                       (eq (charset-plist 'zz-alias) (charset-plist 'zz-cs))
+                       (charset-plist 'zz-cs) (hash-table-count zz-w)
+                       (decode-char 'zz-cs 65) (decode-char 'zz-alias 10)
+                       (encode-char #x110041 'zz-alias) (encode-char ?a 'zz-cs)
+                       (char-charset #x110041 '(zz-alias))
+                       (let (acc)
+                         (map-charset-chars (lambda (r a) (push (list r a) acc)) 'zz-alias 'x)
+                         acc)))"#,
+        ),
+        "(t t t t (:short-name \"ZZ\" :kept 7) 1 1114145 nil 97 nil zz-alias \
+         (((1114112 . 1114207) x)))"
+    );
+}
+
+#[test]
+fn the_priority_list_after_set_charset_priority_survives_a_collection() {
+    // charset.c's Fset_charset_priority: the given charsets lead
+    // Vcharset_ordered_list (staticpro'd) in the given order and
+    // Vcharset_non_preferred_head is the rest; char_charset walks it,
+    // answering `unicode' at the non-preferred head, and Fsort_charsets
+    // sorts by it.  A charset defined at run time and the order hold
+    // through a collection.  GNU 30.2's answer.
+    let mut interp = crate::test_support::initialized_gnu_early_lisp_interpreter();
+    charset_step(
+        &mut interp,
+        r#"(progn
+             (define-charset-internal
+              'zz-pcs 1 [32 127 0 0 0 0 0 0] nil nil nil nil nil nil nil nil
+              #x110100 nil nil nil nil '(:name zz-pcs))
+             (set-charset-priority 'zz-pcs 'iso-8859-1)
+             nil)"#,
+    );
+    crate::lisp::alloc::clobber_stack();
+    assert_eq!(
+        charset_step(
+            &mut interp,
+            r#"(progn
+                 (garbage-collect)
+                 (let ((l (charset-priority-list)))
+                   (list (nth 0 l) (nth 1 l) (nth 2 l) (charset-priority-list t)
+                         (char-charset #x110141) (char-charset ?é) (char-charset #x30a2)
+                         (sort-charsets (list 'ascii 'zz-pcs 'unicode 'iso-8859-1)))))"#,
+        ),
+        "(zz-pcs iso-8859-1 ascii zz-pcs zz-pcs iso-8859-1 unicode \
+         (zz-pcs iso-8859-1 ascii unicode))"
+    );
+}
+
 #[test]
 fn charset_codings_go_through_the_charset_table_like_charset_c() {
     // charset.c:define_charset_internal gives the five C charsets their

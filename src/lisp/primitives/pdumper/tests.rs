@@ -4701,6 +4701,91 @@ fn the_initial_obarray_is_the_image_s_obarray_root() {
 }
 
 #[test]
+fn a_charset_defined_at_run_time_is_carried_by_the_image() {
+    // pdumper.c dumps charset.c's charset_table (dump_charset_table) and
+    // the staticpro'd Vcharset_hash_table, Vcharset_ordered_list and
+    // Vcharset_list: a charset defined at run time, its alias, the plist
+    // `set-charset-plist' stored (a variable holds it too: one object)
+    // and the priority `set-charset-priority' gave answer in the loading
+    // process as they did, before and after a collection, and the next
+    // charset defined takes the next id.  GNU 30.2, an image dumped from
+    // a batch session (its ids those of a full session's charsets).
+    let mut interp = Interpreter::new();
+    lisp_step(
+        &mut interp,
+        r#"(progn
+             (define-charset-internal
+              'zz-dcs 1 [32 127 0 0 0 0 0 0] nil nil nil nil nil nil nil nil
+              #x110000 nil nil nil nil '(:name zz-dcs))
+             (define-charset-alias 'zz-dalias 'zz-dcs)
+             (set-charset-plist 'zz-dcs (list :short-name "ZZD" :kept 7))
+             (set-charset-priority 'zz-dcs)
+             (setq zz-plist (charset-plist 'zz-dcs))
+             (setq zz-ascii-plist (charset-plist 'ascii))
+             nil)"#,
+    );
+    let mut ctx = DumpContext::new(true, interp.main_thread());
+    match write_image(&mut ctx, &interp, RootSource::Interpreter) {
+        Ok(_) => {}
+        Err(super::context::DumpError::Unsupported(unsupported)) => {
+            panic!("unsupported object: {}", unsupported.message)
+        }
+        Err(super::context::DumpError::Lisp(error)) => panic!("dump failed: {error:?}"),
+    }
+    let bytes = ctx.buffer().to_vec();
+    let mut target = Interpreter::new();
+    let image = load_image(&bytes, &mut target).unwrap_or_else(|error| panic!("load: {error:?}"));
+    target
+        .install_image(
+            &image,
+            crate::lisp::eval::PdumperLoadRecord {
+                filename: "charsets.pdmp".into(),
+                load_time: std::time::Duration::ZERO,
+                dump_size: bytes.len() as u64,
+            },
+        )
+        .expect("the image installs");
+    drop(image);
+    target.select_symbol_owner();
+    let answer = r#"(prin1-to-string
+                      (list (charsetp 'zz-dcs) (charsetp 'zz-dalias) (charset-plist 'zz-dcs)
+                            (eq zz-plist (charset-plist 'zz-dcs))
+                            (eq zz-ascii-plist (charset-plist 'ascii))
+                            (eq (charset-plist 'zz-dalias) (charset-plist 'zz-dcs))
+                            (decode-char 'zz-dcs 65) (encode-char #x110041 'zz-dalias)
+                            (char-charset #x110041)
+                            (eq (charset-id-internal 'zz-dalias) (charset-id-internal 'zz-dcs))
+                            (charset-priority-list t)
+                            (let ((l (charset-priority-list))) (list (nth 0 l) (nth 1 l) (nth 2 l)))
+                            (list (nth 0 charset-list) (nth 1 charset-list))))"#;
+    let expected = Value::string(
+        "(t t (:short-name \"ZZD\" :kept 7) t t t 1114145 97 zz-dcs t zz-dcs \
+         (zz-dcs ascii iso-8859-1) (zz-dalias zz-dcs))",
+    )
+    .to_string();
+    assert_eq!(lisp_step(&mut target, answer).to_string(), expected);
+    lisp_step(&mut target, "(garbage-collect)");
+    assert_eq!(
+        lisp_step(&mut target, answer).to_string(),
+        expected,
+        "after a collection"
+    );
+    assert_eq!(
+        lisp_step(
+            &mut target,
+            r#"(progn
+                 (define-charset-internal
+                  'zz-late 1 [32 127 0 0 0 0 0 0] nil nil nil nil nil nil nil nil
+                  #x110400 nil nil nil nil '(:name zz-late))
+                 (list (= (charset-id-internal 'zz-late) (1+ (charset-id-internal 'zz-dcs)))
+                       (decode-char 'zz-late 33)))"#,
+        )
+        .to_string(),
+        "(t 1115137)"
+    );
+}
+
+#[test]
 fn a_dumped_float_is_never_collected_as_a_dumped_one_is_not() {
     // pdumper.c's dump_float writes each float in the cold section, where
     // the collector never marks it (mark_object's Lisp_Float arm) and
