@@ -27673,60 +27673,57 @@ fn unreachable_fonts_sqlite_and_treesit_objects_are_reclaimed() {
 }
 
 #[test]
-fn an_unreachable_database_is_closed_once_by_the_sweep_its_lock_released() {
-    // sqlite.c makes each database with sqlite_free as its finalizer,
-    // which closes the connection; GNU 30.2's cleanup_vector has no
-    // PVEC_SQLITE arm that calls it, so there an unreachable database
-    // stays open and keeps its file's write lock (another connection's
-    // write answers sqlite-locked-error after the collections too).  Here
-    // the sweep's cleanup_vector calls it, once: the lock is released and
-    // the other connection writes, and a further collection closes
-    // nothing again.  The locked database is held by a variable until the
-    // first write is tried (a collection at any call, EMAXX_GC_STRESS,
-    // would close it sooner), then by nothing, in a form of its own that
-    // nothing of the observing form's evaluation holds.
-    let mut interp = crate::test_support::initialized_upstream_batch_interpreter();
-    let mut env = Env::new();
-    let file = std::env::temp_dir().join(format!(
-        "emaxx-r9b-lock-{}-{}.db",
-        std::process::id(),
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .expect("timestamp")
-            .as_nanos()
-    ));
-    let setup = format!(
-        r#"(progn
-             (setq r9b-file {:?})
-             (let ((db (sqlite-open r9b-file)))
-               (sqlite-execute db "create table t (a)")
-               (sqlite-close db))
-             (defun r9b-try-write ()
-               (let ((other (sqlite-open r9b-file)))
-                 (prog1 (condition-case e
-                            (progn (sqlite-execute other "insert into t values (2)")
-                                   'written)
-                          (error (car e)))
-                   (sqlite-close other))))
-             (setq r9b-db (sqlite-open r9b-file))
-             (sqlite-execute r9b-db "begin immediate")
-             (sqlite-execute r9b-db "insert into t values (1)")
-             (setq r9b-before (r9b-try-write))
-             (setq r9b-db nil))"#,
-        file.to_string_lossy()
+fn an_unreachable_database_keeps_its_lock_as_gnu_s_sweep_leaves_it() {
+    // sqlite.c makes each database and set with sqlite_free as its
+    // finalizer, which GNU 30.2's cleanup_vector never calls: PVEC_SQLITE
+    // is among the kinds it does nothing for.  A database nothing reaches
+    // that holds its file's write lock, alone or with a set of an
+    // unfinished select, stays open through the collections, so another
+    // connection's write answers sqlite-locked-error before and after
+    // them.  Each editor makes files of its own.  GNU 30.2 --batch
+    // answers so.
+    assert_oracle_file_contract_with_observer(
+        r#";;; -*- lexical-binding: t -*-
+(setq r10-files (list (make-temp-file "emaxx-r10-lock" nil ".db")
+                      (make-temp-file "emaxx-r10-lock-set" nil ".db")))
+(dolist (file r10-files)
+  (let ((db (sqlite-open file)))
+    (sqlite-execute db "create table t (a)")
+    (sqlite-execute db "insert into t values (0)")
+    (sqlite-close db)))
+(defun r10-try-writes ()
+  (mapcar (lambda (file)
+            (let ((other (sqlite-open file)))
+              (prog1 (condition-case e
+                         (progn (sqlite-execute other "insert into t values (2)")
+                                'written)
+                       (error (car e)))
+                (sqlite-close other))))
+          r10-files))
+(defun r10-lock-and-let-go (file with-set)
+  (let ((db (sqlite-open file)))
+    (sqlite-execute db "begin immediate")
+    (sqlite-execute db "insert into t values (1)")
+    (when with-set
+      (sqlite-next (sqlite-select db "select a from t" nil 'set)))
+    nil))
+(r10-lock-and-let-go (car r10-files) nil)
+(r10-lock-and-let-go (cadr r10-files) t)
+(setq r10-answer
+      (list (r10-try-writes)
+            (progn (garbage-collect) (garbage-collect) (r10-try-writes))
+            (progn (garbage-collect) (r10-try-writes))))
+(dolist (file r10-files)
+  (dolist (file (list file (concat file "-journal")))
+    (when (file-exists-p file) (delete-file file))))
+(prin1 r10-answer)
+"#,
+        None,
+        "r10-answer",
+        "((sqlite-locked-error sqlite-locked-error) \
+         (sqlite-locked-error sqlite-locked-error) \
+         (sqlite-locked-error sqlite-locked-error))",
     );
-    crate::test_support::eval_lisp(&mut interp, &mut env, &setup).expect("lock the database");
-    crate::lisp::alloc::clobber_stack();
-    let answer = crate::test_support::eval_lisp(
-        &mut interp,
-        &mut env,
-        "(list r9b-before
-               (progn (garbage-collect) (garbage-collect) (r9b-try-write))
-               (progn (garbage-collect) (r9b-try-write)))",
-    )
-    .expect("observe the lock");
-    std::fs::remove_file(&file).expect("remove the database file");
-    assert_eq!(answer.to_string(), "(sqlite-locked-error written written)");
 }
 
 #[test]
