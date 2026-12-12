@@ -2896,6 +2896,107 @@ mod in_place_text_tests {
         assert_eq!(found, Some(47));
     }
 
+    /// (search-forward "bbc" nil t) from 1 in a buffer of 44 a's and
+    /// "bbc", whose first quit check, boyer_moore's at the head of its
+    /// loop (search_buffer_non_re makes none before it), runs a debugger
+    /// that evaluates STORE in that buffer: the interpreter after it, the
+    /// search's value and point.
+    fn buffer_stored_into_at_search_forward_s_quit(
+        store: &str,
+    ) -> (Interpreter, Env, Value, usize) {
+        let mut interp = initialized_upstream_batch_interpreter();
+        let mut env = Env::new();
+        eval_lisp(
+            &mut interp,
+            &mut env,
+            &format!(
+                r#"(progn
+                     (set-buffer (get-buffer-create "a5b searched"))
+                     (insert (make-string 44 ?a) "bbc")
+                     (goto-char 1)
+                     (setq a5b-stored nil debug-on-quit t
+                           debugger (lambda (&rest _)
+                                      (unless a5b-stored
+                                        (setq a5b-stored t)
+                                        (with-current-buffer "a5b searched" {store}))
+                                      nil)))"#
+            ),
+        )
+        .expect("set up the buffer and the debugger");
+        interp.set_symbol_value_key(cached_symbol!("quit-flag"), Value::T);
+        let found = search_command(
+            &mut interp,
+            &mut env,
+            &[Value::string("bbc"), Value::Nil, Value::T],
+            1,
+            false,
+            false,
+        )
+        .expect("the search");
+        assert_eq!(interp.global_binding_value("a5b-stored"), Some(Value::T));
+        let point = interp.buffer.borrow().point();
+        (interp, env, found, point)
+    }
+
+    // GNU 30.2's answers, from a file of dynamic binding that sets
+    // quit-flag in the last form of the `progn' giving search-forward its
+    // string (the debugger's backtrace shows search-forward as its
+    // caller).  boyer_moore reads BYTE_POS_ADDR again after each
+    // maybe_quit: the text as it is then, at the same byte positions, to
+    // LIM_BYTE computed before.
+
+    #[test]
+    fn a_quit_s_debugger_substitutes_a_character_search_forward_reads() {
+        let (.., found, point) =
+            buffer_stored_into_at_search_forward_s_quit("(subst-char-in-region 46 47 ?b ?x)");
+        assert_eq!((found, point), (Value::Nil, 1));
+    }
+
+    #[test]
+    fn a_quit_s_debugger_reallocates_the_text_search_forward_reads() {
+        // The read after the quit is of the text as it is, wherever it
+        // was reallocated to: the first 47 bytes are z's.
+        let (.., found, point) = buffer_stored_into_at_search_forward_s_quit(
+            "(save-excursion (goto-char 1) (insert (make-string 100000 ?z)))",
+        );
+        assert_eq!((found, point), (Value::Nil, 1));
+    }
+
+    #[test]
+    fn a_quit_s_debugger_inserts_what_search_forward_finds_first() {
+        let (mut interp, mut env, found, point) = buffer_stored_into_at_search_forward_s_quit(
+            r#"(save-excursion (goto-char 1) (insert "bbc"))"#,
+        );
+        assert_eq!((found, point), (Value::Integer(4), 4));
+        let data = eval_lisp(
+            &mut interp,
+            &mut env,
+            "(equal (list (match-beginning 0) (match-end 0)) '(1 4))",
+        )
+        .expect("the match data");
+        assert_eq!(data, Value::T);
+    }
+
+    #[test]
+    fn a_quit_s_debugger_deletes_what_search_forward_would_find() {
+        // GNU reads up to LIM_BYTE, 48, past the 44 bytes left: its hard
+        // way's FETCH_BYTE reads the byte at Z, the text's terminating
+        // 0, and stops at LIM_BYTE.  The search is of the text there is.
+        let (.., found, point) = buffer_stored_into_at_search_forward_s_quit(
+            "(save-excursion (goto-char 45) (delete-char 3))",
+        );
+        assert_eq!((found, point), (Value::Nil, 1));
+    }
+
+    #[test]
+    fn a_quit_s_debugger_erases_the_buffer_search_forward_reads() {
+        // GNU loops: the hard way's limit, from BUFFER_CEILING_OF, stays
+        // below POS_BYTE and LIM_BYTE stays above it (killed after 30
+        // seconds).  The search here ends, on the text there is.
+        let (.., found, point) = buffer_stored_into_at_search_forward_s_quit("(erase-buffer)");
+        assert_eq!((found, point), (Value::Nil, 1));
+    }
+
     /// `haystack_stored_into_at_a_quit' with the haystack HAYSTACK makes.
     fn made_haystack_stored_into_at_a_quit(
         haystack: &str,
