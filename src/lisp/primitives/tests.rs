@@ -27794,6 +27794,67 @@ fn fonts_sqlite_and_treesit_objects_answer_type_of_print_equal_and_purecopy_as_g
 }
 
 #[test]
+fn a_node_s_span_counts_from_its_parser_s_visible_beginning() {
+    // treesit.c's treesit-node-start and -end: the node's byte offset in
+    // its tree plus its parser's visible_beg, BUF_BEGV_BYTE when the tree
+    // was parsed, made a character position by buf_bytepos_to_charpos;
+    // print.c prints the two.  A narrowing, an insertion or a deletion the
+    // parser has not parsed since leaves the node up to date and its span
+    // as it was parsed (past the shrunk buffer's end in one of as many
+    // characters as bytes); a reparse of a narrowed buffer counts from its
+    // narrowing.  GNU 30.2 --batch, with tree-sitter-json's grammar on
+    // `treesit-extra-load-path', answers so.
+    let grammar = crate::test_support::TreesitGrammarFixture::build();
+    assert_oracle_contract_matches_interpreter(
+        &format!(
+            r#"(progn
+          {}
+          (let* ((span (lambda (n tag)
+                         (list tag (treesit-node-check n 'outdated) (treesit-node-start n)
+                               (treesit-node-end n) (format "%S" n) (prin1-to-string n))))
+                 (buf (get-buffer-create " r10-span"))
+                 (parser (with-current-buffer buf
+                           (insert "[1, 2, 3, 444444]")
+                           (treesit-parser-create 'json)))
+                 (node (treesit-node-child
+                        (treesit-node-child (treesit-parser-root-node parser) 0) -2))
+                 (mbuf (get-buffer-create " r10-span-mb"))
+                 (mparser (with-current-buffer mbuf
+                            (insert "[\"éé\", 444444]")
+                            (treesit-parser-create 'json)))
+                 (mnode (treesit-node-child
+                         (treesit-node-child (treesit-parser-root-node mparser) 0) 3)))
+            (prog1
+                (list (funcall span node 'parsed)
+                      (with-current-buffer buf
+                        (narrow-to-region 8 18)
+                        (funcall span node 'narrowed))
+                      (with-current-buffer buf
+                        (widen) (goto-char 3) (insert "99999")
+                        (funcall span node 'grown))
+                      (with-current-buffer buf
+                        (delete-region 2 12)
+                        (funcall span node 'shrunk))
+                      (with-current-buffer buf
+                        (narrow-to-region 2 9)
+                        (let ((first (treesit-node-child (treesit-parser-root-node parser) 0)))
+                          (list (treesit-node-check node 'outdated)
+                                (funcall span first 'reparsed))))
+                      (funcall span mnode 'multibyte)
+                      (with-current-buffer mbuf
+                        (narrow-to-region 1 3)
+                        (funcall span mnode 'multibyte-narrowed)))
+              (kill-buffer buf)
+              (kill-buffer mbuf))))"#,
+            grammar.load_path_form()
+        ),
+        r##"((parsed nil 11 17 "#<treesit-node number in 11-17>" "#<treesit-node number in 11-17>") (narrowed nil 11 17 "#<treesit-node number in 11-17>" "#<treesit-node number in 11-17>") (grown nil 11 17 "#<treesit-node number in 11-17>" "#<treesit-node number in 11-17>") (shrunk nil 11 17 "#<treesit-node number in 11-17>" "#<treesit-node number in 11-17>") (t (reparsed nil 3 4 "#<treesit-node number in 3-4>" "#<treesit-node number in 3-4>")) (multibyte nil 8 14 "#<treesit-node number in 8-14>" "#<treesit-node number in 8-14>") (multibyte-narrowed nil 8 14 "#<treesit-node number in 8-14>" "#<treesit-node number in 8-14>"))"##,
+        "a tree-sitter node's span after a narrowing, an insertion and a deletion",
+    );
+    grammar.remove();
+}
+
+#[test]
 fn mapatoms_and_all_completions_walk_while_the_callback_interns() {
     // A mapatoms callback and an all-completions predicate that intern
     // new symbols: the walks end, and the symbols they interned are in
