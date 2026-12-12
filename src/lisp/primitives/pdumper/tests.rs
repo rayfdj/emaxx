@@ -624,6 +624,45 @@ fn thread_objects_but_the_main_thread_are_rejected_as_in_dump_vectorlike() {
 }
 
 #[test]
+fn module_user_pointers_and_functions_are_rejected_as_in_dump_vectorlike() {
+    // pdumper.c's dump_vectorlike has no arm that dumps a PVEC_USER_PTR
+    // (8) or a PVEC_MODULE_FUNCTION (25): either ends in
+    // error_unsupported_dump_object with the type's number.  GNU 30.2, a
+    // batch session that loads a module and dumps: `(error "unsupported
+    // object type in dump: pseudovector type 25")' (the module's
+    // functions, which its symbols hold, are met first).
+    let fixture = crate::test_support::ModuleFixture::build();
+    let mut interpreter = Interpreter::new();
+    // The bare interpreter's purify-flag is t, under which defalias
+    // purecopies the module's functions, which signals, as GNU's does.
+    lisp_step(
+        &mut interpreter,
+        &format!("(let ((purify-flag nil)) {})", fixture.load_form()),
+    );
+    for (source, message) in [
+        ("(r9-user-ptr 9)", "pseudovector type 8"),
+        ("(r9-function 9)", "pseudovector type 25"),
+    ] {
+        let object = lisp_step(&mut interpreter, source);
+        let mut context = DumpContext::new(true, interpreter.main_thread());
+        let result = write_image(
+            &mut context,
+            &interpreter,
+            RootSource::Explicit(vec![(RootSlot::LoadPath, Value::vector([object, object]))]),
+        );
+        match result {
+            Err(super::context::DumpError::Unsupported(error)) => {
+                assert_eq!(error.object.word(), object.word());
+                assert_eq!(error.message, message);
+            }
+            Err(super::context::DumpError::Lisp(error)) => panic!("unrelated dump error: {error}"),
+            Ok(_) => panic!("GNU rejects a reachable {source}"),
+        }
+    }
+    fixture.remove();
+}
+
+#[test]
 fn a_process_is_dumped_nilled_as_dump_vectorlike_does() {
     // pdumper.c's dump_vectorlike writes a PVEC_PROCESS with
     // dump_nilled_pseudovec: its header, every Lisp field nil and the C
