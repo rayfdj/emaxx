@@ -1266,8 +1266,6 @@ pub use marker::{MarkerRef, MarkerValue};
 pub type FrameRef = crate::lisp::alloc::VectorlikeRef<FrameValue>;
 pub type TerminalRef = crate::lisp::alloc::VectorlikeRef<TerminalValue>;
 pub use crate::lisp::alloc::StringObjectRef;
-/// PVEC_RECORD's handle: the record's state in a vector block.
-pub type RecordRef = crate::lisp::alloc::VectorlikeRef<crate::lisp::eval::RecordState>;
 pub use crate::lisp::alloc::vectors::{
     BoolVectorRef, LispRecordRef, SymbolWithPosRef, WindowConfigurationRef, WindowObjectRef,
 };
@@ -1888,9 +1886,6 @@ pub enum Kind {
     Font(crate::lisp::primitives::font::FontRef),
     /// GNU PVEC_WINDOW: a window, its Lisp words in the object.
     Window(WindowObjectRef),
-    /// A record, or one of the pseudovector kinds this implementation
-    /// keeps as records (alloc.c's PVEC_RECORD): the cell's address.
-    Record(RecordRef),
     /// GNU PVEC_RECORD with its type and data slots inline.
     LispRecord(LispRecordRef),
     /// GNU PVEC_BOOL_VECTOR: the length in bits, then the bits.
@@ -2093,10 +2088,6 @@ impl Value {
         Value::from_bits(vector.identity() | TAG_VECTORLIKE)
     }
     #[inline]
-    pub fn Record(record: RecordRef) -> Value {
-        Value::from_bits(record.identity() | TAG_VECTORLIKE)
-    }
-    #[inline]
     pub fn Finalizer(object: crate::lisp::alloc::FinalizerRef) -> Value {
         Value::from_bits(object.identity() | TAG_VECTORLIKE)
     }
@@ -2266,13 +2257,7 @@ impl Value {
                             Kind::Closure(crate::lisp::alloc::ClosureRef::from_raw(header))
                         }
                         crate::lisp::alloc::VectorTag::Record => {
-                            if crate::lisp::alloc::vectors::generic_records::record_has_inline_slots(
-                                header,
-                            ) {
-                                Kind::LispRecord(LispRecordRef::from_raw(header))
-                            } else {
-                                Kind::Record(crate::lisp::alloc::VectorlikeRef::from_raw(header))
-                            }
+                            Kind::LispRecord(LispRecordRef::from_raw(header))
                         }
                         // SAFETY: a value names no free vector (the
                         // collector's contract); C reads the header's
@@ -2381,7 +2366,6 @@ impl Kind {
             Kind::Font(v) => Value::Font(v),
             Kind::Window(v) => Value::Window(v),
             Kind::SymbolWithPos(v) => Value::SymbolWithPos(v),
-            Kind::Record(v) => Value::Record(v),
             Kind::LispRecord(v) => Value::LispRecord(v),
             Kind::BoolVector(v) => Value::BoolVector(v),
             Kind::Finalizer(v) => Value::Finalizer(v),
@@ -3009,18 +2993,6 @@ impl Value {
         }
     }
 
-    /// PSEUDOVECTOR_TYPEP of PVEC_RECORD for a record this implementation
-    /// keeps as a host record (`Kind::Record'), by the tag and the header
-    /// alone.
-    #[inline(always)]
-    pub(crate) fn is_host_record(self) -> bool {
-        // SAFETY: as `kind's vectorlike arm.
-        self.vectorlike_header().is_some_and(|header| unsafe {
-            crate::lisp::alloc::vectors::header_is(header, crate::lisp::alloc::VectorTag::Record)
-                && !crate::lisp::alloc::vectors::generic_records::record_has_inline_slots(header)
-        })
-    }
-
     pub fn is_string(&self) -> bool {
         self.0 & TAG_MASK == TAG_STRING
     }
@@ -3544,7 +3516,6 @@ impl Value {
             Kind::Sqlite(object) => format!("sqlite<0x{:x}>", object.identity()),
             Kind::Font(font) => format!("font<0x{:x}>", font.identity()),
             Kind::SymbolWithPos(_) => "symbol-with-pos".into(),
-            Kind::Record(record) => format!("record<{}>", record.id),
             Kind::Window(window) => format!("window<{:x}>", window.identity()),
             Kind::LispRecord(record) => format!("record<{:x}>", record.identity()),
             Kind::BoolVector(vector) => format!("bool-vector<{:x}>", vector.identity()),
@@ -3662,7 +3633,6 @@ fn values_equal_recursive(
         (Kind::Terminal(a), Kind::Terminal(b)) => a.ptr_eq(&b),
         (Kind::SymbolWithPos(a), Kind::SymbolWithPos(b)) => a.ptr_eq(&b),
         (Kind::HashTable(a), Kind::HashTable(b)) => a == b,
-        (Kind::Record(a), Kind::Record(b)) => a.ptr_eq(&b),
         (Kind::Window(a), Kind::Window(b)) => a.ptr_eq(&b),
         (Kind::Thread(a), Kind::Thread(b)) => a == b,
         (Kind::Mutex(a), Kind::Mutex(b)) => a == b,
@@ -3785,7 +3755,6 @@ fn format_value(
         Kind::SymbolWithPos(object) => {
             write!(f, "#<symbol {} at {}>", object.symbol(), object.position())
         }
-        Kind::Record(record) => write!(f, "#<record id:{}>", record.id),
         // print.c's `#<window N', by the window's sequence number.
         Kind::Window(window) => write!(f, "#<window {}>", window.sequence_number()),
         Kind::LispRecord(record) => write!(f, "#<record {:x}>", record.identity()),

@@ -10,7 +10,6 @@
 
 use super::super::*;
 use super::image::*;
-use crate::lisp::eval::{RecordKind, RecordState};
 use crate::lisp::types::{ConsCell, Kind, SymbolName};
 use std::collections::{HashMap, VecDeque};
 
@@ -74,7 +73,6 @@ pub(crate) enum ObjectKey {
     Sqlite(usize),
     /// A font-spec (PVEC_FONT), by its address.
     Font(usize),
-    Record(u64),
     LispRecord(usize),
     BoolVector(usize),
     Finalizer(usize),
@@ -117,7 +115,6 @@ pub(crate) fn object_key(value: &Value) -> Option<ObjectKey> {
         Kind::Terminal(terminal) => ObjectKey::Terminal(terminal.identity()),
         Kind::Window(window) => ObjectKey::Window(window.identity()),
         Kind::Process(process) => ObjectKey::Process(process.identity()),
-        Kind::Record(record) => ObjectKey::Record(record.id),
         Kind::Obarray(obarray) => ObjectKey::Obarray(obarray.identity()),
         Kind::WindowConfiguration(data) => ObjectKey::WindowConfiguration(data.identity()),
         Kind::Thread(thread) => ObjectKey::Thread(thread.identity()),
@@ -183,50 +180,6 @@ fn mapped_symbol_state(
 }
 
 pub(crate) const NATIVE_UNIT_CODE: u32 = 14;
-
-/// The record id under which the image writes the initial obarray, the
-/// one it had as a record (a private obarray's is 0).
-pub(crate) const INITIAL_OBARRAY_IMAGE_ID: u64 = 2;
-
-/// The record kinds the image distinguishes (eval.rs:RecordKind), as
-/// stable codes.
-pub(crate) fn record_kind_code(kind: RecordKind) -> u32 {
-    match kind {
-        RecordKind::Obarray => 8,
-    }
-}
-
-#[cfg_attr(not(test), allow(dead_code))]
-pub(crate) fn record_kind_from_code(code: u32) -> Option<RecordKind> {
-    Some(match code {
-        // Former generic record code 1 used a detached host payload, and
-        // former bool-vector record code 2 a slot a bit.
-        // Former detached byte-code record code 3 is unsupported.
-        // Former font record code 4: a font-spec is font.h's struct
-        // font_spec, a vector of the vector blocks (`DumpType::Font').
-        // Former positioned-symbol records are not a supported dump object.
-        // Former process record code 6: a process is an object of its own
-        // dump type (`DumpType::Process'), nilled.
-        8 => RecordKind::Obarray,
-        // Former window record code 9: a window is an object of its own
-        // dump type (`DumpType::Window').
-        // Former window-configuration record code 10: a configuration is
-        // a struct save_window_data, which no dump holds.
-        // Former thread, mutex and condition variable record codes 11, 12
-        // and 13: those are thread.h's structs, of which a dump holds the
-        // main thread alone (`DumpType::MainThread').
-        // Former native subr record code 15: a native subr is the image's
-        // Lisp_Subr, a vector of its vector blocks.
-        // Former tree-sitter parser, node and compiled query and SQLite
-        // record codes 16 to 19: those are treesit.h's and lisp.h's
-        // structs, which no dump holds.
-        // Former keymap facade record code 20 is unsupported.
-        // Former module function and user pointer record codes 21 and
-        // 22: those are emacs-module.c's and lisp.h's structs, which no
-        // dump holds.
-        _ => return None,
-    })
-}
 
 /// pdumper.c's DUMP_OBJECT_* states for an object `objects_dumped' knows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1190,34 +1143,7 @@ impl DumpContext {
             Kind::CharTable(table) => (self.dump_char_table(table)?, DumpType::CharTable),
             Kind::HashTable(table) => (self.dump_hash_table(table, object)?, DumpType::HashTable),
             Kind::SubCharTable(table) => (self.dump_sub_char_table(table)?, DumpType::SubCharTable),
-            Kind::Record(id) => self.dump_record(interp, id.id, object)?,
-            // dump_obarray of lread.c's initial_obarray: the record it was,
-            // under the id it had, until the record codes go.
-            Kind::Obarray(obarray) if obarray.is_initial() => (
-                self.dump_obarray(
-                    interp,
-                    INITIAL_OBARRAY_IMAGE_ID,
-                    &Value::symbol("obarray"),
-                    &[Value::Nil],
-                )?,
-                DumpType::Obarray,
-            ),
-            Kind::Obarray(obarray) => {
-                // dump_obarray of a private obarray: its size bits, count
-                // and buckets, under no record id.
-                use crate::lisp::types::obarray::Buckets;
-                let buckets: &crate::lisp::types::obarray::LispObarray = &obarray;
-                let mut slots = vec![
-                    Value::Integer(i64::from(buckets.size_bits())),
-                    Value::Integer(i64::from(buckets.count())),
-                ];
-                obarray.each_bucket(|bucket| slots.push(*bucket));
-                let type_tag = Value::symbol(crate::lisp::primitives::OBARRAY_RECORD_TYPE);
-                (
-                    self.dump_obarray(interp, 0, &type_tag, &slots)?,
-                    DumpType::Obarray,
-                )
-            }
+            Kind::Obarray(obarray) => (self.dump_obarray(interp, obarray)?, DumpType::Obarray),
             Kind::LispRecord(record) => (self.dump_lisp_record(record)?, DumpType::LispRecord),
             // PVEC_FONT: dump_vectorlike_generic of a font-spec.
             Kind::Font(font) => {
@@ -1881,30 +1807,6 @@ impl DumpContext {
         self.object_finish(&words)
     }
 
-    /// dump_vectorlike for a record: the kinds that are plain slots are
-    /// written with their id (the identity every `Value::Record' carries),
-    /// the obarray gets its symbol list, and the rest is refused as GNU
-    /// refuses it.
-    fn dump_record(
-        &mut self,
-        interp: &Interpreter,
-        id: u64,
-        object: &Value,
-    ) -> Result<(u32, DumpType), DumpError> {
-        let Some(record) = interp.find_record(id) else {
-            return Err(self.unsupported(object, "record without an object"));
-        };
-        let kind = record.kind;
-        let type_tag = record.type_tag;
-        let slots = record.slots.clone();
-        match kind {
-            RecordKind::Obarray => {
-                let offset = self.dump_obarray(interp, id, &type_tag, &slots)?;
-                Ok((offset, DumpType::Obarray))
-            }
-        }
-    }
-
     /// dump_native_comp_unit: the unit's Lisp fields with the file as the
     /// pair `load--fixup-all-elns' made of it (a string is refused as GNU
     /// refuses it), the documentation vector nil so it is loaded lazily,
@@ -1973,46 +1875,43 @@ impl DumpContext {
         Ok(offset)
     }
 
-    /// dump_obarray: the record, then the symbols it holds -- the initial
-    /// obarray's are the interpreter's interned names in the order it
-    /// keeps them, a private obarray's live in its slot.
+    /// pdumper.c's dump_obarray: the obarray's size bits, its count and
+    /// its words.  A private obarray's words are its buckets, each a
+    /// symbol or the fixnum 0, whose chains run through the symbols' own
+    /// records.  The initial obarray's buckets are its editor's
+    /// (`LispObarray::is_initial'): its words are its symbols in
+    /// DOOBARRAY's order, its count theirs, and its first word, 1, says
+    /// so (a private obarray's is 0).
     fn dump_obarray(
         &mut self,
         interp: &Interpreter,
-        id: u64,
-        type_tag: &Value,
-        slots: &[Value],
+        obarray: crate::lisp::types::obarray::ObarrayRef,
     ) -> Result<u32, DumpError> {
-        // pdumper.c dumps the obarray vector itself: its size, and its
-        // chains in DOOBARRAY's order.
-        let (bits, names) = if id == INITIAL_OBARRAY_IMAGE_ID {
+        use crate::lisp::types::obarray::Buckets;
+        let (initial, bits, count, fields) = if obarray.is_initial() {
+            let symbols = interp
+                .known_symbol_names()
+                .iter()
+                .map(|name| Value::Symbol(SymbolName::intern_str(name)))
+                .collect::<Vec<_>>();
             (
+                1,
                 interp.standard_obarray_size_bits(),
-                interp.known_symbol_names(),
+                symbols.len(),
+                symbols,
             )
         } else {
-            (0, Vec::new())
+            let buckets: &crate::lisp::types::obarray::LispObarray = &obarray;
+            let mut words = Vec::new();
+            obarray.each_bucket(|bucket| words.push(*bucket));
+            (0, buckets.size_bits(), buckets.count() as usize, words)
         };
         let start = self.object_start()?;
-        let mut words = vec![
-            id,
-            u64::from(record_kind_code(RecordKind::Obarray)),
-            0,
-            slots.len() as u64,
-        ];
-        self.field_lv(start, &mut words, 2, type_tag, WEIGHT_STRONG);
-        for slot in slots {
+        let mut words = vec![initial, u64::from(bits), count as u64];
+        for field in &fields {
             let index = words.len();
             words.push(0);
-            self.field_lv(start, &mut words, index, slot, WEIGHT_STRONG);
-        }
-        words.push(u64::from(bits));
-        words.push(names.len() as u64);
-        for name in &names {
-            let index = words.len();
-            words.push(0);
-            let symbol = Value::Symbol(SymbolName::intern_str(name));
-            self.field_lv(start, &mut words, index, &symbol, WEIGHT_STRONG);
+            self.field_lv(start, &mut words, index, field, WEIGHT_STRONG);
         }
         self.object_finish(&words)
     }
@@ -2852,22 +2751,6 @@ pub(crate) const HASH_TEST_EQUAL: u64 = 2;
 
 fn is_hash_table(_interp: &Interpreter, value: &Value) -> bool {
     matches!(value.kind(), Kind::HashTable(_))
-}
-
-#[cfg_attr(not(test), allow(dead_code))]
-pub(crate) fn record_state_for_load(
-    id: u64,
-    kind: RecordKind,
-    type_tag: Value,
-    slots: Vec<Value>,
-) -> RecordState {
-    RecordState {
-        owner: 0,
-        id,
-        type_tag,
-        slots,
-        kind,
-    }
 }
 
 /// The string's bytes as GNU stores them: the internal multibyte form for

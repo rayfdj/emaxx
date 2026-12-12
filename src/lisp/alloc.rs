@@ -2696,7 +2696,6 @@ fn vectorlike_is_marked(value: &super::types::Value) -> Option<bool> {
         Kind::Frame(frame) => Some(frame.mark_bit().is_marked()),
         Kind::Terminal(terminal) => Some(terminal.mark_bit().is_marked()),
         Kind::Window(window) => Some(window.mark_bit().is_marked()),
-        Kind::Record(record) => Some(record.mark_bit().is_marked()),
         Kind::LispRecord(record) => Some(record.mark_bit().is_marked()),
         Kind::Finalizer(finalizer) => Some(finalizer.mark_bit().is_marked()),
         Kind::SymbolWithPos(positioned) => Some(positioned.mark_bit().is_marked()),

@@ -1457,18 +1457,12 @@ define_dispatch!(
                     Kind::TsNode(_) => cached_symbol!("treesit-node"),
                     Kind::TsCompiledQuery(_) => cached_symbol!("treesit-compiled-query"),
                     Kind::Sqlite(_) => cached_symbol!("sqlite"),
-                    Kind::Font(_) => return cl_type_value(interp, &args[0]),
+                    Kind::Font(_) => return cl_type_value(&args[0]),
                     Kind::Window(_) => cached_symbol!("window"),
-                    Kind::LispRecord(_) => return cl_type_value(interp, &args[0]),
+                    Kind::LispRecord(_) => return cl_type_value(&args[0]),
                     Kind::BoolVector(_) => cached_symbol!("bool-vector"),
                     Kind::NativeFunction(_) => cached_symbol!("subr"),
                     Kind::NativeCompUnit(_) => cached_symbol!("native-comp-unit"),
-                    Kind::Record(id) => {
-                        let _record = interp.find_record(id).ok_or_else(|| {
-                            LispError::TypeError("record".into(), format!("record<{}>", id.id))
-                        })?;
-                        return cl_type_value(interp, &args[0]);
-                    }
                     Kind::Finalizer(_) => cached_symbol!("finalizer"),
                     // Qunbound is a symbol, uninterned.
                     Kind::Unbound => cached_symbol!("symbol"),
@@ -1477,7 +1471,7 @@ define_dispatch!(
             }
             "cl-type-of" => {
                 need_args(name, args, 1)?;
-                cl_type_value(interp, &args[0])
+                cl_type_value(&args[0])
             } // GNU cl-macs.el defines `cl--find-class' as `(get TYPE 'cl--class)',
               // which projects to the same class storage as `cl-find-class' here.
         }
@@ -1499,7 +1493,7 @@ pub(crate) fn value_is_oclosure(
     if oclosure_type_of(value).is_some() {
         return true;
     }
-    matches!(value.kind(), Kind::Record(_) | Kind::Closure(_))
+    matches!(value.kind(), Kind::Closure(_))
         && interp.is_fbound("oclosure-type")
         && interp
             .call_function_value(

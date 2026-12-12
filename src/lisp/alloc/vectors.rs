@@ -1476,10 +1476,6 @@ impl Vectorlike for BufferValue {
     const TAG: VectorTag = VectorTag::Buffer;
 }
 
-impl Vectorlike for crate::lisp::eval::RecordState {
-    const TAG: VectorTag = VectorTag::Record;
-}
-
 impl Vectorlike for crate::lisp::types::obarray::LispObarray {
     const TAG: VectorTag = VectorTag::Obarray;
 }
@@ -1647,15 +1643,8 @@ unsafe fn census_on_allocate(header: *mut VectorHeader) {
                 raise(&LIVE_VECTOR_SLOTS, (*header).nbytes() / WORD_SIZE);
             }
             VectorTag::Record => {
-                let slots = if generic_records::record_has_inline_slots(header) {
-                    (*header).nbytes() / WORD_SIZE
-                } else {
-                    (&*payload(header).cast::<crate::lisp::eval::RecordState>()).gnu_vector_slots()
-                };
-                if slots != 0 {
-                    raise(&LIVE_RECORDS, 1);
-                    raise(&LIVE_RECORD_SLOTS, slots);
-                }
+                raise(&LIVE_RECORDS, 1);
+                raise(&LIVE_RECORD_SLOTS, (*header).nbytes() / WORD_SIZE);
             }
             VectorTag::Normal | VectorTag::Free => {}
         }
@@ -1720,10 +1709,8 @@ unsafe fn cleanup_vector(header: *mut VectorHeader) {
             VectorTag::Obarray => {
                 std::ptr::drop_in_place(body.cast::<crate::lisp::types::obarray::LispObarray>())
             }
-            VectorTag::Record if generic_records::record_has_inline_slots(header) => {}
-            VectorTag::Record => {
-                std::ptr::drop_in_place(body.cast::<crate::lisp::eval::RecordState>())
-            }
+            // A record owns only inline Lisp words.
+            VectorTag::Record => {}
             // A window owns only inline Lisp words and plain fields,
             // which have no Rust destructor; the three markers it alone
             // holds are reclaimed by this sweep as any object nothing
@@ -1848,16 +1835,8 @@ impl SweepStats {
                     self.vector_slots += (*header).nbytes() / WORD_SIZE;
                 }
                 VectorTag::Record => {
-                    let slots = if generic_records::record_has_inline_slots(header) {
-                        (*header).nbytes() / WORD_SIZE
-                    } else {
-                        (&*payload(header).cast::<crate::lisp::eval::RecordState>())
-                            .gnu_vector_slots()
-                    };
-                    if slots != 0 {
-                        self.records += 1;
-                        self.record_slots += slots;
-                    }
+                    self.records += 1;
+                    self.record_slots += (*header).nbytes() / WORD_SIZE;
                 }
                 VectorTag::Free => {}
             }
@@ -2286,10 +2265,7 @@ pub(super) unsafe fn value_of(header: *mut VectorHeader) -> Value {
             VectorTag::Font => {
                 Value::Font(crate::lisp::primitives::font::FontRef::from_raw(header))
             }
-            VectorTag::Record if generic_records::record_has_inline_slots(header) => {
-                Value::LispRecord(LispRecordRef::from_raw(header))
-            }
-            VectorTag::Record => Value::Record(VectorlikeRef::from_raw(header)),
+            VectorTag::Record => Value::LispRecord(LispRecordRef::from_raw(header)),
             VectorTag::Subr => Value::NativeFunction(NativeFunctionRef::from_raw(header)),
             VectorTag::NativeCompUnit => Value::NativeCompUnit(NativeUnitRef::from_raw(header)),
             VectorTag::Free => unreachable!("a free vector is not a value"),

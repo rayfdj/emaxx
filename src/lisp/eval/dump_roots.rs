@@ -307,18 +307,11 @@ pub(crate) const FIELDS_NOT_CARRIED: &[(&str, &str)] = &[
         "input_interrupt_mode",
         "keyboard.c's interrupt mode is set at terminal init",
     ),
-    ("records", "installed per record"),
-    (
-        "record_owner",
-        "this state's id space for its records, a new state's own",
-    ),
-    ("record_ids_by_type_index", "the index install_record keeps"),
     ("gc_elapsed_total", "alloc.c's private gc_elapsed total"),
     (
         "treesit_languages",
         "tree-sitter languages are loaded libraries of the process",
     ),
-    ("next_record_id", "carried in the remembered scalars"),
     ("finalizers", "installed from the finalizer chain"),
     ("finalizers_run", "carried in the remembered scalars"),
     (
@@ -769,10 +762,6 @@ impl Interpreter {
                 pair(
                     Value::String("next-buffer-id".into()),
                     Value::Integer(self.next_buffer_id as i64),
-                ),
-                pair(
-                    Value::String("next-record-id".into()),
-                    Value::Integer(self.next_record_id as i64),
                 ),
                 pair(
                     Value::String("lossage-size".into()),
@@ -1252,9 +1241,6 @@ mod install {
                         match name.as_str() {
                             "next-buffer-id" => {
                                 self.next_buffer_id = self.next_buffer_id.max(id(&name)?)
-                            }
-                            "next-record-id" => {
-                                self.next_record_id = self.next_record_id.max(id(&name)?)
                             }
                             "lossage-size" => self.lossage_size = int(&name)?,
                             "builtin-doc-offsets" => {

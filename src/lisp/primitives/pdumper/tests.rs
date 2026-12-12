@@ -888,9 +888,7 @@ fn graph_matches(
             }
             Ok(())
         }
-        (Kind::CharTable(_), Kind::CharTable(_))
-        | (Kind::Record(_), Kind::Record(_))
-        | (Kind::Thread(_), Kind::Thread(_)) => Ok(()),
+        (Kind::CharTable(_), Kind::CharTable(_)) | (Kind::Thread(_), Kind::Thread(_)) => Ok(()),
         (Kind::Cons(_), Kind::Cons(_)) => {
             graph_matches(&a.car().expect("car"), &b.car().expect("car"), seen)?;
             graph_matches(&a.cdr().expect("cdr"), &b.cdr().expect("cdr"), seen)
@@ -4349,20 +4347,22 @@ fn an_image_naming_the_former_native_subr_record_is_refused() {
     // Record code 15 was a native subr written as a record of its fields,
     // which the loader made a subr of; a native subr is now the image's
     // Lisp_Subr, mapped.  Another build's image is refused by its
-    // fingerprint first; one that names the code anyway is refused as a
-    // record of no kind, not made a subr.
+    // fingerprint first; one that names the code anyway (here an
+    // obarray's object start named a record, its second word 15) is
+    // refused as a record of no kind, not made a subr.
     let mut interp = Interpreter::new();
     let obarray = lisp_step(&mut interp, "(obarray-make)");
     let bytes = dump(&mut interp, vec![(RootSlot::LoadPath, obarray)]);
     let header = validate_header(&bytes).expect("a valid header");
     let obarray_code = (DumpType::Obarray as u32).to_le_bytes();
-    let start = (0..header.object_starts.nr_entries)
+    let entry = (0..header.object_starts.nr_entries)
         .map(|index| (header.object_starts.offset + index * 8) as usize)
         .find(|at| bytes[at + 4..at + 8] == obarray_code)
-        .map(|at| u32::from_le_bytes(bytes[at..at + 4].try_into().expect("four bytes")))
         .expect("the obarray's object start");
+    let start = u32::from_le_bytes(bytes[entry..entry + 4].try_into().expect("four bytes"));
     let kind = start as usize + 8;
     let mut renamed = bytes.clone();
+    renamed[entry + 4..entry + 8].copy_from_slice(&(DumpType::Record as u32).to_le_bytes());
     renamed[kind..kind + 8].copy_from_slice(&15_u64.to_le_bytes());
     match load_image(&renamed, &mut Interpreter::new()) {
         Err(LoadError::Error(message)) => {

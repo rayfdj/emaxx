@@ -298,21 +298,6 @@ fn equal_atoms(
                     .zip(right.words())
                     .all(|(left, right)| left.get() == right.get())
         }
-        (Kind::Record(left_id), Kind::Record(right_id)) => {
-            let (Some(left), Some(right)) =
-                (interp.find_record(left_id), interp.find_record(right_id))
-            else {
-                return Ok(false);
-            };
-            if left.kind != right.kind {
-                return Ok(false);
-            }
-            use crate::lisp::eval::RecordKind;
-            match left.kind {
-                // A pseudovector below PVEC_CLOSURE: equal only when eq.
-                RecordKind::Obarray => false,
-            }
-        }
         _ => false,
     })
 }
@@ -924,31 +909,9 @@ pub(crate) fn compare_record_values(
                 Err(type_mismatch_signal(left, right))
             };
         }
-        (Kind::Record(_), _) | (_, Kind::Record(_)) => {}
-        _ => return Ok(None),
+        _ => {}
     }
-
-    let (Kind::Record(left_id), Kind::Record(right_id)) = (left.kind(), right.kind()) else {
-        return Err(type_mismatch_signal(left, right));
-    };
-    let Some(left_record) = interp.find_record(left_id) else {
-        return Ok(Some(order_from_ordering(
-            left_id.identity().cmp(&right_id.identity()),
-        )));
-    };
-    let Some(right_record) = interp.find_record(right_id) else {
-        return Ok(Some(order_from_ordering(
-            left_id.identity().cmp(&right_id.identity()),
-        )));
-    };
-
-    if left_record.kind != right_record.kind {
-        return Err(type_mismatch_signal(left, right));
-    }
-
-    match left_record.kind {
-        crate::lisp::eval::RecordKind::Obarray => Ok(Some(ValueOrder::Unordered)),
-    }
+    Ok(None)
 }
 
 pub(crate) fn value_ordering(

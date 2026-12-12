@@ -1,7 +1,7 @@
 use crate::file_system as fs;
-use crate::lisp::types::{CharTableRef, LispRecordRef, RecordRef};
+use crate::lisp::types::{CharTableRef, LispRecordRef};
 use std::cell::RefCell;
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::io::{ErrorKind, Read, Write};
 use std::path::PathBuf;
 #[cfg(not(unix))]
@@ -35,7 +35,6 @@ mod image_install;
 mod local_cells;
 mod loops;
 mod macros;
-mod record_registry;
 mod resource_forms;
 pub(crate) mod roots;
 pub(crate) mod runtime;
@@ -1267,26 +1266,6 @@ pub struct CharTableEntry {
     pub value: Value,
 }
 
-/// GNU vectorlike representation carried by Emaxx's shared record arena.
-///
-/// `Value::Record` is an internal storage choice, not an Elisp type.  Keep
-/// the public pseudovector kind explicit so a real `(record 'thread ...)' is
-/// never confused with a native thread merely because their printed type
-/// names happen to match.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum RecordKind {
-    Obarray,
-}
-
-impl RecordKind {
-    fn gnu_vector_slots(self) -> usize {
-        match self {
-            // Verified from the configured GNU headers: 24 bytes.
-            Self::Obarray => 3,
-        }
-    }
-}
-
 pub(crate) fn gnu_hash_grown_capacity(mut capacity: usize, high_water: usize) -> usize {
     while capacity < high_water {
         if capacity == 0 {
@@ -1335,29 +1314,6 @@ pub(crate) fn gnu_hash_table_index_slots(capacity: usize) -> usize {
     }
 }
 
-/// Temporary host pseudovector storage, reached through `RecordRef'.
-/// Generic Lisp records use `LispRecordRef` and have no host state. The id
-/// is the name the owning interpreter's side tables know it by (the
-/// type index and the remaining caches), until those live in
-/// the object as C's do; the owner tells whose id space it is.
-#[derive(Clone, Debug)]
-pub struct RecordState {
-    pub id: u64,
-    /// The interpreter whose id space `id' is in (`record_owner').
-    pub(crate) owner: u32,
-    /// The host pseudovector's symbol tag. Generic type descriptors are
-    /// stored in the inline Lisp record allocation instead.
-    pub type_tag: Value,
-    pub slots: Vec<Value>,
-    pub(crate) kind: RecordKind,
-}
-
-/// The next id space for a state's records (`RecordState::owner').
-fn next_record_owner() -> u32 {
-    static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
-    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-}
-
 /// alloc.c queues all doomed objects before marking any finalizer list.
 /// The shared allocator can also sweep objects owned by parked interpreters.
 /// Keep their doomed objects until their own evaluator can run the callbacks.
@@ -1383,18 +1339,6 @@ fn prepare_finalizers_in_live_states(active: &Interpreter, marked: &mut LispReac
             let mut other_marked = LispReachability::in_collection();
             other.mark_doomed_finalizers(&mut other_marked);
         }
-    }
-}
-
-impl RecordState {
-    /// The vector slots alloc.c would count for this record (zero for a
-    /// kind GNU keeps outside the vectors).
-    pub(crate) fn gnu_vector_slots(&self) -> usize {
-        self.kind.gnu_vector_slots()
-    }
-
-    pub(crate) fn symbol_type_name(&self) -> Option<&str> {
-        self.type_tag.symbol_host_text()
     }
 }
 
@@ -4348,8 +4292,6 @@ type BufferLocalBindings = HashMap<u64, LocalCells, crate::lisp::types::Identity
 pub(crate) type CodingSystemHash =
     HashMap<SymbolName, usize, crate::lisp::types::IdentityBuildHasher>;
 
-type RecordIdsByType = HashMap<String, BTreeSet<u64>, crate::lisp::primitives::FnvBuildHasher>;
-
 #[derive(Clone, Debug, Default)]
 pub(crate) struct MinibufferRuntimeState {
     active_buffer_id: Option<u64>,
@@ -4391,13 +4333,11 @@ struct ImageGraphCopier {
     frame_objects: std::collections::HashMap<usize, Value>,
     positioned_symbols: std::collections::HashMap<usize, Value>,
     hash_tables: Vec<crate::lisp::types::HashTableRef>,
-    /// The clone's id space: its copies of the records carry it.
-    record_owner: u32,
 }
 
 #[cfg(test)]
 impl ImageGraphCopier {
-    fn new(record_owner: u32) -> Self {
+    fn new() -> Self {
         Self {
             symbols: Default::default(),
             cons: Default::default(),
@@ -4413,7 +4353,6 @@ impl ImageGraphCopier {
             frame_objects: Default::default(),
             positioned_symbols: Default::default(),
             hash_tables: Vec::new(),
-            record_owner,
         }
     }
 
@@ -5003,32 +4942,6 @@ impl ImageGraphCopier {
                 object.set_lisp_words(words);
                 copied
             }
-            Kind::Record(record) => {
-                // The clone's own record cell under the same id, in its
-                // id space; the slots copied after the cell is on record
-                // (a record can reach itself).
-                let key = record.identity();
-                if let Some(copied) = self.records.get(&key) {
-                    return *copied;
-                }
-                let copied_record = RecordRef::allocate(RecordState {
-                    id: record.id,
-                    owner: self.record_owner,
-                    type_tag: Value::Nil,
-                    slots: Vec::new(),
-                    kind: record.kind,
-                });
-                let copied = Value::Record(copied_record);
-                self.records.insert(key, copied);
-                let type_tag = self.copy(&record.type_tag);
-                let slots = record.slots.iter().map(|slot| self.copy(slot)).collect();
-                // SAFETY: the cell was allocated an instant ago and is
-                // reachable through the copier's map alone.
-                let state = unsafe { &mut *copied_record.as_ptr() };
-                state.type_tag = type_tag;
-                state.slots = slots;
-                copied
-            }
             Kind::Window(window) => {
                 // The clone's own window; its Lisp fields copied after the
                 // window is on record (a window reaches itself through its
@@ -5154,7 +5067,7 @@ impl ImageGraphCopier {
 /// and overlay nodes add their actual separately allocated bytes.
 ///
 /// This GNU-compatible collection census is not complete physical memory
-/// accounting. Remaining host pseudovectors contribute modeled C layouts,
+/// accounting. Each pseudovector contributes the words of its object,
 /// and `intervals' counts property spans rather than GNU interval nodes.
 /// Host ownership metadata and process-lifetime hash descriptors are not
 /// included in the collection total.
@@ -5302,7 +5215,6 @@ impl LispReachability {
             | Kind::Font(_)
             | Kind::Window(_)
             | Kind::SymbolWithPos(_)
-            | Kind::Record(_)
             | Kind::LispRecord(_)
             | Kind::BoolVector(_)
             | Kind::Finalizer(_) => {
@@ -5408,7 +5320,6 @@ impl LispReachability {
             | Kind::Font(_)
             | Kind::Window(_)
             | Kind::SymbolWithPos(_)
-            | Kind::Record(_)
             | Kind::LispRecord(_)
             | Kind::BoolVector(_)
             | Kind::Finalizer(_) => {
@@ -5579,14 +5490,6 @@ impl LispReachability {
             Kind::LispRecord(record) => {
                 for field in record.slots() {
                     self.enqueue(&field);
-                }
-            }
-            Kind::Record(record) => {
-                // The remaining host pseudovector adapter owns its slots.
-                let record: &RecordState = &record;
-                self.enqueue(&record.type_tag);
-                for slot in &record.slots {
-                    self.enqueue(slot);
                 }
             }
             // font.h's struct font_spec: its FONT_SPEC_MAX Lisp words, as
@@ -5836,55 +5739,6 @@ impl Interpreter {
     /// Vobarray: the initial obarray object.
     pub(crate) fn standard_obarray_value(&self) -> Value {
         Value::Obarray(self.standard_obarray)
-    }
-
-    /// Install a record with the id the image gave it (the image is the
-    /// authority; an existing record with that id is replaced), keeping
-    /// the type index and the id allocator ahead of it.
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub(crate) fn install_record(&mut self, mut state: RecordState) -> RecordRef {
-        let previous_type = self
-            .records
-            .get(state.id)
-            .and_then(|record| record.symbol_type_name().map(str::to_owned));
-        if let Some(type_name) = previous_type
-            && let Some(ids) = self.record_ids_by_type_index.get_mut(&type_name)
-        {
-            ids.remove(&state.id);
-        }
-        if let Some(type_name) = state.symbol_type_name() {
-            self.record_ids_by_type_index
-                .entry(type_name.to_owned())
-                .or_default()
-                .insert(state.id);
-        }
-        self.next_record_id = self.next_record_id.max(state.id + 1);
-        state.owner = self.record_owner;
-        let id = state.id;
-        let record = RecordRef::allocate(state);
-        self.records.insert(id, record);
-        record
-    }
-
-    /// The record ID names in this state's id space, if the sweeps have
-    /// not freed it: the registry is not a root (alloc.c has no list of
-    /// records), and a freed record's slot is cleared after the sweep
-    /// (`purge_freed_records').
-    #[inline]
-    pub(crate) fn record_ref(&self, id: u64) -> Option<RecordRef> {
-        self.records.get(id)
-    }
-
-    /// The record ID names, as a value: for the side tables that still
-    /// hold a record by id (a process's, a thread's) and hand
-    /// it back to Lisp.  Such a table holds a live record (it is a root
-    /// of it, or the record is reachable through the state), so a
-    /// missing one is a bug.
-    pub(crate) fn record_value(&self, id: u64) -> Value {
-        match self.record_ref(id) {
-            Some(record) => Value::Record(record),
-            None => panic!("record {id} is not in this state's registry"),
-        }
     }
 
     // ----- pdumper.c:dump_buffer and its neighbours: what the writer reads
@@ -6725,9 +6579,8 @@ impl Interpreter {
         let mut clone = self.clone();
         clone.finalizers = crate::lisp::alloc::FinalizerList::default();
         clone.doomed_finalizers = crate::lisp::alloc::FinalizerList::default();
-        clone.record_owner = next_record_owner();
         clone.handler_search_memo = None;
-        let mut copier = ImageGraphCopier::new(clone.record_owner);
+        let mut copier = ImageGraphCopier::new();
         {
             let c = &mut copier;
             // Include canonical symbols without fields, and the allocated
@@ -6900,12 +6753,6 @@ impl Interpreter {
             }
             clone.copy_charset_symbols(|name| c.copy_symbol(name));
             clone.ccl_program_table = c.copy(&clone.ccl_program_table);
-            for slot in clone.records.values_mut() {
-                let Kind::Record(copied) = c.copy(&Value::Record(*slot)).kind() else {
-                    unreachable!("a record copies to a record")
-                };
-                *slot = copied;
-            }
             let Kind::Obarray(standard_obarray) =
                 c.copy(&Value::Obarray(clone.standard_obarray)).kind()
             else {
@@ -7628,14 +7475,6 @@ pub struct InterpreterState {
     /// casetab.c's Vascii_downcase_table, Vascii_upcase_table,
     /// Vascii_canon_table and Vascii_eqv_table.
     standard_case_tables: Option<coding::CaseTables>,
-    /// Allocated record objects, by id (see `record_registry').
-    records: record_registry::RecordRegistry,
-    /// This state's id space, for the records' `owner'.
-    record_owner: u32,
-    /// Host pseudovector IDs grouped by their fixed type tags, for the
-    /// census of the obarrays. Generic Lisp records do not enter this
-    /// registry and type-slot stores maintain no index.
-    record_ids_by_type_index: RecordIdsByType,
     /// alloc.c's private `gc_elapsed' timespec: the total the Lisp
     /// variable is recomputed from after every collection.
     gc_elapsed_total: f64,
@@ -7660,8 +7499,6 @@ pub struct InterpreterState {
     /// Recycled argument buffers for backtrace frames, same idea.
     /// The grammars loaded, by language (their libraries never unloaded).
     treesit_languages: Vec<TreeSitterLanguageState>,
-    /// Next record ID for identity tracking.
-    next_record_id: u64,
     /// alloc.c's intrusive active and doomed lists. Each callback lives in
     /// its finalizer object, with no id table or copied callback queue.
     finalizers: crate::lisp::alloc::FinalizerList,
@@ -8021,10 +7858,8 @@ impl Interpreter {
         primitives::install_user_signal_handlers();
         let initial_terminal =
             crate::lisp::types::TerminalRef::new(0, terminal::TerminalState::initial());
-        // thread.c's main_thread, a struct thread_state of its own; record
-        // id 1, which it had as a record, is no other's.
+        // thread.c's main_thread, a struct thread_state of its own.
         let main_thread = ThreadRef::allocate(threads::ThreadState::new(Value::Nil, Value::Nil, 0));
-        let record_owner = next_record_owner();
         // lread.c:init_obarray_once's initial_obarray.
         let standard_obarray = crate::lisp::types::obarray::LispObarray::initial();
         let syntax_code_objects =
@@ -8398,16 +8233,12 @@ impl Interpreter {
             input_interrupt_mode: true,
             standard_category_table_id: None,
             standard_case_tables: None,
-            records: record_registry::RecordRegistry::default(),
-            record_owner,
-            record_ids_by_type_index: RecordIdsByType::default(),
             gc_elapsed_total: 0.0,
             bc_stack: crate::lisp::bytecode::vm::BcStack::new(),
             bc_frames: Default::default(),
             bc_handlers: Default::default(),
             stack_roots: roots::StackRoots::default(),
             treesit_languages: Vec::new(),
-            next_record_id: 3,
             finalizers: crate::lisp::alloc::FinalizerList::default(),
             doomed_finalizers: crate::lisp::alloc::FinalizerList::default(),
             finalizers_run: 0,

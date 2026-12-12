@@ -825,7 +825,7 @@ pub(crate) fn record_type_of(record: crate::lisp::types::LispRecordRef) -> Value
     type_tag
 }
 
-pub(crate) fn cl_type_value(interp: &Interpreter, value: &Value) -> Result<Value, LispError> {
+pub(crate) fn cl_type_value(value: &Value) -> Result<Value, LispError> {
     // data.c:Fcl_type_of uses XTYPE/PSEUDOVECTOR_TYPE, not Lisp variable
     // values. Wide Integer values cross the native ABI as bignums; an
     // explicitly allocated BigInteger already has that object subtype.
@@ -884,15 +884,6 @@ pub(crate) fn cl_type_value(interp: &Interpreter, value: &Value) -> Result<Value
         Kind::SymbolWithPos(_) => cached_symbol!("symbol-with-pos"),
         Kind::BoolVector(_) => cached_symbol!("bool-vector"),
         Kind::LispRecord(record) => return Ok(record_type_of(record)),
-        Kind::Record(id) => {
-            let Some(record) = interp.find_record(id) else {
-                return Ok(Value::Symbol(cached_symbol!("record").symbol()));
-            };
-            let type_name = match record.kind {
-                crate::lisp::eval::RecordKind::Obarray => cached_symbol!("obarray"),
-            };
-            return Ok(Value::Symbol(type_name.symbol()));
-        }
         Kind::NativeFunction(_) => cached_symbol!("native-comp-function"),
         Kind::NativeCompUnit(_) => cached_symbol!("native-comp-unit"),
         Kind::Finalizer(_) => cached_symbol!("finalizer"),

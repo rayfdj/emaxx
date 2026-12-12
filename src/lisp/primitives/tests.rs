@@ -7364,8 +7364,7 @@ fn dump_emacs_portable_restores_context_and_reports_native_image_limit() {
         let target_text = string_like(&target_text).expect("printed").text;
         // GNU's late native-unit relocation allocates lambda_gc_guard_h
         // with Fmake_hash_table. Hash tables now have their own allocation,
-        // so reopening units must preserve every remembered scalar,
-        // including next-record-id, instead of advancing the record allocator.
+        // so reopening units must preserve every remembered scalar.
         assert_eq!(source_text, &target_text, "root group {slot:?}");
         compared += 1;
     }

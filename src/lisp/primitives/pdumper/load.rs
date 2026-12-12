@@ -983,52 +983,42 @@ impl Loader<'_> {
                     self.objects[number] = Value::Symbol(symbol);
                     symbol_records.push((offset, symbol, flags));
                 }
-                DumpType::Record | DumpType::Obarray => {
-                    let id = self.reader.word(offset)?;
+                // A native compilation unit, the one record kind of the
+                // image.
+                DumpType::Record => {
                     let kind_code = self.reader.word(offset + 8)? as u32;
                     let nslots = self.reader.word(offset + 24)? as usize;
-                    let type_tag = self.symbol_or_immediate_at(offset + 16)?;
-                    if kind_code == super::context::NATIVE_UNIT_CODE {
-                        if nslots != 7
-                            || self
-                                .late_relocs
-                                .reloc_at_from(&mut native_unit_hint, offset)
-                                != Some(RelocType::NativeCompUnit)
-                        {
-                            return Err(LoadError::Error(
-                                "invalid native compilation unit image record".into(),
-                            ));
-                        }
-                        let unit = crate::lisp::types::NativeUnitRef::new();
-                        self.objects[number] = Value::NativeCompUnit(unit);
-                        native_units.push(unit);
-                        continue;
+                    if kind_code != super::context::NATIVE_UNIT_CODE {
+                        return Err(LoadError::Error(format!(
+                            "unknown record kind {kind_code} at {offset}"
+                        )));
                     }
-                    let record_kind = record_kind_from_code(kind_code).ok_or_else(|| {
-                        LoadError::Error(format!("unknown record kind {kind_code} at {offset}"))
-                    })?;
-                    if kind == DumpType::Obarray && id == INITIAL_OBARRAY_IMAGE_ID {
-                        // lread.c's initial_obarray: the loading process's
-                        // own, whose buckets the image's symbols are filed
-                        // in once they are made.
+                    if nslots != 7
+                        || self
+                            .late_relocs
+                            .reloc_at_from(&mut native_unit_hint, offset)
+                            != Some(RelocType::NativeCompUnit)
+                    {
+                        return Err(LoadError::Error(
+                            "invalid native compilation unit image record".into(),
+                        ));
+                    }
+                    let unit = crate::lisp::types::NativeUnitRef::new();
+                    self.objects[number] = Value::NativeCompUnit(unit);
+                    native_units.push(unit);
+                }
+                // dump_obarray's: lread.c's initial_obarray is the loading
+                // process's own, whose buckets the image's symbols are
+                // filed in once they are made; a private obarray's
+                // buckets are filled then too.
+                DumpType::Obarray => {
+                    if self.reader.word(offset)? != 0 {
                         self.objects[number] = self.interp.standard_obarray_value();
-                        obarray_records.push((offset, nslots));
-                        continue;
-                    }
-                    if kind == DumpType::Obarray {
-                        // A private obarray, PVEC_OBARRAY: its buckets are
-                        // filled once the symbols they hold are made.
+                        obarray_records.push(offset);
+                    } else {
                         self.objects[number] =
                             Value::Obarray(crate::lisp::types::obarray::LispObarray::make(0));
-                        continue;
                     }
-                    self.interp.install_record(record_state_for_load(
-                        id,
-                        record_kind,
-                        type_tag,
-                        vec![Value::Nil; nslots],
-                    ));
-                    self.objects[number] = self.interp.record_value(id);
                 }
                 DumpType::Buffer => {
                     let id = self.reader.word(offset)?;
@@ -1115,60 +1105,54 @@ impl Loader<'_> {
             let kind = kinds[number];
             let offset = self.starts.offset(number);
             match kind {
-                DumpType::Record | DumpType::Obarray => {
-                    let id = self.reader.word(offset)?;
+                DumpType::Record => {
                     let nslots = self.reader.word(offset + 24)? as usize;
                     let mut slots = vec![Value::Nil; nslots];
                     self.fields(offset + 32, &mut slots)?;
-                    if let Kind::Obarray(initial) = self.objects[number].kind()
-                        && initial.is_initial()
-                    {
-                        // Its symbols, which follow its slots, are read
-                        // below.
-                    } else if let Kind::Obarray(private) = self.objects[number].kind() {
-                        // dump_obarray's size bits, count and buckets.
-                        let restored = match (slots.first(), slots.get(1)) {
-                            (Some(bits), Some(count)) => match (bits.kind(), count.kind()) {
-                                (Kind::Integer(bits), Kind::Integer(count)) => u32::try_from(bits)
-                                    .ok()
-                                    .zip(u32::try_from(count).ok())
-                                    .is_some_and(|(bits, count)| {
-                                        private.restore(bits, count, &slots[2..])
-                                    }),
-                                _ => false,
-                            },
-                            _ => false,
-                        };
-                        if !restored {
-                            return Err(LoadError::Error(format!(
-                                "invalid private obarray at {offset}"
-                            )));
+                    let Kind::NativeCompUnit(unit) = self.objects[number].kind() else {
+                        unreachable!("the image's records are native compilation units")
+                    };
+                    unit.set_fields(
+                        slots
+                            .try_into()
+                            .map_err(|_| LoadError::Error("invalid unit field count".into()))?,
+                    );
+                }
+                DumpType::Obarray => {
+                    let Kind::Obarray(private) = self.objects[number].kind() else {
+                        unreachable!("an obarray of the image is made one")
+                    };
+                    if private.is_initial() {
+                        // Its symbols are read below.
+                        continue;
+                    }
+                    // dump_obarray's size bits, count and buckets.
+                    let bits = self.reader.word(offset + 8)?;
+                    let count = self.reader.word(offset + 16)?;
+                    let restored = match (u32::try_from(bits), u32::try_from(count)) {
+                        (Ok(bits), Ok(count)) if bits <= crate::lisp::types::obarray::MAX_BITS => {
+                            let mut buckets = vec![Value::Nil; 1_usize << bits];
+                            self.fields(offset + 24, &mut buckets)?;
+                            private.restore(bits, count, &buckets)
                         }
-                    } else if let Kind::NativeCompUnit(unit) = self.objects[number].kind() {
-                        unit.set_fields(
-                            slots
-                                .try_into()
-                                .map_err(|_| LoadError::Error("invalid unit field count".into()))?,
-                        );
-                    } else {
-                        let record = self.interp.find_record_mut(id).ok_or_else(|| {
-                            LoadError::Error(format!("record {id} was installed"))
-                        })?;
-                        record.slots = slots;
+                        _ => false,
+                    };
+                    if !restored {
+                        return Err(LoadError::Error(format!(
+                            "invalid private obarray at {offset}"
+                        )));
                     }
                 }
                 _ => {}
             }
         }
         let native_functions = self.native_subrs(&header)?;
-        for (offset, nslots) in obarray_records {
-            let bits_at = offset + 32 + 8 * nslots as u32;
-            let count_at = bits_at + 8;
-            let count = self.reader.word(count_at)? as usize;
-            obarray_size_bits = u32::try_from(self.reader.word(bits_at)?)
+        for offset in obarray_records {
+            obarray_size_bits = u32::try_from(self.reader.word(offset + 8)?)
                 .map_err(|_| LoadError::Error("obarray size out of range".into()))?;
+            let count = self.reader.word(offset + 16)? as u32;
             for index in 0..count {
-                let value = self.value_at(count_at + 8 * (index as u32 + 1))?;
+                let value = self.value_at(offset + 24 + 8 * index)?;
                 obarray.push(symbol_of(value, "obarray entry")?);
             }
         }
@@ -2237,43 +2221,6 @@ impl Loader<'_> {
             None => Err(LoadError::Error(format!(
                 "unknown relocation {code} at {field_offset}"
             ))),
-        }
-    }
-
-    /// The type of the object NUMBER of the object starts.
-    fn start_type(&self, number: usize) -> Option<DumpType> {
-        (number < self.starts.len())
-            .then(|| DumpType::from_u32(self.starts.code(number)))
-            .flatten()
-    }
-
-    /// A field that holds a symbol or an immediate, read before the
-    /// symbol objects exist: the symbol record's name is a phase-1 string.
-    fn symbol_or_immediate_at(&mut self, field_offset: u32) -> Result<Value, LoadError> {
-        let word = self.reader.word(field_offset)?;
-        let reloc = self.reloc_entry(field_offset);
-        match reloc.map(|reloc| self.relocs.code(reloc)) {
-            Some(SYMBOL_LV) => self.symbols.symbol_at(word as u32),
-            Some(OBJECT_LV) if self.start_type(word as usize) == Some(DumpType::Symbol) => {
-                let number = word as usize;
-                if let Some(value) = self.object(number) {
-                    return Ok(value);
-                }
-                let target = self.starts.offset(number);
-                let flags = self.reader.word(target)?;
-                let name = self.value_at(target + 8)?;
-                if (flags >> SYMBOL_INTERNED_SHIFT) & 3 == SYMBOL_UNINTERNED {
-                    return Err(LoadError::Error(
-                        "a record's type tag is an uninterned symbol read early".into(),
-                    ));
-                }
-                // The record's object from now on: the pass over the
-                // symbol records finds it made.
-                let symbol = Value::Symbol(self.symbol_of_record(target, flags, name)?);
-                self.objects[number] = symbol;
-                Ok(symbol)
-            }
-            _ => self.value_at(field_offset),
         }
     }
 

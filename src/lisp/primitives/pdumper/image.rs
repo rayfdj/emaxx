@@ -318,7 +318,7 @@ pub(crate) enum DumpType {
     /// A font-spec (PVEC_FONT) of the image's vector blocks, its Lisp
     /// words as dump_vectorlike_generic writes them.
     Font = 15,
-    /// A record or pseudovector kept as its slots (`Value::Record').
+    /// A native compilation unit as its fields (`NATIVE_UNIT_CODE').
     Record = 17,
     /// A bool-vector: bits in the cold section.
     BoolVector = 18,

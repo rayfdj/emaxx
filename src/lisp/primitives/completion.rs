@@ -2,8 +2,6 @@ use super::*;
 use crate::lisp::types::obarray::{self, Buckets};
 use crate::lisp::types::{Kind, SymbolName};
 
-pub(crate) const OBARRAY_RECORD_TYPE: &str = "obarray";
-
 pub(crate) fn ensure_interaction_allowed(interp: &Interpreter) -> Result<(), LispError> {
     if !interaction_allowed(interp) {
         // minibuf.c:barf_if_interaction_inhibited, xsignal0.
@@ -511,7 +509,6 @@ pub(crate) fn values_eq_for_substitution(left: &Value, right: &Value) -> bool {
         (Kind::Overlay(left_id), Kind::Overlay(right_id)) => left_id.ptr_eq(&right_id),
         (Kind::CharTable(left_id), Kind::CharTable(right_id)) => left_id == right_id,
         (Kind::Finalizer(left_id), Kind::Finalizer(right_id)) => left_id == right_id,
-        (Kind::Record(left), Kind::Record(right)) => left.ptr_eq(&right),
         (Kind::Window(left), Kind::Window(right)) => left.ptr_eq(&right),
         (Kind::LispRecord(left), Kind::LispRecord(right)) => left.ptr_eq(&right),
         _ => false,
@@ -523,7 +520,6 @@ pub(crate) fn substitution_visit_key(value: &Value) -> Option<(u8, usize)> {
         Kind::Cons(cell) => Some((0, crate::lisp::types::ConsCell::identity(&cell))),
         Kind::Vector(vector) => Some((4, vector.identity())),
         Kind::StringObject(state) => Some((1, state.identity())),
-        Kind::Record(id) => Some((2, id.identity())),
         // A window is walked as the host record it was.
         Kind::Window(window) => Some((2, window.identity())),
         Kind::LispRecord(record) => Some((4, record.identity())),
@@ -534,7 +530,6 @@ pub(crate) fn substitution_visit_key(value: &Value) -> Option<(u8, usize)> {
 }
 
 pub(crate) fn substitute_object_recurse(
-    interp: &mut Interpreter,
     object: &Value,
     placeholder: &Value,
     subtree: &Value,
@@ -565,8 +560,7 @@ pub(crate) fn substitute_object_recurse(
             let slot_count = vector.len();
             for index in 0..slot_count {
                 let current = vector.get(index).expect("in-range vector index");
-                let updated =
-                    substitute_object_recurse(interp, object, placeholder, &current, seen)?;
+                let updated = substitute_object_recurse(object, placeholder, &current, seen)?;
                 vector.set(index, updated);
             }
             Ok(*subtree)
@@ -578,20 +572,8 @@ pub(crate) fn substitute_object_recurse(
             let Some((car_slot, cdr_slot)) = subtree.cons_cells() else {
                 return Ok(*subtree);
             };
-            car_slot.set(substitute_object_recurse(
-                interp,
-                object,
-                placeholder,
-                &car,
-                seen,
-            )?);
-            cdr_slot.set(substitute_object_recurse(
-                interp,
-                object,
-                placeholder,
-                &cdr,
-                seen,
-            )?);
+            car_slot.set(substitute_object_recurse(object, placeholder, &car, seen)?);
+            cdr_slot.set(substitute_object_recurse(object, placeholder, &cdr, seen)?);
             Ok(*subtree)
         }
         Kind::StringObject(state) => {
@@ -600,7 +582,7 @@ pub(crate) fn substitute_object_recurse(
             if let Some(mut intervals) = intervals {
                 let mut failure = None;
                 intervals.rewrite_plists(|plist| {
-                    match substitute_object_recurse(interp, object, placeholder, &plist, seen) {
+                    match substitute_object_recurse(object, placeholder, &plist, seen) {
                         Ok(value) => value,
                         Err(error) => {
                             failure.get_or_insert(error);
@@ -618,29 +600,8 @@ pub(crate) fn substitute_object_recurse(
         Kind::LispRecord(record) => {
             for index in 0..record.len() {
                 let current = record.get(index).expect("in-range record field");
-                let updated =
-                    substitute_object_recurse(interp, object, placeholder, &current, seen)?;
+                let updated = substitute_object_recurse(object, placeholder, &current, seen)?;
                 record.set(index, updated);
-            }
-            Ok(*subtree)
-        }
-        Kind::Record(id) => {
-            let slot_count = interp
-                .find_record(id)
-                .map(|record| record.slots.len())
-                .unwrap_or(0);
-            for index in 0..slot_count {
-                let current = interp
-                    .find_record(id)
-                    .and_then(|record| record.slots.get(index).cloned())
-                    .unwrap_or(Value::Nil);
-                let updated =
-                    substitute_object_recurse(interp, object, placeholder, &current, seen)?;
-                if let Some(record) = interp.find_record_mut(id)
-                    && let Some(slot) = record.slots.get_mut(index)
-                {
-                    *slot = updated;
-                }
             }
             Ok(*subtree)
         }
@@ -648,7 +609,7 @@ pub(crate) fn substitute_object_recurse(
         Kind::Window(window) => {
             let mut fields = window.lisp_values();
             for field in &mut fields {
-                *field = substitute_object_recurse(interp, object, placeholder, field, seen)?;
+                *field = substitute_object_recurse(object, placeholder, field, seen)?;
             }
             window.set_lisp_values(fields);
             Ok(*subtree)
@@ -657,7 +618,7 @@ pub(crate) fn substitute_object_recurse(
             for (index, value) in table.slots().enumerate() {
                 table.set_slot(
                     index,
-                    substitute_object_recurse(interp, object, placeholder, &value, seen)?,
+                    substitute_object_recurse(object, placeholder, &value, seen)?,
                 );
             }
             Ok(*subtree)
@@ -666,7 +627,7 @@ pub(crate) fn substitute_object_recurse(
             for (index, value) in table.slots().enumerate() {
                 table.set_slot(
                     index,
-                    substitute_object_recurse(interp, object, placeholder, &value, seen)?,
+                    substitute_object_recurse(object, placeholder, &value, seen)?,
                 );
             }
             Ok(*subtree)
@@ -676,12 +637,11 @@ pub(crate) fn substitute_object_recurse(
 }
 
 pub(crate) fn substitute_object_in_subtree(
-    interp: &mut Interpreter,
     object: &Value,
     placeholder: &Value,
     _completed: &Value,
 ) -> Result<(), LispError> {
-    let _ = substitute_object_recurse(interp, object, placeholder, object, &mut HashSet::new())?;
+    let _ = substitute_object_recurse(object, placeholder, object, &mut HashSet::new())?;
     Ok(())
 }
 

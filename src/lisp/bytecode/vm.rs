@@ -1990,12 +1990,10 @@ fn run_fast(
             }
             // Bconsp.
             FastOp::Consp => {
-                let is_cons = match ops.last().expect("validated bytecode").kind() {
-                    Kind::Cons(_) => true,
-                    // A keymap record reads as a cons; the full arm asks.
-                    Kind::Record(_) => slow!(),
-                    _ => false,
-                };
+                let is_cons = matches!(
+                    ops.last().expect("validated bytecode").kind(),
+                    Kind::Cons(_)
+                );
                 *ops.last_mut().expect("validated bytecode") =
                     if is_cons { Value::T } else { Value::Nil };
             }
@@ -2908,15 +2906,11 @@ fn run_verified(
                 // Bconsp.
                 0o072 => {
                     let value = *slot!(0);
-                    let is_cons = if value.is_cons() {
-                        true
-                    } else if value.is_host_record() {
-                        // A keymap record reads as a cons; the full arm asks.
-                        slow!()
+                    *slot!(0) = if value.is_cons() {
+                        Value::T
                     } else {
-                        false
+                        Value::Nil
                     };
-                    *slot!(0) = if is_cons { Value::T } else { Value::Nil };
                     at += 1;
                 }
                 0o134 => arithmetic!(checked_add),

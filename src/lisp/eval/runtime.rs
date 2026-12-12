@@ -1,41 +1,9 @@
 use super::*;
 use crate::lisp::types::Kind;
 use crate::lisp::types::LispErrorKind;
-use crate::lisp::types::RecordRef;
 
 /// A standard hash table's entry found for a key: its index, key and value.
 type HashEntry = (usize, Value, Value);
-
-/// What names a record to `find_record': the object, or an id in this
-/// state's registry (the side tables' key, until they live in the
-/// object).
-pub trait RecordKey {
-    fn record_ref(self, interp: &Interpreter) -> Option<RecordRef>;
-}
-
-impl RecordKey for u64 {
-    fn record_ref(self, interp: &Interpreter) -> Option<RecordRef> {
-        interp.record_ref(self)
-    }
-}
-
-impl RecordKey for &u64 {
-    fn record_ref(self, interp: &Interpreter) -> Option<RecordRef> {
-        interp.record_ref(*self)
-    }
-}
-
-impl RecordKey for RecordRef {
-    fn record_ref(self, _interp: &Interpreter) -> Option<RecordRef> {
-        Some(self)
-    }
-}
-
-impl RecordKey for &RecordRef {
-    fn record_ref(self, _interp: &Interpreter) -> Option<RecordRef> {
-        Some(*self)
-    }
-}
 
 /// xdisp.c's REDISPLAY_SOME: windows_or_buffers_changed or
 /// update_mode_lines asking for the windows marked, not all of them.
@@ -2733,13 +2701,6 @@ impl Interpreter {
         Ok(())
     }
 
-    #[cfg(test)]
-    pub fn alloc_record_id(&mut self) -> u64 {
-        let id = self.next_record_id;
-        self.next_record_id += 1;
-        id
-    }
-
     /// alloc.c:Fmake_finalizer after CHECK_TYPE: allocate the object and
     /// append it to the active list. The callback is the object's one slot.
     pub(crate) fn make_finalizer(&mut self, function: Value) -> Value {
@@ -3128,16 +3089,6 @@ impl Interpreter {
         Value::LispRecord(LispRecordRef::new(type_tag, &slots))
     }
 
-    #[cfg(test)]
-    pub(crate) fn create_pseudovector(
-        &mut self,
-        kind: RecordKind,
-        type_name: &str,
-        slots: Vec<Value>,
-    ) -> Value {
-        self.create_record_with_kind(Value::symbol(type_name), slots, kind)
-    }
-
     /// alloc.c:allocate_window, ALLOCATE_ZEROED_PSEUDOVECTOR (struct
     /// window, mode_line_help_echo, PVEC_WINDOW): a window with its Lisp
     /// fields nil and the rest zero, VECSIZE (struct window) words consed.
@@ -3196,67 +3147,6 @@ impl Interpreter {
         let copied = closure.shallow_copy();
         copied.initialize_slot(2, Value::Vector(copied_constants));
         Ok(Value::Closure(copied))
-    }
-
-    #[cfg(test)]
-    fn create_record_with_kind(
-        &mut self,
-        type_tag: Value,
-        slots: Vec<Value>,
-        kind: RecordKind,
-    ) -> Value {
-        let vector_slots = kind.gnu_vector_slots();
-        if vector_slots != 0 {
-            crate::lisp::native_comp::note_lisp_allocation(vector_slots.saturating_mul(8));
-        }
-        let id = self.alloc_record_id();
-        let indexed_type = type_tag.symbol_host_text().map(str::to_owned);
-        // alloc.c's allocate_record: the object in a vector block; the
-        // registry names it by id for the side tables.
-        let record = RecordRef::allocate(RecordState {
-            id,
-            owner: self.record_owner,
-            type_tag,
-            slots,
-            kind,
-        });
-        self.records.insert(id, record);
-        if let Some(type_name) = indexed_type {
-            self.record_ids_by_type_index
-                .entry(type_name)
-                .or_default()
-                .insert(id);
-        }
-        Value::Record(record)
-    }
-
-    /// The record KEY names: the object itself (a `RecordRef', the
-    /// address) or, for the side tables that still know a record by its
-    /// id, the registry's entry for that id (None once the sweep has
-    /// freed it).
-    pub fn find_record(&self, key: impl RecordKey) -> Option<&RecordState> {
-        let record = key.record_ref(self)?;
-        // SAFETY: an allocated record the caller reached (through a value
-        // it holds or the registry, cleared after every sweep); the
-        // borrow is tied to `self', which outlives the call, and the
-        // collector runs only at a `maybe_gc' point, never inside it.
-        Some(unsafe { &*record.as_ptr() })
-    }
-
-    pub fn find_record_mut(&mut self, key: impl RecordKey) -> Option<&mut RecordState> {
-        let record = key.record_ref(self)?;
-        // SAFETY: as `find_record'; the exclusive borrow of `self' keeps
-        // any other path to the record's state out for its duration, as
-        // the registry's `&mut' did.
-        Some(unsafe { &mut *record.as_ptr() })
-    }
-
-    #[cfg(test)]
-    pub(crate) fn record_ids_by_type(&self, type_name: &str) -> Vec<u64> {
-        self.record_ids_by_type_index
-            .get(type_name)
-            .map(|ids| ids.iter().copied().collect())
-            .unwrap_or_default()
     }
 
     /// fns.c:Fprovide's update of `features': FEATURE is consed onto the
@@ -3992,11 +3882,11 @@ mod runtime_index_tests {
     }
 
     #[test]
-    fn record_type_index_tracks_creation_and_retagging() {
+    fn records_keep_their_type_in_their_slot_through_retagging() {
         let mut interp = Interpreter::new();
-        // The old index included every generic record. It now belongs only
-        // to host pseudovectors; real type-slot changes are direct stores.
-        let before_records = interp.records.len();
+        // alloc.c's allocate_record: each record a vector of its own, its
+        // type its slot 0, which a store changes in place; nothing
+        // indexes records by type.
         let Kind::LispRecord(first) = interp.create_record("before", Vec::new()).kind() else {
             unreachable!("inline record")
         };
@@ -4006,42 +3896,19 @@ mod runtime_index_tests {
         assert!(!first.ptr_eq(&second));
         assert_eq!(first.type_tag(), Value::symbol("before"));
         assert_eq!(second.type_tag(), Value::symbol("before"));
-        assert!(interp.record_ids_by_type("before").is_empty());
         first.set(0, Value::symbol("after"));
         assert_eq!(first.type_tag(), Value::symbol("after"));
         assert_eq!(second.type_tag(), Value::symbol("before"));
         second.set(0, Value::symbol("after"));
         assert_eq!(second.type_tag(), first.type_tag());
-        assert!(interp.record_ids_by_type("after").is_empty());
         let descriptor = interp.create_record("descriptor", vec![Value::symbol("public-type")]);
         first.set(0, descriptor);
         assert_eq!(first.type_tag(), descriptor);
-        assert_eq!(
-            interp.records.len(),
-            before_records,
-            "generic records allocate no host ids"
-        );
-        // A host pseudovector is indexed under its type's name.
-        let Kind::Record(host) = interp
-            .create_pseudovector(
-                super::RecordKind::Obarray,
-                "index-host-user-ptr",
-                Vec::new(),
-            )
-            .kind()
-        else {
-            unreachable!("host user pointer")
-        };
-        assert_eq!(
-            interp.record_ids_by_type("index-host-user-ptr"),
-            vec![host.id]
-        );
+        assert_eq!(first.len(), 1, "a retagged record keeps its one slot");
         // A window, an object of its own kind that nothing names by
-        // number, is in no index: the frames' window trees find it.
-        assert!(interp.record_ids_by_type("window").is_empty());
+        // number, numbered by its sequence.
         let window = interp.make_window();
         assert!(window.sequence_number() > 0);
-        assert!(interp.record_ids_by_type("window").is_empty());
     }
 
     #[test]

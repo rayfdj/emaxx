@@ -517,7 +517,6 @@ impl Interpreter {
             | Kind::Window(_)
             | Kind::SymbolWithPos(_)
             | Kind::NativeCompUnit(_)
-            | Kind::Record(_)
             | Kind::Finalizer(_)
             | Kind::Unbound => Ok(*expr),
 

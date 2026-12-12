@@ -7088,30 +7088,14 @@ impl NativeHeap {
             } else if let Some(crate::lisp::alloc::Found::Vectorlike(header)) =
                 unsafe { crate::lisp::alloc::mem_find(address) }
                 && header as usize == address
-                && matches!(
+                && !matches!(
                     unsafe { crate::lisp::alloc::vectors::header_tag(header) },
-                    crate::lisp::alloc::VectorTag::Normal
-                        | crate::lisp::alloc::VectorTag::Subr
-                        | crate::lisp::alloc::VectorTag::NativeCompUnit
-                        | crate::lisp::alloc::VectorTag::Closure
-                        | crate::lisp::alloc::VectorTag::Bignum
-                        | crate::lisp::alloc::VectorTag::Record
-                        | crate::lisp::alloc::VectorTag::BoolVector
-                        | crate::lisp::alloc::VectorTag::Buffer
-                        | crate::lisp::alloc::VectorTag::Terminal
-                        | crate::lisp::alloc::VectorTag::Frame
-                        | crate::lisp::alloc::VectorTag::Window
-                        | crate::lisp::alloc::VectorTag::Overlay
-                        | crate::lisp::alloc::VectorTag::CharTable
-                        | crate::lisp::alloc::VectorTag::SubCharTable
-                        | crate::lisp::alloc::VectorTag::Marker
-                        | crate::lisp::alloc::VectorTag::Finalizer
-                        | crate::lisp::alloc::VectorTag::HashTable
-                        | crate::lisp::alloc::VectorTag::SymbolWithPos
+                    crate::lisp::alloc::VectorTag::Free
                 )
             {
                 // SAFETY: the checked boundary found this allocated object's
-                // exact header, including the permanent zero-length vector.
+                // exact header, of any pseudovector kind (a free vector's is
+                // none), including the permanent zero-length vector.
                 return Ok(unsafe { Value::from_word(word) });
             }
         }
@@ -8519,30 +8503,29 @@ mod tests {
             Kind::Frame(_) => 20,
             Kind::Terminal(_) => 21,
             Kind::Window(_) => 22,
-            Kind::Record(_) => 23,
-            Kind::LispRecord(_) => 24,
-            Kind::BoolVector(_) => 25,
-            Kind::Finalizer(_) => 26,
-            Kind::Obarray(_) => 27,
-            Kind::WindowConfiguration(_) => 28,
-            Kind::Thread(_) => 29,
-            Kind::Mutex(_) => 30,
-            Kind::CondVar(_) => 31,
-            Kind::Process(_) => 32,
-            Kind::ModuleFunction(_) => 33,
-            Kind::UserPtr(_) => 34,
-            Kind::TsParser(_) => 35,
-            Kind::TsNode(_) => 36,
-            Kind::TsCompiledQuery(_) => 37,
-            Kind::Sqlite(_) => 38,
-            Kind::Font(_) => 39,
+            Kind::LispRecord(_) => 23,
+            Kind::BoolVector(_) => 24,
+            Kind::Finalizer(_) => 25,
+            Kind::Obarray(_) => 26,
+            Kind::WindowConfiguration(_) => 27,
+            Kind::Thread(_) => 28,
+            Kind::Mutex(_) => 29,
+            Kind::CondVar(_) => 30,
+            Kind::Process(_) => 31,
+            Kind::ModuleFunction(_) => 32,
+            Kind::UserPtr(_) => 33,
+            Kind::TsParser(_) => 34,
+            Kind::TsNode(_) => 35,
+            Kind::TsCompiledQuery(_) => 36,
+            Kind::Sqlite(_) => 37,
+            Kind::Font(_) => 38,
             Kind::Unbound => UNBOUND_ORDINAL,
         }
     }
 
     /// The unbound marker's place, after every kind of object: it is the
     /// one kind with no sample, being no object a subr is given.
-    const UNBOUND_ORDINAL: usize = 40;
+    const UNBOUND_ORDINAL: usize = 39;
 
     /// The samples as `sample_objects' gathers them.
     struct Samples<'a> {
@@ -8781,13 +8764,6 @@ mod tests {
             "symbol-value",
             &[Value::symbol("obarray")],
         );
-        // A host record, which only the record registry's tests make.
-        let host = s.interpreter.create_pseudovector(
-            crate::lisp::eval::RecordKind::Obarray,
-            "obarray",
-            Vec::new(),
-        );
-        s.add("a host record", host);
         s.objects
     }
 
@@ -18858,25 +18834,28 @@ mod tests {
         };
         assert!(!first.ptr_eq(&second));
         assert_ne!(first_record.word(), second_record.word());
-        // Retain the overlapping-id control for the remaining host adapter.
-        let first_host = first_interpreter.create_pseudovector(
-            crate::lisp::eval::RecordKind::Obarray,
-            "owner-control",
-            vec![Value::Nil],
-        );
-        let second_host = second_interpreter.create_pseudovector(
-            crate::lisp::eval::RecordKind::Obarray,
-            "owner-control",
-            vec![Value::Nil],
-        );
-        let (Kind::Record(first_id), Kind::Record(second_id)) =
+        // Each editor's initial obarray, a PVEC_OBARRAY of its own: two
+        // objects, two words, whatever either is to its editor.
+        let first_host = first_interpreter.standard_obarray_value();
+        let second_host = second_interpreter.standard_obarray_value();
+        let (Kind::Obarray(first_initial), Kind::Obarray(second_initial)) =
             (first_host.kind(), second_host.kind())
         else {
-            panic!("host pseudovectors")
+            panic!("initial obarrays")
         };
-        assert_eq!(first_id.id, second_id.id, "exercise overlapping id spaces");
-        assert_ne!(first_id.owner, second_id.owner);
+        assert!(first_initial.is_initial() && second_initial.is_initial());
+        assert!(!first_initial.ptr_eq(&second_initial));
         assert_ne!(first_host.word(), second_host.word());
+        // And objects of the kinds that were host records before them.
+        let mutex = crate::lisp::primitives::call(
+            &mut first_interpreter,
+            "make-mutex",
+            &[],
+            &mut crate::lisp::types::Env::new(),
+        )
+        .expect("a mutex");
+        assert!(matches!(mutex.kind(), Kind::Mutex(_)));
+        let thread = first_interpreter.main_thread().value();
         let integer = Value::Integer(i64::MAX);
         let another_integer = Value::Integer(i64::MAX);
         assert_ne!(integer.word(), another_integer.word());
@@ -18888,6 +18867,8 @@ mod tests {
             second_record,
             first_host,
             second_host,
+            mutex,
+            thread,
             integer,
             another_integer,
             form,

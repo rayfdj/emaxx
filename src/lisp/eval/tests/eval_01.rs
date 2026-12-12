@@ -5298,6 +5298,73 @@ fn the_initial_obarray_is_one_pvec_obarray_through_collections() {
 }
 
 #[test]
+fn each_former_host_record_is_found_by_its_own_word() {
+    // A Lisp_Object of each kind the record registry once kept by id is
+    // the word that points at the object: a mutex, a condition variable,
+    // a thread, a process, the initial obarray and a private one, a
+    // window configuration, a font-spec and a database each decode, by
+    // their header alone, to their own kind, name the same object after
+    // collections, and answer their type.  GNU 30.2 answers the types.
+    let mut interp = crate::test_support::initialized_gnu_early_lisp_interpreter();
+    let objects = eval_str_with(
+        &mut interp,
+        r#"(setq zz-objects
+             (list (make-mutex) (make-condition-variable (make-mutex)) main-thread
+                   (make-pipe-process :name "zz-pipe" :noquery t)
+                   obarray (obarray-make) (current-window-configuration)
+                   (font-spec :family "zz") (sqlite-open)))"#,
+    );
+    let before = objects.to_vec().expect("a list of the objects");
+    assert!(matches!(before[0].kind(), Kind::Mutex(_)), "a mutex");
+    assert!(
+        matches!(before[1].kind(), Kind::CondVar(_)),
+        "a condition variable"
+    );
+    assert!(matches!(before[2].kind(), Kind::Thread(_)), "a thread");
+    assert!(matches!(before[3].kind(), Kind::Process(_)), "a process");
+    assert!(
+        matches!(before[4].kind(), Kind::Obarray(initial) if initial.is_initial()),
+        "the initial obarray"
+    );
+    assert!(
+        matches!(before[5].kind(), Kind::Obarray(private) if !private.is_initial()),
+        "a private obarray"
+    );
+    assert!(
+        matches!(before[6].kind(), Kind::WindowConfiguration(_)),
+        "a window configuration"
+    );
+    assert!(matches!(before[7].kind(), Kind::Font(_)), "a font-spec");
+    assert!(matches!(before[8].kind(), Kind::Sqlite(_)), "a database");
+    crate::lisp::alloc::clobber_stack();
+    assert_eq!(
+        eval_str_with(
+            &mut interp,
+            "(progn (garbage-collect) (garbage-collect) (mapcar #'type-of zz-objects))",
+        ),
+        Reader::new(
+            "(mutex condition-variable thread process obarray obarray \
+             window-configuration font-spec sqlite)"
+        )
+        .read()
+        .expect("read the expected answer")
+        .expect("an expected answer")
+    );
+    let after = eval_str_with(&mut interp, "zz-objects")
+        .to_vec()
+        .expect("a list of the objects");
+    assert_eq!(
+        after.iter().map(|value| value.word()).collect::<Vec<_>>(),
+        before.iter().map(|value| value.word()).collect::<Vec<_>>(),
+        "each object is the same word after the collections"
+    );
+    eval_str_with(
+        &mut interp,
+        "(progn (delete-process (nth 3 zz-objects)) (sqlite-close (nth 8 zz-objects)))",
+    );
+}
+
+#[test]
 fn set_case_table_completes_a_table_and_buffers_keep_the_tables_they_were_given() {
     // casetab.c:set_case_table computes a missing upcase table (identity,
     // then shuffle), canonicalization (DOWN[UP[DOWN[c]]]) and equivalences

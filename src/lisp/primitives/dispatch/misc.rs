@@ -1241,7 +1241,7 @@ define_dispatch!(
             }
             "lread--substitute-object-in-subtree" => {
                 need_args(name, args, 3)?;
-                substitute_object_in_subtree(interp, &args[0], &args[1], &args[2])?;
+                substitute_object_in_subtree(&args[0], &args[1], &args[2])?;
                 Ok(Value::Nil)
             }
             "defvaralias" => {

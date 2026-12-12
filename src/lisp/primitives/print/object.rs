@@ -406,11 +406,6 @@ pub(crate) fn print_preprocess(
                             pending.push(key);
                         }
                     }
-                    Kind::Record(id) => {
-                        if let Some(record) = interp.find_record(id) {
-                            pending.extend(record.slots.iter().rev().copied());
-                        }
-                    }
                     Kind::Font(font) => {
                         pending.extend(font.props().collect::<Vec<_>>().into_iter().rev());
                     }
@@ -1888,7 +1883,6 @@ impl Printer {
                 self.print_object(interp, env, unit.field(1), escape)?;
                 self.printchar(interp, env, '>')?;
             }
-            Kind::Record(id) => self.print_record_unreadable(interp, env, &obj, id)?,
             // print.c PVEC_WINDOW: `#<window N' and the buffer it shows.
             Kind::Window(window) => {
                 let window = crate::lisp::primitives::WindowRef::from_object(window);
@@ -1930,29 +1924,6 @@ impl Printer {
             _ => self.strout(interp, env, &format!("0x{identity:x}"))?,
         }
         self.printchar(interp, env, '>')
-    }
-
-    /// print_vectorlike_unreadable for the pseudovectors kept as records:
-    /// the initial obarray.
-    fn print_record_unreadable(
-        &mut self,
-        interp: &mut Interpreter,
-        env: &mut Env,
-        obj: &Value,
-        id: crate::lisp::types::RecordRef,
-    ) -> Result<(), LispError> {
-        use crate::lisp::eval::RecordKind;
-        let Some(kind) = interp.find_record(id).map(|record| record.kind) else {
-            return self.strout(interp, env, &obj.to_string());
-        };
-        match kind {
-            RecordKind::Obarray => {
-                // print.c: the obarray's count.
-                let count = crate::lisp::primitives::completion::WalkedObarray::of(obj)
-                    .map_or(0, |walked| walked.count(interp));
-                self.strout(interp, env, &format!("#<obarray n={count}>"))
-            }
-        }
     }
 
     /// print.c PVEC_FONT: `#<font-spec' or `#<font-entity' and the
