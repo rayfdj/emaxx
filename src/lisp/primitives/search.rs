@@ -1058,7 +1058,8 @@ fn release_cell(cell: u8, entry: Option<Box<CacheEntry>>) {
 /// re_match_2_internal sets inhibit_shrinking before a syntax lookup can
 /// call internal--syntax-propertize: a change of the text then copies
 /// them, and the match goes on reading the bytes it started with, or the
-/// changed ones where GNU's would read them (`reread_in_place').
+/// changed ones where GNU's would read them (`reread_in_place',
+/// `reread_text').
 struct BufferSnapshot {
     /// Where the text's bytes were when the snapshot was taken, for the
     /// checks of `take's contract.
@@ -1098,6 +1099,9 @@ enum Reread {
     /// The bytes at the offsets of the allocation the parts were taken
     /// at, as GNU's matcher reads them through its pointers.
     InPlace,
+    /// The text as it now is, at the same byte positions, as boyer_moore
+    /// reads BYTE_POS_ADDR again.
+    Text,
 }
 
 /// A snapshot's accessible text as the matcher's object reads it: its
@@ -1245,9 +1249,51 @@ impl BufferSnapshot {
         true
     }
 
+    /// After boyer_moore's quit check ran Lisp, which kept the text first:
+    /// when the Lisp changed the text, the text as it now is from where
+    /// BEGV was, SIZE bytes of it or SIZE characters when CHARS (a unibyte
+    /// buffer's, its byte positions), fewer when it ends before, as
+    /// boyer_moore reads BYTE_POS_ADDR again at the same positions; with
+    /// a share keeping them, and how many bytes or characters they are.
+    /// GNU's reads go on to LIM_BYTE past a text that is now shorter (its
+    /// terminating 0, then past its allocation): here the search reads
+    /// the text there is.
+    #[cold]
+    #[inline(never)]
+    fn reread_text(
+        &self,
+        size: usize,
+        chars: bool,
+    ) -> Option<(crate::lisp::regex_emacs::GapRange, usize)> {
+        let kept = self.kept.get()?;
+        let now = self.buffer.state.try_borrow().ok()?.scan_text();
+        let mut reread = self.reread.borrow_mut();
+        if reread.as_ref().unwrap_or(kept).layout() == now.layout() {
+            return None;
+        }
+        let ((start, end), size) = if chars {
+            let start = (self.begv - 1).min(now.chars());
+            let end = (start + size).min(now.chars());
+            (
+                (now.char_to_byte(start), now.char_to_byte(end)),
+                end - start,
+            )
+        } else {
+            let end = (self.begv_byte + size).min(now.len());
+            let start = self.begv_byte.min(end);
+            ((start, end), end - start)
+        };
+        let parts = crate::lisp::regex_emacs::GapRange::from_raw_parts(now.raw_parts(start, end));
+        *reread = Some(now);
+        self.reread_as.set(Reread::Text);
+        Some((parts, size))
+    }
+
     /// CONVERT with the text the snapshot reads: the one kept with its
     /// bytes, or, while none is, the buffer's own, which nothing has
-    /// changed since the snapshot was taken (`take's contract).
+    /// changed since the snapshot was taken (`take's contract).  Out of
+    /// line, so that the conversions' quick answers need no frame.
+    #[inline(never)]
     fn with_text<R>(&self, convert: impl FnOnce(&crate::buffer::ScanText) -> R) -> R {
         match self.kept.get() {
             Some(kept) => convert(kept),
@@ -1294,9 +1340,7 @@ impl BufferSnapshot {
         if self.ascii {
             self.begv + offset
         } else if self.reread_as.get() == Reread::InPlace {
-            // The characters the match read up to OFFSET.
-            // SAFETY: the share `reread_in_place' took keeps the parts.
-            self.begv + unsafe { self.reading.get().chars_between(0, offset) }
+            self.position_read(offset)
         } else if byte == self.point_byte {
             self.point
         } else if byte == self.zv_byte {
@@ -1308,6 +1352,15 @@ impl BufferSnapshot {
         }
     }
 
+    /// `position' after `reread_in_place': the characters the match read
+    /// up to OFFSET.
+    #[cold]
+    #[inline(never)]
+    fn position_read(&self, offset: usize) -> usize {
+        // SAFETY: the share `reread_in_place' took keeps the parts.
+        self.begv + unsafe { self.reading.get().chars_between(0, offset) }
+    }
+
     /// POSITION through BUFFER, the buffer this snapshot was taken of,
     /// while its text is the snapshot's (the bytes it reads, the gap
     /// where it was): the buffer's own conversion
@@ -1315,14 +1368,23 @@ impl BufferSnapshot {
     /// (point's, which `take' converted, then each register's).
     fn position_in(&self, buffer: &crate::buffer::Buffer, offset: usize) -> usize {
         let byte = self.begv_byte + offset;
-        if self.reread_as.get() == Reread::InPlace {
-            return self.position(offset);
+        // With the bytes kept, a quit's Lisp may have changed the text.
+        if let Some(kept) = self.kept.get() {
+            match self.reread_as.get() {
+                // boyer_moore read the text as it is: BYTE_TO_CHAR in it.
+                Reread::Text => {
+                    return buffer
+                        .storage_byte_to_position(byte + 1)
+                        .unwrap_or_else(|| self.position(offset));
+                }
+                Reread::InPlace => return self.position(offset),
+                Reread::No if buffer.text_layout() != kept.layout() => {
+                    return self.position(offset);
+                }
+                Reread::No => {}
+            }
         }
-        let changed = self
-            .kept
-            .get()
-            .is_some_and(|kept| buffer.text_layout() != kept.layout());
-        if self.ascii || changed {
+        if self.ascii {
             return self.position(offset);
         }
         if byte == self.point_byte {
