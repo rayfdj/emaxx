@@ -28352,6 +28352,27 @@ ert-tests as a whole 26,307 ms against 27,211.
   targets (264), the binaries' tests (63) and the doc stage, nine
   doctests passing and eighteen that must fail to compile, none failed.
 
+**On `bebaf1c`** (round 432): the frozen run (run 49027880116) matched
+  all 7,928 outcomes with no unsuccessful execution, on its first
+  attempt; `eglot-test-rust-completion-exit-function' passed on both
+  sides.  Setup 77.5 s against 68.1 s (1.139), test bodies 284.7 s
+  against 272.3 s (1.045), in all 1.064 (GNU's suite took 340 s, a
+  runner as slow as round 431's).  Without process-tests and the eglot
+  file the bodies read 1.055 (round 431: 1.044; round 430's runner, at
+  266 s, 1.017).  The rise is not in the instructions run: three of the
+  widest files counted whole under callgrind take as many instructions
+  or fewer on rounds 431 and 432 as on round 430 (mule-tests 18,905.5M,
+  18,898.8M and 18,897.2M; electric-tests 6,328.0M, 6,316.0M and
+  6,317.2M; files-tests 3,971.3M, 3,965.0M and 3,966.9M).  The median of
+  the per-file body ratios, over the same 36 files, is 1.017 (1.021 in
+  round 431's run).  The widest body gaps are tramp-tests (21.48 s
+  against 18.80 s), comp-tests (17.12 against 15.93), mule-tests (2.91
+  against 2.00), package-tests (6.95 against 6.18) and semantic-utest-ia
+  (3.41 against 2.67).  The Rust gate (run 49027872849) passed: 3,853
+  library tests, the eight integration targets (264), the binaries'
+  tests (63) and the doc stage, nine doctests passing and eighteen that
+  must fail to compile, none failed.
+
 **The eglot mismatch of rounds 383 to 389 is GNU's own race**, found on
   25 Nov by running the one test alone.
   `eglot-test-rust-completion-exit-function' connects twice
