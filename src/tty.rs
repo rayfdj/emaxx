@@ -2330,7 +2330,8 @@ impl<'a> CharacterDisplayContext<'a> {
         .flatten()
         .find_map(|value| match value.kind() {
             Kind::CharTable(table)
-                if table.has_purpose("display-table") && table.extra_count() == 6 =>
+                if table.has_purpose(cached_symbol!("display-table"))
+                    && table.extra_count() == 6 =>
             {
                 Some(table)
             }
@@ -2438,7 +2439,7 @@ impl<'a> CharacterDisplayContext<'a> {
         if let Some(Kind::CharTable(table)) = interpreter
             .default_toplevel_value("standard-display-table")
             .map(|value| value.kind())
-            && table.has_purpose("display-table")
+            && table.has_purpose(cached_symbol!("display-table"))
             && table.extra_count() == 6
         {
             context.display_table = Some(table);

@@ -1131,3 +1131,99 @@ const EVALUATOR_VARIABLE_OF_ITS_SYMBOL_ANSWERS: &[(&str, &str)] = &[
 fn the_evaluator_compares_conditions_and_variables_with_their_symbols() {
     assert_gnu_answers(&[TWIN_HELPERS, EVALUATOR_VARIABLE_OF_ITS_SYMBOL_ANSWERS].concat());
 }
+
+/// fns.c:Fmake_hash_table finds its arguments with get_key_arg, EQ to
+/// QCtest, QCsize, QCweakness and QCpurecopy, passes over QCrehash_size
+/// and QCrehash_threshold, and reads a weakness by Qkey.  After an
+/// `unintern' of each name the symbol interned since is no keyword
+/// (`Invalid argument list') and no weakness, and the old one still is.
+const HASH_TABLE_KEYWORD_OF_ITS_SYMBOL_ANSWERS: &[(&str, &str)] = &[
+    (
+        "(let* ((p (zz-pair \":size\")) (old (car p)) (new (cdr p))) (list (eq old new) (keywordp old) (keywordp new) (condition-case e (hash-table-p (make-hash-table new 10)) (error (cadr e))) (condition-case e (hash-table-p (make-hash-table old 10)) (error (cadr e)))))",
+        "(nil nil t \"Invalid argument list\" t)",
+    ),
+    (
+        "(let* ((p (zz-pair \":test\")) (old (car p)) (new (cdr p))) (list (eq old new) (condition-case e (hash-table-test (make-hash-table new 'equal)) (error (cadr e))) (condition-case e (hash-table-test (make-hash-table old 'equal)) (error (cadr e)))))",
+        "(nil \"Invalid argument list\" equal)",
+    ),
+    (
+        "(let* ((p (zz-pair \":weakness\")) (w (zz-pair \"key\"))) (list (condition-case e (make-hash-table (cdr p) 'value) (error (cadr e))) (hash-table-weakness (make-hash-table (car p) (car w))) (condition-case e (make-hash-table (car p) (cdr w)) (error (cadr e)))))",
+        "(\"Invalid argument list\" key \"Invalid hash table weakness\")",
+    ),
+    (
+        "(let ((p (zz-pair \":purecopy\"))) (list (condition-case e (make-hash-table (cdr p) t) (error (cadr e))) (hash-table-p (make-hash-table (car p) t))))",
+        "(\"Invalid argument list\" t)",
+    ),
+    (
+        "(let ((s (zz-pair \":rehash-size\")) (r (zz-pair \":rehash-threshold\"))) (list (condition-case e (make-hash-table (cdr s) 1.5) (error (cadr e))) (hash-table-p (make-hash-table (car s) 1.5)) (condition-case e (make-hash-table (cdr r) 0.8) (error (cadr e))) (hash-table-p (make-hash-table (car r) 0.8))))",
+        "(\"Invalid argument list\" t \"Invalid argument list\" t)",
+    ),
+];
+
+#[test]
+fn make_hash_table_keywords_are_their_symbols_not_their_names() {
+    assert_gnu_answers(&[TWIN_HELPERS, HASH_TABLE_KEYWORD_OF_ITS_SYMBOL_ANSWERS].concat());
+}
+
+/// The C code compares an option with the symbol interned when Emacs
+/// started: Fmake_hash_table its test with Qeq, Qeql and Qequal,
+/// Fwhere_is_internal FIRSTONLY with Qnon_ascii, syntax.c and category.c
+/// a char-table's purpose with Qsyntax_table and Qcategory_table,
+/// print_error_message an error with Qend_of_file and Quser_error,
+/// Fdocumentation_property its property with Qvariable_documentation,
+/// Fwhere_is_internal a remapping with Qremap, xfaces.c the face whose
+/// height must be absolute with Qdefault, and Foptimize_char_table its
+/// test with Qeq.  After an `unintern' of
+/// each name the symbol interned since is another option, and the old
+/// one is still that one.
+const NAMED_OPTION_OF_ITS_SYMBOL_ANSWERS: &[(&str, &str)] = &[
+    (
+        "(let* ((p (zz-pair \"equal\")) (old (car p)) (new (cdr p))) (list (eq old new) (condition-case e (hash-table-test (make-hash-table :test new)) (error (cadr e))) (hash-table-test (make-hash-table :test old)) (fboundp new)))",
+        "(nil \"Invalid hash table test\" equal nil)",
+    ),
+    (
+        "(let ((p (zz-pair \"eql\"))) (list (eq (hash-table-test (make-hash-table)) (car p)) (eq (hash-table-test (make-hash-table :test (car p))) (car p)) (condition-case e (make-hash-table :test (cdr p)) (error (cadr e)))))",
+        "(t t \"Invalid hash table test\")",
+    ),
+    (
+        "(let ((p (zz-pair \"non-ascii\")) (m (make-sparse-keymap))) (define-key m \"a\" 'zz-cmd3) (define-key m [f5] 'zz-cmd3) (list (where-is-internal 'zz-cmd3 m (car p)) (where-is-internal 'zz-cmd3 m (cdr p))))",
+        "([f5] [97])",
+    ),
+    (
+        "(let ((p (zz-pair \"syntax-table\"))) (list (syntax-table-p (make-char-table (car p))) (syntax-table-p (make-char-table (cdr p))) (condition-case e (with-temp-buffer (set-syntax-table (make-char-table (cdr p))) 'set) (error (car e)))))",
+        "(t nil wrong-type-argument)",
+    ),
+    (
+        "(let ((p (zz-pair \"category-table\"))) (list (category-table-p (make-char-table (car p))) (category-table-p (make-char-table (cdr p)))))",
+        "(t nil)",
+    ),
+    (
+        "(let ((p (zz-pair \"user-error\"))) (put (cdr p) 'error-conditions '(error)) (put (cdr p) 'error-message \"U\") (list (error-message-string (list (car p) \"a\\\"b\")) (error-message-string (list (cdr p) \"a\\\"b\"))))",
+        "(\"a\\\"b\" \"U: \\\"a\\\\\\\"b\\\"\")",
+    ),
+    (
+        "(let ((p (zz-pair \"end-of-file\"))) (put (cdr p) 'error-conditions '(error)) (put (cdr p) 'error-message \"E\") (list (error-message-string (list (car p) \"a\\\"b\")) (error-message-string (list (cdr p) \"a\\\"b\"))))",
+        "(\"End of file during parsing: a\\\"b\" \"E: \\\"a\\\\\\\"b\\\"\")",
+    ),
+    (
+        "(let ((p (zz-pair \"variable-documentation\"))) (put 'zz-vd2 (car p) \"Doc of zz-vd2.\") (defvaralias 'zz-va 'zz-vd2) (list (documentation-property 'zz-va (car p)) (documentation-property 'zz-va (cdr p))))",
+        "(\"Doc of zz-vd2.\" nil)",
+    ),
+    (
+        "(let ((p (zz-pair \"default\"))) (internal-make-lisp-face (cdr p)) (list (condition-case e (progn (internal-set-lisp-face-attribute (cdr p) :height 1.5) 'ok) (error (car e))) (condition-case e (progn (internal-set-lisp-face-attribute (car p) :height 1.5) 'ok) (error (car e)))))",
+        "(ok error)",
+    ),
+    (
+        "(let ((p (zz-pair \"remap\")) (m (make-sparse-keymap))) (define-key m (vector (car p) 'zz-old) 'zz-new) (define-key m (vector (cdr p) 'zz-old2) 'zz-new2) (list (where-is-internal 'zz-new m) (where-is-internal 'zz-new2 m)))",
+        "(nil ([remap zz-old2]))",
+    ),
+    (
+        "(let* ((p (zz-pair \"eq\")) (ct (make-char-table 'zz))) (set-char-table-range ct '(65 . 90) 1) (list (progn (optimize-char-table ct (car p)) 'ok) (condition-case e (progn (optimize-char-table ct (cdr p)) 'ok) (error (car e)))))",
+        "(ok void-function)",
+    ),
+];
+
+#[test]
+fn named_options_and_tests_are_their_symbols_not_their_names() {
+    assert_gnu_answers(&[TWIN_HELPERS, NAMED_OPTION_OF_ITS_SYMBOL_ANSWERS].concat());
+}

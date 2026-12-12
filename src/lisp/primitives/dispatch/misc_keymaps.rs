@@ -198,7 +198,7 @@ fn key_binding_value(
             && let Kind::Symbol(name) = head.kind()
             && interp
                 .get_symbol_property_of(&name, &cached_symbol!("event-kind").with(Clone::clone))
-                .is_some_and(|kind| crate::lisp::types::eq(kind, Value::symbol("mouse-click")))
+                .is_some_and(|kind| kind.is_key(cached_symbol!("mouse-click")))
         {
             position = start;
         }
@@ -733,8 +733,9 @@ define_dispatch!(
             }
             "make-hash-table" => {
                 let mut used = vec![false; args.len()];
-                let mut argument = |keyword: &str, default: Value| {
-                    let keyword = Value::symbol(keyword);
+                let mut argument = |keyword: crate::lisp::types::symbols::SymbolKey,
+                                    default: Value| {
+                    let keyword = Value::Symbol(keyword.symbol());
                     for index in 0..args.len().saturating_sub(1) {
                         if !used[index] && values_eq_in_env(interp, &args[index], &keyword, env) {
                             used[index] = true;
@@ -744,13 +745,16 @@ define_dispatch!(
                     }
                     default
                 };
-                let test = argument(":test", Value::symbol("eql"));
+                let test = argument(
+                    cached_symbol!(":test"),
+                    Value::Symbol(cached_symbol!("eql").symbol()),
+                );
                 // fns.c resolves the descriptor before checking size or
                 // weakness, and allocates the table only after all keywords.
                 let descriptor = hash_table_test_descriptor(interp, test, env)?;
-                let purecopy = argument(":purecopy", Value::Nil);
-                let size = argument(":size", Value::Nil);
-                let weakness = argument(":weakness", Value::Nil);
+                let purecopy = argument(cached_symbol!(":purecopy"), Value::Nil);
+                let size = argument(cached_symbol!(":size"), Value::Nil);
+                let weakness = argument(cached_symbol!(":weakness"), Value::Nil);
                 let capacity = if size.is_nil() {
                     0
                 } else {
@@ -769,12 +773,19 @@ define_dispatch!(
                 let mut index = 0;
                 while index < args.len() {
                     if !used[index] {
-                        if [":rehash-size", ":rehash-threshold"]
-                            .into_iter()
-                            .any(|name| {
-                                values_eq_in_env(interp, &args[index], &Value::symbol(name), env)
-                            })
-                        {
+                        if [
+                            cached_symbol!(":rehash-size"),
+                            cached_symbol!(":rehash-threshold"),
+                        ]
+                        .into_iter()
+                        .any(|name| {
+                            values_eq_in_env(
+                                interp,
+                                &args[index],
+                                &Value::Symbol(name.symbol()),
+                                env,
+                            )
+                        }) {
                             index += 2;
                             continue;
                         }

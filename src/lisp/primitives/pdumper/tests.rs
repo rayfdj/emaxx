@@ -1765,7 +1765,10 @@ fn image_round_trips_closures_char_tables_records_and_bool_vectors() {
         panic!("char-table")
     };
     let table = table_id;
-    assert!(table.has_purpose("zz-purpose"));
+    assert!(crate::lisp::types::eq(
+        table.purpose(),
+        Value::symbol("zz-purpose")
+    ));
     assert_eq!(table.default(), Value::symbol("dflt"));
     assert_eq!(
         table

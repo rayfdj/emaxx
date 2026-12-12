@@ -414,7 +414,7 @@ fn default_syntax_entry(code: u32) -> SyntaxEntry {
 /// purpose `syntax-table', else `(wrong-type-argument syntax-table-p VALUE)'.
 pub(crate) fn check_syntax_table(value: &Value) -> Result<CharTableRef, LispError> {
     match value.kind() {
-        Kind::CharTable(id) if id.has_purpose("syntax-table") => Ok(id),
+        Kind::CharTable(id) if id.has_purpose(cached_symbol!("syntax-table")) => Ok(id),
         _ => Err(LispError::WrongTypeArgument(
             "syntax-table-p".into(),
             *value,

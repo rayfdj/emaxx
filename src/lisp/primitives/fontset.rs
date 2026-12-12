@@ -237,7 +237,7 @@ fn fontset_add(fontset: &Value, range: Option<(u32, u32)>, elt: Value, add: &Val
         }
         return;
     }
-    let append = crate::lisp::types::eq(*add, Value::symbol("append"));
+    let append = add.is_key(cached_symbol!("append"));
     let merged = |old: Value| -> Value {
         if old.is_nil() {
             return new;
@@ -553,7 +553,7 @@ pub(crate) fn set_fontset_font(
             ));
         }
         let val = char_table(&fontset_obj).get(0);
-        if !val.is_nil() && crate::lisp::types::eq(add, Value::symbol("append")) {
+        if !val.is_nil() && add.is_key(cached_symbol!("append")) {
             // We are going to change just an additional font for ASCII.
             ascii_changed = false;
         }

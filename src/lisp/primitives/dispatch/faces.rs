@@ -280,7 +280,7 @@ fn merge_named_face(
     let merged = (|| {
         let mut from: LfaceAttrs = std::array::from_fn(|_| Value::symbol("unspecified"));
         let ok = get_lface_attributes(interp, frame, face_name, &mut from, false, points, env)?;
-        if ok && !crate::lisp::types::eq(face_name, Value::symbol("default")) {
+        if ok && !face_name.is_key(cached_symbol!("default")) {
             // FACE_FROM_ID (F, DEFAULT_FACE_ID)->lface.
             let default = Value::symbol("default");
             let deflt = match interp.lisp_face_vector_on(default, Some(frame)) {
@@ -642,7 +642,7 @@ fn checked_face_attribute(
         }
         ":height" => {
             if !special {
-                if crate::lisp::types::eq(face, Value::symbol("default")) {
+                if face.is_key(cached_symbol!("default")) {
                     // The default face must have an absolute size.
                     if !matches!(value.kind(), Kind::Integer(height) if height > 0) {
                         return Err(signal_error(

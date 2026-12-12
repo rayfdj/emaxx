@@ -5098,8 +5098,8 @@ pub(crate) fn print_error_message(
     // every other condition's: Magit's multi-part git errors keep their
     // quotes and escapes.
     let printer = if file_error
-        || crate::lisp::types::eq(errname, Value::symbol("end-of-file"))
-        || crate::lisp::types::eq(errname, Value::symbol("user-error"))
+        || errname.is_key(cached_symbol!("end-of-file"))
+        || errname.is_key(cached_symbol!("user-error"))
     {
         "princ"
     } else {

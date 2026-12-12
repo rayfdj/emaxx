@@ -714,7 +714,7 @@ impl GlState {
         if !crate::lisp::types::eq(tmp_table, self.old_prop) {
             self.old_prop = tmp_table;
             match tmp_table.kind() {
-                Kind::CharTable(table) if table.has_purpose("syntax-table") => {
+                Kind::CharTable(table) if table.has_purpose(cached_symbol!("syntax-table")) => {
                     self.use_global = false;
                     self.set_table(table);
                 }

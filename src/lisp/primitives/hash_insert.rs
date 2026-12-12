@@ -32,12 +32,12 @@ pub(crate) fn hash_table_weakness(
         return Ok(4);
     }
     for (name, code) in [
-        ("key", 1),
-        ("value", 2),
-        ("key-or-value", 3),
-        ("key-and-value", 4),
+        (cached_symbol!("key"), 1),
+        (cached_symbol!("value"), 2),
+        (cached_symbol!("key-or-value"), 3),
+        (cached_symbol!("key-and-value"), 4),
     ] {
-        if values_eq_in_env(interp, &value, &Value::symbol(name), env) {
+        if values_eq_in_env(interp, &value, &Value::Symbol(name.symbol()), env) {
             return Ok(code);
         }
     }
@@ -72,12 +72,12 @@ pub(crate) fn hash_table_test_descriptor(
         test = symbol.symbol();
     }
     let standard = [
-        ("eq", RuntimeHashTest::Eq),
-        ("eql", RuntimeHashTest::Eql),
-        ("equal", RuntimeHashTest::Equal),
+        (cached_symbol!("eq"), RuntimeHashTest::Eq),
+        (cached_symbol!("eql"), RuntimeHashTest::Eql),
+        (cached_symbol!("equal"), RuntimeHashTest::Equal),
     ]
     .into_iter()
-    .find_map(|(name, kind)| (test.word() == Value::symbol(name).word()).then_some(kind));
+    .find_map(|(name, kind)| (test.word() == Value::Symbol(name.symbol()).word()).then_some(kind));
     let (compare, hash) = if standard.is_some() {
         (Value::Nil, Value::Nil)
     } else {

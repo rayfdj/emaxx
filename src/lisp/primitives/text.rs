@@ -322,7 +322,7 @@ pub(crate) fn buffer_display_table(
     .into_iter()
     .find_map(|key| match interp.symbol_value_key(key)?.kind() {
         Kind::CharTable(table)
-            if table.has_purpose("display-table") && table.extra_count() == 6 =>
+            if table.has_purpose(cached_symbol!("display-table")) && table.extra_count() == 6 =>
         {
             Some(table)
         }

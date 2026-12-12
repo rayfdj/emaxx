@@ -2229,7 +2229,7 @@ fn documentation_property(
     // missing `variable-documentation' is looked for on the indirect
     // variable.
     let mut doc = super::call(interp, "get", &[args[0], args[1]], env)?;
-    if doc.is_nil() && crate::lisp::types::eq(args[1], Value::symbol("variable-documentation")) {
+    if doc.is_nil() && args[1].is_key(cached_symbol!("variable-documentation")) {
         let indirect = super::call(interp, "indirect-variable", &[args[0]], env)?;
         if !indirect.is_nil() {
             doc = super::call(interp, "get", &[indirect, args[1]], env)?;

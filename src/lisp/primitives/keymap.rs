@@ -1599,7 +1599,7 @@ pub(crate) fn where_is_internal_command(
     no_remap: bool,
     env: &mut Env,
 ) -> Result<Value, LispError> {
-    let non_ascii = crate::lisp::types::eq(firstonly, Value::symbol("non-ascii"));
+    let non_ascii = firstonly.is_key(cached_symbol!("non-ascii"));
     // Ignore all menu bindings entirely.
     let nomenus = !firstonly.is_nil() && !non_ascii;
     let preferred = interp
@@ -1704,7 +1704,7 @@ pub(crate) fn where_is_internal_command(
             && vector.len() == 2
             && vector
                 .get(0)
-                .is_some_and(|head| crate::lisp::types::eq(head, Value::symbol("remap")))
+                .is_some_and(|head| head.is_key(cached_symbol!("remap")))
             && let Some(function) = vector.get(1).filter(Value::is_symbol)
         {
             let seqs = where_is_internal(interp, function, keymaps, noindirect, nomenus, env)?;

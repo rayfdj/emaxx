@@ -58,7 +58,7 @@ fn glyph_code_char(entry: &Value) -> i64 {
 fn display_table_of(value: Value) -> Option<CharTableRef> {
     match value.kind() {
         Kind::CharTable(table)
-            if table.has_purpose("display-table") && table.extra_count() == 6 =>
+            if table.has_purpose(cached_symbol!("display-table")) && table.extra_count() == 6 =>
         {
             Some(table)
         }

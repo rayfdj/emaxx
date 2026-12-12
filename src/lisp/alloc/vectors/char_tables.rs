@@ -214,8 +214,8 @@ impl CharTableRef {
         self.standard_slot(PURPOSE)
     }
 
-    pub(crate) fn has_purpose(&self, name: &str) -> bool {
-        crate::lisp::types::eq(self.purpose(), Value::symbol(name))
+    pub(crate) fn has_purpose(&self, purpose: crate::lisp::types::symbols::SymbolKey) -> bool {
+        self.purpose().is_key(purpose)
     }
 
     #[inline]
@@ -244,7 +244,8 @@ impl CharTableRef {
     /// DISP_TABLE_EXTRA_SLOTS extra slots.
     pub(crate) fn is_display_table(&self) -> bool {
         const DISP_TABLE_EXTRA_SLOTS: usize = 6;
-        self.extra_count() == DISP_TABLE_EXTRA_SLOTS && self.has_purpose("display-table")
+        self.extra_count() == DISP_TABLE_EXTRA_SLOTS
+            && self.has_purpose(crate::lisp::cached_symbol!("display-table"))
     }
 
     /// disptab.h:DISP_CHAR_VECTOR.  An ASCII character is answered by

@@ -1732,7 +1732,7 @@ pub(crate) fn activate_minibuffer_with_history(
                 let Some((value, rest)) = rest.cons_values() else {
                     break;
                 };
-                if crate::lisp::types::eq(name, Value::symbol("face")) {
+                if name.is_key(cached_symbol!("face")) {
                     super::call(
                         interp,
                         "add-face-text-property",

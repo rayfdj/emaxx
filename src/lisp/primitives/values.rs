@@ -2367,8 +2367,8 @@ fn describe_vector(
         if !check.is_nil()
             && table.is_some()
             && i != starting_i
-            && (!crate::lisp::types::eq(check, Value::symbol("ignore-self-insert"))
-                || !crate::lisp::types::eq(definition, Value::symbol("self-insert-command")))
+            && (!check.is_key(cached_symbol!("ignore-self-insert"))
+                || !definition.is_key(cached_symbol!("self-insert-command")))
         {
             // C's `j <= i' reads the I the body may have lowered.
             let mut j = range_beg + 1;
@@ -2694,8 +2694,8 @@ fn current_active_maps_1(
                 .cdr_if_list()
                 .and_then(|rest| rest.car_if_list())
                 .unwrap_or(Value::Nil);
-            let line_area = crate::lisp::types::eq(area, Value::symbol("mode-line"))
-                || crate::lisp::types::eq(area, Value::symbol("header-line"));
+            let line_area = area.is_key(cached_symbol!("mode-line"))
+                || area.is_key(cached_symbol!("header-line"));
             let map = super::textprop::get_text_property(
                 interp,
                 &Value::Integer(pos),
@@ -2907,7 +2907,7 @@ pub(crate) fn effective_text_quoting_style(interp: &Interpreter) -> &'static str
             if let Some(Kind::CharTable(id)) = interp
                 .symbol_value_key(cached_symbol!("standard-display-table"))
                 .map(|v| v.kind())
-                && id.has_purpose("display-table")
+                && id.has_purpose(cached_symbol!("display-table"))
                 && let Some(entry) = interp.char_table_get(id, 0x2018)
                 && crate::lisp::primitives::interactive::is_vector_value(&entry)
                 && crate::lisp::primitives::buffers::vector_items(&entry)

@@ -1016,6 +1016,35 @@ const KEY_NAMES: &[&str] = &[
     // eval.c's and profiler.c's, which the evaluator compares.
     "debug",
     "Automatic GC",
+    // fns.c's hash table keywords, tests and weaknesses, and the names
+    // keyboard.c, keymap.c, chartab.c, doc.c, print.c, xfaces.c and
+    // fontset.c compare objects with.
+    ":test",
+    ":size",
+    ":weakness",
+    ":purecopy",
+    ":rehash-size",
+    ":rehash-threshold",
+    "eq",
+    "eql",
+    "equal",
+    "key",
+    "value",
+    "key-or-value",
+    "key-and-value",
+    "ignore-self-insert",
+    "self-insert-command",
+    "mode-line",
+    "header-line",
+    "non-ascii",
+    "remap",
+    "mouse-click",
+    "touchscreen",
+    "user-error",
+    "default",
+    "append",
+    "display-table",
+    "case-table",
 ];
 
 struct Symbols {

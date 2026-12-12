@@ -1489,8 +1489,9 @@ pub(crate) fn symbol_with_pos_is(value: Value, symbol_word: usize) -> bool {
 /// A text property's name: any Lisp object, compared with EQ, as
 /// textprop.c compares an interval plist's names (`EQ (XCAR (tail),
 /// prop)'), a symbol with position standing for its symbol while
-/// `symbols-with-pos-enabled' is set.  A Rust caller's `name == "face"'
-/// asks for the interned symbol `face' itself.
+/// `symbols-with-pos-enabled' is set.  A Rust caller names a DEFSYM's
+/// property by its key (`PropertyName::key', or the key itself as a
+/// `PropertyKey'), as C names Qface.
 #[derive(Clone, Copy, Debug)]
 pub struct PropertyName {
     name: Value,
@@ -1536,23 +1537,6 @@ impl PartialEq for PropertyName {
 
 impl Eq for PropertyName {}
 
-impl PartialEq<str> for PropertyName {
-    /// Whether this is EQ to the interned symbol named TEXT: an uninterned
-    /// or private obarray's symbol of that name carries a marker in its
-    /// own name and is not.
-    #[inline]
-    fn eq(&self, text: &str) -> bool {
-        PropertyKey::is(text, self.name)
-    }
-}
-
-impl PartialEq<&str> for PropertyName {
-    #[inline]
-    fn eq(&self, text: &&str) -> bool {
-        *self == **text
-    }
-}
-
 impl From<&str> for PropertyName {
     /// The interned symbol named NAME.
     fn from(name: &str) -> Self {
@@ -1561,14 +1545,11 @@ impl From<&str> for PropertyName {
 }
 
 /// How a Rust caller names the property it looks up: by the property
-/// object itself, compared with EQ (a Lisp caller's PROP), or by the
-/// name of an interned symbol (`"face"').
+/// object itself, compared with EQ (a Lisp caller's PROP), or by the key
+/// of a DEFSYM's symbol (Qface).
 pub trait PropertyKey: Copy {
     /// Whether OBJECT, a name in some plist or alist, is this property.
     fn is(self, object: Value) -> bool;
-
-    /// Whether this property is the interned symbol named TEXT.
-    fn is_named(self, text: &str) -> bool;
 
     #[inline]
     fn names(self, name: &PropertyName) -> bool {
@@ -1580,11 +1561,6 @@ impl PropertyKey for PropertyName {
     #[inline]
     fn is(self, object: Value) -> bool {
         eq(self.name, object)
-    }
-
-    #[inline]
-    fn is_named(self, text: &str) -> bool {
-        self == *text
     }
 }
 
@@ -1599,46 +1575,11 @@ pub(crate) fn bare_symbol_eq(left: Value, right: Value) -> bool {
     bare(left).word() == bare(right).word()
 }
 
-impl PropertyKey for &str {
-    /// EQ to the interned symbol named by the text: its own word, or,
-    /// while `symbols-with-pos-enabled' is set, a symbol with position
-    /// of it.
-    #[inline]
-    fn is(self, object: Value) -> bool {
-        object.symbol_host_text() == Some(self)
-            || (object.is_vectorlike()
-                && symbols::symbols_with_pos_enabled()
-                && matches!(object.kind(), Kind::SymbolWithPos(symbol) if symbol.symbol().symbol_host_text() == Some(self)))
-    }
-
-    #[inline]
-    fn is_named(self, text: &str) -> bool {
-        self == text
-    }
-}
-
 impl PropertyKey for symbols::SymbolKey {
     /// The key's symbol, compared with EQ.
     #[inline]
     fn is(self, object: Value) -> bool {
         self.with(|symbol| eq(Value::Symbol(*symbol), object))
-    }
-
-    #[inline]
-    fn is_named(self, text: &str) -> bool {
-        self.with(|symbol| symbol.host_text() == text)
-    }
-}
-
-impl PropertyKey for &String {
-    #[inline]
-    fn is(self, object: Value) -> bool {
-        self.as_str().is(object)
-    }
-
-    #[inline]
-    fn is_named(self, text: &str) -> bool {
-        self == text
     }
 }
 
@@ -4275,10 +4216,17 @@ pub fn eq_dispatch(value: impl std::borrow::Borrow<Value>) -> Value {
     if bare.is_nil() { value } else { bare }
 }
 
-/// EQ (VALUE, the interned symbol named NAME).
+/// Whether VALUE is a symbol whose host text is NAME (or, while
+/// `symbols-with-pos-enabled' is set, a symbol with position of one):
+/// the interned symbol, and any former one `unintern' released.  The
+/// comparisons of the later rounds' files, until each becomes a key.
 #[inline]
 pub fn eq_symbol_named(value: impl std::borrow::Borrow<Value>, name: &str) -> bool {
-    PropertyKey::is(name, *value.borrow())
+    let object = *value.borrow();
+    object.symbol_host_text() == Some(name)
+        || (object.is_vectorlike()
+            && symbols::symbols_with_pos_enabled()
+            && matches!(object.kind(), Kind::SymbolWithPos(symbol) if symbol.symbol().symbol_host_text() == Some(name)))
 }
 
 /// The object types' share of `runtime::release_thread_state'.

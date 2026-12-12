@@ -1674,7 +1674,7 @@ define_dispatch!(
                     completing_file_name,
                     env,
                 )?;
-                if crate::lisp::types::eq(completing_file_name, Value::symbol("lambda")) {
+                if completing_file_name.is_key(cached_symbol!("lambda")) {
                     interp.set_symbol_value_key(
                         cached_symbol!("minibuffer-completing-file-name"),
                         Value::Nil,

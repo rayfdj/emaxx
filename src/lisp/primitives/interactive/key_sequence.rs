@@ -468,7 +468,7 @@ impl KeySequenceReader {
         let event = match event.cons_values() {
             Some((head, tail))
                 if crate::lisp::types::eq(head, Value::T)
-                    || crate::lisp::types::eq(head, Value::symbol("no-record")) =>
+                    || head.is_key(cached_symbol!("no-record")) =>
             {
                 tail
             }
@@ -535,9 +535,13 @@ impl KeySequenceReader {
                 .and_then(|tail| tail.car_if_list())
                 .and_then(|position| position.cdr_if_list())
             && let Ok(area) = position_tail.car()
-            && ["menu-bar", "tab-bar", "tool-bar"]
-                .iter()
-                .any(|name| crate::lisp::types::eq(area, Value::symbol(name)))
+            && [
+                cached_symbol!("menu-bar"),
+                cached_symbol!("tab-bar"),
+                cached_symbol!("tool-bar"),
+            ]
+            .into_iter()
+            .any(|name| area.is_key(name))
         {
             // Non-mouse parameterized events receive this prefix only
             // on external input, never when returned by a translation.
