@@ -27871,6 +27871,33 @@ ert-tests as a whole 26,307 ms against 27,211.
   targets (261), the binaries' tests (63) and the doc stage, five
   doctests passing and eleven that must fail to compile, none failed.
 
+**On `cffbf1b`** (round 427): the frozen run (run 48971814795) matched
+  all 7,928 outcomes with no unsuccessful execution, on its first
+  attempt; `eglot-test-rust-completion-exit-function' passed on both
+  sides.  Setup 77.3 s against 67.4 s (1.146), test bodies 294.2 s
+  against 268.8 s (1.095), in all 1.105 (GNU's suite took 336 s, against
+  275 s in round 426's run).  Of the bodies' gap of 25.4 s, 10.1 s is
+  process-tests (11.75 s against 1.62 s), where
+  `process-tests/multiple-threads-waiting' took 9.66 s against 4 ms: the
+  test of GNU's abort recorded on round 394, whose threads can also miss
+  their processes' end and wait until something else wakes them, GNU's
+  binary as well (on this container GNU's waited for the test's
+  60-second timer in 2 of 12 runs and aborted in 2 more; round 426's
+  binary waited in 2 of 4, round 427's in 4 of 6).  Without
+  process-tests and the eglot file the bodies read 1.069 (1.014 in round
+  426's run).  The round's matcher is not the rise: on seven search
+  probes the instructions counted a call are round 426's or fewer but
+  for looking-at's nine more (1,125 against 1,116; re-search-forward
+  1,917 against 1,967, rsf-fold 8,859 against 8,904, the four others
+  within two).  The median of the per-file body ratios, over the same 36
+  files, is 1.023 (1.007 in round 426's run).  The widest body gaps are
+  tramp-tests (22.38 s against 18.64 s), comp-tests (16.16 against
+  14.49), semantic-utest-ia (3.54 against 2.60), mule-tests (2.83
+  against 1.99) and package-tests (7.07 against 6.36).  The Rust gate
+  (run 48971812823) passed: 3,820 library tests, the eight integration
+  targets (261), the binaries' tests (63) and the doc stage, seven
+  doctests passing and fourteen that must fail to compile, none failed.
+
 **The eglot mismatch of rounds 383 to 389 is GNU's own race**, found on
   25 Nov by running the one test alone.
   `eglot-test-rust-completion-exit-function' connects twice
