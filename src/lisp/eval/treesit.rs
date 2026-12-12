@@ -187,8 +187,9 @@ const HEADER: usize = std::mem::size_of::<crate::lisp::alloc::VectorHeader>();
 /// the header.  Emaxx hands the parser the buffer's text rather than a
 /// TSInput that reads it: the first word of `input' holds the buffer's
 /// modification count at the last parse, and `visible_beg' and
-/// `visible_end' the accessible region's character positions then
-/// (GNU's hold byte positions).
+/// `visible_end' the accessible region's byte positions then, as GNU's
+/// (BUF_BEGV_BYTE and BUF_ZV_BYTE; here the stored text's, which the
+/// tree's byte offsets count).
 #[repr(C)]
 pub struct LispTsParser {
     pub(crate) language_symbol: Cell<Value>,
@@ -759,7 +760,15 @@ impl Interpreter {
             .get_buffer_by_id(buffer_id)
             .ok_or_else(|| treesit_signal("treesit-parser-buffer-killed", [*value]))?;
         let tick = buffer.chars_modified_tick();
-        let visible_region = (buffer.point_min(), buffer.point_max());
+        // BUF_BEGV_BYTE and BUF_ZV_BYTE.
+        let visible_region = (
+            buffer
+                .storage_byte_position(buffer.point_min())
+                .expect("point-min is a buffer position"),
+            buffer
+                .storage_byte_position(buffer.point_max())
+                .expect("point-max is a buffer position"),
+        );
         if !parser.need_reparse.get()
             && parser.parsed_tick.get() == tick
             && (parser.visible_beg.get(), parser.visible_end.get()) == visible_region
@@ -892,6 +901,13 @@ impl Interpreter {
         Ok(new_node(source.parser_object(), related, source.timestamp))
     }
 
+    /// treesit.c's Ftreesit_node_start and Ftreesit_node_end: the node's
+    /// byte offset in its tree plus its parser's visible_beg, the
+    /// accessible region's beginning when the tree was parsed, made a
+    /// character position by buf_bytepos_to_charpos.  A narrowing or a
+    /// change since leaves the span as the tree has it, even past the
+    /// buffer's end: there buf_bytepos_to_charpos counts on from ZV, as
+    /// many characters as bytes past Z (GNU's answer when ZV is Z).
     pub(crate) fn treesit_node_position(
         &self,
         node: &Value,
@@ -906,12 +922,17 @@ impl Interpreter {
             let buffer = self
                 .get_buffer_by_id(parser.buffer_object().id)
                 .expect("node buffer liveness was checked");
-            let visible_start = buffer
-                .storage_byte_position(buffer.point_min())
-                .expect("point-min is a valid buffer position");
+            let bytepos = parser.visible_beg.get() + byte;
+            let z = buffer.size_total() + 1;
+            let z_byte = buffer
+                .storage_byte_position(z)
+                .expect("Z is a buffer position");
+            if bytepos >= z_byte {
+                return z + (bytepos - z_byte);
+            }
             buffer
-                .storage_byte_to_position(visible_start + byte)
-                .expect("Tree-sitter returned an in-buffer byte position")
+                .storage_byte_to_position(bytepos)
+                .expect("a byte before Z_BYTE is the text's")
         })
     }
 
