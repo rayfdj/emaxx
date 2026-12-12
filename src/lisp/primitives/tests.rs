@@ -27612,6 +27612,67 @@ fn fonts_sqlite_and_treesit_objects_survive_reached_from_a_variable_closure_or_v
 }
 
 #[test]
+fn unreachable_fonts_sqlite_and_treesit_objects_are_reclaimed() {
+    // alloc.c's sweep_vectors frees a font-spec, a database, a set, a node,
+    // a compiled query and a deleted parser that nothing reaches: a weak
+    // table loses them, and keeps the parser its buffer's ts_parser_list
+    // holds and the four a variable holds, which still answer.  Observed
+    // after the setup file returns, as GNU's conservative stack scan may
+    // keep what the loader's frames held.  GNU 30.2 --batch, with
+    // tree-sitter-json's grammar on `treesit-extra-load-path', answers so.
+    let grammar = crate::test_support::TreesitGrammarFixture::build();
+    let program = format!(
+        r#";;; -*- lexical-binding: t; -*-
+        {}
+        (defvar r9b-weak (make-hash-table :test 'eq :weakness 'key))
+        (defvar r9b-kept nil)
+        (defvar r9b-answer nil)
+        (let* ((buffer (get-buffer-create " r9b-reclaim"))
+               (parser (with-current-buffer buffer
+                         (insert "[1, \"a\"]")
+                         (treesit-parser-create 'json)))
+               (deleted (with-current-buffer buffer
+                          (treesit-parser-create 'json nil t)))
+               (db (sqlite-open)))
+          (sqlite-execute db "create table t (a)")
+          (treesit-parser-delete deleted)
+          (puthash (font-spec :family "gone") 'gone-font r9b-weak)
+          (puthash (sqlite-open) 'gone-db r9b-weak)
+          (puthash (sqlite-select db "select a from t" nil 'set) 'gone-set r9b-weak)
+          (puthash deleted 'gone-parser r9b-weak)
+          (puthash (treesit-parser-root-node parser) 'gone-node r9b-weak)
+          (puthash (treesit-query-compile 'json "(number) @n") 'gone-query r9b-weak)
+          (puthash parser 'kept-parser r9b-weak)
+          (setq r9b-kept (list (font-spec :family "kept") db
+                               (treesit-parser-root-node parser)
+                               (treesit-query-compile 'json "(string) @s")))
+          (let ((tags '(kept-font kept-db kept-node kept-query)))
+            (dolist (object r9b-kept)
+              (puthash object (pop tags) r9b-weak))))"#,
+        grammar.load_path_form()
+    );
+    let after_load = r#"(progn
+      (garbage-collect)
+      (garbage-collect)
+      (let (tags)
+        (maphash (lambda (_ tag) (push tag tags)) r9b-weak)
+        (setq r9b-answer
+              (list (sort tags #'string<) (font-get (nth 0 r9b-kept) :family)
+                    (sqlite-select (nth 1 r9b-kept) "select count(*) from t")
+                    (treesit-node-type (nth 2 r9b-kept))
+                    (treesit-query-language (nth 3 r9b-kept))
+                    (length (treesit-parser-list (get-buffer " r9b-reclaim")))))
+        (prin1 r9b-answer)))"#;
+    assert_oracle_file_contract_with_observer(
+        &program,
+        Some(after_load),
+        "r9b-answer",
+        r#"((kept-db kept-font kept-node kept-parser kept-query) kept ((0)) "document" json 1)"#,
+    );
+    grammar.remove();
+}
+
+#[test]
 fn mapatoms_and_all_completions_walk_while_the_callback_interns() {
     // A mapatoms callback and an all-completions predicate that intern
     // new symbols: the walks end, and the symbols they interned are in
