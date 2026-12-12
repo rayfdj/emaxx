@@ -716,6 +716,83 @@ impl ModuleFixture {
     }
 }
 
+/// tree-sitter-json's grammar, the one the tests link, built as the
+/// shared library both editors load: `libtree-sitter-json.so' in a
+/// directory of its own for `treesit-extra-load-path'.  Neither editor has
+/// a grammar installed, and GNU's treesit_load_language loads one only
+/// from a file, so the fixture compiles the crate's own C source, which
+/// Cargo keeps in its registry.
+pub(crate) struct TreesitGrammarFixture {
+    directory: std::path::PathBuf,
+}
+
+/// The tree-sitter-json version Cargo.toml pins for the tests.
+const TREESIT_JSON_CRATE: &str = "tree-sitter-json-0.24.8";
+
+impl TreesitGrammarFixture {
+    /// The grammar compiled into a directory of its own.
+    pub(crate) fn build() -> Self {
+        let source = treesit_json_source();
+        let directory = std::env::temp_dir().join(format!(
+            "emaxx-treesit-fixture-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("current time")
+                .as_nanos()
+        ));
+        std::fs::create_dir(&directory).expect("grammar fixture directory");
+        let compiler = std::env::var_os("CC").unwrap_or_else(|| "cc".into());
+        let status = std::process::Command::new(compiler)
+            .env_clear()
+            .envs(
+                crate::lisp::eval::initial_process_environment()
+                    .iter()
+                    .cloned(),
+            )
+            .args(["-shared", "-fPIC", "-O2", "-I"])
+            .arg(&source)
+            .arg(source.join("parser.c"))
+            .arg("-o")
+            .arg(directory.join("libtree-sitter-json.so"))
+            .status()
+            .expect("compile the grammar fixture");
+        assert!(status.success(), "the grammar fixture compiles");
+        Self { directory }
+    }
+
+    /// The form that puts the grammar's directory on
+    /// `treesit-extra-load-path'.
+    pub(crate) fn load_path_form(&self) -> String {
+        format!(
+            "(setq treesit-extra-load-path (list {:?}))",
+            self.directory.to_string_lossy()
+        )
+    }
+
+    /// The fixture's directory removed, once both editors are done.
+    pub(crate) fn remove(self) {
+        std::fs::remove_dir_all(&self.directory).expect("remove the grammar fixture");
+    }
+}
+
+/// The directory of tree-sitter-json's parser.c in Cargo's registry
+/// (`$CARGO_HOME', by default ~/.cargo).
+fn treesit_json_source() -> std::path::PathBuf {
+    let cargo_home = std::env::var_os("CARGO_HOME")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| {
+            std::path::PathBuf::from(std::env::var_os("HOME").expect("HOME is set")).join(".cargo")
+        });
+    let registry = cargo_home.join("registry").join("src");
+    std::fs::read_dir(&registry)
+        .unwrap_or_else(|error| panic!("read {}: {error}", registry.display()))
+        .filter_map(Result::ok)
+        .map(|index| index.path().join(TREESIT_JSON_CRATE).join("src"))
+        .find(|source| source.join("parser.c").is_file())
+        .unwrap_or_else(|| panic!("{TREESIT_JSON_CRATE}'s source in {}", registry.display()))
+}
+
 /// A weak-key `eq' table, the value of the global NAME, holding each of
 /// ENTRIES' keys with its tag: the tags a collection leaves in it name the
 /// keys that collection kept (`weak_tags_after_collection'), as alloc.c's

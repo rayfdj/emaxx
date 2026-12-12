@@ -27481,6 +27481,67 @@ fn module_objects_answer_type_of_print_equal_and_purecopy_as_gnu() {
 }
 
 #[test]
+fn fonts_sqlite_and_treesit_objects_cons_their_gnu_structs() {
+    // font.c's font_make_spec allocates font.h's struct font_spec (112
+    // bytes), sqlite.c's make_sqlite a struct Lisp_Sqlite (48) for a
+    // database and for a set, and treesit.c's make_treesit_parser,
+    // make_treesit_node and make_treesit_query treesit.h's struct
+    // Lisp_TS_Parser (128), Lisp_TS_Node (56) and Lisp_TS_Query (40), each
+    // a pseudovector: memory-use-counts' vector cells are each struct's
+    // words after its header (13, 5, 5, 15, 6 and 4), and
+    // garbage-collect's census counts each object's words with its header
+    // (14, 6, 6, 16, 7 and 5) for a hundred kept alive.  GNU 30.2 --batch,
+    // with tree-sitter-json's grammar on `treesit-extra-load-path',
+    // answers so.
+    let grammar = crate::test_support::TreesitGrammarFixture::build();
+    assert_oracle_contract_matches_interpreter(
+        &format!(
+            r#"(progn
+          {}
+          (let* ((buffer (get-buffer-create " r9b-counts"))
+                 (parser (with-current-buffer buffer
+                           (insert "[1, {{\"a\": 2}}]")
+                           (treesit-parser-create 'json)))
+                 (db (sqlite-open))
+                 (cells (lambda (f)
+                          (garbage-collect)
+                          (let* ((a (memory-use-counts)) (x (funcall f))
+                                 (b (memory-use-counts)))
+                            (ignore x)
+                            (- (nth 2 b) (nth 2 a)))))
+                 (base (funcall cells (lambda () nil)))
+                 (census (lambda ()
+                           (garbage-collect)
+                           (let ((gc (garbage-collect)))
+                             (list (nth 2 (assq 'vectors gc))
+                                   (nth 2 (assq 'vector-slots gc))))))
+                 (kept (lambda (f)
+                         (let* ((keep nil) (before (funcall census)))
+                           (dotimes (_ 100) (push (funcall f) keep))
+                           (let ((after (funcall census)))
+                             (list (length keep) (- (car after) (car before))
+                                   (- (cadr after) (cadr before))))))))
+            (sqlite-execute db "create table t (a)")
+            (treesit-parser-root-node parser)
+            (prog1 (mapcar (lambda (f) (cons (- (funcall cells f) base) (funcall kept f)))
+                           (list (lambda () (font-spec :family "r9b"))
+                                 (lambda () (sqlite-open))
+                                 (lambda () (sqlite-select db "select a from t" nil 'set))
+                                 (lambda () (with-current-buffer buffer
+                                              (treesit-parser-create 'json nil t)))
+                                 (lambda () (treesit-parser-root-node parser))
+                                 (lambda () (treesit-query-compile 'json "(number) @n"))))
+              (kill-buffer buffer))))"#,
+            grammar.load_path_form()
+        ),
+        "((13 100 100 1400) (5 100 100 600) (5 100 100 600) (15 100 100 1600) \
+         (6 100 100 700) (4 100 100 500))",
+        "font, SQLite and tree-sitter object counts",
+    );
+    grammar.remove();
+}
+
+#[test]
 fn mapatoms_and_all_completions_walk_while_the_callback_interns() {
     // A mapatoms callback and an all-completions predicate that intern
     // new symbols: the walks end, and the symbols they interned are in
