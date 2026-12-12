@@ -1227,3 +1227,18 @@ const NAMED_OPTION_OF_ITS_SYMBOL_ANSWERS: &[(&str, &str)] = &[
 fn named_options_and_tests_are_their_symbols_not_their_names() {
     assert_gnu_answers(&[TWIN_HELPERS, NAMED_OPTION_OF_ITS_SYMBOL_ANSWERS].concat());
 }
+
+/// keymap.c:Fcommand_remapping looks a command up under [remap COMMAND],
+/// a vector made with Qremap, the symbol where_is_internal compares a
+/// sequence's head with: after an `unintern' of `remap' a binding under
+/// the old symbol remaps the command, and one under the symbol interned
+/// since is an ordinary key sequence.
+const REMAP_OF_ITS_SYMBOL_ANSWERS: &[(&str, &str)] = &[(
+    "(let ((p (zz-pair \"remap\"))) (mapcar (lambda (r) (let ((m (make-sparse-keymap))) (define-key m (vector r 'kill-line) 'zzkl) (define-key m \"a\" 'kill-line) (list (where-is-internal 'kill-line (list m)) (where-is-internal 'zzkl (list m)) (command-remapping 'kill-line nil (list m))))) (list (car p) (cdr p))))",
+    "((([97]) ([97]) zzkl) (([97]) ([remap kill-line]) nil))",
+)];
+
+#[test]
+fn a_command_is_remapped_under_the_remap_symbol_not_its_name() {
+    assert_gnu_answers(&[TWIN_HELPERS, REMAP_OF_ITS_SYMBOL_ANSWERS].concat());
+}

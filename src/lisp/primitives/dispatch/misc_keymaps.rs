@@ -236,7 +236,7 @@ fn command_remapping_value(
     if !command.is_symbol() {
         return Ok(Value::Nil);
     }
-    let key = Value::vector([Value::symbol("remap"), command]);
+    let key = Value::vector([Value::Symbol(cached_symbol!("remap").symbol()), command]);
     interp.with_lisp_stack_roots(&(key, (maps, position)), |interp| {
         let binding = if maps.is_nil() {
             key_binding_value(interp, key, false, true, position, env)?
