@@ -169,6 +169,8 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   complete.
   Round 426: stage S5a; the evaluator and the loaders compare with the
   symbols interned at startup.
+  Round 431: stages S5b and S5c; properties, plists, keywords and the
+  display compare with the symbols interned at startup.
 - **How a mechanism GNU does not have is judged** (the owner's rule,
   restated 25 November 2026): Emaxx does a thing GNU's way.  A way of
   its own stays only where Rust's soundness forces it, with the
@@ -24001,6 +24003,96 @@ setup_process_coding_systems's check now refuses). A 13-form
   test and 8 assertions added; it lists the empty closures' static,
   there before, which now holds plain words and no unsafe Sync, and the
   two execve calls, now through the exec image's accessors.
+- **Round 431: properties, plists, keywords and the display compare with
+  the symbols interned at startup (M2, A2.3, the symbols plan's stages
+  S5b and S5c; none closed).**  **GNU**: textprop.c's textget and
+  intervals.c's stickiness look a property up by EQ; data.c's Fget and
+  fns.c's Fplist_get compare the property object; eval.c tests `debug'
+  and `quit' with Qdebug and Qquit, fns.c's Fmake_hash_table its
+  keywords with QCtest, QCweakness and the rest, keymap.c a remapping
+  under Qremap; xdisp.c reads a display spec's heads and keys with
+  Qspace, QCwidth, QCalign_to and their kin, and xfaces.c each face
+  attribute with its QCfamily or QCheight in an EQ ladder: a symbol
+  interned after an `unintern' of the name is not the property, the
+  keyword or the condition, and the old symbol still is.  **Before**:
+  these sites compared a symbol's host text with a literal, and a
+  property lookup took a `&str', so the new symbol, sharing the old
+  one's text, passed for it and the old one no longer did.  **Now**:
+  each comparison is a key, the symbol GNU interns at startup: text and
+  overlay properties, symbol plists through `get', `put' and
+  `plist-get', the evaluator's variables and conditions,
+  make-hash-table's keywords, tests and weaknesses, 22 `eq' sites with a
+  symbol made by name, char-table purposes, the property prefilters of
+  redisplay, the terminal's display specs, stretch widths, glyphless
+  methods, `grow-only', line numbers and menu commands, the display
+  primitives and the mode line's `:eval' and `:propertize', image specs,
+  and the face, frame and font attributes, whose keywords now carry
+  their slot (a text-keyed index of the attributes deleted).  A property
+  lookup by a `&str' is gone; 151 names join the keys (913 in all),
+  every one interned by GNU -Q at startup.  Left by name on purpose: the
+  units `in', `mm' and `cm', which xdisp.c also reads by the name's
+  bytes; `unspecified', which the face vectors are filled with by name
+  (GNU's EQ there is recorded below); an Emaxx-only redisplay filter
+  whose `cursor-sensor-functions' GNU does not intern at startup.  The
+  collector marks a key root once per collection, skipping one already
+  marked.  **Counts**, round 430's release build against this round's:
+  get-text-property +1.1 instructions, put-text-property -23,
+  next-single-property-change -171, make-hash-table -1,826, `get' -12,
+  face-attribute -62, set-face-attribute -81, the call guards lex-rec
+  and interp-ignore as they were, a read symbol -4 (startup as it was,
+  on the branch); rises found and removed before landing: property
+  lookups outlined by the new keys (+21, +101 and +40), `get''s nil and
+  t arms (+8 to +64), the face attribute ladder (+144 a call,
+  set-face-attribute +920), marking the new key roots at each collection
+  (+2.4 a read symbol).  **Lisp sees**, each GNU's answer, after an
+  `unintern' of the name and a new `intern': the new symbol is not the
+  text or overlay property (invisible, evaporate, priority, category,
+  the stickiness lists, field boundaries, before-string, the overlay
+  hooks), the symbol property (hash-table-test, char-table-extra-slots,
+  subfeatures and the rest), the condition `debug' in a handler or
+  `quit' in error-conditions, the hash-table keyword, test or weakness,
+  the purpose, the remapping key or t's translation table; it is not the
+  display property or spec (current-column, vertical-motion,
+  window-text-pixel-size and posn-at-point on a terminal), the space
+  key, `mode-line', the tool bar style, the cursor type, the image spec,
+  the prefix `-', the face keyword or value, `switch-frame' or
+  `font-spec'; on a terminal the stretch widths and glyphless methods of
+  the new `+', `-', `width', `center', `hex-code' and `zero-width' are
+  the old ones', and the old ones are drawn.  Fourteen tests, every row
+  GNU's and each seen to fail before (a terminal test's columns taken
+  from GNU's posn-at-point in a pty).  **The independent reviews** (the
+  one question: does the round cheat or break something) ran 52 rows of
+  ordinary use and 44 twin rows each as a new, a made, an uninterned and
+  a private obarray's symbol, then 30 forms of display, faces, fonts and
+  frames (also under the collector's verification and stress modes), a
+  terminal's screen in tmux with specs, margins, line numbers, prefixes
+  and a mode line, twins of 36 keys, a fresh session that uninterns 17
+  rare keys first and 600 collections with ten key names uninterned:
+  before and after the same where GNU's answer was the before's, GNU's
+  where it moved.  The first found two narrow breaks, a remapping vector
+  built with the symbol interned now and t's translation table read by
+  name; two commits, the tests first, make both GNU's.  The second found
+  nothing of the round's; it notes that faces.rs, having matched the
+  key, still dispatches on the key's name, so identity is the key's but
+  the form is not GNU's EQ ladder.  The branch was made on stage S5a's,
+  before rounds 426 to 430; the last commit's two hunks were merged with
+  round 429's font kinds (font_value_p's one argument, and fontp reading
+  the font's kind where the branch read the record registry).
+  Validation of the round's ten commits, landed on round 430 as the
+  reviewed branches made them but the last, whose two hunks were merged
+  with round 429's font kinds (gate profile, one test thread a process).
+  The grouped gate 3,839 passed, 0 failed, 2 ignored (the round's eleven
+  library tests among them); cli 30, cli_parity 200 (the round's three
+  terminal tests among them), ert_runner 3, native_comp_identity 1,
+  native_thread_continuations 17, package_lifecycle 5, runtime_ownership
+  7 and runtime_forgotten_handle 1; the doctests, nine passing and
+  eighteen that must fail to compile; the harness's own tests 59; clippy
+  `-D warnings' and rustfmt clean.  The round audit reports no hard
+  finding, 2,614 changed lines with 14 tests and 25 assertions added; it
+  lists seven test assertions changed, each reading a property by its
+  symbol where it read the name (S5b's review found each asserts at
+  least as much), and four lines it lists as dropping a result, each an
+  existing `unwrap_or' rewrapped with its call.
 - **Round 367 is unfinished: its draft is packaged in `wip/r367/`, and
   `src/` is round 366's.**  The subject is the finding below that `nil'
   and `t' are symbols to eval_sub.  `wip/r367/impl.patch` is the change
@@ -28172,6 +28264,33 @@ ert-tests as a whole 26,307 ms against 27,211.
   The first acceptance was in round 396's run: GNU's side timed out.
 
 **Findings recorded, not fixed:**
+- **Found after the scope lock (round 431 and its reviews), outside the
+  round.**  One line each, before the round as after: next to the
+  round's keys some symbols are still made by name where GNU uses the Q
+  symbol, so after an `unintern' the pair no longer agrees
+  (make-category-table's purpose, so `category-table-p' of a new table
+  is nil where GNU's is t; hash-table-weakness's returned symbols, which
+  make-hash-table then refuses; the `local-map' and `keymap' properties
+  key-binding reads; an overlay's `display', `invisible' and `priority'
+  in motion and on a terminal; play-sound's `sound');
+  Snarf-documentation puts `variable-documentation' by name, so after an
+  `unintern' (get 'fill-column NEW) is an integer where GNU's is nil;
+  `unspecified' is compared by name where xfaces.c uses EQ (a twin: GNU
+  t t nil, Emaxx t nil t); faces.rs, having matched an attribute's key,
+  dispatches on the key's name rather than in GNU's EQ ladder; on a
+  terminal, window-text-pixel-size and posn-at-point do not reach
+  calc_pixel_width_or_height's port, so a width of (+ 2 3) or (- 9 3),
+  :align-to center, a glyphless hex code, a fringe spec on buffer text
+  and a display list not headed by a margin give other sizes than GNU's;
+  in batch window-text-pixel-size does not count `line-prefix', and
+  line-number-display-width reads 5 where GNU's reads 2 for 20,000
+  lines; a void symbol in a width spec counts as 0 where GNU makes the
+  spec invalid; format-mode-line run from -l at startup on a terminal
+  returns "" where GNU returns the string; set-face-attribute of
+  `default' on the batch frame sets the frame's background-color, which
+  GNU leaves nil; one test of the coding conversions differs from GNU
+  outside the C locale (GNU's charset property), the gate's LANG=C
+  passing.
 - **Found after the scope lock (round 430 and its review), outside the
   round.**  One line each, before the round as after: stable rustdoc
   1.100 does not check the error code a compile_fail doc example names,
