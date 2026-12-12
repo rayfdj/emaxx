@@ -617,6 +617,105 @@ pub(crate) fn oracle_program_ascii(program: &str) -> String {
     escaped
 }
 
+/// A module (emacs-module.h's ABI, built against the configured GNU
+/// checkout's header) that both editors load: `r9-user-ptr' N makes a
+/// user pointer to N, `r9-user-ptr-get' reads it, `r9-function' N makes
+/// a module function of zero or one argument answering its argument or
+/// N, with a docstring and an interactive spec (strings only it holds),
+/// and `r9-finalized' answers the counts of the user pointers and of the
+/// functions whose finalizers ran, and the sum of the finalized pointers'
+/// numbers.  Each finalizer frees its data: one run twice double-frees.
+pub(crate) struct ModuleFixture {
+    directory: std::path::PathBuf,
+    library: std::path::PathBuf,
+}
+
+const MODULE_FIXTURE_SOURCE: &str = r#"#include <emacs-module.h>
+#include <stdlib.h>
+int plugin_is_GPL_compatible;
+static long counts[3];
+static void finalize_pointer (void *data)
+{ counts[0]++; counts[2] += *(long *) data; free (data); }
+static void finalize_function (void *data) { counts[1]++; free (data); }
+static emacs_value user_ptr (emacs_env *env, ptrdiff_t n, emacs_value *args, void *data)
+{ long *p = malloc (sizeof *p); *p = env->extract_integer (env, args[0]);
+  return env->make_user_ptr (env, finalize_pointer, p); }
+static emacs_value user_ptr_get (emacs_env *env, ptrdiff_t n, emacs_value *args, void *data)
+{ return env->make_integer (env, *(long *) env->get_user_ptr (env, args[0])); }
+static emacs_value identity (emacs_env *env, ptrdiff_t n, emacs_value *args, void *data)
+{ return n ? args[0] : env->make_integer (env, *(long *) data); }
+static emacs_value function (emacs_env *env, ptrdiff_t n, emacs_value *args, void *data)
+{ long *p = malloc (sizeof *p); *p = n ? env->extract_integer (env, args[0]) : 0;
+  emacs_value f = env->make_function (env, 0, 1, identity,
+                                      "Answer ARG, or the number made with.", p);
+  env->set_function_finalizer (env, f, finalize_function);
+  emacs_value chars[] = {env->make_integer (env, 'P'), env->make_integer (env, 'p')};
+  env->make_interactive (env, f, env->funcall (env, env->intern (env, "string"), 2, chars));
+  return f; }
+static emacs_value finalized (emacs_env *env, ptrdiff_t n, emacs_value *args, void *data)
+{ emacs_value v[3];
+  for (int i = 0; i < 3; i++) v[i] = env->make_integer (env, counts[i]);
+  return env->funcall (env, env->intern (env, "list"), 3, v); }
+static void bind (emacs_env *env, const char *name, emacs_function f, ptrdiff_t min,
+                  ptrdiff_t max)
+{ emacs_value args[] = {env->intern (env, name),
+                        env->make_function (env, min, max, f, NULL, NULL)};
+  env->funcall (env, env->intern (env, "defalias"), 2, args); }
+int emacs_module_init (struct emacs_runtime *runtime)
+{ emacs_env *env = runtime->get_environment (runtime);
+  bind (env, "r9-user-ptr", user_ptr, 1, 1);
+  bind (env, "r9-user-ptr-get", user_ptr_get, 1, 1);
+  bind (env, "r9-function", function, 0, 1);
+  bind (env, "r9-finalized", finalized, 0, 0);
+  return 0; }
+"#;
+
+impl ModuleFixture {
+    /// The fixture compiled into a directory of its own.
+    pub(crate) fn build() -> Self {
+        let directory = std::env::temp_dir().join(format!(
+            "emaxx-module-fixture-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("current time")
+                .as_nanos()
+        ));
+        std::fs::create_dir(&directory).expect("module fixture directory");
+        let source = directory.join("r9mod.c");
+        std::fs::write(&source, MODULE_FIXTURE_SOURCE).expect("module fixture source");
+        let library = directory.join("r9mod.so");
+        let include = crate::compat::configured_gnu_source_root().join("src");
+        let compiler = std::env::var_os("CC").unwrap_or_else(|| "cc".into());
+        let status = std::process::Command::new(compiler)
+            .env_clear()
+            .envs(
+                crate::lisp::eval::initial_process_environment()
+                    .iter()
+                    .cloned(),
+            )
+            .args(["-shared", "-fPIC", "-I"])
+            .arg(&include)
+            .arg(&source)
+            .arg("-o")
+            .arg(&library)
+            .status()
+            .expect("compile the module fixture");
+        assert!(status.success(), "the module fixture compiles");
+        Self { directory, library }
+    }
+
+    /// `(module-load "LIBRARY")', the form that loads the fixture.
+    pub(crate) fn load_form(&self) -> String {
+        format!("(module-load {:?})", self.library.to_string_lossy())
+    }
+
+    /// The fixture's directory removed, once both editors are done.
+    pub(crate) fn remove(self) {
+        std::fs::remove_dir_all(&self.directory).expect("remove the module fixture");
+    }
+}
+
 /// A weak-key `eq' table, the value of the global NAME, holding each of
 /// ENTRIES' keys with its tag: the tags a collection leaves in it name the
 /// keys that collection kept (`weak_tags_after_collection'), as alloc.c's

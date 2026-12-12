@@ -27324,6 +27324,49 @@ fn make_pipe_process_conses_process_h_s_struct() {
 }
 
 #[test]
+fn module_user_pointers_and_functions_cons_their_gnu_structs() {
+    // alloc.c's make_user_ptr allocates lisp.h's struct Lisp_User_Ptr (24
+    // bytes) and emacs-module.c's module_make_function a struct
+    // Lisp_Module_Function (72) as pseudovectors: memory-use-counts'
+    // vector cells are each struct's words after its header (2 and 8),
+    // and garbage-collect's census counts each object's words with its
+    // header (3 and 9) for a hundred kept alive.  GNU 30.2 --batch, with
+    // the module fixture loaded, answers so.
+    let fixture = crate::test_support::ModuleFixture::build();
+    assert_oracle_contract_matches_interpreter(
+        &format!(
+            r#"(progn
+          {}
+          (let* ((cells (lambda (f)
+                          (garbage-collect)
+                          (let* ((a (memory-use-counts)) (x (funcall f))
+                                 (b (memory-use-counts)))
+                            (ignore x)
+                            (- (nth 2 b) (nth 2 a)))))
+                 (base (funcall cells (lambda () nil)))
+                 (census (lambda ()
+                           (garbage-collect)
+                           (let ((gc (garbage-collect)))
+                             (list (nth 2 (assq 'vectors gc))
+                                   (nth 2 (assq 'vector-slots gc))))))
+                 (kept (lambda (f)
+                         (let* ((keep nil) (before (funcall census)))
+                           (dotimes (_ 100) (push (funcall f) keep))
+                           (let ((after (funcall census)))
+                             (list (length keep) (- (car after) (car before))
+                                   (- (cadr after) (cadr before))))))))
+            (mapcar (lambda (f) (cons (- (funcall cells f) base) (funcall kept f)))
+                    (list (lambda () (r9-user-ptr 1))
+                          (lambda () (r9-function 1))))))"#,
+            fixture.load_form()
+        ),
+        "((2 100 100 300) (8 100 100 900))",
+        "module object counts",
+    );
+    fixture.remove();
+}
+
+#[test]
 fn mapatoms_and_all_completions_walk_while_the_callback_interns() {
     // A mapatoms callback and an all-completions predicate that intern
     // new symbols: the walks end, and the symbols they interned are in
