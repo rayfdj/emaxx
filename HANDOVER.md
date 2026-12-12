@@ -246,6 +246,8 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   ProcessRef, as process.h's struct Lisp_Process *.
   Round 423: stage R7's second part; processes are process.h's
   struct Lisp_Process on a Lisp Vprocess_alist.  Stage R7 is complete.
+  Round 428: stage R9's first part; module functions and user
+  pointers are lisp.h's pseudovectors.
 - **In progress: A2.5, A4.7, C5.1, C5.3 and D43** (runtime ownership
   and thread access; the plan: docs/plans/runtime-ownership.md, stages
   0 to 9).  Round 388: stages 0 to 2; the runtime lock names its
@@ -23799,6 +23801,63 @@ setup_process_coding_systems's check now refuses). A 13-form
   tests 59; clippy `-D warnings' and rustfmt clean.  The round audit
   reports no hard finding, 1,132 changed lines with 13 tests and 22
   assertions added and none changed or removed.
+- **Round 428: module functions and user pointers are lisp.h's objects
+  (M2, A2.3, A3.6 and A4.3, the mirrors plan's stage R9's first part;
+  none closed).**  **GNU**: emacs-module.c makes a module function a
+  PVEC_MODULE_FUNCTION pseudovector (72 bytes) and a user pointer a
+  PVEC_USER_PTR (24 bytes), which the collector marks and sweeps like
+  any vector; alloc.c's cleanup_vector runs a user pointer's finalizer
+  in the sweep, and a module's library is never closed.  **Before**:
+  each was a host record found by id in a map of the module state (a
+  module call cost a map lookup), and a user pointer's finalizer ran
+  from the sweep of weak tables.  **Now**: both are their lisp.h
+  structs, every offset asserted against gdb's reading of GNU's; the two
+  maps and their own collection pass are gone; a finalizer runs from
+  cleanup_vector, with Emaxx's existing refusal of a module call during
+  a collection kept (GNU's only with module assertions on); the census
+  of a fresh pseudovector is counted where each is made, which removed a
+  rise of `current-window-configuration''s probe; the anti-cheat gate
+  checks the module function's three Lisp fields against the trace (it
+  checked nothing of either before).  **Counts**: a module call 3,072.7
+  to 2,874.7 instructions without the jump padding's nops (GNU 795.0,
+  the rest in the module activation), a user pointer made and read
+  4,563.7 to 4,168.7 (GNU 1,129.0); every call guard as it was.  **Lisp
+  sees** GNU's answers: `memory-use-counts' vector cells of a user
+  pointer 6 to 2 and of a module function 6 to 8; a dump with either in
+  a variable refused as "pseudovector type 8" or 25 (where GNU meets a
+  module's functions before a variable's user pointer, it names type 25
+  first; the rule is the same); `purecopy''s message.  Five tests, run
+  with a C module both editors load, each seen to fail before or under a
+  scratch mutation never committed (an untraced word, an unmarked
+  object, a finalizer skipped, run twice).  **The independent review**
+  (the one question: does the round cheat or break something) checked
+  the layouts with gdb, the cells by allocate_pseudovector's rule, the
+  anti-cheat gate, two tests' programs on GNU, valgrind on 20,000
+  objects made and dropped (no invalid access, each finalizer run once),
+  GNU's emacs-module-tests (37 passed, 1 skipped, as GNU's) and about 70
+  programs of types, printing, equality, hashing, arity, documentation,
+  closures, threads and weak tables, plain and under the collector's
+  verifier and stress mode: the same before and after but where GNU's
+  answer moved.  It found one lost check: the collector's verifier no
+  longer looked at the marks of the two kinds, which had been checked as
+  records.  A commit gives them their arms, shown to catch an unmarked
+  module object the old verifier passed.
+  Validation of the round's eight commits, the reviewed branch's seven
+  and the review's fix, landed on round 427 as the branch made them
+  (gate profile, one test thread a process).  The grouped gate 3,818
+  passed, 0 failed, 2 ignored (the round's five tests among them), its
+  eval_04 group run twice: in the first run
+  file_notifications_do_not_replay_events_to_later_watches counted four
+  events where it expects two while other programs ran on the container,
+  and it passed alone eight times and in the group's whole re-run (257
+  passed); cli 30, cli_parity 197, ert_runner 3, native_comp_identity 1,
+  native_thread_continuations 17, package_lifecycle 5, runtime_ownership
+  7 and runtime_forgotten_handle 1; the doctests, seven passing and
+  fourteen that must fail to compile; the harness's own tests 59; clippy
+  `-D warnings' and rustfmt clean.  The round audit reports no hard
+  finding, 1,102 changed lines with 5 tests and 19 assertions added and
+  none changed or removed; it lists the anti-cheat gate's file, whose
+  inventory now takes in the module function's fields.
 - **Round 367 is unfinished: its draft is packaged in `wip/r367/`, and
   `src/` is round 366's.**  The subject is the finding below that `nil'
   and `t' are symbols to eval_sub.  `wip/r367/impl.patch` is the change
@@ -27924,6 +27983,24 @@ ert-tests as a whole 26,307 ms against 27,211.
   The first acceptance was in round 396's run: GNU's side timed out.
 
 **Findings recorded, not fixed:**
+- **Found after the scope lock (round 428 and its review), outside the
+  round.**  One line each, before the round as after: a module call
+  costs about 2,900 instructions against GNU's 796, nearly all in the
+  module activation's machinery; an expired emacs_value used without
+  module assertions aborted in the build before and answers a later
+  object now, as GNU's does without assertions (all three abort with
+  them); EMAXX_GC_STRESS starts only about three more collections in a
+  release build; GNU in batch dies of SIGPIPE when its parent restores
+  the default action, as Rust's Command does for a child; the message of
+  round 423's sweep fix says the paths that drop a process keep what
+  they did at 5ea52a00, which holds for processes on Vprocess_alist:
+  since 321581af an editor's drop no longer ends a process off the list;
+  the gate's test
+  file_notifications_do_not_replay_events_to_later_watches, Emaxx's own,
+  counted four events where it expects two in this round's run, while
+  other programs ran on the container (it passed alone eight times and
+  in its group's re-run, and had failed so once before, in a run of the
+  aliasing plan's tenth stage).
 - **Found after the scope lock (round 427 and its review), outside the
   round.**  Two crashes, older than the round, which join A2.5's
   remaining work as a round of their own after A6 and A7: three walks
