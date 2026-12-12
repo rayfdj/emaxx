@@ -1242,3 +1242,17 @@ const REMAP_OF_ITS_SYMBOL_ANSWERS: &[(&str, &str)] = &[(
 fn a_command_is_remapped_under_the_remap_symbol_not_its_name() {
     assert_gnu_answers(&[TWIN_HELPERS, REMAP_OF_ITS_SYMBOL_ANSWERS].concat());
 }
+
+/// coding.c:get_translation_table reads a coding system's translation
+/// table t as Fget (Qt, Qtranslation_table): after an `unintern' of
+/// `translation-table', t's property under the old symbol is still the
+/// table a file read with the coding system translates by.
+const TRANSLATION_TABLE_OF_ITS_SYMBOL_ANSWERS: &[(&str, &str)] = &[(
+    "(let ((f (make-temp-file \"zz-tt\"))) (with-temp-file f (insert \"abc\")) (put t 'translation-table (make-translation-table '((?a . ?b)))) (unintern \"translation-table\" obarray) (define-coding-system 'zz-tt \"test\" :coding-type 'utf-8 :mnemonic ?Z :decode-translation-table t) (prog1 (list (with-temp-buffer (let ((coding-system-for-read 'zz-tt)) (insert-file-contents f)) (buffer-string)) (decode-coding-string \"abc\" 'zz-tt)) (delete-file f)))",
+    "(\"bbc\" \"abc\")",
+)];
+
+#[test]
+fn a_translation_table_of_t_is_read_by_its_property_symbol() {
+    assert_gnu_answers(&[TWIN_HELPERS, TRANSLATION_TABLE_OF_ITS_SYMBOL_ANSWERS].concat());
+}

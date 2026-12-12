@@ -2846,7 +2846,7 @@ fn decode_translation_table_p(interp: &Interpreter, coding: &(impl CodingRef + ?
             )
             .is_some_and(|table| !table.is_nil()),
         Kind::T => interp
-            .get_symbol_property("t", "translation-table")
+            .get_property_of_symbol_value(Value::T, cached_symbol!("translation-table"))
             .is_some_and(|table| !table.is_nil()),
         // A list stays a list after its symbols are resolved.
         _ => true,

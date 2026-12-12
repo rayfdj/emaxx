@@ -1071,6 +1071,9 @@ impl Interpreter {
         }
     }
 
+    /// The tests' Fget by the names of the symbol and the property;
+    /// the editor's C-side readers name a property by its key.
+    #[cfg(test)]
     pub fn get_symbol_property(&self, name: &str, property: &str) -> Option<Value> {
         // The symbols NAME and PROPERTY name, as C's intern of a string
         // finds them: no symbol has a property whose name is no symbol's.
@@ -1097,6 +1100,7 @@ impl Interpreter {
         self.plist_find(self.globals.plist(&symbol), |key| property.is(key))
     }
 
+    #[cfg(test)]
     fn symbol_plist_find(&self, name: &str, matches: impl Fn(Value) -> bool) -> Option<Value> {
         self.plist_find(self.globals.plist_by_name(name), matches)
     }
