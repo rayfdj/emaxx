@@ -303,13 +303,14 @@ pub(super) fn charset_call<S: Units + ?Sized>(
                 break 'invalid;
             };
             let (charset, ch) = match single[byte] {
-                Single::Decoded(index, ch) => (&list[index], ch),
+                Single::Decoded(index, ch) => (interp.charset_from_id(list[index]), ch),
                 Single::Invalid => break 'invalid,
                 Single::Unknown => {
                     let mut code = c as u32;
                     let mut len = 1;
                     let mut decoded = None;
-                    for (index, charset) in list.iter().enumerate() {
+                    for (index, &id) in list.iter().enumerate() {
+                        let charset = interp.charset_from_id(id);
                         while len < charset.dimension as usize {
                             let c = one_more!(src, p, break 'call CallEnd::Ended(src_base));
                             code = (code << 8) | c as u32;
@@ -331,7 +332,7 @@ pub(super) fn charset_call<S: Units + ?Sized>(
                     let Some((index, ch)) = decoded else {
                         break 'invalid;
                     };
-                    (&list[index], ch)
+                    (interp.charset_from_id(list[index]), ch)
                 }
             };
             if runs.opens(charset) {
@@ -383,15 +384,15 @@ enum Single {
 }
 
 /// The (roman kana kanji [kanji2]) charsets of a shift-jis coding.
-pub(super) struct SjisCharsets {
-    roman: std::rc::Rc<CharsetInfo>,
-    kana: std::rc::Rc<CharsetInfo>,
-    kanji: std::rc::Rc<CharsetInfo>,
-    kanji2: Option<std::rc::Rc<CharsetInfo>>,
+pub(super) struct SjisCharsets<'a> {
+    roman: &'a Charset,
+    kana: &'a Charset,
+    kanji: &'a Charset,
+    kanji2: Option<&'a Charset>,
 }
 
-impl SjisCharsets {
-    pub(super) fn new(interp: &Interpreter, coding: &(impl CodingRef + ?Sized)) -> Option<Self> {
+impl<'a> SjisCharsets<'a> {
+    pub(super) fn new(interp: &'a Interpreter, coding: &(impl CodingRef + ?Sized)) -> Option<Self> {
         let names = coding_system_charset_names(interp, coding);
         let info = |index: usize, default: &str| match names.get(index) {
             Some(name) => charset_info(interp, name),
@@ -418,7 +419,7 @@ pub(super) fn sjis_call<S: Units + ?Sized>(
     interp: &Interpreter,
     src: &S,
     start: usize,
-    charsets: &SjisCharsets,
+    charsets: &SjisCharsets<'_>,
     eol_dos: bool,
     out: &mut DecodedText,
 ) -> CallEnd {
@@ -499,8 +500,8 @@ pub(super) fn big5_call<S: Units + ?Sized>(
     interp: &Interpreter,
     src: &S,
     start: usize,
-    roman: &CharsetInfo,
-    big5: &CharsetInfo,
+    roman: &Charset,
+    big5: &Charset,
     eol_dos: bool,
     out: &mut DecodedText,
 ) -> CallEnd {
@@ -1589,20 +1590,20 @@ fn annotation_overrun(
 }
 
 /// A coding system's decoder, set up once for decode_coding's calls.
-enum Decoder {
+enum Decoder<'a> {
     Utf8 { bom: bool },
     Utf16 { big_endian: bool, check_bom: bool },
     Charset(Box<CharsetDecode>),
-    Sjis(SjisCharsets),
-    Big5(std::rc::Rc<CharsetInfo>, std::rc::Rc<CharsetInfo>),
+    Sjis(SjisCharsets<'a>),
+    Big5(&'a Charset, &'a Charset),
     EmacsMule(Box<EmacsMuleLayout>),
     Iso2022,
     Ccl(Box<CclDecode>),
     RawText,
 }
 
-impl Decoder {
-    fn new(interp: &Interpreter, canonical: &(impl CodingRef + ?Sized)) -> Self {
+impl<'a> Decoder<'a> {
+    fn new(interp: &'a Interpreter, canonical: &(impl CodingRef + ?Sized)) -> Self {
         let kind = interp
             .coding_system_kind_name(canonical)
             .unwrap_or_else(|| canonical.coding_text().to_owned());

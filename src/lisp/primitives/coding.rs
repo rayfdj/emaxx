@@ -11,7 +11,7 @@ mod decoders;
 mod detect;
 mod iso2022;
 
-pub(crate) use charset_table::{CharsetBuiltin, CharsetInfo, charset_info};
+pub(crate) use charset_table::{Charset, CharsetBuiltin, charset_info};
 
 pub(crate) use detect::DetectSource;
 pub(crate) use iso2022::charset_dimension;
@@ -195,7 +195,7 @@ pub(crate) fn check_charset(
 
 /// struct charset's ascii_compatible_p: its `:ascii-compatible-p', the
 /// C-defined ascii, iso-8859-1, unicode and emacs ones compatible.
-fn charset_info_ascii_compatible_p(info: &CharsetInfo) -> bool {
+fn charset_info_ascii_compatible_p(info: &Charset) -> bool {
     info.ascii_compatible_p.unwrap_or(matches!(
         info.builtin,
         CharsetBuiltin::Ascii
@@ -212,9 +212,7 @@ pub(crate) fn charset_ascii_compatible_p(
 ) -> bool {
     interp
         .charset_canonical_name(charset)
-        .and_then(|canonical| {
-            charset_info(interp, &canonical).map(|info| charset_info_ascii_compatible_p(&info))
-        })
+        .and_then(|canonical| charset_info(interp, &canonical).map(charset_info_ascii_compatible_p))
         .unwrap_or(false)
 }
 
@@ -236,7 +234,7 @@ pub(crate) fn make_charset_character(
     let dimension = info.dimension as usize;
     let first = positions.first().unwrap_or(&Value::Nil);
     let mut code = if first.is_nil() {
-        if charset_info_ascii_compatible_p(&info) {
+        if charset_info_ascii_compatible_p(info) {
             0
         } else {
             info.code_bounds
@@ -734,7 +732,7 @@ fn encode_coding_charset(
     codes: &[u32],
     coding: &(impl CodingRef + ?Sized),
 ) -> Vec<u8> {
-    let charsets: Vec<std::rc::Rc<CharsetInfo>> = coding_system_charset_names(interp, coding)
+    let charsets: Vec<&Charset> = coding_system_charset_names(interp, coding)
         .iter()
         .filter_map(|charset| charset_info(interp, charset))
         .collect();
@@ -767,12 +765,12 @@ fn encode_coding_charset(
 /// that encodes C, with C's code point in it.
 fn coding_char_charset<'a>(
     interp: &Interpreter,
-    charsets: &'a [std::rc::Rc<CharsetInfo>],
+    charsets: &[&'a Charset],
     c: u32,
-) -> Option<(&'a CharsetInfo, u32)> {
+) -> Option<(&'a Charset, u32)> {
     charsets
         .iter()
-        .find_map(|charset| charset.encode(interp, c).map(|code| (&**charset, code)))
+        .find_map(|charset| charset.encode(interp, c).map(|code| (*charset, code)))
 }
 
 pub(crate) fn checked_coding_name(
@@ -1401,7 +1399,7 @@ fn encode_coding_sjis(
     coding: &(impl CodingRef + ?Sized),
 ) -> Vec<u8> {
     let names = coding_system_charset_names(interp, coding);
-    let charsets: Vec<std::rc::Rc<CharsetInfo>> = names
+    let charsets: Vec<&Charset> = names
         .iter()
         .filter_map(|charset| charset_info(interp, charset))
         .collect();
@@ -1489,7 +1487,7 @@ fn encode_coding_big5(
     coding: &(impl CodingRef + ?Sized),
 ) -> Vec<u8> {
     let names = coding_system_charset_names(interp, coding);
-    let charsets: Vec<std::rc::Rc<CharsetInfo>> = names
+    let charsets: Vec<&Charset> = names
         .iter()
         .filter_map(|charset| charset_info(interp, charset))
         .collect();
@@ -2661,20 +2659,21 @@ pub(crate) fn char_charset(interp: &Interpreter, ch: u32) -> (SymbolName, u32) {
 /// smaller dimensions first.
 /// CODING_ATTR_CHARSET_VALIDS: a charset coding's charsets by first
 /// unit, each list by dimension.
-pub(crate) type CharsetValids = std::rc::Rc<Vec<Option<Vec<std::rc::Rc<CharsetInfo>>>>>;
+/// The charsets are their ids in charset_table.
+pub(crate) type CharsetValids = std::rc::Rc<Vec<Option<Vec<usize>>>>;
 
 /// What setup_coding_system and Fdefine_coding_system_internal derive
 /// from a coding system's attributes and charsets, kept with the
 /// attribute vector as GNU keeps CODING_ATTR_CHARSET_VALIDS and the
-/// ISO-2022 attributes there: made when first needed, and again after a
-/// charset change (the interpreter's charset generation) or
-/// `coding-system-put'.
+/// ISO-2022 attributes there: made when first needed, and again after
+/// `coding-system-put' or, for the ISO-2022 attributes of a full-support
+/// coding, once Viso_2022_charset_list is another list
+/// (setup_iso_safe_charsets).
 #[derive(Clone, Default)]
 pub(crate) struct CodingDerived(std::cell::RefCell<CodingDerivedSlots>);
 
 #[derive(Clone, Default)]
 struct CodingDerivedSlots {
-    epoch: u64,
     valids: Option<CharsetValids>,
     iso: Option<std::rc::Rc<iso2022::IsoAttributes>>,
 }
@@ -2691,27 +2690,19 @@ impl CodingDerived {
         *self.0.borrow_mut() = CodingDerivedSlots::default();
     }
 
-    fn slots(&self, epoch: u64) -> std::cell::RefMut<'_, CodingDerivedSlots> {
-        let mut slots = self.0.borrow_mut();
-        if slots.epoch != epoch {
-            *slots = CodingDerivedSlots {
-                epoch,
-                ..Default::default()
-            };
-        }
-        slots
-    }
-
+    /// The ISO-2022 attributes, made by MAKE unless those made are
+    /// CURRENT.
     pub(crate) fn iso(
         &self,
-        epoch: u64,
+        current: impl FnOnce(&iso2022::IsoAttributes) -> bool,
         make: impl FnOnce() -> Option<iso2022::IsoAttributes>,
     ) -> Option<std::rc::Rc<iso2022::IsoAttributes>> {
-        if let Some(iso) = self.slots(epoch).iso.clone() {
+        let made = self.0.borrow().iso.clone();
+        if let Some(iso) = made.filter(|iso| current(iso)) {
             return Some(iso);
         }
         let iso = std::rc::Rc::new(make()?);
-        self.slots(epoch).iso = Some(iso.clone());
+        self.0.borrow_mut().iso = Some(iso.clone());
         Some(iso)
     }
 }
@@ -2721,11 +2712,10 @@ pub(crate) fn charset_valids(
     coding: &(impl CodingRef + ?Sized),
 ) -> CharsetValids {
     let attrs = interp.coding_system(coding);
-    let epoch = interp.charset_epoch.get();
-    if let Some(valids) = attrs.and_then(|attrs| attrs.derived.slots(epoch).valids.clone()) {
+    if let Some(valids) = attrs.and_then(|attrs| attrs.derived.0.borrow().valids.clone()) {
         return valids;
     }
-    let mut valids: Vec<Option<Vec<std::rc::Rc<CharsetInfo>>>> = vec![None; 256];
+    let mut valids: Vec<Option<Vec<usize>>> = vec![None; 256];
     for charset in coding_system_charset_names(interp, coding) {
         let Some(info) = charset_info(interp, &charset) else {
             continue;
@@ -2742,14 +2732,14 @@ pub(crate) fn charset_valids(
             let entry = valids[byte as usize].get_or_insert_with(Vec::new);
             let position = entry
                 .iter()
-                .position(|existing| existing.dimension as usize > dim)
+                .position(|&existing| interp.charset_from_id(existing).dimension as usize > dim)
                 .unwrap_or(entry.len());
-            entry.insert(position, info.clone());
+            entry.insert(position, info.id);
         }
     }
     let valids = std::rc::Rc::new(valids);
     if let Some(attrs) = attrs {
-        attrs.derived.slots(epoch).valids = Some(valids.clone());
+        attrs.derived.0.borrow_mut().valids = Some(valids.clone());
     }
     valids
 }
@@ -2910,27 +2900,26 @@ pub(crate) fn coding_attr_charset_list(
     }
 }
 
-fn charset_infos(interp: &Interpreter, names: &[SymbolName]) -> Vec<std::rc::Rc<CharsetInfo>> {
+/// The ids of the charsets NAMES (CODING_ATTR_CHARSET_LIST's elements),
+/// kept across the calls that can run Lisp where a reference to the
+/// table could not be.
+fn charset_ids(interp: &Interpreter, names: &[SymbolName]) -> Vec<usize> {
     names
         .iter()
         .filter_map(|charset| charset_info(interp, charset))
+        .map(|charset| charset.id)
         .collect()
 }
 
-/// coding.c char_encodable_p: some charset of CHARSETS contains C once the
-/// encode translation TABLES have translated it.
-fn char_encodable_p(
-    interp: &Interpreter,
-    c: u32,
-    charsets: &[std::rc::Rc<CharsetInfo>],
-    tables: &[Value],
-) -> bool {
+/// coding.c char_encodable_p: some charset of CHARSETS (their ids)
+/// contains C once the encode translation TABLES have translated it.
+fn char_encodable_p(interp: &Interpreter, c: u32, charsets: &[usize], tables: &[Value]) -> bool {
     let c = tables
         .iter()
         .fold(c, |code, table| translate_safety_character(*table, code));
     charsets
         .iter()
-        .any(|charset| charset.encode(interp, c).is_some())
+        .any(|&id| interp.charset_from_id(id).encode(interp, c).is_some())
 }
 
 /// term.c's test of a character against the terminal's charset list
@@ -2947,7 +2936,7 @@ pub(crate) fn terminal_char_encodable(
         }
         _ => coding_attr_charset_list(interp, coding),
     };
-    names.is_empty() || char_encodable_p(interp, c, &charset_infos(interp, &names), &[])
+    names.is_empty() || char_encodable_p(interp, c, &charset_ids(interp, &names), &[])
 }
 
 /// The character codes of the current buffer's text FROM..TO, absolute
@@ -2989,7 +2978,7 @@ pub(crate) fn unencodable_char_position_value(
         return Ok(Value::Nil);
     }
     let ascii_compatible = coding_system_is_ascii_compatible(interp, &canonical);
-    let charsets = charset_infos(interp, &coding_attr_charset_list(interp, &canonical));
+    let charsets = charset_ids(interp, &coding_attr_charset_list(interp, &canonical));
     let tables = encode_translation_tables(interp, &canonical, env)?;
     let string = args.get(4).copied().filter(|value| !value.is_nil());
     let (codes, from) = match string {
@@ -3104,7 +3093,7 @@ fn encode_coding_emacs_mule(
     codes: &[u32],
     coding: &(impl CodingRef + ?Sized),
 ) -> Vec<u8> {
-    let charsets: Vec<(std::rc::Rc<CharsetInfo>, u8)> = emacs_mule_charset_list(interp)
+    let charsets: Vec<(&Charset, u8)> = emacs_mule_charset_list(interp)
         .iter()
         .filter_map(|charset| {
             let info = charset_info(interp, charset)?;
@@ -3424,7 +3413,7 @@ pub(crate) fn check_coding_systems_region_value(
         let canonical = interp
             .coding_system_canonical_name_value(&coding)
             .ok_or_else(|| coding_system_error(coding))?;
-        let charsets = charset_infos(interp, &coding_attr_charset_list(interp, &canonical));
+        let charsets = charset_ids(interp, &coding_attr_charset_list(interp, &canonical));
         let tables = encode_translation_tables(interp, &canonical, env)?;
         checks.push((coding, charsets, tables, Vec::new()));
     }
@@ -4640,7 +4629,7 @@ pub(crate) fn map_charset_char_segments(
     let info = charset_info(interp, &canonical)?;
     let offset = info.code_offset;
     let has_direct_map = info.has_direct_map;
-    let unified = info.unified && offset.is_some();
+    let unified = info.unified_p && offset.is_some();
     let partial = info
         .code_bounds
         .is_some_and(|(min_code, max_code)| from > min_code || to < max_code);

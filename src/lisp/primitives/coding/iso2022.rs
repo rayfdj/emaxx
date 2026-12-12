@@ -32,8 +32,9 @@ pub(crate) struct IsoAttributes {
     pub(crate) safe: HashMap<SymbolName, u8, crate::lisp::types::IdentityBuildHasher>,
     pub(crate) ascii_compatible: bool,
     pub(crate) default_char: u32,
-    /// The charset list's records, resolved once (setup_coding_system).
-    charsets: Vec<std::rc::Rc<CharsetInfo>>,
+    /// The charset list's ids in charset_table, resolved once
+    /// (setup_coding_system).
+    charsets: Vec<usize>,
     /// latin-jisx0201, japanese-jisx0208 and japanese-jisx0208-1978, for
     /// the use-roman and use-oldjis flags.
     roman: Option<SymbolName>,
@@ -50,10 +51,11 @@ impl IsoAttributes {
     /// char_charset (C, CODING_ATTR_CHARSET_LIST, &code): the first of
     /// the coding's charsets that has C, with its code.
     /// char_charset over the coding's charset list; C is a character code.
-    fn char_charset(&self, interp: &Interpreter, c: u32) -> Option<(&CharsetInfo, u32)> {
-        self.charsets
-            .iter()
-            .find_map(|charset| charset.encode(interp, c).map(|code| (&**charset, code)))
+    fn char_charset<'a>(&self, interp: &'a Interpreter, c: u32) -> Option<(&'a Charset, u32)> {
+        self.charsets.iter().find_map(|&id| {
+            let charset = interp.charset_from_id(id);
+            charset.encode(interp, c).map(|code| (charset, code))
+        })
     }
 
     fn safe_charset(&self, charset: SymbolName) -> bool {
@@ -106,9 +108,15 @@ pub(crate) fn iso_attributes(
     coding: &(impl crate::lisp::eval::coding::CodingRef + ?Sized),
 ) -> Option<std::rc::Rc<IsoAttributes>> {
     let state = interp.coding_system(coding)?;
-    state.derived.iso(interp.charset_epoch.get(), || {
-        make_iso_attributes(interp, coding)
-    })
+    // setup_iso_safe_charsets: a full-support coding's charset list is
+    // Viso_2022_charset_list, its safe charsets made again once
+    // `set-charset-priority' or a definition has replaced that list.
+    state.derived.iso(
+        |iso| {
+            iso.flags & ISO_FLAG_FULL_SUPPORT == 0 || iso.charset_list == interp.iso_2022_charsets()
+        },
+        || make_iso_attributes(interp, coding),
+    )
 }
 
 /// setup_coding_system's ISO-2022 attributes of CODING.
@@ -199,6 +207,7 @@ fn make_iso_attributes(
     let charsets = charset_list
         .iter()
         .filter_map(|charset| charset_info(interp, charset))
+        .map(|charset| charset.id)
         .collect();
     Some(IsoAttributes {
         flags,
@@ -1369,7 +1378,7 @@ pub(crate) fn encode(
                 .and_then(|name| charset_info(interp, &name))
                 .filter(|charset| attrs.charset_list.contains(&charset.name));
             let found = match &preferred_charset {
-                Some(charset) => charset.encode(interp, c).map(|code| (&**charset, code)),
+                Some(charset) => charset.encode(interp, c).map(|code| (*charset, code)),
                 None => None,
             }
             .or_else(|| attrs.char_charset(interp, c));

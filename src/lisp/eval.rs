@@ -7406,9 +7406,6 @@ pub struct InterpreterState {
     pub(crate) emacs_mule_charset_list: Vec<SymbolName>,
     /// Current charset priority order.
     charset_priority: Vec<SymbolName>,
-    /// Charsets defined with :supplementary-p; they sort after every
-    /// non-supplementary charset in the ordered (priority) list.
-    charset_supplementary: HashSet<SymbolName, crate::lisp::types::IdentityBuildHasher>,
     /// coding.c's Vsjis_coding_system: the most recently defined
     /// shift-jis-type coding system.  decode-sjis-char/encode-sjis-char
     /// convert through ITS charset list -- japanese.el defines
@@ -7418,25 +7415,9 @@ pub struct InterpreterState {
     pub(crate) sjis_coding_system: SymbolName,
     /// coding.c's Vbig5_coding_system, same contract as sjis above.
     pub(crate) big5_coding_system: SymbolName,
-    /// Charsets currently unified with Unicode (charset.c's UNIFIED_P
-    /// flag, set by `unify-charset').  mule-conf.el unifies the CJK
-    /// offset-method charsets at load; while unified, code<->character
-    /// conversion goes through the charset's `:unify-map' file.
-    charset_unified: HashSet<SymbolName, crate::lisp::types::IdentityBuildHasher>,
-    /// charset.c's charset table: each charset's attributes read once from
-    /// its plist, by the name asked for.  Emptied whenever a charset, an
-    /// alias, a plist or a unification changes.
-    /// The generation of `charset_table', advanced whenever the table is
-    /// emptied or the charset priority changes: what a coding system
-    /// derives from its charsets is checked against it.
-    pub(crate) charset_epoch: std::cell::Cell<u64>,
-    pub(crate) charset_table: RefCell<
-        HashMap<
-            SymbolName,
-            std::rc::Rc<crate::lisp::primitives::CharsetInfo>,
-            crate::lisp::types::IdentityBuildHasher,
-        >,
-    >,
+    /// charset.c's charset_table: each charset's struct charset at its id
+    /// (CHARSET_FROM_ID), made by `define-charset-internal'.
+    pub(crate) charset_table: Vec<crate::lisp::primitives::coding::charset_table::Charset>,
     /// ISO charset associations keyed by (dimension, chars, final).
     iso_charsets: Vec<(i64, i64, u32, SymbolName)>,
     /// charset.c Viso_2022_charset_list: the charsets with an ISO final
@@ -8199,13 +8180,7 @@ impl Interpreter {
             charset_priority: ["ascii", "iso-8859-1", "unicode", "emacs", "eight-bit"]
                 .map(SymbolName::intern_str)
                 .to_vec(),
-            charset_supplementary: ["emacs", "eight-bit"]
-                .map(SymbolName::intern_str)
-                .into_iter()
-                .collect(),
-            charset_unified: HashSet::default(),
-            charset_epoch: std::cell::Cell::new(0),
-            charset_table: RefCell::new(HashMap::default()),
+            charset_table: Vec::new(),
             sjis_coding_system: SymbolName::intern_str("sjis"),
             big5_coding_system: SymbolName::intern_str("big5"),
             iso_charsets: vec![(1, 94, 'B' as u32, SymbolName::intern_str("ascii"))],
@@ -8329,6 +8304,20 @@ impl Interpreter {
         let mut interp = Interpreter {
             state: Some(InterpreterStateOwner::new(state)),
         };
+        // syms_of_charset's define_charset_internal calls: charset_table's
+        // five charsets at their ids.
+        interp.charset_table = C_CHARSETS
+            .iter()
+            .zip(&interp.charset_defs)
+            .map(|(&(name, id), (_, def))| {
+                crate::lisp::primitives::coding::charset_table::Charset::new(
+                    usize::try_from(id).expect("a charset id is an index"),
+                    SymbolName::intern_str(name),
+                    def,
+                    false,
+                )
+            })
+            .collect();
         // init_buffer_once's Vbuffer_alist entry for *scratch*, whose car
         // is the buffer's own name.
         let scratch_name = interp.current_buffer().name();

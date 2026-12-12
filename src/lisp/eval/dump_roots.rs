@@ -181,10 +181,6 @@ pub(crate) const FIELDS_NOT_CARRIED: &[(&str, &str)] = &[
         "Vcharset_hash_table's allocation books, thawed from the carried charsets and aliases by thaw_host_hash_tables after a load",
     ),
     (
-        "charset_epoch",
-        "charset_table's generation, which only the session's own charset changes advance; the coding systems' derived attributes made before a load are not carried",
-    ),
-    (
         "coding_table_books",
         "Vcoding_system_hash_table's allocation books, thawed from the carried coding systems and aliases by thaw_host_hash_tables after a load",
     ),
@@ -507,12 +503,16 @@ impl Interpreter {
                     .find(|(registered, _)| registered == name)
                     .map(|(_, def)| *def)
                     .unwrap_or(Value::Nil);
+                // charset_table[id]'s flags.
+                let charset = usize::try_from(*id)
+                    .ok()
+                    .and_then(|index| self.charset_table.get(index));
                 Value::vector([
                     Value::Symbol(*name),
                     Value::Integer(*id),
                     plist,
-                    bool_value(self.charset_supplementary.contains(name)),
-                    bool_value(self.charset_unified.contains(name)),
+                    bool_value(charset.is_some_and(|charset| charset.supplementary_p)),
+                    bool_value(charset.is_some_and(|charset| charset.unified_p)),
                     def,
                 ])
             })),
@@ -937,29 +937,46 @@ mod install {
                     }
                 }
                 RootSlot::Charsets => {
-                    self.invalidate_charset_table();
                     self.charset_ids.clear();
                     self.charset_plists.clear();
                     self.charset_defs.clear();
-                    self.charset_supplementary.clear();
-                    self.charset_unified.clear();
-                    for entry in expect_list(value, "charsets")? {
+                    // dump_charset_table: charset_table as the image holds
+                    // it, each struct charset at its id.
+                    let entries = expect_list(value, "charsets")?;
+                    let mut table = Vec::with_capacity(entries.len());
+                    for entry in entries {
                         let fields = expect_vector(&entry, "charset")?;
                         if fields.len() != 6 {
                             return Err("charset: six fields expected".into());
                         }
                         let name = expect_symbol_name(&fields[0], "charset name")?;
-                        self.charset_ids
-                            .push((name, expect_int(&fields[1], "charset id")?));
+                        let id = expect_int(&fields[1], "charset id")?;
+                        self.charset_ids.push((name, id));
                         self.charset_plists.push((name, fields[2]));
                         self.charset_defs.push((name, fields[5]));
-                        if fields[3].is_truthy() {
-                            self.charset_supplementary.insert(name);
+                        let charset = crate::lisp::primitives::coding::charset_table::Charset::new(
+                            usize::try_from(id).map_err(|_| "charset id: negative")?,
+                            name,
+                            &fields[5],
+                            fields[4].is_truthy(),
+                        );
+                        if charset.supplementary_p != fields[3].is_truthy() {
+                            return Err(format!(
+                                "charset {}: supplementary flag and definition disagree",
+                                name.name_text()
+                            ));
                         }
-                        if fields[4].is_truthy() {
-                            self.charset_unified.insert(name);
-                        }
+                        table.push(charset);
                     }
+                    table.sort_by_key(|charset| charset.id);
+                    if table
+                        .iter()
+                        .enumerate()
+                        .any(|(index, charset)| charset.id != index)
+                    {
+                        return Err("charset ids: not 0 to the count less one".into());
+                    }
+                    self.charset_table = table;
                     // Vcharset_hash_table, rebuilt for the registrations.
                     self.charset_id_index = self.charset_ids.iter().copied().collect();
                 }

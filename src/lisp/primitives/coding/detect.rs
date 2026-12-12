@@ -771,7 +771,8 @@ fn detect_charset(
         // The trailing bytes must fit one of the charsets' code spaces.
         let mut idx = 1usize;
         let mut matched = false;
-        for charset in charsets {
+        for &id in charsets {
+            let charset = interp.charset_from_id(id);
             let dim = charset.dimension as usize;
             let bounds = charset.code_space.as_deref().unwrap_or_default();
             while idx < dim {

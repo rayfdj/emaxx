@@ -1,10 +1,9 @@
-//! charset.c's charset table: each charset's attributes as `struct
-//! charset' keeps them, read once from the `define-charset-internal'
-//! arguments the charset was defined with (apart from its plist, which
-//! `set-charset-plist' replaces without touching the charset), and a map
+//! charset.c's charset table: each charset's `struct charset', made by
+//! `define-charset-internal' from the arguments the charset was defined
+//! with (apart from its plist, which `set-charset-plist' replaces without
+//! touching the charset) and kept at its id (CHARSET_FROM_ID), and a map
 //! charset's decoder and encoder, which load_charset_map builds once, made
-//! when it first decodes or encodes.  The interpreter keeps the table;
-//! defining a charset or an alias, or (un)unifying one, empties it.
+//! when it first decodes or encodes.  The interpreter keeps the table.
 
 use super::*;
 use crate::lisp::eval::coding::CharsetRef;
@@ -98,9 +97,12 @@ impl CharsetMap {
     }
 }
 
-/// struct charset: what a charset's plist said when the table read it.
-pub(crate) struct CharsetInfo {
-    /// The canonical name.
+/// charset.h's struct charset, as Fdefine_charset_internal makes it.
+#[derive(Clone)]
+pub(crate) struct Charset {
+    /// Index to charset_table.
+    pub(crate) id: usize,
+    /// CHARSET_NAME: the canonical name.
     pub(crate) name: SymbolName,
     pub(crate) builtin: CharsetBuiltin,
     /// CHARSET_DIMENSION: `:dimension', else the code space's.
@@ -115,9 +117,12 @@ pub(crate) struct CharsetInfo {
     pub(crate) code_offset: Option<i64>,
     /// Whether `:map' is given (CHARSET_METHOD_MAP).
     pub(crate) has_direct_map: bool,
-    /// CHARSET_UNIFIED_P when the table read the charset.
-    pub(crate) unified: bool,
-    map_source: Option<MapSource>,
+    /// CHARSET_SUPPLEMENTARY_P: it sorts after every other charset in
+    /// the ordered list.
+    pub(crate) supplementary_p: bool,
+    /// CHARSET_UNIFIED_P: `unify-charset' unified it with Unicode; it
+    /// converts through its unify-map.
+    pub(crate) unified_p: bool,
     /// CHARSET_METHOD_SUBSET: (PARENT MIN MAX OFFSET).
     pub(crate) subset: Option<(SymbolName, i64, i64, i64)>,
     /// CHARSET_METHOD_SUPERSET: (CHILD . OFFSET) pairs.
@@ -135,21 +140,55 @@ pub(crate) struct CharsetInfo {
     map: OnceCell<Option<Rc<CharsetMap>>>,
 }
 
+/// Where the map MAP (a charset's `:map' or unify-map) comes from.
+fn map_source(map: Value) -> Option<MapSource> {
+    if !is_vector_value(&map) {
+        return string_text(&map).ok().map(MapSource::File);
+    }
+    let values = vector_items(&map)?;
+    Some(MapSource::Pairs(
+        values
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .filter_map(|pair| {
+                // load_charset_map_from_vector: a code or a (FROM . TO)
+                // range, then its first character.
+                let (from, to) = match pair[0].cons_values() {
+                    Some((from, to)) => (from, to),
+                    None => (pair[0], pair[0]),
+                };
+                Some((
+                    u32::try_from(from.integer_value()?).ok()?,
+                    u32::try_from(to.integer_value()?).ok()?,
+                    u32::try_from(pair[1].integer_value()?).ok()?,
+                ))
+            })
+            .collect(),
+    ))
+}
+
 /// The elements of a vector, or of a list.
 fn vector_items(value: &Value) -> Option<Vec<Value>> {
     crate::lisp::primitives::vector_or_list_items(value).ok()
 }
 
-impl CharsetInfo {
-    /// The attributes of the charset CANONICAL as its definition gives
-    /// them: struct charset's method is the first of a code offset, a map,
-    /// a subset and a superset the definition names.
-    fn read(interp: &Interpreter, canonical: SymbolName) -> Self {
-        let def = interp
-            .charset_def_value(&canonical)
-            .and_then(|def| vector_items(&def))
-            .unwrap_or_default();
-        let slot = |index: usize| def.get(index).copied().filter(|value| !value.is_nil());
+impl Charset {
+    /// The struct charset of the charset NAME at ID, as its definition
+    /// DEF (`define-charset-internal''s arguments from its dimension on)
+    /// gives it: the method is the first of a code offset, a map, a subset
+    /// and a superset the definition names, and a charset UNIFIED_P
+    /// converts through its unify-map.
+    pub(crate) fn new(id: usize, name: SymbolName, def: &Value, unified_p: bool) -> Self {
+        let canonical = name;
+        let def = match def.kind() {
+            Kind::Vector(slots) => Some(slots),
+            _ => None,
+        };
+        let slot = |index: usize| {
+            def.and_then(|slots| slots.get(index))
+                .filter(|value| !value.is_nil())
+        };
         // charset.c's charset_ascii and the others: the C-defined charsets
         // syms_of_charset made under these symbols.
         let builtin = if canonical.is_named("ascii") {
@@ -168,17 +207,12 @@ impl CharsetInfo {
 
         // charset.code_space: (min, max) of each of the four bytes.
         let code_space = slot(DEF_CODE_SPACE).and_then(|space| {
-            let values = vector_items(&space)?;
-            let bounds: Vec<(u32, u32)> = values
-                .as_chunks::<2>()
-                .0
-                .iter()
-                .filter_map(|pair| {
-                    Some((
-                        u32::try_from(pair[0].integer_value()?).ok()?,
-                        u32::try_from(pair[1].integer_value()?).ok()?,
-                    ))
-                })
+            let Kind::Vector(space) = space.kind() else {
+                return None;
+            };
+            let byte = |index: usize| u32::try_from(space.get(index)?.integer_value()?).ok();
+            let bounds: Vec<(u32, u32)> = (0..space.len() / 2)
+                .filter_map(|pair| Some((byte(2 * pair)?, byte(2 * pair + 1)?)))
                 .collect();
             (!bounds.is_empty()).then_some(bounds)
         });
@@ -211,42 +245,6 @@ impl CharsetInfo {
 
         let code_offset = slot(DEF_CODE_OFFSET).and_then(|value| value.integer_value());
         let direct_map = slot(DEF_MAP).filter(|_| code_offset.is_none());
-        let unified = interp.charset_is_unified(&canonical);
-        // Unified charsets (charset.c's UNIFIED_P, set by `unify-charset')
-        // convert through their unify-map; only codes absent from the
-        // table fall back to the code-offset rule.
-        let map_value = direct_map.or_else(|| {
-            (unified && code_offset.is_some())
-                .then(|| slot(DEF_UNIFY_MAP))
-                .flatten()
-        });
-        let map_source = map_value.and_then(|map| {
-            if is_vector_value(&map) {
-                let values = vector_items(&map)?;
-                Some(MapSource::Pairs(
-                    values
-                        .as_chunks::<2>()
-                        .0
-                        .iter()
-                        .filter_map(|pair| {
-                            // load_charset_map_from_vector: a code or a
-                            // (FROM . TO) range, then its first character.
-                            let (from, to) = match pair[0].cons_values() {
-                                Some((from, to)) => (from, to),
-                                None => (pair[0], pair[0]),
-                            };
-                            Some((
-                                u32::try_from(from.integer_value()?).ok()?,
-                                u32::try_from(to.integer_value()?).ok()?,
-                                u32::try_from(pair[1].integer_value()?).ok()?,
-                            ))
-                        })
-                        .collect(),
-                ))
-            } else {
-                string_text(&map).ok().map(MapSource::File)
-            }
-        });
 
         let other_method = code_offset.is_none() && direct_map.is_none();
         // CHARSET_METHOD_SUBSET: (PARENT MIN MAX OFFSET).
@@ -305,7 +303,8 @@ impl CharsetInfo {
             .and_then(|value| value.integer_value())
             .and_then(|value| u32::try_from(value).ok());
 
-        CharsetInfo {
+        Charset {
+            id,
             name: canonical,
             builtin,
             dimension,
@@ -314,8 +313,8 @@ impl CharsetInfo {
             char_index_offset,
             code_offset: code_offset.filter(|_| direct_map.is_none()),
             has_direct_map: direct_map.is_some(),
-            unified,
-            map_source,
+            supplementary_p: slot(DEF_SUPPLEMENTARY_P).is_some(),
+            unified_p,
             subset,
             superset,
             ascii_compatible_p: Some(ascii_compatible_p),
@@ -327,6 +326,18 @@ impl CharsetInfo {
         }
     }
 
+    /// An interpreter copy's struct charset: its names through COPY.
+    #[cfg(test)]
+    pub(crate) fn copy_symbols(&mut self, copy: &mut impl FnMut(SymbolName) -> SymbolName) {
+        self.name = copy(self.name);
+        if let Some((parent, ..)) = self.subset.as_mut() {
+            *parent = copy(*parent);
+        }
+        for (child, _) in self.superset.iter_mut().flatten() {
+            *child = copy(*child);
+        }
+    }
+
     /// The charset's mapping, read the first time it is asked for: a map
     /// file is parsed against the code space (charset.c load_charset_map).
     pub(crate) fn map(&self, interp: &Interpreter) -> Option<Rc<CharsetMap>> {
@@ -334,7 +345,25 @@ impl CharsetInfo {
             .get_or_init(|| {
                 let bounds = self.code_space.as_deref()?;
                 let (min_code, max_code) = self.code_bounds?;
-                let entries = match self.map_source.as_ref()? {
+                // Unified charsets (charset.c's UNIFIED_P, set by
+                // `unify-charset') convert through their unify-map; a code
+                // the table lacks converts by the code-offset rule.
+                let slot = if self.has_direct_map {
+                    DEF_MAP
+                } else if self.unified_p && self.code_offset.is_some() {
+                    DEF_UNIFY_MAP
+                } else {
+                    return None;
+                };
+                let source = interp
+                    .charset_definition(self.id)
+                    .and_then(|def| match def.kind() {
+                        Kind::Vector(def) => def.get(slot),
+                        _ => None,
+                    })
+                    .filter(|map| !map.is_nil())
+                    .and_then(map_source)?;
+                let entries = match &source {
                     MapSource::Pairs(ranges) => {
                         let mut pairs = Vec::new();
                         for &(from, to, character) in ranges {
@@ -486,7 +515,7 @@ impl CharsetInfo {
             }
             CharsetBuiltin::None => {}
         }
-        if self.unified {
+        if self.unified_p {
             // encode_char: a unified charset's deunifier is loaded first.
             load_deunifier(interp, &self.name);
         }
@@ -546,23 +575,15 @@ pub(crate) fn load_deunifier(interp: &Interpreter, name: &(impl CharsetRef + ?Si
     }
 }
 
-/// The charset CHARSET (a name or an alias) as the charset table holds
-/// it, read from its plist the first time.
-pub(crate) fn charset_info(
-    interp: &Interpreter,
+/// CHARSET_FROM_ID (CHARSET_SYMBOL_ID (CHARSET)): the struct charset of
+/// the charset CHARSET (a name or an alias) names.
+#[inline]
+pub(crate) fn charset_info<'a>(
+    interp: &'a Interpreter,
     charset: &(impl CharsetRef + ?Sized),
-) -> Option<Rc<CharsetInfo>> {
-    let symbol = charset.charset_symbol()?;
-    if let Some(info) = interp.charset_table.borrow().get(&symbol) {
-        return Some(info.clone());
-    }
-    let canonical = interp.charset_canonical_name(&symbol)?;
-    let info = Rc::new(CharsetInfo::read(interp, canonical));
-    interp
-        .charset_table
-        .borrow_mut()
-        .insert(symbol, info.clone());
-    Some(info)
+) -> Option<&'a Charset> {
+    let id = interp.charset_id(charset)?;
+    interp.charset_table.get(usize::try_from(id).ok()?)
 }
 
 /// load_charset_map_from_file's openp: the file NAME names on

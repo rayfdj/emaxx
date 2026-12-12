@@ -5,7 +5,7 @@
 //! charset) is unchanged by a charset's plist.
 
 use super::*;
-use crate::lisp::primitives::coding::charset_table::{self, CharsetInfo, charset_info};
+use crate::lisp::primitives::coding::charset_table::{self, Charset, charset_info};
 use crate::lisp::types::Kind;
 
 const CHARSET_ARG_MAX: usize = 17;
@@ -58,6 +58,15 @@ pub(crate) fn check_charset_get_id(
     interp
         .charset_canonical_name(x)
         .ok_or_else(|| wrong_type_argument("charsetp", *x))
+}
+
+/// CHECK_CHARSET_GET_CHARSET: the struct charset the symbol X names in
+/// Vcharset_hash_table (by EQ).
+fn check_charset_get_charset<'a>(
+    interp: &'a Interpreter,
+    x: &Value,
+) -> Result<&'a Charset, LispError> {
+    charset_info(interp, x).ok_or_else(|| wrong_type_argument("charsetp", *x))
 }
 
 /// cons_to_unsigned with UINT_MAX.
@@ -578,9 +587,10 @@ pub(crate) fn decode_char(
     charset: &Value,
     code: &Value,
 ) -> Result<Value, LispError> {
-    let name = check_charset_get_id(interp, charset)?;
+    let charset = check_charset_get_charset(interp, charset)?;
     let code = code_point(code)?;
-    Ok(super::coding::decode_charset_code(interp, &name, code)
+    Ok(charset
+        .decode(interp, code)
         .map_or(Value::Nil, |c| Value::Integer(i64::from(c))))
 }
 
@@ -590,12 +600,10 @@ pub(crate) fn encode_char(
     ch: &Value,
     charset: &Value,
 ) -> Result<Value, LispError> {
-    let name = check_charset_get_id(interp, charset)?;
+    let charset = check_charset_get_charset(interp, charset)?;
     let c = check_character(ch)?;
-    let invalid =
-        charset_info(interp, &name).and_then(|info: std::rc::Rc<CharsetInfo>| info.invalid_code);
-    Ok(match super::coding::encode_charset_char(interp, &name, c) {
-        Some(code) if Some(code) != invalid => Value::Integer(i64::from(code)),
+    Ok(match charset.encode(interp, c) {
+        Some(code) if Some(code) != charset.invalid_code => Value::Integer(i64::from(code)),
         _ => Value::Nil,
     })
 }
