@@ -7188,6 +7188,35 @@ fn dump_emacs_portable_calls_the_fixup_that_the_current_obarray_names() {
 }
 
 #[test]
+fn makunbound_of_obarray_leaves_vobarray_to_intern_read_and_the_dump() {
+    // data.c's Fmakunbound is set_internal of Qunbound, whose `voide'
+    // branch makes a forwarded symbol SYMBOL_PLAINVAL and void while its C
+    // variable keeps its value: lread.c's intern and read0 and pdumper.c's
+    // intern_c_string go on interning in Vobarray, and the dump runs to its
+    // output file.  eval.c's unbind_to then sets the plain symbol only: a
+    // later binding or setq of `obarray' leaves Vobarray where it was.
+    // GNU 30.2's answer.
+    let program = r#"
+(list
+ (let ((obarray obarray))
+   (makunbound 'obarray)
+   (list (boundp 'obarray)
+         (eq (intern "r11b-ob-foo") 'r11b-ob-foo)
+         (eq (car (read-from-string "r11b-ob-bar")) 'r11b-ob-bar)
+         (eq (intern-soft "car") 'car)
+         (condition-case e (dump-emacs-portable "/nonexistent-dir/zz.pdmp") (error e))))
+ (list (boundp 'obarray) (obarrayp obarray))
+ (let ((obarray (obarray-make)))
+   (list (eq (intern "r11b-ob-baz") 'r11b-ob-baz)
+         (eq (read "r11b-ob-qux") 'r11b-ob-qux)))
+ (progn (setq obarray 5) (eq (intern "r11b-ob-q2") 'r11b-ob-q2)))"#;
+    let expected = "((nil t t t (file-missing \"Opening dump output\" \
+         \"No such file or directory\" \"/nonexistent-dir/zz.pdmp\")) \
+         (t t) (t t) t)";
+    assert_oracle_contract_matches_interpreter(program, expected, "makunbound of obarray");
+}
+
+#[test]
 fn dump_emacs_portable_restores_context_and_reports_native_image_limit() {
     // Runtime boundary control, not a claim of full GNU image parity.
     // The loadup state dumps and round-trips: when the startup loaded
