@@ -6925,7 +6925,6 @@ impl NativeHeap {
             "a vector made in a collection"
         );
         let free_vector_slots = crate::lisp::alloc::sweep_vectors();
-        crate::lisp::eval::purge_freed_records_in_live_states(interpreter);
         debug_assert_eq!(
             consed()[3],
             before_marks[3],

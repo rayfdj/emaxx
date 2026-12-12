@@ -57,9 +57,7 @@ pub(crate) use symbols::{
     image_cell_words, image_symbol_bytes, image_symbol_offset, live_symbols, sweep_symbols,
 };
 pub use vectors::{ClosureRef, VectorHeader, VectorRef, VectorTag, VectorlikeRef};
-pub(crate) use vectors::{
-    FreedRecord, live_record_census, live_vector_census, sweep_vectors, take_freed_records,
-};
+pub(crate) use vectors::{live_record_census, live_vector_census, sweep_vectors};
 
 /// alloc.c's block geometry: the cells per block that its formulas give
 /// with the C sizes (`BLOCK_ALIGN' 1 << 15 without unexec, `BLOCK_BYTES'

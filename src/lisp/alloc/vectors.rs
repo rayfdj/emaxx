@@ -539,12 +539,6 @@ static LIVE_OVERLAYS: AtomicUsize = AtomicUsize::new(0);
 static LIVE_RECORDS: AtomicUsize = AtomicUsize::new(0);
 static LIVE_RECORD_SLOTS: AtomicUsize = AtomicUsize::new(0);
 
-/// The records the sweep freed, as (owner, id): the interpreter whose
-/// id space the record was in purges the side tables it keeps by that
-/// id after its sweep (`Interpreter::drain_freed_records').  A record is
-/// an object of the process, an id a name in one interpreter's tables.
-static FREED_RECORDS: std::sync::Mutex<Vec<FreedRecord>> = std::sync::Mutex::new(Vec::new());
-
 /// alloc.c's `all_buffers': the header of every buffer object, live or
 /// dead, from its allocation until its storage is reclaimed, for the
 /// sweep's marker chains (which would otherwise read every vector header
@@ -561,35 +555,6 @@ fn all_buffers() -> std::sync::MutexGuard<'static, BufferHeaders> {
     ALL_BUFFERS
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
-}
-
-/// A record the sweep freed: whose id space, which id, and the key of
-/// the symbol its type tag named (the type index's key) when that key
-/// was built, read before the drop.
-pub(crate) struct FreedRecord {
-    pub(crate) owner: u32,
-    pub(crate) id: u64,
-    /// The freed cell's address (its handle's `identity'): a registry
-    /// entry under the same id that names another cell (an image load
-    /// replaced the record) is left alone.
-    pub(crate) identity: usize,
-    pub(crate) type_name: Option<Box<str>>,
-}
-
-fn note_freed_record(freed: FreedRecord) {
-    FREED_RECORDS
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .push(freed);
-}
-
-/// The records the sweeps freed since the last call.
-pub(crate) fn take_freed_records() -> Vec<FreedRecord> {
-    std::mem::take(
-        &mut *FREED_RECORDS
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()),
-    )
 }
 
 fn raise(counter: &AtomicUsize, by: usize) {
@@ -1757,19 +1722,7 @@ unsafe fn cleanup_vector(header: *mut VectorHeader) {
             }
             VectorTag::Record if generic_records::record_has_inline_slots(header) => {}
             VectorTag::Record => {
-                let record = body.cast::<crate::lisp::eval::RecordState>();
-                // The interpreter that owns the id purges its side tables
-                // for the record after its sweep (`drain_freed_records').
-                // The type tag by its word alone: a dead record's type may
-                // be a class record this sweep has already freed, whose
-                // header must not be read.
-                note_freed_record(FreedRecord {
-                    owner: (*record).owner,
-                    id: (*record).id,
-                    identity: header as usize,
-                    type_name: (*record).built_symbol_type_name_by_tag().map(Box::from),
-                });
-                std::ptr::drop_in_place(record);
+                std::ptr::drop_in_place(body.cast::<crate::lisp::eval::RecordState>())
             }
             // A window owns only inline Lisp words and plain fields,
             // which have no Rust destructor; the three markers it alone

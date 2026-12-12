@@ -1386,33 +1386,6 @@ fn prepare_finalizers_in_live_states(active: &Interpreter, marked: &mut LispReac
     }
 }
 
-/// After the sweeps: the records they freed leave every live state's
-/// registry and side tables.
-pub(crate) fn purge_freed_records_in_live_states(active: &mut Interpreter) {
-    let freed = crate::lisp::alloc::take_freed_records();
-    if freed.is_empty() {
-        return;
-    }
-    // Reborrow the collecting interpreter through its actual owner. Only
-    // other, parked states need a registered view during sweep cleanup.
-    active.purge_freed_records(&freed);
-    let active_state = active
-        .state
-        .as_ref()
-        .expect("active interpreter state")
-        .0
-        .as_ptr() as usize;
-    for state in crate::lisp::alloc::live_states() {
-        if state == active_state {
-            continue;
-        }
-        // SAFETY: the registered allocation remains alive during this
-        // serialized sweep cleanup. Only its freed-record indexes change.
-        let mut other = unsafe { Interpreter::registered_gc_view(state, &raw const *active) };
-        other.purge_freed_records(&freed);
-    }
-}
-
 impl RecordState {
     /// The vector slots alloc.c would count for this record (zero for a
     /// kind GNU keeps outside the vectors).
@@ -1422,16 +1395,6 @@ impl RecordState {
 
     pub(crate) fn symbol_type_name(&self) -> Option<&str> {
         self.type_tag.symbol_host_text()
-    }
-
-    /// `symbol_type_name' for the sweep, which must not read the type
-    /// tag's object: a dead record's type may be a class record the same
-    /// sweep has already freed.  The word's tag alone decides, and the
-    /// name is the symbol's key as it stands: the registry files an id
-    /// under a key it had built, and a key not yet built would be made
-    /// from the symbol's name, a string, which a sweep must not read.
-    pub(crate) fn built_symbol_type_name_by_tag(&self) -> Option<&str> {
-        self.type_tag.built_symbol_key_by_tag()
     }
 }
 
@@ -5921,45 +5884,6 @@ impl Interpreter {
         match self.record_ref(id) {
             Some(record) => Value::Record(record),
             None => panic!("record {id} is not in this state's registry"),
-        }
-    }
-
-    /// After a sweep: the records the sweeps freed leave the registry and
-    /// the side tables keyed by their ids, in every live state whose id
-    /// space they were in (alloc.c's `cleanup_vector' frees a hash
-    /// table's storage with the table; here the storage is in the
-    /// tables below).
-    pub(crate) fn purge_freed_records(&mut self, freed: &[crate::lisp::alloc::FreedRecord]) {
-        for record in freed {
-            if record.owner != self.record_owner {
-                continue;
-            }
-            let id = record.id;
-            // The registry names the freed cell under this id, or it names
-            // the record an image load put in its place (whose side tables
-            // are its own): only the former leaves.
-            match self.records.get(id) {
-                Some(held) if held.identity() == record.identity => {
-                    self.records.remove(id);
-                }
-                _ => continue,
-            }
-            match record.type_name.as_deref() {
-                Some(type_name) => {
-                    if let Some(ids) = self.record_ids_by_type_index.get_mut(type_name) {
-                        ids.remove(&id);
-                        if ids.is_empty() {
-                            self.record_ids_by_type_index.remove(type_name);
-                        }
-                    }
-                }
-                // The sweep read no name for it: the id leaves whichever
-                // name it was filed under.
-                None => self.record_ids_by_type_index.retain(|_, ids| {
-                    ids.remove(&id);
-                    !ids.is_empty()
-                }),
-            }
         }
     }
 

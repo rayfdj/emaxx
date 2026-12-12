@@ -79,6 +79,7 @@ impl RecordRegistry {
     }
 
     /// ID's record out of the registry.
+    #[cfg(test)]
     pub(crate) fn remove(&mut self, id: u64) {
         self.slot(id).set(None);
         self.records.remove(&id);

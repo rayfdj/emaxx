@@ -288,30 +288,24 @@ fn a_collection_is_counted_when_it_ends() {
     assert_eq!(done, before + 1, "a collection is counted once, at its end");
 }
 
-// A record nothing holds, of a type the symbol in `zz-pending-type' names,
-// made in a frame of its own so that no word of the test's names it.
+// A record nothing holds, of the type the symbol in `zz-pending-type'
+// names, made in a frame of its own so that no word of the test's names
+// it.
 #[inline(never)]
 fn make_dead_record_of_pending_type(interp: &mut Interpreter) {
     let type_tag = interp
         .symbol_value_cell("zz-pending-type")
         .expect("the type symbol");
-    let id = interp.alloc_record_id();
-    std::hint::black_box(crate::lisp::types::RecordRef::allocate(RecordState {
-        id,
-        owner: 0,
-        type_tag,
-        slots: Vec::new(),
-        kind: RecordKind::Obarray,
-    }));
+    std::hint::black_box(crate::lisp::types::LispRecordRef::new(type_tag, &[]));
 }
 
 #[test]
-fn the_sweep_s_note_of_a_freed_record_reads_no_name_string() {
+fn the_sweep_of_a_dead_record_reads_no_name_string() {
     // alloc.c's sweep of a dead vector reads nothing of the objects it
-    // names.  The note the sweep here leaves of a freed record carries
-    // the key of its type's symbol only when that key is already built:
-    // it never builds one from the symbol's name, a string, which
-    // gc_sweep's order (sweep_strings first) may already have freed.
+    // names (cleanup_vector does nothing for a PVEC_RECORD): the sweep of
+    // a record whose type is a symbol never builds the symbol's key from
+    // its name, a string, which gc_sweep's order (sweep_strings first)
+    // may already have freed.
     let _runtime = crate::Runtime::lock();
     let mut interp = Interpreter::new();
     let mut env = Env::new();
@@ -361,26 +355,18 @@ fn make_dead_record_of_dying_type(interp: &mut Interpreter, env: &mut Env) {
         crate::lisp::primitives::call(interp, "puthash", &[key, Value::T, table], env)
             .expect("witness the key");
     }
-    let id = interp.alloc_record_id();
-    std::hint::black_box(crate::lisp::types::RecordRef::allocate(RecordState {
-        id,
-        owner: 0,
-        type_tag: symbol,
-        slots: Vec::new(),
-        kind: RecordKind::Obarray,
-    }));
+    std::hint::black_box(crate::lisp::types::LispRecordRef::new(symbol, &[]));
 }
 
 #[test]
-fn a_freed_record_s_note_reads_nothing_of_a_name_swept_before_it() {
+fn a_dead_record_s_type_and_its_name_die_with_it_in_one_collection() {
     // alloc.c's gc_sweep sweeps strings first, and no later sweep reads
     // one.  A dead record whose type is a symbol that dies with it, and
     // the symbol's name with them: when the vectors' sweep reaches the
     // record, the strings' sweep has already made the name a free cell
     // (a checked build fills it, so that a guard taken on it stops the
-    // process).  The note the sweep leaves of the record reads the
-    // symbol's cell, which is swept after the vectors, for a key already
-    // built, and nothing of the name.
+    // process), and the record's sweep reads nothing of either.  All
+    // three go in one collection.
     let _runtime = crate::Runtime::lock();
     let mut interp = Interpreter::new();
     let mut env = Env::new();
@@ -405,33 +391,6 @@ fn a_freed_record_s_note_reads_nothing_of_a_name_swept_before_it() {
         "the symbol and its name die with the record, in one collection"
     );
     assert!(crate::lisp::alloc::every_mark_bit_clear());
-}
-
-#[test]
-fn the_purge_drops_an_id_it_was_given_no_name_for() {
-    // The registry files a record's id under its type's name.  A freed
-    // record whose note carries no name (its type symbol's key was not
-    // built where the sweep read it) leaves the index all the same.
-    let mut interp = Interpreter::new();
-    let id = interp.alloc_record_id();
-    let record = interp.install_record(RecordState {
-        id,
-        owner: 0,
-        type_tag: Value::symbol("zz-purged-type"),
-        slots: Vec::new(),
-        kind: RecordKind::Obarray,
-    });
-    assert_eq!(interp.record_ids_by_type("zz-purged-type"), vec![id]);
-    interp.purge_freed_records(&[crate::lisp::alloc::FreedRecord {
-        owner: record.owner,
-        id,
-        identity: record.identity(),
-        type_name: None,
-    }]);
-    assert!(
-        interp.record_ids_by_type("zz-purged-type").is_empty(),
-        "the id is still filed under its type's name"
-    );
 }
 
 fn panic_eval_error(interp: &mut Interpreter, error: LispError) -> ! {
