@@ -1332,3 +1332,79 @@ const DISPLAY_SPEC_OF_ITS_SYMBOL_ANSWERS: &[(&str, &str)] = &[
 fn display_specs_and_options_are_their_symbols_not_their_names() {
     assert_gnu_answers(&[TWIN_HELPERS, DISPLAY_SPEC_OF_ITS_SYMBOL_ANSWERS].concat());
 }
+
+/// xfaces.c compares a face attribute with QCfamily and the others
+/// (Finternal_set_lisp_face_attribute, Finternal_get_lisp_face_attribute,
+/// merge_face_ref's plist, Finternal_lisp_face_attribute_values,
+/// Finternal_set_font_selection_order, Fface_attribute_relative_p,
+/// Fmerge_face_attribute), a value with Qreset, QCignore_defface and
+/// Qnormal, an underline's and a box's keys and styles with QCstyle,
+/// Qwave and Qreleased_button, a filter with QCfiltered and QCwindow, a
+/// color pair's head with Qforeground_color and Qbackground_color and a
+/// face whose color is a frame parameter with Qcursor; frame.c a switch
+/// event with Qswitch_frame, and font.c a font type with Qfont_spec.
+/// After an `unintern' of each name the old symbol is still that one,
+/// and the one interned since is another symbol.
+const FACE_ATTRIBUTE_OF_ITS_SYMBOL_ANSWERS: &[(&str, &str)] = &[
+    (
+        "(let ((p (zz-pair \":slant\"))) (list (condition-case e (internal-set-font-selection-order (list :width :height :weight (car p))) (error (cadr e))) (condition-case e (internal-set-font-selection-order (list :width :height :weight (cdr p))) (error (cadr e)))))",
+        "(nil \"Invalid font sort order\")",
+    ),
+    (
+        "(let ((p (zz-pair \"normal\"))) (make-face 'zz-n) (list (progn (internal-set-lisp-face-attribute 'zz-n :weight (car p) t) (face-font 'zz-n t)) (progn (internal-set-lisp-face-attribute 'zz-n :weight (cdr p) t) (face-font 'zz-n t)) (progn (internal-set-lisp-face-attribute 'zz-n :bold nil t) (eq (internal-get-lisp-face-attribute 'zz-n :weight t) (car p)))))",
+        "(nil (bold) t)",
+    ),
+    (
+        "(let ((p (zz-pair \"released-button\"))) (make-face 'zz-b) (list (condition-case e (progn (set-face-attribute 'zz-b nil :box (list :style (car p))) (face-attribute 'zz-b :box)) (error (cadr e))) (condition-case e (progn (set-face-attribute 'zz-b nil :box (list :style (cdr p))) (face-attribute 'zz-b :box)) (error (cadr e)))))",
+        "((:style released-button) \"Invalid face box\")",
+    ),
+    (
+        "(let ((p (zz-pair \"wave\")) (c (zz-pair \":style\"))) (make-face 'zz-u) (mapcar (lambda (u) (condition-case e (progn (set-face-attribute 'zz-u nil :underline u) (face-attribute 'zz-u :underline)) (error (cadr e)))) (list (list (car c) (car p)) (list (car c) (cdr p)) (list (cdr c) (car p)))))",
+        "((:style wave) \"Invalid face underline\" (:style wave))",
+    ),
+    (
+        "(let ((p (zz-pair \"reset\"))) (make-face 'zz-r1) (list (condition-case e (progn (set-face-attribute 'zz-r1 nil :foreground (car p)) (face-attribute 'zz-r1 :foreground)) (error e)) (condition-case e (progn (set-face-attribute 'zz-r1 nil :foreground (cdr p)) (face-attribute 'zz-r1 :foreground)) (error e))))",
+        "(reset (wrong-type-argument stringp reset))",
+    ),
+    (
+        "(let ((p (zz-pair \":ignore-defface\"))) (make-face 'zz-r2) (list (progn (internal-set-lisp-face-attribute 'zz-r2 :foreground (car p) t) (internal-get-lisp-face-attribute 'zz-r2 :foreground t)) (face-attribute-relative-p :foreground (car p)) (face-attribute-relative-p :foreground (cdr p)) (merge-face-attribute :foreground (car p) \"red\") (merge-face-attribute :foreground (cdr p) \"red\") (condition-case e (progn (internal-set-lisp-face-attribute 'zz-r2 :foreground (cdr p) t) (internal-get-lisp-face-attribute 'zz-r2 :foreground t)) (error e))))",
+        "(unspecified t nil \"red\" :ignore-defface (wrong-type-argument stringp :ignore-defface))",
+    ),
+    (
+        "(let ((p (zz-pair \":foreground\"))) (make-face 'zz-f) (list (face-attribute 'default (car p)) (condition-case e (face-attribute 'default (cdr p)) (error e)) (condition-case e (progn (set-face-attribute 'zz-f nil (cdr p) \"red\") (face-attribute 'zz-f (car p))) (error e)) (progn (set-face-attribute 'zz-f nil (car p) \"blue\") (face-attribute 'zz-f (car p))) (internal-lisp-face-attribute-values (car p)) (internal-lisp-face-attribute-values (cdr p))))",
+        "(\"unspecified-fg\" (error \"Invalid face attribute name\" :foreground) (error \"Invalid face attribute name\" :foreground) \"blue\" nil nil)",
+    ),
+    (
+        "(let ((p (zz-pair \":underline\"))) (list (aref (face-attributes-as-vector (list (car p) t)) 7) (aref (face-attributes-as-vector (list (cdr p) t)) 7) (internal-lisp-face-attribute-values (car p)) (internal-lisp-face-attribute-values (cdr p))))",
+        "(t unspecified (t nil) nil)",
+    ),
+    (
+        "(let ((p (zz-pair \":height\"))) (list (face-attribute-relative-p (car p) 1.5) (face-attribute-relative-p (cdr p) 1.5) (merge-face-attribute (car p) 1.5 10) (merge-face-attribute (cdr p) 1.5 10)))",
+        "(t nil 15 1.5)",
+    ),
+    (
+        "(let ((p (zz-pair \":filtered\")) (w (zz-pair \":window\"))) (list (aref (face-attributes-as-vector (list (list (car p) (list (car w) 'zz 1) 'bold))) 5) (aref (face-attributes-as-vector (list (list (cdr p) (list (car w) 'zz 1) 'bold))) 5) (let ((face-filters-always-match t)) (aref (face-attributes-as-vector (list (list (car p) (list (cdr w) 'zz 1) 'bold))) 5))))",
+        "(unspecified unspecified bold)",
+    ),
+    (
+        "(let ((p (zz-pair \"foreground-color\")) (b (zz-pair \"background-color\"))) (list (aref (face-attributes-as-vector (cons (car p) \"red\")) 9) (aref (face-attributes-as-vector (cons (cdr p) \"red\")) 9) (aref (face-attributes-as-vector (cons (car b) \"red\")) 10) (aref (face-attributes-as-vector (cons (cdr b) \"red\")) 10)))",
+        "(\"red\" unspecified \"red\" unspecified)",
+    ),
+    (
+        "(let ((p (zz-pair \"switch-frame\"))) (list (eq (handle-switch-frame (list (car p) (selected-frame))) (selected-frame)) (condition-case e (handle-switch-frame (list (cdr p) (selected-frame))) (error (car e)))))",
+        "(t wrong-type-argument)",
+    ),
+    (
+        "(let ((p (zz-pair \"cursor\")) (default-frame-alist nil)) (make-face (cdr p)) (set-face-attribute (car p) t :background \"red\") (set-face-attribute (cdr p) t :background \"blue\") default-frame-alist)",
+        "((cursor-color . \"red\"))",
+    ),
+    (
+        "(let* ((spec (font-spec)) (p (zz-pair \"font-spec\"))) (list (fontp spec (car p)) (condition-case e (fontp spec (cdr p)) (error e))))",
+        "(t (wrong-type-argument font-extra-type font-spec))",
+    ),
+];
+
+#[test]
+fn face_attributes_and_values_are_their_symbols_not_their_names() {
+    assert_gnu_answers(&[TWIN_HELPERS, FACE_ATTRIBUTE_OF_ITS_SYMBOL_ANSWERS].concat());
+}

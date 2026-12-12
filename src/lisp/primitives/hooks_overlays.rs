@@ -809,28 +809,3 @@ pub(crate) fn memq(elt: impl crate::lisp::types::PropertyKey, list: Value) -> bo
 pub(crate) fn is_cons(value: &Value) -> bool {
     matches!(value.kind(), Kind::Cons(_))
 }
-
-pub(crate) fn face_attribute_index(attribute: &str) -> Option<usize> {
-    Some(match attribute {
-        ":family" => 1,
-        ":foundry" => 2,
-        ":width" => 3,
-        ":height" => 4,
-        ":weight" | ":bold" => 5,
-        ":slant" | ":italic" => 6,
-        ":underline" => 7,
-        ":inverse-video" | ":reverse-video" => 8,
-        ":foreground" => 9,
-        ":background" => 10,
-        ":stipple" => 11,
-        ":overline" => 12,
-        ":strike-through" => 13,
-        ":box" => 14,
-        ":font" => 15,
-        ":inherit" => 16,
-        ":fontset" => 17,
-        ":distant-foreground" => 18,
-        ":extend" => 19,
-        _ => return None,
-    })
-}

@@ -115,15 +115,21 @@ define_dispatch!(
                     font::FontKind::Entity => "font-entity",
                     font::FontKind::Object => "font-object",
                 });
+                // Ffontp's EQ (extra_type, Qfont_spec) and the others.
+                let extra_type = |symbol: &crate::lisp::types::SymbolName| {
+                    [
+                        cached_symbol!("font-spec"),
+                        cached_symbol!("font-entity"),
+                        cached_symbol!("font-object"),
+                    ]
+                    .into_iter()
+                    .find(|key| symbol.is(*key))
+                    .map(crate::lisp::types::symbols::SymbolKey::name)
+                };
                 let matches = match args.get(1).map(|v| v.kind()) {
                     None | Some(Kind::Nil) => font_type.is_some(),
-                    Some(Kind::Symbol(expected))
-                        if matches!(
-                            expected.host_text(),
-                            "font-spec" | "font-entity" | "font-object"
-                        ) =>
-                    {
-                        font_type == Some(expected.host_text())
+                    Some(Kind::Symbol(expected)) if extra_type(&expected).is_some() => {
+                        font_type == extra_type(&expected)
                     }
                     Some(extra_type) => {
                         return Err(wrong_type_argument("font-extra-type", extra_type.value()));

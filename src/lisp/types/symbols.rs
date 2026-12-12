@@ -1115,6 +1115,33 @@ const KEY_NAMES: &[&str] = &[
     "xbm",
     "pbm",
     ":type",
+    // xfaces.c's face attribute keywords, values and faces.
+    ":family",
+    ":foundry",
+    ":height",
+    ":overline",
+    ":box",
+    ":reverse-video",
+    ":distant-foreground",
+    ":stipple",
+    ":font",
+    ":fontset",
+    ":bold",
+    ":italic",
+    ":ignore-defface",
+    "reset",
+    ":window",
+    ":filtered",
+    "normal",
+    "bold",
+    "italic",
+    ":position",
+    ":line-width",
+    "pressed-button",
+    "released-button",
+    "flat-button",
+    "border",
+    "mouse",
 ];
 
 struct Symbols {
@@ -1615,6 +1642,45 @@ impl SymbolKey {
         with_current(|symbols| self.get(symbols))
     }
 
+    /// Where SYMBOL is in KEYS, as a chain of `EQ (symbol, Qfoo)' finds
+    /// it: the index of the first key whose symbol it is.  The table's
+    /// slots are read once for the walk, each compared with SYMBOL as a
+    /// word; only when none is SYMBOL and a slot is still empty are the
+    /// keys compared again as `with' gives them.
+    #[inline(always)]
+    pub(crate) fn position_in<const N: usize>(
+        keys: &[SymbolKey; N],
+        symbol: &SymbolName,
+    ) -> Option<usize> {
+        let slots = ACTIVE_KEYS.get();
+        // SAFETY: as in `with'.
+        if let Some(slots) = unsafe { slots.as_ref() } {
+            if let Some(index) = keys
+                .iter()
+                .position(|key| slots[key.0].get() == Some(*symbol))
+            {
+                return Some(index);
+            }
+            if Self::all_held(keys, slots) {
+                return None;
+            }
+        }
+        Self::position_in_cold(keys, symbol)
+    }
+
+    /// Whether SLOTS hold the symbol of each of KEYS.
+    #[inline(never)]
+    fn all_held<const N: usize>(keys: &[SymbolKey; N], slots: &KeySlots) -> bool {
+        keys.iter().all(|key| slots[key.0].get().is_some())
+    }
+
+    /// `position_in' when a slot is empty or no table's slots are held.
+    #[cold]
+    #[inline(never)]
+    fn position_in_cold(keys: &[SymbolKey], symbol: &SymbolName) -> Option<usize> {
+        keys.iter().position(|key| key.with(|key| key == symbol))
+    }
+
     /// The key's symbol itself (Qsymbol).
     #[inline]
     pub(crate) fn symbol(self) -> SymbolName {
@@ -1696,11 +1762,14 @@ fn mark_names(symbols: &Symbols, mark: &mut dyn FnMut(&Value)) {
         .borrow()
         .for_each(|name| mark_symbol(name, mark));
     // GNU's lispsym/static Qsymbol references remain roots after unintern.
+    // One the walk of the names reached is marked already, and marking it
+    // again would do nothing.
     for name in symbols
         .builtins
         .iter()
         .chain(symbols.keys.iter())
         .filter_map(Cell::get)
+        .filter(|name| !name.is_marked())
     {
         mark_symbol(name, mark);
     }

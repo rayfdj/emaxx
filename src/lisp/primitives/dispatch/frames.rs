@@ -593,7 +593,7 @@ pub(crate) fn realize_basic_faces(interp: &mut Interpreter, id: FrameRef) -> Res
         Ok(matches!(vector_slot_value(&lface, index)?.kind(),
             Kind::Symbol(symbol) if symbol.is_named("unspecified")))
     };
-    let normal = Value::symbol("normal");
+    let normal = Value::Symbol(cached_symbol!("normal").symbol());
     // !FRAME_WINDOW_P: one family string for the family and foundry,
     // a normal width and a height of 1.
     let family = Value::string("default");
@@ -1078,7 +1078,7 @@ define_dispatch!(
                 .to_vec()
                 .ok()
                 .filter(|items| {
-                    matches!(items.first().map(|v| v.kind()), Some(Kind::Symbol(event)) if event.is_named("switch-frame"))
+                    matches!(items.first().map(|v| v.kind()), Some(Kind::Symbol(event)) if event.is(cached_symbol!("switch-frame")))
                 })
                 .and_then(|items| items.get(1).cloned())
                 .unwrap_or_else(|| args[0]);
