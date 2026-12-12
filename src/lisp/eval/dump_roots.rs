@@ -177,10 +177,6 @@ pub(crate) const FIELDS_NOT_CARRIED: &[(&str, &str)] = &[
         "ccl.c's statics (ccl_prog_stack_struct, stack_idx_of_map_multiple), which a pdumper load starts afresh as a GNU process starts its statics",
     ),
     (
-        "charset_table_books",
-        "Vcharset_hash_table's allocation books, thawed from the carried charsets and aliases by thaw_host_hash_tables after a load",
-    ),
-    (
         "coding_table_books",
         "Vcoding_system_hash_table's allocation books, thawed from the carried coding systems and aliases by thaw_host_hash_tables after a load",
     ),
@@ -481,40 +477,20 @@ impl Interpreter {
                     .map(|(symbol, value)| pair(Value::Symbol(*symbol), *value)),
             ),
         ));
-        // charset.c: charset_table (dump_charset_table) and
-        // Vcharset_hash_table hold each charset's attributes; the ordered
-        // list, `charset-list', Viso_2022_charset_list, the aliases,
+        // charset.c: charset_table (dump_charset_table: each struct
+        // charset's fields and its attribute vector) and Vcharset_hash_table
+        // (staticpro'd: the attribute vectors under each name and alias);
+        // the ordered list, `charset-list', Viso_2022_charset_list,
         // iso_charset_table (remembered scalar) and the non-preferred head
         // are their own roots.
         groups.push((
             RootSlot::Charsets,
-            Value::list(self.charset_ids.iter().map(|(name, id)| {
-                let plist = self
-                    .charset_plists
-                    .iter()
-                    .rev()
-                    .find(|(registered, _)| registered == name)
-                    .map(|(_, plist)| *plist)
-                    .unwrap_or(Value::Nil);
-                let def = self
-                    .charset_defs
-                    .iter()
-                    .rev()
-                    .find(|(registered, _)| registered == name)
-                    .map(|(_, def)| *def)
-                    .unwrap_or(Value::Nil);
-                // charset_table[id]'s flags.
-                let charset = usize::try_from(*id)
-                    .ok()
-                    .and_then(|index| self.charset_table.get(index));
-                Value::vector([
-                    Value::Symbol(*name),
-                    Value::Integer(*id),
-                    plist,
-                    bool_value(charset.is_some_and(|charset| charset.supplementary_p)),
-                    bool_value(charset.is_some_and(|charset| charset.unified_p)),
-                    def,
-                ])
+            Value::list(self.charset_table.iter().map(|charset| {
+                Value::vector(
+                    [charset.attributes, bool_value(charset.unified_p)]
+                        .into_iter()
+                        .chain(charset.definition.words()),
+                )
             })),
         ));
         groups.push((
@@ -530,12 +506,8 @@ impl Interpreter {
             symbol_list(&self.emacs_mule_charset_list),
         ));
         groups.push((
-            RootSlot::CharsetAliases,
-            Value::list(
-                self.charset_aliases
-                    .iter()
-                    .map(|(alias, target)| pair(Value::Symbol(*alias), Value::Symbol(*target))),
-            ),
+            RootSlot::CharsetHashTable,
+            Value::HashTable(self.charset_hash_table),
         ));
         groups.push((
             RootSlot::IsoCharsetTable,
@@ -934,48 +906,43 @@ mod install {
                     }
                 }
                 RootSlot::Charsets => {
-                    self.charset_ids.clear();
-                    self.charset_plists.clear();
-                    self.charset_defs.clear();
                     // dump_charset_table: charset_table as the image holds
                     // it, each struct charset at its id.
+                    use crate::lisp::primitives::coding::charset_table as table;
                     let entries = expect_list(value, "charsets")?;
-                    let mut table = Vec::with_capacity(entries.len());
+                    let mut charsets = Vec::with_capacity(entries.len());
                     for entry in entries {
                         let fields = expect_vector(&entry, "charset")?;
-                        if fields.len() != 6 {
-                            return Err("charset: six fields expected".into());
+                        if fields.len() != 2 + table::DEFINITION_WORDS {
+                            return Err("charset: its attributes, flag and fields expected".into());
                         }
-                        let name = expect_symbol_name(&fields[0], "charset name")?;
-                        let id = expect_int(&fields[1], "charset id")?;
-                        self.charset_ids.push((name, id));
-                        self.charset_plists.push((name, fields[2]));
-                        self.charset_defs.push((name, fields[5]));
-                        let charset = crate::lisp::primitives::coding::charset_table::Charset::new(
+                        let attributes = expect_vector(&fields[0], "charset attributes")?;
+                        if attributes.len() != table::ATTR_MAX {
+                            return Err(
+                                "charset attributes: charset_attr_max slots expected".into()
+                            );
+                        }
+                        let id = expect_int(&attributes[table::ATTR_ID], "charset id")?;
+                        let name =
+                            expect_symbol_name(&attributes[table::ATTR_NAME], "charset name")?;
+                        let definition = table::CharsetDefinition::from_words(&fields[2..])
+                            .ok_or_else(|| format!("charset {}: fields", name.name_text()))?;
+                        charsets.push(table::Charset::new(
                             usize::try_from(id).map_err(|_| "charset id: negative")?,
                             name,
-                            &fields[5],
-                            fields[4].is_truthy(),
-                        );
-                        if charset.supplementary_p != fields[3].is_truthy() {
-                            return Err(format!(
-                                "charset {}: supplementary flag and definition disagree",
-                                name.name_text()
-                            ));
-                        }
-                        table.push(charset);
+                            &definition,
+                            fields[0],
+                            fields[1].is_truthy(),
+                        ));
                     }
-                    table.sort_by_key(|charset| charset.id);
-                    if table
+                    if charsets
                         .iter()
                         .enumerate()
                         .any(|(index, charset)| charset.id != index)
                     {
                         return Err("charset ids: not 0 to the count less one".into());
                     }
-                    self.charset_table = table;
-                    // Vcharset_hash_table, rebuilt for the registrations.
-                    self.charset_id_index = self.charset_ids.iter().copied().collect();
+                    self.charset_table = charsets;
                 }
                 RootSlot::CharsetOrderedList => {
                     self.charset_priority = symbol_name_list(value, "charset ordered list")?;
@@ -992,27 +959,11 @@ mod install {
                     self.emacs_mule_charset_list =
                         symbol_name_list(value, "emacs-mule charset list")?;
                 }
-                RootSlot::CharsetAliases => {
-                    let mut aliases = Vec::new();
-                    for entry in expect_list(value, "charset aliases")? {
-                        let (alias, target) = expect_pair(&entry, "charset aliases")?;
-                        aliases.push((
-                            expect_symbol_name(&alias, "charset aliases")?,
-                            expect_symbol_name(&target, "charset aliases")?,
-                        ));
-                    }
-                    self.charset_aliases = aliases;
-                    self.charset_alias_index = self.charset_aliases.iter().copied().collect();
-                    // A charset's name made an alias answers as its target.
-                    let renamed: Vec<SymbolName> = self
-                        .charset_aliases
-                        .iter()
-                        .filter(|(alias, target)| alias != target)
-                        .map(|(alias, _)| *alias)
-                        .collect();
-                    for alias in renamed {
-                        self.charset_id_index.remove(&alias);
-                    }
+                RootSlot::CharsetHashTable => {
+                    let Kind::HashTable(table) = value.kind() else {
+                        return Err(format!("charset hash table: not a hash table: {value:?}"));
+                    };
+                    self.charset_hash_table = table;
                 }
                 RootSlot::IsoCharsetTable => {
                     self.iso_charsets.clear();

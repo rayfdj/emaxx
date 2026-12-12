@@ -12566,7 +12566,10 @@ fn charset_helpers_cover_ascii_unicode_and_priority_mutation() {
     let latin = crate::lisp::types::SymbolName::intern_str("latin");
     let ascii = crate::lisp::types::SymbolName::intern_str("ascii");
     let unicode = crate::lisp::types::SymbolName::intern_str("unicode");
-    interp.define_charset_alias(latin, ascii);
+    let ascii_attributes = interp
+        .charset_symbol_attributes(ascii)
+        .expect("ascii's attributes");
+    interp.define_charset_alias(Value::Symbol(latin), ascii_attributes);
     assert!(interp.has_charset("latin"));
 
     interp.set_charset_priority(&[ascii, unicode]);

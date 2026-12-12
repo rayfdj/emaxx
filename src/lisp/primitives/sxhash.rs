@@ -51,6 +51,14 @@ fn sxhash_eq(key: Value, remove_pos: bool) -> u64 {
         Kind::SymbolWithPos(object) if remove_pos => object.symbol(),
         _ => key,
     };
+    hashfn_eq_bare(key)
+}
+
+/// fns.c:hashfn_eq's `XHASH (key) ^ XTYPE (key)' of a KEY that is no
+/// symbol with position (a bare symbol, say), before
+/// reduce_emacs_uint_to_hash_hash.
+#[inline(always)]
+pub(crate) fn hashfn_eq_bare(key: Value) -> u64 {
     xhash(key) ^ (key.word() & 7) as u64
 }
 

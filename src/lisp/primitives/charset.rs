@@ -339,38 +339,40 @@ pub(crate) fn define_charset_internal(
         return Err(wrong_type_argument("listp", plist));
     }
 
-    let flag = |value: &Value| if value.is_nil() { Value::Nil } else { Value::T };
-    let mut space_items = [Value::Nil; 8];
-    for (i, item) in space_items.iter_mut().enumerate() {
-        *item = Value::Integer(cs.bytes[(i / 2) * 4 + i % 2]);
-    }
-    let mut def = vec![Value::Nil; charset_table::DEF_SLOTS];
-    def[charset_table::DEF_DIMENSION] = Value::Integer(dimension);
-    def[charset_table::DEF_CODE_SPACE] = Value::vector(space_items);
-    def[charset_table::DEF_MIN_CODE] = Value::Integer(i64::from(cs.min_code));
-    def[charset_table::DEF_MAX_CODE] = Value::Integer(i64::from(cs.max_code));
-    def[charset_table::DEF_ISO_FINAL] = iso_final;
-    def[charset_table::DEF_ISO_REVISION] = Value::Integer(iso_revision);
-    def[charset_table::DEF_EMACS_MULE_ID] = emacs_mule_id;
-    def[charset_table::DEF_ASCII_COMPATIBLE_P] = flag(&args[8]);
-    def[charset_table::DEF_SUPPLEMENTARY_P] = flag(&args[9]);
-    def[charset_table::DEF_INVALID_CODE] = Value::Integer(i64::from(invalid_code));
-    def[charset_table::DEF_CODE_OFFSET] = code_offset;
-    def[charset_table::DEF_MAP] = map;
-    def[charset_table::DEF_SUBSET] = subset;
-    def[charset_table::DEF_SUPERSET] = superset;
-    def[charset_table::DEF_UNIFY_MAP] = unify_map;
+    // The struct charset's fields, as C values.
+    let definition = charset_table::CharsetDefinition {
+        dimension,
+        code_space: [0, 1, 4, 5, 8, 9, 12, 13].map(|index| cs.bytes[index]),
+        min_code: i64::from(cs.min_code),
+        max_code: i64::from(cs.max_code),
+        iso_final: iso_final.integer_value(),
+        iso_revision,
+        emacs_mule_id: emacs_mule_id.integer_value(),
+        ascii_compatible_p: !args[8].is_nil(),
+        supplementary_p: !args[9].is_nil(),
+        invalid_code: i64::from(invalid_code),
+        code_offset: code_offset.integer_value(),
+    };
     // args[charset_arg_name], a symbol (CHECK_SYMBOL above).
     let name = crate::lisp::eval::coding::CharsetRef::charset_symbol(&name)
         .expect("the charset name is a symbol");
-    let def = Value::vector(def);
+    // attrs = make_nil_vector (charset_attr_max), its name, plist and the
+    // method's map, subset or superset, and the unify-map.
+    let mut attrs = [Value::Nil; charset_table::ATTR_MAX];
+    attrs[charset_table::ATTR_NAME] = Value::Symbol(name);
+    attrs[charset_table::ATTR_PLIST] = plist;
+    attrs[charset_table::ATTR_MAP] = map;
+    attrs[charset_table::ATTR_SUBSET] = subset;
+    attrs[charset_table::ATTR_SUPERSET] = superset;
+    attrs[charset_table::ATTR_UNIFY_MAP] = unify_map;
+    let attrs = Value::vector(attrs);
     // The hash table and charset_table hold the charset before a map
     // charset's map loads (a failing load leaves it registered).
-    let (id, new_definition) = interp.register_charset(name, def, plist);
+    let (id, new_definition) = interp.register_charset(name, &definition, attrs);
     if !map.is_nil() {
         check_charset_map(interp, &map, env)?;
     }
-    interp.finish_charset_definition(name, id, new_definition, def);
+    interp.finish_charset_definition(name, id, new_definition, &definition);
     Ok(Value::Nil)
 }
 
@@ -380,14 +382,12 @@ pub(crate) fn define_charset_alias(
     alias: &Value,
     charset: &Value,
 ) -> Result<Value, LispError> {
-    let target = check_charset_get_id(interp, charset)?;
-    // Fputhash takes any key, which no charset lookup reaches (they want a
-    // symbol); `charset-list' gains it all the same.
-    let Some(alias_symbol) = crate::lisp::eval::coding::CharsetRef::charset_symbol(alias) else {
-        interp.push_charset_list(*alias);
-        return Ok(Value::Nil);
-    };
-    interp.define_charset_alias(alias_symbol, target);
+    // CHECK_CHARSET_GET_ATTR (charset, attr).
+    let attributes = crate::lisp::eval::coding::CharsetRef::charset_symbol(charset)
+        .and_then(|symbol| interp.charset_symbol_attributes(symbol))
+        .ok_or_else(|| wrong_type_argument("charsetp", *charset))?;
+    // Fputhash takes any key; the charset lookups want a symbol.
+    interp.define_charset_alias(*alias, attributes);
     Ok(Value::Nil)
 }
 
@@ -412,9 +412,7 @@ pub(crate) fn unify_charset(
     let name = check_charset_get_id(interp, charset)?;
     let unified = interp.charset_is_unified(&name);
     let deunifier = interp
-        .charset_def_value(&name)
-        .and_then(|def| crate::lisp::primitives::vector_or_list_items(&def).ok())
-        .and_then(|slots| slots.get(charset_table::DEF_DEUNIFIER).copied())
+        .charset_attribute(&name, charset_table::ATTR_DEUNIFIER)
         .is_some_and(|deunifier| !deunifier.is_nil());
     if if deunify {
         !unified
@@ -450,7 +448,7 @@ pub(crate) fn unify_charset(
                 *map,
             ])));
         }
-        interp.set_charset_def_slot(&name, charset_table::DEF_UNIFY_MAP, *map);
+        interp.set_charset_attribute(&name, charset_table::ATTR_UNIFY_MAP, *map);
     }
     interp.set_charset_unified(&name, true);
     Ok(Value::Nil)

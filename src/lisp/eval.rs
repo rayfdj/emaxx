@@ -6225,19 +6225,11 @@ impl Interpreter {
         ) {
             mark(&Value::CharTable(table));
         }
-        // Vcharset_hash_table's keys: each charset's name and alias.
-        for (name, _) in &self.charset_ids {
-            mark(&Value::Symbol(*name));
-        }
-        for (alias, target) in &self.charset_aliases {
-            mark(&Value::Symbol(*alias));
-            mark(&Value::Symbol(*target));
-        }
-        for (_, value) in &self.charset_plists {
-            mark(value);
-        }
-        for (_, value) in &self.charset_defs {
-            mark(value);
+        // charset.c: Vcharset_hash_table, staticpro'd, and mark_charset's
+        // attributes of each struct charset.
+        mark(&Value::HashTable(self.charset_hash_table));
+        for charset in &self.charset_table {
+            mark(&charset.attributes);
         }
         mark(&self.iso_2022_charset_list);
         mark(&self.ccl_program_table);
@@ -6750,13 +6742,14 @@ impl Interpreter {
             clone.standard_case_tables = clone
                 .standard_case_tables
                 .map(|tables| tables.map(|table| copy_table(c, table)));
-            for (name, plist) in &mut clone.charset_plists {
-                *name = c.copy_symbol(*name);
-                *plist = c.copy(plist);
-            }
-            for (name, def) in &mut clone.charset_defs {
-                *name = c.copy_symbol(*name);
-                *def = c.copy(def);
+            let Kind::HashTable(charset_hash_table) =
+                c.copy(&Value::HashTable(clone.charset_hash_table)).kind()
+            else {
+                unreachable!("a hash table copies to a hash table")
+            };
+            clone.charset_hash_table = charset_hash_table;
+            for charset in &mut clone.charset_table {
+                charset.attributes = c.copy(&charset.attributes);
             }
             clone.copy_charset_symbols(|name| c.copy_symbol(name));
             clone.iso_2022_charset_list = c.copy(&clone.iso_2022_charset_list);
@@ -7396,23 +7389,10 @@ pub struct InterpreterState {
     pub buffer_list: Vec<(u64, Value)>,
     /// Next buffer ID for identity tracking.
     next_buffer_id: u64,
-    /// Charset aliases defined at runtime.
-    charset_aliases: Vec<(SymbolName, SymbolName)>,
-    /// Registered charsets and their stable GNU-compatible numeric IDs.
-    charset_ids: Vec<(SymbolName, i64)>,
-    /// charset.c's Vcharset_hash_table: each registered name's ID.
-    charset_id_index: HashMap<SymbolName, i64, crate::lisp::types::IdentityBuildHasher>,
-    /// `charset_aliases' by alias name.
-    charset_alias_index: HashMap<SymbolName, SymbolName, crate::lisp::types::IdentityBuildHasher>,
-    /// Vcharset_hash_table's books: a key for each charset and alias.
-    pub(crate) charset_table_books: crate::lisp::alloc::vectors::hash_tables::HostTableBooks,
-    /// Charset plist overrides keyed by canonical charset name.
-    charset_plists: Vec<(SymbolName, Value)>,
-    /// charset.c's charset attributes apart from the plist: each canonical
-    /// charset's `define-charset-internal' arguments from its dimension to
-    /// its unify-map (charset_table's definition), which `set-charset-plist'
-    /// leaves alone.
-    pub(crate) charset_defs: Vec<(SymbolName, Value)>,
+    /// charset.c's Vcharset_hash_table (staticpro'd): an eq hash table of
+    /// each charset's attribute vector (charset_attr_index's slots) under
+    /// its name and each alias (Fdefine_charset_alias).
+    pub(crate) charset_hash_table: crate::lisp::types::HashTableRef,
     /// charset.c Vemacs_mule_charset_list: the charsets with an emacs-mule
     /// id, in definition order until `set-charset-priority' reorders them.
     pub(crate) emacs_mule_charset_list: Vec<SymbolName>,
@@ -8093,100 +8073,15 @@ impl Interpreter {
             // buffer exists, below.
             buffer_list: Vec::new(),
             next_buffer_id: 2,
-            charset_aliases: Vec::new(),
-            charset_ids: C_CHARSETS
-                .iter()
-                .map(|&(name, id)| (SymbolName::intern_str(name), id))
-                .collect(),
-            charset_id_index: C_CHARSETS
-                .iter()
-                .map(|&(name, id)| (SymbolName::intern_str(name), id))
-                .collect(),
-            charset_alias_index: HashMap::default(),
-            charset_table_books:
-                crate::lisp::alloc::vectors::hash_tables::HostTableBooks::with_keys(
-                    C_CHARSETS.len(),
+            // syms_of_charset: CALLN (Fmake_hash_table, QCtest, Qeq), filled
+            // with the five C charsets below, once the state is.
+            charset_hash_table: crate::lisp::types::HashTableRef::new(
+                crate::lisp::alloc::vectors::hash_tables::standard_descriptor(
+                    crate::lisp::eval::RuntimeHashTest::Eq,
                 ),
-            // charset.c creates these five records before dumped Lisp runs,
-            // with define_charset_internal's plist.  Their direct mappings are
-            // part of the preload contract: merely reserving the names makes
-            // charset codings appear valid while rejecting every non-ASCII
-            // character (notably Latin-1).
-            charset_plists: vec![
-                c_charset_plist("ascii", 1, &[0, 127], Some(66), Some(0), true, 0),
-                c_charset_plist("iso-8859-1", 1, &[0, 255], None, None, true, 0),
-                c_charset_plist("unicode", 3, &[0, 255, 0, 255, 0, 16], None, None, true, 0),
-                c_charset_plist("emacs", 3, &[0, 255, 0, 255, 0, 63], None, None, true, 0),
-                c_charset_plist("eight-bit", 1, &[128, 255], None, None, false, 0x3f_ff80),
-            ],
-            // syms_of_charset's define_charset_internal arguments.
-            charset_defs: vec![
-                c_charset_def(
-                    "ascii",
-                    1,
-                    &[0, 127],
-                    0,
-                    127,
-                    Some(66),
-                    -1,
-                    Some(0),
-                    true,
-                    false,
-                    0,
-                ),
-                c_charset_def(
-                    "iso-8859-1",
-                    1,
-                    &[0, 255],
-                    0,
-                    255,
-                    None,
-                    -1,
-                    None,
-                    true,
-                    false,
-                    0,
-                ),
-                c_charset_def(
-                    "unicode",
-                    3,
-                    &[0, 255, 0, 255, 0, 16],
-                    0,
-                    0x10_ffff,
-                    None,
-                    0,
-                    None,
-                    true,
-                    false,
-                    0,
-                ),
-                c_charset_def(
-                    "emacs",
-                    3,
-                    &[0, 255, 0, 255, 0, 63],
-                    0,
-                    0x3f_ff7f,
-                    None,
-                    0,
-                    None,
-                    true,
-                    true,
-                    0,
-                ),
-                c_charset_def(
-                    "eight-bit",
-                    1,
-                    &[128, 255],
-                    128,
-                    255,
-                    None,
-                    0,
-                    None,
-                    false,
-                    true,
-                    0x3f_ff80,
-                ),
-            ],
+                0,
+                0,
+            ),
             // charset.c's C-level definitions, in definition order: the
             // ordered list keeps non-supplementary charsets first (`emacs'
             // and `eight-bit' are supplementary), and `charset-list' holds
@@ -8320,20 +8215,46 @@ impl Interpreter {
         let mut interp = Interpreter {
             state: Some(InterpreterStateOwner::new(state)),
         };
-        // syms_of_charset's define_charset_internal calls: charset_table's
-        // five charsets at their ids.
-        interp.charset_table = C_CHARSETS
-            .iter()
-            .zip(&interp.charset_defs)
-            .map(|(&(name, id), (_, def))| {
-                crate::lisp::primitives::coding::charset_table::Charset::new(
-                    usize::try_from(id).expect("a charset id is an index"),
-                    SymbolName::intern_str(name),
-                    def,
-                    false,
-                )
-            })
-            .collect();
+        // syms_of_charset's define_charset_internal calls: each charset's
+        // attribute vector under its name in Vcharset_hash_table and its
+        // struct charset at its id.
+        let mut definitions = [
+            c_charset_def(
+                1,
+                [0, 127, 0, 0, 0, 0, 0, 0],
+                (0, 127),
+                (Some(66), -1, Some(0)),
+            ),
+            c_charset_def(1, [0, 255, 0, 0, 0, 0, 0, 0], (0, 255), (None, -1, None)),
+            c_charset_def(
+                3,
+                [0, 255, 0, 255, 0, 16, 0, 0],
+                (0, 0x10_ffff),
+                (None, 0, None),
+            ),
+            c_charset_def(
+                3,
+                [0, 255, 0, 255, 0, 63, 0, 0],
+                (0, 0x3f_ff7f),
+                (None, 0, None),
+            ),
+            c_charset_def(1, [128, 255, 0, 0, 0, 0, 0, 0], (128, 255), (None, 0, None)),
+        ];
+        // `emacs' and `eight-bit' are supplementary; eight-bit is neither
+        // ASCII-compatible nor at offset 0.
+        let [_, _, _, emacs, eight_bit] = &mut definitions;
+        emacs.supplementary_p = true;
+        eight_bit.supplementary_p = true;
+        eight_bit.ascii_compatible_p = false;
+        eight_bit.code_offset = Some(0x3f_ff80);
+        for ((name, _), definition) in C_CHARSETS.iter().zip(&definitions) {
+            use crate::lisp::primitives::coding::charset_table as table;
+            let symbol = SymbolName::intern_str(name);
+            let mut attributes = [Value::Nil; table::ATTR_MAX];
+            attributes[table::ATTR_NAME] = Value::Symbol(symbol);
+            attributes[table::ATTR_PLIST] = c_charset_plist(name, definition);
+            interp.register_charset(symbol, definition, Value::vector(attributes));
+        }
         // init_buffer_once's Vbuffer_alist entry for *scratch*, whose car
         // is the buffer's own name.
         let scratch_name = interp.current_buffer().name();
@@ -9845,81 +9766,59 @@ const C_CHARSETS: [(&str, i64); 5] = [
     ("eight-bit", 4),
 ];
 
-/// charset.c:define_charset_internal's plist for a charset defined in C.
-/// define_charset_internal's arguments from DIMENSION on, as
-/// Fdefine_charset_internal keeps them (charset_table_rs::DEF_* order).
-#[allow(clippy::too_many_arguments)]
+/// charset.c:define_charset_internal's arguments from DIMENSION on, for a
+/// charset defined in C, as Fdefine_charset_internal sets its struct
+/// charset's fields: the code space, the (min, max) codes and the ISO
+/// final byte, ISO revision and emacs-mule id; ASCII-compatible, not
+/// supplementary, at code offset 0.
 fn c_charset_def(
-    name: &str,
     dimension: i64,
-    code_space: &[i64],
-    min_code: i64,
-    max_code: i64,
-    iso_final: Option<i64>,
-    iso_revision: i64,
-    emacs_mule_id: Option<i64>,
-    ascii_compatible: bool,
-    supplementary: bool,
-    code_offset: i64,
-) -> (SymbolName, Value) {
-    let mut space = [0i64; 8];
-    space[..code_space.len()].copy_from_slice(code_space);
-    let flag = |on: bool| if on { Value::T } else { Value::Nil };
-    // Fdefine_charset_internal's invalid code for a nil :invalid-code.
-    let invalid_code = if min_code > 0 { 0 } else { max_code + 1 };
-    let def = Value::vector([
-        Value::Integer(dimension),
-        Value::vector(space.map(Value::Integer)),
-        Value::Integer(min_code),
-        Value::Integer(max_code),
-        iso_final.map_or(Value::Nil, Value::Integer),
-        Value::Integer(iso_revision),
-        emacs_mule_id.map_or(Value::Nil, Value::Integer),
-        flag(ascii_compatible),
-        flag(supplementary),
-        Value::Integer(invalid_code),
-        Value::Integer(code_offset),
-        Value::Nil,
-        Value::Nil,
-        Value::Nil,
-        Value::Nil,
-        Value::Nil,
-    ]);
-    (SymbolName::intern_str(name), def)
+    code_space: [i64; 8],
+    (min_code, max_code): (i64, i64),
+    (iso_final, iso_revision, emacs_mule_id): (Option<i64>, i64, Option<i64>),
+) -> crate::lisp::primitives::coding::charset_table::CharsetDefinition {
+    crate::lisp::primitives::coding::charset_table::CharsetDefinition {
+        dimension,
+        code_space,
+        min_code,
+        max_code,
+        iso_final,
+        iso_revision,
+        emacs_mule_id,
+        ascii_compatible_p: true,
+        supplementary_p: false,
+        // Fdefine_charset_internal's invalid code for a nil :invalid-code.
+        invalid_code: if min_code > 0 { 0 } else { max_code + 1 },
+        code_offset: Some(0),
+    }
 }
 
+/// charset.c:define_charset_internal's plist for the charset NAME defined
+/// in C with DEFINITION.
 fn c_charset_plist(
     name: &str,
-    dimension: i64,
-    code_space: &[i64],
-    iso_final: Option<i64>,
-    emacs_mule_id: Option<i64>,
-    ascii_compatible: bool,
-    code_offset: i64,
-) -> (SymbolName, Value) {
-    let mut space = [0i64; 8];
-    space[..code_space.len()].copy_from_slice(code_space);
-    let plist = Value::list([
+    definition: &crate::lisp::primitives::coding::charset_table::CharsetDefinition,
+) -> Value {
+    Value::list([
         Value::symbol(":name"),
         Value::symbol(name),
         Value::symbol(":dimension"),
-        Value::Integer(dimension),
+        Value::Integer(definition.dimension),
         Value::symbol(":code-space"),
-        Value::vector(space.map(Value::Integer)),
+        Value::vector(definition.code_space.map(Value::Integer)),
         Value::symbol(":iso-final-char"),
-        iso_final.map_or(Value::Nil, Value::Integer),
+        definition.iso_final.map_or(Value::Nil, Value::Integer),
         Value::symbol(":emacs-mule-id"),
-        emacs_mule_id.map_or(Value::Nil, Value::Integer),
+        definition.emacs_mule_id.map_or(Value::Nil, Value::Integer),
         Value::symbol(":ascii-compatible-p"),
-        if ascii_compatible {
+        if definition.ascii_compatible_p {
             Value::T
         } else {
             Value::Nil
         },
         Value::symbol(":code-offset"),
-        Value::Integer(code_offset),
-    ]);
-    (SymbolName::intern_str(name), plist)
+        definition.code_offset.map_or(Value::Nil, Value::Integer),
+    ])
 }
 
 #[cfg(test)]
