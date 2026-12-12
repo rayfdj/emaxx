@@ -1585,10 +1585,16 @@ impl<T: std::fmt::Debug> std::fmt::Debug for VectorlikeRef<T> {
     }
 }
 
-/// The census counters a fresh pseudovector raises.
+/// The census counters a fresh pseudovector raises.  Always inlined:
+/// where the kind is a constant (`VectorlikeRef::allocate' of each
+/// struct) the match folds to that kind's arm, as it did before the
+/// module objects' allocations made the inliner keep one shared copy
+/// that matches every allocation's tag (window configurations' among
+/// them: 150 instructions more a configuration in `cwc').
 ///
 /// # Safety
 /// HEADER is an allocated pseudovector.
+#[inline(always)]
 unsafe fn census_on_allocate(header: *mut VectorHeader) {
     // SAFETY: the caller's contract.
     unsafe {
