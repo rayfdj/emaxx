@@ -27402,6 +27402,50 @@ fn module_user_pointers_and_functions_survive_reached_from_a_variable_closure_or
 }
 
 #[test]
+fn unreachable_module_objects_are_reclaimed_each_finalizer_run_once() {
+    // alloc.c's sweep_vectors frees a user pointer and a module function
+    // nothing reaches, and its cleanup_vector runs each one's finalizer
+    // once, with its data: a weak table loses them and keeps the two a
+    // variable holds; the fixture counts one pointer finalized (its
+    // number 100) and one function, and a further collection finalizes
+    // nothing more (a second run would also double-free).  Observed after
+    // the setup file returns, as GNU's conservative stack scan may keep
+    // what the loader's frames held.  GNU 30.2 --batch answers so.
+    let fixture = crate::test_support::ModuleFixture::build();
+    let program = format!(
+        r#";;; -*- lexical-binding: t; -*-
+        {}
+        (defvar r9-weak (make-hash-table :test 'eq :weakness 'key))
+        (defvar r9-kept nil)
+        (defvar r9-answer nil)
+        (let ((gone-p (r9-user-ptr 100)) (gone-f (r9-function 0))
+              (kept-p (r9-user-ptr 1000)) (kept-f (r9-function 1)))
+          (puthash gone-p 'gone-p r9-weak)
+          (puthash gone-f 'gone-f r9-weak)
+          (puthash kept-p 'kept-p r9-weak)
+          (puthash kept-f 'kept-f r9-weak)
+          (setq r9-kept (list kept-p kept-f)))"#,
+        fixture.load_form()
+    );
+    let after_load = r#"(progn
+      (garbage-collect)
+      (garbage-collect)
+      (let (tags)
+        (maphash (lambda (_ tag) (push tag tags)) r9-weak)
+        (setq r9-answer (list (sort tags #'string<) (r9-finalized)
+                              (progn (garbage-collect) (r9-finalized))
+                              (r9-user-ptr-get (car r9-kept)) (funcall (cadr r9-kept))))
+        (prin1 r9-answer)))"#;
+    assert_oracle_file_contract_with_observer(
+        &program,
+        Some(after_load),
+        "r9-answer",
+        "((kept-f kept-p) (1 1 100) (1 1 100) 1000 1)",
+    );
+    fixture.remove();
+}
+
+#[test]
 fn mapatoms_and_all_completions_walk_while_the_callback_interns() {
     // A mapatoms callback and an all-completions predicate that intern
     // new symbols: the walks end, and the symbols they interned are in
