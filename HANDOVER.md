@@ -254,6 +254,9 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   tree-sitter objects are GNU's pseudovectors, the initial obarray a
   PVEC_OBARRAY, and the record registry is gone.  Stages R9 and R10
   are complete.
+  Round 432: stage R11; charsets are charset.c's table of structs and
+  its Lisp hash table of attribute vectors, the charset lists Lisp
+  lists of ids.  Stage R11 is complete.
 - **In progress: A2.5, A4.7, C5.1, C5.3 and D43** (runtime ownership
   and thread access; the plan: docs/plans/runtime-ownership.md, stages
   0 to 9).  Round 388: stages 0 to 2; the runtime lock names its
@@ -24093,6 +24096,94 @@ setup_process_coding_systems's check now refuses). A 13-form
   symbol where it read the name (S5b's review found each asserts at
   least as much), and four lines it lists as dropping a result, each an
   existing `unwrap_or' rewrapped with its call.
+- **Round 432: charsets as charset.c keeps them, and a dump's fixup
+  interned in the current obarray (M2, A2.3 and A3.4, the mirrors plan's
+  stage R11; none closed).**  **GNU**: charset.c keeps charset_table, an
+  array of struct charset by id, and Vcharset_hash_table, an eq hash
+  table from each name and alias to its attribute vector
+  (CHARSET_ATTR_*, the plist among them); Vcharset_ordered_list,
+  Viso_2022_charset_list and Vemacs_mule_charset_list are Lisp lists of
+  ids that Fdefine_charset_internal and Fset_charset_priority cons, and
+  coding.c's setup_iso_safe_charsets remakes a full-support ISO-2022
+  coding's attributes when Viso_2022_charset_list is not EQ to the list
+  they were made from; pdumper.c's Fdump_emacs_portable funcalls
+  intern_c_string ("load--fixup-all-elns"), interned in Vobarray, and
+  data.c's Fmakunbound of a forwarded variable leaves its C variable,
+  which intern and the dump go on reading.  **Before**: charsets lived
+  in a cache of parsed records refilled by a generation count, beside
+  tables of ids, aliases, plists and definitions searched by name, with
+  the supplementary and unified sets apart; a coding system's valid
+  charsets were remade whenever the count moved; the ISO-2022 list was
+  compared by its names; with `obarray' a private obarray the dump
+  called the standard obarray's function by name and wrote an image
+  whose startup failed, and after a makunbound of `obarray' intern
+  failed where GNU's goes on.  **Now**: the charset table is a vector of
+  structs by id, made by `define-charset-internal' and remade by
+  `unify-charset'; the hash table holds 10-slot attribute vectors, the
+  aliases as keys; the ordered, ISO-2022 and emacs-mule lists are Lisp
+  lists of ids, the non-preferred head a tail of the ordered one; the
+  coding engine keeps ids where it kept records, and a coding's valid
+  charsets are made once (until coding-system-put); the ISO-2022 test is
+  EQ of the list; a charset symbol is looked up by its own word; a map
+  charset reads its map at its first use; the cache, the generation
+  count, the four tables, both index maps and the root books go, and the
+  image carries the hash table and each struct's fields.  The dump
+  interns its fixup in the current `obarray' and signals as GNU when
+  that is void or no obarray; `obarray''s readers (intern, intern-soft,
+  unintern, mapatoms, the reader, the dump, read-command) read the C
+  variable a makunbound leaves.  **Counts**: round 431's release build
+  against this round's, under LANG=C.UTF-8: char-charset -68
+  instructions (482.7, GNU 502.0), encode-char -132 (615.7, GNU 529.0;
+  the plan aimed at about 490: the id is read out of line from the
+  attribute vector), coding-system-get +1.1, the call guards lex-rec and
+  interp-ignore as they were, cwc -4.1; startup +219k instructions
+  (123.07M to 123.29M), the structs made from the image at load (GNU
+  maps its charset_table as data).  **Lisp sees**, each GNU's answer: a
+  dump with a private `obarray' signals (void-function
+  load--fixup-all-elns) and writes nothing, where the build before wrote
+  an image that could not start; after a makunbound of `obarray' in a
+  let, intern, read and the dump work; a `define-charset' conses GNU's
+  cells (one attribute vector of ten); ctext encodes a charset redefined
+  with the same final through its new attributes once
+  `set-charset-priority' has consed a new list (ESC - {), and a charset
+  defined after ctext was set up goes to G0 (ESC , }).  Seven tests,
+  every row GNU's, each seen to fail before or under a scratch mutation
+  never committed (the collector's marking, the priority list, the
+  image's table).  **The independent reviews** (the one question: does
+  the round cheat or break something) ran every charset kind (offset,
+  map, subset, superset), aliases, unification and its undo, priorities,
+  plists, encode and decode over ISO-2022, ctext, sjis, big5, euc and a
+  user charset coding, with the order traps (use, redefine or unify or
+  reprioritize, use again), collections under the verification and
+  stress modes, memcheck, and a dump and load of user charsets, aliases,
+  a unified charset and a changed priority: before and after the same
+  where GNU's answer was the before's, GNU's where it moved.  The first
+  found two breaks, the ISO-2022 list compared by its names and a
+  makunbound of `obarray' that stopped the dump; four commits, the tests
+  first, make both GNU's.  The second found nothing of the round's; it
+  showed the cwc guard's +2.85 instructions to be the heap's layout (the
+  same collections and allocations, marking 14 less and the sweep's
+  block registry 15 more; retained vectors before the loop move the
+  difference from -14.6 to +14.2).  The branches were made before round
+  424 landed the symbols plan's coding names; three of the thirteen
+  commits were merged with that round and those since (the coding names
+  as symbols, the decoders' coding reference, a helper the symbols plan
+  had removed), the rest applying as reviewed.
+  Validation of the round's thirteen commits, landed on round 431 as the
+  reviewed branches made them but three, merged with the symbols plan's
+  coding names (gate profile, one test thread a process).  The grouped
+  gate 3,846 passed, 0 failed, 2 ignored (the round's seven tests among
+  them); cli 30, cli_parity 200, ert_runner 3, native_comp_identity 1,
+  native_thread_continuations 17, package_lifecycle 5, runtime_ownership
+  7 and runtime_forgotten_handle 1; the doctests, nine passing and
+  eighteen that must fail to compile; the harness's own tests 59; clippy
+  `-D warnings' and rustfmt clean.  The round audit reports no hard
+  finding, 2,346 changed lines with 7 tests and 9 assertions added and
+  none changed or removed; it lists ten lines as dropping a result: the
+  results of setcar and setcdr on conses the code just made, the charset
+  struct's conversions of integers to its fields' widths (a value out of
+  range is no code), and a dump's read of `obarray' falling back to nil,
+  which then signals obarrayp as check_obarray would.
 - **Round 367 is unfinished: its draft is packaged in `wip/r367/`, and
   `src/` is round 366's.**  The subject is the finding below that `nil'
   and `t' are symbols to eval_sub.  `wip/r367/impl.patch` is the change
@@ -28287,6 +28378,23 @@ ert-tests as a whole 26,307 ms against 27,211.
   The first acceptance was in round 396's run: GNU's side timed out.
 
 **Findings recorded, not fixed:**
+- **Found after the scope lock (round 432 and its reviews), outside the
+  round.**  One line each, before the round as after: `(let ((obarray
+  nil)) (intern "x"))' interns where GNU signals (wrong-type-argument
+  obarrayp nil), and call-interactively's `a' and `C' read a name into
+  the standard obarray where GNU uses the let-bound one; a symbol with
+  position under symbols-with-pos-enabled is refused as a charset where
+  GNU accepts it; a coding system's valid charsets are made at its first
+  use, not at its definition, so a coding first used after a charset's
+  definition counts that charset safe (iso-2022-8bit-ss2 designates it
+  to G2 where GNU uses G0, and iso-2022-7bit decodes it where GNU does
+  not: stage R12's); a subset or superset charset's attribute holds
+  names where GNU holds a vector and ids, so their cells differ;
+  set-charset-priority does not compute charset_unibyte; emacs-mule
+  encoding of a charset redefined without :emacs-mule-id differs from
+  GNU's; R11's review saw a charset coding's encoder resolve names while
+  its decoder used ids, so after an alias was moved the two saw
+  different charsets (not checked again after R11b).
 - **Found after the scope lock (round 431 and its reviews), outside the
   round.**  One line each, before the round as after: next to the
   round's keys some symbols are still made by name where GNU uses the Q
