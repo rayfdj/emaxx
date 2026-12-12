@@ -524,10 +524,7 @@ impl Interpreter {
         // charset.c's Vcharset_list is the variable `charset-list', dumped
         // with the other variables.
         groups.push((RootSlot::CharsetList, Value::Nil));
-        groups.push((
-            RootSlot::Iso2022CharsetList,
-            symbol_list(&self.iso_2022_charset_list),
-        ));
+        groups.push((RootSlot::Iso2022CharsetList, self.iso_2022_charset_list));
         groups.push((
             RootSlot::EmacsMuleCharsetList,
             symbol_list(&self.emacs_mule_charset_list),
@@ -985,7 +982,11 @@ mod install {
                 }
                 RootSlot::CharsetList => {}
                 RootSlot::Iso2022CharsetList => {
-                    self.iso_2022_charset_list = symbol_name_list(value, "iso-2022 charset list")?;
+                    // The Lisp list of charset ids itself.
+                    for id in expect_list(value, "iso-2022 charset list")? {
+                        expect_int(&id, "iso-2022 charset id")?;
+                    }
+                    self.iso_2022_charset_list = *value;
                 }
                 RootSlot::EmacsMuleCharsetList => {
                     self.emacs_mule_charset_list =

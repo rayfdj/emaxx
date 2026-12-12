@@ -380,7 +380,7 @@ impl Interpreter {
     pub(crate) fn finish_charset_definition(
         &mut self,
         name: SymbolName,
-        _id: i64,
+        id: i64,
         new_definition: bool,
         def: Value,
     ) {
@@ -413,7 +413,16 @@ impl Interpreter {
                 canonical,
             );
             if new_definition {
-                self.iso_2022_charset_list.push(canonical);
+                // Viso_2022_charset_list = nconc2 (Viso_2022_charset_list,
+                // list1i (id)): the list keeps its first cons.
+                self.iso_2022_charset_list = crate::lisp::primitives::values::nconc_values(
+                    &[
+                        self.iso_2022_charset_list,
+                        Value::list([Value::Integer(id)]),
+                    ],
+                    || Ok(()),
+                )
+                .unwrap_or(self.iso_2022_charset_list);
             }
         }
         if emacs_mule && new_definition {
@@ -473,14 +482,30 @@ impl Interpreter {
     }
 
     /// charset.c Viso_2022_charset_list: the ISO-2022 designatable
-    /// charsets, in priority order since the last `set-charset-priority'.
+    /// charsets, in priority order since the last `set-charset-priority',
+    /// by their names in charset_table.
     pub(crate) fn iso_2022_charset_list(&self) -> Vec<SymbolName> {
-        self.iso_2022_charset_list.clone()
+        self.iso_2022_charset_list_ids()
+            .into_iter()
+            .filter_map(|id| self.charset_table.get(id))
+            .map(|charset| charset.name)
+            .collect()
     }
 
-    /// Viso_2022_charset_list, borrowed.
-    pub(crate) fn iso_2022_charsets(&self) -> &[SymbolName] {
-        &self.iso_2022_charset_list
+    /// Viso_2022_charset_list's charset ids.
+    fn iso_2022_charset_list_ids(&self) -> Vec<usize> {
+        let mut ids = Vec::new();
+        let mut tail = self.iso_2022_charset_list;
+        while let Some((id, next)) = tail.cons_values() {
+            ids.extend(id.integer_value().and_then(|id| usize::try_from(id).ok()));
+            tail = next;
+        }
+        ids
+    }
+
+    /// Viso_2022_charset_list itself, the Lisp list of charset ids.
+    pub(crate) fn iso_2022_charset_list_value(&self) -> Value {
+        self.iso_2022_charset_list
     }
 
     /// The (dimension, chars, final byte) slot of ISO_CHARSET_TABLE that
@@ -648,15 +673,17 @@ impl Interpreter {
         self.charset_non_preferred_head = tail.first().copied();
         new_head.extend(tail);
         self.charset_priority = new_head;
-        // charset.c Fset_charset_priority rebuilds Viso_2022_charset_list
-        // and Vemacs_mule_charset_list in the new ordered-list order.
-        let iso_2022 = std::mem::take(&mut self.iso_2022_charset_list);
-        self.iso_2022_charset_list = self
-            .charset_priority
-            .iter()
-            .filter(|charset| iso_2022.contains(charset))
-            .copied()
-            .collect();
+        // charset.c Fset_charset_priority conses Viso_2022_charset_list
+        // and Vemacs_mule_charset_list anew in the new ordered-list order:
+        // each charset of the ordered list memq in the old one.
+        let iso_2022 = self.iso_2022_charset_list_ids();
+        self.iso_2022_charset_list = Value::list(
+            self.charset_priority
+                .iter()
+                .filter_map(|charset| self.charset_of(charset))
+                .filter(|charset| iso_2022.contains(&charset.id))
+                .map(|charset| Value::Integer(charset.id as i64)),
+        );
         let emacs_mule = std::mem::take(&mut self.emacs_mule_charset_list);
         self.emacs_mule_charset_list = self
             .charset_priority
@@ -753,9 +780,6 @@ impl Interpreter {
             *name = copy(*name);
         }
         for name in self.charset_priority.iter_mut() {
-            *name = copy(*name);
-        }
-        for name in self.iso_2022_charset_list.iter_mut() {
             *name = copy(*name);
         }
         for (_, _, _, name) in self.iso_charsets.iter_mut() {

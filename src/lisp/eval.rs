@@ -6239,6 +6239,7 @@ impl Interpreter {
         for (_, value) in &self.charset_defs {
             mark(value);
         }
+        mark(&self.iso_2022_charset_list);
         mark(&self.ccl_program_table);
         for event in self
             .keyboard_input
@@ -6272,6 +6273,12 @@ impl Interpreter {
             mark(&Value::Symbol(coding.base));
             for value in coding.values() {
                 mark(value);
+            }
+            // CODING_ATTR_CHARSET_LIST as setup_iso_safe_charsets set it:
+            // the Viso_2022_charset_list a full-support coding was set up
+            // for, which its EQ test compares.
+            if let Some(list) = coding.derived.iso_charset_list() {
+                mark(&list);
             }
         }
         for spec in &self.coding_specs {
@@ -6752,6 +6759,7 @@ impl Interpreter {
                 *def = c.copy(def);
             }
             clone.copy_charset_symbols(|name| c.copy_symbol(name));
+            clone.iso_2022_charset_list = c.copy(&clone.iso_2022_charset_list);
             clone.ccl_program_table = c.copy(&clone.ccl_program_table);
             let Kind::Obarray(standard_obarray) =
                 c.copy(&Value::Obarray(clone.standard_obarray)).kind()
@@ -6788,6 +6796,10 @@ impl Interpreter {
             }
             for coding in &mut clone.coding_attrs {
                 coding.base = c.copy_symbol(coding.base);
+                // What was set up from the source's objects is set up
+                // again from the copy's (an ISO-2022 coding's charset
+                // list among them).
+                coding.derived = Default::default();
                 for value in [
                     &mut coding.ascii_compatible,
                     &mut coding.decode_table,
@@ -7420,10 +7432,12 @@ pub struct InterpreterState {
     pub(crate) charset_table: Vec<crate::lisp::primitives::coding::charset_table::Charset>,
     /// ISO charset associations keyed by (dimension, chars, final).
     iso_charsets: Vec<(i64, i64, u32, SymbolName)>,
-    /// charset.c Viso_2022_charset_list: the charsets with an ISO final
-    /// byte, in definition order until `set-charset-priority' reorders
-    /// them by priority.
-    iso_2022_charset_list: Vec<SymbolName>,
+    /// charset.c Viso_2022_charset_list (staticpro'd): a Lisp list of the
+    /// ids of the charsets with an ISO final byte, which a definition
+    /// extends in place (nconc2) and `set-charset-priority' conses anew in
+    /// priority order; a full-support ISO-2022 coding holds the list it was
+    /// set up for (setup_iso_safe_charsets' EQ test).
+    iso_2022_charset_list: Value,
     /// charset.c Vcharset_non_preferred_head: the first charset of the
     /// ordered list that `set-charset-priority' did not move to the front;
     /// char_charset answers `unicode' for a Unicode character on reaching it.
@@ -8184,7 +8198,9 @@ impl Interpreter {
             sjis_coding_system: SymbolName::intern_str("sjis"),
             big5_coding_system: SymbolName::intern_str("big5"),
             iso_charsets: vec![(1, 94, 'B' as u32, SymbolName::intern_str("ascii"))],
-            iso_2022_charset_list: vec![SymbolName::intern_str("ascii")],
+            // syms_of_charset's define_charset_internal of ascii, whose
+            // final byte is `B': nconc2 (Qnil, list1i (charset_ascii)).
+            iso_2022_charset_list: Value::list([Value::Integer(0)]),
             emacs_mule_charset_list: vec![SymbolName::intern_str("ascii")],
             charset_non_preferred_head: None,
             coding_table_books: crate::lisp::alloc::vectors::hash_tables::HostTableBooks::with_keys(

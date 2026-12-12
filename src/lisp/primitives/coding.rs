@@ -2705,6 +2705,12 @@ impl CodingDerived {
         self.0.borrow_mut().iso = Some(iso.clone());
         Some(iso)
     }
+
+    /// The Viso_2022_charset_list the ISO-2022 attributes were set up for,
+    /// for the mark phase (GNU's attribute vector holds it).
+    pub(crate) fn iso_charset_list(&self) -> Option<Value> {
+        self.0.borrow().iso.as_ref().map(|iso| iso.list)
+    }
 }
 
 pub(crate) fn charset_valids(

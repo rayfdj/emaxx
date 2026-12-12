@@ -28,6 +28,11 @@ pub(crate) struct IsoAttributes {
     pub(crate) flags: u32,
     pub(crate) initial: [Option<SymbolName>; 4],
     pub(crate) charset_list: Vec<SymbolName>,
+    /// For a full-support coding, CODING_ATTR_CHARSET_LIST as
+    /// setup_iso_safe_charsets sets it: the Viso_2022_charset_list object
+    /// the safe charsets were made for, which a later definition extends
+    /// in place (its charsets are found there); nil for another coding.
+    pub(crate) list: Value,
     /// charset -> graphic register (setup_iso_safe_charsets).
     pub(crate) safe: HashMap<SymbolName, u8, crate::lisp::types::IdentityBuildHasher>,
     pub(crate) ascii_compatible: bool,
@@ -42,6 +47,17 @@ pub(crate) struct IsoAttributes {
     jisx0208_1978: Option<SymbolName>,
 }
 
+/// The charset ids of LIST, a Lisp list of fixnums as charset.c keeps
+/// Viso_2022_charset_list.
+fn list_ids(list: Value) -> impl Iterator<Item = usize> {
+    let mut tail = list;
+    std::iter::from_fn(move || {
+        let (id, next) = tail.cons_values()?;
+        tail = next;
+        usize::try_from(id.integer_value()?).ok()
+    })
+}
+
 /// charset.c's charset_ascii.
 fn ascii() -> SymbolName {
     cached_symbol!("ascii").symbol()
@@ -52,10 +68,24 @@ impl IsoAttributes {
     /// the coding's charsets that has C, with its code.
     /// char_charset over the coding's charset list; C is a character code.
     fn char_charset<'a>(&self, interp: &'a Interpreter, c: u32) -> Option<(&'a Charset, u32)> {
-        self.charsets.iter().find_map(|&id| {
+        let found = |id: usize| {
             let charset = interp.charset_from_id(id);
             charset.encode(interp, c).map(|code| (charset, code))
-        })
+        };
+        if self.list.is_nil() {
+            return self.charsets.iter().find_map(|&id| found(id));
+        }
+        list_ids(self.list).find_map(found)
+    }
+
+    /// Whether CHARSET is one of the coding's charsets: of the
+    /// Viso_2022_charset_list it holds, as that list is now, for a
+    /// full-support coding.
+    fn lists(&self, charset: &Charset) -> bool {
+        if self.list.is_nil() {
+            return self.charset_list.contains(&charset.name);
+        }
+        list_ids(self.list).any(|id| id == charset.id)
     }
 
     fn safe_charset(&self, charset: SymbolName) -> bool {
@@ -109,11 +139,13 @@ pub(crate) fn iso_attributes(
 ) -> Option<std::rc::Rc<IsoAttributes>> {
     let state = interp.coding_system(coding)?;
     // setup_iso_safe_charsets: a full-support coding's charset list is
-    // Viso_2022_charset_list, its safe charsets made again once
-    // `set-charset-priority' or a definition has replaced that list.
+    // Viso_2022_charset_list, its safe charsets made again when that list
+    // is not EQ to the one they were made for (`set-charset-priority'
+    // conses a new one; a definition extends it in place).
     state.derived.iso(
         |iso| {
-            iso.flags & ISO_FLAG_FULL_SUPPORT == 0 || iso.charset_list == interp.iso_2022_charsets()
+            iso.flags & ISO_FLAG_FULL_SUPPORT == 0
+                || crate::lisp::types::eq(iso.list, interp.iso_2022_charset_list_value())
         },
         || make_iso_attributes(interp, coding),
     )
@@ -165,6 +197,11 @@ fn make_iso_attributes(
         } else {
             0
         };
+    let list = if full_support {
+        interp.iso_2022_charset_list_value()
+    } else {
+        Value::Nil
+    };
     let charset_list: Vec<SymbolName> = if full_support {
         interp.iso_2022_charset_list()
     } else {
@@ -213,6 +250,7 @@ fn make_iso_attributes(
         flags,
         initial,
         charset_list,
+        list,
         safe,
         ascii_compatible: coding_system_is_ascii_compatible(interp, coding),
         default_char: state.default_char,
@@ -1376,7 +1414,7 @@ pub(crate) fn encode(
                 .copied()
                 .flatten()
                 .and_then(|name| charset_info(interp, &name))
-                .filter(|charset| attrs.charset_list.contains(&charset.name));
+                .filter(|charset| attrs.lists(charset));
             let found = match &preferred_charset {
                 Some(charset) => charset.encode(interp, c).map(|code| (*charset, code)),
                 None => None,
