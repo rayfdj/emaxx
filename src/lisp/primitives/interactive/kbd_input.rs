@@ -167,15 +167,99 @@ pub(crate) fn reset_all_sys_modes() {
 #[cfg(unix)]
 const EMERGENCY_RESET_BYTES: usize = 4096;
 
-/// One published copy of the controlling terminal's reset_sys_modes.
+/// One published copy of the controlling terminal's reset_sys_modes, in
+/// atomic words only, so that any thread may read it by its type.
 #[cfg(unix)]
 struct EmergencyResetSlot {
-    fd: libc::c_int,
-    length: usize,
-    bytes: [u8; EMERGENCY_RESET_BYTES],
-    old_tty: Option<libc::termios>,
-    old_flags: libc::c_int,
-    inherited_pgroup: libc::pid_t,
+    fd: AtomicI32,
+    length: AtomicUsize,
+    bytes: [AtomicU8; EMERGENCY_RESET_BYTES],
+    old_tty: AtomicTermios,
+    has_old_tty: AtomicBool,
+    old_flags: AtomicI32,
+    inherited_pgroup: AtomicI32,
+}
+
+#[cfg(unix)]
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU8, AtomicUsize, Ordering::Relaxed};
+
+/// An atomic word of termios's tcflag_t and speed_t, which are as wide
+/// as each other on each host.
+#[cfg(target_os = "macos")]
+type AtomicTermiosWord = std::sync::atomic::AtomicU64;
+#[cfg(all(unix, not(target_os = "macos")))]
+type AtomicTermiosWord = std::sync::atomic::AtomicU32;
+
+/// A termios field by field (a copy of its bytes would read its padding).
+#[cfg(unix)]
+struct AtomicTermios {
+    /// c_iflag, c_oflag, c_cflag and c_lflag.
+    flags: [AtomicTermiosWord; 4],
+    #[cfg(target_os = "linux")]
+    line: AtomicU8,
+    cc: [AtomicU8; libc::NCCS],
+    /// c_ispeed and c_ospeed.
+    speeds: [AtomicTermiosWord; 2],
+}
+
+#[cfg(unix)]
+impl AtomicTermios {
+    const fn new() -> Self {
+        Self {
+            flags: [const { AtomicTermiosWord::new(0) }; 4],
+            #[cfg(target_os = "linux")]
+            line: AtomicU8::new(0),
+            cc: [const { AtomicU8::new(0) }; libc::NCCS],
+            speeds: [const { AtomicTermiosWord::new(0) }; 2],
+        }
+    }
+
+    fn store(&self, tty: &libc::termios) {
+        let flags = [tty.c_iflag, tty.c_oflag, tty.c_cflag, tty.c_lflag];
+        for (word, flag) in self.flags.iter().zip(flags) {
+            word.store(flag, Relaxed);
+        }
+        #[cfg(target_os = "linux")]
+        self.line.store(tty.c_line, Relaxed);
+        for (byte, cc) in self.cc.iter().zip(tty.c_cc) {
+            byte.store(cc, Relaxed);
+        }
+        self.speeds[0].store(tty.c_ispeed, Relaxed);
+        self.speeds[1].store(tty.c_ospeed, Relaxed);
+    }
+
+    /// The termios stored, into TTY (whose other bytes stay as they are).
+    fn load(&self, tty: &mut libc::termios) {
+        let [iflag, oflag, cflag, lflag] = &self.flags;
+        tty.c_iflag = iflag.load(Relaxed);
+        tty.c_oflag = oflag.load(Relaxed);
+        tty.c_cflag = cflag.load(Relaxed);
+        tty.c_lflag = lflag.load(Relaxed);
+        #[cfg(target_os = "linux")]
+        {
+            tty.c_line = self.line.load(Relaxed);
+        }
+        for (cc, byte) in tty.c_cc.iter_mut().zip(&self.cc) {
+            *cc = byte.load(Relaxed);
+        }
+        tty.c_ispeed = self.speeds[0].load(Relaxed);
+        tty.c_ospeed = self.speeds[1].load(Relaxed);
+    }
+}
+
+#[cfg(unix)]
+impl EmergencyResetSlot {
+    const fn new() -> Self {
+        Self {
+            fd: AtomicI32::new(-1),
+            length: AtomicUsize::new(0),
+            bytes: [const { AtomicU8::new(0) }; EMERGENCY_RESET_BYTES],
+            old_tty: AtomicTermios::new(),
+            has_old_tty: AtomicBool::new(false),
+            old_flags: AtomicI32::new(0),
+            inherited_pgroup: AtomicI32::new(0),
+        }
+    }
 }
 
 /// shut_down_emacs's reset_all_sys_modes for a fatal signal, which can
@@ -183,38 +267,21 @@ struct EmergencyResetSlot {
 /// borrow of the terminal's state): what reset_sys_modes would do as of
 /// the terminal's last update, readable with no lock or allocation.  The
 /// main thread fills the slot not published, then publishes it, so a
-/// signal arriving mid-fill reads the previous copy whole.
+/// signal arriving mid-fill reads the previous copy whole.  Every word is
+/// atomic, so the static is Sync by its type: the publication is what
+/// keeps a reader's copy whole, not what keeps the reads defined.
 #[cfg(unix)]
 struct EmergencyReset {
-    slots: [std::cell::UnsafeCell<EmergencyResetSlot>; 2],
+    slots: [EmergencyResetSlot; 2],
     /// The slot to read: 0 or 1, or -1 while Emacs's modes are not in
     /// force.
-    published: std::sync::atomic::AtomicI32,
+    published: AtomicI32,
 }
-
-// SAFETY: only the OS thread that holds the Lisp runtime writes a slot
-// (`arm_emergency_reset' takes it), and never the published one; readers
-// take the published slot once (see emergency_reset).
-#[cfg(unix)]
-unsafe impl Sync for EmergencyReset {}
-
-#[cfg(unix)]
-const EMPTY_EMERGENCY_SLOT: EmergencyResetSlot = EmergencyResetSlot {
-    fd: -1,
-    length: 0,
-    bytes: [0; EMERGENCY_RESET_BYTES],
-    old_tty: None,
-    old_flags: 0,
-    inherited_pgroup: 0,
-};
 
 #[cfg(unix)]
 static EMERGENCY_RESET: EmergencyReset = EmergencyReset {
-    slots: [
-        std::cell::UnsafeCell::new(EMPTY_EMERGENCY_SLOT),
-        std::cell::UnsafeCell::new(EMPTY_EMERGENCY_SLOT),
-    ],
-    published: std::sync::atomic::AtomicI32::new(-1),
+    slots: [EmergencyResetSlot::new(), EmergencyResetSlot::new()],
+    published: AtomicI32::new(-1),
 };
 
 /// The controlling terminal's state reset_sys_modes restores: its
@@ -242,16 +309,23 @@ pub(crate) fn arm_emergency_reset(state: &ResetState<'_>) {
     } else {
         0
     };
-    // SAFETY: only the runtime's holder fills slots, and SLOT is not the
-    // published one, so no reader holds it.
-    let target = unsafe { &mut *EMERGENCY_RESET.slots[slot].get() };
+    // Only the runtime's holder fills slots, and SLOT is not the published
+    // one, so no reader is reading it.
+    let target = &EMERGENCY_RESET.slots[slot];
     let length = state.bytes.len().min(EMERGENCY_RESET_BYTES);
-    target.bytes[..length].copy_from_slice(&state.bytes[..length]);
-    target.length = length;
-    target.fd = state.fd;
-    target.old_tty = state.old_tty;
-    target.old_flags = state.old_flags;
-    target.inherited_pgroup = state.inherited_pgroup;
+    for (byte, &value) in target.bytes.iter().zip(&state.bytes[..length]) {
+        byte.store(value, Relaxed);
+    }
+    target.length.store(length, Relaxed);
+    target.fd.store(state.fd, Relaxed);
+    if let Some(old_tty) = &state.old_tty {
+        target.old_tty.store(old_tty);
+    }
+    target.has_old_tty.store(state.old_tty.is_some(), Relaxed);
+    target.old_flags.store(state.old_flags, Relaxed);
+    target
+        .inherited_pgroup
+        .store(state.inherited_pgroup, Relaxed);
     EMERGENCY_RESET
         .published
         .store(slot as i32, Ordering::Release);
@@ -276,38 +350,51 @@ pub(crate) fn emergency_reset() {
     let Ok(slot) = usize::try_from(slot) else {
         return;
     };
-    // SAFETY: the published slot is never written; taking it unpublished
-    // makes this the only reset.
-    let state = unsafe { &*EMERGENCY_RESET.slots[slot].get() };
+    // The published slot is not written while it is published; taking it
+    // unpublished makes this the only reset.
+    let state = &EMERGENCY_RESET.slots[slot];
+    let fd = state.fd.load(Relaxed);
+    let old_flags = state.old_flags.load(Relaxed);
+    let inherited_pgroup = state.inherited_pgroup.load(Relaxed);
     // SAFETY: the calls are async-signal-safe; FD is the terminal's open
-    // descriptor and the structures are the slot's own.
+    // descriptor and the buffers are this frame's.
     unsafe {
-        let mut rest = &state.bytes[..state.length];
-        while !rest.is_empty() {
-            let written = libc::write(state.fd, rest.as_ptr().cast(), rest.len());
-            if written < 0 {
-                if std::io::Error::last_os_error().raw_os_error() == Some(libc::EINTR) {
-                    continue;
-                }
-                break;
+        // The bytes a stack buffer at a time, read with no allocation.
+        let mut chunk = [0u8; 256];
+        let length = state.length.load(Relaxed).min(EMERGENCY_RESET_BYTES);
+        'write: for part in state.bytes[..length].chunks(chunk.len()) {
+            for (byte, slot) in chunk.iter_mut().zip(part) {
+                *byte = slot.load(Relaxed);
             }
-            rest = &rest[written as usize..];
+            let mut rest = &chunk[..part.len()];
+            while !rest.is_empty() {
+                let written = libc::write(fd, rest.as_ptr().cast(), rest.len());
+                if written < 0 {
+                    if std::io::Error::last_os_error().raw_os_error() == Some(libc::EINTR) {
+                        continue;
+                    }
+                    break 'write;
+                }
+                rest = &rest[written as usize..];
+            }
         }
         // last_os_error reads errno into a value, allocating nothing.
         let interrupted = || std::io::Error::last_os_error().raw_os_error() == Some(libc::EINTR);
-        while libc::tcdrain(state.fd) != 0 && interrupted() {}
-        libc::fcntl(state.fd, libc::F_SETFL, state.old_flags);
-        if let Some(old) = &state.old_tty {
-            while libc::tcsetattr(state.fd, libc::TCSADRAIN, old) != 0 && interrupted() {}
+        while libc::tcdrain(fd) != 0 && interrupted() {}
+        libc::fcntl(fd, libc::F_SETFL, old_flags);
+        if state.has_old_tty.load(Relaxed) {
+            let mut old: libc::termios = std::mem::zeroed();
+            state.old_tty.load(&mut old);
+            while libc::tcsetattr(fd, libc::TCSADRAIN, &old) != 0 && interrupted() {}
         }
         // widen_foreground_group.
-        if state.inherited_pgroup != 0 && libc::setpgid(0, state.inherited_pgroup) == 0 {
+        if inherited_pgroup != 0 && libc::setpgid(0, inherited_pgroup) == 0 {
             let mut blocked: libc::sigset_t = std::mem::zeroed();
             let mut old: libc::sigset_t = std::mem::zeroed();
             libc::sigemptyset(&mut blocked);
             libc::sigaddset(&mut blocked, libc::SIGTTOU);
             libc::pthread_sigmask(libc::SIG_BLOCK, &blocked, &mut old);
-            libc::tcsetpgrp(state.fd, state.inherited_pgroup);
+            libc::tcsetpgrp(fd, inherited_pgroup);
             libc::pthread_sigmask(libc::SIG_SETMASK, &old, std::ptr::null_mut());
         }
     }

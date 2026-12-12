@@ -1010,18 +1010,24 @@ impl Default for Symbols {
 /// entry points always install an owner of their own below).  alloc.c's
 /// Vobarray is a global under global_lock; this one is the runtime's, kept
 /// with it (`runtime::with_host_symbols'), and only the OS thread that
-/// holds the runtime reaches it.
-pub(crate) struct HostSymbols(Rc<Symbols>);
+/// holds the runtime reaches it.  Only the runtime's state makes one
+/// (`new' takes its token) and holds it, lending it by reference
+/// (`emaxx::Runtime::with_host_symbols' shows what that refuses).
+pub struct HostSymbols(Rc<Symbols>);
 
-// SAFETY: a HostSymbols moves between OS threads only inside the runtime's
-// state, under its lock, and its count changes only on the thread that
-// holds the runtime: the clones `host_symbols' hands out are that
-// thread's, and the runtime's release asserts that none is left
-// (`is_unshared'), so none outlives a tenure.
+// SAFETY: the runtime lock's claim, which the type cannot carry: Rc's
+// count is not atomic, so it may change only on the OS thread that holds
+// the runtime.  A HostSymbols moves between OS threads only inside the
+// runtime's state, under its lock: only that state makes one (the token
+// `new' takes is the runtime module's) and it lends it by reference
+// only.  The clones `host_symbols' hands out are the holder's, and the
+// runtime's release asserts that none is left (`is_unshared'), so none
+// outlives a tenure.  It is not Sync: a lent reference stays on the
+// holder's thread.
 unsafe impl Send for HostSymbols {}
 
 impl HostSymbols {
-    pub(crate) fn new() -> Self {
+    pub(crate) fn new(_state: crate::lisp::runtime::RuntimeStateToken) -> Self {
         Self(Rc::default())
     }
 

@@ -4357,7 +4357,7 @@ impl DirectFuncallTarget {
                 }
                 let (convention, maximum) = builtin_call_signature(maximum);
                 (
-                    descriptor.function,
+                    descriptor.function.get(),
                     convention,
                     usize::from(descriptor.min_args),
                     maximum,
@@ -4609,7 +4609,7 @@ fn invoke_plain_builtin_funcall(
     // SAFETY: as `invoke_plain_native_funcall's: a reference for each
     // statement, none across the subr's call.
     let depth = unsafe { &mut *interpreter }.enter_plain_native_funcall(function, arguments);
-    let target = descriptor.function;
+    let target = descriptor.function.get();
     // SAFETY: the descriptor's target takes this convention and count.
     let word = unsafe {
         if many {

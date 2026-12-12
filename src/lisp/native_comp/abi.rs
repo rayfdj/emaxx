@@ -21,15 +21,15 @@ pub(crate) enum NativeMaxArgs {
 #[repr(C, align(8))]
 pub(crate) struct NativeSubr {
     header: usize,
-    pub(crate) function: *const std::ffi::c_void,
+    pub(crate) function: SubrAddress,
     pub(crate) min_args: u16,
     max_args_word: i16,
-    symbol_name: *const std::ffi::c_char,
-    intspec: *const std::ffi::c_char,
+    symbol_name: &'static u8,
+    intspec: Option<&'static u8>,
     command_modes: usize,
     doc: isize,
     native_comp_u: usize,
-    native_c_name: *const std::ffi::c_char,
+    native_c_name: Option<&'static u8>,
     lambda_list: usize,
     native_type: usize,
     pub(crate) name: &'static str,
@@ -102,17 +102,46 @@ const _: () = {
     assert!(std::mem::offset_of!(NativeSubr, name) == 88);
 };
 
-// SAFETY: the generated table owns immutable static objects. Its pointers
-// name static string bytes and code, never a collector-owned allocation.
-// The Lisp-valued prefix fields are the immutable nil word. Dispatch
-// metadata contains only immutable descriptors and function pointers and
-// is initialized through OnceLock. Invoking a function still requires the
-// ordinary runtime ownership boundary; sharing a descriptor grants no
-// access to another thread's interpreter.
-unsafe impl Send for NativeSubr {}
-// SAFETY: as above, all shared prefix data is immutable and initialization
-// of the dispatch extension is synchronized by OnceLock.
-unsafe impl Sync for NativeSubr {}
+/// lisp.h:Lisp_Subr's `function': the address of the subr's code, held as
+/// dynlib.c's dynlib_function_ptr (`void (*) (void)'), a nullable
+/// function pointer, which is Sync by its type and has the representation
+/// the layout above and the .eln ABI read.  Only its address is taken
+/// (`get'); call_word_target reads the member a call needs.  With it the
+/// table is Sync by its fields' types: the C strings are references to
+/// static bytes, the Lisp-valued prefix raw words (nil), and the dispatch
+/// metadata atomics and OnceLock.
+#[repr(transparent)]
+pub(crate) struct SubrAddress(Option<unsafe extern "C" fn()>);
+
+/// The address word read as a function pointer, as GNU's assignment of
+/// dynlib_sym's `void *' to the union's member reads it.
+union AddressWord {
+    address: *const std::ffi::c_void,
+    function: Option<unsafe extern "C" fn()>,
+}
+
+impl SubrAddress {
+    const fn new(address: *const std::ffi::c_void) -> Self {
+        // SAFETY: any address is a valid nullable function pointer value
+        // (null is None), and this one is never called as this type: only
+        // its address is taken back.
+        Self(unsafe { AddressWord { address }.function })
+    }
+
+    /// The address, as the raw pointer's method of that name gives it to
+    /// the generated table's `native_subr_address'.
+    #[inline(always)]
+    pub(crate) fn cast_mut(&self) -> *mut std::ffi::c_void {
+        self.0.map_or(std::ptr::null_mut(), |function| {
+            function as *mut std::ffi::c_void
+        })
+    }
+
+    #[inline(always)]
+    pub(crate) fn get(&self) -> *const std::ffi::c_void {
+        self.cast_mut().cast_const()
+    }
+}
 
 impl NativeSubr {
     pub(crate) const fn new(
@@ -132,19 +161,19 @@ impl NativeSubr {
         };
         Self {
             header: (1_usize << 62) | (18 << 24),
-            function,
+            function: SubrAddress::new(function),
             min_args,
             max_args_word: match max_args {
                 NativeMaxArgs::Fixed(count) => count as i16,
                 NativeMaxArgs::Many => -2,
                 NativeMaxArgs::Unevalled => -1,
             },
-            symbol_name: name.as_ptr(),
-            intspec: std::ptr::null(),
+            symbol_name: &name.to_bytes_with_nul()[0],
+            intspec: None,
             command_modes: 0,
             doc: 0,
             native_comp_u: 0,
-            native_c_name: std::ptr::null(),
+            native_c_name: None,
             lambda_list: 0,
             native_type: 0,
             name: name_text,

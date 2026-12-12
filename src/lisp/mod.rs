@@ -540,6 +540,9 @@ pub use alloc::StringObjectRef;
 pub use primitives::acl;
 pub use primitives::{DaemonState, set_build_details, set_daemon_state};
 pub use regex_emacs::GapRange;
+/// Public for the examples of `Runtime::with_host_symbols', which show
+/// that the host obarray is only lent.
+pub use types::symbols::HostSymbols;
 
 use std::path::Path;
 

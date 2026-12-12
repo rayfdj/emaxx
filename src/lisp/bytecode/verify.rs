@@ -228,17 +228,26 @@ const EMPTY_ENTRY: ClosureEntry = ClosureEntry {
     program: MaybeUninit::uninit(),
 };
 
+/// The words of one entry.
+const ENTRY_WORDS: usize = std::mem::size_of::<ClosureEntry>() / std::mem::size_of::<usize>();
+
+// An entry is whole words, aligned as one: zero words read as an entry
+// with no identity (`cached_entry_program').
+const _: () = assert!(
+    std::mem::size_of::<ClosureEntry>() == ENTRY_WORDS * std::mem::size_of::<usize>()
+        && std::mem::align_of::<ClosureEntry>() <= std::mem::align_of::<usize>()
+);
+
 /// The table a thread reads until its first miss: every entry empty, and
-/// never written.
-struct EmptyClosures([ClosureEntry; CLOSURE_SLOTS]);
+/// never written.  Its entries are zero words, which hold no Lisp word, so
+/// the table is Sync by its type, as a static must be; ClosureEntry, which
+/// holds a program's words, is not.
+struct EmptyClosures([[usize; ENTRY_WORDS]; CLOSURE_SLOTS]);
 
-// SAFETY: the table is never written, and its entries hold no words.
-unsafe impl Sync for EmptyClosures {}
-
-static EMPTY_CLOSURES: EmptyClosures = EmptyClosures([EMPTY_ENTRY; CLOSURE_SLOTS]);
+static EMPTY_CLOSURES: EmptyClosures = EmptyClosures([[0; ENTRY_WORDS]; CLOSURE_SLOTS]);
 
 const fn empty_closures() -> *mut ClosureEntry {
-    EMPTY_CLOSURES.0.as_ptr().cast_mut()
+    EMPTY_CLOSURES.0.as_ptr().cast::<ClosureEntry>().cast_mut()
 }
 
 thread_local! {

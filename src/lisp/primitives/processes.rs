@@ -385,23 +385,20 @@ fn add_command_arguments(command: &mut Command, argv: &[Vec<u8>]) {
 }
 
 /// Everything the child-side exec needs, prepared before the fork so the
-/// child touches no allocator.
+/// child touches no allocator.  The image is Send and Sync, as `pre_exec'
+/// requires its closure to be, by its fields' types: execve's arrays are
+/// atomic words, which `new' fills with the addresses of the strings the
+/// image owns (a CString's bytes stay where they are as the image moves)
+/// and nothing writes after it.
 #[cfg(unix)]
 struct ExecImage {
-    argv: Vec<*const libc::c_char>,
-    envp: Vec<*const libc::c_char>,
-    _strings: Vec<std::ffi::CString>,
+    argv: Box<[std::sync::atomic::AtomicPtr<libc::c_char>]>,
+    envp: Box<[std::sync::atomic::AtomicPtr<libc::c_char>]>,
+    strings: Vec<std::ffi::CString>,
     /// "<emacs argv[0]>: <program>: " for the vfork-path diagnostic.
     #[cfg(not(target_os = "macos"))]
     prefix: Vec<u8>,
 }
-
-// SAFETY: the pointers refer into `_strings', which the image owns, and the
-// image is only ever used from the forked child.
-#[cfg(unix)]
-unsafe impl Send for ExecImage {}
-#[cfg(unix)]
-unsafe impl Sync for ExecImage {}
 
 /// GNU's child runs `execve' (callproc.c emacs_exec_file), so a file the
 /// kernel refuses with ENOEXEC is not retried through a shell the way
@@ -467,9 +464,10 @@ impl ExecImage {
         let pointers = |range: std::ops::Range<usize>| {
             strings[range]
                 .iter()
-                .map(|string| string.as_ptr())
-                .chain(std::iter::once(std::ptr::null()))
-                .collect::<Vec<_>>()
+                .map(|string| string.as_ptr().cast_mut())
+                .chain(std::iter::once(std::ptr::null_mut()))
+                .map(std::sync::atomic::AtomicPtr::new)
+                .collect()
         };
         #[cfg(not(target_os = "macos"))]
         let prefix = {
@@ -485,10 +483,26 @@ impl ExecImage {
         Some(ExecImage {
             argv: pointers(0..argv_end),
             envp: pointers(argv_end..strings.len()),
-            _strings: strings,
+            strings,
             #[cfg(not(target_os = "macos"))]
             prefix,
         })
+    }
+
+    /// The program's file name, execve's first argument.
+    fn path(&self) -> *const libc::c_char {
+        self.strings[0].as_ptr()
+    }
+
+    /// execve's ARGV, a NULL-terminated array of C strings.
+    fn argv(&self) -> *const *const libc::c_char {
+        // AtomicPtr has a pointer's representation.
+        self.argv.as_ptr().cast()
+    }
+
+    /// execve's ENVP, as ARGV.
+    fn envp(&self) -> *const *const libc::c_char {
+        self.envp.as_ptr().cast()
     }
 
     /// The child side of `exec_like_gnu'.
@@ -500,7 +514,7 @@ impl ExecImage {
         // strings owned by `self'; the failure path writes owned bytes and
         // `strerror's static text.
         unsafe {
-            libc::execve(self.argv[0], self.argv.as_ptr(), self.envp.as_ptr());
+            libc::execve(self.path(), self.argv(), self.envp());
             let error = std::io::Error::last_os_error();
             if !pty {
                 return Err(error);
@@ -2184,11 +2198,11 @@ extern "C" fn vfork_child_main(argument: *mut libc::c_void) -> libc::c_int {
         libc::setpgid(0, 0);
         libc::tcsetpgrp(0, libc::getpid());
         let image = child.image;
-        libc::execve(image.argv[0], image.argv.as_ptr(), image.envp.as_ptr());
+        libc::execve(image.path(), image.argv(), image.envp());
         let errno = std::io::Error::last_os_error().raw_os_error().unwrap_or(0);
         // exec_failed: a diagnostic that cannot block, then the exit.
         libc::fcntl(libc::STDERR_FILENO, libc::F_SETFL, libc::O_NONBLOCK);
-        vfork_child_perror(child, std::ffi::CStr::from_ptr(image.argv[0]), errno);
+        vfork_child_perror(child, std::ffi::CStr::from_ptr(image.path()), errno);
         libc::_exit(if errno == libc::ENOENT { 127 } else { 126 })
     }
 }
@@ -2448,11 +2462,11 @@ fn emacs_posix_spawn(
             let mut pid = 0;
             check(libc::posix_spawn(
                 &mut pid,
-                image.argv[0],
+                image.path(),
                 actions,
                 attributes,
-                image.argv.as_ptr().cast(),
-                image.envp.as_ptr().cast(),
+                image.argv().cast(),
+                image.envp().cast(),
             ))?;
             Ok(pid)
         })();
