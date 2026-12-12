@@ -307,6 +307,8 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   Round 425: stage A4; a string's data is read per statement or
   under a guard, and the matcher reads its text through pointers, so
   a quit's Lisp may store into a matched string as in GNU.
+  Round 427: stage A5; buffer text is reached as raw parts or shares,
+  and a search reads it again after a quit that ran Lisp, as GNU's.
 - **Done: A3.3** (the audit of 4 December 2026).  The mirrors plan
   closes it after its stages R14 and R15, which landed in round 392.
   The audit: no cons carries a serial (the word is gone from the
@@ -23735,6 +23737,68 @@ setup_process_coding_systems's check now refuses). A 13-form
   `-D warnings' and rustfmt clean.  The round audit reports no hard
   finding, 442 changed lines with 5 tests and 11 assertions added and
   none changed or removed.
+- **Round 427: buffer text is reached as raw parts or shares, and a
+  search reads it again after a quit that ran Lisp (M2, A2.5, the
+  soundness plan's stage A5; none closed).**  **GNU**: buffer text lives
+  in a gap buffer that an insertion can reallocate (insdel.c's
+  enlarge_buffer_text), and GNU's C fetches its addresses again after
+  anything that can insert: search.c's boyer_moore recomputes
+  BYTE_POS_ADDR and its limits after maybe_quit, and regex-emacs.c's
+  matcher reads the text where its pointers point after a quit's
+  debugger returns.  fns.c's maphash (DOHASH_SAFE) reads the table again
+  after its function changes it.  **Before**: buffer text was handed out
+  as slices with a lifetime tied to nothing (GapText::view_unbounded,
+  Buffer::match_view), which a search held across its quit checks; the
+  matcher and boyer_moore went on reading the bytes they had kept, not
+  the buffer the quit's Lisp had changed.  Hash storage was already read
+  as GNU's walks read it.  **Now**: buffer text is reached as raw parts
+  made from the text's own allocation, read only in unsafe code whose
+  safety names the share taken before Lisp can run or a hold no Lisp
+  runs during, or as slices of a share (the Lisp reader and print);
+  three compile_fail doctests pin the refused forms; after a quit check
+  that ran Lisp the matcher reads the text again in place when it was
+  not reallocated, else its kept bytes, and boyer_moore reads the text
+  as it now is, cut at its end; three tests pin maphash's re-read.
+  **Counts**: `re-search-forward' 1,923.7 to 1,882.7 instructions and
+  `search-forward' 1,905.7 to 1,864.7 (GNU 2,445.0 and 2,423.0),
+  `looking-at' +1.9 without the jump padding's nops (GNU 1,147.0), every
+  call guard as it was; `buffer-substring' read +20, all in a table of
+  the byte-code loop keyed by the address of a name's literal, which
+  moved with the binary's layout: no code of the round.  **Lisp sees**
+  GNU's answers where a quit's debugger changes the buffer a search
+  reads: `search-forward' after a substitution, a deletion, an insertion
+  that reallocates and `erase-buffer' answers nil, and after an
+  insertion of the text at the start 4 with match data (1 4), where the
+  build before answered 48 from its kept bytes; `erase-buffer', on which
+  GNU loops forever, ends with nil; the matcher's in-place cases
+  likewise (-1 where it answered 47).  Thirteen tests, each GNU's
+  answer, found by making GNU quit at the search's first quit check (a
+  dynamic-binding file with `(setq quit-flag t)' inside the argument,
+  and gdb for the C callers), each seen to fail before its change.
+  **The independent review** (the one question: does the round cheat,
+  break something, or fail to make its property structural) reproduced
+  nine of the tests' answers on GNU, ran 40 more cases (searches both
+  ways, unibyte, case folding, regular expressions, against eight kinds
+  of store including `kill-buffer' and `set-buffer-multibyte': every
+  answer GNU's, the build before differing in 19) and ordinary use
+  (searches, matches, replacement, `buffer-substring', `read' with
+  `\N{...}', `prin1' into a buffer, maphash with puthash and remhash, a
+  weak table collected during it), plain, with the collector's verifier
+  and in stress mode: byte-identical to GNU's where GNU answers.  It
+  found nothing of the round's; the property is structural but for the
+  regex engine's own two readers, which still return slices of the
+  snapshot's lifetime that no code holds across a quit.
+  Validation of the round's five commits, landed on round 426 as the
+  reviewed branch made them (gate profile, one test thread a process).
+  The grouped gate 3,813 passed, 0 failed, 2 ignored (the round's
+  thirteen tests among them); cli 30, cli_parity 197, ert_runner 3,
+  native_comp_identity 1, native_thread_continuations 17,
+  package_lifecycle 5, runtime_ownership 7 and runtime_forgotten_handle
+  1; the doctests, seven passing and fourteen that must fail to compile
+  (the round's two examples and three refusals added); the harness's own
+  tests 59; clippy `-D warnings' and rustfmt clean.  The round audit
+  reports no hard finding, 1,132 changed lines with 13 tests and 22
+  assertions added and none changed or removed.
 - **Round 367 is unfinished: its draft is packaged in `wip/r367/`, and
   `src/` is round 366's.**  The subject is the finding below that `nil'
   and `t' are symbols to eval_sub.  `wip/r367/impl.patch` is the change
@@ -27833,6 +27897,29 @@ ert-tests as a whole 26,307 ms against 27,211.
   The first acceptance was in round 396's run: GNU's side timed out.
 
 **Findings recorded, not fixed:**
+- **Found after the scope lock (round 427 and its review), outside the
+  round.**  Two crashes, older than the round, which join A2.5's
+  remaining work as a round of their own after A6 and A7: three walks
+  copy a hash table's entries into a vector the collector does not scan
+  and then run Lisp (try-completion over a hash table, print's circle
+  preprocessing, copy_frame_faces), so a key that Lisp removes and a
+  collection frees is used freed, where GNU's walks read by index; and
+  the Lisp reader reading a string holds the string's guard across
+  char-from-name's Lisp, so a store into that string from there panics.
+  One line each for the rest: the regex engine's Reader::rest and chunk
+  return slices of the snapshot's lifetime, safe to hold by type though
+  no code holds one across a quit; a table of the byte-code loop keyed
+  by the address of a name's literal makes probe counts move with the
+  binary's layout; after a gap move GNU writes a 0 anchor at GPT_ADDR,
+  which Emaxx does not, so `(goto-char 10) (delete-char 30)' from a
+  quit's debugger during fast_looking_at answers 47 where GNU's answers
+  -1; the Lisp reader around a char-from-name that changes the buffer
+  reads where it was, where GNU reads at point; syntax_scan's scans read
+  a share across their quit checks, sound but blind to a quit's change,
+  where GNU reads per position; fast_looking_at and fast_string_match
+  answer characters where GNU's answer bytes; GNU 30.2 loops forever
+  when a quit's debugger erases the buffer boyer_moore reads, and hangs
+  when it kills the buffer re-search-forward reads.
 - **Found after the scope lock (round 426 and its review), outside the
   round.**  One line each, before the round as after: `(intern ":\x1e")'
   is a keyword in GNU and not here (the symbols plan's S7); `func-arity'
