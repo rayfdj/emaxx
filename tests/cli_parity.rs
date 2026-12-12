@@ -15035,3 +15035,52 @@ fn a_line_prefix_on_a_terminal_is_its_property_symbol_not_its_name() {
     assert!(expected.is_some(), "GNU's session wrote nothing");
     assert_eq!(actual, expected, "Emaxx (left) and GNU (right) differ");
 }
+
+#[cfg(unix)]
+#[test]
+fn terminal_display_specs_and_options_are_their_symbols_not_their_names() {
+    // xdisp.c compares a stretch's keys with QCwidth and QCalign_to, a
+    // margin spec's location with Qleft_margin and `resize-mini-windows'
+    // with Qgrow_only: after an `unintern' of each name the old symbol
+    // is still that one (the stretch's width counts in the text's size,
+    // the margin's string leaves the text area, the mini-window keeps
+    // its height), and the one interned since is another symbol.
+    let corpus = Corpus::new();
+    let probe = corpus.write(
+        "tty-specs.el",
+        r#"(defvar ts-log nil)
+(defun ts-pair (name) (let ((old (intern name))) (unintern name obarray) (cons old (intern name))))
+(defun ts-size (spec)
+  (with-temp-buffer
+    (set-window-buffer nil (current-buffer))
+    (insert "abc")
+    (put-text-property 1 2 'display spec)
+    (car (window-text-pixel-size nil 1 4))))
+(global-set-key [f5]
+  (lambda () (interactive)
+    (let ((w (ts-pair ":width")) (a (ts-pair ":align-to")) (m (ts-pair "left-margin"))
+          (g (ts-pair "grow-only")))
+      (push (mapcar #'ts-size (list (list 'space (car w) 5) (list 'space (cdr w) 5)
+                                   (list 'space (car a) 6) (list 'space (cdr a) 6)
+                                   (list (list 'margin (car m)) "XX")
+                                   (list (list 'margin (cdr m)) "XX")))
+            ts-log)
+      (dolist (v (list (car g) (cdr g)))
+        (let ((resize-mini-windows v))
+          (message "a\nb\nc")
+          (redisplay)
+          (message "x")
+          (redisplay)
+          (push (window-height (minibuffer-window)) ts-log)
+          (message nil)
+          (redisplay))))
+    (with-temp-file (expand-file-name "tty-specs.out" command-line-default-directory)
+      (insert (format "%S\n" (reverse ts-log))))
+    (kill-emacs 0)))"#,
+    );
+    let input: Vec<(f64, &[u8])> = vec![(1.0, b"\x1b[15~")];
+    let expected = corpus.run_tty(&oracle(), &probe, "tty-specs.out", "C.UTF-8", &input);
+    let actual = corpus.run_tty(emaxx(), &probe, "tty-specs.out", "C.UTF-8", &input);
+    assert!(expected.is_some(), "GNU's session wrote nothing");
+    assert_eq!(actual, expected, "Emaxx (left) and GNU (right) differ");
+}
