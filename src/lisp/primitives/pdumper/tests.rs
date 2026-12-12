@@ -663,6 +663,83 @@ fn module_user_pointers_and_functions_are_rejected_as_in_dump_vectorlike() {
 }
 
 #[test]
+fn a_font_spec_is_dumped_and_sqlite_and_treesit_objects_refused_as_in_dump_vectorlike() {
+    // pdumper.c's dump_vectorlike dumps a PVEC_FONT that is a font-spec or
+    // a font-entity as dump_vectorlike_generic does, its Lisp words, and
+    // refuses a PVEC_TS_PARSER (27), PVEC_TS_NODE (28),
+    // PVEC_TS_COMPILED_QUERY (29) and PVEC_SQLITE (30) with
+    // error_unsupported_dump_object.  GNU 30.2, a batch session that dumps
+    // with one in a variable: the font-spec, loaded, is a font-spec of
+    // family `r9b', size 12 and weight `bold', `equal' to one made anew;
+    // a database and a set say "unsupported object type in dump:
+    // pseudovector type 30", a parser 27, a node 28 and a compiled query
+    // 29.
+    let mut source = Interpreter::new();
+    source.register_treesit_language_for_test("json", tree_sitter_json::LANGUAGE.into());
+    let font = lisp_step(
+        &mut source,
+        "(font-spec :family \"r9b\" :size 12 :weight 'bold)",
+    );
+    let bytes = dump(
+        &mut source,
+        vec![(RootSlot::LoadPath, Value::vector([font, font]))],
+    );
+    let mut target = Interpreter::new();
+    let image = load_image(&bytes, &mut target).expect("load a font-spec");
+    let Kind::Vector(slots) = loaded_root(&image, RootSlot::LoadPath).kind() else {
+        panic!("root vector")
+    };
+    let restored = slots.slots().collect::<Vec<_>>();
+    assert_eq!(restored.len(), 2);
+    assert_eq!(restored[0], restored[1], "one object for one font-spec");
+    assert_ne!(restored[0].word(), font.word());
+    target.set_global_binding("r9b-font", restored[0]);
+    let answers = lisp_step(
+        &mut target,
+        "(list (fontp r9b-font 'font-spec) (type-of r9b-font) (font-get r9b-font :family) \
+           (font-get r9b-font :size) (font-get r9b-font :weight) \
+           (equal r9b-font (font-spec :family \"r9b\" :size 12 :weight 'bold)))",
+    );
+    assert_eq!(answers.to_string(), "(t font-spec r9b 12 bold t)");
+    let parser = "(save-current-buffer \
+                    (set-buffer (get-buffer-create \"r9b\")) \
+                    (insert \"[1]\") \
+                    (treesit-parser-create 'json nil t))";
+    for (object, message) in [
+        ("(sqlite-open)".to_string(), "pseudovector type 30"),
+        (
+            "(sqlite-select (sqlite-open) \"select 1\" nil 'set)".to_string(),
+            "pseudovector type 30",
+        ),
+        (parser.to_string(), "pseudovector type 27"),
+        (
+            format!("(treesit-parser-root-node {parser})"),
+            "pseudovector type 28",
+        ),
+        (
+            "(treesit-query-compile 'json \"(number) @n\")".to_string(),
+            "pseudovector type 29",
+        ),
+    ] {
+        let value = lisp_step(&mut source, &object);
+        let mut context = DumpContext::new(true, source.main_thread());
+        let result = write_image(
+            &mut context,
+            &source,
+            RootSource::Explicit(vec![(RootSlot::LoadPath, Value::vector([value, value]))]),
+        );
+        match result {
+            Err(super::context::DumpError::Unsupported(error)) => {
+                assert_eq!(error.object.word(), value.word());
+                assert_eq!(error.message, message, "{object}");
+            }
+            Err(super::context::DumpError::Lisp(error)) => panic!("unrelated dump error: {error}"),
+            Ok(_) => panic!("GNU rejects a reachable {object}"),
+        }
+    }
+}
+
+#[test]
 fn a_process_is_dumped_nilled_as_dump_vectorlike_does() {
     // pdumper.c's dump_vectorlike writes a PVEC_PROCESS with
     // dump_nilled_pseudovec: its header, every Lisp field nil and the C
