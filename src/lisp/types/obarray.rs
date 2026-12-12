@@ -5,9 +5,9 @@
 //! and its characters, as oblookup does: a symbol whose name string is
 //! changed is found by neither name until a rehash files it anew.
 //!
-//! The buckets are the initial obarray's own (`StandardBuckets') or a
-//! private obarray's (`LispObarray', PVEC_OBARRAY); lread.c's algorithms
-//! below serve both.
+//! Every obarray is a PVEC_OBARRAY (`LispObarray'); the buckets are the
+//! initial obarray's own (`StandardBuckets', the editor's) or a private
+//! obarray's (the object's); lread.c's algorithms below serve both.
 
 use super::{Kind, SymbolName, Value};
 use std::cell::Cell;
@@ -423,12 +423,19 @@ fn bucket_symbol(value: &Value) -> Option<SymbolName> {
     }
 }
 
-/// lisp.h's struct Lisp_Obarray (PVEC_OBARRAY), a private obarray: its
-/// buckets, 2^size_bits words each the first symbol of a chain or the
-/// fixnum 0, allocated outside the object as hash_table_alloc_bytes
-/// allocates them, and the count.  24 bytes with the header, GNU's.
+/// lisp.h's struct Lisp_Obarray (PVEC_OBARRAY): its buckets, 2^size_bits
+/// words each the first symbol of a chain or the fixnum 0, allocated
+/// outside the object as hash_table_alloc_bytes allocates them, and the
+/// count.  24 bytes with the header, GNU's.
+///
+/// lread.c's initial_obarray is such an object with no buckets of its
+/// own, a null `buckets': its chains begin in the editor's
+/// `StandardBuckets', whose heads include the built-in nil and t, which
+/// are cells apart from the words 0 and 48 a Lisp_Object holds for them
+/// until those are lispsym's (the plan's R13), so they cannot be bucket
+/// words.  Its size_bits and count are those buckets', not these fields.
 pub struct LispObarray {
-    buckets: Cell<NonNull<Cell<Value>>>,
+    buckets: Cell<Option<NonNull<Cell<Value>>>>,
     size_bits: Cell<u32>,
     count: Cell<u32>,
 }
@@ -473,20 +480,38 @@ impl LispObarray {
             bucket_layout(bits).size(),
         );
         ObarrayRef::allocate(LispObarray {
-            buckets: Cell::new(allocate_buckets(bits)),
+            buckets: Cell::new(Some(allocate_buckets(bits))),
             size_bits: Cell::new(bits),
             count: Cell::new(0),
         })
     }
 
-    /// The buckets as they are now.
+    /// init_obarray_once's initial_obarray: the object whose buckets are
+    /// the editor's (`StandardBuckets'), none of its own.
+    pub(crate) fn initial() -> ObarrayRef {
+        ObarrayRef::allocate(LispObarray {
+            buckets: Cell::new(None),
+            size_bits: Cell::new(0),
+            count: Cell::new(0),
+        })
+    }
+
+    /// Whether this is an editor's initial obarray (lread.c's BASE_EQ
+    /// (obarray, initial_obarray)), by the object alone.
+    #[inline(always)]
+    pub(crate) fn is_initial(&self) -> bool {
+        self.buckets.get().is_none()
+    }
+
+    /// The buckets as they are now: none of the initial obarray's.
     fn bucket_cells(&self) -> &[Cell<Value>] {
+        let Some(buckets) = self.buckets.get() else {
+            return &[];
+        };
         // SAFETY: 2^size_bits initialized buckets, replaced only by
         // `reset', which no borrow of these outlives (no Lisp runs and no
         // bucket is filed while one is read).
-        unsafe {
-            std::slice::from_raw_parts(self.buckets.get().as_ptr(), 1_usize << self.size_bits.get())
-        }
+        unsafe { std::slice::from_raw_parts(buckets.as_ptr(), 1_usize << self.size_bits.get()) }
     }
 
     /// Each bucket's word, as mark_object's PVEC_OBARRAY pushes them.
@@ -518,12 +543,16 @@ impl LispObarray {
 }
 
 impl Drop for LispObarray {
-    /// cleanup_vector's PVEC_OBARRAY: hash_table_free_bytes of the buckets.
+    /// cleanup_vector's PVEC_OBARRAY: hash_table_free_bytes of the
+    /// buckets (the initial obarray holds none).
     fn drop(&mut self) {
+        let Some(buckets) = self.buckets.get() else {
+            return;
+        };
         let layout = bucket_layout(self.size_bits.get());
         crate::lisp::alloc::vectors::hash_tables::hash_table_free_bytes(layout.size());
         // SAFETY: the buckets `allocate_buckets' made with this layout.
-        unsafe { std::alloc::dealloc(self.buckets.get().as_ptr().cast(), layout) };
+        unsafe { std::alloc::dealloc(buckets.as_ptr().cast(), layout) };
     }
 }
 
@@ -552,7 +581,11 @@ impl Buckets for &LispObarray {
     }
 
     fn reset(&mut self, bits: u32) {
-        let old = self.buckets.replace(allocate_buckets(bits));
+        let old = self
+            .buckets
+            .get()
+            .expect("a private obarray's buckets: the initial obarray's are the editor's");
+        self.buckets.set(Some(allocate_buckets(bits)));
         let layout = bucket_layout(self.size_bits.replace(bits));
         // hash_table_alloc_bytes of the new buckets and
         // hash_table_free_bytes of the old, as grow_obarray and

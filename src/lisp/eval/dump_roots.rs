@@ -125,10 +125,7 @@ pub(crate) const ROOTS_RESET_AFTER_LOAD: &[(&str, &str)] = &[
         "buffer_locals",
         "written per buffer (dump_buffer's local_var_alist)",
     ),
-    (
-        "standard_obarray_id",
-        "the obarray root (RootSlot::Obarray)",
-    ),
+    ("standard_obarray", "the obarray root (RootSlot::Obarray)"),
     (
         "signaling_function",
         "eval.c's Vsignaling_function, staticpro'd but nil outside the report of a signal; init_eval_once leaves it nil",

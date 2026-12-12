@@ -4866,11 +4866,18 @@ impl ImageGraphCopier {
             }
             Kind::Obarray(obarray) => {
                 // The clone's own private obarray, its buckets copied once
-                // it is on record (a bucket's symbol can reach it).
+                // it is on record (a bucket's symbol can reach it); the
+                // clone's own initial obarray, whose buckets are its
+                // editor's.
                 use crate::lisp::types::obarray::{Buckets, LispObarray};
                 let key = obarray.identity();
                 if let Some(copied) = self.vectors.get(&key) {
                     return *copied;
+                }
+                if obarray.is_initial() {
+                    let copied = Value::Obarray(LispObarray::initial());
+                    self.vectors.insert(key, copied);
+                    return copied;
                 }
                 let object = LispObarray::make(0);
                 let copied = Value::Obarray(object);
@@ -5865,7 +5872,7 @@ impl Interpreter {
 
     /// Vobarray: the initial obarray object.
     pub(crate) fn standard_obarray_value(&self) -> Value {
-        self.record_value(self.standard_obarray_id)
+        Value::Obarray(self.standard_obarray)
     }
 
     /// Install a record with the id the image gave it (the image is the
@@ -6605,7 +6612,7 @@ impl Interpreter {
         for buffer in &self.minibuffer_list {
             mark(buffer);
         }
-        mark(&self.record_value(self.standard_obarray_id));
+        mark(&Value::Obarray(self.standard_obarray));
         if let Some(window) = self.selected_window {
             mark(&window.value());
         }
@@ -6758,14 +6765,11 @@ impl Interpreter {
 
     fn gnu_hash_storage_bytes(&self) -> usize {
         // The tally (hash_table_alloc_bytes) holds the hash tables' arrays
-        // and the private obarrays' buckets, PVEC_OBARRAY objects; the
-        // initial obarray, the one obarray record, keeps its own.
+        // and the private obarrays' buckets; the initial obarray, whose
+        // object holds none, keeps its own.
         debug_assert!(
-            self.records
-                .values()
-                .filter(|record| record.kind == RecordKind::Obarray)
-                .all(|record| record.id == self.standard_obarray_id),
-            "an obarray-kind record other than the initial obarray"
+            self.standard_obarray.is_initial(),
+            "the initial obarray's object holds buckets of the tally"
         );
         crate::lisp::alloc::vectors::hash_tables::live_array_bytes()
             .saturating_add(self.globals.initial_bucket_bytes())
@@ -6978,6 +6982,12 @@ impl Interpreter {
                 };
                 *slot = copied;
             }
+            let Kind::Obarray(standard_obarray) =
+                c.copy(&Value::Obarray(clone.standard_obarray)).kind()
+            else {
+                unreachable!("an obarray copies to an obarray")
+            };
+            clone.standard_obarray = standard_obarray;
             for event in &mut clone.keyboard_input.command_keys {
                 *event = c.copy(event);
             }
@@ -7541,10 +7551,9 @@ pub struct InterpreterState {
     /// mutating the host `TZ' would leak state between otherwise isolated
     /// Emacs instances.
     pub(crate) local_time_zone_rule: Value,
-    /// Runtime record representing GNU's preloaded standard `obarray'.  Its
-    /// symbol view is synthesized from the interpreter's canonical namespace
-    /// indexes rather than duplicated in the record's storage slot.
-    standard_obarray_id: u64,
+    /// lread.c's initial_obarray, Vobarray's first value: a PVEC_OBARRAY
+    /// whose buckets are this editor's (`globals', `StandardBuckets').
+    standard_obarray: crate::lisp::types::obarray::ObarrayRef,
     /// The current buffer being operated on.
     pub buffer: crate::lisp::types::BufferRef,
     /// Keymap selected by `use-global-map'.  GNU keeps this independently
@@ -8091,16 +8100,9 @@ impl Interpreter {
         // thread.c's main_thread, a struct thread_state of its own; record
         // id 1, which it had as a record, is no other's.
         let main_thread = ThreadRef::allocate(threads::ThreadState::new(Value::Nil, Value::Nil, 0));
-        let standard_obarray_id = 2u64;
         let record_owner = next_record_owner();
-        // alloc.c's allocate_record for the record every state has.
-        let standard_obarray = RecordRef::allocate(RecordState {
-            id: standard_obarray_id,
-            owner: record_owner,
-            type_tag: Value::symbol("obarray"),
-            slots: vec![Value::Nil],
-            kind: RecordKind::Obarray,
-        });
+        // lread.c:init_obarray_once's initial_obarray.
+        let standard_obarray = crate::lisp::types::obarray::LispObarray::initial();
         let syntax_code_objects =
             Value::vector((0..16).map(|code| Value::cons(Value::Integer(code), Value::Nil)));
         let standard_syntax_table_id = initial_syntax_table(syntax_code_objects);
@@ -8173,7 +8175,7 @@ impl Interpreter {
             timer_check_delay: None,
             globals: SymbolCells::from_bindings(vec![
                 ("main-thread".into(), main_thread.value()),
-                ("obarray".into(), Value::Record(standard_obarray)),
+                ("obarray".into(), Value::Obarray(standard_obarray)),
                 // GNU frame.c defines this native variable before frame.el
                 // and any dumped/preloaded Lisp run.
                 ("default-frame-alist".into(), Value::Nil),
@@ -8308,7 +8310,7 @@ impl Interpreter {
             native_compiler: crate::lisp::native_comp::NativeCompilerState::default(),
             default_file_modes: initial_default_file_modes(),
             local_time_zone_rule,
-            standard_obarray_id,
+            standard_obarray,
             buffer: crate::lisp::types::BufferRef::new(0, crate::buffer::Buffer::new("*scratch*")),
             current_global_map: None,
             current_buffer_id: 0,
@@ -8472,14 +8474,9 @@ impl Interpreter {
             input_interrupt_mode: true,
             standard_category_table_id: None,
             standard_case_tables: None,
-            records: record_registry::RecordRegistry::from([(
-                standard_obarray_id,
-                standard_obarray,
-            )]),
+            records: record_registry::RecordRegistry::default(),
             record_owner,
-            record_ids_by_type_index: [("obarray".into(), BTreeSet::from([standard_obarray_id]))]
-                .into_iter()
-                .collect(),
+            record_ids_by_type_index: RecordIdsByType::default(),
             gc_elapsed_total: 0.0,
             bc_stack: crate::lisp::bytecode::vm::BcStack::new(),
             bc_frames: Default::default(),

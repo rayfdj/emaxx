@@ -199,7 +199,7 @@ fn standard_oblookup(
         return None;
     }
     let obarray = interp.symbol_value_key(cached_symbol!("obarray"))?;
-    if !matches!(obarray.kind(), Kind::Record(id) if interp.is_standard_obarray_id(id.id))
+    if !crate::lisp::primitives::completion::is_initial_obarray(&obarray)
         || interp
             .symbol_value_key(cached_symbol!("read-symbol-shorthands"))
             .is_some_and(|shorthands| !shorthands.is_nil())
@@ -823,10 +823,7 @@ define_dispatch!(
                             crate::lisp::primitives::completion::coerce_legacy_vector_obarray(
                                 &obarray,
                             )?;
-                        let standard = matches!(coerced.kind(), Kind::Record(id) if interp.is_standard_obarray_id(id.id));
-                        if !standard
-                            && !crate::lisp::primitives::completion::is_obarray_like_value(&coerced)
-                        {
+                        if !crate::lisp::primitives::completion::is_obarray_like_value(&coerced) {
                             return Err(wrong_type_argument("obarrayp", obarray));
                         }
                         Some(coerced)
@@ -841,7 +838,9 @@ define_dispatch!(
                     // object. A later symbol with the same name is different.
                     let present = match &obarray {
                         None => interp.standard_obarray_contains_object(&symbol),
-                        Some(value) if matches!(value.kind(), Kind::Record(id) if interp.is_standard_obarray_id(id.id)) => {
+                        Some(value)
+                            if crate::lisp::primitives::completion::is_initial_obarray(value) =>
+                        {
                             interp.standard_obarray_contains_object(&symbol)
                         }
                         Some(value) => {
@@ -1652,7 +1651,7 @@ define_dispatch!(
                 // are, FUNCTION called on each symbol, then the step to the
                 // symbol's `next' as the call left it.  The current symbol
                 // is a word of this frame, as GNU's iterator's is of its.
-                let walked = super::super::completion::WalkedObarray::of(interp, &obarray)?;
+                let walked = super::super::completion::WalkedObarray::of(&obarray)?;
                 let mut it = crate::lisp::types::obarray::ObarrayIter::default();
                 while let Some(symbol) = walked.current(interp, &mut it) {
                     let value = super::super::completion::obarray_symbol_value(symbol);

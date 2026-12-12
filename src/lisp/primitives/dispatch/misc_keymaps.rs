@@ -713,7 +713,7 @@ define_dispatch!(
             }
             "obarray-clear" => {
                 need_args(name, args, 1)?;
-                clear_obarray(interp, &args[0])
+                clear_obarray(&args[0])
             }
             "internal--obarray-buckets" => {
                 need_args(name, args, 1)?;

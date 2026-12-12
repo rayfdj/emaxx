@@ -1763,7 +1763,7 @@ impl Printer {
             }
             Kind::Obarray(_) => {
                 // print.c: the obarray's count.
-                let count = crate::lisp::primitives::completion::WalkedObarray::of(interp, &obj)
+                let count = crate::lisp::primitives::completion::WalkedObarray::of(&obj)
                     .map_or(0, |walked| walked.count(interp));
                 self.strout(interp, env, &format!("#<obarray n={count}>"))?;
             }
@@ -1948,7 +1948,7 @@ impl Printer {
         match kind {
             RecordKind::Obarray => {
                 // print.c: the obarray's count.
-                let count = crate::lisp::primitives::completion::WalkedObarray::of(interp, obj)
+                let count = crate::lisp::primitives::completion::WalkedObarray::of(obj)
                     .map_or(0, |walked| walked.count(interp));
                 self.strout(interp, env, &format!("#<obarray n={count}>"))
             }

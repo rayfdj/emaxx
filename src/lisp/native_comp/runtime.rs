@@ -8775,12 +8775,20 @@ mod tests {
             "treesit-query-compile",
             &[json, source],
         );
-        // A host record: the initial obarray's.
+        // The initial obarray, a PVEC_OBARRAY whose buckets are its
+        // editor's.
         s.make(
             "the initial obarray",
             "symbol-value",
             &[Value::symbol("obarray")],
         );
+        // A host record, which only the record registry's tests make.
+        let host = s.interpreter.create_pseudovector(
+            crate::lisp::eval::RecordKind::Obarray,
+            "obarray",
+            Vec::new(),
+        );
+        s.add("a host record", host);
         s.objects
     }
 

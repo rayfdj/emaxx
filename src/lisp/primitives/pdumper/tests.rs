@@ -4691,7 +4691,7 @@ fn the_initial_obarray_is_the_image_s_obarray_root() {
     target.set_symbol_value_cell("zz-held", loaded);
     let answer = "(list (eq (car zz-held) obarray) \
                   (get (intern-soft \"zz-initial-dumped\" (car zz-held)) 'v) \
-                  (eq (cadr zz-held) (intern-soft \"zz-initial-dumped\")))";
+                  (eq (car (cdr zz-held)) (intern-soft \"zz-initial-dumped\")))";
     assert_eq!(lisp_step(&mut target, answer).to_string(), "(t 7 t)");
     lisp_step(&mut target, "(garbage-collect)");
     assert_eq!(lisp_step(&mut target, answer).to_string(), "(t 7 t)");

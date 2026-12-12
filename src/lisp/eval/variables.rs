@@ -1171,10 +1171,6 @@ impl Interpreter {
         self.globals.unintern_name(name, only).is_some()
     }
 
-    pub(crate) fn is_standard_obarray_id(&self, id: u64) -> bool {
-        id == self.standard_obarray_id
-    }
-
     pub fn symbol_plist(&self, name: &str) -> Value {
         self.globals.plist_by_name(name)
     }

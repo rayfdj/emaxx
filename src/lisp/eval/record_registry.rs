@@ -89,10 +89,6 @@ impl RecordRegistry {
         self.records.len()
     }
 
-    pub(crate) fn values(&self) -> impl Iterator<Item = &RecordRef> {
-        self.records.values()
-    }
-
     #[cfg(test)]
     pub(crate) fn values_mut(&mut self) -> impl Iterator<Item = &mut RecordRef> {
         for slot in &self.recent {

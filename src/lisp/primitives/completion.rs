@@ -49,12 +49,12 @@ pub(crate) enum WalkedObarray {
 impl WalkedObarray {
     /// check_obarray's obarray of OBARRAY, read as `obarray_symbols' reads
     /// a legacy vector.
-    pub(crate) fn of(interp: &Interpreter, obarray: &Value) -> Result<Self, LispError> {
+    pub(crate) fn of(obarray: &Value) -> Result<Self, LispError> {
         if is_vector_value(obarray) {
             let slots = vector_items(obarray)?;
             if let Some(current) = slots.first() {
                 if is_obarray_like_value(current) {
-                    return Self::of(interp, current);
+                    return Self::of(current);
                 }
                 if matches!(current.kind(), Kind::Integer(0)) {
                     return Ok(Self::Empty);
@@ -62,8 +62,8 @@ impl WalkedObarray {
             }
         }
         match obarray.kind() {
+            Kind::Obarray(initial) if initial.is_initial() => Ok(Self::Initial),
             Kind::Obarray(private) => Ok(Self::Private(private)),
-            Kind::Record(id) if interp.is_standard_obarray_id(id.id) => Ok(Self::Initial),
             _ => Err(LispError::WrongTypeArgument("obarrayp".into(), *obarray)),
         }
     }
@@ -141,32 +141,31 @@ fn builtin_symbol_value(symbol: SymbolName) -> Value {
     Value::Symbol(symbol)
 }
 
-pub(crate) fn clear_obarray(interp: &mut Interpreter, obarray: &Value) -> Result<Value, LispError> {
+pub(crate) fn clear_obarray(obarray: &Value) -> Result<Value, LispError> {
     match obarray.kind() {
+        // Not GNU: the initial obarray keeps its symbols, which this
+        // implementation's own code names by their text.
+        Kind::Obarray(initial) if initial.is_initial() => {}
         // Fobarray_clear.
         Kind::Obarray(private) => {
             let mut buckets: &obarray::LispObarray = &private;
             buckets.clear();
         }
-        // Not GNU: the initial obarray keeps its symbols, which this
-        // implementation's own code names by their text.
-        Kind::Record(id) if interp.is_standard_obarray_id(id.id) => {}
         _ => return Err(LispError::WrongTypeArgument("obarrayp".into(), *obarray)),
     }
     Ok(Value::Nil)
 }
 
-/// Vobarray's initial obarray, by the object alone: the one record of the
-/// obarray kind (the census asserts there is no other), tested before a
-/// private obarray's PVEC_OBARRAY.
+/// Vobarray's initial obarray, by the object alone: the PVEC_OBARRAY
+/// whose buckets are its editor's (`LispObarray::is_initial').
 #[inline(always)]
 pub(crate) fn is_initial_obarray(value: &Value) -> bool {
-    matches!(value.kind(), Kind::Record(record) if record.kind == crate::lisp::eval::RecordKind::Obarray)
+    matches!(value.kind(), Kind::Obarray(obarray) if obarray.is_initial())
 }
 
 /// OBARRAYP: the initial obarray or a private one.
 pub(crate) fn is_obarray_like_value(value: &Value) -> bool {
-    is_initial_obarray(value) || matches!(value.kind(), Kind::Obarray(_))
+    matches!(value.kind(), Kind::Obarray(_))
 }
 
 pub(crate) fn obarray_symbols(
@@ -187,15 +186,10 @@ pub(crate) fn obarray_symbols(
             }
         }
     }
-    if let Kind::Obarray(private) = obarray.kind() {
-        // DOOBARRAY's walk.
-        let buckets: &obarray::LispObarray = &private;
-        return Ok(buckets.symbols().into_iter().map(Value::Symbol).collect());
-    }
-    let Kind::Record(id) = obarray.kind() else {
+    let Kind::Obarray(obarray) = obarray.kind() else {
         return Err(LispError::WrongTypeArgument("obarrayp".into(), *obarray));
     };
-    if interp.is_standard_obarray_id(id.id) {
+    if obarray.is_initial() {
         return Ok(interp
             .standard_obarray_symbols()
             .into_iter()
@@ -206,7 +200,9 @@ pub(crate) fn obarray_symbols(
             })
             .collect());
     }
-    Err(LispError::WrongTypeArgument("obarrayp".into(), *obarray))
+    // DOOBARRAY's walk.
+    let buckets: &obarray::LispObarray = &obarray;
+    Ok(buckets.symbols().into_iter().map(Value::Symbol).collect())
 }
 
 pub(crate) fn obarray_symbol_matches(value: &Value, symbol_name: &str) -> bool {
@@ -226,12 +222,10 @@ pub(crate) fn obarray_bucket_lists(
 ) -> Result<Value, LispError> {
     let obarray = &coerce_legacy_vector_obarray(obarray)?;
     let lists = match obarray.kind() {
+        Kind::Obarray(initial) if initial.is_initial() => interp.standard_obarray_bucket_lists(),
         Kind::Obarray(private) => {
             let buckets: &obarray::LispObarray = &private;
             buckets.bucket_lists()
-        }
-        Kind::Record(id) if interp.is_standard_obarray_id(id.id) => {
-            interp.standard_obarray_bucket_lists()
         }
         _ => return Err(LispError::WrongTypeArgument("obarrayp".into(), *obarray)),
     };
@@ -272,9 +266,7 @@ pub(crate) fn intern_in_obarray(
 ) -> Result<Value, LispError> {
     // check_obarray's common case, the initial obarray itself: oblookup,
     // and on a miss intern_driver with the name made only then.
-    if let Kind::Record(id) = obarray.kind()
-        && interp.is_standard_obarray_id(id.id)
-    {
+    if is_initial_obarray(obarray) {
         return Ok(Value::Symbol(
             crate::lisp::types::SymbolName::intern_initial_with(symbol_name, || {
                 Value::string(symbol_name)
@@ -311,9 +303,7 @@ pub(crate) fn intern_read_symbol(
     if multibyte {
         // ASCII: the lookup by the text is oblookup's, and the name is
         // made only for a new symbol.
-        if let Kind::Record(id) = obarray.kind()
-            && interp.is_standard_obarray_id(id.id)
-        {
+        if is_initial_obarray(obarray) {
             let mut made = None;
             let symbol =
                 crate::lisp::types::SymbolName::intern_initial_with(
@@ -336,9 +326,7 @@ pub(crate) fn intern_read_symbol(
     // Raw bytes from a unibyte source: oblookup compares the name's own
     // bytes, which are not the text's.
     let name = read_name()?;
-    if let Kind::Record(id) = obarray.kind()
-        && interp.is_standard_obarray_id(id.id)
-    {
+    if is_initial_obarray(obarray) {
         return Ok(Value::Symbol(
             crate::lisp::types::SymbolName::intern_with_lisp_name(
                 symbol_name.to_owned(),
@@ -426,7 +414,7 @@ pub(crate) fn intern_soft_in_obarray(
     symbol_name: &str,
     key: Option<Value>,
 ) -> Result<Value, LispError> {
-    if matches!(obarray.kind(), Kind::Record(id) if interp.is_standard_obarray_id(id.id)) {
+    if is_initial_obarray(obarray) {
         let found = match key {
             Some(key) => crate::lisp::types::SymbolName::lookup_initial(key).and_then(Result::ok),
             None => interp.standard_obarray_symbol(symbol_name),
@@ -825,7 +813,7 @@ impl CompletionElements {
         } else if is_vector_value(collection) || is_obarray_like_value(collection) {
             (
                 CompletionElementsKind::Obarray(
-                    WalkedObarray::of(interp, collection)?,
+                    WalkedObarray::of(collection)?,
                     obarray::ObarrayIter::default(),
                 ),
                 Vec::new(),
@@ -1234,7 +1222,7 @@ pub(crate) fn test_completion(
     } else if table == CompletionTable::Obarray {
         // Bypass intern-soft as that loses for nil: oblookup, then for a
         // miss ignoring case DOOBARRAY's walk.
-        let walked = WalkedObarray::of(interp, &collection)?;
+        let walked = WalkedObarray::of(&collection)?;
         let mut tem = walked.lookup(string).map(obarray_symbol_value);
         if ignore_case && tem.is_none() {
             let string_size = string_chars(&string);

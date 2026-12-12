@@ -1007,7 +1007,15 @@ impl Loader<'_> {
                     let record_kind = record_kind_from_code(kind_code).ok_or_else(|| {
                         LoadError::Error(format!("unknown record kind {kind_code} at {offset}"))
                     })?;
-                    if kind == DumpType::Obarray && !self.interp.is_standard_obarray_id(id) {
+                    if kind == DumpType::Obarray && id == INITIAL_OBARRAY_IMAGE_ID {
+                        // lread.c's initial_obarray: the loading process's
+                        // own, whose buckets the image's symbols are filed
+                        // in once they are made.
+                        self.objects[number] = self.interp.standard_obarray_value();
+                        obarray_records.push((offset, nslots));
+                        continue;
+                    }
+                    if kind == DumpType::Obarray {
                         // A private obarray, PVEC_OBARRAY: its buckets are
                         // filled once the symbols they hold are made.
                         self.objects[number] =
@@ -1021,9 +1029,6 @@ impl Loader<'_> {
                         vec![Value::Nil; nslots],
                     ));
                     self.objects[number] = self.interp.record_value(id);
-                    if kind == DumpType::Obarray {
-                        obarray_records.push((offset, id, nslots));
-                    }
                 }
                 DumpType::Buffer => {
                     let id = self.reader.word(offset)?;
@@ -1115,7 +1120,12 @@ impl Loader<'_> {
                     let nslots = self.reader.word(offset + 24)? as usize;
                     let mut slots = vec![Value::Nil; nslots];
                     self.fields(offset + 32, &mut slots)?;
-                    if let Kind::Obarray(private) = self.objects[number].kind() {
+                    if let Kind::Obarray(initial) = self.objects[number].kind()
+                        && initial.is_initial()
+                    {
+                        // Its symbols, which follow its slots, are read
+                        // below.
+                    } else if let Kind::Obarray(private) = self.objects[number].kind() {
                         // dump_obarray's size bits, count and buckets.
                         let restored = match (slots.first(), slots.get(1)) {
                             (Some(bits), Some(count)) => match (bits.kind(), count.kind()) {
@@ -1151,20 +1161,15 @@ impl Loader<'_> {
             }
         }
         let native_functions = self.native_subrs(&header)?;
-        for (offset, id, nslots) in obarray_records {
+        for (offset, nslots) in obarray_records {
             let bits_at = offset + 32 + 8 * nslots as u32;
             let count_at = bits_at + 8;
             let count = self.reader.word(count_at)? as usize;
-            if self.interp.is_standard_obarray_id(id) {
-                obarray_size_bits = u32::try_from(self.reader.word(bits_at)?)
-                    .map_err(|_| LoadError::Error("obarray size out of range".into()))?;
-            }
+            obarray_size_bits = u32::try_from(self.reader.word(bits_at)?)
+                .map_err(|_| LoadError::Error("obarray size out of range".into()))?;
             for index in 0..count {
                 let value = self.value_at(count_at + 8 * (index as u32 + 1))?;
-                let symbol = symbol_of(value, "obarray entry")?;
-                if self.interp.is_standard_obarray_id(id) {
-                    obarray.push(symbol);
-                }
+                obarray.push(symbol_of(value, "obarray entry")?);
             }
         }
         for (string, props_offset) in string_props {

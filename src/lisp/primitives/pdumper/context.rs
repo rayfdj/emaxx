@@ -184,6 +184,10 @@ fn mapped_symbol_state(
 
 pub(crate) const NATIVE_UNIT_CODE: u32 = 14;
 
+/// The record id under which the image writes the initial obarray, the
+/// one it had as a record (a private obarray's is 0).
+pub(crate) const INITIAL_OBARRAY_IMAGE_ID: u64 = 2;
+
 /// The record kinds the image distinguishes (eval.rs:RecordKind), as
 /// stable codes.
 pub(crate) fn record_kind_code(kind: RecordKind) -> u32 {
@@ -1187,6 +1191,17 @@ impl DumpContext {
             Kind::HashTable(table) => (self.dump_hash_table(table, object)?, DumpType::HashTable),
             Kind::SubCharTable(table) => (self.dump_sub_char_table(table)?, DumpType::SubCharTable),
             Kind::Record(id) => self.dump_record(interp, id.id, object)?,
+            // dump_obarray of lread.c's initial_obarray: the record it was,
+            // under the id it had, until the record codes go.
+            Kind::Obarray(obarray) if obarray.is_initial() => (
+                self.dump_obarray(
+                    interp,
+                    INITIAL_OBARRAY_IMAGE_ID,
+                    &Value::symbol("obarray"),
+                    &[Value::Nil],
+                )?,
+                DumpType::Obarray,
+            ),
             Kind::Obarray(obarray) => {
                 // dump_obarray of a private obarray: its size bits, count
                 // and buckets, under no record id.
@@ -1970,7 +1985,7 @@ impl DumpContext {
     ) -> Result<u32, DumpError> {
         // pdumper.c dumps the obarray vector itself: its size, and its
         // chains in DOOBARRAY's order.
-        let (bits, names) = if interp.is_standard_obarray_id(id) {
+        let (bits, names) = if id == INITIAL_OBARRAY_IMAGE_ID {
             (
                 interp.standard_obarray_size_bits(),
                 interp.known_symbol_names(),
