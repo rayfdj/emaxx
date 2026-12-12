@@ -22589,6 +22589,35 @@ fn the_priority_list_after_set_charset_priority_survives_a_collection() {
 }
 
 #[test]
+fn a_full_support_iso_2022_coding_is_set_up_again_for_another_charset_list() {
+    // coding.c's setup_iso_safe_charsets makes a full-support ISO-2022
+    // coding's safe charsets again when its charset list is not EQ to
+    // Viso_2022_charset_list, which charset.c's Fset_charset_priority
+    // conses anew each time.  A charset redefined from 94 to 96 characters
+    // with the same final byte keeps the register its first definition got
+    // until then (ESC , {), and after it is designated to G1 (ESC - {).
+    // GNU 30.2's answer.
+    let program = r#"
+(progn
+  (define-charset 'r11b-iso "94" :code-space [33 126] :code-offset #x117000
+                  :iso-final-char ?{ :dimension 1)
+  (set-charset-priority 'latin-iso8859-2)
+  (let ((before (encode-coding-string (string ?a #x117021 ?b) 'ctext)))
+    (define-charset 'r11b-iso "96" :code-space [32 127] :code-offset #x117100
+                    :iso-final-char ?{ :dimension 1)
+    (mapcar #'string-to-list
+            (list before
+                  (encode-coding-string (string ?a #x117121 ?b) 'ctext)
+                  (progn (set-charset-priority 'latin-iso8859-2)
+                         (encode-coding-string (string ?a #x117121 ?b) 'ctext))
+                  (encode-coding-string (string ?a #x117121 ?b) 'iso-2022-7bit)
+                  (decode-coding-string "\e-{!\e(B" 'ctext)))))"#;
+    let expected = "((97 27 40 123 66 27 40 66 98) (97 27 44 123 65 27 40 66 98) \
+         (97 27 45 123 193 98 27 45 65) (97 27 44 123 65 27 40 66 98) (33))";
+    assert_oracle_contract_matches_interpreter(program, expected, "iso-2022 set up again");
+}
+
+#[test]
 fn charset_codings_go_through_the_charset_table_like_charset_c() {
     // charset.c:define_charset_internal gives the five C charsets their
     // :dimension, :code-space and :iso-final-char; coding.c:decode_eol
