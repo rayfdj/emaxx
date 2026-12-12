@@ -8532,13 +8532,18 @@ mod tests {
             Kind::Process(_) => 32,
             Kind::ModuleFunction(_) => 33,
             Kind::UserPtr(_) => 34,
+            Kind::TsParser(_) => 35,
+            Kind::TsNode(_) => 36,
+            Kind::TsCompiledQuery(_) => 37,
+            Kind::Sqlite(_) => 38,
+            Kind::Font(_) => 39,
             Kind::Unbound => UNBOUND_ORDINAL,
         }
     }
 
     /// The unbound marker's place, after every kind of object: it is the
     /// one kind with no sample, being no object a subr is given.
-    const UNBOUND_ORDINAL: usize = 35;
+    const UNBOUND_ORDINAL: usize = 40;
 
     /// The samples as `sample_objects' gathers them.
     struct Samples<'a> {
@@ -8751,6 +8756,25 @@ mod tests {
         let [function, pointer] = crate::lisp::modules::sample_objects();
         s.add("a module function", function);
         s.add("a user pointer", pointer);
+        s.make("a font-spec", "font-spec", &[]);
+        let database = s.make("a database", "sqlite-open", &[]);
+        let query = string("select 1", false);
+        s.make(
+            "a set",
+            "sqlite-select",
+            &[database, query, Value::Nil, Value::symbol("set")],
+        );
+        s.interpreter
+            .register_treesit_language_for_test("json", tree_sitter_json::LANGUAGE.into());
+        let json = Value::symbol("json");
+        let parser = s.make("a tree-sitter parser", "treesit-parser-create", &[json]);
+        s.make("a tree-sitter node", "treesit-parser-root-node", &[parser]);
+        let source = string("(number) @n", false);
+        s.make(
+            "a compiled tree-sitter query",
+            "treesit-query-compile",
+            &[json, source],
+        );
         // A host record: the initial obarray's.
         s.make(
             "the initial obarray",
@@ -18829,12 +18853,12 @@ mod tests {
         assert_ne!(first_record.word(), second_record.word());
         // Retain the overlapping-id control for the remaining host adapter.
         let first_host = first_interpreter.create_pseudovector(
-            crate::lisp::eval::RecordKind::Sqlite,
+            crate::lisp::eval::RecordKind::Obarray,
             "owner-control",
             vec![Value::Nil],
         );
         let second_host = second_interpreter.create_pseudovector(
-            crate::lisp::eval::RecordKind::Sqlite,
+            crate::lisp::eval::RecordKind::Obarray,
             "owner-control",
             vec![Value::Nil],
         );

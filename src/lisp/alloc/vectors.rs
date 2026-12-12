@@ -131,12 +131,23 @@ pub enum VectorTag {
     /// Lisp_Module_Function (`LispModuleFunction').
     ModuleFunction = 25,
     NativeCompUnit = 26,
+    /// treesit.h's PVEC_TS_PARSER, PVEC_TS_NODE and
+    /// PVEC_TS_COMPILED_QUERY: struct Lisp_TS_Parser, Lisp_TS_Node and
+    /// Lisp_TS_Query (`LispTsParser', `LispTsNode', `LispTsQuery').
+    TsParser = 27,
+    TsNode = 28,
+    TsCompiledQuery = 29,
+    /// lisp.h's PVEC_SQLITE: struct Lisp_Sqlite (`LispSqlite').
+    Sqlite = 30,
     Closure = 31,
     CharTable = 32,
     SubCharTable = 33,
     /// lisp.h's PVEC_RECORD: a record, and the pseudovector kinds this
     /// implementation keeps as records (the kind is in the state).
     Record = 34,
+    /// lisp.h's PVEC_FONT: font.h's struct font_spec (`FontSpec'), the
+    /// one of its three sizes made here.
+    Font = 35,
 }
 
 impl VectorTag {
@@ -182,10 +193,15 @@ impl VectorTag {
             24 => Self::CondVar,
             25 => Self::ModuleFunction,
             26 => Self::NativeCompUnit,
+            27 => Self::TsParser,
+            28 => Self::TsNode,
+            29 => Self::TsCompiledQuery,
+            30 => Self::Sqlite,
             31 => Self::Closure,
             32 => Self::CharTable,
             33 => Self::SubCharTable,
             34 => Self::Record,
+            35 => Self::Font,
             _ => Self::Normal,
         }
     }
@@ -785,7 +801,8 @@ fn free_large_vector(header: *mut VectorHeader, nbytes: usize) {
 }
 
 /// The image's vectors -- the ordinary vectors but the empty one, the
-/// closures, the records and the char tables and their subtables -- are
+/// closures, the records, the font-specs and the char tables and their
+/// subtables -- are
 /// this allocator's vector blocks and large vectors, written whole by the
 /// dumper and used where the loader maps them, as pdumper.c's dump holds
 /// its objects in their runtime form (see `adopt_image_cons_blocks'): a
@@ -951,6 +968,7 @@ unsafe fn image_vector_shape(
         32 => VectorTag::CharTable,
         33 => VectorTag::SubCharTable,
         34 => VectorTag::Record,
+        35 => VectorTag::Font,
         _ => return invalid(),
     };
     let traced = size & PSEUDOVECTOR_SIZE_MASK;
@@ -972,6 +990,16 @@ unsafe fn image_vector_shape(
         VectorTag::HashTable => traced == 0 && rest == hash_tables::PAYLOAD_WORDS,
         VectorTag::Closure => rest == 0 && traced >= 3,
         VectorTag::Record => rest == 0 && traced >= 1,
+        // A font-spec or a font-entity, which dump_vectorlike writes as
+        // dump_vectorlike_generic does: its Lisp words alone.
+        VectorTag::Font => {
+            rest == 0
+                && [
+                    crate::lisp::primitives::font::FONT_SPEC_MAX,
+                    crate::lisp::primitives::font::FONT_ENTITY_MAX,
+                ]
+                .contains(&traced)
+        }
         VectorTag::CharTable => {
             rest == 0 && (CHAR_TABLE_STANDARD_SLOTS..=CHAR_TABLE_MAX_SLOTS).contains(&traced)
         }
@@ -1559,6 +1587,14 @@ impl<T> VectorlikeRef<T> {
         // SAFETY: the header lives while a handle can be read.
         unsafe { (*self.0.as_ptr()).mark_bit() }
     }
+
+    /// The size word's PSEUDOVECTOR_SIZE_MASK bits: the pseudovector's
+    /// Lisp words (a PVEC_FONT's size, which tells its kind).
+    #[inline]
+    pub(crate) fn pseudovector_lisp_size(&self) -> usize {
+        // SAFETY: as `mark_bit'.
+        unsafe { (*self.0.as_ptr()).size.get() & PSEUDOVECTOR_SIZE_MASK }
+    }
 }
 
 impl<T> AsRef<T> for VectorlikeRef<T> {
@@ -1630,6 +1666,11 @@ unsafe fn census_on_allocate(header: *mut VectorHeader) {
             | VectorTag::Process
             | VectorTag::ModuleFunction
             | VectorTag::UserPtr
+            | VectorTag::TsParser
+            | VectorTag::TsNode
+            | VectorTag::TsCompiledQuery
+            | VectorTag::Sqlite
+            | VectorTag::Font
             | VectorTag::Subr
             | VectorTag::NativeCompUnit => {
                 if (*header).tag() == VectorTag::Overlay {
@@ -1762,6 +1803,25 @@ unsafe fn cleanup_vector(header: *mut VectorHeader) {
             // Neither object has anything else to drop.
             VectorTag::UserPtr => crate::lisp::modules::cleanup_user_ptr(header),
             VectorTag::ModuleFunction => crate::lisp::modules::cleanup_module_function(header),
+            // treesit_delete_parser and treesit_delete_query: the parser's
+            // TSParser and TSTree, the query's compiled TSQuery (its last
+            // holder's), once.  A node holds nothing of its own: its
+            // tree is its parser's.
+            VectorTag::TsParser => {
+                std::ptr::drop_in_place(body.cast::<crate::lisp::eval::treesit::LispTsParser>())
+            }
+            VectorTag::TsCompiledQuery => {
+                std::ptr::drop_in_place(body.cast::<crate::lisp::eval::treesit::LispTsQuery>())
+            }
+            VectorTag::TsNode => {}
+            // sqlite.c's sqlite_free, the object's finalizer, which GNU
+            // 30.2's cleanup_vector never calls: the connection closed or
+            // the statement finalized, the name freed, once.
+            VectorTag::Sqlite => crate::lisp::sqlite::cleanup_sqlite(header),
+            // A font object's driver data, which cleanup_vector has the
+            // driver close; a font-spec, the one size made here (no font
+            // driver), has none.
+            VectorTag::Font => {}
         }
         if cfg!(debug_assertions) {
             let nbytes = (*header).nbytes();
@@ -1824,6 +1884,11 @@ impl SweepStats {
                 | VectorTag::Process
                 | VectorTag::ModuleFunction
                 | VectorTag::UserPtr
+                | VectorTag::TsParser
+                | VectorTag::TsNode
+                | VectorTag::TsCompiledQuery
+                | VectorTag::Sqlite
+                | VectorTag::Font
                 | VectorTag::Subr
                 | VectorTag::NativeCompUnit => {
                     self.overlays += usize::from((*header).tag() == VectorTag::Overlay);
@@ -2255,6 +2320,19 @@ pub(super) unsafe fn value_of(header: *mut VectorHeader) -> Value {
             }
             VectorTag::UserPtr => {
                 Value::UserPtr(crate::lisp::modules::UserPtrRef::from_raw(header))
+            }
+            VectorTag::TsParser => {
+                Value::TsParser(crate::lisp::eval::treesit::TsParserRef::from_raw(header))
+            }
+            VectorTag::TsNode => {
+                Value::TsNode(crate::lisp::eval::treesit::TsNodeRef::from_raw(header))
+            }
+            VectorTag::TsCompiledQuery => {
+                Value::TsCompiledQuery(crate::lisp::eval::treesit::TsQueryRef::from_raw(header))
+            }
+            VectorTag::Sqlite => Value::Sqlite(crate::lisp::sqlite::SqliteRef::from_raw(header)),
+            VectorTag::Font => {
+                Value::Font(crate::lisp::primitives::font::FontRef::from_raw(header))
             }
             VectorTag::Record if generic_records::record_has_inline_slots(header) => {
                 Value::LispRecord(LispRecordRef::from_raw(header))

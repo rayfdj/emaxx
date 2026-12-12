@@ -112,9 +112,9 @@ mod tests {
         RecordRef::allocate(RecordState {
             id,
             owner: next_record_owner(),
-            type_tag: Value::symbol("sqlite"),
+            type_tag: Value::symbol("obarray"),
             slots: Vec::new(),
-            kind: RecordKind::Sqlite,
+            kind: RecordKind::Obarray,
         })
     }
 

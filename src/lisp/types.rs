@@ -913,6 +913,10 @@ pub struct BufferValue {
     pub(crate) upcase_table: Cell<Value>,
     pub(crate) case_canon_table: Cell<Value>,
     pub(crate) case_eqv_table: Cell<Value>,
+    /// BVAR (b, ts_parser_list): the parsers treesit-parser-create made for
+    /// the buffer and its indirect buffers, newest first, which
+    /// treesit-parser-delete and reset_buffer_local_variables take off.
+    pub(crate) ts_parser_list: Cell<Value>,
     /// The editable object, not a name/id proxy for an interpreter-owned copy.
     /// Rust callers must end these borrows before entering Lisp or collecting.
     pub(crate) state: RefCell<crate::buffer::Buffer>,
@@ -1066,6 +1070,7 @@ impl BufferRef {
             upcase_table: Cell::new(Value::Nil),
             case_canon_table: Cell::new(Value::Nil),
             case_eqv_table: Cell::new(Value::Nil),
+            ts_parser_list: Cell::new(Value::Nil),
             state: RefCell::new(buffer),
             live: Cell::new(true),
         });
@@ -1872,6 +1877,15 @@ pub enum Kind {
     ModuleFunction(crate::lisp::modules::ModuleFunctionRef),
     /// PVEC_USER_PTR: lisp.h's struct Lisp_User_Ptr.
     UserPtr(crate::lisp::modules::UserPtrRef),
+    /// PVEC_TS_PARSER, PVEC_TS_NODE and PVEC_TS_COMPILED_QUERY: treesit.h's
+    /// struct Lisp_TS_Parser, Lisp_TS_Node and Lisp_TS_Query.
+    TsParser(crate::lisp::eval::treesit::TsParserRef),
+    TsNode(crate::lisp::eval::treesit::TsNodeRef),
+    TsCompiledQuery(crate::lisp::eval::treesit::TsQueryRef),
+    /// PVEC_SQLITE: lisp.h's struct Lisp_Sqlite.
+    Sqlite(crate::lisp::sqlite::SqliteRef),
+    /// PVEC_FONT: font.h's struct font_spec (the one size made here).
+    Font(crate::lisp::primitives::font::FontRef),
     /// GNU PVEC_WINDOW: a window, its Lisp words in the object.
     Window(WindowObjectRef),
     /// A record, or one of the pseudovector kinds this implementation
@@ -2047,6 +2061,26 @@ impl Value {
         Value::from_bits(pointer.identity() | TAG_VECTORLIKE)
     }
     #[inline]
+    pub fn TsParser(parser: crate::lisp::eval::treesit::TsParserRef) -> Value {
+        Value::from_bits(parser.identity() | TAG_VECTORLIKE)
+    }
+    #[inline]
+    pub fn TsNode(node: crate::lisp::eval::treesit::TsNodeRef) -> Value {
+        Value::from_bits(node.identity() | TAG_VECTORLIKE)
+    }
+    #[inline]
+    pub fn TsCompiledQuery(query: crate::lisp::eval::treesit::TsQueryRef) -> Value {
+        Value::from_bits(query.identity() | TAG_VECTORLIKE)
+    }
+    #[inline]
+    pub fn Sqlite(object: crate::lisp::sqlite::SqliteRef) -> Value {
+        Value::from_bits(object.identity() | TAG_VECTORLIKE)
+    }
+    #[inline]
+    pub fn Font(font: crate::lisp::primitives::font::FontRef) -> Value {
+        Value::from_bits(font.identity() | TAG_VECTORLIKE)
+    }
+    #[inline]
     pub fn Window(window: WindowObjectRef) -> Value {
         Value::from_bits(window.identity() | TAG_VECTORLIKE)
     }
@@ -2213,6 +2247,21 @@ impl Value {
                         crate::lisp::alloc::VectorTag::UserPtr => {
                             Kind::UserPtr(crate::lisp::modules::UserPtrRef::from_raw(header))
                         }
+                        crate::lisp::alloc::VectorTag::TsParser => Kind::TsParser(
+                            crate::lisp::eval::treesit::TsParserRef::from_raw(header),
+                        ),
+                        crate::lisp::alloc::VectorTag::TsNode => {
+                            Kind::TsNode(crate::lisp::eval::treesit::TsNodeRef::from_raw(header))
+                        }
+                        crate::lisp::alloc::VectorTag::TsCompiledQuery => Kind::TsCompiledQuery(
+                            crate::lisp::eval::treesit::TsQueryRef::from_raw(header),
+                        ),
+                        crate::lisp::alloc::VectorTag::Sqlite => {
+                            Kind::Sqlite(crate::lisp::sqlite::SqliteRef::from_raw(header))
+                        }
+                        crate::lisp::alloc::VectorTag::Font => {
+                            Kind::Font(crate::lisp::primitives::font::FontRef::from_raw(header))
+                        }
                         crate::lisp::alloc::VectorTag::Closure => {
                             Kind::Closure(crate::lisp::alloc::ClosureRef::from_raw(header))
                         }
@@ -2344,6 +2393,11 @@ impl Kind {
             Kind::Process(v) => Value::Process(v),
             Kind::ModuleFunction(v) => Value::ModuleFunction(v),
             Kind::UserPtr(v) => Value::UserPtr(v),
+            Kind::TsParser(v) => Value::TsParser(v),
+            Kind::TsNode(v) => Value::TsNode(v),
+            Kind::TsCompiledQuery(v) => Value::TsCompiledQuery(v),
+            Kind::Sqlite(v) => Value::Sqlite(v),
+            Kind::Font(v) => Value::Font(v),
             Kind::Window(v) => Value::Window(v),
             Kind::SymbolWithPos(v) => Value::SymbolWithPos(v),
             Kind::Record(v) => Value::Record(v),
@@ -3501,6 +3555,13 @@ impl Value {
                 format!("module-function<0x{:x}>", function.identity())
             }
             Kind::UserPtr(pointer) => format!("user-ptr<0x{:x}>", pointer.identity()),
+            Kind::TsParser(parser) => format!("treesit-parser<0x{:x}>", parser.identity()),
+            Kind::TsNode(node) => format!("treesit-node<0x{:x}>", node.identity()),
+            Kind::TsCompiledQuery(query) => {
+                format!("treesit-compiled-query<0x{:x}>", query.identity())
+            }
+            Kind::Sqlite(object) => format!("sqlite<0x{:x}>", object.identity()),
+            Kind::Font(font) => format!("font<0x{:x}>", font.identity()),
             Kind::SymbolWithPos(_) => "symbol-with-pos".into(),
             Kind::Record(record) => format!("record<{}>", record.id),
             Kind::Window(window) => format!("window<{:x}>", window.identity()),
@@ -3628,6 +3689,11 @@ fn values_equal_recursive(
         (Kind::Process(a), Kind::Process(b)) => a == b,
         (Kind::ModuleFunction(a), Kind::ModuleFunction(b)) => a == b,
         (Kind::UserPtr(a), Kind::UserPtr(b)) => a == b,
+        (Kind::TsParser(a), Kind::TsParser(b)) => a == b,
+        (Kind::TsNode(a), Kind::TsNode(b)) => a == b,
+        (Kind::TsCompiledQuery(a), Kind::TsCompiledQuery(b)) => a == b,
+        (Kind::Sqlite(a), Kind::Sqlite(b)) => a == b,
+        (Kind::Font(a), Kind::Font(b)) => a == b,
         (Kind::LispRecord(a), Kind::LispRecord(b)) => a.ptr_eq(&b),
         (Kind::BoolVector(a), Kind::BoolVector(b)) => a.identity() == b.identity(),
         (Kind::Finalizer(a), Kind::Finalizer(b)) => a == b,
@@ -3730,6 +3796,11 @@ fn format_value(
             write!(f, "#<module function 0x{:x}>", function.identity())
         }
         Kind::UserPtr(pointer) => write!(f, "#<user-ptr 0x{:x}>", pointer.identity()),
+        Kind::TsParser(parser) => write!(f, "#<treesit-parser 0x{:x}>", parser.identity()),
+        Kind::TsNode(node) => write!(f, "#<treesit-node 0x{:x}>", node.identity()),
+        Kind::TsCompiledQuery(_) => write!(f, "#<treesit-compiled-query>"),
+        Kind::Sqlite(object) => write!(f, "#<sqlite 0x{:x}>", object.identity()),
+        Kind::Font(font) => write!(f, "#<font 0x{:x}>", font.identity()),
         Kind::SymbolWithPos(object) => {
             write!(f, "#<symbol {} at {}>", object.symbol(), object.position())
         }

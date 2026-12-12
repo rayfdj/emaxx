@@ -107,7 +107,14 @@ fn sxhash_obj(interp: &Interpreter, obj: Value, depth: u32) -> u64 {
             sxhash_combine(hash, sxhash_obj(interp, overlay.plist(), depth))
         }
         Kind::SymbolWithPos(object) => xhash(object.symbol()),
-        Kind::Record(record) => sxhash_host_record(interp, obj, record, depth),
+        // A font's pseudovector, past `PVEC_CLOSURE': `sxhash_vector' of
+        // its size word and its Lisp words, the properties.
+        Kind::Font(font) => sxhash_slots(
+            interp,
+            PSEUDOVECTOR_FLAG | (PVEC_FONT << PSEUDOVECTOR_AREA_BITS) | font.lisp_size() as u64,
+            font.props(),
+            depth,
+        ),
         // Others are `equal' if they are `eq', so take their address.
         _ => xhash(obj),
     }
@@ -195,41 +202,6 @@ fn sxhash_bignum(number: &BigInt) -> u64 {
         hash = sxhash_combine(hash, limb);
     }
     hash
-}
-
-/// sxhash_obj of a pseudovector kept as a host record: a font, past
-/// `PVEC_CLOSURE', by `sxhash_vector' of its type and slots; a
-/// tree-sitter node by the node it names, which `equal' compares
-/// (treesit_node_eq); the rest, `equal' only when `eq', by address.
-fn sxhash_host_record(
-    interp: &Interpreter,
-    obj: Value,
-    record: crate::lisp::types::RecordRef,
-    depth: u32,
-) -> u64 {
-    use crate::lisp::eval::RecordKind;
-    let Some(state) = interp.find_record(record) else {
-        return xhash(obj);
-    };
-    match state.kind {
-        // A font's pseudovector holds its properties alone (struct
-        // font_spec's props), its PVSIZE their number; the record's type
-        // tag is no Lisp slot of it.
-        RecordKind::Font => {
-            let size = PSEUDOVECTOR_FLAG
-                | (PVEC_FONT << PSEUDOVECTOR_AREA_BITS)
-                | state.slots.len() as u64;
-            sxhash_slots(interp, size, state.slots.iter().copied(), depth)
-        }
-        RecordKind::TreeSitterNode => match interp.treesit_node_state(&obj) {
-            Some(node) => sxhash_combine(
-                sxhash_combine(node.parser_id, node.generation),
-                node.node_id as u64,
-            ),
-            None => xhash(obj),
-        },
-        _ => xhash(obj),
-    }
 }
 
 /// fns.c:Fsxhash_equal_including_properties: `sxhash', and for a string

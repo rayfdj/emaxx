@@ -525,7 +525,7 @@ fn merge_face_ref(
                     value.is_nil() || bitmap_spec_p(&value),
                 );
             } else if is(":font") {
-                let valid = font_value_p(interp, &value);
+                let valid = font_value_p(&value);
                 set(to, LFACE_FONT_INDEX, valid);
             } else if is(":inherit") {
                 // Just like a face reference.
@@ -592,9 +592,8 @@ fn merge_face_heights(
 }
 
 /// FONTP: a font-spec, font-entity or font-object.
-fn font_value_p(interp: &Interpreter, value: &Value) -> bool {
-    matches!(value.kind(), Kind::Record(record)
-        if interp.find_record(record).is_some_and(|state| state.kind == crate::lisp::eval::RecordKind::Font))
+fn font_value_p(value: &Value) -> bool {
+    matches!(value.kind(), Kind::Font(_))
 }
 
 /// Finternal_set_lisp_face_attribute's checks of VALUE for ATTRIBUTE of
@@ -772,7 +771,7 @@ fn checked_face_attribute(
                 return Ok(None);
             }
             if !special {
-                if !value.is_string() && !font_value_p(interp, &value) {
+                if !value.is_string() && !font_value_p(&value) {
                     return Err(signal_error("Invalid font or font-spec", value));
                 }
                 return Ok(None);

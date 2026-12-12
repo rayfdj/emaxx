@@ -46,7 +46,7 @@ pub(super) fn composition_gstring_parts(
     let font = header[0];
     if !font.is_nil()
         && !matches!(font.kind(), Kind::Symbol(name) if interp.has_coding_system_symbol(&name))
-        && font::font_kind(interp, &font) != Some(font::FontKind::Object)
+        && font::font_kind(&font) != Some(font::FontKind::Object)
     {
         return None;
     }
@@ -84,7 +84,7 @@ fn list_fonts(
     prefer: Option<&Value>,
 ) -> Result<Value, LispError> {
     super::frames::decode_live_frame(interp, frame, true)?;
-    font::check_font_spec(interp, font_spec)?;
+    font::check_font_spec(font_spec)?;
     if let Some(num) = num.filter(|value| !value.is_nil()) {
         let Kind::Integer(n) = num.kind() else {
             return Err(wrong_type_argument("fixnump", *num));
@@ -94,7 +94,7 @@ fn list_fonts(
         }
     }
     if let Some(prefer) = prefer.filter(|value| !value.is_nil()) {
-        font::check_font_spec(interp, prefer)?;
+        font::check_font_spec(prefer)?;
     }
     Ok(Value::Nil)
 }
@@ -110,14 +110,11 @@ define_dispatch!(
             "font-spec" => font::font_spec(interp, args, env),
             "fontp" => {
                 need_arg_range(name, args, 1, 2)?;
-                let font_type = match args[0].kind() {
-                    Kind::Record(id) => interp.find_record(id).and_then(|record| {
-                        (record.kind == crate::lisp::eval::RecordKind::Font)
-                            .then(|| record.symbol_type_name().map(str::to_owned))
-                            .flatten()
-                    }),
-                    _ => None,
-                };
+                let font_type = font::font_kind(&args[0]).map(|kind| match kind {
+                    font::FontKind::Spec => "font-spec",
+                    font::FontKind::Entity => "font-entity",
+                    font::FontKind::Object => "font-object",
+                });
                 let matches = match args.get(1).map(|v| v.kind()) {
                     None | Some(Kind::Nil) => font_type.is_some(),
                     Some(Kind::Symbol(expected))
@@ -126,7 +123,7 @@ define_dispatch!(
                             "font-spec" | "font-entity" | "font-object"
                         ) =>
                     {
-                        font_type.as_deref() == Some(expected.host_text())
+                        font_type == Some(expected.host_text())
                     }
                     Some(extra_type) => {
                         return Err(wrong_type_argument("font-extra-type", extra_type.value()));
@@ -144,8 +141,8 @@ define_dispatch!(
             }
             "font-match-p" => {
                 need_args(name, args, 2)?;
-                font::check_font_spec(interp, &args[0])?;
-                font::check_font(interp, &args[1])?;
+                font::check_font_spec(&args[0])?;
+                font::check_font(&args[1])?;
                 Ok(if font::font_match_p(interp, &args[0], &args[1], env)? {
                     Value::T
                 } else {
@@ -223,35 +220,35 @@ define_dispatch!(
             "open-font" => {
                 need_arg_range(name, args, 1, 3)?;
                 super::frames::decode_live_frame(interp, args.get(2), true)?;
-                font::check_font_entity(interp, &args[0])?;
+                font::check_font_entity(&args[0])?;
                 Err(window_system_frame_required())
             }
             "close-font" => {
                 need_arg_range(name, args, 1, 2)?;
-                font::check_font_object(interp, &args[0])?;
+                font::check_font_object(&args[0])?;
                 super::frames::decode_live_frame(interp, args.get(1), true)?;
                 Err(window_system_frame_required())
             }
             "query-font" => {
                 need_args(name, args, 1)?;
-                font::check_font_object(interp, &args[0])?;
+                font::check_font_object(&args[0])?;
                 Err(window_system_frame_required())
             }
             "font-has-char-p" => {
                 need_arg_range(name, args, 2, 3)?;
-                font::check_font(interp, &args[0])?;
+                font::check_font(&args[0])?;
                 require_character(&args[1])?;
                 require_frame(args.get(2))?;
                 Err(window_system_frame_required())
             }
             "font-get-glyphs" => {
                 need_arg_range(name, args, 3, 4)?;
-                font::check_font_object(interp, &args[0])?;
+                font::check_font_object(&args[0])?;
                 Err(window_system_frame_required())
             }
             "font-variation-glyphs" => {
                 need_args(name, args, 2)?;
-                font::check_font_object(interp, &args[0])?;
+                font::check_font_object(&args[0])?;
                 require_character(&args[1])?;
                 Err(window_system_frame_required())
             }
@@ -269,14 +266,14 @@ define_dispatch!(
                 if let Some(cached) = super::composition::gstring_lookup_cache(interp, &header)? {
                     return Ok(cached);
                 }
-                font::check_font_object(interp, &font)?;
+                font::check_font_object(&font)?;
                 Err(window_system_frame_required())
             }
             // Ffont_info: NAME a font or a string, then
             // decode_window_system_frame.
             "font-info" => {
                 need_arg_range(name, args, 1, 2)?;
-                if font::font_kind(interp, &args[0]).is_none() && !args[0].is_string() {
+                if font::font_kind(&args[0]).is_none() && !args[0].is_string() {
                     return Err(wrong_type_argument("stringp", args[0]));
                 }
                 Err(super::frames::window_system_frame_error(

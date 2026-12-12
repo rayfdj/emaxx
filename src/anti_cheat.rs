@@ -1718,16 +1718,21 @@ pub(crate) fn interpreter_value_fields_are_gc_roots_or_documented() {
     // Signal DATA remains owned even when its condition is nil. Inventory
     // direct Lisp fields in the thread object independently of live stacks:
     // each Lisp field of thread.h's three structs, of process.h's struct
-    // Lisp_Process and of emacs-module.c's struct Lisp_Module_Function is
-    // one that the mark phase's arm for its pseudovector type visits
-    // (trace_fields hands the five types to trace_thread_object, which
-    // follows it).
+    // Lisp_Process, of emacs-module.c's struct Lisp_Module_Function, of
+    // treesit.h's three structs and of font.h's struct font_spec is one
+    // that the mark phase's arm for its pseudovector type visits
+    // (trace_fields hands eight of the types to trace_thread_object,
+    // which follows it, and traces a font's words itself).
     let threads = fs::read_to_string(repo_root().join("src/lisp/eval/threads.rs"))
         .expect("read the thread objects");
     let modules = fs::read_to_string(repo_root().join("src/lisp/modules/mod.rs"))
         .expect("read the module objects");
+    let treesit = fs::read_to_string(repo_root().join("src/lisp/eval/treesit.rs"))
+        .expect("read the tree-sitter objects");
+    let fonts = fs::read_to_string(repo_root().join("src/lisp/primitives/font.rs"))
+        .expect("read the font objects");
     let visitor = source
-        .split_once("    fn trace_fields(&mut self, interp: &Interpreter, value: &Value) {")
+        .split_once("    fn trace_fields(&mut self, value: &Value) {")
         .expect("the mark phase's visitor")
         .1;
     for (objects, object, holder, arm, next_arm) in [
@@ -1764,7 +1769,35 @@ pub(crate) fn interpreter_value_fields_are_gc_roots_or_documented() {
             "pub struct LispModuleFunction",
             "function",
             "Kind::ModuleFunction(function) => {",
+            "Kind::TsParser(parser) => {",
+        ),
+        (
+            &treesit,
+            "pub struct LispTsParser",
+            "parser",
+            "Kind::TsParser(parser) => {",
+            "Kind::TsNode(node) => {",
+        ),
+        (
+            &treesit,
+            "pub struct LispTsNode",
+            "node",
+            "Kind::TsNode(node) => {",
+            "Kind::TsCompiledQuery(query) => {",
+        ),
+        (
+            &treesit,
+            "pub struct LispTsQuery",
+            "query",
+            "Kind::TsCompiledQuery(query) => {",
             "_ => {}",
+        ),
+        (
+            &fonts,
+            "pub struct FontSpec",
+            "font",
+            "Kind::Font(font) => {",
+            "Kind::Thread(_)",
         ),
     ] {
         let definition = objects

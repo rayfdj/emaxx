@@ -2733,6 +2733,7 @@ impl Interpreter {
         Ok(())
     }
 
+    #[cfg(test)]
     pub fn alloc_record_id(&mut self) -> u64 {
         let id = self.next_record_id;
         self.next_record_id += 1;
@@ -3127,6 +3128,7 @@ impl Interpreter {
         Value::LispRecord(LispRecordRef::new(type_tag, &slots))
     }
 
+    #[cfg(test)]
     pub(crate) fn create_pseudovector(
         &mut self,
         kind: RecordKind,
@@ -3196,6 +3198,7 @@ impl Interpreter {
         Ok(Value::Closure(copied))
     }
 
+    #[cfg(test)]
     fn create_record_with_kind(
         &mut self,
         type_tag: Value,
@@ -3248,80 +3251,12 @@ impl Interpreter {
         Some(unsafe { &mut *record.as_ptr() })
     }
 
-    pub(crate) fn create_treesit_query(&mut self, language: Value, source: Value) -> Value {
-        let query = self.create_pseudovector(
-            RecordKind::TreeSitterCompiledQuery,
-            "treesit-compiled-query",
-            Vec::new(),
-        );
-        let Kind::Record(record_id) = query.kind() else {
-            unreachable!("Tree-sitter queries use opaque record identities");
-        };
-        self.treesit_queries.push(TreeSitterQueryState {
-            record_id: record_id.id,
-            language,
-            source,
-            query: None,
-        });
-        Value::Record(record_id)
-    }
-
-    pub(crate) fn treesit_query_state(&self, value: &Value) -> Option<&TreeSitterQueryState> {
-        let Kind::Record(record_id) = value.kind() else {
-            return None;
-        };
-        self.treesit_queries
-            .iter()
-            .find(|query| query.record_id == record_id.id)
-    }
-
-    pub(crate) fn cache_treesit_query(
-        &mut self,
-        value: &Value,
-        query: std::rc::Rc<tree_sitter::Query>,
-    ) {
-        let Kind::Record(record_id) = value.kind() else {
-            unreachable!("only compiled Tree-sitter query records are cached");
-        };
-        self.treesit_queries
-            .iter_mut()
-            .find(|state| state.record_id == record_id.id)
-            .expect("compiled Tree-sitter query state exists")
-            .query = Some(query);
-    }
-
     #[cfg(test)]
     pub(crate) fn record_ids_by_type(&self, type_name: &str) -> Vec<u64> {
         self.record_ids_by_type_index
             .get(type_name)
             .map(|ids| ids.iter().copied().collect())
             .unwrap_or_default()
-    }
-
-    pub fn register_sqlite_handle(&mut self, id: u64, state: SqliteHandleState) {
-        if let Some((_, existing)) = self
-            .sqlite_handles
-            .iter_mut()
-            .find(|(record_id, _)| *record_id == id)
-        {
-            *existing = state;
-        } else {
-            self.sqlite_handles.push((id, state));
-        }
-    }
-
-    pub fn find_sqlite_handle(&self, id: u64) -> Option<&SqliteHandleState> {
-        self.sqlite_handles
-            .iter()
-            .find(|(record_id, _)| *record_id == id)
-            .map(|(_, state)| state)
-    }
-
-    pub fn find_sqlite_handle_mut(&mut self, id: u64) -> Option<&mut SqliteHandleState> {
-        self.sqlite_handles
-            .iter_mut()
-            .find(|(record_id, _)| *record_id == id)
-            .map(|(_, state)| state)
     }
 
     /// fns.c:Fprovide's update of `features': FEATURE is consed onto the
@@ -4088,7 +4023,11 @@ mod runtime_index_tests {
         );
         // A host pseudovector is indexed under its type's name.
         let Kind::Record(host) = interp
-            .create_pseudovector(super::RecordKind::Sqlite, "index-host-user-ptr", Vec::new())
+            .create_pseudovector(
+                super::RecordKind::Obarray,
+                "index-host-user-ptr",
+                Vec::new(),
+            )
             .kind()
         else {
             unreachable!("host user pointer")

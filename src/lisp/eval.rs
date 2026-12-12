@@ -9,7 +9,6 @@ use std::process::Child;
 use std::time::SystemTime;
 
 use super::primitives;
-use super::sqlite::SqliteHandleState;
 use super::types::{
     EmacsTermination, Env, EnvFrame, Kind, LispError, LispErrorKind, SymbolName, Value,
 };
@@ -58,7 +57,7 @@ pub(crate) mod symbol_cell_flags {
 mod threads;
 pub(crate) use threads::{ChannelOutcome, WaitChannel};
 pub use threads::{CondVarRef, MutexRef, ProcessRef, ThreadRef, ThreadState};
-mod treesit;
+pub(crate) mod treesit;
 mod variables;
 use bootstrap::*;
 pub(crate) use core::BACKTRACE_EVAL;
@@ -1276,12 +1275,7 @@ pub struct CharTableEntry {
 /// names happen to match.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum RecordKind {
-    Font,
     Obarray,
-    TreeSitterParser,
-    TreeSitterNode,
-    TreeSitterCompiledQuery,
-    Sqlite,
 }
 
 impl RecordKind {
@@ -1289,13 +1283,6 @@ impl RecordKind {
         match self {
             // Verified from the configured GNU headers: 24 bytes.
             Self::Obarray => 3,
-            // These fixed-layout host objects are added as their C allocation
-            // sites are mapped; never substitute the Rust struct size.
-            Self::Font
-            | Self::TreeSitterParser
-            | Self::TreeSitterNode
-            | Self::TreeSitterCompiledQuery
-            | Self::Sqlite => 0,
         }
     }
 }
@@ -1448,67 +1435,21 @@ impl RecordState {
     }
 }
 
-/// Image-template clone semantics (see ProcessState::clone): live
-/// tree-sitter handles are not template state; a pristine template holds
-/// none, so cloning one is a caller bug.
-impl Clone for TreeSitterQueryState {
-    fn clone(&self) -> Self {
-        panic!("image-template clone with a live tree-sitter query");
-    }
-}
+/// Image-template clone semantics (see ProcessState::clone): a pristine
+/// template has loaded no grammar, so cloning one is a caller bug.
 impl Clone for TreeSitterLanguageState {
     fn clone(&self) -> Self {
         panic!("image-template clone with a loaded tree-sitter language");
     }
 }
-impl Clone for TreeSitterParserState {
-    fn clone(&self) -> Self {
-        panic!("image-template clone with a live tree-sitter parser");
-    }
-}
 
-pub(crate) struct TreeSitterQueryState {
-    pub(crate) record_id: u64,
-    pub(crate) language: Value,
-    pub(crate) source: Value,
-    pub(crate) query: Option<std::rc::Rc<tree_sitter::Query>>,
-}
-
+/// A grammar treesit_load_language loaded, under its language's name.
+/// Its library is never unloaded, as dynlib.c's never is: parsers and
+/// their trees, which the sweep frees whenever it finds them unreached,
+/// read the language's tables.
 pub(crate) struct TreeSitterLanguageState {
     pub(crate) symbol: String,
     pub(crate) language: tree_sitter::Language,
-    // Drop the Language before unloading the module which owns its static data.
-    pub(crate) _library: Option<libloading::Library>,
-}
-
-pub(crate) struct TreeSitterParserState {
-    pub(crate) record_id: u64,
-    pub(crate) parser: tree_sitter::Parser,
-    pub(crate) tree: Option<tree_sitter::Tree>,
-    pub(crate) language: Value,
-    pub(crate) buffer_id: u64,
-    pub(crate) buffer: Value,
-    pub(crate) list_buffer_id: u64,
-    pub(crate) tag: Value,
-    pub(crate) deleted: bool,
-    /// Whether the parser is on its list buffer's ts_parser_list, the
-    /// per-buffer slot treesit-parser-create conses it onto, which
-    /// treesit-parser-delete, kill-buffer and kill-all-local-variables
-    /// take it off (reset_buffer_local_variables resets the slot).
-    pub(crate) listed: bool,
-    pub(crate) included_ranges: Value,
-    pub(crate) notifiers: Vec<Value>,
-    pub(crate) parsed_tick: Option<crate::buffer::ModCount>,
-    pub(crate) visible_region: Option<(usize, usize)>,
-    pub(crate) generation: u64,
-}
-
-#[derive(Clone, Debug)]
-pub(crate) struct TreeSitterNodeState {
-    pub(crate) record_id: u64,
-    pub(crate) parser_id: u64,
-    pub(crate) node_id: usize,
-    pub(crate) generation: u64,
 }
 
 /// coding.c's attribute vector of a coding system (CODING_ATTR_*): one
@@ -4723,6 +4664,9 @@ impl ImageGraphCopier {
                 object.live.set(buffer.is_live());
                 let copied = Value::Buffer(object);
                 self.buffers.insert(buffer.identity(), copied);
+                object
+                    .ts_parser_list
+                    .set(self.copy(&buffer.ts_parser_list.get()));
                 for (slot, table) in [
                     (&object.syntax_table, &buffer.syntax_table),
                     (&object.category_table, &buffer.category_table),
@@ -5050,6 +4994,29 @@ impl ImageGraphCopier {
             Kind::ModuleFunction(_) | Kind::UserPtr(_) => {
                 panic!("cannot clone a live module object")
             }
+            // Nor do they hold a database or a grammar's objects, whose
+            // library handles a copy could not share.
+            Kind::Sqlite(_) => panic!("image-template clone with a live sqlite object"),
+            Kind::TsParser(_) | Kind::TsNode(_) | Kind::TsCompiledQuery(_) => {
+                panic!("image-template clone with a live tree-sitter object")
+            }
+            Kind::Font(font) => {
+                // The clone's own font-spec, its properties copied once it
+                // is on record.
+                let key = font.identity();
+                if let Some(copied) = self.vectors.get(&key) {
+                    return *copied;
+                }
+                let object = crate::lisp::primitives::font::FontRef::make_spec(
+                    [Value::Nil; crate::lisp::primitives::font::FONT_SPEC_MAX],
+                );
+                let copied = object.value();
+                self.vectors.insert(key, copied);
+                for index in 0..crate::lisp::primitives::font::FONT_SPEC_MAX {
+                    object.set_prop(index, self.copy(&font.prop(index)));
+                }
+                copied
+            }
             Kind::Process(process) => {
                 // The clone's own struct Lisp_Process: its C part and its
                 // host part copied (a live child or channel panics there),
@@ -5358,6 +5325,11 @@ impl LispReachability {
             | Kind::Process(_)
             | Kind::ModuleFunction(_)
             | Kind::UserPtr(_)
+            | Kind::TsParser(_)
+            | Kind::TsNode(_)
+            | Kind::TsCompiledQuery(_)
+            | Kind::Sqlite(_)
+            | Kind::Font(_)
             | Kind::Window(_)
             | Kind::SymbolWithPos(_)
             | Kind::Record(_)
@@ -5378,9 +5350,12 @@ impl LispReachability {
         }
     }
 
-    fn mark_env(&mut self, interp: &Interpreter, env: &Env) -> bool {
+    /// Mark ENV's frames' graphs; true when something not yet marked was
+    /// reached.  The interpreter is not read: the trace follows the
+    /// objects alone, as alloc.c's mark_object does.
+    fn mark_env(&mut self, _interp: &Interpreter, env: &Env) -> bool {
         self.enqueue_env(env);
-        self.trace_pending(interp)
+        self.trace_pending()
     }
 
     /// The interpreter environments on the stack: each frame's alist (the
@@ -5392,17 +5367,19 @@ impl LispReachability {
     }
 
     /// Mark VALUE's graph; true when something not yet marked was reached.
-    pub(crate) fn mark(&mut self, interp: &Interpreter, value: &Value) -> bool {
+    /// The interpreter is not read: the trace follows the objects alone,
+    /// as alloc.c's mark_object does.
+    pub(crate) fn mark(&mut self, _interp: &Interpreter, value: &Value) -> bool {
         self.enqueue(value);
-        self.trace_pending(interp)
+        self.trace_pending()
     }
 
     /// alloc.c:process_mark_stack: pop an object and push what it holds;
     /// true when something not yet marked was reached since the last
     /// answer (by this drain or by the enqueues before it).
-    fn trace_pending(&mut self, interp: &Interpreter) -> bool {
+    fn trace_pending(&mut self) -> bool {
         while let Some(value) = self.pending.pop() {
-            self.trace_fields(interp, &value);
+            self.trace_fields(&value);
         }
         std::mem::take(&mut self.reached)
     }
@@ -5454,6 +5431,11 @@ impl LispReachability {
             | Kind::Process(_)
             | Kind::ModuleFunction(_)
             | Kind::UserPtr(_)
+            | Kind::TsParser(_)
+            | Kind::TsNode(_)
+            | Kind::TsCompiledQuery(_)
+            | Kind::Sqlite(_)
+            | Kind::Font(_)
             | Kind::Window(_)
             | Kind::SymbolWithPos(_)
             | Kind::Record(_)
@@ -5474,7 +5456,7 @@ impl LispReachability {
     }
 
     #[inline(always)]
-    fn trace_fields(&mut self, interp: &Interpreter, value: &Value) {
+    fn trace_fields(&mut self, value: &Value) {
         match value.kind() {
             Kind::NativeCompUnit(unit) => {
                 for field in unit.fields() {
@@ -5547,9 +5529,7 @@ impl LispReachability {
                     self.enqueue(&Value::Buffer(base));
                 }
                 // Its ts_parser_list.
-                interp.visit_treesit_buffer_parsers(buffer.id, &mut |parser| {
-                    self.enqueue(parser);
-                });
+                self.enqueue(&buffer.ts_parser_list.get());
             }
             Kind::Terminal(terminal) => {
                 terminal.visit_lisp_values(&mut |child| self.enqueue(child));
@@ -5638,13 +5618,12 @@ impl LispReachability {
                 for slot in &record.slots {
                     self.enqueue(slot);
                 }
-                // A tree-sitter parser's and query's Lisp words are theirs.
-                match record.kind {
-                    RecordKind::TreeSitterParser | RecordKind::TreeSitterCompiledQuery => interp
-                        .visit_treesit_lisp_words(record.kind, record.id, &mut |child| {
-                            self.enqueue(child);
-                        }),
-                    _ => {}
+            }
+            // font.h's struct font_spec: its FONT_SPEC_MAX Lisp words, as
+            // mark_vectorlike traces a PVEC_FONT's.
+            Kind::Font(font) => {
+                for prop in font.props() {
+                    self.enqueue(&prop);
                 }
             }
             // thread.h's three structs, process.h's and emacs-module.c's,
@@ -5654,7 +5633,10 @@ impl LispReachability {
             | Kind::Mutex(_)
             | Kind::CondVar(_)
             | Kind::Process(_)
-            | Kind::ModuleFunction(_) => self.trace_thread_object(value),
+            | Kind::ModuleFunction(_)
+            | Kind::TsParser(_)
+            | Kind::TsNode(_)
+            | Kind::TsCompiledQuery(_) => self.trace_thread_object(value),
             Kind::Nil
             | Kind::T
             | Kind::Integer(_)
@@ -5662,17 +5644,19 @@ impl LispReachability {
             | Kind::Float(_)
             | Kind::BuiltinFunc(_)
             | Kind::Marker(_)
-            // alloc.c:mark_object marks a bool vector and a user pointer
-            // and has nothing in them to follow.
+            // alloc.c:mark_object marks a bool vector, a user pointer and
+            // a SQLite object and has nothing in them to follow.
             | Kind::BoolVector(_)
             | Kind::UserPtr(_)
+            | Kind::Sqlite(_)
             | Kind::Unbound => {}
         }
     }
 
     /// mark_object's mark_vectorlike of a PVEC_THREAD, PVEC_MUTEX,
-    /// PVEC_CONDVAR, PVEC_PROCESS or PVEC_MODULE_FUNCTION: the Lisp words
-    /// of thread.h's, process.h's or emacs-module.c's struct.
+    /// PVEC_CONDVAR, PVEC_PROCESS, PVEC_MODULE_FUNCTION, PVEC_TS_PARSER,
+    /// PVEC_TS_NODE or PVEC_TS_COMPILED_QUERY: the Lisp words of
+    /// thread.h's, process.h's, emacs-module.c's or treesit.h's struct.
     #[cold]
     #[inline(never)]
     fn trace_thread_object(&mut self, value: &Value) {
@@ -5744,6 +5728,29 @@ impl LispReachability {
                     &function.interactive_form,
                     &function.command_modes,
                 ] {
+                    self.enqueue(&child.get());
+                }
+            }
+            Kind::TsParser(parser) => {
+                // The struct Lisp_TS_Parser's five Lisp words.
+                for child in [
+                    &parser.language_symbol,
+                    &parser.after_change_functions,
+                    &parser.tag,
+                    &parser.last_set_ranges,
+                    &parser.buffer,
+                ] {
+                    self.enqueue(&child.get());
+                }
+            }
+            Kind::TsNode(node) => {
+                // The struct Lisp_TS_Node's one: its parser, which keeps
+                // the tree the node lies in.
+                self.enqueue(&node.parser.get());
+            }
+            Kind::TsCompiledQuery(query) => {
+                // The struct Lisp_TS_Query's two.
+                for child in [&query.language, &query.source] {
                     self.enqueue(&child.get());
                 }
             }
@@ -5946,14 +5953,6 @@ impl Interpreter {
                     !ids.is_empty()
                 }),
             }
-            // The side tables that know an object by id go with it: the
-            // sqlite handle (sqlite.c's finalizer closes the database),
-            // the tree-sitter parser, node and query states.
-            self.sqlite_handles
-                .retain(|(record_id, _)| *record_id != id);
-            self.treesit_parsers.retain(|parser| parser.record_id != id);
-            self.treesit_nodes.retain(|node| node.record_id != id);
-            self.treesit_queries.retain(|query| query.record_id != id);
         }
     }
 
@@ -7726,15 +7725,7 @@ pub struct InterpreterState {
     /// Live Rust-owned operand/context roots, independent of the reusable pool.
     stack_roots: roots::StackRoots,
     /// Recycled argument buffers for backtrace frames, same idea.
-    /// SQLite objects keyed by record ID.
-    sqlite_handles: Vec<(u64, SqliteHandleState)>,
-    /// Lazily compiled Tree-sitter queries keyed by opaque record identity.
-    treesit_queries: Vec<TreeSitterQueryState>,
-    /// Official Tree-sitter parsers keyed by opaque Lisp record identity.
-    treesit_parsers: Vec<TreeSitterParserState>,
-    /// Stable node identities resolved against their parser's current tree.
-    treesit_nodes: Vec<TreeSitterNodeState>,
-    /// Loaded grammar modules, deliberately dropped after parsers and trees.
+    /// The grammars loaded, by language (their libraries never unloaded).
     treesit_languages: Vec<TreeSitterLanguageState>,
     /// Next record ID for identity tracking.
     next_record_id: u64,
@@ -8490,15 +8481,11 @@ impl Interpreter {
                 .into_iter()
                 .collect(),
             gc_elapsed_total: 0.0,
-            sqlite_handles: Vec::new(),
             bc_stack: crate::lisp::bytecode::vm::BcStack::new(),
             bc_frames: Default::default(),
             bc_handlers: Default::default(),
             stack_roots: roots::StackRoots::default(),
-            treesit_queries: Vec::new(),
             treesit_languages: Vec::new(),
-            treesit_parsers: Vec::new(),
-            treesit_nodes: Vec::new(),
             next_record_id: 3,
             finalizers: crate::lisp::alloc::FinalizerList::default(),
             doomed_finalizers: crate::lisp::alloc::FinalizerList::default(),

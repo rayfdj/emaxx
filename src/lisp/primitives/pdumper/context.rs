@@ -65,6 +65,15 @@ pub(crate) enum ObjectKey {
     /// PVEC_USER_PTR), by its address: refused when it is written.
     ModuleFunction(usize),
     UserPtr(usize),
+    /// A parser, a node, a compiled query or a SQLite object
+    /// (PVEC_TS_PARSER, PVEC_TS_NODE, PVEC_TS_COMPILED_QUERY,
+    /// PVEC_SQLITE), by its address: refused when it is written.
+    TsParser(usize),
+    TsNode(usize),
+    TsCompiledQuery(usize),
+    Sqlite(usize),
+    /// A font-spec (PVEC_FONT), by its address.
+    Font(usize),
     Record(u64),
     LispRecord(usize),
     BoolVector(usize),
@@ -116,6 +125,11 @@ pub(crate) fn object_key(value: &Value) -> Option<ObjectKey> {
         Kind::CondVar(condvar) => ObjectKey::CondVar(condvar.identity()),
         Kind::ModuleFunction(function) => ObjectKey::ModuleFunction(function.identity()),
         Kind::UserPtr(pointer) => ObjectKey::UserPtr(pointer.identity()),
+        Kind::TsParser(parser) => ObjectKey::TsParser(parser.identity()),
+        Kind::TsNode(node) => ObjectKey::TsNode(node.identity()),
+        Kind::TsCompiledQuery(query) => ObjectKey::TsCompiledQuery(query.identity()),
+        Kind::Sqlite(object) => ObjectKey::Sqlite(object.identity()),
+        Kind::Font(font) => ObjectKey::Font(font.identity()),
         Kind::LispRecord(record) => ObjectKey::LispRecord(record.identity()),
         Kind::BoolVector(vector) => ObjectKey::BoolVector(vector.identity()),
         Kind::Finalizer(object) => ObjectKey::Finalizer(object.identity()),
@@ -174,12 +188,7 @@ pub(crate) const NATIVE_UNIT_CODE: u32 = 14;
 /// stable codes.
 pub(crate) fn record_kind_code(kind: RecordKind) -> u32 {
     match kind {
-        RecordKind::Font => 4,
         RecordKind::Obarray => 8,
-        RecordKind::TreeSitterParser => 16,
-        RecordKind::TreeSitterNode => 17,
-        RecordKind::TreeSitterCompiledQuery => 18,
-        RecordKind::Sqlite => 19,
     }
 }
 
@@ -189,7 +198,8 @@ pub(crate) fn record_kind_from_code(code: u32) -> Option<RecordKind> {
         // Former generic record code 1 used a detached host payload, and
         // former bool-vector record code 2 a slot a bit.
         // Former detached byte-code record code 3 is unsupported.
-        4 => RecordKind::Font,
+        // Former font record code 4: a font-spec is font.h's struct
+        // font_spec, a vector of the vector blocks (`DumpType::Font').
         // Former positioned-symbol records are not a supported dump object.
         // Former process record code 6: a process is an object of its own
         // dump type (`DumpType::Process'), nilled.
@@ -203,10 +213,9 @@ pub(crate) fn record_kind_from_code(code: u32) -> Option<RecordKind> {
         // main thread alone (`DumpType::MainThread').
         // Former native subr record code 15: a native subr is the image's
         // Lisp_Subr, a vector of its vector blocks.
-        16 => RecordKind::TreeSitterParser,
-        17 => RecordKind::TreeSitterNode,
-        18 => RecordKind::TreeSitterCompiledQuery,
-        19 => RecordKind::Sqlite,
+        // Former tree-sitter parser, node and compiled query and SQLite
+        // record codes 16 to 19: those are treesit.h's and lisp.h's
+        // structs, which no dump holds.
         // Former keymap facade record code 20 is unsupported.
         // Former module function and user pointer record codes 21 and
         // 22: those are emacs-module.c's and lisp.h's structs, which no
@@ -662,6 +671,7 @@ impl DumpContext {
             Kind::Vector(vector) if vector.len() == 0 => DumpType::ZeroVector,
             Kind::Vector(_) => DumpType::Vector,
             Kind::LispRecord(_) => DumpType::LispRecord,
+            Kind::Font(_) => DumpType::Font,
             Kind::Float(_) => DumpType::Float,
             Kind::BigInteger(_) | Kind::Integer(_) => DumpType::Bignum,
             Kind::BuiltinFunc(_) => DumpType::Subr,
@@ -1194,6 +1204,14 @@ impl DumpContext {
                 )
             }
             Kind::LispRecord(record) => (self.dump_lisp_record(record)?, DumpType::LispRecord),
+            // PVEC_FONT: dump_vectorlike_generic of a font-spec.
+            Kind::Font(font) => {
+                let props = font.props().collect::<Vec<_>>();
+                (
+                    self.dump_vector_cell(font.identity(), &[], &props, WEIGHT_STRONG)?,
+                    DumpType::Font,
+                )
+            }
             Kind::BoolVector(vector) => (self.dump_bool_vector(vector)?, DumpType::BoolVector),
             Kind::Nil | Kind::T | Kind::Unbound => {
                 unreachable!("self-representing objects are never dumped")
@@ -1232,6 +1250,14 @@ impl DumpContext {
             Kind::ModuleFunction(_) => {
                 return Err(self.unsupported(object, "pseudovector type 25"));
             }
+            // And PVEC_TS_PARSER, PVEC_TS_NODE, PVEC_TS_COMPILED_QUERY and
+            // PVEC_SQLITE.
+            Kind::TsParser(_) => return Err(self.unsupported(object, "pseudovector type 27")),
+            Kind::TsNode(_) => return Err(self.unsupported(object, "pseudovector type 28")),
+            Kind::TsCompiledQuery(_) => {
+                return Err(self.unsupported(object, "pseudovector type 29"));
+            }
+            Kind::Sqlite(_) => return Err(self.unsupported(object, "pseudovector type 30")),
         };
         self.clear_referrer();
 
@@ -1857,20 +1883,10 @@ impl DumpContext {
         let type_tag = record.type_tag;
         let slots = record.slots.clone();
         match kind {
-            RecordKind::Font => {
-                let offset = self.dump_record_slots(id, kind, &type_tag, &slots)?;
-                Ok((offset, DumpType::Record))
-            }
             RecordKind::Obarray => {
                 let offset = self.dump_obarray(interp, id, &type_tag, &slots)?;
                 Ok((offset, DumpType::Obarray))
             }
-            RecordKind::TreeSitterParser => Err(self.unsupported(object, "tree-sitter parser")),
-            RecordKind::TreeSitterNode => Err(self.unsupported(object, "tree-sitter node")),
-            RecordKind::TreeSitterCompiledQuery => {
-                Err(self.unsupported(object, "tree-sitter compiled query"))
-            }
-            RecordKind::Sqlite => Err(self.unsupported(object, "sqlite")),
         }
     }
 
@@ -1940,24 +1956,6 @@ impl DumpContext {
             c_name: function.c_name().to_owned(),
         });
         Ok(offset)
-    }
-
-    /// A record's id, kind, type tag and slots.
-    fn dump_record_slots(
-        &mut self,
-        id: u64,
-        kind: RecordKind,
-        type_tag: &Value,
-        slots: &[Value],
-    ) -> Result<u32, DumpError> {
-        let start = self.object_start()?;
-        let mut words = vec![id, u64::from(record_kind_code(kind)), 0, slots.len() as u64];
-        words.resize(slots.len() + 4, WORD_NIL);
-        self.field_lv(start, &mut words, 2, type_tag, WEIGHT_STRONG);
-        for (index, slot) in slots.iter().enumerate() {
-            self.field_lv(start, &mut words, index + 4, slot, WEIGHT_STRONG);
-        }
-        self.object_finish(&words)
     }
 
     /// dump_obarray: the record, then the symbols it holds -- the initial
@@ -2681,6 +2679,7 @@ impl DumpContext {
                             DumpType::Vector
                             | DumpType::Closure
                             | DumpType::LispRecord
+                            | DumpType::Font
                             | DumpType::CharTable
                             | DumpType::SubCharTable
                             | DumpType::BoolVector

@@ -26536,27 +26536,27 @@ fn native_record_and_pseudovector_type_names_match_gnu_data_c() {
     );
 
     // These GNU PVEC_TS_* objects need a loaded grammar to construct through
-    // Lisp, so cover the C decision-table names at Emaxx's typed host boundary.
-    // GNU data.c returns exactly these `treesit-*` symbols for both `type-of`
-    // and `cl-type-of`.
-    for (variable, kind, type_name) in [
+    // Lisp: the json grammar the tests link.  GNU data.c returns exactly
+    // these `treesit-*` symbols for both `type-of` and `cl-type-of`.
+    interp.register_treesit_language_for_test("json", tree_sitter_json::LANGUAGE.into());
+    for (variable, source) in [
         (
             "parser-under-test",
-            crate::lisp::eval::RecordKind::TreeSitterParser,
-            "treesit-parser",
+            "(save-current-buffer (set-buffer (get-buffer-create \" r9b\")) \
+             (treesit-parser-create 'json))",
         ),
         (
             "node-under-test",
-            crate::lisp::eval::RecordKind::TreeSitterNode,
-            "treesit-node",
+            "(save-current-buffer (set-buffer (get-buffer-create \" r9b\")) \
+             (treesit-parser-root-node (treesit-parser-create 'json)))",
         ),
         (
             "query-under-test",
-            crate::lisp::eval::RecordKind::TreeSitterCompiledQuery,
-            "treesit-compiled-query",
+            "(treesit-query-compile 'json \"(number) @n\")",
         ),
     ] {
-        let value = interp.create_pseudovector(kind, type_name, Vec::new());
+        let value = crate::test_support::eval_lisp(&mut interp, &mut env, source)
+            .expect("make the tree-sitter object");
         interp.set_global_binding(variable, value);
     }
     let form = Reader::new(

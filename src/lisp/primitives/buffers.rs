@@ -871,6 +871,15 @@ pub(crate) fn cl_type_value(interp: &Interpreter, value: &Value) -> Result<Value
         Kind::Process(_) => cached_symbol!("process"),
         Kind::ModuleFunction(_) => cached_symbol!("module-function"),
         Kind::UserPtr(_) => cached_symbol!("user-ptr"),
+        Kind::TsParser(_) => cached_symbol!("treesit-parser"),
+        Kind::TsNode(_) => cached_symbol!("treesit-node"),
+        Kind::TsCompiledQuery(_) => cached_symbol!("treesit-compiled-query"),
+        Kind::Sqlite(_) => cached_symbol!("sqlite"),
+        Kind::Font(font) => match font.kind() {
+            crate::lisp::primitives::font::FontKind::Spec => cached_symbol!("font-spec"),
+            crate::lisp::primitives::font::FontKind::Entity => cached_symbol!("font-entity"),
+            crate::lisp::primitives::font::FontKind::Object => cached_symbol!("font-object"),
+        },
         Kind::Window(_) => cached_symbol!("window"),
         Kind::SymbolWithPos(_) => cached_symbol!("symbol-with-pos"),
         Kind::BoolVector(_) => cached_symbol!("bool-vector"),
@@ -880,18 +889,7 @@ pub(crate) fn cl_type_value(interp: &Interpreter, value: &Value) -> Result<Value
                 return Ok(Value::Symbol(cached_symbol!("record").symbol()));
             };
             let type_name = match record.kind {
-                crate::lisp::eval::RecordKind::Font => match record.symbol_type_name() {
-                    Some("font-entity") => cached_symbol!("font-entity"),
-                    Some("font-object") => cached_symbol!("font-object"),
-                    _ => cached_symbol!("font-spec"),
-                },
                 crate::lisp::eval::RecordKind::Obarray => cached_symbol!("obarray"),
-                crate::lisp::eval::RecordKind::TreeSitterParser => cached_symbol!("treesit-parser"),
-                crate::lisp::eval::RecordKind::TreeSitterNode => cached_symbol!("treesit-node"),
-                crate::lisp::eval::RecordKind::TreeSitterCompiledQuery => {
-                    cached_symbol!("treesit-compiled-query")
-                }
-                crate::lisp::eval::RecordKind::Sqlite => cached_symbol!("sqlite"),
             };
             return Ok(Value::Symbol(type_name.symbol()));
         }

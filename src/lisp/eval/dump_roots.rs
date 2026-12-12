@@ -318,22 +318,6 @@ pub(crate) const FIELDS_NOT_CARRIED: &[(&str, &str)] = &[
     ("record_ids_by_type_index", "the index install_record keeps"),
     ("gc_elapsed_total", "alloc.c's private gc_elapsed total"),
     (
-        "sqlite_handles",
-        "sqlite objects are refused by the writer (OS handles)",
-    ),
-    (
-        "treesit_queries",
-        "tree-sitter objects are refused by the writer",
-    ),
-    (
-        "treesit_parsers",
-        "tree-sitter objects are refused by the writer",
-    ),
-    (
-        "treesit_nodes",
-        "tree-sitter objects are refused by the writer",
-    ),
-    (
         "treesit_languages",
         "tree-sitter languages are loaded libraries of the process",
     ),

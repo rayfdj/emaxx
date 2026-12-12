@@ -1,6 +1,11 @@
+//! treesit.c: the grammars, and treesit.h's parser, node and compiled
+//! query objects.
+
 use super::*;
 use crate::lisp::types::Kind;
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 fn treesit_signal(kind: &str, data: impl IntoIterator<Item = Value>) -> LispError {
     LispError::SignalValue(Value::list([Value::symbol(kind)].into_iter().chain(data)))
@@ -172,22 +177,363 @@ fn included_ranges(
     Ok(result)
 }
 
-fn find_node<'tree>(
-    root: tree_sitter::Node<'tree>,
-    wanted: usize,
-) -> Option<tree_sitter::Node<'tree>> {
-    let mut pending = vec![root];
-    while let Some(node) = pending.pop() {
-        if node.id() == wanted {
-            return Some(node);
+/// The vector header's size, which GNU's offsets count.
+const HEADER: usize = std::mem::size_of::<crate::lisp::alloc::VectorHeader>();
+
+/// treesit.h's `struct Lisp_TS_Parser', PVEC_TS_PARSER: its five Lisp
+/// words, which mark_vectorlike traces, then the tree-sitter parser and
+/// its syntax tree, which the sweep's cleanup_vector deletes
+/// (treesit_delete_parser), and the state of its parses.  128 bytes with
+/// the header.  Emaxx hands the parser the buffer's text rather than a
+/// TSInput that reads it: the first word of `input' holds the buffer's
+/// modification count at the last parse, and `visible_beg' and
+/// `visible_end' the accessible region's character positions then
+/// (GNU's hold byte positions).
+#[repr(C)]
+pub struct LispTsParser {
+    pub(crate) language_symbol: Cell<Value>,
+    pub(crate) after_change_functions: Cell<Value>,
+    pub(crate) tag: Cell<Value>,
+    pub(crate) last_set_ranges: Cell<Value>,
+    pub(crate) buffer: Cell<Value>,
+    /// TSParser *: there but while a parse has it out.
+    parser: Cell<Option<tree_sitter::Parser>>,
+    /// TSTree *: none until the first parse.
+    tree: Cell<Option<tree_sitter::Tree>>,
+    parsed_tick: Cell<crate::buffer::ModCount>,
+    _input: [usize; 2],
+    need_reparse: Cell<bool>,
+    visible_beg: Cell<usize>,
+    visible_end: Cell<usize>,
+    pub(crate) timestamp: Cell<u64>,
+    pub(crate) deleted: Cell<bool>,
+    _within_reparse: bool,
+}
+
+/// treesit.h's `struct Lisp_TS_Node', PVEC_TS_NODE: its parser, its one
+/// Lisp word (which keeps the parser, and the tree the node lies in,
+/// alive), the TSNode, and the parser's timestamp when it was made,
+/// against which treesit_node_uptodate_p checks it before the TSNode is
+/// read.  56 bytes with the header.
+#[repr(C)]
+pub struct LispTsNode {
+    pub(crate) parser: Cell<Value>,
+    node: tree_sitter::ffi::TSNode,
+    timestamp: u64,
+}
+
+/// treesit.h's `struct Lisp_TS_Query', PVEC_TS_COMPILED_QUERY: its
+/// language and source, its Lisp words, and the query compiled at its
+/// first use, which the sweep's cleanup_vector deletes
+/// (treesit_delete_query).  The compiled query is shared with the
+/// captures that run it (an Rc, one pointer).  Emaxx makes a cursor for
+/// each capture: GNU's `cursor' word stays zero.  40 bytes with the
+/// header.
+#[repr(C)]
+pub struct LispTsQuery {
+    pub(crate) language: Cell<Value>,
+    pub(crate) source: Cell<Value>,
+    query: Cell<Option<Rc<tree_sitter::Query>>>,
+    _cursor: usize,
+}
+
+// The layouts gdb's `ptype /o' gives in the configured GNU build,
+// counted from the vector header.
+const _: () = {
+    use std::mem::{offset_of, size_of};
+    assert!(offset_of!(LispTsParser, language_symbol) + HEADER == 8);
+    assert!(offset_of!(LispTsParser, after_change_functions) + HEADER == 16);
+    assert!(offset_of!(LispTsParser, tag) + HEADER == 24);
+    assert!(offset_of!(LispTsParser, last_set_ranges) + HEADER == 32);
+    assert!(offset_of!(LispTsParser, buffer) + HEADER == 40);
+    assert!(offset_of!(LispTsParser, parser) + HEADER == 48);
+    assert!(offset_of!(LispTsParser, tree) + HEADER == 56);
+    assert!(offset_of!(LispTsParser, parsed_tick) + HEADER == 64);
+    assert!(offset_of!(LispTsParser, need_reparse) + HEADER == 88);
+    assert!(offset_of!(LispTsParser, visible_beg) + HEADER == 96);
+    assert!(offset_of!(LispTsParser, visible_end) + HEADER == 104);
+    assert!(offset_of!(LispTsParser, timestamp) + HEADER == 112);
+    assert!(offset_of!(LispTsParser, deleted) + HEADER == 120);
+    assert!(offset_of!(LispTsParser, _within_reparse) + HEADER == 121);
+    assert!(HEADER + size_of::<LispTsParser>() == 128);
+    assert!(offset_of!(LispTsNode, parser) + HEADER == 8);
+    assert!(offset_of!(LispTsNode, node) + HEADER == 16);
+    assert!(offset_of!(LispTsNode, timestamp) + HEADER == 48);
+    assert!(HEADER + size_of::<LispTsNode>() == 56);
+    assert!(offset_of!(LispTsQuery, language) + HEADER == 8);
+    assert!(offset_of!(LispTsQuery, source) + HEADER == 16);
+    assert!(offset_of!(LispTsQuery, query) + HEADER == 24);
+    assert!(offset_of!(LispTsQuery, _cursor) + HEADER == 32);
+    assert!(HEADER + size_of::<LispTsQuery>() == 40);
+};
+
+impl crate::lisp::alloc::vectors::Vectorlike for LispTsParser {
+    const TAG: crate::lisp::alloc::VectorTag = crate::lisp::alloc::VectorTag::TsParser;
+    /// PSEUDOVECSIZE (struct Lisp_TS_Parser, buffer).
+    const LISP_SLOTS: usize = 5;
+}
+
+impl crate::lisp::alloc::vectors::Vectorlike for LispTsNode {
+    const TAG: crate::lisp::alloc::VectorTag = crate::lisp::alloc::VectorTag::TsNode;
+    /// PSEUDOVECSIZE (struct Lisp_TS_Node, parser).
+    const LISP_SLOTS: usize = 1;
+}
+
+impl crate::lisp::alloc::vectors::Vectorlike for LispTsQuery {
+    const TAG: crate::lisp::alloc::VectorTag = crate::lisp::alloc::VectorTag::TsCompiledQuery;
+    /// PSEUDOVECSIZE (struct Lisp_TS_Query, source).
+    const LISP_SLOTS: usize = 2;
+}
+
+/// A parser, XTS_PARSER of one: eq by address.
+#[derive(Clone, Copy)]
+pub struct TsParserRef(crate::lisp::alloc::VectorlikeRef<LispTsParser>);
+
+/// A node, XTS_NODE of one: eq by address.
+#[derive(Clone, Copy)]
+pub struct TsNodeRef(crate::lisp::alloc::VectorlikeRef<LispTsNode>);
+
+/// A compiled query, XTS_COMPILED_QUERY of one: eq by address.
+#[derive(Clone, Copy)]
+pub struct TsQueryRef(crate::lisp::alloc::VectorlikeRef<LispTsQuery>);
+
+/// The handle of a pseudovector kind: HANDLE over a VectorlikeRef of
+/// OBJECT, whose Lisp value is Value::VARIANT; eq by address.  The
+/// tree-sitter kinds', SQLite's and the fonts'.
+macro_rules! pseudovector_handle {
+    ($handle:ident, $object:ty, $variant:ident) => {
+        impl $handle {
+            /// The object HEADER heads.
+            ///
+            /// # Safety
+            /// HEADER is an allocated pseudovector of the handle's kind.
+            #[inline]
+            pub(crate) unsafe fn from_raw(header: *mut crate::lisp::alloc::VectorHeader) -> Self {
+                // SAFETY: the caller's contract.
+                Self(unsafe { crate::lisp::alloc::VectorlikeRef::from_raw(header) })
+            }
+
+            /// allocate_pseudovector of OBJECT, with allocate_vectorlike's
+            /// tally_consing of its bytes.
+            fn allocate(object: $object) -> Self {
+                crate::lisp::native_comp::note_lisp_allocation(
+                    std::mem::size_of::<crate::lisp::alloc::VectorHeader>()
+                        + std::mem::size_of::<$object>(),
+                );
+                Self(crate::lisp::alloc::VectorlikeRef::allocate(object))
+            }
+
+            /// The object as a Lisp value.
+            #[inline]
+            pub(crate) fn value(self) -> crate::lisp::types::Value {
+                crate::lisp::types::Value::$variant(self)
+            }
+
+            /// The object's address.
+            #[inline]
+            pub(crate) fn identity(self) -> usize {
+                self.0.identity()
+            }
+
+            /// The object's mark, which the collector's checks read.
+            #[inline]
+            pub(crate) fn mark_bit(&self) -> crate::lisp::alloc::vectors::VectorMark<'_> {
+                self.0.mark_bit()
+            }
         }
-        pending.extend((0..node.child_count()).rev().filter_map(|index| {
-            u32::try_from(index)
-                .ok()
-                .and_then(|index| node.child(index))
-        }));
+
+        impl std::ops::Deref for $handle {
+            type Target = $object;
+
+            #[inline]
+            fn deref(&self) -> &$object {
+                &self.0
+            }
+        }
+
+        impl PartialEq for $handle {
+            #[inline]
+            fn eq(&self, other: &Self) -> bool {
+                self.0.ptr_eq(&other.0)
+            }
+        }
+
+        impl Eq for $handle {}
+
+        impl std::fmt::Debug for $handle {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                write!(f, "{}<0x{:x}>", stringify!($variant), self.identity())
+            }
+        }
+    };
+}
+pub(crate) use pseudovector_handle;
+
+pseudovector_handle!(TsParserRef, LispTsParser, TsParser);
+pseudovector_handle!(TsNodeRef, LispTsNode, TsNode);
+pseudovector_handle!(TsQueryRef, LispTsQuery, TsCompiledQuery);
+
+impl TsParserRef {
+    /// The buffer the parser was made for (XBUFFER (parser->buffer)).
+    pub(crate) fn buffer_object(self) -> crate::lisp::types::BufferRef {
+        match self.buffer.get().kind() {
+            Kind::Buffer(buffer) => buffer,
+            _ => unreachable!("a parser's buffer is a buffer"),
+        }
     }
-    None
+
+    /// The root of the parser's tree, if it has one, as a TSNode.
+    pub(crate) fn root(self) -> Option<tree_sitter::ffi::TSNode> {
+        let tree = self.tree.take();
+        let root = tree.as_ref().map(|tree| tree.root_node().into_raw());
+        self.tree.set(tree);
+        root
+    }
+}
+
+impl TsNodeRef {
+    /// The node's parser (XTS_NODE (node)->parser).
+    pub(crate) fn parser_object(self) -> TsParserRef {
+        match self.parser.get().kind() {
+            Kind::TsParser(parser) => parser,
+            _ => unreachable!("a node's parser is a parser"),
+        }
+    }
+
+    /// treesit_node_uptodate_p: the parser has not parsed again since the
+    /// node was made, so its TSNode still lies in the parser's tree.
+    pub(crate) fn uptodate(self) -> bool {
+        self.timestamp == self.parser_object().timestamp.get()
+    }
+
+    /// The node's TSNode, which only an up-to-date node may read.
+    pub(crate) fn raw(self) -> tree_sitter::ffi::TSNode {
+        self.node
+    }
+}
+
+impl TsQueryRef {
+    /// The compiled query, if it has been compiled.
+    pub(crate) fn compiled(self) -> Option<Rc<tree_sitter::Query>> {
+        let query = self.query.take();
+        let compiled = query.clone();
+        self.query.set(query);
+        compiled
+    }
+}
+
+/// treesit_node_eq: ts_node_eq of the two nodes' TSNodes, their trees
+/// and ids compared (nothing of either is read).
+pub(crate) fn treesit_node_eq(left: TsNodeRef, right: TsNodeRef) -> bool {
+    left.node.id == right.node.id && left.node.tree == right.node.tree
+}
+
+/// make_treesit_parser: a parser of LANGUAGE for BUFFER with TAG, which
+/// needs a parse.
+fn new_parser(
+    parser: tree_sitter::Parser,
+    language: Value,
+    buffer: crate::lisp::types::BufferRef,
+    tag: Value,
+) -> TsParserRef {
+    TsParserRef::allocate(LispTsParser {
+        language_symbol: Cell::new(language),
+        after_change_functions: Cell::new(Value::Nil),
+        tag: Cell::new(tag),
+        last_set_ranges: Cell::new(Value::Nil),
+        buffer: Cell::new(Value::Buffer(buffer)),
+        parser: Cell::new(Some(parser)),
+        tree: Cell::new(None),
+        parsed_tick: Cell::new(0),
+        _input: [0; 2],
+        need_reparse: Cell::new(true),
+        visible_beg: Cell::new(0),
+        visible_end: Cell::new(0),
+        timestamp: Cell::new(0),
+        deleted: Cell::new(false),
+        _within_reparse: false,
+    })
+}
+
+/// make_treesit_node: NODE of PARSER's tree as it was at TIMESTAMP.
+fn new_node(parser: TsParserRef, node: tree_sitter::ffi::TSNode, timestamp: u64) -> Value {
+    TsNodeRef::allocate(LispTsNode {
+        parser: Cell::new(parser.value()),
+        node,
+        timestamp,
+    })
+    .value()
+}
+
+/// make_treesit_query: QUERY of LANGUAGE, compiled at its first use.
+fn new_query(language: Value, source: Value) -> TsQueryRef {
+    TsQueryRef::allocate(LispTsQuery {
+        language: Cell::new(language),
+        source: Cell::new(source),
+        query: Cell::new(None),
+        _cursor: 0,
+    })
+}
+
+/// XTS_PARSER of VALUE, if it is a parser (TS_PARSERP).
+pub(crate) fn ts_parser(value: &Value) -> Option<TsParserRef> {
+    match value.kind() {
+        Kind::TsParser(parser) => Some(parser),
+        _ => None,
+    }
+}
+
+/// XTS_NODE of VALUE, if it is a node (TS_NODEP).
+pub(crate) fn ts_node(value: &Value) -> Option<TsNodeRef> {
+    match value.kind() {
+        Kind::TsNode(node) => Some(node),
+        _ => None,
+    }
+}
+
+/// XTS_COMPILED_QUERY of VALUE, if it is a compiled query
+/// (TS_COMPILED_QUERY_P).
+pub(crate) fn ts_query(value: &Value) -> Option<TsQueryRef> {
+    match value.kind() {
+        Kind::TsCompiledQuery(query) => Some(query),
+        _ => None,
+    }
+}
+
+/// treesit_check_parser: CHECK_TS_PARSER, and not deleted.
+fn check_parser(value: &Value) -> Result<TsParserRef, LispError> {
+    let parser = ts_parser(value)
+        .ok_or_else(|| LispError::TypeError("treesit-parser-p".into(), value.type_name()))?;
+    if parser.deleted.get() {
+        return Err(treesit_signal("treesit-parser-deleted", [*value]));
+    }
+    Ok(parser)
+}
+
+/// CHECK_TS_NODE.
+fn check_node(value: &Value) -> Result<TsNodeRef, LispError> {
+    ts_node(value).ok_or_else(|| LispError::WrongTypeArgument("treesit-node-p".into(), *value))
+}
+
+/// LIST without its cells whose car is ELEMENT, unlinked in place
+/// (Fdelete of a parser, which `equal' compares by identity).
+fn delete_from_list(list: Value, element: Value) -> Value {
+    let mut head = list;
+    let mut previous: Option<crate::lisp::types::SharedCons> = None;
+    let mut tail = list;
+    while let Kind::Cons(cell) = tail.kind() {
+        let next = cell.cdr.get();
+        if cell.car.get().eq_value(element) {
+            match previous {
+                None => head = next,
+                Some(previous) => previous.cdr.set(next),
+            }
+        } else {
+            previous = Some(cell);
+        }
+        tail = next;
+    }
+    head
 }
 
 impl Interpreter {
@@ -212,8 +558,7 @@ impl Interpreter {
         for candidate in language_candidates(self, &library_base)? {
             // SAFETY: Grammar modules expose a no-argument constructor with the
             // Tree-sitter C ABI.  `Language` is repr(transparent) over that
-            // pointer, and the owning Library remains in interpreter state
-            // until after every cloned Language and parser has been dropped.
+            // pointer, and the library it lies in is never unloaded.
             let library = match unsafe { libloading::Library::new(&candidate) } {
                 Ok(library) => library,
                 Err(error) => {
@@ -236,10 +581,15 @@ impl Interpreter {
                     [Value::Integer(language_value.abi_version() as i64)],
                 ));
             }
+            // treesit_load_language's dynlib_open is never closed, and
+            // this library is not either: a parser and its tree read the
+            // language's tables, and the sweep's cleanup_vector deletes
+            // them whenever it frees the objects, also after this
+            // interpreter is gone (the allocator is the process's).
+            std::mem::forget(library);
             self.treesit_languages.push(TreeSitterLanguageState {
                 symbol: language.to_string(),
                 language: language_value.clone(),
-                _library: Some(library),
             });
             return Ok(language_value);
         }
@@ -255,65 +605,40 @@ impl Interpreter {
         self.treesit_languages.push(TreeSitterLanguageState {
             symbol: symbol.to_string(),
             language,
-            _library: None,
         });
     }
 
-    pub(crate) fn treesit_parser_state(&self, value: &Value) -> Option<&TreeSitterParserState> {
-        let Kind::Record(record_id) = value.kind() else {
-            return None;
-        };
-        self.treesit_parsers
-            .iter()
-            .find(|parser| parser.record_id == record_id.id)
-    }
-
-    fn treesit_parser_index(&self, value: &Value) -> Result<usize, LispError> {
-        let Kind::Record(record_id) = value.kind() else {
-            return Err(LispError::TypeError(
-                "treesit-parser-p".into(),
-                value.type_name(),
-            ));
-        };
-        let index = self
-            .treesit_parsers
-            .iter()
-            .position(|parser| parser.record_id == record_id.id)
-            .ok_or_else(|| LispError::TypeError("treesit-parser-p".into(), value.type_name()))?;
-        if self.treesit_parsers[index].deleted {
-            return Err(treesit_signal("treesit-parser-deleted", [*value]));
-        }
-        Ok(index)
-    }
-
+    /// Ftreesit_parser_create's reuse: the parser on LIST_BUFFER's
+    /// ts_parser_list whose language and tag are LANGUAGE and TAG.
     pub(crate) fn reusable_treesit_parser(
         &self,
         language: &Value,
-        list_buffer_id: u64,
+        list_buffer: crate::lisp::types::BufferRef,
         tag: &Value,
     ) -> Option<Value> {
-        self.treesit_parsers
-            .iter()
-            .rev()
-            .find(|parser| {
-                parser.listed
-                    && parser.list_buffer_id == list_buffer_id
-                    && parser.language == *language
-                    && parser.tag == *tag
-            })
-            .map(|parser| self.record_value(parser.record_id))
+        let mut tail = list_buffer.ts_parser_list.get();
+        while let Some((parser, rest)) = tail.cons_values() {
+            if let Some(object) = ts_parser(&parser)
+                && object.tag.get().eq_value(*tag)
+                && object.language_symbol.get().eq_value(*language)
+            {
+                return Some(parser);
+            }
+            tail = rest;
+        }
+        None
     }
 
+    /// Ftreesit_parser_create's new parser: of LANGUAGE for BUFFER with
+    /// TAG, consed onto LIST_BUFFER's ts_parser_list (BUFFER's base
+    /// buffer's, or BUFFER's own).
     pub(crate) fn create_treesit_parser(
         &mut self,
         language: Value,
-        buffer_id: u64,
-        list_buffer_id: u64,
+        buffer: crate::lisp::types::BufferRef,
+        list_buffer: crate::lisp::types::BufferRef,
         tag: Value,
     ) -> Result<Value, LispError> {
-        let buffer = self
-            .buffer_identity_value(buffer_id)
-            .expect("parser creation resolved a live buffer");
         let language_name = language.as_symbol_host_text()?.to_string();
         let grammar = self.require_treesit_language(&language_name)?;
         let mut parser = tree_sitter::Parser::new();
@@ -323,46 +648,32 @@ impl Interpreter {
                 [Value::Integer(grammar.abi_version() as i64)],
             )
         })?;
-        let value =
-            self.create_pseudovector(RecordKind::TreeSitterParser, "treesit-parser", Vec::new());
-        let Kind::Record(record_id) = value.kind() else {
-            unreachable!("Tree-sitter parsers use opaque record identities");
-        };
-        self.treesit_parsers.push(TreeSitterParserState {
-            record_id: record_id.id,
-            parser,
-            tree: None,
-            language,
-            buffer_id,
-            buffer,
-            list_buffer_id,
-            tag,
-            deleted: false,
-            listed: true,
-            included_ranges: Value::Nil,
-            notifiers: Vec::new(),
-            parsed_tick: None,
-            visible_region: None,
-            generation: 0,
-        });
-        Ok(Value::Record(record_id))
+        let object = new_parser(parser, language, buffer, tag).value();
+        list_buffer
+            .ts_parser_list
+            .set(Value::cons(object, list_buffer.ts_parser_list.get()));
+        Ok(object)
     }
 
+    /// Ftreesit_parser_delete: PARSER off its buffer's ts_parser_list,
+    /// and deleted.
     pub(crate) fn delete_treesit_parser(&mut self, value: &Value) -> Result<(), LispError> {
-        let index = self.treesit_parser_index(value)?;
-        self.treesit_parsers[index].deleted = true;
-        self.treesit_parsers[index].listed = false;
+        let parser = check_parser(value)?;
+        let buffer = parser.buffer_object();
+        buffer
+            .ts_parser_list
+            .set(delete_from_list(buffer.ts_parser_list.get(), *value));
+        parser.deleted.set(true);
         Ok(())
     }
 
-    /// reset_buffer_local_variables's reset of ts_parser_list, a slot
-    /// with a per-buffer index and not permanent-local: the parsers made
-    /// for the buffer ID leave its list, and stay parsers.
+    /// reset_buffer_local_variables's and reset_buffer's reset of
+    /// ts_parser_list, a slot with a per-buffer index and not
+    /// permanent-local: the buffer ID lists no parser, and its parsers
+    /// stay parsers.
     pub(crate) fn reset_treesit_parser_list(&mut self, id: u64) {
-        for parser in &mut self.treesit_parsers {
-            if parser.list_buffer_id == id {
-                parser.listed = false;
-            }
+        if let Some(buffer) = self.buffer_object(id) {
+            buffer.ts_parser_list.set(Value::Nil);
         }
     }
 
@@ -370,246 +681,215 @@ impl Interpreter {
         &self,
         value: &Value,
     ) -> Result<(Value, Value, Value, Value, Vec<Value>), LispError> {
-        let index = self.treesit_parser_index(value)?;
-        let parser = &self.treesit_parsers[index];
+        let parser = check_parser(value)?;
+        // Ftreesit_parser_notifiers: after_change_functions, which
+        // treesit-parser-add-notifier conses onto, reversed.
+        let mut notifiers = parser.after_change_functions.get().to_vec()?;
+        notifiers.reverse();
         Ok((
-            parser.buffer,
-            parser.language,
-            parser.tag,
-            parser.included_ranges,
-            parser.notifiers.clone(),
+            parser.buffer.get(),
+            parser.language_symbol.get(),
+            parser.tag.get(),
+            parser.last_set_ranges.get(),
+            notifiers,
         ))
     }
 
+    /// Ftreesit_parser_add_notifier: FUNCTION consed onto the parser's
+    /// after_change_functions unless it is there (Fmemq).
     pub(crate) fn add_treesit_notifier(
         &mut self,
         parser: &Value,
         function: Value,
     ) -> Result<(), LispError> {
-        let index = self.treesit_parser_index(parser)?;
-        if !self.treesit_parsers[index].notifiers.contains(&function) {
-            self.treesit_parsers[index].notifiers.push(function);
+        let parser = check_parser(parser)?;
+        let functions = parser.after_change_functions.get();
+        if !functions.to_vec()?.iter().any(|f| f.eq_value(function)) {
+            parser
+                .after_change_functions
+                .set(Value::cons(function, functions));
         }
         Ok(())
     }
 
+    /// Ftreesit_parser_remove_notifier: Fdelq of FUNCTION from the
+    /// parser's after_change_functions.
     pub(crate) fn remove_treesit_notifier(
         &mut self,
         parser: &Value,
         function: &Value,
     ) -> Result<(), LispError> {
-        let index = self.treesit_parser_index(parser)?;
-        self.treesit_parsers[index]
-            .notifiers
-            .retain(|notifier| notifier != function);
+        let parser = check_parser(parser)?;
+        parser.after_change_functions.set(delete_from_list(
+            parser.after_change_functions.get(),
+            *function,
+        ));
         Ok(())
     }
 
+    /// Ftreesit_parser_list's walk of LIST_BUFFER's ts_parser_list: the
+    /// parsers of LANGUAGE (any, when none) with TAG (any, when t).
     pub(crate) fn treesit_parser_list(
         &self,
-        list_buffer_id: u64,
+        list_buffer: crate::lisp::types::BufferRef,
         language: Option<&Value>,
         tag: &Value,
     ) -> Vec<Value> {
-        self.treesit_parsers
-            .iter()
-            .rev()
-            .filter(|parser| {
-                parser.listed
-                    && parser.list_buffer_id == list_buffer_id
-                    && language.is_none_or(|language| parser.language == *language)
-                    && (*tag == Value::T || parser.tag == *tag)
-            })
-            .map(|parser| self.record_value(parser.record_id))
-            .collect()
+        let mut parsers = Vec::new();
+        let mut tail = list_buffer.ts_parser_list.get();
+        while let Some((parser, rest)) = tail.cons_values() {
+            if let Some(object) = ts_parser(&parser)
+                && language.is_none_or(|language| object.language_symbol.get().eq_value(*language))
+                && (*tag == Value::T || object.tag.get().eq_value(*tag))
+            {
+                parsers.push(parser);
+            }
+            tail = rest;
+        }
+        parsers
     }
 
+    /// treesit_ensure_parsed: the parser's tree made anew when the buffer
+    /// changed, its accessible region moved or its ranges were set since
+    /// the last parse; each new tree a new timestamp.
     pub(crate) fn ensure_treesit_parsed(&mut self, value: &Value) -> Result<(), LispError> {
-        let index = self.treesit_parser_index(value)?;
-        let buffer_id = self.treesit_parsers[index].buffer_id;
+        let parser = check_parser(value)?;
+        let buffer_id = parser.buffer_object().id;
         let buffer = self
             .get_buffer_by_id(buffer_id)
             .ok_or_else(|| treesit_signal("treesit-parser-buffer-killed", [*value]))?;
         let tick = buffer.chars_modified_tick();
         let visible_region = (buffer.point_min(), buffer.point_max());
-        if self.treesit_parsers[index].tree.is_some()
-            && self.treesit_parsers[index].parsed_tick == Some(tick)
-            && self.treesit_parsers[index].visible_region == Some(visible_region)
+        if !parser.need_reparse.get()
+            && parser.parsed_tick.get() == tick
+            && (parser.visible_beg.get(), parser.visible_end.get()) == visible_region
         {
             return Ok(());
         }
         let text = buffer.buffer_string();
-        let ranges = included_ranges(&buffer, &self.treesit_parsers[index].included_ranges)?;
+        let ranges = included_ranges(&buffer, &parser.last_set_ranges.get())?;
         drop(buffer);
-        let state = &mut self.treesit_parsers[index];
-        state
+        let mut ts_parser = parser
             .parser
-            .set_included_ranges(&ranges)
-            .map_err(|_| treesit_signal("treesit-range-invalid", [state.included_ranges]))?;
-        state.parser.reset();
-        state.tree = state.parser.parse(&text, None);
-        if state.tree.is_none() {
+            .take()
+            .expect("a parser's TSParser is there between parses");
+        let set = ts_parser.set_included_ranges(&ranges);
+        let tree = set.is_ok().then(|| {
+            ts_parser.reset();
+            ts_parser.parse(&text, None)
+        });
+        parser.parser.set(Some(ts_parser));
+        let Some(tree) = tree else {
+            return Err(treesit_signal(
+                "treesit-range-invalid",
+                [parser.last_set_ranges.get()],
+            ));
+        };
+        let parsed = tree.is_some();
+        parser.tree.set(tree);
+        if !parsed {
             return Err(treesit_signal(
                 "treesit-error",
                 [Value::String("Tree-sitter parser returned no tree".into())],
             ));
         }
-        state.parsed_tick = Some(tick);
-        state.visible_region = Some(visible_region);
-        state.generation = state.generation.saturating_add(1);
+        parser.need_reparse.set(false);
+        parser.parsed_tick.set(tick);
+        parser.visible_beg.set(visible_region.0);
+        parser.visible_end.set(visible_region.1);
+        parser
+            .timestamp
+            .set(parser.timestamp.get().saturating_add(1));
         Ok(())
     }
 
+    /// Ftreesit_parser_root_node.
     pub(crate) fn treesit_root_node(&mut self, parser: &Value) -> Result<Value, LispError> {
         self.ensure_treesit_parsed(parser)?;
-        let index = self.treesit_parser_index(parser)?;
-        let state = &self.treesit_parsers[index];
-        let node_id = state
-            .tree
-            .as_ref()
-            .expect("ensure_treesit_parsed installed a tree")
-            .root_node()
-            .id();
-        let (parser_id, generation) = (state.record_id, state.generation);
-        Ok(self.create_treesit_node(parser_id, node_id, generation))
+        let object = check_parser(parser)?;
+        let root = object
+            .root()
+            .expect("ensure_treesit_parsed installed a tree");
+        Ok(new_node(object, root, object.timestamp.get()))
     }
 
-    fn create_treesit_node(&mut self, parser_id: u64, node_id: usize, generation: u64) -> Value {
-        // treesit.h's Lisp_TS_Node keeps its parser as its one Lisp word,
-        // marked with it: the record's slot, of the record PARSER_ID
-        // names.
-        let parser = self.record_value(parser_id);
-        let node =
-            self.create_pseudovector(RecordKind::TreeSitterNode, "treesit-node", vec![parser]);
-        let Kind::Record(record_id) = node.kind() else {
-            unreachable!("Tree-sitter nodes use opaque record identities");
-        };
-        self.treesit_nodes.push(TreeSitterNodeState {
-            record_id: record_id.id,
-            parser_id,
-            node_id,
-            generation,
-        });
-        Value::Record(record_id)
-    }
-
-    /// The Lisp words of the tree-sitter parser or query ID, which
-    /// mark_vectorlike traces with it: a parser's language, buffer, tag,
-    /// last set ranges and after-change functions, a query's language and
-    /// source (treesit.h's Lisp_TS_Parser and Lisp_TS_Query).  A node's
-    /// parser is its record's slot.
-    pub(crate) fn visit_treesit_lisp_words(
-        &self,
-        kind: RecordKind,
-        id: u64,
-        visit: &mut impl FnMut(&Value),
-    ) {
-        match kind {
-            RecordKind::TreeSitterParser => {
-                if let Some(parser) = self.treesit_parsers.iter().find(|p| p.record_id == id) {
-                    visit(&parser.language);
-                    visit(&parser.buffer);
-                    visit(&parser.tag);
-                    visit(&parser.included_ranges);
-                    parser.notifiers.iter().for_each(&mut *visit);
-                }
-            }
-            RecordKind::TreeSitterCompiledQuery => {
-                if let Some(query) = self.treesit_queries.iter().find(|q| q.record_id == id) {
-                    visit(&query.language);
-                    visit(&query.source);
-                }
-            }
-            _ => {}
-        }
-    }
-
-    /// buffer.h's ts_parser_list of the buffer ID, which mark_buffer
-    /// traces with it: the parsers on it, as treesit-parser-list reads
-    /// them.
-    pub(crate) fn visit_treesit_buffer_parsers(&self, id: u64, visit: &mut impl FnMut(&Value)) {
-        for parser in &self.treesit_parsers {
-            if parser.listed && parser.list_buffer_id == id {
-                visit(&self.record_value(parser.record_id));
-            }
-        }
-    }
-
-    pub(crate) fn treesit_node_state(&self, value: &Value) -> Option<&TreeSitterNodeState> {
-        let Kind::Record(record_id) = value.kind() else {
-            return None;
-        };
-        self.treesit_nodes
-            .iter()
-            .find(|node| node.record_id == record_id.id)
+    /// The node's buffer is live: treesit_node_buffer_live_p.
+    fn treesit_node_buffer_live(&self, node: TsNodeRef) -> bool {
+        self.has_buffer_id(node.parser_object().buffer_object().id)
     }
 
     pub(crate) fn treesit_node_outdated(&self, value: &Value) -> Result<bool, LispError> {
-        let node = self
-            .treesit_node_state(value)
-            .ok_or_else(|| LispError::WrongTypeArgument("treesit-node-p".into(), *value))?;
-        let parser = self
-            .treesit_parsers
-            .iter()
-            .find(|parser| parser.record_id == node.parser_id)
-            .expect("Tree-sitter node retains its parser state");
-        Ok(node.generation != parser.generation)
+        Ok(!check_node(value)?.uptodate())
     }
 
     pub(crate) fn treesit_node_live(&self, value: &Value) -> Result<bool, LispError> {
-        let node = self
-            .treesit_node_state(value)
-            .ok_or_else(|| LispError::WrongTypeArgument("treesit-node-p".into(), *value))?;
-        let parser = self
-            .treesit_parsers
-            .iter()
-            .find(|parser| parser.record_id == node.parser_id)
-            .expect("Tree-sitter node retains its parser state");
-        Ok(!parser.deleted && self.has_buffer_id(parser.buffer_id))
+        let node = check_node(value)?;
+        Ok(!node.parser_object().deleted.get() && self.treesit_node_buffer_live(node))
     }
 
+    /// treesit_check_node: VALUE a node, up to date and of a live
+    /// buffer.
+    fn checked_node(&self, value: &Value) -> Result<TsNodeRef, LispError> {
+        let node = check_node(value)?;
+        if !node.uptodate() {
+            return Err(treesit_signal("treesit-node-outdated", [*value]));
+        }
+        if !self.treesit_node_buffer_live(node) {
+            return Err(treesit_signal("treesit-node-buffer-killed", [*value]));
+        }
+        Ok(node)
+    }
+
+    /// treesit_check_node, then F of the node's TSNode, which lies in its
+    /// parser's tree while the node is up to date, and of its parser.
     pub(crate) fn with_treesit_node<R>(
         &self,
         value: &Value,
-        f: impl FnOnce(tree_sitter::Node<'_>, &TreeSitterParserState) -> R,
+        f: impl FnOnce(tree_sitter::Node<'_>, TsParserRef) -> R,
     ) -> Result<R, LispError> {
-        let node = self
-            .treesit_node_state(value)
-            .cloned()
-            .ok_or_else(|| LispError::WrongTypeArgument("treesit-node-p".into(), *value))?;
-        let parser = self
-            .treesit_parsers
-            .iter()
-            .find(|parser| parser.record_id == node.parser_id)
-            .expect("Tree-sitter node retains its parser state");
-        if parser.generation != node.generation {
-            return Err(treesit_signal("treesit-node-outdated", [*value]));
-        }
-        if !self.has_buffer_id(parser.buffer_id) {
-            return Err(treesit_signal("treesit-node-buffer-killed", [*value]));
-        }
-        let tree = parser
-            .tree
-            .as_ref()
-            .expect("a Tree-sitter node always belongs to a parsed tree");
-        let resolved = find_node(tree.root_node(), node.node_id)
-            .expect("node identity remains present until the next parse");
-        Ok(f(resolved, parser))
+        let node = self.checked_node(value)?;
+        // SAFETY: the node is up to date, so its parser holds the tree
+        // its TSNode lies in, unchanged since the node was made; the
+        // parser lives while the node, which holds it, is reached.
+        let resolved = unsafe { tree_sitter::Node::from_raw(node.raw()) };
+        Ok(f(resolved, node.parser_object()))
     }
 
+    /// `with_treesit_node' with the root of the node's tree for F.
+    pub(crate) fn with_treesit_tree<R>(
+        &self,
+        value: &Value,
+        f: impl FnOnce(tree_sitter::Node<'_>, tree_sitter::Node<'_>) -> R,
+    ) -> Result<R, LispError> {
+        let node = self.checked_node(value)?;
+        let root = node
+            .parser_object()
+            .root()
+            .expect("an up-to-date node's parser has its tree");
+        // SAFETY: as `with_treesit_node''s; ROOT is that tree's root.
+        let (resolved, root) = unsafe {
+            (
+                tree_sitter::Node::from_raw(node.raw()),
+                tree_sitter::Node::from_raw(root),
+            )
+        };
+        Ok(f(resolved, root))
+    }
+
+    /// make_treesit_node of RELATED, a node of SOURCE's tree (nil for
+    /// none), with SOURCE's parser and timestamp: Lisp run since RELATED
+    /// was read (a query's predicates, a search's) may have parsed again,
+    /// which leaves the new node outdated, as SOURCE is.
     pub(crate) fn related_treesit_node(
         &mut self,
         source: &Value,
-        node_id: Option<usize>,
+        related: Option<tree_sitter::ffi::TSNode>,
     ) -> Result<Value, LispError> {
-        let Some(node_id) = node_id else {
+        let Some(related) = related else {
             return Ok(Value::Nil);
         };
-        let state = self
-            .treesit_node_state(source)
-            .cloned()
-            .ok_or_else(|| LispError::WrongTypeArgument("treesit-node-p".into(), *source))?;
-        Ok(self.create_treesit_node(state.parser_id, node_id, state.generation))
+        let source = check_node(source)?;
+        Ok(new_node(source.parser_object(), related, source.timestamp))
     }
 
     pub(crate) fn treesit_node_position(
@@ -624,7 +904,7 @@ impl Interpreter {
                 node.end_byte()
             };
             let buffer = self
-                .get_buffer_by_id(parser.buffer_id)
+                .get_buffer_by_id(parser.buffer_object().id)
                 .expect("node buffer liveness was checked");
             let visible_start = buffer
                 .storage_byte_position(buffer.point_min())
@@ -642,7 +922,7 @@ impl Interpreter {
     ) -> Result<usize, LispError> {
         self.with_treesit_node(node, |_, parser| {
             let buffer = self
-                .get_buffer_by_id(parser.buffer_id)
+                .get_buffer_by_id(parser.buffer_object().id)
                 .expect("node buffer liveness was checked");
             let Ok(position) = usize::try_from(position) else {
                 return Err(treesit_signal(
@@ -671,15 +951,64 @@ impl Interpreter {
         parser: &Value,
         ranges: Value,
     ) -> Result<(), LispError> {
-        let index = self.treesit_parser_index(parser)?;
-        let buffer_id = self.treesit_parsers[index].buffer_id;
+        let object = check_parser(parser)?;
         let buffer = self
-            .get_buffer_by_id(buffer_id)
+            .get_buffer_by_id(object.buffer_object().id)
             .ok_or_else(|| treesit_signal("treesit-parser-buffer-killed", [*parser]))?;
         included_ranges(&buffer, &ranges)?;
         drop(buffer);
-        self.treesit_parsers[index].included_ranges = ranges;
-        self.treesit_parsers[index].parsed_tick = None;
+        object.last_set_ranges.set(ranges);
+        object.need_reparse.set(true);
         Ok(())
+    }
+
+    /// make_treesit_query: QUERY of LANGUAGE, compiled at its first use.
+    pub(crate) fn create_treesit_query(&mut self, language: Value, source: Value) -> Value {
+        new_query(language, source).value()
+    }
+
+    /// The query compiled from VALUE's source, stored in it for its later
+    /// uses.
+    pub(crate) fn cache_treesit_query(&mut self, value: TsQueryRef, query: Rc<tree_sitter::Query>) {
+        value.query.set(Some(query));
+    }
+}
+
+impl Interpreter {
+    /// print.c's text of the parser, node or compiled query VALUE: a
+    /// parser's language's name; a node's type (quoted when it is not
+    /// named) and span, or `-outdated' or `-in-killed-buffer'.
+    pub(crate) fn print_treesit_object(&self, value: &Value) -> String {
+        match value.kind() {
+            Kind::TsParser(parser) => format!(
+                "#<treesit-parser for {}>",
+                parser
+                    .language_symbol
+                    .get()
+                    .symbol_host_text()
+                    .unwrap_or_default()
+            ),
+            Kind::TsNode(node) => {
+                if !node.uptodate() {
+                    return "#<treesit-node-outdated>".into();
+                }
+                if !self.treesit_node_buffer_live(node) {
+                    return "#<treesit-node-in-killed-buffer>".into();
+                }
+                // Up to date and of a live buffer: none of these signals.
+                let (kind, named) = self
+                    .with_treesit_node(value, |node, _| (node.kind().to_string(), node.is_named()))
+                    .expect("a checked node");
+                let start = self
+                    .treesit_node_position(value, true)
+                    .expect("a checked node's start");
+                let end = self
+                    .treesit_node_position(value, false)
+                    .expect("a checked node's end");
+                let delimiter = if named { "" } else { "\"" };
+                format!("#<treesit-node {delimiter}{kind}{delimiter} in {start}-{end}>")
+            }
+            _ => "#<treesit-compiled-query>".into(),
+        }
     }
 }

@@ -281,6 +281,14 @@ fn equal_atoms(
         (Kind::LispRecord(left), Kind::LispRecord(right)) => {
             left.len() == right.len() && slots(&mut left.slots(), &mut right.slots())?
         }
+        // A PVEC_FONT is past PVEC_CLOSURE: its Lisp words, by its size.
+        (Kind::Font(left), Kind::Font(right)) => {
+            left.lisp_size() == right.lisp_size() && slots(&mut left.props(), &mut right.props())?
+        }
+        // treesit_node_eq.
+        (Kind::TsNode(left), Kind::TsNode(right)) => {
+            crate::lisp::eval::treesit::treesit_node_eq(left, right)
+        }
         // fns.c:internal_equal: the lengths, then the bits' bytes.
         (Kind::BoolVector(left), Kind::BoolVector(right)) => {
             left.len() == right.len()
@@ -301,26 +309,8 @@ fn equal_atoms(
             }
             use crate::lisp::eval::RecordKind;
             match left.kind {
-                RecordKind::TreeSitterNode => {
-                    let left = interp.treesit_node_state(&o1);
-                    let right = interp.treesit_node_state(&o2);
-                    matches!((left, right), (Some(left), Some(right))
-                        if left.parser_id == right.parser_id
-                            && left.generation == right.generation
-                            && left.node_id == right.node_id)
-                }
-                // Pseudovectors below PVEC_CLOSURE: equal only when eq.
-                RecordKind::Obarray
-                | RecordKind::TreeSitterParser
-                | RecordKind::TreeSitterCompiledQuery
-                | RecordKind::Sqlite => false,
-                _ => {
-                    left.slots.len() == right.slots.len()
-                        && slots(
-                            &mut std::iter::once(left.type_tag).chain(left.slots.iter().copied()),
-                            &mut std::iter::once(right.type_tag).chain(right.slots.iter().copied()),
-                        )?
-                }
+                // A pseudovector below PVEC_CLOSURE: equal only when eq.
+                RecordKind::Obarray => false,
             }
         }
         _ => false,
@@ -889,7 +879,12 @@ pub(crate) fn compare_record_values(
         | (Kind::Mutex(_), Kind::Mutex(_))
         | (Kind::CondVar(_), Kind::CondVar(_))
         | (Kind::ModuleFunction(_), Kind::ModuleFunction(_))
-        | (Kind::UserPtr(_), Kind::UserPtr(_)) => {
+        | (Kind::UserPtr(_), Kind::UserPtr(_))
+        | (Kind::TsParser(_), Kind::TsParser(_))
+        | (Kind::TsNode(_), Kind::TsNode(_))
+        | (Kind::TsCompiledQuery(_), Kind::TsCompiledQuery(_))
+        | (Kind::Sqlite(_), Kind::Sqlite(_))
+        | (Kind::Font(_), Kind::Font(_)) => {
             return Ok(Some(ValueOrder::Unordered));
         }
         (Kind::Window(_), _)
@@ -905,7 +900,17 @@ pub(crate) fn compare_record_values(
         | (Kind::ModuleFunction(_), _)
         | (_, Kind::ModuleFunction(_))
         | (Kind::UserPtr(_), _)
-        | (_, Kind::UserPtr(_)) => {
+        | (_, Kind::UserPtr(_))
+        | (Kind::TsParser(_), _)
+        | (_, Kind::TsParser(_))
+        | (Kind::TsNode(_), _)
+        | (_, Kind::TsNode(_))
+        | (Kind::TsCompiledQuery(_), _)
+        | (_, Kind::TsCompiledQuery(_))
+        | (Kind::Sqlite(_), _)
+        | (_, Kind::Sqlite(_))
+        | (Kind::Font(_), _)
+        | (_, Kind::Font(_)) => {
             return Err(type_mismatch_signal(left, right));
         }
         // Two obarrays (PVEC_OBARRAY, the initial obarray's record among
@@ -943,12 +948,7 @@ pub(crate) fn compare_record_values(
     }
 
     match left_record.kind {
-        crate::lisp::eval::RecordKind::Font
-        | crate::lisp::eval::RecordKind::Obarray
-        | crate::lisp::eval::RecordKind::TreeSitterParser
-        | crate::lisp::eval::RecordKind::TreeSitterNode
-        | crate::lisp::eval::RecordKind::TreeSitterCompiledQuery
-        | crate::lisp::eval::RecordKind::Sqlite => Ok(Some(ValueOrder::Unordered)),
+        crate::lisp::eval::RecordKind::Obarray => Ok(Some(ValueOrder::Unordered)),
     }
 }
 

@@ -7,7 +7,7 @@ fn a_size_word_says_its_type_as_pseudovector_typep_reads_it() {
     // and then the type's bits, for a switch over every type
     // (`VectorTag::of_size'), and PSEUDOVECTOR_TYPEP, one masked compare,
     // for a test of one type (`VectorTag::typep').
-    const TYPES: [VectorTag; 23] = [
+    const TYPES: [VectorTag; 31] = [
         VectorTag::Free,
         VectorTag::Bignum,
         VectorTag::Marker,
@@ -25,12 +25,20 @@ fn a_size_word_says_its_type_as_pseudovector_typep_reads_it() {
         VectorTag::Terminal,
         VectorTag::WindowConfiguration,
         VectorTag::Subr,
+        VectorTag::Thread,
+        VectorTag::Mutex,
+        VectorTag::CondVar,
         VectorTag::ModuleFunction,
         VectorTag::NativeCompUnit,
+        VectorTag::TsParser,
+        VectorTag::TsNode,
+        VectorTag::TsCompiledQuery,
+        VectorTag::Sqlite,
         VectorTag::Closure,
         VectorTag::CharTable,
         VectorTag::SubCharTable,
         VectorTag::Record,
+        VectorTag::Font,
     ];
     // The two agree on WORD, marked and not: it is of the type the
     // switch's reader says, and of no other.
@@ -61,9 +69,9 @@ fn a_size_word_says_its_type_as_pseudovector_typep_reads_it() {
         );
     }
     // A pseudovector type that is none of these (PVEC_MISC_PTR,
-    // PVEC_OTHER, PVEC_FONT and the rest) reads Normal in the switch and
-    // is of no type here.
-    for other in [0, 7, 19, 27, 30, 35, 63] {
+    // PVEC_OTHER, the xwidget types and the rest) reads Normal in the
+    // switch and is of no type here.
+    for other in [0, 7, 19, 20, 21, 36, 63] {
         agree(
             PSEUDOVECTOR_FLAG | other << PSEUDOVECTOR_AREA_BITS | 3,
             VectorTag::Normal,

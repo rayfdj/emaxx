@@ -402,14 +402,14 @@ pub(crate) fn set_fontset_font(
 
     let mut fontname = Value::Nil;
     let font_spec = if let Some((family, registry)) = font_spec.cons_values() {
-        let spec = font::font_make_spec(interp);
+        let spec = font::font_make_spec();
         font::font_parse_family_registry(interp, &family, &registry, &spec, env)?;
         fontname = font::font_xlfd_name(interp, &spec, false, true)?;
         spec
     } else if font_spec.is_string() {
         fontname = font_spec;
         font::font_spec(interp, &[Value::symbol(":name"), fontname], env)?
-    } else if font::font_kind(interp, &font_spec) == Some(font::FontKind::Spec) {
+    } else if font::font_kind(&font_spec) == Some(font::FontKind::Spec) {
         fontname = font::font_xlfd_name(interp, &font_spec, false, true)?;
         font_spec
     } else if !font_spec.is_nil() {
@@ -432,9 +432,9 @@ pub(crate) fn set_fontset_font(
                 super::call(interp, "symbol-name", &[value], env)
             }
         };
-        let family = font::aref(interp, &font_spec, font::FONT_FAMILY_INDEX);
+        let family = font::aref(&font_spec, font::FONT_FAMILY_INDEX);
         let family = name_of(interp, family, env)?;
-        let registry = font::aref(interp, &font_spec, font::FONT_REGISTRY_INDEX);
+        let registry = font::aref(&font_spec, font::FONT_REGISTRY_INDEX);
         let mut registry = name_of(interp, registry, env)?;
         if !registry.is_nil() {
             registry = super::call(interp, "downcase", &[registry], env)?;
@@ -603,14 +603,14 @@ pub(crate) fn new_fontset(
     let name = super::call(interp, "downcase", std::slice::from_ref(name), env)?;
     match fs_query_fontset(interp, &name, 0, env)? {
         None => {
-            let font_spec = font::font_make_spec(interp);
+            let font_spec = font::font_make_spec();
             let bytes = font::string_sdata(&name)?;
             if !font::font_parse_xlfd(interp, &bytes, &font_spec, env)? {
                 return Err(LispError::Signal(
                     "Fontset name must be in XLFD format".into(),
                 ));
             }
-            let short_name = font::aref(interp, &font_spec, font::FONT_REGISTRY_INDEX);
+            let short_name = font::aref(&font_spec, font::FONT_REGISTRY_INDEX);
             let short_name = super::call(interp, "symbol-name", &[short_name], env)?;
             let short = font::string_sdata(&short_name)?;
             if !short.starts_with(b"fontset-") || short.len() < 9 {
@@ -626,7 +626,6 @@ pub(crate) fn new_fontset(
                 Value::cons(Value::cons(name, short_name), aliases),
             );
             font::aset(
-                interp,
                 &font_spec,
                 font::FONT_REGISTRY_INDEX,
                 Value::symbol("iso8859-1"),
@@ -715,9 +714,9 @@ pub(crate) fn fontset_font(
                         super::call(interp, "symbol-name", &[value], env)
                     }
                 };
-                let family = font::aref(interp, &spec, font::FONT_FAMILY_INDEX);
+                let family = font::aref(&spec, font::FONT_FAMILY_INDEX);
                 let family = name_of(interp, family, env)?;
-                let registry = font::aref(interp, &spec, font::FONT_REGISTRY_INDEX);
+                let registry = font::aref(&spec, font::FONT_REGISTRY_INDEX);
                 let registry = name_of(interp, registry, env)?;
                 let val = Value::cons(family, registry);
                 if !all {

@@ -7,7 +7,8 @@
 //! opens has no busy handler, so a locked database is `sqlite-locked-error'
 //! at once.
 
-use std::ffi::{CStr, c_char, c_int};
+use std::cell::Cell;
+use std::ffi::{CStr, CString, c_char, c_int};
 use std::ptr;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -21,56 +22,109 @@ use super::primitives::{
 };
 use super::types::{Env, Kind, LispError, StringObjectRef, Value};
 
-/// Image-template clone semantics: a template interpreter holds no open
-/// databases; cloning a live handle is a caller bug.
-impl Clone for SqliteHandleState {
-    fn clone(&self) -> Self {
-        panic!("image-template clone with a live sqlite handle");
+/// lisp.h's `struct Lisp_Sqlite', PVEC_SQLITE: a database, or a set (a
+/// statement `sqlite-select' made, IS_STATEMENT) with its database's
+/// connection.  DB is null once `sqlite-close' (a database) or
+/// `sqlite-finalize' (a set) has run; EOF once a step found no more
+/// rows.  NAME, the database's name, is the object's own C string, and
+/// FINALIZER sqlite_free, which the sweep's cleanup_vector calls once (GNU
+/// 30.2's never does: there a database nothing reaches stays open).  No
+/// Lisp word (ALLOCATE_PLAIN_PSEUDOVECTOR).  48 bytes with the header.
+#[repr(C)]
+pub struct LispSqlite {
+    db: Cell<*mut ffi::sqlite3>,
+    stmt: Cell<*mut ffi::sqlite3_stmt>,
+    name: *mut c_char,
+    finalizer: unsafe fn(&LispSqlite),
+    eof: Cell<bool>,
+    is_statement: bool,
+}
+
+// The layout gdb's `ptype /o' gives in the configured GNU build, counted
+// from the vector header.
+const _: () = {
+    use std::mem::{offset_of, size_of};
+    const HEADER: usize = size_of::<crate::lisp::alloc::VectorHeader>();
+    assert!(offset_of!(LispSqlite, db) + HEADER == 8);
+    assert!(offset_of!(LispSqlite, stmt) + HEADER == 16);
+    assert!(offset_of!(LispSqlite, name) + HEADER == 24);
+    assert!(offset_of!(LispSqlite, finalizer) + HEADER == 32);
+    assert!(offset_of!(LispSqlite, eof) + HEADER == 40);
+    assert!(offset_of!(LispSqlite, is_statement) + HEADER == 41);
+    assert!(HEADER + size_of::<LispSqlite>() == 48);
+};
+
+impl crate::lisp::alloc::vectors::Vectorlike for LispSqlite {
+    const TAG: crate::lisp::alloc::VectorTag = crate::lisp::alloc::VectorTag::Sqlite;
+}
+
+/// A database or a set, XSQLITE of one: eq by address.
+#[derive(Clone, Copy)]
+pub struct SqliteRef(crate::lisp::alloc::VectorlikeRef<LispSqlite>);
+
+crate::lisp::eval::treesit::pseudovector_handle!(SqliteRef, LispSqlite, Sqlite);
+
+impl SqliteRef {
+    /// The database's name, its C string's bytes.
+    fn name_bytes(self) -> Vec<u8> {
+        // SAFETY: the object's own NUL-terminated name, which lives until
+        // the sweep's sqlite_free.
+        unsafe { CStr::from_ptr(self.name) }.to_bytes().to_vec()
     }
 }
 
-/// struct Lisp_Sqlite, by IS_STATEMENT.
-pub enum SqliteHandleState {
-    Database(SqliteDatabaseState),
-    Set(SqliteSetState),
-}
-
-/// A database: DB the connection, null once `sqlite-close' has run.
-pub struct SqliteDatabaseState {
-    db: *mut ffi::sqlite3,
-    name: Vec<u8>,
-}
-
-/// A statement, `sqlite-select''s set: DB its database's connection, null
-/// once `sqlite-finalize' has finalized STMT; EOF once a step found no
-/// more rows.
-pub struct SqliteSetState {
+/// sqlite.c's make_sqlite: a database (DB) or a set (DB's statement
+/// STMT), named NAME.
+fn make_sqlite(
+    is_statement: bool,
     db: *mut ffi::sqlite3,
     stmt: *mut ffi::sqlite3_stmt,
-    eof: bool,
     name: Vec<u8>,
+) -> Value {
+    let name = CString::from_vec_with_nul(c_string(name)).expect("one NUL, at the end");
+    SqliteRef::allocate(LispSqlite {
+        db: Cell::new(db),
+        stmt: Cell::new(stmt),
+        name: name.into_raw(),
+        finalizer: sqlite_free,
+        eof: Cell::new(false),
+        is_statement,
+    })
+    .value()
 }
 
-/// sqlite_free: the collector's finalizer closes a database...
-impl Drop for SqliteDatabaseState {
-    fn drop(&mut self) {
-        if !self.db.is_null() {
-            // SAFETY: an open connection this object owns.  With statements
-            // still unfinalized sqlite3_close leaves it open, as GNU's does.
-            unsafe { ffi::sqlite3_close(self.db) };
+/// sqlite.c's sqlite_free, the object's finalizer: a set's statement
+/// finalized unless `sqlite-finalize' has (GNU's finalizes it again), an
+/// open database closed (with statements left, sqlite3_close leaves it
+/// open for them), the name freed.
+///
+/// # Safety
+/// OBJECT is the sweep's, which nothing reaches; it runs once.
+unsafe fn sqlite_free(object: &LispSqlite) {
+    let db = object.db.get();
+    if object.is_statement {
+        if !db.is_null() {
+            // SAFETY: a statement this object owns and nothing finalized.
+            unsafe { ffi::sqlite3_finalize(object.stmt.get()) };
         }
+    } else if !db.is_null() {
+        // SAFETY: an open connection this object owns.
+        unsafe { ffi::sqlite3_close(db) };
     }
+    // SAFETY: the name make_sqlite gave the object, freed once.
+    drop(unsafe { CString::from_raw(object.name) });
 }
 
-/// ... and finalizes a statement `sqlite-finalize' has not.
-impl Drop for SqliteSetState {
-    fn drop(&mut self) {
-        if !self.db.is_null() {
-            // SAFETY: a statement this object owns and nothing finalized;
-            // finalizing a null one is a no-op.
-            unsafe { ffi::sqlite3_finalize(self.stmt) };
-        }
-    }
+/// alloc.c's cleanup_vector of a PVEC_SQLITE nothing reaches: its
+/// finalizer, once.
+///
+/// # Safety
+/// HEADER is a SQLite object the sweep is freeing.
+pub(crate) unsafe fn cleanup_sqlite(header: *mut crate::lisp::alloc::VectorHeader) {
+    // SAFETY: the caller's contract.
+    let object = unsafe { SqliteRef::from_raw(header) };
+    // SAFETY: the sweep frees the object after this, once.
+    unsafe { (object.finalizer)(&object) }
 }
 
 define_dispatch!(
@@ -82,21 +136,21 @@ define_dispatch!(
     ) -> Result<Value, LispError> {
         match name {
             "sqlite-open" => sqlite_open(interp, args, env),
-            "sqlite-close" => sqlite_close(interp, args),
+            "sqlite-close" => sqlite_close(args),
             "sqlite-execute" => sqlite_execute(interp, args, env),
             "sqlite-select" => sqlite_select(interp, args, env),
-            "sqlite-execute-batch" => sqlite_execute_batch(interp, args),
-            "sqlite-transaction" => sqlite_transaction(interp, args),
-            "sqlite-commit" => sqlite_commit(interp, args),
-            "sqlite-rollback" => sqlite_rollback(interp, args),
+            "sqlite-execute-batch" => sqlite_execute_batch(args),
+            "sqlite-transaction" => sqlite_transaction(args),
+            "sqlite-commit" => sqlite_commit(args),
+            "sqlite-rollback" => sqlite_rollback(args),
             "sqlite-load-extension" => sqlite_load_extension(interp, args, env),
             "sqlite-next" => sqlite_next(interp, args, env),
             "sqlite-columns" => sqlite_columns(interp, args),
-            "sqlite-more-p" => sqlite_more_p(interp, args),
-            "sqlite-finalize" => sqlite_finalize(interp, args),
+            "sqlite-more-p" => sqlite_more_p(args),
+            "sqlite-finalize" => sqlite_finalize(args),
             "sqlite-version" => sqlite_version(interp, args),
-            "sqlitep" => sqlitep(interp, args),
-            "sqlite-pragma" => sqlite_pragma(interp, args),
+            "sqlitep" => sqlitep(args),
+            "sqlite-pragma" => sqlite_pragma(args),
             "sqlite-available-p" => sqlite_available_p(args),
         }
     }
@@ -166,31 +220,18 @@ struct Checked {
 
 /// check_sqlite: CHECK_SQLITE, then OBJECT the kind IS_STATEMENT asks for
 /// and not closed.
-fn check_sqlite(
-    interp: &Interpreter,
-    object: &Value,
-    is_statement: bool,
-) -> Result<Checked, LispError> {
-    let state = match object.kind() {
-        Kind::Record(id) => interp.find_sqlite_handle(id.id),
-        _ => None,
-    }
-    .ok_or_else(|| LispError::WrongTypeArgument("sqlitep".into(), *object))?;
-    let (checked, statement) = match state {
-        SqliteHandleState::Database(state) => (
-            Checked {
-                db: state.db,
-                stmt: ptr::null_mut(),
-            },
-            false,
-        ),
-        SqliteHandleState::Set(state) => (
-            Checked {
-                db: state.db,
-                stmt: state.stmt,
-            },
-            true,
-        ),
+fn check_sqlite(object: &Value, is_statement: bool) -> Result<Checked, LispError> {
+    let Kind::Sqlite(sqlite) = object.kind() else {
+        return Err(LispError::WrongTypeArgument("sqlitep".into(), *object));
+    };
+    let statement = sqlite.is_statement;
+    let checked = Checked {
+        db: sqlite.db.get(),
+        stmt: if statement {
+            sqlite.stmt.get()
+        } else {
+            ptr::null_mut()
+        },
     };
     if is_statement && !statement {
         return Err(sqlite_error("Invalid set object"));
@@ -206,12 +247,10 @@ fn check_sqlite(
     }
 }
 
-fn set_state<'a>(interp: &'a mut Interpreter, object: &Value) -> Option<&'a mut SqliteSetState> {
-    let Kind::Record(id) = object.kind() else {
-        return None;
-    };
-    match interp.find_sqlite_handle_mut(id.id) {
-        Some(SqliteHandleState::Set(state)) => Some(state),
+/// OBJECT's set, if it is one.
+fn set_state(object: &Value) -> Option<SqliteRef> {
+    match object.kind() {
+        Kind::Sqlite(set) if set.is_statement => Some(set),
         _ => None,
     }
 }
@@ -276,22 +315,17 @@ fn sqlite_open(
         unsafe { ffi::sqlite3_close(sdb) };
         return Ok(Value::Nil);
     }
-    create_sqlite_handle(
-        interp,
-        SqliteHandleState::Database(SqliteDatabaseState { db: sdb, name }),
-    )
+    Ok(make_sqlite(false, sdb, ptr::null_mut(), name))
 }
 
-fn sqlite_close(interp: &mut Interpreter, args: &[Value]) -> Result<Value, LispError> {
+fn sqlite_close(args: &[Value]) -> Result<Value, LispError> {
     need_args("sqlite-close", args, 1, 1)?;
-    let checked = check_sqlite(interp, &args[0], false)?;
+    let checked = check_sqlite(&args[0], false)?;
     // SAFETY: an open connection; with statements unfinalized it stays
     // open for them, and only this object forgets it.
     unsafe { ffi::sqlite3_close(checked.db) };
-    if let Kind::Record(id) = args[0].kind()
-        && let Some(SqliteHandleState::Database(state)) = interp.find_sqlite_handle_mut(id.id)
-    {
-        state.db = ptr::null_mut();
+    if let Kind::Sqlite(db) = args[0].kind() {
+        db.db.set(ptr::null_mut());
     }
     Ok(Value::T)
 }
@@ -500,7 +534,7 @@ fn sqlite_execute(
     env: &mut Env,
 ) -> Result<Value, LispError> {
     need_args("sqlite-execute", args, 2, 3)?;
-    let checked = check_sqlite(interp, &args[0], false)?;
+    let checked = check_sqlite(&args[0], false)?;
     let query = check_string(&args[1])?;
     let values = args.get(2).copied().unwrap_or(Value::Nil);
     check_values(&values)?;
@@ -596,7 +630,7 @@ fn sqlite_select(
     env: &mut Env,
 ) -> Result<Value, LispError> {
     need_args("sqlite-select", args, 2, 4)?;
-    let checked = check_sqlite(interp, &args[0], false)?;
+    let checked = check_sqlite(&args[0], false)?;
     let query = check_string(&args[1])?;
     let values = args.get(2).copied().unwrap_or(Value::Nil);
     let return_type = args.get(3).copied().unwrap_or(Value::Nil);
@@ -644,21 +678,10 @@ fn sqlite_select(
     // Return a handle to get the data.
     if crate::lisp::types::eq_symbol_named(return_type, "set") {
         let name = match args[0].kind() {
-            Kind::Record(id) => match interp.find_sqlite_handle(id.id) {
-                Some(SqliteHandleState::Database(state)) => state.name.clone(),
-                _ => Vec::new(),
-            },
+            Kind::Sqlite(db) => db.name_bytes(),
             _ => Vec::new(),
         };
-        return create_sqlite_handle(
-            interp,
-            SqliteHandleState::Set(SqliteSetState {
-                db: sdb,
-                stmt,
-                eof: false,
-                name,
-            }),
-        );
+        return Ok(make_sqlite(true, sdb, stmt, name));
     }
     // Return the data directly.
     let mut data = Vec::new();
@@ -701,36 +724,36 @@ fn sqlite_exec(sdb: *mut ffi::sqlite3, query: Vec<u8>) -> Value {
     }
 }
 
-fn sqlite_execute_batch(interp: &mut Interpreter, args: &[Value]) -> Result<Value, LispError> {
+fn sqlite_execute_batch(args: &[Value]) -> Result<Value, LispError> {
     need_args("sqlite-execute-batch", args, 2, 2)?;
-    let checked = check_sqlite(interp, &args[0], false)?;
+    let checked = check_sqlite(&args[0], false)?;
     let statements = check_string(&args[1])?;
     Ok(sqlite_exec(checked.db, encode_string(&statements)?))
 }
 
-fn sqlite_transaction(interp: &mut Interpreter, args: &[Value]) -> Result<Value, LispError> {
+fn sqlite_transaction(args: &[Value]) -> Result<Value, LispError> {
     need_args("sqlite-transaction", args, 1, 1)?;
-    let checked = check_sqlite(interp, &args[0], false)?;
+    let checked = check_sqlite(&args[0], false)?;
     Ok(sqlite_exec(checked.db, b"begin".to_vec()))
 }
 
-fn sqlite_commit(interp: &mut Interpreter, args: &[Value]) -> Result<Value, LispError> {
+fn sqlite_commit(args: &[Value]) -> Result<Value, LispError> {
     need_args("sqlite-commit", args, 1, 1)?;
-    let checked = check_sqlite(interp, &args[0], false)?;
+    let checked = check_sqlite(&args[0], false)?;
     Ok(sqlite_exec(checked.db, b"commit".to_vec()))
 }
 
-fn sqlite_rollback(interp: &mut Interpreter, args: &[Value]) -> Result<Value, LispError> {
+fn sqlite_rollback(args: &[Value]) -> Result<Value, LispError> {
     need_args("sqlite-rollback", args, 1, 1)?;
-    let checked = check_sqlite(interp, &args[0], false)?;
+    let checked = check_sqlite(&args[0], false)?;
     Ok(sqlite_exec(checked.db, b"rollback".to_vec()))
 }
 
 // Fsqlite_pragma: sqlite_exec of concat2 (build_string ("PRAGMA "),
 // pragma)'s data, the pragma's own bytes unencoded.
-fn sqlite_pragma(interp: &mut Interpreter, args: &[Value]) -> Result<Value, LispError> {
+fn sqlite_pragma(args: &[Value]) -> Result<Value, LispError> {
     need_args("sqlite-pragma", args, 2, 2)?;
-    let checked = check_sqlite(interp, &args[0], false)?;
+    let checked = check_sqlite(&args[0], false)?;
     let pragma = check_string(&args[1])?;
     let mut query = b"PRAGMA ".to_vec();
     query.extend_from_slice(&internal_string_bytes(&pragma)?);
@@ -743,7 +766,7 @@ fn sqlite_load_extension(
     env: &mut Env,
 ) -> Result<Value, LispError> {
     need_args("sqlite-load-extension", args, 2, 2)?;
-    let checked = check_sqlite(interp, &args[0], false)?;
+    let checked = check_sqlite(&args[0], false)?;
     let module = check_string(&args[1])?.text;
     let basename = super::primitives::call(
         interp,
@@ -796,8 +819,8 @@ fn sqlite_next(
     env: &mut Env,
 ) -> Result<Value, LispError> {
     need_args("sqlite-next", args, 1, 1)?;
-    let checked = check_sqlite(interp, &args[0], true)?;
-    if set_state(interp, &args[0]).is_some_and(|state| state.eof) {
+    let checked = check_sqlite(&args[0], true)?;
+    if set_state(&args[0]).is_some_and(|state| state.eof.get()) {
         return Ok(Value::Nil);
     }
     // SAFETY: the set's live statement.
@@ -806,8 +829,8 @@ fn sqlite_next(
         return Err(sqlite_signal("sqlite-error", errmsg(interp, checked.db)?));
     }
     if ret == ffi::SQLITE_DONE {
-        if let Some(state) = set_state(interp, &args[0]) {
-            state.eof = true;
+        if let Some(state) = set_state(&args[0]) {
+            state.eof.set(true);
         }
         return Ok(Value::Nil);
     }
@@ -816,15 +839,15 @@ fn sqlite_next(
 
 fn sqlite_columns(interp: &mut Interpreter, args: &[Value]) -> Result<Value, LispError> {
     need_args("sqlite-columns", args, 1, 1)?;
-    let checked = check_sqlite(interp, &args[0], true)?;
+    let checked = check_sqlite(&args[0], true)?;
     column_names(interp, checked.stmt)
 }
 
-fn sqlite_more_p(interp: &mut Interpreter, args: &[Value]) -> Result<Value, LispError> {
+fn sqlite_more_p(args: &[Value]) -> Result<Value, LispError> {
     need_args("sqlite-more-p", args, 1, 1)?;
-    check_sqlite(interp, &args[0], true)?;
+    check_sqlite(&args[0], true)?;
     Ok(
-        if set_state(interp, &args[0]).is_some_and(|state| state.eof) {
+        if set_state(&args[0]).is_some_and(|state| state.eof.get()) {
             Value::Nil
         } else {
             Value::T
@@ -832,13 +855,13 @@ fn sqlite_more_p(interp: &mut Interpreter, args: &[Value]) -> Result<Value, Lisp
     )
 }
 
-fn sqlite_finalize(interp: &mut Interpreter, args: &[Value]) -> Result<Value, LispError> {
+fn sqlite_finalize(args: &[Value]) -> Result<Value, LispError> {
     need_args("sqlite-finalize", args, 1, 1)?;
-    let checked = check_sqlite(interp, &args[0], true)?;
+    let checked = check_sqlite(&args[0], true)?;
     // SAFETY: the set's live statement, finalized once: its DB goes null.
     unsafe { ffi::sqlite3_finalize(checked.stmt) };
-    if let Some(state) = set_state(interp, &args[0]) {
-        state.db = ptr::null_mut();
+    if let Some(state) = set_state(&args[0]) {
+        state.db.set(ptr::null_mut());
     }
     Ok(Value::T)
 }
@@ -849,10 +872,10 @@ fn sqlite_version(interp: &mut Interpreter, args: &[Value]) -> Result<Value, Lis
     build_string(interp, unsafe { c_bytes(ffi::sqlite3_libversion()) })
 }
 
-fn sqlitep(interp: &Interpreter, args: &[Value]) -> Result<Value, LispError> {
+fn sqlitep(args: &[Value]) -> Result<Value, LispError> {
     need_args("sqlitep", args, 1, 1)?;
     Ok(match args[0].kind() {
-        Kind::Record(id) if interp.find_sqlite_handle(id.id).is_some() => Value::T,
+        Kind::Sqlite(_) => Value::T,
         _ => Value::Nil,
     })
 }
@@ -864,7 +887,7 @@ fn sqlite_available_p(args: &[Value]) -> Result<Value, LispError> {
 
 /// print.c's PVEC_SQLITE: "#<sqlite db=%p stmt=%p name=%s>", the statement
 /// only for a set.
-pub(crate) fn print_sqlite(interp: &Interpreter, id: u64) -> String {
+pub(crate) fn print_sqlite(object: SqliteRef) -> String {
     fn pointer<T>(pointer: *mut T) -> String {
         if pointer.is_null() {
             "(nil)".into()
@@ -872,33 +895,21 @@ pub(crate) fn print_sqlite(interp: &Interpreter, id: u64) -> String {
             format!("{:#x}", pointer as usize)
         }
     }
-    match interp.find_sqlite_handle(id) {
-        Some(SqliteHandleState::Database(state)) => format!(
-            "#<sqlite db={} name={}>",
-            pointer(state.db),
-            String::from_utf8_lossy(&state.name)
-        ),
-        Some(SqliteHandleState::Set(state)) => format!(
+    let name = object.name_bytes();
+    if object.is_statement {
+        format!(
             "#<sqlite db={} stmt={} name={}>",
-            pointer(state.db),
-            pointer(state.stmt),
-            String::from_utf8_lossy(&state.name)
-        ),
-        None => "#<sqlite>".into(),
+            pointer(object.db.get()),
+            pointer(object.stmt.get()),
+            String::from_utf8_lossy(&name)
+        )
+    } else {
+        format!(
+            "#<sqlite db={} name={}>",
+            pointer(object.db.get()),
+            String::from_utf8_lossy(&name)
+        )
     }
-}
-
-fn create_sqlite_handle(
-    interp: &mut Interpreter,
-    state: SqliteHandleState,
-) -> Result<Value, LispError> {
-    let value =
-        interp.create_pseudovector(crate::lisp::eval::RecordKind::Sqlite, "sqlite", Vec::new());
-    let Kind::Record(id) = value.kind() else {
-        return Err(LispError::Signal("sqlite record allocation failed".into()));
-    };
-    interp.register_sqlite_handle(id.id, state);
-    Ok(Value::Record(id))
 }
 
 fn allowed_module_name(module: &str) -> bool {

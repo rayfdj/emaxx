@@ -352,21 +352,6 @@ fn read_print_variables(
     }
 }
 
-pub(crate) fn record_prin1_fields(interp: &Interpreter, id: u64) -> Option<Vec<Value>> {
-    let record = interp.find_record(id)?;
-    match record.kind {
-        crate::lisp::eval::RecordKind::Obarray => None,
-        // A node's slot is its parser (treesit.h's `parser'), which
-        // print.c does not print.
-        crate::lisp::eval::RecordKind::TreeSitterNode => Some(vec![record.type_tag]),
-        _ => Some(
-            std::iter::once(record.type_tag)
-                .chain(record.slots.iter().cloned())
-                .collect(),
-        ),
-    }
-}
-
 /// print.c:Fprint_preprocess: `print-number-table' for OBJECT when
 /// `print-circle' is non-nil, numbering from zero.
 pub(crate) fn print_preprocess(

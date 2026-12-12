@@ -253,6 +253,11 @@ fn purecopy_inner(
         | Kind::Obarray(_)
         | Kind::WindowConfiguration(_)
         | Kind::SymbolWithPos(_)
+        | Kind::TsParser(_)
+        | Kind::TsNode(_)
+        | Kind::TsCompiledQuery(_)
+        | Kind::Sqlite(_)
+        | Kind::Font(_)
         | Kind::Finalizer(_) => {
             let printed = render_prin1(interp, value, env)?;
             return Err(LispError::Signal(format!(

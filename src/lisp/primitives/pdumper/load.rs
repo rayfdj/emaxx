@@ -914,6 +914,7 @@ impl Loader<'_> {
                 DumpType::Vector
                 | DumpType::Closure
                 | DumpType::LispRecord
+                | DumpType::Font
                 | DumpType::CharTable
                 | DumpType::SubCharTable
                 | DumpType::BoolVector
