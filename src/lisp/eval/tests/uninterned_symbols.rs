@@ -1256,3 +1256,33 @@ const TRANSLATION_TABLE_OF_ITS_SYMBOL_ANSWERS: &[(&str, &str)] = &[(
 fn a_translation_table_of_t_is_read_by_its_property_symbol() {
     assert_gnu_answers(&[TWIN_HELPERS, TRANSLATION_TABLE_OF_ITS_SYMBOL_ANSWERS].concat());
 }
+
+/// Redisplay, the column and the motion functions ask first whether the
+/// text has an `invisible', `display', `line-prefix' or `wrap-prefix'
+/// property at all, and then read it as textprop.c's lookup_char_property
+/// does, comparing the plist's names by EQ with Qinvisible, Qdisplay,
+/// Qline_prefix and Qwrap_prefix.  After an `unintern' of each name the
+/// text under the old symbol still has the property and text under the
+/// one interned since has not: current-column, move-to-column and
+/// vertical-motion skip the old `invisible' text, and the text sizes count
+/// the old `display' string.  An overlay's `invisible' is no text
+/// property's (a guard).
+const PROPERTY_PREFILTER_OF_ITS_SYMBOL_ANSWERS: &[(&str, &str)] = &[
+    (
+        "(let ((p (zz-pair \"invisible\"))) (mapcar (lambda (s) (with-temp-buffer (insert \"abcdef\") (put-text-property 1 4 s t) (goto-char 7) (list (current-column) (progn (move-to-column 2) (point)) (progn (goto-char 7) (vertical-motion 0) (point))))) (list (car p) (cdr p))))",
+        "((3 6 1) (6 3 1))",
+    ),
+    (
+        "(let ((p (zz-pair \"display\"))) (mapcar (lambda (s) (with-temp-buffer (set-window-buffer nil (current-buffer)) (insert \"abc\\n\") (put-text-property 1 2 s \"XYZW\") (list (window-text-pixel-size nil 1 4) (buffer-text-pixel-size) (string-pixel-width (propertize \"ab\" s \"XYZW\"))))) (list (car p) (cdr p))))",
+        "(((6 . 1) (6 . 1) 4) ((3 . 1) (3 . 1) 2))",
+    ),
+    (
+        "(let ((p (zz-pair \"invisible\"))) (mapcar (lambda (s) (with-temp-buffer (insert \"abcdef\") (overlay-put (make-overlay 1 4) s t) (goto-char 7) (current-column))) (list (car p) (cdr p))))",
+        "(6 6)",
+    ),
+];
+
+#[test]
+fn a_text_property_prefilter_asks_for_the_property_symbol_not_its_name() {
+    assert_gnu_answers(&[TWIN_HELPERS, PROPERTY_PREFILTER_OF_ITS_SYMBOL_ANSWERS].concat());
+}

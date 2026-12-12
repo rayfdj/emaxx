@@ -22,13 +22,18 @@ pub(crate) fn resolve_buffer_invisibility(
     buffer: &Buffer,
     buffer_id: u64,
 ) -> InvisibilitySpec {
-    let has_source = buffer.has_text_property_named("invisible")
+    let invisible = crate::lisp::types::PropertyName::key(cached_symbol!("invisible"));
+    let strings = [
+        cached_symbol!("before-string"),
+        cached_symbol!("after-string"),
+    ];
+    let has_source = buffer.has_text_property(invisible)
         || buffer.overlays.iter().any(|overlay| {
             if overlay.is_dead() {
                 return false;
             }
             if overlay
-                .get_prop(&Value::Symbol("invisible".into()))
+                .get_prop(&invisible.value())
                 .is_some_and(|value| !value.is_nil())
             {
                 return true;
@@ -38,8 +43,8 @@ pub(crate) fn resolve_buffer_invisibility(
             // under the window buffer's invisibility spec just like a
             // buffer character's property (tree-widget uses this to hide
             // its half-cell icon padding on text terminals).
-            ["before-string", "after-string"].iter().any(|name| {
-                let Some(value) = overlay.get_prop(&Value::Symbol((*name).into())) else {
+            strings.iter().any(|name| {
+                let Some(value) = overlay.get_prop(&Value::Symbol(name.symbol())) else {
                     return false;
                 };
                 let Ok(text) = super::string_text(&value) else {
@@ -72,9 +77,9 @@ pub(crate) fn resolve_buffer_invisibility_in(
     from: usize,
     to: usize,
 ) -> InvisibilitySpec {
-    let invisible = cached_symbol!("invisible").with(|symbol| Value::Symbol(*symbol));
+    let invisible = crate::lisp::types::PropertyName::key(cached_symbol!("invisible"));
     // The overlays meeting the range, widened by a position each way.
-    let has_source = buffer.has_text_property_named_in("invisible", from, to)
+    let has_source = buffer.has_text_property_in(invisible, from, to)
         || buffer
             .overlays
             .intersecting(
@@ -85,7 +90,7 @@ pub(crate) fn resolve_buffer_invisibility_in(
             .any(|overlay| {
                 !overlay.is_dead()
                     && overlay
-                        .get_prop(&invisible)
+                        .get_prop(&invisible.value())
                         .is_some_and(|value| !value.is_nil())
             });
     if !has_source {
@@ -105,7 +110,7 @@ pub(crate) fn invisibility_spec_of(spec: Value) -> InvisibilitySpec {
         Kind::Nil => InvisibilitySpec::default(),
         value
             if matches!(value.value().kind(), Kind::T)
-                || crate::lisp::types::eq_symbol_named(value.value(), "t") =>
+                || crate::lisp::types::eq(value.value(), Value::T) =>
         {
             InvisibilitySpec {
                 all: true,

@@ -15000,3 +15000,38 @@ fn dumped_buffers_keep_their_text_tables_and_indirect_family() {
         "Emaxx (left) and GNU (right) differ for dumped buffers"
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn a_line_prefix_on_a_terminal_is_its_property_symbol_not_its_name() {
+    // The display iterator asks first whether the buffer has a
+    // `line-prefix' or `wrap-prefix' text property at all, then reads it
+    // as get_line_prefix_it_property does, with Qline_prefix: after an
+    // `unintern' of `line-prefix', text under the old symbol starts its
+    // row with the prefix and text under the one interned since does
+    // not (the column posn-at-point gives the second character).
+    let corpus = Corpus::new();
+    let probe = corpus.write(
+        "line-prefix.el",
+        r#"(defvar lp-log nil)
+(defun lp-pair (name) (let ((old (intern name))) (unintern name obarray) (cons old (intern name))))
+(global-set-key [f5]
+  (lambda () (interactive)
+    (let ((p (lp-pair "line-prefix")))
+      (switch-to-buffer (get-buffer-create "lp"))
+      (dolist (s (list (car p) (cdr p)))
+        (erase-buffer)
+        (insert "abc")
+        (put-text-property 1 3 s ">>")
+        (redisplay)
+        (push (posn-col-row (posn-at-point 2)) lp-log)))
+    (with-temp-file (expand-file-name "line-prefix.out" command-line-default-directory)
+      (insert (format "%S\n" (reverse lp-log))))
+    (kill-emacs 0)))"#,
+    );
+    let input: Vec<(f64, &[u8])> = vec![(1.0, b"\x1b[15~")];
+    let expected = corpus.run_tty(&oracle(), &probe, "line-prefix.out", "C.UTF-8", &input);
+    let actual = corpus.run_tty(emaxx(), &probe, "line-prefix.out", "C.UTF-8", &input);
+    assert!(expected.is_some(), "GNU's session wrote nothing");
+    assert_eq!(actual, expected, "Emaxx (left) and GNU (right) differ");
+}

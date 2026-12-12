@@ -2506,7 +2506,7 @@ pub(crate) fn window_face_spans(
             .into_iter()
             .filter_map(|entry| {
                 let key = entry.car_if_list()?;
-                crate::lisp::types::eq_symbol_named(key, "face")
+                key.is_key(cached_symbol!("face"))
                     .then(|| entry.cdr_if_list()?.to_vec().ok())?
             })
             .flatten()
@@ -2515,12 +2515,12 @@ pub(crate) fn window_face_spans(
         // The common frame — a plain buffer, no overlays, no active
         // region — must not pay a per-character property walk on every
         // redisplay.
-        if !buffer.has_text_property_named("face")
-            && !buffer.has_text_property_named("category")
+        let face_name = crate::lisp::types::PropertyName::key(cached_symbol!("face"));
+        let category_name = crate::lisp::types::PropertyName::key(cached_symbol!("category"));
+        if !buffer.has_text_property(face_name)
+            && !buffer.has_text_property(category_name)
             && face_aliases.iter().all(|alias| {
-                alias
-                    .symbol_host_text()
-                    .is_none_or(|name| !buffer.has_text_property_named(name))
+                !buffer.has_text_property(crate::lisp::types::PropertyName::new(*alias))
             })
             && buffer.overlays.iter().all(|overlay| overlay.is_dead())
             && !(region_for_selected

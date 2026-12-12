@@ -2676,15 +2676,12 @@ impl Buffer {
         }
     }
 
-    /// `has_text_property_named' for the intervals meeting FROM to TO.
-    pub fn has_text_property_named_in(&self, property: &str, from: usize, to: usize) -> bool {
-        let Some(symbol) = crate::lisp::types::SymbolName::find(property) else {
-            return false;
-        };
+    /// `has_text_property' for the intervals meeting FROM to TO.
+    pub fn has_text_property_in(&self, property: PropertyName, from: usize, to: usize) -> bool {
         let Some(intervals) = &self.text.get().borrow().intervals else {
             return false;
         };
-        let name = Value::Symbol(symbol);
+        let name = property.value();
         let from = from.clamp(intervals.origin(), intervals.end());
         let mut i = intervals.find(from);
         loop {
@@ -2701,14 +2698,10 @@ impl Buffer {
         }
     }
 
-    pub fn has_text_property_named(&self, property: &str) -> bool {
-        // The symbol PROPERTY names, found once (no symbol has that name
-        // when none exists): each stored name is then the same symbol or
-        // not, as EQ compares them.
-        let Some(symbol) = crate::lisp::types::SymbolName::find(property) else {
-            return false;
-        };
-        let name = Value::Symbol(symbol);
+    /// Whether an interval's plist names PROPERTY, compared with EQ as
+    /// textprop.c compares a plist's names with a property.
+    pub fn has_text_property(&self, property: PropertyName) -> bool {
+        let name = property.value();
         self.text
             .get()
             .borrow()

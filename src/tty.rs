@@ -23,7 +23,7 @@ use crate::lisp::primitives::{
     InvisibilitySpec, invisible_class_at, invisible_run_at, resolve_buffer_invisibility,
     visual_line_first_line,
 };
-use crate::lisp::types::{Env, Kind, LispError, LispErrorKind, SymbolName, Value};
+use crate::lisp::types::{Env, Kind, LispError, LispErrorKind, PropertyName, SymbolName, Value};
 
 mod layout;
 mod long_lines;
@@ -2521,16 +2521,14 @@ impl<'a> CharacterDisplayContext<'a> {
         let has_properties = match self.prefix_properties.get() {
             Some(known) => known,
             None => {
-                let known = buffer.has_text_property_named("line-prefix")
-                    || buffer.has_text_property_named("wrap-prefix")
+                let line_prefix = PropertyName::key(cached_symbol!("line-prefix"));
+                let wrap_prefix = PropertyName::key(cached_symbol!("wrap-prefix"));
+                let known = buffer.has_text_property(line_prefix)
+                    || buffer.has_text_property(wrap_prefix)
                     || buffer.overlays.iter().any(|overlay| {
                         !overlay.is_dead()
-                            && (overlay
-                                .get_prop(&Value::Symbol("line-prefix".into()))
-                                .is_some()
-                                || overlay
-                                    .get_prop(&Value::Symbol("wrap-prefix".into()))
-                                    .is_some())
+                            && (overlay.get_prop(&line_prefix.value()).is_some()
+                                || overlay.get_prop(&wrap_prefix.value()).is_some())
                     });
                 self.prefix_properties.set(Some(known));
                 known
@@ -3670,7 +3668,7 @@ fn visual_line_with(
     }
     let line_begin = buffer.display_line_start_of(first_line);
     let end = buffer.point_max();
-    let has_display_prop = buffer.has_text_property_named("display");
+    let has_display_prop = buffer.has_text_property(PropertyName::key(cached_symbol!("display")));
     let mut text = String::new();
     let mut map: Vec<usize> = Vec::new();
     let mut raw_of_display: Vec<usize> = Vec::new();
@@ -4055,7 +4053,9 @@ fn visual_line_with(
 /// Whether the character at POS is a newline that a `display' text
 /// property's string replaces in the text area.
 fn newline_replaced_at(buffer: &crate::buffer::Buffer, pos: usize) -> bool {
-    if buffer.char_at(pos) != Some('\n') || !buffer.has_text_property_named("display") {
+    if buffer.char_at(pos) != Some('\n')
+        || !buffer.has_text_property(PropertyName::key(cached_symbol!("display")))
+    {
         return false;
     }
     text_display_replaces_at(buffer, pos)
@@ -5790,7 +5790,7 @@ fn displayed_line_with_runs(buffer: &crate::buffer::Buffer, line: usize) -> Disp
     } else {
         raw
     };
-    if !buffer.has_text_property_named("display") {
+    if !buffer.has_text_property(PropertyName::key(cached_symbol!("display"))) {
         return DisplayedLine {
             text: raw,
             map: None,
@@ -8773,7 +8773,7 @@ fn redraw_with_echo_policy(
             // puts a string in a margin shows it there, on the row where
             // the property's run is displayed, after any margin glyphs
             // the row already has.
-            if buffer.has_text_property_named("display") {
+            if buffer.has_text_property(PropertyName::key(cached_symbol!("display"))) {
                 let end = plan.window_end.min(buffer.point_max());
                 let from = plan.top_pos.clamp(buffer.point_min(), end);
                 let mut used: Vec<(usize, bool, usize)> = Vec::new();
