@@ -2792,6 +2792,110 @@ mod in_place_text_tests {
         assert_eq!(interp.buffer.borrow().size_total(), 100_047);
     }
 
+    /// fast_looking_at "a*x\\|a*bbc" at 1 of the current buffer, 44 a's
+    /// and "bbc" with the gap after them, whose first quit check (the
+    /// first `jump', after the a at 0 is read) runs a debugger that
+    /// evaluates STORE in that buffer: the match's length and the text
+    /// after it.
+    fn buffer_stored_into_at_fast_looking_at_s_quit(store: &str) -> (Option<usize>, String) {
+        let mut interp = initialized_upstream_batch_interpreter();
+        let mut env = Env::new();
+        eval_lisp(
+            &mut interp,
+            &mut env,
+            &format!(
+                r#"(progn
+                     (set-buffer (get-buffer-create "a5b searched"))
+                     (insert (make-string 44 ?a) "bbc")
+                     (goto-char 1)
+                     (setq a5b-stored nil debug-on-quit t
+                           debugger (lambda (&rest _)
+                                      (unless a5b-stored
+                                        (setq a5b-stored t)
+                                        (with-current-buffer "a5b searched" {store}))
+                                      nil)))"#
+            ),
+        )
+        .expect("set up the buffer and the debugger");
+        interp.set_symbol_value_key(cached_symbol!("quit-flag"), Value::T);
+        let found = fast_looking_at(
+            &mut interp,
+            &mut env,
+            &Value::string("a*x\\|a*bbc"),
+            1,
+            48,
+            &Value::Nil,
+        )
+        .expect("the match");
+        assert_eq!(interp.global_binding_value("a5b-stored"), Some(Value::T));
+        let text = interp.buffer.borrow().buffer_string();
+        (found, text)
+    }
+
+    // GNU 30.2's answers, fast_looking_at called from gdb at a breakpoint
+    // with quit-flag set by Fset just before, as above, on a buffer made
+    // by (insert (make-string 44 ?a) "bbc").  GNU's matcher goes on
+    // reading the two parts it was given (re_match_2's string1 and
+    // string2, pointers into the buffer's text): a change the debugger
+    // makes with no enlarge_buffer_text is read where it lies in the
+    // allocation, with what a move of the gap left there.
+
+    #[test]
+    fn a_quit_s_debugger_substitutes_a_character_fast_looking_at_reads() {
+        // subst-char-in-region changes the b at 46 where it lies: GNU's
+        // matcher reads "bxc" at 45, and neither alternative matches.
+        let (found, text) =
+            buffer_stored_into_at_fast_looking_at_s_quit("(subst-char-in-region 46 47 ?b ?x)");
+        assert_eq!(text, format!("{}bxc", "a".repeat(44)));
+        assert_eq!(found, None);
+    }
+
+    #[test]
+    fn a_quit_s_debugger_deletes_and_inserts_where_fast_looking_at_reads() {
+        // del_range_2 moves the gap to 47 (gap_left: the c goes past the
+        // gap, and is left where it was too, under GNU's anchor) and
+        // widens it over 46, where the insertion writes the x: the
+        // matcher reads b and x at 45 and 46, and fails.
+        let (found, text) = buffer_stored_into_at_fast_looking_at_s_quit(
+            r#"(progn (goto-char 46) (delete-char 1) (insert "x"))"#,
+        );
+        assert_eq!(text, format!("{}bxc", "a".repeat(44)));
+        assert_eq!(found, None);
+    }
+
+    #[test]
+    fn a_quit_s_debugger_inserts_past_what_fast_looking_at_reads() {
+        // An insertion at the end fills the gap past the bytes the match
+        // was given: 47.
+        let (found, text) = buffer_stored_into_at_fast_looking_at_s_quit(
+            r#"(save-excursion (goto-char (point-max)) (insert "z"))"#,
+        );
+        assert_eq!(text, format!("{}bbcz", "a".repeat(44)));
+        assert_eq!(found, Some(47));
+    }
+
+    #[test]
+    fn a_quit_s_debugger_erases_the_buffer_fast_looking_at_reads() {
+        // erase-buffer widens the gap over the text and moves no byte:
+        // the matcher reads the old bytes where they still are, 47.
+        let (found, text) = buffer_stored_into_at_fast_looking_at_s_quit("(erase-buffer)");
+        assert_eq!(text, "");
+        assert_eq!(found, Some(47));
+    }
+
+    #[test]
+    fn a_quit_s_debugger_reallocates_the_text_fast_looking_at_reads() {
+        // 100000 characters at the start take enlarge_buffer_text: GNU's
+        // matcher reads what the reallocation left, its answer undefined
+        // (-1 under gdb).  Here the match ends on the bytes kept before
+        // the debugger ran, whose answer is 47.
+        let (found, text) = buffer_stored_into_at_fast_looking_at_s_quit(
+            "(save-excursion (goto-char 1) (insert (make-string 100000 ?z)))",
+        );
+        assert_eq!(text.len(), 100_047);
+        assert_eq!(found, Some(47));
+    }
+
     /// `haystack_stored_into_at_a_quit' with the haystack HAYSTACK makes.
     fn made_haystack_stored_into_at_a_quit(
         haystack: &str,
