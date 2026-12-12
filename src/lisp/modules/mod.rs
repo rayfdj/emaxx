@@ -111,6 +111,12 @@ macro_rules! module_object_handle {
             pub(crate) fn identity(self) -> usize {
                 self.0.identity()
             }
+
+            /// The object's mark, which the collector's checks read.
+            #[inline]
+            pub(crate) fn mark_bit(&self) -> crate::lisp::alloc::vectors::VectorMark<'_> {
+                self.0.mark_bit()
+            }
         }
 
         impl std::ops::Deref for $handle {

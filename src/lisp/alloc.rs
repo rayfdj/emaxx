@@ -2687,6 +2687,8 @@ fn vectorlike_is_marked(value: &super::types::Value) -> Option<bool> {
         Kind::Mutex(mutex) => Some(mutex.mark_bit().is_marked()),
         Kind::CondVar(condvar) => Some(condvar.mark_bit().is_marked()),
         Kind::Process(process) => Some(process.mark_bit().is_marked()),
+        Kind::ModuleFunction(function) => Some(function.mark_bit().is_marked()),
+        Kind::UserPtr(pointer) => Some(pointer.mark_bit().is_marked()),
         Kind::SubCharTable(table) => Some(table.mark_bit().is_marked()),
         Kind::Frame(frame) => Some(frame.mark_bit().is_marked()),
         Kind::Terminal(terminal) => Some(terminal.mark_bit().is_marked()),
