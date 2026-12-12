@@ -1099,3 +1099,35 @@ const SYMBOL_PROPERTY_OF_ITS_SYMBOL_ANSWERS: &[(&str, &str)] = &[
 fn symbol_properties_are_their_symbols_not_their_names() {
     assert_gnu_answers(&[TWIN_HELPERS, SYMBOL_PROPERTY_OF_ITS_SYMBOL_ANSWERS].concat());
 }
+
+/// eval.c compares with the symbols interned when Emacs started:
+/// signal_or_quit a handler clause's conditions with Qdebug, which lets
+/// the debugger in, and signal_quit_p a signal's conditions with Qquit,
+/// which make it a quit for `debug-on-quit' rather than an error for
+/// `debug-on-error'.  After an `unintern' of each name the symbol
+/// interned since is neither.  A boolean C variable's name and a
+/// buffer-local `let' of another symbol with the name of
+/// `text-conversion-style' are only the symbols they are.
+const EVALUATOR_VARIABLE_OF_ITS_SYMBOL_ANSWERS: &[(&str, &str)] = &[
+    (
+        "(let ((p (zz-pair \"debug\")) (log nil)) (let ((debug-on-error t) (debugger (lambda (&rest args) (push (cadr args) log) nil))) (list (progn (setq num-nonmacro-input-events (1+ num-nonmacro-input-events)) (eval (list 'condition-case nil '(signal 'zz-no-such-error-1 nil) (list (list (cdr p) t) ''new)) t)) (progn (setq num-nonmacro-input-events (1+ num-nonmacro-input-events)) (eval (list 'condition-case nil '(signal 'zz-no-such-error-2 nil) (list (list (car p) t) ''old)) t)) log)))",
+        "(new old ((zz-no-such-error-2)))",
+    ),
+    (
+        "(let ((p (zz-pair \"quit\")) (log nil)) (put 'zz-q1 'error-conditions (list 'zz-q1 (cdr p) 'error)) (put 'zz-q2 'error-conditions (list 'zz-q2 (car p) 'error)) (let ((debug-on-signal t) (debug-on-error t) (debug-on-quit nil) (debugger (lambda (&rest args) (push (cadr args) log) nil))) (list (progn (setq num-nonmacro-input-events (1+ num-nonmacro-input-events)) (condition-case nil (signal 'zz-q1 nil) (error 'h1))) (progn (setq num-nonmacro-input-events (1+ num-nonmacro-input-events)) (condition-case nil (signal 'zz-q2 nil) (error 'h2))) log)))",
+        "(h1 h2 ((zz-q1)))",
+    ),
+    (
+        "(let ((p (zz-pair \"display-hourglass\"))) (list (progn (set (cdr p) 5) (symbol-value (cdr p))) (progn (set (car p) 5) (symbol-value (car p)))))",
+        "(5 t)",
+    ),
+    (
+        "(let* ((p (zz-pair \"text-conversion-style\")) (new (cdr p))) (with-temp-buffer (set (make-local-variable new) 1) (eval (list 'let (list (list new 2)) (list 'kill-local-variable (list 'quote new))) t) (list (local-variable-p new) (boundp new))))",
+        "(nil nil)",
+    ),
+];
+
+#[test]
+fn the_evaluator_compares_conditions_and_variables_with_their_symbols() {
+    assert_gnu_answers(&[TWIN_HELPERS, EVALUATOR_VARIABLE_OF_ITS_SYMBOL_ANSWERS].concat());
+}

@@ -2228,7 +2228,7 @@ impl Interpreter {
         // One name converts its value here; another's is stored as it is.
         // (A per-buffer variable's predicate is set_internal's check,
         // `check_per_buffer_predicate'.)
-        if symbol.is_named("display-hourglass") {
+        if symbol.is(cached_symbol!("display-hourglass")) {
             return Ok(if value.is_nil() { Value::Nil } else { Value::T });
         }
         Ok(value)
@@ -2706,10 +2706,10 @@ impl Interpreter {
         let resolved = self.resolve_variable_symbol(symbol)?;
         let unaliased = resolved == *symbol;
         self.check_constant_assignment_symbol(&resolved, value)?;
-        let name = resolved.host_text();
         let buffer_id = self.current_buffer_id();
         let frame_depth = self.backtrace_frames.len();
-        let undo_list = resolved.cell().has_c_slot() && name == "buffer-undo-list";
+        let undo_list =
+            resolved.cell().has_c_slot() && resolved.is(cached_symbol!("buffer-undo-list"));
         // eval.c:specbind: a binding cell in this buffer, bound or void,
         // makes the let SPECPDL_LET_LOCAL; else a localized symbol or a
         // buffer's slot makes it SPECPDL_LET_DEFAULT, and any other
@@ -2956,7 +2956,7 @@ impl Interpreter {
             self.store_plain_restore(restore);
             return Ok(());
         }
-        if restore.name.is_named("text-conversion-style")
+        if restore.name.is(cached_symbol!("text-conversion-style"))
             && matches!(restore.scope(), SpecialBindingScope::BufferLocal(buffer_id)
                 if !self.has_buffer_local_binding_symbol(buffer_id, &restore.name))
         {
@@ -3107,7 +3107,7 @@ impl Interpreter {
     /// depth that pops it.
     pub(crate) fn push_automatic_gc_frame(&mut self) -> usize {
         let depth = self.backtrace_frames.len();
-        let function = Value::symbol(crate::lisp::primitives::profiler::AUTOMATIC_GC);
+        let function = Value::Symbol(cached_symbol!("Automatic GC").symbol());
         self.push_backtrace_frame_borrowed(function, &[]);
         depth
     }
@@ -3120,7 +3120,7 @@ impl Interpreter {
     pub(super) fn record_profiler_samples(frames: &[BacktraceFrame]) {
         let top_is_gc = frames.last().is_some_and(|frame| {
             matches!(frame.function_snapshot().kind(),
-                Kind::Symbol(name) if name.is_named(crate::lisp::primitives::profiler::AUTOMATIC_GC))
+                Kind::Symbol(name) if name.is(cached_symbol!("Automatic GC")))
         });
         crate::lisp::primitives::profiler::record_pending_samples(top_is_gc, |trace| {
             let mut functions = frames.iter().rev().map(BacktraceFrame::function_snapshot);
@@ -4089,9 +4089,8 @@ impl Interpreter {
         } else {
             let mut frames = self.backtrace_frames.iter().rev().skip(1);
             let mut frame = frames.next();
-            if frame.is_some_and(|frame| {
-                crate::lisp::types::eq_symbol_named(frame.function_snapshot(), "error")
-            }) {
+            if frame.is_some_and(|frame| frame.function_snapshot().is_key(cached_symbol!("error")))
+            {
                 frame = frames.next();
             }
             frame.map_or(Value::Nil, |frame| frame.function_snapshot())
@@ -4158,7 +4157,7 @@ impl Interpreter {
                         let debug = head.to_vec().is_ok_and(|items| {
                             items.iter().any(|item| {
                                 item.symbol_cell()
-                                    .is_some_and(|symbol| symbol.host_text() == "debug")
+                                    .is_some_and(|symbol| symbol.is(cached_symbol!("debug")))
                             })
                         });
                         return if debug {
@@ -4189,8 +4188,10 @@ impl Interpreter {
         let object = super::error_condition_value(error);
         let error_symbol = error.condition_symbol();
         let conditions = self.error_condition_names_of(&error_symbol);
-        let quit = error_symbol.host_text() == "quit"
-            || conditions.iter().any(|name| name.host_text() == "quit");
+        let quit = error_symbol.is(cached_symbol!("quit"))
+            || conditions
+                .iter()
+                .any(|name| name.is(cached_symbol!("quit")));
         let wanted = if quit {
             self.symbol_value_key(cached_symbol!("debug-on-quit"))
                 .is_some_and(|value| value.is_truthy())

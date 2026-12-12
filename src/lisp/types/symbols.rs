@@ -1013,6 +1013,9 @@ const KEY_NAMES: &[&str] = &[
     ":data",
     ":device",
     ":volume",
+    // eval.c's and profiler.c's, which the evaluator compares.
+    "debug",
+    "Automatic GC",
 ];
 
 struct Symbols {
