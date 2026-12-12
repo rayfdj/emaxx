@@ -193,7 +193,7 @@ define_dispatch!(
                     }
                 }
                 if beg == end
-                    && overlay_property_with_category(interp, &object, "evaporate")?
+                    && overlay_property_with_category(interp, &object, cached_symbol!("evaporate"))?
                         .is_some_and(|v| v.is_truthy())
                 {
                     interp.drop_overlay(object);
@@ -308,9 +308,9 @@ fn delete_overlay(interp: &mut Interpreter, object: OverlayRef) -> Result<(), Li
     };
     interp.drop_overlay(object);
     if interp.windows_or_buffers_changed == 0
-        && (overlay_property_with_category(interp, &object, "before-string")?
+        && (overlay_property_with_category(interp, &object, cached_symbol!("before-string"))?
             .is_some_and(|value| !value.is_nil())
-            || overlay_property_with_category(interp, &object, "after-string")?
+            || overlay_property_with_category(interp, &object, cached_symbol!("after-string"))?
                 .is_some_and(|value| !value.is_nil()))
         && let Some(buffer_id) = interp.live_buffer_id(buffer)
     {

@@ -964,3 +964,72 @@ const PRIMITIVE_HEAD_OF_ITS_SYMBOL_ANSWERS: &[(&str, &str)] = &[
 fn the_primitives_compare_heads_and_styles_with_their_symbols() {
     assert_gnu_answers(&[TWIN_HELPERS, PRIMITIVE_HEAD_OF_ITS_SYMBOL_ANSWERS].concat());
 }
+
+/// textprop.c and buffer.c read text and overlay properties by the
+/// symbols interned when Emacs started: Finvisible_p and compute_motion
+/// Qinvisible and Qbefore_string, Foverlay_put and Fmove_overlay
+/// Qevaporate, sort_overlays Qpriority, lookup_char_property Qcategory,
+/// text_property_stickiness Qrear_nonsticky and Qfront_sticky, find_field
+/// Qboundary, and report_overlay_modification Qmodification_hooks,
+/// Qinsert_in_front_hooks and Qinsert_behind_hooks.  After an
+/// `unintern' of each name the symbol interned since is another
+/// property, and the old one is still that one.
+const TEXT_PROPERTY_OF_ITS_SYMBOL_ANSWERS: &[(&str, &str)] = &[
+    (
+        "(let* ((p (zz-pair \"invisible\")) (old (car p)) (new (cdr p))) (with-temp-buffer (insert \"abcdef\") (list (eq old new) (progn (put-text-property 2 5 new t) (invisible-p 3)) (compute-motion 1 '(0 . 0) 7 '(100 . 0) 80 nil nil) (progn (set-text-properties 1 7 nil) (put-text-property 2 5 old t) (invisible-p 3)) (compute-motion 1 '(0 . 0) 7 '(100 . 0) 80 nil nil))))",
+        "(nil nil (7 6 0 5 nil) t (7 3 0 2 nil))",
+    ),
+    (
+        "(let ((p (zz-pair \"evaporate\"))) (with-temp-buffer (insert \"abc\") (let ((o1 (make-overlay 1 2)) (o2 (make-overlay 1 2))) (overlay-put o1 (cdr p) t) (overlay-put o2 (car p) t) (move-overlay o1 2 2) (move-overlay o2 2 2) (list (null (overlay-buffer o1)) (null (overlay-buffer o2))))))",
+        "(nil t)",
+    ),
+    (
+        "(let ((p (zz-pair \"priority\"))) (list (with-temp-buffer (insert \"abc\") (let ((o1 (make-overlay 1 3)) (o2 (make-overlay 1 3))) (overlay-put o1 'zz 1) (overlay-put o2 'zz 2) (overlay-put o1 (car p) 10) (get-char-property 1 'zz))) (with-temp-buffer (insert \"abc\") (let ((o1 (make-overlay 1 3)) (o2 (make-overlay 1 3))) (overlay-put o1 'zz 1) (overlay-put o2 'zz 2) (overlay-put o1 (cdr p) 10) (get-char-property 1 'zz)))))",
+        "(1 2)",
+    ),
+    (
+        "(let ((p (zz-pair \"category\"))) (put 'zz-cat 'zz 5) (with-temp-buffer (insert \"abc\") (let ((o (make-overlay 1 3))) (overlay-put o (cdr p) 'zz-cat) (list (overlay-get o 'zz) (get-char-property 1 'zz) (progn (overlay-put o (car p) 'zz-cat) (overlay-get o 'zz)) (get-char-property 1 'zz)))))",
+        "(nil nil 5 5)",
+    ),
+    (
+        "(let ((p (zz-pair \"rear-nonsticky\"))) (list (with-temp-buffer (insert (propertize \"ab\" 'zz 1 (cdr p) t) \"cd\") (get-pos-property 3 'zz)) (with-temp-buffer (insert (propertize \"ab\" 'zz 1 (car p) t) \"cd\") (get-pos-property 3 'zz))))",
+        "(1 nil)",
+    ),
+    (
+        "(let ((p (zz-pair \"front-sticky\"))) (list (with-temp-buffer (insert \"ab\" (propertize \"cd\" 'zz 1 (cdr p) t)) (get-pos-property 3 'zz)) (with-temp-buffer (insert \"ab\" (propertize \"cd\" 'zz 1 (car p) t)) (get-pos-property 3 'zz))))",
+        "(nil 1)",
+    ),
+    (
+        "(let ((p (zz-pair \"boundary\"))) (mapcar (lambda (b) (with-temp-buffer (insert (propertize \"aa\" 'field 'x) (propertize \"b\" 'field b) (propertize \"cc\" 'field 'y)) (list (field-beginning 4 t) (field-end 3 t) (field-beginning 4) (field-end 3) (field-string-no-properties 4)))) (list (cdr p) (car p))))",
+        "((3 4 3 3 \"b\") (1 6 3 3 \"b\"))",
+    ),
+    (
+        "(let ((p (zz-pair \"modification-hooks\")) (log nil)) (with-temp-buffer (insert \"abcd\") (let ((o1 (make-overlay 1 3)) (o2 (make-overlay 2 4))) (overlay-put o1 (cdr p) (list (lambda (&rest _) (push 'new log)))) (overlay-put o2 (car p) (list (lambda (&rest _) (push 'old log)))) (goto-char 2) (delete-char 1) (nreverse log))))",
+        "(old old)",
+    ),
+    (
+        "(let ((p (zz-pair \"insert-in-front-hooks\")) (log nil)) (with-temp-buffer (insert \"abcd\") (let ((o1 (make-overlay 2 3)) (o2 (make-overlay 2 3))) (overlay-put o1 (cdr p) (list (lambda (&rest _) (push 'new log)))) (overlay-put o2 (car p) (list (lambda (&rest _) (push 'old log)))) (goto-char 2) (insert \"x\") (nreverse log))))",
+        "(old old)",
+    ),
+    (
+        "(let ((p (zz-pair \"insert-behind-hooks\")) (log nil)) (with-temp-buffer (insert \"abcd\") (let ((o1 (make-overlay 2 3)) (o2 (make-overlay 2 3))) (overlay-put o1 (cdr p) (list (lambda (&rest _) (push 'new log)))) (overlay-put o2 (car p) (list (lambda (&rest _) (push 'old log)))) (goto-char 3) (insert \"x\") (nreverse log))))",
+        "(old old)",
+    ),
+    (
+        "(let ((p (zz-pair \"before-string\"))) (list (with-temp-buffer (insert \"abcdef\") (overlay-put (make-overlay 3 3) (cdr p) \"XYZ\") (compute-motion 1 '(0 . 0) 7 '(100 . 0) 80 nil nil)) (with-temp-buffer (insert \"abcdef\") (overlay-put (make-overlay 3 3) (car p) \"XYZ\") (compute-motion 1 '(0 . 0) 7 '(100 . 0) 80 nil nil))))",
+        "((7 6 0 5 nil) (7 9 0 8 nil))",
+    ),
+    (
+        "(zz-both \"invisible\" (lambda (s) (insert \"abc\") (put-text-property 1 3 s t) (list (invisible-p 1) (get-text-property 1 s))))",
+        "((nil t) (nil t))",
+    ),
+    (
+        "(zz-both \"evaporate\" (lambda (s) (insert \"abc\") (let ((o (make-overlay 1 2))) (overlay-put o s t) (move-overlay o 2 2) (null (overlay-buffer o)))))",
+        "(nil nil)",
+    ),
+];
+
+#[test]
+fn text_and_overlay_properties_are_their_symbols_not_their_names() {
+    assert_gnu_answers(&[TWIN_HELPERS, TEXT_PROPERTY_OF_ITS_SYMBOL_ANSWERS].concat());
+}

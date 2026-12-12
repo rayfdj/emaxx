@@ -2210,7 +2210,7 @@ fn buffer_margin_display(display: &Value) -> Option<(String, Value)> {
 /// `((margin SIDE) PAYLOAD)'.  The string's source characters do not enter
 /// the text body; PAYLOAD is rendered in the requested window margin.
 fn window_margin_display(value: &Value) -> Option<(String, Value)> {
-    let display = crate::lisp::primitives::string_property_at(value, 0, "display")?;
+    let display = crate::lisp::primitives::string_property_at(value, 0, cached_symbol!("display"))?;
     let (side, payload) = buffer_margin_display(&display)?;
     crate::lisp::primitives::string_text(&payload).ok()?;
     Some((side, payload))
@@ -2220,7 +2220,8 @@ fn window_margin_display(value: &Value) -> Option<(String, Value)> {
 /// a terminal.  Bookmark's fringe mark is the common case: its source "x"
 /// must not leak into the buffer body when no fringe exists.
 fn tty_fringe_display(value: &Value, position: usize) -> bool {
-    let Some(display) = crate::lisp::primitives::string_property_at(value, position, "display")
+    let Some(display) =
+        crate::lisp::primitives::string_property_at(value, position, cached_symbol!("display"))
     else {
         return false;
     };
@@ -2511,7 +2512,11 @@ impl<'a> CharacterDisplayContext<'a> {
     /// The `line-prefix' (or with WRAP the `wrap-prefix') at POS:
     /// get_line_prefix_it_property's char property, else the variable.
     fn prefix_value_at(&self, buffer: &crate::buffer::Buffer, pos: usize, wrap: bool) -> Value {
-        let name = if wrap { "wrap-prefix" } else { "line-prefix" };
+        let name = if wrap {
+            cached_symbol!("wrap-prefix")
+        } else {
+            cached_symbol!("line-prefix")
+        };
         let has_properties = match self.prefix_properties.get() {
             Some(known) => known,
             None => {
@@ -3434,7 +3439,7 @@ fn visible_overlay_string(
     let mut nested_spans = Vec::new();
     let mut display_chars = 0usize;
     let class_at = |position: usize| {
-        crate::lisp::primitives::string_property_at(value, position, "invisible")
+        crate::lisp::primitives::string_property_at(value, position, cached_symbol!("invisible"))
             .map(|property| crate::lisp::primitives::invisible_value_class(spec, &property))
             .unwrap_or(0)
     };
@@ -3448,13 +3453,17 @@ fn visible_overlay_string(
         // is not looked at (no recursive `display' properties).  It runs
         // before handle_invisible_prop, so it shows even where an
         // `invisible' property starts with it.
-        let nested = crate::lisp::primitives::string_property_at(value, position, "display")
-            .filter(|display| crate::lisp::primitives::string_text(display).is_ok());
+        let nested =
+            crate::lisp::primitives::string_property_at(value, position, cached_symbol!("display"))
+                .filter(|display| crate::lisp::primitives::string_text(display).is_ok());
         if let Some(display) = nested {
             let start = position;
             while position < characters.len()
-                && crate::lisp::primitives::string_property_at(value, position, "display")
-                    == Some(display)
+                && crate::lisp::primitives::string_property_at(
+                    value,
+                    position,
+                    cached_symbol!("display"),
+                ) == Some(display)
             {
                 position += 1;
             }
@@ -3887,7 +3896,7 @@ fn visual_line_with(
         }
         let offset = pos - line_begin;
         let display = has_display_prop
-            .then(|| buffer.text_property_at(pos, "display"))
+            .then(|| buffer.text_property_at(pos, cached_symbol!("display")))
             .flatten();
         // `((margin nil) VALUE)' displays VALUE in the text area; a margin
         // location takes the covered text out of it.
@@ -4059,7 +4068,7 @@ fn newline_replaced_at(buffer: &crate::buffer::Buffer, pos: usize) -> bool {
 /// property hides an `invisible' one starting at the same position.
 fn text_display_replaces_at(buffer: &crate::buffer::Buffer, pos: usize) -> bool {
     buffer
-        .text_property_at(pos, "display")
+        .text_property_at(pos, cached_symbol!("display"))
         .is_some_and(|display| match margin_display_spec(&display) {
             Some(_) => true,
             None => {
@@ -5807,7 +5816,7 @@ fn displayed_line_with_runs(buffer: &crate::buffer::Buffer, line: usize) -> Disp
     let mut space_run: Option<Value> = None;
     for (offset, ch) in raw.chars().enumerate() {
         map.push(expanded_chars);
-        let display = buffer.text_property_at(line_begin + offset, "display");
+        let display = buffer.text_property_at(line_begin + offset, cached_symbol!("display"));
         let display = match display.as_ref().and_then(margin_display_spec) {
             Some((None, value)) => Some(value),
             Some((Some(_), _)) => {
@@ -6625,8 +6634,14 @@ fn iterator_next_stop(interpreter: &Interpreter, pos: usize) -> usize {
         };
     }
     let handled = |at: usize| {
-        ["fontified", "face", "display", "invisible", "composition"]
-            .map(|name| buffer.text_property_at(at, name).unwrap_or(Value::Nil))
+        [
+            cached_symbol!("fontified"),
+            cached_symbol!("face"),
+            cached_symbol!("display"),
+            cached_symbol!("invisible"),
+            cached_symbol!("composition"),
+        ]
+        .map(|name| buffer.text_property_at(at, name).unwrap_or(Value::Nil))
     };
     let here = handled(pos);
     let mut boundary = buffer.text_property_interval_around(pos).1;
@@ -6993,7 +7008,7 @@ fn fontify_buffer_range(
             interpreter,
             &interpreter.buffer.borrow(),
             pos,
-            "fontified",
+            cached_symbol!("fontified"),
         )
         .unwrap_or(Value::Nil);
         if !fontified.is_nil() {
@@ -7053,7 +7068,7 @@ fn fontify_buffer_range(
             interpreter,
             &interpreter.buffer.borrow(),
             pos,
-            "fontified",
+            cached_symbol!("fontified"),
         )
         .unwrap_or(Value::Nil);
         if fontified.is_nil() {
@@ -8766,7 +8781,9 @@ fn redraw_with_echo_policy(
                     Ok::<(), ()>(())
                 });
                 for position in starts {
-                    let Some(display) = buffer.text_property_at(position, "display") else {
+                    let Some(display) =
+                        buffer.text_property_at(position, cached_symbol!("display"))
+                    else {
                         continue;
                     };
                     let Some((side, payload)) = buffer_margin_display(&display) else {
@@ -10507,7 +10524,7 @@ fn tty_string_cursor_position(value: &Value) -> Option<usize> {
         .chars()
         .count();
     (0..length).find(|position| {
-        crate::lisp::primitives::string_property_at(value, *position, "cursor")
+        crate::lisp::primitives::string_property_at(value, *position, cached_symbol!("cursor"))
             .is_some_and(|cursor| cursor.is_truthy())
     })
 }

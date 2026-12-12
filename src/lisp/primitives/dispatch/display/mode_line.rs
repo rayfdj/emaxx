@@ -119,7 +119,12 @@ fn schars(value: &Value) -> usize {
 
 /// Fget_text_property for strings, through textget; redisplay reads a
 /// lookup that signals as nil.
-fn string_property(interp: &Interpreter, string: &Value, pos: usize, prop: &str) -> Value {
+fn string_property(
+    interp: &Interpreter,
+    string: &Value,
+    pos: usize,
+    prop: crate::lisp::types::symbols::SymbolKey,
+) -> Value {
     crate::lisp::primitives::string_property_at_with_category(interp, string, pos, prop)
         .ok()
         .flatten()
@@ -161,7 +166,10 @@ fn find_display_property(disp: Value, prop: &str) -> Value {
 
 /// xdisp.c get_display_property.
 fn get_display_property(interp: &Interpreter, pos: usize, prop: &str, object: &Value) -> Value {
-    find_display_property(string_property(interp, object, pos, "display"), prop)
+    find_display_property(
+        string_property(interp, object, pos, cached_symbol!("display")),
+        prop,
+    )
 }
 
 /// lisp.h's plist_get: PROP's value in PLIST, by `eq'.
@@ -939,11 +947,11 @@ impl<'a> ModeLine<'a> {
         }
         let mut face = Value::Nil;
         if let Some((face_string, pos)) = face_string {
-            face = string_property(interp, &face_string, pos, "face");
+            face = string_property(interp, &face_string, pos, cached_symbol!("face"));
             if lisp_string.is_none() {
                 // A display spec of the :propertize the %-construct
                 // came from: its `min-width'.
-                let display = string_property(interp, &face_string, 0, "display");
+                let display = string_property(interp, &face_string, 0, cached_symbol!("display"));
                 if !display.is_nil() {
                     let min_width = plist_get(display, Value::symbol("min-width"));
                     if !min_width.is_nil() {
@@ -990,8 +998,9 @@ impl<'a> ModeLine<'a> {
                     span = Some(here);
                     // handle_stop: the face, invisibility and display
                     // properties at a change of the string's intervals.
-                    face = string_property(interp, &string, pos, "face");
-                    let invisible = string_property(interp, &string, pos, "invisible");
+                    face = string_property(interp, &string, pos, cached_symbol!("face"));
+                    let invisible =
+                        string_property(interp, &string, pos, cached_symbol!("invisible"));
                     let class = crate::lisp::primitives::invisibility::invisible_value_class(
                         &row.invisibility,
                         &invisible,
@@ -1000,7 +1009,7 @@ impl<'a> ModeLine<'a> {
                         let mut skip = pos;
                         while skip < string_nchars
                             && eq(
-                                string_property(interp, &string, skip, "invisible"),
+                                string_property(interp, &string, skip, cached_symbol!("invisible")),
                                 invisible,
                             )
                         {
@@ -1016,7 +1025,7 @@ impl<'a> ModeLine<'a> {
                         }
                         continue;
                     }
-                    let display = string_property(interp, &string, pos, "display");
+                    let display = string_property(interp, &string, pos, cached_symbol!("display"));
                     if !row.min_width.is_nil()
                         && find_display_property(display, "min-width").is_nil()
                     {
@@ -1028,7 +1037,15 @@ impl<'a> ModeLine<'a> {
                         if replaced {
                             let mut skip = pos;
                             while skip < string_nchars
-                                && eq(string_property(interp, &string, skip, "display"), display)
+                                && eq(
+                                    string_property(
+                                        interp,
+                                        &string,
+                                        skip,
+                                        cached_symbol!("display"),
+                                    ),
+                                    display,
+                                )
                             {
                                 skip += 1;
                             }
@@ -1135,7 +1152,7 @@ fn handle_display_spec(
                     if row.x >= row.last_visible_x {
                         break;
                     }
-                    let own = string_property(interp, &replacement, index, "face");
+                    let own = string_property(interp, &replacement, index, cached_symbol!("face"));
                     let glyph_face = if own.is_nil() { face } else { own };
                     if *character == '\t' {
                         let tab = row.tab_width.max(1);

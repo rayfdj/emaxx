@@ -524,8 +524,12 @@ impl<'a, 'c> Rows<'a, 'c> {
         };
         let has_cursor = |index: usize| {
             visual.object_at(index).is_some_and(|(value, character)| {
-                crate::lisp::primitives::string_property_at(&value, character, "cursor")
-                    .is_some_and(|cursor| cursor.is_truthy())
+                crate::lisp::primitives::string_property_at(
+                    &value,
+                    character,
+                    crate::lisp::cached_symbol!("cursor"),
+                )
+                .is_some_and(|cursor| cursor.is_truthy())
             })
         };
         let line_start = self.buffer.display_line_start_of(row.line);
@@ -978,7 +982,7 @@ impl Planner<'_, '_, '_> {
         !self
             .rows
             .buffer
-            .text_property_at(start, "display")
+            .text_property_at(start, crate::lisp::cached_symbol!("display"))
             .is_some_and(|spec| {
                 crate::lisp::primitives::string_text(&spec).is_ok()
                     || super::margin_display_spec(&spec).is_some()

@@ -46,7 +46,7 @@ pub(crate) fn resolve_buffer_invisibility(
                     return false;
                 };
                 (0..text.chars().count()).any(|position| {
-                    super::string_property_at(&value, position, "invisible")
+                    super::string_property_at(&value, position, cached_symbol!("invisible"))
                         .is_some_and(|property| !property.is_nil())
                 })
             })
@@ -257,7 +257,7 @@ pub(crate) fn invisible_class_at(buffer: &Buffer, spec: &InvisibilitySpec, pos: 
         return class;
     }
     buffer
-        .text_property_at(pos, "invisible")
+        .text_property_at(pos, cached_symbol!("invisible"))
         .map(|value| invisible_value_class(spec, &value))
         .unwrap_or(0)
 }

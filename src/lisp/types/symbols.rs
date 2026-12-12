@@ -977,6 +977,16 @@ const KEY_NAMES: &[&str] = &[
     "select-window",
     "quit",
     "minibuffer-quit",
+    // Text and overlay properties the editor reads by their DEFSYMs:
+    // xdisp.c's, buffer.c's and editfns.c's.
+    "cursor",
+    "fontified",
+    "before-string",
+    "after-string",
+    "priority",
+    "line-prefix",
+    "wrap-prefix",
+    "boundary",
 ];
 
 struct Symbols {

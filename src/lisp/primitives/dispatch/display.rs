@@ -2495,7 +2495,7 @@ pub(crate) fn window_face_spans(
         // face for each position through the same alias chain textget
         // uses, which is how comint's font-lock-face-only output reaches
         // the glass.
-        let face_alias_names: Vec<String> = interp
+        let face_aliases: Vec<Value> = interp
             .buffer_local_value_key(buffer_id, cached_symbol!("char-property-alias-alist"))
             .and_then(|value| value.to_vec().ok())
             .unwrap_or_default()
@@ -2506,16 +2506,18 @@ pub(crate) fn window_face_spans(
                     .then(|| entry.cdr_if_list()?.to_vec().ok())?
             })
             .flatten()
-            .filter_map(|alias| alias.symbol_host_text().map(str::to_string))
+            .filter(Value::is_symbol)
             .collect();
         // The common frame — a plain buffer, no overlays, no active
         // region — must not pay a per-character property walk on every
         // redisplay.
         if !buffer.has_text_property_named("face")
             && !buffer.has_text_property_named("category")
-            && face_alias_names
-                .iter()
-                .all(|name| !buffer.has_text_property_named(name))
+            && face_aliases.iter().all(|alias| {
+                alias
+                    .symbol_host_text()
+                    .is_none_or(|name| !buffer.has_text_property_named(name))
+            })
             && buffer.overlays.iter().all(|overlay| overlay.is_dead())
             && !(region_for_selected
                 && is_current
@@ -2528,15 +2530,21 @@ pub(crate) fn window_face_spans(
         // Redisplay reads a property whose lookup signals as nil.
         let face_at = |pos: usize| {
             crate::lisp::primitives::strings::buffer_property_at_with_category(
-                interp, &buffer, pos, "face",
+                interp,
+                &buffer,
+                pos,
+                cached_symbol!("face"),
             )
             .ok()
             .flatten()
             .filter(|face| !face.is_nil())
             .or_else(|| {
-                face_alias_names.iter().find_map(|name| {
+                face_aliases.iter().find_map(|alias| {
                     crate::lisp::primitives::strings::buffer_property_at_with_category(
-                        interp, &buffer, pos, name,
+                        interp,
+                        &buffer,
+                        pos,
+                        crate::lisp::types::PropertyName::new(*alias),
                     )
                     .ok()
                     .flatten()
@@ -2561,15 +2569,19 @@ pub(crate) fn window_face_spans(
                 continue;
             }
             let Some(face) = crate::lisp::primitives::strings::overlay_property_with_category(
-                interp, &overlay, "face",
+                interp,
+                &overlay,
+                cached_symbol!("face"),
             )
             .ok()
             .flatten()
             .filter(|face| !face.is_nil())
             .or_else(|| {
-                face_alias_names.iter().find_map(|name| {
+                face_aliases.iter().find_map(|alias| {
                     crate::lisp::primitives::strings::overlay_property_with_category(
-                        interp, &overlay, name,
+                        interp,
+                        &overlay,
+                        crate::lisp::types::PropertyName::new(*alias),
                     )
                     .ok()
                     .flatten()
@@ -2579,7 +2591,9 @@ pub(crate) fn window_face_spans(
                 continue;
             };
             let priority = crate::lisp::primitives::strings::overlay_property_with_category(
-                interp, &overlay, "priority",
+                interp,
+                &overlay,
+                cached_symbol!("priority"),
             )
             .ok()
             .flatten()

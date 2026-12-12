@@ -5455,7 +5455,7 @@ mod tests {
             let start = 2 + index * 5;
             for pos in [start, start + 1] {
                 assert_eq!(
-                    buf.text_property_at(pos, "slot"),
+                    buf.text_property_at(pos, PropertyName::symbol("slot")),
                     Some(Value::Integer(index as i64))
                 );
             }
@@ -5466,8 +5466,14 @@ mod tests {
         // set_text_properties_1, the changed intervals merge only with each
         // other, so the equal interval before them stays separate.
         buf.set_text_properties(4, 7, &[("slot".into(), Value::Integer(0))]);
-        assert_eq!(buf.text_property_at(6, "slot"), Some(Value::Integer(0)));
-        assert_eq!(buf.text_property_at(7, "slot"), Some(Value::Integer(1)));
+        assert_eq!(
+            buf.text_property_at(6, PropertyName::symbol("slot")),
+            Some(Value::Integer(0))
+        );
+        assert_eq!(
+            buf.text_property_at(7, PropertyName::symbol("slot")),
+            Some(Value::Integer(1))
+        );
         let spans: Vec<_> = buf
             .intervals()
             .expect("intervals")
@@ -5724,8 +5730,14 @@ mod tests {
             false,
             &PropertyVariables::NONE,
         );
-        assert_eq!(prompt.text_property_at(2, "field"), None);
-        assert_eq!(prompt.text_property_at(2, "read-only"), None);
+        assert_eq!(
+            prompt.text_property_at(2, PropertyName::symbol("field")),
+            None
+        );
+        assert_eq!(
+            prompt.text_property_at(2, PropertyName::symbol("read-only")),
+            None
+        );
 
         fn adjacent_buffer() -> Buffer {
             let mut buffer = Buffer::from_text("adjacent", "ab");
@@ -5763,11 +5775,11 @@ mod tests {
             &PropertyVariables::NONE,
         );
         assert_eq!(
-            adjacent.text_property_at(2, "from-rear"),
+            adjacent.text_property_at(2, PropertyName::symbol("from-rear")),
             Some(Value::Integer(1))
         );
         assert_eq!(
-            adjacent.text_property_at(2, "from-front"),
+            adjacent.text_property_at(2, PropertyName::symbol("from-front")),
             Some(Value::Integer(2))
         );
 
@@ -5786,9 +5798,12 @@ mod tests {
             false,
             &vars,
         );
-        assert_eq!(nonsticky.text_property_at(2, "from-rear"), None);
         assert_eq!(
-            nonsticky.text_property_at(2, "from-front"),
+            nonsticky.text_property_at(2, PropertyName::symbol("from-rear")),
+            None
+        );
+        assert_eq!(
+            nonsticky.text_property_at(2, PropertyName::symbol("from-front")),
             Some(Value::Integer(2))
         );
     }

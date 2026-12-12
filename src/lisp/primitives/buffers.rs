@@ -178,14 +178,16 @@ pub(crate) fn sort_overlays(
     let mut items = Vec::with_capacity(overlays.len());
     for &overlay in overlays.iter() {
         if let Some(window) = w
-            && overlay_property_with_category(interp, &overlay, "window")?
+            && overlay_property_with_category(interp, &overlay, cached_symbol!("window"))?
                 .and_then(|value| super::window::WindowRef::from_value(&value))
                 .is_some_and(|owner| owner != window)
         {
             continue;
         }
         let (priority, secondary) =
-            match overlay_property_with_category(interp, &overlay, "priority")?.map(|v| v.kind()) {
+            match overlay_property_with_category(interp, &overlay, cached_symbol!("priority"))?
+                .map(|v| v.kind())
+            {
                 Some(Kind::Integer(value)) => (value, 0),
                 Some(Kind::Cons(cell)) => (
                     match cell.car.get().kind() {
@@ -1477,7 +1479,7 @@ fn check_display_width(
     }
     let end = match overlay {
         Some(overlay) => overlay.end(),
-        None => text_property_range_end(&interp.buffer.borrow(), pos, "display"),
+        None => text_property_range_end(&interp.buffer.borrow(), pos, cached_symbol!("display")),
     };
     let mut width = width as usize;
     if !plist_get(plist, ":relative-width").is_nil() && interp.current_buffer().multibyte() {
@@ -1499,7 +1501,11 @@ fn check_display_width(
 
 /// get_property_and_range's end: past the text property intervals from
 /// POS on whose PROP is EQ to POS's.
-fn text_property_range_end(buffer: &crate::buffer::Buffer, pos: usize, prop: &str) -> usize {
+fn text_property_range_end(
+    buffer: &crate::buffer::Buffer,
+    pos: usize,
+    prop: crate::lisp::types::symbols::SymbolKey,
+) -> usize {
     let zv = buffer.point_max();
     let initial = buffer.text_property_at(pos, prop).map(|value| value.word());
     let mut at = pos;
@@ -1519,7 +1525,12 @@ fn text_property_range_end(buffer: &crate::buffer::Buffer, pos: usize, prop: &st
 }
 
 pub(crate) fn char_is_invisible(interp: &Interpreter, pos: usize) -> Result<bool, LispError> {
-    let value = buffer_char_property_at(interp, &interp.buffer.borrow(), pos, "invisible")?;
+    let value = buffer_char_property_at(
+        interp,
+        &interp.buffer.borrow(),
+        pos,
+        cached_symbol!("invisible"),
+    )?;
     Ok(invisibility_value_is_hidden(interp, &value))
 }
 

@@ -1508,6 +1508,12 @@ impl PropertyName {
         Self::new(Value::symbol(name))
     }
 
+    /// The key's symbol (a DEFSYM's Qfoo), compared with EQ.
+    #[inline]
+    pub(crate) fn key(key: symbols::SymbolKey) -> Self {
+        Self::new(Value::Symbol(key.symbol()))
+    }
+
     #[inline]
     pub fn value(self) -> Value {
         self.name

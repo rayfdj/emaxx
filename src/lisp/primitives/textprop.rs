@@ -773,7 +773,7 @@ pub(crate) fn text_property_stickiness(
         let rear_non_sticky = get_text_property(
             interp,
             &prev_pos,
-            PropertyName::symbol("rear-nonsticky"),
+            PropertyName::key(cached_symbol!("rear-nonsticky")),
             buffer,
         )?;
         if tmem(prop, rear_non_sticky) {
@@ -784,7 +784,7 @@ pub(crate) fn text_property_stickiness(
     let front_sticky = get_text_property(
         interp,
         &Value::Integer(pos),
-        PropertyName::symbol("front-sticky"),
+        PropertyName::key(cached_symbol!("front-sticky")),
         buffer,
     )?;
     let is_front_sticky = matches!(front_sticky.kind(), Kind::T)

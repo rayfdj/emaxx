@@ -1277,7 +1277,11 @@ mod tests {
         assert_eq!(text.text, "Alpha");
         assert!(text.multibyte);
         assert_eq!(
-            crate::lisp::primitives::string_property_at(&alias, 0, "item"),
+            crate::lisp::primitives::string_property_at(
+                &alias,
+                0,
+                crate::lisp::types::PropertyName::symbol("item")
+            ),
             Some(Value::T)
         );
     }

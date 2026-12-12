@@ -23631,11 +23631,11 @@ fn add_face_text_property_preserves_other_string_properties() {
     .expect("add-face-text-property should preserve unrelated props");
 
     assert_eq!(
-        string_property_at(&string, 0, "help-echo"),
+        string_property_at(&string, 0, cached_symbol!("help-echo")),
         Some(Value::String("help text".into()))
     );
     assert_eq!(
-        string_property_at(&string, 0, "face"),
+        string_property_at(&string, 0, cached_symbol!("face")),
         Some(Value::Symbol("button".into()))
     );
 }
@@ -23690,10 +23690,17 @@ fn propertize_preserves_existing_string_properties() {
     .expect("propertize should preserve existing properties");
 
     assert_eq!(
-        string_property_at(&updated, 0, "help-echo"),
+        string_property_at(&updated, 0, cached_symbol!("help-echo")),
         Some(Value::String("help text".into()))
     );
-    assert_eq!(string_property_at(&updated, 0, "button"), Some(Value::T));
+    assert_eq!(
+        string_property_at(
+            &updated,
+            0,
+            crate::lisp::types::PropertyName::symbol("button")
+        ),
+        Some(Value::T)
+    );
 }
 
 #[test]
@@ -24061,7 +24068,10 @@ fn font_lock_text_property_helpers_keep_anonymous_faces_atomic() {
     .expect("font-lock-append-text-property should accept an omitted object");
 
     assert_eq!(
-        interp.buffer.borrow().text_property_at(1, "face"),
+        interp
+            .buffer
+            .borrow()
+            .text_property_at(1, cached_symbol!("face")),
         Some(Value::list([
             Value::Symbol("italic".into()),
             Value::list([Value::Symbol(":strike-through".into()), Value::T,]),
@@ -24082,7 +24092,10 @@ fn font_lock_text_property_helpers_keep_anonymous_faces_atomic() {
     .expect("font-lock-prepend-text-property should accept an omitted object");
 
     assert_eq!(
-        interp.buffer.borrow().text_property_at(1, "face"),
+        interp
+            .buffer
+            .borrow()
+            .text_property_at(1, cached_symbol!("face")),
         Some(Value::list([
             Value::list([Value::Symbol(":underline".into()), Value::T]),
             Value::Symbol("italic".into()),
@@ -31970,7 +31983,7 @@ fn minibuffer_prompt_carries_its_face_through_the_read() {
         let face = interp
             .buffer
             .borrow()
-            .text_property_at(interp.current_buffer().begv(), "face")
+            .text_property_at(interp.current_buffer().begv(), cached_symbol!("face"))
             .unwrap_or(Value::Nil);
         sink.borrow_mut().push((active, face));
     })));

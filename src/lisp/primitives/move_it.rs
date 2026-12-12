@@ -156,7 +156,7 @@ fn display_value_at(buffer: &Buffer, pos: usize) -> Option<Value> {
         }
     }
     best.map(|(_, value)| value)
-        .or_else(|| buffer.text_property_at(pos, "display"))
+        .or_else(|| buffer.text_property_at(pos, cached_symbol!("display")))
 }
 
 /// display_prop_end: Fnext_single_char_property_change (POS, Qdisplay).

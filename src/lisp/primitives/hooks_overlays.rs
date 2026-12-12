@@ -543,13 +543,13 @@ pub(crate) fn overlay_change_hook_calls(
     ) {
         let (beg, end) = overlay.bounds();
         if insertion && from as isize == beg {
-            add(overlay, "insert-in-front-hooks")?;
+            add(overlay, cached_symbol!("insert-in-front-hooks"))?;
         }
         if insertion && from as isize == end {
-            add(overlay, "insert-behind-hooks")?;
+            add(overlay, cached_symbol!("insert-behind-hooks"))?;
         }
         if (to as isize) > beg && (from as isize) < end {
-            add(overlay, "modification-hooks")?;
+            add(overlay, cached_symbol!("modification-hooks"))?;
         }
     }
     Ok(OverlayHookCalls { calls })
