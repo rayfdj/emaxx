@@ -1814,9 +1814,8 @@ unsafe fn cleanup_vector(header: *mut VectorHeader) {
                 std::ptr::drop_in_place(body.cast::<crate::lisp::eval::treesit::LispTsQuery>())
             }
             VectorTag::TsNode => {}
-            // sqlite.c's sqlite_free, the object's finalizer, which GNU
-            // 30.2's cleanup_vector never calls: the connection closed or
-            // the statement finalized, the name freed, once.
+            // Nothing of the database or set, as GNU 30.2's cleanup_vector
+            // (which never calls sqlite_free): its own name freed.
             VectorTag::Sqlite => crate::lisp::sqlite::cleanup_sqlite(header),
             // A font object's driver data, which cleanup_vector has the
             // driver close; a font-spec, the one size made here (no font

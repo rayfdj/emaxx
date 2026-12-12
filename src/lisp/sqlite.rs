@@ -27,9 +27,10 @@ use super::types::{Env, Kind, LispError, StringObjectRef, Value};
 /// connection.  DB is null once `sqlite-close' (a database) or
 /// `sqlite-finalize' (a set) has run; EOF once a step found no more
 /// rows.  NAME, the database's name, is the object's own C string, and
-/// FINALIZER sqlite_free, which the sweep's cleanup_vector calls once (GNU
-/// 30.2's never does: there a database nothing reaches stays open).  No
-/// Lisp word (ALLOCATE_PLAIN_PSEUDOVECTOR).  48 bytes with the header.
+/// FINALIZER sqlite_free, which nothing calls: GNU 30.2's cleanup_vector
+/// does nothing for a PVEC_SQLITE, so a database nothing reaches stays
+/// open with its locks, and a set's statement unfinalized.  No Lisp word
+/// (ALLOCATE_PLAIN_PSEUDOVECTOR).  48 bytes with the header.
 #[repr(C)]
 pub struct LispSqlite {
     db: Cell<*mut ffi::sqlite3>,
@@ -68,7 +69,7 @@ impl SqliteRef {
     /// The database's name, its C string's bytes.
     fn name_bytes(self) -> Vec<u8> {
         // SAFETY: the object's own NUL-terminated name, which lives until
-        // the sweep's sqlite_free.
+        // the sweep's cleanup_sqlite.
         unsafe { CStr::from_ptr(self.name) }.to_bytes().to_vec()
     }
 }
@@ -93,13 +94,13 @@ fn make_sqlite(
     .value()
 }
 
-/// sqlite.c's sqlite_free, the object's finalizer: a set's statement
-/// finalized unless `sqlite-finalize' has (GNU's finalizes it again), an
-/// open database closed (with statements left, sqlite3_close leaves it
-/// open for them), the name freed.
+/// sqlite.c's sqlite_free, the object's finalizer, which GNU 30.2's
+/// cleanup_vector never calls (`cleanup_sqlite'): a set's statement
+/// finalized unless `sqlite-finalize' has, an open database closed, the
+/// name freed.
 ///
 /// # Safety
-/// OBJECT is the sweep's, which nothing reaches; it runs once.
+/// OBJECT is one nothing reaches; it runs once.
 unsafe fn sqlite_free(object: &LispSqlite) {
     let db = object.db.get();
     if object.is_statement {
@@ -115,16 +116,21 @@ unsafe fn sqlite_free(object: &LispSqlite) {
     drop(unsafe { CString::from_raw(object.name) });
 }
 
-/// alloc.c's cleanup_vector of a PVEC_SQLITE nothing reaches: its
-/// finalizer, once.
+/// alloc.c's cleanup_vector of a PVEC_SQLITE nothing reaches, one of the
+/// kinds its switch lists as needing nothing (PVEC_SQLITE with
+/// PVEC_TS_NODE, PVEC_PROCESS and the rest): the connection and a set's
+/// statement are left as GNU leaves them, open, with no I/O.  The name,
+/// this object's own copy (GNU's set shares its database's, which it
+/// never frees), is memory nothing else names, freed.
 ///
 /// # Safety
 /// HEADER is a SQLite object the sweep is freeing.
 pub(crate) unsafe fn cleanup_sqlite(header: *mut crate::lisp::alloc::VectorHeader) {
     // SAFETY: the caller's contract.
     let object = unsafe { SqliteRef::from_raw(header) };
-    // SAFETY: the sweep frees the object after this, once.
-    unsafe { (object.finalizer)(&object) }
+    // SAFETY: the name make_sqlite gave the object; the sweep frees the
+    // object after this, once.
+    drop(unsafe { CString::from_raw(object.name) });
 }
 
 define_dispatch!(
