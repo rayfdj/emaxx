@@ -5215,6 +5215,89 @@ fn a_private_obarray_holds_its_symbols_and_is_reclaimed_unreachable() {
 }
 
 #[test]
+fn the_initial_obarray_answers_as_a_pvec_obarray_does() {
+    // lread.c's initial_obarray, Vobarray's value, is a struct
+    // Lisp_Obarray (PVEC_OBARRAY) as a private obarray is: type-of and
+    // cl-type-of `obarray', obarrayp and no record, printed
+    // `#<obarray n=COUNT>' (print.c), equal only to itself, no array or
+    // sequence, value< of it and itself unordered and of it and a number
+    // a type mismatch, and alloc.c's purecopy refuses it as an object it
+    // does not know how to purify.  GNU 30.2's answer.
+    let mut interp = crate::test_support::initialized_gnu_early_lisp_interpreter();
+    assert_eq!(
+        eval_str_with(
+            &mut interp,
+            r#"(list (type-of obarray) (cl-type-of obarray) (obarrayp obarray)
+                     (recordp obarray) (vectorp obarray) (sequencep obarray)
+                     (string-match-p "\\`#<obarray n=[0-9]+>\\'"
+                                     (prin1-to-string obarray))
+                     (equal obarray obarray) (equal obarray (obarray-make))
+                     (condition-case e (aref obarray 0) (error (car e)))
+                     (condition-case e (length obarray) (error (car e)))
+                     (value< obarray obarray)
+                     (condition-case e (value< obarray 1) (error (car e)))
+                     (let ((purify-flag t))
+                       (condition-case e (purecopy obarray)
+                         (error (string-match-p
+                                 "\\`Don't know how to purify: #<obarray n=[0-9]+>\\'"
+                                 (cadr e))))))"#,
+        ),
+        Reader::new(
+            "(obarray obarray t nil nil nil 0 t nil wrong-type-argument \
+             wrong-type-argument nil type-mismatch 0)"
+        )
+        .read()
+        .expect("read the expected answer")
+        .expect("an expected answer")
+    );
+}
+
+#[test]
+fn the_initial_obarray_is_one_pvec_obarray_through_collections() {
+    // lread.c's initial_obarray is a PVEC_OBARRAY object, staticpro'd: the
+    // collector marks it (a weak table keyed by it keeps its entry) and
+    // never moves or frees it, and a symbol it alone holds keeps its
+    // plist through collections.  GNU 30.2 answers (1 t 7 t).
+    let mut interp = crate::test_support::initialized_gnu_early_lisp_interpreter();
+    let initial = interp.standard_obarray_value();
+    assert!(
+        matches!(initial.kind(), Kind::Obarray(_)),
+        "the initial obarray is a PVEC_OBARRAY: {initial:?}"
+    );
+    eval_str_with(
+        &mut interp,
+        r#"(progn
+             (setq zz-initial-witness (make-hash-table :test 'eq :weakness 'key))
+             (puthash obarray 'initial zz-initial-witness)
+             (put (intern "zz-initial-only") 'v 7)
+             nil)"#,
+    );
+    crate::lisp::alloc::clobber_stack();
+    assert_eq!(
+        eval_str_with(
+            &mut interp,
+            r#"(progn
+                 (garbage-collect) (garbage-collect)
+                 (list (hash-table-count zz-initial-witness)
+                       (eq (gethash obarray zz-initial-witness) 'initial)
+                       (get (intern-soft "zz-initial-only" obarray) 'v)
+                       (eq (intern-soft "car" obarray) 'car)))"#,
+        ),
+        Value::list([Value::Integer(1), Value::T, Value::Integer(7), Value::T])
+    );
+    assert_eq!(
+        interp.standard_obarray_value().word(),
+        initial.word(),
+        "the initial obarray is the same object after the collections"
+    );
+    assert_eq!(
+        eval_str_with(&mut interp, "obarray").word(),
+        initial.word(),
+        "Vobarray holds the initial obarray"
+    );
+}
+
+#[test]
 fn set_case_table_completes_a_table_and_buffers_keep_the_tables_they_were_given() {
     // casetab.c:set_case_table computes a missing upcase table (identity,
     // then shuffle), canonicalization (DOWN[UP[DOWN[c]]]) and equivalences

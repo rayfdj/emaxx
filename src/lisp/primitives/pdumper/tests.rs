@@ -4642,6 +4642,62 @@ fn a_private_obarray_is_dumped_with_its_symbols() {
 }
 
 #[test]
+fn the_initial_obarray_is_the_image_s_obarray_root() {
+    // pdumper.c dumps lread.c's initial_obarray, a staticpro'd
+    // PVEC_OBARRAY, as an object of the image, and the loaded process's
+    // initial_obarray is that root: a variable that held it holds the
+    // loading process's obarray, which finds each symbol the dumped one
+    // held, with its plist, before and after a collection.  GNU 30.2, an
+    // image dumped from a batch session with `obarray' in a variable:
+    // `(t 7 t)'.
+    let mut interp = Interpreter::new();
+    lisp_step(&mut interp, "(put (intern \"zz-initial-dumped\") 'v 7)");
+    let initial = interp.standard_obarray_value();
+    let held = Value::list([initial, Value::symbol("zz-initial-dumped")]);
+    let bytes = dump(
+        &mut interp,
+        vec![(RootSlot::Obarray, initial), (RootSlot::LoadPath, held)],
+    );
+    let mut target = Interpreter::new();
+    let image = load_image(&bytes, &mut target).expect("the image loads");
+    let loaded = loaded_root(&image, RootSlot::LoadPath);
+    let loaded_obarray = loaded.car().expect("the held obarray");
+    assert!(
+        matches!(loaded_obarray.kind(), Kind::Obarray(_)),
+        "the image's initial obarray is a PVEC_OBARRAY: {loaded_obarray:?}"
+    );
+    assert_eq!(
+        loaded_root(&image, RootSlot::Obarray).word(),
+        loaded_obarray.word(),
+        "the obarray root and the variable's obarray are one object"
+    );
+    target
+        .install_image(
+            &image,
+            crate::lisp::eval::PdumperLoadRecord {
+                filename: "initial-obarray.pdmp".into(),
+                load_time: std::time::Duration::ZERO,
+                dump_size: bytes.len() as u64,
+            },
+        )
+        .expect("the image installs");
+    drop(image);
+    target.select_symbol_owner();
+    assert_eq!(
+        target.standard_obarray_value().word(),
+        loaded_obarray.word(),
+        "the loading process's initial obarray is the image's"
+    );
+    target.set_symbol_value_cell("zz-held", loaded);
+    let answer = "(list (eq (car zz-held) obarray) \
+                  (get (intern-soft \"zz-initial-dumped\" (car zz-held)) 'v) \
+                  (eq (cadr zz-held) (intern-soft \"zz-initial-dumped\")))";
+    assert_eq!(lisp_step(&mut target, answer).to_string(), "(t 7 t)");
+    lisp_step(&mut target, "(garbage-collect)");
+    assert_eq!(lisp_step(&mut target, answer).to_string(), "(t 7 t)");
+}
+
+#[test]
 fn a_dumped_float_is_never_collected_as_a_dumped_one_is_not() {
     // pdumper.c's dump_float writes each float in the cold section, where
     // the collector never marks it (mark_object's Lisp_Float arm) and
