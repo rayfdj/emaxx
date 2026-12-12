@@ -27367,6 +27367,41 @@ fn module_user_pointers_and_functions_cons_their_gnu_structs() {
 }
 
 #[test]
+fn module_user_pointers_and_functions_survive_reached_from_a_variable_closure_or_vector() {
+    // alloc.c's mark phase keeps a user pointer and a module function
+    // that only a variable, a closure or a vector holds, and a module
+    // function's documentation and interactive form, strings only it
+    // holds (mark_vectorlike of its three Lisp words): after collections
+    // and other such objects made since, each pointer reads its number,
+    // each function answers, and no kept pointer's finalizer ran (the sum
+    // of the finalized pointers' numbers is 0).  GNU 30.2 --batch, with
+    // the module fixture loaded, answers so.
+    let fixture = crate::test_support::ModuleFixture::build();
+    assert_oracle_contract_matches_interpreter(
+        &format!(
+            r#"(progn
+          {}
+          (let* ((held (r9-user-ptr 11))
+                 (closure (let ((p (r9-user-ptr 12)) (f (r9-function 13)))
+                            (lambda () (list (r9-user-ptr-get p) (funcall f)))))
+                 (box (vector (r9-user-ptr 14) (r9-function 15)))
+                 (fn (r9-function 16)))
+            (garbage-collect)
+            (dotimes (_ 3) (r9-user-ptr 0) (r9-function 0))
+            (garbage-collect)
+            (list (r9-user-ptr-get held) (funcall closure) (r9-user-ptr-get (aref box 0))
+                  (funcall (aref box 1)) (funcall fn) (funcall fn 'x) (documentation fn)
+                  (interactive-form fn) (commandp fn) (func-arity fn)
+                  (nth 2 (r9-finalized)))))"#,
+            fixture.load_form()
+        ),
+        r#"(11 (12 13) 14 15 16 x "Answer ARG, or the number made with." (interactive "Pp") t (0 . 1) 0)"#,
+        "module objects reached from a variable, a closure and a vector",
+    );
+    fixture.remove();
+}
+
+#[test]
 fn mapatoms_and_all_completions_walk_while_the_callback_interns() {
     // A mapatoms callback and an all-completions predicate that intern
     // new symbols: the walks end, and the symbols they interned are in
