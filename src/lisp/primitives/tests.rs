@@ -7158,6 +7158,36 @@ fn dump_emacs_portable_prelude_follows_pdumper_c() {
 }
 
 #[test]
+fn dump_emacs_portable_calls_the_fixup_that_the_current_obarray_names() {
+    // pdumper.c:Fdump_emacs_portable calls intern_c_string
+    // ("load--fixup-all-elns"), which interns in Vobarray, the value of
+    // `obarray' (check_obarray'd): with `obarray' a private obarray, bound
+    // or set globally, the symbol is a fresh one of that obarray, whose
+    // function is void, and the dump stops there, before any image is
+    // written; with `obarray' no obarray it is a wrong-type-argument.
+    // GNU 30.2's answer.
+    let program = r#"
+        (let ((saved obarray))
+          (list
+           (let ((obarray (obarray-make)))
+             (condition-case e (dump-emacs-portable "/nonexistent-dir/zz.pdmp") (error e)))
+           (let ((obarray 5))
+             (condition-case e (dump-emacs-portable "/nonexistent-dir/zz.pdmp") (error e)))
+           (progn
+             (setq obarray (obarray-make))
+             (prog1 (condition-case e (dump-emacs-portable "/nonexistent-dir/zz.pdmp")
+                      (error e))
+               (setq obarray saved)))
+           (eq obarray saved)
+           (condition-case e (dump-emacs-portable "/nonexistent-dir/zz.pdmp") (error e))))"#;
+    let expected = "((void-function load--fixup-all-elns) (wrong-type-argument obarrayp 5) \
+         (void-function load--fixup-all-elns) t \
+         (file-missing \"Opening dump output\" \"No such file or directory\" \
+         \"/nonexistent-dir/zz.pdmp\"))";
+    assert_oracle_contract_matches_interpreter(program, expected, "dump with a private obarray");
+}
+
+#[test]
 fn dump_emacs_portable_restores_context_and_reports_native_image_limit() {
     // Runtime boundary control, not a claim of full GNU image parity.
     // The loadup state dumps and round-trips: when the startup loaded
