@@ -63,108 +63,88 @@ pub(crate) enum NativeCallingConvention {
     Many,
 }
 
+/// lisp.h:Lisp_Subr's `function' union: the one address of a function of
+/// the machine-word ABI, read as the member for a call's convention and
+/// count, as eval.c:funcall_subr reads `a0'..`a8' and `aMANY'.  The
+/// address is the word comp.c's dynlib_sym or defsubr stores; which
+/// member it is a function of is the caller's to say (`call_word_target').
+#[repr(C)]
+#[derive(Clone, Copy)]
+union SubrFunction {
+    address: *const c_void,
+    a0: unsafe extern "C" fn() -> NativeWord,
+    a1: unsafe extern "C" fn(NativeWord) -> NativeWord,
+    a2: unsafe extern "C" fn(NativeWord, NativeWord) -> NativeWord,
+    a3: unsafe extern "C" fn(NativeWord, NativeWord, NativeWord) -> NativeWord,
+    a4: unsafe extern "C" fn(NativeWord, NativeWord, NativeWord, NativeWord) -> NativeWord,
+    a5: unsafe extern "C" fn(
+        NativeWord,
+        NativeWord,
+        NativeWord,
+        NativeWord,
+        NativeWord,
+    ) -> NativeWord,
+    a6: unsafe extern "C" fn(
+        NativeWord,
+        NativeWord,
+        NativeWord,
+        NativeWord,
+        NativeWord,
+        NativeWord,
+    ) -> NativeWord,
+    a7: unsafe extern "C" fn(
+        NativeWord,
+        NativeWord,
+        NativeWord,
+        NativeWord,
+        NativeWord,
+        NativeWord,
+        NativeWord,
+    ) -> NativeWord,
+    a8: unsafe extern "C" fn(
+        NativeWord,
+        NativeWord,
+        NativeWord,
+        NativeWord,
+        NativeWord,
+        NativeWord,
+        NativeWord,
+        NativeWord,
+    ) -> NativeWord,
+    many: unsafe extern "C" fn(isize, *const NativeWord) -> NativeWord,
+}
+
+// Every member is the one address word GNU's union holds.
+const _: () = assert!(std::mem::size_of::<SubrFunction>() == std::mem::size_of::<*const c_void>());
+
 /// Call the same machine-word ABI that eval.c:funcall_subr calls directly.
 /// The surrounding native activation owns non-local-exit handling; this call
 /// must not interpose another setjmp frame between Ffuncall and the subr.
+///
+/// # Safety
+/// TARGET is a function of CONVENTION taking ARGUMENTS' count (MANY: any),
+/// the member of `SubrFunction' read for them.
 unsafe fn call_word_target(
     target: *const c_void,
     convention: NativeCallingConvention,
     arguments: &[NativeWord],
 ) -> NativeWord {
+    let function = SubrFunction { address: target };
+    // SAFETY: the caller's: FUNCTION is a function of the member read.
     match convention {
         NativeCallingConvention::Many => unsafe {
-            let function = std::mem::transmute::<
-                *const c_void,
-                unsafe extern "C" fn(isize, *const NativeWord) -> NativeWord,
-            >(target);
-            function(arguments.len() as isize, arguments.as_ptr())
+            (function.many)(arguments.len() as isize, arguments.as_ptr())
         },
         NativeCallingConvention::Fixed => match arguments {
-            [] => unsafe {
-                std::mem::transmute::<*const c_void, unsafe extern "C" fn() -> NativeWord>(target)()
-            },
-            [a] => unsafe {
-                std::mem::transmute::<*const c_void, unsafe extern "C" fn(NativeWord) -> NativeWord>(
-                    target,
-                )(*a)
-            },
-            [a, b] => unsafe {
-                std::mem::transmute::<
-                    *const c_void,
-                    unsafe extern "C" fn(NativeWord, NativeWord) -> NativeWord,
-                >(target)(*a, *b)
-            },
-            [a, b, c] => unsafe {
-                std::mem::transmute::<
-                    *const c_void,
-                    unsafe extern "C" fn(NativeWord, NativeWord, NativeWord) -> NativeWord,
-                >(target)(*a, *b, *c)
-            },
-            [a, b, c, d] => unsafe {
-                std::mem::transmute::<
-                    *const c_void,
-                    unsafe extern "C" fn(
-                        NativeWord,
-                        NativeWord,
-                        NativeWord,
-                        NativeWord,
-                    ) -> NativeWord,
-                >(target)(*a, *b, *c, *d)
-            },
-            [a, b, c, d, e] => unsafe {
-                std::mem::transmute::<
-                    *const c_void,
-                    unsafe extern "C" fn(
-                        NativeWord,
-                        NativeWord,
-                        NativeWord,
-                        NativeWord,
-                        NativeWord,
-                    ) -> NativeWord,
-                >(target)(*a, *b, *c, *d, *e)
-            },
-            [a, b, c, d, e, f] => unsafe {
-                std::mem::transmute::<
-                    *const c_void,
-                    unsafe extern "C" fn(
-                        NativeWord,
-                        NativeWord,
-                        NativeWord,
-                        NativeWord,
-                        NativeWord,
-                        NativeWord,
-                    ) -> NativeWord,
-                >(target)(*a, *b, *c, *d, *e, *f)
-            },
-            [a, b, c, d, e, f, g] => unsafe {
-                std::mem::transmute::<
-                    *const c_void,
-                    unsafe extern "C" fn(
-                        NativeWord,
-                        NativeWord,
-                        NativeWord,
-                        NativeWord,
-                        NativeWord,
-                        NativeWord,
-                        NativeWord,
-                    ) -> NativeWord,
-                >(target)(*a, *b, *c, *d, *e, *f, *g)
-            },
-            [a, b, c, d, e, f, g, h] => unsafe {
-                std::mem::transmute::<
-                    *const c_void,
-                    unsafe extern "C" fn(
-                        NativeWord,
-                        NativeWord,
-                        NativeWord,
-                        NativeWord,
-                        NativeWord,
-                        NativeWord,
-                        NativeWord,
-                        NativeWord,
-                    ) -> NativeWord,
-                >(target)(*a, *b, *c, *d, *e, *f, *g, *h)
-            },
+            [] => unsafe { (function.a0)() },
+            [a] => unsafe { (function.a1)(*a) },
+            [a, b] => unsafe { (function.a2)(*a, *b) },
+            [a, b, c] => unsafe { (function.a3)(*a, *b, *c) },
+            [a, b, c, d] => unsafe { (function.a4)(*a, *b, *c, *d) },
+            [a, b, c, d, e] => unsafe { (function.a5)(*a, *b, *c, *d, *e) },
+            [a, b, c, d, e, f] => unsafe { (function.a6)(*a, *b, *c, *d, *e, *f) },
+            [a, b, c, d, e, f, g] => unsafe { (function.a7)(*a, *b, *c, *d, *e, *f, *g) },
+            [a, b, c, d, e, f, g, h] => unsafe { (function.a8)(*a, *b, *c, *d, *e, *f, *g, *h) },
             _ => unreachable!("fixed native functions have at most eight arguments"),
         },
     }
@@ -2753,10 +2733,65 @@ impl DirectSubr {
     /// SUBROUTINE's kind if its byte holds it yet.
     #[inline(always)]
     fn known_of_subr(subroutine: &super::abi::NativeSubr) -> Option<Self> {
-        match subroutine.kind.load(std::sync::atomic::Ordering::Relaxed) {
-            0 => None,
-            // SAFETY: a nonzero byte was stored below from a kind plus one.
-            byte => Some(unsafe { std::mem::transmute::<u8, Self>(byte - 1) }),
+        Self::of_byte(subroutine.kind.load(std::sync::atomic::Ordering::Relaxed))
+    }
+
+    /// `of_subr_slow's byte for Other, which `invoke_subr' tests first.
+    const OTHER_BYTE: u8 = Self::Other as u8 + 1;
+
+    /// The kind whose byte (`of_subr_slow' stores the kind plus one) is
+    /// BYTE; None for 0, before any is stored, and for a byte no kind has.
+    #[inline(always)]
+    fn of_byte(byte: u8) -> Option<Self> {
+        match byte {
+            1 => Some(Self::Other),
+            2 => Some(Self::Funcall),
+            3 => Some(Self::Less),
+            4 => Some(Self::Greater),
+            5 => Some(Self::LessOrEqual),
+            6 => Some(Self::GreaterOrEqual),
+            7 => Some(Self::NumberEqual),
+            8 => Some(Self::Plus),
+            9 => Some(Self::Minus),
+            10 => Some(Self::Cons),
+            11 => Some(Self::Eq),
+            12 => Some(Self::Null),
+            13 => Some(Self::Consp),
+            14 => Some(Self::Atom),
+            15 => Some(Self::BareSymbolp),
+            16 => Some(Self::Symbolp),
+            17 => Some(Self::Stringp),
+            18 => Some(Self::Car),
+            19 => Some(Self::CarSafe),
+            20 => Some(Self::Cdr),
+            21 => Some(Self::CdrSafe),
+            22 => Some(Self::Listp),
+            23 => Some(Self::Nlistp),
+            24 => Some(Self::Identity),
+            25 => Some(Self::List),
+            26 => Some(Self::TypeOf),
+            27 => Some(Self::SymbolValue),
+            28 => Some(Self::Assq),
+            29 => Some(Self::Memq),
+            30 => Some(Self::Get),
+            31 => Some(Self::Apply),
+            32 => Some(Self::Mapcar),
+            33 => Some(Self::Maphash),
+            34 => Some(Self::Nreverse),
+            35 => Some(Self::Length),
+            36 => Some(Self::PlistMember),
+            37 => Some(Self::MakeClosure),
+            38 => Some(Self::SymbolFunction),
+            39 => Some(Self::Fboundp),
+            40 => Some(Self::Min),
+            41 => Some(Self::Max),
+            42 => Some(Self::Boundp),
+            43 => Some(Self::DefaultBoundp),
+            44 => Some(Self::DefaultValue),
+            45 => Some(Self::LocalVariableP),
+            46 => Some(Self::SetDefault),
+            47 => Some(Self::Member),
+            _ => None,
         }
     }
 
@@ -2843,10 +2878,12 @@ pub(crate) fn invoke_subr(index: usize, arguments: &[NativeWord]) -> NativeWord 
     // Every path from here is a call in tail position, so that the
     // dispatch saves no registers: a subr with no word-level path is
     // called at once, from a body of its own.
-    match DirectSubr::known_of_subr(subroutine) {
-        Some(DirectSubr::Other) => invoke_other_subr(subroutine, arguments),
-        Some(kind) => invoke_kind_subr(index, kind, arguments),
-        None => invoke_subr_first(index, subroutine, arguments),
+    // The byte is read as `known_of_subr' reads it; a kind with a path of
+    // its own is read from it in `invoke_kind_subr'.
+    match subroutine.kind.load(std::sync::atomic::Ordering::Relaxed) {
+        0 => invoke_subr_first(index, subroutine, arguments),
+        DirectSubr::OTHER_BYTE => invoke_other_subr(subroutine, arguments),
+        byte => invoke_kind_subr(index, byte, arguments),
     }
 }
 
@@ -2866,7 +2903,10 @@ fn invoke_subr_first(
 /// `invoke_subr' of a subr with a word-level path: the paths that need no
 /// context, the variable subrs', then the rest.
 #[inline(never)]
-fn invoke_kind_subr(index: usize, kind: DirectSubr, arguments: &[NativeWord]) -> NativeWord {
+fn invoke_kind_subr(index: usize, byte: u8, arguments: &[NativeWord]) -> NativeWord {
+    let Some(kind) = DirectSubr::of_byte(byte) else {
+        unreachable!("a subr's kind byte holds a kind once it is not 0");
+    };
     if let Some(result) = invoke_context_free_kind(kind, arguments) {
         return result;
     }
@@ -8280,6 +8320,33 @@ mod tests {
         kinds.sort_unstable();
         kinds.dedup();
         assert_eq!((named, kinds.len()), (46, 46));
+    }
+
+    #[test]
+    fn each_kind_reads_back_from_the_byte_it_is_stored_as() {
+        // `of_subr_slow' stores a kind plus one; `of_byte' gives back that
+        // kind for every name of the ABI's table, Other included.
+        for subroutine in super::super::abi::native_subrs() {
+            let kind = DirectSubr::of_name(subroutine.name);
+            assert_eq!(
+                DirectSubr::of_byte(kind as u8 + 1),
+                Some(kind),
+                "{}",
+                subroutine.name
+            );
+        }
+        // No other byte reads as a kind: 0 (none stored yet) and the bytes
+        // past the last kind give None, and each byte that gives a kind is
+        // that kind's.
+        let mut read = 0;
+        for byte in 0..=u8::MAX {
+            if let Some(kind) = DirectSubr::of_byte(byte) {
+                assert_eq!(kind as u8 + 1, byte);
+                read += 1;
+            }
+        }
+        assert_eq!(read, 47);
+        assert_eq!(DirectSubr::of_byte(0), None);
     }
 
     #[test]

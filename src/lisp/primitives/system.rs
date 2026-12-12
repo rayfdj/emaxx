@@ -328,8 +328,9 @@ pub(crate) fn cons_to_signed(value: &Value, min: i64, max: i64) -> Result<i64, L
 /// (`-lacl', USE_ACL and HAVE_ACL_SET_FILE), loaded when first needed; a
 /// host without the library answers as a build without USE_ACL does.
 #[cfg(target_os = "linux")]
-pub(crate) mod acl {
+pub mod acl {
     use std::ffi::{CStr, c_char, c_int, c_uint, c_void};
+    use std::marker::PhantomData;
     use std::sync::OnceLock;
 
     /// <sys/acl.h>'s ACL_TYPE_ACCESS, which GNU also takes as
@@ -338,11 +339,69 @@ pub(crate) mod acl {
 
     pub(crate) type Acl = *mut c_void;
 
-    type AclGetFile = unsafe extern "C" fn(*const c_char, c_uint) -> Acl;
+    pub type AclGetFile = unsafe extern "C" fn(*const c_char, c_uint) -> Acl;
     type AclToText = unsafe extern "C" fn(Acl, *mut isize) -> *mut c_char;
     type AclFromText = unsafe extern "C" fn(*const c_char) -> Acl;
     type AclSetFile = unsafe extern "C" fn(*const c_char, c_uint, Acl) -> c_int;
-    type AclFree = unsafe extern "C" fn(*mut c_void) -> c_int;
+    pub type AclFree = unsafe extern "C" fn(*mut c_void) -> c_int;
+
+    /// A function a library exports: its name, paired once, where it is
+    /// declared, with the type its header gives it, so that the address
+    /// `dynlib_func' finds for the name is taken as that type and no
+    /// other.
+    pub struct Export<F> {
+        name: &'static CStr,
+        function: PhantomData<F>,
+    }
+
+    impl<F> Export<F> {
+        /// # Safety
+        /// The library's header declares NAME a function of type F.
+        const unsafe fn declared(name: &'static CStr) -> Self {
+            Self {
+                name,
+                function: PhantomData,
+            }
+        }
+    }
+
+    // SAFETY of each: <sys/acl.h> declares the name with the type.
+    pub const ACL_GET_FILE: Export<AclGetFile> = unsafe { Export::declared(c"acl_get_file") };
+    const ACL_TO_TEXT: Export<AclToText> = unsafe { Export::declared(c"acl_to_text") };
+    const ACL_FROM_TEXT: Export<AclFromText> = unsafe { Export::declared(c"acl_from_text") };
+    const ACL_SET_FILE: Export<AclSetFile> = unsafe { Export::declared(c"acl_set_file") };
+    pub const ACL_FREE: Export<AclFree> = unsafe { Export::declared(c"acl_free") };
+
+    /// dynlib.c:dynlib_func: the function HANDLE exports as EXPORT's
+    /// name, of the type EXPORT pairs with it; None when HANDLE has no
+    /// such symbol.  The type is the export's, never the caller's:
+    ///
+    /// ```no_run
+    /// use emaxx::lisp::acl::{ACL_FREE, AclFree, dynlib_func};
+    /// // SAFETY: the null handle is RTLD_DEFAULT, the global scope.
+    /// let free: Option<AclFree> = unsafe { dynlib_func(std::ptr::null_mut(), &ACL_FREE) };
+    /// ```
+    ///
+    /// so a function of another type is not taken from it:
+    ///
+    /// ```compile_fail,E0308
+    /// use emaxx::lisp::acl::{ACL_GET_FILE, AclFree, dynlib_func};
+    /// let free: Option<AclFree> = unsafe { dynlib_func(std::ptr::null_mut(), &ACL_GET_FILE) };
+    /// ```
+    ///
+    /// # Safety
+    /// HANDLE is dlopen's and stays open while the function is used, or
+    /// RTLD_DEFAULT.
+    pub unsafe fn dynlib_func<F: Copy>(handle: *mut c_void, export: &Export<F>) -> Option<F> {
+        // F is the address's own size, as a function pointer is.
+        const { assert!(std::mem::size_of::<F>() == std::mem::size_of::<*mut c_void>()) };
+        // SAFETY: a NUL-terminated name; the caller's handle.
+        let address = unsafe { libc::dlsym(handle, export.name.as_ptr()) };
+        // SAFETY: a found address of EXPORT's name, which its header
+        // declares a function of type F (`Export::declared').
+        (!address.is_null())
+            .then(|| unsafe { std::mem::transmute_copy::<*mut c_void, F>(&address) })
+    }
 
     pub(crate) struct Libacl {
         pub(crate) get_file: AclGetFile,
@@ -356,34 +415,20 @@ pub(crate) mod acl {
         static LIBACL: OnceLock<Option<Libacl>> = OnceLock::new();
         LIBACL
             .get_or_init(|| {
-                // SAFETY: dlopen and dlsym take NUL-terminated names; each
-                // symbol is libacl's function of the signature it is
-                // transmuted to (<sys/acl.h>), and the handle is never
-                // closed, so the functions stay mapped.
+                // SAFETY: dlopen takes a NUL-terminated name, and the
+                // handle is never closed, so the functions stay mapped.
                 unsafe {
                     let handle =
                         libc::dlopen(c"libacl.so.1".as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL);
                     if handle.is_null() {
                         return None;
                     }
-                    let symbol = |name: &CStr| {
-                        let address = libc::dlsym(handle, name.as_ptr());
-                        (!address.is_null()).then_some(address)
-                    };
                     Some(Libacl {
-                        get_file: std::mem::transmute::<*mut c_void, AclGetFile>(symbol(
-                            c"acl_get_file",
-                        )?),
-                        to_text: std::mem::transmute::<*mut c_void, AclToText>(symbol(
-                            c"acl_to_text",
-                        )?),
-                        from_text: std::mem::transmute::<*mut c_void, AclFromText>(symbol(
-                            c"acl_from_text",
-                        )?),
-                        set_file: std::mem::transmute::<*mut c_void, AclSetFile>(symbol(
-                            c"acl_set_file",
-                        )?),
-                        free: std::mem::transmute::<*mut c_void, AclFree>(symbol(c"acl_free")?),
+                        get_file: dynlib_func(handle, &ACL_GET_FILE)?,
+                        to_text: dynlib_func(handle, &ACL_TO_TEXT)?,
+                        from_text: dynlib_func(handle, &ACL_FROM_TEXT)?,
+                        set_file: dynlib_func(handle, &ACL_SET_FILE)?,
+                        free: dynlib_func(handle, &ACL_FREE)?,
                     })
                 }
             })
@@ -402,6 +447,11 @@ pub(crate) mod acl {
         *mut c_void,
     ) -> c_int;
 
+    // SAFETY of each: <attr/libattr.h> declares the name with the type.
+    const ATTR_COPY_FD: Export<AttrCopyFd> = unsafe { Export::declared(c"attr_copy_fd") };
+    const ATTR_COPY_ACTION: Export<AttrCopyAction> =
+        unsafe { Export::declared(c"attr_copy_action") };
+
     struct Libattr {
         copy_fd: AttrCopyFd,
         copy_action: AttrCopyAction,
@@ -411,25 +461,17 @@ pub(crate) mod acl {
         static LIBATTR: OnceLock<Option<Libattr>> = OnceLock::new();
         LIBATTR
             .get_or_init(|| {
-                // SAFETY: as for libacl: NUL-terminated names, libattr's
-                // own signatures (<attr/libattr.h>), a handle never closed.
+                // SAFETY: as for libacl: a NUL-terminated name, a handle
+                // never closed.
                 unsafe {
                     let handle =
                         libc::dlopen(c"libattr.so.1".as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL);
                     if handle.is_null() {
                         return None;
                     }
-                    let symbol = |name: &CStr| {
-                        let address = libc::dlsym(handle, name.as_ptr());
-                        (!address.is_null()).then_some(address)
-                    };
                     Some(Libattr {
-                        copy_fd: std::mem::transmute::<*mut c_void, AttrCopyFd>(symbol(
-                            c"attr_copy_fd",
-                        )?),
-                        copy_action: std::mem::transmute::<*mut c_void, AttrCopyAction>(symbol(
-                            c"attr_copy_action",
-                        )?),
+                        copy_fd: dynlib_func(handle, &ATTR_COPY_FD)?,
+                        copy_action: dynlib_func(handle, &ATTR_COPY_ACTION)?,
                     })
                 }
             })

@@ -38,15 +38,51 @@ pub(crate) struct NativeSubr {
     /// one, 0 until first read.
     pub(crate) kind: std::sync::atomic::AtomicU8,
     facts: std::sync::OnceLock<crate::lisp::primitives::NameFacts>,
-    /// `direct_entry's answer once its facts are known: 0 before, 1 for
-    /// none, otherwise the function pointer.
-    direct: std::sync::atomic::AtomicUsize,
+    /// `direct_entry's answer once its facts are known.
+    direct: DirectPrimitiveWord,
     /// The direct entry of an ordinary subr (no word-level path) that
     /// takes its full arity, as the generated entry passes it: 0 until its
     /// first such call through `invoke_subr'.  The usual call from native
     /// code reads this one word where it read the kind, the entry and the
     /// arity.
-    full_arity_entry: std::sync::atomic::AtomicUsize,
+    full_arity_entry: DirectPrimitiveWord,
+}
+
+/// One word caching a direct entry: 0 until it is known, 1 when there is
+/// none, else the address of the DirectPrimitive.  It is written only by
+/// `set', from a DirectPrimitive or None, and neither marker is a
+/// function's address, so a word past 1 read from it is a DirectPrimitive
+/// by construction: the one place its word becomes the function again.
+pub(crate) struct DirectPrimitiveWord(std::sync::atomic::AtomicUsize);
+
+impl DirectPrimitiveWord {
+    const fn new() -> Self {
+        Self(std::sync::atomic::AtomicUsize::new(0))
+    }
+
+    /// None until `set'; then what it was set to.
+    #[inline(always)]
+    fn get(&self) -> Option<Option<crate::lisp::primitives::DirectPrimitive>> {
+        match self.0.load(std::sync::atomic::Ordering::Relaxed) {
+            0 => None,
+            1 => Some(None),
+            // SAFETY: a word past 1 was stored by `set' from a
+            // DirectPrimitive, the type it is read back as.
+            word => Some(Some(unsafe {
+                std::mem::transmute::<usize, crate::lisp::primitives::DirectPrimitive>(word)
+            })),
+        }
+    }
+
+    #[inline(always)]
+    fn set(&self, direct: Option<crate::lisp::primitives::DirectPrimitive>) {
+        let word = direct.map_or(1, |direct| direct as usize);
+        debug_assert!(
+            word > 1 || direct.is_none(),
+            "a function's address is past 1"
+        );
+        self.0.store(word, std::sync::atomic::Ordering::Relaxed);
+    }
 }
 
 // lisp.h:struct Lisp_Subr on both supported HAVE_NATIVE_COMP targets.
@@ -115,8 +151,8 @@ impl NativeSubr {
             index,
             kind: std::sync::atomic::AtomicU8::new(0),
             facts: std::sync::OnceLock::new(),
-            direct: std::sync::atomic::AtomicUsize::new(0),
-            full_arity_entry: std::sync::atomic::AtomicUsize::new(0),
+            direct: DirectPrimitiveWord::new(),
+            full_arity_entry: DirectPrimitiveWord::new(),
         }
     }
 
@@ -127,16 +163,11 @@ impl NativeSubr {
         &self,
         count: usize,
     ) -> Option<crate::lisp::primitives::DirectPrimitive> {
-        let word = self
-            .full_arity_entry
-            .load(std::sync::atomic::Ordering::Relaxed);
         // A MANY or UNEVALLED subr's negative maximum equals no count.
-        (word != 0 && count as isize == isize::from(self.max_args_word))
-            // SAFETY: a nonzero word was stored from a function pointer of
-            // this type (`note_full_arity_entry').
-            .then(|| unsafe {
-                std::mem::transmute::<usize, crate::lisp::primitives::DirectPrimitive>(word)
-            })
+        self.full_arity_entry
+            .get()
+            .flatten()
+            .filter(|_| count as isize == isize::from(self.max_args_word))
     }
 
     /// Remember DIRECT, the direct entry admitting COUNT arguments, as the
@@ -148,8 +179,7 @@ impl NativeSubr {
         direct: crate::lisp::primitives::DirectPrimitive,
     ) {
         if count as isize == isize::from(self.max_args_word) {
-            self.full_arity_entry
-                .store(direct as usize, std::sync::atomic::Ordering::Relaxed);
+            self.full_arity_entry.set(Some(direct));
         }
     }
 
@@ -178,14 +208,9 @@ impl NativeSubr {
     /// special form), read from one word once the facts are known.
     #[inline(always)]
     pub(crate) fn direct_entry(&'static self) -> Option<crate::lisp::primitives::DirectPrimitive> {
-        match self.direct.load(std::sync::atomic::Ordering::Relaxed) {
-            0 => self.direct_entry_slow(),
-            1 => None,
-            // SAFETY: a word past 1 was stored from a function pointer of
-            // this type below.
-            word => Some(unsafe {
-                std::mem::transmute::<usize, crate::lisp::primitives::DirectPrimitive>(word)
-            }),
+        match self.direct.get() {
+            None => self.direct_entry_slow(),
+            Some(direct) => direct,
         }
     }
 
@@ -225,16 +250,10 @@ impl NativeSubr {
         &'static self,
         count: usize,
     ) -> Option<crate::lisp::primitives::DirectPrimitive> {
-        let word = self.direct.load(std::sync::atomic::Ordering::Relaxed);
         let maximum = self.max_args_word;
-        (word > 1
-            && count >= usize::from(self.min_args)
-            && (maximum < 0 || count <= maximum as usize))
-            // SAFETY: a word past 1 was stored from a function pointer of
-            // this type (`direct_entry_slow').
-            .then(|| unsafe {
-                std::mem::transmute::<usize, crate::lisp::primitives::DirectPrimitive>(word)
-            })
+        self.direct.get().flatten().filter(|_| {
+            count >= usize::from(self.min_args) && (maximum < 0 || count <= maximum as usize)
+        })
     }
 
     /// `call' of a subr with no direct entry, or of ARGS outside its range:
@@ -254,10 +273,7 @@ impl NativeSubr {
     #[inline(never)]
     fn direct_entry_slow(&'static self) -> Option<crate::lisp::primitives::DirectPrimitive> {
         let direct = self.facts().ordinary_direct();
-        self.direct.store(
-            direct.map_or(1, |direct| direct as usize),
-            std::sync::atomic::Ordering::Relaxed,
-        );
+        self.direct.set(direct);
         direct
     }
 }

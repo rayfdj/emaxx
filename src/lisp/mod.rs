@@ -534,6 +534,10 @@ pub use alloc::RootedVec;
 /// Public for the examples in its documentation, which show that no slice
 /// of a string's bytes outlives the closure or the guard it is read in.
 pub use alloc::StringObjectRef;
+/// Public for the examples in `dynlib_func's documentation, which show
+/// that a library's function is taken as the type its export names.
+#[cfg(target_os = "linux")]
+pub use primitives::acl;
 pub use primitives::{DaemonState, set_build_details, set_daemon_state};
 pub use regex_emacs::GapRange;
 
