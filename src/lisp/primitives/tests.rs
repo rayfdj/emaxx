@@ -27728,6 +27728,70 @@ fn an_unreachable_database_is_closed_once_by_the_sweep_its_lock_released() {
 }
 
 #[test]
+fn fonts_sqlite_and_treesit_objects_answer_type_of_print_equal_and_purecopy_as_gnu() {
+    // data.c's type-of and cl-type-of name each pseudovector's kind;
+    // print.c prints a font-spec's properties, a database's and a set's
+    // pointers and name, a parser's language, a node's type and span
+    // (quoted when it is not named; `-in-killed-buffer' once its buffer is
+    // killed) and a compiled query as #<treesit-compiled-query>;
+    // internal_equal compares font-specs by their properties and nodes by
+    // treesit_node_eq, the rest by identity; sxhash-equal hashes a node by
+    // its address (sxhash_obj's default for a pseudovector below
+    // PVEC_CLOSURE), so two `equal' nodes hash apart; purecopy refuses
+    // each, printing it.  GNU 30.2 --batch, with tree-sitter-json's
+    // grammar on `treesit-extra-load-path', answers so.
+    let grammar = crate::test_support::TreesitGrammarFixture::build();
+    assert_oracle_contract_matches_interpreter(
+        &format!(
+            r#"(progn
+          {}
+          (let* ((strip (lambda (s)
+                          (replace-regexp-in-string
+                           "0x[0-9a-f]+" "ADDR"
+                           (replace-regexp-in-string ":memory:[0-9]+" ":memory:N" s))))
+                 (buffer (get-buffer-create " r9b-kinds"))
+                 (parser (with-current-buffer buffer
+                           (insert "[1, \"a\"]")
+                           (treesit-parser-create 'json)))
+                 (node (treesit-parser-root-node parser))
+                 (child (treesit-node-child (treesit-node-child node 0) 0))
+                 (query (treesit-query-compile 'json "(number) @n"))
+                 (font (font-spec :family "r9b" :weight 'bold))
+                 (db (sqlite-open))
+                 (set (sqlite-select db "select 1" nil 'set))
+                 (objects (list font db set parser node child query)))
+            (prog1
+                (list (mapcar #'type-of objects)
+                      (mapcar #'cl-type-of objects)
+                      (mapcar (lambda (o) (funcall strip (prin1-to-string o))) objects)
+                      (mapcar (lambda (o) (funcall strip (format "%s" o))) objects)
+                      (mapcar (lambda (o) (= (sxhash-eq o) (sxhash-eq o))) objects)
+                      (mapcar (lambda (o)
+                                (condition-case e (let ((purify-flag t)) (purecopy o) 'copied)
+                                  (error (funcall strip (cadr e)))))
+                              objects)
+                      (equal font (font-spec :family "r9b" :weight 'bold))
+                      (= (sxhash-equal font)
+                         (sxhash-equal (font-spec :family "r9b" :weight 'bold)))
+                      (equal node (treesit-parser-root-node parser))
+                      (eq node (treesit-parser-root-node parser))
+                      (= (sxhash-equal node) (sxhash-equal (treesit-parser-root-node parser)))
+                      (equal db (sqlite-open))
+                      (equal query (treesit-query-compile 'json "(number) @n"))
+                      (equal parser parser)
+                      (let ((n (treesit-parser-root-node parser)))
+                        (kill-buffer buffer)
+                        (prin1-to-string n)))
+              (sqlite-finalize set))))"#,
+            grammar.load_path_form()
+        ),
+        r##"((font-spec sqlite sqlite treesit-parser treesit-node treesit-node treesit-compiled-query) (font-spec sqlite sqlite treesit-parser treesit-node treesit-node treesit-compiled-query) ("#<font-spec nil nil r9b nil nil bold nil nil nil nil nil nil nil>" "#<sqlite db=ADDR name=:memory:N>" "#<sqlite db=ADDR stmt=ADDR name=:memory:N>" "#<treesit-parser for json>" "#<treesit-node document in 1-9>" "#<treesit-node \"[\" in 1-2>" "#<treesit-compiled-query>") ("#<font-spec nil nil r9b nil nil bold nil nil nil nil nil nil nil>" "#<sqlite db=ADDR name=:memory:N>" "#<sqlite db=ADDR stmt=ADDR name=:memory:N>" "#<treesit-parser for json>" "#<treesit-node document in 1-9>" "#<treesit-node \"[\" in 1-2>" "#<treesit-compiled-query>") (t t t t t t t) ("Don't know how to purify: #<font-spec nil nil r9b nil nil bold nil nil nil nil nil nil nil>" "Don't know how to purify: #<sqlite db=ADDR name=:memory:N>" "Don't know how to purify: #<sqlite db=ADDR stmt=ADDR name=:memory:N>" "Don't know how to purify: #<treesit-parser for json>" "Don't know how to purify: #<treesit-node document in 1-9>" "Don't know how to purify: #<treesit-node \"[\" in 1-2>" "Don't know how to purify: #<treesit-compiled-query>") t t t nil nil nil nil t "#<treesit-node-in-killed-buffer>")"##,
+        "font, SQLite and tree-sitter objects' types, printing, equality and purecopy",
+    );
+    grammar.remove();
+}
+
+#[test]
 fn mapatoms_and_all_completions_walk_while_the_callback_interns() {
     // A mapatoms callback and an all-completions predicate that intern
     // new symbols: the walks end, and the symbols they interned are in
