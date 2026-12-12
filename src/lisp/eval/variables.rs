@@ -1034,8 +1034,8 @@ impl Interpreter {
         let with_pos = self.symbols_with_positions_enabled();
         let is_property = |key: Value| match key.kind() {
             Kind::Symbol(key) => key == *property,
-            Kind::Nil => property.is_named("nil"),
-            Kind::T => property.is_named("t"),
+            // EQ (Qnil or Qt, PROPERTY): the word nil or t of the symbol.
+            Kind::Nil | Kind::T => Value::Symbol(*property).word() == key.word(),
             _ => false,
         };
         loop {
@@ -1072,9 +1072,12 @@ impl Interpreter {
     }
 
     pub fn get_symbol_property(&self, name: &str, property: &str) -> Option<Value> {
+        // The symbols NAME and PROPERTY name, as C's intern of a string
+        // finds them: no symbol has a property whose name is no symbol's.
+        let property = SymbolName::find(property)?;
         self.symbol_plist_find(
             name,
-            |key| matches!(key.kind(), Kind::Symbol(key) if key.is_named(property)),
+            |key| matches!(key.kind(), Kind::Symbol(key) if key == property),
         )
     }
 
@@ -1118,14 +1121,19 @@ impl Interpreter {
     }
 
     pub fn put_symbol_property(&mut self, name: &str, property: &str, value: Value) {
-        self.put_symbol_property_on(&SymbolName::intern_str(name), property, value);
+        self.put_symbol_property_on(
+            &SymbolName::intern_str(name),
+            SymbolName::intern_str(property),
+            value,
+        );
     }
 
-    /// Fput (SYMBOL, PROPERTY, VALUE) on the symbol itself.
+    /// Fput (SYMBOL, PROPERTY, VALUE) on the symbol itself: plist_put
+    /// compares the names with PROPERTY by EQ.
     pub(crate) fn put_symbol_property_on(
         &mut self,
         symbol: &SymbolName,
-        property: &str,
+        property: SymbolName,
         value: Value,
     ) {
         let symbol = *symbol;
@@ -1137,13 +1145,13 @@ impl Interpreter {
             let Some((value_cell, next_cell)) = rest.cons_cells() else {
                 return;
             };
-            if matches!(cell.car.get().kind(), Kind::Symbol(key) if key.is_named(property)) {
+            if matches!(cell.car.get().kind(), Kind::Symbol(key) if key == property) {
                 value_cell.set(value);
                 return;
             }
             let next = next_cell.get();
             if next.is_nil() {
-                next_cell.set(Value::list([Value::symbol(property), value]));
+                next_cell.set(Value::list([Value::Symbol(property), value]));
                 return;
             }
             tail = next;
@@ -1153,7 +1161,7 @@ impl Interpreter {
         }
         if plist.is_nil() {
             self.globals
-                .set_plist(&symbol, Value::list([Value::symbol(property), value]));
+                .set_plist(&symbol, Value::list([Value::Symbol(property), value]));
         }
     }
 
@@ -1222,7 +1230,11 @@ impl Interpreter {
         let member =
             crate::lisp::primitives::call(self, "member", &[watcher, watchers], &mut Env::new())?;
         if member.is_nil() {
-            self.put_symbol_property_on(&symbol, "watchers", Value::cons(watcher, watchers));
+            self.put_symbol_property_on(
+                &symbol,
+                cached_symbol!("watchers").symbol(),
+                Value::cons(watcher, watchers),
+            );
         }
         Ok(())
     }
@@ -1243,7 +1255,7 @@ impl Interpreter {
             set_symbol_trapped_write(&symbol)?;
             symbol.cell().set_trapped_write(false);
         }
-        self.put_symbol_property_on(&symbol, "watchers", watchers);
+        self.put_symbol_property_on(&symbol, cached_symbol!("watchers").symbol(), watchers);
         Ok(())
     }
 

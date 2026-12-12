@@ -328,8 +328,12 @@ fn is_index(value: &Option<Value>) -> bool {
 }
 
 /// fns.c:Fget of SYMBOL's PROPERTY: the symbol object's plist, PROPERTY
-/// compared as plist_get compares a Rust caller's name.
-fn fget(interp: &Interpreter, symbol: &Value, property: &str) -> Option<Value> {
+/// compared with EQ as plist_get compares it.
+fn fget(
+    interp: &Interpreter,
+    symbol: &Value,
+    property: impl crate::lisp::types::PropertyKey,
+) -> Option<Value> {
     interp.get_property_of_symbol_value(*symbol, property)
 }
 
@@ -360,10 +364,10 @@ fn resolve_symbol_ccl_program(interp: &Interpreter, ccl: &Value) -> Resolved {
         }
         if let Kind::Cons(cell) = item.kind() {
             let (car, cdr) = (cell.car.get(), cell.cdr.get());
-            let (true, Ok(property)) = (car.is_symbol(), cdr.as_symbol_host_text()) else {
+            if !(car.is_symbol() && cdr.is_symbol()) {
                 return Resolved::Invalid;
-            };
-            let val = fget(interp, &car, property);
+            }
+            let val = fget(interp, &car, crate::lisp::types::PropertyName::new(cdr));
             if is_index(&val) {
                 *item = val.expect("an index");
             } else {
@@ -373,9 +377,9 @@ fn resolve_symbol_ccl_program(interp: &Interpreter, ccl: &Value) -> Resolved {
         }
         if item.is_symbol() {
             let found = [
-                "translation-table-id",
-                "code-conversion-map-id",
-                "ccl-program-idx",
+                cached_symbol!("translation-table-id"),
+                cached_symbol!("code-conversion-map-id"),
+                cached_symbol!("ccl-program-idx"),
             ]
             .into_iter()
             .map(|property| fget(interp, item, property))
@@ -426,7 +430,8 @@ fn ccl_get_compiled_code(interp: &Interpreter, ccl_prog: &Value) -> Option<(Valu
     }
     ccl_prog.is_symbol().then_some(())?;
     let table = interp.ccl_program_table;
-    let idx = match fget(interp, ccl_prog, "ccl-program-idx").map(|val| val.kind()) {
+    let idx = match fget(interp, ccl_prog, cached_symbol!("ccl-program-idx")).map(|val| val.kind())
+    {
         Some(Kind::Integer(idx)) if idx >= 0 && (idx as usize) < vector_size(&table)? => idx,
         _ => return None,
     };
@@ -490,7 +495,7 @@ pub(crate) fn ccl_program_p(interp: &Interpreter, object: &Value) -> bool {
     if !object.is_symbol() {
         return false;
     }
-    match fget(interp, object, "ccl-program-idx").map(|val| val.kind()) {
+    match fget(interp, object, cached_symbol!("ccl-program-idx")).map(|val| val.kind()) {
         Some(Kind::Integer(idx)) => {
             idx >= 0
                 && vector_size(&interp.ccl_program_table).is_some_and(|size| (idx as usize) < size)
@@ -564,7 +569,11 @@ fn register_ccl_program(
         idx,
         Value::vector([*name, ccl_prog, resolved, Value::T]),
     )?;
-    interp.put_symbol_property_on(&symbol, "ccl-program-idx", Value::Integer(idx as i64));
+    interp.put_symbol_property_on(
+        &symbol,
+        cached_symbol!("ccl-program-idx").symbol(),
+        Value::Integer(idx as i64),
+    );
     Ok(Value::Integer(idx as i64))
 }
 
@@ -595,8 +604,16 @@ fn register_code_conversion_map(
         if crate::lisp::primitives::lisp_eq(interp, symbol, &cell.car.get()) {
             let idx = Value::Integer(i as i64);
             cell.cdr.set(*map);
-            interp.put_symbol_property_on(&name, "code-conversion-map", *map);
-            interp.put_symbol_property_on(&name, "code-conversion-map-id", idx);
+            interp.put_symbol_property_on(
+                &name,
+                cached_symbol!("code-conversion-map").symbol(),
+                *map,
+            );
+            interp.put_symbol_property_on(
+                &name,
+                cached_symbol!("code-conversion-map-id").symbol(),
+                idx,
+            );
             return Ok(idx);
         }
         i += 1;
@@ -606,8 +623,12 @@ fn register_code_conversion_map(
         interp.set_c_variable("code-conversion-map-vector", vector);
     }
     let idx = Value::Integer(i as i64);
-    interp.put_symbol_property_on(&name, "code-conversion-map", *map);
-    interp.put_symbol_property_on(&name, "code-conversion-map-id", idx);
+    interp.put_symbol_property_on(&name, cached_symbol!("code-conversion-map").symbol(), *map);
+    interp.put_symbol_property_on(
+        &name,
+        cached_symbol!("code-conversion-map-id").symbol(),
+        idx,
+    );
     aset_vector_value(&vector, i, Value::cons(*symbol, *map))?;
     Ok(idx)
 }

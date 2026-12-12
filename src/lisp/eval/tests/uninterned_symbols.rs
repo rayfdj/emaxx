@@ -1033,3 +1033,69 @@ const TEXT_PROPERTY_OF_ITS_SYMBOL_ANSWERS: &[(&str, &str)] = &[
 fn text_and_overlay_properties_are_their_symbols_not_their_names() {
     assert_gnu_answers(&[TWIN_HELPERS, TEXT_PROPERTY_OF_ITS_SYMBOL_ANSWERS].concat());
 }
+
+/// fns.c's Fget and Fput, and the C code that reads or files a symbol's
+/// property by its DEFSYM: Fmake_hash_table and Fdefine_hash_table_test
+/// Qhash_table_test, Fmake_char_table Qchar_table_extra_slots, Fprovide
+/// Qsubfeatures, Ffind_operation_coding_system Qtarget_idx,
+/// Fregister_ccl_program and Fccl_program_p Qccl_program_idx, defvar
+/// Qvariable_documentation, defconst Qrisky_local_variable, Fdefalias
+/// Qfunction_documentation, Fadd_variable_watcher Qwatchers, the face
+/// definitions Qface, and Fwhere_is_internal QCadvertised_binding.
+/// After an `unintern' of each name the symbol interned since is
+/// another property, and the old one is still that one.
+const SYMBOL_PROPERTY_OF_ITS_SYMBOL_ANSWERS: &[(&str, &str)] = &[
+    (
+        "(let ((p (zz-pair \"hash-table-test\"))) (put 'zz-ht1 (cdr p) (list #'equal #'sxhash-equal)) (define-hash-table-test 'zz-ht2 #'equal #'sxhash-equal) (list (condition-case e (hash-table-test (make-hash-table :test 'zz-ht1)) (error (cadr e))) (hash-table-test (make-hash-table :test 'zz-ht2)) (get 'zz-ht2 (cdr p)) (equal (get 'zz-ht2 (car p)) (list #'equal #'sxhash-equal))))",
+        "(\"Invalid hash table test\" zz-ht2 nil t)",
+    ),
+    (
+        "(let ((p (zz-pair \"char-table-extra-slots\"))) (put 'zz-ct1 (cdr p) 2) (put 'zz-ct2 (car p) 2) (list (condition-case e (char-table-extra-slot (make-char-table 'zz-ct1) 1) (error (car e))) (char-table-extra-slot (make-char-table 'zz-ct2) 1)))",
+        "(args-out-of-range nil)",
+    ),
+    (
+        "(let ((p (zz-pair \"subfeatures\"))) (provide 'zz-feat '(zz-sub)) (list (get 'zz-feat (car p)) (get 'zz-feat (cdr p)) (featurep 'zz-feat 'zz-sub)))",
+        "((zz-sub) nil t)",
+    ),
+    (
+        "(let ((p (zz-pair \"target-idx\"))) (put 'zz-op1 (cdr p) 0) (put 'zz-op2 (car p) 0) (list (condition-case e (find-operation-coding-system 'zz-op1 \"x\") (error (cadr e))) (find-operation-coding-system 'zz-op2 \"x\")))",
+        "(\"Invalid first argument\" nil)",
+    ),
+    (
+        "(let ((p (zz-pair \"ccl-program-idx\"))) (register-ccl-program 'zz-ccl [1 0 (end)]) (list (integerp (get 'zz-ccl (car p))) (get 'zz-ccl (cdr p)) (ccl-program-p 'zz-ccl) (progn (put 'zz-ccl2 (cdr p) (get 'zz-ccl (car p))) (ccl-program-p 'zz-ccl2))))",
+        "(t nil t nil)",
+    ),
+    (
+        "(let ((p (zz-pair \"variable-documentation\"))) (eval '(defvar zz-vd nil \"Doc of zz-vd.\") t) (list (get 'zz-vd (car p)) (get 'zz-vd (cdr p)) (documentation-property 'zz-vd 'variable-documentation)))",
+        "(\"Doc of zz-vd.\" nil \"Doc of zz-vd.\")",
+    ),
+    (
+        "(let ((p (zz-pair \"risky-local-variable\"))) (eval '(defconst zz-rlv 1) t) (list (get 'zz-rlv (car p)) (get 'zz-rlv (cdr p))))",
+        "(t nil)",
+    ),
+    (
+        "(let ((p (zz-pair \"function-documentation\"))) (defalias 'zz-fd #'car \"Doc of zz-fd.\") (list (get 'zz-fd (car p)) (get 'zz-fd (cdr p))))",
+        "(\"Doc of zz-fd.\" nil)",
+    ),
+    (
+        "(let ((p (zz-pair \"watchers\")) (log nil)) (defvar zz-w 0) (add-variable-watcher 'zz-w (lambda (&rest _) (push 'w log))) (setq zz-w 1) (list (length (get 'zz-w (car p))) (get 'zz-w (cdr p)) log))",
+        "(1 nil (w))",
+    ),
+    (
+        "(let ((p (zz-pair \"face\"))) (make-face 'zz-face) (list (integerp (get 'zz-face (car p))) (get 'zz-face (cdr p))))",
+        "(t nil)",
+    ),
+    (
+        "(progn (setplist 'zz-nt (list nil 1 t 2)) (list (get 'zz-nt nil) (get 'zz-nt t)))",
+        "(1 2)",
+    ),
+    (
+        "(let ((p (zz-pair \":advertised-binding\")) (m (make-sparse-keymap))) (define-key m \"a\" 'zz-cmd) (define-key m \"b\" 'zz-cmd) (list (progn (put 'zz-cmd (cdr p) \"b\") (where-is-internal 'zz-cmd m t)) (progn (put 'zz-cmd (car p) \"b\") (where-is-internal 'zz-cmd m t))))",
+        "([98] \"b\")",
+    ),
+];
+
+#[test]
+fn symbol_properties_are_their_symbols_not_their_names() {
+    assert_gnu_answers(&[TWIN_HELPERS, SYMBOL_PROPERTY_OF_ITS_SYMBOL_ANSWERS].concat());
+}

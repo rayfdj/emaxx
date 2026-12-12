@@ -99,10 +99,14 @@ pub(crate) fn check_coding_system(
     let bare = crate::lisp::primitives::check_symbol(interp, *coding_system)?;
     let symbol = symbol_object(interp, &bare).expect("a symbol CHECK_SYMBOL passed");
     let define_form = interp
-        .get_property_of_symbol_value(bare, "coding-system-define-form")
+        .get_property_of_symbol_value(bare, cached_symbol!("coding-system-define-form"))
         .unwrap_or(Value::Nil);
     if !define_form.is_nil() {
-        interp.put_symbol_property_on(&symbol, "coding-system-define-form", Value::Nil);
+        interp.put_symbol_property_on(
+            &symbol,
+            cached_symbol!("coding-system-define-form").symbol(),
+            Value::Nil,
+        );
         interp.safe_funcall(Value::symbol("eval"), &[define_form], env)?;
     }
     if crate::lisp::primitives::coding::coding_system_p(interp, coding_system) {

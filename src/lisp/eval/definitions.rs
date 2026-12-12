@@ -172,7 +172,11 @@ impl Interpreter {
         self.mark_special_variable_symbol(symbol);
         if !doc.is_nil() {
             let doc = crate::lisp::primitives::purecopy_value(self, &doc, env)?;
-            self.put_symbol_property_on(symbol, "variable-documentation", doc);
+            self.put_symbol_property_on(
+                symbol,
+                cached_symbol!("variable-documentation").symbol(),
+                doc,
+            );
         }
         self.record_symbol_definition_in_load_history("defvar", symbol);
         Ok(())
@@ -192,7 +196,11 @@ impl Interpreter {
         self.define_uninitialized_variable(symbol, doc, env)?;
         let value = crate::lisp::primitives::purecopy_value(self, &value, env)?;
         crate::lisp::primitives::call(self, "set-default", &[Value::Symbol(*symbol), value], env)?;
-        self.put_symbol_property_on(symbol, "risky-local-variable", Value::T);
+        self.put_symbol_property_on(
+            symbol,
+            cached_symbol!("risky-local-variable").symbol(),
+            Value::T,
+        );
         Ok(())
     }
 

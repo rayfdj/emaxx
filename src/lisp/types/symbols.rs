@@ -987,6 +987,32 @@ const KEY_NAMES: &[&str] = &[
     "line-prefix",
     "wrap-prefix",
     "boundary",
+    // Symbol plist properties: those of fns.c, chartab.c, coding.c,
+    // ccl.c, keyboard.c, keymap.c, xfaces.c, eval.c and data.c, and the
+    // keywords sound.c and the sqlite and text properties read.
+    "face-no-inherit",
+    "char-table-extra-slots",
+    "coding-system-define-form",
+    "target-idx",
+    "charset",
+    "coding-system",
+    "hash-table-test",
+    "subfeatures",
+    "ascii-character",
+    ":advertised-binding",
+    "non-key-event",
+    "interactive-args",
+    "translation-table-id",
+    "code-conversion-map",
+    "code-conversion-map-id",
+    "ccl-program-idx",
+    "variable-documentation",
+    "risky-local-variable",
+    "font-lock-face",
+    ":file",
+    ":data",
+    ":device",
+    ":volume",
 ];
 
 struct Symbols {

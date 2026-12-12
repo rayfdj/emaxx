@@ -724,7 +724,11 @@ define_dispatch!(
                 // Fput (name, Qhash_table_test, ...) on the symbol itself.
                 let symbol = checked_symbol_identity(interp, &args[0], env)?;
                 let spec = Value::list([args[1], args[2]]);
-                interp.put_symbol_property_on(&symbol, "hash-table-test", spec);
+                interp.put_symbol_property_on(
+                    &symbol,
+                    cached_symbol!("hash-table-test").symbol(),
+                    spec,
+                );
                 Ok(spec)
             }
             "make-hash-table" => {

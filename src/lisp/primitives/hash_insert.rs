@@ -86,7 +86,7 @@ pub(crate) fn hash_table_test_descriptor(
             return Err(LispError::WrongTypeArgument("symbolp".into(), test));
         }
         let functions = interp
-            .get_property_of_symbol_value(test, "hash-table-test")
+            .get_property_of_symbol_value(test, cached_symbol!("hash-table-test"))
             .and_then(|prop| prop.cons_values())
             .and_then(|(compare, tail)| tail.cons_values().map(|(hash, _)| (compare, hash)));
         functions.ok_or_else(|| {

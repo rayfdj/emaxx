@@ -114,7 +114,11 @@ fn define_fringe_bitmap(interp: &mut Interpreter, args: &[Value]) -> Result<Valu
         interp.set_global_binding_key(cached_symbol!("fringe-bitmaps"), Value::list(bitmaps));
         // Fput (bitmap, Qfringe, ...) on the symbol itself.
         if let Some(symbol) = symbol.symbol_cell() {
-            interp.put_symbol_property_on(&symbol, "fringe", Value::Integer(bitmap_id));
+            interp.put_symbol_property_on(
+                &symbol,
+                cached_symbol!("fringe").symbol(),
+                Value::Integer(bitmap_id),
+            );
         }
     }
     let definition = Value::list([
@@ -168,7 +172,7 @@ fn destroy_fringe_bitmap(
     } else {
         interp.fringe_bitmap_states.remove(index);
         if let Some(symbol) = symbol.symbol_cell() {
-            interp.put_symbol_property_on(&symbol, "fringe", Value::Nil);
+            interp.put_symbol_property_on(&symbol, cached_symbol!("fringe").symbol(), Value::Nil);
         }
         let bitmaps = interp
             .symbol_value_key(cached_symbol!("fringe-bitmaps"))

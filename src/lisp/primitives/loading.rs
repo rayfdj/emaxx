@@ -33,9 +33,16 @@ pub(crate) fn autoload_is_macro(
         matches!(kind.kind(), Kind::T)
             || matches!(kind.kind(), Kind::Symbol(name) if name.is_named("t") || name.is_named("macro"))
     }) || symbol.is_some_and(|symbol| {
-        interp
-            .get_property_of_symbol_value(Value::Symbol(*symbol), "autoload-macro")
-            .is_some_and(|value| !value.is_nil())
+        // A name GNU's startup does not intern: the symbol interned now
+        // under it, as (get SYMBOL 'autoload-macro) in Lisp reads it.
+        crate::lisp::types::SymbolName::find_initial("autoload-macro").is_some_and(|property| {
+            interp
+                .get_property_of_symbol_value(
+                    Value::Symbol(*symbol),
+                    crate::lisp::types::PropertyName::new(Value::Symbol(property)),
+                )
+                .is_some_and(|value| !value.is_nil())
+        })
     })
 }
 
@@ -69,7 +76,7 @@ fn fix_command(
         return Ok(());
     }
     let reps = interp
-        .get_property_of_symbol_value(*function, "interactive-args")
+        .get_property_of_symbol_value(*function, cached_symbol!("interactive-args"))
         .unwrap_or(Value::Nil);
     if reps.is_cons() {
         let mut vals = values;
@@ -293,7 +300,10 @@ fn call_interactively_bound(
         Some(_)
             if string_spec
                 && interp
-                    .get_property_of_symbol_value(args[0], "enable-recursive-minibuffers")
+                    .get_property_of_symbol_value(
+                        args[0],
+                        cached_symbol!("enable-recursive-minibuffers"),
+                    )
                     .is_some_and(|value| value.is_truthy()) =>
         {
             Some(interp.bind_special_key(

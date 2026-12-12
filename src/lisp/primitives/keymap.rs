@@ -243,7 +243,7 @@ pub(crate) fn symbol_put(
         Kind::T => crate::lisp::types::symbols::builtin_boolean(true),
         _ => return,
     };
-    interp.put_symbol_property_on(&cell, property.name(), value);
+    interp.put_symbol_property_on(&cell, property.symbol(), value);
 }
 
 /// keyboard.c:apply_modifiers: BASE with MODIFIERS, through BASE's
@@ -1648,7 +1648,7 @@ pub(crate) fn where_is_internal_command(
     {
         // Fget (definition, QCadvertised_binding) of XSYMBOL's cell.
         let mut tem = interp
-            .get_property_of_symbol_value(symbol, ":advertised-binding")
+            .get_property_of_symbol_value(symbol, cached_symbol!(":advertised-binding"))
             .unwrap_or(Value::Nil);
         if !tem.is_nil() {
             // A list of advertised bindings.
@@ -1741,7 +1741,7 @@ pub(crate) fn where_is_internal_command(
             && let Some(event) = vector.get(0).filter(Value::is_symbol)
         {
             interp
-                .get_property_of_symbol_value(event, "non-key-event")
+                .get_property_of_symbol_value(event, cached_symbol!("non-key-event"))
                 .is_some_and(|value| !value.is_nil())
         } else {
             false

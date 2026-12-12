@@ -2413,8 +2413,12 @@ define_dispatch!(
                         }
                         // SAFETY: Checked non-null above; the name is static.
                         let name = unsafe { CStr::from_ptr(name) }.to_string_lossy();
-                        if !crate::lisp::primitives::hooks_overlays::memq(&*name, capabilities) {
-                            capabilities = Value::cons(Value::symbol(&name), capabilities);
+                        let capability = Value::symbol(&name);
+                        if !crate::lisp::primitives::hooks_overlays::memq(
+                            crate::lisp::types::PropertyName::new(capability),
+                            capabilities,
+                        ) {
+                            capabilities = Value::cons(capability, capabilities);
                         }
                     }
                 }

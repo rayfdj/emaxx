@@ -1122,7 +1122,7 @@ impl Interpreter {
         cause: i32,
     ) {
         if self
-            .get_property_of_symbol_value(face, "face-no-inherit")
+            .get_property_of_symbol_value(face, cached_symbol!("face-no-inherit"))
             .is_some_and(|value| !value.is_nil())
         {
             return;
@@ -2867,7 +2867,7 @@ impl Interpreter {
         // PURPOSE as given.
         let symbol = crate::lisp::primitives::check_symbol(self, purpose)?;
         let extra = self
-            .get_property_of_symbol_value(symbol, "char-table-extra-slots")
+            .get_property_of_symbol_value(symbol, cached_symbol!("char-table-extra-slots"))
             .unwrap_or(Value::Nil);
         let extras = match extra.kind() {
             Kind::Nil => 0,
@@ -3293,7 +3293,7 @@ impl Interpreter {
         let Ok(mut entries) = past.to_vec() else {
             self.put_symbol_property_on(
                 symbol,
-                "function-history",
+                cached_symbol!("function-history").symbol(),
                 Value::cons(file, Value::cons(old_definition, past)),
             );
             return;
@@ -3312,7 +3312,11 @@ impl Interpreter {
         }
         entries.insert(0, old_definition);
         entries.insert(0, file);
-        self.put_symbol_property_on(symbol, "function-history", Value::list(entries));
+        self.put_symbol_property_on(
+            symbol,
+            cached_symbol!("function-history").symbol(),
+            Value::list(entries),
+        );
     }
 
     /// Commit the definitions accumulated in `current-load-list`.
@@ -3348,7 +3352,11 @@ impl Interpreter {
     ) -> Result<(), LispError> {
         self.provide_feature(feature, env)?;
         if subfeatures.is_truthy() {
-            self.put_symbol_property_on(&feature, "subfeatures", subfeatures);
+            self.put_symbol_property_on(
+                &feature,
+                cached_symbol!("subfeatures").symbol(),
+                subfeatures,
+            );
         }
         self.record_provide_in_load_history(feature);
 

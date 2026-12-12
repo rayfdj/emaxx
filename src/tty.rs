@@ -8709,7 +8709,10 @@ fn redraw_with_echo_policy(
                     continue;
                 };
                 let arrow = interpreter
-                    .get_property_of_symbol_value(symbol_value, "overlay-arrow-string")
+                    .get_property_of_symbol_value(
+                        symbol_value,
+                        cached_symbol!("overlay-arrow-string"),
+                    )
                     .filter(|value| value.is_string())
                     .or_else(|| {
                         interpreter.symbol_value_key(cached_symbol!("overlay-arrow-string"))

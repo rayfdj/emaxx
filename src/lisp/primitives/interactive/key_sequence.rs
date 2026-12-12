@@ -788,7 +788,7 @@ pub(crate) fn read_key_sequence_vs(
 pub(crate) fn switch_frame_event_p(interp: &Interpreter, event: Value) -> bool {
     event.cons_values().is_some_and(|(head, _)| {
         interp
-            .get_property_of_symbol_value(head, "event-kind")
+            .get_property_of_symbol_value(head, cached_symbol!("event-kind"))
             .is_some_and(|kind| crate::lisp::types::eq_symbol_named(kind, "switch-frame"))
     })
 }

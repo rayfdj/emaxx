@@ -544,10 +544,10 @@ fn ascii_event_code(interp: &Interpreter, event: Value) -> Option<i64> {
         return Some(code);
     }
     let mask = interp
-        .get_property_of_symbol_value(event, "event-symbol-element-mask")
+        .get_property_of_symbol_value(event, cached_symbol!("event-symbol-element-mask"))
         .filter(|mask| !mask.is_nil())?;
     let base = mask.car().ok()?;
-    let ascii = interp.get_property_of_symbol_value(base, "ascii-character")?;
+    let ascii = interp.get_property_of_symbol_value(base, cached_symbol!("ascii-character"))?;
     let modifiers = mask.cdr().ok()?.car().ok()?;
     Some(ascii.as_integer().ok()? | modifiers.as_integer().ok()?)
 }

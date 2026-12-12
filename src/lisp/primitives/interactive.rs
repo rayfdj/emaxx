@@ -1772,7 +1772,7 @@ pub(crate) enum KeyResolution {
 /// event need not have "mouse" in its name, including after translation.
 fn mouse_event_head(interp: &Interpreter, event: &Value) -> Option<Value> {
     let (head, tail) = event.cons_values()?;
-    let kind = interp.get_property_of_symbol_value(head, "event-kind")?;
+    let kind = interp.get_property_of_symbol_value(head, cached_symbol!("event-kind"))?;
     if tail.car_if_list()?.is_cons()
         && (crate::lisp::types::eq(kind, Value::symbol("mouse-click"))
             || crate::lisp::types::eq(kind, Value::symbol("touchscreen")))

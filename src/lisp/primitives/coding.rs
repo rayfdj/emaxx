@@ -815,10 +815,14 @@ pub(crate) fn load_coding_system(
     }
     // The property of the symbol itself, not of its name.
     let form = interp
-        .get_property_of_symbol_value(*value, "coding-system-define-form")
+        .get_property_of_symbol_value(*value, cached_symbol!("coding-system-define-form"))
         .unwrap_or(Value::Nil);
     if !form.is_nil() {
-        interp.put_symbol_property_on(&symbol, "coding-system-define-form", Value::Nil);
+        interp.put_symbol_property_on(
+            &symbol,
+            cached_symbol!("coding-system-define-form").symbol(),
+            Value::Nil,
+        );
         interp.safe_funcall(Value::symbol("eval"), &[form], env)?;
     }
     Ok(())
@@ -3459,7 +3463,7 @@ pub(crate) fn find_operation_coding_system_value(
         return Err(LispError::Signal("Invalid first argument".into()));
     };
     let Some(index) = interp
-        .get_property_of_symbol_value(Value::Symbol(operation_name), "target-idx")
+        .get_property_of_symbol_value(Value::Symbol(operation_name), cached_symbol!("target-idx"))
         .and_then(|index| index.fixnum())
         .and_then(|index| usize::try_from(index).ok())
     else {
@@ -3561,7 +3565,7 @@ pub(crate) fn coding_system_p(interp: &Interpreter, value: &Value) -> bool {
     };
     interp.has_coding_system_symbol(&symbol)
         || interp
-            .get_property_of_symbol_value(bare, "coding-system-define-form")
+            .get_property_of_symbol_value(bare, cached_symbol!("coding-system-define-form"))
             .is_some_and(|form| !form.is_nil())
 }
 
@@ -3575,7 +3579,8 @@ fn charset_preferences(string: &StringLike) -> Vec<Option<SymbolName>> {
     let count = string.text.chars().count();
     let mut preferred = vec![None; count];
     for (start, end, plist) in intervals.iter() {
-        let value = crate::lisp::primitives::strings::lisp_plist_get(plist, "charset");
+        let value =
+            crate::lisp::primitives::strings::lisp_plist_get(plist, cached_symbol!("charset"));
         if let Some(charset) = value.charset_symbol() {
             for slot in preferred.iter_mut().take(end.min(count)).skip(start) {
                 *slot = Some(charset);

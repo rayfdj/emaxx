@@ -153,7 +153,7 @@ pub(super) fn mark_window_display_accurate(interp: &mut Interpreter, window: Win
 /// property when a string, else `overlay-arrow-string'.
 fn overlay_arrow_string(interp: &Interpreter, var: Value) -> Value {
     interp
-        .get_property_of_symbol_value(var, "overlay-arrow-string")
+        .get_property_of_symbol_value(var, cached_symbol!("overlay-arrow-string"))
         .filter(Value::is_string)
         .or_else(|| interp.symbol_value_key(cached_symbol!("overlay-arrow-string")))
         .unwrap_or(Value::Nil)

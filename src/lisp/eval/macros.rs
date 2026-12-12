@@ -267,7 +267,11 @@ impl Interpreter {
             self.fset_function_symbol(&name, args[0], function, env)?;
         }
         if !docstring.is_nil() {
-            self.put_symbol_property_on(&name, "function-documentation", docstring);
+            self.put_symbol_property_on(
+                &name,
+                cached_symbol!("function-documentation").symbol(),
+                docstring,
+            );
         }
         Ok(args[0])
     }

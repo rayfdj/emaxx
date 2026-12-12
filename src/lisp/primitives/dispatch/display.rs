@@ -970,9 +970,13 @@ pub(crate) fn string_face_spans(value: &Value) -> EchoSpans {
     intervals
         .iter()
         .filter_map(|(start, end, plist)| {
-            let face = crate::lisp::primitives::strings::lisp_plist_get(plist, "face");
+            let face =
+                crate::lisp::primitives::strings::lisp_plist_get(plist, cached_symbol!("face"));
             let face = if face.is_nil() {
-                crate::lisp::primitives::strings::lisp_plist_get(plist, "font-lock-face")
+                crate::lisp::primitives::strings::lisp_plist_get(
+                    plist,
+                    cached_symbol!("font-lock-face"),
+                )
             } else {
                 face
             };

@@ -425,7 +425,10 @@ define_dispatch!(
                 // (:family local).
                 if let Some(subfeature) = args.get(1).filter(|value| value.is_truthy()) {
                     let subfeatures = interp
-                        .get_property_of_symbol_value(Value::Symbol(symbol), "subfeatures")
+                        .get_property_of_symbol_value(
+                            Value::Symbol(symbol),
+                            cached_symbol!("subfeatures"),
+                        )
                         .unwrap_or(Value::Nil);
                     let mut found = false;
                     for item in subfeatures.to_vec().unwrap_or_default() {
