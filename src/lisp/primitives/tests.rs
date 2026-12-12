@@ -22647,6 +22647,38 @@ fn a_full_support_iso_2022_coding_is_set_up_again_for_another_charset_list() {
 }
 
 #[test]
+fn define_charset_internal_conses_the_attribute_vector_as_charset_c() {
+    // charset.c's Fdefine_charset_internal conses the charset's attribute
+    // vector (charset_attr_max, ten slots) for each definition and keeps
+    // the rest in its struct charset; a new name conses its cells of
+    // Vcharset_list and Vcharset_ordered_list.  Fdefine_charset_alias
+    // puts the same vector under the alias and conses `charset-list''s
+    // cell; `charset-plist' reads the vector.  Each pair is the conses and
+    // vector cells counted across the call (memory-use-counts' own list
+    // of seven conses among them).  GNU 30.2's answer.
+    let program = r#"
+(let (out)
+  (dolist (thunk (list (lambda ()
+                         (define-charset-internal
+                          'r11b-cells-cs 1 [32 127 0 0 0 0 0 0] nil nil nil nil nil
+                          nil nil nil #x110100 nil nil nil nil '(:name r11b-cells-cs)))
+                       (lambda ()
+                         (define-charset-internal
+                          'r11b-cells-cs 1 [32 127 0 0 0 0 0 0] nil nil nil nil nil
+                          nil nil nil #x110100 nil nil nil nil '(:name r11b-cells-cs)))
+                       (lambda () (define-charset-alias 'r11b-cells-alias 'r11b-cells-cs))
+                       (lambda () (charset-plist 'r11b-cells-alias))))
+    (let* ((a (memory-use-counts)) (_ (funcall thunk)) (b (memory-use-counts)))
+      (push (list (- (nth 0 b) (nth 0 a)) (- (nth 2 b) (nth 2 a))) out)))
+  (nreverse out))"#;
+    assert_oracle_contract_matches_interpreter(
+        program,
+        "((9 10) (7 10) (8 0) (7 0))",
+        "define-charset-internal's cells",
+    );
+}
+
+#[test]
 fn charset_codings_go_through_the_charset_table_like_charset_c() {
     // charset.c:define_charset_internal gives the five C charsets their
     // :dimension, :code-space and :iso-final-char; coding.c:decode_eol
