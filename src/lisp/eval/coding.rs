@@ -217,6 +217,12 @@ impl std::fmt::Display for CodingId {
 /// a string, a literal, looked up through the symbol interned under it.
 pub(crate) trait CharsetRef {
     fn charset_symbol(&self) -> Option<SymbolName>;
+
+    /// The key Vcharset_hash_table is looked up by: the symbol's word.
+    #[inline]
+    fn charset_key(&self) -> Option<Value> {
+        self.charset_symbol().map(Value::Symbol)
+    }
 }
 
 impl CharsetRef for SymbolName {
@@ -250,6 +256,12 @@ impl CharsetRef for Value {
             crate::lisp::types::Kind::Symbol(symbol) => Some(symbol),
             _ => None,
         }
+    }
+
+    /// SYMBOLP: a symbol (nil and t among them) is its own key.
+    #[inline]
+    fn charset_key(&self) -> Option<Value> {
+        self.is_symbol().then_some(*self)
     }
 }
 
@@ -311,16 +323,21 @@ impl Interpreter {
         &self,
         charset: &(impl CharsetRef + ?Sized),
     ) -> Option<SymbolName> {
-        let attributes = self.charset_symbol_attributes(charset.charset_symbol()?)?;
-        attribute_slot(attributes, table::ATTR_NAME)?.symbol_cell()
+        let attributes = self.charset_key_attributes(charset.charset_key()?)?;
+        attribute_slot(attributes, table::ATTR_NAME)?.charset_symbol()
     }
 
     /// CHARSET_SYMBOL_ATTRIBUTES: Fgethash (SYMBOL, Vcharset_hash_table),
     /// the attribute vector of the charset SYMBOL names or aliases.
     #[inline]
     pub(crate) fn charset_symbol_attributes(&self, symbol: SymbolName) -> Option<Value> {
+        self.charset_key_attributes(Value::Symbol(symbol))
+    }
+
+    /// Fgethash (KEY, Vcharset_hash_table) of a KEY that is a symbol.
+    #[inline]
+    fn charset_key_attributes(&self, key: Value) -> Option<Value> {
         let table = self.charset_hash_table;
-        let key = Value::Symbol(symbol);
         // hashfn_eq of a bare symbol.
         let hash =
             crate::lisp::primitives::reduce_hash_code(crate::lisp::primitives::hashfn_eq_bare(key));
@@ -350,7 +367,7 @@ impl Interpreter {
     /// alias) names.
     #[inline]
     pub(crate) fn charset_id(&self, charset: &(impl CharsetRef + ?Sized)) -> Option<i64> {
-        let attributes = self.charset_symbol_attributes(charset.charset_symbol()?)?;
+        let attributes = self.charset_key_attributes(charset.charset_key()?)?;
         attribute_slot(attributes, table::ATTR_ID)?.integer_value()
     }
 
@@ -625,7 +642,7 @@ impl Interpreter {
         &self,
         charset: &(impl CharsetRef + ?Sized),
     ) -> Option<Value> {
-        let attributes = self.charset_symbol_attributes(charset.charset_symbol()?)?;
+        let attributes = self.charset_key_attributes(charset.charset_key()?)?;
         attribute_slot(attributes, table::ATTR_PLIST)
     }
 
