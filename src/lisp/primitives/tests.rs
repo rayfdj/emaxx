@@ -27681,8 +27681,10 @@ fn an_unreachable_database_is_closed_once_by_the_sweep_its_lock_released() {
     // write answers sqlite-locked-error after the collections too).  Here
     // the sweep's cleanup_vector calls it, once: the lock is released and
     // the other connection writes, and a further collection closes
-    // nothing again.  The locked database is made by a form of its own,
-    // which nothing of the observing form's evaluation holds.
+    // nothing again.  The locked database is held by a variable until the
+    // first write is tried (a collection at any call, EMAXX_GC_STRESS,
+    // would close it sooner), then by nothing, in a form of its own that
+    // nothing of the observing form's evaluation holds.
     let mut interp = crate::test_support::initialized_upstream_batch_interpreter();
     let mut env = Env::new();
     let file = std::env::temp_dir().join(format!(
@@ -27706,11 +27708,11 @@ fn an_unreachable_database_is_closed_once_by_the_sweep_its_lock_released() {
                                    'written)
                           (error (car e)))
                    (sqlite-close other))))
-             (let ((db (sqlite-open r9b-file)))
-               (sqlite-execute db "begin immediate")
-               (sqlite-execute db "insert into t values (1)"))
+             (setq r9b-db (sqlite-open r9b-file))
+             (sqlite-execute r9b-db "begin immediate")
+             (sqlite-execute r9b-db "insert into t values (1)")
              (setq r9b-before (r9b-try-write))
-             nil)"#,
+             (setq r9b-db nil))"#,
         file.to_string_lossy()
     );
     crate::test_support::eval_lisp(&mut interp, &mut env, &setup).expect("lock the database");
