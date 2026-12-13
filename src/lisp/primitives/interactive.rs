@@ -1193,12 +1193,74 @@ pub(crate) fn eval_callable_metadata_form(
 // read from the terminal.  The values are callint.c's ARGS, which the
 // collector marks until Ffuncall calls the command with them.
 pub(crate) struct InteractiveStringArgs {
-    pub(crate) values: crate::lisp::alloc::RootedVec<Value>,
+    pub(crate) values: CallintArgs,
     pub(crate) varies: Vec<i8>,
     // `*' in a read-only buffer under RECORD-FLAG, when every later
     // character is r, p, P or a newline: the call is recorded and only
     // then refused.
     pub(crate) record_then_fail: bool,
+}
+
+/// The most arguments `CallintArgs' keeps on the stack.
+const CALLINT_STACK_ARGS: usize = 8;
+
+/// callint.c's SAFE_NALLOCA array of Lisp words, cleared at its
+/// allocation: its first `CALLINT_STACK_ARGS' slots on the stack, which
+/// the collector's scan of the stack reads as it reads alloca's array,
+/// and a rooted vector past them, as SAFE_ALLOCA's heap array is recorded
+/// for the collector (the stack array of `eval_sub''s and Fapply's
+/// argument vectors).  The frames that hold it move it until Ffuncall
+/// takes the arguments.
+pub(crate) struct CallintArgs {
+    stack: [Value; CALLINT_STACK_ARGS],
+    len: usize,
+    heap: crate::lisp::alloc::RootedVec<Value>,
+}
+
+impl CallintArgs {
+    #[inline]
+    pub(crate) fn new() -> Self {
+        Self {
+            stack: [Value::Nil; CALLINT_STACK_ARGS],
+            len: 0,
+            heap: crate::lisp::alloc::RootedVec::new(),
+        }
+    }
+
+    /// The arguments VALUES, as Fapply spreads a Lisp form's list.
+    pub(crate) fn from_values(values: &[Value]) -> Self {
+        let mut array = Self::new();
+        for &value in values {
+            array.push(value);
+        }
+        array
+    }
+
+    #[inline]
+    pub(crate) fn push(&mut self, value: Value) {
+        if self.len < CALLINT_STACK_ARGS {
+            self.stack[self.len] = value;
+        } else {
+            if self.len == CALLINT_STACK_ARGS {
+                self.heap.extend(self.stack);
+            }
+            self.heap.push(value);
+        }
+        self.len += 1;
+    }
+}
+
+impl std::ops::Deref for CallintArgs {
+    type Target = [Value];
+
+    #[inline]
+    fn deref(&self) -> &[Value] {
+        if self.len <= CALLINT_STACK_ARGS {
+            &self.stack[..self.len]
+        } else {
+            &self.heap
+        }
+    }
 }
 
 pub(crate) fn parse_interactive_string(
@@ -1314,23 +1376,19 @@ pub(crate) fn parse_interactive_string(
     if lines.last().is_some_and(|line| line.is_empty()) {
         lines.pop();
     }
-    // callint.c's SAFE_NALLOCA (args, 3, nargs), cleared at its
-    // allocation: ARGS, the answers read so far, and VISARGS, their
-    // visible forms, in arrays the collector marks, since every later
-    // code letter runs Lisp that can collect (`X' evaluates what it
-    // reads, each prompt is format-message's); an `r' line is two
-    // arguments.
-    let nargs = lines.len() + lines.iter().filter(|line| line.starts_with('r')).count();
-    let mut values = crate::lisp::alloc::RootedVec::with_capacity(nargs);
-    let mut varies: Vec<i8> = Vec::with_capacity(nargs);
+    // callint.c's SAFE_NALLOCA (args, 3, nargs): ARGS, the answers read
+    // so far, and VISARGS, their visible forms, where the collector finds
+    // them, since every later code letter runs Lisp that can collect (`X'
+    // evaluates what it reads, each prompt is format-message's).
+    let mut values = CallintArgs::new();
+    let mut varies: Vec<i8> = Vec::new();
     // The up-event a `k' or `K' sequence ending in a down-event left, for
     // a later `U'.
     let mut up_event = Value::Nil;
     // GNU formats each prompt with `format-message' against the
     // arguments read so far (callint.c builds callint_message from the
     // visargs); a later prompt's %s shows the earlier answer.
-    let mut visible: crate::lisp::alloc::RootedVec<Value> =
-        crate::lisp::alloc::RootedVec::with_capacity(nargs);
+    let mut visible = CallintArgs::new();
     for line in lines {
         let mut chars = line.chars();
         let Some(code) = chars.next() else {
