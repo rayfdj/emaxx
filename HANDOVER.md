@@ -375,6 +375,9 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   Round 411: CONSP as lisp.h's TAGGEDP and a call with no name as
   Ffuncall with nothing on its way in; a `mapc' callback 284.6
   against 288.9.  **D17 done.**
+  Round 433: stage 6; byte code's call of a subr leaves and resumes
+  as Bcall does, 68 instructions to 40 against GNU's 18; byte code to
+  a subr 306.7 against 339.0.
 
 ## Where things stand — 15 October 2026
 
@@ -24184,6 +24187,82 @@ setup_process_coding_systems's check now refuses). A 13-form
   struct's conversions of integers to its fields' widths (a value out of
   range is no code), and a dump's read of `obarray' falling back to nil,
   which then signals obarrayp as check_obarray would.
+- **Round 433: byte code's call of a subr leaves and resumes as
+  bytecode.c's Bcall does (M2, A5.3, the call-path plan's stage 6; none
+  closed).**  **GNU**: after funcall_subr returns, Bcall decrements
+  lisp_eval_depth, tests backtrace_debug_on_exit of the record it
+  pushed, pops it (specpdl_ptr--), writes TOP = val and goes to the next
+  op: 18 instructions.  **Before**: the loop reloaded its state and the
+  depth, tested a result that could only be a value, tested the record's
+  bounds before reading its debug-on-exit flag, left through the plain
+  call's exit (the profiler's test, a truncation's compare, a test that
+  the frame owned nothing, the pop and the depth), wrote the value into
+  its slot through the stack's record (its top, its length and an
+  assertion) and resumed: 68 instructions.  **Now**: `call_plain' leaves
+  through `leave_recorded_call', reading the record once, as
+  backtrace_debug_on_exit (count1) after the call; both plain arms, a
+  subr's and a native callee's, write TOP = val through the loop's own
+  stack pointer, which the verifier proves is the call's slot (it
+  requires the call's n+1 operands), the stack's record written only
+  when the call switched frames; each kind of callee has its own exit;
+  the resume compares the count of code changes, so that verified byte
+  code never runs stale, and asserts in the gate's builds that the bytes
+  are current.  40 instructions are left: the count's read and compare
+  (5), the bytes fetched again (2; Emaxx's collector compacts code
+  strings, which GNU pins), the state taken again after the call (2, the
+  aliasing rule), the record's bounds test (3), the flag's read (6), the
+  frame's ownership test (4), the profiler's test (3, stage 5's),
+  register traffic and a jump.  Six other forms were built and dropped,
+  over the recursion guards or gaining at most one instruction.
+  **Counts** (round 432's release build against this round's,
+  instructions): byte code to a subr 333.7 to 306.7 (GNU 339.0),
+  `process-name' 368.7 to 339.7 (371.0), byte code to native code 326.7
+  to 314.7 (337.0); the guards: the call probe's base 99.7 to 97.7,
+  byte-calls 431.4 to 422.8 (468.0), the lexical recursion 340.1 the
+  same (314.9), the dynamic one 618.1 to 619.1 (636.2), a byte-compiled
+  `mapc' callback 283.6 to 282.6 (288.9), a closure called by `mapatoms'
+  400.0 the same (458.6), native code's `funcall' 407.2 to 406.2.
+  **Lisp sees nothing change.**  Four tests run byte code GNU 30.2
+  compiled against GNU's answers (debug-on-exit, a store into the
+  caller's code string, signals and throws, the backtrace's records, the
+  memory profiler, a `handler-bind' handler that sees the record), each
+  part seen to fail under a scratch mutation never committed.  **The
+  independent review** (the one question: does the round cheat or break
+  something) ran byte code GNU compiled: the value's slot after a subr
+  call of 0 to 8 arguments and of subrs that run Lisp (funcall, apply,
+  mapcar, eval, sort, mapconcat), recursion 3,000 deep and
+  `max-lisp-eval-depth' reached in the callee, 3,000 signals and throws
+  past the frame and a quit, collections that compact code strings and
+  `aset' of the running code, thread switches in `thread-yield' and
+  `thread-join', the profiler for time and memory, `backtrace-frame' and
+  `mapbacktrace' inside and after the callee, debug-on-exit set by the
+  debugger's `d', `debug-on-entry', a `handler-bind' handler and
+  `backtrace-debug', and native callees up to seven arguments: GNU's
+  answers, before and after the same; memcheck clean on both builds; gdb
+  counted the new tests through each changed arm.  The two assertions
+  the round removed have equal or stronger ones in their place: the
+  slot's bound is the verifier's operand count, and the top's equality
+  stays a gate-build assertion on the value.  It noted that the subr
+  arm's exit pops the callee's record alone, as GNU's specpdl_ptr--
+  does: a callee returning with records above its own would leave them
+  unpopped, which a gate-build assertion forbids and no program reached.
+  Validation of the round's five commits, landed on round 432 as the
+  reviewed branch made them (gate profile, one test thread a process).
+  The grouped gate 3,845 passed, 1 failed, 2 ignored, the failure the
+  load-sensitive
+  `subprocess_exit_is_event_driven_and_notifies_newest_process_first_once'
+  (with the machine loaded its pipe's sentinel ran before its child's;
+  it passes alone, 5 of 5, and with its group run again, 415 of 415);
+  cli 30, cli_parity 204 (the round's four cases among them), ert_runner
+  3, native_comp_identity 1, native_thread_continuations 17,
+  package_lifecycle 5, runtime_ownership 7 and runtime_forgotten_handle
+  1; the doctests, nine passing and eighteen that must fail to compile;
+  the harness's own tests 59; clippy `-D warnings' and rustfmt clean.
+  The round audit reports no hard finding, 264 changed lines with 4
+  tests and 7 assertions added and two changed or removed:
+  replace_call's bound check, which the verifier's operand count now
+  proves, and the top's equality, now a gate-build assertion on the
+  value.
 - **Round 367 is unfinished: its draft is packaged in `wip/r367/`, and
   `src/` is round 366's.**  The subject is the finding below that `nil'
   and `t' are symbols to eval_sub.  `wip/r367/impl.patch` is the change
@@ -28399,6 +28478,11 @@ ert-tests as a whole 26,307 ms against 27,211.
   The first acceptance was in round 396's run: GNU's side timed out.
 
 **Findings recorded, not fixed:**
+- **Found after the scope lock (round 433 and its review), outside the
+  round.**  Before the round as after: `apply' with a one-element list
+  shows its record's arguments in the backtrace as (h-inner (a)) where
+  GNU shows (h-inner a) (Fapply stores the element into the caller's
+  argument slot, eval.c:2719-2722).
 - **Found after the scope lock (round 432 and its reviews), outside the
   round.**  One line each, before the round as after: `(let ((obarray
   nil)) (intern "x"))' interns where GNU signals (wrong-type-argument
