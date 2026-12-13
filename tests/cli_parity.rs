@@ -2033,9 +2033,10 @@ fn a_subr_byte_code_calls_signals_throws_and_reads_the_backtrace_as_gnus_does() 
     // frame; and of subrs that read the backtrace, which holds the subr's
     // record with its evaluated arguments as record_in_backtrace wrote
     // it.  Two thousand signals and throws leave the depth as they found
-    // it.  A `handler-bind' handler (eval.c's signal_or_quit runs it from
+    // it, and a throw's leaves its caller's frame the innermost.  A
+    // `handler-bind' handler (eval.c's signal_or_quit runs it from
     // `signal' itself) sees the record of the `signal' that byte code
-    // called, with the frames below it.
+    // called, with the frames below it.  Each part's error is its own.
     let corpus = Corpus::new();
     let program = corpus.write(
         "subr-nonlocal-exits.el",
@@ -2058,11 +2059,12 @@ fn a_subr_byte_code_calls_signals_throws_and_reads_the_backtrace_as_gnus_does() 
         (list 'ok (signal 'zz-error (list x))))
     (zz-error (list 'caught e zz-seen (zz-up)))))
 (byte-compile 'zz-t3h)
-(prin1 (list (zz-t3 1) (zz-t3h 2) (condition-case e (let ((i 0)) (while (< i 2000) (zz-t3 i) (setq i (1+ i))) i) (error e))))
+(defun zz-after-throw (x) (list (catch 'zz-tag (zz-t4 x)) (zz-up)))
+(prin1 (condition-case e (list (zz-t3 1) (zz-t3h 2) (let ((i 0)) (while (< i 2000) (zz-t3 i) (setq i (1+ i))) i)) (error (list 'error e))))
 (terpri)
-(prin1 (list (catch 'zz-tag (zz-t4 1)) (condition-case e (let ((i 0)) (while (< i 2000) (catch 'zz-tag (zz-t4 i)) (setq i (1+ i))) i) (error e))))
+(prin1 (condition-case e (list (zz-after-throw 1) (let ((i 0)) (while (< i 2000) (catch 'zz-tag (zz-t4 i)) (setq i (1+ i))) i)) (error (list 'error e))))
 (terpri)
-(prin1 (zz-t5 1 '(a b)))
+(prin1 (condition-case e (zz-t5 1 '(a b)) (error (list 'error e))))
 (terpri)
 "##,
     );
@@ -2074,7 +2076,9 @@ fn a_subr_byte_code_calls_files_the_memory_profilers_samples_under_its_record() 
     // profiler.c's malloc_probe records the backtrace at the allocation:
     // make-string's large string (alloc.c's allocate_string_data, its own
     // lisp_malloc) is filed under the record Bcall wrote for make-string,
-    // above the caller's.  zz-t6 is GNU 30.2's byte code of (defun zz-t6
+    // above the caller's, which Emaxx files when the call takes its record
+    // off (twenty strings, after a collection: none starts on the way).
+    // zz-t6 is GNU 30.2's byte code of (defun zz-t6
     // (n) (let ((i 0) r) (while (< i n) (setq r (make-string 3000 ?a))
     // (setq i (1+ i))) (length r))).
     let corpus = Corpus::new();
@@ -2082,8 +2086,9 @@ fn a_subr_byte_code_calls_files_the_memory_profilers_samples_under_its_record() 
         "subr-memory-profile.el",
         r##";;; -*- lexical-binding: t -*-
 (defalias 'zz-t6 (make-byte-code 257 (unibyte-string 192 193 1 3 87 131 21 0 194 195 196 34 178 1 1 84 178 2 130 2 0 71 135) [0 nil make-string 3000 97] 6))
+(garbage-collect)
 (profiler-memory-start)
-(zz-t6 200)
+(zz-t6 20)
 (profiler-memory-stop)
 (let ((under-subr nil))
   (maphash (lambda (key _)
