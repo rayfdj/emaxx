@@ -22870,6 +22870,36 @@ fn a_category_s_coding_system_is_the_name_set_coding_system_priority_gave() {
 }
 
 #[test]
+fn an_emacs_mule_encoding_sets_the_coding_s_charset_list_to_the_current_one() {
+    // coding.c's encode_coding_emacs_mule stores Vemacs_mule_charset_list in
+    // the coding's CODING_ATTR_CHARSET_LIST when it is another list, and
+    // char_encodable_p (check-coding-systems-region, the find-coding-systems
+    // primitives, unencodable-char-position) reads that attribute: a
+    // charset defined after `set-charset-priority' consed a new list is not
+    // encodable by emacs-mule until an encoding has stored the new list.
+    // GNU 30.2's answer.
+    let program = r#"
+(progn
+  (define-charset 'r12-m1 "m1" :code-space [32 127] :code-offset #x3E2000 :emacs-mule-id 249
+                  :dimension 1)
+  (set-charset-priority 'latin-iso8859-1)
+  (define-charset 'r12-m2 "m2" :code-space [32 127] :code-offset #x3E3000 :emacs-mule-id 248
+                  :dimension 1)
+  (list (check-coding-systems-region (string #x3E3021) nil '(emacs-mule))
+        (append (encode-coding-string (string #x3E3021) 'emacs-mule) nil)
+        (check-coding-systems-region (string #x3E3021) nil '(emacs-mule))
+        (car (memq 'emacs-mule (find-coding-systems-string (string #x3E3021))))
+        (unencodable-char-position 0 1 'emacs-mule nil (string #x3E3021))
+        (append (encode-coding-string (string #x3E2021) 'emacs-mule) nil)
+        (check-coding-systems-region (string #x3E2021) nil '(emacs-mule))))"#;
+    assert_oracle_contract_matches_interpreter(
+        program,
+        "(((emacs-mule 0)) (157 248 193) nil emacs-mule nil (157 249 193) nil)",
+        "emacs-mule's charset list after an encoding",
+    );
+}
+
+#[test]
 fn charset_codings_go_through_the_charset_table_like_charset_c() {
     // charset.c:define_charset_internal gives the five C charsets their
     // :dimension, :code-space and :iso-final-char; coding.c:decode_eol
