@@ -286,17 +286,6 @@ pub(crate) fn decode_charset_code(
     charset_info(interp, charset)?.decode(interp, code)
 }
 
-/// The charset's `:code-space' as (min, max) byte ranges, least
-/// significant first (charset.c's CODE_POINT_TO_INDEX counts the first
-/// byte fastest: jisx0208's hole 0x222F is index 108, so its non-unified
-/// character is code-offset + 108, not code-offset + 0x222F).
-fn charset_code_space(
-    interp: &Interpreter,
-    charset: &(impl CharsetRef + ?Sized),
-) -> Option<Vec<(u32, u32)>> {
-    charset_info(interp, charset)?.code_space.clone()
-}
-
 pub(crate) fn encode_charset_char(
     interp: &Interpreter,
     charset: &(impl CharsetRef + ?Sized),
