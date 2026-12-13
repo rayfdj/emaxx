@@ -4873,6 +4873,77 @@ fn a_coding_system_defined_at_run_time_is_carried_by_the_image() {
 }
 
 #[test]
+fn the_categories_coding_systems_are_set_up_again_after_a_load() {
+    // coding.c's reset_coding_after_pdumper_load: after a load each
+    // category's coding system (coding_categories[].id) is set up again,
+    // which for a full-support ISO-2022 one makes its safe charsets for
+    // Viso_2022_charset_list (setup_iso_safe_charsets) when the dumped
+    // attributes were made for another list.  A charset defined after
+    // the load then extends that list in place and is not safe for the
+    // coding: it is designated to G0 (ESC , {) and its designation to G2
+    // stays undecoded, where the charset dumped with the coding has the
+    // 96-charset register G2.  GNU 30.2, an image dumped from a batch
+    // session and loaded with LANG unset.
+    let mut interp = Interpreter::new();
+    lisp_step(
+        &mut interp,
+        r#"(progn
+             (define-charset-internal
+              'zz-g96 1 [32 127 0 0 0 0 0 0] nil nil ?} nil nil nil nil nil #x3E0000
+              nil nil nil nil '(:name zz-g96))
+             (define-coding-system-internal
+              'zz-iso ?@ 'iso-2022 'iso-2022 nil nil nil nil nil nil nil '(:name zz-iso) nil
+              [ascii nil nil nil] (cons 0 2) (list (cons 'ascii 0)) 8294)
+             (set-coding-system-priority 'zz-iso)
+             (set-charset-priority 'ascii)
+             nil)"#,
+    );
+    let mut ctx = DumpContext::new(true, interp.main_thread());
+    match write_image(&mut ctx, &interp, RootSource::Interpreter) {
+        Ok(_) => {}
+        Err(super::context::DumpError::Unsupported(unsupported)) => {
+            panic!("unsupported object: {}", unsupported.message)
+        }
+        Err(super::context::DumpError::Lisp(error)) => panic!("dump failed: {error:?}"),
+    }
+    let bytes = ctx.buffer().to_vec();
+    let mut target = Interpreter::new();
+    let image = load_image(&bytes, &mut target).unwrap_or_else(|error| panic!("load: {error:?}"));
+    target
+        .install_image(
+            &image,
+            crate::lisp::eval::PdumperLoadRecord {
+                filename: "categories.pdmp".into(),
+                load_time: std::time::Duration::ZERO,
+                dump_size: bytes.len() as u64,
+            },
+        )
+        .expect("the image installs");
+    drop(image);
+    target.select_symbol_owner();
+    assert_eq!(
+        lisp_step(
+            &mut target,
+            r#"(progn
+                 (define-charset-internal
+                  'zz-late96 1 [32 127 0 0 0 0 0 0] nil nil ?{ nil nil nil nil nil #x3E1000
+                  nil nil nil nil '(:name zz-late96))
+                 (prin1-to-string
+                  (list (append (encode-coding-string (string ?a #x3E1021 ?b) 'zz-iso) nil)
+                        (append (encode-coding-string (string ?a #x3E0021 ?b) 'zz-iso) nil)
+                        (append (decode-coding-string "\e.{\216!" 'zz-iso) nil)
+                        (coding-system-priority-list t))))"#,
+        )
+        .to_string(),
+        Value::string(
+            "((97 27 44 123 65 27 40 66 98) (97 27 46 125 142 193 98) (27 46 123 4194190 33) \
+             zz-iso)"
+        )
+        .to_string()
+    );
+}
+
+#[test]
 fn a_dumped_float_is_never_collected_as_a_dumped_one_is_not() {
     // pdumper.c's dump_float writes each float in the cold section, where
     // the collector never marks it (mark_object's Lisp_Float arm) and
