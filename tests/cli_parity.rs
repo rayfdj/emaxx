@@ -10315,6 +10315,38 @@ fn call_interactively_keeps_the_answers_it_read_while_later_codes_run_lisp() {
     assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
 }
 
+#[test]
+fn call_interactively_keeps_more_answers_than_its_stack_array_holds() {
+    // callint.c's SAFE_NALLOCA takes the heap past MAX_ALLOCA, an array
+    // recorded for the collector: twelve answers (nine strings, a symbol,
+    // an `X' answer whose Lisp collects and reallocates, then a string
+    // whose prompt shows the ninth and tenth answers' visible forms) are
+    // kept past the eight that Emaxx's array holds on the stack.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "callint-many.el",
+        r##";;; -*- lexical-binding: t -*-
+(setq gc-cons-threshold 100000 gc-cons-percentage 0.0)
+(defun ci-churn ()
+  (garbage-collect) (dotimes (_ 60000) (make-string 7 ?z))
+  (garbage-collect) (dotimes (_ 60000) (make-string 7 ?y))
+  'evaluated)
+(defvar ci-prompts nil)
+(add-hook 'minibuffer-setup-hook (lambda () (push (minibuffer-prompt) ci-prompts)))
+(prin1 (let ((executing-kbd-macro t) (history-add-new-input nil)
+             (unread-command-events
+              (append "one-1\rtwo-2\rthree-3\rfour-4\rfive-5\rsix-6\rseven-7\reight-8\rnine-9\rten-10\r(ci-churn)\rtwelve-12\r" nil)))
+         (list (call-interactively
+                (lambda (&rest args)
+                  (interactive "s1: \ns2: \ns3: \ns4: \ns5: \ns6: \ns7: \ns8: \ns9: \nS10: \nX11: \nsLast %9$s %10$s: ")
+                  args))
+               (car ci-prompts))))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
 #[cfg(unix)]
 #[test]
 fn a_mouse_command_gets_its_event_as_callint_c_gives_it() {
