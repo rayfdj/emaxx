@@ -241,21 +241,23 @@ impl<'a> DetectSource<'a> {
 }
 
 /// The per-category state coding.c keeps in `coding_categories': each
-/// category's representative coding system.
-struct Categories {
+/// category's representative coding system, read where the interpreter
+/// keeps it, as the detectors read the C arrays.
+struct Categories<'a> {
     /// Vcoding_system_hash_table, whose key at a category's id names it.
     table: crate::lisp::types::HashTableRef,
     /// coding_categories[].id.
-    ids: [Option<usize>; CODING_CATEGORY_COUNT],
-    priorities: [usize; CODING_CATEGORY_COUNT],
+    ids: &'a [Option<usize>],
+    /// coding_priorities[].
+    priorities: &'a [usize],
 }
 
-impl Categories {
-    fn new(interp: &Interpreter) -> Self {
+impl<'a> Categories<'a> {
+    fn new(interp: &'a Interpreter) -> Self {
         Categories {
             table: interp.coding_system_hash_table,
-            ids: std::array::from_fn(|category| interp.coding_category_representatives[category]),
-            priorities: std::array::from_fn(|index| interp.coding_category_priorities[index]),
+            ids: &interp.coding_category_representatives,
+            priorities: &interp.coding_category_priorities,
         }
     }
 
@@ -281,17 +283,22 @@ impl Categories {
     }
 }
 
-fn latin_extra_code_table(interp: &Interpreter) -> Option<Vec<Value>> {
+/// Vlatin_extra_code_table, read in place (AREF) while it is a vector.
+fn latin_extra_code_table(interp: &Interpreter) -> Option<crate::lisp::types::VectorRef> {
     interp
         .symbol_value_key(cached_symbol!("latin-extra-code-table"))
-        .and_then(|table| vector_items(&table).ok())
+        .and_then(|table| match table.kind() {
+            Kind::Vector(vector) => Some(vector),
+            _ => None,
+        })
 }
 
-fn latin_extra_code(table: &Option<Vec<Value>>, c: i32) -> bool {
+/// ! NILP (AREF (Vlatin_extra_code_table, C)).
+fn latin_extra_code(table: &Option<crate::lisp::types::VectorRef>, c: i32) -> bool {
     table
         .as_ref()
         .and_then(|table| usize::try_from(c).ok().and_then(|index| table.get(index)))
-        .is_some_and(Value::is_truthy)
+        .is_some_and(|value| value.is_truthy())
 }
 
 fn truthy_var(interp: &Interpreter, name: crate::lisp::types::symbols::SymbolKey) -> bool {
@@ -741,7 +748,7 @@ fn detect_charset(
     head_ascii: usize,
     representative: Option<SymbolName>,
     attrs: Option<CodingAttrs>,
-    latin_extra: &Option<Vec<Value>>,
+    latin_extra: &Option<crate::lisp::types::VectorRef>,
     info: &mut DetectInfo,
 ) -> bool {
     info.checked |= MASK_CHARSET;
@@ -845,7 +852,7 @@ fn detect_iso_2022(
     head_ascii: usize,
     iso: &IsoCategories,
     inhibit_iso_escape_detection: bool,
-    latin_extra: &Option<Vec<Value>>,
+    latin_extra: &Option<crate::lisp::types::VectorRef>,
     info: &mut DetectInfo,
 ) -> bool {
     let units = &src.units;
@@ -1116,9 +1123,9 @@ fn sjis_max_first_byte(attrs: Option<CodingAttrs>) -> i32 {
 
 struct Detector<'a> {
     interp: &'a Interpreter,
-    categories: Categories,
+    categories: Categories<'a>,
     iso: IsoCategories,
-    latin_extra: Option<Vec<Value>>,
+    latin_extra: Option<crate::lisp::types::VectorRef>,
     inhibit_iso_escape_detection: bool,
 }
 
@@ -1440,14 +1447,18 @@ pub(crate) fn detect_coding_system(
             detector.head_scan(src, &spec, &mut info, false);
         null_byte_found = null;
         let mut category = CODING_CATEGORY_UNDECIDED;
-        let mut this: Option<(SymbolName, Option<CodingSpec>)> = None;
+        // `this', coding_categories + category: its name, and the category
+        // whose id it is.
+        let mut this: Option<SymbolName> = None;
+        let mut this_category = CODING_CATEGORY_UNDECIDED;
         let mut i = 0usize;
         if null_byte_found || eight_bit_found || head_ascii < src.src_bytes || info.found != 0 {
             if head_ascii == src.src_bytes {
                 // All bytes are 7-bit: only the ISO-2022 findings matter.
                 while i < CODING_CATEGORY_RAW_TEXT {
                     category = categories.priorities[i];
-                    this = categories.candidate(category);
+                    this = categories.representative(category);
+                    this_category = category;
                     if info.found & mask(category) != 0 {
                         break;
                     }
@@ -1463,7 +1474,8 @@ pub(crate) fn detect_coding_system(
                 }
                 while i < CODING_CATEGORY_RAW_TEXT {
                     category = categories.priorities[i];
-                    this = categories.candidate(category);
+                    this = categories.representative(category);
+                    this_category = category;
                     if this.is_none() {
                         info.rejected |= mask(category);
                     } else if category >= CODING_CATEGORY_RAW_TEXT {
@@ -1499,7 +1511,7 @@ pub(crate) fn detect_coding_system(
         } else if highest {
             if info.found != 0 {
                 info.found = mask(category);
-                val.extend(this);
+                val.extend(this.map(|name| (name, categories.spec(this_category))));
             } else {
                 for &category in &categories.priorities[..CODING_CATEGORY_RAW_TEXT] {
                     if info.rejected & mask(category) == 0 {

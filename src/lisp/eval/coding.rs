@@ -461,6 +461,10 @@ impl CodingSpec {
     /// is the vector of subsidiaries.
     pub(crate) fn eol_type_number(self) -> Option<i64> {
         let eol_type = self.eol_type();
+        // VECTORP (eol_type): the subsidiaries of an undecided eol.
+        if let Kind::Vector(_) = eol_type.kind() {
+            return None;
+        }
         if eol_type.is_key(cached_symbol!("unix")) {
             Some(0)
         } else if eol_type.is_key(cached_symbol!("dos")) {
