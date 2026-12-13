@@ -22755,6 +22755,51 @@ fn the_coding_priority_list_after_set_coding_system_priority_survives_a_collecti
 }
 
 #[test]
+fn define_coding_system_internal_conses_coding_c_s_attribute_and_spec_vectors() {
+    // coding.c's Fdefine_coding_system_internal makes the attribute vector
+    // (coding_attr_last_index, thirty slots; a charset coding's 256-slot
+    // CODING_ATTR_CHARSET_VALIDS besides, its lists of ids consed), the
+    // charset list's copy with ids in place, the CODING_ATTR_SAFE_CHARSETS
+    // string, and for each name a three-slot spec vector, its aliases'
+    // list and the cells of `coding-system-list' and
+    // `coding-system-alist'; an undecided eol type makes the subsidiaries'
+    // vector and symbols (make_subsidiaries).  Fdefine_coding_system_alias
+    // makes the alias's subsidiaries the same way.  Each list is the
+    // conses, vector cells, string bytes and strings counted across the
+    // call, less those of an empty call.  GNU 30.2's answer.
+    let program = r#"
+(let (out base)
+  (dolist (thunk (list (lambda () nil)
+                       (lambda ()
+                         (define-coding-system-internal
+                          'r12-cells ?C 'utf-8 '(unicode) t nil nil nil nil nil nil
+                          '(:name r12-cells) nil nil))
+                       (lambda ()
+                         (define-coding-system-internal
+                          'r12-cells-u ?C 'utf-8 '(unicode) t nil nil nil nil nil nil
+                          '(:name r12-cells-u) 'unix nil))
+                       (lambda ()
+                         (define-coding-system-internal
+                          'r12-cells-c ?C 'charset '(ascii latin-iso8859-1) t nil nil nil
+                          nil nil nil '(:name r12-cells-c) 'unix))
+                       (lambda () (define-coding-system-alias 'r12-cells-al 'r12-cells))
+                       (lambda () (coding-system-plist 'r12-cells-al))))
+    (let* ((a (memory-use-counts)) (_ (funcall thunk)) (b (memory-use-counts))
+           (cells (mapcar (lambda (n) (- (nth n b) (nth n a))) '(0 2 4 6))))
+      (if base
+          (push (list (- (nth 0 cells) (nth 0 base)) (- (nth 1 cells) (nth 1 base))
+                      (- (nth 2 cells) (nth 2 base)) (- (nth 3 cells) (nth 3 base)))
+                out)
+        (setq base cells))))
+  (nreverse out))"#;
+    assert_oracle_contract_matches_interpreter(
+        program,
+        "((21 45 43 4) (9 33 3 1) (202 289 6 1) (16 3 49 3) (0 0 0 0))",
+        "define-coding-system-internal's cells",
+    );
+}
+
+#[test]
 fn charset_codings_go_through_the_charset_table_like_charset_c() {
     // charset.c:define_charset_internal gives the five C charsets their
     // :dimension, :code-space and :iso-final-char; coding.c:decode_eol
