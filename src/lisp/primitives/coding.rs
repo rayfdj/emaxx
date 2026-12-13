@@ -3046,6 +3046,20 @@ fn encode_coding_emacs_mule(
     codes: &[u32],
     coding: &(impl CodingRef + ?Sized),
 ) -> Vec<u8> {
+    // CODING_GET_INFO, then CODING_ATTR_CHARSET_LIST := the current
+    // Vemacs_mule_charset_list when it holds another list.
+    if let Some(attrs) = interp.coding_system(coding) {
+        let current = interp.emacs_mule_charset_list;
+        if !crate::lisp::types::eq(
+            attrs.get(crate::lisp::eval::coding::coding_attr::CHARSET_LIST),
+            current,
+        ) {
+            attrs.set(
+                crate::lisp::eval::coding::coding_attr::CHARSET_LIST,
+                current,
+            );
+        }
+    }
     let charsets: Vec<(&Charset, u8)> = emacs_mule_charset_list(interp)
         .iter()
         .filter_map(|charset| {
