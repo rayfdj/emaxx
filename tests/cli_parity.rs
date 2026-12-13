@@ -1248,6 +1248,47 @@ fn a_cpu_profile_of_a_recursion_past_the_backtraces_growth_files_its_frames() {
 }
 
 #[test]
+fn the_memory_profiler_files_each_allocation_under_its_backtrace() {
+    // profiler.c:malloc_probe records the backtrace at the allocation: a
+    // native function's strings under the native function (native code
+    // calls make-string with no record of its own), byte code's vectors
+    // under the record Bcall writes for make-vector, an interpreted
+    // function's bool-vectors under eval_sub's records; no collection on
+    // the way.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "profiler-memory-pattern.el",
+        r##";;; -*- lexical-binding: t -*-
+(defun zz-m-native (n) (let (r (i 0)) (while (< i n) (setq r (make-string 3000 ?a) i (1+ i))) r))
+(native-compile 'zz-m-native)
+(defun zz-m-bc (n) (let (r (i 0)) (while (< i n) (setq r (make-vector 500 nil) i (1+ i))) (zz-m-native n) r))
+(byte-compile 'zz-m-bc)
+(defun zz-m-interp (n) (zz-m-bc n) (let (r (i 0)) (while (< i n) (setq r (make-bool-vector 30000 nil) i (1+ i))) r))
+(defun zz-upto (key)
+  (let (out (i 0) (done nil))
+    (while (and (not done) (< i (length key)))
+      (push (aref key i) out)
+      (when (eq (aref key i) 'zz-m-interp) (setq done t))
+      (setq i (1+ i)))
+    (and done (nreverse out))))
+(garbage-collect)
+(let ((gc-cons-threshold most-positive-fixnum))
+  (profiler-memory-start)
+  (zz-m-interp 20)
+  (profiler-memory-stop))
+(let (traces)
+  (maphash (lambda (key _) (let ((tr (zz-upto key)))
+                             (when (and tr (memq (car tr) '(make-string make-vector make-bool-vector zz-m-native)))
+                               (cl-pushnew tr traces :test #'equal))))
+           (profiler-memory-log))
+  (prin1 (sort traces (lambda (a b) (string< (format "%S" a) (format "%S" b))))))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
 fn huge_years_keep_glibcs_daylight_saving_rules() {
     // glibc's tzset.c:compute_change counts the days to a year's January
     // 1st in int; from year 5,881,581 the count wraps, and the daylight
