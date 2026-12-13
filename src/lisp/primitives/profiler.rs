@@ -130,18 +130,21 @@ unsafe fn add_sample(log: *mut ProfilerLog, count: i64) {
 
 /// The running Lisp thread's backtrace moved from the block OLD to NEW (it
 /// grew, or a thread switch brought another's): the handler reads NEW from
-/// now on, if it read OLD.
+/// now on, if it read OLD.  AcqRel: the Release half keeps NEW's writes
+/// (the frames copied into it) before the exchange, the Acquire half keeps
+/// the caller's later writes, the free of OLD among them, after it; so a
+/// reader that loads OLD runs before the exchange, while OLD is allocated.
 pub(crate) fn backtrace_moved(
     old: *mut crate::lisp::eval::BacktraceBlock,
     new: *mut crate::lisp::eval::BacktraceBlock,
 ) {
-    let _ = BACKTRACE.compare_exchange(old, new, Release, Relaxed);
+    let _ = BACKTRACE.compare_exchange(old, new, AcqRel, Acquire);
 }
 
 /// The backtrace block BLOCK goes: the handler reads none from now on, if
-/// it read BLOCK.
+/// it read BLOCK (AcqRel, as `backtrace_moved': the free comes after).
 pub(crate) fn backtrace_freed(block: *mut crate::lisp::eval::BacktraceBlock) {
-    let _ = BACKTRACE.compare_exchange(block, std::ptr::null_mut(), Release, Relaxed);
+    let _ = BACKTRACE.compare_exchange(block, std::ptr::null_mut(), AcqRel, Acquire);
 }
 
 /// Whether the handler reads the backtrace block BLOCK.

@@ -1784,16 +1784,21 @@ impl Drop for BacktraceFrame {
 /// read the frames only where no data race and no live unique reference
 /// meets their reads, so: no reference to the interpreter covers the block
 /// (a separate allocation); a push writes the frame into the room past the
-/// length and then stores the length with Release, so a frame is complete
-/// before the length that covers it is seen (the handler loads it with
-/// Acquire, and reads only below it); the `function' and `shape' of a frame
+/// length and then, after a Release compiler fence, stores the length, so
+/// a frame is complete before the length that covers it is seen (the
+/// handler loads it with Acquire, and reads only below it); a push's
+/// writes into a slot come after every earlier write (a Release compiler
+/// fence before them), the store of the shorter length that freed the slot
+/// among them, so no reader that loads a length covering the slot meets it
+/// being rewritten; the `function' and `shape' of a frame
 /// the length covers, which the readers load atomically, are changed only
 /// by atomic stores, through the block's own pointer (never a `&mut' of a
 /// frame); a frame's detail, which the readers never read, is allocated
 /// before the frame is touched, so no frame is half-changed where an
 /// allocation can run the probe; and a full block is copied into a new
-/// one, which the profiler is pointed to before the old one is freed, so a
-/// reader sees the old block whole or the new one, never one freed.
+/// one, which the profiler is pointed to (an AcqRel exchange: the copy
+/// before it, the free after it) before the old one is freed, so a reader
+/// sees the old block whole or the new one, never one freed.
 struct Backtrace(std::ptr::NonNull<BacktraceBlock>);
 
 /// The block of a `Backtrace': the header, then CAPACITY frames, the first
@@ -1892,9 +1897,14 @@ impl Backtrace {
     ) {
         debug_assert!(len == self.len() && len < self.capacity());
         let block = self.0.as_ptr();
+        // S-SIGPROF: a Release compiler fence keeps every earlier write, the
+        // pop's store of the length that freed the slot among them, before
+        // the slot's writes, so a reader that loads a length covering the
+        // slot runs before them.
+        std::sync::atomic::compiler_fence(std::sync::atomic::Ordering::Release);
         // SAFETY: the slot past the length is in the block and no reader
-        // reads it (S-SIGPROF): every field is written before the length
-        // covers it, and the Release store orders the writes before it.
+        // reads it (above); every field is written before the length covers
+        // it, the second fence keeping the writes before the length's store.
         unsafe {
             let slot = (&raw mut (*block).frames).cast::<BacktraceFrame>().add(len);
             (&raw mut (*slot).function).write(function);
@@ -1930,7 +1940,8 @@ impl Backtrace {
         let old = std::mem::replace(&mut self.0, grown.0);
         std::mem::forget(grown);
         // SAFETY: the old block's frames were moved out, and no reader can
-        // be pointed to it any more.
+        // be pointed to it any more (`backtrace_moved's exchange, whose
+        // Acquire half keeps this free after it).
         unsafe { std::alloc::dealloc(old.as_ptr().cast(), Self::layout(old_capacity)) };
     }
 
