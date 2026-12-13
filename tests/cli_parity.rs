@@ -1946,6 +1946,149 @@ fn a_function_c_calls_with_no_name_is_recorded_and_entered_as_ffuncall_does() {
 }
 
 #[test]
+fn a_subrs_record_marked_by_backtrace_debug_enters_the_debugger_once_at_bcalls_exit() {
+    // bytecode.c's Bcall of a subr: record_in_backtrace, funcall_subr,
+    // then `lisp_eval_depth--', `if (backtrace_debug_on_exit (specpdl_ptr
+    // - 1)) val = call_debugger (list2 (Qexit, val))' with the record
+    // still in place, and `specpdl_ptr--'.  zz-t1 is GNU 30.2's byte code
+    // of (defun zz-t1 (f args) (list (apply f args) 'after)), zz-mark of
+    // (defun zz-mark (&rest _) (backtrace-debug 0 t 'apply) 'marked),
+    // which marks the record of the `apply' byte code called: the
+    // debugger is entered once for each marked call, with (exit marked),
+    // sees the record marked (`mapbacktrace' from it), and its value is
+    // the call's; with max-lisp-eval-depth at 100 the debugger's room
+    // (call_debugger's max_ensure_room, 100 above the depth already
+    // lowered) decides the value it reads.  Two thousand calls, every
+    // other one marked, leave the depth as they found it.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "subr-exit-debugger.el",
+        r##";;; -*- lexical-binding: t -*-
+(defvar zz-log nil)
+(defvar zz-count 0)
+(defalias 'zz-mark (make-byte-code 128 (unibyte-string 192 193 194 195 35 196 135) [backtrace-debug 0 t apply marked] 6))
+(defalias 'zz-t1 (make-byte-code 514 (unibyte-string 192 2 2 34 193 68 135) [apply after] 5))
+(setq debugger
+      #'(lambda (&rest args)
+          (setq zz-count (1+ zz-count))
+          (when zz-log
+            (let ((frames nil))
+              (mapbacktrace #'(lambda (evald fn fargs flags) (when (< (length frames) 2) (push (list evald fn fargs flags) frames))) 'apply)
+              (setcdr zz-log (cons (list args (nreverse frames) max-lisp-eval-depth) (cdr zz-log)))))
+          'debugged))
+(setq zz-log (list 'log))
+(prin1 (list (zz-t1 #'zz-mark '(1 2)) (zz-t1 #'zz-mark nil) (zz-t1 #'ignore '(3)) zz-count (reverse (cdr zz-log))))
+(terpri)
+(setq zz-log (list 'log))
+(prin1 (list (let ((max-lisp-eval-depth 100)) (zz-t1 #'zz-mark '(3))) (mapcar #'caddr (cdr zz-log))))
+(terpri)
+(setq zz-log nil zz-count 0)
+(prin1 (condition-case e
+           (let ((i 0)) (while (< i 2000) (zz-t1 (if (= (% i 2) 0) #'zz-mark #'ignore) (list i)) (setq i (1+ i))) (list i zz-count))
+         (error e)))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn a_subr_byte_code_calls_stores_into_the_callers_code_and_the_frame_runs_the_stored_bytes() {
+    // exec_byte_code reads its code through bytestr_data, which an aset
+    // of the code string changes in place: after Bcall's funcall_subr the
+    // frame runs on (NEXT) from the stored bytes.  zz-t2's code (constant
+    // funcall; constant zz-poke; call 1; constant old; list2; return) is
+    // the string zz-poke stores into through `funcall', a subr the byte
+    // code calls: the stored byte makes its fourth op `constant new'.
+    // zz-t2b, GNU 30.2's byte code of (defun zz-t2b () (list (zz-t2)
+    // 'done)), calls it from byte code in turn.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "subr-code-store.el",
+        r##";;; -*- lexical-binding: t -*-
+(defvar zz-n 0)
+(defvar zz-code (unibyte-string 192 193 33 194 68 135))
+(defalias 'zz-poke #'(lambda () (setq zz-n (1+ zz-n)) (aset zz-code 3 195) zz-n))
+(defalias 'zz-t2 (make-byte-code 0 zz-code [funcall zz-poke old new] 2))
+(prin1 (list (zz-t2) (zz-t2) (progn (aset zz-code 3 194) (zz-t2)) (append zz-code nil)))
+(terpri)
+(defalias 'zz-t2b (make-byte-code 0 (unibyte-string 192 32 193 68 135) [zz-t2 done] 2))
+(prin1 (list (progn (aset zz-code 3 194) (zz-t2b)) (zz-t2b) zz-n))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn a_subr_byte_code_calls_signals_throws_and_reads_the_backtrace_as_gnus_does() {
+    // GNU 30.2's byte code of (defun zz-t3 (x) (condition-case e (list
+    // 'ok (signal 'zz-error (list x))) (zz-error (list 'caught e
+    // (zz-up))))), (defun zz-t4 (x) (list 'not-reached (throw 'zz-tag
+    // (list 'thrown x (zz-up))))) and (defun zz-t5 (x args) (list
+    // (backtrace-frame--internal #'list 0 'backtrace-frame--internal)
+    // (apply #'zz-bt args) x)): Bcall of `signal', caught by the frame's
+    // own handler with the subr's record gone (unbind_to and the
+    // handler's restored specpdl_ptr); of `throw' to a catch above the
+    // frame; and of subrs that read the backtrace, which holds the subr's
+    // record with its evaluated arguments as record_in_backtrace wrote
+    // it.  Two thousand signals and throws leave the depth as they found
+    // it.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "subr-nonlocal-exits.el",
+        r##";;; -*- lexical-binding: t -*-
+(define-error 'zz-error "zz")
+(defalias 'zz-up #'(lambda () (backtrace-frame 1 #'zz-up)))
+(defalias 'zz-t3 (make-byte-code 257 (unibyte-string 192 49 13 0 193 194 195 3 67 34 68 48 135 196 1 197 32 69 135) [(zz-error) ok signal zz-error caught zz-up] 5))
+(defalias 'zz-t4 (make-byte-code 257 (unibyte-string 192 193 194 195 4 196 32 69 34 68 135) [not-reached throw zz-tag thrown zz-up] 7))
+(defalias 'zz-t5 (make-byte-code 514 (unibyte-string 192 193 194 192 35 195 196 3 34 3 69 135) [backtrace-frame--internal list 0 apply zz-bt] 6))
+(defun zz-bt (&rest _)
+  (let ((lines (split-string (with-output-to-string (backtrace)) "\n")) kept)
+    (while (and lines (not (string-prefix-p "  zz-t5(" (car kept))))
+      (push (pop lines) kept))
+    (list (nreverse kept) (backtrace-frame 1 'zz-bt) (backtrace-frame 2 'zz-bt))))
+(byte-compile 'zz-bt)
+(prin1 (list (zz-t3 1) (condition-case e (let ((i 0)) (while (< i 2000) (zz-t3 i) (setq i (1+ i))) i) (error e))))
+(terpri)
+(prin1 (list (catch 'zz-tag (zz-t4 1)) (condition-case e (let ((i 0)) (while (< i 2000) (catch 'zz-tag (zz-t4 i)) (setq i (1+ i))) i) (error e))))
+(terpri)
+(prin1 (zz-t5 1 '(a b)))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn a_subr_byte_code_calls_files_the_memory_profilers_samples_under_its_record() {
+    // profiler.c's malloc_probe records the backtrace at the allocation:
+    // make-string's large string (alloc.c's allocate_string_data, its own
+    // lisp_malloc) is filed under the record Bcall wrote for make-string,
+    // above the caller's.  zz-t6 is GNU 30.2's byte code of (defun zz-t6
+    // (n) (let ((i 0) r) (while (< i n) (setq r (make-string 3000 ?a))
+    // (setq i (1+ i))) (length r))).
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "subr-memory-profile.el",
+        r##";;; -*- lexical-binding: t -*-
+(defalias 'zz-t6 (make-byte-code 257 (unibyte-string 192 193 1 3 87 131 21 0 194 195 196 34 178 1 1 84 178 2 130 2 0 71 135) [0 nil make-string 3000 97] 6))
+(profiler-memory-start)
+(zz-t6 200)
+(profiler-memory-stop)
+(let ((under-subr nil))
+  (maphash (lambda (key _)
+             (when (and (eq (aref key 0) 'make-string) (eq (aref key 1) 'zz-t6))
+               (setq under-subr t)))
+           (profiler-memory-log))
+  (prin1 under-subr))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
 fn a_dynamic_binding_functions_formals_are_bound_before_its_frame_is_entered() {
     // eval.c:funcall_lambda specbinds a dynamic-binding function's formals
     // and then calls `exec_byte_code (fun, 0, 0, NULL)', which enters the
