@@ -1466,3 +1466,70 @@ const CODING_TYPE_OF_ITS_SYMBOL_ANSWERS: &[(&str, &str)] = &[
 fn coding_types_and_eol_types_are_their_symbols_not_their_names() {
     assert_gnu_answers(&[TWIN_HELPERS, CODING_TYPE_OF_ITS_SYMBOL_ANSWERS].concat());
 }
+
+/// process.c finds make-process's, make-pipe-process's and
+/// make-network-process's arguments with plist_get of QCname, QCcommand
+/// and the other keywords, and process-contact's KEY with Fplist_get;
+/// it compares a connection type with Qpty and Qpipe, a family with
+/// Qipv4, a stream with Qstdin and Qstdout and delete-process's argument
+/// with Qmessage: after an `unintern' of each name the old symbol is still
+/// the keyword or the value, and the symbol interned since is an ordinary
+/// one.
+const PROCESS_ARGUMENT_OF_ITS_SYMBOL_ANSWERS: &[(&str, &str)] = &[
+    (
+        "(let ((i (zz-pair \"stdin\")) (m (zz-pair \"message\"))) (let ((p (make-process :name \"zzt\" :command '(\"sleep\" \"1\") :connection-type 'pty))) (prog1 (list (stringp (process-tty-name p (car i))) (condition-case e (process-tty-name p (cdr i)) (error e)) (condition-case e (delete-process (cdr m)) (error e))) (delete-process p))))",
+        "(t (error \"Unknown stream\" stdin) (wrong-type-argument processp message))",
+    ),
+    (
+        "(let ((o (zz-pair \"stdout\"))) (let ((p (make-process :name \"zzt2\" :command '(\"sleep\" \"1\") :connection-type 'pty))) (prog1 (list (stringp (process-tty-name p (car o))) (condition-case e (process-tty-name p (cdr o)) (error e))) (delete-process p))))",
+        "(t (error \"Unknown stream\" stdout))",
+    ),
+    (
+        "(let ((f (zz-pair \"ipv4\")) (h (zz-pair \":host\")) (s (zz-pair \":service\"))) (list (condition-case e (let ((p (make-network-process :name \"zzn1\" :server t :service t :host \"127.0.0.1\" :family (car f)))) (prog1 (list (process-contact p (car h)) (process-contact p (cdr h)) (integerp (process-contact p (car s))) (process-contact p (cdr s)) (car (process-contact p))) (delete-process p))) (error e)) (condition-case e (make-network-process :name \"zzn2\" :server t :service t :host \"127.0.0.1\" :family (cdr f)) (error e)) (condition-case e (let ((p (make-network-process :name \"zzn3\" :server t (car s) t (cdr h) \"127.0.0.1\" :family (car f)))) (prog1 (list (process-contact p (car h)) (process-contact p (cdr h)) (car (process-contact p))) (delete-process p))) (error e))))",
+        "((\"127.0.0.1\" nil t nil \"127.0.0.1\") (error \"Unknown address family\") (nil \"127.0.0.1\" nil))",
+    ),
+    (
+        "(let ((b (zz-pair \":buffer\"))) (let ((p (make-process :name \"zz9\" :command '(\"true\") :stderr (get-buffer-create \"zz9e\")))) (prog1 (list (process-name p) (buffer-name (process-buffer (get-process \"zz9 stderr\")))) (delete-process p))))",
+        "(\"zz9\" \"zz9e\")",
+    ),
+    (
+        "(let ((nm (zz-pair \":name\")) (c (zz-pair \":command\")) (ct (zz-pair \":connection-type\")) (pp (zz-pair \"pipe\"))) (list (condition-case e (let ((p (make-process (car nm) \"zz1\" (car c) '(\"true\") (car ct) (car pp)))) (prog1 (list (process-name p) (process-command p) (process-tty-name p)) (delete-process p))) (error e)) (condition-case e (make-process (cdr nm) \"zz2\" (car c) '(\"true\")) (error e)) (condition-case e (let ((p (make-process (car nm) \"zz3\" (cdr c) '(\"true\")))) (prog1 (process-command p) (delete-process p))) (error e)) (condition-case e (let ((p (make-process (car nm) \"zz4\" (car c) '(\"true\") (cdr ct) 'pty))) (prog1 (stringp (process-tty-name p)) (delete-process p))) (error e)) (condition-case e (let ((p (make-process (car nm) \"zz5\" (car c) '(\"true\") (car ct) (cdr pp)))) (prog1 (process-tty-name p) (delete-process p))) (error (list (car e) (cadr e)))) (condition-case e (make-pipe-process (cdr nm) \"zz6\") (error e)) (condition-case e (let ((p (make-pipe-process (car nm) \"zz7\"))) (prog1 (process-name p) (delete-process p))) (error e))))",
+        "((\"zz1\" (\"true\") nil) (error \"Missing :name keyword parameter\") nil t (file-error \"Unknown connection type\") (error \"Missing :name keyword parameter\") \"zz7\")",
+    ),
+];
+
+#[test]
+fn process_arguments_and_options_are_their_symbols_not_their_names() {
+    assert_gnu_answers(&[TWIN_HELPERS, PROCESS_ARGUMENT_OF_ITS_SYMBOL_ANSWERS].concat());
+}
+
+/// gnutls.c compares an error with Qgnutls_e_again (Fgnutls_errorp), a
+/// warning with QCinvalid and the others
+/// (Fgnutls_peer_status_warning_describe) and a method plist's key with
+/// QCdigest_algorithm_id, and looks a digest's symbol up in the list
+/// Fgnutls_digests makes of names it interns: after an `unintern' of each
+/// name the old symbol is still the error, the warning and the key, and a
+/// digest is the symbol interned under its name now.
+const GNUTLS_NAME_OF_ITS_SYMBOL_ANSWERS: &[(&str, &str)] = &[
+    (
+        "(let ((p (zz-pair \"gnutls-e-again\"))) (list (gnutls-errorp (car p)) (gnutls-errorp (cdr p))))",
+        "(nil t)",
+    ),
+    (
+        "(let ((p (zz-pair \":invalid\"))) (list (gnutls-peer-status-warning-describe (car p)) (gnutls-peer-status-warning-describe (cdr p))))",
+        "(\"certificate could not be verified\" nil)",
+    ),
+    (
+        "(let ((p (zz-pair \"SHA256\")) (k (zz-pair \":digest-algorithm-id\"))) (list (condition-case e (length (gnutls-hash-digest (car p) \"a\")) (error e)) (condition-case e (length (gnutls-hash-digest (cdr p) \"a\")) (error e)) (condition-case e (length (gnutls-hash-digest \"SHA256\" \"a\")) (error e)) (condition-case e (length (gnutls-hash-digest (list (car k) 6) \"a\")) (error e)) (condition-case e (length (gnutls-hash-digest (list (cdr k) 6) \"a\")) (error e))))",
+        "((error \"GnuTLS digest-method is invalid or not found\" SHA256) 32 32 32 (error \"GnuTLS digest-method is invalid or not found\" (:digest-algorithm-id 6)))",
+    ),
+    (
+        "(length (gnutls-hash-digest (cdr (assq (intern \"SHA256\") (gnutls-digests))) \"a\"))",
+        "32",
+    ),
+];
+
+#[test]
+fn gnutls_errors_warnings_and_digests_are_their_symbols_not_their_names() {
+    assert_gnu_answers(&[TWIN_HELPERS, GNUTLS_NAME_OF_ITS_SYMBOL_ANSWERS].concat());
+}

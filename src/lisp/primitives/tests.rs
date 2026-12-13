@@ -14153,13 +14153,15 @@ fn process_sentinel_can_delete_its_own_process_exactly_once() {
 }
 
 #[cfg(unix)]
-fn process_connection_probe(connection_type: Value, name: &str) -> String {
+fn process_connection_probe(connection_type: &str, name: &str) -> String {
     process_connection_probe_with_default(Some(connection_type), Value::T, name)
 }
 
+/// CONNECTION_TYPE is the text of the `:connection-type' value, read in
+/// the probe's editor, whose `pipe' make-process compares with.
 #[cfg(unix)]
 fn process_connection_probe_with_default(
-    connection_type: Option<Value>,
+    connection_type: Option<&str>,
     default_connection_type: Value,
     name: &str,
 ) -> String {
@@ -14191,6 +14193,10 @@ fn process_connection_probe_with_default(
         Value::symbol("ignore"),
     ];
     if let Some(connection_type) = connection_type {
+        let connection_type = Reader::new(connection_type)
+            .read()
+            .expect("connection type parses")
+            .expect("connection type exists");
         process_args.extend([Value::Symbol(":connection-type".into()), connection_type]);
     }
     let process = call(&mut interp, "make-process", &process_args, &mut env)
@@ -14223,25 +14229,10 @@ fn process_connection_probe_with_default(
 #[cfg(unix)]
 #[test]
 fn make_process_honors_split_pipe_and_pty_connection_types() {
-    assert_eq!(
-        process_connection_probe(
-            Value::cons(Value::Nil, Value::Symbol("pipe".into())),
-            "input-pty"
-        ),
-        "xi"
-    );
-    assert_eq!(process_connection_probe(Value::Nil, "all-pty"), "xioe");
-    assert_eq!(
-        process_connection_probe(
-            Value::cons(Value::Symbol("pipe".into()), Value::Nil),
-            "output-pty"
-        ),
-        "xoe"
-    );
-    assert_eq!(
-        process_connection_probe(Value::Symbol("pipe".into()), "all-pipe"),
-        "x"
-    );
+    assert_eq!(process_connection_probe("(nil . pipe)", "input-pty"), "xi");
+    assert_eq!(process_connection_probe("nil", "all-pty"), "xioe");
+    assert_eq!(process_connection_probe("(pipe)", "output-pty"), "xoe");
+    assert_eq!(process_connection_probe("pipe", "all-pipe"), "x");
 }
 
 #[cfg(unix)]
@@ -14252,7 +14243,7 @@ fn make_process_nil_or_omitted_connection_type_uses_the_dynamic_default() {
         "xioe"
     );
     assert_eq!(
-        process_connection_probe_with_default(Some(Value::Nil), Value::Nil, "nil-default-pipe"),
+        process_connection_probe_with_default(Some("nil"), Value::Nil, "nil-default-pipe"),
         "x"
     );
 }
