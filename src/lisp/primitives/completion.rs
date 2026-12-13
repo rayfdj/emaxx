@@ -2268,3 +2268,85 @@ mod obarray_walk_tests {
         assert_eq!(result.to_string(), "(1 1 1 1)");
     }
 }
+
+#[cfg(test)]
+mod hash_table_walk_tests {
+    use crate::lisp::types::{Env, Value};
+    use crate::test_support::{eval_lisp, initialized_upstream_batch_interpreter};
+
+    /// FORM evaluated in a batch interpreter's Lisp, which answers t when
+    /// it found what it expects, else what it found.
+    fn walked(form: &str) -> Value {
+        let mut interp = initialized_upstream_batch_interpreter();
+        let mut env = Env::new();
+        eval_lisp(&mut interp, &mut env, form).expect("the walk")
+    }
+
+    // minibuf.c:Ftry_completion and Fall_completions walk a hash table by
+    // index, HASH_TABLE_SIZE and the key at IDX read again at each step,
+    // and give the predicate HASH_VALUE (h, idx - 1) read at its call;
+    // Ftest_completion's walk is DOHASH.  What the predicate does to the
+    // table is seen as GNU sees it.  GNU 30.2's answers, -Q --batch with
+    // the same forms.
+
+    #[test]
+    fn all_completions_reads_the_table_again_after_its_predicate_changes_it() {
+        // At the first key the predicate removes the third, changes the
+        // fourth's value and puts a new key, which takes the freed slot:
+        // the walk visits the new key there and gives the fourth its new
+        // value.
+        let found = walked(
+            r#"(let ((h (make-hash-table :test 'equal)) (seen nil))
+                 (dolist (k '("a1" "a2" "a3" "a4" "a5")) (puthash k (intern k) h))
+                 (let* ((r (all-completions
+                            "a" h
+                            (lambda (k v)
+                              (push (cons k v) seen)
+                              (when (equal k "a1")
+                                (remhash "a3" h)
+                                (puthash "a4" 'changed h)
+                                (puthash "a6" 'new h))
+                              t)))
+                        (got (list r (nreverse seen))))
+                   (if (equal got '(("a1" "a2" "a6" "a4" "a5")
+                                    (("a1" . a1) ("a2" . a2) ("a6" . new)
+                                     ("a4" . changed) ("a5" . a5))))
+                       t got)))"#,
+        );
+        assert_eq!(found, Value::T);
+    }
+
+    #[test]
+    fn try_completion_reads_the_table_again_after_its_predicate_changes_it() {
+        // The predicate at "abc" removes "abd": the one match left is
+        // "abc".  The predicate at "x1" changes "x2"'s value: the call at
+        // "x2" is given the new one (the walk stops there, two matches no
+        // longer than the input).  test-completion's walk ignoring case
+        // finds a key and gives the predicate its value.
+        let found = walked(
+            r#"(let ((got nil))
+                 (let ((h (make-hash-table :test 'equal)))
+                   (puthash "abc" 1 h) (puthash "abd" 2 h)
+                   (push (try-completion "ab" h (lambda (_k _v) (remhash "abd" h) t)) got))
+                 (let ((h (make-hash-table :test 'equal)) (seen nil))
+                   (puthash "x1" 1 h) (puthash "x2" 2 h) (puthash "x3" 3 h)
+                   (push (try-completion "x" h (lambda (k v)
+                                                 (push (cons k v) seen)
+                                                 (puthash "x3" 30 h)
+                                                 (puthash "x2" 20 h)
+                                                 t))
+                         got)
+                   (push (nreverse seen) got))
+                 (let ((h (make-hash-table :test 'equal)) (completion-ignore-case t))
+                   (puthash "Foo" 1 h) (puthash "bar" 2 h)
+                   (push (list (test-completion "FOO" h)
+                               (test-completion "BAR" h (lambda (k v) (list k v)))
+                               (test-completion "baz" h))
+                         got))
+                 (setq got (nreverse got))
+                 (if (equal got '("abc" "x" (("x1" . 1) ("x2" . 20)) (t ("bar" 2) nil)))
+                     t got))"#,
+        );
+        assert_eq!(found, Value::T);
+    }
+}

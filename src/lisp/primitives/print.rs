@@ -1943,4 +1943,34 @@ mod tests {
         let expected = format!("{}a{}", "([#s(r ".repeat(levels), ")])".repeat(levels));
         assert!(printed == expected, "deep object printed as GNU prints it");
     }
+
+    #[test]
+    fn print_preprocess_reads_a_hash_table_s_entries_as_it_comes_to_them() {
+        // print.c:print_preprocess pushes a hash table's key_and_value
+        // words on its stack and reads each as it pops it.  Lisp runs in
+        // the walk when `print-number-table''s test is Lisp's: hashing the
+        // table's first key removes its second from the table printed,
+        // after the walk pushed the table and before it comes to the
+        // second, which it then does not visit; the second, met once in
+        // the list, gets no label.  GNU 30.2's answer, -Q --batch.
+        let mut interp = crate::test_support::initialized_upstream_batch_interpreter();
+        let mut env = Env::new();
+        let found = crate::test_support::eval_lisp(
+            &mut interp,
+            &mut env,
+            r#"(let* ((h (make-hash-table :test 'eq)) (o (list 'o)) (k (list 'kk)))
+                 (define-hash-table-test 'print-walk-test
+                   (lambda (a b) (eq a b))
+                   (lambda (x) (when (eq x o) (remhash k h)) (sxhash-eq x)))
+                 (puthash o 1 h)
+                 (puthash k 2 h)
+                 (let* ((print-circle t) (print-continuous-numbering t)
+                        (print-number-table (make-hash-table :test 'print-walk-test))
+                        (got (prin1-to-string (list h k))))
+                   (if (equal got "(#s(hash-table test eq data ((o) 1)) (kk))")
+                       t got)))"#,
+        )
+        .expect("print the table");
+        assert_eq!(found, Value::T);
+    }
 }
