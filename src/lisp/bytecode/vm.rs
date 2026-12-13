@@ -3859,8 +3859,15 @@ fn exec_op_inline(vm: &mut VmFrames<'_>, op: Op) -> Result<(), LispError> {
             let mut value = Value::Nil;
             let result: Result<(), LispError> =
                 interp.with_lisp_stack_roots(&(&body, &configuration), |interp| {
-                    for form in &body.to_vec()? {
-                        value = interp.eval(form, env)?;
+                    // Fprogn (TOP): each form and the rest read from the
+                    // list as the walk comes to them, the rest before the
+                    // form runs (eval.c), so a form that cuts the list
+                    // ends the walk; a tail that is no cons ends it.
+                    let mut forms = body;
+                    while let Some(cell) = forms.cons_ref() {
+                        let form = cell.car.get();
+                        forms = cell.cdr.get();
+                        value = interp.eval(&form, env)?;
                     }
                     Ok(())
                 });
@@ -5918,43 +5925,46 @@ mod tests {
             r#"(progn
                  (defvar p1b-body nil)
                  (defvar p1b-log nil)
-                 (list
-                  (progn
-                    (setq p1b-log nil
-                          p1b-body
-                          (list (list 'setcdr (list 'cdr 'p1b-body) nil)
-                                (list 'progn (list 'garbage-collect) (list 'quote 'second))
-                                (list 'setq 'p1b-log (list 'cons (list 'quote 'third) 'p1b-log))
-                                (list 'setq 'p1b-log (list 'cons (list 'quote 'fourth) 'p1b-log))))
-                    (list (funcall (make-byte-code 0 (unibyte-string 192 139 135)
-                                                   (vector p1b-body) 2))
-                          p1b-log))
-                  (progn
-                    (setq p1b-log nil
-                          p1b-body
-                          (list (list 'setcdr 'p1b-body nil)
-                                (list 'setq 'p1b-log (list 'cons (list 'quote 'second) 'p1b-log))
-                                (list 'setq 'p1b-log (list 'cons (list 'quote 'third) 'p1b-log))))
-                    (list (funcall (make-byte-code 0 (unibyte-string 192 139 135)
-                                                   (vector p1b-body) 2))
-                          p1b-log))
-                  (progn
-                    (setq p1b-log nil)
-                    (list (funcall (make-byte-code 0 (unibyte-string 192 139 135)
-                                                   (vector (cons '(setq p1b-log 'dotted) 'tail))
-                                                   2))
-                          p1b-log
-                          (funcall (make-byte-code 0 (unibyte-string 192 139 135)
-                                                   [5] 2))))))"#,
+                 (let
+                  ((got
+                    (list
+                     (progn
+                       (setq p1b-log nil
+                             p1b-body
+                             (list (list 'setcdr (list 'cdr 'p1b-body) nil)
+                                   (list 'progn (list 'garbage-collect) (list 'quote 'second))
+                                   (list 'setq 'p1b-log (list 'cons (list 'quote 'third) 'p1b-log))
+                                   (list 'setq 'p1b-log (list 'cons (list 'quote 'fourth) 'p1b-log))))
+                       (list (funcall (make-byte-code 0 (unibyte-string 192 139 135)
+                                                      (vector p1b-body) 2))
+                             p1b-log))
+                     (progn
+                       (setq p1b-log nil
+                             p1b-body
+                             (list (list 'setcdr 'p1b-body nil)
+                                   (list 'setq 'p1b-log (list 'cons (list 'quote 'second) 'p1b-log))
+                                   (list 'setq 'p1b-log (list 'cons (list 'quote 'third) 'p1b-log))))
+                       (list (funcall (make-byte-code 0 (unibyte-string 192 139 135)
+                                                      (vector p1b-body) 2))
+                             p1b-log))
+                     (progn
+                       (setq p1b-log nil)
+                       (list (funcall (make-byte-code 0 (unibyte-string 192 139 135)
+                                                      (vector (cons '(setq p1b-log 'dotted) 'tail))
+                                                      2))
+                             p1b-log
+                             (funcall (make-byte-code 0 (unibyte-string 192 139 135)
+                                                      [5] 2)))))))
+                   (if (equal got '((second nil) ((third second) (third second))
+                                    (dotted dotted nil)))
+                       t
+                     got)))"#,
         )
         .read()
         .expect("read form")
         .expect("a form");
         let value = interp.eval(&form, &mut env).expect("the runs");
-        assert_eq!(
-            format!("{value}"),
-            "((second nil) ((third second) (third second)) (dotted dotted nil))"
-        );
+        assert_eq!(value, Value::T, "{value}");
     }
 
     #[test]
