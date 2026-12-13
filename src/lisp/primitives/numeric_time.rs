@@ -258,34 +258,6 @@ pub(crate) fn special_form_arity_value(name: &str) -> Option<Value> {
         .map(arity_value)
 }
 
-pub(crate) fn lambda_arity_value(params: &[impl AsRef<str>]) -> Value {
-    let mut required = 0i64;
-    let mut optional = 0i64;
-    let mut in_optional = false;
-    let mut has_rest = false;
-
-    for param in params {
-        match param.as_ref() {
-            "&optional" => in_optional = true,
-            "&rest" | "&body" => {
-                has_rest = true;
-                break;
-            }
-            _ if in_optional => optional += 1,
-            _ => required += 1,
-        }
-    }
-
-    Value::cons(
-        Value::Integer(required),
-        if has_rest {
-            Value::Symbol("many".into())
-        } else {
-            Value::Integer(required + optional)
-        },
-    )
-}
-
 fn invalid_function_arity(function: &Value) -> LispError {
     LispError::SignalValue(Value::list([
         Value::Symbol("invalid-function".into()),
@@ -359,23 +331,18 @@ fn closure_arity_value(
         let Some(parameter) = arity_bare_symbol(interp, &parameter, positions_enabled) else {
             return Err(invalid_function_arity(function));
         };
-        match parameter
-            .as_symbol_host_text()
-            .expect("SYMBOLP established a symbol")
-        {
-            "&rest" => {
-                return Ok(Value::cons(
-                    Value::Integer(required),
-                    Value::Symbol("many".into()),
-                ));
+        if parameter.is_key(cached_symbol!("&rest")) {
+            return Ok(Value::cons(
+                Value::Integer(required),
+                Value::Symbol("many".into()),
+            ));
+        } else if parameter.is_key(cached_symbol!("&optional")) {
+            optional = true;
+        } else {
+            if !optional {
+                required += 1;
             }
-            "&optional" => optional = true,
-            _ => {
-                if !optional {
-                    required += 1;
-                }
-                maximum += 1;
-            }
+            maximum += 1;
         }
     }
 }
@@ -414,16 +381,12 @@ pub(crate) fn function_arity_value(
         Kind::ModuleFunction(function) => Ok(function.arity_value()),
         value if is_lambda_expression(interp, &value.value(), env) => {
             let items = value.value().to_vec()?;
-            let parameters = items[1]
-                .to_vec()?
-                .into_iter()
-                .map(|parameter| {
-                    arity_bare_symbol(interp, &parameter, positions_enabled)
-                        .and_then(|symbol| symbol.symbol_host_text().map(str::to_string))
-                        .ok_or_else(|| invalid_function_arity(function))
-                })
-                .collect::<Result<Vec<_>, _>>()?;
-            Ok(lambda_arity_value(&parameters))
+            // eval.c:lambda_arity of the list's argument list: no packed
+            // arity, the walk of CLOSURE_ARGLIST's symbols.
+            match items[1].kind() {
+                Kind::Integer(_) => Err(invalid_function_arity(function)),
+                _ => closure_arity_value(interp, &items[1], function, env),
+            }
         }
         _ => Err(invalid_function_arity(original)),
     }
@@ -1457,7 +1420,7 @@ pub(crate) fn tzlookup(interp: &Interpreter, zone: &Value) -> Result<TimeZone, L
     let zone = super::values::bare_symbol(interp, *zone);
     match crate::lisp::types::eq_dispatch(zone).kind() {
         Kind::T | Kind::Integer(0) => Ok(TimeZone::Utc),
-        Kind::Symbol(symbol) if symbol.is_named("wall") => Ok(TimeZone::Tz(None)),
+        Kind::Symbol(symbol) if symbol.is(cached_symbol!("wall")) => Ok(TimeZone::Tz(None)),
         _ if zone.is_string() => Ok(TimeZone::Tz(Some(Rc::from(string_text(&zone)?.as_str())))),
         Kind::Integer(offset) => Ok(TimeZone::Tz(Some(Rc::from(
             offset_zone_string(offset, None).as_str(),
@@ -1733,14 +1696,14 @@ fn time_convert(interp: &Interpreter, time: &Value, form: &Value) -> Result<Valu
     let form = if !form.is_nil() {
         super::values::bare_symbol(interp, *form)
     } else if current_time_list_is_set(interp) {
-        Value::symbol("list")
+        Value::Symbol(cached_symbol!("list").symbol())
     } else {
         Value::T
     };
-    if crate::lisp::types::eq_symbol_named(form, "list") {
+    if form.is_key(cached_symbol!("list")) {
         return exact_time_to_old_style(&decoded);
     }
-    if crate::lisp::types::eq_symbol_named(form, "integer") {
+    if form.is_key(cached_symbol!("integer")) {
         return Ok(if time.is_integer() {
             *time
         } else {

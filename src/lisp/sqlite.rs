@@ -364,7 +364,7 @@ fn bind_values(
                 if coding_system.is_nil() {
                     // Default to utf-8.
                     bind_text(stmt, index, &encode_string(&string)?)
-                } else if crate::lisp::types::eq_symbol_named(coding_system, "binary") {
+                } else if coding_system.is_key(cached_symbol!("binary")) {
                     if bytes.len() != string.text.chars().count() {
                         return Err(sqlite_error("BLOB values must be unibyte"));
                     }
@@ -404,7 +404,7 @@ fn bind_values(
                     Kind::Float(number) => ffi::sqlite3_bind_double(stmt, index, number.get()),
                     Kind::Nil => ffi::sqlite3_bind_null(stmt, index),
                     Kind::T => ffi::sqlite3_bind_int(stmt, index, 1),
-                    Kind::Symbol(symbol) if symbol.is_named("false") => {
+                    Kind::Symbol(symbol) if symbol.is(cached_symbol!("false")) => {
                         ffi::sqlite3_bind_int(stmt, index, 0)
                     }
                     _ => return Ok(Some(b"invalid argument".to_vec())),
@@ -686,7 +686,7 @@ fn sqlite_select(
         }
     }
     // Return a handle to get the data.
-    if crate::lisp::types::eq_symbol_named(return_type, "set") {
+    if return_type.is_key(cached_symbol!("set")) {
         let name = match args[0].kind() {
             Kind::Sqlite(db) => db.name_bytes(),
             _ => Vec::new(),
@@ -700,7 +700,7 @@ fn sqlite_select(
         while unsafe { ffi::sqlite3_step(stmt) } == ffi::SQLITE_ROW {
             data.push(row_to_value(interp, env, stmt)?);
         }
-        if crate::lisp::types::eq_symbol_named(return_type, "full") {
+        if return_type.is_key(cached_symbol!("full")) {
             Ok(Value::cons(
                 column_names(interp, stmt)?,
                 Value::list(std::mem::take(&mut data)),

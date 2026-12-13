@@ -1574,3 +1574,73 @@ const LOADING_HEAD_OF_ITS_SYMBOL_ANSWERS: &[(&str, &str)] = &[
 fn loading_heads_and_aspects_are_their_symbols_not_their_names() {
     assert_gnu_answers(&[TWIN_HELPERS, LOADING_HEAD_OF_ITS_SYMBOL_ANSWERS].concat());
 }
+
+/// eval.c compares a lambda list's keyword with Qand_rest and
+/// Qand_optional (lambda_arity) and a form's head with Qlambda and
+/// Qinteractive (Finteractive_form); keyboard.c a list event's head with
+/// Qmode_line and the others (lucid_event_type_list_p); keymap.c a
+/// keymap's head with Qkeymap and Qmenu_item (Fcopy_keymap); minibuf.c a
+/// flag with Qlambda and Qmetadata (Finternal_complete_buffer); fileio.c
+/// a flag with Qautosaved; indent.c PIXELWISE with Qcolumns; fns.c sort's
+/// keywords with QClessp and the others and an algorithm with Qsha256 and
+/// the others (Fsecure_hash); json.c its options with QCobject_type and
+/// the others and makes QCnull its null object; sqlite.c a value with
+/// Qfalse and a return type with Qfull; timefns.c a zone with Qwall and a
+/// form with Qlist and Qinteger: after an `unintern' of each name the old
+/// symbol is still the keyword, the head or the value, and the symbol
+/// interned since is an ordinary one.
+const PRIMITIVE_OPTION_OF_ITS_SYMBOL_ANSWERS: &[(&str, &str)] = &[
+    (
+        "(mapcar (lambda (f) (condition-case e (func-arity f) (error e))) (list (quote (lambda 5)) (quote (lambda (a &body b))) (quote (lambda (a . b))) (quote (lambda (a 1))) (quote (lambda (a &optional b &rest c)))))",
+        "((invalid-function (lambda 5)) (3 . 3) (invalid-function (lambda (a . b))) (invalid-function (lambda (a 1))) (1 . many))",
+    ),
+    (
+        "(let ((r (zz-pair \"&rest\")) (o (zz-pair \"&optional\"))) (list (func-arity (list 'lambda (list 'a (car r) 'b))) (func-arity (list 'lambda (list 'a (cdr r) 'b))) (func-arity (list 'lambda (list 'a (car o) 'b))) (func-arity (list 'lambda (list 'a (cdr o) 'b)))))",
+        "((1 . many) (3 . 3) (1 . 2) (3 . 3))",
+    ),
+    (
+        "(let ((p (zz-pair \"mode-line\")) (m (make-sparse-keymap))) (list (condition-case e (progn (define-key m (vector (list (car p) 'mouse-1)) 'zz1) (lookup-key m (vector (list (car p) 'mouse-1)))) (error e)) (condition-case e (progn (define-key m (vector (list (cdr p) 'control ?a)) 'zz2) (list (lookup-key m [?\\C-a]) (lookup-key m (vector (list (cdr p) 'control ?a))))) (error e))))",
+        "(zz1 (error \"Two bases given in one event\"))",
+    ),
+    (
+        "(let ((k (zz-pair \"keymap\")) (mi (zz-pair \"menu-item\"))) (let* ((sub (list (car k) '(?b . zzb))) (nsub (list (cdr k) '(?b . zzb))) (m (list (car k) (cons ?a sub) (cons ?c nsub) (list ?d (car mi) \"x\" sub) (list ?e (cdr mi) \"x\" sub))) (c (copy-keymap m))) (list (eq (cdr (assq ?a c)) sub) (eq (cdr (assq ?c c)) nsub) (eq (nth 3 (assq ?d c)) sub) (eq (nth 3 (assq ?e c)) sub))))",
+        "(nil t nil t)",
+    ),
+    (
+        "(let ((p (zz-pair \"autosaved\"))) (with-temp-buffer (list (progn (restore-buffer-modified-p (car p)) (buffer-modified-p)) (progn (restore-buffer-modified-p nil) (restore-buffer-modified-p (cdr p)) (buffer-modified-p)))))",
+        "(autosaved t)",
+    ),
+    (
+        "(let ((c (zz-pair \"columns\")) (r (zz-pair \"relative\"))) (with-temp-buffer (set-window-buffer nil (current-buffer)) (dotimes (_ 200) (insert \"x\\n\")) (goto-char 3) (list (let ((display-line-numbers t)) (list (line-number-display-width (car c)) (line-number-display-width (cdr c)))) (let ((display-line-numbers (car r))) (line-number-display-width)) (let ((display-line-numbers (cdr r))) (line-number-display-width)))))",
+        "((4.0 4) 2 2)",
+    ),
+    (
+        "(let ((l (zz-pair \":lessp\")) (r (zz-pair \":reverse\"))) (list (condition-case e (sort (list 3 1 2) (car l) #'<) (error e)) (condition-case e (sort (list 3 1 2) (cdr l) #'<) (error e)) (condition-case e (sort (list 3 1 2) (car r) t) (error e)) (condition-case e (sort (list 3 1 2) (cdr r) t) (error e))))",
+        "((1 2 3) (error \"Invalid keyword argument\" :lessp) (3 2 1) (error \"Invalid keyword argument\" :reverse))",
+    ),
+    (
+        "(let ((o (zz-pair \":object-type\")) (a (zz-pair \"alist\")) (n (zz-pair \":null\"))) (list (condition-case e (json-parse-string \"{\\\"a\\\":1}\" (car o) (car a)) (error e)) (condition-case e (json-parse-string \"{\\\"a\\\":1}\" (cdr o) (car a)) (error e)) (condition-case e (json-parse-string \"{\\\"a\\\":1}\" (car o) (cdr a)) (error e)) (eq (json-parse-string \"null\") (car n)) (condition-case e (json-serialize (vector (car n))) (error e)) (condition-case e (json-serialize (vector (cdr n))) (error e))))",
+        "(((a . 1)) (error \"One of :object-type, :array-type, :null-object or :false-object should be specified\" alist) (error \"One of hash-table, alist or plist should be specified\" alist) t \"[null]\" (wrong-type-argument json-value-p :null))",
+    ),
+    (
+        "(let ((f (zz-pair \"false\")) (fu (zz-pair \"full\")) (db (sqlite-open))) (list (sqlite-select db \"select ?\" (list (car f))) (condition-case e (sqlite-select db \"select ?\" (list (cdr f))) (error e)) (sqlite-select db \"select 1 as a\" nil (car fu)) (sqlite-select db \"select 1 as a\" nil (cdr fu))))",
+        "(((0)) (sqlite-error \"invalid argument\") ((\"a\") (1)) ((1)))",
+    ),
+    (
+        "(let ((p (zz-pair \"sha256\"))) (list (length (secure-hash (car p) \"a\")) (condition-case e (secure-hash (cdr p) \"a\") (error e))))",
+        "(64 (error \"Invalid algorithm arg: sha256\"))",
+    ),
+    (
+        "(let ((l (zz-pair \"lambda\")) (m (zz-pair \"metadata\")) (i (zz-pair \"interactive\"))) (list (internal-complete-buffer \"*scratch*\" nil (car l)) (internal-complete-buffer \"*scratch*\" nil (cdr l)) (car (internal-complete-buffer \"\" nil (car m))) (internal-complete-buffer \"\" nil (cdr m)) (interactive-form (list (car l) nil (list (car i) \"p\"))) (interactive-form (list (cdr l) nil (list (car i) \"p\"))) (interactive-form (list (car l) nil (list (cdr i) \"p\")))))",
+        "(t nil metadata nil (interactive \"p\") nil nil)",
+    ),
+    (
+        "(let ((w (zz-pair \"wall\")) (l (zz-pair \"list\")) (i (zz-pair \"integer\"))) (list (condition-case e (length (decode-time 0 (car w))) (error e)) (condition-case e (decode-time 0 (cdr w)) (error (car e))) (time-convert 5 (car l)) (condition-case e (time-convert 5 (cdr l)) (error e)) (time-convert '(5 . 2) (car i)) (condition-case e (time-convert '(5 . 2) (cdr i)) (error e))))",
+        "(9 error (0 5 0 0) (error \"Invalid time frequency\" list) 2 (error \"Invalid time frequency\" integer))",
+    ),
+];
+
+#[test]
+fn primitive_options_and_heads_are_their_symbols_not_their_names() {
+    assert_gnu_answers(&[TWIN_HELPERS, PRIMITIVE_OPTION_OF_ITS_SYMBOL_ANSWERS].concat());
+}

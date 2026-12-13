@@ -19,8 +19,7 @@ pub(crate) fn interaction_allowed(interp: &Interpreter) -> bool {
 }
 
 pub(crate) fn is_window_value(_interp: &Interpreter, value: &Value) -> bool {
-    crate::lisp::types::eq_symbol_named(value, "window")
-        || super::WindowRef::from_value(value).is_some()
+    value.is_key(cached_symbol!("window")) || super::WindowRef::from_value(value).is_some()
 }
 
 #[cfg(test)]
@@ -191,10 +190,15 @@ pub(crate) fn obarray_symbols(
         return Ok(interp
             .standard_obarray_symbols()
             .into_iter()
-            .map(|symbol| match symbol.host_text() {
-                "nil" => Value::Nil,
-                "t" => Value::T,
-                _ => Value::Symbol(symbol),
+            .map(|symbol| {
+                // The cells of the fixed nil and t words.
+                if symbol == crate::lisp::types::symbols::builtin_boolean(false) {
+                    Value::Nil
+                } else if symbol == crate::lisp::types::symbols::builtin_boolean(true) {
+                    Value::T
+                } else {
+                    Value::Symbol(symbol)
+                }
             })
             .collect());
     }
@@ -1294,10 +1298,10 @@ pub(crate) fn internal_complete_buffer(
                 Ok(Value::list(visible))
             }
         }
-        Kind::Symbol(flag) if flag.is_named("lambda") => {
+        Kind::Symbol(flag) if flag.is(cached_symbol!("lambda")) => {
             test_completion(interp, &[args[0], buffer_alist, args[1]], env)
         }
-        Kind::Symbol(flag) if flag.is_named("metadata") => Ok(Value::list([
+        Kind::Symbol(flag) if flag.is(cached_symbol!("metadata")) => Ok(Value::list([
             Value::Symbol("metadata".into()),
             Value::cons(
                 Value::Symbol("category".into()),
@@ -2151,7 +2155,7 @@ pub(crate) fn interactive_form_items(func: &Value) -> Option<Vec<Value>> {
     // interactive_form handles unevaluated lambda expressions; advice.el's
     // ad-interactive-form probes stored advice bodies this way).
     if let Ok(items) = func.to_vec()
-        && matches!(items.first().map(|v| v.kind()), Some(Kind::Symbol(head)) if head.is_named("lambda"))
+        && matches!(items.first().map(|v| v.kind()), Some(Kind::Symbol(head)) if head.is(cached_symbol!("lambda")))
     {
         return items.get(2..).and_then(interactive_form_in_body);
     }
@@ -2214,7 +2218,7 @@ fn interactive_form_in_body(body: &[Value]) -> Option<Vec<Value>> {
         let Ok(items) = form.to_vec() else {
             break;
         };
-        if matches!(items.first().map(|v| v.kind()), Some(Kind::Symbol(name)) if name.is_named("interactive"))
+        if matches!(items.first().map(|v| v.kind()), Some(Kind::Symbol(name)) if name.is(cached_symbol!("interactive")))
         {
             return Some(items);
         }
