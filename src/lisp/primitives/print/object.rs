@@ -332,6 +332,49 @@ fn number_table_put(
     hash_table_put(interp, table, obj, state, env)
 }
 
+/// An entry of print.c's print_pp_stack: one value, or a hash table's
+/// key_and_value words from AT up to END (pp_stack_push_values of
+/// h->key_and_value), each read from the table as it is popped.
+#[derive(Clone, Copy)]
+enum PpEntry {
+    Value(Value),
+    Table {
+        table: crate::lisp::types::HashTableRef,
+        at: usize,
+        end: usize,
+    },
+}
+
+/// pp_stack_pop: the top value, or the next word of the top table's
+/// key_and_value as the table holds it now, HASH_KEY or HASH_VALUE of
+/// its slot; an unused slot's words read as nil, which is no candidate
+/// (print_preprocess's assertion that HASH_UNUSED_ENTRY_KEY is none).
+fn pp_stack_pop(pending: &mut crate::lisp::alloc::RootedVec<PpEntry>) -> Option<Value> {
+    let top = pending.len().checked_sub(1)?;
+    match pending[top] {
+        PpEntry::Value(value) => {
+            pending.pop();
+            Some(value)
+        }
+        PpEntry::Table { table, at, end } => {
+            if at + 1 == end {
+                pending.pop();
+            } else {
+                pending.set(
+                    top,
+                    PpEntry::Table {
+                        table,
+                        at: at + 1,
+                        end,
+                    },
+                );
+            }
+            let (key, value) = table.entry(at / 2).unwrap_or((Value::Nil, Value::Nil));
+            Some(if at % 2 == 0 { key } else { value })
+        }
+    }
+}
+
 /// print.c:print_preprocess: OBJ's circle candidates into
 /// `print-number-table' in print order, t when first seen and, seen
 /// again, the negated next `print_number_index'.
@@ -389,31 +432,50 @@ pub(crate) fn print_preprocess(
                     Kind::Cons(_) => {
                         let (car, cdr) = obj.cons_values().expect("a cons");
                         if !cdr.is_nil() {
-                            pending.push(cdr);
+                            pending.push(PpEntry::Value(cdr));
                         }
                         obj = car;
                         continue;
                     }
-                    Kind::Vector(vector) => pending.extend(vector.slots().rev()),
-                    Kind::LispRecord(record) => pending.extend(record.slots().rev()),
-                    Kind::Closure(closure) => pending.extend(closure.slots().rev()),
-                    Kind::CharTable(table) => pending.extend(table.slots().rev()),
-                    Kind::SubCharTable(table) => pending.extend(table.slots().rev()),
+                    Kind::Vector(vector) => {
+                        pending.extend(vector.slots().rev().map(PpEntry::Value));
+                    }
+                    Kind::LispRecord(record) => {
+                        pending.extend(record.slots().rev().map(PpEntry::Value));
+                    }
+                    Kind::Closure(closure) => {
+                        pending.extend(closure.slots().rev().map(PpEntry::Value));
+                    }
+                    Kind::CharTable(table) => {
+                        pending.extend(table.slots().rev().map(PpEntry::Value));
+                    }
+                    Kind::SubCharTable(table) => {
+                        pending.extend(table.slots().rev().map(PpEntry::Value));
+                    }
                     Kind::HashTable(table) => {
-                        let entries = table.entries().collect::<Vec<_>>();
-                        for (_, key, value) in entries.into_iter().rev() {
-                            pending.push(value);
-                            pending.push(key);
+                        // The words are read as they are popped, as
+                        // GNU's are from h->key_and_value: what Lisp run
+                        // by a `print-number-table' test does to the
+                        // table meanwhile is seen.
+                        let end = 2 * table.capacity();
+                        if end > 0 {
+                            pending.push(PpEntry::Table { table, at: 0, end });
                         }
                     }
                     Kind::Font(font) => {
-                        pending.extend(font.props().collect::<Vec<_>>().into_iter().rev());
+                        pending.extend(
+                            font.props()
+                                .collect::<Vec<_>>()
+                                .into_iter()
+                                .rev()
+                                .map(PpEntry::Value),
+                        );
                     }
                     _ => {}
                 }
             }
         }
-        match pending.pop() {
+        match pp_stack_pop(&mut pending) {
             Some(next) => obj = next,
             None => return Ok(()),
         }

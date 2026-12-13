@@ -716,12 +716,13 @@ fn call_completion_table(
 /// elements of a list, the symbols of an obarray, or a hash table's keys
 /// with their values.  What the walk holds is rooted across the
 /// predicate's calls; an obarray's walk is its obarray_iter_t, whose
-/// symbol is a word of this frame, as GNU's `obit' is of its.
+/// symbol is a word of this frame, as GNU's `obit' is of its; a hash
+/// table's is the table and IDX, the slot it reads next, as GNU's.
 struct CompletionElements {
     kind: CompletionElementsKind,
-    /// List: the tail and the tortoise of the cycle check; hash table: its
-    /// keys and values, in pairs.
+    /// List: the tail and the tortoise of the cycle check.
     roots: crate::lisp::alloc::RootedVec<Value>,
+    /// Hash table: minibuf.c's `idx', the slot after the last key read.
     index: usize,
     steps: usize,
     limit: usize,
@@ -730,17 +731,19 @@ struct CompletionElements {
 enum CompletionElementsKind {
     List,
     Obarray(WalkedObarray, obarray::ObarrayIter),
-    Hash,
+    Hash(crate::lisp::types::HashTableRef),
 }
 
 /// One possible completion: the element the predicate is given (an
 /// obarray's symbol, made a Lisp word only when the predicate is called),
-/// the name it offers (a symbol's name object), and a hash table's value.
+/// the name it offers (a symbol's name object), and a hash table's slot
+/// whose value the predicate is given, HASH_VALUE (h, idx - 1) read at
+/// its call.
 struct CompletionElement {
     elt: Value,
     symbol: Option<SymbolName>,
     eltstring: Value,
-    hash_value: Option<Value>,
+    hash_slot: Option<(crate::lisp::types::HashTableRef, usize)>,
 }
 
 impl CompletionElement {
@@ -761,15 +764,9 @@ fn completion_element_name(value: Value) -> Value {
 }
 
 impl CompletionElements {
-    fn new(interp: &Interpreter, collection: &Value) -> Result<Self, LispError> {
-        let (kind, roots) = if let Some((_, entries)) = json::hash_table_entries(interp, collection)
-        {
-            let mut roots = Vec::with_capacity(entries.len() * 2);
-            for (key, value) in entries {
-                roots.push(key);
-                roots.push(value);
-            }
-            (CompletionElementsKind::Hash, roots)
+    fn new(collection: &Value) -> Result<Self, LispError> {
+        let (kind, roots) = if let Kind::HashTable(table) = collection.kind() {
+            (CompletionElementsKind::Hash(table), Vec::new())
         } else if is_vector_value(collection) || is_obarray_like_value(collection) {
             (
                 CompletionElementsKind::Obarray(
@@ -820,7 +817,7 @@ impl CompletionElements {
                     elt,
                     symbol: None,
                     eltstring: completion_element_name(eltstring),
-                    hash_value: None,
+                    hash_slot: None,
                 }))
             }
             CompletionElementsKind::Obarray(walked, it) => {
@@ -835,20 +832,21 @@ impl CompletionElements {
                     elt: Value::Nil,
                     symbol: Some(symbol),
                     eltstring: symbol.lisp_name(),
-                    hash_value: None,
+                    hash_slot: None,
                 }))
             }
-            CompletionElementsKind::Hash => {
-                let Some(&elt) = self.roots.get(self.index) else {
+            CompletionElementsKind::Hash(table) => {
+                // IDX past the unused entries, HASH_TABLE_SIZE read again
+                // at each step; the key at IDX, then IDX past it.
+                let Some((slot, elt, _)) = table.entry_at_or_after(self.index) else {
                     return Ok(None);
                 };
-                let value = self.roots[self.index + 1];
-                self.index += 2;
+                self.index = slot + 1;
                 Ok(Some(CompletionElement {
                     elt,
                     symbol: None,
                     eltstring: completion_element_name(elt),
-                    hash_value: Some(value),
+                    hash_slot: Some((*table, slot)),
                 }))
             }
         }
@@ -909,8 +907,13 @@ fn completion_predicate_accepts(
     env: &mut Env,
 ) -> Result<bool, LispError> {
     let predicate = resolve_callable(interp, predicate, env)?;
-    let accepted = match element.hash_value {
-        Some(value) => invoke_function_value(interp, &predicate, &[element.elt(), value], env)?,
+    let accepted = match element.hash_slot {
+        Some((table, slot)) => {
+            // HASH_VALUE (h, idx - 1) as it is now: nil when the entry
+            // went (remhash stores nil there).
+            let value = table.entry(slot).map_or(Value::Nil, |(_, value)| value);
+            invoke_function_value(interp, &predicate, &[element.elt(), value], env)?
+        }
         None => invoke_function_value(interp, &predicate, &[element.elt()], env)?,
     };
     Ok(accepted.is_truthy())
@@ -931,7 +934,7 @@ pub(crate) fn try_completion(
     let string = args[0];
     let elements = match completion_table_type(interp, &args[1], env) {
         CompletionTable::Function => None,
-        _ => Some(CompletionElements::new(interp, &args[1])?),
+        _ => Some(CompletionElements::new(&args[1])?),
     };
     if !string.is_string() {
         return Err(LispError::WrongTypeArgument("stringp".into(), string));
@@ -1064,7 +1067,7 @@ pub(crate) fn all_completions(
     let string = args[0];
     let elements = match completion_table_type(interp, &args[1], env) {
         CompletionTable::Function => None,
-        _ => Some(CompletionElements::new(interp, &args[1])?),
+        _ => Some(CompletionElements::new(&args[1])?),
     };
     if !string.is_string() {
         return Err(LispError::WrongTypeArgument("stringp".into(), string));
@@ -1147,12 +1150,12 @@ pub(crate) fn test_completion(
             roots.set(0, key);
             roots.set(1, value);
         } else {
+            // DOHASH: each slot's key and value read as the walk comes to
+            // it.
             let mut found = false;
-            for (key, value) in table
-                .entries()
-                .map(|(_, key, value)| (key, value))
-                .collect::<Vec<_>>()
-            {
+            let mut next = 0;
+            while let Some((slot, key, value)) = table.entry_at_or_after(next) {
+                next = slot + 1;
                 let strkey = completion_element_name(key);
                 if !strkey.is_string() {
                     continue;

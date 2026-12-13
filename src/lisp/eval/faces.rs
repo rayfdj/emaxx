@@ -235,9 +235,13 @@ impl Interpreter {
             unreachable!("a frame's face table is a hash table");
         };
         let table = source.copy();
-        let entries = table.entries().collect::<Vec<_>>();
-        for (slot, _, lface) in entries {
-            if let Ok(slots) = vector_items(&lface) {
+        // By index, each value read from the copy as the walk comes to it
+        // (set_hash_value_slot (table, idx, Fcopy_sequence (HASH_VALUE
+        // (table, idx)))).
+        for slot in 0..table.capacity() {
+            if let Some((_, lface)) = table.entry(slot)
+                && let Ok(slots) = vector_items(&lface)
+            {
                 table.set_value(slot, Value::vector(slots));
             }
         }
