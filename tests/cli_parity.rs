@@ -1373,6 +1373,35 @@ fn the_cpu_profiler_files_a_lisp_threads_samples_under_its_own_backtrace() {
 }
 
 #[test]
+fn the_cpu_profiler_names_an_unevaluated_frame_by_the_head_it_was_called_with() {
+    // eval.c:eval_sub records original_fun, the form's car as it was at
+    // the call (record_in_backtrace (original_fun, &original_args,
+    // UNEVALLED)), and profiler.c's record reads that frame's function
+    // (get_backtrace): a `progn' form that replaces its own car, then
+    // loops under the CPU profiler at 1 ms, is filed under `progn' alone.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "profiler-unevaluated-head.el",
+        r##";;; -*- lexical-binding: t -*-
+(defun zz-busy () (let ((s 0)) (dotimes (i 4000000) (setq s (+ s i))) s))
+(defvar zz-form (list 'progn '(setcar zz-form 'zz-renamed) '(zz-busy)))
+(profiler-cpu-start 1000000)
+(eval zz-form)
+(let ((log (profiler-cpu-log)) (names nil))
+  (profiler-cpu-stop)
+  (maphash (lambda (key _)
+             (when (vectorp key)
+               (mapc (lambda (f) (when (and (memq f '(progn zz-renamed)) (not (memq f names))) (push f names)))
+                     key)))
+           log)
+  (prin1 (list (sort names #'string<) (car zz-form))))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
 fn huge_years_keep_glibcs_daylight_saving_rules() {
     // glibc's tzset.c:compute_change counts the days to a year's January
     // 1st in int; from year 5,881,581 the count wraps, and the daylight
