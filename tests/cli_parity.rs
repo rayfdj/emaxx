@@ -2515,6 +2515,61 @@ fn a_native_catch_left_by_its_inline_pop_is_no_catch_of_a_later_throw() {
 }
 
 #[test]
+fn each_level_of_interleaved_native_byte_code_and_interpreted_frames_takes_its_throw() {
+    // eval.c:Fthrow walks handlerlist from the innermost entry for the catch
+    // of its tag, whatever pushed it (internal_catch, Bpushcatch, comp.c's
+    // push_handler), and unwind_to_catch unbinds and pops every entry above
+    // it; signal_or_quit finds the innermost condition-case whose clause
+    // names the signal's condition.  Native, byte-code, interpreted and
+    // native frames, each with its own catch and condition-case, under an
+    // interpreted catch: a throw from the innermost reaches each level, and
+    // each condition reaches its own handler; then a native catch whose call
+    // has returned is no catch of a throw that follows from byte code.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "nested-catch-levels.el",
+        r##";;; -*- lexical-binding: t -*-
+;; Native, byte code and interpreted frames interleaved, each with a
+;; catch of its own, and a throw from the innermost to each level.
+(defvar zz-log nil)
+(defun zz-d (to) (catch 'zz-d (push 'd zz-log) (throw to (list 'thrown-to to)) 'd-normal))
+(native-compile 'zz-d)
+(defun zz-c (to) (list 'c (catch 'zz-c (zz-d to))))
+(defun zz-b (to) (list 'b (catch 'zz-b (zz-c to))))
+(byte-compile 'zz-b)
+(defun zz-a (to) (list 'a (catch 'zz-a (zz-b to))))
+(native-compile 'zz-a)
+(defun zz-outer (to) (list 'outer (catch 'zz-o (zz-a to))))
+(prin1 (mapcar #'zz-outer '(zz-d zz-c zz-b zz-a zz-o)))
+(terpri)
+;; The same with signals and condition-cases.
+(define-error 'zz-e1 "e1")
+(define-error 'zz-e2 "e2")
+(define-error 'zz-e3 "e3")
+(define-error 'zz-e4 "e4")
+(defun zz-sd (c) (condition-case e (signal c (list 'from-d)) (zz-e1 (list 'd e))))
+(native-compile 'zz-sd)
+(defun zz-sc (c) (condition-case e (zz-sd c) (zz-e2 (list 'c e))))
+(defun zz-sb (c) (condition-case e (zz-sc c) (zz-e3 (list 'b e))))
+(byte-compile 'zz-sb)
+(defun zz-sa (c) (condition-case e (zz-sb c) (zz-e4 (list 'a e))))
+(native-compile 'zz-sa)
+(prin1 (mapcar (lambda (c) (condition-case e (zz-sa c) (error (list 'top e)))) '(zz-e1 zz-e2 zz-e3 zz-e4 error)))
+(terpri)
+;; A catch inside a native function's catch, the inner one's tag thrown
+;; from byte code after the inner native call returned.
+(defun zz-inner (tag) (catch tag 'inner-done))
+(native-compile 'zz-inner)
+(defun zz-after (tag) (list (zz-inner tag) (catch 'zz-x (throw tag 'second))))
+(byte-compile 'zz-after)
+(prin1 (list (catch 'zz-y (zz-after 'zz-y)) (condition-case e (zz-after 'zz-z) (no-catch e))))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
 fn a_dynamic_binding_functions_formals_are_bound_before_its_frame_is_entered() {
     // eval.c:funcall_lambda specbinds a dynamic-binding function's formals
     // and then calls `exec_byte_code (fun, 0, 0, NULL)', which enters the
