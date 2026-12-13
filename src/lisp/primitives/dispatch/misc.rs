@@ -2168,9 +2168,9 @@ fn snarf_documentation(
                     .iter()
                     .any(|value| matches!(value.kind(), Kind::Symbol(name) if name == symbol)) =>
             {
-                interp.put_symbol_property(
-                    &entry.name,
-                    "variable-documentation",
+                interp.put_symbol_property_on(
+                    &symbol,
+                    cached_symbol!("variable-documentation").symbol(),
                     Value::Integer(if entry.user_variable {
                         -entry.offset
                     } else {

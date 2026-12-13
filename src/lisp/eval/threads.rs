@@ -3269,7 +3269,7 @@ impl Interpreter {
             {
                 group = foreground_group;
             }
-            if crate::lisp::types::eq_symbol_named(current_group, "lambda") && group == pid {
+            if current_group.is_key(cached_symbol!("lambda")) && group == pid {
                 return Ok(None);
             }
         }
@@ -3592,11 +3592,15 @@ impl Interpreter {
         if process.tty_name.is_nil() {
             return None;
         }
-        let stream_matches = match stream.and_then(|value| value.symbol_host_text()) {
-            Some("stdin") => process.pty_in,
-            Some("stdout") => process.pty_out,
-            Some("stderr") => process.pty_out && process.stderrproc.is_nil(),
-            _ => true,
+        let stream = stream.copied().unwrap_or(Value::Nil);
+        let stream_matches = if stream.is_key(cached_symbol!("stdin")) {
+            process.pty_in
+        } else if stream.is_key(cached_symbol!("stdout")) {
+            process.pty_out
+        } else if stream.is_key(cached_symbol!("stderr")) {
+            process.pty_out && process.stderrproc.is_nil()
+        } else {
+            true
         };
         stream_matches.then_some(process.tty_name)
     }
@@ -5902,26 +5906,32 @@ fn file_notify_backend_flag(action: &str) -> &str {
 /// EQ: an unknown one is the datum of the error, as symbol_to_inotifymask
 /// reports it.
 fn inotify_mask_from_flags(flags: &[Value]) -> Result<u32, LispError> {
-    const ASPECTS: &[(&str, u32)] = &[
-        ("access", libc::IN_ACCESS),
-        ("attrib", libc::IN_ATTRIB),
-        ("close-write", libc::IN_CLOSE_WRITE),
-        ("close-nowrite", libc::IN_CLOSE_NOWRITE),
-        ("create", libc::IN_CREATE),
-        ("delete", libc::IN_DELETE),
-        ("delete-self", libc::IN_DELETE_SELF),
-        ("modify", libc::IN_MODIFY),
-        ("move-self", libc::IN_MOVE_SELF),
-        ("moved-from", libc::IN_MOVED_FROM),
-        ("moved-to", libc::IN_MOVED_TO),
-        ("open", libc::IN_OPEN),
-        ("move", libc::IN_MOVED_FROM | libc::IN_MOVED_TO),
-        ("close", libc::IN_CLOSE_WRITE | libc::IN_CLOSE_NOWRITE),
-        ("dont-follow", libc::IN_DONT_FOLLOW),
-        ("onlydir", libc::IN_ONLYDIR),
-        ("ignored", libc::IN_IGNORED),
-        ("unmount", libc::IN_UNMOUNT),
-        ("all-events", libc::IN_ALL_EVENTS),
+    const ASPECTS: &[(crate::lisp::types::symbols::SymbolKey, u32)] = &[
+        (cached_symbol!("access"), libc::IN_ACCESS),
+        (cached_symbol!("attrib"), libc::IN_ATTRIB),
+        (cached_symbol!("close-write"), libc::IN_CLOSE_WRITE),
+        (cached_symbol!("close-nowrite"), libc::IN_CLOSE_NOWRITE),
+        (cached_symbol!("create"), libc::IN_CREATE),
+        (cached_symbol!("delete"), libc::IN_DELETE),
+        (cached_symbol!("delete-self"), libc::IN_DELETE_SELF),
+        (cached_symbol!("modify"), libc::IN_MODIFY),
+        (cached_symbol!("move-self"), libc::IN_MOVE_SELF),
+        (cached_symbol!("moved-from"), libc::IN_MOVED_FROM),
+        (cached_symbol!("moved-to"), libc::IN_MOVED_TO),
+        (cached_symbol!("open"), libc::IN_OPEN),
+        (
+            cached_symbol!("move"),
+            libc::IN_MOVED_FROM | libc::IN_MOVED_TO,
+        ),
+        (
+            cached_symbol!("close"),
+            libc::IN_CLOSE_WRITE | libc::IN_CLOSE_NOWRITE,
+        ),
+        (cached_symbol!("dont-follow"), libc::IN_DONT_FOLLOW),
+        (cached_symbol!("onlydir"), libc::IN_ONLYDIR),
+        (cached_symbol!("ignored"), libc::IN_IGNORED),
+        (cached_symbol!("unmount"), libc::IN_UNMOUNT),
+        (cached_symbol!("all-events"), libc::IN_ALL_EVENTS),
     ];
     let mut mask = 0_u32;
     for flag in flags {
@@ -5929,7 +5939,7 @@ fn inotify_mask_from_flags(flags: &[Value]) -> Result<u32, LispError> {
             Kind::T => Some(libc::IN_ALL_EVENTS),
             Kind::Symbol(symbol) => ASPECTS
                 .iter()
-                .find(|(name, _)| symbol.is_named(name))
+                .find(|(key, _)| symbol.is(*key))
                 .map(|(_, bits)| *bits),
             _ => None,
         };

@@ -1533,3 +1533,44 @@ const GNUTLS_NAME_OF_ITS_SYMBOL_ANSWERS: &[(&str, &str)] = &[
 fn gnutls_errors_warnings_and_digests_are_their_symbols_not_their_names() {
     assert_gnu_answers(&[TWIN_HELPERS, GNUTLS_NAME_OF_ITS_SYMBOL_ANSWERS].concat());
 }
+
+/// inotify.c compares an aspect with Qcreate and the others
+/// (symbol_to_inotifymask), doc.c's Snarf-documentation puts
+/// Qvariable_documentation, lread.c's readevalloop calls
+/// `load-read-function' whatever symbol it is and compares an eager
+/// expansion's head with Qprogn, and eval.c compares an autoload's head
+/// with Qautoload (AUTOLOADP) and its kind and MACRO-ONLY with Qmacro
+/// (Fautoload_do_load): after an `unintern' of each name the old symbol
+/// is still the aspect, the property, the reader, the head or the kind,
+/// and the symbol interned since is an ordinary one.
+const LOADING_HEAD_OF_ITS_SYMBOL_ANSWERS: &[(&str, &str)] = &[
+    (
+        "(let ((p (zz-pair \"create\"))) (list (condition-case e (let ((w (inotify-add-watch temporary-file-directory (list (car p)) #'ignore))) (inotify-rm-watch w) 'ok) (error e)) (condition-case e (let ((w (inotify-add-watch temporary-file-directory (list (cdr p)) #'ignore))) (inotify-rm-watch w) 'ok) (error e))))",
+        "(ok (file-notify-error \"Unknown aspect\" \"Invalid argument\" create))",
+    ),
+    (
+        "(let ((p (zz-pair \"variable-documentation\"))) (Snarf-documentation \"DOC\") (list (integerp (get 'fill-column (car p))) (get 'fill-column (cdr p))))",
+        "(t nil)",
+    ),
+    (
+        "(let ((p (zz-pair \"read\"))) (list (with-temp-buffer (insert \"(setq zz-lr1 1)\") (let ((load-read-function (car p))) (condition-case e (progn (eval-buffer) zz-lr1) (error e)))) (with-temp-buffer (insert \"(setq zz-lr2 2)\") (let ((load-read-function (cdr p))) (condition-case e (progn (eval-buffer) zz-lr2) (error e)))) (let ((f (make-temp-file \"zz-lrf\" nil \".el\" \"(setq zz-lr3 3)\"))) (prog1 (let ((load-read-function (cdr p))) (condition-case e (progn (load f nil t) zz-lr3) (error e))) (delete-file f)))))",
+        "(1 (void-function read) (void-function read))",
+    ),
+    (
+        "(let ((p (zz-pair \"progn\"))) (defalias 'zz-mac1 (cons 'macro (lambda () (list (cdr p) '(setq zz-ep1 1) '(setq zz-ep2 2))))) (defalias 'zz-mac2 (cons 'macro (lambda () (list (car p) '(setq zz-ep3 3) '(setq zz-ep4 4))))) (let ((f (make-temp-file \"zz-ep\" nil \".el\" \"(zz-mac1)\")) (g (make-temp-file \"zz-ep\" nil \".el\" \"(zz-mac2)\"))) (prog1 (list (condition-case e (progn (load f nil t) (list (boundp 'zz-ep1) (boundp 'zz-ep2))) (error e)) (condition-case e (progn (load g nil t) (list zz-ep3 zz-ep4)) (error e))) (delete-file f) (delete-file g))))",
+        "((void-function progn) (3 4))",
+    ),
+    (
+        "(let ((p (zz-pair \"macro\"))) (list (condition-case e (autoload-do-load (list 'autoload \"zz-nofile\" nil nil (cdr p)) 'zz-al3 (car p)) (error (car e))) (condition-case e (autoload-do-load (list 'autoload \"zz-nofile\" nil nil (car p)) 'zz-al3 (car p)) (error (car e))) (condition-case e (autoload-do-load (list 'autoload \"zz-nofile\" nil nil nil) 'zz-al4 (cdr p)) (error (car e))) (condition-case e (autoload-do-load (list 'autoload \"zz-nofile\" nil nil nil) 'zz-al4 (car p)) (error (car e)))))",
+        "((autoload \"zz-nofile\" nil nil macro) file-missing nil (autoload \"zz-nofile\" nil nil nil))",
+    ),
+    (
+        "(let ((p (zz-pair \"autoload\"))) (fset 'zz-al1 (list (cdr p) \"zz-nonexistent-file\")) (list (condition-case e (funcall 'zz-al1) (error e)) (condition-case e (autoload-do-load (list (cdr p) \"zz-nonexistent-file\") 'zz-al2) (error e)) (condition-case e (autoload-do-load (list (car p) \"zz-nonexistent-file\") 'zz-al2) (error (car e)))))",
+        "((invalid-function zz-al1) (autoload \"zz-nonexistent-file\") file-missing)",
+    ),
+];
+
+#[test]
+fn loading_heads_and_aspects_are_their_symbols_not_their_names() {
+    assert_gnu_answers(&[TWIN_HELPERS, LOADING_HEAD_OF_ITS_SYMBOL_ANSWERS].concat());
+}

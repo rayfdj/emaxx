@@ -1257,6 +1257,28 @@ const KEY_NAMES: &[&str] = &[
     "pty",
     "run",
     "sw",
+    // lread.c's and eval.c's heads, inotify.c's aspects, the condition
+    // filelock.c handles.
+    "access",
+    "all-events",
+    "attrib",
+    "close",
+    "close-nowrite",
+    "close-write",
+    "create",
+    "delete-self",
+    "dont-follow",
+    "file-error",
+    "ignored",
+    "modify",
+    "move",
+    "move-self",
+    "moved-from",
+    "moved-to",
+    "onlydir",
+    "progn",
+    "read",
+    "unmount",
 ];
 
 struct Symbols {

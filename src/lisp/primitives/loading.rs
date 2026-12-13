@@ -12,7 +12,7 @@ mod tests;
 
 pub(crate) fn autoload_parts(value: &Value) -> Option<(String, Value, Value)> {
     let items = value.to_vec().ok()?;
-    if !matches!(items.first().map(|v| v.kind()), Some(Kind::Symbol(name)) if name.is_named("autoload"))
+    if !matches!(items.first().map(|v| v.kind()), Some(Kind::Symbol(name)) if name.is(cached_symbol!("autoload")))
     {
         return None;
     }
@@ -31,7 +31,7 @@ pub(crate) fn autoload_is_macro(
 ) -> bool {
     autoload_parts(value).is_some_and(|(_, _, kind)| {
         matches!(kind.kind(), Kind::T)
-            || matches!(kind.kind(), Kind::Symbol(name) if name.is_named("t") || name.is_named("macro"))
+            || matches!(kind.kind(), Kind::Symbol(name) if name.is(cached_symbol!("macro")))
     }) || symbol.is_some_and(|symbol| {
         // A name GNU's startup does not intern: the symbol interned now
         // under it, as (get SYMBOL 'autoload-macro) in Lisp reads it.
@@ -580,7 +580,7 @@ pub(crate) fn eval_region_impl(
     let read_function =
         explicit_reader.or_else(|| {
             interp.symbol_value_key(cached_symbol!("load-read-function")).filter(
-            |value| !matches!(value.kind(), Kind::Symbol(symbol) if symbol.is_named("read")),
+            |value| !matches!(value.kind(), Kind::Symbol(symbol) if symbol.is(cached_symbol!("read"))),
         )
         });
     let buffer_id = interp.current_buffer_id();
@@ -917,7 +917,7 @@ fn eval_buffer_forms(
         Ok(value)
     };
     with_fresh_eval_environment(interp, lexical, |interp, eval_env| {
-        if matches!(load_read.kind(), Kind::Symbol(symbol) if symbol.is_named("read")) {
+        if matches!(load_read.kind(), Kind::Symbol(symbol) if symbol.is(cached_symbol!("read"))) {
             read_eval_buffer_forms(interp, buffer_id, None, eval_env, evaluate)
         } else {
             // A customized reader (like `edebug--read') reads from the
@@ -1174,7 +1174,7 @@ fn eager_expand_eval_inner(
 ) -> Result<Value, LispError> {
     let expanded = call_internal_macroexpand_for_load(interp, form, Value::Nil, env)?;
     if let Ok(items) = expanded.to_vec()
-        && matches!(items.first().map(|v| v.kind()), Some(Kind::Symbol(head)) if head.is_named("progn"))
+        && matches!(items.first().map(|v| v.kind()), Some(Kind::Symbol(head)) if head.is(cached_symbol!("progn")))
     {
         // A top-level progn is expanded form by form so a macro defined by
         // one subform is live while expanding the rest.

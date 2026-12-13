@@ -1252,7 +1252,7 @@ pub(crate) fn bare_runtime_rejects_gnu_elisp_owned_definition_forms() {
         matches!(
             bare.lookup_function_key(cached_symbol!("read-key"), &Env::new()).map_err(LispError::into_kind),
             Err(LispErrorKind::VoidFunction(missing))
-                if matches!(missing.kind(), crate::lisp::types::Kind::Symbol(missing) if missing.is_named("read-key"))
+                if matches!(missing.kind(), crate::lisp::types::Kind::Symbol(missing) if missing.name_bytes_eq(b"read-key"))
         ),
         "bare runtime unexpectedly owned GNU subr.el function `read-key`"
     );
@@ -1358,7 +1358,7 @@ pub(crate) fn bare_runtime_rejects_gnu_elisp_owned_definition_forms() {
             .expect("ownership probe contains one form");
         let result = Interpreter::new().eval(&form, &mut Env::new());
         assert!(
-            matches!(result.as_ref().map_err(LispError::kind), Err(LispErrorKind::VoidFunction(missing)) if matches!(missing.kind(), crate::lisp::types::Kind::Symbol(missing) if missing.is_named(name))),
+            matches!(result.as_ref().map_err(LispError::kind), Err(LispErrorKind::VoidFunction(missing)) if matches!(missing.kind(), crate::lisp::types::Kind::Symbol(missing) if missing.name_bytes_eq(name.as_bytes()))),
             "bare runtime unexpectedly owned GNU Elisp form `{name}`: {result:?}"
         );
     }

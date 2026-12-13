@@ -274,14 +274,14 @@ impl Interpreter {
     ) -> Result<Value, LispError> {
         if !matches!(
             fundef.cons_values().map(|(head, _)| head.kind()),
-            Some(Kind::Symbol(head)) if head.is_named("autoload")
+            Some(Kind::Symbol(head)) if head.is(cached_symbol!("autoload"))
         ) {
             return Ok(fundef);
         }
         let kind = crate::lisp::primitives::call(self, "nth", &[Value::Integer(4), fundef], env)?;
         let loads_macro = matches!(kind.kind(), Kind::T)
-            || matches!(kind.kind(), Kind::Symbol(symbol) if symbol.is_named("t") || symbol.is_named("macro"));
-        if crate::lisp::types::eq_symbol_named(macro_only, "macro") && !loads_macro {
+            || matches!(kind.kind(), Kind::Symbol(symbol) if symbol.is(cached_symbol!("macro")));
+        if macro_only.is_key(cached_symbol!("macro")) && !loads_macro {
             return Ok(fundef);
         }
         if self.will_dump_without_bootstrap() {
@@ -3399,8 +3399,12 @@ impl Interpreter {
         let features = self
             .global_value("features")
             .unwrap_or_else(|| self.features_value());
-        let named =
-            |value: &Value| matches!(value.kind(), Kind::Symbol(name) if name.is_named(feature));
+        // The symbol interned under FEATURE, as (featurep (intern-soft
+        // FEATURE)) reads it.
+        let Some(feature) = SymbolName::find_initial(feature) else {
+            return false;
+        };
+        let named = |value: &Value| matches!(value.kind(), Kind::Symbol(name) if name == feature);
         if matches!(features.kind(), Kind::Vector(_)) {
             // A vector reads as `to_vec' gives it, marker first.
             return features
@@ -3597,7 +3601,7 @@ impl Interpreter {
                     && self
                         .error_condition_names(&error.condition_type())
                         .iter()
-                        .any(|name| name.host_text() == "error") =>
+                        .any(|name| name.is(cached_symbol!("error"))) =>
             {
                 Ok(Value::Nil)
             }
