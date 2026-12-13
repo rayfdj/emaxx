@@ -171,6 +171,9 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   symbols interned at startup.
   Round 431: stages S5b and S5c; properties, plists, keywords and the
   display compare with the symbols interned at startup.
+  Round 438: stage S5d; coding systems, processes, loading, keymaps,
+  completion, JSON, SQLite and time compare with the symbols interned
+  at startup; 158 names join the keys, host text's uses 250 to 227.
 - **How a mechanism GNU does not have is judged** (the owner's rule,
   restated 25 November 2026): Emaxx does a thing GNU's way.  A way of
   its own stays only where Rust's soundness forces it, with the
@@ -24708,6 +24711,102 @@ setup_process_coding_systems's check now refuses). A 13-form
   inventories (the floor of native helper callers, 60 to 45, following
   the sites the change removed, and ACTIVE_REGISTERED_RUNTIME moved
   among the pointers, the runtime holding no Lisp word now).
+- **Round 438: coding systems, processes, loading, keymaps, completion,
+  JSON, SQLite and time compare with the symbols interned at startup
+  (M2, A2.3, the symbols plan's stage S5d; none closed).**  **GNU**:
+  coding.c tests a coding type with EQ against Qcharset, Qutf_8,
+  Qiso_2022 and their kin, an endian with Qbig and an eol type with
+  Qunix, Qdos and Qmac; process.c reads make-process's keywords with
+  Fplist_get on QCname, QCcommand, QCconnection_type and the rest, a
+  connection type with Qpipe and Qpty, a family with Qipv4 and Qipv6;
+  lread.c's readevalloop calls Qread, eval.c tests an autoload head with
+  Qautoload and a lambda list with Qand_rest and Qand_optional;
+  keymap.c, minibuf.c, json.c, sqlite.c, fns.c's sort and secure-hash
+  and timefns.c read their keywords and options by EQ: a symbol interned
+  after an `unintern' of the name is not the type, keyword or option,
+  and the old symbol still is.  **Before**: these sites compared a
+  symbol's host text with a literal, so the new symbol, sharing the old
+  one's text, passed for it and the old one no longer did.  **Now**:
+  each comparison is a key, the symbol GNU interns at startup: coding
+  types (define-coding-system-internal's dispatch and the encoder chosen
+  by the type's key, no string made per encoding), endians, eol types,
+  coding-system-put's keywords, find-operation-coding-system's
+  operations and the five builtin charsets; process-contact,
+  make-process's and the network, pipe and serial processes' keywords
+  and options, GnuTLS's credential types, errors and flags; the autoload
+  head and kind, `read' and `progn' in loading, the evaluator's helpers,
+  the inotify aspects; keymaps' lucid heads, completion's flags,
+  buffer-edit options, sort's, json's, sqlite's, secure-hash's and
+  time's keywords and options; func-arity walks a lambda list as
+  eval.c's lambda_arity does.  A GnuTLS digest, MAC or cipher name is
+  the symbol GNU interns when it builds the list (not a key).  158 names
+  join the keys (1,071 in all), every one interned by GNU -Q at startup;
+  host_text's uses 250 to 227.  **Counts** (round 437's release build
+  against this round's, under LANG=C.UTF-8, instructions a unit without
+  the loops' no-ops): json-parse-string of a small object 7,091.7 to
+  6,899.1 (GNU 8,014.3); encode-coding-string to iso-2022-7bit 9,608.3
+  to 9,542.8 (5,950.6) and to iso-2022-jp 5,219.0 to 5,154.9 (4,573.6);
+  decode-coding-string from iso-latin-1 31,848.7 to 31,832.3 (32,364.9);
+  coding-system-get 769.7, the same (744.0), encode-char 570.6 to 570.7
+  (529.0), char-charset 439.7, the same (502.0); make-symbol 1,274.8 to
+  1,276.5 (1,965.3), a new intern 4,296.3 to 4,297.8 (2,552.5), `read'
+  of "#:x" 3,450.2 to 3,453.2 (4,249.5; +0.9 in a rerun read by
+  function, of which +1.1 is the collector walking the new key slots, as
+  GNU's visits each builtin symbol at every collection); the lexical
+  recursion 328.1 (314.9) and an interpreted `ignore' 2,547.0 (2,218.0),
+  the same; startup 122.69M to 122.98M.  Startup's rise is GNU's own
+  work at startup: interning the 158 new names (about 155k), and glibc's
+  calloc clearing memory in the image loader that it had taken fresh
+  before, the heap's state moved by those names (119k: the loader and
+  the image unchanged).  Rises found and removed before landing: the
+  first form of the coding commit (+5 an ISO-2022 encoding), a
+  name-bytes test in defvar's path (+16 a defvar, +46k at startup).
+  **Lisp sees**, each GNU's answer, after an `unintern' of the name and
+  a new `intern': the new symbol is no coding type, eol type or endian
+  ("Invalid coding system type", "Invalid eol-type", "Invalid endian");
+  make-process and make-pipe-process signal "Missing :name keyword
+  parameter" for the new :name and take the new `pipe' for an unknown
+  connection type; process-contact reads its key by EQ; `load' and
+  `eval-buffer' call the new `read' (void-function); the new `autoload'
+  head is an invalid function; sort, json-parse-string, json-serialize,
+  sqlite-select, secure-hash, decode-time and time-convert refuse their
+  new keywords and options; func-arity's new &rest and &optional are
+  ordinary parameters.  Beyond identity, as GNU: func-arity of (lambda
+  5) or a dotted argument list is invalid-function (was
+  wrong-type-argument), and `&body' is an ordinary parameter ((3 . 3),
+  was (1 . many)).  Six tables of tests, 34 rows each GNU's answer run
+  in the same order, each moving row failing on the build before; one
+  test fixture reads its connection type inside its own editor, as the
+  probe it builds needs.  **The independent review** (the one question:
+  does the round cheat or break something) ran about sixty forms of
+  ordinary use over every changed family (coding types and options, the
+  four kinds of process with each keyword, load, require and eval-buffer
+  with `read', autoload, func-arity, keymaps, completion, json, sqlite,
+  sort, secure-hash, time), plain and under the collector's
+  verification, the same before and after; the 34 rows on GNU (34), the
+  build before (2) and after (34); a made and a private-obarray twin at
+  75 keyed sites, never taken for the key; and the figures: no cheat, no
+  break, every difference moving to GNU's answer, and process-contact
+  with a numeric key or keys carrying positions now found as GNU finds
+  them.  It confirmed startup's two parts, and that all 158 names are
+  interned by GNU at startup.
+  Validation of the round's five commits, landed on round 437 as the
+  reviewed branch made them (gate profile, one test thread a process).
+  The grouped gate 3,880 passed, 0 failed, 2 ignored (the round's six
+  tests among them); cli 30, cli_parity 222, ert_runner 3,
+  native_comp_identity 1, native_thread_continuations 17,
+  package_lifecycle 5, runtime_ownership 7 and runtime_forgotten_handle
+  1; the doctests, 9 passing and 18 that must fail to compile; the
+  harness's own tests 59; clippy `-D warnings' and rustfmt clean.  The
+  round audit reports no hard finding, 1,588 changed lines with 6 tests
+  and 10 assertions added; it lists three reads of an absent optional
+  argument or keyword as nil (process-tty-name's stream,
+  make-serial-process's :plist and :coding), as the code they replace
+  read them and as Fplist_get answers; the four assertions of the
+  connection-type probe, the type now given as text read in the probe's
+  own editor, the same four types and answers; and the gate's two
+  void-function checks, which compare the name's bytes as before through
+  the renamed accessor.
 - **Round 367 is unfinished: its draft is packaged in `wip/r367/`, and
   `src/` is round 366's.**  The subject is the finding below that `nil'
   and `t' are symbols to eval_sub.  `wip/r367/impl.patch` is the change
@@ -29022,6 +29121,21 @@ ert-tests as a whole 26,307 ms against 27,211.
   The first acceptance was in round 396's run: GNU's side timed out.
 
 **Findings recorded, not fixed:**
+- **Found after the scope lock (round 438 and its review), outside the
+  round.**  One line each: the evaluator's default process filter and
+  sentinel are recognised by name, so a filter that is a new symbol of
+  that name is taken for the default where GNU calls it; C-side names
+  still made by text beside converted sites (coding.rs's and detect.rs's
+  "undecided", "no-conversion" and "raw-text", defvaralias's
+  `variable-documentation', GnuTLS's other plist keywords, the JSON
+  serializer's and the process functions' other constructions), for the
+  plan's stage S8; name readers left by decision for stage S6 (socket
+  options, signal names, key descriptions, treesit language names, the
+  "-unix" suffix, JSON object keys) and dispatch tables for S5e
+  (treesit-node-check and pattern keywords, locale-info's items, the
+  decoders' kind dispatch); find-operation-coding-system's error message
+  prints a twin's host text (S6); a circular argument list makes GNU's
+  func-arity hang, Emaxx's signal invalid-function.
 - **Found after the scope lock (round 437 and its review), outside the
   round.**  One line each: native `mapcar' tests for a pending error
   after each element's call (6 instructions an element), which GNU's
