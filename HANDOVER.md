@@ -384,6 +384,9 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   Round 433: stage 6; byte code's call of a subr leaves and resumes
   as Bcall does, 68 instructions to 40 against GNU's 18; byte code to
   a subr 306.7 against 339.0.
+  Round 436: stage 5; the profiler records the backtrace at its signal
+  and at the allocation as profiler.c does, and an unevaluated frame
+  keeps original_fun; the pending-sample tests, 6 a call, are gone.
 
 ## Where things stand — 15 October 2026
 
@@ -24471,6 +24474,137 @@ setup_process_coding_systems's check now refuses). A 13-form
   tests and 20 assertions added; it lists the two assertions of the
   removed retreat helper as changed, each with the equal one named above
   in its place.
+- **Round 436: the profiler records the backtrace at its signal and at
+  the allocation, as profiler.c does (M2, A5.3, the call-path plan's
+  stage 5; none closed).**  **GNU**: profiler.c's SIGPROF handler
+  (handle_profiler_signal) and the allocator's malloc_probe call
+  add_sample, which reads current_thread's backtrace records
+  (get_backtrace, each frame's function) there and then; a call pushes
+  and pops its record with no test for a sample; the logs are the
+  file-scope `cpu' and `memory', their keys marked by mark_profiler, and
+  a sample during a collection files under `Automatic GC'; sysdep.c's
+  deliver_process_signal forwards SIGPROF to the main thread.
+  **Before**: the handler and the probe only counted (SAMPLES_PENDING,
+  CPU_TICKS, MEMORY_BYTES), and the next frame push or pop tested the
+  flag and recorded: every call that pushes a record tested it twice,
+  three instructions each with the record out of line behind them (the
+  plan's C2 and B2, 6 a call); a sample was filed under the frame the
+  next push or pop found, and allocations on every OS thread counted.
+  **Now**: the backtrace is one block, a push writing the frame's words
+  and then storing the length after a Release fence, the handler loading
+  the length with Acquire and reading only the frames below it, and of
+  each only its function and shape words; the block grows only when
+  full, the profiler's pointer moved to the new block before the old one
+  is freed, and a thread switch moves it to the incoming thread's block.
+  The handler records only on the OS thread that runs Lisp (GNU's
+  main_thread_id) and forwards the signal from any other with
+  pthread_kill, as deliver_process_signal does; the probe records only
+  there.  The logs are statics as profiler.c's `cpu' and `memory', taken
+  out before main code exports or frees one; the record works in the
+  log's preallocated arrays, with no allocation and no lock, which a
+  gate-build assertion in the allocator's probe checks.  The unevaluated
+  frame keeps original_fun and &original_args, as eval_sub's
+  record_in_backtrace does, and set_backtrace_args stores only the
+  arguments and their count, so the handler reads the frame's words and,
+  of a closure, only its code slot, as trace_hash does.  The code names
+  the requirement S-SIGPROF.  The pending-sample tests are gone from
+  every call.  **Counts** (round 435's release build against this
+  round's, under LANG=C.UTF-8, instructions a unit without the loops'
+  no-ops): a byte-compiled `mapc' callback 279.5 to 273.4 (GNU 288.9),
+  byte code calling byte code under `mapc' 279.4 to 273.4 (286.5),
+  `mapatoms' 281.6 to 275.6 (298.9), `maphash' 284.7 to 278.7 (291.1),
+  `mapcar' 571.9 to 565.9 (894.3), a native callback 240.5 to 235.4
+  (179.9), an interpreted one 1,505.5 to 1,494.3 (2,259.9); native
+  code's `funcall' 404.1 to 394.2 (316.0), `apply' 657.1 to 647.1
+  (545.0) and `mapcar' 532.3 to 521.3 (550.5); byte code to a subr 301.7
+  to 294.7 (339.0), `process-name' 331.7 to 324.7 (371.0), byte code to
+  native code 311.7 to 303.7 (337.0), byte-calls 419.2 to 413.8 (468.0),
+  the lexical recursion 334.1 to 328.1 (314.9), the dynamic one 603.1 to
+  593.1 (636.2), a closure under `mapatoms' 393.5 to 387.5 (458.6); an
+  interpreted loop calling native code 1,815.0 to 1,754.0 (1,801.0) and
+  an interpreted `ignore' 2,607.0 to 2,547.1 (2,218.0); the guards: the
+  call probe's base 96.7, native code's subr call 76.1 and its base 51.1
+  to 51.2, the same; a subr under `mapc' 179.5 to 173.4 (178.9); startup
+  122.90M to 122.84M.  Stage 5 alone cost an interpreted `ignore' 7: the
+  block's address is one more pointer live across eval_sub's push than a
+  vector's fields, so its frame grew from 0xa8 to 0xb8 bytes; three
+  other forms (the length read again after the growth, the growth and
+  the push in one cold function, the unevaluated push out of line) cost
+  18 to 55 more and were dropped.  The frame's record as GNU's took 67
+  off it, eval_sub no longer passing the form down its arms.  **Lisp
+  sees** samples filed where GNU files them, at the signal and at the
+  allocation: the same traces in the five cases compared with GNU before
+  and after.  What changes: allocations on OS threads other than Lisp's
+  are no longer counted, as GNU's malloc_probe sees Lisp's alone; a CPU
+  sample's top frame is where the signal lands rather than the frame the
+  next push or pop found; and after a `setcar' or `setcdr' of a form
+  under evaluation the profiler, `backtrace-frame', `mapbacktrace' and
+  the debugger report the call's head and arguments, as GNU's do, where
+  the build before reported the new car.  Ten tests: five compare the
+  CPU profiler's call tree over native, byte-code and interpreted
+  frames, a profile across the backtrace's growth, the memory profiler's
+  traces, a sample during a collection and a Lisp thread's samples with
+  GNU's answers, each seen to fail under a scratch mutation never
+  committed (the trace skipping its innermost frame, the growth leaving
+  the profiler on the freed block, the probe recording off the Lisp
+  thread, no `Automatic GC' test, a thread switch leaving the profiler
+  on the outgoing backtrace); the sixth, that a runtime lent to another
+  thread in tests takes none of the lender's logs, failed before its
+  change; four compare with GNU the profiler's, `backtrace-frame''s,
+  `mapbacktrace''s and the debugger's view of a form whose car and cdr
+  were replaced during its evaluation, and a macro's and a special
+  form's frames, each failing on the build before and under two scratch
+  mutations (the reader naming no head, the arguments read as a list).
+  **The independent review** (the one question: does the round cheat or
+  break something) ran about four million external SIGPROF signals with
+  a 1 ms timer and the memory profiler, four Lisp threads, the
+  backtrace's growth inside threads, throws, collections and exports
+  during the run, with no crash; CPU profiles over interpreted code,
+  throws, quits, recursion, a restart, the report's tree, a reset and
+  threads, the same before and after; memcheck with no invalid read,
+  write or free; gdb counting the record in four tests.  It found that
+  GNU 30.2 itself crashes with the memory profiler during the specpdl's
+  growth (malloc_probe reads the freed specpdl) and on
+  `profiler-cpu-log' with no log.  It found two orderings that held as
+  compiled but not by the language's rules (the pop's length store not
+  ordered before the next push's writes, and the exchange before the old
+  block's free Release only), and that a runtime lent to another thread
+  in tests could let that thread free a log the lender's handler writes;
+  three commits, one of them the test, make them sound: a Release fence
+  opens each push, the exchanges are AcqRel, and the lend parks the
+  profiler's state with the runtime.  A fence after the pop instead cost
+  native code's `apply' 6 instructions and was dropped; with the fixes
+  every probe is within one instruction of the change's.  The closing
+  audit of A2.5, run on the round before it landed, found the handler
+  reading an unevaluated frame's form and taking its car, a word
+  `setcar' may store while the frame lives (also reachable inside
+  set_top_args between its two stores), where GNU's frame holds
+  original_fun; five commits, four of them tests, record the frame as
+  eval_sub does.  The review of the fix ran about sixty programs over
+  the backtrace's readers, the debugger, handler-bind, special forms,
+  macros and forms whose car and cdr are replaced during their
+  evaluation, GNU's eval, backtrace, edebug and thread tests, the
+  profilers at 20 microseconds over such forms under the collector's
+  verification, and memcheck: GNU's answers, and nothing found of the
+  round's.  The assertion the fix changed now expects GNU's answer, the
+  head before the `setcar'.  The assertion the round removed, the push's
+  bound, has a stronger one in its place, that the slot is the length
+  and below the capacity.
+  Validation of the round's fourteen commits, landed on round 435 as the
+  reviewed branches made them (gate profile, one test thread a process).
+  The grouped gate 3,874 passed, 0 failed, 2 ignored (the round's tests
+  among them); cli 30, cli_parity 213 (the round's nine cases among
+  them), ert_runner 3, native_comp_identity 1,
+  native_thread_continuations 17, package_lifecycle 5, runtime_ownership
+  7 and runtime_forgotten_handle 1; the doctests, nine passing and
+  eighteen that must fail to compile; the harness's own tests 59; clippy
+  `-D warnings' and rustfmt clean.  The round audit reports no hard
+  finding, 1,682 changed lines with 10 tests and 24 assertions added; it
+  lists the four statics named above, a frame's detail taken from its
+  pool or made new (moved, not changed), the two exchanges of the
+  profiler's pointer, whose failure needs nothing (the handler's block
+  is already elsewhere), the push's bound changed to the stronger one,
+  and the test assertion that now expects GNU's head.
 - **Round 367 is unfinished: its draft is packaged in `wip/r367/`, and
   `src/` is round 366's.**  The subject is the finding below that `nil'
   and `t' are symbols to eval_sub.  `wip/r367/impl.patch` is the change
@@ -28744,6 +28878,23 @@ ert-tests as a whole 26,307 ms against 27,211.
   The first acceptance was in round 396's run: GNU's side timed out.
 
 **Findings recorded, not fixed:**
+- **Found after the scope lock (round 436 and its review), outside the
+  round.**  Before the round as after: a form whose car is a lambda list
+  records no unevaluated frame, and its evaluated frame names the
+  closure where GNU's names the lambda list; `mapbacktrace' and
+  `backtrace--frames-from-thread' pass a fresh list for an unevaluated
+  frame's arguments where GNU passes the frame's own; the reader writes
+  back every slot of a closure reached through `#.', the same word
+  included, where lread.c stores only a changed one; Emaxx's
+  malloc_probe sees every Rust allocation where GNU's sees lisp_malloc
+  and xmalloc, so the memory profiler's byte counts and its keys under
+  Rust-only allocations differ from GNU's; GNU's timer is the starting
+  OS thread's CPU clock, so GNU takes no sample while another Lisp
+  thread runs (its thread case answers nil) where Emaxx, every Lisp
+  thread on one OS thread, samples them (t).  New with the round: a
+  collection of a second interpreter on the same OS thread, which only
+  tests make, is not ordered with the handler's reads of a frame
+  function's closure header.
 - **Found after the scope lock (round 435 and its reviews), outside the
   round.**  Before the round as after: a function used as the reader's
   stream is not called again to unread at an octal or hex escape's end,
