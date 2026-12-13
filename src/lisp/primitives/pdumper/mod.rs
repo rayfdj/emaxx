@@ -484,7 +484,6 @@ pub(crate) fn pdumper_load(
     // `gc-cons-threshold' bytes of the process's own consing, as in GNU,
     // not on the first evaluation after the load.  That consing starts
     // with thaw_hash_tables' arrays.
-    interp.thaw_host_hash_tables();
     interp
         .native_compiler
         .garbage_collection_baseline_after_image_load();

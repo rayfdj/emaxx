@@ -251,7 +251,12 @@ struct Categories {
 impl Categories {
     fn new(interp: &Interpreter) -> Self {
         Categories {
-            representatives: interp.coding_category_representatives.clone(),
+            // CODING_ID_NAME of each category's id.
+            representatives: interp
+                .coding_category_representatives
+                .iter()
+                .map(|id| id.and_then(|id| interp.coding_id_name(id)))
+                .collect(),
             priorities: interp.coding_category_priorities.clone(),
         }
     }

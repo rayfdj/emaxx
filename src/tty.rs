@@ -1178,7 +1178,8 @@ fn keyboard_decoding(interpreter: &Interpreter) -> Option<KeyboardDecoding> {
             let unix = interpreter
                 .coding_spec_index_symbol(&coding)
                 .is_some_and(|spec| {
-                    interpreter.coding_specs[spec]
+                    interpreter
+                        .coding_spec_at(spec)
                         .eol_type()
                         .is_key(cached_symbol!("unix"))
                 });

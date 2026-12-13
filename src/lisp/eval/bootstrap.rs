@@ -120,13 +120,14 @@ pub(super) fn initial_syntax_table(codes: Value) -> CharTableRef {
 }
 
 /// coding.c's syms_of_coding: Fdefine_coding_system_internal's
-/// attribute vectors, specs and Vcoding_system_hash_table for the two
-/// systems it defines, `no-conversion' with eol type `unix' and then
-/// `undecided' with its three subsidiaries.  Every other coding system
+/// attribute vectors and the specs Vcoding_system_hash_table holds under
+/// each name, in definition order, for the two systems it defines,
+/// `no-conversion' with eol type `unix' and then `undecided' with its
+/// three subsidiaries.  Every other coding system
 /// comes from international/mule-conf.el and language/*.el.  The two
 /// share one argument array, so `undecided' keeps no-conversion's
 /// :default-char attribute 0 and its :ascii-compatible-p t.
-pub(super) fn builtin_coding_systems() -> (Vec<CodingSpec>, super::CodingSystemHash) {
+pub(super) fn builtin_coding_systems() -> Vec<(crate::lisp::types::SymbolName, CodingSpec)> {
     let attributes = |name: &str, mnemonic: u8, coding_type: &str, charset_list, safe: u8| {
         let attrs = CodingAttrs::make();
         attrs.set(coding_attr::BASE_NAME, symbol(name));
@@ -195,10 +196,8 @@ pub(super) fn builtin_coding_systems() -> (Vec<CodingSpec>, super::CodingSystemH
             ]),
         ),
     ];
-    let hash = named
-        .iter()
-        .enumerate()
-        .map(|(index, (name, _))| (crate::lisp::types::SymbolName::intern_str(name), index))
-        .collect();
-    (named.into_iter().map(|(_, spec)| spec).collect(), hash)
+    named
+        .into_iter()
+        .map(|(name, spec)| (crate::lisp::types::SymbolName::intern_str(name), spec))
+        .collect()
 }

@@ -4230,11 +4230,6 @@ fn tty_default_lisp_face_vector() -> Value {
 
 type BufferLocalBindings = HashMap<u64, LocalCells, crate::lisp::types::IdentityBuildHasher>;
 
-/// coding.c's Vcoding_system_hash_table, an `eq' table: each coding
-/// system symbol's spec, by index in `coding_specs'.
-pub(crate) type CodingSystemHash =
-    HashMap<SymbolName, usize, crate::lisp::types::IdentityBuildHasher>;
-
 #[derive(Clone, Debug, Default)]
 pub(crate) struct MinibufferRuntimeState {
     active_buffer_id: Option<u64>,
@@ -6207,12 +6202,8 @@ impl Interpreter {
         }
         mark(&Value::Frame(self.selected_frame_id));
         mark(&Value::Frame(self.old_selected_frame_id));
-        for spec in &self.coding_specs {
-            mark(&spec.value());
-        }
-        for name in self.coding_system_hash.keys() {
-            mark(&Value::Symbol(*name));
-        }
+        // coding.c: Vcoding_system_hash_table, staticpro'd.
+        mark(&Value::HashTable(self.coding_system_hash_table));
         mark(&self.alternative_font_family_alist);
         mark(&self.alternative_font_registry_alist);
         if let Some(value) = &self.last_thread_error {
@@ -6723,17 +6714,13 @@ impl Interpreter {
             if let Some(frame) = &clone.keyboard_input.internal_last_event_frame {
                 clone.keyboard_input.internal_last_event_frame = Some(c.copy(frame));
             }
-            for spec in &mut clone.coding_specs {
-                *spec = CodingSpec::of(c.copy(&spec.value()))
-                    .expect("a spec vector copies to a spec vector");
-            }
-            clone.coding_system_hash = std::mem::take(&mut clone.coding_system_hash)
-                .into_iter()
-                .map(|(name, spec)| (c.copy_symbol(name), spec))
-                .collect();
-            for name in clone.coding_category_representatives.iter_mut().flatten() {
-                *name = c.copy_symbol(*name);
-            }
+            let Kind::HashTable(coding_system_hash_table) = c
+                .copy(&Value::HashTable(clone.coding_system_hash_table))
+                .kind()
+            else {
+                unreachable!("a hash table copies to a hash table")
+            };
+            clone.coding_system_hash_table = coding_system_hash_table;
             clone.sjis_coding_system = c.copy_symbol(clone.sjis_coding_system);
             clone.big5_coding_system = c.copy_symbol(clone.big5_coding_system);
             if let Some(coding) = clone.safe_terminal_coding {
@@ -7339,24 +7326,21 @@ pub struct InterpreterState {
     /// that `set-charset-priority' did not move to the front; char_charset
     /// answers `unicode' for a Unicode character on reaching it (EQ).
     charset_non_preferred_head: Value,
-    /// coding.c's spec vectors [ATTRS ALIASES EOL-TYPE], by index, the
-    /// attribute vectors in them.
-    pub(crate) coding_specs: Vec<CodingSpec>,
-    /// coding.c's Vcoding_system_hash_table: each coding system name's
-    /// spec, by index in `coding_specs'.
-    pub(crate) coding_system_hash: CodingSystemHash,
-    /// Vcoding_system_hash_table's books: a key for each coding system
-    /// and alias.
-    pub(crate) coding_table_books: crate::lisp::alloc::vectors::hash_tables::HostTableBooks,
+    /// coding.c's Vcoding_system_hash_table (staticpro'd): an eq hash
+    /// table of each coding system name's spec vector [ATTRS ALIASES
+    /// EOL-TYPE], an alias another key to its target's spec; a coding id
+    /// is the index of a name's entry (CODING_SYSTEM_ID).
+    pub(crate) coding_system_hash_table: crate::lisp::types::HashTableRef,
     /// ccl.c's Vccl_program_table: a vector whose slots are nil or a
     /// registered program's [NAME CCL_PROG RESOLVEDP UPDATEDP]; a symbol
     /// names its slot by its `ccl-program-idx' property.
     pub(crate) ccl_program_table: Value,
     /// ccl.c's statics, the running process's.
     pub(crate) ccl_statics: crate::lisp::primitives::ccl::CclStatics,
-    /// coding.c's `coding_categories[].id': the coding system standing for
-    /// each category in detection, by `enum coding_category' index.
-    pub(crate) coding_category_representatives: Vec<Option<SymbolName>>,
+    /// coding.c's `coding_categories[].id': the id of the coding system
+    /// standing for each category in detection (CODING_ID_NAME of it the
+    /// symbol it was set up as), by `enum coding_category' index.
+    pub(crate) coding_category_representatives: Vec<Option<usize>>,
     /// coding.c's `coding_priorities': the categories in detection order.
     pub(crate) coding_category_priorities: Vec<usize>,
     pub(crate) safe_terminal_coding: Option<SymbolName>,
@@ -7816,7 +7800,6 @@ impl Interpreter {
             },
         );
         initial_terminal.borrow_mut().top_frame = Some(initial_frame);
-        let (coding_specs, coding_system_hash) = builtin_coding_systems();
         let state = InterpreterState {
             image_template_token: None,
             detached_forwarded_variables: HashMap::default(),
@@ -8013,21 +7996,18 @@ impl Interpreter {
             // ascii's emacs-mule id is 0.
             emacs_mule_charset_list: Value::list([Value::Integer(0)]),
             charset_non_preferred_head: Value::Nil,
-            coding_table_books: crate::lisp::alloc::vectors::hash_tables::HostTableBooks::with_keys(
-                coding_system_hash.len(),
+            // syms_of_coding: CALLN (Fmake_hash_table, QCtest, Qeq), filled
+            // with the two C coding systems below, once the state is.
+            coding_system_hash_table: crate::lisp::types::HashTableRef::new(
+                crate::lisp::alloc::vectors::hash_tables::standard_descriptor(
+                    crate::lisp::eval::RuntimeHashTest::Eq,
+                ),
+                0,
+                0,
             ),
-            coding_specs,
-            coding_system_hash,
             ccl_program_table: crate::lisp::primitives::ccl::initial_program_table(),
             ccl_statics: Default::default(),
-            coding_category_representatives: {
-                let mut representatives = vec![None; coding::CODING_CATEGORY_COUNT];
-                representatives[coding::CODING_CATEGORY_RAW_TEXT] =
-                    Some(SymbolName::intern_str("no-conversion"));
-                representatives[coding::CODING_CATEGORY_UNDECIDED] =
-                    Some(SymbolName::intern_str("undecided"));
-                representatives
-            },
+            coding_category_representatives: vec![None; coding::CODING_CATEGORY_COUNT],
             coding_category_priorities: (0..coding::CODING_CATEGORY_COUNT).collect(),
             safe_terminal_coding: Some(SymbolName::intern_str("us-ascii")),
             input_interrupt_mode: true,
@@ -8168,6 +8148,16 @@ impl Interpreter {
             attributes[table::ATTR_NAME] = Value::Symbol(symbol);
             attributes[table::ATTR_PLIST] = c_charset_plist(name, definition);
             interp.register_charset(symbol, definition, Value::vector(attributes));
+        }
+        // syms_of_coding's two Fdefine_coding_system_internal calls: each
+        // name's spec under it in Vcoding_system_hash_table, in definition
+        // order, and the category of each of the two defined names set up
+        // for it (its coding id).
+        for (name, spec) in builtin_coding_systems() {
+            let id = interp.puthash_coding_system(name, spec);
+            if name.is_named("no-conversion") || name.is_named("undecided") {
+                interp.coding_category_representatives[spec.attrs().category()] = Some(id);
+            }
         }
         // init_buffer_once's Vbuffer_alist entry for *scratch*, whose car
         // is the buffer's own name.

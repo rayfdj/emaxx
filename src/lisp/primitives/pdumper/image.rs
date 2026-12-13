@@ -581,7 +581,7 @@ pub(crate) enum RootSlot {
     Big5CodingSystem = 30,
     // Former coding attributes root code 31 is unsupported: the attribute
     // vectors are Lisp vectors in their spec vectors.
-    CodingSpecs = 32,
+    CodingSystemHashTable = 32,
     // Former coding priority root code 33 is unsupported: GNU completes
     // coding systems over `coding-system-alist'.
     CodingCategoryRepresentatives = 34,
@@ -665,7 +665,7 @@ impl RootSlot {
             28 => Self::CharsetNonPreferredHead,
             29 => Self::SjisCodingSystem,
             30 => Self::Big5CodingSystem,
-            32 => Self::CodingSpecs,
+            32 => Self::CodingSystemHashTable,
             34 => Self::CodingCategoryRepresentatives,
             35 => Self::CodingCategoryPriorities,
             36 => Self::CclProgramTable,

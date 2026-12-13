@@ -177,10 +177,6 @@ pub(crate) const FIELDS_NOT_CARRIED: &[(&str, &str)] = &[
         "ccl.c's statics (ccl_prog_stack_struct, stack_idx_of_map_multiple), which a pdumper load starts afresh as a GNU process starts its statics",
     ),
     (
-        "coding_table_books",
-        "Vcoding_system_hash_table's allocation books, thawed from the carried coding systems and aliases by thaw_host_hash_tables after a load",
-    ),
-    (
         "state",
         "the shell's owned editor payload (InterpreterState), whose fields this inventory covers",
     ),
@@ -525,41 +521,19 @@ impl Interpreter {
             RootSlot::Big5CodingSystem,
             Value::Symbol(self.big5_coding_system),
         ));
-        // coding.c: Vcoding_system_hash_table, as the spec vectors it
-        // holds (their attribute vectors in them), each with its names in
-        // the table; what no name reaches any more is left out.
-        {
-            let mut keys: Vec<(SymbolName, usize)> = self
-                .coding_system_hash
-                .iter()
-                .map(|(name, spec)| (*name, *spec))
-                .collect();
-            keys.sort_by(|left, right| {
-                (left.0.host_text(), left.1).cmp(&(right.0.host_text(), right.1))
-            });
-            let mut specs: Vec<usize> = keys.iter().map(|(_, spec)| *spec).collect();
-            specs.sort_unstable();
-            specs.dedup();
-            groups.push((
-                RootSlot::CodingSpecs,
-                Value::list(specs.iter().map(|index| {
-                    Value::vector([
-                        self.coding_specs[*index].value(),
-                        Value::list(
-                            keys.iter()
-                                .filter(|(_, spec)| spec == index)
-                                .map(|(name, _)| Value::Symbol(*name)),
-                        ),
-                    ])
-                })),
-            ));
-        }
+        // coding.c: Vcoding_system_hash_table (staticpro'd), the spec and
+        // attribute vectors in it.
+        groups.push((
+            RootSlot::CodingSystemHashTable,
+            Value::HashTable(self.coding_system_hash_table),
+        ));
         groups.push((
             RootSlot::CodingCategoryRepresentatives,
+            // PDUMPER_REMEMBER_SCALAR (coding_categories): each id.
             Value::vector(
                 self.coding_category_representatives
                     .iter()
-                    .map(|name| name.map_or(Value::Nil, Value::Symbol)),
+                    .map(|id| id.map_or(Value::Nil, |id| Value::Integer(id as i64))),
             ),
         ));
         groups.push((
@@ -949,43 +923,21 @@ mod install {
                 RootSlot::Big5CodingSystem => {
                     self.big5_coding_system = expect_symbol_name(value, "big5 coding system")?;
                 }
-                RootSlot::CodingSpecs => {
-                    self.coding_specs.clear();
-                    self.coding_system_hash.clear();
-                    for entry in expect_list(value, "coding specs")? {
-                        let fields = expect_vector(&entry, "coding spec")?;
-                        if fields.len() != 2 {
-                            return Err("coding spec: two fields expected".into());
-                        }
-                        let spec = CodingSpec::of(fields[0])
-                            .filter(|spec| {
-                                crate::lisp::eval::CodingAttrs::of(spec.value())
-                                    .is_some()
-                                    && matches!(
-                                        spec.attrs().value().kind(),
-                                        Kind::Vector(attrs)
-                                            if attrs.len() == crate::lisp::eval::coding::coding_attr::LAST_INDEX
-                                    )
-                            })
-                            .ok_or_else(|| {
-                                "coding spec: a spec vector with its attributes expected"
-                                    .to_owned()
-                            })?;
-                        let index = self.coding_specs.len();
-                        self.coding_specs.push(spec);
-                        for name in expect_list(&fields[1], "spec names")? {
-                            let name = name
-                                .symbol_cell()
-                                .ok_or_else(|| "spec names: a symbol expected".to_owned())?;
-                            self.coding_system_hash.insert(name, index);
-                        }
-                    }
+                RootSlot::CodingSystemHashTable => {
+                    let Kind::HashTable(table) = value.kind() else {
+                        return Err(format!(
+                            "coding system hash table: not a hash table: {value:?}"
+                        ));
+                    };
+                    self.coding_system_hash_table = table;
                 }
                 RootSlot::CodingCategoryRepresentatives => {
                     let mut representatives = Vec::new();
                     for entry in expect_vector(value, "coding category representatives")? {
-                        representatives
-                            .push(opt_of(&entry, |v| expect_symbol_name(v, "representative"))?);
+                        representatives.push(opt_of(&entry, |v| {
+                            usize::try_from(expect_int(v, "coding id")?)
+                                .map_err(|_| "coding id out of range".to_owned())
+                        })?);
                     }
                     self.coding_category_representatives = representatives;
                 }

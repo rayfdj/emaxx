@@ -119,15 +119,19 @@ pub(crate) fn check_coding_system(
     ))
 }
 
-/// CHECK_CODING_SYSTEM_GET_SPEC: X's spec, by index, after
-/// Fcheck_coding_system when the table has none.
+/// CHECK_CODING_SYSTEM_GET_SPEC: X's spec, after Fcheck_coding_system
+/// when the table has none.
 pub(crate) fn checked_coding_spec(
     interp: &mut Interpreter,
     x: &Value,
     env: &mut Env,
-) -> Result<usize, LispError> {
+) -> Result<crate::lisp::eval::CodingSpec, LispError> {
+    // Fgethash (X, Vcoding_system_hash_table): X's own word, else (a
+    // positioned symbol) its bare symbol's.
     let lookup = |interp: &Interpreter| {
-        symbol_object(interp, x).and_then(|symbol| interp.coding_spec_index_symbol(&symbol))
+        interp.coding_spec_of_key(*x).or_else(|| {
+            symbol_object(interp, x).and_then(|symbol| interp.coding_spec_symbol(&symbol))
+        })
     };
     if let Some(spec) = lookup(interp) {
         return Ok(spec);
@@ -744,7 +748,7 @@ pub(crate) fn coding_system_put(
     env: &mut Env,
 ) -> Result<Value, LispError> {
     let spec = checked_coding_spec(interp, coding_system, env)?;
-    let attrs = interp.coding_specs[spec].attrs();
+    let attrs = spec.attrs();
     let mut val = *val;
     match prop.symbol_host_text() {
         Some(":mnemonic") => {

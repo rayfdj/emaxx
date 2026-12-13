@@ -1569,7 +1569,6 @@ define_dispatch!(
                     args[0]
                 };
                 let spec = super::coding_systems::checked_coding_spec(interp, &coding, env)?;
-                let spec = interp.coding_specs[spec];
                 Ok(match name {
                     "coding-system-aliases" => spec.aliases(),
                     "coding-system-plist" => spec
@@ -1595,7 +1594,7 @@ define_dispatch!(
                     lisp_symbol_identity(interp, args[0])
                         .and_then(|symbol| interp.coding_spec_index_symbol(&symbol))
                 };
-                let Some(eol_type) = spec.map(|spec| interp.coding_specs[spec].eol_type()) else {
+                let Some(eol_type) = spec.map(|spec| interp.coding_spec_at(spec).eol_type()) else {
                     return Ok(Value::Nil);
                 };
                 Ok(match eol_type.kind() {

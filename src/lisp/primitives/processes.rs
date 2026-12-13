@@ -608,7 +608,7 @@ fn preferred_coding_system(interp: &Interpreter) -> Value {
         .coding_category_priorities
         .first()
         .and_then(|&category| interp.coding_category_representatives.get(category))
-        .and_then(|representative| *representative)
+        .and_then(|id| id.and_then(|id| interp.coding_id_name(id)))
         .map_or(Value::Nil, Value::Symbol)
 }
 

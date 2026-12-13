@@ -3688,7 +3688,7 @@ mod eval_value_buffer_tests {
                 .detached_forwarded_variables
                 .insert(SymbolName::intern_str("text-quoting-style"), keys[4]);
             interpreter.pending_thread_events.push(keys[5]);
-            let attrs = interpreter.coding_specs[0].attrs();
+            let attrs = interpreter.coding_spec_at(0).attrs();
             attrs.set(coding::coding_attr::CHARSET_LIST, keys[6]);
             attrs.set(coding::coding_attr::UTF_BOM, keys[7]);
             table_id
@@ -3754,7 +3754,7 @@ mod eval_value_buffer_tests {
             .detached_forwarded_variables
             .insert(SymbolName::intern_str("text-quoting-style"), c_value);
         interpreter.pending_thread_events.push(c_value);
-        let attrs = interpreter.coding_specs[0].attrs();
+        let attrs = interpreter.coding_spec_at(0).attrs();
         attrs.set(coding::coding_attr::CHARSET_LIST, c_value);
         attrs.set(coding::coding_attr::UTF_BOM, c_value);
         let mut copied = interpreter.deep_clone_image();
@@ -3776,10 +3776,12 @@ mod eval_value_buffer_tests {
                 })
                 .expect("the clone's detached slot"),
             copied.pending_thread_events[0],
-            copied.coding_specs[0]
+            copied
+                .coding_spec_at(0)
                 .attrs()
                 .get(coding::coding_attr::CHARSET_LIST),
-            copied.coding_specs[0]
+            copied
+                .coding_spec_at(0)
                 .attrs()
                 .get(coding::coding_attr::UTF_BOM),
         ] {

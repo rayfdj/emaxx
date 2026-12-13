@@ -315,15 +315,6 @@ impl CodingAttrs {
         ))
     }
 
-    /// The attribute vector VALUE is, if it is a vector.
-    #[inline]
-    pub(crate) fn of(value: Value) -> Option<Self> {
-        match value.kind() {
-            Kind::Vector(slots) => Some(Self(slots)),
-            _ => None,
-        }
-    }
-
     #[inline]
     pub(crate) fn value(self) -> Value {
         Value::Vector(self.0)
@@ -416,6 +407,7 @@ impl CodingSpec {
     }
 
     /// The spec vector VALUE is, if it is a vector of three slots.
+    #[inline]
     pub(crate) fn of(value: Value) -> Option<Self> {
         match value.kind() {
             Kind::Vector(slots) if slots.len() == 3 => Some(Self(slots)),
@@ -826,12 +818,17 @@ impl Interpreter {
         }
     }
 
-    /// pdumper.c's thaw_hash_tables of Vcoding_system_hash_table, which
-    /// coding.c keeps in Lisp: a key for each name and alias the loaded
-    /// image holds.
-    pub(crate) fn thaw_host_hash_tables(&mut self) {
-        let codings = self.coding_system_hash.len();
-        self.coding_table_books.thaw(codings);
+    /// coding.c reset_coding_after_pdumper_load: each category's coding
+    /// system set up again (setup_coding_system of CODING_ID_NAME of its
+    /// id), which makes a full-support ISO-2022 one's safe charsets for
+    /// the loaded Viso_2022_charset_list (setup_iso_safe_charsets).
+    pub(crate) fn reset_coding_after_pdumper_load(&mut self) {
+        for id in self.coding_category_representatives.iter().flatten() {
+            let attrs = self.coding_spec_at(*id).attrs();
+            if attrs.type_is("iso-2022") {
+                crate::lisp::primitives::coding::setup_iso_safe_charsets(self, attrs);
+            }
+        }
     }
 
     /// Fdefine_charset_alias after CHECK_CHARSET_GET_ATTR: ALIAS's hash
@@ -1033,16 +1030,67 @@ impl Interpreter {
         }
     }
 
-    /// CODING_SYSTEM_SPEC: the spec Vcoding_system_hash_table holds for
-    /// NAME, by index.
+    /// CODING_SYSTEM_ID: the coding id of NAME, the index of its entry in
+    /// Vcoding_system_hash_table.
     pub(crate) fn coding_spec_index(&self, name: &str) -> Option<usize> {
         self.coding_spec_index_symbol(&SymbolName::find(name)?)
     }
 
-    /// CODING_SYSTEM_SPEC of the symbol CODING_SYSTEM itself:
-    /// Vcoding_system_hash_table's entry, by EQ.
+    /// CODING_SYSTEM_ID of the symbol CODING_SYSTEM itself: hash_lookup
+    /// in Vcoding_system_hash_table, an `eq' table, by the symbol's word.
+    #[inline]
     pub(crate) fn coding_spec_index_symbol(&self, coding_system: &SymbolName) -> Option<usize> {
-        self.coding_system_hash.get(coding_system).copied()
+        self.coding_system_entry(Value::Symbol(*coding_system))
+            .map(|(id, _)| id)
+    }
+
+    /// CODING_SYSTEM_SPEC of the symbol CODING_SYSTEM: the value of its
+    /// entry, found by the same lookup.
+    #[inline]
+    pub(crate) fn coding_spec_symbol(&self, coding_system: &SymbolName) -> Option<CodingSpec> {
+        self.coding_spec_of_key(Value::Symbol(*coding_system))
+    }
+
+    /// CODING_SYSTEM_SPEC (KEY): Fgethash of the Lisp object KEY itself.
+    #[inline]
+    pub(crate) fn coding_spec_of_key(&self, key: Value) -> Option<CodingSpec> {
+        self.coding_system_entry(key)
+            .and_then(|(_, spec)| CodingSpec::of(spec))
+    }
+
+    /// hash_lookup of KEY in Vcoding_system_hash_table, an `eq' table of
+    /// symbols, by its word: its entry's index and value.
+    #[inline]
+    fn coding_system_entry(&self, key: Value) -> Option<(usize, Value)> {
+        let table = self.coding_system_hash_table;
+        // hashfn_eq of a bare symbol.
+        let hash =
+            crate::lisp::primitives::reduce_hash_code(crate::lisp::primitives::hashfn_eq_bare(key));
+        let mut slot = table.first_in_bucket(hash);
+        while let Ok(index) = usize::try_from(slot) {
+            let (stored, spec) = table.entry(index)?;
+            if stored.word() == key.word() {
+                return Some((index, spec));
+            }
+            slot = table.next_in_bucket(index);
+        }
+        None
+    }
+
+    /// CODING_SYSTEM_SPEC of the coding id ID: HASH_VALUE of its entry.
+    #[inline]
+    pub(crate) fn coding_spec_at(&self, id: usize) -> CodingSpec {
+        self.coding_system_hash_table
+            .entry(id)
+            .and_then(|(_, spec)| CodingSpec::of(spec))
+            .expect("a coding id names a spec in Vcoding_system_hash_table")
+    }
+
+    /// CODING_ID_NAME: HASH_KEY of the entry of the coding id ID.
+    pub(crate) fn coding_id_name(&self, id: usize) -> Option<SymbolName> {
+        self.coding_system_hash_table
+            .entry(id)
+            .and_then(|(name, _)| name.symbol_cell())
     }
 
     /// `coding_system_canonical_name_symbol' of a Lisp value: the symbol
@@ -1057,13 +1105,12 @@ impl Interpreter {
 
     /// CODING_SYSTEM_P's table test for the symbol CODING_SYSTEM.
     pub(crate) fn has_coding_system_symbol(&self, coding_system: &SymbolName) -> bool {
-        self.coding_system_hash.contains_key(coding_system)
+        self.coding_spec_index_symbol(coding_system).is_some()
     }
 
+    #[inline]
     pub(crate) fn coding_spec(&self, coding: &(impl CodingRef + ?Sized)) -> Option<CodingSpec> {
-        self.coding_specs
-            .get(coding.coding_spec_index_in(self)?)
-            .copied()
+        Some(self.coding_spec_at(coding.coding_spec_index_in(self)?))
     }
 
     /// The coding id CODING stands for: its spec, found once, and the
@@ -1074,14 +1121,17 @@ impl Interpreter {
     }
 
     /// `coding_id' of the symbol CODING_SYSTEM: the first name of its
-    /// spec while that name still has the spec, else the symbol itself.
+    /// spec while that name still has the spec (EQ), else the symbol
+    /// itself.
     pub(crate) fn coding_id_symbol(&self, coding_system: &SymbolName) -> Option<CodingId> {
-        let spec = self.coding_spec_index_symbol(coding_system)?;
-        let name = self.coding_specs[spec]
-            .aliases()
-            .cons_values()
+        let (spec, vector) = self.coding_system_entry(Value::Symbol(*coding_system))?;
+        let name = CodingSpec::of(vector)
+            .and_then(|vector| vector.aliases().cons_values())
             .and_then(|(first, _)| first.symbol_cell())
-            .filter(|first| self.coding_spec_index_symbol(first) == Some(spec))
+            .filter(|first| {
+                self.coding_system_entry(Value::Symbol(*first))
+                    .is_some_and(|(_, spec)| spec.word() == vector.word())
+            })
             .unwrap_or(*coding_system);
         Some(CodingId { spec, name })
     }
@@ -1146,16 +1196,21 @@ impl Interpreter {
         }
     }
 
-    /// Fputhash (NAME, SPEC, Vcoding_system_hash_table).
-    fn puthash_coding_system(&mut self, name: SymbolName, spec: usize) {
-        if self.coding_system_hash.insert(name, spec).is_none() {
-            self.coding_table_books.insert();
+    /// Fputhash (NAME, SPEC, Vcoding_system_hash_table): NAME's entry
+    /// holds SPEC, a new one made for a new NAME; its coding id.
+    pub(crate) fn puthash_coding_system(&mut self, name: SymbolName, spec: CodingSpec) -> usize {
+        if let Some(id) = self.coding_spec_index_symbol(&name) {
+            self.coding_system_hash_table.set_value(id, spec.value());
+            return id;
         }
-    }
-
-    fn push_coding_spec(&mut self, spec: CodingSpec) -> usize {
-        self.coding_specs.push(spec);
-        self.coding_specs.len() - 1
+        let key = Value::Symbol(name);
+        let hash = crate::lisp::primitives::standard_hash_code(
+            self,
+            crate::lisp::eval::RuntimeHashTest::Eq,
+            &key,
+        );
+        self.coding_system_hash_table
+            .insert(hash, key, spec.value())
     }
 
     /// coding.c:make_subsidiaries: a vector of the symbols interned from
@@ -1192,11 +1247,11 @@ impl Interpreter {
                     .get(index)
                     .and_then(|name| name.symbol_cell())
                     .expect("make_subsidiaries interns three symbols");
-                let spec = self.push_coding_spec(CodingSpec::make(
+                let spec = CodingSpec::make(
                     attrs,
                     Value::list([Value::Symbol(this_name)]),
                     Value::symbol(this_eol_type),
-                ));
+                );
                 self.puthash_coding_system(this_name, spec);
                 self.record_coding_system_name(this_name);
             }
@@ -1204,13 +1259,14 @@ impl Interpreter {
         } else {
             eol_type
         };
-        let spec = self.push_coding_spec(CodingSpec::make(attrs, aliases, eol_type));
-        self.puthash_coding_system(name, spec);
+        let id = self.puthash_coding_system(name, CodingSpec::make(attrs, aliases, eol_type));
         self.record_coding_system_name(name);
+        // setup_coding_system (name, &coding_categories[category]) when
+        // the category has no system or had NAME itself: its id NAME's.
         if self.coding_category_representatives[category]
-            .is_none_or(|representative| representative == name)
+            .is_none_or(|representative| self.coding_id_name(representative) == Some(name))
         {
-            self.coding_category_representatives[category] = Some(name);
+            self.coding_category_representatives[category] = Some(id);
         }
     }
 
@@ -1222,9 +1278,9 @@ impl Interpreter {
     pub(crate) fn define_coding_system_alias(
         &mut self,
         alias: SymbolName,
-        spec: usize,
+        spec: CodingSpec,
     ) -> Result<(), LispError> {
-        let mut aliases = self.coding_specs[spec].aliases();
+        let mut aliases = spec.aliases();
         while let Some((_, rest)) = aliases.cons_values() {
             if rest.is_nil() {
                 break;
@@ -1232,7 +1288,7 @@ impl Interpreter {
             aliases = rest;
         }
         aliases.set_cdr(Value::list([Value::Symbol(alias)]))?;
-        let eol_type = self.coding_specs[spec].eol_type();
+        let eol_type = spec.eol_type();
         if let Kind::Vector(targets) = eol_type.kind() {
             let subsidiaries = self.make_subsidiaries(alias);
             for (subsidiary, target) in subsidiaries.slots().zip(targets.slots()) {
@@ -1241,7 +1297,7 @@ impl Interpreter {
                     .expect("make_subsidiaries interns three symbols");
                 let target_spec = target
                     .symbol_cell()
-                    .and_then(|target| self.coding_spec_index_symbol(&target))
+                    .and_then(|target| self.coding_spec_symbol(&target))
                     .ok_or_else(|| {
                         LispError::WrongTypeArgument("coding-system-p".into(), target)
                     })?;
@@ -1259,7 +1315,7 @@ impl Interpreter {
         self.coding_category_priorities
             .iter()
             .filter_map(|category| self.coding_category_representatives[*category])
-            .map(|name| self.coding_system_base_name(&name).unwrap_or(name))
+            .map(|id| self.coding_spec_at(id).attrs().base_name())
             .collect()
     }
 
@@ -1281,7 +1337,7 @@ impl Interpreter {
             let spec = self.coding_spec_index_symbol(coding).ok_or_else(|| {
                 LispError::WrongTypeArgument("coding-system-p".into(), Value::Symbol(*coding))
             })?;
-            let attrs = self.coding_specs[spec].attrs();
+            let attrs = self.coding_spec_at(spec).attrs();
             let category = attrs.category();
             if changed[category] {
                 continue;
@@ -1289,14 +1345,15 @@ impl Interpreter {
             changed[category] = true;
             priorities.push(category);
             if self.coding_category_representatives[category]
-                .is_some_and(|representative| representative != *coding)
+                .is_some_and(|representative| self.coding_id_name(representative) != Some(*coding))
             {
-                // setup_coding_system of the spec, which the category's
-                // representative names: a full-support ISO-2022 coding's
-                // safe charsets are made again (setup_iso_safe_charsets).
-                crate::lisp::primitives::coding::setup_iso_safe_charsets(self, attrs);
-                self.coding_category_representatives[category] =
-                    self.coding_system_canonical_name_symbol(coding);
+                // setup_coding_system (args[i], &coding_categories[category]):
+                // its id CODING's, and a full-support ISO-2022 coding's safe
+                // charsets made again (setup_iso_safe_charsets).
+                if attrs.type_is("iso-2022") {
+                    crate::lisp::primitives::coding::setup_iso_safe_charsets(self, attrs);
+                }
+                self.coding_category_representatives[category] = Some(spec);
             }
             self.set_symbol_value_cell(CODING_CATEGORY_NAMES[category], Value::Symbol(*coding));
         }
