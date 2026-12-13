@@ -1506,6 +1506,14 @@ impl Interpreter {
                 .expect("decoded text is a Lisp string");
             events.extend(string.character_codes().into_iter().map(Value::Integer));
         }
+        // keyboard.c:read_avail_input stores each terminal's events in
+        // the keyboard buffer, which the collector marks, before it calls
+        // Fdelete_terminal for one whose device terminated, and that call
+        // can run Lisp: the events are queued first.
+        let read = !events.is_empty();
+        if read {
+            crate::lisp::primitives::append_unread_command_events(self, events);
+        }
         for id in &disconnected {
             crate::lisp::primitives::call(
                 self,
@@ -1514,11 +1522,7 @@ impl Interpreter {
                 env,
             )?;
         }
-        if events.is_empty() {
-            return Ok(!disconnected.is_empty());
-        }
-        crate::lisp::primitives::append_unread_command_events(self, events);
-        Ok(true)
+        Ok(read || !disconnected.is_empty())
     }
 }
 
