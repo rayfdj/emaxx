@@ -1317,6 +1317,62 @@ fn a_cpu_sample_taken_during_a_collection_counts_under_automatic_gc() {
 }
 
 #[test]
+fn the_cpu_profiler_files_a_lisp_threads_samples_under_its_own_backtrace() {
+    // A Lisp thread runs while the CPU profiler runs.  The main thread's
+    // samples are filed under its frames, and none under the other's
+    // (profiler.c reads current_thread's backtrace).  GNU's timer counts
+    // the CPU time of the OS thread that started it
+    // (CLOCK_THREAD_CPUTIME_ID), and GNU runs each Lisp thread on an OS
+    // thread of its own, so GNU 30.2 takes no sample while the made thread
+    // runs: its last line is nil.  Emaxx runs every Lisp thread on the one
+    // OS thread, whose clock goes on: its samples of the made thread are
+    // filed under that thread's backtrace alone, the thread's function at
+    // its bottom.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "profiler-lisp-thread.el",
+        r##";;; -*- lexical-binding: t -*-
+(defun zz-t-leaf (i) (* i 2))
+(defun zz-t-work (n) (let ((i 0)) (while (< i n) (zz-t-leaf i) (setq i (1+ i)))))
+(defun zz-t-main (n) (zz-t-work n))
+(defun zz-t-body () (zz-t-work 2000000) 'done)
+(byte-compile 'zz-t-leaf) (byte-compile 'zz-t-work) (byte-compile 'zz-t-main) (byte-compile 'zz-t-body)
+(profiler-cpu-start 500000)
+(let* ((th (make-thread #'zz-t-body "zz")))
+  (zz-t-main 2000000)
+  (prin1 (thread-join th)))
+(terpri)
+(let ((log (profiler-cpu-log)) (main nil) (mixed nil) (thread nil))
+  (profiler-cpu-stop)
+  (maphash (lambda (key _)
+             (let ((k (append key nil)))
+               (when (and (memq 'zz-t-work k) (memq 'zz-t-main k)) (setq main t))
+               (when (and (memq 'zz-t-work k) (memq 'zz-t-body k)
+                          (null (nth (1+ (seq-position k 'zz-t-body)) k)))
+                 (setq thread t))
+               (when (and (memq 'zz-t-body k) (memq 'zz-t-main k)) (setq mixed k))))
+           log)
+  (prin1 (list main mixed))
+  (terpri)
+  (prin1 thread))
+(terpri)
+"##,
+    );
+    let (actual, expected) = both(&corpus, &["--batch", "-Q", "-l", &program]);
+    let (actual_lines, expected_lines) = (
+        actual.0.lines().collect::<Vec<_>>(),
+        expected.0.lines().collect::<Vec<_>>(),
+    );
+    assert_eq!(
+        (&actual_lines[..2], &actual.1, actual.2),
+        (&expected_lines[..2], &expected.1, expected.2),
+        "Emaxx (left) and GNU (right) differ"
+    );
+    assert_eq!(expected_lines[2], "nil", "GNU samples no other Lisp thread");
+    assert_eq!(actual_lines[2], "t", "the made thread's own samples");
+}
+
+#[test]
 fn huge_years_keep_glibcs_daylight_saving_rules() {
     // glibc's tzset.c:compute_change counts the days to a year's January
     // 1st in int; from year 5,881,581 the count wraps, and the daylight
