@@ -1172,6 +1172,46 @@ fn profiler_is_profiler_c_s() {
 }
 
 #[test]
+fn the_cpu_profilers_call_tree_names_each_frame_kind_as_gnus_does() {
+    // profiler.c's SIGPROF handler records the backtrace it interrupts
+    // (handle_profiler_signal, add_sample, record_backtrace, with
+    // eval.c:get_backtrace's functions, innermost first): a native
+    // function's busy loop, called from byte code called from an
+    // interpreted function, is filed under the native function, the byte
+    // code and the interpreted function's own frames (eval_sub's records
+    // of `+', `setq', `progn', `while' and `let'), at a 1 ms interval.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "profiler-call-tree.el",
+        r##";;; -*- lexical-binding: t -*-
+(defun zz-native (n) (let ((i 0) (s 0)) (while (< i n) (setq s (+ s (* i i)) i (1+ i))) s))
+(native-compile 'zz-native)
+(defun zz-bc (n) (let ((s 0) (k 0)) (while (< k 20) (setq s (+ s (zz-native n)) k (1+ k))) s))
+(byte-compile 'zz-bc)
+(defun zz-interp (n) (let ((s 0) (k 0)) (while (< k 10) (setq s (+ s (zz-bc n)) k (1+ k))) s))
+(defun zz-upto (key)
+  (let (out (i 0) (done nil))
+    (while (and (not done) (< i (length key)))
+      (push (aref key i) out)
+      (when (eq (aref key i) 'zz-interp) (setq done t))
+      (setq i (1+ i)))
+    (and done (nreverse out))))
+(garbage-collect)
+(profiler-cpu-start 1000000)
+(zz-interp 300000)
+(let ((log (profiler-cpu-log)) traces)
+  (profiler-cpu-stop)
+  (maphash (lambda (key _) (let ((tr (zz-upto key)))
+                             (when (and tr (eq (car tr) 'zz-native)) (cl-pushnew tr traces :test #'equal))))
+           log)
+  (prin1 (sort traces (lambda (a b) (string< (format "%S" a) (format "%S" b))))))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
 fn huge_years_keep_glibcs_daylight_saving_rules() {
     // glibc's tzset.c:compute_change counts the days to a year's January
     // 1st in int; from year 5,881,581 the count wraps, and the daylight
