@@ -1441,6 +1441,52 @@ fn backtrace_frame_reads_an_unevaluated_frame_as_its_form_was_at_the_call() {
 }
 
 #[test]
+fn the_debugger_reads_an_unevaluated_frame_as_its_form_was_at_the_call() {
+    // eval.c:signal_or_quit enters the debugger (maybe_call_debugger,
+    // call_debugger) under the frames of the error: a function call's and
+    // a special form's frames, whose arguments replaced the form's car and
+    // cdr before one signaled, are read by the debugger (`mapbacktrace'
+    // and backtrace--frames-from-thread) with the head and the arguments
+    // of the call, as eval_sub's frame keeps them.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "debugger-unevaluated-frame.el",
+        r##";;; -*- lexical-binding: t -*-
+(defun zz-f (&rest args) args)
+(defvar zz-recorded nil)
+(defun zz-debugger (&rest debugger-args)
+  (let (frames)
+    (mapbacktrace (lambda (evald fn args flags)
+                    (when (memq fn '(zz-f zz-g progn zz-renamed))
+                      (push (list evald fn args flags) frames)))
+                  'zz-debugger)
+    (push (list (car debugger-args) (nreverse frames)
+                (seq-filter (lambda (frame) (memq (cadr frame) '(zz-f zz-g progn zz-renamed)))
+                            (backtrace--frames-from-thread (current-thread))))
+          zz-recorded))
+  nil)
+(defvar zz-eform (list 'zz-f
+                       '(setcar zz-eform 'zz-g)
+                       '(setcdr zz-eform (list 9))
+                       '(error "zz boom")))
+(defvar zz-sform (list 'progn
+                       '(setcar zz-sform 'zz-renamed)
+                       '(setcdr zz-sform nil)
+                       '(car 'zz-not-a-list)))
+(let ((debugger #'zz-debugger) (debug-on-error t))
+  (prin1 (condition-case err (eval zz-eform t) ((debug error) (list 'caught err))))
+  (terpri)
+  (setq internal-when-entered-debugger -1)
+  (prin1 (condition-case err (eval zz-sform t) ((debug error) (list 'caught err)))))
+(terpri)
+(prin1 (reverse zz-recorded))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
 fn huge_years_keep_glibcs_daylight_saving_rules() {
     // glibc's tzset.c:compute_change counts the days to a year's January
     // 1st in int; from year 5,881,581 the count wraps, and the daylight
