@@ -1212,6 +1212,42 @@ fn the_cpu_profilers_call_tree_names_each_frame_kind_as_gnus_does() {
 }
 
 #[test]
+fn a_cpu_profile_of_a_recursion_past_the_backtraces_growth_files_its_frames() {
+    // Byte-code recursion to 500 and on to 16000 levels under the CPU
+    // profiler at a 0.1 ms interval: the backtrace grows (eval.c's
+    // grow_specpdl_allocation) while samples are taken, and every sample
+    // whose innermost function is the recursion's is filed under its
+    // frames down to the driver, sixteen of them (profiler-max-stack-depth)
+    // where the recursion is deep enough.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "profiler-growth.el",
+        r##";;; -*- lexical-binding: t -*-
+(defun zz-spin (n) (let ((i 0)) (while (< i n) (setq i (1+ i))) i))
+(defun zz-rec (n w) (zz-spin w) (if (> n 0) (1+ (zz-rec (1- n) w)) (zz-spin (* 50 w))))
+(defun zz-grow (depth w) (zz-rec depth w))
+(byte-compile 'zz-spin) (byte-compile 'zz-rec) (byte-compile 'zz-grow)
+(setq max-lisp-eval-depth 40000)
+(profiler-cpu-start 100000)
+(dolist (depth '(500 1000 2000 4000 8000 16000)) (zz-grow depth 400))
+(let ((log (profiler-cpu-log)) (deep nil) (ok t) (n 0))
+  (profiler-cpu-stop)
+  (maphash (lambda (key _)
+             (when (memq (aref key 0) '(zz-spin zz-rec))
+               (setq n (1+ n))
+               (let ((i (if (eq (aref key 0) 'zz-spin) 1 0)))
+                 (while (and (< i (length key)) (eq (aref key i) 'zz-rec)) (setq i (1+ i)))
+                 (cond ((= i (length key)) (setq deep t))
+                       ((not (eq (aref key i) 'zz-grow)) (setq ok (list 'bad key)))))))
+           log)
+  (prin1 (list (> n 0) deep ok)))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
 fn huge_years_keep_glibcs_daylight_saving_rules() {
     // glibc's tzset.c:compute_change counts the days to a year's January
     // 1st in int; from year 5,881,581 the count wraps, and the daylight
