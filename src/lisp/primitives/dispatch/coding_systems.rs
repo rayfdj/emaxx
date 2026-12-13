@@ -40,19 +40,6 @@ const ARG_UTF8_MAX: usize = 14;
 const ARG_UTF16_MAX: usize = 15;
 const ARG_UNDECIDED_MAX: usize = 16;
 
-/// The symbol name of VALUE when it is a symbol, nil and t included: a
-/// positioned symbol's while `symbols-with-pos-enabled', as SYMBOLP and
-/// SYMBOL_NAME read it.
-fn symbol_name(interp: &Interpreter, value: &Value) -> Option<String> {
-    let value = crate::lisp::primitives::lisp_symbol(interp, *value)?;
-    match value.kind() {
-        Kind::Nil => Some("nil".into()),
-        Kind::T => Some("t".into()),
-        Kind::Symbol(name) => Some(name.host_text().to_string()),
-        _ => None,
-    }
-}
-
 /// XSYMBOL of a value CHECK_SYMBOL passed: the symbol itself, nil and t
 /// as theirs, a positioned symbol's bare one while enabled.  The
 /// coding system table is an `eq' one, which finds a positioned symbol
@@ -109,7 +96,11 @@ pub(crate) fn check_coding_system(
             cached_symbol!("coding-system-define-form").symbol(),
             Value::Nil,
         );
-        interp.safe_funcall(Value::symbol("eval"), &[define_form], env)?;
+        interp.safe_funcall(
+            Value::Symbol(cached_symbol!("eval").symbol()),
+            &[define_form],
+            env,
+        )?;
     }
     if crate::lisp::primitives::coding::coding_system_p(interp, coding_system) {
         return Ok(*coding_system);
@@ -346,26 +337,27 @@ pub(crate) fn define_coding_system_internal(
     attrs.set(coding_attr::MNEMONIC, Value::Integer(mnemonic));
 
     let coding_type_value = args[ARG_CODING_TYPE];
-    let coding_type = symbol_name(interp, &coding_type_value)
+    let coding_type_symbol = symbol_object(interp, &coding_type_value)
         .ok_or_else(|| wrong_type_argument("symbolp", coding_type_value))?;
-    if let Some(symbol) = symbol_object(interp, &coding_type_value) {
-        attrs.set(coding_attr::TYPE, Value::Symbol(symbol));
-    }
+    attrs.set(coding_attr::TYPE, Value::Symbol(coding_type_symbol));
+    // EQ (coding_type, Qcharset) and the others: the type's name when
+    // the symbol is one of theirs, none otherwise.
+    let coding_type = crate::lisp::eval::coding::coding_type_name(coding_type_symbol);
 
     let invalid_charset_list = || LispError::Signal("Invalid charset-list".into());
     let charset_arg = args[ARG_CHARSET_LIST];
     let mut max_charset_id = 0;
-    let charset_list = match symbol_name(interp, &charset_arg) {
+    let charset_list = match symbol_object(interp, &charset_arg) {
         Some(symbol) => {
             // The symbols `iso-2022' and `emacs-mule' stand for those
             // lists of charset ids; any other symbol (nil included) has
             // no elements.
-            let list = if symbol == "iso-2022" {
+            let list = if symbol.is(cached_symbol!("iso-2022")) {
                 if coding_type != "iso-2022" {
                     return Err(invalid_charset_list());
                 }
                 interp.iso_2022_charset_list_value()
-            } else if symbol == "emacs-mule" {
+            } else if symbol.is(cached_symbol!("emacs-mule")) {
                 if coding_type != "emacs-mule" {
                     return Err(invalid_charset_list());
                 }
@@ -390,7 +382,7 @@ pub(crate) fn define_coding_system_internal(
             let mut tail = copy;
             while let Some((charset, rest)) = tail.cons_values() {
                 let charset = checked_charset(interp, &charset)?;
-                let unhandled = match coding_type.as_str() {
+                let unhandled = match coding_type {
                     "iso-2022" => !charset.iso_final,
                     "emacs-mule" => !charset.emacs_mule_id,
                     _ => false,
@@ -451,7 +443,7 @@ pub(crate) fn define_coding_system_internal(
     }
     attrs.set(coding_attr::PLIST, plist);
 
-    let category = match coding_type.as_str() {
+    let category = match coding_type {
         "charset" => {
             let valids = charset_valids(interp, attrs, charset_list);
             attrs.set(coding_attr::CHARSET_VALIDS, valids);
@@ -476,16 +468,26 @@ pub(crate) fn define_coding_system_internal(
             check_bom(interp, &bom, env)?;
             attrs.set(coding_attr::UTF_BOM, bom);
             let endian_value = args[14];
-            let endian = symbol_name(interp, &endian_value)
+            let endian = symbol_object(interp, &endian_value)
                 .ok_or_else(|| wrong_type_argument("symbolp", endian_value))?;
-            let big = match endian.as_str() {
-                "nil" | "big" => true,
-                "little" => false,
-                _ => return Err(LispError::Signal(format!("Invalid endian: {endian}"))),
+            let big = if endian_value.is_nil() || endian.is(cached_symbol!("big")) {
+                true
+            } else if endian.is(cached_symbol!("little")) {
+                false
+            } else {
+                let endian = endian.name_text();
+                return Err(LispError::Signal(format!("Invalid endian: {endian}")));
             };
             attrs.set(
                 coding_attr::UTF_16_ENDIAN,
-                Value::symbol(if big { "big" } else { "little" }),
+                Value::Symbol(
+                    if big {
+                        cached_symbol!("big")
+                    } else {
+                        cached_symbol!("little")
+                    }
+                    .symbol(),
+                ),
             );
             match bom.kind() {
                 Kind::Cons(_) => CODING_CATEGORY_UTF_16_AUTO,
@@ -543,7 +545,7 @@ pub(crate) fn define_coding_system_internal(
             let Some(flags) = flags.integer_value().filter(|flags| *flags >= 0) else {
                 return Err(wrong_type_argument("wholenump", flags));
             };
-            let full_support = symbol_name(interp, &charset_arg).as_deref() == Some("iso-2022");
+            let full_support = charset_arg.is_key(cached_symbol!("iso-2022"));
             let flags = (flags & i64::from(i32::MAX)) as u32
                 | if full_support {
                     ISO_FLAG_FULL_SUPPORT
@@ -582,7 +584,7 @@ pub(crate) fn define_coding_system_internal(
             category
         }
         "emacs-mule" => {
-            if symbol_name(interp, &charset_arg).as_deref() == Some("emacs-mule") {
+            if charset_arg.is_key(cached_symbol!("emacs-mule")) {
                 attrs.set(coding_attr::EMACS_MULE_FULL, Value::T);
             }
             attrs.set(coding_attr::ASCII_COMPAT, Value::T);
@@ -655,6 +657,7 @@ pub(crate) fn define_coding_system_internal(
             CODING_CATEGORY_UNDECIDED
         }
         _ => {
+            let coding_type = coding_type_symbol.name_text();
             return Err(LispError::Signal(format!(
                 "Invalid coding system type: {coding_type}"
             )));
@@ -678,10 +681,11 @@ pub(crate) fn define_coding_system_internal(
         ),
     );
     let eol_type = args[ARG_EOL_TYPE];
-    if !matches!(
-        symbol_name(interp, &eol_type).as_deref(),
-        Some("nil" | "unix" | "dos" | "mac")
-    ) {
+    if !(eol_type.is_nil()
+        || eol_type.is_key(cached_symbol!("unix"))
+        || eol_type.is_key(cached_symbol!("dos"))
+        || eol_type.is_key(cached_symbol!("mac")))
+    {
         return Err(LispError::Signal("Invalid eol-type".into()));
     }
     interp.define_coding_system(name_symbol, attrs, eol_type);
@@ -750,37 +754,30 @@ pub(crate) fn coding_system_put(
     let spec = checked_coding_spec(interp, coding_system, env)?;
     let attrs = spec.attrs();
     let mut val = *val;
-    match prop.symbol_host_text() {
-        Some(":mnemonic") => {
-            val = Value::Integer(check_mnemonic(&val)?);
-            attrs.set(coding_attr::MNEMONIC, val);
+    if prop.is_key(cached_symbol!(":mnemonic")) {
+        val = Value::Integer(check_mnemonic(&val)?);
+        attrs.set(coding_attr::MNEMONIC, val);
+    } else if prop.is_key(cached_symbol!(":default-char")) {
+        if val.is_nil() {
+            val = Value::Integer(i64::from(b' '));
+        } else {
+            check_character(&val)?;
         }
-        Some(":default-char") => {
-            if val.is_nil() {
-                val = Value::Integer(i64::from(b' '));
-            } else {
-                check_character(&val)?;
-            }
-            attrs.set(coding_attr::DEFAULT_CHAR, val);
-        }
-        Some(":decode-translation-table") => {
-            check_translation_table(interp, &val)?;
-            attrs.set(coding_attr::DECODE_TBL, val);
-        }
-        Some(":encode-translation-table") => {
-            check_translation_table(interp, &val)?;
-            attrs.set(coding_attr::ENCODE_TBL, val);
-        }
-        Some(":post-read-conversion") => {
-            check_symbol(interp, &val)?;
-            attrs.set(coding_attr::POST_READ, val);
-        }
-        Some(":pre-write-conversion") => {
-            check_symbol(interp, &val)?;
-            attrs.set(coding_attr::PRE_WRITE, val);
-        }
-        Some(":ascii-compatible-p") => attrs.set(coding_attr::ASCII_COMPAT, val),
-        _ => {}
+        attrs.set(coding_attr::DEFAULT_CHAR, val);
+    } else if prop.is_key(cached_symbol!(":decode-translation-table")) {
+        check_translation_table(interp, &val)?;
+        attrs.set(coding_attr::DECODE_TBL, val);
+    } else if prop.is_key(cached_symbol!(":encode-translation-table")) {
+        check_translation_table(interp, &val)?;
+        attrs.set(coding_attr::ENCODE_TBL, val);
+    } else if prop.is_key(cached_symbol!(":post-read-conversion")) {
+        check_symbol(interp, &val)?;
+        attrs.set(coding_attr::POST_READ, val);
+    } else if prop.is_key(cached_symbol!(":pre-write-conversion")) {
+        check_symbol(interp, &val)?;
+        attrs.set(coding_attr::PRE_WRITE, val);
+    } else if prop.is_key(cached_symbol!(":ascii-compatible-p")) {
+        attrs.set(coding_attr::ASCII_COMPAT, val);
     }
     let plist = attrs.get(coding_attr::PLIST);
     let plist = super::collections::plist_put_eq(interp, plist, *prop, val, env)?;

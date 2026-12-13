@@ -1408,3 +1408,61 @@ const FACE_ATTRIBUTE_OF_ITS_SYMBOL_ANSWERS: &[(&str, &str)] = &[
 fn face_attributes_and_values_are_their_symbols_not_their_names() {
     assert_gnu_answers(&[TWIN_HELPERS, FACE_ATTRIBUTE_OF_ITS_SYMBOL_ANSWERS].concat());
 }
+
+/// coding.c compares a property with QCmnemonic and the others
+/// (Fcoding_system_put), an operation with Qinsert_file_contents,
+/// Qwrite_region and Qopen_network_stream (Ffind_operation_coding_system),
+/// an endian with Qbig and Qlittle (Fdefine_coding_system_internal) and a
+/// terminal's coding with Qundecided (Fterminal_coding_system): after an
+/// `unintern' of each name the old symbol is still the property, the
+/// operation, the endian or `undecided', and the symbol interned since is
+/// an ordinary one.
+const CODING_OPTION_OF_ITS_SYMBOL_ANSWERS: &[(&str, &str)] = &[
+    (
+        "(let ((p (zz-pair \"undecided\"))) (define-coding-system-alias (cdr p) 'utf-8) (prog1 (list (progn (set-terminal-coding-system-internal (cdr p)) (eq (terminal-coding-system) (cdr p))) (progn (set-terminal-coding-system-internal (car p)) (terminal-coding-system))) (set-terminal-coding-system-internal nil)))",
+        "(t nil)",
+    ),
+    (
+        "(let ((m (zz-pair \":mnemonic\")) (r (zz-pair \":post-read-conversion\"))) (define-coding-system 'zz-cp \"x\" :coding-type 'utf-8 :mnemonic ?Z) (list (progn (coding-system-put 'zz-cp (car m) ?Q) (coding-system-mnemonic 'zz-cp)) (progn (coding-system-put 'zz-cp (cdr m) ?R) (coding-system-mnemonic 'zz-cp)) (condition-case e (coding-system-put 'zz-cp (car r) 5) (error e)) (condition-case e (coding-system-put 'zz-cp (cdr r) 5) (error e)) (plist-get (coding-system-plist 'zz-cp) (cdr m))))",
+        "(81 81 (wrong-type-argument symbolp 5) 5 82)",
+    ),
+    (
+        "(let ((b (zz-pair \"big\")) (l (zz-pair \"little\"))) (list (condition-case e (progn (define-coding-system-internal 'zz-e1 ?x 'utf-16 nil t nil nil nil nil nil nil nil nil nil (car b)) (list (encode-coding-string \"a\" 'zz-e1) (coding-system-get 'zz-e1 :endian))) (error e)) (condition-case e (progn (define-coding-system-internal 'zz-e2 ?x 'utf-16 nil t nil nil nil nil nil nil nil nil nil (cdr b)) (list (encode-coding-string \"a\" 'zz-e2) (coding-system-get 'zz-e2 :endian))) (error e)) (condition-case e (progn (define-coding-system-internal 'zz-e3 ?x 'utf-16 nil t nil nil nil nil nil nil nil nil nil (car l)) (list (encode-coding-string \"a\" 'zz-e3) (eq (coding-system-get 'zz-e3 :endian) (car l)))) (error e)) (condition-case e (progn (define-coding-system-internal 'zz-e4 ?x 'utf-16 nil t nil nil nil nil nil nil nil nil nil (cdr l)) (encode-coding-string \"a\" 'zz-e4)) (error e)) (condition-case e (progn (define-coding-system-internal 'zz-e5 ?x 'utf-16 nil t nil nil nil nil nil nil nil nil nil nil) (list (encode-coding-string \"a\" 'zz-e5) (eq (coding-system-get 'zz-e5 :endian) (car b)))) (error e))))",
+        "((\"\u{0}a\" nil) (error \"Invalid endian: big\") (\"a\u{0}\" nil) (error \"Invalid endian: little\") (\"\u{0}a\" nil))",
+    ),
+    (
+        "(let ((p (zz-pair \"write-region\")) (i (zz-pair \"insert-file-contents\")) (n (zz-pair \"open-network-stream\"))) (let ((file-coding-system-alist '((\"\\\\.zzq\\\\'\" . latin-1))) (process-coding-system-alist '((\"zzq\" . utf-16))) (network-coding-system-alist '((\"zzq\" . utf-8)))) (put (cdr p) 'target-idx 2) (put (cdr i) 'target-idx 0) (put (cdr n) 'target-idx 3) (list (find-operation-coding-system (car p) 1 2 \"a.zzq\") (find-operation-coding-system (cdr p) 1 2 \"a.zzq\") (find-operation-coding-system (car i) \"a.zzq\") (find-operation-coding-system (cdr i) \"a.zzq\") (condition-case e (find-operation-coding-system (car i) (cons \"a.zzq\" (current-buffer))) (error e)) (condition-case e (find-operation-coding-system (cdr i) (cons \"a.zzq\" (current-buffer))) (error e)) (condition-case e (find-operation-coding-system (car n) 1 2 3 t) (error e)) (condition-case e (find-operation-coding-system (cdr n) 1 2 3 t) (error e)) (find-operation-coding-system (car n) 1 2 3 \"zzq\") (find-operation-coding-system (cdr n) 1 2 3 \"zzq\"))))",
+        "((latin-1 . latin-1) (utf-16 . utf-16) (latin-1 . latin-1) (utf-16 . utf-16) (latin-1 . latin-1) (error \"Invalid argument 1 of operation `insert-file-contents'\") nil (error \"Invalid argument 4 of operation `open-network-stream'\") (utf-8 . utf-8) (utf-16 . utf-16))",
+    ),
+];
+
+#[test]
+fn coding_options_and_operations_are_their_symbols_not_their_names() {
+    assert_gnu_answers(&[TWIN_HELPERS, CODING_OPTION_OF_ITS_SYMBOL_ANSWERS].concat());
+}
+
+/// Fdefine_coding_system_internal takes a coding type EQ to Qcharset,
+/// Qutf_8 or another type symbol and an eol type EQ to Qunix, Qdos or
+/// Qmac, and raw_text_coding_system makes a unibyte buffer's coding
+/// Qraw_text: after an `unintern' of each name the symbol interned since
+/// is no type or eol type, and a unibyte read is still the raw text of
+/// the old `raw-text'.
+const CODING_TYPE_OF_ITS_SYMBOL_ANSWERS: &[(&str, &str)] = &[
+    (
+        "(let ((u (zz-pair \"unix\")) (d (zz-pair \"dos\"))) (list (condition-case e (progn (define-coding-system-internal 'zz-l1 ?x 'raw-text nil t nil nil nil nil nil nil nil (car d)) (encode-coding-string \"a\\nb\" 'zz-l1)) (error e)) (condition-case e (progn (define-coding-system-internal 'zz-l2 ?x 'raw-text nil t nil nil nil nil nil nil nil (cdr d)) (encode-coding-string \"a\\nb\" 'zz-l2)) (error e)) (condition-case e (progn (define-coding-system-internal 'zz-l3 ?x 'raw-text nil t nil nil nil nil nil nil nil (cdr u)) (coding-system-eol-type 'zz-l3)) (error e))))",
+        "(\"a\u{d}\nb\" (error \"Invalid eol-type\") (error \"Invalid eol-type\"))",
+    ),
+    (
+        "(let ((p (zz-pair \"raw-text\")) (f (make-temp-file \"zz-rt\"))) (with-temp-file f (insert \"ab\\r\\nc\")) (prog1 (mapcar (lambda (c) (condition-case e (with-temp-buffer (set-buffer-multibyte nil) (let ((coding-system-for-read c)) (insert-file-contents f)) (list (buffer-string) (eq last-coding-system-used (car p)) (symbol-name last-coding-system-used))) (error e))) '(latin-1 undecided latin-1-dos)) (delete-file f)))",
+        "((\"ab\nc\" nil \"raw-text-dos\") (\"ab\nc\" nil \"raw-text-dos\") (\"ab\nc\" nil \"raw-text-dos\"))",
+    ),
+    (
+        "(let ((p (zz-pair \"raw-text\")) (u (zz-pair \"utf-8\")) (c (zz-pair \"charset\"))) (list (condition-case e (progn (define-coding-system-internal 'zz-t1 ?x (car u) nil t nil nil nil nil nil nil nil nil nil) (list (decode-coding-string \"\\303\\251\" 'zz-t1) (eq (coding-system-type 'zz-t1) (car u)))) (error e)) (condition-case e (progn (define-coding-system-internal 'zz-t2 ?x (cdr u) nil t nil nil nil nil nil nil nil nil nil) (decode-coding-string \"\\303\\251\" 'zz-t2)) (error e)) (condition-case e (progn (define-coding-system-internal 'zz-t3 ?x (cdr p) nil t nil nil nil nil nil nil nil nil) (decode-coding-string \"\\303\\251\" 'zz-t3)) (error e)) (condition-case e (progn (define-coding-system-internal 'zz-t4 ?x (car c) '(iso-8859-1) t nil nil nil nil nil nil nil nil) (decode-coding-string \"\\351\" 'zz-t4)) (error e)) (condition-case e (progn (define-coding-system-internal 'zz-t5 ?x (cdr c) '(iso-8859-1) t nil nil nil nil nil nil nil nil) (decode-coding-string \"\\351\" 'zz-t5)) (error e))))",
+        "((\"é\" nil) (error \"Invalid coding system type: utf-8\") (error \"Invalid coding system type: raw-text\") #(\"é\" 0 1 (charset iso-8859-1)) (error \"Invalid coding system type: charset\"))",
+    ),
+];
+
+#[test]
+fn coding_types_and_eol_types_are_their_symbols_not_their_names() {
+    assert_gnu_answers(&[TWIN_HELPERS, CODING_TYPE_OF_ITS_SYMBOL_ANSWERS].concat());
+}

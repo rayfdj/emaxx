@@ -1142,6 +1142,27 @@ const KEY_NAMES: &[&str] = &[
     "flat-button",
     "border",
     "mouse",
+    // coding.c's coding types, endians and operations; charset.c's
+    // charsets; the keywords Fcoding_system_put compares.
+    "utf-8",
+    "utf-16",
+    "undecided",
+    "ccl",
+    "shift-jis",
+    "big5",
+    "big",
+    "little",
+    "utf-8-unix",
+    "insert-file-contents",
+    "open-network-stream",
+    "write-region",
+    ":mnemonic",
+    ":default-char",
+    ":decode-translation-table",
+    ":encode-translation-table",
+    ":post-read-conversion",
+    ":pre-write-conversion",
+    ":ascii-compatible-p",
 ];
 
 struct Symbols {

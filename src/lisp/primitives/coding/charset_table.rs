@@ -287,15 +287,15 @@ impl Charset {
         let canonical = name;
         // charset.c's charset_ascii and the others: the C-defined charsets
         // syms_of_charset made under these symbols.
-        let builtin = if canonical.is_named("ascii") {
+        let builtin = if canonical.is(cached_symbol!("ascii")) {
             CharsetBuiltin::Ascii
-        } else if canonical.is_named("iso-8859-1") {
+        } else if canonical.is(cached_symbol!("iso-8859-1")) {
             CharsetBuiltin::Iso8859_1
-        } else if canonical.is_named("unicode") {
+        } else if canonical.is(cached_symbol!("unicode")) {
             CharsetBuiltin::Unicode
-        } else if canonical.is_named("emacs") {
+        } else if canonical.is(cached_symbol!("emacs")) {
             CharsetBuiltin::Emacs
-        } else if canonical.is_named("eight-bit") {
+        } else if canonical.is(cached_symbol!("eight-bit")) {
             CharsetBuiltin::EightBit
         } else {
             CharsetBuiltin::None

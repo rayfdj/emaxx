@@ -101,6 +101,29 @@ pub(crate) const ISO_FLAG_USE_OLDJIS: u32 = 0x10000;
 pub(crate) const ISO_FLAG_LEVEL_4: u32 = 0x20000;
 pub(crate) const ISO_FLAG_FULL_SUPPORT: u32 = 0x100000;
 
+/// The coding types, in Fdefine_coding_system_internal's order of EQ
+/// tests.
+const CODING_TYPES: [crate::lisp::types::symbols::SymbolKey; 10] = [
+    cached_symbol!("charset"),
+    cached_symbol!("ccl"),
+    cached_symbol!("utf-16"),
+    cached_symbol!("iso-2022"),
+    cached_symbol!("emacs-mule"),
+    cached_symbol!("shift-jis"),
+    cached_symbol!("big5"),
+    cached_symbol!("raw-text"),
+    cached_symbol!("utf-8"),
+    cached_symbol!("undecided"),
+];
+
+/// EQ (TYPE, Qcharset) and the others of setup_coding_system and
+/// Fdefine_coding_system_internal: the type's name when TYPE is one of
+/// their symbols, an empty name otherwise.
+pub(crate) fn coding_type_name(coding_type: SymbolName) -> &'static str {
+    crate::lisp::types::symbols::SymbolKey::position_in(&CODING_TYPES, &coding_type)
+        .map_or("", |index| CODING_TYPES[index].name())
+}
+
 /// What a conversion names a coding system by: its symbol, the key of
 /// Vcoding_system_hash_table; the coding id already found; or the name
 /// of one C names by a string (`intern ("undecided")'), a literal, looked
@@ -346,9 +369,14 @@ impl CodingAttrs {
             .expect("a coding system's type is a symbol")
     }
 
-    /// EQ (CODING_ATTR_TYPE (attrs), Q<NAME>).
-    pub(crate) fn type_is(self, name: &str) -> bool {
-        self.coding_type().is_named(name)
+    /// The name of CODING_ATTR_TYPE (attrs) as `coding_type_name' gives it.
+    pub(crate) fn type_name(self) -> &'static str {
+        coding_type_name(self.coding_type())
+    }
+
+    /// EQ (CODING_ATTR_TYPE (attrs), Qtype), the type's key.
+    pub(crate) fn type_is(self, key: crate::lisp::types::symbols::SymbolKey) -> bool {
+        self.coding_type().is(key)
     }
 
     /// XFIXNUM (CODING_ATTR_CATEGORY (attrs)).
@@ -858,7 +886,7 @@ impl Interpreter {
     pub(crate) fn reset_coding_after_pdumper_load(&mut self) {
         for id in self.coding_category_representatives.iter().flatten() {
             let attrs = self.coding_spec_at(*id).attrs();
-            if attrs.type_is("iso-2022") {
+            if attrs.type_is(cached_symbol!("iso-2022")) {
                 crate::lisp::primitives::coding::setup_iso_safe_charsets(self, attrs);
             }
         }
@@ -1204,6 +1232,17 @@ impl Interpreter {
         self.coding_system(coding).map(CodingAttrs::base_name)
     }
 
+    /// EQ (CODING_ATTR_TYPE (attrs), Qtype) of CODING's attributes: false
+    /// for no coding system.
+    pub(crate) fn coding_system_type_is(
+        &self,
+        coding: &(impl CodingRef + ?Sized),
+        key: crate::lisp::types::symbols::SymbolKey,
+    ) -> bool {
+        self.coding_system(coding)
+            .is_some_and(|attrs| attrs.type_is(key))
+    }
+
     /// The name of CODING_ATTR_TYPE.
     pub(crate) fn coding_system_kind_name(
         &self,
@@ -1376,7 +1415,7 @@ impl Interpreter {
                 // setup_coding_system (args[i], &coding_categories[category]):
                 // its id CODING's, and a full-support ISO-2022 coding's safe
                 // charsets made again (setup_iso_safe_charsets).
-                if attrs.type_is("iso-2022") {
+                if attrs.type_is(cached_symbol!("iso-2022")) {
                     crate::lisp::primitives::coding::setup_iso_safe_charsets(self, attrs);
                 }
                 self.coding_category_representatives[category] = Some(spec);
@@ -1453,10 +1492,8 @@ impl Interpreter {
     pub fn effective_terminal_coding_system(&self) -> SymbolName {
         self.terminal_coding_system()
             .filter(|coding| {
-                !matches!(
-                    self.coding_system_kind_name(coding).as_deref(),
-                    Some("no-conversion" | "raw-text" | "undecided")
-                )
+                !(self.coding_system_type_is(coding, cached_symbol!("raw-text"))
+                    || self.coding_system_type_is(coding, cached_symbol!("undecided")))
             })
             .unwrap_or_else(|| {
                 self.safe_terminal_coding

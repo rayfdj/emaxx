@@ -334,10 +334,15 @@ pub(crate) fn coding_attr_of(
         ":encode-translation-table" => attrs.get(coding_attr::ENCODE_TBL),
         ":ascii-compatible-p" => attrs.get(coding_attr::ASCII_COMPAT),
         ":for-unibyte" => attrs.get(coding_attr::FOR_UNIBYTE),
-        ":bom" if attrs.type_is("utf-8") || attrs.type_is("utf-16") => {
+        ":bom"
+            if attrs.type_is(cached_symbol!("utf-8"))
+                || attrs.type_is(cached_symbol!("utf-16")) =>
+        {
             attrs.get(coding_attr::UTF_BOM)
         }
-        ":endian" if attrs.type_is("utf-16") => attrs.get(coding_attr::UTF_16_ENDIAN),
+        ":endian" if attrs.type_is(cached_symbol!("utf-16")) => {
+            attrs.get(coding_attr::UTF_16_ENDIAN)
+        }
         _ => return None,
     })
 }
@@ -378,10 +383,8 @@ fn coding_system_utf16_options(
     interp: &Interpreter,
     coding: &(impl CodingRef + ?Sized),
 ) -> (bool, bool, bool) {
-    let big_endian = !matches!(
-        coding_attr(interp, coding, ":endian").map(|v| v.kind()),
-        Some(Kind::Symbol(endian)) if endian.is_named("little")
-    );
+    let big_endian = coding_attr(interp, coding, ":endian")
+        .is_some_and(|endian| endian.is_key(cached_symbol!("big")));
     let bom = coding_attr(interp, coding, ":bom").unwrap_or(Value::Nil);
     (big_endian, !bom.is_nil(), bom.cons_values().is_some())
 }
@@ -407,11 +410,11 @@ pub(crate) fn coding_system_charset_names(
     let Some(attrs) = interp.coding_system(coding) else {
         return Vec::new();
     };
-    if attrs.type_is("iso-2022")
+    if attrs.type_is(cached_symbol!("iso-2022"))
         && attrs.iso_flags() & crate::lisp::eval::coding::ISO_FLAG_FULL_SUPPORT != 0
     {
         interp.iso_2022_charset_list()
-    } else if attrs.type_is("emacs-mule") {
+    } else if attrs.type_is(cached_symbol!("emacs-mule")) {
         emacs_mule_charset_list(interp)
     } else {
         attrs_charset_names(interp, attrs)
@@ -823,7 +826,7 @@ pub(crate) fn load_coding_system(
             cached_symbol!("coding-system-define-form").symbol(),
             Value::Nil,
         );
-        interp.safe_funcall(Value::symbol("eval"), &[form], env)?;
+        interp.safe_funcall(Value::Symbol(cached_symbol!("eval").symbol()), &[form], env)?;
     }
     Ok(())
 }
@@ -863,11 +866,11 @@ pub(crate) fn raw_text_coding_system(
     interp: &Interpreter,
     coding: &(impl CodingRef + ?Sized),
 ) -> SymbolName {
-    if interp.coding_system_kind_name(coding).as_deref() == Some("raw-text") {
+    if interp.coding_system_type_is(coding, cached_symbol!("raw-text")) {
         return coding.coding_symbol();
     }
     match coding_eol_type(interp, coding) {
-        None => "raw-text".coding_symbol(),
+        None => cached_symbol!("raw-text").symbol(),
         // A subsidiary of Qraw_text, the symbol interned at startup,
         // whatever the obarray holds under its name now.
         Some(eol) => coding_variant_name(interp, &cached_symbol!("raw-text").symbol(), Some(eol)),
@@ -1911,11 +1914,10 @@ pub(crate) fn encode_text_bytes_with_charsets(
     let canonical = interp
         .coding_id(coding)
         .ok_or_else(|| coding_system_error(Value::symbol(coding.coding_text())))?;
-    let kind = interp
-        .coding_system_kind_name(&canonical)
-        .unwrap_or_else(|| canonical.as_str().to_owned());
     // setup_coding_system chooses the encoder by the coding type.
-    let encoder = kind.as_str();
+    let encoder = interp
+        .coding_system(&canonical)
+        .map_or("", crate::lisp::eval::CodingAttrs::type_name);
     let eol_type = (!inhibit_eol_conversion)
         .then(|| interp.coding_system_eol_type_value(&canonical))
         .flatten();
@@ -1945,8 +1947,7 @@ pub(crate) fn encode_text_bytes_with_charsets(
         && !(selective_display && source.text.contains('\r'))
         && !crate::lisp::types::string_data::has_raw_byte_markers(source.text.as_bytes())
     {
-        let bom = (kind == "utf-8-with-signature"
-            || coding_attr(interp, &canonical, ":bom").is_some_and(|bom| !bom.is_nil()))
+        let bom = coding_attr(interp, &canonical, ":bom").is_some_and(|bom| !bom.is_nil())
             && !spec.bom_done;
         spec.bom_done = true;
         let text = source.text.as_bytes();
@@ -1982,8 +1983,7 @@ pub(crate) fn encode_text_bytes_with_charsets(
         // an auto-detecting coding.
         "utf-8" => encode_coding_utf_8(
             &codes,
-            kind == "utf-8-with-signature"
-                || coding_attr(interp, &canonical, ":bom").is_some_and(|bom| !bom.is_nil()),
+            coding_attr(interp, &canonical, ":bom").is_some_and(|bom| !bom.is_nil()),
             spec,
         ),
         "utf-16" => {
@@ -2099,7 +2099,7 @@ pub(crate) fn detect_auto_bom_coding(
     source: &detect::DetectSource,
 ) -> Option<SymbolName> {
     if !coding_system_auto_detects_bom(interp, coding)
-        || interp.coding_system_kind_name(coding).as_deref() == Some("undecided")
+        || interp.coding_system_type_is(coding, cached_symbol!("undecided"))
     {
         return None;
     }
@@ -2947,17 +2947,14 @@ pub(crate) fn unencodable_char_position_value(
     let canonical = interp
         .coding_system_canonical_name(&coding)
         .ok_or_else(|| coding_system_error(args[2]))?;
-    let kind = interp
-        .coding_system_kind_name(&canonical)
-        .unwrap_or_default();
-    if kind == "raw-text" {
+    if interp.coding_system_type_is(&canonical, cached_symbol!("raw-text")) {
         return Ok(Value::Nil);
     }
     let ascii_compatible = coding_system_is_ascii_compatible(interp, &canonical);
     // setup_coding_system: a full-support ISO-2022 coding's attributes
     // are set up for Viso_2022_charset_list (setup_iso_safe_charsets).
     if let Some(attrs) = interp.coding_system(&canonical)
-        && attrs.type_is("iso-2022")
+        && attrs.type_is(cached_symbol!("iso-2022"))
     {
         iso2022::setup_iso_safe_charsets(interp, attrs);
     }
@@ -3452,8 +3449,8 @@ pub(crate) fn find_operation_coding_system_value(
             &[&operation_name.host_text()],
         ));
     }
-    let insert = operation_name.is_named("insert-file-contents");
-    let network = operation_name.is_named("open-network-stream");
+    let insert = operation_name.is(cached_symbol!("insert-file-contents"));
+    let network = operation_name.is(cached_symbol!("open-network-stream"));
     let mut target = args[index + 1];
     let is_string = |value: &Value| matches!(value.kind(), Kind::StringObject(_));
     let valid = is_string(&target)
@@ -3472,7 +3469,7 @@ pub(crate) fn find_operation_coding_system_value(
     if let Some((file, _)) = target.cons_values() {
         target = file;
     }
-    let alist_name = if insert || operation_name.is_named("write-region") {
+    let alist_name = if insert || operation_name.is(cached_symbol!("write-region")) {
         cached_symbol!("file-coding-system-alist")
     } else if network {
         cached_symbol!("network-coding-system-alist")
@@ -3767,10 +3764,8 @@ pub(crate) fn coding_requires_flushing(
     interp: &Interpreter,
     coding: &(impl CodingRef + ?Sized),
 ) -> bool {
-    matches!(
-        interp.coding_system_kind_name(coding).as_deref(),
-        Some("iso-2022" | "ccl")
-    )
+    interp.coding_system_type_is(coding, cached_symbol!("iso-2022"))
+        || interp.coding_system_type_is(coding, cached_symbol!("ccl"))
 }
 
 /// CODING_REQUIRE_ENCODING of a coding struct set up for CODING (nil
@@ -3791,10 +3786,9 @@ pub(crate) fn coding_requires_encoding(interp: &Interpreter, coding: &Value) -> 
     {
         return true;
     }
-    if !matches!(
-        interp.coding_system_kind_name(&canonical).as_deref(),
-        Some("undecided" | "raw-text")
-    ) {
+    if !(interp.coding_system_type_is(&canonical, cached_symbol!("undecided"))
+        || interp.coding_system_type_is(&canonical, cached_symbol!("raw-text")))
+    {
         return true;
     }
     let inhibit_eol_conversion = interp
@@ -3957,11 +3951,6 @@ pub(crate) fn coding_eol_type(
     // CODING_ID_EOL_TYPE of the coding id (an alias's spec is its
     // target's), found once.
     let id = interp.coding_id(coding)?;
-    if id.name.is_named("no-conversion") || id.name.is_named("binary") {
-        // `binary' and `no-conversion' are unix in GNU; the native
-        // accessor keeps them out of the eol-variant table.
-        return Some(0);
-    }
     interp.coding_system_eol_type_value(&id)
 }
 
@@ -4089,7 +4078,7 @@ fn decode_coding(
     // attrs = CODING_ID_ATTRS (coding->id): the attribute vector read
     // once, each attribute an AREF of it.
     let attrs = interp.coding_spec_at(canonical_id.spec).attrs();
-    if attrs.type_is("undecided")
+    if attrs.type_is(cached_symbol!("undecided"))
         || coding_attr_of(attrs, ":bom").is_some_and(|value| value.cons_values().is_some())
     {
         let src = match text {
@@ -4127,7 +4116,7 @@ fn decode_coding(
     // detection), else check_ascii's (only LF under
     // `inhibit-eol-conversion' or a settled eol), still name an undecided
     // eol's subsidiary, and a dos or mac eol still converts.
-    let utf_8_whole = detection.utf8_whole && attrs.type_is("utf-8");
+    let utf_8_whole = detection.utf8_whole && attrs.type_is(cached_symbol!("utf-8"));
     if gap
         && text.is_none()
         && (bytes.is_ascii() || utf_8_whole)
@@ -4202,7 +4191,9 @@ fn decode_coding(
             interp,
             string,
             &settled,
-            !dst_multibyte && (attrs.type_is("raw-text") || attrs.type_is("undecided")),
+            !dst_multibyte
+                && (attrs.type_is(cached_symbol!("raw-text"))
+                    || attrs.type_is(cached_symbol!("undecided"))),
             eol_dos,
         )?,
         None => {

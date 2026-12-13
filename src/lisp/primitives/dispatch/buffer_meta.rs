@@ -790,7 +790,7 @@ define_dispatch!(
                         .buffer_alist_local_variables(buffer_id)
                         .into_iter()
                         .filter(|(symbol, _)| {
-                            symbol.is_named("text-conversion-style")
+                            symbol.is(cached_symbol!("text-conversion-style"))
                                 || crate::lisp::eval::native_per_buffer_slot(symbol).is_none()
                         })
                         .map(|(symbol, value)| {
@@ -1767,7 +1767,7 @@ define_dispatch!(
                 };
                 Ok(coding
                     .filter(|coding| {
-                        name != "terminal-coding-system" || !coding.is_named("undecided")
+                        name != "terminal-coding-system" || !coding.is(cached_symbol!("undecided"))
                     })
                     .map(Value::Symbol)
                     .unwrap_or(Value::Nil))
@@ -1787,10 +1787,8 @@ define_dispatch!(
                     // encodes at all, else ASCII alone (nil sets up
                     // `undecided', which converts nothing).
                     let encodes = coding.is_some_and(|coding| {
-                        !matches!(
-                            interp.coding_system_kind_name(&coding).as_deref(),
-                            Some("no-conversion" | "raw-text" | "undecided")
-                        )
+                        !(interp.coding_system_type_is(&coding, cached_symbol!("raw-text"))
+                            || interp.coding_system_type_is(&coding, cached_symbol!("undecided")))
                     });
                     let mut terminal = terminal.borrow_mut();
                     terminal.charset_list_coding = Some(match coding {

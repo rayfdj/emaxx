@@ -223,7 +223,7 @@ fn make_iso_attributes(
     coding: &(impl crate::lisp::eval::coding::CodingRef + ?Sized),
 ) -> Option<IsoAttributes> {
     let attrs = interp.coding_system(coding)?;
-    if !attrs.type_is("iso-2022") {
+    if !attrs.type_is(cached_symbol!("iso-2022")) {
         return None;
     }
     setup_iso_safe_charsets(interp, attrs);
