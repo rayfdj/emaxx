@@ -257,6 +257,9 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   Round 432: stage R11; charsets are charset.c's table of structs and
   its Lisp hash table of attribute vectors, the charset lists Lisp
   lists of ids.  Stage R11 is complete.
+  Round 434: stage R12; coding systems are coding.c's attribute and
+  spec vectors in its Lisp hash table, a conversion carrying its coding
+  id.  Stage R12 is complete.
 - **In progress: A2.5, A4.7, C5.1, C5.3 and D43** (runtime ownership
   and thread access; the plan: docs/plans/runtime-ownership.md, stages
   0 to 9).  Round 388: stages 0 to 2; the runtime lock names its
@@ -24263,6 +24266,114 @@ setup_process_coding_systems's check now refuses). A 13-form
   replace_call's bound check, which the verifier's operand count now
   proves, and the top's equality, now a gate-build assertion on the
   value.
+- **Round 434: coding systems as coding.c keeps them (M2, A2.3, A3.4 and
+  A4.3, the mirrors plan's stage R12; none closed).**  **GNU**:
+  Fdefine_coding_system_internal makes each coding system's attribute
+  vector (coding_attr_last_index slots: the charset list, the safe
+  charsets as a string by id, a charset coding's 256 valids, the
+  ISO-2022 designations, requests and flags, the plist) and its spec
+  vector [ATTRS ALIASES EOL-TYPE]; Vcoding_system_hash_table, an eq hash
+  table, maps each name and alias to its spec, and a coding id is the
+  entry's index; setup_coding_system finds the id once, and a conversion
+  reads every attribute through CODING_ID_ATTRS (id); ISO-2022's
+  designation state holds charset ids (CODING_ISO_DESIGNATION); the
+  category representatives are ids; encode_coding_emacs_mule stores the
+  current Vemacs_mule_charset_list into the attributes; detection reads
+  each category's attributes and latin-extra-code-table in place;
+  reset_coding_after_pdumper_load sets each category's system up again
+  after a dump is loaded.  **Before**: coding systems were Emaxx records
+  in a table searched through a Rust hash map, beside a cache of derived
+  data (the valids by first byte, the ISO-2022 attributes) and the
+  image's own books; ISO-2022 designations held charset names, the
+  encoder looking each charset up again to designate and invoke it;
+  detection copied latin-extra-code-table at each call; after an image
+  load the ISO-2022 categories kept the attributes made for the dumped
+  charset list; set-coding-system-priority of a positioned symbol
+  aborted the process.  **Now**: `define-coding-system-internal' makes
+  GNU's vectors and conses, the safe charsets and valids among them, and
+  `coding-system-put' stores into the attribute vector; the table is a
+  Lisp eq hash table of spec vectors, marked as a root and carried by
+  the image as itself; the representatives are ids; a conversion
+  (decode, encode, detection, `unencodable-char-position',
+  `check-coding-systems-region' and the rest) resolves its coding id at
+  entry and passes it down, decode_coding reading the attribute vector
+  once for the id it set up and once for the one detection settles;
+  designations hold charset ids; detection reads the categories and
+  latin-extra-code-table in place; the emacs-mule encoder stores the
+  current list; the image's load runs the categories' reset;
+  `set-coding-system-priority' takes a positioned symbol's bare symbol.
+  The records, the hash map, the derived cache and the table's books go.
+  **Counts** (round 433's release build against this round's, under
+  LANG=C.UTF-8, instructions an iteration without the loops' no-ops):
+  `decode-coding-string' of iso-latin-1 32,414.5 to 31,873.9 (GNU
+  32,369.7), iso-2022-7bit's encoding 10,326.1 to 9,619.7 (6,027.9) and
+  decoding 32,879.3 to 31,510.0 (32,540.6), iso-2022-jp's encoding
+  5,600.1 to 5,230.9 (4,575.4) and decoding 41,881.3 to 40,184.5
+  (33,579.3), `detect-coding-string' 7,044.2 to 5,687.8 (2,070.3);
+  `coding-system-get' 791.6 to 789.7 (GNU 743.0; the plan aimed at about
+  700, but the byte-compiled caller and plist-get take most of it, the
+  coding part about 100); encode-char 577.7, char-charset 446.7, the
+  lexical and dynamic recursion 334.1 and 603.1, a byte-compiled `mapc'
+  callback 279.5, an interpreted `ignore' 2,607.0 and the window probe
+  261.9, each the same; cwc 26,388.4 to 26,501.0 (40,705.4); startup
+  123.22M to 122.84M.  The cwc guard's rise is the collector tracing
+  GNU's coding objects, which GNU's collector traces too: 494 spec
+  vectors, 125 attribute vectors, 80 valids vectors of 256 slots with
+  their 636 conses, 123 subsidiary vectors, the safe charsets strings
+  and the aliases lists, counted alike in GNU 30.2 and in this round's
+  build.  The startup's memory-use-counts record about 22,000 vector
+  cells more, the image build consing GNU's vectors as GNU's loadup does
+  (GNU's dump restores the counters, dump_fwd_int).  **Lisp sees**, each
+  GNU's answer: a `define-coding-system' conses GNU's cells; an ISO-2022
+  coding's safe charsets follow its attributes, so a charset defined at
+  run time goes where GNU puts it; a category's coding system is the
+  symbol `set-coding-system-priority' was given, an alias staying the
+  alias; after an image load with LANG unset the categories' ISO-2022
+  systems answer for the loaded charset list;
+  `check-coding-systems-region', `find-coding-systems-string' and
+  `unencodable-char-position' see the emacs-mule list an encoding
+  stored; `set-coding-system-priority' of a positioned symbol signals
+  where it aborted.  Twelve tests, every row GNU's, each seen to fail
+  before or under a scratch mutation never committed (the collector's
+  marking, the priority, the image's table, the use-roman and revision
+  designations, each category's attributes, latin-extra-code-table).
+  **The independent reviews** (the one question: does the round cheat or
+  break something) ran every coding type (utf-8, utf-16, iso-2022,
+  charset, sjis, big5, ccl, emacs-mule, raw-text, undecided) with
+  aliases, subsidiaries, priorities, plists and codings redefined under
+  their names, ISO-2022 over 28 codings with each designation flag,
+  detection over 28 samples after changed priorities and a changed
+  latin-extra-code-table, `call-process', process filters and
+  `insert-file-contents', collections under the verification and stress
+  modes, a dump and load of user codings, aliases and a changed
+  priority, and post-read and pre-write conversions that redefine the
+  coding converted, define a charset or collect: GNU's answers, before
+  and after the same where GNU's answer was the before's.  The first
+  found one break, the emacs-mule list unstored (the encodability test
+  reads the attributes' list), and the abort, which the build before
+  shared; it counted the objects the collector traces for coding systems
+  alike in GNU 30.2, before and after.  Four commits, the tests first,
+  make both GNU's; the conversions' cost then stood above the build
+  before's, a coding read through the Lisp table at each attribute, and
+  seven commits, three of them tests, give the conversions GNU's
+  structure: the id carried down, designations by charset id, detection
+  in place.  The second found nothing of the round's.  The branch was
+  made on round 432; its twenty-one commits applied on round 433 as
+  reviewed.
+  Validation of the round's twenty-one commits, landed on round 433 as
+  the reviewed branch made them (gate profile, one test thread a
+  process).  The grouped gate 3,858 passed, 0 failed, 2 ignored (the
+  round's twelve tests among them); cli 30, cli_parity 204, ert_runner
+  3, native_comp_identity 1, native_thread_continuations 17,
+  package_lifecycle 5, runtime_ownership 7 and runtime_forgotten_handle
+  1; the doctests, nine passing and eighteen that must fail to compile;
+  the harness's own tests 59; clippy `-D warnings' and rustfmt clean.
+  The round audit reports no hard finding, 3,349 changed lines with 12
+  tests and 14 assertions added and none changed or removed; it lists
+  ten lines as dropping a result: reads of an attribute, spec or valids
+  slot defaulting to nil, as GNU's AREF of the vectors it made to their
+  length, the valids lists' setcar and setcdr on conses the code just
+  made, and an unknown coding's charset list read as empty.
 - **Round 367 is unfinished: its draft is packaged in `wip/r367/`, and
   `src/` is round 366's.**  The subject is the finding below that `nil'
   and `t' are symbols to eval_sub.  `wip/r367/impl.patch` is the change
@@ -28498,6 +28609,24 @@ ert-tests as a whole 26,307 ms against 27,211.
   The first acceptance was in round 396's run: GNU's side timed out.
 
 **Findings recorded, not fixed:**
+- **Found after the scope lock (round 434 and its reviews), outside the
+  round.**  Before the round as after: `define-coding-system-alias' of a
+  positioned symbol stores the bare symbol in the aliases list where GNU
+  stores the positioned one; GNU 30.2 segfaults in `encode-big5-char'
+  for a character outside the coding's charsets (coding.c:10692), where
+  Emaxx signals; `call-process' of a 42 KB ISO-2022-JP file decoded as
+  undecided gives 15,002 characters where GNU gives 15,000, and a
+  process filter reading it 15,001 with LANG unset; a charset defined
+  with :iso-final-char ?J is GNU's charset_jisx0201_roman, found by its
+  final, where Emaxx finds that charset by name, so
+  japanese-iso-7bit-1978-irv encodes differently.  Left for the coding
+  engine: ISO_CHARSET_TABLE keeps charset names, so each designation
+  escape looks its id up once; the use-roman and use-oldjis charsets'
+  ids are looked up by name per conversion where GNU keeps them
+  (charset_jisx0201_roman and the others); `decode-coding-string' and
+  `encode-coding-string' look their coding up three times where GNU
+  looks twice; `window-point-insertion-type''s reader interns its name
+  at each call.
 - **Found after the scope lock (round 433 and its review), outside the
   round.**  Before the round as after: `apply' with a one-element list
   shows its record's arguments in the backtrace as (h-inner (a)) where
