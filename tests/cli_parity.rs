@@ -1289,6 +1289,34 @@ fn the_memory_profiler_files_each_allocation_under_its_backtrace() {
 }
 
 #[test]
+fn a_cpu_sample_taken_during_a_collection_counts_under_automatic_gc() {
+    // profiler.c:add_sample: a sample whose backtrace's top is
+    // garbage_collect's `Automatic GC' record goes to the log's GC count
+    // (exported as [Automatic\ GC nil]), never under a trace; forty
+    // collections of a heap with 400000 live conses at a 0.2 ms interval.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "profiler-collection.el",
+        r##";;; -*- lexical-binding: t -*-
+(defvar zz-keep (let (l) (dotimes (i 400000) (push (cons i (make-string 8 ?a)) l)) l))
+(defun zz-collect (n) (dotimes (_ n) (garbage-collect)))
+(byte-compile 'zz-collect)
+(profiler-cpu-start 200000)
+(zz-collect 40)
+(let ((log (profiler-cpu-log)) (gc 0) (inside nil))
+  (profiler-cpu-stop)
+  (maphash (lambda (key count)
+             (if (equal key [Automatic\ GC nil]) (setq gc count)
+               (when (memq 'Automatic\ GC (append key nil)) (setq inside key))))
+           log)
+  (prin1 (list (> gc 0) inside)))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
 fn huge_years_keep_glibcs_daylight_saving_rules() {
     // glibc's tzset.c:compute_change counts the days to a year's January
     // 1st in int; from year 5,881,581 the count wraps, and the daylight
