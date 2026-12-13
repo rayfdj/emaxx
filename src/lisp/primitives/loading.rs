@@ -1105,8 +1105,8 @@ fn read_next_eval_form(
     let (value, consumed) = {
         let mut context = crate::lisp::eval::LispReadContext::current(interp, env);
         let reader = match source.input_from(*offset) {
-            LispReaderInput::Encoded(bytes, multibyte) => {
-                crate::lisp::reader::Reader::from_encoded(bytes, multibyte, shorthands)
+            LispReaderInput::String(string) => {
+                crate::lisp::reader::Reader::from_lisp_string(string, shorthands)
             }
             LispReaderInput::Buffer(parts, multibyte) => {
                 crate::lisp::reader::Reader::from_buffer_parts(parts, multibyte, shorthands)

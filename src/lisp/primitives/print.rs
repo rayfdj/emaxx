@@ -983,22 +983,19 @@ fn end_of_file_error(interp: &Interpreter) -> LispError {
     }
 }
 
-pub(crate) fn read_encoded_form_in_env(
+/// read_internal_start on a string: the form lread.c's readchar reads
+/// from SOURCE, and the characters it read.
+pub(crate) fn read_lisp_string_form(
     interp: &mut Interpreter,
-    bytes: &[u8],
-    multibyte: bool,
+    source: crate::lisp::reader::LispStringSource,
     env: &mut Env,
 ) -> Result<(Value, usize), LispError> {
-    read_one_from_reader(
-        interp,
-        LispReaderInput::Encoded(bytes, multibyte),
-        &mut 0,
-        env,
-    )
+    read_one_from_reader(interp, LispReaderInput::String(source), &mut 0, env)
 }
 
 pub(crate) enum LispReaderInput<'a> {
-    Encoded(&'a [u8], bool),
+    /// A Lisp string, read where it has its bytes (no guard held).
+    String(crate::lisp::reader::LispStringSource),
     /// A buffer's text, read in place in its parts before the gap and
     /// after it (slices of a share of its bytes), and whether the buffer
     /// is multibyte.
@@ -1020,8 +1017,8 @@ fn read_one_from_reader(
     let read = (|| {
         let mut context = crate::lisp::eval::LispReadContext::current(interp, env);
         let reader = match input {
-            LispReaderInput::Encoded(bytes, multibyte) => {
-                crate::lisp::reader::Reader::from_encoded(bytes, multibyte, shorthands)
+            LispReaderInput::String(source) => {
+                crate::lisp::reader::Reader::from_lisp_string(source, shorthands)
             }
             LispReaderInput::Buffer(parts, multibyte) => {
                 crate::lisp::reader::Reader::from_buffer_parts(parts, multibyte, shorthands)
@@ -1238,18 +1235,20 @@ pub(crate) fn read_positioning_symbols_from_lisp_source(
             result.map(|(value, _)| value)
         }
         // readchar's report for a string is its multibyteness, as for
-        // `read'.
-        Kind::StringObject(state) => {
-            let contents = state.borrow();
-            read_one_positioned_form(
-                interp,
-                env,
-                LispReaderInput::Encoded(contents.bytes(), contents.is_multibyte()),
-                0,
-                &mut 0,
-            )
-            .map(|(value, _)| value)
-        }
+        // `read'; it reads the string where it has its bytes, no guard
+        // held across Lisp the read runs.
+        Kind::StringObject(string) => read_one_positioned_form(
+            interp,
+            env,
+            LispReaderInput::String(crate::lisp::reader::LispStringSource {
+                string,
+                start: 0,
+                limit: None,
+            }),
+            0,
+            &mut 0,
+        )
+        .map(|(value, _)| value),
         // lread.c:readchar calls the remaining stream objects, including
         // bytecode closures, through the ordinary function dispatcher.
         _ => read_callable_source(interp, source, env, true),
@@ -1272,10 +1271,9 @@ fn read_one_positioned_form(
     let read = (|| {
         let mut context = crate::lisp::eval::LispReadContext::current(interp, env);
         let reader = match input {
-            LispReaderInput::Encoded(bytes, multibyte) => {
-                crate::lisp::reader::Reader::from_encoded_positioned(
-                    bytes,
-                    multibyte,
+            LispReaderInput::String(source) => {
+                crate::lisp::reader::Reader::from_lisp_string_positioned(
+                    source,
                     symbol_shorthands,
                     base_position,
                 )
@@ -1609,11 +1607,16 @@ fn read_from_lisp_source_raw(
             interp.set_marker(id, Some((start + consumed).min(end)), Some(buffer_id))?;
             result.map(|(value, _)| value)
         }
-        Kind::StringObject(state) => {
-            let contents = state.borrow();
-            read_encoded_form_in_env(interp, contents.bytes(), contents.is_multibyte(), env)
-                .map(|(value, _)| value)
-        }
+        Kind::StringObject(string) => read_lisp_string_form(
+            interp,
+            crate::lisp::reader::LispStringSource {
+                string,
+                start: 0,
+                limit: None,
+            },
+            env,
+        )
+        .map(|(value, _)| value),
         _ => read_from_callable_source(interp, source, env),
     }
 }

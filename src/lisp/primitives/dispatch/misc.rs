@@ -480,11 +480,10 @@ define_dispatch!(
                 if args.is_empty() || args.len() > 3 {
                     return Err(LispError::WrongNumberOfArgs(name.into(), args.len()));
                 }
-                let Kind::StringObject(state) = args[0].kind() else {
+                let Kind::StringObject(string) = args[0].kind() else {
                     return Err(LispError::WrongTypeArgument("stringp".into(), args[0]));
                 };
-                let contents = state.borrow();
-                let length = contents.len();
+                let length = string.with_state(|state| state.len());
                 // lread.c:read_internal_start uses fns.c:validate_subarray:
                 // check both types before the joint range and retain the
                 // caller's original indices in the signaled condition.
@@ -495,20 +494,16 @@ define_dispatch!(
                     length,
                 )?;
                 // read_internal_start converts only START, through fns.c's
-                // string_char_to_byte cache; reading on from where the
-                // last read stopped scans only the characters between.
-                let first = contents.char_to_byte(start);
-                let last = if end == length {
-                    contents.bytes().len()
-                } else {
-                    contents.bytes_after_chars(first, end - start)
+                // string_char_to_byte cache, and reads up to END, a
+                // character count (read_from_string_limit); lread.c's
+                // readchar reads the string where it has its bytes, no
+                // guard held across Lisp the read runs.
+                let source = crate::lisp::reader::LispStringSource {
+                    string,
+                    start: string.with_state(|state| state.char_to_byte(start)),
+                    limit: (end < length).then_some(end),
                 };
-                match read_encoded_form_in_env(
-                    interp,
-                    &contents.bytes()[first..last],
-                    contents.is_multibyte(),
-                    env,
-                ) {
+                match read_lisp_string_form(interp, source, env) {
                     Ok((val, consumed)) => {
                         Ok(Value::cons(val, Value::Integer((start + consumed) as i64)))
                     }

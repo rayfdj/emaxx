@@ -2757,9 +2757,13 @@ f\", (1 2 3 4)") ("bYc" (1 1 0)) ("str" "sym" "5" "z1.5") (nil nil t) buffer-rea
     let program = r##"(let (hidden) (let ((after-change-functions (list (lambda (&rest _) (setq hidden (current-buffer)))))) (error-message-string '(wrong-type-argument 1))) (kill-buffer hidden) (concat (condition-case e (prin1-to-string 'dead) (error (cadr e))) "|" (condition-case e (error-message-string '(error "x" 1)) (error (cadr e))) "|" (error-message-string '(error "only")) "|" (if (buffer-live-p hidden) "live" "dead")))"##;
     let mut interp = crate::test_support::initialized_upstream_batch_interpreter();
     let mut env = crate::lisp::types::Env::new();
-    let (form, _) =
-        super::print::read_encoded_form_in_env(&mut interp, program.as_bytes(), false, &mut env)
-            .expect("killed prin1 buffer program should read");
+    let program = crate::lisp::reader::LispStringSource {
+        string: crate::lisp::types::StringObjectRef::from_unibyte(program.as_bytes().to_vec()),
+        start: 0,
+        limit: None,
+    };
+    let (form, _) = super::print::read_lisp_string_form(&mut interp, program, &mut env)
+        .expect("killed prin1 buffer program should read");
     let result = interp
         .eval(&form, &mut env)
         .expect("killed prin1 buffer program should evaluate");
@@ -19430,9 +19434,13 @@ fn assert_interpreter_prints(program: &str, expected: &str, label: &str) {
     // non-ASCII characters escaped, read from that unibyte string (so its
     // symbols are named as read0 names them from one).
     let ascii = crate::test_support::oracle_program_ascii(program);
-    let (form, _) =
-        super::print::read_encoded_form_in_env(&mut interp, ascii.as_bytes(), false, &mut env)
-            .unwrap_or_else(|error| panic!("read {label} program: {error:?}"));
+    let ascii = crate::lisp::reader::LispStringSource {
+        string: crate::lisp::types::StringObjectRef::from_unibyte(ascii.as_bytes().to_vec()),
+        start: 0,
+        limit: None,
+    };
+    let (form, _) = super::print::read_lisp_string_form(&mut interp, ascii, &mut env)
+        .unwrap_or_else(|error| panic!("read {label} program: {error:?}"));
     // Compare through the interpreter's own printer, as the oracle side is
     // compared through GNU's: the Rust Display form is not print.c (it
     // renders a shared sublist as circular and does not escape quotes).
