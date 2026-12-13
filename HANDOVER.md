@@ -326,6 +326,9 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   Round 430: stages A6 and A7, the plan's last; function pointers
   through lisp.h's union and typed exports, and the types Send and
   Sync by their fields, the host obarray's claim narrowed.
+  Round 435: the crashes found after stage A5; Lisp run during a hash
+  table's walk, a string's read or a gather sees the object as it then
+  is, as GNU's code reads it.
 - **Done: A3.3** (the audit of 4 December 2026).  The mirrors plan
   closes it after its stages R14 and R15, which landed in round 392.
   The audit: no cons carries a serial (the word is gone from the
@@ -24374,6 +24377,100 @@ setup_process_coding_systems's check now refuses). A 13-form
   slot defaulting to nil, as GNU's AREF of the vectors it made to their
   length, the valids lists' setcar and setcdr on conses the code just
   made, and an unknown coding's charset list read as empty.
+- **Round 435: Lisp run during a hash table's walk, a string's read or a
+  gather sees the object as it then is, as GNU's code reads it (M2,
+  A2.5, the crashes found after the soundness plan's stage A5; none
+  closed).**  **GNU**: minibuf.c's try-completion and all-completions
+  walk a hash table by index, reading HASH_KEY (h, idx) as they come to
+  it and HASH_VALUE (h, idx - 1) at the predicate's call; print.c's
+  print_preprocess pushes a vector's, a table's or a font's contents as
+  one entry (pp_stack_push_values) and pp_stack_pop reads each slot as
+  it pops it; frame.c's make_terminal_frame copies the faces by index;
+  Fprogn, which Bsave_window_excursion's body runs as, reads the rest
+  before a form runs; lread.c's readchar reads a string a character at a
+  time (SREF at read_from_string_index_byte), keeps
+  read_from_string_index as a count and takes the byte index again at an
+  unread (string_char_to_byte), so Lisp a read runs (char-from-name, a
+  hash table literal's test) may store into the string read; a C loop
+  gathering values between calls into Lisp keeps them on its scanned
+  stack or in a SAFE_ALLOCA_LISP array cleared at its allocation.
+  **Before**: the walks copied the entries at their start
+  (try-completion's copy rooted, print's pushed onto its stack, the
+  faces' with no Lisp between), so they saw the table as it was then;
+  save-window-excursion's op ran an unrooted copy of its body, so a form
+  that cut the list, then a collection, ran a freed form as code; the
+  reader held the string's guard for the whole read, so a store into it
+  from char-from-name's Lisp aborted the process; a RootedVec gathered
+  an iterator's values before rooting them.  **Now**: completion, print
+  and the faces' copy walk by index, the value read at its call and an
+  entry gone read as nil; print_preprocess pushes a vectorlike's, a
+  table's and a font's slots as one entry stepped in place; the op walks
+  its body as Fprogn; the reader reads the string where its bytes are,
+  per statement, fetching them again after each call that can run Lisp,
+  keeps read_from_string_index as readchar's count, adding one for an
+  ASCII byte with no test, and unreads where lread.c unreads (the
+  character after `\s', none after `.' or after `#&N''s quote); a
+  RootedVec stores each value as its iterator makes it, its first buffer
+  cleared as SAFE_ALLOCA_LISP's.  **Counts** (round 434's release build
+  against this round's, under LANG=C.UTF-8, instructions a unit without
+  the loops' no-ops): `read-from-string' of a short form 18,045.9 to
+  18,225.0 (GNU 9,865.0) and of one with a `\N{...}' escape 25,078.0 to
+  25,335.1 (19,486.9); `prin1' under print-circle of a vector 4,081.3 to
+  4,080.6 (4,434.0) and of a hash table 3,485.9 to 3,471.1 (4,057.9);
+  `try-completion' over a hash table 291.0 to 249.5 an entry (250.5);
+  `sort' of a list with a byte-compiled predicate 4,914.9 to 4,946.3 an
+  element (5,955.7); `window-list' 11,657.4 to 11,651.3 (17,771.2); the
+  lexical and dynamic recursion 334.1 and 603.1, a byte-compiled `mapc'
+  callback 279.5, an interpreted `ignore' 2,607.0 and the window probe
+  261.9, each the same; startup 122.84M to 122.90M, the cleared first
+  buffers' memset and ld.so's lookups.  The reader's rise is the count
+  kept and the byte index taken again at each unread, GNU's structure
+  (the count's cheaper form took 133 and 403 of it); `sort''s is the
+  cleared first buffer.  **Lisp sees**, each GNU's answer: an
+  `all-completions' predicate that adds keys to the table sees them (44
+  matches where the build before saw 4); a `try-completion' predicate
+  that clears the table ends the walk ("a0" where it gave "a");
+  `print-circle''s numbering follows a table changed during the walk; a
+  save-window-excursion body cut by its own form, then collected, runs
+  no freed form; a `\N{...}' name or a hash table literal's test that
+  stores into the string being read goes on reading the stored text, and
+  `read-from-string''s end index after a store before the position is
+  GNU's, where the build before aborted.  Fifteen tests, every row
+  GNU's, each seen to fail before its change.  **The independent
+  reviews** (the one question: does the round cheat or break something)
+  ran the walks with predicates and hash tests that add, remove and
+  clear entries and collect, print-circle over vectors, tables, records
+  and fonts mutated during the walk, 145 reads storing into the string
+  (narrowing, widening, four-byte and raw-byte stores and collections,
+  at each escape and each `#' syntax, with START and END and unibyte
+  sources) through string, buffer, marker and function streams, and
+  memcheck: GNU's answers where the build before aborted or answered
+  otherwise.  The first found print-circle over vectors 101 instructions
+  dearer (an entry a slot where GNU pushes one), window-list's
+  rooted-vector registration out of line, and the end index recounted
+  where GNU keeps a count; seven commits, three of them tests, make them
+  GNU's.  The second found three unread points that differ from
+  lread.c's and the count's cost; seven commits, three of them tests,
+  follow lread.c.  The branch was made on round 430 and ported onto
+  round 433, where a font is now a PVEC_FONT pushed as any vectorlike;
+  one more commit, found by the port's measure, steps print's entry
+  through its slots in place as pp_stack_pop does.  The third review, of
+  the port, found nothing of the round's.  The twenty-three commits
+  applied on round 434 as reviewed.  Two assertions of the removed
+  retreat helper have equal ones in their place, the lookahead's bound
+  in peek and the whole character in unread_lookahead.
+  Validation of the round's twenty-three commits, landed on round 434 as
+  the reviewed branch made them (gate profile, one test thread a
+  process).  The grouped gate 3,873 passed, 0 failed, 2 ignored (the
+  round's fifteen tests among them); cli 30, cli_parity 204, ert_runner
+  3, native_comp_identity 1, native_thread_continuations 17,
+  package_lifecycle 5, runtime_ownership 7 and runtime_forgotten_handle
+  1; the doctests, nine passing and eighteen that must fail to compile;
+  the harness's own tests 59; clippy `-D warnings' and rustfmt clean.
+  The round audit reports no hard finding, 1,535 changed lines with 15
+  tests and 20 assertions added; it lists the two assertions of the
+  removed retreat helper as changed, each with the equal one named above
+  in its place.
 - **Round 367 is unfinished: its draft is packaged in `wip/r367/`, and
   `src/` is round 366's.**  The subject is the finding below that `nil'
   and `t' are symbols to eval_sub.  `wip/r367/impl.patch` is the change
@@ -28630,6 +28727,16 @@ ert-tests as a whole 26,307 ms against 27,211.
   The first acceptance was in round 396's run: GNU's side timed out.
 
 **Findings recorded, not fixed:**
+- **Found after the scope lock (round 435 and its reviews), outside the
+  round.**  Before the round as after: a function used as the reader's
+  stream is not called again to unread at an octal or hex escape's end,
+  at `\s' or in skip_lazy_string, where lread.c unreads; a lazy doc
+  string's error names its file without the directory; in unibyte input
+  a `\240' byte is GNU's no-break-space separator, where Emaxx reads
+  `a\240b' as one symbol, and the error text of `#\351' and the printed
+  name of an `\351' symbol differ from GNU's; a `read-from-string' run
+  inside a reader's Lisp keeps its own index, where GNU's overwrites the
+  global read_from_string_index and the outer read then signals.
 - **Found after the scope lock (round 434 and its reviews), outside the
   round.**  Before the round as after: `define-coding-system-alias' of a
   positioned symbol stores the bare symbol in the aliases list where GNU
