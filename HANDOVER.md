@@ -387,6 +387,10 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   Round 436: stage 5; the profiler records the backtrace at its signal
   and at the allocation as profiler.c does, and an unevaluated frame
   keeps original_fun; the pending-sample tests, 6 a call, are gone.
+  Round 437: stage 9; native code's catches and condition-cases live on
+  the thread's handler list alone, as handlerlist; native `funcall'
+  394.1 to 388.1, a throw unit 7,845.4 to 7,572.6, a signal unit
+  12,975.9 to 12,477.2, a byte-code signal +26.
 
 ## Where things stand — 15 October 2026
 
@@ -24605,6 +24609,105 @@ setup_process_coding_systems's check now refuses). A 13-form
   profiler's pointer, whose failure needs nothing (the handler's block
   is already elsewhere), the push's bound changed to the stronger one,
   and the test assertion that now expects GNU's head.
+- **Round 437: native code's catches and condition-cases live on the
+  thread's handler list alone, as eval.c's handlerlist (M2, A5.3, the
+  call-path plan's stage 9; none closed).**  **GNU**: one list,
+  current_thread->m_handlerlist, of struct handler (CATCHER,
+  CONDITION_CASE, CATCHER_ALL, HANDLER_BIND, SKIP_CONDITIONS), pushed by
+  C, byte code and native code alike (push_handler, Bpushcatch, comp.c's
+  emitted push), popped by `handlerlist = handlerlist->next', native
+  code's inline; records reused through nextfree; Fthrow and
+  signal_or_quit walk that list; mark_one_thread marks each record's
+  tag_or_ch and val.  **Before**: a native record lived on the thread's
+  chain and also as a HandlerEntry in the runtime's vector and a
+  registration in the interpreter's handler list; native code's inline
+  pop left the entry and the registration standing, so every native
+  entry that may signal, allocate or run Lisp brought the three into
+  step first (sync_handlers, handlers_in_sync: 8 instructions in a
+  native `funcall', 5 in `apply', 5 in a native call of a subr, 5 an
+  element in `mapcar', 28 sites in all), and the collector marked a
+  popped entry's tag, a root GNU does not have.  **Now**: a native
+  record holds GNU's fields and two of Emaxx's in its tail (the
+  backtrace's depth, Emaxx's backtrace being its own stack, and its
+  place among the interpreter's registrations), on the chain alone,
+  reused through nextfree; HandlerEntry, top_handler, spare_handlers,
+  the native registrations, sync_handlers and handlers_in_sync are gone.
+  The interpreter's searches walk its own registrations and the running
+  thread's chain in one order, a record of place P between registrations
+  P-1 and P, and a skip counts both; a non-local exit pops exactly the
+  records above its target, unbinding to each one's pdlcount first, as
+  unwind_to_catch does; the collector marks each live record's tag and
+  value, the running thread's and each parked thread's, as
+  mark_one_thread does.  The interpreter's and byte code's own
+  registrations stay their list: they leave through Rust's Result with
+  no jump buffer, and making them records is a rewrite of the
+  interpreter's handler model, not this stage.  **Counts** (round 436's
+  release build against this round's, under LANG=C.UTF-8, instructions a
+  unit without the loops' no-ops): native code's `funcall' 394.1 to
+  388.1 (GNU 316.0), `apply' 647.1 to 642.1 (545.0), `symbol-plist'
+  through the general entry 122.2 to 118.2 (58.0) and `mapcar' 521.3 to
+  515.3 (550.5); a unit of three catches and throws across interpreted,
+  byte-code and native frames 7,845.4 to 7,572.6 (5,487.0), of three
+  condition-cases and signals the same way 12,975.9 to 12,477.2
+  (7,882.9); a byte-code signal caught by its caller's condition-case
+  2,344.3 to 2,370.2 (1,328.3), one caught 20 frames up 10,562.1 to
+  10,589.1 (7,248.3); within 0.4, the same: a native callback under
+  `mapc' 235.4 (179.9), byte code to a subr 294.7 (339.0), byte code to
+  native code 303.7 to 303.6 (337.0), byte-calls 413.5 to 413.9 (468.0),
+  the lexical recursion 328.1 (314.9), the dynamic one 593.1 (636.2), a
+  closure under `mapatoms' 387.5 (458.6), an interpreted loop calling
+  native code 1,754.0 (1,801.0), an interpreted `ignore' 2,547.0
+  (2,218.0), the call probe's base 96.7, native code's subr call 76.1
+  and its base 51.2, a subr under `mapc' 173.5 (178.9); startup 122.84M
+  to 122.69M.  A signal that finds no native record pays 26 more
+  (handler-shallow and handler-deep): the one read of the running
+  thread's chain (8: the active call, its runtime, thread and head), the
+  tests that then walk the registrations alone, and register spills; the
+  change's first form cost 61 and two variants brought it to 26.  It
+  goes when the interpreter's registrations join the one list, as GNU's
+  are.  **Lisp sees nothing change.**  Nine tests compare with GNU a
+  native catch left by its inline pop and then thrown past, a throw to
+  each level of interleaved native, byte-code and interpreted frames,
+  handler-bind around native handlers, the innermost catch of a tag
+  taking the throw, native tags across two collections, each Lisp
+  thread's throws, native ignore-errors and condition-case with
+  :success, and nested handlers in one function, each seen to fail under
+  a scratch mutation never committed (no skip count, searches that see
+  popped records, another thread's list read, no pop); a collector that
+  skipped the records failed no program, the conservative scan of the
+  native stack keeping the tags alive.  **The independent review** (the
+  one question: does the round cheat or break something) ran the nine
+  programs and nine of its own on GNU and on the builds before and after
+  (unwind-protect cleanups that throw, dynamic bindings at each level,
+  ignore-errors, :success and (debug error) in native code, quits, the
+  debugger reading and throwing, max-lisp-eval-depth inside recursive
+  native handlers, throws from a variable watcher, post-gc-hook, a timer
+  and a process filter, threads yielding with live native catches, a
+  handler-bind handler that yields and throws, collections with tags
+  held only by records), all under the collector's verification, two
+  under memcheck: GNU's answers before and after, no invalid access.  It
+  confirmed the 26 and where it lies, checked three of the eight
+  assertions the round changed (each replaced by one at least as strong)
+  and that the gate's inventory floor of native helper callers, 60 to
+  45, follows from the sites the change removed, and found nothing of
+  the round's.  The branch was made on stage 5 before its fix and
+  applied unchanged onto it.
+  Validation of the round's thirteen commits, landed on round 436 as the
+  reviewed branch made them (gate profile, one test thread a process).
+  The grouped gate 3,874 passed, 0 failed, 2 ignored; cli 30, cli_parity
+  222 (the round's nine cases among them), ert_runner 3,
+  native_comp_identity 1, native_thread_continuations 17,
+  package_lifecycle 5, runtime_ownership 7 and runtime_forgotten_handle
+  1; the doctests, 9 passing and 18 that must fail to compile; the
+  harness's own tests 59; clippy `-D warnings' and rustfmt clean.  The
+  round audit reports no hard finding, 2,031 changed lines with 9 tests
+  and 23 assertions added; it lists the eight assertions of the native
+  runtime's tests that named the vector, the sync test or the depth of a
+  kind, each now asking the same of the thread's list (its head, the
+  call's base on it, the popped record reused), and the gate's two
+  inventories (the floor of native helper callers, 60 to 45, following
+  the sites the change removed, and ACTIVE_REGISTERED_RUNTIME moved
+  among the pointers, the runtime holding no Lisp word now).
 - **Round 367 is unfinished: its draft is packaged in `wip/r367/`, and
   `src/` is round 366's.**  The subject is the finding below that `nil'
   and `t' are symbols to eval_sub.  `wip/r367/impl.patch` is the change
@@ -28896,6 +28999,14 @@ ert-tests as a whole 26,307 ms against 27,211.
   The first acceptance was in round 396's run: GNU's side timed out.
 
 **Findings recorded, not fixed:**
+- **Found after the scope lock (round 437 and its review), outside the
+  round.**  One line each: native `mapcar' tests for a pending error
+  after each element's call (6 instructions an element), which GNU's
+  mapcar1 does not; catching_clause, which only the debugger needs, runs
+  on every signal, where it could be skipped while debug-on-signal,
+  debug-on-error and debug-on-quit are nil; with any native record on
+  the list the interpreter's handler-search memo is off and each frame
+  boundary walks the list again (time only, no probe measures it).
 - **Found after the scope lock (round 436 and its review), outside the
   round.**  Before the round as after: a form whose car is a lambda list
   records no unevaluated frame, and its evaluated frame names the
