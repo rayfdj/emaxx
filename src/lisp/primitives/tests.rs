@@ -22800,6 +22800,38 @@ fn define_coding_system_internal_conses_coding_c_s_attribute_and_spec_vectors() 
 }
 
 #[test]
+fn an_iso_2022_coding_s_safe_charsets_are_those_its_attributes_hold() {
+    // coding.c keeps a coding system's CODING_ATTR_SAFE_CHARSETS in its
+    // attribute vector, made by Fdefine_coding_system_internal and, for a
+    // full-support ISO-2022 coding, again by setup_iso_safe_charsets only
+    // when CODING_ATTR_CHARSET_LIST is no longer Viso_2022_charset_list
+    // (EQ), which a charset definition extends in place.  A charset
+    // defined after the coding's attributes were made is not safe for
+    // it: iso-2022-8bit-ss2 designates the 96-charset to G0 (ESC , }) and
+    // not to G2 with SS2, and iso-2022-7bit leaves its designations
+    // undecoded.  GNU 30.2's answer.
+    let program = r#"
+(progn
+  (define-charset 'r12-g0 "96" :code-space [32 127] :code-offset #x3E0000
+                  :iso-final-char ?} :dimension 1)
+  (define-charset 'r12-g1 "94x94" :code-space [33 126 33 126] :code-offset #x3E1000
+                  :iso-final-char ?~)
+  (mapcar #'string-to-list
+          (list (encode-coding-string (string #x3E0021 ?\351) 'iso-2022-8bit-ss2)
+                (encode-coding-string (string ?a #x3E0021 ?b) 'ctext)
+                (encode-coding-string (string ?a #x3E1000 ?b) 'iso-2022-7bit)
+                (decode-coding-string "\e-}!\e(B" 'iso-2022-7bit)
+                (decode-coding-string "\e$(~!!\e(B" 'iso-2022-7bit)
+                (decode-coding-string "\e-}!\e(B" 'ctext))))"#;
+    assert_oracle_contract_matches_interpreter(
+        program,
+        "((27 44 125 65 27 46 65 142 233 27 40 66) (97 27 45 125 193 98 27 45 65) \
+         (97 27 36 40 126 33 33 27 40 66 98) (27 45 125 33) (27 36 40 126 33 33) (33))",
+        "safe charsets of the attributes",
+    );
+}
+
+#[test]
 fn charset_codings_go_through_the_charset_table_like_charset_c() {
     // charset.c:define_charset_internal gives the five C charsets their
     // :dimension, :code-space and :iso-final-char; coding.c:decode_eol
