@@ -2839,6 +2839,53 @@ fn a_native_catchs_tag_held_by_its_record_alone_outlives_a_collection() {
 }
 
 #[test]
+fn a_native_functions_nested_handlers_each_take_their_own_exit() {
+    // eval.c:unwind_to_catch pops every handler above its target, unbinding
+    // to each one's pdlcount, and stores the value in the target, which native
+    // code's fetch_handler pops and reads after the jump: one native
+    // function's catches and condition-cases, nested, each the target of a
+    // throw or a signal from a function it calls, the inner ones passed over;
+    // five hundred exits leave the list as they found it.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "native-nested-handlers.el",
+        r##";;; -*- lexical-binding: t -*-
+;; One native function's catches and condition-case nested, each the
+;; target of a throw or signal from below: unwind_to_catch pops every
+;; handler above its target, and the target's own value is the one
+;; native code reads after the jump.
+(define-error 'zz-c "zz-c")
+(define-error 'zz-d "zz-d")
+(defun zz-nest (f)
+  (list 'outer
+        (catch 'zz-a
+          (list 'mid
+                (condition-case e
+                    (catch 'zz-b
+                      (list 'inner (condition-case nil (funcall f) (zz-c 'case-c))))
+                  (zz-d (list 'case-d (cdr e))))))))
+(native-compile 'zz-nest)
+(prin1 (list (zz-nest (lambda () (throw 'zz-a 1)))
+             (zz-nest (lambda () (throw 'zz-b 2)))
+             (zz-nest (lambda () (signal 'zz-c nil)))
+             (zz-nest (lambda () (signal 'zz-d '(3))))
+             (zz-nest (lambda () 'plain))
+             (condition-case e (zz-nest (lambda () (throw 'zz-e 4))) (no-catch (list 'no-catch e)))
+             (condition-case e (progn (zz-nest (lambda () (throw 'zz-a 5))) (throw 'zz-a 6))
+               (no-catch (list 'after e)))
+             (let ((n 0))
+               (dotimes (i 500)
+                 (when (equal (zz-nest (lambda () (if (= (% i 2) 0) (throw 'zz-a i) (signal 'zz-d (list i)))))
+                              (if (= (% i 2) 0) (list 'outer i) (list 'outer (list 'mid (list 'case-d (list i))))))
+                   (setq n (1+ n))))
+               n)))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
 fn a_dynamic_binding_functions_formals_are_bound_before_its_frame_is_entered() {
     // eval.c:funcall_lambda specbinds a dynamic-binding function's formals
     // and then calls `exec_byte_code (fun, 0, 0, NULL)', which enters the
