@@ -1402,6 +1402,45 @@ fn the_cpu_profiler_names_an_unevaluated_frame_by_the_head_it_was_called_with() 
 }
 
 #[test]
+fn backtrace_frame_reads_an_unevaluated_frame_as_its_form_was_at_the_call() {
+    // eval.c:eval_sub's frame keeps original_fun and &original_args, the
+    // form's car and cdr as they were at the call, and
+    // backtrace_frame_apply reads them (`*backtrace_args (pdl)' for
+    // UNEVALLED): `mapbacktrace' and `backtrace-frame' of a special form's
+    // and a function call's frame, while the arguments evaluate, after
+    // they replaced the form's car and cdr, answer the head and the
+    // arguments of the call.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "backtrace-unevaluated-frame.el",
+        r##";;; -*- lexical-binding: t -*-
+(defun zz-f (&rest args) args)
+(defun zz-report (names)
+  (let (seen)
+    (mapbacktrace (lambda (evald fn args flags)
+                    (when (memq fn names) (push (list evald fn args flags) seen)))
+                  'zz-report)
+    (list (nreverse seen) (backtrace-frame 1 'zz-report))))
+(defvar zz-sform (list 'progn
+                       '(setcar zz-sform 'zz-renamed)
+                       '(setcdr zz-sform (list 'zz-replaced))
+                       '(zz-report '(progn zz-renamed))))
+(prin1 (eval zz-sform))
+(terpri)
+(defvar zz-cform (list 'zz-f
+                       '(setcar zz-cform 'zz-g)
+                       '(setcdr zz-cform (list 9))
+                       '(zz-report '(zz-f zz-g))))
+(prin1 (eval zz-cform t))
+(terpri)
+(prin1 (list zz-sform zz-cform))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
 fn huge_years_keep_glibcs_daylight_saving_rules() {
     // glibc's tzset.c:compute_change counts the days to a year's January
     // 1st in int; from year 5,881,581 the count wraps, and the daylight
