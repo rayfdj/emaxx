@@ -371,7 +371,7 @@ impl Interpreter {
         if state.lisp_eval_depth as i64 > state.call_depth_gate && self.lisp_eval_depth_exceeded() {
             return Err(self.excessive_lisp_nesting(env));
         }
-        let result = self.eval_cons(expr, cell, env);
+        let result = self.eval_cons(cell, env);
         self.lisp_eval_depth -= 1;
         result
     }
@@ -522,18 +522,13 @@ impl Interpreter {
 
             Kind::Symbol(name) => self.lookup_symbol(&name, env),
 
-            Kind::Cons(cell) => self.eval_cons(*expr, cell, env),
+            Kind::Cons(cell) => self.eval_cons(cell, env),
         }
     }
 
-    /// eval_sub's form: EXPR, whose cell is CELL.
+    /// eval_sub's form, whose cell is CELL.
     #[inline(always)]
-    fn eval_cons(
-        &mut self,
-        expr: Value,
-        cell: SharedCons,
-        env: &mut Env,
-    ) -> Result<Value, LispError> {
+    fn eval_cons(&mut self, cell: SharedCons, env: &mut Env) -> Result<Value, LispError> {
         // eval_sub: XCAR (form) read for its symbol (copied only
         // when it is something else), XCDR (form) held by its
         // cell, CHECK_LIST (original_args).
@@ -555,28 +550,20 @@ impl Interpreter {
         {
             match subr.descriptor().max_args_word() {
                 maximum @ 0..=8 => {
-                    return self.eval_fixed_subr(
-                        expr,
-                        head,
-                        name,
-                        subr,
-                        maximum as usize,
-                        tail,
-                        env,
-                    );
+                    return self.eval_fixed_subr(head, name, subr, maximum as usize, tail, env);
                 }
                 -1 => {
                     if let Some(native_form) = subr.facts().native_form {
-                        return self.eval_special_form(expr, head, subr, native_form, tail, env);
+                        return self.eval_special_form(head, subr, native_form, tail, env);
                     }
                 }
                 -2 => {
-                    return self.eval_many_subr(expr, head, name, subr, tail, args_cell, env);
+                    return self.eval_many_subr(head, name, subr, tail, args_cell, env);
                 }
                 _ => {}
             }
         }
-        self.eval_cons_call(expr, head, args_cell, env)
+        self.eval_cons_call(head, args_cell, env)
     }
 
     /// eval_cons past the C primitives: a native-compiled function of
@@ -585,7 +572,6 @@ impl Interpreter {
     #[inline(never)]
     fn eval_cons_call(
         &mut self,
-        expr: Value,
         head: Value,
         args_cell: Option<SharedCons>,
         env: &mut Env,
@@ -605,14 +591,14 @@ impl Interpreter {
         {
             if native.register_counts() != 0 {
                 let tail = args_cell.map_or(Value::Nil, Value::Cons);
-                return self.eval_fixed_native(expr, head, name, native, tail, env);
+                return self.eval_fixed_native(head, name, native, tail, env);
             }
             // eval_sub reads the function cell after do_debug_on_call, so
             // that the definition the debugger left is the one called: a
             // call the debugger is to be entered at takes the general
             // call below, which resolves the cell there.
             if !self.debug_on_next_call() {
-                return self.eval_many_native(expr, head, name, native, args_cell, env);
+                return self.eval_many_native(head, name, native, args_cell, env);
             }
         }
         // The head as a value of its own when it is no symbol.
@@ -630,29 +616,20 @@ impl Interpreter {
             Some(value) => self.callable_symbol_name(value, env),
         };
         // Regular function call
-        self.eval_call(
-            &expr,
-            head,
-            head_value.as_ref(),
-            callable_name,
-            args_cell,
-            env,
-        )
+        self.eval_call(head, head_value.as_ref(), callable_name, args_cell, env)
     }
 
     /// `eval_call' for a form whose head NAME holds SUBR, a C primitive of
     /// at most eight fixed arguments (MAXIMUM): the frame recorded with the
-    /// unevaluated form, the arguments counted and checked against both
+    /// form's head and tail, the arguments counted and checked against both
     /// bounds, and MAXIMUM positions evaluated in order into eight slots
     /// (Fcar before and Fcdr after each evaluation, as eval_sub does, so
     /// a position past the list's end evaluates nil, and one the list
     /// grew to during an earlier argument's evaluation is evaluated too),
     /// and the subr called through its facts.
     #[inline(always)]
-    #[allow(clippy::too_many_arguments)]
     fn eval_fixed_subr(
         &mut self,
-        source_form: Value,
         original_function: Value,
         name: SymbolName,
         subr: crate::lisp::types::BuiltinRef,
@@ -661,7 +638,7 @@ impl Interpreter {
         env: &mut Env,
     ) -> Result<Value, LispError> {
         let depth = self.backtrace_frames.len();
-        self.push_unevaluated_backtrace_frame(&source_form);
+        self.push_unevaluated_backtrace_frame(original_function, &original_args);
         // eval_sub's do_debug_on_call (Qt) once its frame is recorded.
         if let Err(error) = self.debug_on_call_entry(false, depth, env) {
             return self.eval_call_argument_error(depth, true, error, env);
@@ -703,8 +680,7 @@ impl Interpreter {
         // SAFETY: the loop wrote the first MAXIMUM slots.
         let argvals: &[Value] =
             unsafe { std::slice::from_raw_parts(argvals.as_ptr().cast::<Value>(), maximum) };
-        // The callee's symbol has a function, so it is no built-in nil or t.
-        self.set_backtrace_args(Value::symbol_of_cell(name), &argvals[..nargs]);
+        self.set_backtrace_args(&argvals[..nargs]);
         self.capture_call_backtrace_context(|| name.is_named(BACKTRACE_EVAL), env);
         let args = argvals;
         let result = match subr.descriptor().direct_entry() {
@@ -732,7 +708,6 @@ impl Interpreter {
     #[inline(always)]
     fn eval_fixed_native(
         &mut self,
-        source_form: Value,
         original_function: Value,
         name: SymbolName,
         native: crate::lisp::types::NativeFunctionRef,
@@ -742,7 +717,7 @@ impl Interpreter {
         // `register_counts' admits only an arity of zero to six.
         let maximum = native.max_args_word() as usize;
         let depth = self.backtrace_frames.len();
-        self.push_unevaluated_backtrace_frame(&source_form);
+        self.push_unevaluated_backtrace_frame(original_function, &original_args);
         // eval_sub's do_debug_on_call (Qt) once its frame is recorded.
         if let Err(error) = self.debug_on_call_entry(false, depth, env) {
             return self.eval_call_argument_error(depth, true, error, env);
@@ -781,8 +756,7 @@ impl Interpreter {
         // SAFETY: the loop wrote the first MAXIMUM slots.
         let argvals: &[Value] =
             unsafe { std::slice::from_raw_parts(argvals.as_ptr().cast::<Value>(), maximum) };
-        // The callee's symbol has a function, so it is no built-in nil or t.
-        self.set_backtrace_args(Value::symbol_of_cell(name), &argvals[..nargs]);
+        self.set_backtrace_args(&argvals[..nargs]);
         self.capture_call_backtrace_context(|| name.is_named(BACKTRACE_EVAL), env);
         let result = crate::lisp::native_comp::call_function_inline(self, env, native, argvals);
         let result = self.settle_call_result(depth, result, env);
@@ -792,17 +766,15 @@ impl Interpreter {
 
     /// `eval_call' for a form whose head NAME holds SUBR, a C primitive
     /// that takes any number of arguments (MANY): the frame recorded with
-    /// the unevaluated form, the arguments counted and the minimum checked,
+    /// the form's head and tail, the arguments counted and the minimum checked,
     /// and at most eight evaluated in order into eight slots (Fcdr before
     /// each evaluation, as eval_sub does, so a list an earlier argument's
     /// evaluation cut short ends the arguments there), and the subr called
     /// through its facts with those evaluated.  More arguments take the
     /// general call's rooted slots.
     #[inline(always)]
-    #[allow(clippy::too_many_arguments)]
     fn eval_many_subr(
         &mut self,
-        source_form: Value,
         original_function: Value,
         name: SymbolName,
         subr: crate::lisp::types::BuiltinRef,
@@ -811,7 +783,7 @@ impl Interpreter {
         env: &mut Env,
     ) -> Result<Value, LispError> {
         let depth = self.backtrace_frames.len();
-        self.push_unevaluated_backtrace_frame(&source_form);
+        self.push_unevaluated_backtrace_frame(original_function, &original_args);
         // eval_sub's do_debug_on_call (Qt) once its frame is recorded.
         if let Err(error) = self.debug_on_call_entry(false, depth, env) {
             return self.eval_call_argument_error(depth, true, error, env);
@@ -850,8 +822,7 @@ impl Interpreter {
         // SAFETY: the loop wrote the first ARGNUM slots.
         let args: &[Value] =
             unsafe { std::slice::from_raw_parts(argvals.as_ptr().cast::<Value>(), argnum) };
-        // The callee's symbol has a function, so it is no built-in nil or t.
-        self.set_backtrace_args(Value::symbol_of_cell(name), args);
+        self.set_backtrace_args(args);
         self.capture_call_backtrace_context(|| name.is_named(BACKTRACE_EVAL), env);
         let result = match subr.descriptor().direct_entry() {
             Some(direct) => direct(self, args, env),
@@ -881,7 +852,6 @@ impl Interpreter {
     #[inline(never)]
     fn eval_many_native(
         &mut self,
-        source_form: Value,
         original_function: Value,
         name: SymbolName,
         native: crate::lisp::types::NativeFunctionRef,
@@ -891,7 +861,7 @@ impl Interpreter {
         let original_args = args_list.map_or(Value::Nil, Value::Cons);
         let depth = self.backtrace_frames.len();
         debug_assert!(!self.debug_on_next_call());
-        self.push_unevaluated_backtrace_frame(&source_form);
+        self.push_unevaluated_backtrace_frame(original_function, &original_args);
         let nargs = match self.short_list_length(original_args, env) {
             Ok(count) => count,
             Err(error) => return self.eval_call_argument_error(depth, true, error, env),
@@ -929,8 +899,7 @@ impl Interpreter {
         let vals = argvals.as_mut_ptr().cast::<Value>();
         // SAFETY: the loop wrote the first ARGNUM slots.
         let args: &[Value] = unsafe { std::slice::from_raw_parts(vals, argnum) };
-        // The callee's symbol has a function, so it is no built-in nil or t.
-        self.set_backtrace_args(Value::symbol_of_cell(name), args);
+        self.set_backtrace_args(args);
         self.capture_call_backtrace_context(|| name.is_named(BACKTRACE_EVAL), env);
         // SAFETY: VALS is this frame's array, its first ARGNUM slots
         // written, and ARGS is not used again; the backtrace frame keeps
@@ -949,7 +918,6 @@ impl Interpreter {
     #[inline(always)]
     fn eval_special_form(
         &mut self,
-        source_form: Value,
         original_function: Value,
         subr: crate::lisp::types::BuiltinRef,
         native_form: NativeForm,
@@ -971,7 +939,7 @@ impl Interpreter {
             }
         }
         let depth = self.backtrace_frames.len();
-        self.push_unevaluated_backtrace_frame(&source_form);
+        self.push_unevaluated_backtrace_frame(original_function, &original_args);
         // eval_sub's do_debug_on_call (Qt) once its frame is recorded.
         if let Err(error) = self.debug_on_call_entry(false, depth, env) {
             return self.eval_call_argument_error(depth, true, error, env);
@@ -1065,7 +1033,6 @@ impl Interpreter {
     #[inline(always)]
     pub(super) fn eval_call(
         &mut self,
-        source_form: &Value,
         original_function: Value,
         head: Option<&Value>,
         callable_name: Option<SymbolName>,
@@ -1083,13 +1050,13 @@ impl Interpreter {
         // `handler-bind' handlers and backtraces with this frame innermost.
         let depth = self.backtrace_frames.len();
         let unevald_frame = callable_name.is_some();
+        let original_args = args_list.map_or(Value::Nil, Value::Cons);
         if unevald_frame {
-            self.push_unevaluated_backtrace_frame(source_form);
+            self.push_unevaluated_backtrace_frame(original_function, &original_args);
             if let Err(error) = self.debug_on_call_entry(false, depth, env) {
                 return self.eval_call_argument_error(depth, true, error, env);
             }
         }
-        let original_args = args_list.map_or(Value::Nil, Value::Cons);
         let prepared = loop {
             let resolution = if let Some(name) = callable_name.as_ref() {
                 self.resolve_symbol_call(name, env)
@@ -1300,7 +1267,7 @@ impl Interpreter {
         args: &[Value],
         env: &mut Env,
     ) -> Result<Value, LispError> {
-        self.set_backtrace_args(Value::symbol_of_cell(*name), args);
+        self.set_backtrace_args(args);
         self.capture_call_backtrace_context(|| name.is_named(BACKTRACE_EVAL), env);
         // A native callee is tested first: the closure's test is not made
         // for it, and its usual call is made here.
@@ -1440,10 +1407,8 @@ impl Interpreter {
             let original_name = callable_name
                 .as_ref()
                 .map_or(subr.as_str(), SymbolName::host_text);
-            if let Some(symbol) = callable_name {
-                // The callee's symbol has a function, so it is no
-                // built-in nil or t (both constant).
-                self.set_backtrace_args(Value::symbol_of_cell(symbol), &args[..backtrace_argc]);
+            if callable_name.is_some() {
+                self.set_backtrace_args(&args[..backtrace_argc]);
             } else {
                 self.push_backtrace_frame_borrowed(
                     Value::BuiltinFunc(subr),
@@ -1470,7 +1435,7 @@ impl Interpreter {
                     && self.pending_termination().is_none()
                     && !profiling() =>
             {
-                self.set_backtrace_args(Value::symbol_of_cell(*name), args);
+                self.set_backtrace_args(args);
                 self.capture_call_backtrace_context(|| name.is_named(BACKTRACE_EVAL), env);
                 let result =
                     self.funcall_interpreted_lambda(func, Some(CallName::Symbol(name)), args, env);

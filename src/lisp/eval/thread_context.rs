@@ -80,9 +80,6 @@ impl TraceLispRoots for ThreadExecutionContext {
             if let Some(arguments) = frame.lisp_values() {
                 arguments.trace_lisp_roots(marker);
             }
-            if let Some(form) = frame.source_form() {
-                marker.value(&form);
-            }
             if let Some(environment) = frame.lexical_context() {
                 marker.environment(environment);
             }

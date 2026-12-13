@@ -1559,7 +1559,11 @@ impl SpecialBindingRestore {
 /// record_in_backtrace stores the caller's argument vector by address
 /// (`specpdl->bt.args = args`) for the life of the frame, and so does
 /// `args': the activation's Lisp values, or a native Ffuncall's machine
-/// words (decoded only if Lisp inspects the frame).  A frame that
+/// words (decoded only if Lisp inspects the frame); eval_sub's
+/// unevaluated frame (`record_in_backtrace (original_fun, &original_args,
+/// UNEVALLED)') holds the address of its caller's copy of the form's cdr,
+/// one value, until set_backtrace_args gives it the evaluated arguments
+/// or the frame is popped.  A frame that
 /// outlives its activation (one retained explicitly, or a copy of an
 /// interpreter) holds its arguments in its detail, `args' addressing them
 /// there; a frame without a detail owns nothing and leaves as a specpdl
@@ -1570,11 +1574,14 @@ impl SpecialBindingRestore {
 /// keeps its whole coroutine stack alive, so its frames stay valid too.
 #[derive(Debug)]
 struct BacktraceFrame {
-    /// bt.function: the called function, or for eval_sub's unevaluated
-    /// frame (nargs UNEVALLED) the form itself, which the evaluating
-    /// caller holds for the frame's whole life.
+    /// bt.function: the called function; for eval_sub's unevaluated frame
+    /// (nargs UNEVALLED) original_fun, the form's car as it was at the
+    /// call.  Written by the push and never again while the frame is on
+    /// the backtrace (S-SIGPROF: the one word the profiler reads).
     function: Value,
-    /// bt.args: Lisp values, or machine words under FRAME_NATIVE_WORDS.
+    /// bt.args: Lisp values, or machine words under FRAME_NATIVE_WORDS;
+    /// for an unevaluated frame &original_args, its count 1 (the word
+    /// mark_specpdl marks for UNEVALLED).
     args: *const usize,
     /// bt.nargs below FRAME_NARGS, the frame's flags above it.
     shape: usize,
@@ -1679,7 +1686,6 @@ impl Clone for BacktraceFrame {
             shape: self.shape & (FRAME_EVALD | FRAME_DEBUG_ON_EXIT),
             detail: self.detail.as_ref().map(|detail| {
                 Box::new(FrameDetail {
-                    source_form: detail.source_form,
                     lexical_context: detail.lexical_context.clone(),
                     owned_values: Vec::new(),
                     owned_words: Vec::new(),
@@ -1700,11 +1706,6 @@ impl Clone for BacktraceFrame {
 
 #[derive(Clone, Debug, Default)]
 struct FrameDetail {
-    /// Original list form for an unevaluated frame.  GNU backtraces retain
-    /// the live Lisp form; keeping it here avoids cloning its function symbol
-    /// and every argument on each interpreted call.  Debugger-facing APIs
-    /// materialize the two projections only when somebody inspects a frame.
-    source_form: Option<Value>,
     /// Snapshot of the evaluator environment at this activation while a
     /// debugger is active.  Frames retain their identity stamps so
     /// `backtrace-eval' assignments can update the suspended lexical cells.
@@ -1715,16 +1716,6 @@ struct FrameDetail {
 }
 
 impl BacktraceFrame {
-    fn source_form(&self) -> Option<Value> {
-        // An unevaluated frame (eval_sub's, nargs UNEVALLED) holds its
-        // form in the function word; the detail's copy is the older
-        // representation, kept for frames built that way.
-        if !self.evald() && self.function.is_cons() {
-            return Some(self.function);
-        }
-        self.detail.as_ref()?.source_form
-    }
-
     fn lexical_context(&self) -> Option<&Env> {
         self.detail.as_ref()?.lexical_context.as_ref()
     }
@@ -1758,7 +1749,6 @@ impl Drop for BacktraceFrame {
         let Some(mut detail) = self.detail.take() else {
             return;
         };
-        detail.source_form = None;
         detail.lexical_context = None;
         detail.owned_values = Vec::new();
         detail.owned_words = Vec::new();
@@ -1790,10 +1780,17 @@ impl Drop for BacktraceFrame {
 /// writes into a slot come after every earlier write (a Release compiler
 /// fence before them), the store of the shorter length that freed the slot
 /// among them, so no reader that loads a length covering the slot meets it
-/// being rewritten; the `function' and `shape' of a frame
-/// the length covers, which the readers load atomically, are changed only
-/// by atomic stores, through the block's own pointer (never a `&mut' of a
-/// frame); a frame's detail, which the readers never read, is allocated
+/// being rewritten; of a frame the readers read only `function', which
+/// they load atomically and which no store changes while the length
+/// covers it (an unevaluated frame's is eval_sub's original_fun, the
+/// form's car as it was at the call, never the form, whose car Lisp may
+/// store: set_backtrace_args stores the arguments and their count, as
+/// GNU's does, and not the function), and which they return without
+/// following it (no car of a cons is taken), so that no order of the
+/// stores into a frame's words leads them to a heap object that Lisp
+/// may change; its other words, which no reader reads, are changed only
+/// through the block's own pointer with plain stores (a `&mut' of one
+/// field at most, never of a frame); a frame's detail is allocated
 /// before the frame is touched, so no frame is half-changed where an
 /// allocation can run the probe; and a full block is copied into a new
 /// one, which the profiler is pointed to (an AcqRel exchange: the copy
@@ -1989,56 +1986,45 @@ impl Backtrace {
         unsafe { &*self.frames_ptr().add(index) }
     }
 
-    /// The frame at INDEX's `shape' word, which a reader may be loading.
-    fn shape_word(&mut self, index: usize) -> &std::sync::atomic::AtomicUsize {
+    /// The frame at INDEX's `shape' word, which no reader reads.
+    fn shape_mut(&mut self, index: usize) -> &mut usize {
         assert!(index < self.len(), "a frame of the backtrace");
-        // SAFETY: the frame is in the block and written; the word is a
-        // usize's, aligned as an AtomicUsize, and every access to it while
-        // the length covers it is this one or a reader's atomic load.
-        unsafe {
-            std::sync::atomic::AtomicUsize::from_ptr(&raw mut (*self.frames_ptr().add(index)).shape)
-        }
+        // SAFETY: the frame is in the block and written; the reference is
+        // to its `shape' field alone, which no reader reads (S-SIGPROF).
+        unsafe { &mut (*self.frames_ptr().add(index)).shape }
     }
 
     /// eval.c's set_backtrace_args on the innermost frame, which eval_sub
-    /// recorded before the arguments were evaluated: FUNCTION, the ARGS
-    /// words and NARGS evaluated arguments, debug-on-exit kept.  The
-    /// function is stored before the shape: a reader between the two sees
-    /// the frame unevaluated with the function word, whose
-    /// backtrace_function is the function when it is no cons.
+    /// recorded before the arguments were evaluated: the ARGS words and
+    /// NARGS evaluated arguments, debug-on-exit kept.  The function word,
+    /// the original_fun the push wrote, stays as it is.
     #[inline(always)]
-    fn set_top_args(&mut self, function: Value, args: *const usize, nargs: usize) {
+    fn set_top_args(&mut self, args: *const usize, nargs: usize) {
         let Some(top) = self.len().checked_sub(1) else {
             return;
         };
-        // SAFETY: TOP is below the length.  The function and shape words
-        // are usizes (Value is its word), stored atomically while the
-        // length covers them; this thread alone stores them, so its read of
-        // the shape need not be atomic; no reader reads `args'.
+        // SAFETY: TOP is below the length; its `args' and `shape' words,
+        // which no reader reads (S-SIGPROF), are stored through the
+        // block's pointer.
         unsafe {
             let slot = self.frames_ptr().add(top);
-            std::sync::atomic::AtomicUsize::from_ptr((&raw mut (*slot).function).cast())
-                .store(function.word(), std::sync::atomic::Ordering::Relaxed);
             (&raw mut (*slot).args).write(args);
             let shape = &raw mut (*slot).shape;
             let flags = *shape & FRAME_DEBUG_ON_EXIT;
-            std::sync::atomic::AtomicUsize::from_ptr(shape).store(
-                BacktraceFrame::shape(nargs, false, true) | flags,
-                std::sync::atomic::Ordering::Relaxed,
-            );
+            shape.write(BacktraceFrame::shape(nargs, false, true) | flags);
         }
     }
 
     /// eval.c:set_backtrace_debug_on_exit of the frame at INDEX.
     fn set_debug_on_exit(&mut self, index: usize, enabled: bool) {
-        let shape = self.shape_word(index);
-        let word = shape.load(std::sync::atomic::Ordering::Relaxed);
+        let shape = self.shape_mut(index);
+        let word = *shape;
         let word = if enabled {
             word | FRAME_DEBUG_ON_EXIT
         } else {
             word & !FRAME_DEBUG_ON_EXIT
         };
-        shape.store(word, std::sync::atomic::Ordering::Relaxed);
+        *shape = word;
     }
 
     /// The detail of the frame at INDEX, made first if it has none: the
@@ -2065,10 +2051,9 @@ impl Backtrace {
         let args = detail.owned_values.as_ptr().cast::<usize>();
         // SAFETY: as `set_top_args'; INDEX is below the length (above).
         unsafe { (&raw mut (*self.frames_ptr().add(index)).args).write(args) };
-        let shape = self.shape_word(index);
-        let flags =
-            shape.load(std::sync::atomic::Ordering::Relaxed) & (FRAME_EVALD | FRAME_DEBUG_ON_EXIT);
-        shape.store(nargs | flags, std::sync::atomic::Ordering::Relaxed);
+        let shape = self.shape_mut(index);
+        let flags = *shape & (FRAME_EVALD | FRAME_DEBUG_ON_EXIT);
+        *shape = nargs | flags;
     }
 
     /// The frame at INDEX's argument words become ARGS (Fapply's store into
@@ -2160,8 +2145,7 @@ impl Drop for Backtrace {
 /// record (S-SIGPROF, see `Backtrace'): the backtrace of BLOCK read as
 /// SIGPROF's handler and malloc_probe may read it, on the thread whose
 /// backtrace it is, whatever that thread was doing: the length loaded with
-/// Acquire, and of each frame below it only its function and shape words,
-/// atomically.
+/// Acquire, and of each frame below it only its function word, atomically.
 pub(crate) struct BacktraceReader(*const BacktraceBlock);
 
 impl BacktraceReader {
@@ -2182,27 +2166,30 @@ impl BacktraceReader {
     }
 
     /// backtrace_function of the frame at INDEX (below the length): its
-    /// function word, or for eval_sub's unevaluated frame, whose word is
-    /// the form, the form's car (GNU's original_fun).
+    /// function word as it is, which for eval_sub's unevaluated frame is
+    /// original_fun.  No other word of the frame is read, and the word is
+    /// followed nowhere: whatever it holds (a lambda list's cons among the
+    /// rest) is returned as the word, so no order of the stores into a
+    /// frame's words, and no state of the frame between two of them, leads
+    /// this reader into a heap object (the reader that took a cons's car
+    /// when the shape said unevaluated is gone with that read).
     fn function(&self, index: usize) -> Value {
         // SAFETY: the block is live and the frame below the length written
-        // before the length was stored; its two words are loaded
-        // atomically, as they are stored once the length covers them.  The
-        // form lives as long as the frame (its evaluating caller holds it).
+        // before the length was stored; its function word, which no store
+        // changes while the length covers it, is loaded atomically, as a
+        // signal handler reads the memory of the code it interrupts.  The
+        // word is returned unread: no cons, symbol or other object it
+        // names is dereferenced here (the record's one read of an object,
+        // a closure's CLOSURE_CODE in profiler::closure_code, is of a slot
+        // set at the closure's making and never written).
         unsafe {
             let slot = (&raw const (*self.0).frames)
                 .cast::<BacktraceFrame>()
                 .add(index)
                 .cast_mut();
-            let shape = std::sync::atomic::AtomicUsize::from_ptr(&raw mut (*slot).shape)
-                .load(std::sync::atomic::Ordering::Relaxed);
             let word = std::sync::atomic::AtomicUsize::from_ptr((&raw mut (*slot).function).cast())
                 .load(std::sync::atomic::Ordering::Relaxed);
-            let function = Value::from_word(word);
-            match function.cons_ref() {
-                Some(form) if shape & FRAME_EVALD == 0 => form.car.get(),
-                _ => function,
-            }
+            Value::from_word(word)
         }
     }
 
@@ -6681,9 +6668,6 @@ impl Interpreter {
             for argument in frame.lisp_values().unwrap_or(&[]) {
                 mark(argument);
             }
-            if let Some(form) = frame.source_form() {
-                mark(&form);
-            }
             if let Some(context) = frame.lexical_context() {
                 for lexical_frame in context {
                     mark(lexical_frame.environment());
@@ -7216,11 +7200,6 @@ impl Interpreter {
                     for arg in values {
                         *arg = c.copy(arg);
                     }
-                }
-                if let Some(detail) = &mut frame.detail
-                    && let Some(form) = &detail.source_form
-                {
-                    detail.source_form = Some(c.copy(form));
                 }
             }
             for installed in &mut clone.frame_environments {

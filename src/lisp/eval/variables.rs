@@ -67,10 +67,19 @@ pub(super) fn loadable(symbol: &SymbolName) -> bool {
 }
 
 impl BacktraceFrame {
+    /// backtrace_function: the frame's function word (an unevaluated
+    /// frame's original_fun).
     pub(super) fn function_snapshot(&self) -> Value {
-        self.source_form()
-            .and_then(|form| form.car_if_list())
-            .unwrap_or(self.function)
+        self.function
+    }
+
+    /// An UNEVALLED frame's `*backtrace_args (pdl)': original_args, the
+    /// form's cdr as it was at the call; None for an evaluated frame.
+    fn original_args(&self) -> Option<Value> {
+        if self.evald() {
+            return None;
+        }
+        self.lisp_values()?.first().copied()
     }
 
     pub(super) fn args_snapshot(&self) -> Vec<Value> {
@@ -79,23 +88,17 @@ impl BacktraceFrame {
                 .expect("a native backtrace frame is inspected only during its activation")
                 .expect("a native backtrace frame contains valid Lisp words");
         }
-        let Some(form) = self.source_form() else {
+        let Some(tail) = self.original_args() else {
             return self.lisp_values().unwrap_or(&[]).to_vec();
-        };
-        let Ok(tail) = form.cdr() else {
-            return Vec::new();
         };
         tail.to_vec().unwrap_or_else(|_| vec![tail])
     }
 
     /// backtrace_frame_apply's ARGS: an UNEVALLED frame's argument list
-    /// itself (the form's cdr), else a fresh list of the arguments.
+    /// itself (original_args), else a fresh list of the arguments.
     pub(super) fn args_list(&self) -> Value {
-        if !self.evald()
-            && self.native_words().is_none()
-            && let Some(form) = self.source_form()
-        {
-            return form.cdr().unwrap_or(Value::Nil);
+        if let Some(tail) = self.original_args() {
+            return tail;
         }
         Value::list(self.args_snapshot())
     }
@@ -3165,30 +3168,36 @@ impl Interpreter {
     }
 
     /// eval.c's set_backtrace_args on the frame eval_sub recorded before
-    /// the arguments were evaluated: the frame now names the function and
-    /// holds the evaluated arguments (nargs no longer UNEVALLED).
+    /// the arguments were evaluated: the frame now holds the evaluated
+    /// ARGS and their count (nargs no longer UNEVALLED); its function,
+    /// original_fun, stays.
     #[inline(always)]
-    pub(super) fn set_backtrace_args(&mut self, function: Value, args: &[Value]) {
+    pub(super) fn set_backtrace_args(&mut self, args: &[Value]) {
         // Arguments the frame's detail held, if any, stay there unused
         // until the frame goes.
         self.backtrace_frames
-            .set_top_args(function, args.as_ptr().cast(), args.len());
+            .set_top_args(args.as_ptr().cast(), args.len());
     }
 
+    /// eval.c:eval_sub's `record_in_backtrace (original_fun,
+    /// &original_args, UNEVALLED)': the frame names ORIGINAL_FUN, the
+    /// form's car as it was at the call, and holds ORIGINAL_ARGS, the
+    /// caller's copy of the form's cdr then, by address (one value), as
+    /// GNU's frame holds its local; neither is the form's own cell, which
+    /// Lisp may store while the frame lives.  The caller keeps its copy
+    /// until it pops the frame or gives it the evaluated arguments
+    /// (`set_backtrace_args'), as eval_sub's local outlives its frame.
     #[inline(always)]
-    pub(super) fn push_unevaluated_backtrace_frame(&mut self, source_form: &Value) {
-        // eval.c's eval_sub records the form itself (nargs UNEVALLED):
-        // the four-word frame holds it, and the debugger's projections
-        // read its head and tail when asked.  A boxed detail per
-        // interpreted call was a heap allocation and release per call.
-        // The word is the caller's form, borrowed for the frame's life
-        // as `bt.function' holds it; a non-cons form (evaluated through
-        // a path that records it) is owned.
+    pub(super) fn push_unevaluated_backtrace_frame(
+        &mut self,
+        original_fun: Value,
+        original_args: &Value,
+    ) {
         Self::write_backtrace_frame(
             &mut self.backtrace_frames,
-            *source_form,
-            std::ptr::NonNull::dangling().as_ptr(),
-            BacktraceFrame::shape(0, false, false),
+            original_fun,
+            std::ptr::from_ref(original_args).cast(),
+            BacktraceFrame::shape(1, false, false),
         );
     }
 
