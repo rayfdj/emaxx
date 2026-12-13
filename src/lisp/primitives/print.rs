@@ -2272,4 +2272,30 @@ mod tests {
         );
         assert_eq!(found, Value::T, "{found}");
     }
+
+    #[test]
+    fn read_from_string_starts_an_atom_with_the_dot_it_read() {
+        // lread.c's read0 reads a `.', reads and unreads the character
+        // after it, and when that is no separator falls through to
+        // read_symbol with the dot as the atom's first character, read
+        // already: the unread is the one there.  After a store that
+        // narrows a character before the read position, made at a
+        // `\N{NAME}' in a string literal, the byte index taken again from
+        // the count at that unread reads the dot a second time.  GNU
+        // 30.2's answers.
+        let found = read_with_a_store(
+            r##"(let* ((narrow (lambda () (aset read-store-test-string 1 ?x)))
+                       (got
+                        (list
+                         (read-store-test
+                          "zα (\"\\N{LATIN SMALL LETTER A WITH GRAVE}bb\"  .foo dd) zz" narrow
+                          (lambda (s) (read-from-string s 3)))
+                         (read-store-test
+                          "zα (\"\\N{LATIN SMALL LETTER A WITH GRAVE}bb\"  .5 dd) zz" narrow
+                          (lambda (s) (read-from-string s 3))))))
+                  (if (equal got '((("àb" \..foo dd) . 53) (("àb" \..5 dd) . 51)))
+                      t got))"##,
+        );
+        assert_eq!(found, Value::T, "{found}");
+    }
 }
