@@ -2636,6 +2636,46 @@ fn handler_bind_meets_native_handlers_where_handlerlist_has_them() {
 }
 
 #[test]
+fn the_innermost_catch_of_a_tag_takes_the_throw_whatever_frame_pushed_it() {
+    // Fthrow takes the first CATCHER of its tag on handlerlist: a catch of a
+    // tag that an outer frame also catches takes the throw, whether native
+    // code, byte code or the interpreter pushed either, and a native catch
+    // of the tag whose call returned leaves the outer one to take it.  Under
+    // a native ignore-errors (a condition-case of `error') a throw passes to
+    // its catch.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "innermost-catch.el",
+        r##";;; -*- lexical-binding: t -*-
+;; A catch of a tag a later frame also catches: the innermost takes the
+;; throw, whatever kind of frame each is.
+(defun zz-thr (v) (throw 'zz-t v))
+(defun zz-nat (f v) (list 'native (catch 'zz-t (funcall f v))))
+(native-compile 'zz-nat)
+(defun zz-bc (f v) (list 'bc (catch 'zz-t (funcall f v))))
+(byte-compile 'zz-bc)
+(defun zz-int (f v) (list 'interp (catch 'zz-t (funcall f v))))
+(prin1 (list
+        (zz-nat (lambda (v) (zz-int #'zz-thr v)) 1)
+        (zz-int (lambda (v) (zz-nat #'zz-thr v)) 2)
+        (zz-nat (lambda (v) (zz-bc #'zz-thr v)) 3)
+        (zz-bc (lambda (v) (zz-nat #'zz-thr v)) 4)
+        (zz-nat (lambda (v) (zz-nat #'zz-thr v)) 5)
+        (zz-nat (lambda (v) (zz-nat (lambda (w) (zz-bc #'zz-thr w)) v)) 6)
+        (zz-int (lambda (v) (zz-nat (lambda (w) (list 'after-inner (zz-nat #'identity w) (zz-thr w))) v)) 7)))
+(terpri)
+;; The same tag, a native catch-all of the C core: `throw' inside a
+;; native catch under ignore-errors.
+(defun zz-nat-ie (v) (ignore-errors (catch 'zz-t (zz-thr v))))
+(native-compile 'zz-nat-ie)
+(prin1 (list (zz-nat-ie 8) (catch 'zz-t (list (zz-nat-ie 9) (zz-thr 10)))))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
 fn a_dynamic_binding_functions_formals_are_bound_before_its_frame_is_entered() {
     // eval.c:funcall_lambda specbinds a dynamic-binding function's formals
     // and then calls `exec_byte_code (fun, 0, 0, NULL)', which enters the
