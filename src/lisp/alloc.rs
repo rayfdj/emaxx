@@ -1093,6 +1093,10 @@ impl<T> RootedVec<T> {
     }
 
     /// Enter REGION, the buffer whose spare room is zero, in the registry.
+    /// Inlined into its two callers, `register' and `reserve's first
+    /// buffer: outlined, a call of it cost each registration some 15
+    /// instructions more (window-list).
+    #[inline(always)]
     fn record(&mut self, region: (usize, usize)) {
         self.region = region;
         let mut roots = heap_roots();
