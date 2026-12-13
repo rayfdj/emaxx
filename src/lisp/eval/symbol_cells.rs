@@ -326,7 +326,7 @@ impl SymbolCells {
     /// Hold SYMBOL for the debugger flag probe when it is the interned
     /// `edebug-entered', just made special.
     fn note_special(&mut self, symbol: &SymbolName) {
-        if symbol.name_bytes_eq(b"edebug-entered")
+        if symbol.host_text() == "edebug-entered"
             && SymbolName::find("edebug-entered") == Some(*symbol)
         {
             self.edebug_entered = Some(*symbol);
