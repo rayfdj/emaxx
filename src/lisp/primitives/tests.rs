@@ -22900,6 +22900,33 @@ fn an_emacs_mule_encoding_sets_the_coding_s_charset_list_to_the_current_one() {
 }
 
 #[test]
+fn set_coding_system_priority_of_a_positioned_symbol_is_coding_c_s() {
+    // coding.c's Fset_coding_system_priority: CHECK_CODING_SYSTEM_GET_SPEC
+    // of a positioned symbol finds no spec while `symbols-with-pos-enabled'
+    // is nil, and Fcheck_coding_system's CHECK_SYMBOL signals; with it t
+    // the hash lookup is of the bare symbol, and the category's system is
+    // the coding system.  GNU 30.2's answer.
+    let program = r#"
+(progn
+  (define-coding-system 'r12-pcs "pcs" :coding-type 'charset :mnemonic ?C
+    :charset-list '(ascii latin-iso8859-2))
+  (define-coding-system-alias 'r12-pal 'r12-pcs)
+  (let ((s (read-positioning-symbols "r12-pal")))
+    (list (condition-case e (progn (set-coding-system-priority s) (coding-system-priority-list t))
+            (error (list (car e) (bare-symbol (nth 2 e)))))
+          (let ((symbols-with-pos-enabled t))
+            (condition-case e
+                (progn (set-coding-system-priority s)
+                       (list (coding-system-priority-list t) (bare-symbol coding-category-charset)))
+              (error (car e)))))))"#;
+    assert_oracle_contract_matches_interpreter(
+        program,
+        "((wrong-type-argument r12-pal) (r12-pcs r12-pal))",
+        "set-coding-system-priority of a positioned symbol",
+    );
+}
+
+#[test]
 fn charset_codings_go_through_the_charset_table_like_charset_c() {
     // charset.c:define_charset_internal gives the five C charsets their
     // :dimension, :code-space and :iso-final-char; coding.c:decode_eol
