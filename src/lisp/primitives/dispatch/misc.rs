@@ -500,6 +500,7 @@ define_dispatch!(
                 // guard held across Lisp the read runs.
                 let source = crate::lisp::reader::LispStringSource {
                     string,
+                    first: start,
                     start: string.with_state(|state| state.char_to_byte(start)),
                     limit: (end < length).then_some(end),
                 };

@@ -1242,6 +1242,7 @@ pub(crate) fn read_positioning_symbols_from_lisp_source(
             env,
             LispReaderInput::String(crate::lisp::reader::LispStringSource {
                 string,
+                first: 0,
                 start: 0,
                 limit: None,
             }),
@@ -1611,6 +1612,7 @@ fn read_from_lisp_source_raw(
             interp,
             crate::lisp::reader::LispStringSource {
                 string,
+                first: 0,
                 start: 0,
                 limit: None,
             },

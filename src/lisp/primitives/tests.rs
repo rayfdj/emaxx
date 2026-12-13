@@ -2759,6 +2759,7 @@ f\", (1 2 3 4)") ("bYc" (1 1 0)) ("str" "sym" "5" "z1.5") (nil nil t) buffer-rea
     let mut env = crate::lisp::types::Env::new();
     let program = crate::lisp::reader::LispStringSource {
         string: crate::lisp::types::StringObjectRef::from_unibyte(program.as_bytes().to_vec()),
+        first: 0,
         start: 0,
         limit: None,
     };
@@ -19436,6 +19437,7 @@ fn assert_interpreter_prints(program: &str, expected: &str, label: &str) {
     let ascii = crate::test_support::oracle_program_ascii(program);
     let ascii = crate::lisp::reader::LispStringSource {
         string: crate::lisp::types::StringObjectRef::from_unibyte(ascii.as_bytes().to_vec()),
+        first: 0,
         start: 0,
         limit: None,
     };
