@@ -2243,4 +2243,33 @@ mod tests {
         );
         assert_eq!(found, Value::T, "{found}");
     }
+
+    #[test]
+    fn read_from_string_unreads_the_character_after_a_backslash_s() {
+        // lread.c's read_char_escape reads the character after `\s' and,
+        // when it is no `-', unreads it (UNREAD (c1)): a string's byte
+        // index is taken again from the count there.  After a store that
+        // narrows a character before the read position, made at a
+        // `\N{NAME}' in a string literal, the `\s' ending `\C-\s', `\^\s'
+        // or `\M-\s' later in the literal is that unread.  GNU 30.2's
+        // answers.
+        let found = read_with_a_store(
+            r##"(let* ((narrow (lambda () (aset read-store-test-string 1 ?x)))
+                       (got
+                        (list
+                         (read-store-test
+                          "zα (\"\\N{LATIN SMALL LETTER A WITH GRAVE}bb\\C-\\sQR\"  dd) zz" narrow
+                          (lambda (s) (read-from-string s 3)))
+                         (read-store-test
+                          "zα (\"\\N{LATIN SMALL LETTER A WITH GRAVE}bb\\^\\sQR\"  dd) zz" narrow
+                          (lambda (s) (read-from-string s 3)))
+                         (read-store-test
+                          "zα (\"\\N{LATIN SMALL LETTER A WITH GRAVE}bb\\M-\\sQR\"  dd) zz" narrow
+                          (lambda (s) (read-from-string s 3))))))
+                  (if (equal got '((("àb\0sQR" dd) . 55) (("àb\0sQR" dd) . 54)
+                                   (("àb\240sQR" dd) . 55)))
+                      t got))"##,
+        );
+        assert_eq!(found, Value::T, "{found}");
+    }
 }
