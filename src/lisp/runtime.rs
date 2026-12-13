@@ -1062,6 +1062,36 @@ mod tests {
     }
 
     #[test]
+    fn a_borrower_finds_none_of_the_lenders_profiler_logs() {
+        // profiler.c's logs are the process's, and a thread that lends the
+        // runtime keeps them with its other editor state: the borrower, a
+        // new process to them, finds no log, and the lender finds its own
+        // when it holds the runtime again (what SIGPROF's handler and
+        // malloc_probe read stays the lender's).
+        std::thread::spawn(|| {
+            let mut interp = crate::lisp::eval::Interpreter::new();
+            assert_eq!(
+                fixnum(
+                    &mut interp,
+                    "(progn (profiler-memory-start) (make-list 100 nil) 1)"
+                ),
+                1
+            );
+            let borrower = std::thread::spawn(|| {
+                let mut interp = crate::lisp::eval::Interpreter::new();
+                fixnum(&mut interp, "(if (profiler-memory-log) 1 0)")
+            });
+            assert_eq!(release_while(|| borrower.join()).expect("the borrower"), 0);
+            assert_eq!(
+                fixnum(&mut interp, "(if (hash-table-p (profiler-memory-log)) 1 0)"),
+                1
+            );
+        })
+        .join()
+        .expect("the lender's thread");
+    }
+
+    #[test]
     fn a_lender_keeps_its_editor_state_and_its_objects() {
         // A thread that lends the runtime keeps its editor state, and the
         // objects only its stack and its thread-locals hold survive the
