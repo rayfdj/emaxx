@@ -1891,7 +1891,10 @@ impl<'a> Reader<'a> {
                 Some(letter @ (b'M' | b'S' | b'H' | b'A' | b's')) => {
                     if self.peek_code()? != Some(i64::from(b'-')) {
                         if letter == b's' {
-                            // \s not followed by a hyphen is SPC.
+                            // \s not followed by a hyphen is SPC; the
+                            // character read after it is unread (UNREAD
+                            // (c1)).
+                            self.unread_string_character();
                             break i64::from(b' ');
                         }
                         // \M, \S, \H, \A not followed by a hyphen is an
