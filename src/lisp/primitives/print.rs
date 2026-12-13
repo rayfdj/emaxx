@@ -2176,4 +2176,39 @@ mod tests {
         );
         assert_eq!(found, Value::T);
     }
+    #[test]
+    fn read_from_string_counts_the_characters_it_read_before_a_store() {
+        // lread.c keeps read_from_string_index (and readchar_offset, a
+        // symbol's position) as counters readchar advances a character
+        // at a time: a store that narrows a character before the read
+        // position (its byte index then one byte on in the new text, as
+        // GNU's read_from_string_index_byte is) does not change the
+        // count of the characters already read.  GNU 30.2's answers.
+        let found = read_with_a_store(
+            r#"(let* ((narrow (lambda () (aset read-store-test-string 1 ?x)))
+                      (got
+                       (list
+                        (read-store-test
+                         "zα (?\\N{LATIN SMALL LETTER A WITH GRAVE}  bbb) zz" narrow
+                         (lambda (s) (read-from-string s 3)))
+                        (read-store-test
+                         "zα (?\\N{LATIN SMALL LETTER A WITH GRAVE}  bbb cc) zz" narrow
+                         (lambda (s) (read-from-string s 3 49)))
+                        (read-store-test
+                         "zα (?\\N{LATIN SMALL LETTER A WITH GRAVE}  bbb) zz" narrow
+                         (lambda (s) (read-from-string s 3 (1+ (string-search ")" s)))))
+                        (read-store-test
+                         "(α ?\\N{LATIN SMALL LETTER A WITH GRAVE}  bb cc)" narrow
+                         (lambda (s)
+                           (mapcar (lambda (x)
+                                     (if (symbol-with-pos-p x)
+                                         (list (bare-symbol x) (symbol-with-pos-pos x))
+                                       x))
+                                   (read-positioning-symbols s)))))))
+                 (if (equal got '(((224 bbb) . 46) ((224 bbb cc) . 49) ((224 bbb) . 46)
+                                  ((α 1) 224 (bb 41) (cc 44))))
+                     t got))"#,
+        );
+        assert_eq!(found, Value::T, "{found}");
+    }
 }
