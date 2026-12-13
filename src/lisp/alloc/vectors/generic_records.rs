@@ -62,7 +62,7 @@ impl LispRecordRef {
     }
 
     #[inline]
-    fn fields(&self) -> &[Cell<Value>] {
+    pub(crate) fn fields(&self) -> &[Cell<Value>] {
         // SAFETY: LEN cells immediately follow this allocation's header.
         // Cell permits native stores without an outstanding Rust &Value.
         unsafe { std::slice::from_raw_parts(payload(self.0.as_ptr()).cast(), self.len()) }

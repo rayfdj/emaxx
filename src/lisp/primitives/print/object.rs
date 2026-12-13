@@ -332,12 +332,21 @@ fn number_table_put(
     hash_table_put(interp, table, obj, state, env)
 }
 
-/// An entry of print.c's print_pp_stack: one value, or a hash table's
-/// key_and_value words from AT up to END (pp_stack_push_values of
-/// h->key_and_value), each read from the table as it is popped.
+/// An entry of print.c's print_pp_stack: one value; or the LEFT slots of
+/// OBJECT's contents still to pop from VALUES on (pp_stack_push_values
+/// of a vector's, record's, closure's, char-table's or font's
+/// contents), read as they are popped through the pointer as GNU's
+/// `u.values', OBJECT kept with them so that the stack keeps it alive;
+/// or a hash table's key_and_value words from AT up to END (of
+/// h->key_and_value), read from the table.
 #[derive(Clone, Copy)]
 enum PpEntry {
     Value(Value),
+    Contents {
+        object: Value,
+        values: *const std::cell::Cell<Value>,
+        left: usize,
+    },
     Table {
         table: crate::lisp::types::HashTableRef,
         at: usize,
@@ -345,10 +354,12 @@ enum PpEntry {
     },
 }
 
-/// pp_stack_pop: the top value, or the next word of the top table's
+/// pp_stack_pop: the top value, or the next slot of the top contents as
+/// the object holds it now, or the next word of the top table's
 /// key_and_value as the table holds it now, HASH_KEY or HASH_VALUE of
-/// its slot; an unused slot's words read as nil, which is no candidate
-/// (print_preprocess's assertion that HASH_UNUSED_ENTRY_KEY is none).
+/// its slot; an unused slot's words, which GNU pops and print_preprocess
+/// finds no candidates (its assertion that HASH_UNUSED_ENTRY_KEY is
+/// none), are passed over, but for a last one, read as nil.
 fn pp_stack_pop(pending: &mut crate::lisp::alloc::RootedVec<PpEntry>) -> Option<Value> {
     let top = pending.len().checked_sub(1)?;
     match pending[top] {
@@ -356,8 +367,40 @@ fn pp_stack_pop(pending: &mut crate::lisp::alloc::RootedVec<PpEntry>) -> Option<
             pending.pop();
             Some(value)
         }
-        PpEntry::Table { table, at, end } => {
-            if at + 1 == end {
+        PpEntry::Contents {
+            object,
+            values,
+            left,
+        } => {
+            // SAFETY: VALUES points at one of OBJECT's slots, LEFT of them
+            // from it on still unread (`push_contents'): the object, which
+            // this entry keeps alive, does not move, nor does its slot
+            // count change, and its slots are cells, written through
+            // `Cell' alone.
+            let (value, next) = unsafe { ((*values).get(), values.add(1)) };
+            if left == 1 {
+                pending.pop();
+            } else {
+                pending.set(
+                    top,
+                    PpEntry::Contents {
+                        object,
+                        values: next,
+                        left: left - 1,
+                    },
+                );
+            }
+            Some(value)
+        }
+        PpEntry::Table { table, mut at, end } => {
+            let mut entry = table.entry(at / 2);
+            // An unused slot's two words, no candidates, are passed over
+            // together.
+            while entry.is_none() && at % 2 == 0 && at + 2 < end {
+                at += 2;
+                entry = table.entry(at / 2);
+            }
+            if at + 1 >= end {
                 pending.pop();
             } else {
                 pending.set(
@@ -369,7 +412,7 @@ fn pp_stack_pop(pending: &mut crate::lisp::alloc::RootedVec<PpEntry>) -> Option<
                     },
                 );
             }
-            let (key, value) = table.entry(at / 2).unwrap_or((Value::Nil, Value::Nil));
+            let (key, value) = entry.unwrap_or((Value::Nil, Value::Nil));
             Some(if at % 2 == 0 { key } else { value })
         }
     }
@@ -437,21 +480,16 @@ pub(crate) fn print_preprocess(
                         obj = car;
                         continue;
                     }
-                    Kind::Vector(vector) => {
-                        pending.extend(vector.slots().rev().map(PpEntry::Value));
-                    }
-                    Kind::LispRecord(record) => {
-                        pending.extend(record.slots().rev().map(PpEntry::Value));
-                    }
-                    Kind::Closure(closure) => {
-                        pending.extend(closure.slots().rev().map(PpEntry::Value));
-                    }
-                    Kind::CharTable(table) => {
-                        pending.extend(table.slots().rev().map(PpEntry::Value));
-                    }
-                    Kind::SubCharTable(table) => {
-                        pending.extend(table.slots().rev().map(PpEntry::Value));
-                    }
+                    // pp_stack_push_values of the contents: one entry,
+                    // each slot read as it is popped, so that what Lisp
+                    // run by a `print-number-table' test stores meanwhile
+                    // is seen.
+                    Kind::Vector(vector) => push_contents(&mut pending, obj, vector.cells()),
+                    Kind::LispRecord(record) => push_contents(&mut pending, obj, record.fields()),
+                    Kind::Closure(closure) => push_contents(&mut pending, obj, closure.cells()),
+                    Kind::CharTable(table) => push_contents(&mut pending, obj, table.cells()),
+                    // Its contents after SUB_CHAR_TABLE_OFFSET.
+                    Kind::SubCharTable(table) => push_contents(&mut pending, obj, table.cells()),
                     Kind::HashTable(table) => {
                         // The words are read as they are popped, as
                         // GNU's are from h->key_and_value: what Lisp run
@@ -462,15 +500,7 @@ pub(crate) fn print_preprocess(
                             pending.push(PpEntry::Table { table, at: 0, end });
                         }
                     }
-                    Kind::Font(font) => {
-                        pending.extend(
-                            font.props()
-                                .collect::<Vec<_>>()
-                                .into_iter()
-                                .rev()
-                                .map(PpEntry::Value),
-                        );
-                    }
+                    Kind::Font(font) => push_contents(&mut pending, obj, font.cells()),
                     _ => {}
                 }
             }
@@ -479,6 +509,22 @@ pub(crate) fn print_preprocess(
             Some(next) => obj = next,
             None => return Ok(()),
         }
+    }
+}
+
+/// pp_stack_push_values (CONTENTS, N) of OBJECT's slots CONTENTS, none
+/// for none.
+fn push_contents(
+    pending: &mut crate::lisp::alloc::RootedVec<PpEntry>,
+    object: Value,
+    contents: &[std::cell::Cell<Value>],
+) {
+    if !contents.is_empty() {
+        pending.push(PpEntry::Contents {
+            object,
+            values: contents.as_ptr(),
+            left: contents.len(),
+        });
     }
 }
 
