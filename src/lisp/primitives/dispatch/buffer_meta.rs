@@ -1817,9 +1817,13 @@ define_dispatch!(
                 let mut codings = Vec::with_capacity(args.len());
                 for coding in args {
                     super::coding_systems::checked_coding_spec(interp, coding, env)?;
+                    // The symbol CHECK_CODING_SYSTEM_GET_SPEC found the spec
+                    // of: a positioned symbol's bare one while enabled.
                     codings.push(match coding.kind() {
                         Kind::T => crate::lisp::types::symbols::builtin_boolean(true),
-                        _ => coding.symbol_cell().expect("a coding system is a symbol"),
+                        _ => lisp_symbol_identity(interp, *coding).ok_or_else(|| {
+                            LispError::WrongTypeArgument("symbolp".into(), *coding)
+                        })?,
                     });
                 }
                 interp.set_coding_system_categories_priority(&codings)?;
