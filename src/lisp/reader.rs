@@ -1421,9 +1421,11 @@ impl<'a> Reader<'a> {
             Some(b'#') => self.read_hash()?,
             Some(b'.') => {
                 if !self.read_dot_separator()? {
-                    // The dot lookahead has already happened: this atom is
-                    // read directly.
-                    return Ok(ReadStep::of(self.read_atom()?));
+                    // read0's FALLTHROUGH to read_symbol: the atom starts
+                    // with the dot, read already.
+                    return Ok(ReadStep::of(
+                        self.read_atom_in_syntax(AtomSyntax::Ordinary, true)?,
+                    ));
                 }
                 // A separate dot after a list's element starts its tail
                 // (RE_list becomes RE_list_dot); anywhere else it is
@@ -1648,20 +1650,17 @@ impl<'a> Reader<'a> {
     }
 
     /// lread.c:read0 always reads and unreads the character after a dot,
-    /// even when the dot starts an ordinary symbol or number.
+    /// even when the dot starts an ordinary symbol or number; the dot
+    /// stays read, read_symbol's first character then.
     fn read_dot_separator(&mut self) -> Result<bool, LispError> {
         self.advance()?;
         let next = self.peek_char()?;
         self.unread_lookahead()?;
-        let separator = next.is_none_or(|ch| {
+        Ok(next.is_none_or(|ch| {
             ch <= ' '
                 || ch == '\u{a0}'
                 || matches!(ch, '"' | '\'' | ';' | '(' | '[' | '#' | '?' | '`' | ',')
-        });
-        if !separator {
-            self.retreat_ascii(b'.');
-        }
-        Ok(separator)
+        }))
     }
 
     fn read_string(&mut self) -> Result<Option<Value>, LispError> {
@@ -2234,7 +2233,7 @@ impl<'a> Reader<'a> {
                     self.unread_lookahead()?;
                     self.resolve_symbol("").map(ReadStep::Object)
                 } else {
-                    self.read_atom_in_syntax(AtomSyntax::ShorthandExempt)
+                    self.read_atom_in_syntax(AtomSyntax::ShorthandExempt, false)
                         .map(ReadStep::of)
                 }
             }
@@ -2404,7 +2403,7 @@ impl<'a> Reader<'a> {
                         crate::lisp::types::SymbolName::make_symbol(Value::String("".into())),
                     )))
                 } else {
-                    self.read_atom_in_syntax(AtomSyntax::Uninterned)
+                    self.read_atom_in_syntax(AtomSyntax::Uninterned, false)
                         .map(ReadStep::of)
                 }
             }
@@ -2510,7 +2509,7 @@ impl<'a> Reader<'a> {
     }
 
     fn read_atom(&mut self) -> Result<Option<Value>, LispError> {
-        self.read_atom_in_syntax(AtomSyntax::Ordinary)
+        self.read_atom_in_syntax(AtomSyntax::Ordinary, false)
     }
 
     /// Text positions use a monotonic scan; callable positions count source
@@ -2621,40 +2620,54 @@ impl<'a> Reader<'a> {
     }
 
     /// The atom at point read in place when it is ASCII without escapes,
-    /// the common case: the bytes up to read0's terminators.  None leaves
-    /// the input where it was, for the general loop.
-    fn ascii_token(&mut self) -> Option<&'a str> {
+    /// the common case: the bytes up to read0's terminators, after the dot
+    /// read already (DOT) when the byte before point is still it.  None
+    /// leaves the input where it was, for the general loop.
+    fn ascii_token(&mut self, dot: bool) -> Option<&'a str> {
         let slice = self.slice;
         let start = self.pos;
+        let from = if dot {
+            start
+                .checked_sub(1)
+                .filter(|at| slice.get(*at) == Some(b'.'))?
+        } else {
+            start
+        };
         let mut end = start;
         while let Some(byte) = slice.get(end) {
             match byte {
                 0..=b' ' | b'(' | b')' | b'[' | b']' | b'"' | b';' => break,
-                b',' | b'\'' | b'`' | b'#' if end > start => break,
+                b',' | b'\'' | b'`' | b'#' if end > from => break,
                 b'\\' | 0x80.. => return None,
                 _ => end += 1,
             }
         }
-        if end == start {
+        if end == from {
             return None;
         }
         self.pos = end;
         self.count_string_characters(end - start);
         // SAFETY: the bytes are ASCII, and finish_atom interns the token
         // (or reads it as a number) before anything that can run Lisp.
-        Some(unsafe { std::str::from_utf8_unchecked(slice.slice(start, end)) })
+        Some(unsafe { std::str::from_utf8_unchecked(slice.slice(from, end)) })
     }
 
-    fn read_atom_in_syntax(&mut self, syntax: AtomSyntax) -> Result<Option<Value>, LispError> {
+    /// read0's read_symbol, its first character C a dot read already when
+    /// DOT (the atom then starts one character back).
+    fn read_atom_in_syntax(
+        &mut self,
+        syntax: AtomSyntax,
+        dot: bool,
+    ) -> Result<Option<Value>, LispError> {
         let token_start = if self.locate_symbols {
-            self.character_position()
+            self.character_position() - i64::from(dot)
         } else {
             0
         };
-        if let Some(token) = self.ascii_token() {
+        if let Some(token) = self.ascii_token(dot) {
             return self.finish_atom(token_start, token, false, syntax);
         }
-        let mut token = String::new();
+        let mut token = String::from(if dot { "." } else { "" });
         let mut saw_escape = false;
         while let Some(ch) = self.peek()? {
             // GNU's reader also ends a symbol at unescaped quote, backquote,
