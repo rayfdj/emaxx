@@ -1778,8 +1778,8 @@ fn decode_mode_spec_coding(
     let spec = coding
         .symbol_cell()
         .and_then(|symbol| interp.coding_spec_index_symbol(&symbol))
-        .map(|spec| &interp.coding_specs[spec])
-        .map(|spec| (interp.coding_attrs[spec.attrs].mnemonic, spec.eol_type));
+        .map(|spec| interp.coding_specs[spec])
+        .map(|spec| (spec.attrs().mnemonic(), spec.eol_type()));
     let eoltype = match spec {
         // Not yet decided.
         None => {

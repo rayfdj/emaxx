@@ -1179,7 +1179,7 @@ fn keyboard_decoding(interpreter: &Interpreter) -> Option<KeyboardDecoding> {
                 .coding_spec_index_symbol(&coding)
                 .is_some_and(|spec| {
                     interpreter.coding_specs[spec]
-                        .eol_type
+                        .eol_type()
                         .is_key(cached_symbol!("unix"))
                 });
             (!unix).then_some(KeyboardDecoding::RawText)

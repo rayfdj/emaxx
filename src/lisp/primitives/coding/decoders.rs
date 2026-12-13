@@ -1293,10 +1293,14 @@ pub(super) fn coding_ccl_program(
     canonical: &(impl crate::lisp::eval::coding::CodingRef + ?Sized),
     index: usize,
 ) -> Value {
-    interp
-        .coding_system(canonical)
-        .and_then(|state| state.type_args.get(index).copied())
-        .unwrap_or(Value::Nil)
+    use crate::lisp::eval::coding::coding_attr;
+    interp.coding_system(canonical).map_or(Value::Nil, |attrs| {
+        attrs.get(if index == 0 {
+            coding_attr::CCL_DECODER
+        } else {
+            coding_attr::CCL_ENCODER
+        })
+    })
 }
 
 /// decode_coding_ccl: the source a CCL_BLOCK of characters at a time

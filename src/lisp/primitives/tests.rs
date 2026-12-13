@@ -7431,7 +7431,7 @@ fn dump_emacs_portable_restores_context_and_reports_native_image_limit() {
     assert!(
         !target_groups
             .iter()
-            .any(|(slot, value)| { *slot == RootSlot::CodingSystems && value.is_nil() })
+            .any(|(slot, value)| { *slot == RootSlot::CodingSpecs && value.is_nil() })
     );
     for (program, expected) in programs.iter().zip(&expected) {
         let form = Reader::new(program)

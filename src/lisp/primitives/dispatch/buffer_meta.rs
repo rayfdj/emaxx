@@ -1256,19 +1256,7 @@ define_dispatch!(
                 // and emacs-mule's `emacs-mule' as Vemacs_mule_charset_list.
                 let mut charsets = coding_system_charset_names(interp, &coding);
                 if charsets.is_empty() {
-                    let symbolic = interp.coding_system(&coding).and_then(|state| {
-                        match state.charset_list.kind() {
-                            Kind::Symbol(name) => Some(name.host_text().to_string()),
-                            _ => None,
-                        }
-                    });
-                    charsets = match symbolic.as_deref() {
-                        Some("iso-2022") => interp.iso_2022_charset_list(),
-                        Some("emacs-mule") => {
-                            crate::lisp::primitives::coding::emacs_mule_charset_list(interp)
-                        }
-                        _ => interp.charset_priority_list(),
-                    };
+                    charsets = interp.charset_priority_list();
                 }
                 for charset in charsets {
                     if encode_charset_char(interp, &charset, internal).is_some() {
@@ -1581,11 +1569,15 @@ define_dispatch!(
                     args[0]
                 };
                 let spec = super::coding_systems::checked_coding_spec(interp, &coding, env)?;
-                let attrs = interp.coding_specs[spec].attrs;
+                let spec = interp.coding_specs[spec];
                 Ok(match name {
-                    "coding-system-aliases" => interp.coding_specs[spec].aliases,
-                    "coding-system-plist" => interp.coding_attrs[attrs].plist,
-                    _ => Value::Symbol(interp.coding_attrs[attrs].base),
+                    "coding-system-aliases" => spec.aliases(),
+                    "coding-system-plist" => spec
+                        .attrs()
+                        .get(crate::lisp::eval::coding::coding_attr::PLIST),
+                    _ => spec
+                        .attrs()
+                        .get(crate::lisp::eval::coding::coding_attr::BASE_NAME),
                 })
             }
             "coding-system-put" => {
@@ -1603,14 +1595,14 @@ define_dispatch!(
                     lisp_symbol_identity(interp, args[0])
                         .and_then(|symbol| interp.coding_spec_index_symbol(&symbol))
                 };
-                let Some(spec) = spec.map(|spec| &interp.coding_specs[spec]) else {
+                let Some(eol_type) = spec.map(|spec| interp.coding_specs[spec].eol_type()) else {
                     return Ok(Value::Nil);
                 };
-                Ok(match spec.eol_type.kind() {
+                Ok(match eol_type.kind() {
                     Kind::Vector(subsidiaries) => Value::vector(subsidiaries.slots()),
-                    _ => Value::Integer(if spec.eol_type.is_key(cached_symbol!("unix")) {
+                    _ => Value::Integer(if eol_type.is_key(cached_symbol!("unix")) {
                         0
-                    } else if spec.eol_type.is_key(cached_symbol!("dos")) {
+                    } else if eol_type.is_key(cached_symbol!("dos")) {
                         1
                     } else {
                         2

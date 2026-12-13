@@ -668,23 +668,16 @@ fn detect_big5(src: &DetectSource, head_ascii: usize, info: &mut DetectInfo) -> 
     true
 }
 
-/// The `:valids' table of the ccl category's representative: 0 for an
-/// invalid byte, 1 for a valid one.
+/// CODING_ATTR_CCL_VALIDS of the ccl category's representative: 0 for
+/// an invalid byte, 1 for a valid one.
 fn ccl_valids(interp: &Interpreter, coding: &SymbolName) -> Option<[u8; 256]> {
-    let state = interp.coding_system(coding)?;
-    let ranges = state.type_args.get(2)?.to_vec().ok()?;
+    let attrs = interp.coding_system(coding)?;
+    let Kind::StringObject(string) = attrs.get(coding_attr::CCL_VALIDS).kind() else {
+        return None;
+    };
     let mut valids = [0u8; 256];
-    for range in ranges {
-        let (from, to) = match range.kind() {
-            Kind::Integer(byte) => (byte, byte),
-            other => {
-                let (from, to) = other.value().cons_values()?;
-                (from.integer_value()?, to.integer_value()?)
-            }
-        };
-        for byte in from.max(0)..=to.min(255) {
-            valids[byte as usize] = 1;
-        }
+    for (valid, byte) in valids.iter_mut().zip(string.borrow().bytes()) {
+        *valid = *byte;
     }
     Some(valids)
 }
@@ -804,9 +797,9 @@ fn detect_charset(
 }
 
 /// The ISO-2022 categories' representatives, as detect_coding_iso_2022
-/// consults them: each one's attributes are set up the first time that
-/// detector asks, which it does only for text holding an escape or an
-/// eight-bit byte.
+/// consults them: each one's safe charsets are set up as that detector
+/// starts, its other attributes read the first time it asks, which it
+/// does only for text holding an escape or an eight-bit byte.
 struct IsoCategories<'a> {
     interp: &'a Interpreter,
     representatives: [Option<SymbolName>; 6],
@@ -858,6 +851,14 @@ fn detect_iso_2022(
     let mut found: u32 = 0;
     let mut composition_count: i32 = -1;
     info.checked |= MASK_ISO;
+    // Each category's system, a full-support one whose charset list is
+    // no longer Viso_2022_charset_list, has its safe charsets made again
+    // first (setup_iso_safe_charsets).
+    for coding in iso.representatives.iter().flatten() {
+        if let Some(attrs) = interp.coding_system(coding) {
+            crate::lisp::primitives::coding::setup_iso_safe_charsets(interp, attrs);
+        }
+    }
 
     let designation_found = |rejected: &mut u32, found: &mut u32, charset: SymbolName| {
         *rejected |= MASK_ISO_8BIT;
@@ -1076,28 +1077,25 @@ struct UndecidedSpec {
 }
 
 fn undecided_spec(interp: &Interpreter, coding: &(impl CodingRef + ?Sized)) -> UndecidedSpec {
-    let args = interp
-        .coding_system(coding)
-        .map(|state| state.type_args.clone())
-        .unwrap_or_default();
+    let attrs = interp.coding_system(coding);
+    let attr = |index| attrs.map(|attrs| attrs.get(index));
     UndecidedSpec {
         inhibit_nbd: inhibit_flag(
-            args.first(),
+            attr(coding_attr::UNDECIDED_INHIBIT_NULL_BYTE_DETECTION).as_ref(),
             truthy_var(interp, cached_symbol!("inhibit-null-byte-detection")),
         ),
         inhibit_ied: inhibit_flag(
-            args.get(1),
+            attr(coding_attr::UNDECIDED_INHIBIT_ISO_ESCAPE_DETECTION).as_ref(),
             truthy_var(interp, cached_symbol!("inhibit-iso-escape-detection")),
         ),
-        prefer_utf_8: args.get(2).is_some_and(Value::is_truthy),
+        prefer_utf_8: attr(coding_attr::UNDECIDED_PREFER_UTF_8).is_some_and(|v| v.is_truthy()),
     }
 }
 
 fn sjis_max_first_byte(interp: &Interpreter, coding: &(impl CodingRef + ?Sized)) -> i32 {
     let charsets = interp
         .coding_system(coding)
-        .and_then(|state| state.charset_list.to_vec().ok())
-        .map_or(0, |list| list.len());
+        .map_or(0, |attrs| attrs.charset_ids().count());
     if charsets <= 3 { 0xEF } else { 0xFC }
 }
 
@@ -1400,10 +1398,9 @@ pub(crate) fn detect_coding_system(
     let canonical = interp
         .coding_system_canonical_name(&requested)
         .unwrap_or(requested);
-    let state = interp.coding_system(&canonical);
-    let base_category = state
-        .as_ref()
-        .map_or(CODING_CATEGORY_UNDECIDED, |state| state.category);
+    let base_category = interp
+        .coding_system(&canonical)
+        .map_or(CODING_CATEGORY_UNDECIDED, |attrs| attrs.category());
     let requested_eol = interp.coding_system_eol_type_value(&canonical);
     let detector = Detector::new(interp);
     let categories = &detector.categories;
@@ -1586,7 +1583,7 @@ pub(crate) fn detect_coding_system(
         .map(|(_, name)| {
             let category = interp
                 .coding_system(&name)
-                .map_or(CODING_CATEGORY_UNDECIDED, |state| state.category);
+                .map_or(CODING_CATEGORY_UNDECIDED, |attrs| attrs.category());
             let this_eol = match utf_16_category(category) {
                 Some(false) => utf_16_be_eol,
                 Some(true) => utf_16_le_eol,
@@ -1672,9 +1669,10 @@ pub(crate) fn detect_coding_outcome(
     };
     let detector = Detector::new(interp);
     let categories = &detector.categories;
-    match state.kind.as_str() {
+    let coding_type = state.coding_type();
+    match coding_type.host_text() {
         "undecided" => {}
-        _ if state.category == CODING_CATEGORY_UTF_8_AUTO => {
+        _ if state.category() == CODING_CATEGORY_UTF_8_AUTO => {
             // An auto-BOM utf-8: the BOM decides between the pair, after
             // check_ascii (whose eol bits the gap's fast path uses).
             let mut info = DetectInfo::default();
@@ -1707,7 +1705,7 @@ pub(crate) fn detect_coding_outcome(
             };
             return outcome;
         }
-        _ if state.category == CODING_CATEGORY_UTF_16_AUTO => {
+        _ if state.category() == CODING_CATEGORY_UTF_16_AUTO => {
             let mut info = DetectInfo::default();
             let mut outcome = DetectOutcome {
                 eol_seen: Some(EOL_SEEN_NONE),

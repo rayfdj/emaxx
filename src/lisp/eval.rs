@@ -1359,64 +1359,7 @@ pub(crate) struct TreeSitterLanguageState {
     pub(crate) language: tree_sitter::Language,
 }
 
-/// coding.c's attribute vector of a coding system (CODING_ATTR_*): one
-/// for each Fdefine_coding_system_internal, shared by the spec of the
-/// system, its eol subsidiaries' specs and through them every alias.
-#[derive(Clone, Debug)]
-pub struct CodingSystemState {
-    /// CODING_ATTR_BASE_NAME: the symbol Fdefine_coding_system_internal
-    /// made this attribute vector for.
-    pub base: SymbolName,
-    /// CODING_ATTR_MNEMONIC: the mode line's character.
-    pub mnemonic: i64,
-    /// CODING_ATTR_TYPE: the :coding-type symbol.
-    pub kind: String,
-    /// CODING_ATTR_ASCII_COMPAT, as the definition settled it or
-    /// `coding-system-put' last set it.
-    pub ascii_compatible: Value,
-    /// CODING_ATTR_DECODE_TBL and CODING_ATTR_ENCODE_TBL.
-    pub decode_table: Value,
-    pub encode_table: Value,
-    /// CODING_ATTR_POST_READ and CODING_ATTR_PRE_WRITE.
-    pub post_read: Value,
-    pub pre_write: Value,
-    /// CODING_ATTR_FOR_UNIBYTE.
-    pub for_unibyte: bool,
-    /// CODING_ATTR_PLIST.
-    pub plist: Value,
-    /// coding.c's `enum coding_category' index (CODING_ATTR_CATEGORY).
-    pub category: usize,
-    /// CODING_ATTR_CHARSET_LIST: the charsets' canonical names in the
-    /// :charset-list's order, or the symbol `iso-2022' or `emacs-mule'
-    /// standing for that charset list.
-    pub charset_list: Value,
-    /// CODING_ATTR_DEFAULT_CHAR: the substitute for an unencodable
-    /// character, space unless :default-char says otherwise.
-    pub default_char: u32,
-    /// The type-specific trailing arguments of
-    /// `define-coding-system-internal' (for iso-2022: initial designations,
-    /// register usage, requests and the flag bits).
-    pub type_args: Vec<Value>,
-    /// CODING_ATTR_CHARSET_VALIDS and the ISO-2022 attributes.
-    pub(crate) derived: crate::lisp::primitives::coding::CodingDerived,
-}
-
-/// coding.c's spec vector [ATTRS ALIASES EOL-TYPE]: one for each name
-/// Fdefine_coding_system_internal defines, an alias's hash entry being
-/// its target's spec itself.
-#[derive(Clone, Debug)]
-pub(crate) struct CodingSpec {
-    /// The attribute vector, by index, shared by a system and its eol
-    /// subsidiaries.
-    pub(crate) attrs: usize,
-    /// The names of the spec, the one it was defined as first: the list
-    /// `coding-system-aliases' returns, Fdefine_coding_system_alias
-    /// extending it in place.
-    pub(crate) aliases: Value,
-    /// The symbol `unix', `dos' or `mac', or the vector of the three
-    /// subsidiaries an undecided eol type detects between.
-    pub(crate) eol_type: Value,
-}
+pub(crate) use coding::{CodingAttrs, CodingSpec};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum SpecialBindingScope {
@@ -6264,21 +6207,8 @@ impl Interpreter {
         }
         mark(&Value::Frame(self.selected_frame_id));
         mark(&Value::Frame(self.old_selected_frame_id));
-        for coding in &self.coding_attrs {
-            mark(&Value::Symbol(coding.base));
-            for value in coding.values() {
-                mark(value);
-            }
-            // CODING_ATTR_CHARSET_LIST as setup_iso_safe_charsets set it:
-            // the Viso_2022_charset_list a full-support coding was set up
-            // for, which its EQ test compares.
-            if let Some(list) = coding.derived.iso_charset_list() {
-                mark(&list);
-            }
-        }
         for spec in &self.coding_specs {
-            mark(&spec.aliases);
-            mark(&spec.eol_type);
+            mark(&spec.value());
         }
         for name in self.coding_system_hash.keys() {
             mark(&Value::Symbol(*name));
@@ -6793,30 +6723,9 @@ impl Interpreter {
             if let Some(frame) = &clone.keyboard_input.internal_last_event_frame {
                 clone.keyboard_input.internal_last_event_frame = Some(c.copy(frame));
             }
-            for coding in &mut clone.coding_attrs {
-                coding.base = c.copy_symbol(coding.base);
-                // What was set up from the source's objects is set up
-                // again from the copy's (an ISO-2022 coding's charset
-                // list among them).
-                coding.derived = Default::default();
-                for value in [
-                    &mut coding.ascii_compatible,
-                    &mut coding.decode_table,
-                    &mut coding.encode_table,
-                    &mut coding.post_read,
-                    &mut coding.pre_write,
-                    &mut coding.plist,
-                    &mut coding.charset_list,
-                ]
-                .into_iter()
-                .chain(coding.type_args.iter_mut())
-                {
-                    *value = c.copy(value);
-                }
-            }
             for spec in &mut clone.coding_specs {
-                spec.aliases = c.copy(&spec.aliases);
-                spec.eol_type = c.copy(&spec.eol_type);
+                *spec = CodingSpec::of(c.copy(&spec.value()))
+                    .expect("a spec vector copies to a spec vector");
             }
             clone.coding_system_hash = std::mem::take(&mut clone.coding_system_hash)
                 .into_iter()
@@ -7430,9 +7339,8 @@ pub struct InterpreterState {
     /// that `set-charset-priority' did not move to the front; char_charset
     /// answers `unicode' for a Unicode character on reaching it (EQ).
     charset_non_preferred_head: Value,
-    /// coding.c's attribute vectors, one for each definition.
-    pub(crate) coding_attrs: Vec<CodingSystemState>,
-    /// coding.c's spec vectors, by index.
+    /// coding.c's spec vectors [ATTRS ALIASES EOL-TYPE], by index, the
+    /// attribute vectors in them.
     pub(crate) coding_specs: Vec<CodingSpec>,
     /// coding.c's Vcoding_system_hash_table: each coding system name's
     /// spec, by index in `coding_specs'.
@@ -7908,7 +7816,7 @@ impl Interpreter {
             },
         );
         initial_terminal.borrow_mut().top_frame = Some(initial_frame);
-        let (coding_attrs, coding_specs, coding_system_hash) = builtin_coding_systems();
+        let (coding_specs, coding_system_hash) = builtin_coding_systems();
         let state = InterpreterState {
             image_template_token: None,
             detached_forwarded_variables: HashMap::default(),
@@ -8108,7 +8016,6 @@ impl Interpreter {
             coding_table_books: crate::lisp::alloc::vectors::hash_tables::HostTableBooks::with_keys(
                 coding_system_hash.len(),
             ),
-            coding_attrs,
             coding_specs,
             coding_system_hash,
             ccl_program_table: crate::lisp::primitives::ccl::initial_program_table(),

@@ -525,9 +525,9 @@ impl Interpreter {
             RootSlot::Big5CodingSystem,
             Value::Symbol(self.big5_coding_system),
         ));
-        // coding.c: Vcoding_system_hash_table, as the specs it holds,
-        // each with its names in the table, and the attribute vectors
-        // they share; what no name reaches any more is left out.
+        // coding.c: Vcoding_system_hash_table, as the spec vectors it
+        // holds (their attribute vectors in them), each with its names in
+        // the table; what no name reaches any more is left out.
         {
             let mut keys: Vec<(SymbolName, usize)> = self
                 .coding_system_hash
@@ -540,49 +540,11 @@ impl Interpreter {
             let mut specs: Vec<usize> = keys.iter().map(|(_, spec)| *spec).collect();
             specs.sort_unstable();
             specs.dedup();
-            let mut attrs: Vec<usize> = specs
-                .iter()
-                .map(|spec| self.coding_specs[*spec].attrs)
-                .collect();
-            attrs.sort_unstable();
-            attrs.dedup();
-            groups.push((
-                RootSlot::CodingSystems,
-                Value::list(attrs.iter().map(|attrs| {
-                    let coding = &self.coding_attrs[*attrs];
-                    Value::vector([
-                        Value::Symbol(coding.base),
-                        Value::Integer(coding.mnemonic),
-                        Value::symbol(&coding.kind),
-                        coding.ascii_compatible,
-                        coding.decode_table,
-                        coding.encode_table,
-                        coding.post_read,
-                        coding.pre_write,
-                        if coding.for_unibyte {
-                            Value::T
-                        } else {
-                            Value::Nil
-                        },
-                        coding.plist,
-                        Value::Integer(coding.category as i64),
-                        coding.charset_list,
-                        Value::Integer(i64::from(coding.default_char)),
-                        Value::vector(coding.type_args.iter().cloned()),
-                    ])
-                })),
-            ));
             groups.push((
                 RootSlot::CodingSpecs,
                 Value::list(specs.iter().map(|index| {
-                    let spec = &self.coding_specs[*index];
-                    let attrs = attrs
-                        .binary_search(&spec.attrs)
-                        .expect("a reachable attribute vector");
                     Value::vector([
-                        Value::Integer(attrs as i64),
-                        spec.aliases,
-                        spec.eol_type,
+                        self.coding_specs[*index].value(),
                         Value::list(
                             keys.iter()
                                 .filter(|(_, spec)| spec == index)
@@ -987,53 +949,31 @@ mod install {
                 RootSlot::Big5CodingSystem => {
                     self.big5_coding_system = expect_symbol_name(value, "big5 coding system")?;
                 }
-                RootSlot::CodingSystems => {
-                    self.coding_attrs.clear();
-                    for entry in expect_list(value, "coding systems")? {
-                        let fields = expect_vector(&entry, "coding system")?;
-                        if fields.len() != 14 {
-                            return Err("coding system: fourteen fields expected".into());
-                        }
-                        self.coding_attrs.push(CodingSystemState {
-                            base: fields[0].symbol_cell().ok_or_else(|| {
-                                "coding system base: a symbol expected".to_owned()
-                            })?,
-                            mnemonic: expect_int(&fields[1], "mnemonic")?,
-                            kind: expect_symbol(&fields[2], "coding system type")?,
-                            ascii_compatible: fields[3],
-                            decode_table: fields[4],
-                            encode_table: fields[5],
-                            post_read: fields[6],
-                            pre_write: fields[7],
-                            for_unibyte: fields[8].is_truthy(),
-                            plist: fields[9],
-                            category: usize::try_from(expect_int(&fields[10], "category")?)
-                                .map_err(|_| "category out of range".to_owned())?,
-                            charset_list: fields[11],
-                            default_char: u32::try_from(expect_int(&fields[12], "default char")?)
-                                .map_err(|_| "default char out of range".to_owned())?,
-                            type_args: expect_vector(&fields[13], "type args")?,
-                            derived: Default::default(),
-                        });
-                    }
-                }
                 RootSlot::CodingSpecs => {
                     self.coding_specs.clear();
                     self.coding_system_hash.clear();
                     for entry in expect_list(value, "coding specs")? {
                         let fields = expect_vector(&entry, "coding spec")?;
-                        if fields.len() != 4 {
-                            return Err("coding spec: four fields expected".into());
+                        if fields.len() != 2 {
+                            return Err("coding spec: two fields expected".into());
                         }
-                        let attrs = usize::try_from(expect_int(&fields[0], "spec attributes")?)
-                            .map_err(|_| "spec attributes out of range".to_owned())?;
+                        let spec = CodingSpec::of(fields[0])
+                            .filter(|spec| {
+                                crate::lisp::eval::CodingAttrs::of(spec.value())
+                                    .is_some()
+                                    && matches!(
+                                        spec.attrs().value().kind(),
+                                        Kind::Vector(attrs)
+                                            if attrs.len() == crate::lisp::eval::coding::coding_attr::LAST_INDEX
+                                    )
+                            })
+                            .ok_or_else(|| {
+                                "coding spec: a spec vector with its attributes expected"
+                                    .to_owned()
+                            })?;
                         let index = self.coding_specs.len();
-                        self.coding_specs.push(CodingSpec {
-                            attrs,
-                            aliases: fields[1],
-                            eol_type: fields[2],
-                        });
-                        for name in expect_list(&fields[3], "spec names")? {
+                        self.coding_specs.push(spec);
+                        for name in expect_list(&fields[1], "spec names")? {
                             let name = name
                                 .symbol_cell()
                                 .ok_or_else(|| "spec names: a symbol expected".to_owned())?;

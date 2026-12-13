@@ -1,4 +1,5 @@
-use super::{CodingSpec, CodingSystemState};
+use super::coding::coding_attr;
+use super::{CodingAttrs, CodingSpec};
 use crate::lisp::types::{CharTableRef, Kind, Value};
 
 fn symbol(name: &str) -> Value {
@@ -124,63 +125,68 @@ pub(super) fn initial_syntax_table(codes: Value) -> CharTableRef {
 /// `undecided' with its three subsidiaries.  Every other coding system
 /// comes from international/mule-conf.el and language/*.el.  The two
 /// share one argument array, so `undecided' keeps no-conversion's
-/// :default-char attribute 0.
-pub(super) fn builtin_coding_systems() -> (
-    Vec<CodingSystemState>,
-    Vec<CodingSpec>,
-    super::CodingSystemHash,
-) {
-    let attrs = vec![
-        CodingSystemState {
-            base: crate::lisp::types::SymbolName::intern_str("no-conversion"),
-            mnemonic: i64::from(b'='),
-            kind: "raw-text".into(),
-            ascii_compatible: Value::T,
-            decode_table: Value::Nil,
-            encode_table: Value::Nil,
-            post_read: Value::Nil,
-            pre_write: Value::Nil,
-            for_unibyte: true,
-            plist: c_defined_coding_plist("no-conversion"),
-            category: super::coding::CODING_CATEGORY_RAW_TEXT,
-            charset_list: Value::Nil,
-            default_char: 0,
-            type_args: Vec::new(),
-            derived: Default::default(),
-        },
-        CodingSystemState {
-            base: crate::lisp::types::SymbolName::intern_str("undecided"),
-            mnemonic: i64::from(b'-'),
-            kind: "undecided".into(),
-            ascii_compatible: Value::T,
-            decode_table: Value::Nil,
-            encode_table: Value::Nil,
-            post_read: Value::Nil,
-            pre_write: Value::Nil,
-            for_unibyte: false,
-            plist: c_defined_coding_plist("undecided"),
-            category: super::coding::CODING_CATEGORY_UNDECIDED,
-            charset_list: Value::list([symbol("ascii")]),
-            default_char: 0,
-            // coding.c:12292: the inhibit attributes are 0, so the
-            // `inhibit-null-byte-detection' and
-            // `inhibit-iso-escape-detection' variables decide.
-            type_args: vec![Value::Integer(0), Value::Integer(0), Value::Nil],
-            derived: Default::default(),
-        },
-    ];
-    let spec = |attrs, name: &str, eol_type| CodingSpec {
-        attrs,
-        aliases: Value::list([symbol(name)]),
-        eol_type,
+/// :default-char attribute 0 and its :ascii-compatible-p t.
+pub(super) fn builtin_coding_systems() -> (Vec<CodingSpec>, super::CodingSystemHash) {
+    let attributes = |name: &str, mnemonic: u8, coding_type: &str, charset_list, safe: u8| {
+        let attrs = CodingAttrs::make();
+        attrs.set(coding_attr::BASE_NAME, symbol(name));
+        attrs.set(coding_attr::MNEMONIC, Value::Integer(i64::from(mnemonic)));
+        attrs.set(coding_attr::TYPE, symbol(coding_type));
+        attrs.set(coding_attr::CHARSET_LIST, charset_list);
+        // make_uninit_string (max_charset_id + 1), 255 but at the ids of
+        // the charset list: ascii's 0 for `undecided', none for nil.
+        attrs.set(
+            coding_attr::SAFE_CHARSETS,
+            Value::StringObject(crate::lisp::types::StringObjectRef::from_unibyte(vec![
+                safe,
+            ])),
+        );
+        attrs.set(coding_attr::ASCII_COMPAT, Value::T);
+        attrs.set(coding_attr::DEFAULT_CHAR, Value::Integer(0));
+        attrs.set(coding_attr::PLIST, c_defined_coding_plist(name));
+        attrs
     };
-    let specs = vec![
-        spec(0, "no-conversion", symbol("unix")),
-        spec(1, "undecided-unix", symbol("unix")),
-        spec(1, "undecided-dos", symbol("dos")),
-        spec(1, "undecided-mac", symbol("mac")),
+    let no_conversion = attributes("no-conversion", b'=', "raw-text", Value::Nil, 255);
+    no_conversion.set(coding_attr::FOR_UNIBYTE, Value::T);
+    no_conversion.set(
+        coding_attr::CATEGORY,
+        Value::Integer(super::coding::CODING_CATEGORY_RAW_TEXT as i64),
+    );
+    let undecided = attributes(
+        "undecided",
+        b'-',
+        "undecided",
+        Value::list([Value::Integer(0)]),
+        0,
+    );
+    undecided.set(
+        coding_attr::CATEGORY,
+        Value::Integer(super::coding::CODING_CATEGORY_UNDECIDED as i64),
+    );
+    // coding.c:12292: the inhibit attributes are 0, so the
+    // `inhibit-null-byte-detection' and `inhibit-iso-escape-detection'
+    // variables decide.
+    undecided.set(
+        coding_attr::UNDECIDED_INHIBIT_NULL_BYTE_DETECTION,
+        Value::Integer(0),
+    );
+    undecided.set(
+        coding_attr::UNDECIDED_INHIBIT_ISO_ESCAPE_DETECTION,
+        Value::Integer(0),
+    );
+    let spec = |attrs, name: &'static str, eol_type| {
+        (
+            name,
+            CodingSpec::make(attrs, Value::list([symbol(name)]), eol_type),
+        )
+    };
+    let named = [
+        spec(no_conversion, "no-conversion", symbol("unix")),
+        spec(undecided, "undecided-unix", symbol("unix")),
+        spec(undecided, "undecided-dos", symbol("dos")),
+        spec(undecided, "undecided-mac", symbol("mac")),
         spec(
-            1,
+            undecided,
             "undecided",
             Value::vector([
                 symbol("undecided-unix"),
@@ -189,16 +195,10 @@ pub(super) fn builtin_coding_systems() -> (
             ]),
         ),
     ];
-    let hash = specs
+    let hash = named
         .iter()
         .enumerate()
-        .map(|(index, spec)| {
-            let name = spec
-                .aliases
-                .cons_values()
-                .and_then(|(name, _)| name.symbol_cell());
-            (name.expect("a spec's name"), index)
-        })
+        .map(|(index, (name, _))| (crate::lisp::types::SymbolName::intern_str(name), index))
         .collect();
-    (attrs, specs, hash)
+    (named.into_iter().map(|(_, spec)| spec).collect(), hash)
 }

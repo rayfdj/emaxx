@@ -265,20 +265,190 @@ impl CharsetRef for Value {
     }
 }
 
-impl CodingSystemState {
-    /// The Lisp objects the attribute vector holds, for the collector.
-    pub(crate) fn values(&self) -> impl Iterator<Item = &Value> {
-        [
-            &self.ascii_compatible,
-            &self.decode_table,
-            &self.encode_table,
-            &self.post_read,
-            &self.pre_write,
-            &self.plist,
-            &self.charset_list,
-        ]
-        .into_iter()
-        .chain(self.type_args.iter())
+/// coding.h's `enum coding_attr_index': the slots of a coding system's
+/// attribute vector, coding_attr_last_index of them.
+pub(crate) mod coding_attr {
+    pub(crate) const BASE_NAME: usize = 0;
+    pub(crate) const MNEMONIC: usize = 2;
+    pub(crate) const TYPE: usize = 3;
+    pub(crate) const CHARSET_LIST: usize = 4;
+    pub(crate) const ASCII_COMPAT: usize = 5;
+    pub(crate) const DECODE_TBL: usize = 6;
+    pub(crate) const ENCODE_TBL: usize = 7;
+    pub(crate) const POST_READ: usize = 9;
+    pub(crate) const PRE_WRITE: usize = 10;
+    pub(crate) const DEFAULT_CHAR: usize = 11;
+    pub(crate) const FOR_UNIBYTE: usize = 12;
+    pub(crate) const PLIST: usize = 13;
+    pub(crate) const CATEGORY: usize = 14;
+    pub(crate) const SAFE_CHARSETS: usize = 15;
+    pub(crate) const CHARSET_VALIDS: usize = 16;
+    pub(crate) const CCL_DECODER: usize = 17;
+    pub(crate) const CCL_ENCODER: usize = 18;
+    pub(crate) const CCL_VALIDS: usize = 19;
+    pub(crate) const ISO_INITIAL: usize = 20;
+    pub(crate) const ISO_USAGE: usize = 21;
+    pub(crate) const ISO_REQUEST: usize = 22;
+    pub(crate) const ISO_FLAGS: usize = 23;
+    pub(crate) const UTF_BOM: usize = 24;
+    pub(crate) const UTF_16_ENDIAN: usize = 25;
+    pub(crate) const EMACS_MULE_FULL: usize = 26;
+    pub(crate) const UNDECIDED_INHIBIT_NULL_BYTE_DETECTION: usize = 27;
+    pub(crate) const UNDECIDED_INHIBIT_ISO_ESCAPE_DETECTION: usize = 28;
+    pub(crate) const UNDECIDED_PREFER_UTF_8: usize = 29;
+    pub(crate) const LAST_INDEX: usize = 30;
+}
+
+/// coding.c's attribute vector of a coding system (CODING_ID_ATTRS), a
+/// Lisp vector in coding_attr_index order that
+/// Fdefine_coding_system_internal makes, shared by the spec of the
+/// system, its eol subsidiaries' specs and through them every alias.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct CodingAttrs(crate::lisp::types::VectorRef);
+
+impl CodingAttrs {
+    /// make_nil_vector (coding_attr_last_index).
+    pub(crate) fn make() -> Self {
+        Self(crate::lisp::types::VectorRef::filled(
+            coding_attr::LAST_INDEX,
+            Value::Nil,
+        ))
+    }
+
+    /// The attribute vector VALUE is, if it is a vector.
+    #[inline]
+    pub(crate) fn of(value: Value) -> Option<Self> {
+        match value.kind() {
+            Kind::Vector(slots) => Some(Self(slots)),
+            _ => None,
+        }
+    }
+
+    #[inline]
+    pub(crate) fn value(self) -> Value {
+        Value::Vector(self.0)
+    }
+
+    /// AREF (attrs, INDEX).
+    #[inline]
+    pub(crate) fn get(self, index: usize) -> Value {
+        self.0.get(index).unwrap_or(Value::Nil)
+    }
+
+    /// ASET (attrs, INDEX, VALUE).
+    #[inline]
+    pub(crate) fn set(self, index: usize, value: Value) {
+        self.0.set(index, value);
+    }
+
+    /// CODING_ATTR_BASE_NAME.
+    pub(crate) fn base_name(self) -> SymbolName {
+        self.get(coding_attr::BASE_NAME)
+            .symbol_cell()
+            .expect("a coding system's base name is a symbol")
+    }
+
+    /// CODING_ATTR_TYPE.
+    pub(crate) fn coding_type(self) -> SymbolName {
+        self.get(coding_attr::TYPE)
+            .symbol_cell()
+            .expect("a coding system's type is a symbol")
+    }
+
+    /// EQ (CODING_ATTR_TYPE (attrs), Q<NAME>).
+    pub(crate) fn type_is(self, name: &str) -> bool {
+        self.coding_type().is_named(name)
+    }
+
+    /// XFIXNUM (CODING_ATTR_CATEGORY (attrs)).
+    pub(crate) fn category(self) -> usize {
+        self.get(coding_attr::CATEGORY)
+            .integer_value()
+            .and_then(|category| usize::try_from(category).ok())
+            .expect("a coding system's category is an index")
+    }
+
+    /// XFIXNUM (CODING_ATTR_MNEMONIC (attrs)).
+    pub(crate) fn mnemonic(self) -> i64 {
+        self.get(coding_attr::MNEMONIC).integer_value().unwrap_or(0)
+    }
+
+    /// XFIXNUM (CODING_ATTR_DEFAULT_CHAR (attrs)).
+    pub(crate) fn default_char(self) -> u32 {
+        self.get(coding_attr::DEFAULT_CHAR)
+            .integer_value()
+            .and_then(|c| u32::try_from(c).ok())
+            .unwrap_or(u32::from(b' '))
+    }
+
+    /// XFIXNUM (AREF (attrs, coding_attr_iso_flags)).
+    pub(crate) fn iso_flags(self) -> u32 {
+        self.get(coding_attr::ISO_FLAGS)
+            .integer_value()
+            .map_or(0, |flags| flags as u32)
+    }
+
+    /// The charset ids CODING_ATTR_CHARSET_LIST holds.
+    pub(crate) fn charset_ids(self) -> impl Iterator<Item = usize> {
+        let mut tail = self.get(coding_attr::CHARSET_LIST);
+        std::iter::from_fn(move || {
+            let (id, next) = tail.cons_values()?;
+            tail = next;
+            usize::try_from(id.integer_value()?).ok()
+        })
+    }
+}
+
+/// coding.c's spec vector [ATTRS ALIASES EOL-TYPE] of a name
+/// Fdefine_coding_system_internal defines, an alias's hash entry being
+/// its target's spec itself.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct CodingSpec(crate::lisp::types::VectorRef);
+
+impl CodingSpec {
+    /// make_uninit_vector (3) filled with ATTRS, ALIASES and EOL_TYPE.
+    pub(crate) fn make(attrs: CodingAttrs, aliases: Value, eol_type: Value) -> Self {
+        Self(crate::lisp::types::VectorRef::allocate(vec![
+            attrs.value(),
+            aliases,
+            eol_type,
+        ]))
+    }
+
+    /// The spec vector VALUE is, if it is a vector of three slots.
+    pub(crate) fn of(value: Value) -> Option<Self> {
+        match value.kind() {
+            Kind::Vector(slots) if slots.len() == 3 => Some(Self(slots)),
+            _ => None,
+        }
+    }
+
+    #[inline]
+    pub(crate) fn value(self) -> Value {
+        Value::Vector(self.0)
+    }
+
+    /// AREF (spec, 0).
+    #[inline]
+    pub(crate) fn attrs(self) -> CodingAttrs {
+        match self.0.get(0).map(Value::kind) {
+            Some(Kind::Vector(attrs)) => CodingAttrs(attrs),
+            _ => unreachable!("a coding system spec holds its attribute vector"),
+        }
+    }
+
+    /// AREF (spec, 1): the names of the spec, the one it was defined as
+    /// first, which Fdefine_coding_system_alias extends in place.
+    #[inline]
+    pub(crate) fn aliases(self) -> Value {
+        self.0.get(1).unwrap_or(Value::Nil)
+    }
+
+    /// AREF (spec, 2): the symbol `unix', `dos' or `mac', or the vector
+    /// of the three subsidiaries an undecided eol type detects between.
+    #[inline]
+    pub(crate) fn eol_type(self) -> Value {
+        self.0.get(2).unwrap_or(Value::Nil)
     }
 }
 
@@ -890,8 +1060,10 @@ impl Interpreter {
         self.coding_system_hash.contains_key(coding_system)
     }
 
-    pub(crate) fn coding_spec(&self, coding: &(impl CodingRef + ?Sized)) -> Option<&CodingSpec> {
-        self.coding_specs.get(coding.coding_spec_index_in(self)?)
+    pub(crate) fn coding_spec(&self, coding: &(impl CodingRef + ?Sized)) -> Option<CodingSpec> {
+        self.coding_specs
+            .get(coding.coding_spec_index_in(self)?)
+            .copied()
     }
 
     /// The coding id CODING stands for: its spec, found once, and the
@@ -906,7 +1078,7 @@ impl Interpreter {
     pub(crate) fn coding_id_symbol(&self, coding_system: &SymbolName) -> Option<CodingId> {
         let spec = self.coding_spec_index_symbol(coding_system)?;
         let name = self.coding_specs[spec]
-            .aliases
+            .aliases()
             .cons_values()
             .and_then(|(first, _)| first.symbol_cell())
             .filter(|first| self.coding_spec_index_symbol(first) == Some(spec))
@@ -935,25 +1107,25 @@ impl Interpreter {
     }
 
     /// CODING_ID_ATTRS: the attribute vector of CODING's spec.
-    pub(crate) fn coding_system(
-        &self,
-        coding: &(impl CodingRef + ?Sized),
-    ) -> Option<&CodingSystemState> {
-        self.coding_attrs.get(self.coding_spec(coding)?.attrs)
+    #[inline]
+    pub(crate) fn coding_system(&self, coding: &(impl CodingRef + ?Sized)) -> Option<CodingAttrs> {
+        self.coding_spec(coding).map(CodingSpec::attrs)
     }
 
     pub(crate) fn coding_system_base_name(
         &self,
         coding: &(impl CodingRef + ?Sized),
     ) -> Option<SymbolName> {
-        self.coding_system(coding).map(|coding| coding.base)
+        self.coding_system(coding).map(CodingAttrs::base_name)
     }
 
+    /// The name of CODING_ATTR_TYPE.
     pub(crate) fn coding_system_kind_name(
         &self,
         coding: &(impl CodingRef + ?Sized),
     ) -> Option<String> {
-        self.coding_system(coding).map(|coding| coding.kind.clone())
+        self.coding_system(coding)
+            .map(|attrs| attrs.coding_type().host_text().to_owned())
     }
 
     /// The eol type of CODING's spec as Fcoding_system_eol_type numbers
@@ -962,7 +1134,7 @@ impl Interpreter {
         &self,
         coding: &(impl CodingRef + ?Sized),
     ) -> Option<i64> {
-        let eol_type = self.coding_spec(coding)?.eol_type;
+        let eol_type = self.coding_spec(coding)?.eol_type();
         if eol_type.is_key(cached_symbol!("unix")) {
             Some(0)
         } else if eol_type.is_key(cached_symbol!("dos")) {
@@ -986,13 +1158,19 @@ impl Interpreter {
         self.coding_specs.len() - 1
     }
 
-    /// coding.c make_subsidiaries: NAME-unix, NAME-dos and NAME-mac,
-    /// interned.
-    /// coding.c:make_subsidiaries: the symbols interned from BASE's name
-    /// (SYMBOL_NAME, the same for an uninterned BASE) and each suffix.
-    fn make_subsidiaries(&mut self, base: SymbolName) -> [SymbolName; 3] {
+    /// coding.c:make_subsidiaries: a vector of the symbols interned from
+    /// BASE's name (SYMBOL_NAME, the same for an uninterned BASE) and
+    /// each of the suffixes -unix, -dos and -mac.
+    fn make_subsidiaries(&mut self, base: SymbolName) -> crate::lisp::types::VectorRef {
+        let subsidiaries = crate::lisp::types::VectorRef::filled(3, Value::Nil);
         let name = base.name_text();
-        ["unix", "dos", "mac"].map(|suffix| SymbolName::intern_str(&format!("{name}-{suffix}")))
+        for (index, suffix) in ["unix", "dos", "mac"].into_iter().enumerate() {
+            subsidiaries.set(
+                index,
+                Value::Symbol(SymbolName::intern_str(&format!("{name}-{suffix}"))),
+            );
+        }
+        subsidiaries
     }
 
     /// The end of Fdefine_coding_system_internal: ATTRS, its arguments
@@ -1002,38 +1180,31 @@ impl Interpreter {
     pub(crate) fn define_coding_system(
         &mut self,
         name: SymbolName,
-        attrs: CodingSystemState,
+        attrs: CodingAttrs,
         eol_type: Value,
     ) {
-        let category = attrs.category;
-        if attrs.kind == "shift-jis" {
-            self.sjis_coding_system = name;
-        } else if attrs.kind == "big5" {
-            self.big5_coding_system = name;
-        }
-        self.coding_attrs.push(attrs);
-        let attrs = self.coding_attrs.len() - 1;
+        let category = attrs.category();
+        let aliases = Value::list([Value::Symbol(name)]);
         let eol_type = if eol_type.is_nil() {
             let subsidiaries = self.make_subsidiaries(name);
-            for (subsidiary, this_eol_type) in subsidiaries.into_iter().zip(["unix", "dos", "mac"])
-            {
-                let spec = self.push_coding_spec(CodingSpec {
+            for (index, this_eol_type) in ["unix", "dos", "mac"].into_iter().enumerate() {
+                let this_name = subsidiaries
+                    .get(index)
+                    .and_then(|name| name.symbol_cell())
+                    .expect("make_subsidiaries interns three symbols");
+                let spec = self.push_coding_spec(CodingSpec::make(
                     attrs,
-                    aliases: Value::list([Value::Symbol(subsidiary)]),
-                    eol_type: Value::symbol(this_eol_type),
-                });
-                self.puthash_coding_system(subsidiary, spec);
-                self.record_coding_system_name(subsidiary);
+                    Value::list([Value::Symbol(this_name)]),
+                    Value::symbol(this_eol_type),
+                ));
+                self.puthash_coding_system(this_name, spec);
+                self.record_coding_system_name(this_name);
             }
-            Value::vector(subsidiaries.into_iter().map(Value::Symbol))
+            Value::Vector(subsidiaries)
         } else {
             eol_type
         };
-        let spec = self.push_coding_spec(CodingSpec {
-            attrs,
-            aliases: Value::list([Value::Symbol(name)]),
-            eol_type,
-        });
+        let spec = self.push_coding_spec(CodingSpec::make(attrs, aliases, eol_type));
         self.puthash_coding_system(name, spec);
         self.record_coding_system_name(name);
         if self.coding_category_representatives[category]
@@ -1053,7 +1224,7 @@ impl Interpreter {
         alias: SymbolName,
         spec: usize,
     ) -> Result<(), LispError> {
-        let mut aliases = self.coding_specs[spec].aliases;
+        let mut aliases = self.coding_specs[spec].aliases();
         while let Some((_, rest)) = aliases.cons_values() {
             if rest.is_nil() {
                 break;
@@ -1061,10 +1232,13 @@ impl Interpreter {
             aliases = rest;
         }
         aliases.set_cdr(Value::list([Value::Symbol(alias)]))?;
-        let eol_type = self.coding_specs[spec].eol_type;
+        let eol_type = self.coding_specs[spec].eol_type();
         if let Kind::Vector(targets) = eol_type.kind() {
             let subsidiaries = self.make_subsidiaries(alias);
-            for (subsidiary, target) in subsidiaries.into_iter().zip(targets.slots()) {
+            for (subsidiary, target) in subsidiaries.slots().zip(targets.slots()) {
+                let subsidiary = subsidiary
+                    .symbol_cell()
+                    .expect("make_subsidiaries interns three symbols");
                 let target_spec = target
                     .symbol_cell()
                     .and_then(|target| self.coding_spec_index_symbol(&target))
@@ -1089,85 +1263,6 @@ impl Interpreter {
             .collect()
     }
 
-    /// coding.c Fdefine_coding_system_internal's category selection for a
-    /// coding TYPE with its :charset-list and type-specific arguments.
-    pub fn coding_category_index(
-        &self,
-        coding_type: &str,
-        charset_list: &Value,
-        type_args: &[Value],
-    ) -> usize {
-        match coding_type {
-            "utf-8" => match type_args.first().map(|v| v.kind()) {
-                None | Some(Kind::Nil) => CODING_CATEGORY_UTF_8_NOSIG,
-                Some(Kind::T) => CODING_CATEGORY_UTF_8_SIG,
-                Some(_) => CODING_CATEGORY_UTF_8_AUTO,
-            },
-            "utf-16" => {
-                let bom = type_args.first().cloned().unwrap_or(Value::Nil);
-                let big_endian = !matches!(type_args.get(1).map(|v| v.kind()), Some(Kind::Symbol(endian)) if endian.is_named("little"));
-                match bom.kind() {
-                    Kind::Cons(_) => CODING_CATEGORY_UTF_16_AUTO,
-                    Kind::Nil if big_endian => CODING_CATEGORY_UTF_16_BE_NOSIG,
-                    Kind::Nil => CODING_CATEGORY_UTF_16_LE_NOSIG,
-                    _ if big_endian => CODING_CATEGORY_UTF_16_BE,
-                    _ => CODING_CATEGORY_UTF_16_LE,
-                }
-            }
-            "iso-2022" => {
-                let full_support = crate::lisp::types::eq_symbol_named(charset_list, "iso-2022");
-                let flags = type_args
-                    .get(3)
-                    .and_then(|flags| flags.integer_value())
-                    .unwrap_or(0) as u32
-                    | if full_support {
-                        ISO_FLAG_FULL_SUPPORT
-                    } else {
-                        0
-                    };
-                if flags & ISO_FLAG_SEVEN_BITS != 0 {
-                    if flags & (ISO_FLAG_LOCKING_SHIFT | ISO_FLAG_SINGLE_SHIFT) != 0 {
-                        CODING_CATEGORY_ISO_7_ELSE
-                    } else if full_support {
-                        CODING_CATEGORY_ISO_7
-                    } else {
-                        CODING_CATEGORY_ISO_7_TIGHT
-                    }
-                } else {
-                    let g1 = type_args
-                        .first()
-                        .and_then(|initial| {
-                            crate::lisp::primitives::vector_or_list_items(initial).ok()
-                        })
-                        .and_then(|items| items.get(1).cloned())
-                        .filter(|charset| !charset.is_nil());
-                    let g1_dimension = g1
-                        .and_then(|charset| {
-                            crate::lisp::primitives::coding::charset_table::charset_info(
-                                self, &charset,
-                            )
-                        })
-                        .map(|info| i64::from(info.dimension));
-                    match g1_dimension {
-                        _ if flags & ISO_FLAG_LOCKING_SHIFT != 0 || full_support => {
-                            CODING_CATEGORY_ISO_8_ELSE
-                        }
-                        None => CODING_CATEGORY_ISO_8_ELSE,
-                        Some(1) => CODING_CATEGORY_ISO_8_1,
-                        Some(_) => CODING_CATEGORY_ISO_8_2,
-                    }
-                }
-            }
-            "charset" => CODING_CATEGORY_CHARSET,
-            "ccl" => CODING_CATEGORY_CCL,
-            "emacs-mule" => CODING_CATEGORY_EMACS_MULE,
-            "shift-jis" => CODING_CATEGORY_SJIS,
-            "big5" => CODING_CATEGORY_BIG5,
-            "raw-text" => CODING_CATEGORY_RAW_TEXT,
-            _ => CODING_CATEGORY_UNDECIDED,
-        }
-    }
-
     /// coding.c Fset_coding_system_priority over NAMES, coding systems
     /// as given: each name's category moves to the front in the given
     /// order (later names of a category are ignored), the category's
@@ -1186,15 +1281,20 @@ impl Interpreter {
             let spec = self.coding_spec_index_symbol(coding).ok_or_else(|| {
                 LispError::WrongTypeArgument("coding-system-p".into(), Value::Symbol(*coding))
             })?;
-            let category = self.coding_attrs[self.coding_specs[spec].attrs].category;
+            let attrs = self.coding_specs[spec].attrs();
+            let category = attrs.category();
             if changed[category] {
                 continue;
             }
             changed[category] = true;
             priorities.push(category);
-            if self.coding_category_representatives[category].is_some() {
+            if self.coding_category_representatives[category]
+                .is_some_and(|representative| representative != *coding)
+            {
                 // setup_coding_system of the spec, which the category's
-                // representative names.
+                // representative names: a full-support ISO-2022 coding's
+                // safe charsets are made again (setup_iso_safe_charsets).
+                crate::lisp::primitives::coding::setup_iso_safe_charsets(self, attrs);
                 self.coding_category_representatives[category] =
                     self.coding_system_canonical_name_symbol(coding);
             }
