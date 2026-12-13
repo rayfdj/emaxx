@@ -697,7 +697,7 @@ define_dispatch!(
                     let killed = interp
                         .killed_buffer_local_slots(&buffer.borrow())
                         .into_iter()
-                        .find(|(name, _)| *name == symbol.as_str())
+                        .find(|(name, _)| *name == symbol.host_text())
                         .map(|(_, value)| value);
                     let value = if undo_list {
                         Some(crate::lisp::primitives::buffer_undo_list_value(
@@ -722,7 +722,7 @@ define_dispatch!(
                 // prior-session detection reads `erc--target').  Fbuffer_local_value
                 // signals void-variable with VARIABLE as given.
                 let value = if interp.has_native_text_conversion_style(&symbol) {
-                    interp.buffer_local_value(buffer_id, symbol.as_str())
+                    interp.buffer_local_value_symbol(buffer_id, &symbol)
                 } else if undo_list && symbol.cell().has_c_slot() {
                     // BVAR (b, undo_list): BUFFER's own history, t while
                     // it keeps none, held by the buffer and not its locals.
@@ -879,14 +879,14 @@ define_dispatch!(
                     // A BUFFER_OBJFWD variable has its per-buffer flag set
                     // and returns; the message is a SYMBOL_LOCALIZED one's.
                     let buffer_objfwd = interp.is_buffer_objfwd_symbol(&symbol);
-                    if !buffer_objfwd && interp.let_shadows_buffer_binding(symbol.as_str()) {
+                    if !buffer_objfwd && interp.let_shadows_buffer_binding(&symbol) {
                         call_named_function(
                             interp,
                             "message",
                             &[
                                 Value::string("Making %s buffer-local while locally let-bound!"),
                                 Value::string(crate::lisp::types::visible_symbol_name(
-                                    symbol.as_str(),
+                                    symbol.host_text(),
                                 )),
                             ],
                             env,
@@ -1237,8 +1237,8 @@ define_dispatch!(
                 // CHECK_CODING_SYSTEM_GET_ID: Fcheck_coding_system's
                 // CHECK_SYMBOL first.
                 let symbol = match restriction.kind() {
-                    Kind::T => "t".to_string(),
-                    Kind::Symbol(name) => name.to_string(),
+                    Kind::T => crate::lisp::types::symbols::builtin_boolean(true),
+                    Kind::Symbol(name) => name,
                     _ => return Err(LispError::WrongTypeArgument("symbolp".into(), *restriction)),
                 };
                 let known =
@@ -1258,7 +1258,7 @@ define_dispatch!(
                 if charsets.is_empty() {
                     let symbolic = interp.coding_system(&coding).and_then(|state| {
                         match state.charset_list.kind() {
-                            Kind::Symbol(name) => Some(name.to_string()),
+                            Kind::Symbol(name) => Some(name.host_text().to_string()),
                             _ => None,
                         }
                     });
@@ -1514,7 +1514,7 @@ define_dispatch!(
                         default
                             if matches!(default.kind(), Kind::Symbol(_) | Kind::Nil | Kind::T) =>
                         {
-                            default.symbol_str().map_or(default, Value::string)
+                            default.symbol_host_text().map_or(default, Value::string)
                         }
                         default => default,
                     }
@@ -1539,7 +1539,7 @@ define_dispatch!(
                         let count = interp.specpdl_index();
                         interp.specbind_symbol(&"completion-ignore-case".into(), Value::T, env)?;
                         let result = completing_read(interp, &completion_args, env);
-                        let unbound = interp.unbind_to(count, env);
+                        let unbound = interp.unbind_to_carrying(count, &result, env);
                         match (result, unbound) {
                             (Err(error), _) | (Ok(_), Err(error)) => Err(error),
                             (Ok(value), Ok(())) => Ok(value),
@@ -1564,14 +1564,11 @@ define_dispatch!(
                     Ok(priority
                         .first()
                         .cloned()
-                        .map(|value| Value::Symbol(value.into()))
+                        .map(Value::Symbol)
                         .unwrap_or(Value::Nil))
                 } else {
                     Ok(Value::list(
-                        priority
-                            .into_iter()
-                            .map(|value| Value::Symbol(value.into()))
-                            .collect::<Vec<_>>(),
+                        priority.into_iter().map(Value::Symbol).collect::<Vec<_>>(),
                     ))
                 }
             }
@@ -1698,7 +1695,7 @@ define_dispatch!(
                 if character <= 0x7F {
                     return Ok(Value::Integer(character));
                 }
-                let coding = interp.sjis_coding_system.clone();
+                let coding = interp.sjis_coding_system;
                 let code = coding_system_charset_names(interp, &coding)
                     .iter()
                     .find_map(|charset| encode_charset_char(interp, charset, character as u32));
@@ -1734,8 +1731,7 @@ define_dispatch!(
                 {
                     return Err(invalid());
                 }
-                let charsets =
-                    coding_system_charset_names(interp, &interp.big5_coding_system.clone());
+                let charsets = coding_system_charset_names(interp, &interp.big5_coding_system);
                 let big5 = charsets.get(1).ok_or_else(invalid)?;
                 decode_charset_code(interp, big5, code as u32)
                     .map(|character| Value::Integer(i64::from(character)))
@@ -1753,7 +1749,7 @@ define_dispatch!(
                 if character <= 0x7F {
                     return Ok(Value::Integer(character));
                 }
-                let coding = interp.big5_coding_system.clone();
+                let coding = interp.big5_coding_system;
                 coding_system_charset_names(interp, &coding)
                     .iter()
                     .find_map(|charset| encode_charset_char(interp, charset, character as u32))
@@ -1779,9 +1775,10 @@ define_dispatch!(
                     &terminal.keyboard_coding
                 };
                 Ok(coding
-                    .as_deref()
-                    .filter(|coding| name != "terminal-coding-system" || *coding != "undecided")
-                    .map(Value::symbol)
+                    .filter(|coding| {
+                        name != "terminal-coding-system" || !coding.is_named("undecided")
+                    })
+                    .map(Value::Symbol)
                     .unwrap_or(Value::Nil))
             }
             "set-terminal-coding-system-internal" | "set-keyboard-coding-system-internal" => {
@@ -1798,21 +1795,22 @@ define_dispatch!(
                     // tset_charset_list: the coding's charsets when it
                     // encodes at all, else ASCII alone (nil sets up
                     // `undecided', which converts nothing).
-                    let encodes = coding.as_deref().is_some_and(|coding| {
+                    let encodes = coding.is_some_and(|coding| {
                         !matches!(
-                            interp.coding_system_kind_name(coding).as_deref(),
+                            interp.coding_system_kind_name(&coding).as_deref(),
                             Some("no-conversion" | "raw-text" | "undecided")
                         )
                     });
                     let mut terminal = terminal.borrow_mut();
-                    terminal.charset_list_coding = Some(match &coding {
-                        Some(coding) if encodes => coding.clone(),
-                        _ => "us-ascii".into(),
+                    terminal.charset_list_coding = Some(match coding {
+                        Some(coding) if encodes => coding,
+                        _ => crate::lisp::types::SymbolName::intern_str("us-ascii"),
                     });
                     terminal.terminal_coding = coding;
                 } else {
-                    terminal.borrow_mut().keyboard_coding =
-                        coding.or_else(|| Some("no-conversion".into()));
+                    terminal.borrow_mut().keyboard_coding = coding.or_else(|| {
+                        Some(crate::lisp::types::SymbolName::intern_str("no-conversion"))
+                    });
                 }
                 Ok(Value::Nil)
             }
@@ -1918,7 +1916,9 @@ pub(super) fn check_may_be_buffer_local(
     Err(crate::lisp::primitives::values::doprnt_error(
         interp,
         "Symbol {} may not be buffer-local",
-        &[&crate::lisp::types::visible_symbol_name(variable.as_str())],
+        &[&crate::lisp::types::visible_symbol_name(
+            variable.host_text(),
+        )],
     ))
 }
 

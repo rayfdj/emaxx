@@ -9,7 +9,7 @@
 
 use super::*;
 use crate::lisp::regex_emacs::{self as rx, MatchEnv, MatchError, Pattern, Registers, Text};
-use crate::lisp::types::{CharTableRef, Kind};
+use crate::lisp::types::{CharTableRef, Kind, SharedStringState};
 use std::cell::{Cell, RefCell};
 
 mod non_re;
@@ -104,20 +104,14 @@ pub(crate) fn reset_elisp_regex_compile_count() {
     COMPILES.with(|count| count.set(0));
 }
 
-/// The bytes of a string value, read in place, as re_search reads SDATA.
-/// No collection runs while they are in use: the matcher calls Lisp for
-/// `syntax-propertize' in a buffer only, and for a quit, whose handlers
-/// run with the collection inhibited (`Interpreter::probably_quit').
-fn string_bytes(value: &Value) -> Option<(&[u8], bool, usize)> {
+/// A string value, whether it is multibyte and its characters
+/// (STRING_MULTIBYTE, SCHARS), read per statement; its bytes are read
+/// where they are, as re_search reads SDATA, in `with_bytes'.
+fn string_bytes(value: &Value) -> Option<(StringObjectRef, bool, usize)> {
     match value.kind() {
         Kind::StringObject(state) => {
-            let (multibyte, chars) = {
-                let borrowed = state.borrow();
-                (borrowed.is_multibyte(), borrowed.len())
-            };
-            // SAFETY: as above; the value keeps the string alive.
-            let bytes = unsafe { state.bytes_unguarded() };
-            Some((bytes, multibyte, chars))
+            let (multibyte, chars) = state.with_state(|state| (state.is_multibyte(), state.len()));
+            Some((state, multibyte, chars))
         }
         _ => None,
     }
@@ -151,10 +145,15 @@ fn pattern_codes_into(bytes: &[u8], multibyte: bool, codes: &mut Vec<u32>) {
 /// A string's text in the matcher's stored form: its own bytes when they
 /// are that form already (ASCII, or multibyte UTF-8 with no character the
 /// stored form reads otherwise), else the decoded text and its side table.
-enum StringText<'v> {
-    /// The string's data, whose character and byte indices convert
-    /// through fns.c's string_char_to_byte cache.
-    InPlace(&'v str, StringObjectRef),
+enum StringText {
+    /// The string's data and its size, SDATA and SBYTES as search.c hands
+    /// them to re_search: read where they are, through the data's own
+    /// pointer, with no guard, as the match's quit checks run a quit's
+    /// handlers, Lisp that may store into the string
+    /// (`Text::from_data').  Its character and byte indices convert
+    /// through fns.c's string_char_to_byte cache, on the string as it is
+    /// when they are converted.
+    InPlace(std::ptr::NonNull<u8>, usize, StringObjectRef),
     Decoded(String, Vec<(usize, u32)>),
 }
 
@@ -169,12 +168,11 @@ fn stored_form_in_place(bytes: &[u8], multibyte: bool) -> bool {
             }))
 }
 
-impl StringText<'_> {
-    fn new(value: &Value) -> Option<StringText<'_>> {
-        let (bytes, multibyte, chars) = string_bytes(value)?;
-        let Kind::StringObject(state) = value.kind() else {
-            return None;
-        };
+impl StringText {
+    /// The text of STRING, whose STATE is read in place
+    /// (`StringObjectRef::with_state').
+    fn new(state: &SharedStringState, string: StringObjectRef) -> Option<StringText> {
+        let (bytes, multibyte, chars) = (state.bytes(), state.is_multibyte(), state.len());
         // A multibyte string of a byte a character is ASCII, and a
         // unibyte one is in place when it is; otherwise the scan is
         // remembered while the string holds the cache, as a search
@@ -185,25 +183,81 @@ impl StringText<'_> {
         const SHORT: usize = 64;
         if (multibyte && bytes.len() == chars)
             || (!multibyte && bytes.len() <= SHORT && bytes.is_ascii())
-            || state
-                .borrow()
-                .stored_text_in_place(|bytes| stored_form_in_place(bytes, multibyte))
+            || state.stored_text_in_place(|bytes| stored_form_in_place(bytes, multibyte))
         {
-            // SAFETY: stored_form_in_place found the bytes UTF-8.
-            return Some(StringText::InPlace(
-                unsafe { std::str::from_utf8_unchecked(bytes) },
-                state,
-            ));
+            // SAFETY: a string's data pointer is never null (an empty
+            // string's is EMPTY_DATA's).
+            let data = unsafe { std::ptr::NonNull::new_unchecked(state.data().cast_mut()) };
+            return Some(StringText::InPlace(data, bytes.len(), string));
         }
         let (text, extended) =
             crate::lisp::types::string_data::decode_bytes(bytes, multibyte).ok()?;
         Some(StringText::Decoded(text, extended))
     }
 
-    fn text(&self) -> &str {
+    /// The text the matcher reads, MULTIBYTE as the string is.
+    ///
+    /// # Safety
+    /// Nothing that could collect has run since `new' read the string's
+    /// data pointer, and the match runs no Lisp but its quit checks'
+    /// (`Text::from_data').
+    unsafe fn text(&self, multibyte: bool) -> Text<'_> {
         match self {
-            StringText::InPlace(text, _) => text,
+            // SAFETY: the data's own pointer and size, as the caller's
+            // contract keeps them.
+            StringText::InPlace(data, size, _) => unsafe {
+                Text::from_data(*data, *size, multibyte, false)
+            },
+            StringText::Decoded(text, extended) => {
+                Text::from_str(text, multibyte, !extended.is_empty())
+            }
+        }
+    }
+
+    /// The text's length in bytes.
+    fn len(&self) -> usize {
+        match self {
+            StringText::InPlace(_, size, _) => *size,
+            StringText::Decoded(text, _) => text.len(),
+        }
+    }
+
+    /// The decoded text, which the matcher's object reads positions in;
+    /// none for a string read in place.
+    fn decoded(&self) -> &str {
+        match self {
+            StringText::InPlace(..) => "",
             StringText::Decoded(text, _) => text,
+        }
+    }
+
+    /// The matcher's object for this text of STRING.
+    fn object(&self, string: Value) -> Object<'_> {
+        match self {
+            StringText::InPlace(.., in_place) => Object::String {
+                text: "",
+                extended: &[],
+                in_place: Some(*in_place),
+                string: Some(string),
+            },
+            StringText::Decoded(text, extended) => Object::String {
+                text,
+                extended,
+                in_place: None,
+                string: Some(string),
+            },
+        }
+    }
+
+    /// Whether the string read in place is still a character a byte
+    /// after a match, string_byte_to_char's first test on the string as
+    /// it is now.
+    fn still_ascii(&self) -> bool {
+        match self {
+            StringText::InPlace(.., string) => {
+                string.with_bytes_and_chars(|bytes, chars| bytes.len() == chars)
+            }
+            StringText::Decoded(..) => false,
         }
     }
 
@@ -217,7 +271,7 @@ impl StringText<'_> {
     /// The string read in place, whose positions convert through the cache.
     fn in_place(&self) -> Option<StringObjectRef> {
         match self {
-            StringText::InPlace(_, state) => Some(*state),
+            StringText::InPlace(.., string) => Some(*string),
             StringText::Decoded(..) => None,
         }
     }
@@ -225,7 +279,7 @@ impl StringText<'_> {
     /// The byte offset in `text' of character INDEX.
     fn char_to_byte(&self, index: usize) -> usize {
         match self {
-            StringText::InPlace(_, state) => state.borrow().char_to_byte(index),
+            StringText::InPlace(.., string) => string.with_state(|state| state.char_to_byte(index)),
             StringText::Decoded(text, _) => ropey::str_utils::char_to_byte_idx(text, index),
         }
     }
@@ -233,7 +287,9 @@ impl StringText<'_> {
     /// The character index of byte offset OFFSET in `text'.
     fn byte_to_char(&self, offset: usize) -> usize {
         match self {
-            StringText::InPlace(_, state) => state.borrow().byte_to_char(offset),
+            StringText::InPlace(.., string) => {
+                string.with_state(|state| state.byte_to_char_after_a_match(offset))
+            }
             StringText::Decoded(text, _) => ropey::str_utils::byte_to_char_idx(text, offset),
         }
     }
@@ -250,17 +306,19 @@ enum Object<'t> {
     None,
     Buffer {
         /// The buffer text the match reads, with BEGV and point.
-        snapshot: &'t BufferSnapshot<'t>,
+        snapshot: &'t BufferSnapshot,
         /// A byte offset and its character offset, point's to begin with
         /// and then the one converted last: the position
         /// buf_bytepos_to_charpos counts a nearby one from.
         known: Cell<(usize, usize)>,
     },
     String {
-        /// The string's data, read in place.
+        /// The string's decoded text, empty when its own data is read in
+        /// place (IN_PLACE).
         text: &'t str,
         extended: &'t [(usize, u32)],
-        /// The string whose own bytes TEXT is, for its position cache.
+        /// The string whose own bytes the match reads, for its position
+        /// cache.
         in_place: Option<StringObjectRef>,
         /// The string object (`re_match_object'), None for text without
         /// one (GNU's t).
@@ -268,35 +326,14 @@ enum Object<'t> {
     },
 }
 
-/// The translate table a pattern folds with, a case_canon_table, read as
-/// char_table_translate does: CHAR_TABLE_REF (for an ASCII character the
-/// table's ascii sub-table, CHAR_TABLE_REF_ASCII), a character value,
-/// else the character.
-#[derive(Clone, Copy)]
-struct Canon {
-    table: CharTableRef,
-}
-
-impl Canon {
-    /// char_table_translate: the entry when CHARACTERP (a fixnum in
-    /// [0, MAX_CHAR]), else C.
-    #[inline(always)]
-    fn get(&self, c: u32) -> u32 {
-        self.table
-            .get(c)
-            .fixnum()
-            .and_then(|value| u32::try_from(value).ok())
-            .filter(|&value| value <= rx::MAX_CHAR)
-            .unwrap_or(c)
-    }
-}
-
 /// The matcher's view of the interpreter (GNU's current buffer, gl_state
 /// and the case and category tables).
 pub(super) struct LispMatchEnv<'a, 't> {
     interp: &'a mut Interpreter,
     env: &'a mut Env,
-    canon: Option<Canon>,
+    /// The translate table the pattern folds with, a case_canon_table
+    /// (the pattern buffer's `translate'), read at each RE_TRANSLATE.
+    canon: Option<CharTableRef>,
     syntax_table: CharTableRef,
     /// gl_state as RE_SETUP_SYNTAX_TABLE_FOR_OBJECT leaves it, when
     /// `parse-sexp-lookup-properties' is set; without it SYNTAX reads the
@@ -309,7 +346,7 @@ pub(super) struct LispMatchEnv<'a, 't> {
     categories: Option<CharTableRef>,
     /// The buffer text the match reads in place, whose bytes are kept
     /// before the match runs what could run Lisp.
-    snapshot: Option<&'t BufferSnapshot<'t>>,
+    snapshot: Option<&'t BufferSnapshot>,
 }
 
 impl Drop for LispMatchEnv<'_, '_> {
@@ -324,7 +361,6 @@ impl<'a, 't> LispMatchEnv<'a, 't> {
     /// An environment folding case with the canonicalization CANON (a
     /// case_canon_table), or not at all.
     fn new(interp: &'a mut Interpreter, env: &'a mut Env, canon: Option<CharTableRef>) -> Self {
-        let canon = canon.map(|table| Canon { table });
         let syntax_table = interp.current_syntax_table_id();
         LispMatchEnv {
             interp,
@@ -342,7 +378,7 @@ impl<'a, 't> LispMatchEnv<'a, 't> {
     /// The buffer text the match reads, SNAPSHOT's, kept before Lisp can
     /// run (`keep_text'): the matcher's text and point's offset in it.
     #[inline(always)]
-    fn reads(&mut self, snapshot: &'t BufferSnapshot<'t>) -> (Text<'t>, usize) {
+    fn reads(&mut self, snapshot: &'t BufferSnapshot) -> (Text<'t>, usize) {
         self.snapshot = Some(snapshot);
         let (text, object, point) = snapshot.matcher_parts();
         self.object = object;
@@ -399,7 +435,7 @@ impl<'a, 't> LispMatchEnv<'a, 't> {
             Object::String {
                 in_place: Some(state),
                 ..
-            } => state.borrow().byte_to_char(at),
+            } => state.borrow().byte_to_char_after_a_match(at),
             Object::String { text, .. } => ropey::str_utils::byte_to_char_idx(text, at),
             Object::None => at,
         }
@@ -616,18 +652,9 @@ mod unicode {
 impl MatchEnv for LispMatchEnv<'_, '_> {
     #[inline]
     fn translate(&mut self, c: u32) -> u32 {
-        match &self.canon {
-            Some(canon) => canon.get(c),
+        match self.canon {
+            Some(canon) => canon.translate(c),
             None => c,
-        }
-    }
-
-    fn translate_stamp(&self) -> u64 {
-        match &self.canon {
-            // The canonicalization is read again when any char-table
-            // changes.
-            Some(_) => crate::lisp::alloc::vectors::char_tables::char_table_store_epoch(),
-            None => 0,
         }
     }
 
@@ -743,7 +770,7 @@ impl MatchEnv for LispMatchEnv<'_, '_> {
     }
 
     #[inline]
-    fn maybe_quit(&mut self) -> Result<(), LispError> {
+    fn maybe_quit(&mut self) -> Result<bool, LispError> {
         // Tested before it is taken: the matcher asks at every failure,
         // and a take would store the empty slot back each time.
         if self.error.is_some()
@@ -752,7 +779,7 @@ impl MatchEnv for LispMatchEnv<'_, '_> {
             return Err(error);
         }
         if self.interp.quit_check_clear() {
-            return Ok(());
+            return Ok(false);
         }
         self.process_quit()
     }
@@ -760,10 +787,12 @@ impl MatchEnv for LispMatchEnv<'_, '_> {
 
 impl LispMatchEnv<'_, '_> {
     /// maybe_quit's handler, out of the matcher's way: it runs with the
-    /// text kept and the match's gl_state a root.
+    /// text kept and the match's gl_state a root; then the buffer text the
+    /// match reads is read where the handler's Lisp changed it in place
+    /// (`BufferSnapshot::reread_in_place').
     #[cold]
     #[inline(never)]
-    fn process_quit(&mut self) -> Result<(), LispError> {
+    fn process_quit(&mut self) -> Result<bool, LispError> {
         self.keep_text();
         match self.gl.as_deref() {
             Some(gl) => {
@@ -772,7 +801,10 @@ impl LispMatchEnv<'_, '_> {
                     .with_lisp_stack_roots(gl, |interp| interp.maybe_quit(env))
             }
             None => self.interp.maybe_quit(self.env),
-        }
+        }?;
+        Ok(self
+            .snapshot
+            .is_some_and(|snapshot| snapshot.reread_in_place()))
     }
 }
 
@@ -816,9 +848,12 @@ fn compile_pattern(
     regexp: &Value,
     posix: bool,
 ) -> Result<LentPattern, LispError> {
-    let (bytes, multibyte, _) = string_bytes(regexp)
+    // The patterns' bytes are read per statement, as compile_pattern's
+    // SDATA: the lookup, the reading of their characters and the copy
+    // after the compilation each run no Lisp.
+    let (regexp_string, multibyte, _) = string_bytes(regexp)
         .ok_or_else(|| LispError::WrongTypeArgument("stringp".into(), *regexp))?;
-    let translate = menv.canon.as_ref().map(|canon| canon.table.identity());
+    let translate = menv.canon.map(CharTableRef::identity);
     let fold = translate.is_some();
     let whitespace = menv
         .interp
@@ -827,10 +862,10 @@ fn compile_pattern(
     let whitespace_bytes = whitespace
         .as_ref()
         .and_then(string_bytes)
-        .map(|(bytes, multibyte, _)| (bytes, multibyte));
+        .map(|(string, multibyte, _)| (string, multibyte));
     let syntax_table = menv.syntax_table;
 
-    let matches = |entry: &CacheEntry| {
+    let matches = |entry: &CacheEntry, bytes: &[u8]| {
         same_bytes(&entry.regexp, bytes)
             && entry.multibyte == multibyte
             && entry.translate == translate
@@ -839,7 +874,8 @@ fn compile_pattern(
             && match (&entry.whitespace, whitespace_bytes) {
                 (None, None) => true,
                 (Some((saved, saved_multibyte)), Some((now, now_multibyte))) => {
-                    same_bytes(saved, now) && *saved_multibyte == now_multibyte
+                    now.with_bytes(|now| same_bytes(saved, now))
+                        && *saved_multibyte == now_multibyte
                 }
                 _ => false,
             }
@@ -847,50 +883,54 @@ fn compile_pattern(
     // The cell found or to compile into, marked busy and moved to the
     // front; with it, what it held and whether that is this pattern.
     // None when every cell is busy.
-    let lent = SEARCHBUFS.with(|cache| {
-        let mut cache = cache.borrow_mut();
-        let cache = &mut *cache;
-        if cache.cells.is_empty() {
-            cache.cells = (0..REGEXP_CACHE_SIZE)
-                .map(|index| SearchBuf {
-                    entry: None,
-                    busy: false,
-                    next: (index + 1 < REGEXP_CACHE_SIZE).then_some((index + 1) as u8),
-                })
-                .collect();
-            cache.head = Some(0);
-        }
-        let mut previous = None;
-        let mut current = cache.head;
-        let mut least_recent = None;
-        let mut chosen = None;
-        while let Some(index) = current {
-            let cell = &cache.cells[usize::from(index)];
-            if !cell.busy {
-                match &cell.entry {
-                    None => {
-                        chosen = Some((previous, index, false));
-                        break;
-                    }
-                    Some(entry) if matches(entry) => {
-                        chosen = Some((previous, index, true));
-                        break;
-                    }
-                    Some(_) => least_recent = Some((previous, index, false)),
-                }
+    // The regexp's bytes are read in place for the lookup, which runs no
+    // Lisp; string_bytes found no mutable guard on it.
+    let lent = regexp_string.with_bytes_and_chars(|bytes, _| {
+        SEARCHBUFS.with(|cache| {
+            let mut cache = cache.borrow_mut();
+            let cache = &mut *cache;
+            if cache.cells.is_empty() {
+                cache.cells = (0..REGEXP_CACHE_SIZE)
+                    .map(|index| SearchBuf {
+                        entry: None,
+                        busy: false,
+                        next: (index + 1 < REGEXP_CACHE_SIZE).then_some((index + 1) as u8),
+                    })
+                    .collect();
+                cache.head = Some(0);
             }
-            previous = current;
-            current = cell.next;
-        }
-        let (previous, index, found) = chosen.or(least_recent)?;
-        if let Some(previous) = previous {
-            cache.cells[usize::from(previous)].next = cache.cells[usize::from(index)].next;
-            cache.cells[usize::from(index)].next = cache.head;
-            cache.head = Some(index);
-        }
-        let cell = &mut cache.cells[usize::from(index)];
-        cell.busy = true;
-        Some((index, cell.entry.take(), found))
+            let mut previous = None;
+            let mut current = cache.head;
+            let mut least_recent = None;
+            let mut chosen = None;
+            while let Some(index) = current {
+                let cell = &cache.cells[usize::from(index)];
+                if !cell.busy {
+                    match &cell.entry {
+                        None => {
+                            chosen = Some((previous, index, false));
+                            break;
+                        }
+                        Some(entry) if matches(entry, bytes) => {
+                            chosen = Some((previous, index, true));
+                            break;
+                        }
+                        Some(_) => least_recent = Some((previous, index, false)),
+                    }
+                }
+                previous = current;
+                current = cell.next;
+            }
+            let (previous, index, found) = chosen.or(least_recent)?;
+            if let Some(previous) = previous {
+                cache.cells[usize::from(previous)].next = cache.cells[usize::from(index)].next;
+                cache.cells[usize::from(index)].next = cache.head;
+                cache.head = Some(index);
+            }
+            let cell = &mut cache.cells[usize::from(index)];
+            cell.busy = true;
+            Some((index, cell.entry.take(), found))
+        })
     });
     let Some((cell, held, found)) = lent else {
         return Err(LispError::Signal("Too much matching reentrancy".into()));
@@ -910,9 +950,9 @@ fn compile_pattern(
     // compile_pattern_1 compiles into the cell's own buffer, as this
     // compiles into the storage of the pattern the cell held.
     let mut codes = PATTERN_CODES.take();
-    pattern_codes_into(bytes, multibyte, &mut codes);
-    let whitespace_codes =
-        whitespace_bytes.map(|(bytes, multibyte)| pattern_codes(bytes, multibyte));
+    regexp_string.with_bytes(|bytes| pattern_codes_into(bytes, multibyte, &mut codes));
+    let whitespace_codes = whitespace_bytes
+        .map(|(string, multibyte)| string.with_bytes(|bytes| pattern_codes(bytes, multibyte)));
     let buffer = held
         .as_mut()
         .map(|entry| std::mem::take(&mut entry.pattern.buffer))
@@ -933,11 +973,12 @@ fn compile_pattern(
         invalid_regexp(error.message())
     })?;
     let syntax_table = pattern.used_syntax.then_some(syntax_table);
-    let whitespace = whitespace_bytes.map(|(bytes, multibyte)| (bytes.to_vec(), multibyte));
+    let whitespace =
+        whitespace_bytes.map(|(string, multibyte)| (string.with_bytes(<[u8]>::to_vec), multibyte));
     let entry = match held {
         Some(mut entry) => {
             entry.regexp.clear();
-            entry.regexp.extend_from_slice(bytes);
+            regexp_string.with_bytes(|bytes| entry.regexp.extend_from_slice(bytes));
             entry.multibyte = multibyte;
             entry.translate = translate;
             entry.posix = posix;
@@ -947,7 +988,7 @@ fn compile_pattern(
             entry
         }
         None => Box::new(CacheEntry {
-            regexp: bytes.to_vec(),
+            regexp: regexp_string.with_bytes(<[u8]>::to_vec),
             multibyte,
             translate,
             posix,
@@ -1011,23 +1052,33 @@ fn release_cell(cell: u8, entry: Option<Box<CacheEntry>>) {
 
 /// The buffer's accessible text as the matcher reads it without holding
 /// the buffer, as looking_at_1 takes BEGV_ADDR, GPT_BYTE and the rest:
-/// the buffer's own bytes in place (`text_halves_unguarded'), and the
-/// fields of the region and point.  Before the match runs anything that
-/// can run Lisp it shares the bytes (`keep_text'), as re_match_2_internal
-/// sets inhibit_shrinking before a syntax lookup can call
-/// internal--syntax-propertize: a change of the text then copies them,
-/// and the match goes on reading the bytes it started with.
-struct BufferSnapshot<'t> {
-    /// The view the snapshot was taken from, for the checks of `take's
-    /// contract.
+/// the buffer's own bytes in place, as raw parts (`text_halves_unguarded'),
+/// and the fields of the region and point.  Before the match runs anything
+/// that can run Lisp it shares the bytes (`keep_text'), as
+/// re_match_2_internal sets inhibit_shrinking before a syntax lookup can
+/// call internal--syntax-propertize: a change of the text then copies
+/// them, and the match goes on reading the bytes it started with, or the
+/// changed ones where GNU's would read them (`reread_in_place',
+/// `reread_text').
+struct BufferSnapshot {
+    /// Where the text's bytes were when the snapshot was taken, for the
+    /// checks of `take's contract.
     #[cfg(debug_assertions)]
-    seen: crate::buffer::ScanView<'t>,
+    seen: crate::buffer::GapLayout,
     /// The accessible text's parts before the gap and after it, as
     /// looking_at_1 takes BEGV_ADDR, GPT_BYTE and GAP_END_ADDR.
-    range: SnapshotRange<'t>,
+    range: SnapshotRange,
+    /// The parts the matcher reads now: `range's, or, after a quit's Lisp
+    /// changed the text where it lies, the bytes at the same offsets of
+    /// the allocation (`reread_in_place').
+    reading: Cell<crate::lisp::regex_emacs::GapRange>,
     /// The buffer the text is of, and the share of its bytes once kept.
     buffer: crate::lisp::types::BufferRef,
     kept: std::cell::OnceCell<crate::buffer::ScanText>,
+    /// The share of the changed bytes read since a quit's Lisp changed
+    /// them, and how they are read.
+    reread: RefCell<Option<crate::buffer::ScanText>>,
+    reread_as: Cell<Reread>,
     begv: usize,
     begv_byte: usize,
     zv: usize,
@@ -1040,15 +1091,28 @@ struct BufferSnapshot<'t> {
     ascii: bool,
 }
 
+/// How a snapshot reads its text after a quit's Lisp changed it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Reread {
+    /// It did not: the snapshot's own bytes, or the kept copy of them.
+    No,
+    /// The bytes at the offsets of the allocation the parts were taken
+    /// at, as GNU's matcher reads them through its pointers.
+    InPlace,
+    /// The text as it now is, at the same byte positions, as boyer_moore
+    /// reads BYTE_POS_ADDR again.
+    Text,
+}
+
 /// A snapshot's accessible text as the matcher's object reads it: its
 /// parts before the gap and after it, and its characters.
 #[derive(Clone, Copy)]
-struct SnapshotRange<'t> {
-    parts: crate::lisp::regex_emacs::GapRange<'t>,
+struct SnapshotRange {
+    parts: crate::lisp::regex_emacs::GapRange,
     chars: usize,
 }
 
-impl SnapshotRange<'_> {
+impl SnapshotRange {
     /// The character offset of byte offset AT, counted from the nearest
     /// of KNOWN's offset and the range's ends, as buf_bytepos_to_charpos
     /// counts from the nearest position it knows; AT is then the one
@@ -1069,11 +1133,14 @@ impl SnapshotRange<'_> {
 
     /// The characters bytes FROM..TO of the range begin.
     fn chars_in(&self, from: usize, to: usize) -> usize {
-        self.parts.chars_between(from, to)
+        // SAFETY: the parts are the snapshot's, which its share keeps once
+        // Lisp can run and nothing changes before (`BufferSnapshot::take's
+        // contract).
+        unsafe { self.parts.chars_between(from, to) }
     }
 }
 
-impl Drop for BufferSnapshot<'_> {
+impl Drop for BufferSnapshot {
     fn drop(&mut self) {
         // `take's contract: a text read in place, its bytes not kept, saw
         // no change.
@@ -1084,13 +1151,13 @@ impl Drop for BufferSnapshot<'_> {
                     .buffer
                     .state
                     .try_borrow()
-                    .map_or(true, |buffer| buffer.text_is_viewed_by(&self.seen)),
+                    .map_or(true, |buffer| buffer.text_layout() == self.seen),
             "the text changed under a match that read it in place"
         );
     }
 }
 
-impl BufferSnapshot<'_> {
+impl BufferSnapshot {
     /// The current buffer's accessible text and positions, read from its
     /// fields: the caller shares the bytes at once (`keep_text') when the
     /// match can run Lisp from its start.
@@ -1099,23 +1166,25 @@ impl BufferSnapshot<'_> {
     /// Until `keep_text' shares the bytes, nothing changes the buffer's
     /// text: the caller runs no Lisp and no collection and makes no
     /// change, and keeps the text before it lets the matcher run what
-    /// could (`LispMatchEnv::keep_text').
+    /// could (`LispMatchEnv::keep_text').  The snapshot's own reads of
+    /// the parts rely on it.
     #[inline(always)]
-    unsafe fn take<'t>(interp: &Interpreter) -> BufferSnapshot<'t> {
+    unsafe fn take(interp: &Interpreter) -> BufferSnapshot {
         let buffer = interp.buffer;
-        // SAFETY: as the caller's contract: no change of the text while it
-        // is read unshared.
-        let view = unsafe { buffer.text_halves_unguarded() };
-        let (first, second) = view.text.parts_of(view.begv_byte, view.zv_byte);
+        let view = buffer.text_halves_unguarded();
+        let parts = crate::lisp::regex_emacs::GapRange::from_raw_parts(view.parts);
         BufferSnapshot {
             #[cfg(debug_assertions)]
-            seen: view.text,
+            seen: view.layout,
             range: SnapshotRange {
-                parts: crate::lisp::regex_emacs::GapRange::from_parts(first, second),
+                parts,
                 chars: view.zv - view.begv,
             },
+            reading: Cell::new(parts),
             buffer,
             kept: std::cell::OnceCell::new(),
+            reread: RefCell::new(None),
+            reread_as: Cell::new(Reread::No),
             begv: view.begv,
             begv_byte: view.begv_byte,
             zv: view.zv,
@@ -1136,27 +1205,105 @@ impl BufferSnapshot<'_> {
             let buffer = self.buffer.borrow();
             #[cfg(debug_assertions)]
             assert!(
-                buffer.text_is_viewed_by(&self.seen),
+                buffer.text_layout() == self.seen,
                 "the text changed before its bytes were kept"
             );
             buffer.scan_text()
         });
     }
 
-    /// The view of the text the snapshot reads: the one kept with its
+    /// After a quit's Lisp ran in the match, which kept the text first:
+    /// when the Lisp changed the text where it lies (no
+    /// enlarge_buffer_text: the allocation is as long as the kept one,
+    /// which the change copied), the matcher reads the buffer's bytes at
+    /// the offsets of the allocation its parts were taken at, as GNU's
+    /// re_match_2_internal reads on through string1 and string2, and a
+    /// share keeps them.  A reallocated text leaves GNU's matcher reading
+    /// what the reallocation left, undefined: the match goes on reading
+    /// the bytes it read.  Whether the parts it reads changed.
+    #[cold]
+    #[inline(never)]
+    fn reread_in_place(&self) -> bool {
+        let Some(kept) = self.kept.get() else {
+            return false;
+        };
+        let Ok(now) = self
+            .buffer
+            .state
+            .try_borrow()
+            .map(|buffer| buffer.scan_text())
+        else {
+            return false;
+        };
+        let mut reread = self.reread.borrow_mut();
+        if reread.as_ref().unwrap_or(kept).shares_bytes_with(&now) {
+            return false;
+        }
+        let Some(parts) = now.raw_parts_as(kept.layout(), self.begv_byte, self.zv_byte) else {
+            return false;
+        };
+        self.reading
+            .set(crate::lisp::regex_emacs::GapRange::from_raw_parts(parts));
+        *reread = Some(now);
+        self.reread_as.set(Reread::InPlace);
+        true
+    }
+
+    /// After boyer_moore's quit check ran Lisp, which kept the text first:
+    /// when the Lisp changed the text, the text as it now is from where
+    /// BEGV was, SIZE bytes of it or SIZE characters when CHARS (a unibyte
+    /// buffer's, its byte positions), fewer when it ends before, as
+    /// boyer_moore reads BYTE_POS_ADDR again at the same positions; with
+    /// a share keeping them, and how many bytes or characters they are.
+    /// GNU's reads go on to LIM_BYTE past a text that is now shorter (its
+    /// terminating 0, then past its allocation): here the search reads
+    /// the text there is.
+    #[cold]
+    #[inline(never)]
+    fn reread_text(
+        &self,
+        size: usize,
+        chars: bool,
+    ) -> Option<(crate::lisp::regex_emacs::GapRange, usize)> {
+        let kept = self.kept.get()?;
+        let now = self.buffer.state.try_borrow().ok()?.scan_text();
+        let mut reread = self.reread.borrow_mut();
+        if reread.as_ref().unwrap_or(kept).layout() == now.layout() {
+            return None;
+        }
+        let ((start, end), size) = if chars {
+            let start = (self.begv - 1).min(now.chars());
+            let end = (start + size).min(now.chars());
+            (
+                (now.char_to_byte(start), now.char_to_byte(end)),
+                end - start,
+            )
+        } else {
+            let end = (self.begv_byte + size).min(now.len());
+            let start = self.begv_byte.min(end);
+            ((start, end), end - start)
+        };
+        let parts = crate::lisp::regex_emacs::GapRange::from_raw_parts(now.raw_parts(start, end));
+        *reread = Some(now);
+        self.reread_as.set(Reread::Text);
+        Some((parts, size))
+    }
+
+    /// CONVERT with the text the snapshot reads: the one kept with its
     /// bytes, or, while none is, the buffer's own, which nothing has
-    /// changed since the snapshot was taken (`take's contract).
-    fn view(&self) -> crate::buffer::ScanView<'_> {
+    /// changed since the snapshot was taken (`take's contract).  Out of
+    /// line, so that the conversions' quick answers need no frame.
+    #[inline(never)]
+    fn with_text<R>(&self, convert: impl FnOnce(&crate::buffer::ScanText) -> R) -> R {
         match self.kept.get() {
-            Some(kept) => kept.view(),
-            // SAFETY: as `take's contract.
-            None => unsafe { self.buffer.text_halves_unguarded() }.text,
+            Some(kept) => convert(kept),
+            None => convert(&self.buffer.borrow().scan_text()),
         }
     }
 
     /// The accessible text as the matcher reads it.
     #[inline(always)]
-    fn range(&self) -> SnapshotRange<'_> {
+    fn range(&self) -> SnapshotRange {
         self.range
     }
 
@@ -1182,8 +1329,7 @@ impl BufferSnapshot<'_> {
         } else if pos == self.begv {
             0
         } else {
-            self.view()
-                .char_to_byte_near(pos - 1, self.known().into_iter())
+            self.with_text(|text| text.char_to_byte_near(pos - 1, self.known().into_iter()))
                 - self.begv_byte
         }
     }
@@ -1193,6 +1339,8 @@ impl BufferSnapshot<'_> {
         let byte = self.begv_byte + offset;
         if self.ascii {
             self.begv + offset
+        } else if self.reread_as.get() == Reread::InPlace {
+            self.position_read(offset)
         } else if byte == self.point_byte {
             self.point
         } else if byte == self.zv_byte {
@@ -1200,10 +1348,17 @@ impl BufferSnapshot<'_> {
         } else if offset == 0 {
             self.begv
         } else {
-            self.view()
-                .byte_to_char_near(byte, self.known().into_iter())
-                + 1
+            self.with_text(|text| text.byte_to_char_near(byte, self.known().into_iter())) + 1
         }
+    }
+
+    /// `position' after `reread_in_place': the characters the match read
+    /// up to OFFSET.
+    #[cold]
+    #[inline(never)]
+    fn position_read(&self, offset: usize) -> usize {
+        // SAFETY: the share `reread_in_place' took keeps the parts.
+        self.begv + unsafe { self.reading.get().chars_between(0, offset) }
     }
 
     /// POSITION through BUFFER, the buffer this snapshot was taken of,
@@ -1213,11 +1368,23 @@ impl BufferSnapshot<'_> {
     /// (point's, which `take' converted, then each register's).
     fn position_in(&self, buffer: &crate::buffer::Buffer, offset: usize) -> usize {
         let byte = self.begv_byte + offset;
-        let changed = self
-            .kept
-            .get()
-            .is_some_and(|kept| !buffer.text_is_viewed_by(&kept.view()));
-        if self.ascii || changed {
+        // With the bytes kept, a quit's Lisp may have changed the text.
+        if let Some(kept) = self.kept.get() {
+            match self.reread_as.get() {
+                // boyer_moore read the text as it is: BYTE_TO_CHAR in it.
+                Reread::Text => {
+                    return buffer
+                        .storage_byte_to_position(byte + 1)
+                        .unwrap_or_else(|| self.position(offset));
+                }
+                Reread::InPlace => return self.position(offset),
+                Reread::No if buffer.text_layout() != kept.layout() => {
+                    return self.position(offset);
+                }
+                Reread::No => {}
+            }
+        }
+        if self.ascii {
             return self.position(offset);
         }
         if byte == self.point_byte {
@@ -1235,7 +1402,7 @@ impl BufferSnapshot<'_> {
     fn matcher_parts(&self) -> (Text<'_>, Object<'_>, usize) {
         // PT_BYTE - BEGV_BYTE.
         let point = self.point_byte - self.begv_byte;
-        let text = Text::from_gap(self.range.parts, self.multibyte, self.side)
+        let text = Text::from_gap(&self.reading, self.multibyte, self.side)
             .with_latin1_bytes(!self.multibyte && !self.ascii);
         let object = Object::Buffer {
             snapshot: self,
@@ -1464,9 +1631,14 @@ pub(super) fn string_match_1(
     if !matches!(regexp.kind(), Kind::StringObject(_)) {
         return Err(LispError::WrongTypeArgument("stringp".into(), *regexp));
     }
-    let Some((_, string_multibyte, chars)) = string_bytes(string) else {
+    let Kind::StringObject(handle) = string.kind() else {
         return Err(LispError::WrongTypeArgument("stringp".into(), *string));
     };
+    // The haystack is read where it is, with no guard (`StringText').
+    let (string_multibyte, chars, string_text) = handle.with_state(|state| {
+        let text = StringText::new(state, handle);
+        (state.is_multibyte(), state.len(), text)
+    });
     let pos = match start.filter(|value| !value.is_nil()) {
         None => 0,
         Some(start) => {
@@ -1490,29 +1662,21 @@ pub(super) fn string_match_1(
     let case_table = interp
         .case_fold_search_active()
         .then(|| interp.current_case_canon_table());
-    let string_text = StringText::new(string).expect("a string");
-    let haystack = string_text.text();
-    let ascii = haystack.len() == chars;
+    let string_text = string_text.expect("a string");
+    let ascii = string_text.len() == chars;
     let pos_byte = if ascii {
         pos
     } else {
         string_text.char_to_byte(pos)
     };
-    let text = Text::from_str(
-        haystack,
-        string_multibyte,
-        !string_text.extended().is_empty(),
-    );
+    // SAFETY: the data pointer was read just now; compile_pattern runs no
+    // Lisp.
+    let text = unsafe { string_text.text(string_multibyte) };
 
     let (entry, registers, result) = {
         let mut menv = LispMatchEnv::new(interp, env, case_table);
         let mut entry = compile_pattern(&mut menv, regexp, posix)?;
-        menv.object = Object::String {
-            text: haystack,
-            extended: string_text.extended(),
-            in_place: string_text.in_place(),
-            string: Some(*string),
-        };
+        menv.object = string_text.object(*string);
         let mut registers = take_registers(menv.interp, modify_match_data);
         let result = rx::re_search(
             &mut entry.pattern,
@@ -1526,6 +1690,21 @@ pub(super) fn string_match_1(
         (entry, registers, result)
     };
     release_pattern(entry);
+    // last_thing_searched is Qt once the match data may change, whether
+    // or not this search changes it.
+    if modify_match_data {
+        interp.last_thing_searched = None;
+    }
+    let start = match result {
+        Ok(Some(start)) => start,
+        other => {
+            give_back_registers(interp, registers);
+            return other.map(|_| Value::Nil).map_err(match_error);
+        }
+    };
+    // The positions convert through the string as it is now
+    // (string_byte_to_char), which a quit's Lisp may have changed.
+    let ascii = ascii && string_text.still_ascii();
     let to_char = |offset: usize| {
         if ascii {
             offset
@@ -1533,18 +1712,10 @@ pub(super) fn string_match_1(
             string_text.byte_to_char(offset)
         }
     };
-    // last_thing_searched is Qt once the match data may change, whether
-    // or not this search changes it.
-    if modify_match_data {
-        interp.last_thing_searched = None;
-    }
-    if let (Ok(Some(_)), Some(registers)) = (&result, &registers) {
+    if let Some(registers) = &registers {
         set_search_regs(interp, registers, to_char, None);
     }
     give_back_registers(interp, registers);
-    let Some(start) = result.map_err(match_error)? else {
-        return Ok(Value::Nil);
-    };
     Ok(Value::Integer(to_char(start) as i64))
 }
 
@@ -1639,7 +1810,7 @@ fn search_buffer(
     if interp.running_asynch_code {
         save_search_regs(interp);
     }
-    let (bytes, _, chars) = string_bytes(string)
+    let (pattern, _, chars) = string_bytes(string)
         .ok_or_else(|| LispError::WrongTypeArgument("stringp".into(), *string))?;
     // Searching 0 times means don't move.  Null string is found at
     // starting position.
@@ -1652,7 +1823,7 @@ fn search_buffer(
         return Ok(pos as i64);
     }
     if re
-        && !(non_re::trivial_regexp_p(bytes)
+        && !(pattern.with_bytes(non_re::trivial_regexp_p)
             && interp
                 .symbol_value_key(cached_symbol!("search-spaces-regexp"))
                 .is_none_or(|value| value.is_nil()))
@@ -1662,21 +1833,9 @@ fn search_buffer(
     let tables = interp
         .case_fold_search_active()
         .then(|| interp.current_case_tables());
-    let trt = tables.map(|tables| Canon {
-        table: tables.canon,
-    });
-    let inverse_trt = tables.map(|tables| Canon { table: tables.eqv });
-    non_re::search_buffer_non_re(
-        interp,
-        env,
-        string,
-        pos,
-        lim,
-        n,
-        re,
-        trt.as_ref(),
-        inverse_trt.as_ref(),
-    )
+    let trt = tables.map(|tables| tables.canon);
+    let inverse_trt = tables.map(|tables| tables.eqv);
+    non_re::search_buffer_non_re(interp, env, string, pos, lim, n, re, trt, inverse_trt)
 }
 
 /// search_buffer_re: search_buffer for a regexp that is not trivial.
@@ -1823,20 +1982,24 @@ pub(crate) fn fast_string_match(
     case_table: Option<CharTableRef>,
     signal_overflow: bool,
 ) -> Result<Option<usize>, LispError> {
-    let Some((_, multibyte, _)) = string_bytes(string) else {
+    let Kind::StringObject(handle) = string.kind() else {
         return Err(LispError::WrongTypeArgument("stringp".into(), *string));
     };
-    let string_text = StringText::new(string).expect("a string");
-    let extended = string_text.extended().to_vec();
+    // The haystack is read where it is, with no guard (`StringText').
+    let (multibyte, string_text) =
+        handle.with_state(|state| (state.is_multibyte(), StringText::new(state, handle)));
+    let string_text = string_text.expect("a string");
     text_match(
         interp,
         env,
         regexp,
         Some(*string),
         string_text.in_place(),
-        string_text.text(),
-        &extended,
-        multibyte,
+        // SAFETY: the data pointer was read just now; compile_pattern runs
+        // no Lisp.
+        unsafe { string_text.text(multibyte) },
+        string_text.decoded(),
+        string_text.extended(),
         case_table,
         signal_overflow,
     )
@@ -1863,16 +2026,16 @@ pub(crate) fn fast_text_match(
         regexp,
         None,
         None,
+        Text::from_str(haystack, multibyte, !extended.is_empty()),
         haystack,
         extended,
-        multibyte,
         case_table,
         signal_overflow,
     )
 }
 
-/// fast_string_match_internal on HAYSTACK, the text of STRING when given
-/// (its own bytes when IN_PLACE names it).
+/// fast_string_match_internal on TEXT, the text of STRING when given: its
+/// own bytes when IN_PLACE names it, else HAYSTACK, decoded.
 #[allow(clippy::too_many_arguments)]
 fn text_match(
     interp: &mut Interpreter,
@@ -1880,13 +2043,12 @@ fn text_match(
     regexp: &Value,
     string: Option<Value>,
     in_place: Option<StringObjectRef>,
+    text: Text<'_>,
     haystack: &str,
     extended: &[(usize, u32)],
-    multibyte: bool,
     case_table: Option<CharTableRef>,
     signal_overflow: bool,
 ) -> Result<Option<usize>, LispError> {
-    let text = Text::from_str(haystack, multibyte, !extended.is_empty());
     let (entry, result) = {
         let mut menv = LispMatchEnv::new(interp, env, case_table);
         let mut entry = compile_pattern(&mut menv, regexp, false)?;
@@ -1915,7 +2077,7 @@ fn text_match(
         Err(error) => return Err(match_error(error)),
     };
     Ok(Some(match in_place {
-        Some(state) => state.borrow().byte_to_char(start),
+        Some(state) => state.borrow().byte_to_char_after_a_match(start),
         None if haystack.is_ascii() => start,
         None => ropey::str_utils::byte_to_char_idx(haystack, start),
     }))
@@ -2342,12 +2504,16 @@ pub(crate) fn fast_looking_at(
         };
         return Ok(Some(snapshot.position(end) - pos));
     }
-    let Some((_, multibyte, chars)) = string_bytes(string) else {
+    let Kind::StringObject(handle) = string.kind() else {
         return Err(LispError::WrongTypeArgument("stringp".into(), *string));
     };
-    let string_text = StringText::new(string).expect("a string");
-    let haystack = string_text.text();
-    let ascii = haystack.len() == chars;
+    // The haystack is read where it is, with no guard (`StringText').
+    let (multibyte, chars, string_text) = handle.with_state(|state| {
+        let text = StringText::new(state, handle);
+        (state.is_multibyte(), state.len(), text)
+    });
+    let string_text = string_text.expect("a string");
+    let ascii = string_text.len() == chars;
     let byte = |index: usize| {
         if ascii {
             index
@@ -2355,16 +2521,13 @@ pub(crate) fn fast_looking_at(
             string_text.char_to_byte(index)
         }
     };
-    let text = Text::from_str(haystack, multibyte, !string_text.extended().is_empty());
+    // SAFETY: the data pointer was read just now; compile_pattern runs no
+    // Lisp.
+    let text = unsafe { string_text.text(multibyte) };
     let (entry, result) = {
         let mut menv = LispMatchEnv::new(interp, env, None);
         let mut entry = compile_pattern(&mut menv, regexp, false)?;
-        menv.object = Object::String {
-            text: haystack,
-            extended: string_text.extended(),
-            in_place: string_text.in_place(),
-            string: Some(*string),
-        };
+        menv.object = string_text.object(*string);
         let result = rx::re_match(
             &mut entry.pattern,
             &text,
@@ -2379,8 +2542,10 @@ pub(crate) fn fast_looking_at(
     let Some(end) = result.map_err(match_error)? else {
         return Ok(None);
     };
+    // The end converts through the string as it is now, which a quit's
+    // Lisp may have changed.
     Ok(Some(
-        if ascii {
+        if ascii && string_text.still_ascii() {
             end
         } else {
             string_text.byte_to_char(end)
@@ -2431,7 +2596,9 @@ mod in_place_text_tests {
             snapshot.kept.get().is_some(),
             "the quit check kept the bytes"
         );
-        let (first, second) = snapshot.range().parts.parts();
+        let range = snapshot.range();
+        // SAFETY: the share the quit check took keeps the parts.
+        let (first, second) = unsafe { range.parts.parts() };
         assert_eq!(
             [first, second].concat(),
             "abc x d\u{e9}f".as_bytes(),
@@ -2439,6 +2606,685 @@ mod in_place_text_tests {
         );
         assert_eq!(interp.buffer.borrow().size_total(), 5000);
         assert_eq!(snapshot.position(6), 7);
+    }
+
+    #[test]
+    fn a_quit_in_a_string_match_runs_lisp_while_the_string_is_read() {
+        // search.c:string_match_1 hands re_search SDATA (string) for the
+        // whole match, and the matcher's maybe_quit runs a quit's
+        // debugger (debug-on-quit) in the middle of it; probably_quit
+        // inhibits collection meanwhile, so the debugger's
+        // garbage-collect collects nothing, and its strings, made over
+        // the haystack's old neighbours, leave the bytes the match reads
+        // as they were.  The match goes on where the quit was noticed:
+        // GNU 30.2's (string-match "b+c" (concat (make-string 40 ?a)
+        // "bbc")) is 40.  Run as well with EMAXX_GC_VERIFY=1.
+        let mut interp = initialized_upstream_batch_interpreter();
+        let mut env = Env::new();
+        eval_lisp(
+            &mut interp,
+            &mut env,
+            r#"(let ((n 300))
+                 (setq a4-junk nil a4-fill nil a4-debugged nil)
+                 (while (> n 0) (setq a4-junk (cons (make-string 30 ?j) a4-junk) n (1- n)))
+                 (setq a4-haystack (concat (make-string 40 ?a) "bbc") n 300)
+                 (while (> n 0) (setq a4-junk (cons (make-string 30 ?k) a4-junk) n (1- n)))
+                 (setq debug-on-quit t
+                       debugger (lambda (&rest _)
+                                  (setq a4-junk nil a4-debugged t)
+                                  (garbage-collect)
+                                  (let ((n 900))
+                                    (while (> n 0)
+                                      (setq a4-fill (cons (make-string 30 ?z) a4-fill)
+                                            n (1- n))))
+                                  nil)))"#,
+        )
+        .expect("set up the haystack and the debugger");
+        let haystack = interp
+            .global_binding_value("a4-haystack")
+            .expect("the haystack");
+        interp.set_symbol_value_key(cached_symbol!("quit-flag"), Value::T);
+        let found = string_match_1(
+            &mut interp,
+            &mut env,
+            &Value::string("b+c"),
+            &haystack,
+            None,
+            false,
+            true,
+        )
+        .expect("the match");
+        assert_eq!(
+            interp.global_binding_value("a4-debugged"),
+            Some(Value::T),
+            "the debugger ran in the match"
+        );
+        assert_eq!(found, Value::Integer(40));
+    }
+
+    /// An interpreter whose `a4-haystack' is 44 a's and "bbc" (47
+    /// bytes, unibyte), with quit-flag set and debug-on-quit, and a
+    /// debugger that evaluates STORE once and returns nil: the matcher's
+    /// first quit check runs it (string_match_1, fast_string_match and
+    /// fast_looking_at make none before the matcher), and the match goes
+    /// on where the quit was noticed, as eval.c's signal_or_quit returns
+    /// after a quit's debugger.
+    fn haystack_stored_into_at_a_quit(store: &str) -> (Interpreter, Env, Value) {
+        let mut interp = initialized_upstream_batch_interpreter();
+        let mut env = Env::new();
+        eval_lisp(
+            &mut interp,
+            &mut env,
+            &format!(
+                r#"(progn
+                     (setq a4-haystack (concat (make-string 44 ?a) "bbc") a4-stored nil
+                           debug-on-quit t
+                           debugger (lambda (&rest _)
+                                      (unless a4-stored (setq a4-stored t) {store})
+                                      nil)))"#
+            ),
+        )
+        .expect("set up the haystack and the debugger");
+        let haystack = interp
+            .global_binding_value("a4-haystack")
+            .expect("the haystack");
+        interp.set_symbol_value_key(cached_symbol!("quit-flag"), Value::T);
+        (interp, env, haystack)
+    }
+
+    // GNU 30.2's answers, each from a quit at the matcher's first quit
+    // check: for string-match, quit-flag set by the last form but one of
+    // the `progn' that gives string-match its haystack, in a file of
+    // dynamic binding (the symbol's value is read with no quit check, and
+    // string_match_1 makes none before re_search; the debugger's
+    // backtrace shows string-match as its caller); for fast_string_match
+    // and fast_looking_at, called from gdb at a breakpoint, quit-flag set
+    // by Fset just before.  "b+c" compiles to "bb*c", whose first quit
+    // check is the loop's `jump' after the b's at 44 and 45 are read, so
+    // a store at 46 is read by the resumed match; "a*x\\|a*bbc" checks
+    // at its first `jump', after the a at 0.
+    //
+    // A store of a character as wide as the old one changes the bytes in
+    // place and the resumed match reads them.  A store that widens a
+    // character (ASCII to U+03B1 makes the unibyte string multibyte, 48
+    // bytes) goes through resize_string_data, which allocates new data
+    // and leaves the old where it is (probably_quit inhibits collection),
+    // marked free by its length written over its first eight bytes
+    // (SDATA_NBYTES): the resumed match reads the old bytes, that word
+    // included, and string-match's positions are converted through the
+    // string as it is now.
+
+    #[test]
+    fn a_quit_s_debugger_stores_a_same_width_character_into_string_match_s_haystack() {
+        let (mut interp, mut env, haystack) =
+            haystack_stored_into_at_a_quit("(aset a4-haystack 46 ?x)");
+        let found = string_match_1(
+            &mut interp,
+            &mut env,
+            &Value::string("b+c"),
+            &haystack,
+            None,
+            false,
+            true,
+        )
+        .expect("the match");
+        assert_eq!(interp.global_binding_value("a4-stored"), Some(Value::T));
+        assert_eq!(found, Value::Nil);
+    }
+
+    #[test]
+    fn a_quit_s_debugger_widens_a_character_of_string_match_s_haystack() {
+        let (mut interp, mut env, haystack) =
+            haystack_stored_into_at_a_quit(r"(aset a4-haystack 46 ?\N{U+3B1})");
+        let found = string_match_1(
+            &mut interp,
+            &mut env,
+            &Value::string("b+c"),
+            &haystack,
+            None,
+            false,
+            true,
+        )
+        .expect("the match");
+        assert_eq!(interp.global_binding_value("a4-stored"), Some(Value::T));
+        assert_eq!(found, Value::Integer(44));
+        // The end, byte 47, is inside the alpha now at bytes 46 and 47:
+        // string_byte_to_char gives that character's index, 46.
+        let data = eval_lisp(
+            &mut interp,
+            &mut env,
+            "(equal (list (match-beginning 0) (match-end 0)) '(44 46))",
+        )
+        .expect("the match data");
+        assert_eq!(data, Value::T);
+    }
+
+    #[test]
+    fn a_quit_s_debugger_stores_a_same_width_character_into_fast_string_match_s_haystack() {
+        let (mut interp, mut env, haystack) =
+            haystack_stored_into_at_a_quit("(aset a4-haystack 46 ?x)");
+        let found = fast_string_match(
+            &mut interp,
+            &mut env,
+            &Value::string("b+c"),
+            &haystack,
+            None,
+            false,
+        )
+        .expect("the match");
+        assert_eq!(interp.global_binding_value("a4-stored"), Some(Value::T));
+        assert_eq!(found, None);
+    }
+
+    #[test]
+    fn a_quit_s_debugger_widens_a_character_of_fast_string_match_s_haystack() {
+        let (mut interp, mut env, haystack) =
+            haystack_stored_into_at_a_quit(r"(aset a4-haystack 46 ?\N{U+3B1})");
+        let found = fast_string_match(
+            &mut interp,
+            &mut env,
+            &Value::string("b+c"),
+            &haystack,
+            None,
+            false,
+        )
+        .expect("the match");
+        assert_eq!(interp.global_binding_value("a4-stored"), Some(Value::T));
+        assert_eq!(found, Some(44));
+    }
+
+    #[test]
+    fn a_quit_s_debugger_stores_a_same_width_character_into_fast_looking_at_s_haystack() {
+        let (mut interp, mut env, haystack) =
+            haystack_stored_into_at_a_quit("(aset a4-haystack 45 ?x)");
+        let found = fast_looking_at(
+            &mut interp,
+            &mut env,
+            &Value::string("a*x\\|a*bbc"),
+            0,
+            47,
+            &haystack,
+        )
+        .expect("the match");
+        assert_eq!(interp.global_binding_value("a4-stored"), Some(Value::T));
+        assert_eq!(found, None);
+    }
+
+    #[test]
+    fn a_quit_s_debugger_widens_a_character_of_fast_looking_at_s_haystack() {
+        // The old bytes' first word holds their length, 47, over the a's
+        // at 0 to 7: neither alternative matches.
+        let (mut interp, mut env, haystack) =
+            haystack_stored_into_at_a_quit(r"(aset a4-haystack 45 ?\N{U+3B1})");
+        let found = fast_looking_at(
+            &mut interp,
+            &mut env,
+            &Value::string("a*x\\|a*bbc"),
+            0,
+            47,
+            &haystack,
+        )
+        .expect("the match");
+        assert_eq!(interp.global_binding_value("a4-stored"), Some(Value::T));
+        assert_eq!(found, None);
+    }
+
+    #[test]
+    fn a_quit_s_signal_hook_function_widens_a_character_of_string_match_s_haystack() {
+        // eval.c:signal_or_quit calls `signal-hook-function' for a quit
+        // too, before the debugger.  GNU 30.2, its quit made as above, with
+        // the store made by the hook (called with quit and nil) and a
+        // debugger that returns nil: (aset a4-haystack 10 ?α) gives 43 and
+        // the match data (43 46).  The match reads the old bytes, "bbc" at
+        // 44, and its positions are converted through the string as it is
+        // now, whose bytes 44 and 47 begin its characters 43 and 46.
+        let mut interp = initialized_upstream_batch_interpreter();
+        let mut env = Env::new();
+        eval_lisp(
+            &mut interp,
+            &mut env,
+            r#"(setq a4-haystack (concat (make-string 44 ?a) "bbc") a4-stored nil
+                     debug-on-quit t
+                     signal-hook-function
+                     (lambda (symbol data)
+                       (unless a4-stored
+                         (setq a4-stored (list symbol data))
+                         (aset a4-haystack 10 ?\N{U+3B1})))
+                     debugger (lambda (&rest _) nil))"#,
+        )
+        .expect("set up the haystack and the hook");
+        let haystack = interp
+            .global_binding_value("a4-haystack")
+            .expect("the haystack");
+        interp.set_symbol_value_key(cached_symbol!("quit-flag"), Value::T);
+        let found = string_match_1(
+            &mut interp,
+            &mut env,
+            &Value::string("b+c"),
+            &haystack,
+            None,
+            false,
+            true,
+        )
+        .expect("the match");
+        let hooked = eval_lisp(&mut interp, &mut env, "(equal a4-stored '(quit nil))")
+            .expect("the hook's arguments");
+        assert_eq!(hooked, Value::T, "the hook ran for the quit");
+        assert_eq!(found, Value::Integer(43));
+        let data = eval_lisp(
+            &mut interp,
+            &mut env,
+            "(equal (list (match-beginning 0) (match-end 0)) '(43 46))",
+        )
+        .expect("the match data");
+        assert_eq!(data, Value::T);
+    }
+
+    #[test]
+    fn a_quit_s_debugger_inserts_into_the_buffer_fast_looking_at_reads() {
+        // A store into the searched buffer: fast_looking_at's re_match_2
+        // on the current buffer, its quit made as above (GNU's
+        // search_buffer_re and looking_at_1 quit before they read the
+        // text's address, fast_looking_at does not), and a debugger that
+        // inserts 100000 characters at the buffer's start.  GNU 30.2's
+        // matcher goes on reading the two parts it was given, which the
+        // gap's move and enlarge_buffer_text left elsewhere: its answer is
+        // undefined (-1 when run under gdb).  Here the quit check keeps the
+        // bytes the match reads before the debugger runs
+        // (`LispMatchEnv::keep_text'); this asserts only that the match
+        // ends.
+        let mut interp = initialized_upstream_batch_interpreter();
+        let mut env = Env::new();
+        eval_lisp(
+            &mut interp,
+            &mut env,
+            r#"(progn
+                 (set-buffer (get-buffer-create "a4 searched"))
+                 (insert (make-string 44 ?a) "bbc")
+                 (goto-char 1)
+                 (setq a4-stored nil debug-on-quit t
+                       debugger (lambda (&rest _)
+                                  (unless a4-stored
+                                    (setq a4-stored t)
+                                    (goto-char 1)
+                                    (insert (make-string 100000 ?z)))
+                                  nil)))"#,
+        )
+        .expect("set up the buffer and the debugger");
+        interp.set_symbol_value_key(cached_symbol!("quit-flag"), Value::T);
+        fast_looking_at(
+            &mut interp,
+            &mut env,
+            &Value::string("a*x\\|a*bbc"),
+            1,
+            48,
+            &Value::Nil,
+        )
+        .expect("the match");
+        assert_eq!(interp.global_binding_value("a4-stored"), Some(Value::T));
+        assert_eq!(interp.buffer.borrow().size_total(), 100_047);
+    }
+
+    /// fast_looking_at "a*x\\|a*bbc" at 1 of the current buffer, 44 a's
+    /// and "bbc" with the gap after them, whose first quit check (the
+    /// first `jump', after the a at 0 is read) runs a debugger that
+    /// evaluates STORE in that buffer: the match's length and the text
+    /// after it.
+    fn buffer_stored_into_at_fast_looking_at_s_quit(store: &str) -> (Option<usize>, String) {
+        let mut interp = initialized_upstream_batch_interpreter();
+        let mut env = Env::new();
+        eval_lisp(
+            &mut interp,
+            &mut env,
+            &format!(
+                r#"(progn
+                     (set-buffer (get-buffer-create "a5b searched"))
+                     (insert (make-string 44 ?a) "bbc")
+                     (goto-char 1)
+                     (setq a5b-stored nil debug-on-quit t
+                           debugger (lambda (&rest _)
+                                      (unless a5b-stored
+                                        (setq a5b-stored t)
+                                        (with-current-buffer "a5b searched" {store}))
+                                      nil)))"#
+            ),
+        )
+        .expect("set up the buffer and the debugger");
+        interp.set_symbol_value_key(cached_symbol!("quit-flag"), Value::T);
+        let found = fast_looking_at(
+            &mut interp,
+            &mut env,
+            &Value::string("a*x\\|a*bbc"),
+            1,
+            48,
+            &Value::Nil,
+        )
+        .expect("the match");
+        assert_eq!(interp.global_binding_value("a5b-stored"), Some(Value::T));
+        let text = interp.buffer.borrow().buffer_string();
+        (found, text)
+    }
+
+    // GNU 30.2's answers, fast_looking_at called from gdb at a breakpoint
+    // with quit-flag set by Fset just before, as above, on a buffer made
+    // by (insert (make-string 44 ?a) "bbc").  GNU's matcher goes on
+    // reading the two parts it was given (re_match_2's string1 and
+    // string2, pointers into the buffer's text): a change the debugger
+    // makes with no enlarge_buffer_text is read where it lies in the
+    // allocation, with what a move of the gap left there.
+
+    #[test]
+    fn a_quit_s_debugger_substitutes_a_character_fast_looking_at_reads() {
+        // subst-char-in-region changes the b at 46 where it lies: GNU's
+        // matcher reads "bxc" at 45, and neither alternative matches.
+        let (found, text) =
+            buffer_stored_into_at_fast_looking_at_s_quit("(subst-char-in-region 46 47 ?b ?x)");
+        assert_eq!(text, format!("{}bxc", "a".repeat(44)));
+        assert_eq!(found, None);
+    }
+
+    #[test]
+    fn a_quit_s_debugger_deletes_and_inserts_where_fast_looking_at_reads() {
+        // del_range_2 moves the gap to 47 (gap_left: the c goes past the
+        // gap, and is left where it was too, under GNU's anchor) and
+        // widens it over 46, where the insertion writes the x: the
+        // matcher reads b and x at 45 and 46, and fails.
+        let (found, text) = buffer_stored_into_at_fast_looking_at_s_quit(
+            r#"(progn (goto-char 46) (delete-char 1) (insert "x"))"#,
+        );
+        assert_eq!(text, format!("{}bxc", "a".repeat(44)));
+        assert_eq!(found, None);
+    }
+
+    #[test]
+    fn a_quit_s_debugger_inserts_past_what_fast_looking_at_reads() {
+        // An insertion at the end fills the gap past the bytes the match
+        // was given: 47.
+        let (found, text) = buffer_stored_into_at_fast_looking_at_s_quit(
+            r#"(save-excursion (goto-char (point-max)) (insert "z"))"#,
+        );
+        assert_eq!(text, format!("{}bbcz", "a".repeat(44)));
+        assert_eq!(found, Some(47));
+    }
+
+    #[test]
+    fn a_quit_s_debugger_erases_the_buffer_fast_looking_at_reads() {
+        // erase-buffer widens the gap over the text and moves no byte:
+        // the matcher reads the old bytes where they still are, 47.
+        let (found, text) = buffer_stored_into_at_fast_looking_at_s_quit("(erase-buffer)");
+        assert_eq!(text, "");
+        assert_eq!(found, Some(47));
+    }
+
+    #[test]
+    fn a_quit_s_debugger_reallocates_the_text_fast_looking_at_reads() {
+        // 100000 characters at the start take enlarge_buffer_text: GNU's
+        // matcher reads what the reallocation left, its answer undefined
+        // (-1 under gdb).  Here the match ends on the bytes kept before
+        // the debugger ran, whose answer is 47.
+        let (found, text) = buffer_stored_into_at_fast_looking_at_s_quit(
+            "(save-excursion (goto-char 1) (insert (make-string 100000 ?z)))",
+        );
+        assert_eq!(text.len(), 100_047);
+        assert_eq!(found, Some(47));
+    }
+
+    /// (search-forward "bbc" nil t) from 1 in a buffer of 44 a's and
+    /// "bbc", whose first quit check, boyer_moore's at the head of its
+    /// loop (search_buffer_non_re makes none before it), runs a debugger
+    /// that evaluates STORE in that buffer: the interpreter after it, the
+    /// search's value and point.
+    fn buffer_stored_into_at_search_forward_s_quit(
+        store: &str,
+    ) -> (Interpreter, Env, Value, usize) {
+        let mut interp = initialized_upstream_batch_interpreter();
+        let mut env = Env::new();
+        eval_lisp(
+            &mut interp,
+            &mut env,
+            &format!(
+                r#"(progn
+                     (set-buffer (get-buffer-create "a5b searched"))
+                     (insert (make-string 44 ?a) "bbc")
+                     (goto-char 1)
+                     (setq a5b-stored nil debug-on-quit t
+                           debugger (lambda (&rest _)
+                                      (unless a5b-stored
+                                        (setq a5b-stored t)
+                                        (with-current-buffer "a5b searched" {store}))
+                                      nil)))"#
+            ),
+        )
+        .expect("set up the buffer and the debugger");
+        interp.set_symbol_value_key(cached_symbol!("quit-flag"), Value::T);
+        let found = search_command(
+            &mut interp,
+            &mut env,
+            &[Value::string("bbc"), Value::Nil, Value::T],
+            1,
+            false,
+            false,
+        )
+        .expect("the search");
+        assert_eq!(interp.global_binding_value("a5b-stored"), Some(Value::T));
+        let point = interp.buffer.borrow().point();
+        (interp, env, found, point)
+    }
+
+    // GNU 30.2's answers, from a file of dynamic binding that sets
+    // quit-flag in the last form of the `progn' giving search-forward its
+    // string (the debugger's backtrace shows search-forward as its
+    // caller).  boyer_moore reads BYTE_POS_ADDR again after each
+    // maybe_quit: the text as it is then, at the same byte positions, to
+    // LIM_BYTE computed before.
+
+    #[test]
+    fn a_quit_s_debugger_substitutes_a_character_search_forward_reads() {
+        let (.., found, point) =
+            buffer_stored_into_at_search_forward_s_quit("(subst-char-in-region 46 47 ?b ?x)");
+        assert_eq!((found, point), (Value::Nil, 1));
+    }
+
+    #[test]
+    fn a_quit_s_debugger_reallocates_the_text_search_forward_reads() {
+        // The read after the quit is of the text as it is, wherever it
+        // was reallocated to: the first 47 bytes are z's.
+        let (.., found, point) = buffer_stored_into_at_search_forward_s_quit(
+            "(save-excursion (goto-char 1) (insert (make-string 100000 ?z)))",
+        );
+        assert_eq!((found, point), (Value::Nil, 1));
+    }
+
+    #[test]
+    fn a_quit_s_debugger_inserts_what_search_forward_finds_first() {
+        let (mut interp, mut env, found, point) = buffer_stored_into_at_search_forward_s_quit(
+            r#"(save-excursion (goto-char 1) (insert "bbc"))"#,
+        );
+        assert_eq!((found, point), (Value::Integer(4), 4));
+        let data = eval_lisp(
+            &mut interp,
+            &mut env,
+            "(equal (list (match-beginning 0) (match-end 0)) '(1 4))",
+        )
+        .expect("the match data");
+        assert_eq!(data, Value::T);
+    }
+
+    #[test]
+    fn a_quit_s_debugger_deletes_what_search_forward_would_find() {
+        // GNU reads up to LIM_BYTE, 48, past the 44 bytes left: its hard
+        // way's FETCH_BYTE reads the byte at Z, the text's terminating
+        // 0, and stops at LIM_BYTE.  The search is of the text there is.
+        let (.., found, point) = buffer_stored_into_at_search_forward_s_quit(
+            "(save-excursion (goto-char 45) (delete-char 3))",
+        );
+        assert_eq!((found, point), (Value::Nil, 1));
+    }
+
+    #[test]
+    fn a_quit_s_debugger_erases_the_buffer_search_forward_reads() {
+        // GNU loops: the hard way's limit, from BUFFER_CEILING_OF, stays
+        // below POS_BYTE and LIM_BYTE stays above it (killed after 30
+        // seconds).  The search here ends, on the text there is.
+        let (.., found, point) = buffer_stored_into_at_search_forward_s_quit("(erase-buffer)");
+        assert_eq!((found, point), (Value::Nil, 1));
+    }
+
+    /// `haystack_stored_into_at_a_quit' with the haystack HAYSTACK makes.
+    fn made_haystack_stored_into_at_a_quit(
+        haystack: &str,
+        store: &str,
+    ) -> (Interpreter, Env, Value) {
+        let mut interp = initialized_upstream_batch_interpreter();
+        let mut env = Env::new();
+        eval_lisp(
+            &mut interp,
+            &mut env,
+            &format!(
+                r#"(progn
+                     (setq a4-haystack {haystack} a4-stored nil
+                           debug-on-quit t
+                           debugger (lambda (&rest _)
+                                      (unless a4-stored (setq a4-stored t) {store})
+                                      nil)))"#
+            ),
+        )
+        .expect("set up the haystack and the debugger");
+        let haystack = interp
+            .global_binding_value("a4-haystack")
+            .expect("the haystack");
+        interp.set_symbol_value_key(cached_symbol!("quit-flag"), Value::T);
+        (interp, env, haystack)
+    }
+
+    // A store that narrows a character (a 3- or 4-byte one at 46 made an
+    // a) goes through resize_string_data too: the resumed match reads the
+    // old bytes to their old end, and its positions past the string's new
+    // end are converted by string_byte_to_char as it is now: the byte
+    // index itself when each character is a byte, else SCHARS (the walk
+    // down from SBYTES stops at once).  GNU 30.2's answers, the quit made
+    // as for the stores above: "[^ab]+" first checks at its loop's jump
+    // after the character at 46 is read.
+
+    #[test]
+    fn a_quit_s_debugger_narrows_a_character_of_string_match_s_haystack() {
+        // 44 a's, "bb" and U+20AC (3 bytes): 46, (46 49).
+        let (mut interp, mut env, haystack) = made_haystack_stored_into_at_a_quit(
+            r#"(concat (make-string 44 ?a) "bb" (string #x20AC))"#,
+            "(aset a4-haystack 46 ?a)",
+        );
+        let found = string_match_1(
+            &mut interp,
+            &mut env,
+            &Value::string("[^ab]+"),
+            &haystack,
+            None,
+            false,
+            true,
+        )
+        .expect("the match");
+        assert_eq!(interp.global_binding_value("a4-stored"), Some(Value::T));
+        assert_eq!(found, Value::Integer(46));
+        let data = eval_lisp(
+            &mut interp,
+            &mut env,
+            "(equal (list (match-beginning 0) (match-end 0)) '(46 49))",
+        )
+        .expect("the match data");
+        assert_eq!(data, Value::T);
+    }
+
+    #[test]
+    fn a_quit_s_debugger_narrows_a_character_of_a_string_left_multibyte() {
+        // 44 a's, "bb", U+1F600 (4 bytes) and U+20AC: the match ends at
+        // byte 53, past the 50 bytes of the 48 characters now: 46, (46 48).
+        let (mut interp, mut env, haystack) = made_haystack_stored_into_at_a_quit(
+            r#"(concat (make-string 44 ?a) "bb" (string #x1F600 #x20AC))"#,
+            "(aset a4-haystack 46 ?a)",
+        );
+        let found = string_match_1(
+            &mut interp,
+            &mut env,
+            &Value::string("[^ab]+"),
+            &haystack,
+            None,
+            false,
+            true,
+        )
+        .expect("the match");
+        assert_eq!(interp.global_binding_value("a4-stored"), Some(Value::T));
+        assert_eq!(found, Value::Integer(46));
+        let data = eval_lisp(
+            &mut interp,
+            &mut env,
+            "(equal (list (match-beginning 0) (match-end 0)) '(46 48))",
+        )
+        .expect("the match data");
+        assert_eq!(data, Value::T);
+    }
+
+    #[test]
+    fn a_quit_s_debugger_narrows_a_character_of_fast_looking_at_s_haystack() {
+        // fast_looking_at "b+[^ab]" at 44 of 44 a's, "bb" and U+20AC, its
+        // first quit check at the loop's jump after the b at 45: GNU's
+        // re_match_2 length, 5 bytes (44 to 49), which the string, a
+        // character a byte now, makes 5 characters.
+        let (mut interp, mut env, haystack) = made_haystack_stored_into_at_a_quit(
+            r#"(concat (make-string 44 ?a) "bb" (string #x20AC))"#,
+            "(aset a4-haystack 46 ?a)",
+        );
+        let found = fast_looking_at(
+            &mut interp,
+            &mut env,
+            &Value::string("b+[^ab]"),
+            44,
+            47,
+            &haystack,
+        )
+        .expect("the match");
+        assert_eq!(interp.global_binding_value("a4-stored"), Some(Value::T));
+        assert_eq!(found, Some(5));
+    }
+
+    #[test]
+    fn a_quit_s_debugger_fills_a_unibyte_haystack_with_bytes_above_ascii() {
+        // The haystack, unibyte, is read in place, one character a byte
+        // as GNU's matcher reads a unibyte text: fillarray of U+03B1
+        // stores the byte 0xB1 in each place, and the resumed match reads
+        // each as that one raw byte.  GNU 30.2's answers, the quit made as
+        // above, "b+" first checking at its loop's jump after the b at 45:
+        // "b+c" nil, "b+." and "b+..$" 44 with the match data (44 47).
+        for (regexp, expected) in [
+            ("b+c", None),
+            ("b+.", Some((44, 47))),
+            ("b+..$", Some((44, 47))),
+        ] {
+            let (mut interp, mut env, haystack) =
+                haystack_stored_into_at_a_quit("(fillarray a4-haystack #x3b1)");
+            let found = string_match_1(
+                &mut interp,
+                &mut env,
+                &Value::string(regexp),
+                &haystack,
+                None,
+                false,
+                true,
+            )
+            .expect("the match");
+            assert_eq!(interp.global_binding_value("a4-stored"), Some(Value::T));
+            let Some((start, end)) = expected else {
+                assert_eq!(found, Value::Nil, "{regexp}");
+                continue;
+            };
+            assert_eq!(found, Value::Integer(start), "{regexp}");
+            let data = eval_lisp(
+                &mut interp,
+                &mut env,
+                &format!("(equal (list (match-beginning 0) (match-end 0)) '({start} {end}))"),
+            )
+            .expect("the match data");
+            assert_eq!(data, Value::T, "{regexp}");
+        }
     }
 }
 

@@ -4614,6 +4614,56 @@ fn a_variable_holding_a_lambda_never_shadows_the_function_cell() {
 }
 
 #[test]
+fn a_collection_in_a_let_value_form_keeps_the_values_before_it() {
+    // eval.c's Flet keeps the values computed so far in `temps' while
+    // the next value form runs (the RootedVec past eight bindings, the
+    // stack array below), and a collection there marks them, here the
+    // only holders of these fresh lists: a value the collection lost
+    // would be free, or reused by the conses made after it, when the
+    // body read it.  Run as well with EMAXX_GC_STRESS (a collection at
+    // every call) and EMAXX_GC_VERIFY=1.
+    let mut interp = Interpreter::new();
+    let value = |name: char| format!("(list '{name} (make-string 3 ?{name}))");
+    let later = |name: char| {
+        format!(
+            "(progn (garbage-collect) (make-list 200 nil) {})",
+            value(name)
+        )
+    };
+    let varlist = |names: &str| {
+        names
+            .chars()
+            .enumerate()
+            .map(|(index, name)| {
+                let form = if index == 0 { value(name) } else { later(name) };
+                format!("({name} {form})")
+            })
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    let expected = |names: &str| {
+        let values = names
+            .chars()
+            .map(|name| format!("({name} \"{name}{name}{name}\")"))
+            .collect::<Vec<_>>();
+        format!("({})", values.join(" "))
+    };
+    for names in ["abcdefghij", "abc"] {
+        let body = names
+            .chars()
+            .map(String::from)
+            .collect::<Vec<_>>()
+            .join(" ");
+        let form = format!("(let ({}) (list {body}))", varlist(names));
+        assert_eq!(
+            eval_str_with(&mut interp, &form).to_string(),
+            expected(names),
+            "{form}"
+        );
+    }
+}
+
+#[test]
 fn let_varlists_are_read_as_flet_reads_them() {
     // eval.c's Flet and FletX: a binding with a second value form
     // signals `error' with the element's own elements as the data, a
@@ -4906,6 +4956,411 @@ fn case_folded_patterns_ignore_writes_to_tables_that_are_not_case_tables() {
         &format!("(progn (aset (standard-case-table) ?Z ?z) {search})"),
         Value::list([Value::Integer(4), Value::Integer(4)]),
         0,
+    );
+}
+
+#[test]
+fn a_cached_case_folded_pattern_scans_with_the_canon_table_as_it_is_now() {
+    // re_search_2's translated scan reads the case_canon_table at each
+    // character (RE_TRANSLATE, char_table_translate), and the pattern
+    // keyed on that table object is compiled once: a store into the
+    // canonicalization between two searches is seen by the next one, in
+    // a buffer and in a string.  The pattern is not a trivial regexp.
+    // GNU 30.2's answer.
+    let mut interp = crate::test_support::initialized_gnu_early_lisp_interpreter();
+    assert_eq!(
+        eval_str_with(
+            &mut interp,
+            r#"(with-temp-buffer
+                 (set-case-table
+                  (let ((copy (copy-sequence (standard-case-table))))
+                    (set-char-table-extra-slot copy 1 nil)
+                    (set-char-table-extra-slot copy 2 nil)
+                    copy))
+                 (insert "qqqqq")
+                 (let ((case-fold-search t) (r nil))
+                   (goto-char 1) (push (re-search-forward "xy*" nil t) r)
+                   (aset (char-table-extra-slot (current-case-table) 1) ?q ?x)
+                   (goto-char 1) (push (re-search-forward "xy*" nil t) r)
+                   (push (string-match "xy*" "aqb") r)
+                   (aset (char-table-extra-slot (current-case-table) 1) ?q ?q)
+                   (goto-char 1) (push (re-search-forward "xy*" nil t) r)
+                   (push (string-match "xy*" "aqb") r)
+                   (nreverse r)))"#,
+        ),
+        Value::list([
+            Value::Nil,
+            Value::Integer(2),
+            Value::Integer(1),
+            Value::Nil,
+            Value::Nil
+        ])
+    );
+}
+
+#[test]
+fn a_scan_reads_each_syntax_entry_from_the_table_as_it_is_now() {
+    // syntax.c's SYNTAX reads SYNTAX_ENTRY, CHAR_TABLE_REF of gl_state's
+    // table, at each character: an `aset' into the syntax table between
+    // two scans, which clears no cache, is seen by the next.  GNU 30.2's
+    // answer.
+    let mut interp = crate::test_support::initialized_gnu_early_lisp_interpreter();
+    assert_eq!(
+        eval_str_with(
+            &mut interp,
+            r#"(with-temp-buffer
+                 (set-syntax-table (make-syntax-table))
+                 (insert "ab-cd ef")
+                 (let (r)
+                   (goto-char 1) (forward-word 1) (push (point) r)
+                   (aset (syntax-table) ?- '(2))
+                   (goto-char 1) (forward-word 1) (push (point) r)
+                   (push (progn (goto-char 1) (skip-syntax-forward "w")) r)
+                   (aset (syntax-table) ?- '(1))
+                   (goto-char 1) (forward-word 1) (push (point) r)
+                   (push (progn (goto-char 1) (skip-syntax-forward "w")) r)
+                   (nreverse r)))"#,
+        ),
+        Value::list([
+            Value::Integer(3),
+            Value::Integer(6),
+            Value::Integer(5),
+            Value::Integer(3),
+            Value::Integer(2)
+        ])
+    );
+}
+
+#[test]
+fn an_ascii_character_reads_the_subtable_a_char_table_ascii_slot_holds() {
+    // lisp.h's CHAR_TABLE_REF_ASCII and CHAR_TABLE_SET read and store an
+    // ASCII character's entry in the sub-char-table the table's `ascii'
+    // slot holds, contents[c], whatever its depth.  `set-char-table-range'
+    // with t stores a `#^^[' subtable of depth 1 (16 contents) there and
+    // in each top slot: characters 0 to 15 are its contents, a character
+    // past ASCII is char_table_ref's walk down the top slot, and (aref
+    // table 97) reads past the contents in GNU (other memory) and nil
+    // here, the table's default.  GNU 30.2's answers but that one.
+    let mut interp = crate::test_support::initialized_gnu_early_lisp_interpreter();
+    assert_eq!(
+        eval_str_with(
+            &mut interp,
+            r##"(let ((table (make-char-table 'probe))
+                      (sub (car (read-from-string
+                                 "#^^[1 0 a b c d e f g h i j k l m n o p]"))))
+                  (set-char-table-range table t sub)
+                  (let ((before (list (aref table 0) (aref table 5) (aref table 15)
+                                      (aref table 200) (aref table 97))))
+                    (aset table 3 'z)
+                    (list before (aref table 3) (aref table 4)
+                          (eq (char-table-range table nil) nil))))"##,
+        ),
+        Value::list([
+            Value::list([
+                Value::symbol("a"),
+                Value::symbol("f"),
+                Value::symbol("p"),
+                Value::symbol("a"),
+                Value::Nil,
+            ]),
+            Value::symbol("z"),
+            Value::symbol("e"),
+            Value::T,
+        ])
+    );
+}
+
+#[test]
+fn obarray_make_conses_the_two_words_of_a_lisp_obarray() {
+    // lread.c's Fobarray_make makes a struct Lisp_Obarray, two words
+    // after its header (the buckets' pointer, size_bits and count),
+    // whose buckets are allocated outside the vector cells
+    // (hash_table_alloc_bytes) whatever their number.  GNU 30.2's answer.
+    let mut interp = crate::test_support::initialized_gnu_early_lisp_interpreter();
+    assert_eq!(
+        eval_str_with(
+            &mut interp,
+            r#"(let ((cells (lambda (make)
+                              (let ((before (nth 2 (memory-use-counts))))
+                                (funcall make)
+                                (- (nth 2 (memory-use-counts)) before)))))
+                 (list (funcall cells (lambda () (obarray-make)))
+                       (funcall cells (lambda () (obarray-make 100)))))"#,
+        ),
+        Value::list([Value::Integer(2), Value::Integer(2)])
+    );
+}
+
+#[test]
+fn intern_and_unintern_check_the_initial_obarray_then_a_private_one() {
+    // lread.c's check_obarray, which Fintern, Fintern_soft and Funintern
+    // make before they read NAME: the initial obarray, Vobarray's, and a
+    // private one are obarrays, and anything else is refused with
+    // `obarrayp' whatever NAME is.  A symbol interned in either is found
+    // and uninterned there.  GNU 30.2's answer.
+    let mut interp = crate::test_support::initialized_gnu_early_lisp_interpreter();
+    assert_eq!(
+        eval_str_with(
+            &mut interp,
+            r#"(list (condition-case e (unintern 5 'zz) (error e))
+                     (condition-case e (intern "q" 'zz) (error e))
+                     (condition-case e (intern-soft "q" 'zz) (error e))
+                     (let ((o (obarray-make)))
+                       (list (eq (intern "q" o) (intern-soft "q" o))
+                             (unintern "q" o) (intern-soft "q" o)))
+                     (let ((s (intern "zz-initial-obarray-fresh")))
+                       (list (eq s (intern-soft "zz-initial-obarray-fresh"))
+                             (unintern "zz-initial-obarray-fresh" obarray)
+                             (intern-soft "zz-initial-obarray-fresh")))
+                     (obarrayp obarray) (obarrayp (obarray-make))
+                     (obarrayp [0]) (obarrayp (make-vector 3 0)))"#,
+        ),
+        Reader::new(
+            "((wrong-type-argument obarrayp zz) (wrong-type-argument obarrayp zz) \
+             (wrong-type-argument obarrayp zz) (t t nil) (t t nil) t t nil nil)"
+        )
+        .read()
+        .expect("read the expected answer")
+        .expect("an expected answer")
+    );
+}
+
+#[test]
+fn an_obarray_s_buckets_are_consing_as_a_hash_table_s_arrays_are() {
+    // alloc.c's hash_table_alloc_bytes, which lread.c's make_obarray and
+    // fns.c's make_hash_table allocate through, tallies its bytes as
+    // consing (tally_consing): fifty obarrays of 100,000 symbols' buckets
+    // (a megabyte each) collect, as fifty hash tables of that size do.
+    // GNU 30.2 collects 50 times for each with these settings.
+    let mut interp = crate::test_support::initialized_gnu_early_lisp_interpreter();
+    assert_eq!(
+        eval_str_with(
+            &mut interp,
+            r#"(let ((gc-cons-threshold 800000) (gc-cons-percentage 0.1))
+                 (list (let ((g gcs-done))
+                         (dotimes (_ 50) (obarray-make 100000))
+                         (> (- gcs-done g) 5))
+                       (let ((g gcs-done))
+                         (dotimes (_ 50) (make-hash-table :size 100000))
+                         (> (- gcs-done g) 5))))"#,
+        ),
+        Value::list([Value::T, Value::T])
+    );
+}
+
+#[test]
+fn a_cleared_obarray_gives_its_buckets_bytes_back_to_the_consing() {
+    // alloc.c's hash_table_free_bytes, through which lread.c's
+    // Fobarray_clear frees the old buckets, gives their bytes back to the
+    // consing (tally_consing of a negative count): a hundred obarrays of
+    // 100,000 symbols' buckets (a megabyte each), each cleared at once,
+    // come to nothing of a threshold of four megabytes.  GNU 30.2 collects
+    // 0 times here.
+    let mut interp = crate::test_support::initialized_gnu_early_lisp_interpreter();
+    assert_eq!(
+        eval_str_with(
+            &mut interp,
+            r#"(let ((gc-cons-threshold 4000000) (gc-cons-percentage 0.0))
+                 (garbage-collect)
+                 (let ((g gcs-done))
+                   (dotimes (_ 100) (obarray-clear (obarray-make 100000)))
+                   (< (- gcs-done g) 3)))"#,
+        ),
+        Value::T
+    );
+}
+
+#[test]
+fn a_private_obarray_holds_its_symbols_and_is_reclaimed_unreachable() {
+    // alloc.c's mark_object marks a PVEC_OBARRAY's buckets, and each
+    // symbol its chain's next: the symbols a private obarray alone
+    // holds, with their plists, survive collections (EMAXX_GC_STRESS
+    // collects at every allocation besides).  An obarray nothing holds
+    // goes from a weak table, and so does a symbol only it held (twenty
+    // of each, so that no stale stack word of GNU's keeps all).  GNU
+    // 30.2's answer.
+    let mut interp = crate::test_support::initialized_gnu_early_lisp_interpreter();
+    eval_str_with(
+        &mut interp,
+        r#"(progn
+             (setq zz-ob (obarray-make))
+             (dotimes (i 40) (put (intern (format "s%d" i) zz-ob) 'v i))
+             (setq zz-w (make-hash-table :test 'eq :weakness 'key))
+             (puthash (intern "s0" zz-ob) 'kept zz-w)
+             (dotimes (_ 20)
+               (puthash (obarray-make) 'lost-obarray zz-w)
+               (puthash (intern "lost" (obarray-make)) 'lost-symbol zz-w))
+             (unintern "s1" zz-ob)
+             nil)"#,
+    );
+    crate::lisp::alloc::clobber_stack();
+    assert_eq!(
+        eval_str_with(
+            &mut interp,
+            r#"(progn
+                 (garbage-collect) (garbage-collect)
+                 (let ((ok 0) (tags nil))
+                   (dotimes (i 40)
+                     (let ((s (intern-soft (format "s%d" i) zz-ob)))
+                       (when (and s (eq (get s 'v) i)) (setq ok (1+ ok)))))
+                   (maphash (lambda (_ tag) (push tag tags)) zz-w)
+                   (list ok (length tags) (memq 'kept tags))))"#,
+        ),
+        Value::list([
+            Value::Integer(39),
+            Value::Integer(1),
+            Value::list([Value::symbol("kept")])
+        ])
+    );
+}
+
+#[test]
+fn the_initial_obarray_answers_as_a_pvec_obarray_does() {
+    // lread.c's initial_obarray, Vobarray's value, is a struct
+    // Lisp_Obarray (PVEC_OBARRAY) as a private obarray is: type-of and
+    // cl-type-of `obarray', obarrayp and no record, printed
+    // `#<obarray n=COUNT>' (print.c), equal only to itself, no array or
+    // sequence, value< of it and itself unordered and of it and a number
+    // a type mismatch, and alloc.c's purecopy refuses it as an object it
+    // does not know how to purify.  GNU 30.2's answer.
+    let mut interp = crate::test_support::initialized_gnu_early_lisp_interpreter();
+    assert_eq!(
+        eval_str_with(
+            &mut interp,
+            r#"(list (type-of obarray) (cl-type-of obarray) (obarrayp obarray)
+                     (recordp obarray) (vectorp obarray) (sequencep obarray)
+                     (string-match-p "\\`#<obarray n=[0-9]+>\\'"
+                                     (prin1-to-string obarray))
+                     (equal obarray obarray) (equal obarray (obarray-make))
+                     (condition-case e (aref obarray 0) (error (car e)))
+                     (condition-case e (length obarray) (error (car e)))
+                     (value< obarray obarray)
+                     (condition-case e (value< obarray 1) (error (car e)))
+                     (let ((purify-flag t))
+                       (condition-case e (purecopy obarray)
+                         (error (string-match-p
+                                 "\\`Don't know how to purify: #<obarray n=[0-9]+>\\'"
+                                 (cadr e))))))"#,
+        ),
+        Reader::new(
+            "(obarray obarray t nil nil nil 0 t nil wrong-type-argument \
+             wrong-type-argument nil type-mismatch 0)"
+        )
+        .read()
+        .expect("read the expected answer")
+        .expect("an expected answer")
+    );
+}
+
+#[test]
+fn the_initial_obarray_is_one_pvec_obarray_through_collections() {
+    // lread.c's initial_obarray is a PVEC_OBARRAY object, staticpro'd: the
+    // collector marks it (a weak table keyed by it keeps its entry) and
+    // never moves or frees it, and a symbol it alone holds keeps its
+    // plist through collections.  GNU 30.2 answers (1 t 7 t).
+    let mut interp = crate::test_support::initialized_gnu_early_lisp_interpreter();
+    let initial = interp.standard_obarray_value();
+    assert!(
+        matches!(initial.kind(), Kind::Obarray(_)),
+        "the initial obarray is a PVEC_OBARRAY: {initial:?}"
+    );
+    eval_str_with(
+        &mut interp,
+        r#"(progn
+             (setq zz-initial-witness (make-hash-table :test 'eq :weakness 'key))
+             (puthash obarray 'initial zz-initial-witness)
+             (put (intern "zz-initial-only") 'v 7)
+             nil)"#,
+    );
+    crate::lisp::alloc::clobber_stack();
+    assert_eq!(
+        eval_str_with(
+            &mut interp,
+            r#"(progn
+                 (garbage-collect) (garbage-collect)
+                 (list (hash-table-count zz-initial-witness)
+                       (eq (gethash obarray zz-initial-witness) 'initial)
+                       (get (intern-soft "zz-initial-only" obarray) 'v)
+                       (eq (intern-soft "car" obarray) 'car)))"#,
+        ),
+        Value::list([Value::Integer(1), Value::T, Value::Integer(7), Value::T])
+    );
+    assert_eq!(
+        interp.standard_obarray_value().word(),
+        initial.word(),
+        "the initial obarray is the same object after the collections"
+    );
+    assert_eq!(
+        eval_str_with(&mut interp, "obarray").word(),
+        initial.word(),
+        "Vobarray holds the initial obarray"
+    );
+}
+
+#[test]
+fn each_former_host_record_is_found_by_its_own_word() {
+    // A Lisp_Object of each kind the record registry once kept by id is
+    // the word that points at the object: a mutex, a condition variable,
+    // a thread, a process, the initial obarray and a private one, a
+    // window configuration, a font-spec and a database each decode, by
+    // their header alone, to their own kind, name the same object after
+    // collections, and answer their type.  GNU 30.2 answers the types.
+    let mut interp = crate::test_support::initialized_gnu_early_lisp_interpreter();
+    let objects = eval_str_with(
+        &mut interp,
+        r#"(setq zz-objects
+             (list (make-mutex) (make-condition-variable (make-mutex)) main-thread
+                   (make-pipe-process :name "zz-pipe" :noquery t)
+                   obarray (obarray-make) (current-window-configuration)
+                   (font-spec :family "zz") (sqlite-open)))"#,
+    );
+    let before = objects.to_vec().expect("a list of the objects");
+    assert!(matches!(before[0].kind(), Kind::Mutex(_)), "a mutex");
+    assert!(
+        matches!(before[1].kind(), Kind::CondVar(_)),
+        "a condition variable"
+    );
+    assert!(matches!(before[2].kind(), Kind::Thread(_)), "a thread");
+    assert!(matches!(before[3].kind(), Kind::Process(_)), "a process");
+    assert!(
+        matches!(before[4].kind(), Kind::Obarray(initial) if initial.is_initial()),
+        "the initial obarray"
+    );
+    assert!(
+        matches!(before[5].kind(), Kind::Obarray(private) if !private.is_initial()),
+        "a private obarray"
+    );
+    assert!(
+        matches!(before[6].kind(), Kind::WindowConfiguration(_)),
+        "a window configuration"
+    );
+    assert!(matches!(before[7].kind(), Kind::Font(_)), "a font-spec");
+    assert!(matches!(before[8].kind(), Kind::Sqlite(_)), "a database");
+    crate::lisp::alloc::clobber_stack();
+    assert_eq!(
+        eval_str_with(
+            &mut interp,
+            "(progn (garbage-collect) (garbage-collect) (mapcar #'type-of zz-objects))",
+        ),
+        Reader::new(
+            "(mutex condition-variable thread process obarray obarray \
+             window-configuration font-spec sqlite)"
+        )
+        .read()
+        .expect("read the expected answer")
+        .expect("an expected answer")
+    );
+    let after = eval_str_with(&mut interp, "zz-objects")
+        .to_vec()
+        .expect("a list of the objects");
+    assert_eq!(
+        after.iter().map(|value| value.word()).collect::<Vec<_>>(),
+        before.iter().map(|value| value.word()).collect::<Vec<_>>(),
+        "each object is the same word after the collections"
+    );
+    eval_str_with(
+        &mut interp,
+        "(progn (delete-process (nth 3 zz-objects)) (sqlite-close (nth 8 zz-objects)))",
     );
 }
 
@@ -6447,7 +6902,7 @@ fn native_per_buffer_manifest_is_special_and_automatically_local() {
             "GNU DEFVAR_PER_BUFFER `{name}` must become local when assigned"
         );
         assert_eq!(
-            interp.is_always_buffer_local_special(name),
+            interp.is_always_buffer_local_symbol(&SymbolName::intern_str(name)),
             variable.always_local,
             "GNU DEFVAR_PER_BUFFER `{name}` has the wrong default-inheriting/always-local subtype"
         );
@@ -6834,19 +7289,22 @@ fn native_overlay_arrow_cluster_matches_xdisp_startup_contract() {
 fn startup_global_values_and_special_declarations_share_one_registry() {
     let interp = Interpreter::new();
     for (name, _) in &interp.globals {
-        let special = interp
-            .is_special_variable_symbol(&crate::lisp::types::SymbolName::intern_str(name.as_str()));
+        let special = interp.is_special_variable_symbol(
+            &crate::lisp::types::SymbolName::intern_str(name.host_text()),
+        );
         if crate::lisp::eval::gnu_non_special_startup_globals()
-            .any(|global| global == name.as_str())
+            .any(|global| global == name.host_text())
         {
             assert!(
                 !special,
-                "`{name}` is a startup global GNU leaves non-special"
+                "`{}` is a startup global GNU leaves non-special",
+                name.host_text()
             );
         } else {
             assert!(
                 special,
-                "startup global `{name}` was not registered as special"
+                "startup global `{}` was not registered as special",
+                name.host_text()
             );
         }
     }
@@ -7090,13 +7548,17 @@ fn builtin_text_codings_expose_complete_eol_variant_families() {
         for suffix in ["unix", "dos", "mac"] {
             let variant = format!("{base}-{suffix}");
             assert!(
-                interp.has_coding_system(&variant),
+                SymbolName::find(&variant)
+                    .is_some_and(|variant| interp.has_coding_system_symbol(&variant)),
                 "GNU coding-system variant `{variant}` must be registered"
             );
         }
     }
     for suffix in ["unix", "dos", "mac"] {
-        assert!(!interp.has_coding_system(&format!("no-conversion-{suffix}")));
+        assert!(
+            !SymbolName::find(&format!("no-conversion-{suffix}"))
+                .is_some_and(|variant| interp.has_coding_system_symbol(&variant))
+        );
     }
 }
 
@@ -7811,9 +8273,14 @@ fn customize_set_variable_runs_defcustom_setter() {
             .read_all()
             .expect("parse customize-set-variable form");
         assert_eq!(interp.eval(&forms[0], &mut env).unwrap(), Value::T);
-        assert_eq!(interp.lookup("sample-option", &env).unwrap(), Value::T);
         assert_eq!(
-            interp.lookup("sample-setter-result", &env).unwrap(),
+            interp.lookup_symbol(&"sample-option".into(), &env).unwrap(),
+            Value::T
+        );
+        assert_eq!(
+            interp
+                .lookup_symbol(&"sample-setter-result".into(), &env)
+                .unwrap(),
             Value::T
         );
     });
@@ -9142,11 +9609,17 @@ fn minibuffer_prompt_keeps_embedded_faces_under_prompt_face() {
     )
     .expect("minibuffer accepts the propertized prompt");
     assert_eq!(
-        interp.buffer.borrow().text_property_at(1, "face"),
+        interp
+            .buffer
+            .borrow()
+            .text_property_at(1, cached_symbol!("face")),
         Some(Value::Symbol("minibuffer-prompt".into()))
     );
     assert_eq!(
-        interp.buffer.borrow().text_property_at(11, "face"),
+        interp
+            .buffer
+            .borrow()
+            .text_property_at(11, cached_symbol!("face")),
         Some(Value::list([
             Value::Symbol("help-key-binding".into()),
             Value::Symbol("minibuffer-prompt".into()),
@@ -9154,7 +9627,10 @@ fn minibuffer_prompt_keeps_embedded_faces_under_prompt_face() {
         "the y key keeps its specific face before the appended prompt face"
     );
     assert_eq!(
-        interp.buffer.borrow().text_property_at(16, "face"),
+        interp
+            .buffer
+            .borrow()
+            .text_property_at(16, cached_symbol!("face")),
         Some(Value::list([
             Value::Symbol("help-key-binding".into()),
             Value::Symbol("minibuffer-prompt".into()),

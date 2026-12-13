@@ -115,13 +115,3 @@ impl std::fmt::Debug for LispRecordRef {
         f.debug_tuple("LispRecord").field(&self.identity()).finish()
     }
 }
-
-/// The remaining host pseudovector adapter has no inline Lisp fields. Every
-/// actual record has at least one. Remove this distinction when those host
-/// kinds have their own GNU layouts and tags.
-///
-/// # Safety
-/// HEADER is a live vector header already identified as PVEC_RECORD.
-pub(crate) unsafe fn record_has_inline_slots(header: *mut VectorHeader) -> bool {
-    unsafe { (*header).size.get() & PSEUDOVECTOR_SIZE_MASK != 0 }
-}

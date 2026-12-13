@@ -114,7 +114,11 @@ fn define_fringe_bitmap(interp: &mut Interpreter, args: &[Value]) -> Result<Valu
         interp.set_global_binding_key(cached_symbol!("fringe-bitmaps"), Value::list(bitmaps));
         // Fput (bitmap, Qfringe, ...) on the symbol itself.
         if let Some(symbol) = symbol.symbol_cell() {
-            interp.put_symbol_property_on(&symbol, "fringe", Value::Integer(bitmap_id));
+            interp.put_symbol_property_on(
+                &symbol,
+                cached_symbol!("fringe").symbol(),
+                Value::Integer(bitmap_id),
+            );
         }
     }
     let definition = Value::list([
@@ -168,7 +172,7 @@ fn destroy_fringe_bitmap(
     } else {
         interp.fringe_bitmap_states.remove(index);
         if let Some(symbol) = symbol.symbol_cell() {
-            interp.put_symbol_property_on(&symbol, "fringe", Value::Nil);
+            interp.put_symbol_property_on(&symbol, cached_symbol!("fringe").symbol(), Value::Nil);
         }
         let bitmaps = interp
             .symbol_value_key(cached_symbol!("fringe-bitmaps"))
@@ -198,8 +202,8 @@ fn standard_oblookup(
     if args.get(1).is_some_and(|obarray| !obarray.is_nil()) {
         return None;
     }
-    let obarray = interp.symbol_value_key(cached_symbol!("obarray"))?;
-    if !matches!(obarray.kind(), Kind::Record(id) if interp.is_standard_obarray_id(id.id))
+    let obarray = interp.forwarded_c_value_key(cached_symbol!("obarray"))?;
+    if !crate::lisp::primitives::completion::is_initial_obarray(&obarray)
         || interp
             .symbol_value_key(cached_symbol!("read-symbol-shorthands"))
             .is_some_and(|shorthands| !shorthands.is_nil())
@@ -757,13 +761,13 @@ define_dispatch!(
                     .cloned()
                     .or_else(|| {
                         interp
-                            .symbol_value_key(cached_symbol!("obarray"))
+                            .forwarded_c_value_key(cached_symbol!("obarray"))
                             .filter(|value| !value.is_nil())
                     })
-                    .map(|obarray| coerce_legacy_vector_obarray(interp, &obarray))
+                    .map(|obarray| coerce_legacy_vector_obarray(&obarray))
                     .transpose()?;
                 if let Some(obarray) = &obarray
-                    && !is_obarray_like_value(interp, obarray)
+                    && !is_obarray_like_value(obarray)
                 {
                     return Err(wrong_type_argument("obarrayp", *obarray));
                 }
@@ -812,7 +816,7 @@ define_dispatch!(
                     .cloned()
                     .or_else(|| {
                         interp
-                            .symbol_value_key(cached_symbol!("obarray"))
+                            .forwarded_c_value_key(cached_symbol!("obarray"))
                             .filter(|value| !value.is_nil())
                     });
                 // lread.c:Fintern_soft: check_obarray before NAME is looked
@@ -821,14 +825,9 @@ define_dispatch!(
                     Some(obarray) => {
                         let coerced =
                             crate::lisp::primitives::completion::coerce_legacy_vector_obarray(
-                                interp, &obarray,
+                                &obarray,
                             )?;
-                        let standard = matches!(coerced.kind(), Kind::Record(id) if interp.is_standard_obarray_id(id.id));
-                        if !standard
-                            && !crate::lisp::primitives::completion::is_obarray_like_value(
-                                interp, &coerced,
-                            )
-                        {
+                        if !crate::lisp::primitives::completion::is_obarray_like_value(&coerced) {
                             return Err(wrong_type_argument("obarrayp", obarray));
                         }
                         Some(coerced)
@@ -843,14 +842,16 @@ define_dispatch!(
                     // object. A later symbol with the same name is different.
                     let present = match &obarray {
                         None => interp.standard_obarray_contains_object(&symbol),
-                        Some(value) if matches!(value.kind(), Kind::Record(id) if interp.is_standard_obarray_id(id.id)) => {
+                        Some(value)
+                            if crate::lisp::primitives::completion::is_initial_obarray(value) =>
+                        {
                             interp.standard_obarray_contains_object(&symbol)
                         }
                         Some(value) => {
                             intern_soft_in_obarray(
                                 interp,
                                 value,
-                                crate::lisp::types::visible_symbol_name(symbol.as_str()),
+                                crate::lisp::types::visible_symbol_name(symbol.host_text()),
                                 Some(symbol.lisp_name()),
                             )? == Value::Symbol(symbol)
                         }
@@ -882,7 +883,7 @@ define_dispatch!(
                     .cloned()
                     .or_else(|| {
                         interp
-                            .symbol_value_key(cached_symbol!("obarray"))
+                            .forwarded_c_value_key(cached_symbol!("obarray"))
                             .filter(|value| !value.is_nil())
                     });
                 match obarray {
@@ -1057,7 +1058,7 @@ define_dispatch!(
                 if interp.is_fbound("oclosure-interactive-form")
                     && super::misc_keymaps::value_is_oclosure(interp, &value, env)
                 {
-                    if let Some(items) = callable_interactive_form_items(interp, &value) {
+                    if let Some(items) = callable_interactive_form_items(&value) {
                         return Ok(Value::list(items));
                     }
                     return interp.call_function_value(
@@ -1073,7 +1074,7 @@ define_dispatch!(
                     let loaded = interp.autoload_do_load(value, args[0], Value::Nil, env)?;
                     return super::call(interp, "interactive-form", &[loaded], env);
                 }
-                Ok(callable_interactive_form_items(interp, &value)
+                Ok(callable_interactive_form_items(&value)
                     .map(Value::list)
                     .unwrap_or(Value::Nil))
             }
@@ -1169,7 +1170,7 @@ define_dispatch!(
                     && (interp.has_buffer_local_binding_symbol(buffer_id, &symbol)
                         || (interp.is_auto_buffer_local_symbol(&symbol)
                             && !interp.is_per_buffer_symbol(&symbol)
-                            && !interp.let_shadows_buffer_binding(symbol.as_str())));
+                            && !interp.let_shadows_buffer_binding(&symbol)));
                 if localized_store {
                     // set_internal's WHERE is nil, and a `makunbound' is
                     // told without the buffer.
@@ -1185,7 +1186,9 @@ define_dispatch!(
                     // binding is forwarded to a C variable: `blv->fwd.fwdptr
                     // = NULL', and the C variable keeps the value it holds.
                     if symbol.cell().has_c_slot()
-                        && interp.forwarded_eval_cell_value(symbol.as_str()).is_some()
+                        && interp
+                            .forwarded_eval_cell_value(symbol.host_text())
+                            .is_some()
                     {
                         interp.detach_forwarded_variable_symbol(&symbol, Value::Nil);
                     }
@@ -1208,7 +1211,7 @@ define_dispatch!(
                     // C independently overwrites its slot.
                     let slot_value = if interp.has_native_text_conversion_style(&symbol) {
                         if !interp.buffer.borrow().text_conversion_style_is_local {
-                            if interp.let_shadows_buffer_binding(symbol.as_str()) {
+                            if interp.let_shadows_buffer_binding(&symbol) {
                                 // set_internal first changes the C default
                                 // under LET_DEFAULT, then disconnects the
                                 // symbol without overwriting the C field.
@@ -1225,11 +1228,14 @@ define_dispatch!(
                             }
                         }
                         interp.native_text_conversion_style_default()
-                    } else if interp.forwarded_eval_cell_value(symbol.as_str()).is_some() {
+                    } else if interp
+                        .forwarded_eval_cell_value(symbol.host_text())
+                        .is_some()
+                    {
                         Value::Nil
                     } else {
                         interp
-                            .forwarded_c_value(symbol.as_str())
+                            .forwarded_c_value_symbol(&symbol)
                             .unwrap_or(Value::Nil)
                     };
                     interp.remove_global_binding_symbol(&symbol);
@@ -1239,7 +1245,7 @@ define_dispatch!(
             }
             "lread--substitute-object-in-subtree" => {
                 need_args(name, args, 3)?;
-                substitute_object_in_subtree(interp, &args[0], &args[1], &args[2])?;
+                substitute_object_in_subtree(&args[0], &args[1], &args[2])?;
                 Ok(Value::Nil)
             }
             "defvaralias" => {
@@ -1258,7 +1264,7 @@ define_dispatch!(
                 if interp.is_constant_symbol(&alias) {
                     return Err(LispError::Signal(format!(
                         "Cannot make a constant an alias: {}",
-                        visible(alias.as_str())
+                        visible(alias.host_text())
                     )));
                 }
                 interp.check_variable_alias_cycle_symbol(&alias, &base)?;
@@ -1271,25 +1277,25 @@ define_dispatch!(
                 use crate::lisp::eval::symbol_cell_flags::{FORWARDED, LOCALIZED, PER_BUFFER};
                 if (flags & LOCALIZED != 0 && flags & PER_BUFFER == 0)
                     || (alias.cell().has_c_slot()
-                        && interp.is_localized_at_startup_in_gnu(alias.as_str()))
+                        && interp.is_localized_at_startup_in_gnu(alias.host_text()))
                 {
                     return Err(crate::lisp::primitives::values::doprnt_error(
                         interp,
                         "Don't know how to make a buffer-local variable an alias: {}",
-                        &[&visible(alias.as_str())],
+                        &[&visible(alias.host_text())],
                     ));
                 }
                 if flags & FORWARDED != 0 {
                     return Err(LispError::Signal(format!(
                         "Cannot make a built-in variable an alias: {}",
-                        visible(alias.as_str())
+                        visible(alias.host_text())
                     )));
                 }
                 if flags & LOCALIZED != 0 {
                     return Err(crate::lisp::primitives::values::doprnt_error(
                         interp,
                         "Don't know how to make a buffer-local variable an alias: {}",
-                        &[&visible(alias.as_str())],
+                        &[&visible(alias.host_text())],
                     ));
                 }
                 // https://lists.gnu.org/r/emacs-devel/2008-04/msg00834.html
@@ -1357,7 +1363,7 @@ define_dispatch!(
                     return Err(crate::lisp::primitives::values::doprnt_error(
                         interp,
                         "Don't know how to make a let-bound variable an alias: {}",
-                        &[&visible(alias.as_str())],
+                        &[&visible(alias.host_text())],
                     ));
                 }
                 interp.notify_variable_watchers_symbol(
@@ -1439,8 +1445,8 @@ define_dispatch!(
             }
             "internal-make-var-non-special" => {
                 need_args(name, args, 1)?;
-                let symbol = crate::lisp::primitives::interactive::check_symbol(interp, args[0])?;
-                interp.unmark_special_variable(symbol.as_symbol()?);
+                let symbol = checked_symbol_identity(interp, &args[0], env)?;
+                interp.unmark_special_variable_symbol(&symbol);
                 // Finternal_make_var_non_special returns nil.
                 Ok(Value::Nil)
             }
@@ -1642,14 +1648,14 @@ define_dispatch!(
                     .get(1)
                     .filter(|value| !value.is_nil())
                     .cloned()
-                    .or_else(|| interp.symbol_value_key(cached_symbol!("obarray")))
+                    .or_else(|| interp.forwarded_c_value_key(cached_symbol!("obarray")))
                     .unwrap_or(Value::Nil);
-                let obarray = coerce_legacy_vector_obarray(interp, &obarray)?;
+                let obarray = coerce_legacy_vector_obarray(&obarray)?;
                 // lread.c:map_obarray: DOOBARRAY over the buckets as they
                 // are, FUNCTION called on each symbol, then the step to the
                 // symbol's `next' as the call left it.  The current symbol
                 // is a word of this frame, as GNU's iterator's is of its.
-                let walked = super::super::completion::WalkedObarray::of(interp, &obarray)?;
+                let walked = super::super::completion::WalkedObarray::of(&obarray)?;
                 let mut it = crate::lisp::types::obarray::ObarrayIter::default();
                 while let Some(symbol) = walked.current(interp, &mut it) {
                     let value = super::super::completion::obarray_symbol_value(symbol);
@@ -2223,7 +2229,7 @@ fn documentation_property(
     // missing `variable-documentation' is looked for on the indirect
     // variable.
     let mut doc = super::call(interp, "get", &[args[0], args[1]], env)?;
-    if doc.is_nil() && crate::lisp::types::eq(args[1], Value::symbol("variable-documentation")) {
+    if doc.is_nil() && args[1].is_key(cached_symbol!("variable-documentation")) {
         let indirect = super::call(interp, "indirect-variable", &[args[0]], env)?;
         if !indirect.is_nil() {
             doc = super::call(interp, "get", &[indirect, args[1]], env)?;
@@ -2282,7 +2288,7 @@ fn documentation(
     let generic_available = interp
         .lookup_function_key(cached_symbol!("function-documentation"), env)
         .is_ok();
-    let module_function = matches!(function.kind(), Kind::Record(id) if interp.find_record(id).is_some_and(|record| record.kind == crate::lisp::eval::RecordKind::ModuleFunction));
+    let module_function = matches!(function.kind(), Kind::ModuleFunction(_));
     let mut doc = if generic_available
         && !matches!(function.kind(), Kind::BuiltinFunc(_))
         && !module_function
@@ -2311,7 +2317,7 @@ fn documentation(
     if doc.is_nil()
         && let Kind::Symbol(symbol) = args[0].kind()
     {
-        doc = fallback_function_documentation(interp, symbol.as_str())
+        doc = fallback_function_documentation(interp, symbol.host_text())
             .map(|value| Value::String(value.into()))
             .unwrap_or(Value::Nil);
     }

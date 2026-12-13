@@ -1437,7 +1437,7 @@ mod tests {
         );
         interpreter.pop_handler_bindings(catcher);
         assert!(matches!(result.as_ref().map_err(LispError::kind),
-            Err(LispErrorKind::Throw(tag, value)) if *value == Value::Integer(7) && tag.as_symbol().is_ok_and(|name| name == "stop")));
+            Err(LispErrorKind::Throw(tag, value)) if *value == Value::Integer(7) && tag.as_symbol_host_text().is_ok_and(|name| name == "stop")));
         assert_eq!(
             interpreter.symbol_value_key(cached_symbol!("inhibit-quit")),
             Some(Value::Nil)

@@ -58,8 +58,8 @@ pub(super) fn trivial_regexp_p(regexp: &[u8]) -> bool {
 
 /// TRANSLATE: TRT's character for D, D itself without a table.
 #[inline]
-fn translate(trt: Option<&Canon>, d: u32) -> u32 {
-    trt.map_or(d, |trt| trt.get(d))
+fn translate(trt: Option<CharTableRef>, d: u32) -> u32 {
+    trt.map_or(d, |trt| trt.translate(d))
 }
 
 /// CHAR_HEAD_P.
@@ -77,22 +77,32 @@ trait SearchBytes {
     /// them: a scan reads them without a load each, as GNU's pointer
     /// runs to BUFFER_CEILING_OF.
     fn run(&mut self, at: usize) -> (&[u8], usize);
+
+    /// After a quit check whose Lisp may have changed SNAPSHOT's text, of
+    /// SIZE bytes (characters, for `UnibyteBytes'): when it did, the text
+    /// as it now is, at the same offsets, as boyer_moore reads
+    /// BYTE_POS_ADDR again (`BufferSnapshot::reread_text'), and its size.
+    fn reread(snapshot: &BufferSnapshot, size: usize) -> Option<(Self, usize)>
+    where
+        Self: Sized;
 }
 
 /// A multibyte buffer's text, or a unibyte one's that is all ASCII: its
 /// stored bytes, read in place a part (before the gap, after it) at a
-/// time.
-struct StoredBytes<'a> {
-    parts: GapRange<'a>,
-    chunk: &'a [u8],
+/// time, through the raw parts its snapshot took.  Each read is unsafe:
+/// the snapshot's share of the bytes keeps them once Lisp can run, and
+/// until then nothing changes them (`BufferSnapshot::take's contract).
+struct StoredBytes {
+    parts: GapRange,
+    chunk: std::ptr::NonNull<[u8]>,
     start: usize,
 }
 
-impl<'a> StoredBytes<'a> {
-    fn new(parts: GapRange<'a>) -> Self {
+impl StoredBytes {
+    fn new(parts: GapRange) -> Self {
         StoredBytes {
             parts,
-            chunk: &[],
+            chunk: std::ptr::NonNull::from(&[][..]),
             start: 0,
         }
     }
@@ -107,9 +117,18 @@ impl<'a> StoredBytes<'a> {
     #[cold]
     #[inline(never)]
     fn load(&mut self, at: usize) {
-        let (chunk, start) = self.parts.chunk_at_byte(at);
-        self.chunk = chunk;
-        self.start = start;
+        (self.chunk, self.start) = self.parts.chunk_ptr_at_byte(at);
+    }
+
+    /// The part being read, for the statement that reads it.
+    #[inline(always)]
+    fn chunk(&self) -> &[u8] {
+        // SAFETY: the part is the snapshot's text's, kept as the type's
+        // doc says; the slice lives no longer than this borrow, and the
+        // one call that runs Lisp, boyer_moore's quit check, is followed
+        // by the store of the text `reread' makes over this one, which no
+        // borrow of it outlives.
+        unsafe { self.chunk.as_ref() }
     }
 
     /// The stored character at AT and its length.  The parts hold whole
@@ -117,40 +136,47 @@ impl<'a> StoredBytes<'a> {
     #[inline]
     fn stored(&mut self, at: usize) -> (char, usize) {
         self.ensure(at);
-        decode_stored(&self.chunk[at - self.start..])
+        decode_stored(&self.chunk()[at - self.start..])
     }
 
     /// The start of the character that ends at AT (AT > 0).
     #[inline]
     fn prev_start(&mut self, at: usize) -> usize {
         self.ensure(at - 1);
+        let chunk = self.chunk();
         let mut i = at - 1 - self.start;
-        while i > 0 && !char_head_p(self.chunk[i]) {
+        while i > 0 && !char_head_p(chunk[i]) {
             i -= 1;
         }
         self.start + i
     }
 }
 
-impl SearchBytes for StoredBytes<'_> {
+impl SearchBytes for StoredBytes {
     #[inline(always)]
     fn byte(&mut self, at: usize) -> u8 {
         self.ensure(at);
-        self.chunk[at - self.start]
+        self.chunk()[at - self.start]
     }
 
     #[inline]
     fn run(&mut self, at: usize) -> (&[u8], usize) {
         self.ensure(at);
-        (self.chunk, self.start)
+        (self.chunk(), self.start)
+    }
+
+    #[inline]
+    fn reread(snapshot: &BufferSnapshot, size: usize) -> Option<(Self, usize)> {
+        let (parts, size) = snapshot.reread_text(size, false)?;
+        Some((StoredBytes::new(parts), size))
     }
 }
 
 /// A unibyte buffer's text holding bytes above 0x7F, which the text
 /// stores as U+0080..U+00FF: a window of a part read back to its bytes,
-/// at character offsets.
-struct UnibyteBytes<'a> {
-    parts: GapRange<'a>,
+/// at character offsets.  The parts are read as `StoredBytes' reads them.
+struct UnibyteBytes {
+    parts: GapRange,
     /// The characters before the gap, counted at the first load.
     first_chars: Option<usize>,
     bytes: Vec<u8>,
@@ -163,8 +189,8 @@ struct UnibyteBytes<'a> {
 /// The characters a window of `UnibyteBytes' reads back.
 const UNIBYTE_WINDOW: usize = 4096;
 
-impl<'a> UnibyteBytes<'a> {
-    fn new(parts: GapRange<'a>) -> Self {
+impl UnibyteBytes {
+    fn new(parts: GapRange) -> Self {
         UnibyteBytes {
             parts,
             first_chars: None,
@@ -177,7 +203,10 @@ impl<'a> UnibyteBytes<'a> {
     #[cold]
     #[inline(never)]
     fn load(&mut self, at: usize) {
-        let (first, second) = self.parts.parts();
+        // SAFETY: the parts are the snapshot's text's, kept as
+        // `StoredBytes' says; the slices live in this call, which runs no
+        // Lisp.
+        let (first, second) = unsafe { self.parts.parts() };
         let first_chars = *self
             .first_chars
             .get_or_insert_with(|| crate::buffer::count_chars(first));
@@ -216,7 +245,7 @@ impl<'a> UnibyteBytes<'a> {
     }
 }
 
-impl SearchBytes for UnibyteBytes<'_> {
+impl SearchBytes for UnibyteBytes {
     #[inline(always)]
     fn byte(&mut self, at: usize) -> u8 {
         if at.wrapping_sub(self.start) >= self.bytes.len() {
@@ -231,6 +260,12 @@ impl SearchBytes for UnibyteBytes<'_> {
             self.load(at);
         }
         (&self.bytes, self.start)
+    }
+
+    #[inline]
+    fn reread(snapshot: &BufferSnapshot, size: usize) -> Option<(Self, usize)> {
+        let (parts, size) = snapshot.reread_text(size, true)?;
+        Some((UnibyteBytes::new(parts), size))
     }
 }
 
@@ -254,19 +289,19 @@ pub(super) fn search_buffer_non_re(
     lim: usize,
     n: i64,
     re: bool,
-    trt: Option<&Canon>,
-    inverse_trt: Option<&Canon>,
+    trt: Option<CharTableRef>,
+    inverse_trt: Option<CharTableRef>,
 ) -> Result<i64, LispError> {
     // SAFETY: the search runs nothing but its quit checks, which keep the
     // bytes before they run what could change them.
     let snapshot = unsafe { BufferSnapshot::take(interp) };
     let multibyte = snapshot.multibyte;
-    let (bytes, string_multibyte, _) = string_bytes(string)
+    let (pattern, string_multibyte, _) = string_bytes(string)
         .ok_or_else(|| LispError::WrongTypeArgument("stringp".into(), *string))?;
     // MULTIBYTE says whether the text to be searched is multibyte.  We
     // must convert PATTERN to match that, or we will not really find
     // things right.
-    let mut raw_pattern = pattern_codes(bytes, string_multibyte);
+    let mut raw_pattern = pattern.with_bytes(|bytes| pattern_codes(bytes, string_multibyte));
     if multibyte && !string_multibyte {
         for c in &mut raw_pattern {
             *c = unibyte_to_char(*c);
@@ -308,7 +343,7 @@ pub(super) fn search_buffer_non_re(
             let translated = match (trt, inverse_trt) {
                 (Some(trt), Some(inverse_trt)) => {
                     // Check if C has any other case-equivalents.
-                    let mut inverse = inverse_trt.get(c);
+                    let mut inverse = inverse_trt.translate(c);
                     // If so, check if we can use boyer-moore.
                     if c != inverse && boyer_moore_ok {
                         // Check if all equivalents belong to the same group
@@ -340,10 +375,10 @@ pub(super) fn search_buffer_non_re(
                             if c == inverse {
                                 break;
                             }
-                            inverse = inverse_trt.get(inverse);
+                            inverse = inverse_trt.translate(inverse);
                         }
                     }
-                    trt.get(c)
+                    trt.translate(c)
                 }
                 (trt, _) => translate(trt, c),
             };
@@ -440,13 +475,15 @@ pub(super) fn search_buffer_non_re(
     let forward = n > 0;
 
     let (outcome, last_hit) = if boyer_moore_ok {
+        // Whether the quit's handler ran, which may run Lisp, which may
+        // change the text: the bytes are kept before it runs, and
+        // boyer_moore reads the text again after it.
         let mut quit = || {
             if interp.quit_check_clear() {
-                return Ok(());
+                return Ok(false);
             }
-            // A quit's handler may run Lisp, which may change the text.
             snapshot.keep_text();
-            interp.maybe_quit(env)
+            interp.maybe_quit(env).map(|()| true)
         };
         if unibyte_bytes {
             let mut text = UnibyteBytes::new(parts);
@@ -462,6 +499,7 @@ pub(super) fn search_buffer_non_re(
                 lim_byte,
                 char_base,
                 multibyte,
+                &snapshot,
                 &mut quit,
             )?
         } else {
@@ -477,6 +515,7 @@ pub(super) fn search_buffer_non_re(
                 lim_byte,
                 char_base,
                 multibyte,
+                &snapshot,
                 &mut quit,
             )?
         }
@@ -541,13 +580,13 @@ pub(super) fn search_buffer_non_re(
 /// regardless of what is in PAT and regardless of what is in TRT.
 #[allow(clippy::too_many_arguments)]
 fn simple_search_multibyte(
-    text: &mut StoredBytes<'_>,
+    text: &mut StoredBytes,
     has_side: bool,
     side: &mut dyn FnMut(usize) -> Option<u32>,
     mut n: i64,
     pat: &[u32],
     len_byte: usize,
-    trt: Option<&Canon>,
+    trt: Option<CharTableRef>,
     (mut pos, mut pos_byte): (usize, usize),
     (lim, lim_byte): (usize, usize),
 ) -> Outcome {
@@ -556,7 +595,7 @@ fn simple_search_multibyte(
     // Number of buffer bytes matched.  Note that this may be different
     // from LEN_BYTE.
     let mut match_byte = 0usize;
-    let mut char_at = |text: &mut StoredBytes<'_>, at: usize| {
+    let mut char_at = |text: &mut StoredBytes, at: usize| {
         let (ch, charlen) = text.stored(at);
         let mut code = code_of_stored(ch);
         if has_side
@@ -655,7 +694,7 @@ fn simple_search_unibyte<B: SearchBytes>(
     text: &mut B,
     mut n: i64,
     pat: &[u32],
-    trt: Option<&Canon>,
+    trt: Option<CharTableRef>,
     mut pos: usize,
     lim: usize,
 ) -> Outcome {
@@ -772,20 +811,22 @@ fn translated_byte<B: SearchBytes>(
 /// the last byte of a character is translated after a simple test of the
 /// context; CHAR_BASE is nonzero if there is such a non-ASCII character.
 /// Also the offsets of the last occurrence found, which GNU records as
-/// the match data each time.
+/// the match data each time.  QUIT is maybe_quit, true when its handler
+/// ran: the text of SNAPSHOT is then read again.
 #[allow(clippy::too_many_arguments)]
 fn boyer_moore<B: SearchBytes>(
     text: &mut B,
     size: usize,
     mut n: i64,
     base_pat: &[u8],
-    trt: Option<&Canon>,
-    inverse_trt: Option<&Canon>,
+    trt: Option<CharTableRef>,
+    inverse_trt: Option<CharTableRef>,
     pos_byte: usize,
     lim_byte: usize,
     char_base: u32,
     multibyte: bool,
-    quit: &mut dyn FnMut() -> Result<(), LispError>,
+    snapshot: &BufferSnapshot,
+    quit: &mut dyn FnMut() -> Result<bool, LispError>,
 ) -> Result<(Outcome, Option<(usize, usize)>), LispError> {
     let direction: isize = if n > 0 { 1 } else { -1 };
     let len_byte = base_pat.len() as isize;
@@ -870,7 +911,7 @@ fn boyer_moore<B: SearchBytes>(
                 let starting_ch = ch;
                 let starting_j = j;
                 loop {
-                    ch = i64::from(inverse_trt.get(ch as u32));
+                    ch = i64::from(inverse_trt.translate(ch as u32));
                     j = if ch >= 0o200 && multibyte {
                         ((ch & 0x3F) | 0o200) as usize
                     } else {
@@ -899,8 +940,8 @@ fn boyer_moore<B: SearchBytes>(
         // character had been different.
     }
 
-    let size = size as isize;
-    let lim_byte = lim_byte as isize;
+    let mut size = size as isize;
+    let mut lim_byte = lim_byte as isize;
     let forward_one = if direction > 0 { 1 } else { 0 };
     let mut pos_byte = pos_byte as isize + dirlen - forward_one;
     let found = |position: isize| (position as usize, (position + len_byte) as usize);
@@ -913,8 +954,20 @@ fn boyer_moore<B: SearchBytes>(
         // First we do the part we can by pointers (maybe nothing): a run
         // of bytes on one side of the gap at a time, as BUFFER_CEILING_OF
         // and BUFFER_FLOOR_OF bound it, and LIMIT the last value POS_BYTE
-        // can take on.
-        quit()?;
+        // can take on.  They are read after the quit check, of the text
+        // as it is then: when its Lisp changed it, at the same offsets,
+        // cut at its end (GNU reads on to LIM_BYTE).
+        if quit()?
+            && let Some((now_text, now)) = B::reread(snapshot, size as usize)
+        {
+            *text = now_text;
+            size = now as isize;
+            if direction > 0 {
+                lim_byte = lim_byte.min(size);
+            } else {
+                pos_byte = pos_byte.min(size - len_byte);
+            }
+        }
         let limit = if direction > 0 {
             (size - 1).min(pos_byte + 20000).min(lim_byte - 1)
         } else {

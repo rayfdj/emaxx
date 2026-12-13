@@ -811,13 +811,13 @@ define_dispatch!(
                     Kind::Integer(position) if position >= 0 => get_char_property(
                         interp,
                         &args[0],
-                        PropertyName::symbol("invisible"),
+                        PropertyName::key(cached_symbol!("invisible")),
                         Value::Nil,
                     )?,
                     Kind::Marker(_) => get_char_property(
                         interp,
                         &args[0],
-                        PropertyName::symbol("invisible"),
+                        PropertyName::key(cached_symbol!("invisible")),
                         Value::Nil,
                     )?,
                     _ => args[0],
@@ -1755,10 +1755,19 @@ pub(crate) fn visual_char_widths(
     let mut widths = Vec::with_capacity(eol.saturating_sub(bol));
     let mut pos = bol;
     while pos < eol {
-        let display = interp.buffer.borrow().text_property_at(pos, "display");
+        let display = interp
+            .buffer
+            .borrow()
+            .text_property_at(pos, cached_symbol!("display"));
         if let Some(display_value) = display.filter(|value| !value.is_nil()) {
             let mut end = pos;
-            while end < eol && interp.buffer.borrow().text_property_at(end, "display") == display {
+            while end < eol
+                && interp
+                    .buffer
+                    .borrow()
+                    .text_property_at(end, cached_symbol!("display"))
+                    == display
+            {
                 end += 1;
             }
             let run_width = string_like(&display_value)
@@ -1774,7 +1783,7 @@ pub(crate) fn visual_char_widths(
         if interp
             .buffer
             .borrow()
-            .text_property_at(pos, "invisible")
+            .text_property_at(pos, cached_symbol!("invisible"))
             .is_some_and(|value| value.is_truthy())
         {
             widths.push((0, false));
@@ -2313,11 +2322,17 @@ pub(crate) fn visual_segment_starts(
         .max(2) as usize;
     let reserve = 1;
     let line_prefix_width = {
-        let prop = interp.buffer.borrow().text_property_at(bol, "line-prefix");
+        let prop = interp
+            .buffer
+            .borrow()
+            .text_property_at(bol, cached_symbol!("line-prefix"));
         prefix_property_width(interp, prop)
     };
     let wrap_prefix_width = {
-        let prop = interp.buffer.borrow().text_property_at(bol, "wrap-prefix");
+        let prop = interp
+            .buffer
+            .borrow()
+            .text_property_at(bol, cached_symbol!("wrap-prefix"));
         prefix_property_width(interp, prop)
     };
     let widths = visual_char_widths(interp, env, bol, eol);
@@ -2465,14 +2480,14 @@ fn display_motion_width(
     if let Some(display) = interp
         .buffer
         .borrow()
-        .text_property_at(position, "display")
+        .text_property_at(position, cached_symbol!("display"))
         .filter(|value| !value.is_nil())
     {
         let begins_run = position == interp.current_buffer().begv()
             || interp
                 .buffer
                 .borrow()
-                .text_property_at(position - 1, "display")
+                .text_property_at(position - 1, cached_symbol!("display"))
                 != Some(display);
         if !begins_run {
             return 0;
@@ -2833,7 +2848,7 @@ fn line_number_display_width_value(
             .min(last_line);
         let displayed_maximum = if matches!(
             mode.kind(),
-            Kind::Symbol(ref name) if matches!(name.as_str(), "relative" | "visual")
+            Kind::Symbol(ref name) if matches!(name.host_text(), "relative" | "visual")
         ) {
             let point_line = interp
                 .buffer

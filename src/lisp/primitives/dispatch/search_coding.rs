@@ -569,7 +569,8 @@ fn apply_buffer_replacement_hunks(
                     }
                     Ok(())
                 });
-            let restore_result = interp.restore_special_dynamic(restore_hooks, env);
+            let restore_result =
+                interp.restore_special_binding_carrying(restore_hooks, &edit_result, env);
             let restored_point = interp
                 .marker_position(saved_point_marker)
                 .unwrap_or(saved_point)
@@ -1186,10 +1187,7 @@ define_dispatch!(
                 let mut buffer_decode = None;
                 let transformed = if name == "encode-coding-region" {
                     crate::lisp::primitives::coding::encode_coding_region_value(
-                        interp,
-                        &region,
-                        coding.as_deref(),
-                        env,
+                        interp, &region, coding, env,
                     )?
                 } else {
                     // decode_coding_object decodes into the destination
@@ -1208,7 +1206,7 @@ define_dispatch!(
                                 crate::lisp::primitives::coding::decode_coding_text_for_buffer(
                                     interp,
                                     &region,
-                                    coding.as_deref(),
+                                    coding,
                                     dst_multibyte,
                                     env,
                                 )?;
@@ -1219,7 +1217,7 @@ define_dispatch!(
                         None => decode_coding_text(
                             interp,
                             &region,
-                            coding.as_deref(),
+                            coding,
                             None,
                             return_string,
                             true,
@@ -1302,9 +1300,8 @@ define_dispatch!(
                                 // a range a translation left past the call's
                                 // text: over what follows it in the buffer,
                                 // args-out-of-range past its end.
-                                if let Some((from, to, charset)) = buffer_decode
-                                    .as_ref()
-                                    .and_then(|decode| decode.overrun.clone())
+                                if let Some((from, to, charset)) =
+                                    buffer_decode.as_ref().and_then(|decode| decode.overrun)
                                 {
                                     let (from, to) = (start + from, start + to);
                                     if to > interp.current_buffer().zv() {
@@ -1317,7 +1314,7 @@ define_dispatch!(
                                     if let Some(charset) = charset {
                                         let plist = Value::list([
                                             Value::symbol("charset"),
-                                            Value::symbol(&charset),
+                                            Value::Symbol(charset),
                                         ]);
                                         crate::lisp::primitives::textprop::add_text_properties(
                                             interp,
@@ -1404,7 +1401,7 @@ define_dispatch!(
                     return encode_coding_value(
                         interp,
                         &args[0],
-                        coding.as_deref(),
+                        coding,
                         Some(args[1]),
                         nocopy,
                         env,
@@ -1415,7 +1412,9 @@ define_dispatch!(
                 let encoded = encode_coding_value(
                     interp,
                     &args[0],
-                    Some(coding.as_deref().unwrap_or("no-conversion")),
+                    Some(coding.unwrap_or_else(|| {
+                        crate::lisp::types::SymbolName::intern_str("no-conversion")
+                    })),
                     None,
                     false,
                     env,
@@ -1448,7 +1447,7 @@ define_dispatch!(
                             crate::lisp::primitives::coding::decode_coding_text_for_buffer(
                                 interp,
                                 &args[0],
-                                coding.as_deref(),
+                                coding,
                                 dst_multibyte,
                                 env,
                             )?;
@@ -1458,7 +1457,7 @@ define_dispatch!(
                     _ => decode_coding_text(
                         interp,
                         &args[0],
-                        coding.as_deref(),
+                        coding,
                         Some(args[1]),
                         nocopy,
                         false,

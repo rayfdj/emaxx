@@ -1894,6 +1894,58 @@ fn the_trace_of_byte_code_errors_is_written_for_an_error_no_handler_takes() {
 }
 
 #[test]
+fn a_function_c_calls_with_no_name_is_recorded_and_entered_as_ffuncall_does() {
+    // eval.c:Ffuncall from C with no call name (fns.c:mapcar1's call1, a
+    // hook's function from run_hook_with_args, `funcall' itself) records
+    // FN as given with the arguments (record_in_backtrace), takes a
+    // symbol's function cell (funcall_general), and funcall_lambda and
+    // exec_byte_code bind or push the arguments with an optional's nil;
+    // the call's exit pops the record and the depth.  Byte code of one to
+    // three arguments, by its symbol and as the closure itself, an
+    // interpreted closure of the same arguments, and the subr
+    // backtrace-frame--internal, called with too few, enough and too
+    // many arguments by `funcall', run-hook-with-args-until-success and
+    // mapcar: each answers its record as `backtrace-frame' reads it, the
+    // formals or GNU's wrong-number-of-arguments; three thousand calls by
+    // mapcar leave the depth as they found it.  The calls are made from
+    // the main thread, where a native call is active, and again in a Lisp
+    // thread's body, where none is: Emaxx's call from Rust takes its plain
+    // way in both.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "unnamed-calls.el",
+        r##";;; -*- lexical-binding: t -*-
+(progn
+  (defvar zz-f nil)
+  (defalias 'zz-bt
+    #'(lambda (nframes base)
+        (backtrace-frame--internal
+         #'(lambda (evald func args _) (cons evald (cons func args))) nframes base)))
+  (defalias 'zz-frame (make-byte-code 0 (unibyte-string #o300 #o301 #o302 #o42 #o207) [zz-bt 1 zz-frame] 3))
+  (defalias 'zz-frame2 (make-byte-code 0 (unibyte-string #o300 #o301 #o302 #o42 #o207) [zz-bt 2 zz-frame2] 3))
+  (defalias 'zz-args (make-byte-code 769 (unibyte-string 2 2 2 #o300 #o40 #o106 #o207) [zz-frame] 7)))
+(defun zz-calls ()
+  (dolist (callee '('zz-args (symbol-function 'zz-args) (eval '#'(lambda (a &optional b c) (list a b c (zz-frame2))) t) 'backtrace-frame--internal (symbol-function 'backtrace-frame--internal)))
+    (setq zz-f (eval callee))
+    (dolist (args (if (subrp (indirect-function zz-f)) (list (list 'list 0 'backtrace-frame--internal)) '(() (1) (1 2) (1 2 3) (1 2 3 4))))
+      (let ((d (condition-case e (apply #'funcall zz-f args) (error e)))
+            (r (condition-case e (apply #'run-hook-with-args-until-success 'zz-f args) (error e)))
+            (m (if (= (length args) 1) (condition-case e (mapcar zz-f args) (error e)) 'skip)))
+        (prin1 (list callee args d r m))
+        (terpri))))
+  (prin1 (list 'many (condition-case e (length (mapcar 'zz-args (make-list 3000 1))) (error e))
+               (condition-case e (length (mapcar (symbol-function 'zz-args) (make-list 3000 1))) (error e))))
+  (terpri))
+;; From the main thread, then in a Lisp thread's body, where no native
+;; call is active.
+(zz-calls)
+(thread-join (make-thread #'zz-calls))
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
 fn a_dynamic_binding_functions_formals_are_bound_before_its_frame_is_entered() {
     // eval.c:funcall_lambda specbinds a dynamic-binding function's formals
     // and then calls `exec_byte_code (fun, 0, 0, NULL)', which enters the
@@ -14947,4 +14999,118 @@ fn dumped_buffers_keep_their_text_tables_and_indirect_family() {
         expected,
         "Emaxx (left) and GNU (right) differ for dumped buffers"
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_line_prefix_on_a_terminal_is_its_property_symbol_not_its_name() {
+    // The display iterator asks first whether the buffer has a
+    // `line-prefix' or `wrap-prefix' text property at all, then reads it
+    // as get_line_prefix_it_property does, with Qline_prefix: after an
+    // `unintern' of `line-prefix', text under the old symbol starts its
+    // row with the prefix and text under the one interned since does
+    // not (the column posn-at-point gives the second character).
+    let corpus = Corpus::new();
+    let probe = corpus.write(
+        "line-prefix.el",
+        r#"(defvar lp-log nil)
+(defun lp-pair (name) (let ((old (intern name))) (unintern name obarray) (cons old (intern name))))
+(global-set-key [f5]
+  (lambda () (interactive)
+    (let ((p (lp-pair "line-prefix")))
+      (switch-to-buffer (get-buffer-create "lp"))
+      (dolist (s (list (car p) (cdr p)))
+        (erase-buffer)
+        (insert "abc")
+        (put-text-property 1 3 s ">>")
+        (redisplay)
+        (push (posn-col-row (posn-at-point 2)) lp-log)))
+    (with-temp-file (expand-file-name "line-prefix.out" command-line-default-directory)
+      (insert (format "%S\n" (reverse lp-log))))
+    (kill-emacs 0)))"#,
+    );
+    let input: Vec<(f64, &[u8])> = vec![(1.0, b"\x1b[15~")];
+    let expected = corpus.run_tty(&oracle(), &probe, "line-prefix.out", "C.UTF-8", &input);
+    let actual = corpus.run_tty(emaxx(), &probe, "line-prefix.out", "C.UTF-8", &input);
+    assert!(expected.is_some(), "GNU's session wrote nothing");
+    assert_eq!(actual, expected, "Emaxx (left) and GNU (right) differ");
+}
+
+#[cfg(unix)]
+#[test]
+fn terminal_display_specs_and_options_are_their_symbols_not_their_names() {
+    // xdisp.c compares a stretch's keys with QCwidth and QCalign_to, a
+    // margin spec's location with Qleft_margin and `resize-mini-windows'
+    // with Qgrow_only: after an `unintern' of each name the old symbol
+    // is still that one (the stretch's width counts in the text's size,
+    // the margin's string leaves the text area, the mini-window keeps
+    // its height), and the one interned since is another symbol.
+    let corpus = Corpus::new();
+    let probe = corpus.write(
+        "tty-specs.el",
+        r#"(defvar ts-log nil)
+(defun ts-pair (name) (let ((old (intern name))) (unintern name obarray) (cons old (intern name))))
+(defun ts-size (spec)
+  (with-temp-buffer
+    (set-window-buffer nil (current-buffer))
+    (insert "abc")
+    (put-text-property 1 2 'display spec)
+    (car (window-text-pixel-size nil 1 4))))
+(global-set-key [f5]
+  (lambda () (interactive)
+    (let ((w (ts-pair ":width")) (a (ts-pair ":align-to")) (m (ts-pair "left-margin"))
+          (g (ts-pair "grow-only")))
+      (push (mapcar #'ts-size (list (list 'space (car w) 5) (list 'space (cdr w) 5)
+                                   (list 'space (car a) 6) (list 'space (cdr a) 6)
+                                   (list (list 'margin (car m)) "XX")
+                                   (list (list 'margin (cdr m)) "XX")))
+            ts-log)
+      (dolist (v (list (car g) (cdr g)))
+        (let ((resize-mini-windows v))
+          (message "a\nb\nc")
+          (redisplay)
+          (message "x")
+          (redisplay)
+          (push (window-height (minibuffer-window)) ts-log)
+          (message nil)
+          (redisplay))))
+    (with-temp-file (expand-file-name "tty-specs.out" command-line-default-directory)
+      (insert (format "%S\n" (reverse ts-log))))
+    (kill-emacs 0)))"#,
+    );
+    let input: Vec<(f64, &[u8])> = vec![(1.0, b"\x1b[15~")];
+    let expected = corpus.run_tty(&oracle(), &probe, "tty-specs.out", "C.UTF-8", &input);
+    let actual = corpus.run_tty(emaxx(), &probe, "tty-specs.out", "C.UTF-8", &input);
+    assert!(expected.is_some(), "GNU's session wrote nothing");
+    assert_eq!(actual, expected, "Emaxx (left) and GNU (right) differ");
+}
+
+#[cfg(unix)]
+#[test]
+fn mode_line_constructs_are_their_symbols_not_their_names() {
+    // xdisp.c:display_mode_element compares a list's head with QCeval
+    // and QCpropertize: after an `unintern' of each name the old symbol
+    // still evaluates or propertizes, and the one interned since is a
+    // symbol whose value decides as any other's (format-mode-line on a
+    // terminal; in batch it answers "").
+    let corpus = Corpus::new();
+    let probe = corpus.write(
+        "mode-line-heads.el",
+        r#"(defun ml-pair (name) (let ((old (intern name))) (unintern name obarray) (cons old (intern name))))
+(global-set-key [f5]
+  (lambda () (interactive)
+    (let* ((e (ml-pair ":eval")) (p (ml-pair ":propertize"))
+           (log (list (format-mode-line (list "" (list (car e) '(concat "x" "y"))))
+                      (format-mode-line (list "" (list (cdr e) '(concat "x" "y"))))
+                      (format-mode-line (list "" (list (car p) "ab" 'face 'bold)))
+                      (format-mode-line (list "" (list (cdr p) "ab" 'face 'bold))))))
+      (with-temp-file (expand-file-name "mode-line-heads.out" command-line-default-directory)
+        (insert (format "%S\n" log))))
+    (kill-emacs 0)))"#,
+    );
+    let input: Vec<(f64, &[u8])> = vec![(1.0, b"\x1b[15~")];
+    let expected = corpus.run_tty(&oracle(), &probe, "mode-line-heads.out", "C.UTF-8", &input);
+    let actual = corpus.run_tty(emaxx(), &probe, "mode-line-heads.out", "C.UTF-8", &input);
+    assert!(expected.is_some(), "GNU's session wrote nothing");
+    assert_eq!(actual, expected, "Emaxx (left) and GNU (right) differ");
 }

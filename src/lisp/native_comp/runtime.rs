@@ -63,108 +63,88 @@ pub(crate) enum NativeCallingConvention {
     Many,
 }
 
+/// lisp.h:Lisp_Subr's `function' union: the one address of a function of
+/// the machine-word ABI, read as the member for a call's convention and
+/// count, as eval.c:funcall_subr reads `a0'..`a8' and `aMANY'.  The
+/// address is the word comp.c's dynlib_sym or defsubr stores; which
+/// member it is a function of is the caller's to say (`call_word_target').
+#[repr(C)]
+#[derive(Clone, Copy)]
+union SubrFunction {
+    address: *const c_void,
+    a0: unsafe extern "C" fn() -> NativeWord,
+    a1: unsafe extern "C" fn(NativeWord) -> NativeWord,
+    a2: unsafe extern "C" fn(NativeWord, NativeWord) -> NativeWord,
+    a3: unsafe extern "C" fn(NativeWord, NativeWord, NativeWord) -> NativeWord,
+    a4: unsafe extern "C" fn(NativeWord, NativeWord, NativeWord, NativeWord) -> NativeWord,
+    a5: unsafe extern "C" fn(
+        NativeWord,
+        NativeWord,
+        NativeWord,
+        NativeWord,
+        NativeWord,
+    ) -> NativeWord,
+    a6: unsafe extern "C" fn(
+        NativeWord,
+        NativeWord,
+        NativeWord,
+        NativeWord,
+        NativeWord,
+        NativeWord,
+    ) -> NativeWord,
+    a7: unsafe extern "C" fn(
+        NativeWord,
+        NativeWord,
+        NativeWord,
+        NativeWord,
+        NativeWord,
+        NativeWord,
+        NativeWord,
+    ) -> NativeWord,
+    a8: unsafe extern "C" fn(
+        NativeWord,
+        NativeWord,
+        NativeWord,
+        NativeWord,
+        NativeWord,
+        NativeWord,
+        NativeWord,
+        NativeWord,
+    ) -> NativeWord,
+    many: unsafe extern "C" fn(isize, *const NativeWord) -> NativeWord,
+}
+
+// Every member is the one address word GNU's union holds.
+const _: () = assert!(std::mem::size_of::<SubrFunction>() == std::mem::size_of::<*const c_void>());
+
 /// Call the same machine-word ABI that eval.c:funcall_subr calls directly.
 /// The surrounding native activation owns non-local-exit handling; this call
 /// must not interpose another setjmp frame between Ffuncall and the subr.
+///
+/// # Safety
+/// TARGET is a function of CONVENTION taking ARGUMENTS' count (MANY: any),
+/// the member of `SubrFunction' read for them.
 unsafe fn call_word_target(
     target: *const c_void,
     convention: NativeCallingConvention,
     arguments: &[NativeWord],
 ) -> NativeWord {
+    let function = SubrFunction { address: target };
+    // SAFETY: the caller's: FUNCTION is a function of the member read.
     match convention {
         NativeCallingConvention::Many => unsafe {
-            let function = std::mem::transmute::<
-                *const c_void,
-                unsafe extern "C" fn(isize, *const NativeWord) -> NativeWord,
-            >(target);
-            function(arguments.len() as isize, arguments.as_ptr())
+            (function.many)(arguments.len() as isize, arguments.as_ptr())
         },
         NativeCallingConvention::Fixed => match arguments {
-            [] => unsafe {
-                std::mem::transmute::<*const c_void, unsafe extern "C" fn() -> NativeWord>(target)()
-            },
-            [a] => unsafe {
-                std::mem::transmute::<*const c_void, unsafe extern "C" fn(NativeWord) -> NativeWord>(
-                    target,
-                )(*a)
-            },
-            [a, b] => unsafe {
-                std::mem::transmute::<
-                    *const c_void,
-                    unsafe extern "C" fn(NativeWord, NativeWord) -> NativeWord,
-                >(target)(*a, *b)
-            },
-            [a, b, c] => unsafe {
-                std::mem::transmute::<
-                    *const c_void,
-                    unsafe extern "C" fn(NativeWord, NativeWord, NativeWord) -> NativeWord,
-                >(target)(*a, *b, *c)
-            },
-            [a, b, c, d] => unsafe {
-                std::mem::transmute::<
-                    *const c_void,
-                    unsafe extern "C" fn(
-                        NativeWord,
-                        NativeWord,
-                        NativeWord,
-                        NativeWord,
-                    ) -> NativeWord,
-                >(target)(*a, *b, *c, *d)
-            },
-            [a, b, c, d, e] => unsafe {
-                std::mem::transmute::<
-                    *const c_void,
-                    unsafe extern "C" fn(
-                        NativeWord,
-                        NativeWord,
-                        NativeWord,
-                        NativeWord,
-                        NativeWord,
-                    ) -> NativeWord,
-                >(target)(*a, *b, *c, *d, *e)
-            },
-            [a, b, c, d, e, f] => unsafe {
-                std::mem::transmute::<
-                    *const c_void,
-                    unsafe extern "C" fn(
-                        NativeWord,
-                        NativeWord,
-                        NativeWord,
-                        NativeWord,
-                        NativeWord,
-                        NativeWord,
-                    ) -> NativeWord,
-                >(target)(*a, *b, *c, *d, *e, *f)
-            },
-            [a, b, c, d, e, f, g] => unsafe {
-                std::mem::transmute::<
-                    *const c_void,
-                    unsafe extern "C" fn(
-                        NativeWord,
-                        NativeWord,
-                        NativeWord,
-                        NativeWord,
-                        NativeWord,
-                        NativeWord,
-                        NativeWord,
-                    ) -> NativeWord,
-                >(target)(*a, *b, *c, *d, *e, *f, *g)
-            },
-            [a, b, c, d, e, f, g, h] => unsafe {
-                std::mem::transmute::<
-                    *const c_void,
-                    unsafe extern "C" fn(
-                        NativeWord,
-                        NativeWord,
-                        NativeWord,
-                        NativeWord,
-                        NativeWord,
-                        NativeWord,
-                        NativeWord,
-                        NativeWord,
-                    ) -> NativeWord,
-                >(target)(*a, *b, *c, *d, *e, *f, *g, *h)
-            },
+            [] => unsafe { (function.a0)() },
+            [a] => unsafe { (function.a1)(*a) },
+            [a, b] => unsafe { (function.a2)(*a, *b) },
+            [a, b, c] => unsafe { (function.a3)(*a, *b, *c) },
+            [a, b, c, d] => unsafe { (function.a4)(*a, *b, *c, *d) },
+            [a, b, c, d, e] => unsafe { (function.a5)(*a, *b, *c, *d, *e) },
+            [a, b, c, d, e, f] => unsafe { (function.a6)(*a, *b, *c, *d, *e, *f) },
+            [a, b, c, d, e, f, g] => unsafe { (function.a7)(*a, *b, *c, *d, *e, *f, *g) },
+            [a, b, c, d, e, f, g, h] => unsafe { (function.a8)(*a, *b, *c, *d, *e, *f, *g, *h) },
             _ => unreachable!("fixed native functions have at most eight arguments"),
         },
     }
@@ -698,6 +678,8 @@ struct ActiveCall {
 // of native code makes its reference from must be derived from the Rust
 // frame that entered that native code, not from an outer call's record.
 // GNU has no such rule: every frame reads the global current_thread.
+// The same holds for a collection the evaluator starts under an active
+// call (`maybe_gc_active'), whose frames the collection's Lisp runs under.
 // Keeps: at a native call nested in an active call (`invoke_nested'), the
 // load of the record's interpreter pointer, the store of the entering
 // frame's own and the store back when the callee returns (3; the address
@@ -786,7 +768,7 @@ impl ActiveGc {
 /// cannot be due.  False with no active call, or past the trigger, where
 /// the callers' full tests decide.
 #[inline(always)]
-fn active_collection_cannot_be_due() -> bool {
+pub(crate) fn active_collection_cannot_be_due() -> bool {
     lisp_allocated_bytes() < ACTIVE_GC_TRIGGER.get()
 }
 
@@ -984,6 +966,18 @@ pub(crate) fn note_lisp_allocation(bytes: usize) {
     );
 }
 
+/// alloc.c:tally_consing of a negative count, which
+/// hash_table_free_bytes makes of the bytes it frees: they are given back
+/// to the count, so a collection is as far off as it was before they were
+/// allocated.
+pub(crate) fn note_lisp_deallocation(bytes: usize) {
+    let bytes = u64::try_from(bytes).unwrap_or(u64::MAX);
+    LISP_ALLOCATED_BYTES.store(
+        lisp_allocated_bytes().saturating_sub(bytes),
+        std::sync::atomic::Ordering::Relaxed,
+    );
+}
+
 pub(crate) fn with_current_runtime<R>(body: impl FnOnce(&mut NativeRuntime) -> R) -> Option<R> {
     ACTIVE_CALL.with(|active| {
         let active = active.get();
@@ -1015,16 +1009,24 @@ pub(crate) fn current_runtime() -> *mut NativeRuntime {
     }
 }
 
-/// eval.c:lisp.h:maybe_gc's active native boundary. The assembly trampoline
+/// eval.c:lisp.h:maybe_gc's active native boundary, for a frame of the
+/// evaluator that holds INTERPRETER and ENVIRONMENT. The assembly trampoline
 /// spills callee-saved registers before the conservative collector scans the
 /// stack, exactly as the generated native call path does.
-pub(crate) fn maybe_gc_active() {
+///
+/// The collection makes its references from the active call's record, and
+/// INTERPRETER and ENVIRONMENT, protected in the evaluator's frames for as
+/// long as it lasts, are derived from what the record named when native
+/// code entered the evaluator.  So the record names them while the
+/// collection runs, and the outer call's are put back after, as a nested
+/// call names its own (`invoke_nested', S-DERIVED).
+fn maybe_gc_active(interpreter: &mut Interpreter, environment: &mut Env) -> Result<(), LispError> {
     if active_collection_cannot_be_due() {
-        return;
+        return Ok(());
     }
     let active = ACTIVE_CALL.with(Cell::get);
     if active.is_null() {
-        return;
+        return Ok(());
     }
     // lisp.h:maybe_gc's inline `consing_until_gc < 0' guard: the trampoline
     // spills the registers for the collector only once the active runtime's
@@ -1036,15 +1038,58 @@ pub(crate) fn maybe_gc_active() {
         .heap
         .collection_cannot_be_due()
     {
-        return;
+        return Ok(());
     }
-    #[cfg(any(
-        all(target_os = "macos", target_arch = "aarch64"),
-        all(target_os = "linux", target_arch = "x86_64")
-    ))]
-    unsafe {
-        emaxx_native_gc_trampoline();
+    // SAFETY: a non-null active call is live for its synchronous extent,
+    // which contains this one.
+    collect_naming(unsafe { &*active }, interpreter, environment)
+}
+
+/// `maybe_gc_active's collection, the record naming INTERPRETER and
+/// ENVIRONMENT while it runs.  Out of line, as alloc.c:garbage_collect is:
+/// inlined in the evaluator's hot frames, the naming moved their blocks,
+/// and alignment no-ops came to lie on the path every form takes
+/// (interp-to-native +22.0, conses +26.0 an iteration).
+///
+/// A non-local exit out of the collection's Lisp (a throw from post-gc-hook
+/// or a finalizer, a signal or a throw from undo-outer-limit-function, a
+/// quit) is returned once the outer pointers are back, for the evaluator's
+/// frame that asked for the collection to propagate as any error of its
+/// form.  eval.c:unwind_to_catch longjmps from here to the catch over C
+/// frames that own nothing; the frames between here and the catch are the
+/// evaluator's or byte code's, whose catches, cleanups and bindings are
+/// their own frames' work, and Rust defines a longjmp only over frames
+/// with nothing to drop.  So the exit travels as an Err, each frame doing
+/// its part, to a catch of theirs or to the helper that entered them,
+/// which takes the jump to the active call's targets from its own frame
+/// (a2-design.md 16).
+#[cold]
+#[inline(never)]
+fn collect_naming(
+    record: &ActiveCall,
+    interpreter: &mut Interpreter,
+    environment: &mut Env,
+) -> Result<(), LispError> {
+    // Another interpreter's call (only a test makes one, see
+    // `native_calls_are_all'): the collection is that call's, as it stands.
+    let own = std::ptr::eq(record.interpreter.get(), interpreter);
+    let outer = own.then(|| {
+        (
+            record.interpreter.replace(interpreter),
+            record.environment.replace(environment),
+        )
+    });
+    // The registers spilled and the stack top taken as the trampoline does
+    // for generated code (`emaxx_native_gc_trampoline').
+    let collected = suspension::with_spilled_registers(collect_active);
+    if let Some((outer_interpreter, outer_environment)) = outer {
+        // Every call nested in the collection put this frame's back.
+        debug_assert!(std::ptr::eq(record.interpreter.get(), interpreter));
+        debug_assert!(std::ptr::eq(record.environment.get(), environment));
+        record.interpreter.set(outer_interpreter);
+        record.environment.set(outer_environment);
     }
+    collected
 }
 
 /// maybe_gc's tests, reading only: true when maybe_gc would return
@@ -1129,14 +1174,19 @@ pub(crate) fn gc_tuning(interpreter: &Interpreter) -> (i64, Option<f64>) {
 /// active native call takes the conservative trampoline instead.
 /// lisp.h:maybe_gc: the threshold compare inline at every call site, the
 /// collection itself out of line.
+///
+/// An exit out of the collection's Lisp is the caller's to propagate, as
+/// any error of the form, the op or the read it is at (`collect_naming').
 #[inline(always)]
-pub(crate) fn maybe_gc(interpreter: &mut Interpreter, environment: &mut Env) {
+pub(crate) fn maybe_gc(
+    interpreter: &mut Interpreter,
+    environment: &mut Env,
+) -> Result<(), LispError> {
     if active_collection_cannot_be_due() {
-        return;
+        return Ok(());
     }
     if !ACTIVE_CALL.with(|active| active.get().is_null()) {
-        maybe_gc_active();
-        return;
+        return maybe_gc_active(interpreter, environment);
     }
     // lisp.h:maybe_gc's `consing_until_gc < 0' on the owning runtime.
     // A loader/backend callback temporarily takes that owner out of the
@@ -1150,9 +1200,9 @@ pub(crate) fn maybe_gc(interpreter: &mut Interpreter, environment: &mut Env) {
             .garbage_collection_might_be_due()
     });
     if !might_be_due && !crate::lisp::alloc::stress_collections() {
-        return;
+        return Ok(());
     }
-    maybe_garbage_collect(interpreter, environment);
+    maybe_garbage_collect(interpreter, environment)
 }
 
 /// alloc.c:maybe_garbage_collect.
@@ -1184,9 +1234,12 @@ pub(crate) fn lower_consing_until_gc(interpreter: &mut Interpreter, limit: i64) 
     }
 }
 
-fn maybe_garbage_collect(interpreter: &mut Interpreter, environment: &mut Env) {
+fn maybe_garbage_collect(
+    interpreter: &mut Interpreter,
+    environment: &mut Env,
+) -> Result<(), LispError> {
     if interpreter.garbage_collection_is_inhibited() {
-        return;
+        return Ok(());
     }
     let (threshold, percentage) = gc_tuning(interpreter);
     let due = with_current_runtime(|runtime| runtime.garbage_collection_due(threshold, percentage))
@@ -1196,9 +1249,9 @@ fn maybe_garbage_collect(interpreter: &mut Interpreter, environment: &mut Env) {
                 .garbage_collection_due(threshold, percentage)
         });
     if !due && !crate::lisp::alloc::stress_collections() {
-        return;
+        return Ok(());
     }
-    let _ = super::garbage_collect_now(interpreter, environment);
+    super::garbage_collect_now(interpreter, environment).map(drop)
 }
 
 pub(crate) fn decode_active_backtrace_arguments(
@@ -1339,7 +1392,12 @@ pub(crate) struct NativeRuntime {
     /// move between shells at a thread switch.  A Box would be borrowed
     /// anew at each `DerefMut' and retagged at each move.
     shared: Option<crate::lisp::eval::StateOwner<NativeSharedState>>,
-    thread: Box<NativeThreadState>,
+    /// Owned by its allocation's raw pointer, which is the one generated
+    /// code is given (`activate_thread'), as GNU's current_thread is the
+    /// one pointer C and generated code reach the thread through: every
+    /// reference made here for a statement is made from it.  Through a
+    /// Box, each such reference would end the pointer generated code holds.
+    thread: crate::lisp::eval::StateOwner<NativeThreadState>,
     handlers: Vec<HandlerEntry>,
     /// The innermost handler's record, null for none: what the thread's
     /// handler list points to while the two agree.
@@ -1363,8 +1421,14 @@ const SPARE_HANDLERS: usize = 16;
 /// changing threads updates that cell, not the machine code's relocation.
 pub(crate) struct NativeSharedState {
     heap: NativeHeap,
-    thread_pointer: Box<*mut NativeThreadState>,
-    link_table: Box<[*mut c_void]>,
+    /// comp.c's `&current_thread': the cell every loaded unit's
+    /// current_thread_reloc holds, owned by that pointer (StateOwner) and
+    /// written through it, as `thread' is owned by the pointer in the cell.
+    thread_pointer: crate::lisp::eval::StateOwner<*mut NativeThreadState>,
+    /// comp.c's freloc.link_table: lent to the units and written only
+    /// through `Vec::as_mut_ptr', which makes no reference to the entries,
+    /// so that every unit's pointer and every write are of one pointer.
+    link_table: Vec<*mut c_void>,
     linked_code: bool,
     suspended_stacks: suspension::SuspendedNativeStacks,
 }
@@ -1375,7 +1439,7 @@ impl Drop for NativeSharedState {
             // Only the final shared owner runs this, after native frames have
             // ended. Empty parked/default shells have no attached code.
             crate::lisp::alloc::vectors::close_native_units_for_runtime(
-                std::ptr::from_mut(&mut *self.thread_pointer).cast(),
+                self.thread_pointer.as_ptr().cast(),
             );
         }
     }
@@ -1534,13 +1598,13 @@ struct NativeRootRange {
 
 impl Default for NativeRuntime {
     fn default() -> Self {
-        let mut thread = Box::<NativeThreadState>::default();
-        let thread_pointer = Box::new((&mut *thread) as *mut NativeThreadState);
+        let thread = crate::lisp::eval::StateOwner::new(NativeThreadState::default());
+        let thread_pointer = crate::lisp::eval::StateOwner::new(thread.as_ptr());
         Self {
             shared: Some(crate::lisp::eval::StateOwner::new(NativeSharedState {
                 heap: NativeHeap::new(),
                 thread_pointer,
-                link_table: runtime_link_table().into_boxed_slice(),
+                link_table: runtime_link_table(),
                 linked_code: false,
                 suspended_stacks: suspension::SuspendedNativeStacks::default(),
             })),
@@ -1576,9 +1640,10 @@ impl NativeRuntime {
             && self.heap.is_empty()
     }
 
+    /// thread.c's `current_thread = self': this shell's thread state is
+    /// the one the loaded units' current_thread_reloc reaches.
     fn activate_thread(&mut self) {
-        let thread = std::ptr::from_mut(&mut *self.thread);
-        *self.thread_pointer = thread;
+        *self.thread_pointer = self.thread.as_ptr();
     }
 
     /// The record of a call made now from INTERPRETER, left through
@@ -1707,7 +1772,6 @@ impl NativeRuntime {
         let lisp_roots = suspension::NativeLispRoots {
             handlers: &self.handlers,
             calls: CallFrames::of(&self.call),
-            environment: None,
         };
         let heap = &mut self
             .shared
@@ -1796,7 +1860,7 @@ impl NativeRuntime {
     }
 
     pub(crate) fn current_thread_relocation_address(&self) -> *const c_void {
-        std::ptr::from_ref(&*self.thread_pointer).cast()
+        self.thread_pointer.as_ptr().cast_const().cast()
     }
 
     pub(crate) fn current_thread_relocation(&mut self) -> *mut c_void {
@@ -1804,7 +1868,7 @@ impl NativeRuntime {
         // into this stable runtime cell. This is a host clone constraint,
         // not an object registry or a GC root.
         self.linked_code = true;
-        (&mut *self.thread_pointer as *mut *mut NativeThreadState).cast()
+        self.thread_pointer.as_ptr().cast()
     }
 
     pub(crate) fn pure_relocation(&self) -> *mut c_void {
@@ -1824,11 +1888,13 @@ impl NativeRuntime {
         let slot = HELPER_COUNT
             .checked_add(subroutine_index)
             .ok_or_else(|| "native trampoline link-table index overflow".to_string())?;
-        let entry = self
-            .link_table
-            .get_mut(slot)
-            .ok_or_else(|| "native trampoline subroutine is outside the runtime ABI".to_string())?;
-        *entry = target;
+        if slot >= self.link_table.len() {
+            return Err("native trampoline subroutine is outside the runtime ABI".to_string());
+        }
+        // SAFETY: SLOT is in the table, whose buffer never moves (it never
+        // grows); written in place through the pointer the units hold, as
+        // comp.c writes freloc.link_table.
+        unsafe { self.link_table.as_mut_ptr().add(slot).write(target) };
         Ok(())
     }
 
@@ -2396,14 +2462,27 @@ impl NativeRuntime {
     /// buffer that the generated `_setjmp` initialized.  A null result means
     /// the outer native-call escape is not installed yet; capability remains
     /// disabled in that state.
-    fn prepare_nonlocal_exit(
-        &mut self,
+    ///
+    /// The runtime is reached through RUNTIME for each statement: an undo
+    /// between them can run Lisp, and native code it calls makes its own
+    /// references from the active call's pointer (S-DERIVED).  INTERPRETER
+    /// and ENVIRONMENT are the undo's: every frame under it is theirs.
+    ///
+    /// # Safety
+    ///
+    /// RUNTIME is the active call's runtime, live for the call, with no
+    /// reference made from it live in the caller.
+    unsafe fn prepare_nonlocal_exit(
+        runtime: *mut NativeRuntime,
         interpreter: &mut Interpreter,
         environment: &mut Env,
         mut error: LispError,
     ) -> *mut c_void {
+        // SAFETY (each `&*runtime' and `&mut *runtime' below): the
+        // caller's; the reference ends with its statement, or before the
+        // next undo.
         let Some((lisp_eval_depth, backtrace_depth, escape_buffer)) =
-            self.current_call().map(|call| {
+            unsafe { &*runtime }.current_call().map(|call| {
                 (
                     call.lisp_eval_depth,
                     call.backtrace_depth,
@@ -2415,60 +2494,69 @@ impl NativeRuntime {
         };
         // Generated code can pop a handler immediately before a runtime
         // helper signals. GNU searches the live thread handler list.
-        if let Err(sync_error) = self.sync_handlers(interpreter) {
-            self.remember_error(sync_error);
+        if let Err(sync_error) = unsafe { &mut *runtime }.sync_handlers(interpreter) {
+            unsafe { &mut *runtime }.remember_error(sync_error);
             return escape_buffer;
         }
         // The call's depths, the handlers' once the popped ones are gone.
-        let handler_depth = self.call_depth(PUSHED_HANDLERS);
-        let unwind_depth = self.call_specpdl_depth(interpreter);
+        let handler_depth = unsafe { &*runtime }.call_depth(PUSHED_HANDLERS);
+        let unwind_depth = unsafe { &*runtime }.call_specpdl_depth(interpreter);
         'dispatch: loop {
-            let target_index = self.matching_handler(interpreter, environment, &error);
+            let target_index =
+                unsafe { &mut *runtime }.matching_handler(interpreter, environment, &error);
             let retained_handlers = target_index.map_or(handler_depth, |index| index + 1);
             // eval.c:unwind_to_catch unbinds to EACH handler's pdlcount
             // before removing that handler. Cleanup may throw or signal to
             // an inner handler that the original exit was going to bypass.
             // Removing all inner handlers first changes that control flow.
-            while self.handlers.len() > retained_handlers {
-                let boundary = self.handlers.last().expect("inner handler").unwind_depth;
+            while unsafe { &*runtime }.handlers.len() > retained_handlers {
+                let boundary = unsafe { &*runtime }
+                    .handlers
+                    .last()
+                    .expect("inner handler")
+                    .unwind_depth;
                 while interpreter.specpdl_index() > boundary {
                     // The error is not in pending_error or handler storage
                     // yet. Cleanup can collect its boxed Lisp payload.
                     let result = interpreter.with_lisp_stack_roots(&error, |interpreter| {
-                        self.unwind_one(interpreter, environment)
+                        Self::unwind_one(interpreter, environment)
                     });
                     if let Err(unwind_error) = result {
                         error = unwind_error;
                         continue 'dispatch;
                     }
                 }
-                let next = self
+                let shell = unsafe { &mut *runtime };
+                let next = shell
                     .handlers
                     .len()
                     .checked_sub(2)
-                    .map(|index| self.handlers[index].address())
+                    .map(|index| shell.handlers[index].address())
                     .unwrap_or(std::ptr::null_mut());
-                self.thread.set_handler(next);
-                if let Err(sync_error) = self.sync_handlers(interpreter) {
-                    self.remember_error(sync_error);
+                shell.thread.set_handler(next);
+                if let Err(sync_error) = shell.sync_handlers(interpreter) {
+                    shell.remember_error(sync_error);
                     return escape_buffer;
                 }
             }
-            let boundary =
-                target_index.map_or(unwind_depth, |index| self.handlers[index].unwind_depth);
+            let boundary = target_index.map_or(unwind_depth, |index| {
+                unsafe { &*runtime }.handlers[index].unwind_depth
+            });
             while interpreter.specpdl_index() > boundary {
                 let result = interpreter.with_lisp_stack_roots(&error, |interpreter| {
-                    self.unwind_one(interpreter, environment)
+                    Self::unwind_one(interpreter, environment)
                 });
                 if let Err(unwind_error) = result {
                     error = unwind_error;
                     continue 'dispatch;
                 }
             }
+            // No undo is left: the rest runs no Lisp.
+            let shell = unsafe { &mut *runtime };
             let Some(target_index) = target_index else {
                 interpreter.lisp_eval_depth = lisp_eval_depth;
                 interpreter.truncate_backtrace_frames(backtrace_depth);
-                self.remember_error(error);
+                shell.remember_error(error);
                 return escape_buffer;
             };
             let value = match error.kind() {
@@ -2476,14 +2564,14 @@ impl NativeRuntime {
                 LispErrorKind::Terminate(_) => unreachable!("termination cannot match a handler"),
                 _ => &crate::lisp::eval::error_condition_value(&error),
             };
-            let encoded = match self.heap.encode(value) {
+            let encoded = match shell.heap.encode(value) {
                 Ok(encoded) => encoded,
                 Err(encode_error) => {
-                    self.remember_error(super::lisp::native_ice(&encode_error));
+                    shell.remember_error(super::lisp::native_ice(&encode_error));
                     return escape_buffer;
                 }
             };
-            let target = &mut self.handlers[target_index];
+            let target = &mut shell.handlers[target_index];
             interpreter.lisp_eval_depth = target.lisp_eval_depth;
             interpreter.truncate_backtrace_frames(target.backtrace_depth);
             target.storage.set_value(encoded);
@@ -2499,12 +2587,9 @@ impl NativeRuntime {
     }
 
     /// unbind_to's step over the innermost entry of INTERPRETER's specpdl,
-    /// one of the call's own.
-    fn unwind_one(
-        &mut self,
-        interpreter: &mut Interpreter,
-        environment: &mut Env,
-    ) -> Result<(), LispError> {
+    /// one of the call's own.  The undo can run Lisp, so it is given no
+    /// runtime: native code under it reaches the active call's own.
+    fn unwind_one(interpreter: &mut Interpreter, environment: &mut Env) -> Result<(), LispError> {
         let Some(entry) = interpreter.pop_specpdl_entry() else {
             return Err(super::lisp::native_ice(
                 "native byte-unbind exceeded the dynamic binding stack",
@@ -2648,10 +2733,65 @@ impl DirectSubr {
     /// SUBROUTINE's kind if its byte holds it yet.
     #[inline(always)]
     fn known_of_subr(subroutine: &super::abi::NativeSubr) -> Option<Self> {
-        match subroutine.kind.load(std::sync::atomic::Ordering::Relaxed) {
-            0 => None,
-            // SAFETY: a nonzero byte was stored below from a kind plus one.
-            byte => Some(unsafe { std::mem::transmute::<u8, Self>(byte - 1) }),
+        Self::of_byte(subroutine.kind.load(std::sync::atomic::Ordering::Relaxed))
+    }
+
+    /// `of_subr_slow's byte for Other, which `invoke_subr' tests first.
+    const OTHER_BYTE: u8 = Self::Other as u8 + 1;
+
+    /// The kind whose byte (`of_subr_slow' stores the kind plus one) is
+    /// BYTE; None for 0, before any is stored, and for a byte no kind has.
+    #[inline(always)]
+    fn of_byte(byte: u8) -> Option<Self> {
+        match byte {
+            1 => Some(Self::Other),
+            2 => Some(Self::Funcall),
+            3 => Some(Self::Less),
+            4 => Some(Self::Greater),
+            5 => Some(Self::LessOrEqual),
+            6 => Some(Self::GreaterOrEqual),
+            7 => Some(Self::NumberEqual),
+            8 => Some(Self::Plus),
+            9 => Some(Self::Minus),
+            10 => Some(Self::Cons),
+            11 => Some(Self::Eq),
+            12 => Some(Self::Null),
+            13 => Some(Self::Consp),
+            14 => Some(Self::Atom),
+            15 => Some(Self::BareSymbolp),
+            16 => Some(Self::Symbolp),
+            17 => Some(Self::Stringp),
+            18 => Some(Self::Car),
+            19 => Some(Self::CarSafe),
+            20 => Some(Self::Cdr),
+            21 => Some(Self::CdrSafe),
+            22 => Some(Self::Listp),
+            23 => Some(Self::Nlistp),
+            24 => Some(Self::Identity),
+            25 => Some(Self::List),
+            26 => Some(Self::TypeOf),
+            27 => Some(Self::SymbolValue),
+            28 => Some(Self::Assq),
+            29 => Some(Self::Memq),
+            30 => Some(Self::Get),
+            31 => Some(Self::Apply),
+            32 => Some(Self::Mapcar),
+            33 => Some(Self::Maphash),
+            34 => Some(Self::Nreverse),
+            35 => Some(Self::Length),
+            36 => Some(Self::PlistMember),
+            37 => Some(Self::MakeClosure),
+            38 => Some(Self::SymbolFunction),
+            39 => Some(Self::Fboundp),
+            40 => Some(Self::Min),
+            41 => Some(Self::Max),
+            42 => Some(Self::Boundp),
+            43 => Some(Self::DefaultBoundp),
+            44 => Some(Self::DefaultValue),
+            45 => Some(Self::LocalVariableP),
+            46 => Some(Self::SetDefault),
+            47 => Some(Self::Member),
+            _ => None,
         }
     }
 
@@ -2738,10 +2878,12 @@ pub(crate) fn invoke_subr(index: usize, arguments: &[NativeWord]) -> NativeWord 
     // Every path from here is a call in tail position, so that the
     // dispatch saves no registers: a subr with no word-level path is
     // called at once, from a body of its own.
-    match DirectSubr::known_of_subr(subroutine) {
-        Some(DirectSubr::Other) => invoke_other_subr(subroutine, arguments),
-        Some(kind) => invoke_kind_subr(index, kind, arguments),
-        None => invoke_subr_first(index, subroutine, arguments),
+    // The byte is read as `known_of_subr' reads it; a kind with a path of
+    // its own is read from it in `invoke_kind_subr'.
+    match subroutine.kind.load(std::sync::atomic::Ordering::Relaxed) {
+        0 => invoke_subr_first(index, subroutine, arguments),
+        DirectSubr::OTHER_BYTE => invoke_other_subr(subroutine, arguments),
+        byte => invoke_kind_subr(index, byte, arguments),
     }
 }
 
@@ -2761,7 +2903,10 @@ fn invoke_subr_first(
 /// `invoke_subr' of a subr with a word-level path: the paths that need no
 /// context, the variable subrs', then the rest.
 #[inline(never)]
-fn invoke_kind_subr(index: usize, kind: DirectSubr, arguments: &[NativeWord]) -> NativeWord {
+fn invoke_kind_subr(index: usize, byte: u8, arguments: &[NativeWord]) -> NativeWord {
+    let Some(kind) = DirectSubr::of_byte(byte) else {
+        unreachable!("a subr's kind byte holds a kind once it is not 0");
+    };
     if let Some(result) = invoke_context_free_kind(kind, arguments) {
         return result;
     }
@@ -4212,7 +4357,7 @@ impl DirectFuncallTarget {
                 }
                 let (convention, maximum) = builtin_call_signature(maximum);
                 (
-                    descriptor.function,
+                    descriptor.function.get(),
                     convention,
                     usize::from(descriptor.min_args),
                     maximum,
@@ -4464,7 +4609,7 @@ fn invoke_plain_builtin_funcall(
     // SAFETY: as `invoke_plain_native_funcall's: a reference for each
     // statement, none across the subr's call.
     let depth = unsafe { &mut *interpreter }.enter_plain_native_funcall(function, arguments);
-    let target = descriptor.function;
+    let target = descriptor.function.get();
     // SAFETY: the descriptor's target takes this convention and count.
     let word = unsafe {
         if many {
@@ -5895,9 +6040,12 @@ unsafe extern "C" {
 /// (`NativeWords'): on its own stack, or held by the specpdl, whose
 /// unwinding before the jump frees it.  Every call from Rust into native
 /// code makes its own escape record, so a jump never passes the frame that
-/// made the call: the frames it passes are those of the helper native code
-/// called, from its entry down to the jumping call, which the gate
-/// `native_helper_errors_leave_plain_frames' checks.
+/// made the call, and Rust code that calls Lisp jumps on none of its exits
+/// (an exit is an `Err' it returns, as the evaluator's collection returns
+/// its Lisp's, `collect_naming'): the frames a jump passes are those of the
+/// helper native code called, from its entry down to the jumping call,
+/// which the gate `native_helper_errors_leave_plain_frames' checks, and
+/// remember_helper_error is this function's one caller.
 unsafe fn jump_nonlocal(buffer: *mut c_void) -> ! {
     // SAFETY: both kinds of buffer are larger than 68 bytes, and glibc's
     // `_setjmp' wrote the word at 64 of a handler's.
@@ -5910,6 +6058,18 @@ unsafe fn jump_nonlocal(buffer: *mut c_void) -> ! {
 }
 
 fn remember_helper_error(active: &ActiveCall, error: LispError) {
+    let jump_buffer = prepare_helper_exit(active, error);
+    if !jump_buffer.is_null() {
+        unsafe { jump_nonlocal(jump_buffer) };
+    }
+}
+
+/// `remember_helper_error' but its jump: ERROR settled, the handlers
+/// searched and the specpdl unwound to the target (eval.c:signal_or_quit,
+/// unwind_to_catch), whose buffer is answered for the caller to jump to,
+/// or null.
+#[inline(always)]
+fn prepare_helper_exit(active: &ActiveCall, error: LispError) -> *mut c_void {
     // signal_or_quit runs handler-bind before unwind_to_catch removes the
     // signaling activations. Native helpers can signal without entering
     // Ffuncall, so settling only at that outer boundary loses their frames.
@@ -5919,13 +6079,14 @@ fn remember_helper_error(active: &ActiveCall, error: LispError) {
         Ok(()) => interpreter.signal_or_quit(error, environment),
         Err(error) => error,
     };
-    let jump_buffer = unsafe { &mut *active.runtime }.prepare_nonlocal_exit(
-        unsafe { &mut *active.interpreter.get() },
-        unsafe { &mut *active.environment.get() },
-        error,
-    );
-    if !jump_buffer.is_null() {
-        unsafe { jump_nonlocal(jump_buffer) };
+    // SAFETY: the active call's runtime, no reference to it live here.
+    unsafe {
+        NativeRuntime::prepare_nonlocal_exit(
+            active.runtime,
+            &mut *active.interpreter.get(),
+            &mut *active.environment.get(),
+            error,
+        )
     }
 }
 
@@ -5940,7 +6101,7 @@ extern "C" fn runtime_wrong_type_argument(predicate: NativeWord, value: NativeWo
             let predicate = decode_word(active, predicate)?;
             let value = decode_word(active, value)?;
             let predicate = predicate
-                .as_symbol()
+                .as_symbol_host_text()
                 .map_err(|_| wrong_type_argument("symbolp", predicate))?;
             Err::<(), _>(wrong_type_argument(predicate, value))
         })();
@@ -6089,12 +6250,11 @@ fn unbind_n_running(active: &ActiveCall, count: usize) -> Result<(), LispError> 
         // An entry's undo can run Lisp (a cleanup, a watcher), whose
         // native code makes its own references from these pointers and
         // which may switch threads: each entry is undone through
-        // references of its own.
+        // references of its own, and with none to the runtime.
         let interpreter = unsafe { &mut *active.interpreter.get() };
         let environment = unsafe { &mut *active.environment.get() };
-        let runtime = unsafe { &mut *active.runtime };
         if !interpreter.unbind_plain_innermost() {
-            runtime.unwind_one(interpreter, environment)?;
+            NativeRuntime::unwind_one(interpreter, environment)?;
         }
     }
     Ok(())
@@ -6287,7 +6447,7 @@ extern "C" fn runtime_specbind(symbol: NativeWord, value: NativeWord) {
                 }
                 None => {
                     let name = symbol
-                        .as_symbol()
+                        .as_symbol_host_text()
                         .map_err(|_| wrong_type_argument("symbolp", symbol))?;
                     interpreter.bind_special_dynamic(name, value, environment)?;
                 }
@@ -6300,10 +6460,26 @@ extern "C" fn runtime_specbind(symbol: NativeWord, value: NativeWord) {
     });
 }
 
+/// alloc.c:garbage_collect for generated code, through the trampoline
+/// that spills its registers: an error of the collection's Lisp leaves as
+/// a helper's does.
 #[unsafe(no_mangle)]
 extern "C" fn emaxx_native_gc_collect(stack_top: *const NativeWord) {
+    if let Err(error) = collect_active(stack_top) {
+        with_active(|active| remember_helper_error(active, error));
+    }
+}
+
+/// The collection of the active call's heap below STACK_TOP, the registers
+/// spilled above it, for generated code (`emaxx_native_gc_collect') and
+/// for the evaluator (`collect_naming').  An error of its Lisp (the
+/// compaction's undo-outer-limit-function, a finalizer, post-gc-hook) is
+/// answered, not taken: the caller makes the exit.
+fn collect_active(stack_top: *const NativeWord) -> Result<(), LispError> {
     // Do not hold an ActiveCall or NativeRuntime reference across callbacks:
     // finalizers/hooks can reenter native Lisp in this same activation.
+    // The record names the frame that asked for the collection: generated
+    // code's call, or the evaluator's (`collect_naming').
     let (interpreter, environment, runtime) = with_active(|active| {
         (
             active.interpreter.get(),
@@ -6316,11 +6492,11 @@ extern "C" fn emaxx_native_gc_collect(stack_top: *const NativeWord) {
         // scope ends before compact_buffers can invoke Lisp.
         let interpreter = unsafe { &mut *interpreter };
         if interpreter.garbage_collection_is_inhibited() {
-            return;
+            return Ok(());
         }
         let runtime = unsafe { &mut *runtime };
         if !runtime.heap.collection_might_be_due() {
-            return;
+            return Ok(());
         }
         let threshold = interpreter
             .symbol_value_cell("gc-cons-threshold")
@@ -6337,7 +6513,7 @@ extern "C" fn emaxx_native_gc_collect(stack_top: *const NativeWord) {
         runtime.heap.collection_due(threshold, percentage)
     };
     if !due {
-        return;
+        return Ok(());
     }
     // alloc.c:garbage_collect records its `Automatic GC' frame, then
     // makes its compact_buffer pass, before the marking.
@@ -6347,8 +6523,7 @@ extern "C" fn emaxx_native_gc_collect(stack_top: *const NativeWord) {
     if let Err(error) = compacted {
         // SAFETY: as above.
         unsafe { (*interpreter).truncate_backtrace_frames(gc_frame) };
-        with_active(|active| remember_helper_error(active, error));
-        return;
+        return Err(error);
     }
     let tot_before = crate::lisp::primitives::profiler::collection_tot_before();
     let started = {
@@ -6363,12 +6538,10 @@ extern "C" fn emaxx_native_gc_collect(stack_top: *const NativeWord) {
     };
     // SAFETY: these are the same owning activation's pointers, reborrowed
     // after the collecting runtime reference has ended.
-    let result = unsafe {
+    unsafe {
         super::finish_garbage_collection(&mut *interpreter, &mut *environment, started, tot_before)
-    };
-    if let Err(error) = result {
-        with_active(|active| remember_helper_error(active, error));
     }
+    .map(drop)
 }
 
 extern "C" fn runtime_maybe_quit() {
@@ -6443,8 +6616,9 @@ struct NativeGcState {
     /// allocator's image blocks, which the sweeps leave out of the census
     /// (see `alloc::ImageRegion').
     live_bytes: usize,
-    /// Last point consumed from LISP_ALLOCATED_BYTES.  Keeping the source
-    /// monotonic makes allocations outside native activation visible here.
+    /// Last point consumed from LISP_ALLOCATED_BYTES.  The source is the
+    /// process's, so allocations outside native activation are visible
+    /// here; it falls only by bytes given back (`note_lisp_deallocation').
     observed_allocated_bytes: u64,
     /// The allocation total at which `consing_until_gc' turns negative:
     /// lisp.h's maybe_gc is one compare against it, and the counters are
@@ -6495,7 +6669,19 @@ impl NativeGcState {
 
     fn synchronize_allocations(&mut self) {
         let current = lisp_allocated_bytes();
-        let allocated = current.saturating_sub(self.observed_allocated_bytes);
+        if current < self.observed_allocated_bytes {
+            // More was given back than was consed since the last point
+            // consumed (tally_consing of a negative count):
+            // consing_until_gc rises by the difference.
+            let given_back = self.observed_allocated_bytes - current;
+            self.observed_allocated_bytes = current;
+            self.consing_until_gc = self
+                .consing_until_gc
+                .saturating_add(i64::try_from(given_back).unwrap_or(i64::MAX));
+            self.publish_trigger();
+            return;
+        }
+        let allocated = current - self.observed_allocated_bytes;
         self.observed_allocated_bytes = current;
         self.tally_consing(usize::try_from(allocated).unwrap_or(usize::MAX));
     }
@@ -6757,7 +6943,7 @@ impl NativeHeap {
         // The mark pass queued and traced doomed finalizers before the
         // weak-table fixed point, as alloc.c does. Sweep weak entries before
         // reclaiming any object storage.
-        crate::lisp::primitives::sweep_weak_hash_tables(interpreter, reachability);
+        crate::lisp::primitives::sweep_weak_hash_tables(reachability);
         crate::lisp::alloc::verify_marking_before_sweeps();
         // alloc.c:gc_sweep, after the weak entries are gone: sweep_strings
         // first, so that the strings the collection keeps have their sizes
@@ -6779,7 +6965,6 @@ impl NativeHeap {
             "a vector made in a collection"
         );
         let free_vector_slots = crate::lisp::alloc::sweep_vectors();
-        crate::lisp::eval::purge_freed_records_in_live_states(interpreter);
         debug_assert_eq!(
             consed()[3],
             before_marks[3],
@@ -6943,30 +7128,14 @@ impl NativeHeap {
             } else if let Some(crate::lisp::alloc::Found::Vectorlike(header)) =
                 unsafe { crate::lisp::alloc::mem_find(address) }
                 && header as usize == address
-                && matches!(
+                && !matches!(
                     unsafe { crate::lisp::alloc::vectors::header_tag(header) },
-                    crate::lisp::alloc::VectorTag::Normal
-                        | crate::lisp::alloc::VectorTag::Subr
-                        | crate::lisp::alloc::VectorTag::NativeCompUnit
-                        | crate::lisp::alloc::VectorTag::Closure
-                        | crate::lisp::alloc::VectorTag::Bignum
-                        | crate::lisp::alloc::VectorTag::Record
-                        | crate::lisp::alloc::VectorTag::BoolVector
-                        | crate::lisp::alloc::VectorTag::Buffer
-                        | crate::lisp::alloc::VectorTag::Terminal
-                        | crate::lisp::alloc::VectorTag::Frame
-                        | crate::lisp::alloc::VectorTag::Window
-                        | crate::lisp::alloc::VectorTag::Overlay
-                        | crate::lisp::alloc::VectorTag::CharTable
-                        | crate::lisp::alloc::VectorTag::SubCharTable
-                        | crate::lisp::alloc::VectorTag::Marker
-                        | crate::lisp::alloc::VectorTag::Finalizer
-                        | crate::lisp::alloc::VectorTag::HashTable
-                        | crate::lisp::alloc::VectorTag::SymbolWithPos
+                    crate::lisp::alloc::VectorTag::Free
                 )
             {
                 // SAFETY: the checked boundary found this allocated object's
-                // exact header, including the permanent zero-length vector.
+                // exact header, of any pseudovector kind (a free vector's is
+                // none), including the permanent zero-length vector.
                 return Ok(unsafe { Value::from_word(word) });
             }
         }
@@ -8154,6 +8323,33 @@ mod tests {
     }
 
     #[test]
+    fn each_kind_reads_back_from_the_byte_it_is_stored_as() {
+        // `of_subr_slow' stores a kind plus one; `of_byte' gives back that
+        // kind for every name of the ABI's table, Other included.
+        for subroutine in super::super::abi::native_subrs() {
+            let kind = DirectSubr::of_name(subroutine.name);
+            assert_eq!(
+                DirectSubr::of_byte(kind as u8 + 1),
+                Some(kind),
+                "{}",
+                subroutine.name
+            );
+        }
+        // No other byte reads as a kind: 0 (none stored yet) and the bytes
+        // past the last kind give None, and each byte that gives a kind is
+        // that kind's.
+        let mut read = 0;
+        for byte in 0..=u8::MAX {
+            if let Some(kind) = DirectSubr::of_byte(byte) {
+                assert_eq!(kind as u8 + 1, byte);
+                read += 1;
+            }
+        }
+        assert_eq!(read, 47);
+        assert_eq!(DirectSubr::of_byte(0), None);
+    }
+
+    #[test]
     fn native_stringp_is_a_tag_test_without_an_active_runtime() {
         let index = super::super::abi::native_subrs()
             .iter()
@@ -8374,17 +8570,29 @@ mod tests {
             Kind::Frame(_) => 20,
             Kind::Terminal(_) => 21,
             Kind::Window(_) => 22,
-            Kind::Record(_) => 23,
-            Kind::LispRecord(_) => 24,
-            Kind::BoolVector(_) => 25,
-            Kind::Finalizer(_) => 26,
+            Kind::LispRecord(_) => 23,
+            Kind::BoolVector(_) => 24,
+            Kind::Finalizer(_) => 25,
+            Kind::Obarray(_) => 26,
+            Kind::WindowConfiguration(_) => 27,
+            Kind::Thread(_) => 28,
+            Kind::Mutex(_) => 29,
+            Kind::CondVar(_) => 30,
+            Kind::Process(_) => 31,
+            Kind::ModuleFunction(_) => 32,
+            Kind::UserPtr(_) => 33,
+            Kind::TsParser(_) => 34,
+            Kind::TsNode(_) => 35,
+            Kind::TsCompiledQuery(_) => 36,
+            Kind::Sqlite(_) => 37,
+            Kind::Font(_) => 38,
             Kind::Unbound => UNBOUND_ORDINAL,
         }
     }
 
     /// The unbound marker's place, after every kind of object: it is the
     /// one kind with no sample, being no object a subr is given.
-    const UNBOUND_ORDINAL: usize = 27;
+    const UNBOUND_ORDINAL: usize = 39;
 
     /// The samples as `sample_objects' gathers them.
     struct Samples<'a> {
@@ -8594,6 +8802,35 @@ mod tests {
         s.make("a thread", "current-thread", &[]);
         let mutex = s.make("a mutex", "make-mutex", &[]);
         s.make("a condition variable", "make-condition-variable", &[mutex]);
+        let [function, pointer] = crate::lisp::modules::sample_objects();
+        s.add("a module function", function);
+        s.add("a user pointer", pointer);
+        s.make("a font-spec", "font-spec", &[]);
+        let database = s.make("a database", "sqlite-open", &[]);
+        let query = string("select 1", false);
+        s.make(
+            "a set",
+            "sqlite-select",
+            &[database, query, Value::Nil, Value::symbol("set")],
+        );
+        s.interpreter
+            .register_treesit_language_for_test("json", tree_sitter_json::LANGUAGE.into());
+        let json = Value::symbol("json");
+        let parser = s.make("a tree-sitter parser", "treesit-parser-create", &[json]);
+        s.make("a tree-sitter node", "treesit-parser-root-node", &[parser]);
+        let source = string("(number) @n", false);
+        s.make(
+            "a compiled tree-sitter query",
+            "treesit-query-compile",
+            &[json, source],
+        );
+        // The initial obarray, a PVEC_OBARRAY whose buckets are its
+        // editor's.
+        s.make(
+            "the initial obarray",
+            "symbol-value",
+            &[Value::symbol("obarray")],
+        );
         s.objects
     }
 
@@ -10926,8 +11163,8 @@ mod tests {
         let frame = first.new_call_frame(invocation.jump_buffer(), &interpreter);
         first.begin_call(&frame);
         let first_frame = std::ptr::from_ref(&frame);
-        let first_thread = std::ptr::from_mut(&mut *first.thread);
-        let second_thread = std::ptr::from_mut(&mut *second.thread);
+        let first_thread = first.thread.as_ptr();
+        let second_thread = second.thread.as_ptr();
         assert_ne!(first_thread, second_thread);
 
         let heap = first.heap_pointer();
@@ -12763,13 +13000,8 @@ mod tests {
         }
 
         #[inline(never)]
-        fn execute_cleanup(
-            runtime: &mut NativeRuntime,
-            interpreter: &mut Interpreter,
-            environment: &mut Env,
-        ) {
-            runtime
-                .unwind_one(interpreter, environment)
+        fn execute_cleanup(interpreter: &mut Interpreter, environment: &mut Env) {
+            NativeRuntime::unwind_one(interpreter, environment)
                 .expect("pending cleanup executes after collection");
         }
 
@@ -12786,7 +13018,7 @@ mod tests {
                 "a pending native cleanup was freed"
             );
         }
-        execute_cleanup(&mut runtime, &mut interpreter, &mut environment);
+        execute_cleanup(&mut interpreter, &mut environment);
         assert_eq!(
             interpreter.symbol_value("native-cleanup-collection-count"),
             Some(Value::Integer(1))
@@ -13402,7 +13634,7 @@ mod tests {
         }
         heap.finish_call().expect("return without a cons argument");
 
-        let mut context = DumpContext::new(true, interpreter.main_thread_record_id());
+        let mut context = DumpContext::new(true, interpreter.main_thread());
         write_image(
             &mut context,
             &interpreter,
@@ -14080,7 +14312,7 @@ mod tests {
                 assert_eq!(name.identity_ptr(), address);
                 assert_eq!(name.lisp_name().word() ^ HIDE, name_word);
                 assert_eq!(name.lisp_name().as_string().expect("live name"), text);
-                assert_eq!(name.as_str(), text);
+                assert_eq!(name.host_text(), text);
             }
         }
         let mut interpreter = Interpreter::new();
@@ -14491,7 +14723,7 @@ mod tests {
                     panic!("retained symbol");
                 };
                 assert_eq!(
-                    crate::lisp::types::visible_symbol_name(symbol.as_str()),
+                    crate::lisp::types::visible_symbol_name(symbol.host_text()),
                     "retained-native-symbol"
                 );
             } else {
@@ -14631,7 +14863,15 @@ mod tests {
         // is no collection's root (as a signal's data is the signaling C
         // frame's until it is thrown).
         let error = wrong_type_argument("stringp", Value::Nil);
-        let jump = runtime.prepare_nonlocal_exit(&mut interpreter, &mut environment, error);
+        // SAFETY: the runtime is this test's, no reference to it live.
+        let jump = unsafe {
+            NativeRuntime::prepare_nonlocal_exit(
+                &mut runtime,
+                &mut interpreter,
+                &mut environment,
+                error,
+            )
+        };
         assert_eq!(jump, unsafe {
             handler.cast::<u8>().add(HANDLER_JMP_OFFSET).cast()
         });
@@ -14687,21 +14927,29 @@ mod tests {
             0,
             "the depth below the call's first handler"
         );
-        let caught = runtime.prepare_nonlocal_exit(
-            &mut interpreter,
-            &mut environment,
-            wrong_type_argument("stringp", Value::Nil),
-        );
+        // SAFETY: the runtime is this test's, no reference to it live.
+        let caught = unsafe {
+            NativeRuntime::prepare_nonlocal_exit(
+                &mut runtime,
+                &mut interpreter,
+                &mut environment,
+                wrong_type_argument("stringp", Value::Nil),
+            )
+        };
         assert_eq!(caught, unsafe {
             handler.cast::<u8>().add(HANDLER_JMP_OFFSET).cast()
         });
         runtime.thread.set_handler(std::ptr::null_mut());
         // With its handler popped, a signal leaves the call.
-        let escape = runtime.prepare_nonlocal_exit(
-            &mut interpreter,
-            &mut environment,
-            wrong_type_argument("integerp", Value::Nil),
-        );
+        // SAFETY: the runtime is this test's, no reference to it live.
+        let escape = unsafe {
+            NativeRuntime::prepare_nonlocal_exit(
+                &mut runtime,
+                &mut interpreter,
+                &mut environment,
+                wrong_type_argument("integerp", Value::Nil),
+            )
+        };
         assert_eq!(escape, inner.escape_buffer);
         assert!(runtime.handlers.is_empty());
         let error = runtime
@@ -18413,7 +18661,7 @@ mod tests {
             assert_eq!(
                 faces
                     .entries()
-                    .find(|(_, face, _)| face.symbol_str() == Some("escaped-frame-face"))
+                    .find(|(_, face, _)| face.symbol_host_text() == Some("escaped-frame-face"))
                     .map(|(_, _, lface)| lface)
                     .expect("frame owns its face after its interpreter exits")
                     .word()
@@ -18527,7 +18775,7 @@ mod tests {
             .into_iter()
             .find_map(|entry| {
                 let (key, value) = entry.cons_values()?;
-                (key.symbol_str() == Some("frame-copy-parameter")).then_some(value)
+                (key.symbol_host_text() == Some("frame-copy-parameter")).then_some(value)
             })
             .expect("copied parameter");
         assert_ne!(copied_payload.word(), payload.word());
@@ -18653,25 +18901,28 @@ mod tests {
         };
         assert!(!first.ptr_eq(&second));
         assert_ne!(first_record.word(), second_record.word());
-        // Retain the overlapping-id control for the remaining host adapter.
-        let first_host = first_interpreter.create_pseudovector(
-            crate::lisp::eval::RecordKind::Mutex,
-            "owner-control",
-            vec![Value::Nil],
-        );
-        let second_host = second_interpreter.create_pseudovector(
-            crate::lisp::eval::RecordKind::Mutex,
-            "owner-control",
-            vec![Value::Nil],
-        );
-        let (Kind::Record(first_id), Kind::Record(second_id)) =
+        // Each editor's initial obarray, a PVEC_OBARRAY of its own: two
+        // objects, two words, whatever either is to its editor.
+        let first_host = first_interpreter.standard_obarray_value();
+        let second_host = second_interpreter.standard_obarray_value();
+        let (Kind::Obarray(first_initial), Kind::Obarray(second_initial)) =
             (first_host.kind(), second_host.kind())
         else {
-            panic!("host pseudovectors")
+            panic!("initial obarrays")
         };
-        assert_eq!(first_id.id, second_id.id, "exercise overlapping id spaces");
-        assert_ne!(first_id.owner, second_id.owner);
+        assert!(first_initial.is_initial() && second_initial.is_initial());
+        assert!(!first_initial.ptr_eq(&second_initial));
         assert_ne!(first_host.word(), second_host.word());
+        // And objects of the kinds that were host records before them.
+        let mutex = crate::lisp::primitives::call(
+            &mut first_interpreter,
+            "make-mutex",
+            &[],
+            &mut crate::lisp::types::Env::new(),
+        )
+        .expect("a mutex");
+        assert!(matches!(mutex.kind(), Kind::Mutex(_)));
+        let thread = first_interpreter.main_thread().value();
         let integer = Value::Integer(i64::MAX);
         let another_integer = Value::Integer(i64::MAX);
         assert_ne!(integer.word(), another_integer.word());
@@ -18683,6 +18934,8 @@ mod tests {
             second_record,
             first_host,
             second_host,
+            mutex,
+            thread,
             integer,
             another_integer,
             form,

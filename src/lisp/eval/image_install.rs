@@ -57,7 +57,7 @@ impl Interpreter {
         for (index, symbol) in image.symbols.iter().enumerate() {
             records.insert(symbol.symbol, index);
         }
-        let builtin = |symbol: &SymbolName| matches!(symbol.as_str(), "nil" | "t");
+        let builtin = |symbol: &SymbolName| matches!(symbol.host_text(), "nil" | "t");
         // Restore membership in the actual owner. Mutable fields do not
         // determine which symbols the obarray enumerates; the loader
         // interned each of them as it read its record.
@@ -86,7 +86,7 @@ impl Interpreter {
             if symbol.symbol.cell().interned()
                 == crate::lisp::alloc::SymbolInterned::InInitialObarray
             {
-                self.intern_symbol_name(symbol.symbol.as_str());
+                self.intern_symbol_name(symbol.symbol.host_text());
             }
             self.install_symbol(symbol);
         }

@@ -21,15 +21,15 @@ pub(crate) enum NativeMaxArgs {
 #[repr(C, align(8))]
 pub(crate) struct NativeSubr {
     header: usize,
-    pub(crate) function: *const std::ffi::c_void,
+    pub(crate) function: SubrAddress,
     pub(crate) min_args: u16,
     max_args_word: i16,
-    symbol_name: *const std::ffi::c_char,
-    intspec: *const std::ffi::c_char,
+    symbol_name: &'static u8,
+    intspec: Option<&'static u8>,
     command_modes: usize,
     doc: isize,
     native_comp_u: usize,
-    native_c_name: *const std::ffi::c_char,
+    native_c_name: Option<&'static u8>,
     lambda_list: usize,
     native_type: usize,
     pub(crate) name: &'static str,
@@ -38,15 +38,51 @@ pub(crate) struct NativeSubr {
     /// one, 0 until first read.
     pub(crate) kind: std::sync::atomic::AtomicU8,
     facts: std::sync::OnceLock<crate::lisp::primitives::NameFacts>,
-    /// `direct_entry's answer once its facts are known: 0 before, 1 for
-    /// none, otherwise the function pointer.
-    direct: std::sync::atomic::AtomicUsize,
+    /// `direct_entry's answer once its facts are known.
+    direct: DirectPrimitiveWord,
     /// The direct entry of an ordinary subr (no word-level path) that
     /// takes its full arity, as the generated entry passes it: 0 until its
     /// first such call through `invoke_subr'.  The usual call from native
     /// code reads this one word where it read the kind, the entry and the
     /// arity.
-    full_arity_entry: std::sync::atomic::AtomicUsize,
+    full_arity_entry: DirectPrimitiveWord,
+}
+
+/// One word caching a direct entry: 0 until it is known, 1 when there is
+/// none, else the address of the DirectPrimitive.  It is written only by
+/// `set', from a DirectPrimitive or None, and neither marker is a
+/// function's address, so a word past 1 read from it is a DirectPrimitive
+/// by construction: the one place its word becomes the function again.
+pub(crate) struct DirectPrimitiveWord(std::sync::atomic::AtomicUsize);
+
+impl DirectPrimitiveWord {
+    const fn new() -> Self {
+        Self(std::sync::atomic::AtomicUsize::new(0))
+    }
+
+    /// None until `set'; then what it was set to.
+    #[inline(always)]
+    fn get(&self) -> Option<Option<crate::lisp::primitives::DirectPrimitive>> {
+        match self.0.load(std::sync::atomic::Ordering::Relaxed) {
+            0 => None,
+            1 => Some(None),
+            // SAFETY: a word past 1 was stored by `set' from a
+            // DirectPrimitive, the type it is read back as.
+            word => Some(Some(unsafe {
+                std::mem::transmute::<usize, crate::lisp::primitives::DirectPrimitive>(word)
+            })),
+        }
+    }
+
+    #[inline(always)]
+    fn set(&self, direct: Option<crate::lisp::primitives::DirectPrimitive>) {
+        let word = direct.map_or(1, |direct| direct as usize);
+        debug_assert!(
+            word > 1 || direct.is_none(),
+            "a function's address is past 1"
+        );
+        self.0.store(word, std::sync::atomic::Ordering::Relaxed);
+    }
 }
 
 // lisp.h:struct Lisp_Subr on both supported HAVE_NATIVE_COMP targets.
@@ -66,17 +102,46 @@ const _: () = {
     assert!(std::mem::offset_of!(NativeSubr, name) == 88);
 };
 
-// SAFETY: the generated table owns immutable static objects. Its pointers
-// name static string bytes and code, never a collector-owned allocation.
-// The Lisp-valued prefix fields are the immutable nil word. Dispatch
-// metadata contains only immutable descriptors and function pointers and
-// is initialized through OnceLock. Invoking a function still requires the
-// ordinary runtime ownership boundary; sharing a descriptor grants no
-// access to another thread's interpreter.
-unsafe impl Send for NativeSubr {}
-// SAFETY: as above, all shared prefix data is immutable and initialization
-// of the dispatch extension is synchronized by OnceLock.
-unsafe impl Sync for NativeSubr {}
+/// lisp.h:Lisp_Subr's `function': the address of the subr's code, held as
+/// dynlib.c's dynlib_function_ptr (`void (*) (void)'), a nullable
+/// function pointer, which is Sync by its type and has the representation
+/// the layout above and the .eln ABI read.  Only its address is taken
+/// (`get'); call_word_target reads the member a call needs.  With it the
+/// table is Sync by its fields' types: the C strings are references to
+/// static bytes, the Lisp-valued prefix raw words (nil), and the dispatch
+/// metadata atomics and OnceLock.
+#[repr(transparent)]
+pub(crate) struct SubrAddress(Option<unsafe extern "C" fn()>);
+
+/// The address word read as a function pointer, as GNU's assignment of
+/// dynlib_sym's `void *' to the union's member reads it.
+union AddressWord {
+    address: *const std::ffi::c_void,
+    function: Option<unsafe extern "C" fn()>,
+}
+
+impl SubrAddress {
+    const fn new(address: *const std::ffi::c_void) -> Self {
+        // SAFETY: any address is a valid nullable function pointer value
+        // (null is None), and this one is never called as this type: only
+        // its address is taken back.
+        Self(unsafe { AddressWord { address }.function })
+    }
+
+    /// The address, as the raw pointer's method of that name gives it to
+    /// the generated table's `native_subr_address'.
+    #[inline(always)]
+    pub(crate) fn cast_mut(&self) -> *mut std::ffi::c_void {
+        self.0.map_or(std::ptr::null_mut(), |function| {
+            function as *mut std::ffi::c_void
+        })
+    }
+
+    #[inline(always)]
+    pub(crate) fn get(&self) -> *const std::ffi::c_void {
+        self.cast_mut().cast_const()
+    }
+}
 
 impl NativeSubr {
     pub(crate) const fn new(
@@ -96,27 +161,27 @@ impl NativeSubr {
         };
         Self {
             header: (1_usize << 62) | (18 << 24),
-            function,
+            function: SubrAddress::new(function),
             min_args,
             max_args_word: match max_args {
                 NativeMaxArgs::Fixed(count) => count as i16,
                 NativeMaxArgs::Many => -2,
                 NativeMaxArgs::Unevalled => -1,
             },
-            symbol_name: name.as_ptr(),
-            intspec: std::ptr::null(),
+            symbol_name: &name.to_bytes_with_nul()[0],
+            intspec: None,
             command_modes: 0,
             doc: 0,
             native_comp_u: 0,
-            native_c_name: std::ptr::null(),
+            native_c_name: None,
             lambda_list: 0,
             native_type: 0,
             name: name_text,
             index,
             kind: std::sync::atomic::AtomicU8::new(0),
             facts: std::sync::OnceLock::new(),
-            direct: std::sync::atomic::AtomicUsize::new(0),
-            full_arity_entry: std::sync::atomic::AtomicUsize::new(0),
+            direct: DirectPrimitiveWord::new(),
+            full_arity_entry: DirectPrimitiveWord::new(),
         }
     }
 
@@ -127,16 +192,11 @@ impl NativeSubr {
         &self,
         count: usize,
     ) -> Option<crate::lisp::primitives::DirectPrimitive> {
-        let word = self
-            .full_arity_entry
-            .load(std::sync::atomic::Ordering::Relaxed);
         // A MANY or UNEVALLED subr's negative maximum equals no count.
-        (word != 0 && count as isize == isize::from(self.max_args_word))
-            // SAFETY: a nonzero word was stored from a function pointer of
-            // this type (`note_full_arity_entry').
-            .then(|| unsafe {
-                std::mem::transmute::<usize, crate::lisp::primitives::DirectPrimitive>(word)
-            })
+        self.full_arity_entry
+            .get()
+            .flatten()
+            .filter(|_| count as isize == isize::from(self.max_args_word))
     }
 
     /// Remember DIRECT, the direct entry admitting COUNT arguments, as the
@@ -148,8 +208,7 @@ impl NativeSubr {
         direct: crate::lisp::primitives::DirectPrimitive,
     ) {
         if count as isize == isize::from(self.max_args_word) {
-            self.full_arity_entry
-                .store(direct as usize, std::sync::atomic::Ordering::Relaxed);
+            self.full_arity_entry.set(Some(direct));
         }
     }
 
@@ -178,14 +237,9 @@ impl NativeSubr {
     /// special form), read from one word once the facts are known.
     #[inline(always)]
     pub(crate) fn direct_entry(&'static self) -> Option<crate::lisp::primitives::DirectPrimitive> {
-        match self.direct.load(std::sync::atomic::Ordering::Relaxed) {
-            0 => self.direct_entry_slow(),
-            1 => None,
-            // SAFETY: a word past 1 was stored from a function pointer of
-            // this type below.
-            word => Some(unsafe {
-                std::mem::transmute::<usize, crate::lisp::primitives::DirectPrimitive>(word)
-            }),
+        match self.direct.get() {
+            None => self.direct_entry_slow(),
+            Some(direct) => direct,
         }
     }
 
@@ -225,16 +279,10 @@ impl NativeSubr {
         &'static self,
         count: usize,
     ) -> Option<crate::lisp::primitives::DirectPrimitive> {
-        let word = self.direct.load(std::sync::atomic::Ordering::Relaxed);
         let maximum = self.max_args_word;
-        (word > 1
-            && count >= usize::from(self.min_args)
-            && (maximum < 0 || count <= maximum as usize))
-            // SAFETY: a word past 1 was stored from a function pointer of
-            // this type (`direct_entry_slow').
-            .then(|| unsafe {
-                std::mem::transmute::<usize, crate::lisp::primitives::DirectPrimitive>(word)
-            })
+        self.direct.get().flatten().filter(|_| {
+            count >= usize::from(self.min_args) && (maximum < 0 || count <= maximum as usize)
+        })
     }
 
     /// `call' of a subr with no direct entry, or of ARGS outside its range:
@@ -254,10 +302,7 @@ impl NativeSubr {
     #[inline(never)]
     fn direct_entry_slow(&'static self) -> Option<crate::lisp::primitives::DirectPrimitive> {
         let direct = self.facts().ordinary_direct();
-        self.direct.store(
-            direct.map_or(1, |direct| direct as usize),
-            std::sync::atomic::Ordering::Relaxed,
-        );
+        self.direct.set(direct);
         direct
     }
 }
@@ -367,7 +412,7 @@ impl From<String> for BuiltinRef {
 
 impl From<crate::lisp::types::SymbolName> for BuiltinRef {
     fn from(name: crate::lisp::types::SymbolName) -> Self {
-        Self::from(name.as_str())
+        Self::from(name.host_text())
     }
 }
 

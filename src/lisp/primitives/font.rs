@@ -2,13 +2,13 @@
 //! numbers font_style_to_value stores for them, the property validators,
 //! font_put_extra's sorted extra alist, the XLFD and fontconfig name
 //! parsers with the cairo X build's filter_properties, the XLFD
-//! unparsers and font_match_p.  A font is a Font record of FONT_SPEC_MAX
-//! slots whose symbol type is `font-spec', `font-entity' or
-//! `font-object'; only font-specs are ever made, no frame having a font
-//! driver.
+//! unparsers and font_match_p.  A font is a PVEC_FONT, font.h's struct
+//! font_spec, struct font_entity or struct font as its size says; only
+//! font-specs are ever made, no frame having a font driver.
 
 use super::*;
 use crate::lisp::types::{Kind, SymbolName};
+use std::cell::Cell;
 
 pub(crate) const FONT_TYPE_INDEX: usize = 0;
 pub(crate) const FONT_FOUNDRY_INDEX: usize = 1;
@@ -24,6 +24,98 @@ pub(crate) const FONT_SPACING_INDEX: usize = 10;
 pub(crate) const FONT_AVGWIDTH_INDEX: usize = 11;
 pub(crate) const FONT_EXTRA_INDEX: usize = 12;
 pub(crate) const FONT_SPEC_MAX: usize = 13;
+/// FONT_OBJLIST_INDEX's successor: a font-entity's Lisp words.
+pub(crate) const FONT_ENTITY_MAX: usize = 14;
+/// FONT_FILE_INDEX's successor: a font object's Lisp words.
+pub(crate) const FONT_OBJECT_MAX: usize = 17;
+
+/// font.h's `struct font_spec', PVEC_FONT of FONT_SPEC_MAX Lisp words:
+/// the properties AREF reads, which mark_vectorlike traces.  112 bytes
+/// with the header.  A font-entity (`struct font_entity', FONT_ENTITY_MAX
+/// words, 120 bytes) and a font object (`struct font', FONT_OBJECT_MAX
+/// words and then its metrics and its driver, 216 bytes) are PVEC_FONTs
+/// of those sizes, which only a font driver makes; Emaxx has none, so
+/// every font here is a font-spec, and cleanup_vector has no driver data
+/// to close.
+#[repr(C)]
+pub struct FontSpec {
+    pub(crate) props: [Cell<Value>; FONT_SPEC_MAX],
+}
+
+/// The vector header's size, which GNU's offsets count.
+const HEADER: usize = std::mem::size_of::<crate::lisp::alloc::VectorHeader>();
+
+// The layouts gdb's `ptype /o' gives in the configured GNU build,
+// counted from the vector header: struct font_spec's, and the Lisp words
+// of struct font_entity and struct font, which a size tells apart.
+const _: () = {
+    use std::mem::{offset_of, size_of};
+    assert!(offset_of!(FontSpec, props) + HEADER == 8);
+    assert!(HEADER + size_of::<FontSpec>() == 112);
+    assert!(HEADER + FONT_ENTITY_MAX * size_of::<Value>() == 120);
+    assert!(HEADER + FONT_OBJECT_MAX * size_of::<Value>() == 144);
+};
+
+impl crate::lisp::alloc::vectors::Vectorlike for FontSpec {
+    const TAG: crate::lisp::alloc::VectorTag = crate::lisp::alloc::VectorTag::Font;
+    /// font_make_spec's FONT_SPEC_MAX.
+    const LISP_SLOTS: usize = FONT_SPEC_MAX;
+}
+
+/// A font, XFONT_SPEC of one: eq by address.
+#[derive(Clone, Copy)]
+pub struct FontRef(crate::lisp::alloc::VectorlikeRef<FontSpec>);
+
+crate::lisp::eval::treesit::pseudovector_handle!(FontRef, FontSpec, Font);
+
+impl FontRef {
+    /// font_make_spec with PROPS: a font-spec.
+    pub(crate) fn make_spec(props: [Value; FONT_SPEC_MAX]) -> Self {
+        Self::allocate(FontSpec {
+            props: props.map(Cell::new),
+        })
+    }
+
+    /// The font's Lisp words, its size: FONT_SPEC_MAX, FONT_ENTITY_MAX
+    /// or FONT_OBJECT_MAX.
+    pub(crate) fn lisp_size(self) -> usize {
+        self.0.pseudovector_lisp_size()
+    }
+
+    /// FONT_SPEC_P, FONT_ENTITY_P, FONT_OBJECT_P: the kind its size says.
+    pub(crate) fn kind(self) -> FontKind {
+        match self.lisp_size() {
+            FONT_ENTITY_MAX => FontKind::Entity,
+            FONT_OBJECT_MAX => FontKind::Object,
+            _ => FontKind::Spec,
+        }
+    }
+
+    /// The Lisp word INDEX, below the font's size.
+    fn cell(self, index: usize) -> *const Cell<Value> {
+        assert!(index < self.lisp_size(), "font property {index} of a font");
+        // SAFETY: the font's first `lisp_size' words after its header are
+        // Lisp words, of which INDEX is one.
+        unsafe { self.0.as_ptr().cast::<Cell<Value>>().add(index) }
+    }
+
+    /// AREF (FONT, INDEX).
+    pub(crate) fn prop(self, index: usize) -> Value {
+        // SAFETY: a Lisp word of the font, which its holder keeps.
+        unsafe { (*self.cell(index)).get() }
+    }
+
+    /// ASET (FONT, INDEX, VALUE).
+    pub(crate) fn set_prop(self, index: usize, value: Value) {
+        // SAFETY: as `prop'.
+        unsafe { (*self.cell(index)).set(value) }
+    }
+
+    /// The font's Lisp words in order.
+    pub(crate) fn props(self) -> impl Iterator<Item = Value> {
+        (0..self.lisp_size()).map(move |index| self.prop(index))
+    }
+}
 
 const FONT_SPACING_PROPORTIONAL: i64 = 0;
 const FONT_SPACING_DUAL: i64 = 90;
@@ -59,89 +151,70 @@ pub(crate) enum FontKind {
 }
 
 /// VALUE's kind of font, or None when it is no font (FONTP).
-pub(crate) fn font_kind(interp: &Interpreter, value: &Value) -> Option<FontKind> {
-    let Kind::Record(id) = value.kind() else {
-        return None;
-    };
-    let record = interp
-        .find_record(id)
-        .filter(|record| record.kind == crate::lisp::eval::RecordKind::Font)?;
-    Some(match record.symbol_type_name() {
-        Some("font-entity") => FontKind::Entity,
-        Some("font-object") => FontKind::Object,
-        _ => FontKind::Spec,
-    })
+pub(crate) fn font_kind(value: &Value) -> Option<FontKind> {
+    match value.kind() {
+        Kind::Font(font) => Some(font.kind()),
+        _ => None,
+    }
 }
 
 fn check_font_kind(
-    interp: &Interpreter,
     value: &Value,
     kind: Option<FontKind>,
     predicate: &str,
 ) -> Result<(), LispError> {
-    match font_kind(interp, value) {
+    match font_kind(value) {
         Some(found) if kind.is_none_or(|kind| kind == found) => Ok(()),
         _ => Err(wrong_type_argument(predicate, *value)),
     }
 }
 
 /// font.h's CHECK_FONT.
-pub(crate) fn check_font(interp: &Interpreter, value: &Value) -> Result<(), LispError> {
-    check_font_kind(interp, value, None, "font")
+pub(crate) fn check_font(value: &Value) -> Result<(), LispError> {
+    check_font_kind(value, None, "font")
 }
 
 /// font.h's CHECK_FONT_SPEC.
-pub(crate) fn check_font_spec(interp: &Interpreter, value: &Value) -> Result<(), LispError> {
-    check_font_kind(interp, value, Some(FontKind::Spec), "font-spec")
+pub(crate) fn check_font_spec(value: &Value) -> Result<(), LispError> {
+    check_font_kind(value, Some(FontKind::Spec), "font-spec")
 }
 
 /// font.h's CHECK_FONT_ENTITY.
-pub(crate) fn check_font_entity(interp: &Interpreter, value: &Value) -> Result<(), LispError> {
-    check_font_kind(interp, value, Some(FontKind::Entity), "font-entity")
+pub(crate) fn check_font_entity(value: &Value) -> Result<(), LispError> {
+    check_font_kind(value, Some(FontKind::Entity), "font-entity")
 }
 
 /// font.h's CHECK_FONT_OBJECT.
-pub(crate) fn check_font_object(interp: &Interpreter, value: &Value) -> Result<(), LispError> {
-    check_font_kind(interp, value, Some(FontKind::Object), "font-object")
+pub(crate) fn check_font_object(value: &Value) -> Result<(), LispError> {
+    check_font_kind(value, Some(FontKind::Object), "font-object")
 }
 
 /// AREF (FONT, INDEX) of a font known to be one.
-pub(crate) fn aref(interp: &Interpreter, font: &Value, index: usize) -> Value {
-    let Kind::Record(id) = font.kind() else {
-        return Value::Nil;
-    };
-    interp
-        .find_record(id)
-        .and_then(|record| record.slots.get(index).copied())
-        .unwrap_or(Value::Nil)
+pub(crate) fn aref(font: &Value, index: usize) -> Value {
+    match font.kind() {
+        Kind::Font(font) => font.prop(index),
+        _ => Value::Nil,
+    }
 }
 
 /// ASET (FONT, INDEX, VALUE) of a font known to be one.
-pub(crate) fn aset(interp: &mut Interpreter, font: &Value, index: usize, value: Value) {
-    let Kind::Record(id) = font.kind() else {
-        unreachable!("a font is a record");
+pub(crate) fn aset(font: &Value, index: usize, value: Value) {
+    let Kind::Font(font) = font.kind() else {
+        unreachable!("a font is a PVEC_FONT");
     };
-    let record = interp.find_record_mut(id).expect("a live font record");
-    if record.slots.len() < FONT_SPEC_MAX {
-        record.slots.resize(FONT_SPEC_MAX, Value::Nil);
-    }
-    record.slots[index] = value;
+    font.set_prop(index, value);
 }
 
 /// font_make_spec: a font-spec with every property nil.
-pub(crate) fn font_make_spec(interp: &mut Interpreter) -> Value {
-    interp.create_pseudovector(
-        crate::lisp::eval::RecordKind::Font,
-        "font-spec",
-        vec![Value::Nil; FONT_SPEC_MAX],
-    )
+pub(crate) fn font_make_spec() -> Value {
+    FontRef::make_spec([Value::Nil; FONT_SPEC_MAX]).value()
 }
 
 fn symbol_name_text(value: &Value) -> Option<String> {
     match value.kind() {
         Kind::Nil => Some("nil".into()),
         Kind::T => Some("t".into()),
-        Kind::Symbol(symbol) => Some(symbol.as_str().to_string()),
+        Kind::Symbol(symbol) => Some(symbol.host_text().to_string()),
         _ => None,
     }
 }
@@ -329,7 +402,7 @@ pub(crate) fn font_style_symbolic(
     prop: usize,
     for_face: bool,
 ) -> Result<Value, LispError> {
-    let val = aref(interp, font, prop);
+    let val = aref(font, prop);
     style_symbolic_of(interp, &val, prop, for_face)
 }
 
@@ -383,7 +456,7 @@ fn font_set_style(
     val: &Value,
 ) -> Result<(), LispError> {
     let n = font_style_to_value(interp, prop, val, true)?;
-    aset(interp, font, prop, Value::Integer(n));
+    aset(font, prop, Value::Integer(n));
     Ok(())
 }
 
@@ -578,7 +651,7 @@ pub(crate) fn font_put_extra(
     val: Option<Value>,
     env: &mut Env,
 ) -> Result<(), LispError> {
-    let extra = aref(interp, font, FONT_EXTRA_INDEX);
+    let extra = aref(font, FONT_EXTRA_INDEX);
     let slot = if extra.is_nil() {
         None
     } else {
@@ -603,7 +676,7 @@ pub(crate) fn font_put_extra(
         }
         let cell = Value::cons(Value::cons(prop, val), tail);
         match prev {
-            None => aset(interp, font, FONT_EXTRA_INDEX, cell),
+            None => aset(font, FONT_EXTRA_INDEX, cell),
             Some(prev) => prev.set_cdr(cell)?,
         }
         return Ok(());
@@ -626,7 +699,7 @@ pub(crate) fn font_put_extra(
                 }
                 tail = rest;
             }
-            aset(interp, font, FONT_EXTRA_INDEX, head);
+            aset(font, FONT_EXTRA_INDEX, head);
         }
     }
     Ok(())
@@ -680,7 +753,7 @@ fn font_intern_prop(
     let name = make_name(str)?;
     let text = string_text(&name)?;
     let obarray = interp
-        .symbol_value_symbol(&SymbolName::intern_str("obarray"))
+        .forwarded_c_value_symbol(&SymbolName::intern_str("obarray"))
         .unwrap_or(Value::Nil);
     let _ = env;
     super::completion::intern_in_obarray_with_name(interp, &obarray, &text, Some(name), |_| {
@@ -1219,9 +1292,9 @@ fn font_parse_xlfd_1(
     if i == XLFD_LAST_INDEX {
         // Fully specified XLFD.
         let value = font_intern_prop(interp, field(XLFD_FOUNDRY_INDEX), true, env)?;
-        aset(interp, font, FONT_FOUNDRY_INDEX, value);
+        aset(font, FONT_FOUNDRY_INDEX, value);
         let value = font_intern_prop(interp, field(XLFD_FAMILY_INDEX), true, env)?;
-        aset(interp, font, FONT_FAMILY_INDEX, value);
+        aset(font, FONT_FAMILY_INDEX, value);
         for (xlfd, prop) in (XLFD_WEIGHT_INDEX..=XLFD_SWIDTH_INDEX).zip(FONT_WEIGHT_INDEX..) {
             let val = font_intern_prop(interp, field(xlfd), true, env)?;
             if !val.is_nil() {
@@ -1229,18 +1302,18 @@ fn font_parse_xlfd_1(
                 if n < 0 {
                     return Ok(false);
                 }
-                aset(interp, font, prop, Value::Integer(n));
+                aset(font, prop, Value::Integer(n));
             }
         }
         let value = font_intern_prop(interp, field(XLFD_ADSTYLE_INDEX), true, env)?;
-        aset(interp, font, FONT_ADSTYLE_INDEX, value);
+        aset(font, FONT_ADSTYLE_INDEX, value);
         let registry = &name[f[XLFD_REGISTRY_INDEX]..];
         let registry_c = &registry[..registry
             .iter()
             .position(|&b| b == 0)
             .unwrap_or(registry.len())];
         if registry_c == b"*-*" {
-            aset(interp, font, FONT_REGISTRY_INDEX, Value::Nil);
+            aset(font, FONT_REGISTRY_INDEX, Value::Nil);
         } else {
             let value = font_intern_prop(
                 interp,
@@ -1248,7 +1321,7 @@ fn font_parse_xlfd_1(
                 true,
                 env,
             )?;
-            aset(interp, font, FONT_REGISTRY_INDEX, value);
+            aset(font, FONT_REGISTRY_INDEX, value);
         }
         let p = f[XLFD_PIXEL_INDEX];
         let pixel_size = if at(name, p as isize) == b'[' {
@@ -1257,17 +1330,12 @@ fn font_parse_xlfd_1(
             -1
         };
         if at(name, p as isize) == b'[' && pixel_size >= 0 {
-            aset(
-                interp,
-                font,
-                FONT_SIZE_INDEX,
-                Value::Integer(i64::from(pixel_size)),
-            );
+            aset(font, FONT_SIZE_INDEX, Value::Integer(i64::from(pixel_size)));
         } else {
             let val = font_intern_prop(interp, field(XLFD_PIXEL_INDEX), false, env)?;
             if fixnum(&val).is_some() {
-                aset(interp, font, FONT_SIZE_INDEX, val);
-            } else if font_kind(interp, font) == Some(FontKind::Entity) {
+                aset(font, FONT_SIZE_INDEX, val);
+            } else if font_kind(font) == Some(FontKind::Entity) {
                 return Ok(false);
             } else {
                 let mut point_size = -1.0;
@@ -1279,7 +1347,7 @@ fn font_parse_xlfd_1(
                     point_size /= 10.0;
                 }
                 if point_size >= 0.0 {
-                    aset(interp, font, FONT_SIZE_INDEX, Value::float(point_size));
+                    aset(font, FONT_SIZE_INDEX, Value::float(point_size));
                 }
             }
         }
@@ -1287,7 +1355,7 @@ fn font_parse_xlfd_1(
         if !val.is_nil() && fixnum(&val).is_none() {
             return Ok(false);
         }
-        aset(interp, font, FONT_DPI_INDEX, val);
+        aset(font, FONT_DPI_INDEX, val);
         let val = font_intern_prop(interp, field(XLFD_SPACING_INDEX), false, env)?;
         if !val.is_nil() {
             let Validated::Value(val) = validate_spacing(val) else {
@@ -1296,7 +1364,7 @@ fn font_parse_xlfd_1(
             if fixnum(&val).is_none() {
                 return Ok(false);
             }
-            aset(interp, font, FONT_SPACING_INDEX, val);
+            aset(font, FONT_SPACING_INDEX, val);
         }
         let mut p = f[XLFD_AVGWIDTH_INDEX];
         if at(name, p as isize) == b'~' {
@@ -1307,11 +1375,11 @@ fn font_parse_xlfd_1(
         if !val.is_nil() && fixnum(&val).is_none() {
             return Ok(false);
         }
-        aset(interp, font, FONT_AVGWIDTH_INDEX, val);
+        aset(font, FONT_AVGWIDTH_INDEX, val);
     } else {
         let mut wild_card_found = false;
         let mut prop = [Value::Nil; XLFD_LAST_INDEX];
-        if font_kind(interp, font) == Some(FontKind::Entity) {
+        if font_kind(font) == Some(FontKind::Entity) {
             return Ok(false);
         }
         for j in 0..i {
@@ -1334,18 +1402,18 @@ fn font_parse_xlfd_1(
         if !font_expand_wildcards(interp, &mut prop, i, env)? {
             return Ok(false);
         }
-        aset(interp, font, FONT_FOUNDRY_INDEX, prop[XLFD_FOUNDRY_INDEX]);
-        aset(interp, font, FONT_FAMILY_INDEX, prop[XLFD_FAMILY_INDEX]);
+        aset(font, FONT_FOUNDRY_INDEX, prop[XLFD_FOUNDRY_INDEX]);
+        aset(font, FONT_FAMILY_INDEX, prop[XLFD_FAMILY_INDEX]);
         for (xlfd, font_prop) in (XLFD_WEIGHT_INDEX..=XLFD_SWIDTH_INDEX).zip(FONT_WEIGHT_INDEX..) {
             if !prop[xlfd].is_nil() {
                 let n = font_style_to_value(interp, font_prop, &prop[xlfd], true)?;
                 if n < 0 {
                     return Ok(false);
                 }
-                aset(interp, font, font_prop, Value::Integer(n));
+                aset(font, font_prop, Value::Integer(n));
             }
         }
-        aset(interp, font, FONT_ADSTYLE_INDEX, prop[XLFD_ADSTYLE_INDEX]);
+        aset(font, FONT_ADSTYLE_INDEX, prop[XLFD_ADSTYLE_INDEX]);
         let symbol_name = |value: &Value| symbol_name_text(value).unwrap_or_default();
         let registry = prop[XLFD_REGISTRY_INDEX];
         let encoding = prop[XLFD_ENCODING_INDEX];
@@ -1362,20 +1430,15 @@ fn font_parse_xlfd_1(
         };
         if let Some(val) = val {
             let val = super::call(interp, "intern", &[Value::string(&val)], env)?;
-            aset(interp, font, FONT_REGISTRY_INDEX, val);
+            aset(font, FONT_REGISTRY_INDEX, val);
         }
         if fixnum(&prop[XLFD_PIXEL_INDEX]).is_some() {
-            aset(interp, font, FONT_SIZE_INDEX, prop[XLFD_PIXEL_INDEX]);
+            aset(font, FONT_SIZE_INDEX, prop[XLFD_PIXEL_INDEX]);
         } else if let Some(point) = fixnum(&prop[XLFD_POINT_INDEX]) {
-            aset(
-                interp,
-                font,
-                FONT_SIZE_INDEX,
-                Value::float(point as f64 / 10.0),
-            );
+            aset(font, FONT_SIZE_INDEX, Value::float(point as f64 / 10.0));
         }
         if fixnum(&prop[XLFD_RESX_INDEX]).is_some() {
-            aset(interp, font, FONT_DPI_INDEX, prop[XLFD_RESY_INDEX]);
+            aset(font, FONT_DPI_INDEX, prop[XLFD_RESY_INDEX]);
         }
         if !prop[XLFD_SPACING_INDEX].is_nil() {
             let Validated::Value(val) = validate_spacing(prop[XLFD_SPACING_INDEX]) else {
@@ -1384,10 +1447,10 @@ fn font_parse_xlfd_1(
             if fixnum(&val).is_none() {
                 return Ok(false);
             }
-            aset(interp, font, FONT_SPACING_INDEX, val);
+            aset(font, FONT_SPACING_INDEX, val);
         }
         if fixnum(&prop[XLFD_AVGWIDTH_INDEX]).is_some() {
-            aset(interp, font, FONT_AVGWIDTH_INDEX, prop[XLFD_AVGWIDTH_INDEX]);
+            aset(font, FONT_AVGWIDTH_INDEX, prop[XLFD_AVGWIDTH_INDEX]);
         }
     }
     Ok(true)
@@ -1553,11 +1616,11 @@ fn font_parse_fcname(
         // A fontconfig name with size and/or property data.
         if family_end > 0 {
             let family = font_intern_prop(interp, &name[..family_end as usize], true, env)?;
-            aset(interp, font, FONT_FAMILY_INDEX, family);
+            aset(font, FONT_FAMILY_INDEX, family);
         }
         if let Some(size_beg) = size_beg {
             let (point_size, size_end) = strtod(name, size_beg as usize);
-            aset(interp, font, FONT_SIZE_INDEX, Value::float(point_size));
+            aset(font, FONT_SIZE_INDEX, Value::float(point_size));
             let size_end = size_end as isize;
             if c(size_end) == b':' && c(size_end + 1) != 0 {
                 props_beg = Some(size_end);
@@ -1585,19 +1648,14 @@ fn font_parse_fcname(
                             font_set_style(interp, font, FONT_SLANT_INDEX, &val)?;
                         }
                         b"charcell" => aset(
-                            interp,
                             font,
                             FONT_SPACING_INDEX,
                             Value::Integer(FONT_SPACING_CHARCELL),
                         ),
-                        b"mono" => aset(
-                            interp,
-                            font,
-                            FONT_SPACING_INDEX,
-                            Value::Integer(FONT_SPACING_MONO),
-                        ),
+                        b"mono" => {
+                            aset(font, FONT_SPACING_INDEX, Value::Integer(FONT_SPACING_MONO))
+                        }
                         b"proportional" => aset(
-                            interp,
                             font,
                             FONT_SPACING_INDEX,
                             Value::Integer(FONT_SPACING_PROPORTIONAL),
@@ -1624,7 +1682,7 @@ fn font_parse_fcname(
                     match prop {
                         Some(prop) if (FONT_FOUNDRY_INDEX..FONT_EXTRA_INDEX).contains(&prop) => {
                             let val = font_prop_validate(interp, prop, Value::Nil, val, env)?;
-                            aset(interp, font, prop, val);
+                            aset(font, prop, val);
                         }
                         _ => extra_props.push((key, val)),
                     }
@@ -1700,10 +1758,10 @@ fn font_parse_fcname(
         }
         if let Some(family_end) = family_end {
             let family = font_intern_prop(interp, &name[..family_end as usize], true, env)?;
-            aset(interp, font, FONT_FAMILY_INDEX, family);
+            aset(font, FONT_FAMILY_INDEX, family);
         }
         if !size.is_nil() {
-            aset(interp, font, FONT_SIZE_INDEX, size);
+            aset(font, FONT_SIZE_INDEX, size);
         }
         if !weight.is_nil() {
             font_set_style(interp, font, FONT_WEIGHT_INDEX, &weight)?;
@@ -1743,11 +1801,11 @@ pub(crate) fn font_parse_family_registry(
     font_spec: &Value,
     env: &mut Env,
 ) -> Result<(), LispError> {
-    if !family.is_nil() && aref(interp, font_spec, FONT_FAMILY_INDEX).is_nil() {
+    if !family.is_nil() && aref(font_spec, FONT_FAMILY_INDEX).is_nil() {
         let bytes = string_sdata(family)?;
         let c_len = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
         if let Some(p1) = bytes[..c_len].iter().position(|&b| b == b'-') {
-            if bytes[0] != b'*' && p1 > 0 && aref(interp, font_spec, FONT_FOUNDRY_INDEX).is_nil() {
+            if bytes[0] != b'*' && p1 > 0 && aref(font_spec, FONT_FOUNDRY_INDEX).is_nil() {
                 let foundry = font_intern_prop(interp, &bytes[..p1], true, env)?;
                 font_put(interp, font_spec, keyword(":foundry"), foundry, env)?;
             }
@@ -1755,7 +1813,7 @@ pub(crate) fn font_parse_family_registry(
             font_put(interp, font_spec, keyword(":family"), family, env)?;
         } else {
             let family = super::call(interp, "intern", std::slice::from_ref(family), env)?;
-            aset(interp, font_spec, FONT_FAMILY_INDEX, family);
+            aset(font_spec, FONT_FAMILY_INDEX, family);
         }
     }
     if !registry.is_nil() {
@@ -1770,7 +1828,7 @@ pub(crate) fn font_parse_family_registry(
         }
         let registry = super::call(interp, "downcase", &[registry], env)?;
         let registry = super::call(interp, "intern", &[registry], env)?;
-        aset(interp, font_spec, FONT_REGISTRY_INDEX, registry);
+        aset(font_spec, FONT_REGISTRY_INDEX, registry);
     }
     Ok(())
 }
@@ -1788,7 +1846,7 @@ pub(crate) fn font_spec_from_name(
     font_name: &Value,
     env: &mut Env,
 ) -> Result<Value, LispError> {
-    let spec = font_make_spec(interp);
+    let spec = font_make_spec();
     let bytes = string_sdata(font_name)?;
     if !font_parse_name(interp, &bytes, &spec, env)? {
         return Ok(Value::Nil);
@@ -1820,7 +1878,7 @@ pub(crate) fn font_dynamic_unparse_xlfd(
     };
     let mut fields: Vec<Vec<u8>> = Vec::with_capacity(11);
     for index in [FONT_FOUNDRY_INDEX, FONT_FAMILY_INDEX] {
-        let val = aref(interp, font, index);
+        let val = aref(font, index);
         fields.push(if val.is_nil() {
             b"*".to_vec()
         } else {
@@ -1839,13 +1897,13 @@ pub(crate) fn font_dynamic_unparse_xlfd(
                 .collect()
         });
     }
-    let adstyle = aref(interp, font, FONT_ADSTYLE_INDEX);
+    let adstyle = aref(font, FONT_ADSTYLE_INDEX);
     fields.push(if adstyle.is_nil() {
         b"*".to_vec()
     } else {
         c_str(name_of(&adstyle))
     });
-    let size = aref(interp, font, FONT_SIZE_INDEX);
+    let size = aref(font, FONT_SIZE_INDEX);
     fields.push(match size.kind() {
         Kind::Integer(v) => {
             let v = if v > 0 { v } else { pixel_size };
@@ -1865,12 +1923,12 @@ pub(crate) fn font_dynamic_unparse_xlfd(
         Kind::Float(v) => format!("*-{:.0}", v.get() * 10.0).into_bytes(),
         _ => b"*-*".to_vec(),
     });
-    fields.push(match fixnum(&aref(interp, font, FONT_DPI_INDEX)) {
+    fields.push(match fixnum(&aref(font, FONT_DPI_INDEX)) {
         Some(v) => format!("{v}-{v}").into_bytes(),
         None => b"*-*".to_vec(),
     });
     fields.push(
-        match fixnum(&aref(interp, font, FONT_SPACING_INDEX)) {
+        match fixnum(&aref(font, FONT_SPACING_INDEX)) {
             Some(spacing) if spacing <= FONT_SPACING_PROPORTIONAL => "p",
             Some(spacing) if spacing <= FONT_SPACING_DUAL => "d",
             Some(spacing) if spacing <= FONT_SPACING_MONO => "m",
@@ -1880,11 +1938,11 @@ pub(crate) fn font_dynamic_unparse_xlfd(
         .as_bytes()
         .to_vec(),
     );
-    fields.push(match fixnum(&aref(interp, font, FONT_AVGWIDTH_INDEX)) {
+    fields.push(match fixnum(&aref(font, FONT_AVGWIDTH_INDEX)) {
         Some(v) => v.to_string().into_bytes(),
         None => b"*".to_vec(),
     });
-    let registry = aref(interp, font, FONT_REGISTRY_INDEX);
+    let registry = aref(font, FONT_REGISTRY_INDEX);
     fields.push(if registry.is_nil() {
         b"*-*".to_vec()
     } else {
@@ -1925,7 +1983,7 @@ pub(crate) fn font_xlfd_name(
     fold_wildcards: bool,
     long_xlfds: bool,
 ) -> Result<Value, LispError> {
-    check_font(interp, font)?;
+    check_font(font)?;
     let pixel_size = 0;
     let name = if long_xlfds {
         font_dynamic_unparse_xlfd(interp, font, pixel_size)?
@@ -2002,7 +2060,7 @@ fn font_rescale_ratio(
                         return Ok(ratio.get());
                     }
                 }
-            } else if font_kind(interp, &pattern) == Some(FontKind::Spec)
+            } else if font_kind(&pattern) == Some(FontKind::Spec)
                 && font_match_p(interp, &pattern, font, env)?
             {
                 return Ok(ratio.get());
@@ -2029,7 +2087,7 @@ fn font_score_differs(
         .take(FONT_WIDTH_INDEX + 1)
         .skip(FONT_WEIGHT_INDEX)
     {
-        let entity_value = aref(interp, entity, i);
+        let entity_value = aref(entity, i);
         if !spec_value.is_nil()
             && !entity_value.eq_value(*spec_value)
             && let Some(entity_value) = fixnum(&entity_value)
@@ -2041,7 +2099,7 @@ fn font_score_differs(
         }
     }
     // Score the size.
-    let entity_size = aref(interp, entity, FONT_SIZE_INDEX);
+    let entity_size = aref(entity, FONT_SIZE_INDEX);
     // XFIXNUM of a float is its tagged address, a large positive number.
     let entity_size = match entity_size.kind() {
         Kind::Integer(n) => n,
@@ -2063,12 +2121,12 @@ fn font_score_differs(
         }
         let mut diff = (pixel_size - entity_size).abs() << 1;
         if !spec_prop[FONT_DPI_INDEX].is_nil()
-            && !spec_prop[FONT_DPI_INDEX].eq_value(aref(interp, entity, FONT_DPI_INDEX))
+            && !spec_prop[FONT_DPI_INDEX].eq_value(aref(entity, FONT_DPI_INDEX))
         {
             diff |= 1;
         }
         if !spec_prop[FONT_AVGWIDTH_INDEX].is_nil()
-            && !spec_prop[FONT_AVGWIDTH_INDEX].eq_value(aref(interp, entity, FONT_AVGWIDTH_INDEX))
+            && !spec_prop[FONT_AVGWIDTH_INDEX].eq_value(aref(entity, FONT_AVGWIDTH_INDEX))
         {
             diff |= 1;
         }
@@ -2090,13 +2148,13 @@ pub(crate) fn font_match_p(
     env: &mut Env,
 ) -> Result<bool, LispError> {
     for i in FONT_FOUNDRY_INDEX..=FONT_REGISTRY_INDEX {
-        let expected = aref(interp, spec, i);
-        let actual = aref(interp, font, i);
+        let expected = aref(spec, i);
+        let actual = aref(font, i);
         if !expected.is_nil() && !actual.is_nil() && !crate::lisp::types::eq(expected, actual) {
             return Ok(false);
         }
     }
-    let mut props: Vec<Value> = (0..FONT_SPEC_MAX).map(|i| aref(interp, spec, i)).collect();
+    let mut props: Vec<Value> = (0..FONT_SPEC_MAX).map(|i| aref(spec, i)).collect();
     if matches!(props[FONT_SIZE_INDEX].kind(), Kind::Float(_)) {
         // font_pixel_size of a float size on a frame that is no window
         // system's.
@@ -2108,8 +2166,8 @@ pub(crate) fn font_match_p(
     if font_score_differs(interp, font, &props, env)? {
         return Ok(false);
     }
-    let font_extra = aref(interp, font, FONT_EXTRA_INDEX);
-    let mut extra = aref(interp, spec, FONT_EXTRA_INDEX);
+    let font_extra = aref(font, FONT_EXTRA_INDEX);
+    let mut extra = aref(spec, FONT_EXTRA_INDEX);
     while let Some((entry, rest)) = extra.cons_values() {
         let (key, val) = entry.cons_values().unwrap_or((Value::Nil, Value::Nil));
         if crate::lisp::types::eq(key, keyword(":lang")) {
@@ -2165,7 +2223,7 @@ pub(crate) fn font_spec(
     args: &[Value],
     env: &mut Env,
 ) -> Result<Value, LispError> {
-    let spec = font_make_spec(interp);
+    let spec = font_make_spec();
     let mut i = 0;
     while i < args.len() {
         let key = args[i];
@@ -2199,7 +2257,7 @@ pub(crate) fn font_spec(
                 Some(idx) => {
                     let val = font_prop_validate(interp, idx, Value::Nil, val, env)?;
                     if idx < FONT_EXTRA_INDEX {
-                        aset(interp, &spec, idx, val);
+                        aset(&spec, idx, val);
                     } else {
                         font_put_extra(interp, &spec, key, Some(val), env)?;
                     }
@@ -2222,7 +2280,7 @@ pub(crate) fn font_get(
     key: &Value,
     env: &mut Env,
 ) -> Result<Value, LispError> {
-    check_font(interp, font)?;
+    check_font(font)?;
     // CHECK_SYMBOL, a symbol with position passing while
     // `symbols-with-pos-enabled' is set.
     if !is_symbol(&crate::lisp::types::maybe_remove_pos(key)) {
@@ -2234,10 +2292,10 @@ pub(crate) fn font_get(
             return font_style_symbolic(interp, font, idx, false);
         }
         if idx < FONT_EXTRA_INDEX {
-            return Ok(aref(interp, font, idx));
+            return Ok(aref(font, idx));
         }
     }
-    let extra = aref(interp, font, FONT_EXTRA_INDEX);
+    let extra = aref(font, FONT_EXTRA_INDEX);
     let val = super::call(interp, "assq", &[*key, extra], env)?;
     super::call(interp, "cdr", &[val], env)
 }
@@ -2252,18 +2310,18 @@ pub(crate) fn font_put(
 ) -> Result<Value, LispError> {
     match get_font_prop_index(&prop) {
         Some(idx) if idx < FONT_EXTRA_INDEX => {
-            check_font_spec(interp, font)?;
+            check_font_spec(font)?;
             let validated = font_prop_validate(interp, idx, Value::Nil, val, env)?;
-            aset(interp, font, idx, validated);
+            aset(font, idx, validated);
         }
         _ => {
             if [":name", ":script", ":lang", ":otf"]
                 .iter()
                 .any(|name| crate::lisp::types::eq(prop, keyword(name)))
             {
-                check_font_spec(interp, font)?;
+                check_font_spec(font)?;
             } else {
-                check_font(interp, font)?;
+                check_font(font)?;
             }
             let validated = font_prop_validate(interp, 0, prop, val, env)?;
             font_put_extra(interp, font, prop, Some(validated), env)?;
@@ -2284,25 +2342,25 @@ pub(crate) fn font_face_attributes(
         // ASCII font unused.
         super::fontset::fs_query_fontset(interp, font, 0, env)?;
         let spec = font_spec_from_name(interp, font, env)?;
-        if font_kind(interp, &spec).is_none() {
+        if font_kind(&spec).is_none() {
             return Err(signal_error("Invalid font name", *font));
         }
         spec
-    } else if font_kind(interp, font).is_none() {
+    } else if font_kind(font).is_none() {
         return Err(signal_error("Invalid font object", *font));
     } else {
         *font
     };
     let mut plist = Vec::new();
-    let family = aref(interp, &font, FONT_FAMILY_INDEX);
+    let family = aref(&font, FONT_FAMILY_INDEX);
     if !family.is_nil() {
         plist.push(keyword(":family"));
         plist.push(super::call(interp, "symbol-name", &[family], env)?);
     }
-    let size = aref(interp, &font, FONT_SIZE_INDEX);
+    let size = aref(&font, FONT_SIZE_INDEX);
     match size.kind() {
         Kind::Integer(size) => {
-            let dpi = match fixnum(&aref(interp, &font, FONT_DPI_INDEX)) {
+            let dpi = match fixnum(&aref(&font, FONT_DPI_INDEX)) {
                 Some(dpi) => dpi as i32,
                 None => frame_res(interp) as i32,
             };
@@ -2333,19 +2391,19 @@ pub(crate) fn font_face_attributes(
 
 /// copy_font_spec: a font-spec of FONT's properties but its type, its
 /// extra alist's cells copied but for `:font-entity' ones.
-pub(crate) fn copy_font_spec(interp: &mut Interpreter, font: &Value) -> Result<Value, LispError> {
-    check_font(interp, font)?;
-    let mut copy = vec![Value::Nil; FONT_SPEC_MAX];
+pub(crate) fn copy_font_spec(font: &Value) -> Result<Value, LispError> {
+    check_font(font)?;
+    let mut copy = [Value::Nil; FONT_SPEC_MAX];
     for (index, slot) in copy
         .iter_mut()
         .enumerate()
         .take(FONT_EXTRA_INDEX)
         .skip(FONT_FOUNDRY_INDEX)
     {
-        *slot = aref(interp, font, index);
+        *slot = aref(font, index);
     }
     let mut entries = Vec::new();
-    let mut tail = aref(interp, font, FONT_EXTRA_INDEX);
+    let mut tail = aref(font, FONT_EXTRA_INDEX);
     while let Some((entry, rest)) = tail.cons_values() {
         let (key, value) = entry
             .cons_values()
@@ -2356,7 +2414,7 @@ pub(crate) fn copy_font_spec(interp: &mut Interpreter, font: &Value) -> Result<V
         tail = rest;
     }
     copy[FONT_EXTRA_INDEX] = Value::list(entries);
-    Ok(interp.create_pseudovector(crate::lisp::eval::RecordKind::Font, "font-spec", copy))
+    Ok(FontRef::make_spec(copy).value())
 }
 
 /// font_clear_prop: the font in the lface ATTRS made a copy with PROP and
@@ -2369,14 +2427,14 @@ pub(crate) fn font_clear_prop(
 ) -> Result<(), LispError> {
     const LFACE_FONT_INDEX: usize = 15;
     let mut font = attrs[LFACE_FONT_INDEX];
-    if font_kind(interp, &font).is_none() {
+    if font_kind(&font).is_none() {
         return Ok(());
     }
     if !font_get(interp, &font, &keyword(":name"), env)?.is_nil() {
-        font = copy_font_spec(interp, &font)?;
+        font = copy_font_spec(&font)?;
         font_put_extra(interp, &font, keyword(":name"), None, env)?;
     }
-    if aref(interp, &font, prop).is_nil()
+    if aref(&font, prop).is_nil()
         && !matches!(
             prop,
             FONT_FAMILY_INDEX | FONT_FOUNDRY_INDEX | FONT_WIDTH_INDEX | FONT_SIZE_INDEX
@@ -2385,7 +2443,7 @@ pub(crate) fn font_clear_prop(
         return Ok(());
     }
     if font.eq_value(attrs[LFACE_FONT_INDEX]) {
-        font = copy_font_spec(interp, &font)?;
+        font = copy_font_spec(&font)?;
     }
     let cleared: &[usize] = match prop {
         FONT_FAMILY_INDEX => &[
@@ -2418,7 +2476,7 @@ pub(crate) fn font_clear_prop(
         _ => std::slice::from_ref(&prop),
     };
     for &index in cleared {
-        aset(interp, &font, index, Value::Nil);
+        aset(&font, index, Value::Nil);
     }
     attrs[LFACE_FONT_INDEX] = font;
     Ok(())

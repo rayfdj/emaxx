@@ -905,3 +905,112 @@ impl std::fmt::Debug for WindowState {
             .finish_non_exhaustive()
     }
 }
+
+/// window.c's `struct save_window_data', PVEC_WINDOW_CONFIGURATION: what
+/// Fcurrent_window_configuration saves of a frame, in window.c's order.
+/// The eight Lisp fields, which mark_object traces (PSEUDOVECSIZE (struct
+/// save_window_data, saved_windows)), then the frame's sizes as C ints,
+/// which it does not: 112 bytes with the header, VECSIZE 13 words.
+/// Nothing stores into one once Fcurrent_window_configuration has
+/// filled it.
+#[repr(C)]
+pub struct SaveWindowData {
+    pub(crate) selected_frame: Cell<Value>,
+    pub(crate) current_window: Cell<Value>,
+    pub(crate) f_current_buffer: Cell<Value>,
+    pub(crate) minibuf_scroll_window: Cell<Value>,
+    pub(crate) minibuf_selected_window: Cell<Value>,
+    pub(crate) root_window: Cell<Value>,
+    pub(crate) focus_frame: Cell<Value>,
+    /// A vector, each of whose elements is a struct saved_window for one
+    /// window.
+    pub(crate) saved_windows: Cell<Value>,
+    pub(crate) frame_cols: i32,
+    pub(crate) frame_lines: i32,
+    pub(crate) frame_menu_bar_lines: i32,
+    pub(crate) frame_tab_bar_lines: i32,
+    pub(crate) frame_tool_bar_lines: i32,
+    pub(crate) frame_text_width: i32,
+    pub(crate) frame_text_height: i32,
+    pub(crate) frame_menu_bar_height: i32,
+    pub(crate) frame_tab_bar_height: i32,
+    pub(crate) frame_tool_bar_height: i32,
+}
+
+/// PSEUDOVECSIZE (struct save_window_data, saved_windows).
+const SAVE_WINDOW_DATA_LISP_WORDS: usize =
+    (offset_of!(SaveWindowData, saved_windows) + WORD_SIZE) / WORD_SIZE;
+
+// window.c's layout, as gdb's `ptype /o struct save_window_data' gives
+// it in the configured GNU build, counted from the vector header.
+const _: () = {
+    assert!(offset_of!(SaveWindowData, selected_frame) + HEADER_SIZE == 8);
+    assert!(offset_of!(SaveWindowData, current_window) + HEADER_SIZE == 16);
+    assert!(offset_of!(SaveWindowData, f_current_buffer) + HEADER_SIZE == 24);
+    assert!(offset_of!(SaveWindowData, minibuf_scroll_window) + HEADER_SIZE == 32);
+    assert!(offset_of!(SaveWindowData, minibuf_selected_window) + HEADER_SIZE == 40);
+    assert!(offset_of!(SaveWindowData, root_window) + HEADER_SIZE == 48);
+    assert!(offset_of!(SaveWindowData, focus_frame) + HEADER_SIZE == 56);
+    assert!(offset_of!(SaveWindowData, saved_windows) + HEADER_SIZE == 64);
+    assert!(offset_of!(SaveWindowData, frame_cols) + HEADER_SIZE == 72);
+    assert!(offset_of!(SaveWindowData, frame_tool_bar_height) + HEADER_SIZE == 108);
+    assert!(HEADER_SIZE + size_of::<SaveWindowData>() == 112);
+    assert!(SAVE_WINDOW_DATA_LISP_WORDS == 8);
+};
+
+impl Vectorlike for SaveWindowData {
+    const TAG: VectorTag = VectorTag::WindowConfiguration;
+    const LISP_SLOTS: usize = SAVE_WINDOW_DATA_LISP_WORDS;
+}
+
+/// A Lisp_Object of PVEC_WINDOW_CONFIGURATION.
+pub type WindowConfigurationRef = VectorlikeRef<SaveWindowData>;
+
+impl SaveWindowData {
+    /// ALLOCATE_PSEUDOVECTOR (struct save_window_data, saved_windows,
+    /// PVEC_WINDOW_CONFIGURATION) of DATA, with allocate_vectorlike's
+    /// tally_consing of its bytes.
+    pub(crate) fn allocate(data: SaveWindowData) -> WindowConfigurationRef {
+        crate::lisp::native_comp::note_lisp_allocation(HEADER_SIZE + size_of::<SaveWindowData>());
+        WindowConfigurationRef::allocate(data)
+    }
+
+    /// The Lisp fields, in window.c's order.
+    fn lisp_cells(&self) -> [&Cell<Value>; SAVE_WINDOW_DATA_LISP_WORDS] {
+        [
+            &self.selected_frame,
+            &self.current_window,
+            &self.f_current_buffer,
+            &self.minibuf_scroll_window,
+            &self.minibuf_selected_window,
+            &self.root_window,
+            &self.focus_frame,
+            &self.saved_windows,
+        ]
+    }
+
+    /// The Lisp fields' values, as mark_object's mark_vectorlike walks
+    /// them.
+    pub(crate) fn lisp_values(&self) -> [Value; SAVE_WINDOW_DATA_LISP_WORDS] {
+        self.lisp_cells().map(Cell::get)
+    }
+
+    /// Store VALUES in the Lisp fields, in window.c's order: the test
+    /// image clone's copy, whose fields are copied once it is on record.
+    #[cfg(test)]
+    pub(crate) fn set_lisp_values(&self, values: [Value; SAVE_WINDOW_DATA_LISP_WORDS]) {
+        for (cell, value) in self.lisp_cells().into_iter().zip(values) {
+            cell.set(value);
+        }
+    }
+}
+
+/// The frame's sizes; the Lisp fields are objects the printer walks.
+impl std::fmt::Debug for SaveWindowData {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SaveWindowData")
+            .field("frame_cols", &self.frame_cols)
+            .field("frame_lines", &self.frame_lines)
+            .finish_non_exhaustive()
+    }
+}

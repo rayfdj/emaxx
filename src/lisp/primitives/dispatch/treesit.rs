@@ -1,8 +1,8 @@
 use super::*;
-use crate::lisp::eval::TreeSitterParserState;
+use crate::lisp::eval::treesit::{TsParserRef, ts_node, ts_parser, ts_query};
 use crate::lisp::primitives::{self, print};
-use crate::lisp::types::Kind;
 use crate::lisp::types::LispErrorKind;
+use crate::lisp::types::{BufferRef, Kind};
 use std::rc::Rc;
 use tree_sitter::{QueryPredicateArg, StreamingIterator};
 
@@ -31,10 +31,13 @@ fn language_availability(
     }
 }
 
+/// The buffer VALUE names (the current one for none or nil), and the
+/// buffer whose ts_parser_list holds its parsers: its base buffer, or
+/// itself.
 fn current_or_named_buffer(
     interp: &Interpreter,
     value: Option<&Value>,
-) -> Result<(u64, u64), LispError> {
+) -> Result<(BufferRef, BufferRef), LispError> {
     let buffer_id = match value.map(|v| v.kind()) {
         None | Some(Kind::Nil) => interp.current_buffer_id(),
         Some(buffer @ Kind::Buffer(_)) => interp.resolve_buffer_id(&buffer.value())?,
@@ -45,13 +48,19 @@ fn current_or_named_buffer(
             ));
         }
     };
-    Ok((buffer_id, interp.root_buffer_id(buffer_id)))
+    let buffer = interp
+        .buffer_object(buffer_id)
+        .expect("a live buffer's object");
+    let list_buffer = interp
+        .buffer_object(interp.root_buffer_id(buffer_id))
+        .expect("a live buffer's base buffer's object");
+    Ok((buffer, list_buffer))
 }
 
 fn node_or_nil(
     interp: &Interpreter,
     node: &Value,
-    f: impl FnOnce(tree_sitter::Node<'_>, &TreeSitterParserState) -> Value,
+    f: impl FnOnce(tree_sitter::Node<'_>, TsParserRef) -> Value,
 ) -> Result<Value, LispError> {
     if node.is_nil() {
         Ok(Value::Nil)
@@ -68,14 +77,18 @@ fn related_node(
     if source.is_nil() {
         return Ok(Value::Nil);
     }
-    let node_id =
-        interp.with_treesit_node(source, |node, _| relation(node).map(|node| node.id()))?;
-    interp.related_treesit_node(source, node_id)
+    let related =
+        interp.with_treesit_node(source, |node, _| relation(node).map(|node| node.into_raw()))?;
+    interp.related_treesit_node(source, related)
 }
 
 #[derive(Clone)]
 struct FlatNode {
     id: usize,
+    /// The node's TSNode, made a node object of only through the node
+    /// the tree was flattened from (`related_treesit_node'), which is up
+    /// to date while the TSNode lies in its parser's tree.
+    raw: tree_sitter::ffi::TSNode,
     kind: String,
     named: bool,
     parent: Option<usize>,
@@ -95,6 +108,7 @@ fn append_flat_node(
     let index = nodes.len();
     nodes.push(FlatNode {
         id: node.id(),
+        raw: node.into_raw(),
         kind: node.kind().into(),
         named: node.is_named(),
         parent,
@@ -113,12 +127,7 @@ fn append_flat_node(
 }
 
 fn flat_tree(interp: &Interpreter, source: &Value) -> Result<FlatTree, LispError> {
-    interp.with_treesit_node(source, |node, parser| {
-        let root = parser
-            .tree
-            .as_ref()
-            .expect("a live Tree-sitter node belongs to a parsed tree")
-            .root_node();
+    interp.with_treesit_tree(source, |node, root| {
         let mut nodes = Vec::new();
         append_flat_node(root, None, &mut nodes);
         let source = nodes
@@ -135,7 +144,7 @@ fn related_flat_node(
     tree: &FlatTree,
     index: Option<usize>,
 ) -> Result<Value, LispError> {
-    interp.related_treesit_node(source, index.map(|index| tree.nodes[index].id))
+    interp.related_treesit_node(source, index.map(|index| tree.nodes[index].raw))
 }
 
 fn query_string(text: &str) -> String {
@@ -161,7 +170,7 @@ fn pattern_expand(
     pattern: &Value,
     env: &Env,
 ) -> Result<String, LispError> {
-    if let Ok(symbol) = pattern.as_symbol()
+    if let Ok(symbol) = pattern.as_symbol_host_text()
         && let Some(expanded) = match symbol {
             ":anchor" => Some("."),
             ":?" => Some("?"),
@@ -302,38 +311,34 @@ fn ensure_compiled_query(
     value: &Value,
     env: &Env,
 ) -> Result<Rc<tree_sitter::Query>, LispError> {
-    let (language, source, cached) = {
-        let state = interp.treesit_query_state(value).ok_or_else(|| {
-            LispError::TypeError("treesit-compiled-query-p".into(), value.type_name())
-        })?;
-        (state.language, state.source, state.query.clone())
-    };
-    if let Some(query) = cached {
+    let object = ts_query(value).ok_or_else(|| {
+        LispError::TypeError("treesit-compiled-query-p".into(), value.type_name())
+    })?;
+    if let Some(query) = object.compiled() {
         return Ok(query);
     }
-    let grammar = interp.require_treesit_language(language.as_symbol()?)?;
+    let (language, source) = (object.language.get(), object.source.get());
+    let grammar = interp.require_treesit_language(language.as_symbol_host_text()?)?;
     let query = compile_query(interp, &grammar, &source, env)?;
-    interp.cache_treesit_query(value, query.clone());
+    interp.cache_treesit_query(object, query.clone());
     Ok(query)
 }
 
 fn resolve_query_node(interp: &mut Interpreter, value: &Value) -> Result<Value, LispError> {
-    if interp.treesit_node_state(value).is_some() {
+    if ts_node(value).is_some() {
         interp.with_treesit_node(value, |_, _| ())?;
         return Ok(*value);
     }
-    if interp.treesit_parser_state(value).is_some() {
+    if ts_parser(value).is_some() {
         return interp.treesit_root_node(value);
     }
     if value.is_symbol() {
-        let (buffer_id, list_buffer_id) = current_or_named_buffer(interp, None)?;
+        let (buffer, list_buffer) = current_or_named_buffer(interp, None)?;
         let tag = Value::Nil;
         let parser = interp
-            .reusable_treesit_parser(value, list_buffer_id, &tag)
+            .reusable_treesit_parser(value, list_buffer, &tag)
             .map(Ok)
-            .unwrap_or_else(|| {
-                interp.create_treesit_parser(*value, buffer_id, list_buffer_id, tag)
-            })?;
+            .unwrap_or_else(|| interp.create_treesit_parser(*value, buffer, list_buffer, tag))?;
         return interp.treesit_root_node(&parser);
     }
     Err(LispError::SignalValue(Value::list([
@@ -366,12 +371,16 @@ fn setting_predicate(
         .unwrap_or(Value::Nil);
     for language_entry in settings.to_vec()? {
         let values = language_entry.to_vec()?;
-        if values.first().and_then(|value| value.symbol_str()) != Some(language) {
+        if values.first().and_then(|value| value.symbol_host_text()) != Some(language) {
             continue;
         }
         for entry in &values[1..] {
             let definition = entry.to_vec()?;
-            if definition.first().and_then(|value| value.symbol_str()) == Some(thing) {
+            if definition
+                .first()
+                .and_then(|value| value.symbol_host_text())
+                == Some(thing)
+            {
                 return Ok(definition.get(1).cloned());
             }
         }
@@ -406,7 +415,7 @@ fn validate_predicate(
     if predicate.is_string() || functionp(interp, predicate, env) {
         return Ok(true);
     }
-    if let Ok(thing) = predicate.as_symbol() {
+    if let Ok(thing) = predicate.as_symbol_host_text() {
         let Some(definition) = setting_predicate(interp, language, thing)? else {
             return Ok(false);
         };
@@ -494,7 +503,7 @@ fn node_matches(
             .call_function_value(*predicate, None, &[node], &mut env.clone())
             .map(|value| value.is_truthy());
     }
-    if let Ok(thing) = predicate.as_symbol() {
+    if let Ok(thing) = predicate.as_symbol_host_text() {
         let definition = setting_predicate(interp, language, thing)?
             .expect("validated named predicate remains defined");
         return node_matches(interp, source, tree, index, &definition, language, env);
@@ -537,7 +546,11 @@ fn validate_for_traversal(
 ) -> Result<Option<(FlatTree, String)>, LispError> {
     let tree = flat_tree(interp, source)?;
     let language = interp.with_treesit_node(source, |_, parser| {
-        parser.language.as_symbol().map(str::to_string)
+        parser
+            .language_symbol
+            .get()
+            .as_symbol_host_text()
+            .map(str::to_string)
     })??;
     if validate_predicate(interp, predicate, &language, env, 0)? {
         Ok(Some((tree, language)))
@@ -679,7 +692,7 @@ fn subtree_stat(tree: &FlatTree, root: usize) -> (usize, usize, usize) {
 struct OwnedCapture {
     index: u32,
     name: String,
-    node_id: usize,
+    node: tree_sitter::ffi::TSNode,
     text: String,
 }
 
@@ -696,7 +709,7 @@ fn collect_query_matches(
 ) -> Result<Vec<OwnedMatch>, LispError> {
     interp.with_treesit_node(node, |node, parser| {
         let text = interp
-            .get_buffer_by_id(parser.buffer_id)
+            .get_buffer_by_id(parser.buffer_object().id)
             .expect("node buffer liveness was checked")
             .buffer_string();
         let mut cursor = tree_sitter::QueryCursor::new();
@@ -714,7 +727,7 @@ fn collect_query_matches(
                     .map(|capture| OwnedCapture {
                         index: capture.index,
                         name: query.capture_names()[capture.index as usize].into(),
-                        node_id: capture.node.id(),
+                        node: capture.node.into_raw(),
                         text: text
                             .get(capture.node.byte_range())
                             .unwrap_or_default()
@@ -822,7 +835,7 @@ fn query_match_passes(
                     .iter()
                     .map(|arg| {
                         capture_arg(&found.captures, arg).and_then(|capture| {
-                            interp.related_treesit_node(source, Some(capture.node_id))
+                            interp.related_treesit_node(source, Some(capture.node))
                         })
                     })
                     .collect::<Result<Vec<_>, _>>()?;
@@ -856,11 +869,12 @@ fn query_capture(
     node_only: bool,
     env: &Env,
 ) -> Result<Value, LispError> {
-    let query = if interp.treesit_query_state(query_value).is_some() {
+    let query = if ts_query(query_value).is_some() {
         ensure_compiled_query(interp, query_value, env)?
     } else {
-        let language = interp.with_treesit_node(source, |_, parser| parser.language)?;
-        let grammar = interp.require_treesit_language(language.as_symbol()?)?;
+        let language =
+            interp.with_treesit_node(source, |_, parser| parser.language_symbol.get())?;
+        let grammar = interp.require_treesit_language(language.as_symbol_host_text()?)?;
         compile_query(interp, &grammar, query_value, env)?
     };
     let matches = collect_query_matches(interp, source, &query, range)?;
@@ -870,7 +884,7 @@ fn query_capture(
             continue;
         }
         for capture in found.captures {
-            let node = interp.related_treesit_node(source, Some(capture.node_id))?;
+            let node = interp.related_treesit_node(source, Some(capture.node))?;
             result.push(if node_only {
                 node
             } else {
@@ -948,12 +962,16 @@ define_dispatch!(
             }
             "treesit-language-available-p" => {
                 need_arg_range(name, args, 1, 2)?;
-                let language = args[0].as_symbol()?;
+                let language = args[0].as_symbol_host_text()?;
                 language_availability(interp, language, args.get(1).is_some_and(Value::is_truthy))
             }
             "treesit-language-abi-version" => {
                 need_arg_range(name, args, 0, 1)?;
-                let language = args.first().unwrap_or(&Value::Nil).as_symbol()?.to_string();
+                let language = args
+                    .first()
+                    .unwrap_or(&Value::Nil)
+                    .as_symbol_host_text()?
+                    .to_string();
                 match interp.require_treesit_language(&language) {
                     Ok(language) => Ok(Value::Integer(language.abi_version() as i64)),
                     Err(error) => {
@@ -964,7 +982,7 @@ define_dispatch!(
             }
             "treesit-parser-p" => {
                 need_args(name, args, 1)?;
-                Ok(if interp.treesit_parser_state(&args[0]).is_some() {
+                Ok(if ts_parser(&args[0]).is_some() {
                     Value::T
                 } else {
                     Value::Nil
@@ -972,10 +990,10 @@ define_dispatch!(
             }
             "treesit-parser-create" => {
                 need_arg_range(name, args, 1, 4)?;
-                args[0].as_symbol()?;
-                let (buffer_id, list_buffer_id) = current_or_named_buffer(interp, args.get(1))?;
+                args[0].check_symbol()?;
+                let (buffer, list_buffer) = current_or_named_buffer(interp, args.get(1))?;
                 let tag = args.get(3).cloned().unwrap_or(Value::Nil);
-                tag.as_symbol()?;
+                tag.check_symbol()?;
                 if tag == Value::T {
                     return Err(LispError::SignalValue(Value::list([
                         Value::symbol("wrong-type-argument"),
@@ -985,11 +1003,11 @@ define_dispatch!(
                 }
                 if !args.get(2).is_some_and(Value::is_truthy)
                     && let Some(parser) =
-                        interp.reusable_treesit_parser(&args[0], list_buffer_id, &tag)
+                        interp.reusable_treesit_parser(&args[0], list_buffer, &tag)
                 {
                     return Ok(parser);
                 }
-                interp.create_treesit_parser(args[0], buffer_id, list_buffer_id, tag)
+                interp.create_treesit_parser(args[0], buffer, list_buffer, tag)
             }
             "treesit-parser-delete" => {
                 need_args(name, args, 1)?;
@@ -1005,15 +1023,15 @@ define_dispatch!(
                 {
                     return Ok(Value::Nil);
                 }
-                let (_, list_buffer_id) = current_or_named_buffer(interp, args.first())?;
+                let (_, list_buffer) = current_or_named_buffer(interp, args.first())?;
                 let language = args.get(1).filter(|language| !language.is_nil());
                 if let Some(language) = language {
-                    language.as_symbol()?;
+                    language.check_symbol()?;
                 }
                 let tag = args.get(2).cloned().unwrap_or(Value::Nil);
-                tag.as_symbol()?;
+                tag.check_symbol()?;
                 Ok(Value::list(interp.treesit_parser_list(
-                    list_buffer_id,
+                    list_buffer,
                     language,
                     &tag,
                 )))
@@ -1049,7 +1067,7 @@ define_dispatch!(
             }
             "treesit-parser-add-notifier" | "treesit-parser-remove-notifier" => {
                 need_args(name, args, 2)?;
-                args[1].as_symbol()?;
+                args[1].check_symbol()?;
                 if name == "treesit-parser-add-notifier" {
                     interp.add_treesit_notifier(&args[0], args[1])?;
                 } else {
@@ -1059,7 +1077,7 @@ define_dispatch!(
             }
             "treesit-node-p" => {
                 need_args(name, args, 1)?;
-                Ok(if interp.treesit_node_state(&args[0]).is_some() {
+                Ok(if ts_node(&args[0]).is_some() {
                     Value::T
                 } else {
                     Value::Nil
@@ -1067,9 +1085,8 @@ define_dispatch!(
             }
             "treesit-node-parser" => {
                 need_args(name, args, 1)?;
-                interp
-                    .treesit_node_state(&args[0])
-                    .map(|node| interp.record_value(node.parser_id))
+                ts_node(&args[0])
+                    .map(|node| node.parser.get())
                     .ok_or_else(|| LispError::WrongTypeArgument("treesit-node-p".into(), args[0]))
             }
             "treesit-node-type" => {
@@ -1131,7 +1148,7 @@ define_dispatch!(
                                 node.child(index)
                             }
                         })
-                        .map(|node| node.id())
+                        .map(|node| node.into_raw())
                 })?;
                 interp.related_treesit_node(&args[0], child_id)
             }
@@ -1151,7 +1168,7 @@ define_dispatch!(
                                 .and_then(|index| node.child(index))
                         })
                         .find(|child| child.end_byte() > byte && (!named || child.is_named()))
-                        .map(|child| child.id())
+                        .map(|child| child.into_raw())
                 })?;
                 interp.related_treesit_node(&args[0], child_id)
             }
@@ -1169,7 +1186,7 @@ define_dispatch!(
                     } else {
                         node.descendant_for_byte_range(start, end)
                     }
-                    .map(|node| node.id())
+                    .map(|node| node.into_raw())
                 })?;
                 interp.related_treesit_node(&args[0], descendant)
             }
@@ -1222,17 +1239,14 @@ define_dispatch!(
                 if args[0].is_nil() || args[1].is_nil() {
                     return Ok(Value::Nil);
                 }
-                let left = interp.treesit_node_state(&args[0]).ok_or_else(|| {
+                let left = ts_node(&args[0]).ok_or_else(|| {
                     LispError::WrongTypeArgument("treesit-node-p".into(), args[0])
                 })?;
-                let right = interp.treesit_node_state(&args[1]).ok_or_else(|| {
+                let right = ts_node(&args[1]).ok_or_else(|| {
                     LispError::WrongTypeArgument("treesit-node-p".into(), args[1])
                 })?;
                 Ok(
-                    if left.parser_id == right.parser_id
-                        && left.generation == right.generation
-                        && left.node_id == right.node_id
-                    {
+                    if crate::lisp::eval::treesit::treesit_node_eq(left, right) {
                         Value::T
                     } else {
                         Value::Nil
@@ -1244,7 +1258,7 @@ define_dispatch!(
                 if args[0].is_nil() {
                     return Ok(Value::Nil);
                 }
-                let property = args[1].as_symbol()?;
+                let property = args[1].as_symbol_host_text()?;
                 if property == "outdated" {
                     return Ok(if interp.treesit_node_outdated(&args[0])? {
                         Value::T
@@ -1288,7 +1302,7 @@ define_dispatch!(
             }
             "treesit-compiled-query-p" => {
                 need_args(name, args, 1)?;
-                Ok(if interp.treesit_query_state(&args[0]).is_some() {
+                Ok(if ts_query(&args[0]).is_some() {
                     Value::T
                 } else {
                     Value::Nil
@@ -1297,7 +1311,7 @@ define_dispatch!(
             "treesit-query-p" => {
                 need_args(name, args, 1)?;
                 Ok(
-                    if interp.treesit_query_state(&args[0]).is_some()
+                    if ts_query(&args[0]).is_some()
                         || args[0].is_string()
                         || matches!(args[0].kind(), Kind::Cons(_)) && !is_vector_value(&args[0])
                     {
@@ -1309,9 +1323,8 @@ define_dispatch!(
             }
             "treesit-query-language" => {
                 need_args(name, args, 1)?;
-                interp
-                    .treesit_query_state(&args[0])
-                    .map(|query| query.language)
+                ts_query(&args[0])
+                    .map(|query| query.language.get())
                     .ok_or_else(|| {
                         LispError::TypeError("treesit-compiled-query-p".into(), args[0].type_name())
                     })
@@ -1321,7 +1334,7 @@ define_dispatch!(
                 if !args[0].is_symbol() {
                     return Err(LispError::WrongTypeArgument("symbolp".into(), args[0]));
                 }
-                if interp.treesit_query_state(&args[1]).is_some() {
+                if ts_query(&args[1]).is_some() {
                     return Ok(args[1]);
                 }
                 if !(args[1].is_string()
@@ -1340,7 +1353,7 @@ define_dispatch!(
             }
             "treesit-query-capture" => {
                 need_arg_range(name, args, 2, 5)?;
-                if !(interp.treesit_query_state(&args[1]).is_some()
+                if !(ts_query(&args[1]).is_some()
                     || args[1].is_string()
                     || matches!(args[1].kind(), Kind::Cons(_)) && !is_vector_value(&args[1]))
                 {
@@ -1371,8 +1384,8 @@ define_dispatch!(
             }
             "treesit-search-subtree" => {
                 need_arg_range(name, args, 2, 5)?;
-                args.get(2).unwrap_or(&Value::Nil).as_symbol()?;
-                args.get(3).unwrap_or(&Value::Nil).as_symbol()?;
+                args.get(2).unwrap_or(&Value::Nil).check_symbol()?;
+                args.get(3).unwrap_or(&Value::Nil).check_symbol()?;
                 let depth = args
                     .get(4)
                     .filter(|value| !value.is_nil())
@@ -1403,8 +1416,8 @@ define_dispatch!(
             }
             "treesit-search-forward" => {
                 need_arg_range(name, args, 2, 4)?;
-                args.get(2).unwrap_or(&Value::Nil).as_symbol()?;
-                args.get(3).unwrap_or(&Value::Nil).as_symbol()?;
+                args.get(2).unwrap_or(&Value::Nil).check_symbol()?;
+                args.get(3).unwrap_or(&Value::Nil).check_symbol()?;
                 let Some((tree, language)) =
                     validate_for_traversal(interp, &args[0], &args[1], env)?
                 else {

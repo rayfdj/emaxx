@@ -86,7 +86,7 @@ pub(crate) fn recursive_edit_1(interp: &mut Interpreter, env: &mut Env) -> Resul
         let value = command_loop(interp, env)?;
         crate::lisp::primitives::dispatch::recursive_edit_exit_value(interp, env, value)
     })();
-    let unbound = interp.unbind_to(count, env);
+    let unbound = interp.unbind_to_carrying(count, &result, env);
     result?;
     unbound
 }
@@ -295,7 +295,7 @@ pub(crate) fn command_loop_2(
                 CommandLoopHandlers::MinibufferQuit => error_data_has_condition(
                     interp,
                     &crate::lisp::eval::error_condition_value(&error),
-                    "minibuffer-quit",
+                    cached_symbol!("minibuffer-quit"),
                 ),
             },
         };
@@ -303,8 +303,8 @@ pub(crate) fn command_loop_2(
             return Err(error);
         }
         // internal_condition_case unwinds to its own frame before the
-        // handler runs.
-        interp.unbind_to(count, env)?;
+        // handler runs, the signal's data the handler's meanwhile.
+        interp.unbind_to_with_error(count, &error, env)?;
         cmd_error(interp, env, &error)?;
     }
 }
@@ -383,7 +383,7 @@ pub(crate) fn command_loop_1(interp: &mut Interpreter, env: &mut Env) -> Result<
         // Remap command through active keymaps.
         interp.set_symbol_value_key(cached_symbol!("this-original-command"), roots[0]);
         if !roots[1].is_nil() {
-            roots[0] = roots[1];
+            roots.set(0, roots[1]);
         }
         let cmd = roots[0];
         record_command_lossage(interp, cmd);
@@ -768,7 +768,7 @@ fn adjust_point_for_property(
                         ),
                     )?
                     .map(|(value, beg, end)| {
-                        roots[0] = value;
+                        roots.set(0, value);
                         (beg, end)
                     })
                 } else {

@@ -359,7 +359,10 @@ fn closure_arity_value(
         let Some(parameter) = arity_bare_symbol(interp, &parameter, positions_enabled) else {
             return Err(invalid_function_arity(function));
         };
-        match parameter.as_symbol().expect("SYMBOLP established a symbol") {
+        match parameter
+            .as_symbol_host_text()
+            .expect("SYMBOLP established a symbol")
+        {
             "&rest" => {
                 return Ok(Value::cons(
                     Value::Integer(required),
@@ -390,7 +393,9 @@ pub(crate) fn function_arity_value(
         if symbol.is_nil() {
             return Err(LispError::VoidFunction(Value::Nil));
         }
-        let name = symbol.as_symbol().expect("SYMBOLP established a symbol");
+        let name = symbol
+            .as_symbol_host_text()
+            .expect("SYMBOLP established a symbol");
         if let Some(arity) = special_form_arity_value(name) {
             return Ok(arity);
         }
@@ -406,17 +411,7 @@ pub(crate) fn function_arity_value(
         Kind::BuiltinFunc(subr) => Ok(subr.arity_value()),
         Kind::Closure(lambda) => closure_arity_value(interp, &lambda.parameters(), function, env),
         Kind::NativeFunction(function) => Ok(function.arity_value()),
-        Kind::Record(id) if interp.modules.functions.contains_key(&id.id) => {
-            let function = &interp.modules.functions[&id.id];
-            Ok(Value::cons(
-                Value::Integer(function.min as i64),
-                if function.max == -2 {
-                    Value::symbol("many")
-                } else {
-                    Value::Integer(function.max as i64)
-                },
-            ))
-        }
+        Kind::ModuleFunction(function) => Ok(function.arity_value()),
         value if is_lambda_expression(interp, &value.value(), env) => {
             let items = value.value().to_vec()?;
             let parameters = items[1]
@@ -424,7 +419,7 @@ pub(crate) fn function_arity_value(
                 .into_iter()
                 .map(|parameter| {
                     arity_bare_symbol(interp, &parameter, positions_enabled)
-                        .and_then(|symbol| symbol.symbol_str().map(str::to_string))
+                        .and_then(|symbol| symbol.symbol_host_text().map(str::to_string))
                         .ok_or_else(|| invalid_function_arity(function))
                 })
                 .collect::<Result<Vec<_>, _>>()?;

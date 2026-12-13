@@ -238,6 +238,8 @@ pub(crate) use sequences::*;
 pub(crate) use strings::*;
 pub(crate) use styled_format::*;
 pub(crate) use sxhash::*;
+#[cfg(target_os = "linux")]
+pub use system::acl;
 pub(crate) use system::*;
 pub use system::{DaemonState, set_build_details, set_daemon_state};
 pub(crate) use text::*;

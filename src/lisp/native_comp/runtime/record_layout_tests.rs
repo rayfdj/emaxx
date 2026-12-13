@@ -215,14 +215,10 @@ fn bytecode_closure_allocation_is_header_and_actual_lisp_slots() {
         let object = make_bytecode_layout_object(&mut interpreter, &mut environment, count);
         let header = unsafe { ((object.word() & !TAG_MASK) as *const usize).read() };
         let allocation_words = 1 + (header & 0xfff) + ((header >> 12) & 0xfff);
-        let detached_words = match object.kind() {
-            Kind::Record(record) => record.slots.capacity(),
-            _ => 0,
-        };
-        // Include the current detached capacity, not merely the GNU size
-        // reported by the census. Block marks remain separate metadata.
+        // The one inline allocation, not merely the GNU size reported
+        // by the census. Block marks remain separate metadata.
         assert_eq!(
-            (allocation_words + detached_words) * std::mem::size_of::<Value>(),
+            allocation_words * std::mem::size_of::<Value>(),
             (count + 1) * std::mem::size_of::<Value>(),
             "byte-code closure must have one authoritative inline allocation"
         );

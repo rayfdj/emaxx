@@ -23,7 +23,7 @@ use crate::lisp::primitives::{
     InvisibilitySpec, invisible_class_at, invisible_run_at, resolve_buffer_invisibility,
     visual_line_first_line,
 };
-use crate::lisp::types::{Env, Kind, LispError, LispErrorKind, Value};
+use crate::lisp::types::{Env, Kind, LispError, LispErrorKind, PropertyName, SymbolName, Value};
 
 mod layout;
 mod long_lines;
@@ -78,16 +78,25 @@ impl WindowViews {
             .map(|(_, view)| view)
     }
 
-    /// WINDOW's view, a new one when it has none.
-    fn entry(&mut self, window: crate::lisp::primitives::WindowRef) -> &mut WindowView {
-        let index = match self.0.iter().position(|(held, _)| *held == window) {
-            Some(index) => index,
+    /// WINDOW's view, a new one when it has none: a copy, which `set'
+    /// stores back (the table's buffer is reached as cells: see
+    /// RootedVec's `cells').
+    fn entry(&mut self, window: crate::lisp::primitives::WindowRef) -> WindowView {
+        match self.0.iter().find(|(held, _)| *held == window) {
+            Some(&(_, view)) => view,
             None => {
                 self.0.push((window, WindowView::default()));
-                self.0.len() - 1
+                WindowView::default()
             }
-        };
-        &mut self.0.as_mut_slice()[index].1
+        }
+    }
+
+    /// WINDOW's view stored as VIEW.
+    fn set(&mut self, window: crate::lisp::primitives::WindowRef, view: WindowView) {
+        match self.0.iter().position(|(held, _)| *held == window) {
+            Some(index) => self.0.set(index, (window, view)),
+            None => self.0.push((window, view)),
+        }
     }
 
     fn retain(&mut self, mut keep: impl FnMut(crate::lisp::primitives::WindowRef) -> bool) {
@@ -1044,7 +1053,7 @@ impl SharedEventQueue {
                     let Ok(decoded) = crate::lisp::primitives::coding::decode_coding_text(
                         interpreter,
                         &unibyte,
-                        Some(coding),
+                        Some(*coding),
                         None,
                         false,
                         false,
@@ -1151,7 +1160,7 @@ enum KeyboardDecoding {
     RawText,
     /// decode_coding_c_string by CODING; UTF8 when an incomplete sequence
     /// can be told (and read on).
-    Coding { coding: String, utf8: bool },
+    Coding { coding: SymbolName, utf8: bool },
 }
 
 /// The selected frame's terminal keyboard coding, when it requires
@@ -1160,17 +1169,19 @@ enum KeyboardDecoding {
 fn keyboard_decoding(interpreter: &Interpreter) -> Option<KeyboardDecoding> {
     let coding = interpreter
         .terminal_state(interpreter.selected_terminal_id())
-        .and_then(|terminal| terminal.keyboard_coding.clone())?;
+        .and_then(|terminal| terminal.keyboard_coding)?;
     let kind = interpreter.coding_system_kind_name(&coding)?;
     match kind.as_str() {
         // setup_coding_system: raw-text (no-conversion among them) needs
         // decoding only for an eol type other than unix.
         "raw-text" => {
-            let unix = interpreter.coding_spec_index(&coding).is_some_and(|spec| {
-                interpreter.coding_specs[spec]
-                    .eol_type
-                    .is_key(cached_symbol!("unix"))
-            });
+            let unix = interpreter
+                .coding_spec_index_symbol(&coding)
+                .is_some_and(|spec| {
+                    interpreter.coding_specs[spec]
+                        .eol_type
+                        .is_key(cached_symbol!("unix"))
+                });
             (!unix).then_some(KeyboardDecoding::RawText)
         }
         _ => Some(KeyboardDecoding::Coding {
@@ -1827,8 +1838,7 @@ fn window_render_geometry(
     let auto_mode = auto_mode_value.is_truthy();
     // hscrolling_current_line_p: `current-line' hscrolls only the row
     // showing point, and only while auto-hscroll is not suspended.
-    let current_line_only =
-        !suspended && crate::lisp::types::eq_symbol_named(auto_mode_value, "current-line");
+    let current_line_only = !suspended && auto_mode_value.is_key(cached_symbol!("current-line"));
     let truncate_now = truncate_lines || hscroll > 0 || partial_truncates;
     if auto_mode && !suspended && truncate_now {
         let Some(buffer) = (if info.buffer_id == interpreter.current_buffer_id() {
@@ -2105,13 +2115,13 @@ fn window_render_geometry(
 /// completion--insert-strings builds its columns from them).
 fn space_align_to_target(value: &Value) -> Option<usize> {
     let items = value.to_vec().ok()?;
-    if !matches!(items.first().map(|v| v.kind()), Some(Kind::Symbol(head)) if head.is_named("space"))
+    if !matches!(items.first().map(|v| v.kind()), Some(Kind::Symbol(head)) if head.is(cached_symbol!("space")))
     {
         return None;
     }
     let position = items
         .iter()
-        .position(|item| crate::lisp::types::eq_symbol_named(item, ":align-to"))?;
+        .position(|item| item.is_key(cached_symbol!(":align-to")))?;
     match items.get(position + 1).map(|v| v.kind()) {
         Some(Kind::Integer(column)) if column >= 0 => Some(column as usize),
         _ => None,
@@ -2130,13 +2140,13 @@ enum SpecifiedSpace {
 /// width is one cell, so `:width 0.5' is deliberately a zero-cell stretch.
 fn specified_space(value: &Value) -> Option<SpecifiedSpace> {
     let items = value.to_vec().ok()?;
-    if !matches!(items.first().map(|v| v.kind()), Some(Kind::Symbol(head)) if head.is_named("space"))
+    if !matches!(items.first().map(|v| v.kind()), Some(Kind::Symbol(head)) if head.is(cached_symbol!("space")))
     {
         return None;
     }
     if let Some(position) = items
         .iter()
-        .position(|item| crate::lisp::types::eq_symbol_named(item, ":width"))
+        .position(|item| item.is_key(cached_symbol!(":width")))
         && let Some(width) = items
             .get(position + 1)
             .and_then(|value| value.as_float().ok())
@@ -2164,7 +2174,7 @@ fn specified_space(value: &Value) -> Option<SpecifiedSpace> {
 fn margin_display_spec(display: &Value) -> Option<(Option<String>, Value)> {
     let (head, rest) = display.cons_values()?;
     let (tag, location) = head.cons_values()?;
-    if !crate::lisp::types::eq_symbol_named(tag, "margin") {
+    if !tag.is_key(cached_symbol!("margin")) {
         return None;
     }
     let location = match location.cons_values() {
@@ -2173,8 +2183,9 @@ fn margin_display_spec(display: &Value) -> Option<(Option<String>, Value)> {
     };
     let location = match crate::lisp::types::eq_dispatch(location).kind() {
         Kind::Nil => None,
-        Kind::Symbol(name) if name.is_named("left-margin") || name.is_named("right-margin") => {
-            Some(name.to_string())
+        Kind::Symbol(name) if name.is(cached_symbol!("left-margin")) => Some("left-margin".into()),
+        Kind::Symbol(name) if name.is(cached_symbol!("right-margin")) => {
+            Some("right-margin".into())
         }
         _ => return None,
     };
@@ -2182,7 +2193,7 @@ fn margin_display_spec(display: &Value) -> Option<(Option<String>, Value)> {
     let valid = crate::lisp::primitives::string_text(&value).is_ok()
         || value
             .cons_values()
-            .is_some_and(|(car, _)| crate::lisp::types::eq_symbol_named(car, "space"));
+            .is_some_and(|(car, _)| car.is_key(cached_symbol!("space")));
     valid.then_some((location, value))
 }
 
@@ -2199,7 +2210,7 @@ fn buffer_margin_display(display: &Value) -> Option<(String, Value)> {
 /// `((margin SIDE) PAYLOAD)'.  The string's source characters do not enter
 /// the text body; PAYLOAD is rendered in the requested window margin.
 fn window_margin_display(value: &Value) -> Option<(String, Value)> {
-    let display = crate::lisp::primitives::string_property_at(value, 0, "display")?;
+    let display = crate::lisp::primitives::string_property_at(value, 0, cached_symbol!("display"))?;
     let (side, payload) = buffer_margin_display(&display)?;
     crate::lisp::primitives::string_text(&payload).ok()?;
     Some((side, payload))
@@ -2209,14 +2220,16 @@ fn window_margin_display(value: &Value) -> Option<(String, Value)> {
 /// a terminal.  Bookmark's fringe mark is the common case: its source "x"
 /// must not leak into the buffer body when no fringe exists.
 fn tty_fringe_display(value: &Value, position: usize) -> bool {
-    let Some(display) = crate::lisp::primitives::string_property_at(value, position, "display")
+    let Some(display) =
+        crate::lisp::primitives::string_property_at(value, position, cached_symbol!("display"))
     else {
         return false;
     };
     display.to_vec().ok().is_some_and(|parts| {
         matches!(
             parts.first().map(|v| v.kind()),
-            Some(Kind::Symbol(name)) if name.is_named("left-fringe") || name.is_named("right-fringe")
+            Some(Kind::Symbol(name))
+                if name.is(cached_symbol!("left-fringe")) || name.is(cached_symbol!("right-fringe"))
         )
     })
 }
@@ -2264,7 +2277,7 @@ struct CharacterDisplayContext<'a> {
     display_table: Option<crate::lisp::types::CharTableRef>,
     /// The coding whose charsets the terminal's t->charset_list holds
     /// (None: every character is drawn).
-    charset_list_coding: Option<String>,
+    charset_list_coding: Option<SymbolName>,
     buffer_id: u64,
     window: crate::lisp::primitives::WindowRef,
     /// The buffer's `word-wrap', with `word-wrap-by-category'.
@@ -2318,7 +2331,8 @@ impl<'a> CharacterDisplayContext<'a> {
         .flatten()
         .find_map(|value| match value.kind() {
             Kind::CharTable(table)
-                if table.has_purpose("display-table") && table.extra_count() == 6 =>
+                if table.has_purpose(cached_symbol!("display-table"))
+                    && table.extra_count() == 6 =>
             {
                 Some(table)
             }
@@ -2426,7 +2440,7 @@ impl<'a> CharacterDisplayContext<'a> {
         if let Some(Kind::CharTable(table)) = interpreter
             .default_toplevel_value("standard-display-table")
             .map(|value| value.kind())
-            && table.has_purpose("display-table")
+            && table.has_purpose(cached_symbol!("display-table"))
             && table.extra_count() == 6
         {
             context.display_table = Some(table);
@@ -2439,22 +2453,23 @@ impl<'a> CharacterDisplayContext<'a> {
     /// counts from the text area's left edge when it names no window
     /// position.
     fn mode_line_stretch_width(&self, plist: &[Value], x: usize) -> usize {
-        let get = |key: &str| {
+        let get = |key: crate::lisp::types::symbols::SymbolKey| {
             plist
                 .chunks(2)
-                .find(|pair| matches!(pair[0].kind(), Kind::Symbol(name) if name.is_named(key)))
+                .find(|pair| matches!(pair[0].kind(), Kind::Symbol(name) if name.is(key)))
                 .and_then(|pair| pair.get(1).copied())
                 .filter(|value| !value.is_nil())
         };
         let (width, zero_ok) = if let Some(width) =
-            get(":width").and_then(|prop| self.pixel_width(&prop, None))
+            get(cached_symbol!(":width")).and_then(|prop| self.pixel_width(&prop, None))
         {
             (width as i64, true)
-        } else if let Some(factor) = get(":relative-width").and_then(|prop| prop.as_float().ok())
+        } else if let Some(factor) =
+            get(cached_symbol!(":relative-width")).and_then(|prop| prop.as_float().ok())
             && factor > 0.0
         {
             (factor as i64, false)
-        } else if let Some(prop) = get(":align-to") {
+        } else if let Some(prop) = get(cached_symbol!(":align-to")) {
             let mut align_to = -1i64;
             match self.pixel_width(&prop, Some(&mut align_to)) {
                 Some(target) => {
@@ -2500,20 +2515,22 @@ impl<'a> CharacterDisplayContext<'a> {
     /// The `line-prefix' (or with WRAP the `wrap-prefix') at POS:
     /// get_line_prefix_it_property's char property, else the variable.
     fn prefix_value_at(&self, buffer: &crate::buffer::Buffer, pos: usize, wrap: bool) -> Value {
-        let name = if wrap { "wrap-prefix" } else { "line-prefix" };
+        let name = if wrap {
+            cached_symbol!("wrap-prefix")
+        } else {
+            cached_symbol!("line-prefix")
+        };
         let has_properties = match self.prefix_properties.get() {
             Some(known) => known,
             None => {
-                let known = buffer.has_text_property_named("line-prefix")
-                    || buffer.has_text_property_named("wrap-prefix")
+                let line_prefix = PropertyName::key(cached_symbol!("line-prefix"));
+                let wrap_prefix = PropertyName::key(cached_symbol!("wrap-prefix"));
+                let known = buffer.has_text_property(line_prefix)
+                    || buffer.has_text_property(wrap_prefix)
                     || buffer.overlays.iter().any(|overlay| {
                         !overlay.is_dead()
-                            && (overlay
-                                .get_prop(&Value::Symbol("line-prefix".into()))
-                                .is_some()
-                                || overlay
-                                    .get_prop(&Value::Symbol("wrap-prefix".into()))
-                                    .is_some())
+                            && (overlay.get_prop(&line_prefix.value()).is_some()
+                                || overlay.get_prop(&wrap_prefix.value()).is_some())
                     });
                 self.prefix_properties.set(Some(known));
                 known
@@ -2556,7 +2573,7 @@ impl<'a> CharacterDisplayContext<'a> {
             return (!text.is_empty()).then(|| self.prefix_string_cells(&text).0);
         }
         let items = value.to_vec().ok()?;
-        if !matches!(items.first().map(|v| v.kind()), Some(Kind::Symbol(head)) if head.is_named("space"))
+        if !matches!(items.first().map(|v| v.kind()), Some(Kind::Symbol(head)) if head.is(cached_symbol!("space")))
         {
             return None;
         }
@@ -2602,23 +2619,24 @@ impl<'a> CharacterDisplayContext<'a> {
     /// produce_stretch_glyph's width, in cells, of a `(space . PLIST)'
     /// display spec at the start of a row.
     fn stretch_width(&self, plist: &[Value]) -> usize {
-        let get = |key: &str| {
+        let get = |key: crate::lisp::types::symbols::SymbolKey| {
             plist
                 .chunks(2)
-                .find(|pair| matches!(pair[0].kind(), Kind::Symbol(name) if name.is_named(key)))
+                .find(|pair| matches!(pair[0].kind(), Kind::Symbol(name) if name.is(key)))
                 .and_then(|pair| pair.get(1).copied())
                 .filter(|value| !value.is_nil())
         };
         let (width, zero_ok) = if let Some(width) =
-            get(":width").and_then(|prop| self.pixel_width(&prop, None))
+            get(cached_symbol!(":width")).and_then(|prop| self.pixel_width(&prop, None))
         {
             (width as i64, true)
-        } else if let Some(factor) = get(":relative-width").and_then(|prop| prop.as_float().ok())
+        } else if let Some(factor) =
+            get(cached_symbol!(":relative-width")).and_then(|prop| prop.as_float().ok())
             && factor > 0.0
         {
             // The width of the character the stretch replaces: one cell.
             (factor as i64, false)
-        } else if let Some(prop) = get(":align-to") {
+        } else if let Some(prop) = get(cached_symbol!(":align-to")) {
             let mut align_to = -1i64;
             match self.pixel_width(&prop, Some(&mut align_to)) {
                 Some(target) => ((target as i64 + align_to.max(0)).max(0), true),
@@ -2643,38 +2661,69 @@ impl<'a> CharacterDisplayContext<'a> {
         match prop.kind() {
             Kind::Nil => Some(0.0),
             Kind::Symbol(name) => {
-                match name.as_str() {
-                    // A terminal frame has no resolution for physical units.
-                    "in" | "mm" | "cm" => return None,
-                    "height" | "width" => return Some(1.0),
-                    "text" => return Some(self.text_area_width() as f64),
-                    _ => {}
+                // A terminal frame has no resolution for physical units,
+                // which GNU tells by the name's two bytes.
+                if [b"in", b"mm", b"cm"]
+                    .iter()
+                    .any(|unit| name.name_bytes_eq(*unit))
+                {
+                    return None;
+                }
+                if name.is(cached_symbol!("height")) || name.is(cached_symbol!("width")) {
+                    return Some(1.0);
+                }
+                if name.is(cached_symbol!("text")) {
+                    return Some(self.text_area_width() as f64);
                 }
                 if let Some(target) = align_to.as_deref_mut()
                     && *target < 0
                 {
-                    let position = match name.as_str() {
-                        "left" | "left-margin" | "left-fringe" | "scroll-bar" => Some(0),
-                        "center" => Some(self.text_area_width() as i64 / 2),
-                        "right" | "right-fringe" | "right-margin" => {
-                            Some(self.text_area_width() as i64)
-                        }
-                        _ => None,
+                    let is_any = |keys: &[crate::lisp::types::symbols::SymbolKey]| {
+                        keys.iter().any(|key| name.is(*key))
+                    };
+                    let position = if is_any(&[
+                        cached_symbol!("left"),
+                        cached_symbol!("left-margin"),
+                        cached_symbol!("left-fringe"),
+                        cached_symbol!("scroll-bar"),
+                    ]) {
+                        Some(0)
+                    } else if name.is(cached_symbol!("center")) {
+                        Some(self.text_area_width() as i64 / 2)
+                    } else if is_any(&[
+                        cached_symbol!("right"),
+                        cached_symbol!("right-fringe"),
+                        cached_symbol!("right-margin"),
+                    ]) {
+                        Some(self.text_area_width() as i64)
+                    } else {
+                        None
                     };
                     if let Some(position) = position {
                         *target = position;
                         return Some(0.0);
                     }
-                } else if matches!(
-                    name.as_str(),
-                    "left-fringe" | "right-fringe" | "left-margin" | "right-margin" | "scroll-bar"
-                ) {
+                } else if [
+                    cached_symbol!("left-fringe"),
+                    cached_symbol!("right-fringe"),
+                    cached_symbol!("left-margin"),
+                    cached_symbol!("right-margin"),
+                    cached_symbol!("scroll-bar"),
+                ]
+                .into_iter()
+                .any(|key| name.is(key))
+                {
                     return Some(0.0);
                 }
                 let value = self
                     .interpreter
-                    .buffer_local_toplevel_value(self.buffer_id, name.as_str())
-                    .or_else(|| self.interpreter.default_toplevel_value(name.as_str()))
+                    .buffer_local_toplevel_value_symbol(self.buffer_id, &name)
+                    .or_else(|| {
+                        self.interpreter
+                            .default_toplevel_value_symbol(&name)
+                            .ok()
+                            .flatten()
+                    })
                     .unwrap_or(Value::Nil);
                 if matches!(value.kind(), Kind::Symbol(_)) {
                     // A symbol naming a symbol: GNU evaluates once.
@@ -2688,26 +2737,32 @@ impl<'a> CharacterDisplayContext<'a> {
                 let cdr = cell.cdr.get();
                 let mut car = car;
                 if let Kind::Symbol(name) = car.kind() {
-                    if name.is_named("+") || name.is_named("-") {
+                    let minus = name.is(cached_symbol!("-"));
+                    if minus || name.is(cached_symbol!("+")) {
                         let mut pixels = 0.0;
                         let mut first = true;
                         let mut tail = cdr;
                         while let Kind::Cons(item) = tail.kind() {
                             let px = self.pixel_width(&item.car.get(), align_to.as_deref_mut())?;
                             if first {
-                                pixels = if name.is_named("+") { px } else { -px };
+                                pixels = if minus { -px } else { px };
                                 first = false;
                             } else {
                                 pixels += px;
                             }
                             tail = item.cdr.get();
                         }
-                        return Some(if name.is_named("-") { -pixels } else { pixels });
+                        return Some(if minus { -pixels } else { pixels });
                     }
                     car = self
                         .interpreter
-                        .buffer_local_toplevel_value(self.buffer_id, name.as_str())
-                        .or_else(|| self.interpreter.default_toplevel_value(name.as_str()))
+                        .buffer_local_toplevel_value_symbol(self.buffer_id, &name)
+                        .or_else(|| {
+                            self.interpreter
+                                .default_toplevel_value_symbol(&name)
+                                .ok()
+                                .flatten()
+                        })
                         .unwrap_or(Value::Nil);
                 }
                 if matches!(car.kind(), Kind::Integer(_) | Kind::Float(_)) {
@@ -2737,13 +2792,21 @@ impl<'a> CharacterDisplayContext<'a> {
         let method = match crate::lisp::types::eq_dispatch(value).kind() {
             // lookup_glyphless_char_display: no method (the usual entry).
             Kind::Nil if !no_font_fallback => return None,
-            Kind::Symbol(name) if name.is_named("zero-width") && no_font_fallback => {
+            Kind::Symbol(name) if name.is(cached_symbol!("zero-width")) && no_font_fallback => {
                 GlyphlessDisplayMethod::EmptyBox
             }
-            Kind::Symbol(name) if name.is_named("zero-width") => GlyphlessDisplayMethod::ZeroWidth,
-            Kind::Symbol(name) if name.is_named("thin-space") => GlyphlessDisplayMethod::ThinSpace,
-            Kind::Symbol(name) if name.is_named("empty-box") => GlyphlessDisplayMethod::EmptyBox,
-            Kind::Symbol(name) if name.is_named("hex-code") => GlyphlessDisplayMethod::HexCode,
+            Kind::Symbol(name) if name.is(cached_symbol!("zero-width")) => {
+                GlyphlessDisplayMethod::ZeroWidth
+            }
+            Kind::Symbol(name) if name.is(cached_symbol!("thin-space")) => {
+                GlyphlessDisplayMethod::ThinSpace
+            }
+            Kind::Symbol(name) if name.is(cached_symbol!("empty-box")) => {
+                GlyphlessDisplayMethod::EmptyBox
+            }
+            Kind::Symbol(name) if name.is(cached_symbol!("hex-code")) => {
+                GlyphlessDisplayMethod::HexCode
+            }
             value => match crate::lisp::primitives::string_text(&value.value()) {
                 Ok(acronym) => GlyphlessDisplayMethod::Acronym(acronym),
                 Err(_) if no_font_fallback => GlyphlessDisplayMethod::EmptyBox,
@@ -2911,10 +2974,10 @@ impl<'a> CharacterDisplayContext<'a> {
         // characters always go out as their byte.
         let encodable = character.is_ascii()
             || crate::lisp::primitives::raw_byte_from_regex_char(character).is_some()
-            || self.charset_list_coding.as_deref().is_none_or(|coding| {
+            || self.charset_list_coding.is_none_or(|coding| {
                 crate::lisp::primitives::terminal_char_encodable(
                     self.interpreter,
-                    coding,
+                    &coding,
                     character as u32,
                 )
             });
@@ -3413,7 +3476,7 @@ fn visible_overlay_string(
     let mut nested_spans = Vec::new();
     let mut display_chars = 0usize;
     let class_at = |position: usize| {
-        crate::lisp::primitives::string_property_at(value, position, "invisible")
+        crate::lisp::primitives::string_property_at(value, position, cached_symbol!("invisible"))
             .map(|property| crate::lisp::primitives::invisible_value_class(spec, &property))
             .unwrap_or(0)
     };
@@ -3427,13 +3490,17 @@ fn visible_overlay_string(
         // is not looked at (no recursive `display' properties).  It runs
         // before handle_invisible_prop, so it shows even where an
         // `invisible' property starts with it.
-        let nested = crate::lisp::primitives::string_property_at(value, position, "display")
-            .filter(|display| crate::lisp::primitives::string_text(display).is_ok());
+        let nested =
+            crate::lisp::primitives::string_property_at(value, position, cached_symbol!("display"))
+                .filter(|display| crate::lisp::primitives::string_text(display).is_ok());
         if let Some(display) = nested {
             let start = position;
             while position < characters.len()
-                && crate::lisp::primitives::string_property_at(value, position, "display")
-                    == Some(display)
+                && crate::lisp::primitives::string_property_at(
+                    value,
+                    position,
+                    cached_symbol!("display"),
+                ) == Some(display)
             {
                 position += 1;
             }
@@ -3639,7 +3706,7 @@ fn visual_line_with(
     }
     let line_begin = buffer.display_line_start_of(first_line);
     let end = buffer.point_max();
-    let has_display_prop = buffer.has_text_property_named("display");
+    let has_display_prop = buffer.has_text_property(PropertyName::key(cached_symbol!("display")));
     let mut text = String::new();
     let mut map: Vec<usize> = Vec::new();
     let mut raw_of_display: Vec<usize> = Vec::new();
@@ -3748,7 +3815,11 @@ fn visual_line_with(
             // buffer's faces at their position do not reach them, only
             // its `face' text property, their base face.
             if start < display_chars {
-                display_face_spans.push((start, display_chars, Value::Symbol("default".into())));
+                display_face_spans.push((
+                    start,
+                    display_chars,
+                    Value::Symbol(cached_symbol!("default").symbol()),
+                ));
                 if let Some(face) = overlay_string_base_face(buffer, properties, pos) {
                     display_face_spans.push((start, display_chars, face));
                 }
@@ -3866,7 +3937,7 @@ fn visual_line_with(
         }
         let offset = pos - line_begin;
         let display = has_display_prop
-            .then(|| buffer.text_property_at(pos, "display"))
+            .then(|| buffer.text_property_at(pos, cached_symbol!("display")))
             .flatten();
         // `((margin nil) VALUE)' displays VALUE in the text area; a margin
         // location takes the covered text out of it.
@@ -3981,7 +4052,11 @@ fn visual_line_with(
             }
         }
         if start < display_chars {
-            display_face_spans.push((start, display_chars, Value::Symbol("default".into())));
+            display_face_spans.push((
+                start,
+                display_chars,
+                Value::Symbol(cached_symbol!("default").symbol()),
+            ));
             if let Some(face) = overlay_string_base_face(buffer, properties, pos) {
                 display_face_spans.push((start, display_chars, face));
             }
@@ -4024,7 +4099,9 @@ fn visual_line_with(
 /// Whether the character at POS is a newline that a `display' text
 /// property's string replaces in the text area.
 fn newline_replaced_at(buffer: &crate::buffer::Buffer, pos: usize) -> bool {
-    if buffer.char_at(pos) != Some('\n') || !buffer.has_text_property_named("display") {
+    if buffer.char_at(pos) != Some('\n')
+        || !buffer.has_text_property(PropertyName::key(cached_symbol!("display")))
+    {
         return false;
     }
     text_display_replaces_at(buffer, pos)
@@ -4038,7 +4115,7 @@ fn newline_replaced_at(buffer: &crate::buffer::Buffer, pos: usize) -> bool {
 /// property hides an `invisible' one starting at the same position.
 fn text_display_replaces_at(buffer: &crate::buffer::Buffer, pos: usize) -> bool {
     buffer
-        .text_property_at(pos, "display")
+        .text_property_at(pos, cached_symbol!("display"))
         .is_some_and(|display| match margin_display_spec(&display) {
             Some(_) => true,
             None => {
@@ -5759,7 +5836,7 @@ fn displayed_line_with_runs(buffer: &crate::buffer::Buffer, line: usize) -> Disp
     } else {
         raw
     };
-    if !buffer.has_text_property_named("display") {
+    if !buffer.has_text_property(PropertyName::key(cached_symbol!("display"))) {
         return DisplayedLine {
             text: raw,
             map: None,
@@ -5786,7 +5863,7 @@ fn displayed_line_with_runs(buffer: &crate::buffer::Buffer, line: usize) -> Disp
     let mut space_run: Option<Value> = None;
     for (offset, ch) in raw.chars().enumerate() {
         map.push(expanded_chars);
-        let display = buffer.text_property_at(line_begin + offset, "display");
+        let display = buffer.text_property_at(line_begin + offset, cached_symbol!("display"));
         let display = match display.as_ref().and_then(margin_display_spec) {
             Some((None, value)) => Some(value),
             Some((Some(_), _)) => {
@@ -6255,15 +6332,13 @@ fn cursor_movement_usable(
     if value(interpreter, "composition-break-at-point").is_truthy() {
         return false;
     }
-    if crate::lisp::types::eq_symbol_named(value(interpreter, "auto-hscroll-mode"), "current-line")
+    if value(interpreter, "auto-hscroll-mode").is_key(cached_symbol!("current-line"))
         && !info.window.suspend_auto_hscroll()
     {
         return false;
     }
     let numbers = value(interpreter, "display-line-numbers");
-    if crate::lisp::types::eq_symbol_named(numbers, "relative")
-        || crate::lisp::types::eq_symbol_named(numbers, "visual")
-    {
+    if numbers.is_key(cached_symbol!("relative")) || numbers.is_key(cached_symbol!("visual")) {
         return false;
     }
     if numbers.is_truthy() {
@@ -6604,8 +6679,14 @@ fn iterator_next_stop(interpreter: &Interpreter, pos: usize) -> usize {
         };
     }
     let handled = |at: usize| {
-        ["fontified", "face", "display", "invisible", "composition"]
-            .map(|name| buffer.text_property_at(at, name).unwrap_or(Value::Nil))
+        [
+            cached_symbol!("fontified"),
+            cached_symbol!("face"),
+            cached_symbol!("display"),
+            cached_symbol!("invisible"),
+            cached_symbol!("composition"),
+        ]
+        .map(|name| buffer.text_property_at(at, name).unwrap_or(Value::Nil))
     };
     let here = handled(pos);
     let mut boundary = buffer.text_property_interval_around(pos).1;
@@ -6972,7 +7053,7 @@ fn fontify_buffer_range(
             interpreter,
             &interpreter.buffer.borrow(),
             pos,
-            "fontified",
+            cached_symbol!("fontified"),
         )
         .unwrap_or(Value::Nil);
         if !fontified.is_nil() {
@@ -7032,7 +7113,7 @@ fn fontify_buffer_range(
             interpreter,
             &interpreter.buffer.borrow(),
             pos,
-            "fontified",
+            cached_symbol!("fontified"),
         )
         .unwrap_or(Value::Nil);
         if fontified.is_nil() {
@@ -7792,7 +7873,7 @@ fn run_fontification_functions(
     };
     let is_bare_lambda = matches!(
         value.car().map(|v| v.kind()),
-        Ok(Kind::Symbol(ref name)) if name.is_named("lambda")
+        Ok(Kind::Symbol(ref name)) if name.is(cached_symbol!("lambda"))
     );
     if !matches!(value.kind(), Kind::Cons(_)) || is_bare_lambda {
         call(interpreter, *value);
@@ -7881,7 +7962,8 @@ fn resize_mini_window(
     let policy = interpreter
         .symbol_value_key(cached_symbol!("resize-mini-windows"))
         .unwrap_or(Value::Nil);
-    let grow_only = matches!(policy.kind(), Kind::Symbol(name) if name.is_named("grow-only"));
+    let grow_only =
+        matches!(policy.kind(), Kind::Symbol(name) if name.is(cached_symbol!("grow-only")));
     state.echo_rows = if policy.is_nil() {
         state.echo_rows.max(1)
     } else if !grow_only {
@@ -8130,9 +8212,11 @@ fn redraw_with_echo_policy(
     // The Lisp window records assume a one-row echo area; when the mini
     // window grew, the windows overlapping the reclaimed rows give them
     // up (grow_mini_window shrinks the tree above the same way).
-    for window in &mut layout {
+    for cell in layout.cells() {
+        let mut window = cell.get();
         if window.top + window.height > frame_rows {
             window.height = frame_rows.saturating_sub(window.top).max(2);
+            cell.set(window);
         }
     }
     let layout_fits = !layout.is_empty()
@@ -8467,7 +8551,7 @@ fn redraw_with_echo_policy(
                         lnum,
                         cursor_row_start,
                     );
-                    let view = state.views.entry(info.window);
+                    let mut view = state.views.entry(info.window);
                     let Some(buffer) = (if info.buffer_id == interpreter.current_buffer_id() {
                         Some(interpreter.buffer.borrow())
                     } else {
@@ -8480,18 +8564,20 @@ fn redraw_with_echo_policy(
                     let glyphless =
                         CharacterDisplayContext::new(interpreter, info.buffer_id, info.window)
                             .with_line_numbers(geometry.lnum.map_or(0, |layout| layout.cols));
-                    match plan_window_text(
+                    let planned = plan_window_text(
                         &buffer,
                         &invisibility,
                         Some(&glyphless),
-                        view,
+                        &mut view,
                         &start_state,
                         text_rows,
                         text_body_width,
                         geometry.truncate,
                         &geometry,
                         info.selected,
-                    ) {
+                    );
+                    state.views.set(info.window, view);
+                    match planned {
                         PlanOutcome::Hook {
                             stage,
                             start,
@@ -8669,7 +8755,10 @@ fn redraw_with_echo_policy(
                     continue;
                 };
                 let arrow = interpreter
-                    .get_property_of_symbol_value(symbol_value, "overlay-arrow-string")
+                    .get_property_of_symbol_value(
+                        symbol_value,
+                        cached_symbol!("overlay-arrow-string"),
+                    )
                     .filter(|value| value.is_string())
                     .or_else(|| {
                         interpreter.symbol_value_key(cached_symbol!("overlay-arrow-string"))
@@ -8729,7 +8818,7 @@ fn redraw_with_echo_policy(
             // puts a string in a margin shows it there, on the row where
             // the property's run is displayed, after any margin glyphs
             // the row already has.
-            if buffer.has_text_property_named("display") {
+            if buffer.has_text_property(PropertyName::key(cached_symbol!("display"))) {
                 let end = plan.window_end.min(buffer.point_max());
                 let from = plan.top_pos.clamp(buffer.point_min(), end);
                 let mut used: Vec<(usize, bool, usize)> = Vec::new();
@@ -8741,7 +8830,9 @@ fn redraw_with_echo_policy(
                     Ok::<(), ()>(())
                 });
                 for position in starts {
-                    let Some(display) = buffer.text_property_at(position, "display") else {
+                    let Some(display) =
+                        buffer.text_property_at(position, cached_symbol!("display"))
+                    else {
                         continue;
                     };
                     let Some((side, payload)) = buffer_margin_display(&display) else {
@@ -8864,7 +8955,7 @@ fn redraw_with_echo_policy(
         // once its display is done, `fontification-functions' and the
         // other redisplay Lisp included.
         {
-            let view = state.views.entry(info.window);
+            let mut view = state.views.entry(info.window);
             view.frame_cursor = frame_cursor;
             view.last_start = Some(info.start);
             view.last_restriction = Some(restriction);
@@ -8878,6 +8969,7 @@ fn redraw_with_echo_policy(
             view.last_top_pos = Some(plan.top_pos);
             view.last_chars_modiff = Some(chars_modiff);
             view.painted_rect = Some((info.top, info.left, info.width, info.height));
+            state.views.set(info.window, view);
         }
         let display = window_displays_mode_line(
             interpreter,
@@ -9253,7 +9345,7 @@ fn redraw_with_echo_policy(
                 if let Some((newline, newline_cell)) = string_newline
                     && *span_begin <= newline
                     && newline < *span_end
-                    && !crate::lisp::types::eq_symbol_named(*face, "default")
+                    && !face.is_key(cached_symbol!("default"))
                 {
                     extend_jobs.push((
                         job.top + index,
@@ -9321,7 +9413,7 @@ fn redraw_with_echo_policy(
         for (row_index, from, to, face) in display_face_jobs {
             let attrs = realized_face(&mut state.face_cache, interpreter, env, &remapping, &face);
             let row = &mut frame[row_index];
-            if crate::lisp::types::eq_symbol_named(face, "default") {
+            if face.is_key(cached_symbol!("default")) {
                 row.replace_attrs(from, to, attrs);
             } else {
                 row.overlay(from, to, attrs);
@@ -10029,8 +10121,7 @@ fn rerun_pre_redisplay_function(
     let relative_numbers = interpreter
         .symbol_value_key(cached_symbol!("display-line-numbers"))
         .is_some_and(|value| {
-            crate::lisp::types::eq_symbol_named(value, "relative")
-                || crate::lisp::types::eq_symbol_named(value, "visual")
+            value.is_key(cached_symbol!("relative")) || value.is_key(cached_symbol!("visual"))
         });
     window.redisplay()
         || buffer_id
@@ -10160,11 +10251,17 @@ fn dsafe_call(
 fn with_inhibit_quit<T>(
     interpreter: &mut Interpreter,
     env: &mut Env,
-    body: impl FnOnce(&mut Interpreter, &mut Env) -> T,
-) -> T {
+    body: impl FnOnce(&mut Interpreter, &mut Env) -> Result<T, LispError>,
+) -> Result<T, LispError> {
     let count = interpreter.specpdl_index();
     let _ = interpreter.specbind_symbol(&"inhibit-quit".into(), Value::T, env);
     let value = body(interpreter, env);
+    // unbind_to (count, val): an exit is a root while the unbinding runs,
+    // taken out of the result so that a value stays where BODY put it.
+    if let Err(error) = value {
+        let _ = interpreter.unbind_to_with_error(count, &error, env);
+        return Err(error);
+    }
     let _ = interpreter.unbind_to(count, env);
     value
 }
@@ -10475,7 +10572,7 @@ fn tty_string_cursor_position(value: &Value) -> Option<usize> {
         .chars()
         .count();
     (0..length).find(|position| {
-        crate::lisp::primitives::string_property_at(value, *position, "cursor")
+        crate::lisp::primitives::string_property_at(value, *position, cached_symbol!("cursor"))
             .is_some_and(|cursor| cursor.is_truthy())
     })
 }
@@ -11420,7 +11517,14 @@ mod tests {
         #[inline(never)]
         fn shown(interpreter: &mut Interpreter, state: &mut TtyState) -> [usize; 2] {
             let viewed = interpreter.make_window();
-            state.views.entry(viewed).top_line = 7;
+            let view = state.views.entry(viewed);
+            state.views.set(
+                viewed,
+                WindowView {
+                    top_line: 7,
+                    ..view
+                },
+            );
             let laid_out = interpreter.make_window();
             state.last_layout.push((laid_out, 0, 1, 80, 22));
             [hidden(viewed), hidden(laid_out)]
@@ -11455,7 +11559,9 @@ mod tests {
         // A view asked for is made, and found again by its window.
         let window = interpreter.selected_window_ref();
         assert!(state.views.get(window).is_none());
-        state.views.entry(window).top_seg = 3;
+        let view = state.views.entry(window);
+        assert!(state.views.get(window).is_some());
+        state.views.set(window, WindowView { top_seg: 3, ..view });
         assert_eq!(state.views.entry(window).top_seg, 3);
         state.views.clear();
         assert!(state.views.get(window).is_none());
@@ -11758,7 +11864,6 @@ mod tests {
         assert!(visual.raw_of_display[8..14].iter().all(|raw| *raw == 3));
         assert!(visual.raw_of_display[15..23].iter().all(|raw| *raw == 5));
 
-        drop(context);
         interpreter.set_terminal_coding_system(Some("utf-8-unix".into()));
         let context = CharacterDisplayContext::new(
             &interpreter,
@@ -12111,6 +12216,121 @@ mod tests {
         assert_eq!(
             map.expect("display widths changed the line"),
             vec![0, 1, 1, 2, 3, 4, 6, 6, 7]
+        );
+    }
+
+    #[test]
+    fn a_width_named_by_a_symbol_is_the_value_of_that_symbol() {
+        // xdisp.c:calc_pixel_width_or_height reads a symbol with
+        // `buffer_local_value (prop, it->w->contents)': the value of the
+        // symbol it was handed, an uninterned one's, a buffer-local
+        // one's, and of two symbols of one name each its own.  The
+        // widths are those of GNU 30.2's stretch on a terminal (the
+        // column `posn-at-point' gives the character after a `(space
+        // :width WIDTH)' that starts a row).
+        let mut interp = crate::test_support::initialized_upstream_batch_interpreter();
+        let mut env: Env = crate::lisp::types::Env::new();
+        let form = crate::lisp::reader::Reader::new(
+            "(let* ((twin (make-symbol \"zz-width\"))
+                    (local (make-symbol \"zz-local\"))
+                    (old (intern \"zz-pair\"))
+                    (new (progn (unintern \"zz-pair\" obarray) (intern \"zz-pair\"))))
+               (defvar zz-width 7)
+               (set-default twin 5)
+               (set-default old 4)
+               (set-default new 9)
+               (set-default local 2)
+               (set (make-local-variable local) 6)
+               (list 'zz-width twin (cons twin 2) local old new (list '+ twin local)))",
+        )
+        .read()
+        .expect("the widths parse")
+        .expect("the widths are a form");
+        let mut tail = interp.eval(&form, &mut env).expect("the widths are made");
+        let context = CharacterDisplayContext::for_mode_line(
+            &interp,
+            interp.current_buffer_id(),
+            interp.selected_window_ref(),
+        );
+        let mut cells = Vec::new();
+        while let Some((width, rest)) = tail.cons_values() {
+            cells.push(context.pixel_width(&width, None));
+            tail = rest;
+        }
+        assert_eq!(
+            cells,
+            [7.0, 5.0, 10.0, 6.0, 4.0, 9.0, 11.0].map(Some),
+            "zz-width, its uninterned twin, (TWIN . 2), a local, the pair, (+ TWIN LOCAL)"
+        );
+    }
+
+    #[test]
+    fn a_stretch_and_a_glyphless_method_name_their_symbols_not_their_names() {
+        // xdisp.c:calc_pixel_width_or_height compares a width's symbol
+        // with Qplus, Qminus, Qwidth, Qcenter and Qleft_margin, and
+        // lookup_glyphless_char_display a method with Qhex_code and
+        // Qzero_width.  After an `unintern' of each name the old symbol
+        // is still the unit, position or method, and the one interned
+        // since is an ordinary symbol whose value counts.  The widths
+        // are GNU 30.2's on a terminal (the column `posn-at-point' gives
+        // the character after a `(space ...)' that starts a row; GNU
+        // shows the hex code's 6 cells for the old method only).
+        let mut interp = crate::test_support::initialized_upstream_batch_interpreter();
+        let mut env: Env = crate::lisp::types::Env::new();
+        let form = crate::lisp::reader::Reader::new(
+            "(let* ((pair (lambda (name) (let ((old (intern name))) (unintern name obarray) (cons old (intern name)))))
+                    (pl (funcall pair \"+\")) (mi (funcall pair \"-\")) (u (funcall pair \"width\"))
+                    (c (funcall pair \"center\")) (lm (funcall pair \"left-margin\"))
+                    (h (funcall pair \"hex-code\")) (z (funcall pair \"zero-width\")))
+               (set (cdr u) 2)
+               (set (cdr c) 7)
+               (set (cdr lm) 2)
+               (list (list (list :width (list (car pl) 2 3)) (list :width (list (cdr pl) 2 3))
+                           (list :width (list (car mi) 9 3)) (list :width (list (cdr mi) 9 3))
+                           (list :width (cons 3 (car u))) (list :width (cons 3 (cdr u)))
+                           (list :align-to (car c)) (list :align-to (cdr c))
+                           (list :align-to (list (car pl) (car lm) 4))
+                           (list :align-to (list (car pl) (cdr lm) 4))
+                           (list :width (car lm)) (list :width (cdr lm)))
+                     (list (car h) (cdr h) (car z) (cdr z))))",
+        )
+        .read()
+        .expect("the specs parse")
+        .expect("the specs are a form");
+        let made = interp.eval(&form, &mut env).expect("the specs are made");
+        let (specs, methods) = made.cons_values().expect("specs and methods");
+        let methods = methods.car().expect("the methods");
+        let context = CharacterDisplayContext::for_mode_line(
+            &interp,
+            interp.current_buffer_id(),
+            interp.selected_window_ref(),
+        );
+        let mut widths = Vec::new();
+        let mut tail = specs;
+        while let Some((plist, rest)) = tail.cons_values() {
+            widths.push(context.stretch_width(&plist.to_vec().expect("a plist")));
+            tail = rest;
+        }
+        assert_eq!(
+            widths,
+            [5, 1, 6, 1, 3, 6, 40, 7, 4, 6, 0, 2],
+            "(+ 2 3), (- 9 3), (3 . width), :align-to center, (+ left-margin 4), left-margin"
+        );
+        let methods: Vec<_> = methods
+            .to_vec()
+            .expect("the methods are a list")
+            .into_iter()
+            .map(|method| CharacterDisplayContext::method_from_value(method, false))
+            .collect();
+        assert_eq!(
+            methods,
+            [
+                Some(GlyphlessDisplayMethod::HexCode),
+                None,
+                Some(GlyphlessDisplayMethod::ZeroWidth),
+                None
+            ],
+            "hex-code and zero-width, old and new"
         );
     }
 
@@ -15194,14 +15414,11 @@ fn make_menu_activate(
                         };
                         crate::lisp::primitives::set_tty_showing_menu(false);
                         interpreter.set_symbol_value_cell("track-mouse", saved_mouse_tracking);
-                        let name = match command.kind() {
-                            Kind::Symbol(_) => command.as_symbol().unwrap_or(""),
-                            Kind::T => "tty-menu-exit",
-                            _ => "",
-                        };
+                        let is = |key| command.is_key(key);
                         let mut usable_input = true;
                         let mut st = MiResult::Continue;
-                        if name == "tty-menu-exit"
+                        if matches!(command.kind(), Kind::T)
+                            || is(cached_symbol!("tty-menu-exit"))
                             // If some input switched frames under our
                             // feet, exit the menu, since the menu faces
                             // are no longer valid, and the menu is no
@@ -15210,29 +15427,29 @@ fn make_menu_activate(
                         {
                             st = MiResult::QuitMenu;
                             usable_input = false;
-                        } else if name == "tty-menu-mouse-movement" {
+                        } else if is(cached_symbol!("tty-menu-mouse-movement")) {
                             mouse_get_xy(interpreter, env, &mut x, &mut y)?;
-                        } else if name == "tty-menu-next-menu" {
+                        } else if is(cached_symbol!("tty-menu-next-menu")) {
                             usable_input = false;
                             st = MiResult::NextItem;
-                        } else if name == "tty-menu-prev-menu" {
+                        } else if is(cached_symbol!("tty-menu-prev-menu")) {
                             usable_input = false;
                             st = MiResult::PrevItem;
-                        } else if name == "tty-menu-next-item" {
+                        } else if is(cached_symbol!("tty-menu-next-item")) {
                             if y < max_y {
                                 y += 1;
                             } else {
                                 st = MiResult::ScrollForward;
                             }
-                        } else if name == "tty-menu-prev-item" {
+                        } else if is(cached_symbol!("tty-menu-prev-item")) {
                             if y > min_y {
                                 y -= 1;
                             } else {
                                 st = MiResult::ScrollBack;
                             }
-                        } else if name == "tty-menu-select" {
+                        } else if is(cached_symbol!("tty-menu-select")) {
                             st = MiResult::ItemSelected;
-                        } else if name != "tty-menu-ignore" {
+                        } else if !is(cached_symbol!("tty-menu-ignore")) {
                             usable_input = false;
                         }
                         if usable_input {

@@ -46,7 +46,7 @@ fn symbol_name(interp: &Interpreter, value: &Value) -> Option<String> {
     match value.kind() {
         Kind::Nil => Some("nil".into()),
         Kind::T => Some("t".into()),
-        Kind::Symbol(name) => Some(name.to_string()),
+        Kind::Symbol(name) => Some(name.host_text().to_string()),
         _ => None,
     }
 }
@@ -99,10 +99,14 @@ pub(crate) fn check_coding_system(
     let bare = crate::lisp::primitives::check_symbol(interp, *coding_system)?;
     let symbol = symbol_object(interp, &bare).expect("a symbol CHECK_SYMBOL passed");
     let define_form = interp
-        .get_property_of_symbol_value(bare, "coding-system-define-form")
+        .get_property_of_symbol_value(bare, cached_symbol!("coding-system-define-form"))
         .unwrap_or(Value::Nil);
     if !define_form.is_nil() {
-        interp.put_symbol_property_on(&symbol, "coding-system-define-form", Value::Nil);
+        interp.put_symbol_property_on(
+            &symbol,
+            cached_symbol!("coding-system-define-form").symbol(),
+            Value::Nil,
+        );
         interp.safe_funcall(Value::symbol("eval"), &[define_form], env)?;
     }
     if crate::lisp::primitives::coding::coding_system_p(interp, coding_system) {
@@ -562,7 +566,7 @@ pub(crate) fn coding_system_put(
     let spec = checked_coding_spec(interp, coding_system, env)?;
     let attrs = interp.coding_specs[spec].attrs;
     let mut val = *val;
-    match prop.symbol_str() {
+    match prop.symbol_host_text() {
         Some(":mnemonic") => {
             let mnemonic = check_mnemonic(&val)?;
             val = Value::Integer(mnemonic);

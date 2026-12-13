@@ -290,7 +290,7 @@ impl Interpreter {
         let count = self.specpdl_index();
         self.specbind_symbol(variable, value, env)?;
         let result = self.progn_list(body, env);
-        let unbind = self.unbind_to(count, env);
+        let unbind = self.unbind_to_carrying(count, &result, env);
         match result {
             Ok(value) => unbind.map(|()| value),
             Err(error) => Err(error),
@@ -307,7 +307,7 @@ impl Interpreter {
         let count = self.specpdl_index();
         self.record_unwind_protect_excursion();
         let result = self.progn_list(args, env);
-        let unbind = self.unbind_to(count, env);
+        let unbind = self.unbind_to_carrying(count, &result, env);
         result.and_then(|value| unbind.map(|()| value))
     }
 
@@ -321,7 +321,7 @@ impl Interpreter {
         let count = self.specpdl_index();
         self.record_unwind_current_buffer();
         let result = self.progn_list(args, env);
-        let unbind = self.unbind_to(count, env);
+        let unbind = self.unbind_to_carrying(count, &result, env);
         result.and_then(|value| unbind.map(|()| value))
     }
 
@@ -335,7 +335,7 @@ impl Interpreter {
         let count = self.specpdl_index();
         self.record_unwind_save_restriction();
         let result = self.progn_list(args, env);
-        let unbind = self.unbind_to(count, env);
+        let unbind = self.unbind_to_carrying(count, &result, env);
         result.and_then(|value| unbind.map(|()| value))
     }
 

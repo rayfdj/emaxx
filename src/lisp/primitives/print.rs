@@ -352,25 +352,6 @@ fn read_print_variables(
     }
 }
 
-pub(crate) fn record_prin1_fields(interp: &Interpreter, id: u64) -> Option<Vec<Value>> {
-    let record = interp.find_record(id)?;
-    match record.kind {
-        crate::lisp::eval::RecordKind::Thread
-        | crate::lisp::eval::RecordKind::Mutex
-        | crate::lisp::eval::RecordKind::ConditionVariable
-        | crate::lisp::eval::RecordKind::Process
-        | crate::lisp::eval::RecordKind::Obarray => None,
-        // A node's slot is its parser (treesit.h's `parser'), which
-        // print.c does not print.
-        crate::lisp::eval::RecordKind::TreeSitterNode => Some(vec![record.type_tag]),
-        _ => Some(
-            std::iter::once(record.type_tag)
-                .chain(record.slots.iter().cloned())
-                .collect(),
-        ),
-    }
-}
-
 /// print.c:Fprint_preprocess: `print-number-table' for OBJECT when
 /// `print-circle' is non-nil, numbering from zero.
 pub(crate) fn print_preprocess(
@@ -447,7 +428,6 @@ fn print_prune_string_charset(
 ) -> Result<(Option<crate::intervals::Intervals>, bool), LispError> {
     let charset_symbol = Value::symbol("charset");
     let (mut non_charset, mut unsafe_charset) = (false, false);
-    let mut ordered = None;
     for (start, end, plist) in intervals.iter() {
         if plist.is_nil() || (non_charset && unsafe_charset) {
             continue;
@@ -480,16 +460,11 @@ fn print_prune_string_charset(
             let charset = value_cell.map_or(Value::Nil, |rest| rest.car.get());
             let expected = crate::lisp::eval::coding::CharsetRef::charset_symbol(&charset)
                 .map(|name| interp.charset_canonical_name(&name).unwrap_or(name));
-            let (ordered, head) = ordered.get_or_insert_with(|| {
-                (
-                    interp.charset_priority_list(),
-                    interp.charset_non_preferred_head(),
-                )
-            });
-            unsafe_charset = codes.iter().skip(start).take(end - start).any(|&code| {
-                code >= 0x80
-                    && Some(char_charset_ordered(interp, ordered, *head, code).0) != expected
-            });
+            unsafe_charset = codes
+                .iter()
+                .skip(start)
+                .take(end - start)
+                .any(|&code| code >= 0x80 && Some(char_charset(interp, code).0) != expected);
         }
     }
     if !setting.is_nil() && unsafe_charset {
@@ -598,6 +573,12 @@ pub(crate) fn with_printer_buffer_escape<T>(
     }
     let restore = key.with(|symbol| interp.bind_special_symbol(symbol, Value::T, env))?;
     let result = body(interp, env);
+    // unbind_to (count, val): an exit is a root while the unbinding runs,
+    // taken out of the result so that a value stays where BODY put it.
+    if let Err(error) = result {
+        interp.restore_special_binding_with_error(restore, &error, env)?;
+        return Err(error);
+    }
     let restored = interp.restore_special_dynamic(restore, env);
     restored.and(result)
 }
@@ -1019,8 +1000,9 @@ pub(crate) fn read_encoded_form_in_env(
 pub(crate) enum LispReaderInput<'a> {
     Encoded(&'a [u8], bool),
     /// A buffer's text, read in place in its parts before the gap and
-    /// after it, and whether the buffer is multibyte.
-    Buffer(crate::lisp::regex_emacs::GapRange<'a>, bool),
+    /// after it (slices of a share of its bytes), and whether the buffer
+    /// is multibyte.
+    Buffer((&'a [u8], &'a [u8]), bool),
     /// A buffer's text in its internal multibyte bytes, and whether the
     /// buffer is multibyte.
     BufferBytes(&'a [u8], bool),
@@ -1128,10 +1110,7 @@ impl BufferReadSource {
         match self {
             Self::Buffer(text, range, multibyte) => {
                 let (first, second) = text.range_halves(range.start + offset..range.end);
-                LispReaderInput::Buffer(
-                    crate::lisp::regex_emacs::GapRange::new(first, second),
-                    *multibyte,
-                )
+                LispReaderInput::Buffer((first.as_bytes(), second.as_bytes()), *multibyte)
             }
             Self::Encoded(bytes, multibyte) => {
                 LispReaderInput::BufferBytes(&bytes[offset..], *multibyte)
@@ -1360,7 +1339,7 @@ impl CallableReader<'_> {
         }
         let callable = resolve_callable(self.interp, &self.source, self.env)?;
         self.interp
-            .call_function_value(callable, self.source.symbol_str(), args, self.env)
+            .call_function_value(callable, self.source.symbol_host_text(), args, self.env)
     }
 }
 
@@ -1428,7 +1407,7 @@ impl crate::lisp::reader::ReaderStream for CallableReader<'_> {
         };
         let obarray = self
             .interp
-            .symbol_value_key(cached_symbol!("obarray"))
+            .forwarded_c_value_key(cached_symbol!("obarray"))
             .unwrap_or(Value::Nil);
         intern_in_obarray(self.interp, &obarray, &name)
     }
@@ -1662,9 +1641,8 @@ pub(crate) fn md5_source_bytes(
     let validate = |interp: &Interpreter, coding: Value| -> Result<Value, LispError> {
         if coding.is_nil()
             || coding
-                .as_symbol()
-                .ok()
-                .is_some_and(|name| interp.has_coding_system(name))
+                .symbol_cell()
+                .is_some_and(|name| interp.has_coding_system_symbol(&name))
         {
             Ok(coding)
         } else if noerror {
@@ -1781,7 +1759,7 @@ pub(crate) fn md5_source_bytes(
                 interp
                     .coding_system_priority_list()
                     .first()
-                    .map(|name| Value::symbol(name))
+                    .map(|name| Value::Symbol(*name))
                     .unwrap_or(Value::Nil)
             } else {
                 Value::symbol("raw-text")
@@ -1817,8 +1795,8 @@ pub(crate) fn md5_source_bytes(
         let coding_name = if coding.is_nil() {
             None
         } else {
-            let name = coding.as_symbol()?;
-            if !interp.has_coding_system(name) {
+            let name = super::coding::coding_symbol_checked(interp, &coding)?;
+            if !interp.has_coding_system_symbol(&name) {
                 return Err(LispError::SignalValue(Value::list([
                     Value::symbol("coding-system-error"),
                     coding,

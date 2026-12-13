@@ -135,14 +135,11 @@ define_dispatch!(
             }
             "module-function-p" => {
                 need_args(name, args, 1)?;
-                Ok(
-                    if matches!(args[0].kind(), Kind::Record(id) if interp.find_record(id).is_some_and(|record| record.kind == crate::lisp::eval::RecordKind::ModuleFunction))
-                    {
-                        Value::T
-                    } else {
-                        Value::Nil
-                    },
-                )
+                Ok(if matches!(args[0].kind(), Kind::ModuleFunction(_)) {
+                    Value::T
+                } else {
+                    Value::Nil
+                })
             }
             "make-closure" => {
                 need_args(name, args, 1)?;
@@ -198,14 +195,11 @@ define_dispatch!(
             }
             "user-ptrp" => {
                 need_args(name, args, 1)?;
-                Ok(
-                    if matches!(args[0].kind(), Kind::Record(id) if interp.find_record(id).is_some_and(|record| record.kind == crate::lisp::eval::RecordKind::UserPointer))
-                    {
-                        Value::T
-                    } else {
-                        Value::Nil
-                    },
-                )
+                Ok(if matches!(args[0].kind(), Kind::UserPtr(_)) {
+                    Value::T
+                } else {
+                    Value::Nil
+                })
             }
             "closurep" => {
                 need_args(name, args, 1)?;
@@ -431,7 +425,10 @@ define_dispatch!(
                 // (:family local).
                 if let Some(subfeature) = args.get(1).filter(|value| value.is_truthy()) {
                     let subfeatures = interp
-                        .get_property_of_symbol_value(Value::Symbol(symbol), "subfeatures")
+                        .get_property_of_symbol_value(
+                            Value::Symbol(symbol),
+                            cached_symbol!("subfeatures"),
+                        )
                         .unwrap_or(Value::Nil);
                     let mut found = false;
                     for item in subfeatures.to_vec().unwrap_or_default() {
@@ -491,7 +488,7 @@ define_dispatch!(
             }
             "threadp" => {
                 need_args(name, args, 1)?;
-                Ok(if interp.resolve_thread_id(&args[0]).is_ok() {
+                Ok(if interp.resolve_thread(&args[0]).is_ok() {
                     Value::T
                 } else {
                     Value::Nil
@@ -499,7 +496,7 @@ define_dispatch!(
             }
             "mutexp" => {
                 need_args(name, args, 1)?;
-                Ok(if interp.resolve_mutex_id(&args[0]).is_ok() {
+                Ok(if interp.resolve_mutex(&args[0]).is_ok() {
                     Value::T
                 } else {
                     Value::Nil
@@ -507,7 +504,7 @@ define_dispatch!(
             }
             "condition-variable-p" => {
                 need_args(name, args, 1)?;
-                Ok(if interp.resolve_condition_variable_id(&args[0]).is_ok() {
+                Ok(if interp.resolve_condition_variable(&args[0]).is_ok() {
                     Value::T
                 } else {
                     Value::Nil
@@ -993,14 +990,8 @@ pub(crate) fn command_p(
                 genfun = !(doc.is_nil() || valid_docstring_p(&doc));
             }
         }
-        Kind::Record(id) => {
-            let Some(record) = interp
-                .find_record(id)
-                .filter(|record| record.kind == crate::lisp::eval::RecordKind::ModuleFunction)
-            else {
-                return Ok(Value::Nil);
-            };
-            if record.slots.get(1).is_some_and(|form| !form.is_nil()) {
+        Kind::ModuleFunction(function) => {
+            if !function.interactive_form.get().is_nil() {
                 return Ok(Value::T);
             }
         }
@@ -1013,22 +1004,22 @@ pub(crate) fn command_p(
         }
         Kind::Cons(cell) => {
             let funcar = cell.car.get();
-            let is_head = |head: &str| {
-                matches!(funcar.kind(), Kind::Symbol(symbol) if symbol.is_named(head))
+            let is_head = |head: crate::lisp::types::symbols::SymbolKey| {
+                matches!(funcar.kind(), Kind::Symbol(symbol) if symbol.is(head))
                     || (matches!(funcar.kind(), Kind::SymbolWithPos(_))
                         && matches!(
                             symbol_with_pos_parts(interp, &funcar).map(|(symbol, _)| symbol.kind()),
-                            Some(Kind::Symbol(symbol)) if symbol.is_named(head)
+                            Some(Kind::Symbol(symbol)) if symbol.is(head)
                         )
                         && symbols_with_pos_enabled(interp, env))
             };
-            if is_head("autoload") {
+            if is_head(cached_symbol!("autoload")) {
                 // Fcar (Fcdr (Fcdr (XCDR (fun)))).
                 if cell.cdr.get().cdr()?.cdr()?.car()?.is_truthy() {
                     return Ok(Value::T);
                 }
             } else {
-                if !is_head("lambda") {
+                if !is_head(cached_symbol!("lambda")) {
                     return Ok(Value::Nil);
                 }
                 let body = cell

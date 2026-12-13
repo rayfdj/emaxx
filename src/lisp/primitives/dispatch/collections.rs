@@ -263,7 +263,7 @@ fn category_table_arg(
             Ok(interp.ensure_standard_category_table())
         }
         Some(Kind::Nil) | None => Ok(current_category_table_id(interp)),
-        Some(Kind::CharTable(id)) if id.has_purpose("category-table") => Ok(id),
+        Some(Kind::CharTable(id)) if id.has_purpose(cached_symbol!("category-table")) => Ok(id),
         Some(other) => Err(wrong_type_argument("category-table-p", other.value())),
     }
 }
@@ -481,7 +481,7 @@ fn optimize_sub_char_table(
                 if optimizable {
                     optimizable = if test.is_nil() {
                         values_equal(interp, &value, &first)?
-                    } else if crate::lisp::types::eq(test, Value::symbol("eq")) {
+                    } else if test.is_key(cached_symbol!("eq")) {
                         crate::lisp::types::eq(value, first)
                     } else {
                         call_function_value(interp, &test, &[value, first], env)?.is_truthy()
@@ -1081,7 +1081,7 @@ define_dispatch!(
                 need_args(name, args, 1)?;
                 // fns.c:Flocale_info compares ITEM with EQ, so what is no
                 // symbol has no answer.
-                let Some(item) = args[0].symbol_str() else {
+                let Some(item) = args[0].symbol_host_text() else {
                     return Ok(Value::Nil);
                 };
                 // fns.c:Flocale_info -- real langinfo(3) answers.  This was
@@ -1233,7 +1233,7 @@ define_dispatch!(
                 need_args(name, args, 1)?;
                 let valid = matches!(
                     args[0].kind(),
-                    Kind::CharTable(id) if id.has_purpose("syntax-table")
+                    Kind::CharTable(id) if id.has_purpose(cached_symbol!("syntax-table"))
                 );
                 Ok(if valid { Value::T } else { Value::Nil })
             }
@@ -1426,7 +1426,9 @@ define_dispatch!(
             "category-table-p" => {
                 need_args(name, args, 1)?;
                 Ok(match args[0].kind() {
-                    Kind::CharTable(id) if id.has_purpose("category-table") => Value::T,
+                    Kind::CharTable(id) if id.has_purpose(cached_symbol!("category-table")) => {
+                        Value::T
+                    }
                     _ => Value::Nil,
                 })
             }
@@ -1579,7 +1581,7 @@ define_dispatch!(
                 // editfns.c: a char-table whose purpose is
                 // `translation-table', or a string.
                 let table = match args[2].kind() {
-                    Kind::CharTable(id) if id.has_purpose("translation-table") => {
+                    Kind::CharTable(id) if id.has_purpose(cached_symbol!("translation-table")) => {
                         TranslationTable::Chars(id)
                     }
                     Kind::CharTable(_) => {

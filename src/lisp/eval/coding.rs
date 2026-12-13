@@ -1,6 +1,36 @@
 use super::*;
+use crate::lisp::primitives::coding::charset_table as table;
 use crate::lisp::types::CharTableRef;
 use crate::lisp::types::Kind;
+
+/// Fdelq (make_fixnum (ID), LIST): LIST without its cells holding ID.
+fn list_delq_id(list: Value, id: i64) -> Value {
+    let mut head = list;
+    let mut prev: Option<Value> = None;
+    let mut tail = list;
+    while let Some((item, next)) = tail.cons_values() {
+        if item.integer_value() == Some(id) {
+            match prev {
+                Some(prev) => {
+                    let _ = prev.set_cdr(next);
+                }
+                None => head = next,
+            }
+        } else {
+            prev = Some(tail);
+        }
+        tail = next;
+    }
+    head
+}
+
+/// AREF (ATTRIBUTES, INDEX) of a charset's attribute vector.
+fn attribute_slot(attributes: Value, index: usize) -> Option<Value> {
+    match attributes.kind() {
+        Kind::Vector(slots) => slots.get(index),
+        _ => None,
+    }
+}
 
 // coding.c `enum coding_category', in order.
 pub(crate) const CODING_CATEGORY_ISO_7: usize = 0;
@@ -71,10 +101,10 @@ pub(crate) const ISO_FLAG_USE_OLDJIS: u32 = 0x10000;
 pub(crate) const ISO_FLAG_LEVEL_4: u32 = 0x20000;
 pub(crate) const ISO_FLAG_FULL_SUPPORT: u32 = 0x100000;
 
-/// What a conversion names a coding system by: its name, looked up in
-/// Vcoding_system_hash_table through the interned symbol of that name (the
-/// callers that still keep a coding system by its name), or the coding id
-/// already found.
+/// What a conversion names a coding system by: its symbol, the key of
+/// Vcoding_system_hash_table; the coding id already found; or the name
+/// of one C names by a string (`intern ("undecided")'), a literal, looked
+/// up through the symbol interned under it.
 pub(crate) trait CodingRef {
     /// CODING_SYSTEM_SPEC, by index.
     fn coding_spec_index_in(&self, interp: &Interpreter) -> Option<usize>;
@@ -82,6 +112,14 @@ pub(crate) trait CodingRef {
     fn coding_id_in(&self, interp: &Interpreter) -> Option<CodingId>;
     /// The name this is, as text: a coding id's canonical name.
     fn coding_text(&self) -> &str;
+    /// The coding system's symbol, as an error's data or a variable's
+    /// value holds it: a symbol itself, a name's interned symbol (C's
+    /// `intern ("...")').
+    fn coding_symbol(&self) -> SymbolName;
+    /// `coding_symbol' as a Lisp object.
+    fn coding_value(&self) -> Value {
+        Value::Symbol(self.coding_symbol())
+    }
 }
 
 impl CodingRef for str {
@@ -91,28 +129,41 @@ impl CodingRef for str {
     }
 
     fn coding_id_in(&self, interp: &Interpreter) -> Option<CodingId> {
-        interp.coding_id_symbol(&SymbolName::find_by_host_text(self)?)
+        interp.coding_id_symbol(&SymbolName::find(self)?)
     }
 
     #[inline]
     fn coding_text(&self) -> &str {
         self
+    }
+
+    fn coding_symbol(&self) -> SymbolName {
+        SymbolName::intern_str(self)
     }
 }
 
-impl CodingRef for String {
+/// A coding system symbol, the key of Vcoding_system_hash_table itself,
+/// as C holds a coding system: an uninterned symbol or a private
+/// obarray's is its own coding system or none, whatever its name.
+impl CodingRef for SymbolName {
     #[inline]
     fn coding_spec_index_in(&self, interp: &Interpreter) -> Option<usize> {
-        interp.coding_spec_index(self)
+        interp.coding_spec_index_symbol(self)
     }
 
+    #[inline]
     fn coding_id_in(&self, interp: &Interpreter) -> Option<CodingId> {
-        self.as_str().coding_id_in(interp)
+        interp.coding_id_symbol(self)
     }
 
     #[inline]
     fn coding_text(&self) -> &str {
-        self
+        self.host_text()
+    }
+
+    #[inline]
+    fn coding_symbol(&self) -> SymbolName {
+        *self
     }
 }
 
@@ -129,7 +180,7 @@ pub(crate) struct CodingId {
 impl CodingId {
     /// The canonical name's text.
     pub(crate) fn as_str(&self) -> &str {
-        self.name.as_str()
+        self.name.host_text()
     }
 }
 
@@ -148,6 +199,11 @@ impl CodingRef for CodingId {
     fn coding_text(&self) -> &str {
         self.as_str()
     }
+
+    #[inline]
+    fn coding_symbol(&self) -> SymbolName {
+        self.name
+    }
 }
 
 impl std::fmt::Display for CodingId {
@@ -157,10 +213,16 @@ impl std::fmt::Display for CodingId {
 }
 
 /// What names a charset to the registry's readers: its symbol (charset.c's
-/// Vcharset_hash_table is an `eq' table), or for a caller that still
-/// holds a name, the symbol whose text it is.
+/// Vcharset_hash_table is an `eq' table), or the name of one C names by
+/// a string, a literal, looked up through the symbol interned under it.
 pub(crate) trait CharsetRef {
     fn charset_symbol(&self) -> Option<SymbolName>;
+
+    /// The key Vcharset_hash_table is looked up by: the symbol's word.
+    #[inline]
+    fn charset_key(&self) -> Option<Value> {
+        self.charset_symbol().map(Value::Symbol)
+    }
 }
 
 impl CharsetRef for SymbolName {
@@ -173,14 +235,7 @@ impl CharsetRef for SymbolName {
 impl CharsetRef for str {
     #[inline]
     fn charset_symbol(&self) -> Option<SymbolName> {
-        SymbolName::find_by_host_text(self)
-    }
-}
-
-impl CharsetRef for String {
-    #[inline]
-    fn charset_symbol(&self) -> Option<SymbolName> {
-        self.as_str().charset_symbol()
+        SymbolName::find(self)
     }
 }
 
@@ -202,6 +257,12 @@ impl CharsetRef for Value {
             _ => None,
         }
     }
+
+    /// SYMBOLP: a symbol (nil and t among them) is its own key.
+    #[inline]
+    fn charset_key(&self) -> Option<Value> {
+        self.is_symbol().then_some(*self)
+    }
 }
 
 impl CodingSystemState {
@@ -222,12 +283,13 @@ impl CodingSystemState {
 }
 
 impl Interpreter {
-    /// Empty `charset_table', the next read of each charset reading its
-    /// definition again, and advance its generation.
-    pub(crate) fn invalidate_charset_table(&self) {
-        self.charset_table.borrow_mut().clear();
-        self.charset_epoch
-            .set(self.charset_epoch.get().wrapping_add(1));
+    /// CHARSET_FROM_ID: the struct charset at ID in charset_table.
+    #[inline]
+    pub(crate) fn charset_from_id(
+        &self,
+        id: usize,
+    ) -> &crate::lisp::primitives::coding::charset_table::Charset {
+        &self.charset_table[id]
     }
 
     /// The charset an ISO-2022 designation names: DIMENSION (1 or 2), the
@@ -255,17 +317,37 @@ impl Interpreter {
         self.charset_canonical(charset)
     }
 
-    /// The charset CHARSET names, through at most 16 aliases.
+    /// CHARSET_ATTR_NAME (CHARSET_SYMBOL_ATTRIBUTES (CHARSET)): the name
+    /// of the charset CHARSET (a name or an alias) stands for.
     pub(crate) fn charset_canonical(
         &self,
         charset: &(impl CharsetRef + ?Sized),
     ) -> Option<SymbolName> {
-        let mut current = charset.charset_symbol()?;
-        for _ in 0..16 {
-            if self.charset_id_index.contains_key(&current) {
-                return Some(current);
+        let attributes = self.charset_key_attributes(charset.charset_key()?)?;
+        attribute_slot(attributes, table::ATTR_NAME)?.charset_symbol()
+    }
+
+    /// CHARSET_SYMBOL_ATTRIBUTES: Fgethash (SYMBOL, Vcharset_hash_table),
+    /// the attribute vector of the charset SYMBOL names or aliases.
+    #[inline]
+    pub(crate) fn charset_symbol_attributes(&self, symbol: SymbolName) -> Option<Value> {
+        self.charset_key_attributes(Value::Symbol(symbol))
+    }
+
+    /// Fgethash (KEY, Vcharset_hash_table) of a KEY that is a symbol.
+    #[inline]
+    fn charset_key_attributes(&self, key: Value) -> Option<Value> {
+        let table = self.charset_hash_table;
+        // hashfn_eq of a bare symbol.
+        let hash =
+            crate::lisp::primitives::reduce_hash_code(crate::lisp::primitives::hashfn_eq_bare(key));
+        let mut slot = table.first_in_bucket(hash);
+        while let Ok(index) = usize::try_from(slot) {
+            let (stored, attributes) = table.entry(index)?;
+            if stored.word() == key.word() {
+                return Some(attributes);
             }
-            current = *self.charset_alias_index.get(&current)?;
+            slot = table.next_in_bucket(index);
         }
         None
     }
@@ -276,77 +358,74 @@ impl Interpreter {
 
     /// CHARSET_FROM_ID: the name of the charset whose id is ID.
     pub(crate) fn charset_name_of_id(&self, id: i64) -> Option<SymbolName> {
-        let direct = usize::try_from(id)
-            .ok()
-            .and_then(|index| self.charset_ids.get(index))
-            .filter(|(_, found)| *found == id);
-        direct
-            .or_else(|| self.charset_ids.iter().find(|(_, found)| *found == id))
-            .map(|(name, _)| *name)
+        self.charset_table
+            .get(usize::try_from(id).ok()?)
+            .map(|charset| charset.name)
     }
 
+    /// CHARSET_SYMBOL_ID: the id of the charset CHARSET (a name or an
+    /// alias) names.
+    #[inline]
     pub(crate) fn charset_id(&self, charset: &(impl CharsetRef + ?Sized)) -> Option<i64> {
-        self.charset_id_index
-            .get(&self.charset_canonical(charset)?)
-            .copied()
+        let attributes = self.charset_key_attributes(charset.charset_key()?)?;
+        attribute_slot(attributes, table::ATTR_ID)?.integer_value()
     }
 
-    /// Fdefine_charset_internal's hash_put and charset_table entry: NAME's
-    /// id (a new one for a new name) with DEF and PLIST stored.  NAME
-    /// already known (an alias too) is redefined under its id.
+    /// Fdefine_charset_internal's hash_put and charset_table entry: NAME
+    /// (a known name or alias keeps its id, its hash value replaced by
+    /// ATTRIBUTES; a new one gets the next id) with its struct charset
+    /// made from DEFINITION and ATTRIBUTES, ATTRIBUTES' id set.
     pub(crate) fn register_charset(
         &mut self,
         name: SymbolName,
-        def: Value,
-        plist: Value,
+        definition: &table::CharsetDefinition,
+        attributes: Value,
     ) -> (i64, bool) {
-        use crate::lisp::primitives::coding::charset_table as table;
-        // The charset table reads what this changes.
-        self.invalidate_charset_table();
-        let canonical = self.charset_canonical(&name).unwrap_or(name);
-        let existing = self.charset_id_index.get(&canonical).copied();
-        let new_definition = existing.is_none();
-        let id = existing.unwrap_or_else(|| {
-            let id = self
-                .charset_ids
-                .iter()
-                .map(|(_, id)| *id)
-                .max()
-                .unwrap_or(-1)
-                + 1;
-            self.charset_ids.push((canonical, id));
-            self.charset_id_index.insert(canonical, id);
-            if !self.charset_alias_index.contains_key(&canonical) {
-                self.charset_table_books.insert();
+        let hash_table = self.charset_hash_table;
+        let key = Value::Symbol(name);
+        let hash = crate::lisp::primitives::standard_hash_code(
+            self,
+            crate::lisp::eval::RuntimeHashTest::Eq,
+            &key,
+        );
+        let mut slot = hash_table.first_in_bucket(hash);
+        let mut found = None;
+        while let Ok(index) = usize::try_from(slot) {
+            let Some((stored, old)) = hash_table.entry(index) else {
+                break;
+            };
+            if stored.word() == key.word() {
+                found = Some((index, old));
+                break;
             }
-            id
-        });
-        match self
-            .charset_defs
-            .iter_mut()
-            .rev()
-            .find(|(registered, _)| *registered == canonical)
-        {
-            Some((_, existing)) => *existing = def,
-            None => self.charset_defs.push((canonical, def)),
+            slot = hash_table.next_in_bucket(index);
         }
-        match self
-            .charset_plists
-            .iter_mut()
-            .rev()
-            .find(|(registered, _)| *registered == canonical)
-        {
-            Some((_, existing)) => *existing = plist,
-            None => self.charset_plists.push((canonical, plist)),
+        let (id, new_definition) = match found {
+            Some((index, old)) => {
+                // id = CHARSET_SYMBOL_ID (name); set_hash_value_slot.
+                hash_table.set_value(index, attributes);
+                let id = attribute_slot(old, table::ATTR_ID)
+                    .and_then(|id| id.integer_value())
+                    .expect("a charset's attributes hold its id");
+                (id, false)
+            }
+            None => {
+                // hash_put; id = charset_table_used++.
+                hash_table.insert(hash, key, attributes);
+                (self.charset_table.len() as i64, true)
+            }
+        };
+        if let Kind::Vector(slots) = attributes.kind() {
+            slots.set(table::ATTR_ID, Value::Integer(id));
         }
-        let supplementary = crate::lisp::primitives::vector_or_list_items(&def)
-            .ok()
-            .and_then(|items| items.get(table::DEF_SUPPLEMENTARY_P).copied())
-            .is_some_and(|value| value.is_truthy());
-        if supplementary {
-            self.charset_supplementary.insert(canonical);
+        // charset_table[id] = charset: a definition leaves the charset
+        // ununified (charset.unified_p = 0).
+        let index = usize::try_from(id).expect("a charset id is an index");
+        let charset = table::Charset::new(index, name, definition, attributes, false);
+        if index == self.charset_table.len() {
+            self.charset_table.push(charset);
         } else {
-            self.charset_supplementary.remove(&canonical);
+            self.charset_table[index] = charset;
         }
         (id, new_definition)
     }
@@ -358,32 +437,18 @@ impl Interpreter {
     pub(crate) fn finish_charset_definition(
         &mut self,
         name: SymbolName,
-        _id: i64,
+        id: i64,
         new_definition: bool,
-        def: Value,
+        definition: &table::CharsetDefinition,
     ) {
-        use crate::lisp::primitives::coding::charset_table as table;
-        self.invalidate_charset_table();
         let canonical = self.charset_canonical(&name).unwrap_or(name);
-        let field = |slot: usize| {
-            crate::lisp::primitives::vector_or_list_items(&def)
-                .ok()
-                .and_then(|items| items.get(slot).copied())
-                .unwrap_or(Value::Nil)
-        };
-        let supplementary = field(table::DEF_SUPPLEMENTARY_P).is_truthy();
-        let dimension = field(table::DEF_DIMENSION).integer_value().unwrap_or(1);
-        let iso_chars_96 =
-            crate::lisp::primitives::vector_or_list_items(&field(table::DEF_CODE_SPACE))
-                .ok()
-                .and_then(|space| {
-                    Some(space.get(1)?.integer_value()? - space.first()?.integer_value()?)
-                })
-                .is_some_and(|span| span + 1 == 96);
-        let iso_final = field(table::DEF_ISO_FINAL)
-            .integer_value()
+        let supplementary = definition.supplementary_p;
+        let dimension = definition.dimension;
+        let iso_chars_96 = definition.code_space[1] - definition.code_space[0] + 1 == 96;
+        let iso_final = definition
+            .iso_final
             .and_then(|value| u32::try_from(value).ok());
-        let emacs_mule = !field(table::DEF_EMACS_MULE_ID).is_nil();
+        let emacs_mule = definition.emacs_mule_id.is_some();
         if let Some(final_char) = iso_final {
             self.declare_iso_charset(
                 dimension,
@@ -392,56 +457,132 @@ impl Interpreter {
                 canonical,
             );
             if new_definition {
-                self.iso_2022_charset_list.push(canonical);
+                // Viso_2022_charset_list = nconc2 (Viso_2022_charset_list,
+                // list1i (id)): the list keeps its first cons.
+                self.iso_2022_charset_list = crate::lisp::primitives::values::nconc_values(
+                    &[
+                        self.iso_2022_charset_list,
+                        Value::list([Value::Integer(id)]),
+                    ],
+                    || Ok(()),
+                )
+                .unwrap_or(self.iso_2022_charset_list);
             }
         }
         if emacs_mule && new_definition {
-            self.emacs_mule_charset_list.push(canonical);
+            // Vemacs_mule_charset_list = nconc2 (..., list1i (id)).
+            self.emacs_mule_charset_list = crate::lisp::primitives::values::nconc_values(
+                &[
+                    self.emacs_mule_charset_list,
+                    Value::list([Value::Integer(id)]),
+                ],
+                || Ok(()),
+            )
+            .unwrap_or(self.emacs_mule_charset_list);
         }
         if new_definition {
             self.push_charset_list(Value::Symbol(name));
-            if supplementary {
-                self.charset_priority.push(canonical);
+            // A supplementary charset goes last in Vcharset_ordered_list,
+            // any other before the first supplementary one.
+            let mut tail = Value::Nil;
+            if !supplementary {
+                tail = self.charset_ordered_list;
+                while let Some((head, next)) = tail.cons_values() {
+                    if self
+                        .ordered_charset(head)
+                        .is_some_and(|cs| cs.supplementary_p)
+                    {
+                        break;
+                    }
+                    tail = next;
+                }
+            }
+            if !supplementary && crate::lisp::types::eq(tail, self.charset_ordered_list) {
+                self.charset_ordered_list =
+                    Value::cons(Value::Integer(id), self.charset_ordered_list);
+            } else if let Some((head, next)) = tail.cons_values() {
+                // XSETCDR (tail, Fcons (XCAR (tail), XCDR (tail)));
+                // XSETCAR (tail, make_fixnum (id)).
+                let _ = tail.set_cdr(Value::cons(head, next));
+                let _ = tail.set_car(Value::Integer(id));
             } else {
-                let position = self
-                    .charset_priority
-                    .iter()
-                    .position(|existing| self.charset_supplementary.contains(existing))
-                    .unwrap_or(self.charset_priority.len());
-                self.charset_priority.insert(position, canonical);
+                self.charset_ordered_list = crate::lisp::primitives::values::nconc_values(
+                    &[self.charset_ordered_list, Value::list([Value::Integer(id)])],
+                    || Ok(()),
+                )
+                .unwrap_or(self.charset_ordered_list);
             }
         }
     }
 
-    /// The `define-charset-internal' arguments CHARSET (a name or an alias)
-    /// was defined with, from its dimension to its unify-map.
-    pub(crate) fn charset_def_value(&self, charset: &(impl CharsetRef + ?Sized)) -> Option<Value> {
-        let canonical = self.charset_canonical(charset)?;
-        self.charset_defs
-            .iter()
-            .rev()
-            .find(|(registered, _)| *registered == canonical)
-            .map(|(_, def)| *def)
+    /// CHARSET_FROM_ID (XFIXNUM (ID)) of an id of the ordered lists.
+    #[inline]
+    fn ordered_charset(&self, id: Value) -> Option<&table::Charset> {
+        self.charset_table
+            .get(usize::try_from(id.integer_value()?).ok()?)
     }
 
-    /// set_charset_attr of SLOT of CHARSET's definition (`unify-charset'
+    /// The charset ids of the Lisp list LIST.
+    fn list_charset_ids(list: Value) -> Vec<i64> {
+        let mut ids = Vec::new();
+        let mut tail = list;
+        while let Some((id, next)) = tail.cons_values() {
+            ids.extend(id.integer_value());
+            tail = next;
+        }
+        ids
+    }
+
+    /// AREF (CHARSET_ATTRIBUTES (charset), INDEX) of the struct charset
+    /// CHARSET (a name or an alias) names.
+    pub(crate) fn charset_attribute(
+        &self,
+        charset: &(impl CharsetRef + ?Sized),
+        index: usize,
+    ) -> Option<Value> {
+        attribute_slot(self.charset_of(charset)?.attributes, index)
+    }
+
+    /// ASET (CHARSET_ATTRIBUTES (charset), INDEX, VALUE) (`unify-charset'
     /// storing its unify-map).
-    pub(crate) fn set_charset_def_slot(
+    pub(crate) fn set_charset_attribute(
         &mut self,
         charset: &(impl CharsetRef + ?Sized),
-        slot: usize,
+        index: usize,
         value: Value,
     ) {
-        self.invalidate_charset_table();
-        if let Some(def) = self.charset_def_value(charset) {
-            let _ = crate::lisp::primitives::coding::aset_vector_value(&def, slot, value);
+        if let Some(charset) = self.charset_of(charset)
+            && let Kind::Vector(slots) = charset.attributes.kind()
+        {
+            slots.set(index, value);
         }
     }
 
     /// charset.c Viso_2022_charset_list: the ISO-2022 designatable
-    /// charsets, in priority order since the last `set-charset-priority'.
+    /// charsets, in priority order since the last `set-charset-priority',
+    /// by their names in charset_table.
     pub(crate) fn iso_2022_charset_list(&self) -> Vec<SymbolName> {
-        self.iso_2022_charset_list.clone()
+        self.iso_2022_charset_list_ids()
+            .into_iter()
+            .filter_map(|id| self.charset_table.get(id))
+            .map(|charset| charset.name)
+            .collect()
+    }
+
+    /// Viso_2022_charset_list's charset ids.
+    fn iso_2022_charset_list_ids(&self) -> Vec<usize> {
+        let mut ids = Vec::new();
+        let mut tail = self.iso_2022_charset_list;
+        while let Some((id, next)) = tail.cons_values() {
+            ids.extend(id.integer_value().and_then(|id| usize::try_from(id).ok()));
+            tail = next;
+        }
+        ids
+    }
+
+    /// Viso_2022_charset_list itself, the Lisp list of charset ids.
+    pub(crate) fn iso_2022_charset_list_value(&self) -> Value {
+        self.iso_2022_charset_list
     }
 
     /// The (dimension, chars, final byte) slot of ISO_CHARSET_TABLE that
@@ -459,100 +600,101 @@ impl Interpreter {
             .map(|(dimension, chars, final_char, _)| (*dimension, *chars, *final_char))
     }
 
-    pub(crate) fn charset_is_unified(&self, charset: &(impl CharsetRef + ?Sized)) -> bool {
-        self.charset_canonical(charset)
-            .is_some_and(|canonical| self.charset_unified.contains(&canonical))
+    /// CHARSET_FROM_ID (CHARSET_SYMBOL_ID (CHARSET)).
+    #[inline]
+    pub(crate) fn charset_of(
+        &self,
+        charset: &(impl CharsetRef + ?Sized),
+    ) -> Option<&crate::lisp::primitives::coding::charset_table::Charset> {
+        self.charset_table
+            .get(usize::try_from(self.charset_id(charset)?).ok()?)
     }
 
+    /// CHARSET_UNIFIED_P.
+    pub(crate) fn charset_is_unified(&self, charset: &(impl CharsetRef + ?Sized)) -> bool {
+        self.charset_of(charset)
+            .is_some_and(|charset| charset.unified_p)
+    }
+
+    /// Funify_charset's CHARSET_UNIFIED_P (charset) = UNIFIED: the charset
+    /// converts through its unify-map (its definition's) while unified.
     pub(crate) fn set_charset_unified(
         &mut self,
         charset: &(impl CharsetRef + ?Sized),
         unified: bool,
     ) {
-        // The charset table reads what this changes.
-        self.invalidate_charset_table();
-        if let Some(canonical) = self.charset_canonical(charset) {
-            if unified {
-                self.charset_unified.insert(canonical);
-            } else {
-                self.charset_unified.remove(&canonical);
-            }
-        }
+        let Some(index) = self
+            .charset_id(charset)
+            .and_then(|id| usize::try_from(id).ok())
+        else {
+            return;
+        };
+        // CHARSET_UNIFIED_P (cs) = UNIFIED; the map it converts through
+        // is read again.
+        let old = &self.charset_table[index];
+        let charset =
+            table::Charset::new(index, old.name, &old.definition, old.attributes, unified);
+        self.charset_table[index] = charset;
     }
 
+    /// CHARSET_ATTR_PLIST (CHARSET_SYMBOL_ATTRIBUTES (CHARSET)).
     pub(crate) fn charset_plist_value(
         &self,
         charset: &(impl CharsetRef + ?Sized),
     ) -> Option<Value> {
-        let canonical = self.charset_canonical(charset)?;
-        self.charset_plists
-            .iter()
-            .rev()
-            .find(|(registered, _)| *registered == canonical)
-            .map(|(_, value)| *value)
+        let attributes = self.charset_key_attributes(charset.charset_key()?)?;
+        attribute_slot(attributes, table::ATTR_PLIST)
     }
 
-    /// CHARSET_ATTR_PLIST's store: CHARSET a known name or alias.
+    /// Fset_charset_plist's ASET (attrs, charset_plist, VALUE): CHARSET a
+    /// known name or alias.
     pub(crate) fn set_charset_plist_value(&mut self, charset: SymbolName, value: Value) {
-        // The charset table reads what this changes.
-        self.invalidate_charset_table();
-        let Some(canonical) = self.charset_canonical(&charset) else {
-            return;
-        };
-        match self
-            .charset_plists
-            .iter_mut()
-            .rev()
-            .find(|(registered, _)| *registered == canonical)
+        if let Some(attributes) = self.charset_symbol_attributes(charset)
+            && let Kind::Vector(slots) = attributes.kind()
         {
-            Some((_, existing)) => *existing = value,
-            None => self.charset_plists.push((canonical, value)),
+            slots.set(table::ATTR_PLIST, value);
         }
     }
 
-    /// pdumper.c's thaw_hash_tables of the two tables charset.c and
-    /// coding.c keep in Lisp, Vcharset_hash_table and
-    /// Vcoding_system_hash_table: a key for each name and alias the loaded
+    /// pdumper.c's thaw_hash_tables of Vcoding_system_hash_table, which
+    /// coding.c keeps in Lisp: a key for each name and alias the loaded
     /// image holds.
     pub(crate) fn thaw_host_hash_tables(&mut self) {
-        let charsets = self.charset_id_index.len()
-            + self
-                .charset_alias_index
-                .keys()
-                .filter(|alias| !self.charset_id_index.contains_key(*alias))
-                .count();
-        self.charset_table_books.thaw(charsets);
         let codings = self.coding_system_hash.len();
         self.coding_table_books.thaw(codings);
     }
 
     /// Fdefine_charset_alias after CHECK_CHARSET_GET_ATTR: ALIAS's hash
-    /// entry is TARGET's attributes (a charset of that name now answers as
-    /// TARGET), and `charset-list' gains ALIAS itself at its head again.
-    pub(crate) fn define_charset_alias(&mut self, alias: SymbolName, target: SymbolName) {
-        // The charset table reads what this changes.
-        self.invalidate_charset_table();
-        let canonical = self.charset_canonical(&target).unwrap_or(target);
-        match self
-            .charset_aliases
-            .iter_mut()
-            .rev()
-            .find(|(existing_alias, _)| *existing_alias == alias)
-        {
-            Some((_, existing)) => *existing = canonical,
-            None => self.charset_aliases.push((alias, canonical)),
+    /// entry is ATTRIBUTES, the target's attribute vector (a charset of
+    /// that name now answers as the target, its struct staying at its
+    /// id), and `charset-list' gains ALIAS itself at its head again.
+    pub(crate) fn define_charset_alias(&mut self, alias: Value, attributes: Value) {
+        // Fputhash (alias, attr, Vcharset_hash_table).
+        let hash_table = self.charset_hash_table;
+        let hash = crate::lisp::primitives::standard_hash_code(
+            self,
+            crate::lisp::eval::RuntimeHashTest::Eq,
+            &alias,
+        );
+        let mut slot = hash_table.first_in_bucket(hash);
+        let mut found = None;
+        while let Ok(index) = usize::try_from(slot) {
+            let Some((stored, _)) = hash_table.entry(index) else {
+                break;
+            };
+            if crate::lisp::types::eq(stored, alias) {
+                found = Some(index);
+                break;
+            }
+            slot = hash_table.next_in_bucket(index);
         }
-        let known = self.charset_id_index.contains_key(&alias);
-        let fresh = self.charset_alias_index.insert(alias, canonical).is_none();
-        if fresh && !known {
-            self.charset_table_books.insert();
+        match found {
+            Some(index) => hash_table.set_value(index, attributes),
+            None => {
+                hash_table.insert(hash, alias, attributes);
+            }
         }
-        if known && alias != canonical {
-            // Fputhash replaces the charset's own attributes under its
-            // name; its charset_table entry stays for its id.
-            self.charset_id_index.remove(&alias);
-        }
-        self.push_charset_list(Value::Symbol(alias));
+        self.push_charset_list(alias);
     }
 
     /// Vcharset_list = Fcons (NAME, Vcharset_list): the variable's current
@@ -564,62 +706,91 @@ impl Interpreter {
         self.set_global_binding_key(cached_symbol!("charset-list"), Value::cons(name, current));
     }
 
+    /// Vcharset_ordered_list's charsets by name (`charset-priority-list').
     pub(crate) fn charset_priority_list(&self) -> Vec<SymbolName> {
-        self.charset_priority.clone()
+        Self::list_charset_ids(self.charset_ordered_list)
+            .into_iter()
+            .filter_map(|id| self.charset_name_of_id(id))
+            .collect()
     }
 
-    /// Vcharset_ordered_list, borrowed.
-    pub(crate) fn charset_priority(&self) -> &[SymbolName] {
-        &self.charset_priority
+    /// Vcharset_ordered_list itself, the Lisp list of charset ids.
+    pub(crate) fn charset_ordered_list_value(&self) -> Value {
+        self.charset_ordered_list
+    }
+
+    /// Vemacs_mule_charset_list's charsets by name.
+    pub(crate) fn emacs_mule_charset_names(&self) -> Vec<SymbolName> {
+        Self::list_charset_ids(self.emacs_mule_charset_list)
+            .into_iter()
+            .filter_map(|id| self.charset_name_of_id(id))
+            .collect()
     }
 
     /// Fset_charset_priority after CHECK_CHARSET_GET_ID of each of NAMES.
     pub(crate) fn set_charset_priority(&mut self, names: &[SymbolName]) {
-        self.charset_epoch
-            .set(self.charset_epoch.get().wrapping_add(1));
-        // charset.c Fset_charset_priority: the given charsets move to the
-        // front in the given order; every other charset keeps its old
-        // relative order behind them.
-        let mut new_head = Vec::new();
+        // old_list = Fcopy_sequence (Vcharset_ordered_list); each given
+        // charset found there is deleted from it (Fdelq) and consed onto
+        // new_head.
+        let mut old_list = Value::list(
+            Self::list_charset_ids(self.charset_ordered_list)
+                .into_iter()
+                .map(Value::Integer),
+        );
+        let mut new_head = Value::Nil;
         for name in names {
-            if let Some(canonical) = self.charset_canonical(name)
-                && !new_head.contains(&canonical)
-                && self.charset_priority.contains(&canonical)
-            {
-                new_head.push(canonical);
+            let Some(id) = self.charset_id(name) else {
+                continue;
+            };
+            if !Self::list_charset_ids(old_list).contains(&id) {
+                continue;
             }
+            old_list = list_delq_id(old_list, id);
+            new_head = Value::cons(Value::Integer(id), new_head);
         }
-        let tail = self
-            .charset_priority
-            .iter()
-            .filter(|existing| !new_head.contains(existing))
-            .copied()
+        // Vcharset_non_preferred_head = old_list;
+        // Vcharset_ordered_list = nconc2 (Fnreverse (new_head), old_list).
+        self.charset_non_preferred_head = old_list;
+        let ordered = Self::list_charset_ids(new_head)
+            .into_iter()
+            .rev()
             .collect::<Vec<_>>();
-        // Vcharset_non_preferred_head = old_list: the rest of the order.
-        self.charset_non_preferred_head = tail.first().copied();
-        new_head.extend(tail);
-        self.charset_priority = new_head;
-        // charset.c Fset_charset_priority rebuilds Viso_2022_charset_list
-        // and Vemacs_mule_charset_list in the new ordered-list order.
-        let iso_2022 = std::mem::take(&mut self.iso_2022_charset_list);
-        self.iso_2022_charset_list = self
-            .charset_priority
-            .iter()
-            .filter(|charset| iso_2022.contains(charset))
-            .copied()
-            .collect();
-        let emacs_mule = std::mem::take(&mut self.emacs_mule_charset_list);
-        self.emacs_mule_charset_list = self
-            .charset_priority
-            .iter()
-            .filter(|charset| emacs_mule.contains(charset))
-            .copied()
-            .collect();
+        let mut tail = new_head;
+        for id in &ordered {
+            let _ = tail.set_car(Value::Integer(*id));
+            tail = tail.cdr().unwrap_or(Value::Nil);
+        }
+        self.charset_ordered_list =
+            crate::lisp::primitives::values::nconc_values(&[new_head, old_list], || Ok(()))
+                .unwrap_or(old_list);
+        // Viso_2022_charset_list and Vemacs_mule_charset_list consed anew
+        // in the new order: each id of the ordered list memq in the old.
+        let ordered = Self::list_charset_ids(self.charset_ordered_list);
+        let iso_2022 = Self::list_charset_ids(self.iso_2022_charset_list);
+        let emacs_mule = Self::list_charset_ids(self.emacs_mule_charset_list);
+        self.iso_2022_charset_list = Value::list(
+            ordered
+                .iter()
+                .filter(|id| iso_2022.contains(id))
+                .map(|id| Value::Integer(*id)),
+        );
+        self.emacs_mule_charset_list = Value::list(
+            ordered
+                .iter()
+                .filter(|id| emacs_mule.contains(id))
+                .map(|id| Value::Integer(*id)),
+        );
     }
 
-    /// Vcharset_non_preferred_head.
-    pub(crate) fn charset_non_preferred_head(&self) -> Option<SymbolName> {
+    /// Vcharset_non_preferred_head, the tail of Vcharset_ordered_list.
+    pub(crate) fn charset_non_preferred_head_value(&self) -> Value {
         self.charset_non_preferred_head
+    }
+
+    /// The first charset of Vcharset_non_preferred_head, by name.
+    pub(crate) fn charset_non_preferred_head(&self) -> Option<SymbolName> {
+        let (id, _) = self.charset_non_preferred_head.cons_values()?;
+        self.charset_name_of_id(id.integer_value()?)
     }
 
     /// The dump boundary for charset.c's Vcharset_non_preferred_head: the
@@ -630,19 +801,18 @@ impl Interpreter {
     /// environment nothing calls it, and `char-charset' then walks the
     /// whole ordered list without the unicode short cut.
     pub fn forget_charset_non_preferred_head(&mut self) {
-        self.charset_non_preferred_head = None;
+        self.charset_non_preferred_head = Value::Nil;
     }
 
+    /// The position of CHARSET's id in Vcharset_ordered_list
+    /// (Fsort_charsets' rank), usize::MAX for none.
     pub(crate) fn charset_priority_rank(&self, charset: &(impl CharsetRef + ?Sized)) -> usize {
-        let Some(canonical) = self
-            .charset_canonical(charset)
-            .or_else(|| charset.charset_symbol())
-        else {
+        let Some(id) = self.charset_id(charset) else {
             return usize::MAX;
         };
-        self.charset_priority
+        Self::list_charset_ids(self.charset_ordered_list)
             .iter()
-            .position(|existing| *existing == canonical)
+            .position(|existing| *existing == id)
             .unwrap_or(usize::MAX)
     }
 
@@ -685,51 +855,18 @@ impl Interpreter {
     /// names by the caller.
     #[cfg(test)]
     pub(crate) fn copy_charset_symbols(&mut self, mut copy: impl FnMut(SymbolName) -> SymbolName) {
-        for (alias, target) in &mut self.charset_aliases {
-            *alias = copy(*alias);
-            *target = copy(*target);
-        }
-        for (name, _) in &mut self.charset_ids {
-            *name = copy(*name);
-        }
-        self.charset_id_index = std::mem::take(&mut self.charset_id_index)
-            .into_iter()
-            .map(|(name, id)| (copy(name), id))
-            .collect();
-        self.charset_alias_index = std::mem::take(&mut self.charset_alias_index)
-            .into_iter()
-            .map(|(alias, target)| (copy(alias), copy(target)))
-            .collect();
-        for name in self.emacs_mule_charset_list.iter_mut() {
-            *name = copy(*name);
-        }
-        for name in self.charset_priority.iter_mut() {
-            *name = copy(*name);
-        }
-        for name in self.iso_2022_charset_list.iter_mut() {
-            *name = copy(*name);
-        }
         for (_, _, _, name) in self.iso_charsets.iter_mut() {
             *name = copy(*name);
         }
-        if let Some(name) = self.charset_non_preferred_head.as_mut() {
-            *name = copy(*name);
+        for charset in self.charset_table.iter_mut() {
+            charset.copy_symbols(&mut copy);
         }
-        self.charset_supplementary = std::mem::take(&mut self.charset_supplementary)
-            .into_iter()
-            .map(&mut copy)
-            .collect();
-        self.charset_unified = std::mem::take(&mut self.charset_unified)
-            .into_iter()
-            .map(&mut copy)
-            .collect();
-        self.charset_table.borrow_mut().clear();
     }
 
     /// CODING_SYSTEM_SPEC: the spec Vcoding_system_hash_table holds for
     /// NAME, by index.
     pub(crate) fn coding_spec_index(&self, name: &str) -> Option<usize> {
-        self.coding_spec_index_symbol(&SymbolName::find_by_host_text(name)?)
+        self.coding_spec_index_symbol(&SymbolName::find(name)?)
     }
 
     /// CODING_SYSTEM_SPEC of the symbol CODING_SYSTEM itself:
@@ -740,7 +877,7 @@ impl Interpreter {
 
     /// `coding_system_canonical_name_symbol' of a Lisp value: the symbol
     /// it is (t among them); None for nil or any other object.
-    pub(crate) fn coding_system_canonical_name_value(&self, value: &Value) -> Option<String> {
+    pub(crate) fn coding_system_canonical_name_value(&self, value: &Value) -> Option<SymbolName> {
         let symbol = match value.kind() {
             Kind::T => crate::lisp::types::symbols::builtin_boolean(true),
             _ => value.symbol_cell()?,
@@ -784,8 +921,8 @@ impl Interpreter {
     pub(crate) fn coding_system_canonical_name(
         &self,
         coding: &(impl CodingRef + ?Sized),
-    ) -> Option<String> {
-        self.coding_id(coding).map(|id| id.as_str().to_owned())
+    ) -> Option<SymbolName> {
+        self.coding_id(coding).map(|id| id.name)
     }
 
     /// `coding_system_canonical_name' of the symbol CODING_SYSTEM, looked
@@ -793,14 +930,8 @@ impl Interpreter {
     pub fn coding_system_canonical_name_symbol(
         &self,
         coding_system: &SymbolName,
-    ) -> Option<String> {
-        self.coding_id_symbol(coding_system)
-            .map(|id| id.as_str().to_owned())
-    }
-
-    pub fn has_coding_system(&self, name: &str) -> bool {
-        SymbolName::find_by_host_text(name)
-            .is_some_and(|symbol| self.has_coding_system_symbol(&symbol))
+    ) -> Option<SymbolName> {
+        self.coding_id_symbol(coding_system).map(|id| id.name)
     }
 
     /// CODING_ID_ATTRS: the attribute vector of CODING's spec.
@@ -814,9 +945,8 @@ impl Interpreter {
     pub(crate) fn coding_system_base_name(
         &self,
         coding: &(impl CodingRef + ?Sized),
-    ) -> Option<String> {
-        self.coding_system(coding)
-            .map(|coding| coding.base.as_str().to_owned())
+    ) -> Option<SymbolName> {
+        self.coding_system(coding).map(|coding| coding.base)
     }
 
     pub(crate) fn coding_system_kind_name(
@@ -877,9 +1007,9 @@ impl Interpreter {
     ) {
         let category = attrs.category;
         if attrs.kind == "shift-jis" {
-            self.sjis_coding_system = name.as_str().to_owned();
+            self.sjis_coding_system = name;
         } else if attrs.kind == "big5" {
-            self.big5_coding_system = name.as_str().to_owned();
+            self.big5_coding_system = name;
         }
         self.coding_attrs.push(attrs);
         let attrs = self.coding_attrs.len() - 1;
@@ -907,10 +1037,9 @@ impl Interpreter {
         self.puthash_coding_system(name, spec);
         self.record_coding_system_name(name);
         if self.coding_category_representatives[category]
-            .as_deref()
-            .is_none_or(|representative| representative == name.as_str())
+            .is_none_or(|representative| representative == name)
         {
-            self.coding_category_representatives[category] = Some(name.as_str().to_owned());
+            self.coding_category_representatives[category] = Some(name);
         }
     }
 
@@ -952,10 +1081,10 @@ impl Interpreter {
 
     /// coding.c Fcoding_system_priority_list: the representative of each
     /// category that has one, in category priority order, as base names.
-    pub fn coding_system_priority_list(&self) -> Vec<String> {
+    pub fn coding_system_priority_list(&self) -> Vec<SymbolName> {
         self.coding_category_priorities
             .iter()
-            .filter_map(|category| self.coding_category_representatives[*category].clone())
+            .filter_map(|category| self.coding_category_representatives[*category])
             .map(|name| self.coding_system_base_name(&name).unwrap_or(name))
             .collect()
     }
@@ -1123,22 +1252,22 @@ impl Interpreter {
         );
     }
 
-    pub fn terminal_coding_system(&self) -> Option<String> {
+    pub fn terminal_coding_system(&self) -> Option<SymbolName> {
         self.terminal_state(self.selected_terminal_id())
-            .and_then(|terminal| terminal.terminal_coding.clone())
+            .and_then(|terminal| terminal.terminal_coding)
     }
 
     /// The coding system whose charsets the selected terminal's
     /// t->charset_list holds, None while it is nil.
-    pub fn terminal_charset_list_coding(&self) -> Option<String> {
+    pub fn terminal_charset_list_coding(&self) -> Option<SymbolName> {
         self.terminal_state(self.selected_terminal_id())
-            .and_then(|terminal| terminal.charset_list_coding.clone())
+            .and_then(|terminal| terminal.charset_list_coding)
     }
 
     /// Return the coder term.c uses when terminal output needs encoding.
     /// A nil coder and coders that do not perform an encoding conversion use
     /// GNU's safe US-ASCII fallback instead of passing multibyte text through.
-    pub fn effective_terminal_coding_system(&self) -> String {
+    pub fn effective_terminal_coding_system(&self) -> SymbolName {
         self.terminal_coding_system()
             .filter(|coding| {
                 !matches!(
@@ -1148,8 +1277,7 @@ impl Interpreter {
             })
             .unwrap_or_else(|| {
                 self.safe_terminal_coding
-                    .clone()
-                    .unwrap_or_else(|| "us-ascii".into())
+                    .unwrap_or_else(|| SymbolName::intern_str("us-ascii"))
             })
     }
 
@@ -1158,7 +1286,9 @@ impl Interpreter {
     #[cfg(test)]
     pub fn set_terminal_coding_system(&mut self, coding: Option<String>) {
         let id = self.selected_terminal_id();
-        let charset_list_coding = Some(coding.clone().unwrap_or_else(|| "us-ascii".into()));
+        let coding = coding.map(|coding| SymbolName::intern_str(&coding));
+        let charset_list_coding =
+            Some(coding.unwrap_or_else(|| SymbolName::intern_str("us-ascii")));
         let terminal = self
             .terminals
             .iter_mut()

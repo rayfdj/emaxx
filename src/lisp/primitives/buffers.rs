@@ -178,14 +178,16 @@ pub(crate) fn sort_overlays(
     let mut items = Vec::with_capacity(overlays.len());
     for &overlay in overlays.iter() {
         if let Some(window) = w
-            && overlay_property_with_category(interp, &overlay, "window")?
+            && overlay_property_with_category(interp, &overlay, cached_symbol!("window"))?
                 .and_then(|value| super::window::WindowRef::from_value(&value))
                 .is_some_and(|owner| owner != window)
         {
             continue;
         }
         let (priority, secondary) =
-            match overlay_property_with_category(interp, &overlay, "priority")?.map(|v| v.kind()) {
+            match overlay_property_with_category(interp, &overlay, cached_symbol!("priority"))?
+                .map(|v| v.kind())
+            {
                 Some(Kind::Integer(value)) => (value, 0),
                 Some(Kind::Cons(cell)) => (
                     match cell.car.get().kind() {
@@ -743,7 +745,9 @@ pub(crate) fn vector_aref_fast(value: &Value, index: usize) -> Option<Value> {
 }
 
 /// Element write for the VM's Baset, same contract as [`vector_aref_fast`]:
-/// a string takes Faset's stores that keep its size, into impure storage.
+/// a string takes Faset's stores that keep its size, into impure storage,
+/// and a char-table at a character index its CHAR_TABLE_SET, which runs
+/// no Lisp and cannot signal.
 pub(crate) fn vector_aset_fast(value: &Value, index: usize, new_value: &Value) -> Option<()> {
     match value.kind() {
         Kind::StringObject(state) => {
@@ -766,6 +770,12 @@ pub(crate) fn vector_aset_fast(value: &Value, index: usize, new_value: &Value) -
             Some(())
         }
         Kind::LispRecord(record) => record.set(index, *new_value).then_some(()),
+        Kind::CharTable(table)
+            if index <= crate::lisp::alloc::vectors::char_tables::CHAR_TABLE_MAX_CHAR as usize =>
+        {
+            table.set(index as u32, *new_value);
+            Some(())
+        }
         _ => None,
     }
 }
@@ -817,7 +827,7 @@ pub(crate) fn record_type_of(record: crate::lisp::types::LispRecordRef) -> Value
     type_tag
 }
 
-pub(crate) fn cl_type_value(interp: &Interpreter, value: &Value) -> Result<Value, LispError> {
+pub(crate) fn cl_type_value(value: &Value) -> Result<Value, LispError> {
     // data.c:Fcl_type_of uses XTYPE/PSEUDOVECTOR_TYPE, not Lisp variable
     // values. Wide Integer values cross the native ABI as bignums; an
     // explicitly allocated BigInteger already has that object subtype.
@@ -855,41 +865,27 @@ pub(crate) fn cl_type_value(interp: &Interpreter, value: &Value) -> Result<Value
         Kind::SubCharTable(_) => cached_symbol!("sub-char-table"),
         Kind::Frame(_) => cached_symbol!("frame"),
         Kind::Terminal(_) => cached_symbol!("terminal"),
+        Kind::Obarray(_) => cached_symbol!("obarray"),
+        Kind::WindowConfiguration(_) => cached_symbol!("window-configuration"),
+        Kind::Thread(_) => cached_symbol!("thread"),
+        Kind::Mutex(_) => cached_symbol!("mutex"),
+        Kind::CondVar(_) => cached_symbol!("condition-variable"),
+        Kind::Process(_) => cached_symbol!("process"),
+        Kind::ModuleFunction(_) => cached_symbol!("module-function"),
+        Kind::UserPtr(_) => cached_symbol!("user-ptr"),
+        Kind::TsParser(_) => cached_symbol!("treesit-parser"),
+        Kind::TsNode(_) => cached_symbol!("treesit-node"),
+        Kind::TsCompiledQuery(_) => cached_symbol!("treesit-compiled-query"),
+        Kind::Sqlite(_) => cached_symbol!("sqlite"),
+        Kind::Font(font) => match font.kind() {
+            crate::lisp::primitives::font::FontKind::Spec => cached_symbol!("font-spec"),
+            crate::lisp::primitives::font::FontKind::Entity => cached_symbol!("font-entity"),
+            crate::lisp::primitives::font::FontKind::Object => cached_symbol!("font-object"),
+        },
         Kind::Window(_) => cached_symbol!("window"),
         Kind::SymbolWithPos(_) => cached_symbol!("symbol-with-pos"),
         Kind::BoolVector(_) => cached_symbol!("bool-vector"),
         Kind::LispRecord(record) => return Ok(record_type_of(record)),
-        Kind::Record(id) => {
-            let Some(record) = interp.find_record(id) else {
-                return Ok(Value::Symbol(cached_symbol!("record").symbol()));
-            };
-            let type_name = match record.kind {
-                crate::lisp::eval::RecordKind::Font => match record.symbol_type_name() {
-                    Some("font-entity") => cached_symbol!("font-entity"),
-                    Some("font-object") => cached_symbol!("font-object"),
-                    _ => cached_symbol!("font-spec"),
-                },
-                crate::lisp::eval::RecordKind::Process => cached_symbol!("process"),
-                crate::lisp::eval::RecordKind::Obarray => cached_symbol!("obarray"),
-                crate::lisp::eval::RecordKind::WindowConfiguration => {
-                    cached_symbol!("window-configuration")
-                }
-                crate::lisp::eval::RecordKind::Thread => cached_symbol!("thread"),
-                crate::lisp::eval::RecordKind::Mutex => cached_symbol!("mutex"),
-                crate::lisp::eval::RecordKind::ConditionVariable => {
-                    cached_symbol!("condition-variable")
-                }
-                crate::lisp::eval::RecordKind::ModuleFunction => cached_symbol!("module-function"),
-                crate::lisp::eval::RecordKind::UserPointer => cached_symbol!("user-ptr"),
-                crate::lisp::eval::RecordKind::TreeSitterParser => cached_symbol!("treesit-parser"),
-                crate::lisp::eval::RecordKind::TreeSitterNode => cached_symbol!("treesit-node"),
-                crate::lisp::eval::RecordKind::TreeSitterCompiledQuery => {
-                    cached_symbol!("treesit-compiled-query")
-                }
-                crate::lisp::eval::RecordKind::Sqlite => cached_symbol!("sqlite"),
-            };
-            return Ok(Value::Symbol(type_name.symbol()));
-        }
         Kind::NativeFunction(_) => cached_symbol!("native-comp-function"),
         Kind::NativeCompUnit(_) => cached_symbol!("native-comp-unit"),
         Kind::Finalizer(_) => cached_symbol!("finalizer"),
@@ -1418,7 +1414,7 @@ fn check_display_width(
     let (value, overlay) = get_char_property_and_overlay(
         interp,
         &Value::Integer(pos as i64),
-        crate::lisp::types::PropertyName::new(Value::symbol("display")),
+        crate::lisp::types::PropertyName::key(cached_symbol!("display")),
         Value::Nil,
     )
     .ok()?;
@@ -1426,13 +1422,13 @@ fn check_display_width(
         return None;
     }
     const INT_MAX: i64 = i32::MAX as i64;
-    let plist_get = |plist: Value, key: &str| -> Value {
+    let plist_get = |plist: Value, key: crate::lisp::types::symbols::SymbolKey| -> Value {
         let mut tail = plist;
         while let Some((name, rest)) = tail.cons_values() {
             let Some((item, next)) = rest.cons_values() else {
                 break;
             };
-            if name.symbol_str() == Some(key) {
+            if name.is_key(key) {
                 return item;
             }
             tail = next;
@@ -1452,15 +1448,15 @@ fn check_display_width(
             plist = tail;
             let col = col as i64;
             let align_to_max = col.saturating_add(INT_MAX);
-            let relative = plist_get(plist, ":relative-width");
-            if let Some(width) = ranged(plist_get(plist, ":width"), 0, INT_MAX)
+            let relative = plist_get(plist, cached_symbol!(":relative-width"));
+            if let Some(width) = ranged(plist_get(plist, cached_symbol!(":width")), 0, INT_MAX)
                 .or_else(|| ranged(relative, 0, INT_MAX))
             {
                 width
             } else if let Some(f) = float(relative).filter(|f| (0.0..=INT_MAX as f64).contains(f)) {
                 (f + 0.5) as i64
             } else {
-                let align = plist_get(plist, ":align-to");
+                let align = plist_get(plist, cached_symbol!(":align-to"));
                 if let Some(to) = ranged(align, col, align_to_max) {
                     to - col
                 } else if let Some(f) =
@@ -1483,10 +1479,12 @@ fn check_display_width(
     }
     let end = match overlay {
         Some(overlay) => overlay.end(),
-        None => text_property_range_end(&interp.buffer.borrow(), pos, "display"),
+        None => text_property_range_end(&interp.buffer.borrow(), pos, cached_symbol!("display")),
     };
     let mut width = width as usize;
-    if !plist_get(plist, ":relative-width").is_nil() && interp.current_buffer().multibyte() {
+    if !plist_get(plist, cached_symbol!(":relative-width")).is_nil()
+        && interp.current_buffer().multibyte()
+    {
         // The column width of the character at POS, when above one.
         if let Some(ch) = interp.current_buffer().char_at(pos) {
             let char_width = if ch > '\u{7f}' {
@@ -1505,7 +1503,11 @@ fn check_display_width(
 
 /// get_property_and_range's end: past the text property intervals from
 /// POS on whose PROP is EQ to POS's.
-fn text_property_range_end(buffer: &crate::buffer::Buffer, pos: usize, prop: &str) -> usize {
+fn text_property_range_end(
+    buffer: &crate::buffer::Buffer,
+    pos: usize,
+    prop: crate::lisp::types::symbols::SymbolKey,
+) -> usize {
     let zv = buffer.point_max();
     let initial = buffer.text_property_at(pos, prop).map(|value| value.word());
     let mut at = pos;
@@ -1525,7 +1527,12 @@ fn text_property_range_end(buffer: &crate::buffer::Buffer, pos: usize, prop: &st
 }
 
 pub(crate) fn char_is_invisible(interp: &Interpreter, pos: usize) -> Result<bool, LispError> {
-    let value = buffer_char_property_at(interp, &interp.buffer.borrow(), pos, "invisible")?;
+    let value = buffer_char_property_at(
+        interp,
+        &interp.buffer.borrow(),
+        pos,
+        cached_symbol!("invisible"),
+    )?;
     Ok(invisibility_value_is_hidden(interp, &value))
 }
 
@@ -1545,7 +1552,7 @@ pub(crate) fn invisibility_level(interp: &Interpreter, value: &Value) -> u8 {
 pub(crate) fn prefix_numeric_value(value: &Value) -> Result<Value, LispError> {
     Ok(match crate::lisp::types::eq_dispatch(value).kind() {
         Kind::Nil => Value::Integer(1),
-        Kind::Symbol(symbol) if symbol.is_named("-") => Value::Integer(-1),
+        Kind::Symbol(symbol) if symbol.is(cached_symbol!("-")) => Value::Integer(-1),
         Kind::Integer(_) => *value,
         Kind::Cons(_) => value
             .cons_values()

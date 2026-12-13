@@ -69,6 +69,34 @@ impl Vectorlike for NativeFunctionState {
     // The Lisp fields are interspersed with C data. alloc.c marks them explicitly.
 }
 
+/// The word, counted from the header's, of the payload's field at OFFSET.
+const fn object_word(offset: usize) -> usize {
+    1 + offset / size_of::<u64>()
+}
+
+/// The words of a native subr, counted from its header's, that hold its
+/// Lisp fields, in `fields' order (intspec.native, command_modes,
+/// native_comp_u, lambda_list, type): those pdumper.c's dump_subr writes
+/// with dump_field_lv.
+pub(crate) const IMAGE_LISP_WORDS: [usize; 5] = [
+    object_word(std::mem::offset_of!(NativeFunctionState, interactive)),
+    object_word(std::mem::offset_of!(NativeFunctionState, command_modes)),
+    object_word(std::mem::offset_of!(NativeFunctionState, unit)),
+    object_word(std::mem::offset_of!(NativeFunctionState, lambda_list)),
+    object_word(std::mem::offset_of!(NativeFunctionState, native_type)),
+];
+
+/// The payload's words.
+pub(crate) const PAYLOAD_WORDS: usize = size_of::<NativeFunctionState>() / size_of::<u64>();
+
+/// The words that hold its two names, symbol_name and native_c_name:
+/// those dump_subr writes with dump_field_fixup_later, pointers to C
+/// strings of the dump's cold section (COLD_OP_NATIVE_SUBR).
+pub(crate) const IMAGE_NAME_WORDS: [usize; 2] = [
+    object_word(std::mem::offset_of!(NativeFunctionState, symbol_name)),
+    object_word(std::mem::offset_of!(NativeFunctionState, c_name)),
+];
+
 impl NativeFunctionRef {
     pub(crate) fn new(spec: NativeFunctionSpec) -> Self {
         crate::lisp::native_comp::note_lisp_allocation(88);
@@ -92,7 +120,8 @@ impl NativeFunctionRef {
         function
     }
 
-    /// A record the image loader fills: no target and no names yet.
+    /// A subr with no target and no names.
+    #[cfg(test)]
     pub(crate) fn blank() -> Self {
         crate::lisp::native_comp::note_lisp_allocation(88);
         let function = Self::allocate(NativeFunctionState {
@@ -133,6 +162,7 @@ impl NativeFunctionState {
     pub(crate) fn max_args_word(&self) -> i16 {
         self.max_args.get()
     }
+    #[cfg(test)]
     pub(crate) fn set_arity(&self, minimum: i16, maximum: i16) {
         self.min_args.set(minimum);
         self.max_args.set(maximum);
@@ -176,8 +206,32 @@ impl NativeFunctionState {
     pub(crate) fn doc_index(&self) -> isize {
         self.doc.get()
     }
-    pub(crate) fn set_doc_index(&self, doc: isize) {
-        self.doc.set(doc);
+
+    /// The payload's words as pdumper.c's dump_subr writes a native
+    /// subr's: the function pointer null (RELOC_NATIVE_SUBR resolves it),
+    /// the arity and the documentation index copied, the names the dump's
+    /// (`image_names'), the register counts none until there is a
+    /// function; the name and Lisp words are zero, for the dumper's
+    /// fixups.
+    pub(crate) fn image_words(&self) -> [u64; PAYLOAD_WORDS] {
+        use std::mem::offset_of;
+        let mut bytes = [0_u8; size_of::<Self>()];
+        let mut put = |at: usize, value: &[u8]| bytes[at..at + value.len()].copy_from_slice(value);
+        put(
+            offset_of!(Self, min_args),
+            &self.min_args.get().to_le_bytes(),
+        );
+        put(
+            offset_of!(Self, max_args),
+            &self.max_args.get().to_le_bytes(),
+        );
+        put(offset_of!(Self, image_names), &[1]);
+        put(offset_of!(Self, doc), &self.doc.get().to_le_bytes());
+        let mut words = [0; PAYLOAD_WORDS];
+        for (word, chunk) in words.iter_mut().zip(bytes.as_chunks::<8>().0) {
+            *word = u64::from_le_bytes(*chunk);
+        }
+        words
     }
     pub(crate) fn name(&self) -> &str {
         name_text(self.symbol_name.get())
@@ -194,22 +248,6 @@ impl NativeFunctionState {
         // SAFETY: as `name_text'.
         unsafe { CStr::from_ptr(name) }
     }
-    /// Name a loaded record by the image's own NUL-terminated bytes, as
-    /// pdumper.c leaves a dumped subr's `symbol_name' and `native_c_name'
-    /// pointing into the dump.
-    ///
-    /// # Safety
-    /// NAME and C_NAME are UTF-8 C strings without interior NULs that live
-    /// as long as the process and never change.
-    pub(crate) unsafe fn set_image_names(&mut self, name: *const c_char, c_name: *const c_char) {
-        // SAFETY: exclusive access: no borrowed view of the old names
-        // outlives this.
-        unsafe { self.release_names() };
-        self.symbol_name.set(name.cast_mut());
-        self.c_name.set(c_name.cast_mut());
-        self.image_names.set(true);
-    }
-
     /// # Safety
     /// The names are not used again until replaced.
     unsafe fn release_names(&self) {
@@ -237,9 +275,6 @@ impl NativeFunctionState {
     pub(crate) fn interactive(&self) -> Value {
         self.interactive.get()
     }
-    pub(crate) fn command_modes(&self) -> Value {
-        self.command_modes.get()
-    }
     pub(crate) fn native_type(&self) -> Value {
         self.native_type.get()
     }
@@ -262,6 +297,7 @@ impl NativeFunctionState {
             self.native_type.get(),
         ]
     }
+    #[cfg(test)]
     pub(crate) fn set_fields(&self, fields: [Value; 5]) {
         self.interactive.set(fields[0]);
         self.command_modes.set(fields[1]);
@@ -287,8 +323,8 @@ fn name_text<'a>(name: *mut c_char) -> &'a str {
         return "";
     }
     // SAFETY: a live object's NUL-terminated name, a CString made from a
-    // Rust string or the image's bytes, which `set_image_names' requires
-    // be UTF-8 (the loader checks them); no native path changes names.
+    // Rust string or the image's run of names, which the loader checks to
+    // be UTF-8 (Loader::native_subrs); no native path changes names.
     let bytes = unsafe { CStr::from_ptr(name) }.to_bytes();
     debug_assert!(std::str::from_utf8(bytes).is_ok(), "native name UTF-8");
     unsafe { std::str::from_utf8_unchecked(bytes) }

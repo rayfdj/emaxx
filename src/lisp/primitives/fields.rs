@@ -55,7 +55,7 @@ pub(crate) fn find_field(
             at_field_end = false;
         }
     }
-    let boundary = Value::symbol("boundary");
+    let boundary = Value::Symbol(cached_symbol!("boundary").symbol());
     let field_symbol = field.value();
     let mut beg = 0;
     if want_beg {

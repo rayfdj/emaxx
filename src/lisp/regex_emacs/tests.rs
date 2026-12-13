@@ -68,16 +68,12 @@ impl MatchEnv for TestEnv {
         self.point
     }
 
-    fn translate_stamp(&self) -> u64 {
-        0
-    }
-
     fn side_table_char(&mut self, _at: usize) -> Option<u32> {
         None
     }
 
-    fn maybe_quit(&mut self) -> Result<(), crate::lisp::types::LispError> {
-        Ok(())
+    fn maybe_quit(&mut self) -> Result<bool, crate::lisp::types::LispError> {
+        Ok(false)
     }
 }
 
@@ -383,7 +379,11 @@ fn a_buffer_text_is_read_in_its_two_parts() {
     text.push_str("needle");
     text.push_str(&"y".repeat(5000));
     // The gap inside the match: the needle's halves are in the two parts.
-    let t = Text::from_gap(GapRange::new(&text[..5003], &text[5003..]), true, false);
+    let parts = std::cell::Cell::new(GapRange::from_raw_parts((
+        std::ptr::NonNull::from(&text.as_bytes()[..5003]),
+        std::ptr::NonNull::from(&text.as_bytes()[5003..]),
+    )));
+    let t = Text::from_gap(&parts, true, false);
     let mut pattern = compiled("ne+dle\\|zz", false, false);
     let found = search_regs(
         &mut pattern,

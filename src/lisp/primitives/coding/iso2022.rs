@@ -28,17 +28,34 @@ pub(crate) struct IsoAttributes {
     pub(crate) flags: u32,
     pub(crate) initial: [Option<SymbolName>; 4],
     pub(crate) charset_list: Vec<SymbolName>,
+    /// For a full-support coding, CODING_ATTR_CHARSET_LIST as
+    /// setup_iso_safe_charsets sets it: the Viso_2022_charset_list object
+    /// the safe charsets were made for, which a later definition extends
+    /// in place (its charsets are found there); nil for another coding.
+    pub(crate) list: Value,
     /// charset -> graphic register (setup_iso_safe_charsets).
     pub(crate) safe: HashMap<SymbolName, u8, crate::lisp::types::IdentityBuildHasher>,
     pub(crate) ascii_compatible: bool,
     pub(crate) default_char: u32,
-    /// The charset list's records, resolved once (setup_coding_system).
-    charsets: Vec<std::rc::Rc<CharsetInfo>>,
+    /// The charset list's ids in charset_table, resolved once
+    /// (setup_coding_system).
+    charsets: Vec<usize>,
     /// latin-jisx0201, japanese-jisx0208 and japanese-jisx0208-1978, for
     /// the use-roman and use-oldjis flags.
     roman: Option<SymbolName>,
     jisx0208: Option<SymbolName>,
     jisx0208_1978: Option<SymbolName>,
+}
+
+/// The charset ids of LIST, a Lisp list of fixnums as charset.c keeps
+/// Viso_2022_charset_list.
+fn list_ids(list: Value) -> impl Iterator<Item = usize> {
+    let mut tail = list;
+    std::iter::from_fn(move || {
+        let (id, next) = tail.cons_values()?;
+        tail = next;
+        usize::try_from(id.integer_value()?).ok()
+    })
 }
 
 /// charset.c's charset_ascii.
@@ -50,10 +67,25 @@ impl IsoAttributes {
     /// char_charset (C, CODING_ATTR_CHARSET_LIST, &code): the first of
     /// the coding's charsets that has C, with its code.
     /// char_charset over the coding's charset list; C is a character code.
-    fn char_charset(&self, interp: &Interpreter, c: u32) -> Option<(&CharsetInfo, u32)> {
-        self.charsets
-            .iter()
-            .find_map(|charset| charset.encode(interp, c).map(|code| (&**charset, code)))
+    fn char_charset<'a>(&self, interp: &'a Interpreter, c: u32) -> Option<(&'a Charset, u32)> {
+        let found = |id: usize| {
+            let charset = interp.charset_from_id(id);
+            charset.encode(interp, c).map(|code| (charset, code))
+        };
+        if self.list.is_nil() {
+            return self.charsets.iter().find_map(|&id| found(id));
+        }
+        list_ids(self.list).find_map(found)
+    }
+
+    /// Whether CHARSET is one of the coding's charsets: of the
+    /// Viso_2022_charset_list it holds, as that list is now, for a
+    /// full-support coding.
+    fn lists(&self, charset: &Charset) -> bool {
+        if self.list.is_nil() {
+            return self.charset_list.contains(&charset.name);
+        }
+        list_ids(self.list).any(|id| id == charset.id)
     }
 
     fn safe_charset(&self, charset: SymbolName) -> bool {
@@ -106,9 +138,17 @@ pub(crate) fn iso_attributes(
     coding: &(impl crate::lisp::eval::coding::CodingRef + ?Sized),
 ) -> Option<std::rc::Rc<IsoAttributes>> {
     let state = interp.coding_system(coding)?;
-    state.derived.iso(interp.charset_epoch.get(), || {
-        make_iso_attributes(interp, coding)
-    })
+    // setup_iso_safe_charsets: a full-support coding's charset list is
+    // Viso_2022_charset_list, its safe charsets made again when that list
+    // is not EQ to the one they were made for (`set-charset-priority'
+    // conses a new one; a definition extends it in place).
+    state.derived.iso(
+        |iso| {
+            iso.flags & ISO_FLAG_FULL_SUPPORT == 0
+                || crate::lisp::types::eq(iso.list, interp.iso_2022_charset_list_value())
+        },
+        || make_iso_attributes(interp, coding),
+    )
 }
 
 /// setup_coding_system's ISO-2022 attributes of CODING.
@@ -157,6 +197,11 @@ fn make_iso_attributes(
         } else {
             0
         };
+    let list = if full_support {
+        interp.iso_2022_charset_list_value()
+    } else {
+        Value::Nil
+    };
     let charset_list: Vec<SymbolName> = if full_support {
         interp.iso_2022_charset_list()
     } else {
@@ -199,11 +244,13 @@ fn make_iso_attributes(
     let charsets = charset_list
         .iter()
         .filter_map(|charset| charset_info(interp, charset))
+        .map(|charset| charset.id)
         .collect();
     Some(IsoAttributes {
         flags,
         initial,
         charset_list,
+        list,
         safe,
         ascii_compatible: coding_system_is_ascii_compatible(interp, coding),
         default_char: state.default_char,
@@ -460,7 +507,7 @@ pub(crate) fn decode_call<S: Units + ?Sized>(
     interp: &Interpreter,
     src: &S,
     start: usize,
-    coding: &str,
+    coding: &(impl crate::lisp::eval::coding::CodingRef + ?Sized),
     eol_dos: bool,
     last: bool,
     spec: &mut DecoderSpec,
@@ -1367,9 +1414,9 @@ pub(crate) fn encode(
                 .copied()
                 .flatten()
                 .and_then(|name| charset_info(interp, &name))
-                .filter(|charset| attrs.charset_list.contains(&charset.name));
+                .filter(|charset| attrs.lists(charset));
             let found = match &preferred_charset {
-                Some(charset) => charset.encode(interp, c).map(|code| (&**charset, code)),
+                Some(charset) => charset.encode(interp, c).map(|code| (*charset, code)),
                 None => None,
             }
             .or_else(|| attrs.char_charset(interp, c));

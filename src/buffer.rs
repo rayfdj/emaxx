@@ -7,7 +7,7 @@ use std::cell::{Cell, RefCell};
 
 mod gap;
 pub use gap::GapText;
-pub(crate) use gap::{backward_bytes, count_chars, forward_bytes};
+pub(crate) use gap::{GapLayout, RawParts, backward_bytes, count_chars, forward_bytes};
 use std::time::SystemTime;
 
 /// One edit of a buffer: the characters [START, OLD_END) became
@@ -560,18 +560,18 @@ impl PositionCache {
 /// change.
 pub type ScanText = GapText;
 
-/// A buffer's text as a matcher reads it in place (see
-/// `BufferValue::text_halves_unguarded'): its halves before and after
-/// the gap, and the gap's and the end's positions.
-pub(crate) type ScanView<'a> = GapText<&'a [u8]>;
-
 /// `Buffer::match_view': what a regexp match reads of the buffer besides
 /// its text, the region's ends and point (1-based) with their offsets in
 /// the stored bytes (0-based), and what the matcher needs to know of the
 /// text.
-pub(crate) struct MatchView<'a> {
-    /// The text in place (see `text_halves_unguarded').
-    pub(crate) text: ScanView<'a>,
+pub(crate) struct MatchView {
+    /// The accessible text's bytes in place, before the gap and after it,
+    /// as raw parts (`GapText::raw_parts'): reading them is the reader's
+    /// unsafe act.
+    pub(crate) parts: RawParts,
+    /// Where the text's bytes are and how they lie, as the parts were
+    /// made.
+    pub(crate) layout: GapLayout,
     pub(crate) begv: usize,
     pub(crate) begv_byte: usize,
     pub(crate) zv: usize,
@@ -2399,16 +2399,15 @@ impl Buffer {
 
     /// What a regexp match reads of the buffer before it starts, as
     /// looking_at_1 and search_buffer_re take BEGV, ZV, PT and their
-    /// bytes: the fields, and of the text whether each character is one
-    /// byte and whether characters beyond Unicode lie in the region.
-    ///
-    /// # Safety
-    /// As `text_halves_unguarded's, for the view of the text.
+    /// bytes: the fields, the accessible text as raw parts, and of the
+    /// text whether each character is one byte and whether characters
+    /// beyond Unicode lie in the region.
     #[inline(always)]
-    pub(crate) unsafe fn match_view<'a>(&self) -> MatchView<'a> {
+    pub(crate) fn match_view(&self) -> MatchView {
         let (point_byte, begv_byte, zv_byte) = self.position_bytes_stored();
-        // SAFETY: as the caller's contract: no change of the text, which
-        // would take a mutable guard, while the view is used.
+        // SAFETY: no reference into the text outlives this call (the view
+        // holds raw parts, numbers and flags), and nothing here takes a
+        // mutable guard of it.
         let text = unsafe { self.text.get().try_borrow_unguarded() }
             .expect("buffer text already mutably borrowed");
         let (begv, zv, point) = (self.begv, self.zv, self.pt);
@@ -2421,8 +2420,8 @@ impl Buffer {
                 .is_some_and(|(position, _)| *position < zv)
         };
         MatchView {
-            // SAFETY: as the caller's contract.
-            text: unsafe { text.text.view_unbounded() },
+            parts: text.text.raw_parts(begv_byte - 1, zv_byte - 1),
+            layout: text.text.layout(),
             begv,
             begv_byte: begv_byte - 1,
             zv,
@@ -2435,9 +2434,9 @@ impl Buffer {
         }
     }
 
-    /// Whether VIEW reads the text's bytes as they now are.
-    pub(crate) fn text_is_viewed_by(&self, view: &ScanView<'_>) -> bool {
-        self.text.get().borrow().text.is_viewed_by(view)
+    /// Where the text's bytes are and how they lie now.
+    pub(crate) fn text_layout(&self) -> GapLayout {
+        self.text.get().borrow().text.layout()
     }
 
     /// The text for a scan apart from the buffer: the gap buffer's bytes,
@@ -2677,15 +2676,12 @@ impl Buffer {
         }
     }
 
-    /// `has_text_property_named' for the intervals meeting FROM to TO.
-    pub fn has_text_property_named_in(&self, property: &str, from: usize, to: usize) -> bool {
-        let Some(symbol) = crate::lisp::types::SymbolName::find(property) else {
-            return false;
-        };
+    /// `has_text_property' for the intervals meeting FROM to TO.
+    pub fn has_text_property_in(&self, property: PropertyName, from: usize, to: usize) -> bool {
         let Some(intervals) = &self.text.get().borrow().intervals else {
             return false;
         };
-        let name = Value::Symbol(symbol);
+        let name = property.value();
         let from = from.clamp(intervals.origin(), intervals.end());
         let mut i = intervals.find(from);
         loop {
@@ -2702,14 +2698,10 @@ impl Buffer {
         }
     }
 
-    pub fn has_text_property_named(&self, property: &str) -> bool {
-        // The symbol PROPERTY names, found once (no symbol has that name
-        // when none exists): each stored name is then the same symbol or
-        // not, as EQ compares them.
-        let Some(symbol) = crate::lisp::types::SymbolName::find(property) else {
-            return false;
-        };
-        let name = Value::Symbol(symbol);
+    /// Whether an interval's plist names PROPERTY, compared with EQ as
+    /// textprop.c compares a plist's names with a property.
+    pub fn has_text_property(&self, property: PropertyName) -> bool {
+        let name = property.value();
         self.text
             .get()
             .borrow()
@@ -5456,7 +5448,7 @@ mod tests {
             let start = 2 + index * 5;
             for pos in [start, start + 1] {
                 assert_eq!(
-                    buf.text_property_at(pos, "slot"),
+                    buf.text_property_at(pos, PropertyName::symbol("slot")),
                     Some(Value::Integer(index as i64))
                 );
             }
@@ -5467,8 +5459,14 @@ mod tests {
         // set_text_properties_1, the changed intervals merge only with each
         // other, so the equal interval before them stays separate.
         buf.set_text_properties(4, 7, &[("slot".into(), Value::Integer(0))]);
-        assert_eq!(buf.text_property_at(6, "slot"), Some(Value::Integer(0)));
-        assert_eq!(buf.text_property_at(7, "slot"), Some(Value::Integer(1)));
+        assert_eq!(
+            buf.text_property_at(6, PropertyName::symbol("slot")),
+            Some(Value::Integer(0))
+        );
+        assert_eq!(
+            buf.text_property_at(7, PropertyName::symbol("slot")),
+            Some(Value::Integer(1))
+        );
         let spans: Vec<_> = buf
             .intervals()
             .expect("intervals")
@@ -5725,8 +5723,14 @@ mod tests {
             false,
             &PropertyVariables::NONE,
         );
-        assert_eq!(prompt.text_property_at(2, "field"), None);
-        assert_eq!(prompt.text_property_at(2, "read-only"), None);
+        assert_eq!(
+            prompt.text_property_at(2, PropertyName::symbol("field")),
+            None
+        );
+        assert_eq!(
+            prompt.text_property_at(2, PropertyName::symbol("read-only")),
+            None
+        );
 
         fn adjacent_buffer() -> Buffer {
             let mut buffer = Buffer::from_text("adjacent", "ab");
@@ -5764,11 +5768,11 @@ mod tests {
             &PropertyVariables::NONE,
         );
         assert_eq!(
-            adjacent.text_property_at(2, "from-rear"),
+            adjacent.text_property_at(2, PropertyName::symbol("from-rear")),
             Some(Value::Integer(1))
         );
         assert_eq!(
-            adjacent.text_property_at(2, "from-front"),
+            adjacent.text_property_at(2, PropertyName::symbol("from-front")),
             Some(Value::Integer(2))
         );
 
@@ -5787,9 +5791,12 @@ mod tests {
             false,
             &vars,
         );
-        assert_eq!(nonsticky.text_property_at(2, "from-rear"), None);
         assert_eq!(
-            nonsticky.text_property_at(2, "from-front"),
+            nonsticky.text_property_at(2, PropertyName::symbol("from-rear")),
+            None
+        );
+        assert_eq!(
+            nonsticky.text_property_at(2, PropertyName::symbol("from-front")),
             Some(Value::Integer(2))
         );
     }

@@ -118,24 +118,8 @@ fn purecopy_hash_table(
     })
 }
 
-fn purecopy_record(interp: &mut Interpreter, id: u64, env: &mut Env) -> Result<Value, LispError> {
-    let source = interp.record_value(id);
-    if let Some(cached) = hash_cons_lookup(interp, &source, env)? {
-        return Ok(cached);
-    }
-    let record = interp
-        .find_record(id)
-        .cloned()
-        .ok_or_else(|| LispError::TypeError("record".into(), format!("record<{id}>")))?;
-    Err(LispError::Signal(format!(
-        "Don't know how to purify: {} ({:?}, {:?})",
-        source.type_name(),
-        record.kind,
-        record.type_tag,
-    )))
-}
-
-/// alloc.c:purecopy of a window, which it does not know how to purify:
+/// alloc.c:purecopy of a window, a thread, a mutex or a condition
+/// variable, which it does not know how to purify:
 /// the hash-consing lookup first, then `(error "Don't know how to purify:
 /// %S")'.
 fn purecopy_window(
@@ -227,11 +211,13 @@ fn purecopy_inner(
             })?
         }
         Kind::HashTable(table) => purecopy_hash_table(interp, table, env)?,
-        Kind::Record(id) => {
-            return interp
-                .with_lisp_stack_roots(value, |interp| purecopy_record(interp, id.id, env));
-        }
-        Kind::Window(_) => {
+        Kind::Window(_)
+        | Kind::Thread(_)
+        | Kind::Mutex(_)
+        | Kind::CondVar(_)
+        | Kind::Process(_)
+        | Kind::ModuleFunction(_)
+        | Kind::UserPtr(_) => {
             return interp
                 .with_lisp_stack_roots(value, |interp| purecopy_window(interp, value, env));
         }
@@ -243,7 +229,14 @@ fn purecopy_inner(
         | Kind::SubCharTable(_)
         | Kind::Frame(_)
         | Kind::Terminal(_)
+        | Kind::Obarray(_)
+        | Kind::WindowConfiguration(_)
         | Kind::SymbolWithPos(_)
+        | Kind::TsParser(_)
+        | Kind::TsNode(_)
+        | Kind::TsCompiledQuery(_)
+        | Kind::Sqlite(_)
+        | Kind::Font(_)
         | Kind::Finalizer(_) => {
             let printed = render_prin1(interp, value, env)?;
             return Err(LispError::Signal(format!(

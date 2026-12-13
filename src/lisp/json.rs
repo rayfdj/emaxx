@@ -877,7 +877,7 @@ pub(crate) fn hash_table_entries(
         return None;
     };
     Some((
-        table.test_name().symbol_str()?.to_owned(),
+        table.test_name().symbol_host_text()?.to_owned(),
         table
             .entries()
             .map(|(_, key, value)| (key, value))
@@ -1045,7 +1045,7 @@ impl JsonOut<'_> {
                 _ => key,
             };
             let name = match key.kind() {
-                Kind::Nil | Kind::T | Kind::Symbol(_) => key.as_symbol()?,
+                Kind::Nil | Kind::T | Kind::Symbol(_) => key.as_symbol_host_text()?,
                 _ => return Err(LispError::WrongTypeArgument("symbolp".into(), key)),
             };
             if symset.add(key.word() as u64) {
@@ -1277,7 +1277,11 @@ mod tests {
         assert_eq!(text.text, "Alpha");
         assert!(text.multibyte);
         assert_eq!(
-            crate::lisp::primitives::string_property_at(&alias, 0, "item"),
+            crate::lisp::primitives::string_property_at(
+                &alias,
+                0,
+                crate::lisp::types::PropertyName::symbol("item")
+            ),
             Some(Value::T)
         );
     }

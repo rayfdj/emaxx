@@ -201,7 +201,7 @@ pub(super) fn mouse_movement_p(interp: &Interpreter, c: &Value) -> bool {
         return false;
     };
     interp
-        .get_property_of_symbol_value(head, "event-kind")
+        .get_property_of_symbol_value(head, cached_symbol!("event-kind"))
         .is_some_and(|kind| crate::lisp::types::eq_symbol_named(kind, "mouse-movement"))
 }
 

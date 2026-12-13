@@ -345,13 +345,13 @@ pub(crate) fn locale_message_string(
         .forwarded_c_value_key(cached_symbol!("locale-coding-system"))
         .unwrap_or(Value::Nil);
     let coding = if locale.is_nil() {
-        "no-conversion".to_string()
+        crate::lisp::types::SymbolName::intern_str("no-conversion")
     } else {
         crate::lisp::primitives::coding::checked_coding_name(interp, &locale)?
-            .unwrap_or_else(|| "no-conversion".to_string())
+            .unwrap_or_else(|| crate::lisp::types::SymbolName::intern_str("no-conversion"))
     };
     let ascii_compatible =
-        coding_attr(interp, coding.as_str(), ":ascii-compatible-p").is_some_and(|v| v.is_truthy());
+        coding_attr(interp, &coding, ":ascii-compatible-p").is_some_and(|v| v.is_truthy());
     if ascii_compatible && text.is_ascii() && !text.contains('\r') {
         return crate::lisp::primitives::strings::make_specified_string(text.into_bytes(), true)
             .map_err(|error| {
@@ -363,8 +363,7 @@ pub(crate) fn locale_message_string(
         text.as_bytes(),
         &coding,
     )?;
-    let for_unibyte =
-        coding_attr(interp, coding.as_str(), ":for-unibyte").is_some_and(|v| v.is_truthy());
+    let for_unibyte = coding_attr(interp, &coding, ":for-unibyte").is_some_and(|v| v.is_truthy());
     // strerror's text holds no line end or composition, so it is one
     // decoder insertion with no layout to rebuild in the work buffer.
     let _layout = decoded.take_layout();
@@ -579,7 +578,7 @@ pub(crate) fn make_temp_file_internal(
                 Some(&mut file),
                 env,
             );
-            let unbind = interp.unbind_to(count, env);
+            let unbind = interp.unbind_to_carrying(count, &written, env);
             written?;
             unbind?;
         }
@@ -987,7 +986,7 @@ pub(crate) fn inherit_write_coding_eol(
         checked_coding_symbol(interp, &coding)?;
         coding
     };
-    let name = &crate::lisp::primitives::coding::coding_text_of(interp, &coding)?;
+    let name = &crate::lisp::primitives::coding::coding_symbol_checked(interp, &coding)?;
     if interp.coding_system_eol_type_value(name).is_some() {
         return Ok(coding);
     }
@@ -997,14 +996,8 @@ pub(crate) fn inherit_write_coding_eol(
         let parent = checked_coding_symbol(interp, &parent)?;
         interp.coding_system_eol_type_value(&parent).unwrap_or(0)
     };
-    let base = interp
-        .coding_system_base_name(name)
-        .unwrap_or_else(|| name.to_string());
-    Ok(Value::symbol(&coding_variant_name(
-        interp,
-        &base,
-        Some(eol),
-    )))
+    let base = interp.coding_system_base_name(name).unwrap_or(*name);
+    Ok(Value::Symbol(coding_variant_name(interp, &base, Some(eol))))
 }
 
 /// fileio.c:choose_write_coding_system leaves file rules and safe-coding
@@ -1120,9 +1113,9 @@ fn choose_write_coding(
         }
     }
     if force_raw {
-        let raw = coding.symbol_str().is_some_and(|name| {
+        let raw = coding.symbol_cell().is_some_and(|name| {
             matches!(
-                interp.coding_system_kind_name(name).as_deref(),
+                interp.coding_system_kind_name(&name).as_deref(),
                 Some("raw-text" | "no-conversion")
             )
         });
@@ -1134,7 +1127,11 @@ fn choose_write_coding(
                 let name = checked_coding_symbol(interp, &coding)?;
                 interp.coding_system_eol_type_value(&name)
             };
-            coding = Value::symbol(&coding_variant_name(interp, "raw-text", eol));
+            coding = Value::Symbol(coding_variant_name(
+                interp,
+                &cached_symbol!("raw-text").symbol(),
+                eol,
+            ));
         }
     }
     inherit_write_coding_eol(interp, coding, Value::Nil)
@@ -1211,7 +1208,7 @@ pub(crate) fn write_region_value_with_logical_path(
         None,
         env,
     );
-    let unbind = interp.unbind_to(count, env);
+    let unbind = interp.unbind_to_carrying(count, &result, env);
     result.and_then(|value| unbind.map(|()| value))
 }
 
@@ -1237,13 +1234,13 @@ pub(crate) fn encode_process_input(
                 interp.buffer.borrow_mut().widen();
             }
             let result = encode_region_for_write(interp, start, end, env);
-            let result = interp.unbind_to(count, env).and(result);
-            let restored = interp.restore_special_dynamic(restore_handlers, env);
+            let result = interp.unbind_to_carrying(count, &result, env).and(result);
+            let restored = interp.restore_special_binding_carrying(restore_handlers, &result, env);
             result.and_then(|bytes| restored.map(|()| bytes))
         }
         Err(error) => Err(error),
     };
-    let restored = interp.restore_special_dynamic(restore_coding, env);
+    let restored = interp.restore_special_binding_carrying(restore_coding, &result, env);
     result.and_then(|bytes| restored.map(|()| bytes))
 }
 
@@ -1269,7 +1266,7 @@ fn encode_region_for_write(
         args[1] = Value::Integer(interp.current_buffer().zv() as i64);
     }
     let coding = choose_write_coding(interp, &args, env)?;
-    let coding_name = &crate::lisp::primitives::coding::coding_text_of(interp, &coding)?;
+    let coding_name = &crate::lisp::primitives::coding::coding_symbol_checked(interp, &coding)?;
     crate::lisp::primitives::coding::set_last_coding_system_used_value(interp, coding, env);
     let selective_display = !args[0].is_string()
         && interp
@@ -1351,7 +1348,7 @@ fn write_region_with_coding(
         };
     }
     let coding = choose_write_coding(interp, &selected_args, env)?;
-    let coding_name = &crate::lisp::primitives::coding::coding_text_of(interp, &coding)?;
+    let coding_name = &crate::lisp::primitives::coding::coding_symbol_checked(interp, &coding)?;
     crate::lisp::primitives::coding::set_last_coding_system_used_value(interp, coding, env);
     // Selection calls Lisp, which may mutate the supplied string or buffer.
     // Read its actual current contents after the callback has returned.
@@ -1655,11 +1652,9 @@ pub(crate) fn printchar_to_stream(
             continue;
         };
         let string = one.into_value(interp)?;
-        // The coding as given, or the one an alias no name names stands
-        // for (`checked_coding_given').
+        // The coding as given, its symbol (`checked_coding_given').
         let given = crate::lisp::primitives::coding::checked_coding_given(interp, coding)?;
-        let encoded =
-            encode_coding_value_recording(interp, &string, given.as_deref(), true, false, env)?;
+        let encoded = encode_coding_value_recording(interp, &string, given, true, false, env)?;
         stream_write(&crate::lisp::primitives::text::internal_string_bytes(
             &string_like(&encoded).expect("an encoded string"),
         )?);
@@ -2080,11 +2075,14 @@ pub(crate) fn with_print_overrides<T>(
         return body(interp, env);
     };
     let bindings = print_override_bindings(overrides)?;
-    let mut restores = Vec::with_capacity(bindings.len());
+    // The depth before the first binding, print.c's `count'.
+    let mut outermost = None;
     let mut bound = Ok(());
     for (variable, value) in bindings {
         match interp.bind_special_dynamic(variable, value, env) {
-            Ok(restore) => restores.push(restore),
+            Ok(restore) => {
+                outermost.get_or_insert(restore);
+            }
             Err(error) => {
                 bound = Err(error);
                 break;
@@ -2092,13 +2090,12 @@ pub(crate) fn with_print_overrides<T>(
         }
     }
     let result = bound.and_then(|()| body(interp, env));
-    let mut restored = Ok(());
-    for restore in restores.into_iter().rev() {
-        let outcome = interp.restore_special_dynamic(restore, env);
-        if restored.is_ok() {
-            restored = outcome;
-        }
-    }
+    // unbind_to (count, val): the bindings undone innermost first, the
+    // first signal of an undo the one reported (`unbind_to_carrying').
+    let restored = match outermost {
+        Some(count) => interp.restore_special_binding_carrying(count, &result, env),
+        None => Ok(()),
+    };
     restored.and(result)
 }
 
@@ -2227,7 +2224,7 @@ fn auto_coding_for_file(
     filename: &str,
     filename_value: Value,
     decided_bytes: &mut Option<Vec<u8>>,
-) -> Result<Option<String>, LispError> {
+) -> Result<Option<crate::lisp::types::SymbolName>, LispError> {
     let Some(function) = interp
         .symbol_value_key(cached_symbol!("set-auto-coding-function"))
         .filter(|value| !value.is_nil())
@@ -2431,7 +2428,7 @@ pub(crate) struct FileDecode {
     pub(crate) decoded: DecodedText,
     /// The coding system `last-coding-system-used' records: the one
     /// decided, as decode_coding_gap settled it.
-    pub(crate) coding: String,
+    pub(crate) coding: crate::lisp::types::SymbolName,
     /// The decided coding is for unibyte text, which makes a visited
     /// buffer unibyte.
     pub(crate) for_unibyte: bool,
@@ -2481,17 +2478,19 @@ pub(crate) fn decide_file_coding(
     literal: bool,
     path: &str,
     operation_args: &[Value],
-) -> Result<(String, Option<Vec<u8>>), LispError> {
+) -> Result<(crate::lisp::types::SymbolName, Option<Vec<u8>>), LispError> {
     let request = interp
         .symbol_value_key(cached_symbol!("coding-system-for-read"))
         .filter(|value| !value.is_nil());
     let mut coding = if literal {
-        Some("no-conversion".to_string())
+        Some(crate::lisp::types::SymbolName::intern_str("no-conversion"))
     } else if request
         .as_ref()
         .is_some_and(|value| value.is_key(cached_symbol!("auto-save-coding")))
     {
-        Some("utf-8-emacs-unix".to_string())
+        Some(crate::lisp::types::SymbolName::intern_str(
+            "utf-8-emacs-unix",
+        ))
     } else {
         match request {
             Some(value) => checked_coding_given(interp, &value)?,
@@ -2527,7 +2526,8 @@ pub(crate) fn decide_file_coding(
             .unwrap_or(pair);
         coding = checked_coding_given(interp, &decoding)?;
     }
-    let mut coding = coding.unwrap_or_else(|| "undecided".into());
+    let mut coding =
+        coding.unwrap_or_else(|| crate::lisp::types::SymbolName::intern_str("undecided"));
     if !interp.current_buffer().multibyte() {
         coding = raw_text_coding_system(interp, &coding);
     }
@@ -2540,13 +2540,13 @@ pub(crate) fn decide_file_coding(
 pub(crate) fn decode_file_bytes(
     interp: &mut Interpreter,
     bytes: Vec<u8>,
-    coding: String,
+    coding: crate::lisp::types::SymbolName,
     make_unibyte: bool,
 ) -> Result<FileDecode, LispError> {
     let multibyte = interp.current_buffer().multibyte();
     let canonical = interp
         .coding_system_canonical_name(&coding)
-        .unwrap_or_else(|| coding.clone());
+        .unwrap_or(coding);
     let for_unibyte =
         coding_attr(interp, &canonical, ":for-unibyte").is_some_and(|value| value.is_truthy());
     // Finsert_file_contents decodes nothing read only for a coding that
@@ -2745,7 +2745,7 @@ pub(crate) fn insert_file_contents(
                 decide_file_coding(interp, env, &[], literal, &path, &operation_args)?;
             let canonical = interp
                 .coding_system_canonical_name(&coding)
-                .unwrap_or_else(|| coding.clone());
+                .unwrap_or(coding);
             if replace_arg.is_none()
                 && coding_attr(interp, &canonical, ":for-unibyte")
                     .is_some_and(|value| value.is_truthy())
@@ -2900,7 +2900,7 @@ fn insert_file_bytes(
     replacing: bool,
     old_deactivate_mark: Value,
     point_marker: Option<Value>,
-) -> Result<(String, usize), LispError> {
+) -> Result<(crate::lisp::types::SymbolName, usize), LispError> {
     use super::hooks_overlays::{OverlayHookCalls, with_overlay_hook_roots};
     use super::insdel::{AfterChange, prepare_to_modify_buffer, signal_after_change};
     // Prevent redisplay optimizations.
@@ -3018,7 +3018,7 @@ fn insert_file_bytes(
             interp,
             &interp
                 .coding_system_canonical_name(&coding_used)
-                .unwrap_or_else(|| coding_used.clone()),
+                .unwrap_or(coding_used),
             ":post-read-conversion",
         )
         .filter(|function| !function.is_nil());
@@ -3084,7 +3084,7 @@ fn replace_file_contents(
     path: &str,
     operation_args: &[Value],
     point_marker: Value,
-) -> Result<(String, usize), LispError> {
+) -> Result<(crate::lisp::types::SymbolName, usize), LispError> {
     let FileDecode {
         decoded,
         coding: coding_used,
@@ -3189,7 +3189,8 @@ fn replace_file_contents(
         }
         Ok(())
     })();
-    let restore_result = interp.restore_special_dynamic(file_name_restore, env);
+    let restore_result =
+        interp.restore_special_binding_carrying(file_name_restore, &edit_result, env);
     edit_result?;
     restore_result?;
     Ok((coding_used, inserted_chars))
@@ -3302,7 +3303,7 @@ pub(crate) fn finish_insert_file_contents(
     };
     let old_inserted = inserted;
     let motion = interp.bind_special_dynamic("inhibit-point-motion-hooks", Value::T, env)?;
-    let modification = interp.bind_special_dynamic("inhibit-modification-hooks", Value::T, env)?;
+    interp.bind_special_dynamic("inhibit-modification-hooks", Value::T, env)?;
     let old_undo = interp.buffer.borrow().undo_list();
     interp.buffer.borrow_mut().set_undo_list(Value::T);
     let result = (|| {
@@ -3333,7 +3334,7 @@ pub(crate) fn finish_insert_file_contents(
                 interp,
                 env,
                 function,
-                name.as_ref().map(|name| name.as_str()),
+                name.as_ref().map(|name| name.host_text()),
                 &[],
                 &[],
                 replace,
@@ -3371,11 +3372,11 @@ pub(crate) fn finish_insert_file_contents(
             interp.buffer.borrow_mut().set_undo_list(undo);
         }
     }
-    let modification_restore = interp.restore_special_dynamic(modification, env);
-    let motion_restore = interp.restore_special_dynamic(motion, env);
+    // unbind_to (count, val): both bindings undone, innermost first, the
+    // first signal of an undo the one reported (`unbind_to_carrying').
+    let restored = interp.restore_special_binding_carrying(motion, &result, env);
     result?;
-    modification_restore?;
-    motion_restore?;
+    restored?;
     Ok(inserted)
 }
 

@@ -293,11 +293,23 @@ impl SymbolName {
         use obarray::Buckets;
         name.cell()
             .set_interned(crate::lisp::alloc::SymbolInterned::InInitialObarray);
-        symbols::note_builtin_boolean(name);
+        // The name's bytes, read once: SREF (SYMBOL_NAME (sym), 0), and
+        // whether this is the first symbol named nil or t.
+        let (keyword, boolean) = name.with_name_bytes(|bytes| {
+            let boolean = match bytes {
+                b"nil" => Some(false),
+                b"t" => Some(true),
+                _ => None,
+            };
+            (bytes.first() == Some(&b':'), boolean)
+        });
+        if let Some(truth) = boolean {
+            symbols::note_builtin_boolean(name, truth);
+        }
         // lread.c:intern_sym initializes only keywords in the initial
         // obarray. Their value is this actual object, including after
         // it is removed and another symbol takes the same spelling.
-        if name.as_str().starts_with(':') {
+        if keyword {
             name.cell().set_constant(true);
             name.cell()
                 .flags
@@ -359,7 +371,7 @@ impl SymbolName {
     }
 
     /// `make_private' for a new symbol of the private obarray OBARRAY,
-    /// with no host text: `as_str' builds the marked one if a reader asks
+    /// with no host text: `host_text' builds the marked one if a reader asks
     /// (`make_fresh_obarray_symbol_name').
     pub(crate) fn make_private_pending(lisp_name: Value, obarray: u64) -> Self {
         let symbol = Self::allocate_with_text(
@@ -424,7 +436,7 @@ impl SymbolName {
         let key = (text.as_ptr() as usize) ^ (text.len() << 48);
         if let Some(symbol) = symbols::with_address_names(|cache| cache.get(key))
             && symbol.cell().interned() == crate::lisp::alloc::SymbolInterned::InInitialObarray
-            && symbol.as_str() == text
+            && symbol.host_text() == text
         {
             return Some(symbol);
         }
@@ -509,22 +521,6 @@ impl SymbolName {
         INTERNED_SYMBOL_NAMES.with_borrow(|names| names.lookup_name(name))
     }
 
-    /// The symbol named TEXT, interned or a live uninterned one, through
-    /// `find_interned's address-keyed cache.  None for a text that is no
-    /// symbol's (the caller keeps its by-name path, which may still know
-    /// the name).
-    pub(crate) fn interned_cached(text: &str) -> Option<Self> {
-        Self::find(text)
-    }
-
-    /// The interned symbol of a name a registry still keys by host text
-    /// (the remaining name-keyed callers of a symbol-keyed table): None
-    /// for an uninterned or private symbol's marked text, which names no
-    /// interned symbol.  Not C: GNU's callers hold the symbol.
-    pub(crate) fn find_by_host_text(text: &str) -> Option<Self> {
-        Self::find_interned(text)
-    }
-
     pub(crate) fn make_uninterned(name: Value, visible: &str, id: u64) -> Self {
         Self::new_uninterned(name, make_uninterned_symbol_name(visible, id))
     }
@@ -537,7 +533,7 @@ impl SymbolName {
 
     /// alloc.c:Fmake_symbol after its CHECK_STRING: a new uninterned
     /// symbol whose name is the string NAME itself (init_symbol).  No host
-    /// text is made for it: `as_str' builds one if a reader asks.
+    /// text is made for it: `host_text' builds one if a reader asks.
     pub(crate) fn make_symbol(name: Value) -> Self {
         let symbol = Self::allocate_with_text(crate::lisp::alloc::SymbolText::pending(), name);
         symbol.cell().mark_uninterned();
@@ -548,7 +544,7 @@ impl SymbolName {
     /// keeps while the symbol is reachable (an interned one, always).  A
     /// symbol of `make_symbol' gets its text at the first request.
     #[inline]
-    pub fn as_str(&self) -> &str {
+    pub fn host_text(&self) -> &str {
         host_text(self.cell())
     }
 
@@ -584,12 +580,33 @@ impl SymbolName {
         self.0.identity()
     }
 
-    pub fn into_string(self) -> String {
-        self.as_str().to_owned()
-    }
-
     pub(crate) fn lisp_name(&self) -> Value {
         self.0.lisp_name.get()
+    }
+
+    /// EQ (symbol, Qkey) of a bare symbol: whether this is the key's own
+    /// object, which `unintern' leaves the key's.
+    #[inline]
+    pub(crate) fn is(&self, key: symbols::SymbolKey) -> bool {
+        key.with(|symbol| symbol == self)
+    }
+
+    /// Whether the name's bytes are BYTES (SBYTES and SDATA compared).
+    #[inline]
+    pub(crate) fn name_bytes_eq(&self, bytes: &[u8]) -> bool {
+        self.with_name_bytes(|name| name == bytes)
+    }
+
+    /// BODY of SDATA (SYMBOL_NAME (symbol)), for the byte tests GNU makes
+    /// of a name; no bytes for a name that is no string.
+    #[inline(always)]
+    fn with_name_bytes<R>(&self, body: impl FnOnce(&[u8]) -> R) -> R {
+        let Kind::StringObject(name) = self.lisp_name().kind() else {
+            return body(&[]);
+        };
+        // BODY compares the bytes, which runs no Lisp and stores into no
+        // string, and keeps no reference to them.
+        name.with_bytes_and_chars(|bytes, _| body(bytes))
     }
 
     /// SDATA (SYMBOL_NAME (symbol)) as text: the Lisp-visible name, the
@@ -598,7 +615,7 @@ impl SymbolName {
     pub(crate) fn name_text(&self) -> String {
         self.lisp_name()
             .as_string()
-            .unwrap_or_else(|_| visible_symbol_name(self.as_str()).to_owned())
+            .unwrap_or_else(|_| visible_symbol_name(self.host_text()).to_owned())
     }
 
     /// data.c:Fkeywordp of a symbol, in the DEFUN's order: the first byte
@@ -609,9 +626,9 @@ impl SymbolName {
         let Kind::StringObject(name) = self.lisp_name().kind() else {
             return false;
         };
-        // SAFETY: the one byte is read here and now: nothing stores into
-        // the name or collects while the slice is in use.
-        unsafe { name.bytes_unguarded() }.first() == Some(&b':')
+        // The one byte is read here and now: nothing stores into the name
+        // or collects while the slice is in use.
+        name.with_bytes(|bytes| bytes.first() == Some(&b':'))
             && self.cell().interned() == crate::lisp::alloc::SymbolInterned::InInitialObarray
     }
 
@@ -657,8 +674,8 @@ impl PartialOrd for SymbolName {
 
 impl Ord for SymbolName {
     fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-        self.as_str()
-            .cmp(other.as_str())
+        self.host_text()
+            .cmp(other.host_text())
             .then_with(|| self.identity_ptr().cmp(&other.identity_ptr()))
     }
 }
@@ -669,21 +686,9 @@ impl std::hash::Hash for SymbolName {
     }
 }
 
-impl AsRef<str> for SymbolName {
-    fn as_ref(&self) -> &str {
-        self.as_str()
-    }
-}
-
 impl fmt::Debug for SymbolName {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.as_str().fmt(f)
-    }
-}
-
-impl fmt::Display for SymbolName {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.as_str().fmt(f)
+        self.host_text().fmt(f)
     }
 }
 
@@ -706,27 +711,9 @@ impl From<&String> for SymbolName {
     }
 }
 
-impl From<SymbolName> for String {
-    fn from(name: SymbolName) -> Self {
-        name.into_string()
-    }
-}
-
-impl From<&SymbolName> for String {
-    fn from(name: &SymbolName) -> Self {
-        name.as_str().to_owned()
-    }
-}
-
 impl From<SharedText> for SymbolName {
     fn from(text: SharedText) -> Self {
         Self::intern(text.into_string())
-    }
-}
-
-impl From<SymbolName> for SharedText {
-    fn from(name: SymbolName) -> Self {
-        name.as_str().into()
     }
 }
 
@@ -926,6 +913,10 @@ pub struct BufferValue {
     pub(crate) upcase_table: Cell<Value>,
     pub(crate) case_canon_table: Cell<Value>,
     pub(crate) case_eqv_table: Cell<Value>,
+    /// BVAR (b, ts_parser_list): the parsers treesit-parser-create made for
+    /// the buffer and its indirect buffers, newest first, which
+    /// treesit-parser-delete and reset_buffer_local_variables take off.
+    pub(crate) ts_parser_list: Cell<Value>,
     /// The editable object, not a name/id proxy for an interpreter-owned copy.
     /// Rust callers must end these borrows before entering Lisp or collecting.
     pub(crate) state: RefCell<crate::buffer::Buffer>,
@@ -1079,6 +1070,7 @@ impl BufferRef {
             upcase_table: Cell::new(Value::Nil),
             case_canon_table: Cell::new(Value::Nil),
             case_eqv_table: Cell::new(Value::Nil),
+            ts_parser_list: Cell::new(Value::Nil),
             state: RefCell::new(buffer),
             live: Cell::new(true),
         });
@@ -1158,25 +1150,19 @@ impl BufferRef {
         self.borrow().char_at(pos)
     }
 
-    /// The buffer's text, its halves before and after the gap with the
-    /// gap's and the end's positions, and BEGV, ZV and PT with their
-    /// bytes (`Buffer::match_view'), with no guard counted: for a
-    /// matcher that reads it only while nothing runs that could change
-    /// it, as `StringRef::bytes_unguarded' is for a string.
-    ///
-    /// # Safety
-    /// Neither a change of the text nor any Lisp nor a collection happens
-    /// while the view is in use, unless a share of the bytes
-    /// (`Buffer::scan_text') taken before the first of them keeps
-    /// them; a mutable guard of the state alive now panics.
+    /// The buffer's accessible text as raw parts before and after the
+    /// gap, and BEGV, ZV and PT with their bytes (`Buffer::match_view'),
+    /// with no guard counted: for a matcher, whose reads through the parts
+    /// are its own unsafe ones, as `StringObjectRef::data' is for a
+    /// string.  A mutable guard of the state alive now panics.
     #[inline(always)]
-    pub(crate) unsafe fn text_halves_unguarded<'a>(&self) -> crate::buffer::MatchView<'a> {
-        // SAFETY: as the caller's contract: no mutable guard aliases the
-        // state while its fields are read.
+    pub(crate) fn text_halves_unguarded(&self) -> crate::buffer::MatchView {
+        // SAFETY: no reference into the state outlives this call (the view
+        // holds raw parts, numbers and flags), and nothing here takes a
+        // mutable guard of it.
         let state =
             unsafe { self.state.try_borrow_unguarded() }.expect("buffer already mutably borrowed");
-        // SAFETY: as the caller's contract.
-        unsafe { state.match_view() }
+        state.match_view()
     }
 
     /// BVAR (b, syntax_table), when the buffer holds one.
@@ -1280,10 +1266,8 @@ pub use marker::{MarkerRef, MarkerValue};
 pub type FrameRef = crate::lisp::alloc::VectorlikeRef<FrameValue>;
 pub type TerminalRef = crate::lisp::alloc::VectorlikeRef<TerminalValue>;
 pub use crate::lisp::alloc::StringObjectRef;
-/// PVEC_RECORD's handle: the record's state in a vector block.
-pub type RecordRef = crate::lisp::alloc::VectorlikeRef<crate::lisp::eval::RecordState>;
 pub use crate::lisp::alloc::vectors::{
-    BoolVectorRef, LispRecordRef, SymbolWithPosRef, WindowObjectRef,
+    BoolVectorRef, LispRecordRef, SymbolWithPosRef, WindowConfigurationRef, WindowObjectRef,
 };
 
 /// lisp.h:struct Lisp_Cons. Interpreter, bytecode and generated code read and
@@ -1505,8 +1489,9 @@ pub(crate) fn symbol_with_pos_is(value: Value, symbol_word: usize) -> bool {
 /// A text property's name: any Lisp object, compared with EQ, as
 /// textprop.c compares an interval plist's names (`EQ (XCAR (tail),
 /// prop)'), a symbol with position standing for its symbol while
-/// `symbols-with-pos-enabled' is set.  A Rust caller's `name == "face"'
-/// asks for the interned symbol `face' itself.
+/// `symbols-with-pos-enabled' is set.  A Rust caller names a DEFSYM's
+/// property by its key (`PropertyName::key', or the key itself as a
+/// `PropertyKey'), as C names Qface.
 #[derive(Clone, Copy, Debug)]
 pub struct PropertyName {
     name: Value,
@@ -1524,6 +1509,12 @@ impl PropertyName {
         Self::new(Value::symbol(name))
     }
 
+    /// The key's symbol (a DEFSYM's Qfoo), compared with EQ.
+    #[inline]
+    pub(crate) fn key(key: symbols::SymbolKey) -> Self {
+        Self::new(Value::Symbol(key.symbol()))
+    }
+
     #[inline]
     pub fn value(self) -> Value {
         self.name
@@ -1531,8 +1522,8 @@ impl PropertyName {
 
     /// The name's symbol name, for a symbol (internal markers and all).
     #[inline]
-    pub fn symbol_str(&self) -> Option<&str> {
-        self.name.symbol_str()
+    pub fn symbol_host_text(&self) -> Option<&str> {
+        self.name.symbol_host_text()
     }
 }
 
@@ -1546,23 +1537,6 @@ impl PartialEq for PropertyName {
 
 impl Eq for PropertyName {}
 
-impl PartialEq<str> for PropertyName {
-    /// Whether this is EQ to the interned symbol named TEXT: an uninterned
-    /// or private obarray's symbol of that name carries a marker in its
-    /// own name and is not.
-    #[inline]
-    fn eq(&self, text: &str) -> bool {
-        PropertyKey::is(text, self.name)
-    }
-}
-
-impl PartialEq<&str> for PropertyName {
-    #[inline]
-    fn eq(&self, text: &&str) -> bool {
-        *self == **text
-    }
-}
-
 impl From<&str> for PropertyName {
     /// The interned symbol named NAME.
     fn from(name: &str) -> Self {
@@ -1571,14 +1545,11 @@ impl From<&str> for PropertyName {
 }
 
 /// How a Rust caller names the property it looks up: by the property
-/// object itself, compared with EQ (a Lisp caller's PROP), or by the
-/// name of an interned symbol (`"face"').
+/// object itself, compared with EQ (a Lisp caller's PROP), or by the key
+/// of a DEFSYM's symbol (Qface).
 pub trait PropertyKey: Copy {
     /// Whether OBJECT, a name in some plist or alist, is this property.
     fn is(self, object: Value) -> bool;
-
-    /// Whether this property is the interned symbol named TEXT.
-    fn is_named(self, text: &str) -> bool;
 
     #[inline]
     fn names(self, name: &PropertyName) -> bool {
@@ -1590,11 +1561,6 @@ impl PropertyKey for PropertyName {
     #[inline]
     fn is(self, object: Value) -> bool {
         eq(self.name, object)
-    }
-
-    #[inline]
-    fn is_named(self, text: &str) -> bool {
-        self == *text
     }
 }
 
@@ -1609,46 +1575,11 @@ pub(crate) fn bare_symbol_eq(left: Value, right: Value) -> bool {
     bare(left).word() == bare(right).word()
 }
 
-impl PropertyKey for &str {
-    /// EQ to the interned symbol named by the text: its own word, or,
-    /// while `symbols-with-pos-enabled' is set, a symbol with position
-    /// of it.
-    #[inline]
-    fn is(self, object: Value) -> bool {
-        object.symbol_str() == Some(self)
-            || (object.is_vectorlike()
-                && symbols::symbols_with_pos_enabled()
-                && matches!(object.kind(), Kind::SymbolWithPos(symbol) if symbol.symbol().symbol_str() == Some(self)))
-    }
-
-    #[inline]
-    fn is_named(self, text: &str) -> bool {
-        self == text
-    }
-}
-
 impl PropertyKey for symbols::SymbolKey {
     /// The key's symbol, compared with EQ.
     #[inline]
     fn is(self, object: Value) -> bool {
         self.with(|symbol| eq(Value::Symbol(*symbol), object))
-    }
-
-    #[inline]
-    fn is_named(self, text: &str) -> bool {
-        self.with(|symbol| symbol.as_str() == text)
-    }
-}
-
-impl PropertyKey for &String {
-    #[inline]
-    fn is(self, object: Value) -> bool {
-        self.as_str().is(object)
-    }
-
-    #[inline]
-    fn is_named(self, text: &str) -> bool {
-        self == text
     }
 }
 
@@ -1875,11 +1806,33 @@ pub enum Kind {
     Frame(FrameRef),
     /// An allocated terminal with address identity and directly owned state.
     Terminal(TerminalRef),
+    /// PVEC_OBARRAY: a private obarray.
+    Obarray(obarray::ObarrayRef),
+    /// PVEC_WINDOW_CONFIGURATION: window.c's struct save_window_data.
+    WindowConfiguration(WindowConfigurationRef),
+    /// PVEC_THREAD: thread.h's struct thread_state.
+    Thread(crate::lisp::eval::ThreadRef),
+    /// PVEC_MUTEX: thread.h's struct Lisp_Mutex.
+    Mutex(crate::lisp::eval::MutexRef),
+    /// PVEC_CONDVAR: thread.h's struct Lisp_CondVar.
+    CondVar(crate::lisp::eval::CondVarRef),
+    /// PVEC_PROCESS: process.h's struct Lisp_Process.
+    Process(crate::lisp::eval::ProcessRef),
+    /// PVEC_MODULE_FUNCTION: emacs-module.c's struct Lisp_Module_Function.
+    ModuleFunction(crate::lisp::modules::ModuleFunctionRef),
+    /// PVEC_USER_PTR: lisp.h's struct Lisp_User_Ptr.
+    UserPtr(crate::lisp::modules::UserPtrRef),
+    /// PVEC_TS_PARSER, PVEC_TS_NODE and PVEC_TS_COMPILED_QUERY: treesit.h's
+    /// struct Lisp_TS_Parser, Lisp_TS_Node and Lisp_TS_Query.
+    TsParser(crate::lisp::eval::treesit::TsParserRef),
+    TsNode(crate::lisp::eval::treesit::TsNodeRef),
+    TsCompiledQuery(crate::lisp::eval::treesit::TsQueryRef),
+    /// PVEC_SQLITE: lisp.h's struct Lisp_Sqlite.
+    Sqlite(crate::lisp::sqlite::SqliteRef),
+    /// PVEC_FONT: font.h's struct font_spec (the one size made here).
+    Font(crate::lisp::primitives::font::FontRef),
     /// GNU PVEC_WINDOW: a window, its Lisp words in the object.
     Window(WindowObjectRef),
-    /// A record, or one of the pseudovector kinds this implementation
-    /// keeps as records (alloc.c's PVEC_RECORD): the cell's address.
-    Record(RecordRef),
     /// GNU PVEC_RECORD with its type and data slots inline.
     LispRecord(LispRecordRef),
     /// GNU PVEC_BOOL_VECTOR: the length in bits, then the bits.
@@ -2018,6 +1971,58 @@ impl Value {
         Value::from_bits(terminal.identity() | TAG_VECTORLIKE)
     }
     #[inline]
+    pub fn Obarray(obarray: obarray::ObarrayRef) -> Value {
+        Value::from_bits(obarray.identity() | TAG_VECTORLIKE)
+    }
+    #[inline]
+    pub fn WindowConfiguration(configuration: WindowConfigurationRef) -> Value {
+        Value::from_bits(configuration.identity() | TAG_VECTORLIKE)
+    }
+    #[inline]
+    pub fn Thread(thread: crate::lisp::eval::ThreadRef) -> Value {
+        Value::from_bits(thread.identity() | TAG_VECTORLIKE)
+    }
+    #[inline]
+    pub fn Mutex(mutex: crate::lisp::eval::MutexRef) -> Value {
+        Value::from_bits(mutex.identity() | TAG_VECTORLIKE)
+    }
+    #[inline]
+    pub fn CondVar(condvar: crate::lisp::eval::CondVarRef) -> Value {
+        Value::from_bits(condvar.identity() | TAG_VECTORLIKE)
+    }
+    #[inline]
+    pub fn Process(process: crate::lisp::eval::ProcessRef) -> Value {
+        Value::from_bits(process.identity() | TAG_VECTORLIKE)
+    }
+    #[inline]
+    pub fn ModuleFunction(function: crate::lisp::modules::ModuleFunctionRef) -> Value {
+        Value::from_bits(function.identity() | TAG_VECTORLIKE)
+    }
+    #[inline]
+    pub fn UserPtr(pointer: crate::lisp::modules::UserPtrRef) -> Value {
+        Value::from_bits(pointer.identity() | TAG_VECTORLIKE)
+    }
+    #[inline]
+    pub fn TsParser(parser: crate::lisp::eval::treesit::TsParserRef) -> Value {
+        Value::from_bits(parser.identity() | TAG_VECTORLIKE)
+    }
+    #[inline]
+    pub fn TsNode(node: crate::lisp::eval::treesit::TsNodeRef) -> Value {
+        Value::from_bits(node.identity() | TAG_VECTORLIKE)
+    }
+    #[inline]
+    pub fn TsCompiledQuery(query: crate::lisp::eval::treesit::TsQueryRef) -> Value {
+        Value::from_bits(query.identity() | TAG_VECTORLIKE)
+    }
+    #[inline]
+    pub fn Sqlite(object: crate::lisp::sqlite::SqliteRef) -> Value {
+        Value::from_bits(object.identity() | TAG_VECTORLIKE)
+    }
+    #[inline]
+    pub fn Font(font: crate::lisp::primitives::font::FontRef) -> Value {
+        Value::from_bits(font.identity() | TAG_VECTORLIKE)
+    }
+    #[inline]
     pub fn Window(window: WindowObjectRef) -> Value {
         Value::from_bits(window.identity() | TAG_VECTORLIKE)
     }
@@ -2028,10 +2033,6 @@ impl Value {
     #[inline]
     pub fn BoolVector(vector: BoolVectorRef) -> Value {
         Value::from_bits(vector.identity() | TAG_VECTORLIKE)
-    }
-    #[inline]
-    pub fn Record(record: RecordRef) -> Value {
-        Value::from_bits(record.identity() | TAG_VECTORLIKE)
     }
     #[inline]
     pub fn Finalizer(object: crate::lisp::alloc::FinalizerRef) -> Value {
@@ -2158,17 +2159,52 @@ impl Value {
                         crate::lisp::alloc::VectorTag::HashTable => {
                             Kind::HashTable(HashTableRef::from_raw(header))
                         }
+                        crate::lisp::alloc::VectorTag::Obarray => {
+                            Kind::Obarray(crate::lisp::alloc::VectorlikeRef::from_raw(header))
+                        }
+                        crate::lisp::alloc::VectorTag::WindowConfiguration => {
+                            Kind::WindowConfiguration(crate::lisp::alloc::VectorlikeRef::from_raw(
+                                header,
+                            ))
+                        }
+                        crate::lisp::alloc::VectorTag::Thread => {
+                            Kind::Thread(crate::lisp::eval::ThreadRef::from_raw(header))
+                        }
+                        crate::lisp::alloc::VectorTag::Mutex => {
+                            Kind::Mutex(crate::lisp::eval::MutexRef::from_raw(header))
+                        }
+                        crate::lisp::alloc::VectorTag::CondVar => {
+                            Kind::CondVar(crate::lisp::eval::CondVarRef::from_raw(header))
+                        }
+                        crate::lisp::alloc::VectorTag::Process => {
+                            Kind::Process(crate::lisp::eval::ProcessRef::from_raw(header))
+                        }
+                        crate::lisp::alloc::VectorTag::ModuleFunction => Kind::ModuleFunction(
+                            crate::lisp::modules::ModuleFunctionRef::from_raw(header),
+                        ),
+                        crate::lisp::alloc::VectorTag::UserPtr => {
+                            Kind::UserPtr(crate::lisp::modules::UserPtrRef::from_raw(header))
+                        }
+                        crate::lisp::alloc::VectorTag::TsParser => Kind::TsParser(
+                            crate::lisp::eval::treesit::TsParserRef::from_raw(header),
+                        ),
+                        crate::lisp::alloc::VectorTag::TsNode => {
+                            Kind::TsNode(crate::lisp::eval::treesit::TsNodeRef::from_raw(header))
+                        }
+                        crate::lisp::alloc::VectorTag::TsCompiledQuery => Kind::TsCompiledQuery(
+                            crate::lisp::eval::treesit::TsQueryRef::from_raw(header),
+                        ),
+                        crate::lisp::alloc::VectorTag::Sqlite => {
+                            Kind::Sqlite(crate::lisp::sqlite::SqliteRef::from_raw(header))
+                        }
+                        crate::lisp::alloc::VectorTag::Font => {
+                            Kind::Font(crate::lisp::primitives::font::FontRef::from_raw(header))
+                        }
                         crate::lisp::alloc::VectorTag::Closure => {
                             Kind::Closure(crate::lisp::alloc::ClosureRef::from_raw(header))
                         }
                         crate::lisp::alloc::VectorTag::Record => {
-                            if crate::lisp::alloc::vectors::generic_records::record_has_inline_slots(
-                                header,
-                            ) {
-                                Kind::LispRecord(LispRecordRef::from_raw(header))
-                            } else {
-                                Kind::Record(crate::lisp::alloc::VectorlikeRef::from_raw(header))
-                            }
+                            Kind::LispRecord(LispRecordRef::from_raw(header))
                         }
                         // SAFETY: a value names no free vector (the
                         // collector's contract); C reads the header's
@@ -2195,28 +2231,9 @@ impl Value {
             // SAFETY: a symbol-tagged word names a symbol cell. Its host
             // key, once written, is immutable and the borrow cannot
             // outlive this handle.  A pending key is built from the name,
-            // a string: not for a sweep, which reads
-            // `built_symbol_key_by_tag'.
+            // a string: not for a sweep.
             let cell = unsafe { &*(self.0 as *const crate::lisp::alloc::SymbolCell) };
             Some(host_text(cell))
-        } else {
-            None
-        }
-    }
-
-    /// The key of the symbol a word names when its tag is the symbol tag
-    /// and the key is already built, read from the word and the cell's
-    /// key alone.  Nothing of the symbol's name, a string, is read and no
-    /// key is built, so the vector sweep may ask it of a dead record's
-    /// field whatever the strings' sweep has freed.
-    #[inline]
-    pub(crate) fn built_symbol_key_by_tag(&self) -> Option<&str> {
-        if self.0 & TAG_MASK == TAG_SYMBOL && !matches!(self.0, 0 | 48 | 96) {
-            // SAFETY: a symbol-tagged word names a symbol cell, and symbol
-            // cells are swept after the vectors.  A key, once written, is
-            // immutable and the borrow cannot outlive this handle.
-            let cell = unsafe { &*(self.0 as *const crate::lisp::alloc::SymbolCell) };
-            cell.internal.get()
         } else {
             None
         }
@@ -2281,9 +2298,21 @@ impl Kind {
             Kind::SubCharTable(v) => Value::SubCharTable(v),
             Kind::Frame(v) => Value::Frame(v),
             Kind::Terminal(v) => Value::Terminal(v),
+            Kind::Obarray(v) => Value::Obarray(v),
+            Kind::WindowConfiguration(v) => Value::WindowConfiguration(v),
+            Kind::Thread(v) => Value::Thread(v),
+            Kind::Mutex(v) => Value::Mutex(v),
+            Kind::CondVar(v) => Value::CondVar(v),
+            Kind::Process(v) => Value::Process(v),
+            Kind::ModuleFunction(v) => Value::ModuleFunction(v),
+            Kind::UserPtr(v) => Value::UserPtr(v),
+            Kind::TsParser(v) => Value::TsParser(v),
+            Kind::TsNode(v) => Value::TsNode(v),
+            Kind::TsCompiledQuery(v) => Value::TsCompiledQuery(v),
+            Kind::Sqlite(v) => Value::Sqlite(v),
+            Kind::Font(v) => Value::Font(v),
             Kind::Window(v) => Value::Window(v),
             Kind::SymbolWithPos(v) => Value::SymbolWithPos(v),
-            Kind::Record(v) => Value::Record(v),
             Kind::LispRecord(v) => Value::LispRecord(v),
             Kind::BoolVector(v) => Value::BoolVector(v),
             Kind::Finalizer(v) => Value::Finalizer(v),
@@ -2363,13 +2392,6 @@ impl EnvFrame {
         &self.0
     }
 
-    /// A store into the variable without a new specpdl entry: FletX's
-    /// lexical bindings after its first, Fdefvar's local declaration.
-    #[inline]
-    pub fn set_environment(&mut self, environment: Value) {
-        self.0 = environment;
-    }
-
     /// Whether the scope binds lexically (its environment is non-nil).
     #[inline]
     pub fn is_lexical(&self) -> bool {
@@ -2446,18 +2468,6 @@ pub(crate) fn assq_binding_with_pos(
     assq_environment(environment, |bound| {
         bound.word() == target || (bound.is_vectorlike() && symbol_with_pos_is(bound, target))
     })
-}
-
-/// `assq_binding' for a name in hand: the binding whose symbol has that
-/// text.
-pub(crate) fn assq_binding_named(
-    environment: &Value,
-    name: &str,
-) -> Result<Option<SharedCons>, LispError> {
-    assq_environment(
-        environment,
-        |bound| matches!(bound.kind(), Kind::Symbol(bound) if bound.as_str() == name),
-    )
 }
 
 #[inline]
@@ -2609,11 +2619,10 @@ fn host_text(cell: &crate::lisp::alloc::SymbolCell) -> &str {
 fn build_host_text(cell: &crate::lisp::alloc::SymbolCell) -> &str {
     let visible = match cell.lisp_name.get().kind() {
         Kind::StringObject(name) => {
-            // SAFETY: the bytes are read and decoded here and now, a read
-            // like oblookup's: nothing stores into the name or collects
-            // while they are in use.
-            let (bytes, multibyte) = unsafe { name.bytes_and_multibyte_unguarded() };
-            string_data::decode_bytes(bytes, multibyte)
+            // The bytes are read and decoded here and now, a read like
+            // oblookup's: nothing stores into the name or collects while
+            // they are in use.
+            name.with_state(|state| string_data::decode_bytes(state.bytes(), state.is_multibyte()))
                 .expect("stored string bytes have the internal encoding")
                 .0
         }
@@ -2707,7 +2716,7 @@ pub(crate) fn visible_symbol_name(symbol: &str) -> &str {
 /// print.c escapes a symbol's, `nil' and `t' as themselves.
 fn render_error_symbol(symbol: &Value) -> String {
     match symbol.kind() {
-        Kind::Symbol(symbol) => render_error_symbol_name(symbol.as_str()),
+        Kind::Symbol(symbol) => render_error_symbol_name(symbol.host_text()),
         Kind::Nil => "nil".into(),
         Kind::T => "t".into(),
         _ => format!("{symbol}"),
@@ -2901,8 +2910,34 @@ impl Value {
         !self.is_nil()
     }
 
+    /// INTEGERP: FIXNUMP or BIGNUMP.
     pub fn is_integer(&self) -> bool {
-        matches!(self.kind(), Kind::Integer(_) | Kind::BigInteger(_))
+        self.fixnum().is_some() || self.is_bignum()
+    }
+
+    /// BIGNUMP: PSEUDOVECTOR_TYPEP of PVEC_BIGNUM, by the tag and the
+    /// header alone.
+    #[inline(always)]
+    pub(crate) fn is_bignum(self) -> bool {
+        // SAFETY: as `kind's vectorlike arm.
+        self.vectorlike_header().is_some_and(|header| unsafe {
+            crate::lisp::alloc::vectors::header_is(header, crate::lisp::alloc::VectorTag::Bignum)
+        })
+    }
+
+    /// SYMBOL_WITH_POS_P: PSEUDOVECTOR_TYPEP of PVEC_SYMBOL_WITH_POS, by
+    /// the tag and the header alone.
+    #[inline(always)]
+    pub(crate) fn symbol_with_pos_ref(self) -> Option<SymbolWithPosRef> {
+        let header = self.vectorlike_header()?;
+        // SAFETY: as `kind's vectorlike arm.
+        unsafe {
+            crate::lisp::alloc::vectors::header_is(
+                header,
+                crate::lisp::alloc::VectorTag::SymbolWithPos,
+            )
+            .then(|| SymbolWithPosRef::from_raw(header))
+        }
     }
 
     pub fn is_string(&self) -> bool {
@@ -2956,10 +2991,11 @@ impl Value {
         self.0 & 3 == TAG_INT0
     }
 
-    /// `CONSP': the tag alone.
+    /// `CONSP': lisp.h's TAGGEDP (x, Lisp_Cons), the tag subtracted and
+    /// the low bits tested for zero.
     #[inline(always)]
     pub fn is_cons(&self) -> bool {
-        self.0 & TAG_MASK == TAG_CONS
+        self.0.wrapping_sub(TAG_CONS) & TAG_MASK == 0
     }
 
     /// XCONS after CONSP: the cell, by the tag alone. `kind' builds the
@@ -2967,9 +3003,22 @@ impl Value {
     /// does not need.
     #[inline(always)]
     pub(crate) fn cons_ref(self) -> Option<SharedCons> {
-        if self.0 & TAG_MASK == TAG_CONS {
+        // TAGGEDP's difference is XUNTAG's address.
+        let cell = self.0.wrapping_sub(TAG_CONS);
+        // SAFETY: no value's word is the cons tag alone: a cons-tagged
+        // word is only made from a live cell's address (`Value::Cons'
+        // from a `SharedCons', never null; `from_word' from such a word;
+        // the dump's relocations and the native runtime's cells), as
+        // `kind's cons arm and the arm below rely on.  Stated before the
+        // test, the fact reaches the callers: LLVM, which inlines this
+        // (the MIR inliner does not), folds the arm below into a select
+        // and drops the assumptions of the block it speculates,
+        // NonNull's among them, which left each caller to test the
+        // select's answer against null.
+        unsafe { std::hint::assert_unchecked(cell != 0) };
+        if cell & TAG_MASK == 0 {
             // SAFETY: as `kind's cons arm.
-            Some(unsafe { SharedCons::from_raw(self.0.wrapping_sub(TAG_CONS) as *const ConsCell) })
+            Some(unsafe { SharedCons::from_raw(cell as *const ConsCell) })
         } else {
             None
         }
@@ -3026,8 +3075,7 @@ impl Value {
         let header = self.0.wrapping_sub(TAG_VECTORLIKE) as *mut crate::lisp::alloc::VectorHeader;
         // SAFETY: as `kind's vectorlike arm.
         unsafe {
-            (crate::lisp::alloc::vectors::header_tag(header)
-                == crate::lisp::alloc::VectorTag::Closure)
+            crate::lisp::alloc::vectors::header_is(header, crate::lisp::alloc::VectorTag::Closure)
                 .then(|| ClosureRef::from_raw(header))
         }
     }
@@ -3041,8 +3089,7 @@ impl Value {
         let header = self.0.wrapping_sub(TAG_VECTORLIKE) as *mut crate::lisp::alloc::VectorHeader;
         // SAFETY: as `kind's vectorlike arm.
         unsafe {
-            (crate::lisp::alloc::vectors::header_tag(header)
-                == crate::lisp::alloc::VectorTag::CharTable)
+            crate::lisp::alloc::vectors::header_is(header, crate::lisp::alloc::VectorTag::CharTable)
                 .then(|| CharTableRef::from_raw(header))
         }
     }
@@ -3056,9 +3103,11 @@ impl Value {
         let header = self.0.wrapping_sub(TAG_VECTORLIKE) as *mut crate::lisp::alloc::VectorHeader;
         // SAFETY: as `kind's vectorlike arm.
         unsafe {
-            (crate::lisp::alloc::vectors::header_tag(header)
-                == crate::lisp::alloc::VectorTag::BoolVector)
-                .then(|| BoolVectorRef::from_raw(header))
+            crate::lisp::alloc::vectors::header_is(
+                header,
+                crate::lisp::alloc::VectorTag::BoolVector,
+            )
+            .then(|| BoolVectorRef::from_raw(header))
         }
     }
 
@@ -3071,10 +3120,20 @@ impl Value {
         let header = self.0.wrapping_sub(TAG_VECTORLIKE) as *mut crate::lisp::alloc::VectorHeader;
         // SAFETY: as `kind's vectorlike arm.
         unsafe {
-            (crate::lisp::alloc::vectors::header_tag(header)
-                == crate::lisp::alloc::VectorTag::SubCharTable)
-                .then(|| SubCharTableRef::from_raw(header))
+            crate::lisp::alloc::vectors::header_is(
+                header,
+                crate::lisp::alloc::VectorTag::SubCharTable,
+            )
+            .then(|| SubCharTableRef::from_raw(header))
         }
+    }
+
+    /// The header of the vectorlike object this word names (VECTORLIKEP,
+    /// by the tag alone), whose size word the caller reads.
+    #[inline(always)]
+    pub(crate) fn vectorlike_header(self) -> Option<*mut crate::lisp::alloc::VectorHeader> {
+        (self.0 & TAG_MASK == TAG_VECTORLIKE)
+            .then(|| self.0.wrapping_sub(TAG_VECTORLIKE) as *mut crate::lisp::alloc::VectorHeader)
     }
 
     /// NATIVE_COMP_FUNCTIONP: a subr allocated for native code, by the tag
@@ -3093,10 +3152,10 @@ impl Value {
         }
     }
 
-    /// `LISTP': nil or a cons, by the word alone.
+    /// `LISTP': nil or a cons (`NILP (x) || CONSP (x)'), by the word alone.
     #[inline(always)]
     pub fn is_list(&self) -> bool {
-        self.0 == 0 || self.0 & TAG_MASK == TAG_CONS
+        self.0 == 0 || self.is_cons()
     }
 
     // Accessors
@@ -3169,10 +3228,10 @@ impl Value {
         PropertyKey::is(key, *self)
     }
 
-    /// `as_symbol' for a caller that only asks: None for a value that is
-    /// no symbol, with no error built.
+    /// `as_symbol_host_text' for a caller that only asks: None for a value
+    /// that is no symbol, with no error built.
     #[inline]
-    pub fn symbol_str(&self) -> Option<&str> {
+    pub fn symbol_host_text(&self) -> Option<&str> {
         match self.kind() {
             Kind::Nil => Some("nil"),
             Kind::T => Some("t"),
@@ -3181,12 +3240,23 @@ impl Value {
         }
     }
 
-    pub fn as_symbol(&self) -> Result<&str, LispError> {
+    pub fn as_symbol_host_text(&self) -> Result<&str, LispError> {
         match self.kind() {
             Kind::Nil => Ok("nil"),
             Kind::T => Ok("t"),
             Kind::Symbol(_) => Ok(self.symbol_name_by_tag().expect("symbol tag")),
             _ => Err(LispError::WrongTypeArgument("symbolp".into(), *self)),
+        }
+    }
+
+    /// lisp.h:CHECK_SYMBOL: the wrong-type-argument `symbolp' error for a
+    /// value that is no symbol, and nothing read of one that is.
+    #[inline]
+    pub fn check_symbol(&self) -> Result<(), LispError> {
+        if self.is_symbol() {
+            Ok(())
+        } else {
+            Err(LispError::WrongTypeArgument("symbolp".into(), *self))
         }
     }
 
@@ -3375,8 +3445,24 @@ impl Value {
             Kind::SubCharTable(id) => format!("sub-char-table<{:x}>", id.identity()),
             Kind::Frame(id) => format!("frame<{}>", id.borrow().id),
             Kind::Terminal(terminal) => format!("terminal<{}>", terminal.id),
+            Kind::Obarray(obarray) => format!("obarray<0x{:x}>", obarray.identity()),
+            Kind::WindowConfiguration(_) => "window-configuration".into(),
+            Kind::Thread(thread) => format!("thread<0x{:x}>", thread.identity()),
+            Kind::Mutex(mutex) => format!("mutex<0x{:x}>", mutex.identity()),
+            Kind::CondVar(condvar) => format!("condvar<0x{:x}>", condvar.identity()),
+            Kind::Process(process) => format!("process<0x{:x}>", process.identity()),
+            Kind::ModuleFunction(function) => {
+                format!("module-function<0x{:x}>", function.identity())
+            }
+            Kind::UserPtr(pointer) => format!("user-ptr<0x{:x}>", pointer.identity()),
+            Kind::TsParser(parser) => format!("treesit-parser<0x{:x}>", parser.identity()),
+            Kind::TsNode(node) => format!("treesit-node<0x{:x}>", node.identity()),
+            Kind::TsCompiledQuery(query) => {
+                format!("treesit-compiled-query<0x{:x}>", query.identity())
+            }
+            Kind::Sqlite(object) => format!("sqlite<0x{:x}>", object.identity()),
+            Kind::Font(font) => format!("font<0x{:x}>", font.identity()),
             Kind::SymbolWithPos(_) => "symbol-with-pos".into(),
-            Kind::Record(record) => format!("record<{}>", record.id),
             Kind::Window(window) => format!("window<{:x}>", window.identity()),
             Kind::LispRecord(record) => format!("record<{:x}>", record.identity()),
             Kind::BoolVector(vector) => format!("bool-vector<{:x}>", vector.identity()),
@@ -3494,8 +3580,18 @@ fn values_equal_recursive(
         (Kind::Terminal(a), Kind::Terminal(b)) => a.ptr_eq(&b),
         (Kind::SymbolWithPos(a), Kind::SymbolWithPos(b)) => a.ptr_eq(&b),
         (Kind::HashTable(a), Kind::HashTable(b)) => a == b,
-        (Kind::Record(a), Kind::Record(b)) => a.ptr_eq(&b),
         (Kind::Window(a), Kind::Window(b)) => a.ptr_eq(&b),
+        (Kind::Thread(a), Kind::Thread(b)) => a == b,
+        (Kind::Mutex(a), Kind::Mutex(b)) => a == b,
+        (Kind::CondVar(a), Kind::CondVar(b)) => a == b,
+        (Kind::Process(a), Kind::Process(b)) => a == b,
+        (Kind::ModuleFunction(a), Kind::ModuleFunction(b)) => a == b,
+        (Kind::UserPtr(a), Kind::UserPtr(b)) => a == b,
+        (Kind::TsParser(a), Kind::TsParser(b)) => a == b,
+        (Kind::TsNode(a), Kind::TsNode(b)) => a == b,
+        (Kind::TsCompiledQuery(a), Kind::TsCompiledQuery(b)) => a == b,
+        (Kind::Sqlite(a), Kind::Sqlite(b)) => a == b,
+        (Kind::Font(a), Kind::Font(b)) => a == b,
         (Kind::LispRecord(a), Kind::LispRecord(b)) => a.ptr_eq(&b),
         (Kind::BoolVector(a), Kind::BoolVector(b)) => a.identity() == b.identity(),
         (Kind::Finalizer(a), Kind::Finalizer(b)) => a == b,
@@ -3518,7 +3614,7 @@ fn format_value(
         Kind::StringObject(state) => {
             write!(f, "\"{}\"", state.borrow().text())
         }
-        Kind::Symbol(s) => write!(f, "{}", visible_symbol_name(s.as_str())),
+        Kind::Symbol(s) => write!(f, "{}", visible_symbol_name(s.host_text())),
         Kind::Vector(vector) => {
             let id = vector.identity();
             if !seen.insert(id) {
@@ -3588,10 +3684,24 @@ fn format_value(
         Kind::SubCharTable(id) => write!(f, "#<sub-char-table {:x}>", id.identity()),
         Kind::Frame(id) => write!(f, "#<frame id:{}>", id.borrow().id),
         Kind::Terminal(terminal) => write!(f, "#<terminal id:{}>", terminal.id),
+        Kind::Obarray(obarray) => write!(f, "#<obarray 0x{:x}>", obarray.identity()),
+        Kind::WindowConfiguration(_) => write!(f, "#<window-configuration>"),
+        Kind::Thread(thread) => write!(f, "#<thread 0x{:x}>", thread.identity()),
+        Kind::Mutex(mutex) => write!(f, "#<mutex 0x{:x}>", mutex.identity()),
+        Kind::CondVar(condvar) => write!(f, "#<condvar 0x{:x}>", condvar.identity()),
+        Kind::Process(process) => write!(f, "#<process 0x{:x}>", process.identity()),
+        Kind::ModuleFunction(function) => {
+            write!(f, "#<module function 0x{:x}>", function.identity())
+        }
+        Kind::UserPtr(pointer) => write!(f, "#<user-ptr 0x{:x}>", pointer.identity()),
+        Kind::TsParser(parser) => write!(f, "#<treesit-parser 0x{:x}>", parser.identity()),
+        Kind::TsNode(node) => write!(f, "#<treesit-node 0x{:x}>", node.identity()),
+        Kind::TsCompiledQuery(_) => write!(f, "#<treesit-compiled-query>"),
+        Kind::Sqlite(object) => write!(f, "#<sqlite 0x{:x}>", object.identity()),
+        Kind::Font(font) => write!(f, "#<font 0x{:x}>", font.identity()),
         Kind::SymbolWithPos(object) => {
             write!(f, "#<symbol {} at {}>", object.symbol(), object.position())
         }
-        Kind::Record(record) => write!(f, "#<record id:{}>", record.id),
         // print.c's `#<window N', by the window's sequence number.
         Kind::Window(window) => write!(f, "#<window {}>", window.sequence_number()),
         Kind::LispRecord(record) => write!(f, "#<record {:x}>", record.identity()),
@@ -3669,7 +3779,7 @@ pub enum LispErrorKind {
 
 impl LispErrorKind {
     pub fn condition_type(&self) -> String {
-        self.condition_symbol().as_str().to_owned()
+        self.condition_symbol().host_text().to_owned()
     }
 
     /// The signaled condition: the car of a signal's data, or the symbol
@@ -4106,10 +4216,17 @@ pub fn eq_dispatch(value: impl std::borrow::Borrow<Value>) -> Value {
     if bare.is_nil() { value } else { bare }
 }
 
-/// EQ (VALUE, the interned symbol named NAME).
+/// Whether VALUE is a symbol whose host text is NAME (or, while
+/// `symbols-with-pos-enabled' is set, a symbol with position of one):
+/// the interned symbol, and any former one `unintern' released.  The
+/// comparisons of the later rounds' files, until each becomes a key.
 #[inline]
 pub fn eq_symbol_named(value: impl std::borrow::Borrow<Value>, name: &str) -> bool {
-    PropertyKey::is(name, *value.borrow())
+    let object = *value.borrow();
+    object.symbol_host_text() == Some(name)
+        || (object.is_vectorlike()
+            && symbols::symbols_with_pos_enabled()
+            && matches!(object.kind(), Kind::SymbolWithPos(symbol) if symbol.symbol().symbol_host_text() == Some(name)))
 }
 
 /// The object types' share of `runtime::release_thread_state'.
@@ -4687,20 +4804,20 @@ pub(crate) mod tests {
         // The pending text is no literal's: none is built to say so.
         assert!(!first.is_named("pending"));
         assert!(first.host_text_if_built().is_none());
-        // The text read from the word alone is built as `as_str' builds it.
+        // The text read from the word alone is built as `host_text' builds it.
         let text = Value::Symbol(first)
-            .symbol_str()
+            .symbol_host_text()
             .expect("a symbol's text")
             .to_owned();
         assert!(second.host_text_if_built().is_none());
         // Built, each text is its own symbol's, and stays as it was built.
         assert_eq!(first.host_text_if_built(), Some(text.as_str()));
         assert_eq!(super::visible_symbol_name(&text), "pending");
-        assert_eq!(super::visible_symbol_name(second.as_str()), "pending");
-        assert_ne!(first.as_str(), second.as_str());
+        assert_eq!(super::visible_symbol_name(second.host_text()), "pending");
+        assert_ne!(first.host_text(), second.host_text());
         assert_ne!(first, second);
         assert!(!first.is_named("pending") && !second.is_named("pending"));
-        assert_eq!(first.as_str(), text);
+        assert_eq!(first.host_text(), text);
     }
 
     #[test]
@@ -4724,15 +4841,15 @@ pub(crate) mod tests {
             };
             assert!(before.lisp_name().eq_value(renamed));
             assert!(before.host_text_if_built().is_none());
-            assert_eq!(super::visible_symbol_name(after.as_str()), "abc");
+            assert_eq!(super::visible_symbol_name(after.host_text()), "abc");
             for string in [renamed, built] {
                 call(
                     "aset",
                     &[string, Value::Integer(0), Value::Integer('z' as i64)],
                 );
             }
-            assert_eq!(super::visible_symbol_name(before.as_str()), "zbc");
-            assert_eq!(super::visible_symbol_name(after.as_str()), "abc");
+            assert_eq!(super::visible_symbol_name(before.host_text()), "zbc");
+            assert_eq!(super::visible_symbol_name(after.host_text()), "abc");
             // CHECK_STRING, as before.
             let error = crate::lisp::primitives::call(
                 &mut interp,
@@ -4760,7 +4877,7 @@ pub(crate) mod tests {
                 let symbol = SymbolName::make_symbol(Value::string("temporary"));
                 assert!(symbol.cell().is_uninterned());
                 if index % 2 == 0 {
-                    assert_eq!(super::visible_symbol_name(symbol.as_str()), "temporary");
+                    assert_eq!(super::visible_symbol_name(symbol.host_text()), "temporary");
                 }
             }
         }
@@ -4825,9 +4942,9 @@ pub(crate) mod tests {
                 panic!("a symbol")
             };
             assert!(fresh.host_text_if_built().is_none());
-            assert!(super::is_private_obarray_symbol(fresh.as_str()));
+            assert!(super::is_private_obarray_symbol(fresh.host_text()));
             assert_eq!(
-                super::visible_symbol_name(fresh.as_str()),
+                super::visible_symbol_name(fresh.host_text()),
                 "zz-field-removed"
             );
             assert!(!fresh.is_named("zz-field-removed"));
@@ -4894,7 +5011,7 @@ pub(crate) mod tests {
         // byte read under a guard.
         let searched = |text: &str| text.contains(super::OBARRAY_SYMBOL_MARKER);
         let reference = |symbol: &SymbolName| {
-            if symbol.cell().is_uninterned() || searched(symbol.as_str()) {
+            if symbol.cell().is_uninterned() || searched(symbol.host_text()) {
                 return false;
             }
             let Kind::StringObject(name) = symbol.lisp_name().kind() else {
@@ -4974,8 +5091,8 @@ pub(crate) mod tests {
             ),
         ];
         for (symbol, keyword) in &symbols {
-            assert_eq!(symbol.is_keyword(), *keyword, "{:?}", symbol.as_str());
-            assert_eq!(reference(symbol), *keyword, "{:?}", symbol.as_str());
+            assert_eq!(symbol.is_keyword(), *keyword, "{:?}", symbol.host_text());
+            assert_eq!(reference(symbol), *keyword, "{:?}", symbol.host_text());
             // The symbol a symbol with position holds is that symbol.
             let positioned = Value::positioned_symbol(Value::Symbol(*symbol), Value::Integer(3));
             let Kind::SymbolWithPos(positioned) = positioned.kind() else {
@@ -4984,7 +5101,7 @@ pub(crate) mod tests {
             let Kind::Symbol(held) = positioned.symbol().kind() else {
                 unreachable!("the symbol it was given")
             };
-            assert_eq!(held.is_keyword(), *keyword, "{:?}", symbol.as_str());
+            assert_eq!(held.is_keyword(), *keyword, "{:?}", symbol.host_text());
         }
     }
 
@@ -5051,8 +5168,11 @@ pub(crate) mod tests {
     fn nil_and_t_count_as_symbols() {
         assert!(Value::Nil.is_symbol());
         assert!(Value::T.is_symbol());
-        assert_eq!(Value::Nil.as_symbol().expect("nil is a symbol"), "nil");
-        assert_eq!(Value::T.as_symbol().expect("t is a symbol"), "t");
+        assert_eq!(
+            Value::Nil.as_symbol_host_text().expect("nil is a symbol"),
+            "nil"
+        );
+        assert_eq!(Value::T.as_symbol_host_text().expect("t is a symbol"), "t");
     }
 
     #[test]
@@ -5082,6 +5202,45 @@ pub(crate) mod tests {
         };
 
         assert!(buffer.ptr_eq(&cloned_buffer));
+    }
+
+    #[test]
+    fn consp_and_xcons_read_the_cons_tag_alone() {
+        // lisp.h's CONSP is TAGGEDP (x, Lisp_Cons), true of a cons alone
+        // whatever the other tags, XCONS the word less the tag, and LISTP
+        // NILP or CONSP: one value of each tag (symbols, both fixnum
+        // tags, a cons, a string, a vectorlike and a float), each read by
+        // `is_cons', `cons_ref' and `is_list' as `kind' classifies it.
+        let values = [
+            Value::Nil,
+            Value::T,
+            Value::symbol("emaxx-test-consp"),
+            Value::Integer(0),
+            Value::Integer(1),
+            Value::Integer(-1),
+            Value::Integer(-2),
+            Value::cons(Value::Integer(1), Value::Nil),
+            Value::cons(Value::Nil, Value::Nil),
+            Value::string("consp"),
+            Value::vector([Value::Integer(3)]),
+            Value::float(1.5),
+        ];
+        for value in values {
+            let tag = value.word() & 7;
+            match (value.cons_ref(), value.kind()) {
+                (Some(cell), Kind::Cons(expected)) => {
+                    assert!(SharedCons::ptr_eq(&cell, &expected), "{value:?}");
+                    assert_eq!(cell.as_ptr() as usize, value.word() - 3, "{value:?}");
+                    assert!(value.is_cons(), "{value:?}");
+                    assert!(value.is_list(), "{value:?}");
+                }
+                (None, kind) if !matches!(kind, Kind::Cons(_)) => {
+                    assert!(!value.is_cons(), "{value:?} (tag {tag})");
+                    assert_eq!(value.is_list(), value.is_nil(), "{value:?} (tag {tag})");
+                }
+                (cell, _) => panic!("{value:?} (tag {tag}): {:?}", cell.is_some()),
+            }
+        }
     }
 
     #[test]

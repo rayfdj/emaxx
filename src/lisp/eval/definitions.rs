@@ -141,13 +141,13 @@ impl Interpreter {
                 env,
             )?;
         } else if self
-            .active_global_toplevel_value(symbol.as_str())
+            .active_global_toplevel_value(symbol)
             .is_some_and(|previous| previous.is_none())
         {
             // default_toplevel_binding's saved Qunbound: a let shadows the
             // global unboundness.
             let value = init(self, env)?;
-            self.set_active_global_toplevel_value(symbol.as_str(), Some(value));
+            self.set_active_toplevel_value_symbol(symbol, value);
         }
         Ok(())
     }
@@ -172,7 +172,11 @@ impl Interpreter {
         self.mark_special_variable_symbol(symbol);
         if !doc.is_nil() {
             let doc = crate::lisp::primitives::purecopy_value(self, &doc, env)?;
-            self.put_symbol_property_on(symbol, "variable-documentation", doc);
+            self.put_symbol_property_on(
+                symbol,
+                cached_symbol!("variable-documentation").symbol(),
+                doc,
+            );
         }
         self.record_symbol_definition_in_load_history("defvar", symbol);
         Ok(())
@@ -192,7 +196,11 @@ impl Interpreter {
         self.define_uninitialized_variable(symbol, doc, env)?;
         let value = crate::lisp::primitives::purecopy_value(self, &value, env)?;
         crate::lisp::primitives::call(self, "set-default", &[Value::Symbol(*symbol), value], env)?;
-        self.put_symbol_property_on(symbol, "risky-local-variable", Value::T);
+        self.put_symbol_property_on(
+            symbol,
+            cached_symbol!("risky-local-variable").symbol(),
+            Value::T,
+        );
         Ok(())
     }
 
@@ -253,7 +261,7 @@ impl Interpreter {
             let length = self.eval_list_length(*args, env)?;
             return Err(LispError::WrongNumberOfArgs("function".into(), length));
         }
-        if !form_head_is(quoted, "lambda") {
+        if !form_head_is(quoted, cached_symbol!("lambda")) {
             return Ok(quoted);
         }
         let tail = quoted.cdr()?;
@@ -268,7 +276,7 @@ impl Interpreter {
                     documentation = first;
                     body = rest;
                 }
-            } else if form_head_is(first, ":documentation") {
+            } else if form_head_is(first, cached_symbol!(":documentation")) {
                 documentation = self.eval(&first.cdr()?.car()?, env)?;
                 // Re-read after evaluation: dynamic documentation can mutate
                 // the source cell whose cdr GNU reads here.
@@ -278,7 +286,7 @@ impl Interpreter {
         let mut iform = Value::Nil;
         if let Kind::Cons(cell) = body.kind() {
             let first = cell.car.get();
-            if form_head_is(first, "interactive") {
+            if form_head_is(first, cached_symbol!("interactive")) {
                 iform = first;
                 body = cell.cdr.get();
             }
@@ -317,11 +325,10 @@ impl Interpreter {
     }
 }
 
-/// Whether FORM is a list whose car is the symbol NAME. `Value::car'
+/// Whether FORM is a list whose car is the symbol KEY. `Value::car'
 /// would build a wrong-type-argument error for any other object, only to
 /// drop it.
-fn form_head_is(form: Value, name: &str) -> bool {
-    form.cons_ref().is_some_and(
-        |cell| matches!(cell.car.get().kind(), Kind::Symbol(head) if head.is_named(name)),
-    )
+fn form_head_is(form: Value, key: crate::lisp::types::symbols::SymbolKey) -> bool {
+    form.cons_ref()
+        .is_some_and(|cell| matches!(cell.car.get().kind(), Kind::Symbol(head) if head.is(key)))
 }

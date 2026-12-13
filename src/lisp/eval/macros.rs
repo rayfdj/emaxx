@@ -53,9 +53,11 @@ impl crate::lisp::reader::ReadContext for LispReadContext<'_> {
     fn intern(&mut self, name: &str, multibyte: bool) -> Result<Value, LispError> {
         // read0 interns each symbol in `check_obarray (Vobarray)', read
         // as the symbol is: Lisp run in the middle of a read can bind it.
+        // It is the C variable, which keeps its value when `makunbound'
+        // has made the symbol plain (data.c set_internal).
         let obarray = self
             .interp
-            .symbol_value_key(cached_symbol!("obarray"))
+            .forwarded_c_value_key(cached_symbol!("obarray"))
             .unwrap_or(Value::Nil);
         crate::lisp::primitives::intern_read_symbol(self.interp, &obarray, name, multibyte)
     }
@@ -243,7 +245,7 @@ impl Interpreter {
         // (loaddefs.el's would fill the image's `load-history').
         let autoload = matches!(
             function.cons_values().map(|(head, _)| head.kind()),
-            Some(Kind::Symbol(head)) if head.is_named("autoload")
+            Some(Kind::Symbol(head)) if head.is(cached_symbol!("autoload"))
         );
         if !autoload || !self.will_dump() {
             self.record_symbol_definition_in_load_history("defun", &name);
@@ -267,7 +269,11 @@ impl Interpreter {
             self.fset_function_symbol(&name, args[0], function, env)?;
         }
         if !docstring.is_nil() {
-            self.put_symbol_property_on(&name, "function-documentation", docstring);
+            self.put_symbol_property_on(
+                &name,
+                cached_symbol!("function-documentation").symbol(),
+                docstring,
+            );
         }
         Ok(args[0])
     }
@@ -330,7 +336,7 @@ impl Interpreter {
         })?;
         if !lexical {
             let result = operation(self, env);
-            let unbind = self.unbind_to(count, env);
+            let unbind = self.unbind_to_carrying(count, &result, env);
             return match (result, unbind) {
                 (Err(error), _) | (Ok(_), Err(error)) => Err(error),
                 (Ok(value), Ok(())) => Ok(value),
@@ -364,11 +370,11 @@ impl Interpreter {
         if let Err(error) = cached_symbol!("macroexp--dynvars")
             .with(|symbol| self.specbind_symbol(symbol, dynvars, env))
         {
-            let _ = self.unbind_to(count, env);
+            let _ = self.unbind_to_with_error(count, &error, env);
             return Err(error);
         }
         let result = operation(self, env);
-        let unbind = self.unbind_to(count, env);
+        let unbind = self.unbind_to_carrying(count, &result, env);
         match (result, unbind) {
             (Err(error), _) | (Ok(_), Err(error)) => Err(error),
             (Ok(value), Ok(())) => Ok(value),
@@ -406,14 +412,14 @@ impl Interpreter {
             // GNU reads (macro . EXPANDER) from the current function cell.
             // Direct/native stores must be visible without notifying a
             // per-name cache. Resolve once, including symbol aliases.
-            if crate::lisp::types::eq_symbol_named(head, "macro") {
+            if head.is_key(cached_symbol!("macro")) {
                 let expanded = self.with_macro_lexical_binding(caller, env, |interp, env| {
                     interp.call_expander(expander, symbol, args, env)
                 })?;
                 return Ok(Some(expanded));
             }
 
-            if attempted_autoload || !crate::lisp::types::eq_symbol_named(head, "autoload") {
+            if attempted_autoload || !head.is_key(cached_symbol!("autoload")) {
                 return Ok(None);
             }
             if crate::lisp::primitives::autoload_parts(&function).is_none() {

@@ -86,12 +86,8 @@ pub(crate) const ROOTS_RESET_AFTER_LOAD: &[(&str, &str)] = &[
         "a KVAR of the kboard, which is not in the image: keyboard.c:syms_of_keyboard_for_pdumper allocates initial_kboard anew",
     ),
     (
-        "process_states",
+        "process_alist",
         "process.c:init_process_emacs sets Vprocess_alist to nil after a load; process pseudovectors are nilled",
-    ),
-    (
-        "thread_states",
-        "thread.c: only the main thread exists at dump time (Fdump_emacs_portable refuses otherwise) and it is runtime magic",
     ),
     (
         "file_notify_watches",
@@ -129,10 +125,7 @@ pub(crate) const ROOTS_RESET_AFTER_LOAD: &[(&str, &str)] = &[
         "buffer_locals",
         "written per buffer (dump_buffer's local_var_alist)",
     ),
-    (
-        "standard_obarray_id",
-        "the obarray root (RootSlot::Obarray)",
-    ),
+    ("standard_obarray", "the obarray root (RootSlot::Obarray)"),
     (
         "signaling_function",
         "eval.c's Vsignaling_function, staticpro'd but nil outside the report of a signal; init_eval_once leaves it nil",
@@ -184,28 +177,12 @@ pub(crate) const FIELDS_NOT_CARRIED: &[(&str, &str)] = &[
         "ccl.c's statics (ccl_prog_stack_struct, stack_idx_of_map_multiple), which a pdumper load starts afresh as a GNU process starts its statics",
     ),
     (
-        "charset_table_books",
-        "Vcharset_hash_table's allocation books, thawed from the carried charsets and aliases by thaw_host_hash_tables after a load",
-    ),
-    (
-        "charset_epoch",
-        "charset_table's generation, which only the session's own charset changes advance; the coding systems' derived attributes made before a load are not carried",
-    ),
-    (
         "coding_table_books",
         "Vcoding_system_hash_table's allocation books, thawed from the carried coding systems and aliases by thaw_host_hash_tables after a load",
     ),
     (
         "state",
         "the shell's owned editor payload (InterpreterState), whose fields this inventory covers",
-    ),
-    (
-        "continuations",
-        "the suspended Lisp thread stacks: only the main thread exists at dump time (Fdump_emacs_portable refuses otherwise), so there are none",
-    ),
-    (
-        "new_thread_continuations",
-        "never-started thread stacks awaiting the driving shell: none at dump time, as continuations",
     ),
     (
         "image_template_token",
@@ -322,34 +299,11 @@ pub(crate) const FIELDS_NOT_CARRIED: &[(&str, &str)] = &[
         "input_interrupt_mode",
         "keyboard.c's interrupt mode is set at terminal init",
     ),
-    ("records", "installed per record"),
-    (
-        "record_owner",
-        "this state's id space for its records, a new state's own",
-    ),
-    ("record_ids_by_type_index", "the index install_record keeps"),
     ("gc_elapsed_total", "alloc.c's private gc_elapsed total"),
-    (
-        "sqlite_handles",
-        "sqlite objects are refused by the writer (OS handles)",
-    ),
-    (
-        "treesit_queries",
-        "tree-sitter objects are refused by the writer",
-    ),
-    (
-        "treesit_parsers",
-        "tree-sitter objects are refused by the writer",
-    ),
-    (
-        "treesit_nodes",
-        "tree-sitter objects are refused by the writer",
-    ),
     (
         "treesit_languages",
         "tree-sitter languages are loaded libraries of the process",
     ),
-    ("next_record_id", "carried in the remembered scalars"),
     ("finalizers", "installed from the finalizer chain"),
     ("finalizers_run", "carried in the remembered scalars"),
     (
@@ -431,19 +385,14 @@ pub(crate) const FIELDS_NOT_CARRIED: &[(&str, &str)] = &[
     ),
     ("reused_workbuf_in_use", "the running conversion"),
     ("lambda_capture_overrides", "the running evaluation"),
-    ("mutex_states", "mutex objects are refused by the writer"),
-    (
-        "condition_variables",
-        "condition variable objects are refused by the writer",
-    ),
     ("combined_after_change", "the running change group"),
     ("file_notify_kqueue", "an OS descriptor of the process"),
     ("file_notify_inotify", "an OS descriptor of the process"),
     (
-        "main_thread_id",
-        "the main thread is the running process's (runtime magic)",
+        "main_thread",
+        "thread.c: the main thread, the head of all_threads, is the running process's (runtime magic); only it exists at dump time (Fdump_emacs_portable refuses otherwise)",
     ),
-    ("active_thread_id", "as main_thread_id"),
+    ("current_thread", "as main_thread"),
     ("handler_generation", "the running signal dispatch"),
     ("handler_search_memo", "the running signal dispatch"),
     ("pdumper_loaded", "set by the load itself"),
@@ -458,14 +407,6 @@ pub(crate) const FIELDS_NOT_CARRIED: &[(&str, &str)] = &[
 /// an evaluation in progress, which Fdump_emacs_portable is not inside
 /// of beyond its own frame.
 pub(crate) const TRANSIENT_ROOTS: &[&str] = &["pending_thread_events"];
-
-fn opt_symbol(value: Option<&str>) -> Value {
-    value.map_or(Value::Nil, Value::symbol)
-}
-
-fn symbol_list<'a>(names: impl IntoIterator<Item = &'a SymbolName>) -> Value {
-    Value::list(names.into_iter().map(|name| Value::Symbol(*name)))
-}
 
 fn bool_value(flag: bool) -> Value {
     if flag { Value::T } else { Value::Nil }
@@ -523,7 +464,7 @@ impl Interpreter {
         // lread.c:defvar_lisp static-protects each C slot: the value a
         // forwarded variable's C slot holds after the symbol let go of it.
         let mut detached = self.detached_forwarded_variables.iter().collect::<Vec<_>>();
-        detached.sort_by(|a, b| a.0.as_str().cmp(b.0.as_str()));
+        detached.sort_by(|a, b| a.0.host_text().cmp(b.0.host_text()));
         groups.push((
             RootSlot::DetachedForwardedVariables,
             Value::list(
@@ -532,60 +473,31 @@ impl Interpreter {
                     .map(|(symbol, value)| pair(Value::Symbol(*symbol), *value)),
             ),
         ));
-        // charset.c: charset_table (dump_charset_table) and
-        // Vcharset_hash_table hold each charset's attributes; the ordered
-        // list, `charset-list', Viso_2022_charset_list, the aliases,
+        // charset.c: charset_table (dump_charset_table: each struct
+        // charset's fields and its attribute vector) and Vcharset_hash_table
+        // (staticpro'd: the attribute vectors under each name and alias);
+        // the ordered list, `charset-list', Viso_2022_charset_list,
         // iso_charset_table (remembered scalar) and the non-preferred head
         // are their own roots.
         groups.push((
             RootSlot::Charsets,
-            Value::list(self.charset_ids.iter().map(|(name, id)| {
-                let plist = self
-                    .charset_plists
-                    .iter()
-                    .rev()
-                    .find(|(registered, _)| registered == name)
-                    .map(|(_, plist)| *plist)
-                    .unwrap_or(Value::Nil);
-                let def = self
-                    .charset_defs
-                    .iter()
-                    .rev()
-                    .find(|(registered, _)| registered == name)
-                    .map(|(_, def)| *def)
-                    .unwrap_or(Value::Nil);
-                Value::vector([
-                    Value::Symbol(*name),
-                    Value::Integer(*id),
-                    plist,
-                    bool_value(self.charset_supplementary.contains(name)),
-                    bool_value(self.charset_unified.contains(name)),
-                    def,
-                ])
+            Value::list(self.charset_table.iter().map(|charset| {
+                Value::vector(
+                    [charset.attributes, bool_value(charset.unified_p)]
+                        .into_iter()
+                        .chain(charset.definition.words()),
+                )
             })),
         ));
-        groups.push((
-            RootSlot::CharsetOrderedList,
-            symbol_list(&self.charset_priority),
-        ));
+        groups.push((RootSlot::CharsetOrderedList, self.charset_ordered_list));
         // charset.c's Vcharset_list is the variable `charset-list', dumped
         // with the other variables.
         groups.push((RootSlot::CharsetList, Value::Nil));
+        groups.push((RootSlot::Iso2022CharsetList, self.iso_2022_charset_list));
+        groups.push((RootSlot::EmacsMuleCharsetList, self.emacs_mule_charset_list));
         groups.push((
-            RootSlot::Iso2022CharsetList,
-            symbol_list(&self.iso_2022_charset_list),
-        ));
-        groups.push((
-            RootSlot::EmacsMuleCharsetList,
-            symbol_list(&self.emacs_mule_charset_list),
-        ));
-        groups.push((
-            RootSlot::CharsetAliases,
-            Value::list(
-                self.charset_aliases
-                    .iter()
-                    .map(|(alias, target)| pair(Value::Symbol(*alias), Value::Symbol(*target))),
-            ),
+            RootSlot::CharsetHashTable,
+            Value::HashTable(self.charset_hash_table),
         ));
         groups.push((
             RootSlot::IsoCharsetTable,
@@ -607,11 +519,11 @@ impl Interpreter {
         groups.push((RootSlot::CharsetNonPreferredHead, Value::Nil));
         groups.push((
             RootSlot::SjisCodingSystem,
-            Value::symbol(&self.sjis_coding_system),
+            Value::Symbol(self.sjis_coding_system),
         ));
         groups.push((
             RootSlot::Big5CodingSystem,
-            Value::symbol(&self.big5_coding_system),
+            Value::Symbol(self.big5_coding_system),
         ));
         // coding.c: Vcoding_system_hash_table, as the specs it holds,
         // each with its names in the table, and the attribute vectors
@@ -622,7 +534,9 @@ impl Interpreter {
                 .iter()
                 .map(|(name, spec)| (*name, *spec))
                 .collect();
-            keys.sort_by(|left, right| (left.0.as_str(), left.1).cmp(&(right.0.as_str(), right.1)));
+            keys.sort_by(|left, right| {
+                (left.0.host_text(), left.1).cmp(&(right.0.host_text(), right.1))
+            });
             let mut specs: Vec<usize> = keys.iter().map(|(_, spec)| *spec).collect();
             specs.sort_unstable();
             specs.dedup();
@@ -683,7 +597,7 @@ impl Interpreter {
             Value::vector(
                 self.coding_category_representatives
                     .iter()
-                    .map(|name| opt_symbol(name.as_deref())),
+                    .map(|name| name.map_or(Value::Nil, Value::Symbol)),
             ),
         ));
         groups.push((
@@ -809,10 +723,6 @@ impl Interpreter {
                     Value::Integer(self.next_buffer_id as i64),
                 ),
                 pair(
-                    Value::String("next-record-id".into()),
-                    Value::Integer(self.next_record_id as i64),
-                ),
-                pair(
                     Value::String("lossage-size".into()),
                     Value::Integer(self.lossage_size),
                 ),
@@ -883,7 +793,7 @@ mod install {
 
     fn expect_symbol(value: &Value, what: &str) -> Result<String, String> {
         value
-            .as_symbol()
+            .as_symbol_host_text()
             .map(str::to_owned)
             .map_err(|_| format!("{what}: not a symbol: {value:?}"))
     }
@@ -986,64 +896,70 @@ mod install {
                     }
                 }
                 RootSlot::Charsets => {
-                    self.invalidate_charset_table();
-                    self.charset_ids.clear();
-                    self.charset_plists.clear();
-                    self.charset_defs.clear();
-                    self.charset_supplementary.clear();
-                    self.charset_unified.clear();
-                    for entry in expect_list(value, "charsets")? {
+                    // dump_charset_table: charset_table as the image holds
+                    // it, each struct charset at its id.
+                    use crate::lisp::primitives::coding::charset_table as table;
+                    let entries = expect_list(value, "charsets")?;
+                    let mut charsets = Vec::with_capacity(entries.len());
+                    for entry in entries {
                         let fields = expect_vector(&entry, "charset")?;
-                        if fields.len() != 6 {
-                            return Err("charset: six fields expected".into());
+                        if fields.len() != 2 + table::DEFINITION_WORDS {
+                            return Err("charset: its attributes, flag and fields expected".into());
                         }
-                        let name = expect_symbol_name(&fields[0], "charset name")?;
-                        self.charset_ids
-                            .push((name, expect_int(&fields[1], "charset id")?));
-                        self.charset_plists.push((name, fields[2]));
-                        self.charset_defs.push((name, fields[5]));
-                        if fields[3].is_truthy() {
-                            self.charset_supplementary.insert(name);
+                        let attributes = expect_vector(&fields[0], "charset attributes")?;
+                        if attributes.len() != table::ATTR_MAX {
+                            return Err(
+                                "charset attributes: charset_attr_max slots expected".into()
+                            );
                         }
-                        if fields[4].is_truthy() {
-                            self.charset_unified.insert(name);
-                        }
+                        let id = expect_int(&attributes[table::ATTR_ID], "charset id")?;
+                        let name =
+                            expect_symbol_name(&attributes[table::ATTR_NAME], "charset name")?;
+                        let definition = table::CharsetDefinition::from_words(&fields[2..])
+                            .ok_or_else(|| format!("charset {}: fields", name.name_text()))?;
+                        charsets.push(table::Charset::new(
+                            usize::try_from(id).map_err(|_| "charset id: negative")?,
+                            name,
+                            &definition,
+                            fields[0],
+                            fields[1].is_truthy(),
+                        ));
                     }
-                    // Vcharset_hash_table, rebuilt for the registrations.
-                    self.charset_id_index = self.charset_ids.iter().copied().collect();
+                    if charsets
+                        .iter()
+                        .enumerate()
+                        .any(|(index, charset)| charset.id != index)
+                    {
+                        return Err("charset ids: not 0 to the count less one".into());
+                    }
+                    self.charset_table = charsets;
                 }
                 RootSlot::CharsetOrderedList => {
-                    self.charset_priority = symbol_name_list(value, "charset ordered list")?;
+                    // The Lisp list of charset ids itself.
+                    for id in expect_list(value, "charset ordered list")? {
+                        expect_int(&id, "charset ordered list id")?;
+                    }
+                    self.charset_ordered_list = *value;
                 }
                 RootSlot::CharsetList => {}
                 RootSlot::Iso2022CharsetList => {
-                    self.iso_2022_charset_list = symbol_name_list(value, "iso-2022 charset list")?;
+                    // The Lisp list of charset ids itself.
+                    for id in expect_list(value, "iso-2022 charset list")? {
+                        expect_int(&id, "iso-2022 charset id")?;
+                    }
+                    self.iso_2022_charset_list = *value;
                 }
                 RootSlot::EmacsMuleCharsetList => {
-                    self.emacs_mule_charset_list =
-                        symbol_name_list(value, "emacs-mule charset list")?;
+                    for id in expect_list(value, "emacs-mule charset list")? {
+                        expect_int(&id, "emacs-mule charset id")?;
+                    }
+                    self.emacs_mule_charset_list = *value;
                 }
-                RootSlot::CharsetAliases => {
-                    let mut aliases = Vec::new();
-                    for entry in expect_list(value, "charset aliases")? {
-                        let (alias, target) = expect_pair(&entry, "charset aliases")?;
-                        aliases.push((
-                            expect_symbol_name(&alias, "charset aliases")?,
-                            expect_symbol_name(&target, "charset aliases")?,
-                        ));
-                    }
-                    self.charset_aliases = aliases;
-                    self.charset_alias_index = self.charset_aliases.iter().copied().collect();
-                    // A charset's name made an alias answers as its target.
-                    let renamed: Vec<SymbolName> = self
-                        .charset_aliases
-                        .iter()
-                        .filter(|(alias, target)| alias != target)
-                        .map(|(alias, _)| *alias)
-                        .collect();
-                    for alias in renamed {
-                        self.charset_id_index.remove(&alias);
-                    }
+                RootSlot::CharsetHashTable => {
+                    let Kind::HashTable(table) = value.kind() else {
+                        return Err(format!("charset hash table: not a hash table: {value:?}"));
+                    };
+                    self.charset_hash_table = table;
                 }
                 RootSlot::IsoCharsetTable => {
                     self.iso_charsets.clear();
@@ -1062,14 +978,14 @@ mod install {
                     }
                 }
                 RootSlot::CharsetNonPreferredHead => {
-                    self.charset_non_preferred_head =
-                        opt_of(value, |v| expect_symbol_name(v, "non-preferred head"))?;
+                    expect_list(value, "non-preferred head")?;
+                    self.charset_non_preferred_head = *value;
                 }
                 RootSlot::SjisCodingSystem => {
-                    self.sjis_coding_system = expect_symbol(value, "sjis coding system")?;
+                    self.sjis_coding_system = expect_symbol_name(value, "sjis coding system")?;
                 }
                 RootSlot::Big5CodingSystem => {
-                    self.big5_coding_system = expect_symbol(value, "big5 coding system")?;
+                    self.big5_coding_system = expect_symbol_name(value, "big5 coding system")?;
                 }
                 RootSlot::CodingSystems => {
                     self.coding_attrs.clear();
@@ -1129,7 +1045,7 @@ mod install {
                     let mut representatives = Vec::new();
                     for entry in expect_vector(value, "coding category representatives")? {
                         representatives
-                            .push(opt_of(&entry, |v| expect_symbol(v, "representative"))?);
+                            .push(opt_of(&entry, |v| expect_symbol_name(v, "representative"))?);
                     }
                     self.coding_category_representatives = representatives;
                 }
@@ -1291,9 +1207,6 @@ mod install {
                             "next-buffer-id" => {
                                 self.next_buffer_id = self.next_buffer_id.max(id(&name)?)
                             }
-                            "next-record-id" => {
-                                self.next_record_id = self.next_record_id.max(id(&name)?)
-                            }
                             "lossage-size" => self.lossage_size = int(&name)?,
                             "builtin-doc-offsets" => {
                                 self.builtin_doc_offsets.clear();
@@ -1316,13 +1229,6 @@ mod install {
             }
             Ok(())
         }
-    }
-
-    fn symbol_name_list(value: &Value, what: &str) -> Result<Vec<SymbolName>, String> {
-        expect_list(value, what)?
-            .iter()
-            .map(|entry| expect_symbol_name(entry, what))
-            .collect()
     }
 }
 

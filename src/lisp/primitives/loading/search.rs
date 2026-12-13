@@ -152,7 +152,7 @@ pub(super) fn openp_search(
                 } else {
                     let answer = interp.call_function_value(
                         *predicate,
-                        predicate.symbol_str(),
+                        predicate.symbol_host_text(),
                         std::slice::from_ref(&name),
                         env,
                     )?;

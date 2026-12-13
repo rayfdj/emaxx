@@ -185,7 +185,8 @@ pub(crate) struct EntryProgram {
     pub(crate) code: CodeBytes,
     pub(crate) constants: VectorRef,
     pub(crate) verified: &'static VerifiedCode,
-    pub(crate) stack_depth: usize,
+    /// The frame's depth, below the 65535 slots verification takes.
+    pub(crate) stack_depth: u32,
     /// The frame's first slots: the arguments, the &optional ones' nils
     /// and the &rest list's.
     pub(crate) entry_depth: usize,
@@ -227,17 +228,26 @@ const EMPTY_ENTRY: ClosureEntry = ClosureEntry {
     program: MaybeUninit::uninit(),
 };
 
+/// The words of one entry.
+const ENTRY_WORDS: usize = std::mem::size_of::<ClosureEntry>() / std::mem::size_of::<usize>();
+
+// An entry is whole words, aligned as one: zero words read as an entry
+// with no identity (`cached_entry_program').
+const _: () = assert!(
+    std::mem::size_of::<ClosureEntry>() == ENTRY_WORDS * std::mem::size_of::<usize>()
+        && std::mem::align_of::<ClosureEntry>() <= std::mem::align_of::<usize>()
+);
+
 /// The table a thread reads until its first miss: every entry empty, and
-/// never written.
-struct EmptyClosures([ClosureEntry; CLOSURE_SLOTS]);
+/// never written.  Its entries are zero words, which hold no Lisp word, so
+/// the table is Sync by its type, as a static must be; ClosureEntry, which
+/// holds a program's words, is not.
+struct EmptyClosures([[usize; ENTRY_WORDS]; CLOSURE_SLOTS]);
 
-// SAFETY: the table is never written, and its entries hold no words.
-unsafe impl Sync for EmptyClosures {}
-
-static EMPTY_CLOSURES: EmptyClosures = EmptyClosures([EMPTY_ENTRY; CLOSURE_SLOTS]);
+static EMPTY_CLOSURES: EmptyClosures = EmptyClosures([[0; ENTRY_WORDS]; CLOSURE_SLOTS]);
 
 const fn empty_closures() -> *mut ClosureEntry {
-    EMPTY_CLOSURES.0.as_ptr().cast_mut()
+    EMPTY_CLOSURES.0.as_ptr().cast::<ClosureEntry>().cast_mut()
 }
 
 thread_local! {
@@ -308,6 +318,18 @@ fn closure_slot(identity: usize) -> usize {
 /// to `forget' on this thread.
 #[inline(always)]
 pub(crate) fn entry_program(closure: ClosureRef) -> Option<NonNull<EntryProgram>> {
+    match cached_entry_program(closure) {
+        Some(program) => Some(program),
+        None => entry_program_slow(closure, closure.identity()),
+    }
+}
+
+/// `entry_program' when the thread's table holds CLOSURE's entry as it
+/// stands, read with no call; None when it does not, where
+/// `entry_program' goes on to find it.  The program stays where the
+/// answer points as `entry_program's does.
+#[inline(always)]
+pub(crate) fn cached_entry_program(closure: ClosureRef) -> Option<NonNull<EntryProgram>> {
     let identity = closure.identity();
     // SAFETY: the thread's table stays in place until its exit; nothing
     // else refers to this entry while this runs, and nothing here reenters.
@@ -320,7 +342,7 @@ pub(crate) fn entry_program(closure: ClosureRef) -> Option<NonNull<EntryProgram>
         // SAFETY: an entry with an identity holds its program.
         return Some(NonNull::from(unsafe { entry.program.assume_init_ref() }));
     }
-    entry_program_slow(closure, identity)
+    None
 }
 
 #[inline(never)]
@@ -351,7 +373,8 @@ fn entry_program_slow(closure: ClosureRef, identity: usize) -> Option<NonNull<En
         code: program.code,
         constants: program.constants,
         verified,
-        stack_depth: program.stack_depth,
+        // Verified code's depth is below 65535.
+        stack_depth: u32::try_from(program.stack_depth).ok()?,
         entry_depth,
         counts,
         arguments,

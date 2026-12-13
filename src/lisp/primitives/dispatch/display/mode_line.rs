@@ -55,9 +55,9 @@ impl Row<'_> {
     fn push(&mut self, character: char, cells: usize, face: Value, counted: bool) {
         self.text.push(character);
         if !face.is_nil() {
-            match self.faces.last_mut() {
-                Some((_, end, last)) if *end == self.length && last.word() == face.word() => {
-                    *end += 1
+            match self.faces.last().copied() {
+                Some((start, end, last)) if end == self.length && last.word() == face.word() => {
+                    self.faces.set(self.faces.len() - 1, (start, end + 1, last))
                 }
                 _ => self.faces.push((self.length, self.length + 1, face)),
             }
@@ -119,7 +119,12 @@ fn schars(value: &Value) -> usize {
 
 /// Fget_text_property for strings, through textget; redisplay reads a
 /// lookup that signals as nil.
-fn string_property(interp: &Interpreter, string: &Value, pos: usize, prop: &str) -> Value {
+fn string_property(
+    interp: &Interpreter,
+    string: &Value,
+    pos: usize,
+    prop: crate::lisp::types::symbols::SymbolKey,
+) -> Value {
     crate::lisp::primitives::string_property_at_with_category(interp, string, pos, prop)
         .ok()
         .flatten()
@@ -128,12 +133,10 @@ fn string_property(interp: &Interpreter, string: &Value, pos: usize, prop: &str)
 
 /// xdisp.c find_display_property: PROP's value in the display spec
 /// DISP, a single spec, a list or a vector of them.
-fn find_display_property(disp: Value, prop: &str) -> Value {
+fn find_display_property(disp: Value, prop: crate::lisp::types::symbols::SymbolKey) -> Value {
     let is_prop = |spec: &Value| match spec.kind() {
-        Kind::Cons(cell) => {
-            matches!(cell.car.get().kind(), Kind::Symbol(name) if name.is_named(prop))
-                .then(|| cell.cdr.get().car().unwrap_or(Value::Nil))
-        }
+        Kind::Cons(cell) => matches!(cell.car.get().kind(), Kind::Symbol(name) if name.is(prop))
+            .then(|| cell.cdr.get().car().unwrap_or(Value::Nil)),
         _ => None,
     };
     match disp.kind() {
@@ -160,8 +163,16 @@ fn find_display_property(disp: Value, prop: &str) -> Value {
 }
 
 /// xdisp.c get_display_property.
-fn get_display_property(interp: &Interpreter, pos: usize, prop: &str, object: &Value) -> Value {
-    find_display_property(string_property(interp, object, pos, "display"), prop)
+fn get_display_property(
+    interp: &Interpreter,
+    pos: usize,
+    prop: crate::lisp::types::symbols::SymbolKey,
+    object: &Value,
+) -> Value {
+    find_display_property(
+        string_property(interp, object, pos, cached_symbol!("display")),
+        prop,
+    )
 }
 
 /// lisp.h's plist_get: PROP's value in PLIST, by `eq'.
@@ -198,7 +209,7 @@ pub(crate) fn display_prop_intangible_p(
     let mut spec = prop;
     let mut enable_eval = true;
     if let Kind::Cons(cell) = spec.kind()
-        && crate::lisp::types::eq_symbol_named(cell.car.get(), "disable-eval")
+        && cell.car.get().is_key(cached_symbol!("disable-eval"))
     {
         enable_eval = false;
         spec = cell
@@ -212,22 +223,22 @@ pub(crate) fn display_prop_intangible_p(
             let head = cell.car.get();
             head.is_nil()
                 || [
-                    "image",
-                    "space",
-                    "when",
-                    "slice",
-                    "space-width",
-                    "height",
-                    "raise",
-                    "left-fringe",
-                    "right-fringe",
-                    "min-width",
+                    cached_symbol!("image"),
+                    cached_symbol!("space"),
+                    cached_symbol!("when"),
+                    cached_symbol!("slice"),
+                    cached_symbol!("space-width"),
+                    cached_symbol!("height"),
+                    cached_symbol!("raise"),
+                    cached_symbol!("left-fringe"),
+                    cached_symbol!("right-fringe"),
+                    cached_symbol!("min-width"),
                 ]
-                .iter()
-                .any(|name| crate::lisp::types::eq_symbol_named(head, name))
+                .into_iter()
+                .any(|name| head.is_key(name))
                 || head
                     .cons_values()
-                    .is_some_and(|(car, _)| crate::lisp::types::eq_symbol_named(car, "margin"))
+                    .is_some_and(|(car, _)| car.is_key(cached_symbol!("margin")))
         }
         _ => true,
     };
@@ -262,7 +273,7 @@ fn single_display_spec_replaces(
     let mut spec = spec;
     let mut form = Value::T;
     if let Kind::Cons(cell) = spec.kind()
-        && crate::lisp::types::eq_symbol_named(cell.car.get(), "when")
+        && cell.car.get().is_key(cached_symbol!("when"))
     {
         let Some((test, rest)) = cell.cdr.get().cons_values() else {
             return Ok(false);
@@ -284,26 +295,33 @@ fn single_display_spec_replaces(
             env,
         )?;
         let value = interp.with_lisp_stack_roots(&spec, |interp| dsafe_eval(interp, env, form));
-        interp.unbind_to(count, env)?;
+        interp.unbind_to_carrying(count, &value, env)?;
         form = value?;
     }
     if form.is_nil() {
         return Ok(false);
     }
-    let head_is = |value: Value, name: &str| {
+    let head_is = |value: Value, name: crate::lisp::types::symbols::SymbolKey| {
         value
             .cons_values()
-            .is_some_and(|(head, _)| crate::lisp::types::eq_symbol_named(head, name))
+            .is_some_and(|(head, _)| head.is_key(name))
     };
     // height, space-width, min-width, slice and raise change how the text
     // shows; they replace nothing.
-    for name in ["height", "space-width", "min-width", "slice", "raise"] {
+    for name in [
+        cached_symbol!("height"),
+        cached_symbol!("space-width"),
+        cached_symbol!("min-width"),
+        cached_symbol!("slice"),
+        cached_symbol!("raise"),
+    ] {
         if head_is(spec, name) && spec.cdr().is_ok_and(|tail| tail.is_cons()) {
             return Ok(false);
         }
     }
     // A fringe bitmap on a frame without fringes: the text is not shown.
-    if (head_is(spec, "left-fringe") || head_is(spec, "right-fringe"))
+    if (head_is(spec, cached_symbol!("left-fringe"))
+        || head_is(spec, cached_symbol!("right-fringe")))
         && spec.cdr().is_ok_and(|tail| tail.is_cons())
     {
         return Ok(true);
@@ -312,17 +330,17 @@ fn single_display_spec_replaces(
     let mut value = spec;
     if let Some((first, rest)) = spec.cons_values()
         && let Some((margin, location)) = first.cons_values()
-        && crate::lisp::types::eq_symbol_named(margin, "margin")
+        && margin.is_key(cached_symbol!("margin"))
     {
         let location = location.cons_values().map_or(Value::Nil, |(car, _)| car);
         if location.is_nil()
-            || crate::lisp::types::eq_symbol_named(location, "left-margin")
-            || crate::lisp::types::eq_symbol_named(location, "right-margin")
+            || location.is_key(cached_symbol!("left-margin"))
+            || location.is_key(cached_symbol!("right-margin"))
         {
             value = rest.cons_values().map_or(rest, |(car, _)| car);
         }
     }
-    Ok(value.is_string() || head_is(value, "space"))
+    Ok(value.is_string() || head_is(value, cached_symbol!("space")))
 }
 
 /// xdisp.c:dsafe_eval: `(eval SEXPR t)' with quitting inhibited, an
@@ -330,7 +348,7 @@ fn single_display_spec_replaces(
 fn dsafe_eval(interp: &mut Interpreter, env: &mut Env, sexpr: Value) -> Result<Value, LispError> {
     let restore = interp.bind_special_dynamic("inhibit-quit", Value::T, env)?;
     let result = redisplay_safe_call(interp, Value::symbol("eval"), &[sexpr, Value::T], env);
-    interp.restore_special_dynamic(restore, env)?;
+    interp.restore_special_binding_carrying(restore, &result, env)?;
     result
 }
 
@@ -395,7 +413,7 @@ impl<'a> ModeLine<'a> {
                 Kind::Cons(cell) => {
                     let car = cell.car.get();
                     let cdr = cell.cdr.get();
-                    if crate::lisp::types::eq_symbol_named(car, ":eval") {
+                    if car.is_key(cached_symbol!(":eval")) {
                         // (:eval FORM): FORM's value as a mode line element.
                         if risky {
                             break 'tail_recurse;
@@ -415,7 +433,7 @@ impl<'a> ModeLine<'a> {
                         }
                         break 'tail_recurse;
                     }
-                    if crate::lisp::types::eq_symbol_named(car, ":propertize") {
+                    if car.is_key(cached_symbol!(":propertize")) {
                         // (:propertize ELT PROPS...): ELT with PROPS.
                         if risky {
                             break 'tail_recurse;
@@ -939,13 +957,14 @@ impl<'a> ModeLine<'a> {
         }
         let mut face = Value::Nil;
         if let Some((face_string, pos)) = face_string {
-            face = string_property(interp, &face_string, pos, "face");
+            face = string_property(interp, &face_string, pos, cached_symbol!("face"));
             if lisp_string.is_none() {
                 // A display spec of the :propertize the %-construct
                 // came from: its `min-width'.
-                let display = string_property(interp, &face_string, 0, "display");
+                let display = string_property(interp, &face_string, 0, cached_symbol!("display"));
                 if !display.is_nil() {
-                    let min_width = plist_get(display, Value::symbol("min-width"));
+                    let min_width =
+                        plist_get(display, Value::Symbol(cached_symbol!("min-width").symbol()));
                     if !min_width.is_nil() {
                         display_min_width(interp, row, &face_string, min_width, face);
                     }
@@ -990,8 +1009,9 @@ impl<'a> ModeLine<'a> {
                     span = Some(here);
                     // handle_stop: the face, invisibility and display
                     // properties at a change of the string's intervals.
-                    face = string_property(interp, &string, pos, "face");
-                    let invisible = string_property(interp, &string, pos, "invisible");
+                    face = string_property(interp, &string, pos, cached_symbol!("face"));
+                    let invisible =
+                        string_property(interp, &string, pos, cached_symbol!("invisible"));
                     let class = crate::lisp::primitives::invisibility::invisible_value_class(
                         &row.invisibility,
                         &invisible,
@@ -1000,7 +1020,7 @@ impl<'a> ModeLine<'a> {
                         let mut skip = pos;
                         while skip < string_nchars
                             && eq(
-                                string_property(interp, &string, skip, "invisible"),
+                                string_property(interp, &string, skip, cached_symbol!("invisible")),
                                 invisible,
                             )
                         {
@@ -1016,9 +1036,9 @@ impl<'a> ModeLine<'a> {
                         }
                         continue;
                     }
-                    let display = string_property(interp, &string, pos, "display");
+                    let display = string_property(interp, &string, pos, cached_symbol!("display"));
                     if !row.min_width.is_nil()
-                        && find_display_property(display, "min-width").is_nil()
+                        && find_display_property(display, cached_symbol!("min-width")).is_nil()
                     {
                         display_min_width(interp, row, &string, Value::Nil, face);
                     }
@@ -1028,7 +1048,15 @@ impl<'a> ModeLine<'a> {
                         if replaced {
                             let mut skip = pos;
                             while skip < string_nchars
-                                && eq(string_property(interp, &string, skip, "display"), display)
+                                && eq(
+                                    string_property(
+                                        interp,
+                                        &string,
+                                        skip,
+                                        cached_symbol!("display"),
+                                    ),
+                                    display,
+                                )
                             {
                                 skip += 1;
                             }
@@ -1089,7 +1117,7 @@ fn handle_display_spec(
     for spec in specs {
         let mut spec = spec;
         if let Kind::Cons(cell) = spec.kind()
-            && crate::lisp::types::eq_symbol_named(cell.car.get(), "when")
+            && cell.car.get().is_key(cached_symbol!("when"))
         {
             let Kind::Cons(rest) = cell.cdr.get().kind() else {
                 continue;
@@ -1104,7 +1132,7 @@ fn handle_display_spec(
                 ];
                 let value = dsafe_eval(interp, env, form);
                 for binding in restore.into_iter().rev() {
-                    interp.restore_special_dynamic(binding, env)?;
+                    interp.restore_special_binding_carrying(binding, &value, env)?;
                 }
                 if value?.is_nil() {
                     continue;
@@ -1117,10 +1145,10 @@ fn handle_display_spec(
         match spec.kind() {
             Kind::Cons(cell) => {
                 let head = cell.car.get();
-                if crate::lisp::types::eq_symbol_named(head, "min-width") {
+                if head.is_key(cached_symbol!("min-width")) {
                     let width = cell.cdr.get().car().unwrap_or(Value::Nil);
                     display_min_width(interp, row, string, width, face);
-                } else if crate::lisp::types::eq_symbol_named(head, "space") {
+                } else if head.is_key(cached_symbol!("space")) {
                     let plist = cell.cdr.get().to_vec().unwrap_or_default();
                     let width = row.cells.stretch(interp, &plist, row.x);
                     row.stretch(width, face, true);
@@ -1135,7 +1163,7 @@ fn handle_display_spec(
                     if row.x >= row.last_visible_x {
                         break;
                     }
-                    let own = string_property(interp, &replacement, index, "face");
+                    let own = string_property(interp, &replacement, index, cached_symbol!("face"));
                     let glyph_face = if own.is_nil() { face } else { own };
                     if *character == '\t' {
                         let tab = row.tab_width.max(1);
@@ -1167,7 +1195,7 @@ fn display_min_width(
         && !eq(width_spec, row.min_width)
         && !eq(
             row.min_width,
-            get_display_property(interp, 0, "min-width", object),
+            get_display_property(interp, 0, cached_symbol!("min-width"), object),
         )
     {
         let target = row
@@ -1186,7 +1214,7 @@ fn display_min_width(
     if matches!(width_spec.kind(), Kind::Cons(_))
         && !eq(
             row.min_width,
-            get_display_property(interp, 0, "min-width", object),
+            get_display_property(interp, 0, cached_symbol!("min-width"), object),
         )
     {
         row.min_width = width_spec;
@@ -2110,7 +2138,7 @@ pub(super) fn display_mode_line(
                 ],
             )
         };
-        if crate::lisp::types::eq_symbol_named(compact_value, "long")
+        if compact_value.is_key(cached_symbol!("long"))
             && window_total_columns(interp, window).max(0) as usize >= chars.len()
         {
             ml.display_string(interp, env, None, Some(mode_string), None, 0, 0, 0)?;

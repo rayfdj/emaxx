@@ -32,12 +32,12 @@ pub(crate) fn hash_table_weakness(
         return Ok(4);
     }
     for (name, code) in [
-        ("key", 1),
-        ("value", 2),
-        ("key-or-value", 3),
-        ("key-and-value", 4),
+        (cached_symbol!("key"), 1),
+        (cached_symbol!("value"), 2),
+        (cached_symbol!("key-or-value"), 3),
+        (cached_symbol!("key-and-value"), 4),
     ] {
-        if values_eq_in_env(interp, &value, &Value::symbol(name), env) {
+        if values_eq_in_env(interp, &value, &Value::Symbol(name.symbol()), env) {
             return Ok(code);
         }
     }
@@ -72,12 +72,12 @@ pub(crate) fn hash_table_test_descriptor(
         test = symbol.symbol();
     }
     let standard = [
-        ("eq", RuntimeHashTest::Eq),
-        ("eql", RuntimeHashTest::Eql),
-        ("equal", RuntimeHashTest::Equal),
+        (cached_symbol!("eq"), RuntimeHashTest::Eq),
+        (cached_symbol!("eql"), RuntimeHashTest::Eql),
+        (cached_symbol!("equal"), RuntimeHashTest::Equal),
     ]
     .into_iter()
-    .find_map(|(name, kind)| (test.word() == Value::symbol(name).word()).then_some(kind));
+    .find_map(|(name, kind)| (test.word() == Value::Symbol(name.symbol()).word()).then_some(kind));
     let (compare, hash) = if standard.is_some() {
         (Value::Nil, Value::Nil)
     } else {
@@ -86,7 +86,7 @@ pub(crate) fn hash_table_test_descriptor(
             return Err(LispError::WrongTypeArgument("symbolp".into(), test));
         }
         let functions = interp
-            .get_property_of_symbol_value(test, "hash-table-test")
+            .get_property_of_symbol_value(test, cached_symbol!("hash-table-test"))
             .and_then(|prop| prop.cons_values())
             .and_then(|(compare, tail)| tail.cons_values().map(|(hash, _)| (compare, hash)));
         functions.ok_or_else(|| {
@@ -260,26 +260,15 @@ pub(crate) fn hash_table_put(
     Ok(())
 }
 
-pub(crate) fn sweep_weak_hash_tables(
-    interp: &mut Interpreter,
-    reachability: crate::lisp::eval::WeakHashReachability,
-) {
+/// fns.c's sweep_weak_hash_tables: the entries of the weak tables whose
+/// keys or values the mark phase did not reach go.  (A module's user
+/// pointers and functions are finalized by the sweep's cleanup_vector.)
+pub(crate) fn sweep_weak_hash_tables(reachability: crate::lisp::eval::WeakHashReachability) {
     for (table, remove) in reachability.tables {
         for slot in remove {
             table.remove(slot);
         }
     }
-    let live = interp
-        .modules
-        .record_ids()
-        .into_iter()
-        .filter(|id| {
-            interp
-                .record_ref(*id)
-                .is_some_and(|record| record.mark_bit().is_marked())
-        })
-        .collect::<crate::lisp::eval::MarkedIds>();
-    interp.modules.collect(&live);
 }
 
 pub(crate) fn parse_xml_region(xml: &str, discard_comments: bool) -> Value {
@@ -1374,5 +1363,99 @@ mod tests {
             crate::lisp::primitives::values_equal(&interp, &entries[0].0, &rooted_key,)
                 .expect("equal")
         );
+    }
+
+    /// The form FORM evaluated in a batch interpreter's Lisp, which
+    /// answers t when it found what it expects, else what it found.
+    fn walked(form: &str) -> Value {
+        let mut interp = crate::test_support::initialized_upstream_batch_interpreter();
+        let mut env = Env::new();
+        crate::test_support::eval_lisp(&mut interp, &mut env, form).expect("the walk")
+    }
+
+    // fns.c:Fmaphash walks the table with lisp.h's DOHASH_SAFE, which
+    // reads HASH_TABLE_SIZE and each slot's key and value again for every
+    // slot, by index under the table: what FUNCTION does to the table
+    // (GNU's doc allows puthash of the entry's key and remhash; adding
+    // entries is "unpredictable", not undefined) is seen as GNU sees it.
+    // GNU 30.2's answers, -Q --batch with the same forms.
+
+    #[test]
+    fn maphash_reads_the_table_again_after_a_puthash_grows_it() {
+        // A table of 4 entries made full, a new key put for each visited
+        // one: the first puthash grows it (to 24), and the walk goes on
+        // into the new slots, visiting the four keys added.
+        let found = walked(
+            r#"(let ((h (make-hash-table :test 'eq :size 4)) (seen nil))
+                 (dotimes (i 4) (puthash i i h))
+                 (maphash (lambda (k v)
+                            (setq seen (cons (cons k v) seen))
+                            (when (< k 10) (puthash (+ k 10) (* k 100) h)))
+                          h)
+                 (let ((got (list (hash-table-size h) (hash-table-count h)
+                                  (nreverse seen))))
+                   (if (equal got '(24 8 ((0 . 0) (1 . 1) (2 . 2) (3 . 3) (10 . 0)
+                                          (11 . 100) (12 . 200) (13 . 300))))
+                       t got)))"#,
+        );
+        assert_eq!(found, Value::T);
+    }
+
+    #[test]
+    fn maphash_reads_the_table_again_after_a_remhash_and_a_reuse() {
+        // remhash of the visited key and of the one three slots on; then
+        // a remhash and a puthash whose entry takes the freed slot 4,
+        // which the walk reaches and visits.
+        let found = walked(
+            r#"(let ((got nil))
+                 (let ((h (make-hash-table :test 'eq)) (seen nil))
+                   (dotimes (i 8) (puthash i (* i i) h))
+                   (maphash (lambda (k v)
+                              (setq seen (cons (cons k v) seen))
+                              (remhash k h)
+                              (remhash (+ k 3) h))
+                            h)
+                   (setq got (list (hash-table-count h) (nreverse seen))))
+                 (let ((h (make-hash-table :test 'eq)) (seen nil))
+                   (dotimes (i 6) (puthash i i h))
+                   (maphash (lambda (k v)
+                              (setq seen (cons (cons k v) seen))
+                              (when (eq k 1) (remhash 4 h) (puthash 'new 'n h)))
+                            h)
+                   (setq got (append got (list (hash-table-count h) (nreverse seen)))))
+                 (if (equal got '(0 ((0 . 0) (1 . 1) (2 . 4) (6 . 36) (7 . 49))
+                                  6 ((0 . 0) (1 . 1) (2 . 2) (3 . 3) (new . n) (5 . 5))))
+                     t got))"#,
+        );
+        assert_eq!(found, Value::T);
+    }
+
+    #[test]
+    fn maphash_reads_the_table_again_after_a_collection_sweeps_it() {
+        // A key-weak table of six entries, the even keys kept: a
+        // collection in FUNCTION sweeps the odd ones (sweep_weak_table)
+        // while the walk is at slot 0.  GNU visits the three kept,
+        // ((keep . 0) (keep . 2) (keep . 4)), and leaves 3 entries; here
+        // the stack is scanned conservatively, so an odd key a stale word
+        // keeps may be visited too, its own value with it.
+        let found = walked(
+            r#"(let ((h (make-hash-table :test 'eq :weakness 'key)) (keep nil) (seen nil))
+                 (dotimes (i 6)
+                   (let ((k (list (if (= 0 (% i 2)) 'keep 'drop) i)))
+                     (when (= 0 (% i 2)) (setq keep (cons k keep)))
+                     (puthash k i h)))
+                 (maphash (lambda (k v)
+                            (setq seen (cons (list (car k) (cadr k) v) seen))
+                            (garbage-collect))
+                          h)
+                 (setq seen (nreverse seen))
+                 (let ((kept nil) (ok (>= (hash-table-count h) 3)))
+                   (dolist (e seen)
+                     (unless (eq (nth 1 e) (nth 2 e)) (setq ok nil))
+                     (when (eq (car e) 'keep) (setq kept (cons (nth 2 e) kept))))
+                   (if (and ok (equal (nreverse kept) '(0 2 4)) (= (length keep) 3))
+                       t seen)))"#,
+        );
+        assert_eq!(found, Value::T);
     }
 }

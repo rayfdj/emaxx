@@ -75,6 +75,84 @@ fn face_target_is_global(frame: Option<&Value>) -> bool {
     matches!(frame.map(|v| v.kind()), Some(Kind::T))
 }
 
+/// The face attribute keywords xfaces.c compares an attribute with by
+/// EQ, QCfamily and the rest: Finternal_get_lisp_face_attribute's ladder
+/// (the colors and the font's attributes, the ones read most, first),
+/// then `:bold' and `:italic', which Finternal_set_lisp_face_attribute
+/// also takes.
+const FACE_ATTRIBUTE_KEYS: [crate::lisp::types::symbols::SymbolKey; 22] = [
+    cached_symbol!(":foreground"),
+    cached_symbol!(":background"),
+    cached_symbol!(":weight"),
+    cached_symbol!(":slant"),
+    cached_symbol!(":height"),
+    cached_symbol!(":family"),
+    cached_symbol!(":underline"),
+    cached_symbol!(":inherit"),
+    cached_symbol!(":box"),
+    cached_symbol!(":inverse-video"),
+    cached_symbol!(":extend"),
+    cached_symbol!(":foundry"),
+    cached_symbol!(":width"),
+    cached_symbol!(":overline"),
+    cached_symbol!(":strike-through"),
+    cached_symbol!(":reverse-video"),
+    cached_symbol!(":distant-foreground"),
+    cached_symbol!(":stipple"),
+    cached_symbol!(":font"),
+    cached_symbol!(":fontset"),
+    cached_symbol!(":bold"),
+    cached_symbol!(":italic"),
+];
+
+/// The lface vector slot each of FACE_ATTRIBUTE_KEYS sets: `:bold' the
+/// weight's and `:italic' the slant's.
+const FACE_ATTRIBUTE_SLOTS: [usize; 22] = [
+    LFACE_FOREGROUND_INDEX,
+    LFACE_BACKGROUND_INDEX,
+    LFACE_WEIGHT_INDEX,
+    LFACE_SLANT_INDEX,
+    LFACE_HEIGHT_INDEX,
+    LFACE_FAMILY_INDEX,
+    LFACE_UNDERLINE_INDEX,
+    LFACE_INHERIT_INDEX,
+    LFACE_BOX_INDEX,
+    LFACE_INVERSE_INDEX,
+    LFACE_EXTEND_INDEX,
+    LFACE_FOUNDRY_INDEX,
+    LFACE_SWIDTH_INDEX,
+    LFACE_OVERLINE_INDEX,
+    LFACE_STRIKE_THROUGH_INDEX,
+    LFACE_INVERSE_INDEX,
+    LFACE_DISTANT_FOREGROUND_INDEX,
+    LFACE_STIPPLE_INDEX,
+    LFACE_FONT_INDEX,
+    LFACE_FONTSET_INDEX,
+    LFACE_WEIGHT_INDEX,
+    LFACE_SLANT_INDEX,
+];
+
+/// How many of FACE_ATTRIBUTE_KEYS are the ladder's.
+const LFACE_LADDER_LENGTH: usize = 20;
+
+/// Which of FACE_ATTRIBUTE_KEYS ATTRIBUTE is, a symbol with position
+/// standing for its symbol while `symbols-with-pos-enabled' is set.
+fn face_attribute_position(attribute: Value) -> Option<usize> {
+    match crate::lisp::types::eq_dispatch(attribute).kind() {
+        Kind::Symbol(symbol) => {
+            crate::lisp::types::symbols::SymbolKey::position_in(&FACE_ATTRIBUTE_KEYS, &symbol)
+        }
+        _ => None,
+    }
+}
+
+/// The face attribute keyword ATTRIBUTE is, as
+/// Finternal_set_lisp_face_attribute compares it with QCfamily and the
+/// rest: its name, None for any other object.
+fn face_attribute_name(attribute: Value) -> Option<&'static str> {
+    face_attribute_position(attribute).map(|index| FACE_ATTRIBUTE_KEYS[index].name())
+}
+
 fn face_attribute_error(attribute: &Value) -> LispError {
     signal_error("Invalid face attribute name", *attribute)
 }
@@ -86,10 +164,12 @@ fn special_face_value(value: &Value) -> bool {
     matches!(
         value.kind(),
         Kind::Symbol(symbol)
-            if matches!(
-                symbol.as_str(),
-                "unspecified" | ":ignore-defface" | "reset"
-            )
+            if symbol.is_named("unspecified")
+                || crate::lisp::types::symbols::SymbolKey::position_in(
+                    &[cached_symbol!(":ignore-defface"), cached_symbol!("reset")],
+                    &symbol,
+                )
+                .is_some()
     )
 }
 
@@ -97,8 +177,13 @@ fn special_face_value(value: &Value) -> bool {
 /// UNSPECIFIEDP or IGNORE_DEFFACE_P: EQ to `unspecified' or
 /// `:ignore-defface'.
 fn unspecified_face_value(value: &Value) -> bool {
-    crate::lisp::types::eq_symbol_named(value, "unspecified")
-        || crate::lisp::types::eq_symbol_named(value, ":ignore-defface")
+    crate::lisp::types::eq_symbol_named(value, "unspecified") || ignore_defface_p(value)
+}
+
+/// IGNORE_DEFFACE_P: EQ to `:ignore-defface'.
+fn ignore_defface_p(value: &Value) -> bool {
+    matches!(crate::lisp::types::eq_dispatch(value).kind(),
+        Kind::Symbol(symbol) if symbol.is(cached_symbol!(":ignore-defface")))
 }
 
 /// xfaces.c:named_merge_point_kind.
@@ -131,6 +216,7 @@ const LFACE_BOX_INDEX: usize = 14;
 const LFACE_FONT_INDEX: usize = 15;
 const LFACE_INHERIT_INDEX: usize = 16;
 const LFACE_DISTANT_FOREGROUND_INDEX: usize = 18;
+const LFACE_FONTSET_INDEX: usize = 17;
 const LFACE_EXTEND_INDEX: usize = 19;
 
 /// UNSPECIFIEDP.
@@ -280,7 +366,7 @@ fn merge_named_face(
     let merged = (|| {
         let mut from: LfaceAttrs = std::array::from_fn(|_| Value::symbol("unspecified"));
         let ok = get_lface_attributes(interp, frame, face_name, &mut from, false, points, env)?;
-        if ok && !crate::lisp::types::eq(face_name, Value::symbol("default")) {
+        if ok && !face_name.is_key(cached_symbol!("default")) {
             // FACE_FROM_ID (F, DEFAULT_FACE_ID)->lface.
             let default = Value::symbol("default");
             let deflt = match interp.lisp_face_vector_on(default, Some(frame)) {
@@ -293,7 +379,7 @@ fn merge_named_face(
                 }
             };
             for (index, attr) in from.iter_mut().enumerate().skip(1) {
-                if crate::lisp::types::eq_symbol_named(*attr, "reset") {
+                if attr.is_key(cached_symbol!("reset")) {
                     *attr = vector_slot_value(&deflt, index)?;
                 }
             }
@@ -328,7 +414,7 @@ fn evaluate_face_filter(
         return Ok(true);
     }
     let well_formed = filter.cons_values().and_then(|(head, rest)| {
-        crate::lisp::types::eq_symbol_named(head, ":window").then_some(())?;
+        head.is_key(cached_symbol!(":window")).then_some(())?;
         let (_parameter, rest) = rest.cons_values()?;
         let (_value, rest) = rest.cons_values()?;
         rest.is_nil().then_some(())
@@ -355,7 +441,7 @@ fn filter_face_ref(
     let Some((head, rest)) = face_ref.cons_values() else {
         return Ok(face_ref);
     };
-    if !crate::lisp::types::eq_symbol_named(head, ":filtered") {
+    if !head.is_key(cached_symbol!(":filtered")) {
         return Ok(face_ref);
     }
     let parts = rest.cons_values().and_then(|(filter, rest)| {
@@ -417,10 +503,12 @@ fn merge_face_ref(
         }
         return Ok(ok);
     };
-    let symbol_is = |value: &Value, name: &str| matches!(value.kind(), Kind::Symbol(symbol) if symbol.is_named(name));
-    if symbol_is(&first, "foreground-color") || symbol_is(&first, "background-color") {
+    let symbol_is = |value: &Value, name: crate::lisp::types::symbols::SymbolKey| matches!(value.kind(), Kind::Symbol(symbol) if symbol.is(name));
+    if symbol_is(&first, cached_symbol!("foreground-color"))
+        || symbol_is(&first, cached_symbol!("background-color"))
+    {
         if rest.is_string() {
-            let index = if symbol_is(&first, "foreground-color") {
+            let index = if symbol_is(&first, cached_symbol!("foreground-color")) {
                 LFACE_FOREGROUND_INDEX
             } else {
                 LFACE_BACKGROUND_INDEX
@@ -432,13 +520,13 @@ fn merge_face_ref(
             }
             ok = false;
         }
-    } else if matches!(first.kind(), Kind::Symbol(symbol) if symbol.as_str().starts_with(':')) {
+    } else if matches!(first.kind(), Kind::Symbol(symbol) if symbol.host_text().starts_with(':')) {
         // The property list form.
         let mut plist = face_ref;
         while let Some((keyword, tail)) = plist.cons_values()
             && let Some((value, next)) = tail.cons_values()
         {
-            let is = |name: &str| symbol_is(&keyword, name);
+            let is = |name: crate::lisp::types::symbols::SymbolKey| symbol_is(&keyword, name);
             let t_or_nil = matches!(value.kind(), Kind::T | Kind::Nil);
             let mut err = false;
             let mut set = |to: &mut LfaceAttrs, index: usize, valid: bool| {
@@ -451,8 +539,8 @@ fn merge_face_ref(
             };
             // Specifying `unspecified' is a no-op.
             if unspecifiedp(&value) {
-            } else if is(":family") || is(":foundry") {
-                let (index, prop) = if is(":family") {
+            } else if is(cached_symbol!(":family")) || is(cached_symbol!(":foundry")) {
+                let (index, prop) = if is(cached_symbol!(":family")) {
                     (LFACE_FAMILY_INDEX, font::FONT_FAMILY_INDEX)
                 } else {
                     (LFACE_FOUNDRY_INDEX, font::FONT_FOUNDRY_INDEX)
@@ -460,7 +548,7 @@ fn merge_face_ref(
                 if set(to, index, value.is_string()) {
                     font::font_clear_prop(interp, to, prop, env)?;
                 }
-            } else if is(":height") {
+            } else if is(cached_symbol!(":height")) {
                 let height =
                     merge_face_heights(interp, value, to[LFACE_HEIGHT_INDEX], Value::Nil, env)?;
                 if height.is_nil() {
@@ -469,10 +557,13 @@ fn merge_face_ref(
                     to[LFACE_HEIGHT_INDEX] = height;
                     font::font_clear_prop(interp, to, font::FONT_SIZE_INDEX, env)?;
                 }
-            } else if is(":weight") || is(":slant") || is(":width") {
-                let (index, prop) = if is(":weight") {
+            } else if is(cached_symbol!(":weight"))
+                || is(cached_symbol!(":slant"))
+                || is(cached_symbol!(":width"))
+            {
+                let (index, prop) = if is(cached_symbol!(":weight")) {
                     (LFACE_WEIGHT_INDEX, font::FONT_WEIGHT_INDEX)
-                } else if is(":slant") {
+                } else if is(cached_symbol!(":slant")) {
                     (LFACE_SLANT_INDEX, font::FONT_SLANT_INDEX)
                 } else {
                     (LFACE_SWIDTH_INDEX, font::FONT_WIDTH_INDEX)
@@ -483,20 +574,20 @@ fn merge_face_ref(
                 if set(to, index, valid) {
                     font::font_clear_prop(interp, to, prop, env)?;
                 }
-            } else if is(":underline") {
+            } else if is(cached_symbol!(":underline")) {
                 set(
                     to,
                     LFACE_UNDERLINE_INDEX,
                     t_or_nil || value.is_string() || matches!(value.kind(), Kind::Cons(_)),
                 );
-            } else if is(":overline") || is(":strike-through") {
-                let index = if is(":overline") {
+            } else if is(cached_symbol!(":overline")) || is(cached_symbol!(":strike-through")) {
+                let index = if is(cached_symbol!(":overline")) {
                     LFACE_OVERLINE_INDEX
                 } else {
                     LFACE_STRIKE_THROUGH_INDEX
                 };
                 set(to, index, t_or_nil || value.is_string());
-            } else if is(":box") {
+            } else if is(cached_symbol!(":box")) {
                 let value = if matches!(value.kind(), Kind::T) {
                     Value::Integer(1)
                 } else {
@@ -510,29 +601,29 @@ fn merge_face_ref(
                 } else {
                     err = true;
                 }
-            } else if is(":inverse-video") || is(":reverse-video") {
+            } else if is(cached_symbol!(":inverse-video")) || is(cached_symbol!(":reverse-video")) {
                 set(to, LFACE_INVERSE_INDEX, t_or_nil);
-            } else if is(":foreground") {
+            } else if is(cached_symbol!(":foreground")) {
                 set(to, LFACE_FOREGROUND_INDEX, value.is_string());
-            } else if is(":distant-foreground") {
+            } else if is(cached_symbol!(":distant-foreground")) {
                 set(to, LFACE_DISTANT_FOREGROUND_INDEX, value.is_string());
-            } else if is(":background") {
+            } else if is(cached_symbol!(":background")) {
                 set(to, LFACE_BACKGROUND_INDEX, value.is_string());
-            } else if is(":stipple") {
+            } else if is(cached_symbol!(":stipple")) {
                 set(
                     to,
                     LFACE_STIPPLE_INDEX,
                     value.is_nil() || bitmap_spec_p(&value),
                 );
-            } else if is(":font") {
-                let valid = font_value_p(interp, &value);
+            } else if is(cached_symbol!(":font")) {
+                let valid = font_value_p(&value);
                 set(to, LFACE_FONT_INDEX, valid);
-            } else if is(":inherit") {
+            } else if is(cached_symbol!(":inherit")) {
                 // Just like a face reference.
                 if !merge_face_ref(interp, frame, value, to, err_msgs, points, env)? {
                     err = true;
                 }
-            } else if is(":extend") {
+            } else if is(cached_symbol!(":extend")) {
                 set(to, LFACE_EXTEND_INDEX, t_or_nil);
             } else {
                 err = true;
@@ -592,9 +683,8 @@ fn merge_face_heights(
 }
 
 /// FONTP: a font-spec, font-entity or font-object.
-fn font_value_p(interp: &Interpreter, value: &Value) -> bool {
-    matches!(value.kind(), Kind::Record(record)
-        if interp.find_record(record).is_some_and(|state| state.kind == crate::lisp::eval::RecordKind::Font))
+fn font_value_p(value: &Value) -> bool {
+    matches!(value.kind(), Kind::Font(_))
 }
 
 /// Finternal_set_lisp_face_attribute's checks of VALUE for ATTRIBUTE of
@@ -604,15 +694,16 @@ fn font_value_p(interp: &Interpreter, value: &Value) -> bool {
 fn checked_face_attribute(
     interp: &mut Interpreter,
     face: Value,
-    attribute: &str,
+    position: Option<usize>,
     attribute_symbol: Value,
     value: Value,
     global: bool,
     env: &mut Env,
 ) -> Result<Option<(usize, Value)>, LispError> {
-    let index = |name: &str| face_attribute_index(name).expect("an attribute of the lface vector");
+    let attribute = position.map_or("", |position| FACE_ATTRIBUTE_KEYS[position].name());
+    let slot = position.map_or(0, |position| FACE_ATTRIBUTE_SLOTS[position]);
     let special = special_face_value(&value);
-    let is = |name: &str| matches!(value.kind(), Kind::Symbol(symbol) if symbol.is_named(name));
+    let is = |name: crate::lisp::types::symbols::SymbolKey| matches!(value.kind(), Kind::Symbol(symbol) if symbol.is(name));
     let check_string = |value: Value| -> Result<String, LispError> {
         if value.is_string() {
             string_text(&value)
@@ -643,7 +734,7 @@ fn checked_face_attribute(
         }
         ":height" => {
             if !special {
-                if crate::lisp::types::eq(face, Value::symbol("default")) {
+                if face.is_key(cached_symbol!("default")) {
                     // The default face must have an absolute size.
                     if !matches!(value.kind(), Kind::Integer(height) if height > 0) {
                         return Err(signal_error(
@@ -744,7 +835,7 @@ fn checked_face_attribute(
                 super::display::add_to_log(
                     interp,
                     "Warning: setting attribute `%s' of face `%s': nil value is invalid, use `unspecified' instead.",
-                    &[Value::symbol(attribute), face],
+                    &[attribute_symbol, face],
                     env,
                 )?;
                 value = Value::symbol("unspecified");
@@ -772,7 +863,7 @@ fn checked_face_attribute(
                 return Ok(None);
             }
             if !special {
-                if !value.is_string() && !font_value_p(interp, &value) {
+                if !value.is_string() && !font_value_p(&value) {
                     return Err(signal_error("Invalid font or font-spec", value));
                 }
                 return Ok(None);
@@ -782,7 +873,7 @@ fn checked_face_attribute(
             if !global {
                 return Ok(None);
             }
-            if !is("reset") {
+            if !is(cached_symbol!("reset")) {
                 let fontset = super::call(interp, "query-fontset", &[value, Value::Nil], env)?;
                 if fontset.is_nil() {
                     return Err(signal_error("Invalid fontset name", value));
@@ -807,13 +898,27 @@ fn checked_face_attribute(
             }
         }
         ":bold" => {
-            if !is("reset") {
-                value = Value::symbol(if value.is_nil() { "normal" } else { "bold" });
+            if !is(cached_symbol!("reset")) {
+                value = Value::Symbol(
+                    if value.is_nil() {
+                        cached_symbol!("normal")
+                    } else {
+                        cached_symbol!("bold")
+                    }
+                    .symbol(),
+                );
             }
         }
         ":italic" => {
-            if !is("reset") {
-                value = Value::symbol(if value.is_nil() { "normal" } else { "italic" });
+            if !is(cached_symbol!("reset")) {
+                value = Value::Symbol(
+                    if value.is_nil() {
+                        cached_symbol!("normal")
+                    } else {
+                        cached_symbol!("italic")
+                    }
+                    .symbol(),
+                );
             }
         }
         _ => {
@@ -823,7 +928,7 @@ fn checked_face_attribute(
             ));
         }
     }
-    Ok(Some((index(attribute), value)))
+    Ok(Some((slot, value)))
 }
 
 /// The plist walk Finternal_set_lisp_face_attribute makes of an
@@ -838,19 +943,26 @@ fn underline_plist_valid(mut list: Value) -> Result<bool, LispError> {
         list = cdr(list);
         let val = car(list);
         list = cdr(list);
-        let key_is =
-            |name: &str| matches!(key.kind(), Kind::Symbol(symbol) if symbol.is_named(name));
-        let val_is = |names: &[&str]| matches!(val.kind(), Kind::Symbol(symbol) if names.contains(&symbol.as_str()));
-        if key.is_nil() || (val.is_nil() && !key_is(":position")) {
+        let key_is = |name: crate::lisp::types::symbols::SymbolKey| matches!(key.kind(), Kind::Symbol(symbol) if symbol.is(name));
+        let val_is = |names: &[crate::lisp::types::symbols::SymbolKey]| matches!(val.kind(), Kind::Symbol(symbol) if names.iter().any(|name| symbol.is(*name)));
+        if key.is_nil() || (val.is_nil() && !key_is(cached_symbol!(":position"))) {
             return Ok(false);
         }
-        if key_is(":color")
-            && !(val_is(&["foreground-color"])
+        if key_is(cached_symbol!(":color"))
+            && !(val_is(&[cached_symbol!("foreground-color")])
                 || (val.is_string() && !string_text(&val)?.is_empty()))
         {
             return Ok(false);
         }
-        if key_is(":style") && !val_is(&["line", "double-line", "wave", "dots", "dashes"]) {
+        if key_is(cached_symbol!(":style"))
+            && !val_is(&[
+                cached_symbol!("line"),
+                cached_symbol!("double-line"),
+                cached_symbol!("wave"),
+                cached_symbol!("dots"),
+                cached_symbol!("dashes"),
+            ])
+        {
             return Ok(false);
         }
     }
@@ -869,23 +981,27 @@ fn box_plist_valid(value: Value) -> Result<bool, LispError> {
         let Some((val, rest)) = tail.cons_values() else {
             break;
         };
-        let key_is =
-            |name: &str| matches!(key.kind(), Kind::Symbol(symbol) if symbol.is_named(name));
-        if key_is(":line-width") {
+        let key_is = |name: crate::lisp::types::symbols::SymbolKey| matches!(key.kind(), Kind::Symbol(symbol) if symbol.is(name));
+        if key_is(cached_symbol!(":line-width")) {
             let pair = val
                 .cons_values()
                 .is_some_and(|(width, height)| nonzero(width) && nonzero(height));
             if !pair && !nonzero(val) {
                 break;
             }
-        } else if key_is(":color") {
+        } else if key_is(cached_symbol!(":color")) {
             if !val.is_nil() && (!val.is_string() || string_text(&val)?.is_empty()) {
                 break;
             }
-        } else if key_is(":style") {
+        } else if key_is(cached_symbol!(":style")) {
             if !val.is_nil()
-                && !matches!(val.kind(), Kind::Symbol(symbol)
-                    if matches!(symbol.as_str(), "pressed-button" | "released-button" | "flat-button"))
+                && ![
+                    cached_symbol!("pressed-button"),
+                    cached_symbol!("released-button"),
+                    cached_symbol!("flat-button"),
+                ]
+                .into_iter()
+                .any(|style| matches!(val.kind(), Kind::Symbol(symbol) if symbol.is(style)))
             {
                 break;
             }
@@ -928,17 +1044,17 @@ fn set_face_attribute_on(
 ) -> Result<Value, LispError> {
     let mut value = *value;
     if frame.is_none() && crate::lisp::types::eq_symbol_named(value, "unspecified") {
-        value = Value::symbol(":ignore-defface");
+        value = Value::Symbol(cached_symbol!(":ignore-defface").symbol());
     }
-    // EQ (attr, QCfamily) and the rest: the attribute is the interned
-    // keyword itself.  An uninterned symbol's (or a private obarray's)
-    // name is marked, so no attribute's name is one of theirs.
+    // EQ (attr, QCfamily) and the rest: the attribute is the keyword's
+    // symbol itself.
     let attribute_symbol = attribute;
-    let attribute = attribute_symbol.as_symbol().unwrap_or("");
+    let position = face_attribute_position(attribute_symbol);
+    let attribute = position.map_or("", |position| FACE_ATTRIBUTE_KEYS[position].name());
     if let Some((index, value)) = checked_face_attribute(
         interp,
         face,
-        attribute,
+        position,
         attribute_symbol,
         value,
         frame.is_none(),
@@ -977,12 +1093,26 @@ fn frame_parameter_of_face_change(
     frame: Option<crate::lisp::types::FrameRef>,
     env: &mut Env,
 ) -> Result<(), LispError> {
-    if matches!(value.kind(), Kind::Symbol(symbol) if symbol.is_named("unspecified") || symbol.is_named(":ignore-defface"))
+    if matches!(value.kind(), Kind::Symbol(symbol) if symbol.is_named("unspecified") || symbol.is(cached_symbol!(":ignore-defface")))
         || values_equal(interp, &old_value, &value)?
     {
         return Ok(());
     }
-    let param = match (face.symbol_str(), attribute) {
+    const COLOR_FACES: [crate::lisp::types::symbols::SymbolKey; 5] = [
+        cached_symbol!("default"),
+        cached_symbol!("scroll-bar"),
+        cached_symbol!("border"),
+        cached_symbol!("cursor"),
+        cached_symbol!("mouse"),
+    ];
+    let face_name = match crate::lisp::types::eq_dispatch(face).kind() {
+        Kind::Symbol(symbol) => {
+            crate::lisp::types::symbols::SymbolKey::position_in(&COLOR_FACES, &symbol)
+        }
+        _ => None,
+    }
+    .map(|index| COLOR_FACES[index].name());
+    let param = match (face_name, attribute) {
         (Some("default"), ":foreground") => "foreground-color",
         (Some("default"), ":background") => "background-color",
         (Some("scroll-bar"), ":foreground") => "scroll-bar-foreground",
@@ -1381,7 +1511,12 @@ define_dispatch!(
                 if !matches!(args[2].kind(), Kind::StringObject(_)) {
                     return Err(wrong_type_argument("stringp", args[2]));
                 }
-                let value = resource_face_value(interp, attribute.as_symbol()?, args[2], env)?;
+                let value = resource_face_value(
+                    interp,
+                    face_attribute_name(attribute).unwrap_or(""),
+                    args[2],
+                    env,
+                )?;
                 let frame = args.get(3).copied().unwrap_or(Value::Nil);
                 super::call(
                     interp,
@@ -1393,7 +1528,7 @@ define_dispatch!(
             // xfaces.c: ATTRIBUTE is only compared with :height.
             "face-attribute-relative-p" => {
                 need_args(name, args, 2)?;
-                let height = crate::lisp::types::eq_symbol_named(args[0], ":height");
+                let height = args[0].is_key(cached_symbol!(":height"));
                 Ok(
                     if unspecified_face_value(&args[1])
                         || (height && !matches!(args[1].kind(), Kind::Integer(_)))
@@ -1408,7 +1543,7 @@ define_dispatch!(
                 need_args(name, args, 3)?;
                 if unspecified_face_value(&args[1]) {
                     Ok(args[2])
-                } else if crate::lisp::types::eq_symbol_named(args[0], ":height") {
+                } else if args[0].is_key(cached_symbol!(":height")) {
                     merge_face_heights(interp, args[1], args[2], args[1], env)
                 } else {
                     Ok(args[1])
@@ -1431,24 +1566,21 @@ define_dispatch!(
                 let attribute = face_symbol(interp, &args[1])?;
                 // The attribute names its keyword ladder knows: neither
                 // :bold nor :italic.
-                let index = match attribute.as_symbol()? {
-                    ":bold" | ":italic" => None,
-                    keyword => face_attribute_index(keyword),
-                }
-                .ok_or_else(|| face_attribute_error(&attribute))?;
+                let index = face_attribute_position(attribute)
+                    .filter(|position| *position < LFACE_LADDER_LENGTH)
+                    .map(|position| FACE_ATTRIBUTE_SLOTS[position])
+                    .ok_or_else(|| face_attribute_error(&attribute))?;
                 let value = vector_slot_value(&vector, index)?;
-                Ok(
-                    if crate::lisp::types::eq_symbol_named(value, ":ignore-defface") {
-                        Value::symbol("unspecified")
-                    } else {
-                        value
-                    },
-                )
+                Ok(if ignore_defface_p(&value) {
+                    Value::symbol("unspecified")
+                } else {
+                    value
+                })
             }
             "internal-lisp-face-attribute-values" => {
                 need_args(name, args, 1)?;
                 let attribute = face_symbol(interp, &args[0])?;
-                let attribute = attribute.as_symbol()?;
+                let attribute = face_attribute_name(attribute).unwrap_or("");
                 Ok(
                     if matches!(
                         attribute,
@@ -1475,7 +1607,7 @@ define_dispatch!(
                 let local = interp.make_lisp_face_on(face, Some(frame), false)?;
                 for index in 1..LFACE_VECTOR_SIZE {
                     let value = vector_slot_value(&global, index)?;
-                    if crate::lisp::types::eq_symbol_named(value, ":ignore-defface") {
+                    if ignore_defface_p(&value) {
                         aset_vector_value(&local, index, Value::symbol("unspecified"))?;
                     } else if !crate::lisp::types::eq_symbol_named(value, "unspecified") {
                         aset_vector_value(&local, index, value)?;
@@ -1520,11 +1652,11 @@ define_dispatch!(
                     let weight = vector_slot_value(&vector, 5)?;
                     let slant = vector_slot_value(&vector, 6)?;
                     let mut result = Vec::new();
-                    if !matches!(weight.kind(), Kind::Symbol(symbol) if matches!(symbol.as_str(), "unspecified" | "normal"))
+                    if !matches!(weight.kind(), Kind::Symbol(symbol) if symbol.is_named("unspecified") || symbol.is(cached_symbol!("normal")))
                     {
                         result.push(Value::symbol("bold"));
                     }
-                    if !matches!(slant.kind(), Kind::Symbol(symbol) if matches!(symbol.as_str(), "unspecified" | "normal"))
+                    if !matches!(slant.kind(), Kind::Symbol(symbol) if symbol.is_named("unspecified") || symbol.is(cached_symbol!("normal")))
                     {
                         result.insert(0, Value::symbol("italic"));
                     }
@@ -1599,14 +1731,19 @@ define_dispatch!(
                 if !matches!(order.kind(), Kind::Nil | Kind::Cons(_)) {
                     return Err(wrong_type_argument("listp", order));
                 }
-                let expected = [":width", ":height", ":weight", ":slant"];
+                let expected = [
+                    cached_symbol!(":width"),
+                    cached_symbol!(":height"),
+                    cached_symbol!(":weight"),
+                    cached_symbol!(":slant"),
+                ];
                 let mut values = Vec::with_capacity(expected.len());
                 let mut list = order;
                 while values.len() < expected.len() {
                     let Some((attribute, rest)) = list.cons_values() else {
                         break;
                     };
-                    if !matches!(attribute.kind(), Kind::Symbol(symbol) if expected.iter().any(|keyword| symbol.is_named(keyword)))
+                    if !matches!(attribute.kind(), Kind::Symbol(symbol) if expected.iter().any(|keyword| symbol.is(*keyword)))
                     {
                         break;
                     }
@@ -1620,9 +1757,11 @@ define_dispatch!(
                     ));
                 }
                 interp.font_selection_order = std::array::from_fn(|index| {
-                    values[index]
-                        .as_symbol()
+                    expected
+                        .into_iter()
+                        .find(|keyword| values[index].is_key(*keyword))
                         .expect("validated font selection order item")
+                        .name()
                         .to_string()
                 });
                 Ok(Value::Nil)
@@ -2025,11 +2164,17 @@ fn tty_supports_face_attributes_p(
         let cdr = |value: Value| value.cons_values().map_or(Value::Nil, |(_, cdr)| cdr);
         if val.is_string() {
             test_caps |= TTY_CAP_UNDERLINE_STYLED;
-        } else if crate::lisp::types::eq_symbol_named(car(val), ":style") {
+        } else if car(val).is_key(cached_symbol!(":style")) {
             let style = car(cdr(val));
-            if !["line", "double-line", "wave", "dots", "dashes"]
-                .iter()
-                .any(|name| crate::lisp::types::eq_symbol_named(style, name))
+            if ![
+                cached_symbol!("line"),
+                cached_symbol!("double-line"),
+                cached_symbol!("wave"),
+                cached_symbol!("dots"),
+                cached_symbol!("dashes"),
+            ]
+            .into_iter()
+            .any(|name| style.is_key(name))
             {
                 return Ok(false);
             }

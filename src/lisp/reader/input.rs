@@ -127,8 +127,11 @@ pub(super) enum Input<'a> {
     Buffer(BufferInput<'a>),
 }
 
+/// The text's two parts are slices of a share of the buffer's bytes (a
+/// `ScanText'), which a change of the buffer copies: they live as long as
+/// the reader's borrow of the share.
 pub(super) struct BufferInput<'a> {
-    pub(super) parts: crate::lisp::regex_emacs::GapRange<'a>,
+    parts: (&'a [u8], &'a [u8]),
     chunk: &'a [u8],
     chunk_start: usize,
 }
@@ -141,18 +144,29 @@ impl<'a> BufferInput<'a> {
         {
             return Some(*byte);
         }
-        if position >= self.parts.len_bytes() {
+        let (first, second) = self.parts;
+        if position >= first.len() + second.len() {
             return None;
         }
-        let (chunk, chunk_start) = self.parts.chunk_at_byte(position);
-        self.chunk = chunk;
-        self.chunk_start = chunk_start;
-        self.chunk.get(position - chunk_start).copied()
+        (self.chunk, self.chunk_start) = if position < first.len() || second.is_empty() {
+            (first, 0)
+        } else {
+            (second, first.len())
+        };
+        self.chunk.get(position - self.chunk_start).copied()
+    }
+
+    /// The characters bytes FROM..TO of the text begin.
+    pub(super) fn chars_between(&self, from: usize, to: usize) -> usize {
+        let (first, second) = self.parts;
+        let split = first.len();
+        crate::buffer::count_chars(&first[from.min(split)..to.min(split)])
+            + crate::buffer::count_chars(&second[from.max(split) - split..to.max(split) - split])
     }
 }
 
 impl<'a> Input<'a> {
-    pub(super) fn buffer(parts: crate::lisp::regex_emacs::GapRange<'a>) -> Self {
+    pub(super) fn buffer(parts: (&'a [u8], &'a [u8])) -> Self {
         Self::Buffer(BufferInput {
             parts,
             chunk: &[],

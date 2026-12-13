@@ -780,9 +780,7 @@ fn char_code_property_entry(
     prop: Value,
     env: &mut Env,
 ) -> Result<Option<crate::lisp::alloc::ConsRef>, LispError> {
-    let Ok(alist) = cached_symbol!("char-code-property-alist")
-        .with(|symbol| interp.symbol_value_cell_symbol(symbol))
-    else {
+    let Some(alist) = interp.symbol_value_key(cached_symbol!("char-code-property-alist")) else {
         return Ok(None);
     };
     let entry = super::lists::direct_assq_family(interp, &[prop, alist], env, true)?;

@@ -10,7 +10,6 @@
 
 use super::super::*;
 use super::image::*;
-use crate::lisp::eval::{RecordKind, RecordState};
 use crate::lisp::types::{ConsCell, Kind, SymbolName};
 use std::collections::{HashMap, VecDeque};
 
@@ -25,6 +24,8 @@ pub(crate) const WEIGHT_STRONG: LinkWeight = LinkWeight(1200);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum ObjectKey {
     Cons(usize),
+    /// A private obarray (PVEC_OBARRAY), by its address.
+    Obarray(usize),
     String(usize),
     Symbol(usize),
     SymbolWithPos(usize),
@@ -49,7 +50,29 @@ pub(crate) enum ObjectKey {
     Frame(usize),
     Terminal(usize),
     Window(usize),
-    Record(u64),
+    Process(usize),
+    /// A window configuration (PVEC_WINDOW_CONFIGURATION), by its
+    /// address: queued as any object is, and refused when it is written.
+    WindowConfiguration(usize),
+    /// A thread, a mutex or a condition variable (PVEC_THREAD,
+    /// PVEC_MUTEX, PVEC_CONDVAR), by its address: the main thread is
+    /// kept and the others refused when they are written.
+    Thread(usize),
+    Mutex(usize),
+    CondVar(usize),
+    /// A module function or a user pointer (PVEC_MODULE_FUNCTION,
+    /// PVEC_USER_PTR), by its address: refused when it is written.
+    ModuleFunction(usize),
+    UserPtr(usize),
+    /// A parser, a node, a compiled query or a SQLite object
+    /// (PVEC_TS_PARSER, PVEC_TS_NODE, PVEC_TS_COMPILED_QUERY,
+    /// PVEC_SQLITE), by its address: refused when it is written.
+    TsParser(usize),
+    TsNode(usize),
+    TsCompiledQuery(usize),
+    Sqlite(usize),
+    /// A font-spec (PVEC_FONT), by its address.
+    Font(usize),
     LispRecord(usize),
     BoolVector(usize),
     Finalizer(usize),
@@ -91,7 +114,19 @@ pub(crate) fn object_key(value: &Value) -> Option<ObjectKey> {
         Kind::Frame(id) => ObjectKey::Frame(id.identity()),
         Kind::Terminal(terminal) => ObjectKey::Terminal(terminal.identity()),
         Kind::Window(window) => ObjectKey::Window(window.identity()),
-        Kind::Record(record) => ObjectKey::Record(record.id),
+        Kind::Process(process) => ObjectKey::Process(process.identity()),
+        Kind::Obarray(obarray) => ObjectKey::Obarray(obarray.identity()),
+        Kind::WindowConfiguration(data) => ObjectKey::WindowConfiguration(data.identity()),
+        Kind::Thread(thread) => ObjectKey::Thread(thread.identity()),
+        Kind::Mutex(mutex) => ObjectKey::Mutex(mutex.identity()),
+        Kind::CondVar(condvar) => ObjectKey::CondVar(condvar.identity()),
+        Kind::ModuleFunction(function) => ObjectKey::ModuleFunction(function.identity()),
+        Kind::UserPtr(pointer) => ObjectKey::UserPtr(pointer.identity()),
+        Kind::TsParser(parser) => ObjectKey::TsParser(parser.identity()),
+        Kind::TsNode(node) => ObjectKey::TsNode(node.identity()),
+        Kind::TsCompiledQuery(query) => ObjectKey::TsCompiledQuery(query.identity()),
+        Kind::Sqlite(object) => ObjectKey::Sqlite(object.identity()),
+        Kind::Font(font) => ObjectKey::Font(font.identity()),
         Kind::LispRecord(record) => ObjectKey::LispRecord(record.identity()),
         Kind::BoolVector(vector) => ObjectKey::BoolVector(vector.identity()),
         Kind::Finalizer(object) => ObjectKey::Finalizer(object.identity()),
@@ -144,56 +179,7 @@ fn mapped_symbol_state(
     .then_some(state)
 }
 
-// The serialized native-subr discriminator is retained for image compatibility.
-// It never names a RecordKind or installs a detached runtime record.
-pub(crate) const NATIVE_SUBR_CODE: u32 = 15;
 pub(crate) const NATIVE_UNIT_CODE: u32 = 14;
-
-/// The record kinds the image distinguishes (eval.rs:RecordKind), as
-/// stable codes.
-pub(crate) fn record_kind_code(kind: RecordKind) -> u32 {
-    match kind {
-        RecordKind::Font => 4,
-        RecordKind::Process => 6,
-        RecordKind::Obarray => 8,
-        RecordKind::WindowConfiguration => 10,
-        RecordKind::Thread => 11,
-        RecordKind::Mutex => 12,
-        RecordKind::ConditionVariable => 13,
-        RecordKind::TreeSitterParser => 16,
-        RecordKind::TreeSitterNode => 17,
-        RecordKind::TreeSitterCompiledQuery => 18,
-        RecordKind::Sqlite => 19,
-        RecordKind::ModuleFunction => 21,
-        RecordKind::UserPointer => 22,
-    }
-}
-
-#[cfg_attr(not(test), allow(dead_code))]
-pub(crate) fn record_kind_from_code(code: u32) -> Option<RecordKind> {
-    Some(match code {
-        // Former generic record code 1 used a detached host payload, and
-        // former bool-vector record code 2 a slot a bit.
-        // Former detached byte-code record code 3 is unsupported.
-        4 => RecordKind::Font,
-        // Former positioned-symbol records are not a supported dump object.
-        6 => RecordKind::Process,
-        8 => RecordKind::Obarray,
-        // Former window record code 9: a window is an object of its own
-        // dump type (`DumpType::Window').
-        10 => RecordKind::WindowConfiguration,
-        11 => RecordKind::Thread,
-        12 => RecordKind::Mutex,
-        13 => RecordKind::ConditionVariable,
-        // Code 15 is the native subr codec, not a runtime host record.
-        16 => RecordKind::TreeSitterParser,
-        17 => RecordKind::TreeSitterNode,
-        18 => RecordKind::TreeSitterCompiledQuery,
-        19 => RecordKind::Sqlite,
-        // Former keymap facade record code 20 is unsupported.
-        _ => return None,
-    })
-}
 
 /// pdumper.c's DUMP_OBJECT_* states for an object `objects_dumped' knows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -235,15 +221,16 @@ impl Fixup {
 }
 
 enum ColdOp {
-    Object(Value),
+    /// COLD_OP_OBJECT: a float.
+    Float(Value),
     String(Value),
     Bignum(Value),
     /// COLD_OP_BUFFER: a buffer's text.
     Buffer(Value),
     /// COLD_OP_NATIVE_SUBR: a native subr's `symbol_name' and
-    /// `native_c_name', the record's words at NAMES that point at them.
+    /// `native_c_name', which its words point at.
     NativeSubr {
-        names: u32,
+        subr: Value,
         name: String,
         c_name: String,
     },
@@ -518,7 +505,7 @@ pub(crate) struct DumpContext {
     current_referrer: Option<Value>,
     /// The running process's main thread (dump_object_emacs_ptr's
     /// main_thread_p): an object of the Emacs image, not the heap.
-    main_thread_id: u64,
+    main_thread: crate::lisp::eval::ThreadRef,
     /// The dump type each dumped object got, for the relocations that
     /// name it later (a record's type depends on its kind).
     object_types: HashMap<ObjectKey, DumpType>,
@@ -570,7 +557,7 @@ const LARGE_VECTOR_PROVISIONAL: u32 = VECTOR_PROVISIONAL + VECTOR_PROVISIONAL_SP
 const VECTOR_PROVISIONAL_SPAN: u32 = 1 << 29;
 
 impl DumpContext {
-    pub(crate) fn new(track_referrers: bool, main_thread_id: u64) -> Self {
+    pub(crate) fn new(track_referrers: bool, main_thread: crate::lisp::eval::ThreadRef) -> Self {
         Self {
             header: DumpHeader::incomplete(),
             buf: Vec::new(),
@@ -603,7 +590,7 @@ impl DumpContext {
             number_discardable_relocations: 0,
             referrers: track_referrers.then(HashMap::new),
             current_referrer: None,
-            main_thread_id,
+            main_thread,
             object_types: HashMap::new(),
             cons_cells: Vec::new(),
             cons_blocks: None,
@@ -623,7 +610,7 @@ impl DumpContext {
     fn in_emacs_image(&self, value: &Value) -> bool {
         match value.kind() {
             Kind::BuiltinFunc(_) => true,
-            Kind::Record(id) => id.id == self.main_thread_id,
+            Kind::Thread(thread) => thread == self.main_thread,
             _ => false,
         }
     }
@@ -641,15 +628,18 @@ impl DumpContext {
             Kind::Vector(vector) if vector.len() == 0 => DumpType::ZeroVector,
             Kind::Vector(_) => DumpType::Vector,
             Kind::LispRecord(_) => DumpType::LispRecord,
+            Kind::Font(_) => DumpType::Font,
             Kind::Float(_) => DumpType::Float,
             Kind::BigInteger(_) | Kind::Integer(_) => DumpType::Bignum,
             Kind::BuiltinFunc(_) => DumpType::Subr,
-            Kind::NativeFunction(_) | Kind::NativeCompUnit(_) => DumpType::Record,
+            Kind::NativeFunction(_) => DumpType::NativeSubr,
+            Kind::NativeCompUnit(_) => DumpType::Record,
             Kind::Closure(_) => DumpType::Closure,
             Kind::CharTable(_) => DumpType::CharTable,
             Kind::HashTable(_) => DumpType::HashTable,
             Kind::SubCharTable(_) => DumpType::SubCharTable,
-            Kind::Record(id) if id.id == self.main_thread_id => DumpType::MainThread,
+            Kind::Thread(thread) if thread == self.main_thread => DumpType::MainThread,
+            Kind::Obarray(_) => DumpType::Obarray,
             Kind::Buffer(_) => DumpType::Buffer,
             Kind::Marker(_) => DumpType::Marker,
             Kind::Overlay(_) => DumpType::Overlay,
@@ -657,6 +647,7 @@ impl DumpContext {
             Kind::Frame(_) => DumpType::Frame,
             Kind::Terminal(_) => DumpType::Terminal,
             Kind::Window(_) => DumpType::Window,
+            Kind::Process(_) => DumpType::Process,
             _ => panic!("no dump type recorded for {value:?}"),
         }
     }
@@ -1093,7 +1084,7 @@ impl DumpContext {
             if state != Some(ObjectState::OnColdQueue) {
                 assert!(matches!(state, None | Some(ObjectState::OnNormalQueue)));
                 self.remember_object(object, ObjectState::OnColdQueue);
-                self.remember_cold_op(ColdOp::Object(*object));
+                self.remember_cold_op(ColdOp::Float(*object));
             }
             return Ok(ObjectState::OnColdQueue);
         }
@@ -1137,22 +1128,31 @@ impl DumpContext {
             Kind::Vector(vector) => self.dump_vector(&vector)?,
             Kind::Symbol(_) => (self.dump_symbol(interp, object)?, DumpType::Symbol),
             Kind::Cons(cell) => (self.dump_cons(&cell)?, DumpType::Cons),
-            Kind::Float(float) => (self.dump_float(*float)?, DumpType::Float),
+            Kind::Float(_) => unreachable!("a float is written with the float blocks"),
             Kind::BigInteger(_) | Kind::Integer(_) => (self.dump_bignum(object)?, DumpType::Bignum),
             Kind::BuiltinFunc(name) => (self.dump_subr(&name)?, DumpType::Subr),
             Kind::NativeCompUnit(unit) => {
                 let offset = self.dump_native_comp_unit(unit)?;
                 (offset, DumpType::Record)
             }
-            Kind::NativeFunction(function) => {
-                (self.dump_native_function(function)?, DumpType::Record)
-            }
+            Kind::NativeFunction(function) => (
+                self.dump_native_function(function, object)?,
+                DumpType::NativeSubr,
+            ),
             Kind::Closure(lambda) => (self.dump_closure(&lambda)?, DumpType::Closure),
             Kind::CharTable(table) => (self.dump_char_table(table)?, DumpType::CharTable),
             Kind::HashTable(table) => (self.dump_hash_table(table, object)?, DumpType::HashTable),
             Kind::SubCharTable(table) => (self.dump_sub_char_table(table)?, DumpType::SubCharTable),
-            Kind::Record(id) => self.dump_record(interp, id.id, object)?,
+            Kind::Obarray(obarray) => (self.dump_obarray(interp, obarray)?, DumpType::Obarray),
             Kind::LispRecord(record) => (self.dump_lisp_record(record)?, DumpType::LispRecord),
+            // PVEC_FONT: dump_vectorlike_generic of a font-spec.
+            Kind::Font(font) => {
+                let props = font.props().collect::<Vec<_>>();
+                (
+                    self.dump_vector_cell(font.identity(), &[], &props, WEIGHT_STRONG)?,
+                    DumpType::Font,
+                )
+            }
             Kind::BoolVector(vector) => (self.dump_bool_vector(vector)?, DumpType::BoolVector),
             Kind::Nil | Kind::T | Kind::Unbound => {
                 unreachable!("self-representing objects are never dumped")
@@ -1168,8 +1168,37 @@ impl DumpContext {
             Kind::Frame(_) => (self.dump_nilled_pseudovec()?, DumpType::Frame),
             Kind::Terminal(_) => (self.dump_nilled_pseudovec()?, DumpType::Terminal),
             Kind::Window(_) => (self.dump_nilled_pseudovec()?, DumpType::Window),
+            // PVEC_PROCESS likewise: its header, every Lisp field nil and
+            // its C part zero.
+            Kind::Process(_) => (self.dump_nilled_pseudovec()?, DumpType::Process),
             // pdumper.c:dump_vectorlike rejects PVEC_SYMBOL_WITH_POS.
             Kind::SymbolWithPos(_) => return Err(self.unsupported(object, "pseudovector type 6")),
+            // And PVEC_WINDOW_CONFIGURATION.
+            Kind::WindowConfiguration(_) => {
+                return Err(self.unsupported(object, "pseudovector type 17"));
+            }
+            // Its PVEC_THREAD arm keeps the main thread alone, as
+            // DUMP_OBJECT_IS_RUNTIME_MAGIC; PVEC_MUTEX and PVEC_CONDVAR
+            // it refuses.
+            Kind::Thread(thread) if thread == self.main_thread => {
+                (self.dump_main_thread()?, DumpType::MainThread)
+            }
+            Kind::Thread(_) => return Err(self.unsupported(object, "pseudovector type 22")),
+            Kind::Mutex(_) => return Err(self.unsupported(object, "pseudovector type 23")),
+            Kind::CondVar(_) => return Err(self.unsupported(object, "pseudovector type 24")),
+            // And PVEC_USER_PTR and PVEC_MODULE_FUNCTION.
+            Kind::UserPtr(_) => return Err(self.unsupported(object, "pseudovector type 8")),
+            Kind::ModuleFunction(_) => {
+                return Err(self.unsupported(object, "pseudovector type 25"));
+            }
+            // And PVEC_TS_PARSER, PVEC_TS_NODE, PVEC_TS_COMPILED_QUERY and
+            // PVEC_SQLITE.
+            Kind::TsParser(_) => return Err(self.unsupported(object, "pseudovector type 27")),
+            Kind::TsNode(_) => return Err(self.unsupported(object, "pseudovector type 28")),
+            Kind::TsCompiledQuery(_) => {
+                return Err(self.unsupported(object, "pseudovector type 29"));
+            }
+            Kind::Sqlite(_) => return Err(self.unsupported(object, "pseudovector type 30")),
         };
         self.clear_referrer();
 
@@ -1525,9 +1554,9 @@ impl DumpContext {
         // identity), or the name a private obarray's symbol is keyed by
         // (the Lisp name, the obarray's id and a serial).
         let key = if symbol.cell().is_uninterned() {
-            crate::lisp::types::visible_symbol_name(symbol.as_str())
+            crate::lisp::types::visible_symbol_name(symbol.host_text())
         } else {
-            symbol.as_str()
+            symbol.host_text()
         };
         words.push(key.len() as u64);
         let at = words.len();
@@ -1589,7 +1618,7 @@ impl DumpContext {
                     runtime_word(word)
                 }
             });
-            let key = symbol.as_str();
+            let key = symbol.host_text();
             self.symbol_cells.push((
                 crate::lisp::alloc::image_cell_words((0, key.len()), lisp, cell.flags, state),
                 key.to_owned(),
@@ -1636,6 +1665,28 @@ impl DumpContext {
         slots: &[Value],
         weight: LinkWeight,
     ) -> Result<u32, DumpError> {
+        let lisp = 1 + raw.len();
+        let fields = slots
+            .iter()
+            .enumerate()
+            .map(|(index, slot)| (lisp + index, *slot))
+            .collect::<Vec<_>>();
+        let mut words = raw.to_vec();
+        words.resize(raw.len() + slots.len(), 0);
+        self.dump_vectorlike_cell(identity, &words, &fields, weight)
+    }
+
+    /// `dump_vector_cell' of a vectorlike whose Lisp words lie among its
+    /// other words: PAYLOAD its words after the header as the image holds
+    /// them, FIELDS each Lisp word's index, counted from the header's,
+    /// and value.
+    fn dump_vectorlike_cell(
+        &mut self,
+        identity: usize,
+        payload: &[u64],
+        fields: &[(usize, Value)],
+        weight: LinkWeight,
+    ) -> Result<u32, DumpError> {
         use crate::lisp::alloc::vectors::ImageVectorPlace;
         assert_eq!(self.obj_offset, 0, "nested dump_object_start");
         assert!(
@@ -1644,9 +1695,8 @@ impl DumpContext {
         );
         // SAFETY: IDENTITY is the header of the live vector being dumped.
         let (size, nbytes) = unsafe { crate::lisp::alloc::vectors::header_and_footprint(identity) };
-        let lisp = 1 + raw.len();
         assert_eq!(
-            (lisp + slots.len()) * 8,
+            (1 + payload.len()) * 8,
             nbytes,
             "a vector's words are its footprint"
         );
@@ -1662,21 +1712,20 @@ impl DumpContext {
         } else {
             VECTOR_PROVISIONAL
         };
-        let mut words = Vec::with_capacity(lisp + slots.len());
+        let mut words = Vec::with_capacity(1 + payload.len());
         words.push(size as u64);
-        words.extend_from_slice(raw);
-        words.resize(lisp + slots.len(), 0);
+        words.extend_from_slice(payload);
         self.obj_offset = start;
-        for (index, slot) in slots.iter().enumerate() {
-            self.field_lv(start, &mut words, lisp + index, slot, weight);
+        for (index, field) in fields {
+            self.field_lv(start, &mut words, *index, field, weight);
         }
         self.obj_offset = 0;
         if self.flags.dump_object_contents {
             // The vector's words as the heap holds them: the loader writes
             // only the words its relocations name.
-            for word in &mut words[lisp..] {
-                if *word != FIXUP_PLACEHOLDER {
-                    *word = runtime_word(*word);
+            for &(index, _) in fields {
+                if words[index] != FIXUP_PLACEHOLDER {
+                    words[index] = runtime_word(words[index]);
                 }
             }
             self.vector_cells.push(&words);
@@ -1684,11 +1733,42 @@ impl DumpContext {
         Ok(start)
     }
 
-    /// dump_float: the IEEE word, in the cold section.
-    fn dump_float(&mut self, value: f64) -> Result<u32, DumpError> {
+    /// dump_float for each of FLOATS, the cold queue's: its IEEE word, a
+    /// cell of the image's float blocks (`alloc::image_float_blocks') at
+    /// the cold section's start, which the loader maps where they lie.
+    fn dump_float_blocks(&mut self, floats: &[Value]) -> Result<(), DumpError> {
+        // dump_drain_cold_data's COLD_OP_OBJECT: a cold object is dumped
+        // whole, its referents already dumped, and enqueues nothing.
+        assert!(self.dump_queue.is_empty());
+        assert!(self.flags.dump_object_contents);
         assert!(self.header.cold_start != 0);
-        self.object_start()?;
-        self.object_finish(&[value.to_bits()])
+        assert_eq!(
+            self.offset, self.header.cold_start,
+            "the float blocks start the cold section"
+        );
+        let values = floats
+            .iter()
+            .map(|float| match float.kind() {
+                Kind::Float(float) => float.get(),
+                _ => unreachable!("a cold object is a float"),
+            })
+            .collect::<Vec<_>>();
+        let start = self.offset;
+        self.write(&crate::lisp::alloc::image_float_blocks(&values))?;
+        for (index, float) in floats.iter().enumerate() {
+            let offset = start + crate::lisp::alloc::image_float_offset(index) as u32;
+            self.remember_object(float, ObjectState::Dumped(offset));
+            self.object_types.insert(
+                object_key(float).expect("a float's identity"),
+                DumpType::Float,
+            );
+        }
+        self.header.float_blocks = TableLocator {
+            offset: start,
+            nr_entries: u32::try_from(floats.len()).expect("float count fits a word"),
+        };
+        assert!(self.dump_queue.is_empty());
+        Ok(())
     }
 
     /// dump_bignum: the record holds the sign and limb count and, through
@@ -1725,61 +1805,6 @@ impl DumpContext {
         };
         self.field_lv(start, &mut words, 0, &name, WEIGHT_STRONG);
         self.object_finish(&words)
-    }
-
-    /// dump_vectorlike for a record: the kinds that are plain slots are
-    /// written with their id (the identity every `Value::Record' carries),
-    /// PVEC_PROCESS is nilled as dump_nilled_pseudovec does (as the
-    /// frames, terminals and windows are, objects of their own kinds),
-    /// the obarray gets its symbol list, and the rest is refused as GNU
-    /// refuses it.
-    fn dump_record(
-        &mut self,
-        interp: &Interpreter,
-        id: u64,
-        object: &Value,
-    ) -> Result<(u32, DumpType), DumpError> {
-        let Some(record) = interp.find_record(id) else {
-            return Err(self.unsupported(object, "record without an object"));
-        };
-        let kind = record.kind;
-        let type_tag = record.type_tag;
-        let slots = record.slots.clone();
-        match kind {
-            RecordKind::Font => {
-                let offset = self.dump_record_slots(id, kind, &type_tag, &slots, false)?;
-                Ok((offset, DumpType::Record))
-            }
-            RecordKind::Process => {
-                let offset = self.dump_record_slots(id, kind, &type_tag, &slots, true)?;
-                Ok((offset, DumpType::Record))
-            }
-            RecordKind::Obarray => {
-                let offset = self.dump_obarray(interp, id, &type_tag, &slots)?;
-                Ok((offset, DumpType::Obarray))
-            }
-            RecordKind::Thread => {
-                if id == self.main_thread_id {
-                    let offset = self.dump_main_thread(id)?;
-                    Ok((offset, DumpType::MainThread))
-                } else {
-                    Err(self.unsupported(object, "thread"))
-                }
-            }
-            RecordKind::WindowConfiguration => {
-                Err(self.unsupported(object, "window configuration"))
-            }
-            RecordKind::Mutex => Err(self.unsupported(object, "mutex")),
-            RecordKind::ConditionVariable => Err(self.unsupported(object, "condition variable")),
-            RecordKind::TreeSitterParser => Err(self.unsupported(object, "tree-sitter parser")),
-            RecordKind::TreeSitterNode => Err(self.unsupported(object, "tree-sitter node")),
-            RecordKind::TreeSitterCompiledQuery => {
-                Err(self.unsupported(object, "tree-sitter compiled query"))
-            }
-            RecordKind::Sqlite => Err(self.unsupported(object, "sqlite")),
-            RecordKind::ModuleFunction => Err(self.unsupported(object, "module function")),
-            RecordKind::UserPointer => Err(self.unsupported(object, "user pointer")),
-        }
     }
 
     /// dump_native_comp_unit: the unit's Lisp fields with the file as the
@@ -1819,129 +1844,74 @@ impl DumpContext {
         Ok(offset)
     }
 
-    /// dump_subr for a native function: the function pointer is not
-    /// written, the Lisp fields are, and after the slots the two names GNU
-    /// keeps as C strings (symbol_name, and native_c_name through
-    /// COLD_OP_NATIVE_SUBR), for the very late relocation that resolves
-    /// the function in its reopened unit.
+    /// dump_subr for a native subr (one whose `native_comp_u' is a unit):
+    /// the Lisp_Subr as the heap holds it, one of the image's vectors (see
+    /// `dump_vector_cell'), its function pointer null, its Lisp fields
+    /// dump_field_lv's of WEIGHT_NORMAL, its names, symbol_name and native_c_name, C
+    /// strings of the cold section (COLD_OP_NATIVE_SUBR) its words point
+    /// at, and its RELOC_NATIVE_SUBR among the very late relocations,
+    /// which resolves the function in its reopened unit.
     fn dump_native_function(
         &mut self,
         function: crate::lisp::types::NativeFunctionRef,
+        object: &Value,
     ) -> Result<u32, DumpError> {
-        // Keep the existing native-subr image codec, including old images.
-        // Its obsolete host-record id is zero; object offsets own identity.
-        // No record or name registry is created while executing or loading it.
-        let id = 0;
-        let type_tag = Value::symbol("subr");
-        let slots = [
-            Value::Nil,
-            Value::Integer(i64::from(function.min_args())),
-            if function.max_args_word() < 0 {
-                Value::symbol("many")
-            } else {
-                Value::Integer(i64::from(function.max_args_word()))
-            },
-            Value::Nil,
-            function.native_type(),
-            Value::Integer(function.doc_index() as i64),
-            function.interactive(),
-            function.command_modes(),
-            function.unit(),
-            function.lambda_list(),
-            if function.is_dynamic() {
-                Value::T
-            } else {
-                Value::Nil
-            },
-        ];
-        let name = function.name();
-        let c_name = function.c_name();
-        let start = self.object_start()?;
-        let mut words = vec![id, u64::from(NATIVE_SUBR_CODE), 0, slots.len() as u64];
-        words.resize(slots.len() + 6, WORD_NIL);
-        self.field_lv(start, &mut words, 2, &type_tag, WEIGHT_STRONG);
-        for (index, slot) in slots.iter().enumerate() {
-            self.field_lv(start, &mut words, index + 4, slot, WEIGHT_STRONG);
-        }
-        // dump_subr's `dump_field_fixup_later' of both names, which
-        // dump_cold_native_subr writes as C strings.
-        let name_index = slots.len() + 4;
-        words[name_index] = FIXUP_PLACEHOLDER;
-        words[name_index + 1] = FIXUP_PLACEHOLDER;
-        let offset = self.object_finish(&words)?;
+        use crate::lisp::alloc::vectors::native_functions::IMAGE_LISP_WORDS;
+        let payload = function.image_words();
+        let fields = IMAGE_LISP_WORDS
+            .into_iter()
+            .zip(function.fields())
+            .collect::<Vec<_>>();
+        let offset =
+            self.dump_vectorlike_cell(function.identity(), &payload, &fields, WEIGHT_NORMAL)?;
         if self.flags.dump_object_contents {
             self.dump_relocs[VERY_LATE_RELOCS].push((offset, RelocType::NativeSubr));
         }
         self.remember_cold_op(ColdOp::NativeSubr {
-            names: offset + (name_index * 8) as u32,
-            name: name.to_owned(),
-            c_name: c_name.to_owned(),
+            subr: *object,
+            name: function.name().to_owned(),
+            c_name: function.c_name().to_owned(),
         });
         Ok(offset)
     }
 
-    /// A record's id, kind, type tag and slots (nil for a nilled
-    /// pseudovector).
-    fn dump_record_slots(
-        &mut self,
-        id: u64,
-        kind: RecordKind,
-        type_tag: &Value,
-        slots: &[Value],
-        nilled: bool,
-    ) -> Result<u32, DumpError> {
-        let start = self.object_start()?;
-        let mut words = vec![id, u64::from(record_kind_code(kind)), 0, slots.len() as u64];
-        words.resize(slots.len() + 4, WORD_NIL);
-        self.field_lv(start, &mut words, 2, type_tag, WEIGHT_STRONG);
-        if !nilled {
-            for (index, slot) in slots.iter().enumerate() {
-                self.field_lv(start, &mut words, index + 4, slot, WEIGHT_STRONG);
-            }
-        }
-        self.object_finish(&words)
-    }
-
-    /// dump_obarray: the record, then the symbols it holds -- the initial
-    /// obarray's are the interpreter's interned names in the order it
-    /// keeps them, a private obarray's live in its slot.
+    /// pdumper.c's dump_obarray: the obarray's size bits, its count and
+    /// its words.  A private obarray's words are its buckets, each a
+    /// symbol or the fixnum 0, whose chains run through the symbols' own
+    /// records.  The initial obarray's buckets are its editor's
+    /// (`LispObarray::is_initial'): its words are its symbols in
+    /// DOOBARRAY's order, its count theirs, and its first word, 1, says
+    /// so (a private obarray's is 0).
     fn dump_obarray(
         &mut self,
         interp: &Interpreter,
-        id: u64,
-        type_tag: &Value,
-        slots: &[Value],
+        obarray: crate::lisp::types::obarray::ObarrayRef,
     ) -> Result<u32, DumpError> {
-        // pdumper.c dumps the obarray vector itself: its size, and its
-        // chains in DOOBARRAY's order.
-        let (bits, names) = if interp.is_standard_obarray_id(id) {
+        use crate::lisp::types::obarray::Buckets;
+        let (initial, bits, count, fields) = if obarray.is_initial() {
+            let symbols = interp
+                .known_symbol_names()
+                .iter()
+                .map(|name| Value::Symbol(SymbolName::intern_str(name)))
+                .collect::<Vec<_>>();
             (
+                1,
                 interp.standard_obarray_size_bits(),
-                interp.known_symbol_names(),
+                symbols.len(),
+                symbols,
             )
         } else {
-            (0, Vec::new())
+            let buckets: &crate::lisp::types::obarray::LispObarray = &obarray;
+            let mut words = Vec::new();
+            obarray.each_bucket(|bucket| words.push(*bucket));
+            (0, buckets.size_bits(), buckets.count() as usize, words)
         };
         let start = self.object_start()?;
-        let mut words = vec![
-            id,
-            u64::from(record_kind_code(RecordKind::Obarray)),
-            0,
-            slots.len() as u64,
-        ];
-        self.field_lv(start, &mut words, 2, type_tag, WEIGHT_STRONG);
-        for slot in slots {
+        let mut words = vec![initial, u64::from(bits), count as u64];
+        for field in &fields {
             let index = words.len();
             words.push(0);
-            self.field_lv(start, &mut words, index, slot, WEIGHT_STRONG);
-        }
-        words.push(u64::from(bits));
-        words.push(names.len() as u64);
-        for name in &names {
-            let index = words.len();
-            words.push(0);
-            let symbol = Value::Symbol(SymbolName::intern_str(name));
-            self.field_lv(start, &mut words, index, &symbol, WEIGHT_STRONG);
+            self.field_lv(start, &mut words, index, field, WEIGHT_STRONG);
         }
         self.object_finish(&words)
     }
@@ -1960,11 +1930,12 @@ impl DumpContext {
         self.dump_vector_cell(vector.identity(), &raw, &[], WEIGHT_NORMAL)
     }
 
-    /// The main thread's copied record: DUMP_OBJECT_IS_RUNTIME_MAGIC in
-    /// GNU, the running process's own thread on load.
-    fn dump_main_thread(&mut self, id: u64) -> Result<u32, DumpError> {
+    /// The main thread's place in the image: DUMP_OBJECT_IS_RUNTIME_MAGIC
+    /// in GNU, the running process's own thread on load.  Its one word
+    /// is not read.
+    fn dump_main_thread(&mut self) -> Result<u32, DumpError> {
         self.object_start()?;
-        self.object_finish(&[id])
+        self.object_finish(&[0])
     }
 
     /// An interpreted closure: the GNU closure slots (parameters, body,
@@ -2313,17 +2284,22 @@ impl DumpContext {
         Ok(())
     }
 
-    /// dump_hash_table: the table frozen (hash_table_freeze: the compact
-    /// key/value contents, the standard test or GNU's refusal of a
-    /// user-defined one), with its record, count, weakness and
-    /// mutability; thawed on load.
+    /// dump_hash_table: the table as hash_table_freeze leaves it, one of
+    /// the image's vectors (see `HashTableRef::image_words'), its standard
+    /// test's code in frozen_test (a user-defined test refused, as GNU
+    /// refuses it); then dump_hash_table_contents, its compact key/value
+    /// array (hash_table_contents) after the objects dumped before it in
+    /// the hot section, aligned Lisp words as the heap holds them, which
+    /// its key_and_value points at; the table goes on the dump's list for
+    /// thaw_hash_tables, which thaws it where it lies.
     fn dump_hash_table(
         &mut self,
         table: crate::lisp::types::HashTableRef,
         object: &Value,
     ) -> Result<u32, DumpError> {
+        use crate::lisp::alloc::vectors::hash_tables::KEY_AND_VALUE_WORD;
         use crate::lisp::eval::RuntimeHashTest;
-        let test_code = match table.test().standard_test() {
+        let frozen_test = match table.test().standard_test() {
             Some(RuntimeHashTest::Eq) => HASH_TEST_EQ,
             Some(RuntimeHashTest::Eql) => HASH_TEST_EQL,
             Some(RuntimeHashTest::Equal) => HASH_TEST_EQUAL,
@@ -2336,53 +2312,30 @@ impl DumpContext {
         };
         let entries = table
             .entries()
-            .map(|(_, key, value)| (key, value))
+            .flat_map(|(_, key, value)| [key, value])
             .collect::<Vec<_>>();
-        let weakness = crate::lisp::primitives::hash_table_weakness_value(table);
-        let mutable = table.is_mutable();
-        // Preserve the existing wire format. These temporary serialization
-        // fields are never installed as a host record on either side.
-        let id = 0;
-        let type_tag = Value::symbol("hash-table");
-        let slots = [
-            table.test_name(),
-            Value::Nil,
-            Value::Integer(table.capacity() as i64),
-            Value::Nil,
-            Value::Nil,
-            weakness,
-            if table.purecopy() {
-                Value::T
-            } else {
-                Value::Nil
-            },
-        ];
         if self.flags.dump_object_contents {
             self.hash_tables.push(*object);
         }
+        let payload = table.image_words(frozen_test as u8);
+        let offset = self.dump_vectorlike_cell(table.identity(), &payload, &[], WEIGHT_STRONG)?;
+        if entries.is_empty() {
+            return Ok(offset);
+        }
+        // dump_align_output (ctx, DUMP_ALIGNMENT), then the words.
         let start = self.object_start()?;
-        let mut words = vec![id, 7, 0, slots.len() as u64];
-        self.field_lv(start, &mut words, 2, &type_tag, WEIGHT_STRONG);
-        for slot in &slots {
-            let index = words.len();
-            words.push(0);
-            self.field_lv(start, &mut words, index, slot, WEIGHT_STRONG);
+        let mut words = vec![0_u64; entries.len()];
+        for (index, entry) in entries.iter().enumerate() {
+            self.field_lv(start, &mut words, index, entry, WEIGHT_STRONG);
         }
-        words.push(entries.len() as u64);
-        let weakness_index = words.len();
-        words.push(0);
-        self.field_lv(start, &mut words, weakness_index, &weakness, WEIGHT_STRONG);
-        words.push(test_code);
-        words.push(u64::from(mutable));
-        for (key, value) in &entries {
-            let index = words.len();
-            words.push(0);
-            self.field_lv(start, &mut words, index, key, WEIGHT_STRONG);
-            let index = words.len();
-            words.push(0);
-            self.field_lv(start, &mut words, index, value, WEIGHT_STRONG);
+        for word in &mut words {
+            if *word != FIXUP_PLACEHOLDER {
+                *word = runtime_word(*word);
+            }
         }
-        self.object_finish(&words)
+        self.object_finish(&words)?;
+        self.remember_fixup_ptr_raw(offset + 8 * KEY_AND_VALUE_WORD as u32, start);
+        Ok(offset)
     }
 
     /// dump_drain_deferred_hash_tables.
@@ -2455,24 +2408,30 @@ impl DumpContext {
         let old_flags = self.flags;
         self.flags.assert_already_seen = true;
         self.flags.defer_cold_objects = false;
+        let mut native_subrs = Vec::new();
+        let (floats, cold_queue): (Vec<_>, Vec<_>) = cold_queue
+            .into_iter()
+            .partition(|op| matches!(op, ColdOp::Float(_)));
+        let floats = floats
+            .into_iter()
+            .map(|op| match op {
+                ColdOp::Float(float) => float,
+                _ => unreachable!("partitioned"),
+            })
+            .collect::<Vec<_>>();
+        self.dump_float_blocks(&floats)?;
         for op in cold_queue {
             match op {
                 ColdOp::String(string) => self.dump_cold_string(&string)?,
-                ColdOp::Object(object) => {
-                    assert!(self.dump_queue.is_empty());
-                    assert!(self.flags.dump_object_contents);
-                    self.dump_object(interp, &object)?;
-                    assert!(self.dump_queue.is_empty());
-                }
+                ColdOp::Float(_) => unreachable!("partitioned"),
                 ColdOp::Bignum(object) => self.dump_cold_bignum(&object)?,
                 ColdOp::Buffer(object) => self.dump_cold_buffer(interp, &object)?,
-                ColdOp::NativeSubr {
-                    names,
-                    name,
-                    c_name,
-                } => self.dump_cold_native_subr(names, &name, &c_name)?,
+                ColdOp::NativeSubr { subr, name, c_name } => {
+                    native_subrs.push((subr, name, c_name));
+                }
             }
         }
+        self.dump_cold_native_subrs(&native_subrs)?;
         self.flags = old_flags;
         Ok(())
     }
@@ -2532,22 +2491,35 @@ impl DumpContext {
         self.write(&[0; 2 * crate::lisp::alloc::STRING_DATA_ALIGNMENT][..padding])
     }
 
-    /// dump_cold_native_subr: each name with its NUL, and the fixup that
-    /// points the record's word at it.
-    fn dump_cold_native_subr(
+    /// dump_cold_native_subr for every native subr: each of its names
+    /// with its NUL, and the fixups that point its two words at them.  GNU
+    /// writes a subr's names where its cold op comes; here they are one
+    /// run of C strings, located by `native_names', which the loader
+    /// checks once to be UTF-8 ending inside the image, as a Rust string
+    /// must be, before any subr's name is read.
+    fn dump_cold_native_subrs(
         &mut self,
-        names: u32,
-        name: &str,
-        c_name: &str,
+        subrs: &[(Value, String, String)],
     ) -> Result<(), DumpError> {
-        for (index, text) in [name, c_name].into_iter().enumerate() {
-            if text.as_bytes().contains(&0) {
-                return Err(LispError::Signal("NUL in a native function's name".into()).into());
+        use crate::lisp::alloc::vectors::native_functions::IMAGE_NAME_WORDS;
+        let start = self.offset;
+        for (subr, name, c_name) in subrs {
+            let Some(ObjectState::Dumped(offset)) = self.recall_object(subr) else {
+                panic!("cold native subr was dumped");
+            };
+            for (word, text) in IMAGE_NAME_WORDS.into_iter().zip([name, c_name]) {
+                if text.as_bytes().contains(&0) {
+                    return Err(LispError::Signal("NUL in a native function's name".into()).into());
+                }
+                self.remember_fixup_ptr_raw(offset + 8 * word as u32, self.offset);
+                self.write(text.as_bytes())?;
+                self.write(&[0])?;
             }
-            self.remember_fixup_ptr_raw(names + 8 * index as u32, self.offset);
-            self.write(text.as_bytes())?;
-            self.write(&[0])?;
         }
+        self.header.native_names = TableLocator {
+            offset: start,
+            nr_entries: self.offset - start,
+        };
         Ok(())
     }
 
@@ -2621,9 +2593,13 @@ impl DumpContext {
                             DumpType::Vector
                             | DumpType::Closure
                             | DumpType::LispRecord
+                            | DumpType::Font
                             | DumpType::CharTable
                             | DumpType::SubCharTable
-                            | DumpType::BoolVector => RelocType::DumpToDumpVectorlike,
+                            | DumpType::BoolVector
+                            | DumpType::NativeSubr
+                            | DumpType::HashTable => RelocType::DumpToDumpVectorlike,
+                            DumpType::Float => RelocType::DumpToDumpFloat,
                             other => panic!("{other:?} at {target} is not a cell of the blocks"),
                         };
                         (target, reloc)
@@ -2775,22 +2751,6 @@ pub(crate) const HASH_TEST_EQUAL: u64 = 2;
 
 fn is_hash_table(_interp: &Interpreter, value: &Value) -> bool {
     matches!(value.kind(), Kind::HashTable(_))
-}
-
-#[cfg_attr(not(test), allow(dead_code))]
-pub(crate) fn record_state_for_load(
-    id: u64,
-    kind: RecordKind,
-    type_tag: Value,
-    slots: Vec<Value>,
-) -> RecordState {
-    RecordState {
-        owner: 0,
-        id,
-        type_tag,
-        slots,
-        kind,
-    }
 }
 
 /// The string's bytes as GNU stores them: the internal multibyte form for

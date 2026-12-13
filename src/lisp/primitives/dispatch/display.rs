@@ -165,7 +165,7 @@ pub(crate) fn clear_message(
                 .forwarded_c_value("clear-message-function")
                 .unwrap_or(Value::Nil);
             let result = redisplay_safe_call(interp, function, &[], env);
-            interp.restore_special_dynamic(restore, env)?;
+            interp.restore_special_binding_carrying(restore, &result, env)?;
             result?
         } else {
             Value::Nil
@@ -239,7 +239,7 @@ pub(crate) fn redisplay_safe_call(
         }
         Ok(value) => Ok(value),
     };
-    interp.restore_special_dynamic(restore, env)?;
+    interp.restore_special_binding_carrying(restore, &result, env)?;
     result
 }
 
@@ -265,7 +265,9 @@ pub(crate) fn message_to_stderr(
                 encode_coding_value_recording(
                     interp,
                     message,
-                    Some(coding.as_symbol()?),
+                    Some(crate::lisp::primitives::coding::coding_symbol_checked(
+                        interp, &coding,
+                    )?),
                     false,
                     false,
                     env,
@@ -516,7 +518,7 @@ fn set_message(interp: &mut Interpreter, message: Value, env: &mut Env) -> Resul
             .forwarded_c_value("set-message-function")
             .unwrap_or(function);
         let result = redisplay_safe_call(interp, function, &[message], env);
-        interp.restore_special_dynamic(restore, env)?;
+        interp.restore_special_binding_carrying(restore, &result, env)?;
         let result = result?;
         if result.is_string() {
             displayed = result;
@@ -968,9 +970,13 @@ pub(crate) fn string_face_spans(value: &Value) -> EchoSpans {
     intervals
         .iter()
         .filter_map(|(start, end, plist)| {
-            let face = crate::lisp::primitives::strings::lisp_plist_get(plist, "face");
+            let face =
+                crate::lisp::primitives::strings::lisp_plist_get(plist, cached_symbol!("face"));
             let face = if face.is_nil() {
-                crate::lisp::primitives::strings::lisp_plist_get(plist, "font-lock-face")
+                crate::lisp::primitives::strings::lisp_plist_get(
+                    plist,
+                    cached_symbol!("font-lock-face"),
+                )
             } else {
                 face
             };
@@ -1080,7 +1086,7 @@ fn with_selected_window_buffer<T>(
 fn image_hot_spot_contains(area: &Value, x: i64, y: i64) -> bool {
     let Ok(kind) = area
         .car()
-        .and_then(|value| value.as_symbol().map(str::to_string))
+        .and_then(|value| value.as_symbol_host_text().map(str::to_string))
     else {
         return false;
     };
@@ -1212,7 +1218,7 @@ fn mark_overlay_arrows_inaccurate(interp: &mut Interpreter) {
         .symbol_value_key(cached_symbol!("overlay-arrow-variable-list"))
         .unwrap_or(Value::Nil);
     while let Some((variable, rest)) = list.cons_values() {
-        if variable.as_symbol().is_ok() {
+        if variable.is_symbol() {
             for property in [
                 cached_symbol!("last-arrow-position"),
                 cached_symbol!("last-arrow-string"),
@@ -1405,23 +1411,7 @@ fn window_link_value(
         WindowLink::Prev => window.prev_sibling(),
         WindowLink::Next => window.next_sibling(),
     };
-    if let Some(linked) = linked {
-        return Ok(linked.value());
-    }
-    // frame.c make_frame links a frame's root and its own minibuffer
-    // window as siblings (wset_next (rw, mini_window); wset_prev (mw,
-    // root_window)); window.el's frame-windows-min-size reaches the
-    // minibuffer through that link.
-    let this = window.value();
-    Ok(match link {
-        WindowLink::Next if this == frame_root_window_value(interp) => {
-            interp.minibuffer_window_value()
-        }
-        WindowLink::Prev if this == interp.minibuffer_window_value() => {
-            frame_root_window_value(interp)
-        }
-        _ => Value::Nil,
-    })
+    Ok(linked.map_or(Value::Nil, WindowRef::value))
 }
 
 /// window.c's Fwindow_top_child and Fwindow_left_child: w->contents of
@@ -1571,11 +1561,11 @@ fn position_at_coordinates(
         // 1 and ascent plus descent 0 (term.c).
         let tab_line = window_line_height(interp, buffer, "tab-line-format");
         let header_line = window_line_height(interp, buffer, "header-line-format");
-        let row = if crate::lisp::types::eq_symbol_named(area, "tab-line") {
+        let row = if area.is_key(cached_symbol!("tab-line")) {
             Some(-(tab_line + header_line))
-        } else if crate::lisp::types::eq_symbol_named(area, "header-line") {
+        } else if area.is_key(cached_symbol!("header-line")) {
             Some(-header_line)
-        } else if crate::lisp::types::eq_symbol_named(area, "mode-line") {
+        } else if area.is_key(cached_symbol!("mode-line")) {
             Some(window_geometry(interp, w).1 - window_non_body_height(interp, w, Some(buffer)))
         } else {
             None
@@ -1827,10 +1817,6 @@ fn frame_minibuffer_window(frame: crate::lisp::types::FrameRef) -> WindowRef {
         .expect("a live frame has a minibuffer window")
 }
 
-fn frame_root_window_value(interp: &Interpreter) -> Value {
-    interp.root_window_value()
-}
-
 /// A live window (WINDOW_LIVE_P, of a live buffer) that is no minibuffer
 /// window.
 fn is_live_ordinary_window(interp: &Interpreter, window: WindowRef) -> bool {
@@ -1882,15 +1868,14 @@ fn frame_window_tree_leaves(frame: crate::lisp::types::FrameRef) -> WindowList {
     leaves
 }
 
-/// FRAME's own minibuffer window, which window.c links into the frame's
-/// tree as the root window's `next': none for a frame whose minibuffer
-/// window is another frame's, or whose root is its minibuffer window.
+/// FRAME's own minibuffer window, the root window's `next' (frame.c
+/// make_frame: `wset_next (rw, mini_window)'): none for a frame whose
+/// minibuffer window is another frame's, or whose root is its minibuffer
+/// window (make_frame_without_minibuffer, make_minibuffer_frame), and
+/// none for a frame without its windows.
 fn frame_own_minibuffer_window(frame: crate::lisp::types::FrameRef) -> Option<WindowRef> {
-    let (root, mini) = {
-        let state = frame.borrow();
-        (state.root_window, state.minibuffer_window)
-    };
-    mini.filter(|mini| Some(*mini) != root && mini.frame() == Some(frame))
+    let root = frame.borrow().root_window?;
+    root.next_sibling()
 }
 
 /// window.c:window_list's walk without its cache: FOR_EACH_FRAME over the
@@ -2345,22 +2330,22 @@ fn tty_underline(interp: &mut Interpreter, env: &mut Env, value: &Value) -> (u8,
                     break;
                 };
                 tail = rest;
-                if crate::lisp::types::eq_symbol_named(keyword, ":color") {
-                    if crate::lisp::types::eq_symbol_named(value, "foreground-color") {
+                if keyword.is_key(cached_symbol!(":color")) {
+                    if value.is_key(cached_symbol!("foreground-color")) {
                         color = 0;
                     } else if value.is_string() {
                         color = map_tty_color(interp, env, &value, true).unwrap_or(0);
                     }
-                } else if crate::lisp::types::eq_symbol_named(keyword, ":style") {
+                } else if keyword.is_key(cached_symbol!(":style")) {
                     kind = [
-                        ("line", FACE_UNDERLINE_SINGLE),
-                        ("double-line", FACE_UNDERLINE_DOUBLE_LINE),
-                        ("wave", FACE_UNDERLINE_WAVE),
-                        ("dots", FACE_UNDERLINE_DOTS),
-                        ("dashes", FACE_UNDERLINE_DASHES),
+                        (cached_symbol!("line"), FACE_UNDERLINE_SINGLE),
+                        (cached_symbol!("double-line"), FACE_UNDERLINE_DOUBLE_LINE),
+                        (cached_symbol!("wave"), FACE_UNDERLINE_WAVE),
+                        (cached_symbol!("dots"), FACE_UNDERLINE_DOTS),
+                        (cached_symbol!("dashes"), FACE_UNDERLINE_DASHES),
                     ]
                     .into_iter()
-                    .find(|(name, _)| crate::lisp::types::eq_symbol_named(value, name))
+                    .find(|(name, _)| value.is_key(*name))
                     .map_or(FACE_UNDERLINE_SINGLE, |(_, kind)| kind);
                 }
             }
@@ -2409,7 +2394,7 @@ fn resolve_tty_face_reference_options(
     let Ok(items) = face.to_vec() else {
         return TtyFaceAttrOptions::default();
     };
-    if !matches!(items.first().map(|v| v.kind()), Some(Kind::Symbol(name)) if name.as_str().starts_with(':'))
+    if !matches!(items.first().map(|v| v.kind()), Some(Kind::Symbol(name)) if name.host_text().starts_with(':'))
     {
         let mut merged = TtyFaceAttrOptions::default();
         for item in items.iter().rev() {
@@ -2422,7 +2407,7 @@ fn resolve_tty_face_reference_options(
     let pairs = items.as_chunks::<2>().0;
     let inherited = pairs
         .iter()
-        .find(|pair| crate::lisp::types::eq_symbol_named(pair[0], ":inherit"))
+        .find(|pair| pair[0].is_key(cached_symbol!(":inherit")))
         .map(|pair| &pair[1])
         .filter(|value| value.is_truthy());
     let mut merged = inherited
@@ -2436,16 +2421,22 @@ fn resolve_tty_face_reference_options(
         if crate::lisp::types::eq_symbol_named(value, "unspecified") {
             continue;
         }
-        match name.as_ref() {
-            ":foreground" => merged.foreground = map_tty_color(interp, env, value, true),
-            ":background" => merged.background = map_tty_color(interp, env, value, false),
-            ":weight" => merged.bold = Some(tty_weight_bold(interp, value)),
-            ":slant" => merged.italic = Some(tty_slant_italic(interp, value)),
-            ":underline" => merged.underline = Some(tty_underline(interp, env, value)),
-            ":inverse-video" => merged.reverse = Some(value.is_truthy()),
-            ":strike-through" => merged.strike_through = Some(value.is_truthy()),
-            ":extend" => merged.extend = Some(value.is_truthy()),
-            _ => {}
+        if name.is(cached_symbol!(":foreground")) {
+            merged.foreground = map_tty_color(interp, env, value, true);
+        } else if name.is(cached_symbol!(":background")) {
+            merged.background = map_tty_color(interp, env, value, false);
+        } else if name.is(cached_symbol!(":weight")) {
+            merged.bold = Some(tty_weight_bold(interp, value));
+        } else if name.is(cached_symbol!(":slant")) {
+            merged.italic = Some(tty_slant_italic(interp, value));
+        } else if name.is(cached_symbol!(":underline")) {
+            merged.underline = Some(tty_underline(interp, env, value));
+        } else if name.is(cached_symbol!(":inverse-video")) {
+            merged.reverse = Some(value.is_truthy());
+        } else if name.is(cached_symbol!(":strike-through")) {
+            merged.strike_through = Some(value.is_truthy());
+        } else if name.is(cached_symbol!(":extend")) {
+            merged.extend = Some(value.is_truthy());
         }
     }
     merged
@@ -2514,27 +2505,29 @@ pub(crate) fn window_face_spans(
         // face for each position through the same alias chain textget
         // uses, which is how comint's font-lock-face-only output reaches
         // the glass.
-        let face_alias_names: Vec<String> = interp
+        let face_aliases: Vec<Value> = interp
             .buffer_local_value_key(buffer_id, cached_symbol!("char-property-alias-alist"))
             .and_then(|value| value.to_vec().ok())
             .unwrap_or_default()
             .into_iter()
             .filter_map(|entry| {
                 let key = entry.car_if_list()?;
-                crate::lisp::types::eq_symbol_named(key, "face")
+                key.is_key(cached_symbol!("face"))
                     .then(|| entry.cdr_if_list()?.to_vec().ok())?
             })
             .flatten()
-            .filter_map(|alias| alias.symbol_str().map(str::to_string))
+            .filter(Value::is_symbol)
             .collect();
         // The common frame — a plain buffer, no overlays, no active
         // region — must not pay a per-character property walk on every
         // redisplay.
-        if !buffer.has_text_property_named("face")
-            && !buffer.has_text_property_named("category")
-            && face_alias_names
-                .iter()
-                .all(|name| !buffer.has_text_property_named(name))
+        let face_name = crate::lisp::types::PropertyName::key(cached_symbol!("face"));
+        let category_name = crate::lisp::types::PropertyName::key(cached_symbol!("category"));
+        if !buffer.has_text_property(face_name)
+            && !buffer.has_text_property(category_name)
+            && face_aliases.iter().all(|alias| {
+                !buffer.has_text_property(crate::lisp::types::PropertyName::new(*alias))
+            })
             && buffer.overlays.iter().all(|overlay| overlay.is_dead())
             && !(region_for_selected
                 && is_current
@@ -2547,15 +2540,21 @@ pub(crate) fn window_face_spans(
         // Redisplay reads a property whose lookup signals as nil.
         let face_at = |pos: usize| {
             crate::lisp::primitives::strings::buffer_property_at_with_category(
-                interp, &buffer, pos, "face",
+                interp,
+                &buffer,
+                pos,
+                cached_symbol!("face"),
             )
             .ok()
             .flatten()
             .filter(|face| !face.is_nil())
             .or_else(|| {
-                face_alias_names.iter().find_map(|name| {
+                face_aliases.iter().find_map(|alias| {
                     crate::lisp::primitives::strings::buffer_property_at_with_category(
-                        interp, &buffer, pos, name,
+                        interp,
+                        &buffer,
+                        pos,
+                        crate::lisp::types::PropertyName::new(*alias),
                     )
                     .ok()
                     .flatten()
@@ -2580,15 +2579,19 @@ pub(crate) fn window_face_spans(
                 continue;
             }
             let Some(face) = crate::lisp::primitives::strings::overlay_property_with_category(
-                interp, &overlay, "face",
+                interp,
+                &overlay,
+                cached_symbol!("face"),
             )
             .ok()
             .flatten()
             .filter(|face| !face.is_nil())
             .or_else(|| {
-                face_alias_names.iter().find_map(|name| {
+                face_aliases.iter().find_map(|alias| {
                     crate::lisp::primitives::strings::overlay_property_with_category(
-                        interp, &overlay, name,
+                        interp,
+                        &overlay,
+                        crate::lisp::types::PropertyName::new(*alias),
                     )
                     .ok()
                     .flatten()
@@ -2598,7 +2601,9 @@ pub(crate) fn window_face_spans(
                 continue;
             };
             let priority = crate::lisp::primitives::strings::overlay_property_with_category(
-                interp, &overlay, "priority",
+                interp,
+                &overlay,
+                cached_symbol!("priority"),
             )
             .ok()
             .flatten()
@@ -2793,12 +2798,12 @@ pub(crate) fn render_mode_line_glass(
                 .find_map(
                     |pair| match (pair[0].kind(), pair.get(1).map(|v| v.kind())) {
                         (Kind::Symbol(key), Some(Kind::Integer(target)))
-                            if key.is_named(":align-to") =>
+                            if key.is(cached_symbol!(":align-to")) =>
                         {
                             Some((target.max(0) as usize).saturating_sub(x))
                         }
                         (Kind::Symbol(key), Some(Kind::Integer(width)))
-                            if key.is_named(":width") =>
+                            if key.is(cached_symbol!(":width")) =>
                         {
                             Some(width.max(0) as usize)
                         }
@@ -3453,9 +3458,9 @@ fn split_window_tree(
     env: &mut Env,
 ) -> Result<Value, LispError> {
     let horflag = matches!(side.kind(), Kind::T)
-        || matches!(side.kind(), Kind::Symbol(side) if matches!(side.as_str(), "left" | "right"));
-    let before =
-        matches!(side.kind(), Kind::Symbol(side) if matches!(side.as_str(), "above" | "left"));
+        || side.is_key(cached_symbol!("left"))
+        || side.is_key(cached_symbol!("right"));
+    let before = side.is_key(cached_symbol!("above")) || side.is_key(cached_symbol!("left"));
     if old.is_nil() || WindowRef::from_value(old).is_none() {
         return Err(wrong_type_argument("windowp", *old));
     }
@@ -4245,7 +4250,7 @@ pub(crate) fn run_window_change_functions(
     let restore = interp.bind_special_dynamic("inhibit-redisplay", Value::T, env)?;
     let result = run_window_change_functions_body(interp, &mut record_frames, env);
     window_change_record(interp, record_frames);
-    let restored = interp.restore_special_dynamic(restore, env);
+    let restored = interp.restore_special_binding_carrying(restore, &result, env);
     result.and(restored)
 }
 
@@ -4639,8 +4644,8 @@ pub(crate) fn window_line_number_layout(
     };
     let mode = match buffer_local(cached_symbol!("display-line-numbers")).kind() {
         Kind::Nil => return None,
-        Kind::Symbol(ref name) if name.is_named("relative") => LineNumberMode::Relative,
-        Kind::Symbol(ref name) if name.is_named("visual") => LineNumberMode::Visual,
+        Kind::Symbol(ref name) if name.is(cached_symbol!("relative")) => LineNumberMode::Relative,
+        Kind::Symbol(ref name) if name.is(cached_symbol!("visual")) => LineNumberMode::Visual,
         _ => LineNumberMode::Absolute,
     };
     let current_absolute =
@@ -4714,15 +4719,25 @@ fn set_window_hscroll_value(interp: &mut Interpreter, window: WindowRef, request
 fn valid_window_cursor_type(value: &Value) -> bool {
     match value.kind() {
         Kind::Nil | Kind::T => true,
-        Kind::Symbol(symbol) => matches!(symbol.as_str(), "box" | "hollow" | "bar" | "hbar"),
+        Kind::Symbol(symbol) => [
+            cached_symbol!("box"),
+            cached_symbol!("hollow"),
+            cached_symbol!("bar"),
+            cached_symbol!("hbar"),
+        ]
+        .into_iter()
+        .any(|key| symbol.is(key)),
         Kind::Cons(_) => {
-            let Ok(kind) = value
-                .car()
-                .and_then(|kind| kind.as_symbol().map(str::to_owned))
-            else {
+            let Ok(kind) = value.car() else {
                 return false;
             };
-            matches!(kind.as_str(), "box" | "bar" | "hbar")
+            [
+                cached_symbol!("box"),
+                cached_symbol!("bar"),
+                cached_symbol!("hbar"),
+            ]
+            .into_iter()
+            .any(|key| kind.is_key(key))
                 && value.cdr().is_ok_and(|width| width.as_integer().is_ok())
         }
         _ => false,
@@ -4763,7 +4778,7 @@ fn window_list_frames(
                     frame.borrow().terminal.expect("live frame terminal").id
                         == interp.selected_terminal_id()
                 }
-                Kind::Symbol(name) if name.is_named("visible") => {
+                Kind::Symbol(name) if name.is(cached_symbol!("visible")) => {
                     frame.borrow().terminal.expect("live frame terminal").id
                         == interp.selected_terminal_id()
                 }
@@ -4988,7 +5003,7 @@ pub(crate) fn prin1_to_string(
         interp.set_c_variable("deactivate-mark", save_deactivate_mark);
         Ok(text)
     });
-    let restored = interp.restore_special_dynamic(restore, env);
+    let restored = interp.restore_special_binding_carrying(restore, &result, env);
     restored.and(result)
 }
 
@@ -5099,8 +5114,8 @@ pub(crate) fn print_error_message(
     // every other condition's: Magit's multi-part git errors keep their
     // quotes and escapes.
     let printer = if file_error
-        || crate::lisp::types::eq(errname, Value::symbol("end-of-file"))
-        || crate::lisp::types::eq(errname, Value::symbol("user-error"))
+        || errname.is_key(cached_symbol!("end-of-file"))
+        || errname.is_key(cached_symbol!("user-error"))
     {
         "princ"
     } else {
@@ -5238,14 +5253,11 @@ define_dispatch!(
                     )?,
                     None => Value::Nil,
                 };
-                let minibuffer_quit =
-                    conditions
-                        .to_vec()
-                        .unwrap_or_default()
-                        .iter()
-                        .any(|condition| {
-                            crate::lisp::types::eq_symbol_named(condition, "minibuffer-quit")
-                        });
+                let minibuffer_quit = conditions
+                    .to_vec()
+                    .unwrap_or_default()
+                    .iter()
+                    .any(|condition| condition.is_key(cached_symbol!("minibuffer-quit")));
                 // CHECK_STRING (context), then its SSDATA.
                 string_text(&args[1])?;
                 let context = match args[1].kind() {
@@ -6090,7 +6102,7 @@ define_dispatch!(
             "init-image-library" => {
                 need_args(name, args, 1)?;
                 // lookup_image_type compares TYPE with each type's symbol.
-                let Ok(image_type) = args[0].as_symbol() else {
+                let Ok(image_type) = args[0].as_symbol_host_text() else {
                     return Ok(Value::Nil);
                 };
                 Ok(
@@ -6497,7 +6509,7 @@ define_dispatch!(
                 let w = decode_valid_window(interp, &window)?;
                 let horizontal = name == "window-total-width";
                 let pixel_rounded = args.get(1).is_some_and(|round| {
-                    matches!(round.kind(), Kind::Symbol(ref round) if round.is_named("floor") || round.is_named("ceiling"))
+                    round.is_key(cached_symbol!("floor")) || round.is_key(cached_symbol!("ceiling"))
                 });
                 Ok(Value::Integer(if pixel_rounded {
                     window_pixel_size(interp, w, horizontal)
@@ -6840,7 +6852,9 @@ define_dispatch!(
                 let result = (|| -> Result<(), LispError> {
                     let (n, whole) = match args.first().map(|v| v.kind()) {
                         None | Some(Kind::Nil) => (direction, true),
-                        Some(Kind::Symbol(minus)) if minus.is_named("-") => (-direction, true),
+                        Some(Kind::Symbol(minus)) if minus.is(cached_symbol!("-")) => {
+                            (-direction, true)
+                        }
                         Some(value) => (
                             prefix_numeric_value(&value.value())?.as_integer()? * direction,
                             false,
@@ -6861,7 +6875,7 @@ define_dispatch!(
                         hscroll,
                     )
                 })();
-                let unbind = interp.unbind_to(count, env);
+                let unbind = interp.unbind_to_carrying(count, &result, env);
                 result.and(unbind).map(|()| Value::Nil)
             }
             "window-text-pixel-size" => {
@@ -6889,12 +6903,11 @@ define_dispatch!(
                 let mode_lines = arg(5);
                 let mut extra = 0;
                 for (line, format_variable) in [
-                    ("tab-line", "tab-line-format"),
-                    ("header-line", "header-line-format"),
-                    ("mode-line", "mode-line-format"),
+                    (cached_symbol!("tab-line"), "tab-line-format"),
+                    (cached_symbol!("header-line"), "header-line-format"),
+                    (cached_symbol!("mode-line"), "mode-line-format"),
                 ] {
-                    if matches!(mode_lines.kind(), Kind::T) || mode_lines.symbol_str() == Some(line)
-                    {
+                    if matches!(mode_lines.kind(), Kind::T) || mode_lines.is_key(line) {
                         extra += window_line_height(interp, buffer_id, format_variable);
                     }
                 }
@@ -7015,8 +7028,9 @@ define_dispatch!(
                 // validate_region's in that buffer, and FROM at the end
                 // finds nothing.
                 let object = args[2];
-                let right_to_left =
-                    args.get(3).and_then(Value::symbol_str) == Some("right-to-left");
+                let right_to_left = args
+                    .get(3)
+                    .is_some_and(|base| base.is_key(cached_symbol!("right-to-left")));
                 if let Kind::StringObject(state) = object.kind() {
                     let (text, multibyte, length) = {
                         let state = state.borrow();
@@ -7171,7 +7185,7 @@ define_dispatch!(
                     let right = (direction as i32) > 0;
                     let right_to_left = matches!(
                         current_bidi_paragraph_direction_value(interp).kind(),
-                        Kind::Symbol(ref direction) if direction.is_named("right-to-left")
+                        Kind::Symbol(ref direction) if direction.is(cached_symbol!("right-to-left"))
                     );
                     let logical_forward = right != right_to_left;
                     let point = interp.current_buffer().pt();
@@ -7205,10 +7219,20 @@ define_dispatch!(
                 let style = interp
                     .symbol_value_key(cached_symbol!("tool-bar-style"))
                     .unwrap_or(Value::Nil);
-                let known = ["image", "text", "both", "both-horiz", "text-image-horiz"]
-                    .iter()
-                    .any(|known| crate::lisp::types::eq_symbol_named(style, known));
-                Ok(if known { style } else { Value::symbol("image") })
+                let known = [
+                    cached_symbol!("image"),
+                    cached_symbol!("text"),
+                    cached_symbol!("both"),
+                    cached_symbol!("both-horiz"),
+                    cached_symbol!("text-image-horiz"),
+                ]
+                .into_iter()
+                .any(|known| style.is_key(known));
+                Ok(if known {
+                    style
+                } else {
+                    Value::Symbol(cached_symbol!("image").symbol())
+                })
             }
             "tab-bar-height" | "tool-bar-height" => {
                 need_arg_range(name, args, 0, 2)?;
@@ -7405,7 +7429,7 @@ define_dispatch!(
                 if let Some(metric) = args.get(3).filter(|metric| !metric.is_nil()) {
                     return interp.call_function_value(
                         *metric,
-                        metric.symbol_str(),
+                        metric.symbol_host_text(),
                         &[as_list(left), as_list(right)],
                         env,
                     );
@@ -7503,11 +7527,10 @@ define_dispatch!(
             }
             "window-configuration-p" => {
                 need_args(name, args, 1)?;
-                Ok(if interp.is_window_configuration_value(&args[0]) {
-                    Value::T
-                } else {
-                    Value::Nil
-                })
+                Ok(Value::from_bool(matches!(
+                    args[0].kind(),
+                    Kind::WindowConfiguration(_)
+                )))
             }
             "window-configuration-equal-p" => {
                 need_args(name, args, 2)?;
@@ -7519,16 +7542,10 @@ define_dispatch!(
             }
             "window-configuration-frame" => {
                 need_args(name, args, 1)?;
-                if !interp.is_window_configuration_value(&args[0]) {
-                    return Err(wrong_type_argument("window-configuration-p", args[0]));
-                }
-                let Kind::Record(id) = args[0].kind() else {
-                    unreachable!()
-                };
-                Ok(interp
-                    .find_record(id)
-                    .expect("allocated window has a record")
-                    .slots[7])
+                // CHECK_WINDOW_CONFIGURATION (config).
+                crate::lisp::eval::runtime::window_configuration_frame(&args[0])
+                    .map(Value::Frame)
+                    .ok_or_else(|| wrong_type_argument("window-configuration-p", args[0]))
             }
             "force-window-update" => {
                 need_arg_range(name, args, 0, 1)?;
@@ -8540,7 +8557,7 @@ fn set_tty_input_mode(
                 0
             } else if matches!(value.kind(), Kind::T) {
                 1
-            } else if crate::lisp::types::eq_symbol_named(value, "encoded") {
+            } else if value.is_key(cached_symbol!("encoded")) {
                 3
             } else {
                 2

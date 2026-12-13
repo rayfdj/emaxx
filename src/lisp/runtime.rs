@@ -245,6 +245,10 @@ pub(crate) fn ensure_held() {
     }
 }
 
+/// What only the runtime's state holds is made with this (a field this
+/// module alone can write): the host obarray (`HostSymbols::new').
+pub(crate) struct RuntimeStateToken(());
+
 /// BODY on the host obarray, the runtime's, which this OS thread then
 /// holds (taking it if it does not).  BODY runs under the runtime's state
 /// lock, so it only reads or clones.
@@ -252,12 +256,9 @@ pub(crate) fn with_host_symbols<R>(
     body: impl FnOnce(&crate::lisp::types::symbols::HostSymbols) -> R,
 ) -> R {
     ensure_held();
-    body(
-        RUNTIME
-            .state()
-            .host_symbols
-            .get_or_insert_with(crate::lisp::types::symbols::HostSymbols::new),
-    )
+    body(RUNTIME.state().host_symbols.get_or_insert_with(|| {
+        crate::lisp::types::symbols::HostSymbols::new(RuntimeStateToken(()))
+    }))
 }
 
 /// An allocator's cold path: whether this OS thread has just taken the
@@ -383,6 +384,46 @@ pub struct Runtime {
 }
 
 impl Runtime {
+    /// BODY on the runtime's host obarray (alloc.c's Vobarray, which
+    /// global_lock guards), lent and never given away.  Public for the
+    /// examples here, which show what the loan refuses:
+    ///
+    /// ```
+    /// let runtime = emaxx::Runtime::lock();
+    /// runtime.with_host_symbols(|_host| ());
+    /// ```
+    ///
+    /// the obarray moved out of the runtime's state:
+    ///
+    /// ```compile_fail,E0507
+    /// let runtime = emaxx::Runtime::lock();
+    /// let host = runtime.with_host_symbols(|host| *host);
+    /// ```
+    ///
+    /// kept past the loan:
+    ///
+    /// ```compile_fail
+    /// let runtime = emaxx::Runtime::lock();
+    /// let host = runtime.with_host_symbols(|host| host);
+    /// ```
+    ///
+    /// or reached from another thread during it:
+    ///
+    /// ```compile_fail,E0277
+    /// let runtime = emaxx::Runtime::lock();
+    /// runtime.with_host_symbols(|host| {
+    ///     std::thread::scope(|scope| {
+    ///         scope.spawn(|| drop(host));
+    ///     });
+    /// });
+    /// ```
+    pub fn with_host_symbols<R>(
+        &self,
+        body: impl FnOnce(&crate::lisp::types::symbols::HostSymbols) -> R,
+    ) -> R {
+        with_host_symbols(body)
+    }
+
     /// Take the runtime for this OS thread, once no other one holds it
     /// (thread.c:acquire_global_lock); at once on a thread that holds it,
     /// as one more hold.  The runtime goes back when the thread's last
@@ -987,7 +1028,7 @@ mod tests {
         // the runtime back.  On a lock and a table of the test's own.
         let refused = std::thread::spawn(|| {
             let lock = GlobalLock::new();
-            let host = crate::lisp::types::symbols::HostSymbols::new();
+            let host = crate::lisp::types::symbols::HostSymbols::new(super::RuntimeStateToken(()));
             let _kept = host.share();
             lock.state().host_symbols = Some(host);
             lock.acquire(PATIENCE, &mut |_| ());

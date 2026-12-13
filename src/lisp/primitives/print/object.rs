@@ -169,7 +169,7 @@ fn prstack_pop() {
 /// The innermost entry above BASE_SP, and where it is.
 fn prstack_top(base_sp: usize) -> Option<(usize, PrintEntry)> {
     PRSTACK.with_borrow_mut(|stack| {
-        let entries = stack.as_mut_slice();
+        let entries = &stack[..];
         let sp = entries.len();
         (sp > base_sp).then(|| (sp - 1, entries[sp - 1]))
     })
@@ -179,8 +179,8 @@ fn prstack_top(base_sp: usize) -> Option<(usize, PrintEntry)> {
 /// to the entry.
 fn prstack_set(index: usize, entry: PrintEntry) {
     PRSTACK.with_borrow_mut(|stack| {
-        if let Some(slot) = stack.as_mut_slice().get_mut(index) {
-            *slot = entry;
+        if let Some(slot) = stack.cells().get(index) {
+            slot.set(entry);
         }
     });
 }
@@ -269,7 +269,7 @@ pub(crate) fn print(
 }
 
 /// print.c:PRINT_CIRCLE_CANDIDATE_P.
-fn circle_candidate(interp: &Interpreter, obj: &Value, gensym: bool) -> bool {
+fn circle_candidate(obj: &Value, gensym: bool) -> bool {
     match obj.kind() {
         Kind::StringObject(_)
         | Kind::Cons(_)
@@ -278,10 +278,8 @@ fn circle_candidate(interp: &Interpreter, obj: &Value, gensym: bool) -> bool {
         | Kind::CharTable(_)
         | Kind::SubCharTable(_)
         | Kind::HashTable(_)
-        | Kind::LispRecord(_) => true,
-        Kind::Record(id) => interp
-            .find_record(id)
-            .is_some_and(|record| record.kind == crate::lisp::eval::RecordKind::Font),
+        | Kind::LispRecord(_)
+        | Kind::Font(_) => true,
         Kind::Symbol(symbol) => gensym && symbol.cell().is_uninterned(),
         _ => false,
     }
@@ -349,7 +347,7 @@ pub(crate) fn print_preprocess(
     let mut pending = crate::lisp::alloc::RootedVec::new();
     let mut obj = obj;
     loop {
-        if circle_candidate(interp, &obj, gensym) {
+        if circle_candidate(&obj, gensym) {
             if number_table(interp).is_none() {
                 let table = json::make_hash_table(interp, "eq", Vec::new());
                 interp.set_symbol_value_key(cached_symbol!("print-number-table"), table);
@@ -408,10 +406,8 @@ pub(crate) fn print_preprocess(
                             pending.push(key);
                         }
                     }
-                    Kind::Record(id) => {
-                        if let Some(record) = interp.find_record(id) {
-                            pending.extend(record.slots.iter().rev().copied());
-                        }
+                    Kind::Font(font) => {
+                        pending.extend(font.props().collect::<Vec<_>>().into_iter().rev());
                     }
                     _ => {}
                 }
@@ -920,7 +916,7 @@ impl Printer {
         } else {
             // PRINT_CIRCLE_CANDIDATE_P, which reads `print-gensym'.
             self.vars(interp, GENSYM);
-            if circle_candidate(interp, &obj, self.options.gensym) {
+            if circle_candidate(&obj, self.options.gensym) {
                 // With the print-circle feature.
                 let num = self.number_get(interp, env, &obj)?;
                 match num.kind() {
@@ -1073,7 +1069,7 @@ impl Printer {
         escape: bool,
     ) -> Result<(), LispError> {
         let Kind::StringObject(name) = symbol.lisp_name().kind() else {
-            let visible = crate::lisp::types::visible_symbol_name(symbol.as_str()).to_owned();
+            let visible = crate::lisp::types::visible_symbol_name(symbol.host_text()).to_owned();
             return self.printchars(interp, env, &visible);
         };
         let (size_byte, mut confusing) = {
@@ -1669,7 +1665,7 @@ impl Printer {
             } else {
                 Ok(())
             };
-            let restored = interp.restore_special_dynamic(restore, env);
+            let restored = interp.restore_special_binding_carrying(restore, &result, env);
             let result = result?;
             returned?;
             restored?;
@@ -1760,6 +1756,67 @@ impl Printer {
                 self.c_string(interp, env, &name)?;
                 self.printchar(interp, env, '>')?;
             }
+            Kind::Obarray(_) => {
+                // print.c: the obarray's count.
+                let count = crate::lisp::primitives::completion::WalkedObarray::of(&obj)
+                    .map_or(0, |walked| walked.count(interp));
+                self.strout(interp, env, &format!("#<obarray n={count}>"))?;
+            }
+            // print.c PVEC_WINDOW_CONFIGURATION.
+            Kind::WindowConfiguration(_) => {
+                self.strout(interp, env, "#<window-configuration>")?;
+            }
+            // print.c PVEC_THREAD, PVEC_MUTEX and PVEC_CONDVAR: the name,
+            // or the object's address.
+            Kind::Thread(thread) => {
+                let name = interp.thread_name(thread);
+                self.print_named(interp, env, "#<thread ", name, thread.identity())?;
+            }
+            Kind::Mutex(mutex) => {
+                let name = interp.mutex_name(mutex);
+                self.print_named(interp, env, "#<mutex ", name, mutex.identity())?;
+            }
+            Kind::CondVar(condvar) => {
+                let name = interp.condition_variable_name(condvar);
+                self.print_named(interp, env, "#<condvar ", name, condvar.identity())?;
+            }
+            // print.c PVEC_PROCESS: `#<process NAME>', or the bare name
+            // when `princ' clears escapeflag.  A process a dump nilled has
+            // no name, which GNU's print_string does not survive: its
+            // address here.
+            Kind::Process(process) => {
+                if escape {
+                    self.strout(interp, env, "#<process ")?;
+                }
+                match interp.process_name(process).map(|name| name.kind()) {
+                    Some(Kind::StringObject(name)) => self.print_string(interp, env, name)?,
+                    _ => self.strout(interp, env, &format!("0x{:x}", process.identity()))?,
+                }
+                if escape {
+                    self.printchar(interp, env, '>')?;
+                }
+            }
+            // print.c PVEC_MODULE_FUNCTION and PVEC_USER_PTR.
+            Kind::ModuleFunction(function) => {
+                let rendered = crate::lisp::modules::print_function(function);
+                self.strout_unreadable(interp, env, &rendered)?;
+            }
+            Kind::UserPtr(pointer) => {
+                let rendered = crate::lisp::modules::print_user_pointer(pointer);
+                self.strout_unreadable(interp, env, &rendered)?;
+            }
+            // print.c PVEC_SQLITE: its pointers and its name.
+            Kind::Sqlite(object) => {
+                let rendered = crate::lisp::sqlite::print_sqlite(object);
+                self.strout_unreadable(interp, env, &rendered)?;
+            }
+            // print.c PVEC_TS_PARSER, PVEC_TS_NODE and
+            // PVEC_TS_COMPILED_QUERY.
+            Kind::TsParser(_) | Kind::TsNode(_) | Kind::TsCompiledQuery(_) => {
+                let rendered = interp.print_treesit_object(&obj);
+                self.strout_unreadable(interp, env, &rendered)?;
+            }
+            Kind::Font(font) => self.print_font(interp, env, font, escape)?,
             Kind::Terminal(terminal) => {
                 self.strout(interp, env, &format!("#<terminal {}", terminal.id))?;
                 let name = {
@@ -1826,7 +1883,6 @@ impl Printer {
                 self.print_object(interp, env, unit.field(1), escape)?;
                 self.printchar(interp, env, '>')?;
             }
-            Kind::Record(id) => self.print_record_unreadable(interp, env, &obj, id, escape)?,
             // print.c PVEC_WINDOW: `#<window N' and the buffer it shows.
             Kind::Window(window) => {
                 let window = crate::lisp::primitives::WindowRef::from_object(window);
@@ -1870,143 +1926,57 @@ impl Printer {
         self.printchar(interp, env, '>')
     }
 
-    /// print_vectorlike_unreadable for the pseudovectors kept as records.
-    fn print_record_unreadable(
+    /// print.c PVEC_FONT: `#<font-spec' or `#<font-entity' and the
+    /// FONT_SPEC_MAX properties (an entity's FONT_EXTRA_INDEX, private to
+    /// its driver, left out), or `#<font-object NAME>'.
+    fn print_font(
         &mut self,
         interp: &mut Interpreter,
         env: &mut Env,
-        obj: &Value,
-        id: crate::lisp::types::RecordRef,
+        font: crate::lisp::primitives::font::FontRef,
         escape: bool,
     ) -> Result<(), LispError> {
-        use crate::lisp::eval::RecordKind;
-        let Some(kind) = interp.find_record(id).map(|record| record.kind) else {
-            return self.strout(interp, env, &obj.to_string());
+        use crate::lisp::primitives::font::{
+            FONT_EXTRA_INDEX, FONT_SPEC_MAX, FONT_WEIGHT_INDEX, FONT_WIDTH_INDEX, FontKind,
         };
-        match kind {
-            RecordKind::ModuleFunction => {
-                let rendered = crate::lisp::modules::print_function(interp, id.id);
-                self.strout_unreadable(interp, env, &rendered)
+        const FONT_NAME_INDEX: usize = 14;
+        // `AREF (obj, i)' when slot I's turn comes: what Lisp the print
+        // ran has stored there by then.
+        match font.kind() {
+            FontKind::Object => {
+                self.strout(interp, env, "#<font-object ")?;
+                self.print_object(interp, env, font.prop(FONT_NAME_INDEX), escape)?;
             }
-            RecordKind::UserPointer => {
-                let rendered = crate::lisp::modules::print_user_pointer(interp, id.id);
-                self.strout_unreadable(interp, env, &rendered)
-            }
-            RecordKind::Thread => {
-                let name = interp.thread_name(id.id);
-                self.print_named(interp, env, "#<thread ", name, id.identity())
-            }
-            RecordKind::Mutex => {
-                let name = interp.mutex_name(id.id);
-                self.print_named(interp, env, "#<mutex ", name, id.identity())
-            }
-            RecordKind::ConditionVariable => {
-                let name = interp.condition_variable_name(id.id);
-                self.print_named(interp, env, "#<condvar ", name, id.identity())
-            }
-            // `#<process NAME>', or the bare name when `princ' clears
-            // escapeflag.
-            RecordKind::Process => {
-                if escape {
-                    self.strout(interp, env, "#<process ")?;
-                }
-                match interp.process_name(id.id).map(|name| name.kind()) {
-                    Some(Kind::StringObject(name)) => self.print_string(interp, env, name)?,
-                    _ => self.strout(interp, env, &format!("0x{:x}", id.identity()))?,
-                }
-                if escape {
-                    self.printchar(interp, env, '>')?;
-                }
-                Ok(())
-            }
-            RecordKind::Obarray => {
-                // print.c: the obarray's count.
-                let count = crate::lisp::primitives::completion::WalkedObarray::of(interp, obj)
-                    .map_or(0, |walked| walked.count(interp));
-                self.strout(interp, env, &format!("#<obarray n={count}>"))
-            }
-            RecordKind::WindowConfiguration => self.strout(interp, env, "#<window-configuration>"),
-            RecordKind::Sqlite => {
-                let rendered = crate::lisp::sqlite::print_sqlite(interp, id.id);
-                self.strout_unreadable(interp, env, &rendered)
-            }
-            // print.c PVEC_FONT: `#<font-spec' or `#<font-entity' and the
-            // FONT_SPEC_MAX slots (an entity's FONT_EXTRA_INDEX, private
-            // to its driver, left out), or `#<font-object NAME>'.
-            RecordKind::Font => {
-                const FONT_EXTRA_INDEX: usize = 12;
-                const FONT_SPEC_MAX: usize = 13;
-                const FONT_NAME_INDEX: usize = 14;
-                let kind_name = interp
-                    .find_record(id.id)
-                    .and_then(|record| record.symbol_type_name())
-                    .unwrap_or("font-spec")
-                    .to_string();
-                // `AREF (obj, i)' when slot I's turn comes: what Lisp the
-                // print ran has stored there by then.
-                let slot = |interp: &Interpreter, index: usize| {
-                    interp
-                        .find_record(id.id)
-                        .and_then(|record| record.slots.get(index).copied())
-                        .unwrap_or(Value::Nil)
-                };
-                if kind_name == "font-object" {
-                    self.strout(interp, env, "#<font-object ")?;
-                    let name = slot(interp, FONT_NAME_INDEX);
-                    self.print_object(interp, env, name, escape)?;
-                } else {
-                    let entity = kind_name == "font-entity";
-                    self.strout(
-                        interp,
-                        env,
-                        if entity {
-                            "#<font-entity"
-                        } else {
-                            "#<font-spec"
-                        },
-                    )?;
-                    for index in 0..FONT_SPEC_MAX {
-                        if index != FONT_EXTRA_INDEX || !entity {
-                            self.printchar(interp, env, ' ')?;
-                            // The style slots' numbers as their names
-                            // (font_style_symbolic).
-                            let value = slot(interp, index);
-                            let value = if (crate::lisp::primitives::font::FONT_WEIGHT_INDEX
-                                ..=crate::lisp::primitives::font::FONT_WIDTH_INDEX)
-                                .contains(&index)
-                            {
-                                crate::lisp::primitives::font::style_symbolic_of(
-                                    interp, &value, index, false,
-                                )?
-                            } else {
-                                value
-                            };
-                            self.print_object(interp, env, value, escape)?;
-                        }
-                    }
-                }
-                self.printchar(interp, env, '>')
-            }
-            RecordKind::TreeSitterParser
-            | RecordKind::TreeSitterNode
-            | RecordKind::TreeSitterCompiledQuery => {
-                // Still printed by their record slots.
-                // The fields where the collector scans them while Lisp
-                // the print runs can collect.
-                let fields = crate::lisp::alloc::RootedVec::from_vec(
-                    record_prin1_fields(interp, id.id).unwrap_or_default(),
-                );
-                self.strout(interp, env, "#s(")?;
-                for index in 0..fields.len() {
-                    if index > 0 {
+            kind => {
+                let entity = kind == FontKind::Entity;
+                self.strout(
+                    interp,
+                    env,
+                    if entity {
+                        "#<font-entity"
+                    } else {
+                        "#<font-spec"
+                    },
+                )?;
+                for index in 0..FONT_SPEC_MAX {
+                    if index != FONT_EXTRA_INDEX || !entity {
                         self.printchar(interp, env, ' ')?;
+                        // The style slots' numbers as their names
+                        // (font_style_symbolic).
+                        let value = font.prop(index);
+                        let value = if (FONT_WEIGHT_INDEX..=FONT_WIDTH_INDEX).contains(&index) {
+                            crate::lisp::primitives::font::style_symbolic_of(
+                                interp, &value, index, false,
+                            )?
+                        } else {
+                            value
+                        };
+                        self.print_object(interp, env, value, escape)?;
                     }
-                    let field = fields[index];
-                    self.print_object(interp, env, field, escape)?;
                 }
-                self.strout(interp, env, ")")
             }
         }
+        self.printchar(interp, env, '>')
     }
 }
 

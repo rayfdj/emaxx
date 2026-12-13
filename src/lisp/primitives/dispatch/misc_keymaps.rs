@@ -198,7 +198,7 @@ fn key_binding_value(
             && let Kind::Symbol(name) = head.kind()
             && interp
                 .get_symbol_property_of(&name, &cached_symbol!("event-kind").with(Clone::clone))
-                .is_some_and(|kind| crate::lisp::types::eq(kind, Value::symbol("mouse-click")))
+                .is_some_and(|kind| kind.is_key(cached_symbol!("mouse-click")))
         {
             position = start;
         }
@@ -236,7 +236,7 @@ fn command_remapping_value(
     if !command.is_symbol() {
         return Ok(Value::Nil);
     }
-    let key = Value::vector([Value::symbol("remap"), command]);
+    let key = Value::vector([Value::Symbol(cached_symbol!("remap").symbol()), command]);
     interp.with_lisp_stack_roots(&(key, (maps, position)), |interp| {
         let binding = if maps.is_nil() {
             key_binding_value(interp, key, false, true, position, env)?
@@ -701,11 +701,11 @@ define_dispatch!(
                         )));
                     }
                 }
-                Ok(make_obarray_with_bits(interp, bits))
+                Ok(make_obarray_with_bits(bits))
             }
             "obarrayp" => {
                 need_args(name, args, 1)?;
-                Ok(if is_obarray_like_value(interp, &args[0]) {
+                Ok(if is_obarray_like_value(&args[0]) {
                     Value::T
                 } else {
                     Value::Nil
@@ -713,7 +713,7 @@ define_dispatch!(
             }
             "obarray-clear" => {
                 need_args(name, args, 1)?;
-                clear_obarray(interp, &args[0])
+                clear_obarray(&args[0])
             }
             "internal--obarray-buckets" => {
                 need_args(name, args, 1)?;
@@ -724,13 +724,18 @@ define_dispatch!(
                 // Fput (name, Qhash_table_test, ...) on the symbol itself.
                 let symbol = checked_symbol_identity(interp, &args[0], env)?;
                 let spec = Value::list([args[1], args[2]]);
-                interp.put_symbol_property_on(&symbol, "hash-table-test", spec);
+                interp.put_symbol_property_on(
+                    &symbol,
+                    cached_symbol!("hash-table-test").symbol(),
+                    spec,
+                );
                 Ok(spec)
             }
             "make-hash-table" => {
                 let mut used = vec![false; args.len()];
-                let mut argument = |keyword: &str, default: Value| {
-                    let keyword = Value::symbol(keyword);
+                let mut argument = |keyword: crate::lisp::types::symbols::SymbolKey,
+                                    default: Value| {
+                    let keyword = Value::Symbol(keyword.symbol());
                     for index in 0..args.len().saturating_sub(1) {
                         if !used[index] && values_eq_in_env(interp, &args[index], &keyword, env) {
                             used[index] = true;
@@ -740,13 +745,16 @@ define_dispatch!(
                     }
                     default
                 };
-                let test = argument(":test", Value::symbol("eql"));
+                let test = argument(
+                    cached_symbol!(":test"),
+                    Value::Symbol(cached_symbol!("eql").symbol()),
+                );
                 // fns.c resolves the descriptor before checking size or
                 // weakness, and allocates the table only after all keywords.
                 let descriptor = hash_table_test_descriptor(interp, test, env)?;
-                let purecopy = argument(":purecopy", Value::Nil);
-                let size = argument(":size", Value::Nil);
-                let weakness = argument(":weakness", Value::Nil);
+                let purecopy = argument(cached_symbol!(":purecopy"), Value::Nil);
+                let size = argument(cached_symbol!(":size"), Value::Nil);
+                let weakness = argument(cached_symbol!(":weakness"), Value::Nil);
                 let capacity = if size.is_nil() {
                     0
                 } else {
@@ -765,12 +773,19 @@ define_dispatch!(
                 let mut index = 0;
                 while index < args.len() {
                     if !used[index] {
-                        if [":rehash-size", ":rehash-threshold"]
-                            .into_iter()
-                            .any(|name| {
-                                values_eq_in_env(interp, &args[index], &Value::symbol(name), env)
-                            })
-                        {
+                        if [
+                            cached_symbol!(":rehash-size"),
+                            cached_symbol!(":rehash-threshold"),
+                        ]
+                        .into_iter()
+                        .any(|name| {
+                            values_eq_in_env(
+                                interp,
+                                &args[index],
+                                &Value::Symbol(name.symbol()),
+                                env,
+                            )
+                        }) {
                             index += 2;
                             continue;
                         }
@@ -1113,7 +1128,7 @@ define_dispatch!(
             }
             "thread-live-p" => {
                 need_args(name, args, 1)?;
-                Ok(if interp.thread_live(interp.resolve_thread_id(&args[0])?) {
+                Ok(if interp.thread_live(interp.resolve_thread(&args[0])?) {
                     Value::T
                 } else {
                     Value::Nil
@@ -1121,15 +1136,15 @@ define_dispatch!(
             }
             "thread-join" => {
                 need_args(name, args, 1)?;
-                interp.thread_join(interp.resolve_thread_id(&args[0])?, env)
+                interp.thread_join(interp.resolve_thread(&args[0])?, env)
             }
             "thread-name" => {
                 need_args(name, args, 1)?;
-                Ok(interp.thread_name(interp.resolve_thread_id(&args[0])?))
+                Ok(interp.thread_name(interp.resolve_thread(&args[0])?))
             }
             "thread-signal" => {
                 need_args(name, args, 3)?;
-                interp.signal_thread(interp.resolve_thread_id(&args[0])?, args[1], args[2], env)
+                interp.signal_thread(interp.resolve_thread(&args[0])?, args[1], args[2], env)
             }
             "thread-last-error" => {
                 need_arg_range(name, args, 0, 1)?;
@@ -1146,45 +1161,40 @@ define_dispatch!(
             }
             "mutex-name" => {
                 need_args(name, args, 1)?;
-                Ok(interp.mutex_name(interp.resolve_mutex_id(&args[0])?))
+                Ok(interp.mutex_name(interp.resolve_mutex(&args[0])?))
             }
             "mutex-lock" => {
                 need_args(name, args, 1)?;
-                interp.lock_mutex_for_current_thread(interp.resolve_mutex_id(&args[0])?, env)
+                interp.lock_mutex_for_current_thread(interp.resolve_mutex(&args[0])?, env)
             }
             "mutex-unlock" => {
                 need_args(name, args, 1)?;
-                interp.unlock_mutex_for_current_thread(interp.resolve_mutex_id(&args[0])?)
+                interp.unlock_mutex_for_current_thread(interp.resolve_mutex(&args[0])?)
             }
             "make-condition-variable" => {
                 need_arg_range(name, args, 1, 2)?;
-                let mutex_id = interp.resolve_mutex_id(&args[0])?;
+                let mutex = interp.resolve_mutex(&args[0])?;
                 let condvar_name = thread_object_name(args.get(1))?;
-                Ok(interp.make_condition_variable(mutex_id, condvar_name))
+                Ok(interp.make_condition_variable(mutex, condvar_name))
             }
             "condition-mutex" => {
                 need_args(name, args, 1)?;
-                let condvar_id = interp.resolve_condition_variable_id(&args[0])?;
-                let mutex_id = interp
-                    .condition_variable_mutex_id(condvar_id)
-                    .ok_or_else(|| {
-                        LispError::WrongTypeArgument("condition-variable-p".into(), args[0])
-                    })?;
-                Ok(interp.record_value(mutex_id))
+                let condvar = interp.resolve_condition_variable(&args[0])?;
+                Ok(interp.condition_variable_mutex(condvar).value())
             }
             "condition-name" => {
                 need_args(name, args, 1)?;
-                Ok(interp.condition_variable_name(interp.resolve_condition_variable_id(&args[0])?))
+                Ok(interp.condition_variable_name(interp.resolve_condition_variable(&args[0])?))
             }
             "condition-wait" => {
                 need_args(name, args, 1)?;
-                let condvar_id = interp.resolve_condition_variable_id(&args[0])?;
-                interp.wait_condition_variable(condvar_id, env)
+                let condvar = interp.resolve_condition_variable(&args[0])?;
+                interp.wait_condition_variable(condvar, env)
             }
             "condition-notify" => {
                 need_arg_range(name, args, 1, 2)?;
                 interp.notify_condition_variable(
-                    interp.resolve_condition_variable_id(&args[0])?,
+                    interp.resolve_condition_variable(&args[0])?,
                     args.get(1).is_some_and(Value::is_truthy),
                     env,
                 )?;
@@ -1192,12 +1202,12 @@ define_dispatch!(
             }
             "thread--blocker" => {
                 need_args(name, args, 1)?;
-                Ok(interp.thread_blocker_value(interp.resolve_thread_id(&args[0])?))
+                Ok(interp.thread_blocker_value(interp.resolve_thread(&args[0])?))
             }
             "backtrace--frames-from-thread" => {
                 need_args(name, args, 1)?;
                 let frames = interp
-                    .thread_backtrace_frames_snapshot(interp.resolve_thread_id(&args[0])?)
+                    .thread_backtrace_frames_snapshot(interp.resolve_thread(&args[0])?)
                     .into_iter()
                     .map(|(evald, function, frame_args, _debug_on_exit)| {
                         let evald = if evald { Value::T } else { Value::Nil };
@@ -1450,17 +1460,24 @@ define_dispatch!(
                     Kind::SubCharTable(_) => cached_symbol!("sub-char-table"),
                     Kind::Frame(_) => cached_symbol!("frame"),
                     Kind::Terminal(_) => cached_symbol!("terminal"),
+                    Kind::Obarray(_) => cached_symbol!("obarray"),
+                    Kind::WindowConfiguration(_) => cached_symbol!("window-configuration"),
+                    Kind::Thread(_) => cached_symbol!("thread"),
+                    Kind::Mutex(_) => cached_symbol!("mutex"),
+                    Kind::CondVar(_) => cached_symbol!("condition-variable"),
+                    Kind::Process(_) => cached_symbol!("process"),
+                    Kind::ModuleFunction(_) => cached_symbol!("module-function"),
+                    Kind::UserPtr(_) => cached_symbol!("user-ptr"),
+                    Kind::TsParser(_) => cached_symbol!("treesit-parser"),
+                    Kind::TsNode(_) => cached_symbol!("treesit-node"),
+                    Kind::TsCompiledQuery(_) => cached_symbol!("treesit-compiled-query"),
+                    Kind::Sqlite(_) => cached_symbol!("sqlite"),
+                    Kind::Font(_) => return cl_type_value(&args[0]),
                     Kind::Window(_) => cached_symbol!("window"),
-                    Kind::LispRecord(_) => return cl_type_value(interp, &args[0]),
+                    Kind::LispRecord(_) => return cl_type_value(&args[0]),
                     Kind::BoolVector(_) => cached_symbol!("bool-vector"),
                     Kind::NativeFunction(_) => cached_symbol!("subr"),
                     Kind::NativeCompUnit(_) => cached_symbol!("native-comp-unit"),
-                    Kind::Record(id) => {
-                        let _record = interp.find_record(id).ok_or_else(|| {
-                            LispError::TypeError("record".into(), format!("record<{}>", id.id))
-                        })?;
-                        return cl_type_value(interp, &args[0]);
-                    }
                     Kind::Finalizer(_) => cached_symbol!("finalizer"),
                     // Qunbound is a symbol, uninterned.
                     Kind::Unbound => cached_symbol!("symbol"),
@@ -1469,7 +1486,7 @@ define_dispatch!(
             }
             "cl-type-of" => {
                 need_args(name, args, 1)?;
-                cl_type_value(interp, &args[0])
+                cl_type_value(&args[0])
             } // GNU cl-macs.el defines `cl--find-class' as `(get TYPE 'cl--class)',
               // which projects to the same class storage as `cl-find-class' here.
         }
@@ -1491,7 +1508,7 @@ pub(crate) fn value_is_oclosure(
     if oclosure_type_of(value).is_some() {
         return true;
     }
-    matches!(value.kind(), Kind::Record(_) | Kind::Closure(_))
+    matches!(value.kind(), Kind::Closure(_))
         && interp.is_fbound("oclosure-type")
         && interp
             .call_function_value(
@@ -1510,7 +1527,8 @@ pub(crate) fn oclosure_type_of(value: &Value) -> Option<String> {
     };
     // GNU oclosure-type recognizes a closure whose public slot four is a
     // symbol.  Read the actual slot without reconstructing closure metadata.
-    (lambda.public_len() > 4).then(|| lambda.documentation()?.symbol_str().map(String::from))?
+    (lambda.public_len() > 4)
+        .then(|| lambda.documentation()?.symbol_host_text().map(String::from))?
 }
 
 /// fns.c:Fwidget_get: PROPERTY's value in WIDGET's plist (plist_member),

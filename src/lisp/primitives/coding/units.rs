@@ -11,7 +11,7 @@
 //! CR, the open `charset' run) starts afresh at each call.
 
 use super::charset_table::CharsetBuiltin;
-use super::{CharsetInfo, DecodedText, RAW_BYTE8_BASE, RAW_BYTE8_CHARS};
+use super::{Charset, DecodedText, RAW_BYTE8_BASE, RAW_BYTE8_CHARS};
 use crate::lisp::types::SymbolName;
 
 /// ONE_MORE_BYTE: the next unit of SRC at P, or ON_END (no_more_source).
@@ -251,9 +251,9 @@ pub(crate) enum CallEnd {
 /// skips as an annotation of length one.
 pub(crate) struct CallRuns {
     last: Option<SymbolName>,
-    /// The charset record of the open run, compared by identity, when it
-    /// was opened from one.
-    last_info: *const CharsetInfo,
+    /// The id of the open run's charset (last_id), when it was opened from
+    /// its struct charset.
+    last_id: Option<usize>,
     last_offset: usize,
     dropped: usize,
     uncounted: usize,
@@ -263,7 +263,7 @@ impl CallRuns {
     pub(crate) fn new() -> Self {
         CallRuns {
             last: None,
-            last_info: std::ptr::null(),
+            last_id: None,
             last_offset: 0,
             dropped: 0,
             uncounted: 0,
@@ -271,16 +271,16 @@ impl CallRuns {
     }
 
     /// The charset->id != charset_ascii && last_id != charset->id test of
-    /// a character of CHARSET, by its record.
+    /// a character of CHARSET, by its id.
     #[inline]
-    pub(crate) fn opens(&self, charset: &CharsetInfo) -> bool {
-        !std::ptr::eq(self.last_info, charset) && charset.builtin != CharsetBuiltin::Ascii
+    pub(crate) fn opens(&self, charset: &Charset) -> bool {
+        self.last_id != Some(charset.id) && charset.builtin != CharsetBuiltin::Ascii
     }
 
     /// Open a run of CHARSET (see `open').
-    pub(crate) fn open_info(&mut self, charset: &CharsetInfo, out: &mut DecodedText) -> usize {
+    pub(crate) fn open_info(&mut self, charset: &Charset, out: &mut DecodedText) -> usize {
         let used = self.open(charset.name, out);
-        self.last_info = charset;
+        self.last_id = Some(charset.id);
         used
     }
 
@@ -308,7 +308,7 @@ impl CallRuns {
     /// puts over the NCHARS characters before the ones stored so far; the
     /// charbuf ints it takes.
     pub(crate) fn close(&mut self, out: &mut DecodedText) -> usize {
-        self.last_info = std::ptr::null();
+        self.last_id = None;
         let Some(charset) = self.last.take() else {
             return 0;
         };

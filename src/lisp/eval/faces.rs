@@ -143,7 +143,11 @@ impl Interpreter {
                 let id = self.lface_id_to_name.len() as i64;
                 self.lface_id_to_name.push(face);
                 if let Kind::Symbol(name) = face.kind() {
-                    self.put_symbol_property_on(&name, "face", Value::Integer(id));
+                    self.put_symbol_property_on(
+                        &name,
+                        cached_symbol!("face").symbol(),
+                        Value::Integer(id),
+                    );
                 }
                 let global = empty_lisp_face_vector();
                 self.equal_hash_put(table, face, Value::cons(Value::Integer(id), global), &env)?;

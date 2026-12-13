@@ -544,10 +544,10 @@ fn ascii_event_code(interp: &Interpreter, event: Value) -> Option<i64> {
         return Some(code);
     }
     let mask = interp
-        .get_property_of_symbol_value(event, "event-symbol-element-mask")
+        .get_property_of_symbol_value(event, cached_symbol!("event-symbol-element-mask"))
         .filter(|mask| !mask.is_nil())?;
     let base = mask.car().ok()?;
-    let ascii = interp.get_property_of_symbol_value(base, "ascii-character")?;
+    let ascii = interp.get_property_of_symbol_value(base, cached_symbol!("ascii-character"))?;
     let modifiers = mask.cdr().ok()?.car().ok()?;
     Some(ascii.as_integer().ok()? | modifiers.as_integer().ok()?)
 }
@@ -1212,7 +1212,7 @@ define_dispatch!(
                 let restore =
                     interp.bind_special_key(cached_symbol!("track-mouse"), Value::T, env)?;
                 let result = call_function_value(interp, &args[0], &[], env);
-                interp.restore_special_binding(restore, env)?;
+                interp.restore_special_binding_carrying(restore, &result, env)?;
                 result
             }
             "internal-handle-focus-in" => {
@@ -1674,7 +1674,7 @@ define_dispatch!(
                     completing_file_name,
                     env,
                 )?;
-                if crate::lisp::types::eq(completing_file_name, Value::symbol("lambda")) {
+                if completing_file_name.is_key(cached_symbol!("lambda")) {
                     interp.set_symbol_value_key(
                         cached_symbol!("minibuffer-completing-file-name"),
                         Value::Nil,
@@ -1746,7 +1746,7 @@ define_dispatch!(
                     }
                     Ok(val)
                 })();
-                let unbound = interp.unbind_to(count, env);
+                let unbound = interp.unbind_to_carrying(count, &read, env);
                 let value = read?;
                 unbound.map(|()| value)
             }
@@ -1833,7 +1833,7 @@ define_dispatch!(
                         env,
                     )
                 });
-                let unbound = interp.unbind_to(count, env);
+                let unbound = interp.unbind_to_carrying(count, &result, env);
                 let value = result?;
                 unbound.map(|()| value)
             }
@@ -1849,7 +1849,7 @@ define_dispatch!(
                     default
                 };
                 let obarray = interp
-                    .symbol_value_key(cached_symbol!("obarray"))
+                    .forwarded_c_value_key(cached_symbol!("obarray"))
                     .unwrap_or(Value::Nil);
                 let predicate = if name == "read-command" {
                     Value::Symbol("commandp".into())

@@ -27,6 +27,7 @@ struct Output {
 }
 
 impl Output {
+    #[inline(always)]
     fn extend(&mut self, bytes: &[u8]) {
         assert!(bytes.len() <= self.length - self.filled);
         if !bytes.is_empty() {
@@ -60,6 +61,7 @@ impl Output {
         }
     }
 
+    #[inline(always)]
     fn character(&mut self, code: u32, multibyte: bool) {
         if multibyte {
             let (encoded, width) = encode_character(code).expect("validated character");
@@ -89,19 +91,35 @@ fn make_composition_value_copy(list: Value) {
 }
 
 impl StringObjectRef {
+    /// fns.c:concat_to_string.
     pub(crate) fn concatenate(args: &[Value]) -> Result<Self, StringError> {
-        let mut characters = 0usize;
-        let mut nbytes = 0usize;
-        let mut multibyte = false;
-        // Validate before allocating the output. A list's full spine is
-        // checked before its characters, as Flength does in concat_to_string.
+        // Check types and compute total length in chars of arguments in
+        // RESULT_LEN, length in bytes in RESULT_LEN_BYTE, and determine in
+        // DEST_MULTIBYTE whether the result should be a multibyte string.
+        // A string argument is read in place, as SCHARS, SBYTES and SDATA
+        // read it: nothing here runs Lisp, stores into an argument or
+        // collects before the result is filled.
+        let mut result_len = 0usize;
+        let mut result_len_byte = 0usize;
+        let mut dest_multibyte = false;
+        let mut some_unibyte = false;
         for &arg in args {
-            let (count, bytes, needs_multibyte) = match arg.kind() {
-                Kind::StringObject(state) => {
-                    let state = state.borrow();
-                    (state.len(), state.bytes().len(), state.is_multibyte())
+            let (len, arg_len_byte) = match arg.kind() {
+                Kind::StringObject(string) => {
+                    // As above, no store or collection while the state is
+                    // read.
+                    string.with_state(|state| {
+                        if state.is_multibyte() {
+                            dest_multibyte = true;
+                        } else {
+                            some_unibyte = true;
+                        }
+                        (state.len(), state.storage_bytes())
+                    })
                 }
                 _ => {
+                    // A list's full spine is checked before its
+                    // characters, as Flength does in concat_to_string.
                     if matches!(arg.kind(), Kind::Cons(_)) {
                         arg.visit_list_elements(|_| Ok(()))?;
                     }
@@ -117,75 +135,110 @@ impl StringObjectRef {
                         flag |= (128..0x3fff80).contains(&code);
                         Ok(())
                     })?;
-                    (count, bytes, flag)
+                    dest_multibyte |= flag;
+                    (count, bytes)
                 }
             };
-            characters = characters.checked_add(count).ok_or_else(string_overflow)?;
-            nbytes = nbytes.checked_add(bytes).ok_or_else(string_overflow)?;
-            multibyte |= needs_multibyte;
-        }
-        if multibyte {
-            // str_to_multibyte adds one byte for each non-ASCII unibyte octet.
-            for &arg in args {
-                let extra = match arg.kind() {
-                    Kind::StringObject(state) => {
-                        let state = state.borrow();
-                        if state.is_multibyte() {
-                            0
-                        } else {
-                            state.bytes().iter().filter(|byte| **byte >= 128).count()
-                        }
-                    }
-                    _ => 0,
-                };
-                nbytes = nbytes.checked_add(extra).ok_or_else(string_overflow)?;
-            }
-        } else {
-            nbytes = characters;
+            result_len = result_len.checked_add(len).ok_or_else(string_overflow)?;
+            result_len_byte = result_len_byte
+                .checked_add(arg_len_byte)
+                .ok_or_else(string_overflow)?;
         }
 
-        validate_size(nbytes)?;
+        if dest_multibyte && some_unibyte {
+            // Non-ASCII characters in unibyte strings take two bytes when
+            // converted to multibyte -- count them and adjust the total.
+            for &arg in args {
+                if let Kind::StringObject(string) = arg.kind() {
+                    // As above.
+                    let nonascii = string.with_state(|state| {
+                        (!state.is_multibyte()).then(|| {
+                            let mut nonascii = 0usize;
+                            for &byte in state.bytes() {
+                                nonascii += usize::from(byte >> 7);
+                            }
+                            nonascii
+                        })
+                    });
+                    if let Some(nonascii) = nonascii {
+                        result_len_byte = result_len_byte
+                            .checked_add(nonascii)
+                            .ok_or_else(string_overflow)?;
+                    }
+                }
+            }
+        }
+
+        if !dest_multibyte {
+            result_len_byte = result_len;
+        }
+
+        validate_size(result_len_byte)?;
         // Each string argument with intervals, and where it goes.
         let mut textprops: Vec<(Value, usize)> = Vec::new();
+        // Create the output object, and copy the contents of the args
+        // into it.
         let result = Self::from_data(
-            nbytes,
-            characters,
-            multibyte,
+            result_len_byte,
+            result_len,
+            dest_multibyte,
             StringAllocation::Ordinary,
             |data| {
                 let mut bytes = Output {
                     data,
-                    length: nbytes,
+                    length: result_len_byte,
                     filled: 0,
                 };
-                let mut offset = 0usize;
+                let mut toindex = 0usize;
                 for &arg in args {
                     match arg.kind() {
-                        Kind::StringObject(state) => {
-                            let state = state.borrow();
-                            if state.props.has_intervals() {
-                                textprops.push((arg, offset));
-                            }
-                            if state.is_multibyte() == multibyte {
-                                bytes.extend(state.bytes());
-                            } else {
-                                bytes.unibyte_as_multibyte(state.bytes());
-                            }
-                            offset += state.len();
+                        Kind::StringObject(string) => {
+                            // As above; DATA is the result's new entry, no
+                            // argument's.
+                            string.with_state(|state| {
+                                if state.props.has_intervals() {
+                                    textprops.push((arg, toindex));
+                                }
+                                if state.is_multibyte() == dest_multibyte {
+                                    // Between strings of the same kind, copy
+                                    // fast.
+                                    bytes.extend(state.bytes());
+                                } else {
+                                    // Copy a single-byte string to a
+                                    // multibyte string.
+                                    bytes.unibyte_as_multibyte(state.bytes());
+                                }
+                                toindex += state.len();
+                            });
                         }
-                        _ => visit_sequence(arg, |value| {
-                            bytes.character(
-                                character_code(value).expect("validated character"),
-                                multibyte,
-                            );
-                            offset += 1;
-                            Ok(())
-                        })
-                        .expect("validated sequence"),
+                        Kind::Vector(vector) => {
+                            for item in vector.slots() {
+                                bytes.character(
+                                    character_code(item).expect("validated character"),
+                                    dest_multibyte,
+                                );
+                                toindex += 1;
+                            }
+                        }
+                        _ => {
+                            let mut tail = arg;
+                            while let Some(cell) = tail.cons_ref() {
+                                bytes.character(
+                                    character_code(cell.car.get()).expect("validated character"),
+                                    dest_multibyte,
+                                );
+                                toindex += 1;
+                                tail = cell.cdr.get();
+                            }
+                        }
                     }
                 }
-                assert_eq!(bytes.filled, nbytes);
-                debug_assert_eq!(offset, characters);
+                // Every byte counted above was written, whatever the
+                // sequences held; compared by value, so that the message
+                // of a failure does not hold the writer in memory.
+                let (filled, length) = (bytes.filled, bytes.length);
+                assert_eq!(filled, length);
+                debug_assert_eq!(toindex, result_len);
                 StringProperties::default()
             },
         )?;
@@ -216,7 +269,7 @@ impl StringObjectRef {
                     make_composition_value_copy(list);
                 }
                 crate::intervals::add_string_text_properties_from_list(
-                    &mut props, characters, list, to,
+                    &mut props, result_len, list, to,
                 )?;
                 last_to_end = Some(to + len);
             }

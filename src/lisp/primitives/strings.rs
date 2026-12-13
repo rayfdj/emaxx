@@ -540,11 +540,13 @@ pub(crate) fn strings_equal(left: &Value, right: &Value) -> bool {
         (Kind::StringObject(left), Kind::StringObject(right)) => {
             left.ptr_eq(&right) || {
                 // fns.c:Fstring_equal: SCHARS, SBYTES and the bytes, read
-                // as its SDATA reads them.  SAFETY: the comparison runs no
-                // Lisp, collects nothing and stores into neither string.
-                let (left_bytes, left_chars) = unsafe { left.bytes_and_chars_unguarded() };
-                let (right_bytes, right_chars) = unsafe { right.bytes_and_chars_unguarded() };
-                left_chars == right_chars && left_bytes == right_bytes
+                // as its SDATA reads them: the comparison runs no Lisp,
+                // collects nothing and stores into neither string.
+                left.with_bytes_and_chars(|left_bytes, left_chars| {
+                    right.with_bytes_and_chars(|right_bytes, right_chars| {
+                        left_chars == right_chars && left_bytes == right_bytes
+                    })
+                })
             }
         }
         _ => false,
@@ -627,7 +629,7 @@ pub(crate) fn char_from_integer(code: i64) -> Result<char, LispError> {
 pub(crate) fn string_argument_multibyte(value: &Value) -> bool {
     match value.kind() {
         Kind::StringObject(state) => state.borrow().is_multibyte(),
-        Kind::Symbol(name) => !name.as_str().is_ascii(),
+        Kind::Symbol(name) => !name.host_text().is_ascii(),
         _ => false,
     }
 }
@@ -852,7 +854,7 @@ fn collate_operand_codes(value: &Value) -> Result<Vec<i64>, LispError> {
     let named;
     let value = match value.kind() {
         Kind::Symbol(name) => {
-            named = Value::String(name.to_string().into());
+            named = Value::String(name.host_text().to_string().into());
             &named
         }
         Kind::Nil => {
@@ -1324,12 +1326,18 @@ impl crate::intervals::LookupContext for TextPropertyVariables<'_> {
 
 /// lookup_char_property's alternatives: `Fassq' of PROP in ALIASES, which
 /// signals for ALIASES not a list, then the first name of its cdr with a
-/// non-nil value in PLIST.
+/// non-nil value in PLIST.  Part of lookup_char_property in each of its
+/// two callers (textget's and Foverlay_get's), as in C, where Fassq of
+/// the usual empty alist costs no call.
+#[inline(always)]
 fn alias_property(
     plist: Value,
     prop: impl PropertyKey,
     aliases: Value,
 ) -> Result<Option<Value>, LispError> {
+    if aliases.is_nil() {
+        return Ok(None);
+    }
     let entry = crate::intervals::assq_by(|car| prop.is(car), aliases)?;
     let Some(entry) = entry.cons_ref() else {
         return Ok(None);
@@ -1380,7 +1388,8 @@ pub(crate) fn buffer_property_at_with_category(
     // Out of the accessible text, or at Z, there is no interval: the
     // empty plist's textget, `default-text-properties' alone
     // (Ftext_properties_at's nil at the end).
-    property_from_props_with_category(interp, buffer.text_plist_at(pos), prop)
+    let value = super::hooks_overlays::textget(interp, buffer.text_plist_at(pos), prop)?;
+    Ok(Some(value).filter(|value| !value.is_nil()))
 }
 
 pub(crate) fn buffer_char_property_at(
@@ -1437,7 +1446,7 @@ pub(crate) fn overlay_property_with_category(
         // A category symbol gives every property but `category': Fget of
         // the symbol object itself.
         let symbol = crate::lisp::types::maybe_remove_pos(value);
-        if crate::lisp::types::eq_symbol_named(name, "category") && symbol.is_symbol() {
+        if name.is_key(cached_symbol!("category")) && symbol.is_symbol() {
             fallback = interp
                 .get_property_of_symbol_value(symbol, prop)
                 .unwrap_or(Value::Nil);
@@ -1500,5 +1509,6 @@ pub(crate) fn string_property_at_with_category(
     // A position no interval covers has the empty plist, whose textget
     // still reads `default-text-properties'.
     let plist = string_plist_at(&state.borrow(), pos);
-    property_from_props_with_category(interp, plist, prop)
+    let value = super::hooks_overlays::textget(interp, plist, prop)?;
+    Ok(Some(value).filter(|value| !value.is_nil()))
 }

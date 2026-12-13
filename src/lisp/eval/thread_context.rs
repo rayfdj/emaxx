@@ -23,6 +23,12 @@ pub(super) struct ThreadExecutionContext {
     pub(super) backtrace_frames: Vec<BacktraceFrame>,
     frame_environments: Vec<FrameEnvironment>,
     active_handlers: Vec<ActiveHandler>,
+    /// thread.h's `stack_top' of a thread not running: the record of its
+    /// collection's entry (alloc.c:flush_stack_call_func1) when it parked
+    /// inside the collection, as a watcher of its unbinding or its
+    /// post-gc-hook can park it, else zero.  The running thread's is
+    /// alloc.rs's `STACK_TOP'.
+    stack_top: usize,
 }
 
 impl ThreadExecutionContext {
@@ -53,6 +59,10 @@ impl ThreadExecutionContext {
             frame_environments,
             active_handlers
         );
+        // Each collection reads its own thread's stack top, as
+        // mark_one_thread does: a thread that comes to run must not take
+        // the parked one's record for a collection of its own underway.
+        self.stack_top = crate::lisp::alloc::replace_stack_top(self.stack_top);
         interpreter.handler_generation += 1;
     }
 }
@@ -114,29 +124,20 @@ impl Interpreter {
     }
 
     pub(super) fn park_thread_context(&mut self) {
-        let thread_id = self.active_thread_id;
+        let current = self.current_thread();
         let buffer_id = self.current_buffer_id();
         self.swap_special_bindings_for_thread_switch(0, false);
         let mut context = Box::<ThreadExecutionContext>::default();
         context.exchange(self);
-        let thread = self
-            .find_thread_state_mut(thread_id)
-            .expect("current thread");
-        assert!(
-            thread.context.is_none(),
-            "running thread owns the active context"
-        );
-        thread.buffer_id = buffer_id;
-        thread.context = Some(context);
+        let parked = current.context.replace(Some(context));
+        assert!(parked.is_none(), "running thread owns the active context");
+        current.buffer_id.set(buffer_id);
     }
 
-    pub(super) fn activate_thread_context(&mut self, thread_id: u64) -> Result<(), LispError> {
-        let thread = self
-            .find_thread_state_mut(thread_id)
-            .expect("scheduled thread");
-        let buffer_id = thread.buffer_id;
+    pub(super) fn activate_thread_context(&mut self, thread: ThreadRef) -> Result<(), LispError> {
+        let buffer_id = thread.buffer_id.get();
         let mut context = thread.context.take().expect("parked execution context");
-        self.active_thread_id = thread_id;
+        self.current_thread = thread;
         // Emaxx moves the selected Buffer into a direct slot. Select it
         // before rebinding buffer-local variables or the saved undo state.
         if self.has_buffer_id(buffer_id) {
@@ -169,23 +170,28 @@ impl Interpreter {
     pub(crate) fn release_external_resources_for_exit(&mut self) {
         self.unwind_suspended_threads_for_shutdown();
         if self.state.is_some() {
-            if self.inhibit_sentinels {
-                std::mem::forget(std::mem::take(&mut self.process_states));
-            } else {
+            if !self.inhibit_sentinels {
                 #[cfg(unix)]
-                for process in &mut self.process_states {
-                    if let Some(runtime) = &mut process.runtime {
+                for process in self.alist_processes() {
+                    let process = process.get_mut(self);
+                    if let Some(runtime) = &mut process.host.runtime {
                         runtime.hang_up_for_process_exit();
                     }
                 }
-                self.process_states.clear();
             }
+            let forget = self.inhibit_sentinels;
+            self.release_process_hosts(forget);
             self.terminals.clear();
         }
     }
 
     fn unwind_suspended_threads_for_shutdown(&mut self) {
-        if self.state.is_none() || self.continuations.threads.is_empty() {
+        // The driving shell runs the suspended threads: not one a resume
+        // runs on a thread's stack, nor a shell without the state.
+        if self.state.is_none()
+            || continuations::can_suspend(self)
+            || !self.all_threads().any(|thread| thread.suspended())
+        {
             return;
         }
         if self.pending_termination.is_none() {
@@ -195,9 +201,9 @@ impl Interpreter {
                 c_stack_overflow: false,
             });
         }
-        while let Some(thread_id) = self.continuations.threads.keys().next().copied() {
+        while let Some(thread) = self.all_threads().find(|thread| thread.suspended()) {
             match self
-                .step_thread(thread_id, &mut Env::new())
+                .step_thread(thread, &mut Env::new())
                 .map_err(LispError::into_kind)
             {
                 Ok(()) | Err(LispErrorKind::Terminate(_)) => {}

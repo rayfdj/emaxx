@@ -58,7 +58,7 @@ fn glyph_code_char(entry: &Value) -> i64 {
 fn display_table_of(value: Value) -> Option<CharTableRef> {
     match value.kind() {
         Kind::CharTable(table)
-            if table.has_purpose("display-table") && table.extra_count() == 6 =>
+            if table.has_purpose(cached_symbol!("display-table")) && table.extra_count() == 6 =>
         {
             Some(table)
         }
@@ -112,8 +112,13 @@ fn selective_display(interp: &Interpreter) -> i64 {
 /// Fget_char_property (POS, PROP, OBJECT) where OBJECT is the current
 /// buffer, or WINDOW showing it so that only the overlays for that window
 /// count.
-fn char_property(interp: &Interpreter, pos: usize, prop: &str, window: Option<WindowRef>) -> Value {
-    let name = PropertyName::symbol(prop);
+fn char_property(
+    interp: &Interpreter,
+    pos: usize,
+    prop: crate::lisp::types::symbols::SymbolKey,
+    window: Option<WindowRef>,
+) -> Value {
+    let name = PropertyName::key(prop);
     {
         let buffer = interp.buffer.borrow();
         if let Ok(Some((value, _))) = super::highest_priority_overlay_property_with_id(
@@ -135,7 +140,7 @@ fn text_prop_window(interp: &Interpreter, win: MotionWindow) -> Option<WindowRef
 
 /// TEXT_PROP_MEANS_INVISIBLE of the `invisible' property at POS.
 fn invisible_at(interp: &Interpreter, pos: usize, window: Option<WindowRef>) -> u8 {
-    let prop = char_property(interp, pos, "invisible", window);
+    let prop = char_property(interp, pos, cached_symbol!("invisible"), window);
     super::invisibility_level(interp, &prop)
 }
 
@@ -168,7 +173,7 @@ fn skip_invisible(
             interp,
             &[
                 position,
-                Value::symbol("invisible"),
+                Value::Symbol(cached_symbol!("invisible").symbol()),
                 Value::Nil,
                 Value::Integer(limit as i64),
             ],
@@ -204,27 +209,27 @@ fn overlay_strings_width(interp: &Interpreter, pos: usize, win: MotionWindow) ->
             if start != pos && end != pos {
                 continue;
             }
-            let get = |name: &str| {
-                super::overlay_property_with_category(interp, &overlay, PropertyName::symbol(name))
+            let get = |name: crate::lisp::types::symbols::SymbolKey| {
+                super::overlay_property_with_category(interp, &overlay, name)
                     .ok()
                     .flatten()
                     .unwrap_or(Value::Nil)
             };
-            let window = get("window");
+            let window = get(cached_symbol!("window"));
             if WindowRef::from_value(&window).is_some_and(|window| window != win.window) {
                 continue;
             }
-            let before = get("before-string");
+            let before = get(cached_symbol!("before-string"));
             if start == pos && before.is_string() {
                 strings.push(before);
                 if start == end {
-                    let after = get("after-string");
+                    let after = get(cached_symbol!("after-string"));
                     if after.is_string() {
                         strings.push(after);
                     }
                 }
             } else if end == pos {
-                let after = get("after-string");
+                let after = get(cached_symbol!("after-string"));
                 if after.is_string() {
                     strings.push(after);
                 }

@@ -48,7 +48,7 @@ fn char_table(value: Option<Value>) -> Option<CharTableRef> {
 
 /// Fcase_table_p.
 pub(crate) fn case_table_p(table: CharTableRef) -> bool {
-    if !table.has_purpose("case-table") {
+    if !table.has_purpose(cached_symbol!("case-table")) {
         return false;
     }
     let slot = |n| table.extra(n).unwrap_or(Value::Nil);

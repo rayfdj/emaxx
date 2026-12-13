@@ -95,9 +95,9 @@ pub(crate) fn bare_symbol(interp: &Interpreter, value: Value) -> Value {
     if !interp.symbols_with_positions_enabled() || !value.is_vectorlike() {
         return value;
     }
-    match value.kind() {
-        Kind::SymbolWithPos(symbol) => symbol.symbol(),
-        _ => value,
+    match value.symbol_with_pos_ref() {
+        Some(symbol) => symbol.symbol(),
+        None => value,
     }
 }
 
@@ -281,6 +281,14 @@ fn equal_atoms(
         (Kind::LispRecord(left), Kind::LispRecord(right)) => {
             left.len() == right.len() && slots(&mut left.slots(), &mut right.slots())?
         }
+        // A PVEC_FONT is past PVEC_CLOSURE: its Lisp words, by its size.
+        (Kind::Font(left), Kind::Font(right)) => {
+            left.lisp_size() == right.lisp_size() && slots(&mut left.props(), &mut right.props())?
+        }
+        // treesit_node_eq.
+        (Kind::TsNode(left), Kind::TsNode(right)) => {
+            crate::lisp::eval::treesit::treesit_node_eq(left, right)
+        }
         // fns.c:internal_equal: the lengths, then the bits' bytes.
         (Kind::BoolVector(left), Kind::BoolVector(right)) => {
             left.len() == right.len()
@@ -289,46 +297,6 @@ fn equal_atoms(
                     .iter()
                     .zip(right.words())
                     .all(|(left, right)| left.get() == right.get())
-        }
-        (Kind::Record(left_id), Kind::Record(right_id)) => {
-            let (Some(left), Some(right)) =
-                (interp.find_record(left_id), interp.find_record(right_id))
-            else {
-                return Ok(false);
-            };
-            if left.kind != right.kind {
-                return Ok(false);
-            }
-            use crate::lisp::eval::RecordKind;
-            match left.kind {
-                RecordKind::TreeSitterNode => {
-                    let left = interp.treesit_node_state(&o1);
-                    let right = interp.treesit_node_state(&o2);
-                    matches!((left, right), (Some(left), Some(right))
-                        if left.parser_id == right.parser_id
-                            && left.generation == right.generation
-                            && left.node_id == right.node_id)
-                }
-                // Pseudovectors below PVEC_CLOSURE: equal only when eq.
-                RecordKind::Process
-                | RecordKind::Obarray
-                | RecordKind::WindowConfiguration
-                | RecordKind::Thread
-                | RecordKind::Mutex
-                | RecordKind::ConditionVariable
-                | RecordKind::ModuleFunction
-                | RecordKind::UserPointer
-                | RecordKind::TreeSitterParser
-                | RecordKind::TreeSitterCompiledQuery
-                | RecordKind::Sqlite => false,
-                _ => {
-                    left.slots.len() == right.slots.len()
-                        && slots(
-                            &mut std::iter::once(left.type_tag).chain(left.slots.iter().copied()),
-                            &mut std::iter::once(right.type_tag).chain(right.slots.iter().copied()),
-                        )?
-                }
-            }
         }
         _ => false,
     })
@@ -861,68 +829,89 @@ pub(crate) fn compare_record_values(
         (Kind::BoolVector(_), _) | (_, Kind::BoolVector(_)) => {
             return Err(type_mismatch_signal(left, right));
         }
+        // fns.c:value_cmp's PVEC_PROCESS: the names, as strings.
+        (Kind::Process(a), Kind::Process(b)) => {
+            return Ok(Some(
+                match (
+                    interp.process_name(a).map(|name| name.kind()),
+                    interp.process_name(b).map(|name| name.kind()),
+                ) {
+                    (Some(Kind::StringObject(left)), Some(Kind::StringObject(right))) => {
+                        match left.borrow().compare_contents(&right.borrow()) {
+                            Ordering::Less => ValueOrder::Less,
+                            Ordering::Equal => ValueOrder::Equal,
+                            Ordering::Greater => ValueOrder::Greater,
+                        }
+                    }
+                    _ => ValueOrder::Unordered,
+                },
+            ));
+        }
+        (Kind::Process(_), _) | (_, Kind::Process(_)) => {
+            return Err(type_mismatch_signal(left, right));
+        }
         _ => {}
     }
     match (left.kind(), right.kind()) {
         // fns.c:value_cmp's default for a pseudovector it does not order:
         // two windows are unordered, a window and anything else of
-        // different types.
-        (Kind::Window(_), Kind::Window(_)) => return Ok(Some(ValueOrder::Unordered)),
-        (Kind::Window(_), _) | (_, Kind::Window(_)) => {
+        // different types; two window configurations, threads, mutexes,
+        // condition variables, module functions or user pointers
+        // likewise.
+        (Kind::Window(_), Kind::Window(_))
+        | (Kind::WindowConfiguration(_), Kind::WindowConfiguration(_))
+        | (Kind::Thread(_), Kind::Thread(_))
+        | (Kind::Mutex(_), Kind::Mutex(_))
+        | (Kind::CondVar(_), Kind::CondVar(_))
+        | (Kind::ModuleFunction(_), Kind::ModuleFunction(_))
+        | (Kind::UserPtr(_), Kind::UserPtr(_))
+        | (Kind::TsParser(_), Kind::TsParser(_))
+        | (Kind::TsNode(_), Kind::TsNode(_))
+        | (Kind::TsCompiledQuery(_), Kind::TsCompiledQuery(_))
+        | (Kind::Sqlite(_), Kind::Sqlite(_))
+        | (Kind::Font(_), Kind::Font(_)) => {
+            return Ok(Some(ValueOrder::Unordered));
+        }
+        (Kind::Window(_), _)
+        | (_, Kind::Window(_))
+        | (Kind::WindowConfiguration(_), _)
+        | (_, Kind::WindowConfiguration(_))
+        | (Kind::Thread(_), _)
+        | (_, Kind::Thread(_))
+        | (Kind::Mutex(_), _)
+        | (_, Kind::Mutex(_))
+        | (Kind::CondVar(_), _)
+        | (_, Kind::CondVar(_))
+        | (Kind::ModuleFunction(_), _)
+        | (_, Kind::ModuleFunction(_))
+        | (Kind::UserPtr(_), _)
+        | (_, Kind::UserPtr(_))
+        | (Kind::TsParser(_), _)
+        | (_, Kind::TsParser(_))
+        | (Kind::TsNode(_), _)
+        | (_, Kind::TsNode(_))
+        | (Kind::TsCompiledQuery(_), _)
+        | (_, Kind::TsCompiledQuery(_))
+        | (Kind::Sqlite(_), _)
+        | (_, Kind::Sqlite(_))
+        | (Kind::Font(_), _)
+        | (_, Kind::Font(_)) => {
             return Err(type_mismatch_signal(left, right));
         }
-        (Kind::Record(_), _) | (_, Kind::Record(_)) => {}
-        _ => return Ok(None),
+        // Two obarrays (PVEC_OBARRAY, the initial obarray among them) are
+        // unordered; an obarray and anything else of different types.
+        (Kind::Obarray(_), _) | (_, Kind::Obarray(_)) => {
+            return if crate::lisp::primitives::completion::is_obarray_like_value(left)
+                && crate::lisp::primitives::completion::is_obarray_like_value(right)
+            {
+                Ok(Some(ValueOrder::Unordered))
+            } else {
+                Err(type_mismatch_signal(left, right))
+            };
+        }
+        _ => {}
     }
-
-    let (Kind::Record(left_id), Kind::Record(right_id)) = (left.kind(), right.kind()) else {
-        return Err(type_mismatch_signal(left, right));
-    };
-    let Some(left_record) = interp.find_record(left_id) else {
-        return Ok(Some(order_from_ordering(
-            left_id.identity().cmp(&right_id.identity()),
-        )));
-    };
-    let Some(right_record) = interp.find_record(right_id) else {
-        return Ok(Some(order_from_ordering(
-            left_id.identity().cmp(&right_id.identity()),
-        )));
-    };
-
-    if left_record.kind != right_record.kind {
-        return Err(type_mismatch_signal(left, right));
-    }
-
-    match left_record.kind {
-        crate::lisp::eval::RecordKind::Process => Ok(Some(
-            // fns.c:value_cmp(PVEC_PROCESS): the names, as strings.
-            match (
-                interp.process_name(left_id.id).map(|name| name.kind()),
-                interp.process_name(right_id.id).map(|name| name.kind()),
-            ) {
-                (Some(Kind::StringObject(left)), Some(Kind::StringObject(right))) => {
-                    match left.borrow().compare_contents(&right.borrow()) {
-                        Ordering::Less => ValueOrder::Less,
-                        Ordering::Equal => ValueOrder::Equal,
-                        Ordering::Greater => ValueOrder::Greater,
-                    }
-                }
-                _ => ValueOrder::Unordered,
-            },
-        )),
-        crate::lisp::eval::RecordKind::Font
-        | crate::lisp::eval::RecordKind::Obarray
-        | crate::lisp::eval::RecordKind::WindowConfiguration
-        | crate::lisp::eval::RecordKind::Thread
-        | crate::lisp::eval::RecordKind::Mutex
-        | crate::lisp::eval::RecordKind::ConditionVariable
-        | crate::lisp::eval::RecordKind::ModuleFunction
-        | crate::lisp::eval::RecordKind::UserPointer
-        | crate::lisp::eval::RecordKind::TreeSitterParser
-        | crate::lisp::eval::RecordKind::TreeSitterNode
-        | crate::lisp::eval::RecordKind::TreeSitterCompiledQuery
-        | crate::lisp::eval::RecordKind::Sqlite => Ok(Some(ValueOrder::Unordered)),
-    }
+    Ok(None)
 }
 
 pub(crate) fn value_ordering(
@@ -1423,11 +1412,11 @@ pub(crate) fn resolve_callable(
 pub(crate) fn is_lambda_expression(interp: &Interpreter, value: &Value, env: &Env) -> bool {
     value.to_vec().ok().is_some_and(|items| {
         items.first().is_some_and(|head| {
-            crate::lisp::types::eq_symbol_named(head, "lambda")
+            head.is_key(cached_symbol!("lambda"))
                 || (symbols_with_pos_enabled(interp, env)
                     && matches!(
                         symbol_with_pos_parts(interp, head).map(|(a0, a1)| (a0.kind(), a1)),
-                        Some((Kind::Symbol(name), _)) if name.is_named("lambda")
+                        Some((Kind::Symbol(name), _)) if name.is(cached_symbol!("lambda"))
                     ))
         }) && items.get(1).is_some()
     })
@@ -1478,10 +1467,7 @@ pub(crate) fn function_value_p(interp: &Interpreter, value: &Value, env: &Env) -
             subr.descriptor().max_args(),
             crate::lisp::native_comp::abi::NativeMaxArgs::Unevalled
         ),
-        Kind::NativeFunction(_) | Kind::Closure(_) => true,
-        Kind::Record(id) => interp.find_record(id).is_some_and(|record| {
-            matches!(record.kind, crate::lisp::eval::RecordKind::ModuleFunction)
-        }),
+        Kind::NativeFunction(_) | Kind::Closure(_) | Kind::ModuleFunction(_) => true,
         Kind::Cons(cell) => {
             let lambda = cached_symbol!("lambda").with(|symbol| Value::Symbol(*symbol));
             values_eq_in_env(interp, &cell.car.get(), &lambda, env)
@@ -1540,7 +1526,8 @@ pub(crate) fn is_keymap_value(_interp: &Interpreter, value: &Value) -> bool {
 #[cfg(test)]
 pub(crate) fn keymap_char_table_value(_interp: &Interpreter, keymap: &Value) -> Option<Value> {
     let view = *keymap;
-    if !matches!(view.car_if_list()?.kind(), Kind::Symbol(name) if name.is_named("keymap")) {
+    if !matches!(view.car_if_list()?.kind(), Kind::Symbol(name) if name.is(cached_symbol!("keymap")))
+    {
         return None;
     }
     let mut tail = view.cdr_if_list()?;
@@ -1550,7 +1537,7 @@ pub(crate) fn keymap_char_table_value(_interp: &Interpreter, keymap: &Value) -> 
             break;
         }
         let item = cell.car.get();
-        if crate::lisp::types::eq_symbol_named(item, "keymap") {
+        if item.is_key(cached_symbol!("keymap")) {
             break; // The inherited parent's cells are not this map's table.
         }
         if matches!(item.kind(), Kind::CharTable(_)) {
@@ -1597,7 +1584,7 @@ fn keymap_public_view_own_items(view: &Value) -> Result<(Vec<Value>, Value), Lis
             return Ok((items, Value::Nil));
         }
         let item = cell.car.get();
-        if crate::lisp::types::eq_symbol_named(item, "keymap") {
+        if item.is_key(cached_symbol!("keymap")) {
             return Ok((items, tail));
         }
         items.push(item);
@@ -1646,7 +1633,7 @@ pub(crate) fn map_keymap_own_entries(
         if crate::lisp::types::eq(entry, keymap_symbol()) || is_keymap_value(interp, &entry) {
             break;
         }
-        roots[2] = entry;
+        roots.set(2, entry);
         match entry.kind() {
             Kind::Cons(_) => {
                 let value = entry.cdr()?;
@@ -1692,7 +1679,7 @@ pub(crate) fn map_keymap_own_entries(
             _ => {}
         }
         tail = tail.cdr()?;
-        roots[1] = tail;
+        roots.set(1, tail);
     }
     Ok(tail)
 }
@@ -1815,7 +1802,7 @@ pub(crate) fn load_autoloaded_prefix_map(
     };
     if let Some((_, _, Kind::Symbol(kind))) =
         autoload_parts(&function).map(|(a0, a1, a2)| (a0, a1, a2.kind()))
-        && kind.is_named("keymap")
+        && kind.is(cached_symbol!("keymap"))
     {
         interp.autoload_do_load(function, *binding, Value::Nil, &mut env.clone())?;
     }
@@ -1929,8 +1916,8 @@ pub(crate) fn describe_buffer_bindings(
             env,
         )?;
     }
-    description[1] = Value::T;
-    description[6] = Value::Nil;
+    description.set(1, Value::T);
+    description.set(6, Value::Nil);
     let terminal = interp
         .symbol_value_key(cached_symbol!("overriding-terminal-local-map"))
         .unwrap_or(Value::Nil);
@@ -1942,7 +1929,7 @@ pub(crate) fn describe_buffer_bindings(
             "\x0c\nOverriding Bindings".into(),
             env,
         )?;
-        description[2] = Value::cons(description[0], description[2]);
+        description.set(2, Value::cons(description[0], description[2]));
         Value::Nil
     } else {
         interp
@@ -1957,7 +1944,7 @@ pub(crate) fn describe_buffer_bindings(
             "\x0c\nOverriding Bindings".into(),
             env,
         )?;
-        description[2] = Value::cons(description[0], description[2]);
+        description.set(2, Value::cons(description[0], description[2]));
     } else {
         let minor = with_keymap_description_buffer(interp, buffer, |interp| {
             current_minor_maps(interp, env).map(crate::lisp::alloc::RootedVec::from_vec)
@@ -1975,11 +1962,11 @@ pub(crate) fn describe_buffer_bindings(
                 "\x0c\n`keymap' Property Bindings".into(),
                 env,
             )?;
-            description[2] = Value::cons(description[0], description[2]);
+            description.set(2, Value::cons(description[0], description[2]));
         }
         for (mode, map) in minor.iter() {
             let mode = match mode.kind() {
-                Kind::Symbol(name) => name.to_string(),
+                Kind::Symbol(name) => name.host_text().to_string(),
                 _ => "t".to_string(),
             };
             insert_keymap_description(
@@ -1989,7 +1976,7 @@ pub(crate) fn describe_buffer_bindings(
                 format!("\x0c\n`{mode}' Minor Mode Bindings"),
                 env,
             )?;
-            description[2] = Value::cons(description[0], description[2]);
+            description.set(2, Value::cons(description[0], description[2]));
         }
         let (local, is_buffer_map, major) =
             with_keymap_description_buffer(interp, buffer, |interp| {
@@ -2003,7 +1990,7 @@ pub(crate) fn describe_buffer_bindings(
                 Ok((local, values_eq_in_env(interp, &local, &normal, env), major))
             })?;
         if !local.is_nil() {
-            description[0] = local;
+            description.set(0, local);
             let title = if is_buffer_map {
                 let title = call(
                     interp,
@@ -2019,10 +2006,10 @@ pub(crate) fn describe_buffer_bindings(
                 "\x0c\n`local-map' Property Bindings".into()
             };
             insert_keymap_description(interp, &mut description, local, title, env)?;
-            description[2] = Value::cons(description[0], description[2]);
+            description.set(2, Value::cons(description[0], description[2]));
         }
     }
-    description[7] = Value::T;
+    description.set(7, Value::T);
     let global = interp.current_global_map_value();
     insert_keymap_description(
         interp,
@@ -2031,10 +2018,10 @@ pub(crate) fn describe_buffer_bindings(
         "\x0c\nGlobal Bindings".into(),
         env,
     )?;
-    description[1] = Value::Nil;
-    description[2] = Value::Nil;
-    description[6] = Value::T;
-    description[7] = Value::Nil;
+    description.set(1, Value::Nil);
+    description.set(2, Value::Nil);
+    description.set(6, Value::T);
+    description.set(7, Value::Nil);
     for (variable, title) in [
         (
             cached_symbol!("local-function-key-map"),
@@ -2060,8 +2047,8 @@ fn insert_keymap_description(
     title: String,
     env: &mut Env,
 ) -> Result<(), LispError> {
-    args[0] = map;
-    args[4] = Value::String(title.into());
+    args.set(0, map);
+    args.set(4, Value::String(title.into()));
     call_function_value(interp, &Value::symbol("help--describe-map-tree"), args, env)?;
     Ok(())
 }
@@ -2119,7 +2106,7 @@ pub(crate) fn help_describe_vector(
         },
         env,
     );
-    if let Err(error) = interp.restore_special_binding(restore, env)
+    if let Err(error) = interp.restore_special_binding_carrying(restore, &result, env)
         && result.is_ok()
     {
         result = Err(error);
@@ -2170,7 +2157,7 @@ pub(crate) fn describe_vector_primitive(
         },
         env,
     );
-    if let Err(error) = interp.restore_special_binding(restore, env)
+    if let Err(error) = interp.restore_special_binding_carrying(restore, &result, env)
         && result.is_ok()
     {
         result = Err(error);
@@ -2380,8 +2367,8 @@ fn describe_vector(
         if !check.is_nil()
             && table.is_some()
             && i != starting_i
-            && (!crate::lisp::types::eq(check, Value::symbol("ignore-self-insert"))
-                || !crate::lisp::types::eq(definition, Value::symbol("self-insert-command")))
+            && (!check.is_key(cached_symbol!("ignore-self-insert"))
+                || !definition.is_key(cached_symbol!("self-insert-command")))
         {
             // C's `j <= i' reads the I the body may have lowered.
             let mut j = range_beg + 1;
@@ -2407,7 +2394,7 @@ fn describe_vector(
             if let Kind::Symbol(command) = shadowed_by.kind() {
                 super::dispatch::insert_string(
                     interp,
-                    &format!("  (currently shadowed by `{command}')"),
+                    &format!("  (currently shadowed by `{}')", command.host_text()),
                     env,
                 )?;
             } else {
@@ -2707,8 +2694,8 @@ fn current_active_maps_1(
                 .cdr_if_list()
                 .and_then(|rest| rest.car_if_list())
                 .unwrap_or(Value::Nil);
-            let line_area = crate::lisp::types::eq(area, Value::symbol("mode-line"))
-                || crate::lisp::types::eq(area, Value::symbol("header-line"));
+            let line_area = area.is_key(cached_symbol!("mode-line"))
+                || area.is_key(cached_symbol!("header-line"));
             let map = super::textprop::get_text_property(
                 interp,
                 &Value::Integer(pos),
@@ -2898,9 +2885,9 @@ pub(crate) fn effective_text_quoting_style(interp: &Interpreter) -> &'static str
         .forwarded_c_value_key(cached_symbol!("text-quoting-style"))
         .map(|v| v.kind())
     {
-        Some(Kind::Symbol(style)) if style.is_named("grave") => "grave",
-        Some(Kind::Symbol(style)) if style.is_named("straight") => "straight",
-        Some(Kind::Symbol(style)) if style.is_named("curve") => "curve",
+        Some(Kind::Symbol(style)) if style.is(cached_symbol!("grave")) => "grave",
+        Some(Kind::Symbol(style)) if style.is(cached_symbol!("straight")) => "straight",
+        Some(Kind::Symbol(style)) if style.is(cached_symbol!("curve")) => "curve",
         // doc.c:679 consults the locale flag for NIL alone; every other
         // non-nil value falls through to `curve' ("Any other value is
         // treated as `curve'").  Routing unmatched values through the flag
@@ -2920,7 +2907,7 @@ pub(crate) fn effective_text_quoting_style(interp: &Interpreter) -> &'static str
             if let Some(Kind::CharTable(id)) = interp
                 .symbol_value_key(cached_symbol!("standard-display-table"))
                 .map(|v| v.kind())
-                && id.has_purpose("display-table")
+                && id.has_purpose(cached_symbol!("display-table"))
                 && let Some(entry) = interp.char_table_get(id, 0x2018)
                 && crate::lisp::primitives::interactive::is_vector_value(&entry)
                 && crate::lisp::primitives::buffers::vector_items(&entry)

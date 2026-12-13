@@ -180,7 +180,7 @@ pub(super) struct NameEntry(pub(super) SymbolName);
 
 impl std::borrow::Borrow<str> for NameEntry {
     fn borrow(&self) -> &str {
-        self.0.as_str()
+        self.0.host_text()
     }
 }
 
@@ -193,7 +193,7 @@ impl std::ops::Deref for NameEntry {
 
 impl PartialEq for NameEntry {
     fn eq(&self, other: &Self) -> bool {
-        self.0.as_str() == other.0.as_str()
+        self.0.host_text() == other.0.host_text()
     }
 }
 
@@ -201,7 +201,7 @@ impl Eq for NameEntry {}
 
 impl std::hash::Hash for NameEntry {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        std::hash::Hash::hash(self.0.as_str(), state);
+        std::hash::Hash::hash(self.0.host_text(), state);
     }
 }
 
@@ -755,6 +755,7 @@ const KEY_NAMES: &[&str] = &[
     "unix",
     "dos",
     "mac",
+    "raw-text",
     "coding-category-list",
     "file-coding-system-alist",
     "force-load-messages",
@@ -961,6 +962,186 @@ const KEY_NAMES: &[&str] = &[
     "mouse-position-function",
     "hide",
     "visible",
+    // The evaluator's: eval.c's and emacs.c's.
+    "kill-emacs",
+    ":documentation",
+    // data.c's, which the byte-code tests read fixtures by.
+    "defalias",
+    // doc.c's text quoting styles, and keyboard.c's and data.c's names
+    // of events and conditions the command loop compares.
+    "grave",
+    "straight",
+    "curve",
+    "help-echo",
+    "switch-frame",
+    "select-window",
+    "quit",
+    "minibuffer-quit",
+    // Text and overlay properties the editor reads by their DEFSYMs:
+    // xdisp.c's, buffer.c's and editfns.c's.
+    "cursor",
+    "fontified",
+    "before-string",
+    "after-string",
+    "priority",
+    "line-prefix",
+    "wrap-prefix",
+    "boundary",
+    // Symbol plist properties: those of fns.c, chartab.c, coding.c,
+    // ccl.c, keyboard.c, keymap.c, xfaces.c, eval.c and data.c, and the
+    // keywords sound.c and the sqlite and text properties read.
+    "face-no-inherit",
+    "char-table-extra-slots",
+    "coding-system-define-form",
+    "target-idx",
+    "charset",
+    "coding-system",
+    "hash-table-test",
+    "subfeatures",
+    "ascii-character",
+    ":advertised-binding",
+    "non-key-event",
+    "interactive-args",
+    "translation-table-id",
+    "code-conversion-map",
+    "code-conversion-map-id",
+    "ccl-program-idx",
+    "variable-documentation",
+    "risky-local-variable",
+    "font-lock-face",
+    ":file",
+    ":data",
+    ":device",
+    ":volume",
+    // eval.c's and profiler.c's, which the evaluator compares.
+    "debug",
+    "Automatic GC",
+    // fns.c's hash table keywords, tests and weaknesses, and the names
+    // keyboard.c, keymap.c, chartab.c, doc.c, print.c, xfaces.c and
+    // fontset.c compare objects with.
+    ":test",
+    ":size",
+    ":weakness",
+    ":purecopy",
+    ":rehash-size",
+    ":rehash-threshold",
+    "eq",
+    "eql",
+    "equal",
+    "key",
+    "value",
+    "key-or-value",
+    "key-and-value",
+    "ignore-self-insert",
+    "self-insert-command",
+    "mode-line",
+    "header-line",
+    "non-ascii",
+    "remap",
+    "mouse-click",
+    "touchscreen",
+    "user-error",
+    "default",
+    "append",
+    "display-table",
+    "case-table",
+    // xdisp.c's display specs, widths, glyphless methods and options,
+    // which the terminal display compares with.
+    "current-line",
+    ":align-to",
+    ":width",
+    "left-margin",
+    "right-margin",
+    "left-fringe",
+    "right-fringe",
+    ":relative-width",
+    "text",
+    "left",
+    "scroll-bar",
+    "right",
+    "-",
+    "+",
+    "zero-width",
+    "thin-space",
+    "empty-box",
+    "hex-code",
+    "relative",
+    "visual",
+    "grow-only",
+    // The display primitives' and the mode line's: xdisp.c, indent.c,
+    // window.c, keyboard.c, xsettings.c and image.c.
+    "tab-line",
+    ":color",
+    ":style",
+    "line",
+    "double-line",
+    "wave",
+    "dots",
+    "dashes",
+    ":inherit",
+    ":foreground",
+    ":background",
+    ":weight",
+    ":slant",
+    ":underline",
+    ":inverse-video",
+    ":strike-through",
+    ":extend",
+    "above",
+    "box",
+    "hollow",
+    "bar",
+    "hbar",
+    "floor",
+    "ceiling",
+    "right-to-left",
+    "both",
+    "both-horiz",
+    "text-image-horiz",
+    "encoded",
+    "slice",
+    "space-width",
+    "raise",
+    ":eval",
+    ":propertize",
+    "long",
+    "svg",
+    "png",
+    "gif",
+    "tiff",
+    "jpeg",
+    "xpm",
+    "webp",
+    "xbm",
+    "pbm",
+    ":type",
+    // xfaces.c's face attribute keywords, values and faces.
+    ":family",
+    ":foundry",
+    ":height",
+    ":overline",
+    ":box",
+    ":reverse-video",
+    ":distant-foreground",
+    ":stipple",
+    ":font",
+    ":fontset",
+    ":bold",
+    ":italic",
+    ":ignore-defface",
+    "reset",
+    ":window",
+    ":filtered",
+    "normal",
+    "bold",
+    "italic",
+    ":position",
+    ":line-width",
+    "pressed-button",
+    "released-button",
+    "flat-button",
+    "border",
+    "mouse",
 ];
 
 struct Symbols {
@@ -994,18 +1175,24 @@ impl Default for Symbols {
 /// entry points always install an owner of their own below).  alloc.c's
 /// Vobarray is a global under global_lock; this one is the runtime's, kept
 /// with it (`runtime::with_host_symbols'), and only the OS thread that
-/// holds the runtime reaches it.
-pub(crate) struct HostSymbols(Rc<Symbols>);
+/// holds the runtime reaches it.  Only the runtime's state makes one
+/// (`new' takes its token) and holds it, lending it by reference
+/// (`emaxx::Runtime::with_host_symbols' shows what that refuses).
+pub struct HostSymbols(Rc<Symbols>);
 
-// SAFETY: a HostSymbols moves between OS threads only inside the runtime's
-// state, under its lock, and its count changes only on the thread that
-// holds the runtime: the clones `host_symbols' hands out are that
-// thread's, and the runtime's release asserts that none is left
-// (`is_unshared'), so none outlives a tenure.
+// SAFETY: the runtime lock's claim, which the type cannot carry: Rc's
+// count is not atomic, so it may change only on the OS thread that holds
+// the runtime.  A HostSymbols moves between OS threads only inside the
+// runtime's state, under its lock: only that state makes one (the token
+// `new' takes is the runtime module's) and it lends it by reference
+// only.  The clones `host_symbols' hands out are the holder's, and the
+// runtime's release asserts that none is left (`is_unshared'), so none
+// outlives a tenure.  It is not Sync: a lent reference stays on the
+// holder's thread.
 unsafe impl Send for HostSymbols {}
 
 impl HostSymbols {
-    pub(crate) fn new() -> Self {
+    pub(crate) fn new(_state: crate::lisp::runtime::RuntimeStateToken) -> Self {
         Self(Rc::default())
     }
 
@@ -1295,12 +1482,9 @@ impl Drop for EditorSymbolScope {
 
 pub(super) struct InternedNames;
 
-pub(super) fn note_builtin_boolean(symbol: SymbolName) {
-    let truth = match symbol.as_str() {
-        "nil" => false,
-        "t" => true,
-        _ => return,
-    };
+/// lread.c's Qnil or Qt (TRUTH), if SYMBOL, a new symbol of the initial
+/// obarray named nil or t, is the first of its name.
+pub(super) fn note_builtin_boolean(symbol: SymbolName, truth: bool) {
     with_current(|symbols| {
         let slot = &symbols.builtins[usize::from(truth)];
         if slot.get().is_none() {
@@ -1458,6 +1642,45 @@ impl SymbolKey {
         with_current(|symbols| self.get(symbols))
     }
 
+    /// Where SYMBOL is in KEYS, as a chain of `EQ (symbol, Qfoo)' finds
+    /// it: the index of the first key whose symbol it is.  The table's
+    /// slots are read once for the walk, each compared with SYMBOL as a
+    /// word; only when none is SYMBOL and a slot is still empty are the
+    /// keys compared again as `with' gives them.
+    #[inline(always)]
+    pub(crate) fn position_in<const N: usize>(
+        keys: &[SymbolKey; N],
+        symbol: &SymbolName,
+    ) -> Option<usize> {
+        let slots = ACTIVE_KEYS.get();
+        // SAFETY: as in `with'.
+        if let Some(slots) = unsafe { slots.as_ref() } {
+            if let Some(index) = keys
+                .iter()
+                .position(|key| slots[key.0].get() == Some(*symbol))
+            {
+                return Some(index);
+            }
+            if Self::all_held(keys, slots) {
+                return None;
+            }
+        }
+        Self::position_in_cold(keys, symbol)
+    }
+
+    /// Whether SLOTS hold the symbol of each of KEYS.
+    #[inline(never)]
+    fn all_held<const N: usize>(keys: &[SymbolKey; N], slots: &KeySlots) -> bool {
+        keys.iter().all(|key| slots[key.0].get().is_some())
+    }
+
+    /// `position_in' when a slot is empty or no table's slots are held.
+    #[cold]
+    #[inline(never)]
+    fn position_in_cold(keys: &[SymbolKey], symbol: &SymbolName) -> Option<usize> {
+        keys.iter().position(|key| key.with(|key| key == symbol))
+    }
+
     /// The key's symbol itself (Qsymbol).
     #[inline]
     pub(crate) fn symbol(self) -> SymbolName {
@@ -1539,11 +1762,14 @@ fn mark_names(symbols: &Symbols, mark: &mut dyn FnMut(&Value)) {
         .borrow()
         .for_each(|name| mark_symbol(name, mark));
     // GNU's lispsym/static Qsymbol references remain roots after unintern.
+    // One the walk of the names reached is marked already, and marking it
+    // again would do nothing.
     for name in symbols
         .builtins
         .iter()
         .chain(symbols.keys.iter())
         .filter_map(Cell::get)
+        .filter(|name| !name.is_marked())
     {
         mark_symbol(name, mark);
     }
@@ -1652,5 +1878,35 @@ mod tests {
         ] {
             assert_eq!(super::hash_string(name.as_bytes()), hash, "{name:?}");
         }
+    }
+
+    #[test]
+    fn intern_sym_reads_the_name_of_the_symbol_it_files() {
+        // lread.c:intern_sym makes a keyword of the initial obarray by the
+        // first byte of SYMBOL_NAME, and the first symbols named nil and t
+        // are Qnil and Qt: the bytes read are the Lisp name's, whatever
+        // text the caller interned it by.
+        let _editor = EditorSymbolScope::enter();
+        let nil = SymbolName::intern_with_lisp_name(
+            "zz-s5a-nil".into(),
+            Some(super::Value::string("nil")),
+        );
+        assert_eq!(super::builtin_boolean(false), nil);
+        assert!(nil.cell().is_constant());
+        let t =
+            SymbolName::intern_with_lisp_name("zz-s5a-t".into(), Some(super::Value::string("t")));
+        assert_eq!(super::builtin_boolean(true), t);
+        let keyword = SymbolName::intern_with_lisp_name(
+            "zz-s5a-key".into(),
+            Some(super::Value::string(":zz-s5a-key")),
+        );
+        assert!(keyword.cell().is_constant());
+        assert_eq!(keyword.cell().value(), Some(super::Value::Symbol(keyword)));
+        let plain = SymbolName::intern_with_lisp_name(
+            ":zz-s5a-plain".into(),
+            Some(super::Value::string("zz-s5a-plain")),
+        );
+        assert!(!plain.cell().is_constant());
+        assert_eq!(plain.cell().value(), None);
     }
 }

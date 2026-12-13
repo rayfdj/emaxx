@@ -1,4 +1,5 @@
 use super::*;
+use crate::lisp::eval::ProcessRef;
 use crate::lisp::types::Kind;
 use crate::lisp::types::LispErrorKind;
 
@@ -384,23 +385,20 @@ fn add_command_arguments(command: &mut Command, argv: &[Vec<u8>]) {
 }
 
 /// Everything the child-side exec needs, prepared before the fork so the
-/// child touches no allocator.
+/// child touches no allocator.  The image is Send and Sync, as `pre_exec'
+/// requires its closure to be, by its fields' types: execve's arrays are
+/// atomic words, which `new' fills with the addresses of the strings the
+/// image owns (a CString's bytes stay where they are as the image moves)
+/// and nothing writes after it.
 #[cfg(unix)]
 struct ExecImage {
-    argv: Vec<*const libc::c_char>,
-    envp: Vec<*const libc::c_char>,
-    _strings: Vec<std::ffi::CString>,
+    argv: Box<[std::sync::atomic::AtomicPtr<libc::c_char>]>,
+    envp: Box<[std::sync::atomic::AtomicPtr<libc::c_char>]>,
+    strings: Vec<std::ffi::CString>,
     /// "<emacs argv[0]>: <program>: " for the vfork-path diagnostic.
     #[cfg(not(target_os = "macos"))]
     prefix: Vec<u8>,
 }
-
-// SAFETY: the pointers refer into `_strings', which the image owns, and the
-// image is only ever used from the forked child.
-#[cfg(unix)]
-unsafe impl Send for ExecImage {}
-#[cfg(unix)]
-unsafe impl Sync for ExecImage {}
 
 /// GNU's child runs `execve' (callproc.c emacs_exec_file), so a file the
 /// kernel refuses with ENOEXEC is not retried through a shell the way
@@ -466,9 +464,10 @@ impl ExecImage {
         let pointers = |range: std::ops::Range<usize>| {
             strings[range]
                 .iter()
-                .map(|string| string.as_ptr())
-                .chain(std::iter::once(std::ptr::null()))
-                .collect::<Vec<_>>()
+                .map(|string| string.as_ptr().cast_mut())
+                .chain(std::iter::once(std::ptr::null_mut()))
+                .map(std::sync::atomic::AtomicPtr::new)
+                .collect()
         };
         #[cfg(not(target_os = "macos"))]
         let prefix = {
@@ -484,10 +483,26 @@ impl ExecImage {
         Some(ExecImage {
             argv: pointers(0..argv_end),
             envp: pointers(argv_end..strings.len()),
-            _strings: strings,
+            strings,
             #[cfg(not(target_os = "macos"))]
             prefix,
         })
+    }
+
+    /// The program's file name, execve's first argument.
+    fn path(&self) -> *const libc::c_char {
+        self.strings[0].as_ptr()
+    }
+
+    /// execve's ARGV, a NULL-terminated array of C strings.
+    fn argv(&self) -> *const *const libc::c_char {
+        // AtomicPtr has a pointer's representation.
+        self.argv.as_ptr().cast()
+    }
+
+    /// execve's ENVP, as ARGV.
+    fn envp(&self) -> *const *const libc::c_char {
+        self.envp.as_ptr().cast()
     }
 
     /// The child side of `exec_like_gnu'.
@@ -499,7 +514,7 @@ impl ExecImage {
         // strings owned by `self'; the failure path writes owned bytes and
         // `strerror's static text.
         unsafe {
-            libc::execve(self.argv[0], self.argv.as_ptr(), self.envp.as_ptr());
+            libc::execve(self.path(), self.argv(), self.envp());
             let error = std::io::Error::last_os_error();
             if !pty {
                 return Err(error);
@@ -593,8 +608,8 @@ fn preferred_coding_system(interp: &Interpreter) -> Value {
         .coding_category_priorities
         .first()
         .and_then(|&category| interp.coding_category_representatives.get(category))
-        .and_then(Option::as_deref)
-        .map_or(Value::Nil, Value::symbol)
+        .and_then(|representative| *representative)
+        .map_or(Value::Nil, Value::Symbol)
 }
 
 /// coding.c complement_process_encoding_system: CODING with the text
@@ -626,7 +641,7 @@ pub(crate) fn complement_process_encoding_system(
         {
             coding_base = interp
                 .coding_system_base_name(&canonical)
-                .map_or(Value::Nil, |base| Value::symbol(&base));
+                .map_or(Value::Nil, Value::Symbol);
         }
         if eol_base.is_nil() && interp.coding_system_eol_type_value(&canonical).is_some() {
             eol_base = *candidate;
@@ -654,7 +669,7 @@ pub(crate) fn complement_process_encoding_system(
 /// as a block that is not the last; any other sends its bytes.
 pub(crate) fn encode_process_input(
     interp: &mut Interpreter,
-    process_id: u64,
+    process_id: ProcessRef,
     text: &Value,
     multibyte: bool,
     env: &mut Env,
@@ -680,7 +695,7 @@ pub(crate) fn encode_process_input(
 
 fn encode_process_input_with(
     interp: &mut Interpreter,
-    process_id: u64,
+    process_id: ProcessRef,
     text: &Value,
     multibyte: bool,
     encoding: Value,
@@ -701,28 +716,30 @@ fn encode_process_input_with(
     if multibyte {
         let complemented = name(complement_process_encoding_system(interp, encoding)?);
         interp.set_process_encoding(process_id, complemented);
-        if coding.symbol_str() != complemented.symbol_str() {
+        if !crate::lisp::types::eq(coding, complemented) {
             *encoder = EncoderSpec::default();
             coding = complemented;
             last_used = complemented;
         }
         encoder.coding = Some(coding);
     } else if coding_requires_encoding(interp, &coding) {
-        let symbol = super::coding::coding_text_of(interp, &coding)?;
+        let symbol = super::coding::coding_symbol_checked(interp, &coding)?;
         if coding_requires_flushing(interp, &symbol) {
             // The flush, send_process (proc, "", 0, Qt): its object is
             // neither a buffer nor a string, so nothing is encoded or
             // sent; only the multibyte arm's complement takes effect.
             let complemented = name(complement_process_encoding_system(interp, encoding)?);
             interp.set_process_encoding(process_id, complemented);
-            if last_used.symbol_str() != complemented.symbol_str() {
+            if !crate::lisp::types::eq(last_used, complemented) {
                 last_used = complemented;
             }
         }
-        let raw_text =
-            raw_text_coding_system(interp, &super::coding::coding_text_of(interp, &last_used)?);
+        let raw_text = raw_text_coding_system(
+            interp,
+            &super::coding::coding_symbol_checked(interp, &last_used)?,
+        );
         *encoder = EncoderSpec::default();
-        encoder.coding = Some(Value::symbol(&raw_text));
+        encoder.coding = Some(Value::Symbol(raw_text));
     }
     interp.set_symbol_value_key(cached_symbol!("last-coding-system-used"), last_used);
     send_process_bytes(interp, text, encoder, env)
@@ -738,7 +755,7 @@ fn send_process_bytes(
 ) -> Result<Vec<u8>, LispError> {
     let coding = encoder.coding.unwrap_or(Value::Nil);
     if super::coding::coding_requires_encoding(interp, &coding) {
-        let symbol = super::coding::coding_text_of(interp, &coding)?;
+        let symbol = super::coding::coding_symbol_checked(interp, &coding)?;
         super::coding::encode_process_block(interp, text, &symbol, encoder, env)
     } else {
         let string = string_like(text)
@@ -752,7 +769,7 @@ fn send_process_bytes(
 /// sends nothing.
 pub(crate) fn flush_process_encoder(
     interp: &mut Interpreter,
-    process_id: u64,
+    process_id: ProcessRef,
     env: &mut Env,
 ) -> Result<(), LispError> {
     interp.process_send_check(process_id)?;
@@ -762,8 +779,8 @@ pub(crate) fn flush_process_encoder(
         .map_or(Value::Nil, |(_, encoding)| encoding);
     let mut encoder = interp.take_process_encoder(process_id);
     let coding = encoder.coding.unwrap_or(encoding);
-    let result = if coding.symbol_str().is_some_and(|symbol| {
-        !coding.is_nil() && super::coding::coding_requires_flushing(interp, symbol)
+    let result = if coding.symbol_cell().is_some_and(|symbol| {
+        !coding.is_nil() && super::coding::coding_requires_flushing(interp, &symbol)
     }) {
         encode_process_input_with(
             interp,
@@ -835,14 +852,14 @@ pub(crate) fn call_process_arguments(
     let coding = complement_process_encoding_system(interp, coding)?;
     // setup_coding_system reads nil as `undecided'.
     let mut coding = if coding.is_nil() {
-        "undecided".to_string()
+        crate::lisp::types::SymbolName::intern_str("undecided")
     } else {
         load_coding_system(interp, &coding, env)?;
         checked_coding_symbol(interp, &coding)?
     };
     let canonical = interp
         .coding_system_canonical_name(&coding)
-        .unwrap_or_else(|| coding.clone());
+        .unwrap_or(coding);
     if !coding_system_is_ascii_compatible(interp, &canonical) {
         coding = raw_text_coding_system(interp, &coding);
     }
@@ -852,7 +869,7 @@ pub(crate) fn call_process_arguments(
             let multibyte = matches!(argument.kind(), Kind::StringObject(state)
                 if state.borrow().is_multibyte());
             let argument = if multibyte {
-                encode_coding_value_recording(interp, argument, Some(&coding), true, false, env)?
+                encode_coding_value_recording(interp, argument, Some(coding), true, false, env)?
             } else {
                 *argument
             };
@@ -1529,7 +1546,7 @@ fn set_command_environment(command: &mut Command, environment: &ChildEnvironment
 #[derive(Clone, Copy)]
 pub(crate) struct ProcessChannels {
     pub(crate) pty_modes: (bool, bool),
-    pub(crate) stderr_process_id: Option<u64>,
+    pub(crate) stderr_process_id: Option<ProcessRef>,
 }
 
 /// create_process: PROGRAM forked in DIRECTORY (get_current_directory
@@ -1799,7 +1816,7 @@ fn await_exec_monitor((read, write): (fs::File, fs::File)) {
 /// create_process's close_process_fd of the stderr pipe process's
 /// WRITE_TO_SUBPROCESS and SUBPROCESS_STDIN once the child's channels are
 /// made: what is sent to it then finds its output closed.
-fn close_stderr_process_input(interp: &mut Interpreter, stderr_process_id: Option<u64>) {
+fn close_stderr_process_input(interp: &mut Interpreter, stderr_process_id: Option<ProcessRef>) {
     if let Some(stderr_id) = stderr_process_id {
         interp.close_pipe_process_input(stderr_id);
     }
@@ -1808,7 +1825,7 @@ fn close_stderr_process_input(interp: &mut Interpreter, stderr_process_id: Optio
 /// create_process's close_process_fd of the stderr pipe process's
 /// SUBPROCESS_STDOUT once the child is made: the pipe process reads the
 /// child's errors on its own channel and ends at their end.
-fn close_stderr_process_output(interp: &mut Interpreter, stderr_process_id: Option<u64>) {
+fn close_stderr_process_output(interp: &mut Interpreter, stderr_process_id: Option<ProcessRef>) {
     if let Some(stderr_id) = stderr_process_id {
         interp.close_pipe_process_output_writer(stderr_id);
     }
@@ -2181,11 +2198,11 @@ extern "C" fn vfork_child_main(argument: *mut libc::c_void) -> libc::c_int {
         libc::setpgid(0, 0);
         libc::tcsetpgrp(0, libc::getpid());
         let image = child.image;
-        libc::execve(image.argv[0], image.argv.as_ptr(), image.envp.as_ptr());
+        libc::execve(image.path(), image.argv(), image.envp());
         let errno = std::io::Error::last_os_error().raw_os_error().unwrap_or(0);
         // exec_failed: a diagnostic that cannot block, then the exit.
         libc::fcntl(libc::STDERR_FILENO, libc::F_SETFL, libc::O_NONBLOCK);
-        vfork_child_perror(child, std::ffi::CStr::from_ptr(image.argv[0]), errno);
+        vfork_child_perror(child, std::ffi::CStr::from_ptr(image.path()), errno);
         libc::_exit(if errno == libc::ENOENT { 127 } else { 126 })
     }
 }
@@ -2445,11 +2462,11 @@ fn emacs_posix_spawn(
             let mut pid = 0;
             check(libc::posix_spawn(
                 &mut pid,
-                image.argv[0],
+                image.path(),
                 actions,
                 attributes,
-                image.argv.as_ptr().cast(),
-                image.envp.as_ptr().cast(),
+                image.argv().cast(),
+                image.envp().cast(),
             ))?;
             Ok(pid)
         })();
@@ -2928,7 +2945,7 @@ pub(crate) fn make_process_arguments(
                 load_coding_system(interp, &coding, env)?;
                 Some(checked_coding_symbol(interp, &coding)?)
             };
-            encode_coding_value_recording(interp, argument, name.as_deref(), false, false, env)?
+            encode_coding_value_recording(interp, argument, name, false, false, env)?
         } else {
             *argument
         };
@@ -2982,11 +2999,12 @@ fn run_asynch_code(
         Some(list) => call(interp, "set-match-data", &[list, Value::T], env).map(|_| ()),
         None => Ok(()),
     };
-    let unbound = interp.unbind_to(count, env);
+    let result = result.and(restored);
+    let unbound = interp.unbind_to_carrying(count, &result, env);
     if interp.current_buffer_id() != saved_buffer_id && interp.has_buffer_id(saved_buffer_id) {
         interp.set_current_buffer_id(saved_buffer_id)?;
     }
-    result.and(restored).and(unbound)
+    result.and(unbound)
 }
 
 /// process.c's internal_condition_case_1 around a filter's or a
@@ -3043,7 +3061,7 @@ fn call_catching_process_errors(
 
 pub(crate) fn deliver_process_output_decoded(
     interp: &mut Interpreter,
-    process_id: u64,
+    process_id: ProcessRef,
     output: Value,
     env: &mut Env,
 ) -> Result<(), LispError> {
@@ -3083,7 +3101,7 @@ pub(crate) fn deliver_process_output_decoded(
 /// the default one inserting into the process buffer).
 fn dispose_of_process_output(
     interp: &mut Interpreter,
-    process_id: u64,
+    process_id: ProcessRef,
     output: Value,
     env: &mut Env,
 ) -> Result<(), LispError> {
@@ -3103,12 +3121,7 @@ fn dispose_of_process_output(
         // buffer (run_asynch_code restores it after).  GNU hands the
         // filter an ordinary mutable string; filters such as eshell's
         // propertize it in place.
-        call_function_value(
-            interp,
-            &filter,
-            &[interp.record_value(process_id), output],
-            env,
-        )?;
+        call_function_value(interp, &filter, &[process_id.value(), output], env)?;
         return Ok(());
     }
 
@@ -3120,7 +3133,7 @@ fn dispose_of_process_output(
 /// when the process has no live buffer.
 pub(crate) fn internal_default_process_filter(
     interp: &mut Interpreter,
-    process_id: u64,
+    process_id: ProcessRef,
     output: Value,
     env: &mut Env,
 ) -> Result<(), LispError> {
@@ -3215,13 +3228,13 @@ fn insert_with_read_only_cleared(
 /// the caller's current buffer or point.
 pub(crate) fn internal_default_process_sentinel(
     interp: &mut Interpreter,
-    process_id: u64,
+    process_id: ProcessRef,
     message: Value,
     env: &mut Env,
 ) -> Result<(), LispError> {
     if matches!(
         interp.process_status_value(process_id).map(|v| v.kind()),
-        Some(Kind::Symbol(status)) if matches!(status.as_str(), "run" | "open")
+        Some(Kind::Symbol(status)) if matches!(status.host_text(), "run" | "open")
     ) {
         return Ok(());
     }
@@ -3491,13 +3504,13 @@ pub(crate) fn append_process_bytes_to_buffer(
     let coding = match coding {
         Some(coding) if !multibyte => raw_text_coding_system(interp, &coding),
         Some(coding) => coding,
-        None => "undecided".into(),
+        None => crate::lisp::types::SymbolName::intern_str("undecided"),
     };
     let result = insert_process_output(interp, bytes, &coding, multibyte, env);
     let result = result.map(|coding_used| {
         interp.set_symbol_value_key(
             cached_symbol!("last-coding-system-used"),
-            Value::Symbol(coding_used.into()),
+            Value::Symbol(coding_used),
         );
     });
     if target_id != original_id {
@@ -3517,13 +3530,13 @@ pub(crate) fn append_process_bytes_to_buffer(
 fn insert_process_output(
     interp: &mut Interpreter,
     bytes: &[u8],
-    coding: &str,
+    coding: &crate::lisp::types::SymbolName,
     multibyte: bool,
     env: &mut Env,
-) -> Result<String, LispError> {
+) -> Result<crate::lisp::types::SymbolName, LispError> {
     let canonical = interp
         .coding_system_canonical_name(coding)
-        .unwrap_or_else(|| coding.to_string());
+        .unwrap_or(*coding);
     let inhibit_eol_conversion = interp
         .symbol_value_key(cached_symbol!("inhibit-eol-conversion"))
         .is_some_and(|value| value.is_truthy());
@@ -3547,7 +3560,7 @@ fn insert_process_output(
     let mut total_read = 0usize;
     let mut offset = 0usize;
     let mut decoder = super::coding::BlockDecoder::default();
-    let mut coding_used = coding.to_string();
+    let mut coding_used = *coding;
     loop {
         let mut nread = decoder.carryover.len();
         let start = offset;
@@ -3569,10 +3582,7 @@ fn insert_process_output(
                     let start = interp.current_buffer().pt();
                     if !multibyte && !requires_decoding {
                         interp.insert_current_buffer(&decode_raw_text_bytes(block));
-                        return Ok((
-                            Some(AfterChange::new(start, 0, block.len())),
-                            coding_used.clone(),
-                        ));
+                        return Ok((Some(AfterChange::new(start, 0, block.len())), coding_used));
                     }
                     let restore =
                         interp.bind_special_dynamic("inhibit-modification-hooks", Value::T, env)?;
@@ -3584,7 +3594,7 @@ fn insert_process_output(
                         &mut decoder,
                         env,
                     );
-                    let restored = interp.restore_special_dynamic(restore, env);
+                    let restored = interp.restore_special_binding_carrying(restore, &decoded, env);
                     let (produced, settled) = decoded?;
                     restored?;
                     // Point moves over the characters produced from where
@@ -3615,11 +3625,11 @@ fn insert_process_output(
 fn decode_process_bytes_at_point(
     interp: &mut Interpreter,
     bytes: &[u8],
-    coding: &str,
+    coding: &crate::lisp::types::SymbolName,
     multibyte: bool,
     decoder: &mut super::coding::BlockDecoder,
     env: &mut Env,
-) -> Result<(usize, String), LispError> {
+) -> Result<(usize, crate::lisp::types::SymbolName), LispError> {
     let CodingDecode {
         mut decoded,
         coding: coding_used,
@@ -3642,7 +3652,7 @@ fn decode_process_bytes_at_point(
         interp,
         &interp
             .coding_system_canonical_name(&coding_used)
-            .unwrap_or_else(|| coding_used.clone()),
+            .unwrap_or(coding_used),
         ":post-read-conversion",
     )
     .filter(|function| !function.is_nil());
@@ -3674,7 +3684,7 @@ fn decode_process_bytes_at_point(
 /// decided taking it with its eol type completed.
 fn decode_process_output(
     interp: &mut Interpreter,
-    process_id: u64,
+    process_id: ProcessRef,
     bytes: &[u8],
     env: &mut Env,
 ) -> Result<Value, LispError> {
@@ -3691,8 +3701,8 @@ fn decode_process_output(
     let coding = match checked_coding_given(interp, &decoding)? {
         Some(coding) if unibyte_buffer => raw_text_coding_system(interp, &coding),
         Some(coding) => coding,
-        None if unibyte_buffer => "raw-text".into(),
-        None => "undecided".into(),
+        None if unibyte_buffer => crate::lisp::types::SymbolName::intern_str("raw-text"),
+        None => crate::lisp::types::SymbolName::intern_str("undecided"),
     };
     // decode_coding_c_string through the process's coding struct: the
     // carryover and decoder state the last read left, the read's bytes,
@@ -3706,7 +3716,7 @@ fn decode_process_output(
         for_unibyte,
     } = decoded?;
     let text = decoded_string_value(interp, decoded, !for_unibyte, env)?;
-    let settled_value = Value::symbol(&settled);
+    let settled_value = Value::Symbol(settled);
     interp.set_symbol_value_key(cached_symbol!("last-coding-system-used"), settled_value);
     if decoding != settled_value {
         let encoding = if encoding.is_nil() && interp.process_is_live(process_id) {
@@ -3724,7 +3734,7 @@ fn decode_process_output(
 /// loses that observable routing during synchronous send/EOF drains.
 pub(crate) fn deliver_process_streams(
     interp: &mut Interpreter,
-    process_id: u64,
+    process_id: ProcessRef,
     stdout: &[u8],
     stderr: &[u8],
     env: &mut Env,
@@ -3755,7 +3765,7 @@ pub(crate) fn deliver_process_streams(
 /// unread for when it resumes.
 fn deliver_process_reads(
     interp: &mut Interpreter,
-    process_id: u64,
+    process_id: ProcessRef,
     bytes: &[u8],
     env: &mut Env,
 ) -> Result<bool, LispError> {
@@ -3784,7 +3794,7 @@ fn deliver_process_reads(
 /// whether anything was delivered.
 fn flush_process_decoder(
     interp: &mut Interpreter,
-    process_id: u64,
+    process_id: ProcessRef,
     env: &mut Env,
 ) -> Result<(bool, bool), LispError> {
     let (was_last, carried) = interp.mark_process_last_block(process_id);
@@ -3808,7 +3818,7 @@ fn flush_process_decoder(
 pub(crate) fn status_notify(
     interp: &mut Interpreter,
     env: &mut Env,
-    deleting: Option<u64>,
+    deleting: Option<ProcessRef>,
 ) -> Result<bool, LispError> {
     Ok(status_notify_walk(interp, env, deleting, None)?.0)
 }
@@ -3819,8 +3829,8 @@ pub(crate) fn status_notify(
 pub(crate) fn status_notify_walk(
     interp: &mut Interpreter,
     env: &mut Env,
-    deleting: Option<u64>,
-    wait_proc: Option<u64>,
+    deleting: Option<ProcessRef>,
+    wait_proc: Option<ProcessRef>,
 ) -> Result<(bool, i64), LispError> {
     // handle_child_signal records every child's change as its SIGCHLD
     // comes, whatever thread the process is locked to.
@@ -3882,7 +3892,7 @@ pub(crate) enum ProcessRead {
 pub(crate) fn read_process_output(
     interp: &mut Interpreter,
     env: &mut Env,
-    process_id: u64,
+    process_id: ProcessRef,
 ) -> Result<ProcessRead, LispError> {
     use crate::lisp::eval::ChannelOutcome;
     let carryover = interp.process_decoding_carryover(process_id);
@@ -3980,7 +3990,10 @@ pub(crate) fn contact_plist_get(plist: &Value, key: &str) -> Value {
     };
     let mut index = 0;
     while index + 1 < items.len() {
-        if items[index].as_symbol().is_ok_and(|name| name == key) {
+        if items[index]
+            .as_symbol_host_text()
+            .is_ok_and(|name| name == key)
+        {
             return items[index + 1];
         }
         index += 2;
@@ -3993,7 +4006,10 @@ pub(crate) fn contact_plist_get(plist: &Value, key: &str) -> Value {
 fn plist_items_put(items: &mut Vec<Value>, key: &str, value: Value) {
     let mut index = 0;
     while index + 1 < items.len() {
-        if items[index].as_symbol().is_ok_and(|name| name == key) {
+        if items[index]
+            .as_symbol_host_text()
+            .is_ok_and(|name| name == key)
+        {
             items[index + 1] = value;
             return;
         }
@@ -4010,7 +4026,7 @@ fn plist_items_put(items: &mut Vec<Value>, key: &str, value: Value) {
 /// process where the walk left it.
 pub(crate) fn delete_process_notifying(
     interp: &mut Interpreter,
-    process_id: u64,
+    process_id: ProcessRef,
     env: &mut Env,
 ) -> Result<(), LispError> {
     if interp.delete_process(process_id)? {
@@ -4035,19 +4051,23 @@ pub(crate) fn kill_buffer_processes(
     env: &mut Env,
     buffer_id: Option<u64>,
 ) -> Result<(), LispError> {
-    let cells = interp.process_alist_cells();
-    let mut index = (!cells.is_empty()).then_some(0);
-    while let Some(at) = index {
-        let process_id = interp.process_alist_cell_id(cells[at]);
-        match interp.kill_buffer_process_action(cells[at], buffer_id) {
-            Some(true) => delete_process_notifying(interp, process_id, env)?,
-            Some(false) => {
-                #[cfg(unix)]
-                interp.signal_process_group(process_id, libc::SIGHUP, &Value::Nil)?;
+    // FOR_EACH_PROCESS: the cell's cdr is read after its process is
+    // dealt with; the cells yet to be walked are this frame's.
+    let mut tail = interp.process_alist();
+    while let Kind::Cons(cell) = tail.kind() {
+        if let Kind::Cons(entry) = cell.car.get().kind()
+            && let Kind::Process(process_id) = entry.cdr.get().kind()
+        {
+            match interp.kill_buffer_process_action(process_id, buffer_id) {
+                Some(true) => delete_process_notifying(interp, process_id, env)?,
+                Some(false) => {
+                    #[cfg(unix)]
+                    interp.signal_process_group(process_id, libc::SIGHUP, &Value::Nil)?;
+                }
+                None => {}
             }
-            None => {}
         }
-        index = interp.next_process_alist_cell(&cells, at);
+        tail = cell.cdr.get();
     }
     Ok(())
 }
@@ -4646,7 +4666,6 @@ pub(crate) fn make_network_process(
         None,
         None,
         None,
-        None,
         Value::list(contact.iter().copied()),
         Value::Nil,
         Value::Nil,
@@ -4842,7 +4861,7 @@ fn interrupted_connect_error(
 pub(crate) fn connect_network_socket(
     interp: &mut Interpreter,
     env: &mut Env,
-    process_id: u64,
+    process_id: ProcessRef,
     addrinfos: Vec<crate::lisp::eval::NetworkAddrinfo>,
 ) -> Result<(), LispError> {
     use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
@@ -4907,7 +4926,7 @@ pub(crate) fn connect_network_socket(
                 return Err(wrong_type_argument("symbolp", key));
             };
             let option = symbol
-                .as_symbol()
+                .as_symbol_host_text()
                 .map(|raw| crate::lisp::types::visible_symbol_name(raw).to_string())
                 .unwrap_or_default();
             if crate::lisp::primitives::dispatch::files_process::set_socket_option(
@@ -5139,7 +5158,7 @@ pub(crate) fn connect_network_socket(
         let boot = crate::lisp::primitives::dispatch::gnutls::gnutls_boot(
             interp,
             env,
-            &interp.record_value(process_id),
+            &process_id.value(),
             &credential_type,
             &parameters,
         )?;
@@ -5171,7 +5190,7 @@ pub(crate) fn connect_network_socket(
 fn finish_after_tls_connection(
     interp: &mut Interpreter,
     env: &mut Env,
-    process_id: u64,
+    process_id: ProcessRef,
 ) -> Result<(), LispError> {
     // Fgnutls_boot's and gnutls_verify_boot's messages, made before
     // `nsm-verify-connection' runs.
@@ -5194,7 +5213,7 @@ fn finish_after_tls_connection(
         result = call_function_value(
             interp,
             &Value::symbol("nsm-verify-connection"),
-            &[interp.record_value(process_id), host, service],
+            &[process_id.value(), host, service],
             env,
         )?;
     }
@@ -5479,7 +5498,10 @@ fn configure_serial_descriptor(
 
 /// process.c:Fserial_process_configure's process: the first of :process,
 /// :name, :buffer and :port that is not nil, as get_process takes it.
-fn serial_process_designator(interp: &mut Interpreter, args: &[Value]) -> Result<u64, LispError> {
+fn serial_process_designator(
+    interp: &mut Interpreter,
+    args: &[Value],
+) -> Result<ProcessRef, LispError> {
     let requested = [":process", ":name", ":buffer", ":port"]
         .into_iter()
         .find_map(|key| plist_member_value(interp, args, key).filter(Value::is_truthy));
@@ -5597,7 +5619,7 @@ pub(crate) fn make_serial_process(
 /// inhibit_sentinels.
 pub(crate) fn run_process_sentinel(
     interp: &mut Interpreter,
-    process_id: u64,
+    process_id: ProcessRef,
     event: &str,
     env: &mut Env,
 ) -> Result<(), LispError> {
@@ -5618,10 +5640,7 @@ pub(crate) fn run_process_sentinel(
                     call_function_value(
                         interp,
                         &sentinel,
-                        &[
-                            interp.record_value(process_id),
-                            Value::String(event.to_string().into()),
-                        ],
+                        &[process_id.value(), Value::String(event.to_string().into())],
                         env,
                     )?;
                 } else {
@@ -5640,8 +5659,8 @@ pub(crate) fn run_process_sentinel(
 
 fn run_process_log(
     interp: &mut Interpreter,
-    server_id: u64,
-    client_id: u64,
+    server_id: ProcessRef,
+    client_id: ProcessRef,
     message: &str,
     env: &mut Env,
 ) -> Result<(), LispError> {
@@ -5650,8 +5669,8 @@ fn run_process_log(
             interp,
             &log,
             &[
-                interp.record_value(server_id),
-                interp.record_value(client_id),
+                server_id.value(),
+                client_id.value(),
                 Value::String(message.to_string().into()),
             ],
             env,
@@ -5706,7 +5725,7 @@ pub(crate) struct WaitRequest {
     /// DO_DISPLAY: redisplay_preserve_echo_area after timers that ran, a
     /// status_notify and the reads (none without a frontend: batch).
     pub(crate) do_display: bool,
-    pub(crate) wait_proc: Option<u64>,
+    pub(crate) wait_proc: Option<ProcessRef>,
     pub(crate) just_wait_proc: i32,
 }
 
@@ -5875,7 +5894,7 @@ fn wait_reading_process_output_1(
         wait_proc,
         just_wait_proc,
     } = request;
-    let thread = interp.current_thread_id();
+    let thread = interp.current_thread();
     let mut got_some_output: i64 = -1;
     let prev_wait_proc_nbytes_read = wait_proc.map_or(0, |id| interp.process_nbytes_read(id));
     // Close to the current time if known, None otherwise.
@@ -6281,7 +6300,7 @@ fn wait_reading_process_output_1(
                 && let Some(channel) = interp.channel_at(fd)
                 && (channel.read || channel.connect)
             {
-                let process_id = channel.process_id;
+                let process_id = channel.process;
                 if interp.process_listening(process_id) {
                     // If this is a server stream socket, accept connection.
                     server_accept_connection(interp, env, process_id)?;
@@ -6326,7 +6345,7 @@ fn wait_reading_process_output_1(
                 && let Some(channel) = interp.channel_at(fd)
                 && channel.connect
             {
-                connect_completion(interp, env, channel.process_id)?;
+                connect_completion(interp, env, channel.process)?;
             }
         }
     }
@@ -6347,7 +6366,7 @@ fn wait_masks(
     Vec<std::os::fd::RawFd>,
     Vec<crate::lisp::eval::WaitChannel>,
 ) {
-    let thread = interp.current_thread_id();
+    let thread = interp.current_thread();
     let mut input = Vec::new();
     let mut write = Vec::new();
     let channels = interp.process_channels();
@@ -6411,7 +6430,7 @@ fn poll_now(input: &[std::os::fd::RawFd], write: &[std::os::fd::RawFd]) -> i32 {
 pub(crate) fn wait_for_socket_fds(
     interp: &mut Interpreter,
     env: &mut Env,
-    process_id: u64,
+    process_id: ProcessRef,
     name: &str,
 ) -> Result<(), LispError> {
     while interp.network_socket_fd(process_id).is_none()
@@ -6434,7 +6453,7 @@ pub(crate) fn wait_for_socket_fds(
 pub(crate) fn wait_while_connecting(
     interp: &mut Interpreter,
     env: &mut Env,
-    process_id: u64,
+    process_id: ProcessRef,
 ) -> Result<(), LispError> {
     while interp.network_process_connecting(process_id) {
         crate::lisp::primitives::dispatch::display::add_to_log(
@@ -6454,7 +6473,7 @@ pub(crate) fn wait_while_connecting(
 pub(crate) fn wait_for_tls_negotiation(
     interp: &mut Interpreter,
     env: &mut Env,
-    process_id: u64,
+    process_id: ProcessRef,
 ) -> Result<(), LispError> {
     while interp.process_gnutls_p(process_id)
         && interp.process_gnutls_initstage(process_id)
@@ -6487,7 +6506,7 @@ const ASYNC_RETRY: std::time::Duration = std::time::Duration::from_millis(100);
 fn check_async_connections(
     interp: &mut Interpreter,
     env: &mut Env,
-    wait_process_id: Option<u64>,
+    wait_process_id: Option<ProcessRef>,
 ) -> Result<(bool, bool), LispError> {
     let mut progressed = false;
     let mut retry_for_async = false;
@@ -6581,7 +6600,7 @@ fn check_async_connections(
 fn connect_completion(
     interp: &mut Interpreter,
     env: &mut Env,
-    process_id: u64,
+    process_id: ProcessRef,
 ) -> Result<bool, LispError> {
     let Some(errno) = interp.network_connect_error(process_id) else {
         return Ok(false);
@@ -6627,7 +6646,7 @@ enum Accept {
 fn server_accept_connection(
     interp: &mut Interpreter,
     env: &mut Env,
-    server_id: u64,
+    server_id: ProcessRef,
 ) -> Result<Accept, LispError> {
     let (child_runtime, peer_addr) = match interp.accept_network_connection(server_id)? {
         None => return Ok(Accept::Nothing),
@@ -6643,7 +6662,7 @@ fn server_accept_connection(
                     interp,
                     &log,
                     &[
-                        interp.record_value(server_id),
+                        server_id.value(),
                         Value::Nil,
                         Value::String(format!("accept failed with code{code}\n").into()),
                     ],
@@ -6765,7 +6784,6 @@ fn server_accept_connection(
         None,
         None,
         Some(remote.clone()),
-        Some(server_id),
         Value::list(contact_items),
         child_decoding,
         child_encoding,
