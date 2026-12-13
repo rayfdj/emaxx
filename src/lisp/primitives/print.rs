@@ -2298,4 +2298,24 @@ mod tests {
         );
         assert_eq!(found, Value::T, "{found}");
     }
+
+    #[test]
+    fn read_from_string_reads_a_bool_vector_s_string_past_its_quote() {
+        // lread.c's read_bool_vector reads the length's digits and the
+        // `"' after them, then read_string_literal reads on from there:
+        // nothing is unread.  After a store that narrows a character
+        // before the read position, made at a `\N{NAME}' in a string
+        // literal, the byte index read on in the moved text gives the
+        // bool-vector GNU 30.2 gives.
+        let found = read_with_a_store(
+            r##"(let* ((narrow (lambda () (aset read-store-test-string 1 ?x)))
+                       (got
+                        (read-store-test
+                         "zα (\"\\N{LATIN SMALL LETTER A WITH GRAVE}bb\"  #&3\"a\" dd) zz" narrow
+                         (lambda (s) (read-from-string s 3)))))
+                  (if (equal got '(("àb" #&3"\1" dd d) . 55))
+                      t got))"##,
+        );
+        assert_eq!(found, Value::T, "{found}");
+    }
 }
