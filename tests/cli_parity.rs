@@ -2719,6 +2719,53 @@ fn native_handlers_keep_their_tags_across_collections() {
 }
 
 #[test]
+fn each_lisp_thread_throws_only_to_its_own_native_catches() {
+    // Each Lisp thread has its own handlerlist (thread.h's m_handlerlist,
+    // current_thread's): a thread's throw finds none of another thread's
+    // catches, native ones included, and signals no-catch; the main thread's
+    // throw finds none of a thread's while that thread waits in its native
+    // catch; two threads holding native handlers across yields each throw
+    // and signal to their own.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "thread-native-catches.el",
+        r##";;; -*- lexical-binding: t -*-
+;; A thread that throws while another holds native handlers: each Lisp
+;; thread searches its own handlers.
+(defvar zz-log nil)
+(defun zz-th-native (f) (catch 'zz-th (list 'main (funcall f))))
+(native-compile 'zz-th-native)
+(defun zz-th-case (f) (condition-case e (funcall f) (error (list 'case e))))
+(native-compile 'zz-th-case)
+(defun zz-in-thread ()
+  (condition-case e (throw 'zz-th 'from-thread) (no-catch (list 'no-catch (cdr e)))))
+;; The main thread's native catch is live while the thread throws.
+(prin1 (zz-th-native (lambda () (let ((th (make-thread #'zz-in-thread))) (thread-join th)))))
+(terpri)
+;; The thread holds a native catch and yields; the main thread throws.
+(defvar zz-go nil)
+(let ((th (make-thread (lambda () (zz-th-native (lambda () (while (not zz-go) (thread-yield)) (throw 'zz-th 'thread-caught)))))))
+  (thread-yield)
+  (prin1 (list (condition-case e (throw 'zz-th 'from-main) (no-catch (list 'main-no-catch (cdr e))))
+               (progn (setq zz-go t) (thread-join th)))))
+(terpri)
+;; Both hold native handlers across yields; each signals to its own.
+(defvar zz-turns 0)
+(defun zz-worker (name)
+  (zz-th-case (lambda ()
+                (zz-th-native (lambda ()
+                                (dotimes (_ 5) (setq zz-turns (1+ zz-turns)) (thread-yield))
+                                (if (eq name 'a) (throw 'zz-th (list 'thrown name)) (signal 'error (list name))))))))
+(let ((ta (make-thread (lambda () (zz-worker 'a))))
+      (tb (make-thread (lambda () (zz-worker 'b)))))
+  (prin1 (list (thread-join ta) (thread-join tb) (zz-worker 'main))))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
 fn a_dynamic_binding_functions_formals_are_bound_before_its_frame_is_entered() {
     // eval.c:funcall_lambda specbinds a dynamic-binding function's formals
     // and then calls `exec_byte_code (fun, 0, 0, NULL)', which enters the
