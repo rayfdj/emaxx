@@ -22687,6 +22687,74 @@ fn define_charset_internal_conses_the_attribute_vector_as_charset_c() {
 }
 
 #[test]
+fn a_coding_system_defined_at_run_time_survives_collections() {
+    // coding.c's Fdefine_coding_system_internal puts each name's spec
+    // vector [ATTRS ALIASES EOL-TYPE] in Vcoding_system_hash_table,
+    // staticpro'd, its subsidiaries' specs sharing ATTRS (the plist among
+    // them), and Fdefine_coding_system_alias makes the alias another key
+    // to the spec: a coding system defined at run time, its alias, its
+    // subsidiaries and the plist `coding-system-put' extended, which only
+    // the attribute vector holds (a weak table keyed by it keeps its
+    // entry), answer through collections as before them (EMAXX_GC_STRESS
+    // collects at every allocation besides).  GNU 30.2's answer.
+    let program = r#"
+(progn
+  (define-coding-system 'r12-gc "R12 gc" :coding-type 'charset
+    :charset-list '(ascii latin-iso8859-1) :mnemonic ?G)
+  (define-coding-system-alias 'r12-gc-al 'r12-gc)
+  (coding-system-put 'r12-gc :r12-kept (list 7))
+  (let ((w (make-hash-table :test 'eq :weakness 'key)))
+    (puthash (coding-system-plist 'r12-gc) t w)
+    (garbage-collect) (garbage-collect)
+    (list (coding-system-p 'r12-gc) (coding-system-p 'r12-gc-al-dos)
+          (coding-system-aliases 'r12-gc) (coding-system-base 'r12-gc-al-mac)
+          (coding-system-eol-type 'r12-gc-al) (coding-system-get 'r12-gc :r12-kept)
+          (eq (coding-system-plist 'r12-gc-al) (coding-system-plist 'r12-gc))
+          (hash-table-count w)
+          (string-to-list (encode-coding-string "a\351\n" 'r12-gc-al-dos))
+          (string-to-list (decode-coding-string "a\351\r\n" 'r12-gc-dos))
+          (check-coding-systems-region "a\351\x100" nil '(r12-gc))
+          (car (memq 'r12-gc-al coding-system-list)))))"#;
+    assert_oracle_contract_matches_interpreter(
+        program,
+        "(t t (r12-gc r12-gc-al) r12-gc [r12-gc-unix r12-gc-dos r12-gc-mac] (7) t 1 \
+         (97 233 13 10) (97 4194281 10) ((r12-gc 1 2)) r12-gc-al)",
+        "a coding system through collections",
+    );
+}
+
+#[test]
+fn the_coding_priority_list_after_set_coding_system_priority_survives_a_collection() {
+    // coding.c's Fset_coding_system_priority: the category of each coding
+    // system given leads coding_priorities in the given order (a later one
+    // of the same category ignored), its coding_categories[] entry set up
+    // for the system when it has one, and its `coding-category-*' variable
+    // the system; Fcoding_system_priority_list answers the base names.  A
+    // coding system defined at run time and the order hold through a
+    // collection.  GNU 30.2's answer.
+    let program = r#"
+(progn
+  (define-coding-system 'r12-pr "R12 priority" :coding-type 'charset
+    :charset-list '(ascii latin-iso8859-1) :mnemonic ?P)
+  (define-coding-system-alias 'r12-pr-al 'r12-pr)
+  (set-coding-system-priority 'r12-pr-al 'iso-latin-1 'utf-8)
+  (garbage-collect)
+  (list (let ((l (coding-system-priority-list))) (list (nth 0 l) (nth 1 l) (nth 2 l)))
+        (coding-system-priority-list t)
+        coding-category-charset coding-category-utf-8
+        (let ((l coding-category-list)) (list (nth 0 l) (nth 1 l) (nth 2 l)))
+        (detect-coding-string "abc\351" t)
+        (let ((l (detect-coding-string "abc\351"))) (list (nth 0 l) (nth 1 l)))))"#;
+    assert_oracle_contract_matches_interpreter(
+        program,
+        "((r12-pr utf-8 iso-2022-7bit) r12-pr r12-pr-al utf-8 \
+         (coding-category-charset coding-category-utf-8 coding-category-iso-7) emacs-mule \
+         (emacs-mule in-is13194-devanagari))",
+        "the coding priority list through a collection",
+    );
+}
+
+#[test]
 fn charset_codings_go_through_the_charset_table_like_charset_c() {
     // charset.c:define_charset_internal gives the five C charsets their
     // :dimension, :code-space and :iso-final-char; coding.c:decode_eol
