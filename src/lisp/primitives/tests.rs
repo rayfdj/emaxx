@@ -22802,31 +22802,44 @@ fn define_coding_system_internal_conses_coding_c_s_attribute_and_spec_vectors() 
 #[test]
 fn an_iso_2022_coding_s_safe_charsets_are_those_its_attributes_hold() {
     // coding.c keeps a coding system's CODING_ATTR_SAFE_CHARSETS in its
-    // attribute vector, made by Fdefine_coding_system_internal and, for a
-    // full-support ISO-2022 coding, again by setup_iso_safe_charsets only
-    // when CODING_ATTR_CHARSET_LIST is no longer Viso_2022_charset_list
-    // (EQ), which a charset definition extends in place.  A charset
-    // defined after the coding's attributes were made is not safe for
-    // it: iso-2022-8bit-ss2 designates the 96-charset to G0 (ESC , }) and
-    // not to G2 with SS2, and iso-2022-7bit leaves its designations
-    // undecoded.  GNU 30.2's answer.
+    // attribute vector.  Fdefine_coding_system_internal makes it, register
+    // 0 for each charset of the list, and for a full-support ISO-2022
+    // coding setup_iso_safe_charsets makes it again, with the registers
+    // of the designations, only once CODING_ATTR_CHARSET_LIST is no
+    // longer Viso_2022_charset_list (EQ), which a charset definition
+    // extends in place and `set-charset-priority' conses anew.  Two such
+    // codings defined at run time, then two charsets: the first
+    // conversions find the list EQ and use the definition's safe
+    // charsets (G0 for latin-iso8859-1, the new 96-charset unsafe, so G0
+    // too; the 7-bit one leaves the new charsets' designations
+    // undecoded); after `set-charset-priority' they are made again, the
+    // new charsets among them.  GNU 30.2's answer.
     let program = r#"
 (progn
+  (define-coding-system 'r12-ss2 "R12 SS2" :coding-type 'iso-2022 :mnemonic ?@
+    :charset-list 'iso-2022 :designation [(ascii 94) nil (nil 96) nil]
+    :flags '(ascii-at-eol ascii-at-cntl designation single-shift composition))
+  (define-coding-system 'r12-7bit "R12 7bit" :coding-type 'iso-2022 :mnemonic ?J
+    :charset-list 'iso-2022 :designation [(ascii t) nil nil nil]
+    :flags '(short ascii-at-eol ascii-at-cntl 7-bit designation composition))
   (define-charset 'r12-g0 "96" :code-space [32 127] :code-offset #x3E0000
                   :iso-final-char ?} :dimension 1)
   (define-charset 'r12-g1 "94x94" :code-space [33 126 33 126] :code-offset #x3E1000
                   :iso-final-char ?~)
-  (mapcar #'string-to-list
-          (list (encode-coding-string (string #x3E0021 ?\351) 'iso-2022-8bit-ss2)
-                (encode-coding-string (string ?a #x3E0021 ?b) 'ctext)
-                (encode-coding-string (string ?a #x3E1000 ?b) 'iso-2022-7bit)
-                (decode-coding-string "\e-}!\e(B" 'iso-2022-7bit)
-                (decode-coding-string "\e$(~!!\e(B" 'iso-2022-7bit)
-                (decode-coding-string "\e-}!\e(B" 'ctext))))"#;
+  (mapcar (lambda (s) (append s nil))
+          (list (encode-coding-string (string #x3E0021 ?\351) 'r12-ss2)
+                (encode-coding-string (string ?a #x3E1000 ?b) 'r12-7bit)
+                (decode-coding-string "\e-}!\e(B" 'r12-7bit)
+                (decode-coding-string "\e$(~!!\e(B" 'r12-7bit)
+                (decode-coding-string "\e.A\216i\e(B" 'r12-ss2)
+                (progn (set-charset-priority 'latin-iso8859-1)
+                       (encode-coding-string (string #x3E0021 ?\351) 'r12-ss2))
+                (decode-coding-string "\e-}!\e(B" 'r12-7bit))))"#;
     assert_oracle_contract_matches_interpreter(
         program,
-        "((27 44 125 65 27 46 65 142 233 27 40 66) (97 27 45 125 193 98 27 45 65) \
-         (97 27 36 40 126 33 33 27 40 66 98) (27 45 125 33) (27 36 40 126 33 33) (33))",
+        "((27 44 125 65 27 44 65 105 27 40 66) (97 27 36 40 126 33 33 27 40 66 98) \
+         (27 45 125 33) (27 36 40 126 33 33) (4194190 105) \
+         (27 46 125 142 193 27 46 65 142 233) (33))",
         "safe charsets of the attributes",
     );
 }
