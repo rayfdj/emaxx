@@ -715,6 +715,7 @@ impl CodeBytes {
     /// The bytes were current before the call.
     #[inline(always)]
     pub(crate) unsafe fn data_unchanged(&self) -> *const u8 {
+        debug_assert!(self.is_current(), "the bytes are those verified");
         // SAFETY: the caller's contract.
         unsafe { self.string().code_data_unchanged() }
     }
