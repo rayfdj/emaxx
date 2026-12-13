@@ -1210,32 +1210,43 @@ const CALLINT_STACK_ARGS: usize = 8;
 /// and a rooted vector past them, as SAFE_ALLOCA's heap array is recorded
 /// for the collector (the stack array of `eval_sub''s and Fapply's
 /// argument vectors).  Fcall_interactively keeps it in its own frame:
-/// `call_interactively_bound' makes it, the readers fill it in place
-/// through `&mut', and Ffuncall takes the arguments from it there.
+/// `call_interactively_bound' makes it, the readers fill it in place,
+/// and Ffuncall takes the arguments from it there.
+///
+/// The readers hold it by a shared reference and store each answer
+/// through a cell, as callint.c stores `args[i]' through its pointer:
+/// between their stores they run Lisp that can collect, and the
+/// collection reads the slots (the stack's scan, or the rooted vector's
+/// registered buffer), which under Stacked and Tree Borrows is a foreign
+/// read of any `&mut' to them, after which a store through that `&mut'
+/// is undefined (as Flet's `temps', `let_with_values'); shared cells
+/// survive it.
 pub(crate) struct CallintArgs {
-    stack: [Value; CALLINT_STACK_ARGS],
-    len: usize,
+    stack: [std::cell::Cell<Value>; CALLINT_STACK_ARGS],
+    len: std::cell::Cell<usize>,
     /// The heap array past the stack slots, made only by a spec of more
-    /// arguments, so that the usual one has nothing to release.
-    heap: Option<crate::lisp::alloc::RootedVec<Value>>,
+    /// arguments, so that the usual one has nothing to release; written
+    /// by RootedVec's own stores, through its buffer's pointer.
+    heap: std::cell::RefCell<Option<crate::lisp::alloc::RootedVec<Value>>>,
 }
 
 impl CallintArgs {
     #[inline(always)]
     pub(crate) fn new() -> Self {
         Self {
-            stack: [Value::Nil; CALLINT_STACK_ARGS],
-            len: 0,
-            heap: None,
+            stack: [const { std::cell::Cell::new(Value::Nil) }; CALLINT_STACK_ARGS],
+            len: std::cell::Cell::new(0),
+            heap: std::cell::RefCell::new(None),
         }
     }
 
     /// `args[i] = VALUE' for the next I.
     #[inline(always)]
-    pub(crate) fn push(&mut self, value: Value) {
-        if self.len < CALLINT_STACK_ARGS {
-            self.stack[self.len] = value;
-            self.len += 1;
+    pub(crate) fn push(&self, value: Value) {
+        let len = self.len.get();
+        if len < CALLINT_STACK_ARGS {
+            self.stack[len].set(value);
+            self.len.set(len + 1);
         } else {
             self.spill(value);
         }
@@ -1246,27 +1257,48 @@ impl CallintArgs {
     /// count past MAX_ALLOCA.
     #[cold]
     #[inline(never)]
-    fn spill(&mut self, value: Value) {
-        let stack = self.stack;
+    fn spill(&self, value: Value) {
         self.heap
+            .borrow_mut()
             .get_or_insert_with(|| {
                 let mut heap = crate::lisp::alloc::RootedVec::with_capacity(2 * CALLINT_STACK_ARGS);
-                heap.extend(stack);
+                heap.extend(self.stack.iter().map(std::cell::Cell::get));
                 heap
             })
             .push(value);
-        self.len += 1;
+        self.len.set(self.len.get() + 1);
     }
-}
 
-impl std::ops::Deref for CallintArgs {
-    type Target = [Value];
-
+    /// The last argument stored.
     #[inline(always)]
-    fn deref(&self) -> &[Value] {
-        match &self.heap {
-            None => &self.stack[..self.len],
-            Some(heap) => heap,
+    pub(crate) fn last(&self) -> Option<Value> {
+        match self.len.get() {
+            0 => None,
+            len if len <= CALLINT_STACK_ARGS => Some(self.stack[len - 1].get()),
+            _ => self
+                .heap
+                .borrow()
+                .as_ref()
+                .and_then(|heap| heap.last().copied()),
+        }
+    }
+
+    /// BODY given the arguments stored, as Ffuncall is given `args': it
+    /// stores none of them while it runs (a store into the heap part
+    /// would find the vector borrowed and panic).
+    #[inline(always)]
+    pub(crate) fn with_values<R>(&self, body: impl FnOnce(&[Value]) -> R) -> R {
+        let heap = self.heap.borrow();
+        match heap.as_ref() {
+            Some(heap) => body(heap),
+            None => {
+                let cells = &self.stack[..self.len.get()];
+                // SAFETY: `Cell<Value>' has `Value''s layout; no store is
+                // made through the cells while BODY holds the slice (BODY
+                // stores no argument), so its reads, and the collector's,
+                // see each value as it was stored.
+                body(unsafe { &*(std::ptr::from_ref(cells) as *const [Value]) })
+            }
         }
     }
 }
@@ -1276,7 +1308,7 @@ pub(crate) fn parse_interactive_string(
     spec: &str,
     record_flag: bool,
     keys: &[Value],
-    values: &mut CallintArgs,
+    values: &CallintArgs,
     interp: &mut Interpreter,
     env: &mut Env,
 ) -> Result<InteractiveStringArgs, LispError> {
@@ -1397,7 +1429,7 @@ pub(crate) fn parse_interactive_string(
     // GNU formats each prompt with `format-message' against the
     // arguments read so far (callint.c builds callint_message from the
     // visargs); a later prompt's %s shows the earlier answer.
-    let mut visible = CallintArgs::new();
+    let visible = CallintArgs::new();
     for line in lines {
         let mut chars = line.chars();
         let Some(code) = chars.next() else {
@@ -1411,10 +1443,10 @@ pub(crate) fn parse_interactive_string(
         // characters per text-quoting-style, exactly as the glass shows.
         let formatted_prompt = |interp: &mut Interpreter,
                                 env: &mut Env,
-                                visible: &[Value]|
+                                visible: &CallintArgs|
          -> Result<Value, LispError> {
             let mut args = vec![Value::String(raw_prompt.clone().into())];
-            args.extend(visible.iter().cloned());
+            visible.with_values(|visible| args.extend(visible.iter().cloned()));
             call1(interp, env, "format-message", &args)
         };
         // Each answer's visible form feeds later prompts' formats; the
@@ -1710,7 +1742,7 @@ pub(crate) fn parse_interactive_string(
         if seen.is_nil()
             && let Some(Kind::StringObject(_)) = values.last().map(|v| v.kind())
         {
-            seen = values.last().cloned().unwrap_or(Value::Nil);
+            seen = values.last().unwrap_or(Value::Nil);
         }
         visible.push(seen);
         varies.push(vary);

@@ -148,7 +148,7 @@ pub(crate) fn collect_interactive_args(
     spec: Value,
     record_flag: bool,
     keys: &[Value],
-    values: &mut crate::lisp::primitives::interactive::CallintArgs,
+    values: &crate::lisp::primitives::interactive::CallintArgs,
     env: &mut Env,
 ) -> Result<InteractiveArgs, LispError> {
     let InteractiveCommand { function, func } = command;
@@ -159,18 +159,20 @@ pub(crate) fn collect_interactive_args(
         // Recorded when an argument came from the terminal, or on request:
         // point, mark and the region as the calls that find them again.
         let history = (record_flag || parsed.varies.contains(&0)).then(|| {
-            let mut entry = Vec::with_capacity(values.len() + 1);
-            entry.push(*function);
-            for (value, vary) in values.iter().zip(&parsed.varies) {
-                entry.push(match vary {
-                    1 => Value::list([Value::Symbol("point".into())]),
-                    2 => Value::list([Value::Symbol("mark".into())]),
-                    3 => Value::list([Value::Symbol("region-beginning".into())]),
-                    4 => Value::list([Value::Symbol("region-end".into())]),
-                    _ => quotify_arg(*value),
-                });
-            }
-            Value::list(entry)
+            values.with_values(|values| {
+                let mut entry = Vec::with_capacity(values.len() + 1);
+                entry.push(*function);
+                for (value, vary) in values.iter().zip(&parsed.varies) {
+                    entry.push(match vary {
+                        1 => Value::list([Value::Symbol("point".into())]),
+                        2 => Value::list([Value::Symbol("mark".into())]),
+                        3 => Value::list([Value::Symbol("region-beginning".into())]),
+                        4 => Value::list([Value::Symbol("region-end".into())]),
+                        _ => quotify_arg(*value),
+                    });
+                }
+                Value::list(entry)
+            })
         });
         return Ok(InteractiveArgs {
             history,
@@ -329,7 +331,7 @@ fn call_interactively_bound(
         _ => None,
     };
     // callint.c's ARGS, in this frame until Ffuncall takes them.
-    let mut interactive_args = crate::lisp::primitives::interactive::CallintArgs::new();
+    let interactive_args = crate::lisp::primitives::interactive::CallintArgs::new();
     let collected = collect_interactive_args(
         interp,
         InteractiveCommand {
@@ -339,7 +341,7 @@ fn call_interactively_bound(
         spec,
         record_flag,
         keys,
-        &mut interactive_args,
+        &interactive_args,
         env,
     );
     if let Some(restore) = recursive_binding {
@@ -378,11 +380,13 @@ fn call_interactively_bound(
     // callint.c's Ffuncall (funcall-interactively, FUNCTION, ARGS...): the
     // frame `called-interactively-p''s backtrace walk stops at, FUNCTION
     // its first argument.
-    let frame_args: Vec<Value> = std::iter::once(call_target)
-        .chain(interactive_args.iter().copied())
-        .collect();
-    interp.push_backtrace_frame(Value::Symbol("funcall-interactively".into()), &frame_args);
-    let result = interp.call_function_value(call_target, None, &interactive_args, env);
+    let result = interactive_args.with_values(|interactive_args| {
+        let frame_args: Vec<Value> = std::iter::once(call_target)
+            .chain(interactive_args.iter().copied())
+            .collect();
+        interp.push_backtrace_frame(Value::Symbol("funcall-interactively".into()), &frame_args);
+        interp.call_function_value(call_target, None, interactive_args, env)
+    });
     interp.pop_backtrace_frame();
     interp.pop_interactive_call();
     if let Some(restore) = debug_status {
