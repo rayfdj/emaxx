@@ -20,7 +20,7 @@ pub(super) struct ThreadExecutionContext {
     bc_stack: crate::lisp::bytecode::vm::BcStack,
     bc_frames: crate::lisp::bytecode::vm::BcFrames,
     bc_handlers: crate::lisp::bytecode::vm::BcHandlers,
-    pub(super) backtrace_frames: Vec<BacktraceFrame>,
+    pub(super) backtrace_frames: Backtrace,
     frame_environments: Vec<FrameEnvironment>,
     active_handlers: Vec<ActiveHandler>,
     /// thread.h's `stack_top' of a thread not running: the record of its
@@ -33,10 +33,6 @@ pub(super) struct ThreadExecutionContext {
 
 impl ThreadExecutionContext {
     fn exchange(&mut self, interpreter: &mut Interpreter) {
-        // A profiler sample taken in the outgoing thread is its own.
-        if crate::lisp::primitives::profiler::samples_pending() {
-            Interpreter::record_profiler_samples(&interpreter.backtrace_frames);
-        }
         macro_rules! exchange {
             ($($field:ident),* $(,)?) => {
                 $(std::mem::swap(&mut self.$field, &mut interpreter.$field);)*
@@ -59,6 +55,12 @@ impl ThreadExecutionContext {
             frame_environments,
             active_handlers
         );
+        // thread.c's current_thread changes: the profiler reads the
+        // incoming thread's backtrace (S-SIGPROF).
+        crate::lisp::primitives::profiler::backtrace_moved(
+            self.backtrace_frames.block(),
+            interpreter.backtrace_frames.block(),
+        );
         // Each collection reads its own thread's stack top, as
         // mark_one_thread does: a thread that comes to run must not take
         // the parked one's record for a collection of its own underway.
@@ -73,7 +75,7 @@ impl TraceLispRoots for ThreadExecutionContext {
             entry.trace_lisp_roots(marker);
         }
         self.bc_stack.trace_lisp_roots(marker);
-        for frame in &self.backtrace_frames {
+        for frame in self.backtrace_frames.iter() {
             marker.value(&frame.function);
             if let Some(arguments) = frame.lisp_values() {
                 arguments.trace_lisp_roots(marker);
@@ -111,14 +113,14 @@ impl TraceLispRoots for ThreadExecutionContext {
 
 impl Interpreter {
     pub(super) fn materialize_native_backtrace_arguments(&mut self) -> Result<(), LispError> {
-        for frame in &mut self.backtrace_frames {
-            let Some(words) = frame.native_words() else {
+        for index in 0..self.backtrace_frames.len() {
+            let Some(words) = self.backtrace_frames[index].native_words() else {
                 continue;
             };
             let arguments = crate::lisp::native_comp::decode_active_backtrace_arguments(words)
                 .ok_or_else(|| LispError::Signal("Native backtrace has no active runtime".into()))?
                 .map_err(LispError::Signal)?;
-            frame.own_lisp_values(arguments);
+            self.backtrace_frames.own_lisp_values(index, arguments);
         }
         Ok(())
     }

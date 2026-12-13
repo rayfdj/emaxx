@@ -3101,9 +3101,8 @@ impl Interpreter {
             std::ptr::NonNull::dangling().as_ptr(),
             BacktraceFrame::shape(0, false, evald),
         );
-        if let Some(frame) = self.backtrace_frames.last_mut() {
-            frame.own_lisp_values(args);
-        }
+        let top = self.backtrace_frames.len() - 1;
+        self.backtrace_frames.own_lisp_values(top, args);
     }
 
     /// alloc.c:garbage_collect's record_in_backtrace (QAutomatic_GC, 0, 0):
@@ -3116,24 +3115,6 @@ impl Interpreter {
         depth
     }
 
-    /// The profiler's pending samples filed under FRAMES (see
-    /// `profiler'): eval.c:get_backtrace's functions, innermost first, and
-    /// whether the innermost is garbage_collect's `Automatic GC'.
-    #[cold]
-    #[inline(never)]
-    pub(super) fn record_profiler_samples(frames: &[BacktraceFrame]) {
-        let top_is_gc = frames.last().is_some_and(|frame| {
-            matches!(frame.function_snapshot().kind(),
-                Kind::Symbol(name) if name.is(cached_symbol!("Automatic GC")))
-        });
-        crate::lisp::primitives::profiler::record_pending_samples(top_is_gc, |trace| {
-            let mut functions = frames.iter().rev().map(BacktraceFrame::function_snapshot);
-            for slot in trace {
-                *slot = functions.next().unwrap_or(Value::Nil);
-            }
-        });
-    }
-
     /// record_in_backtrace's stores into `specpdl_ptr': the frame's four
     /// words written into the vector's next slot (a frame built on the
     /// stack and copied in was a stall per interpreted call): FUNCTION,
@@ -3141,44 +3122,12 @@ impl Interpreter {
     /// no detail.
     #[inline(always)]
     fn write_backtrace_frame(
-        frames: &mut Vec<BacktraceFrame>,
+        frames: &mut Backtrace,
         function: Value,
         args: *const usize,
         shape: usize,
     ) {
-        if crate::lisp::primitives::profiler::samples_pending() {
-            Self::record_profiler_samples(frames);
-        }
-        frames.reserve(1);
-        // SAFETY: one slot past the length was reserved above.
-        unsafe { Self::write_backtrace_frame_in_room(frames, function, args, shape) }
-    }
-
-    /// `write_backtrace_frame' into the room it reserves, which the
-    /// caller has found.
-    ///
-    /// # Safety
-    /// FRAMES' capacity is above its length.
-    #[inline(always)]
-    unsafe fn write_backtrace_frame_in_room(
-        frames: &mut Vec<BacktraceFrame>,
-        function: Value,
-        args: *const usize,
-        shape: usize,
-    ) {
-        let len = frames.len();
-        debug_assert!(len < frames.capacity());
-        // SAFETY: the slot past the length is the caller's room; every
-        // field of the frame is written before the length covers the slot,
-        // and nothing reads the slot in between.
-        unsafe {
-            let slot = frames.as_mut_ptr().add(len);
-            std::ptr::addr_of_mut!((*slot).function).write(function);
-            std::ptr::addr_of_mut!((*slot).args).write(args);
-            std::ptr::addr_of_mut!((*slot).shape).write(shape);
-            std::ptr::addr_of_mut!((*slot).detail).write(None);
-            frames.set_len(len + 1);
-        }
+        frames.push(function, args, shape);
     }
 
     /// The frame native Ffuncall records: FUNCTION with the native words.
@@ -3220,14 +3169,10 @@ impl Interpreter {
     /// holds the evaluated arguments (nargs no longer UNEVALLED).
     #[inline(always)]
     pub(super) fn set_backtrace_args(&mut self, function: Value, args: &[Value]) {
-        if let Some(frame) = self.backtrace_frames.last_mut() {
-            frame.function = function;
-            // Arguments the frame's detail held, if any, stay there unused
-            // until the frame goes.
-            frame.args = args.as_ptr().cast();
-            frame.shape = BacktraceFrame::shape(args.len(), false, true)
-                | (frame.shape & FRAME_DEBUG_ON_EXIT);
-        }
+        // Arguments the frame's detail held, if any, stay there unused
+        // until the frame goes.
+        self.backtrace_frames
+            .set_top_args(function, args.as_ptr().cast(), args.len());
     }
 
     #[inline(always)]
@@ -3307,8 +3252,8 @@ impl Interpreter {
         if let Some(frame) = activation_frame {
             context.push(frame.clone());
         }
-        if let Some(backtrace) = self.backtrace_frames.last_mut() {
-            backtrace.detail_mut().lexical_context = Some(context);
+        if let Some(top) = self.backtrace_frames.len().checked_sub(1) {
+            self.backtrace_frames.detail_mut(top).lexical_context = Some(context);
         }
     }
 
@@ -3318,14 +3263,15 @@ impl Interpreter {
     /// SPREAD, of the same length, until `restore_backtrace_args'.  False,
     /// and nothing changed, when the innermost frame is another's.
     pub(crate) fn respread_backtrace_args(&mut self, original: &[Value], spread: &[Value]) -> bool {
-        match self.backtrace_frames.last_mut() {
+        match self.backtrace_frames.last() {
             Some(frame)
                 if std::ptr::eq(frame.args, original.as_ptr().cast())
                     && frame.shape & FRAME_NATIVE_WORDS == 0
                     && frame.shape & FRAME_NARGS == original.len()
                     && spread.len() == original.len() =>
             {
-                frame.args = spread.as_ptr().cast();
+                let top = self.backtrace_frames.len() - 1;
+                self.backtrace_frames.set_args(top, spread.as_ptr().cast());
                 true
             }
             _ => false,
@@ -3335,10 +3281,12 @@ impl Interpreter {
     /// The frame `respread_backtrace_args' changed holds ORIGINAL again,
     /// before SPREAD goes.
     pub(crate) fn restore_backtrace_args(&mut self, spread: &[Value], original: &[Value]) {
-        if let Some(frame) = self.backtrace_frames.last_mut()
+        if let Some(frame) = self.backtrace_frames.last()
             && std::ptr::eq(frame.args, spread.as_ptr().cast())
         {
-            frame.args = original.as_ptr().cast();
+            let top = self.backtrace_frames.len() - 1;
+            self.backtrace_frames
+                .set_args(top, original.as_ptr().cast());
         }
     }
 
@@ -3351,6 +3299,12 @@ impl Interpreter {
 
     pub fn backtrace_frames_len(&self) -> usize {
         self.backtrace_frames.len()
+    }
+
+    /// The block of the running Lisp thread's backtrace, which profiler.c's
+    /// handler and probe read (S-SIGPROF, `Backtrace').
+    pub(crate) fn backtrace_block(&self) -> *mut BacktraceBlock {
+        self.backtrace_frames.block()
     }
 }
 
@@ -3404,9 +3358,8 @@ impl InterpreterState {
     }
 
     /// `enter_plain_funcall' with no call on its way: the record written
-    /// into the room the backtrace has for it when no profiler sample is
-    /// to be filed first (`write_backtrace_frame's two out-of-line steps),
-    /// or None with nothing done.  Ffuncall from Rust
+    /// into the room the backtrace has for it (`write_backtrace_frame's
+    /// out-of-line growth not needed), or None with nothing done.  Ffuncall from Rust
     /// (`Interpreter::funcall_value') passes its arguments on unmoved.
     #[inline(always)]
     pub(crate) fn enter_fitting_funcall(
@@ -3415,16 +3368,15 @@ impl InterpreterState {
         args: &[Value],
     ) -> Option<usize> {
         let depth = self.backtrace_frames.len();
-        if depth == self.backtrace_frames.capacity()
-            || crate::lisp::primitives::profiler::samples_pending()
-        {
+        if depth == self.backtrace_frames.capacity() {
             return None;
         }
         self.lisp_eval_depth += 1;
-        // SAFETY: the capacity is above the length, tested above.
+        // SAFETY: DEPTH is the length and the capacity is above it, tested
+        // above.
         unsafe {
-            Interpreter::write_backtrace_frame_in_room(
-                &mut self.backtrace_frames,
+            self.backtrace_frames.push_in_room(
+                depth,
                 function,
                 args.as_ptr().cast(),
                 BacktraceFrame::shape(args.len(), false, true),
@@ -3497,10 +3449,6 @@ impl InterpreterState {
             return false;
         }
         let owns_nothing = frame.owns_nothing();
-        // A sample taken while the frames stood is filed under them.
-        if crate::lisp::primitives::profiler::samples_pending() {
-            Interpreter::record_profiler_samples(&self.backtrace_frames);
-        }
         if owns_nothing {
             // SAFETY: the frames from RECORD on are the call's record
             // alone, which holds no allocation: forgetting it releases
@@ -3525,8 +3473,8 @@ impl InterpreterState {
 
     /// eval.c:set_backtrace_debug_on_exit of the frame at DEPTH.
     pub(crate) fn set_frame_debug_on_exit(&mut self, depth: usize, enabled: bool) {
-        if let Some(frame) = self.backtrace_frames.get_mut(depth) {
-            frame.set_debug_on_exit(enabled);
+        if depth < self.backtrace_frames.len() {
+            self.backtrace_frames.set_debug_on_exit(depth, enabled);
         }
     }
 
@@ -3536,17 +3484,16 @@ impl InterpreterState {
     /// been dispatched.
     #[inline(always)]
     pub fn truncate_backtrace_frames(&mut self, len: usize) {
-        // A sample taken while the frames stood is filed under them.
-        if crate::lisp::primitives::profiler::samples_pending() {
-            Interpreter::record_profiler_samples(&self.backtrace_frames);
-        }
         // Lisp words need no destructor, but copied frames can own argument
         // vectors even when their function is immediate and detail is empty.
         // Dropping every removed frame releases those Rust allocations; a
         // frame that owns nothing leaves as a specpdl entry does, by the
         // length moving back. A call's own frame is the usual one.
         let frames = &mut self.backtrace_frames;
-        if frames.len() == len.wrapping_add(1) && frames[len].owns_nothing() {
+        // SAFETY: LEN is below the length when the length is LEN + 1.
+        if frames.len() == len.wrapping_add(1)
+            && unsafe { frames.get_unchecked(len) }.owns_nothing()
+        {
             // SAFETY: the frame holds no allocation and its Drop would do
             // nothing; forgetting it releases nothing.
             unsafe { frames.set_len(len) };

@@ -1608,14 +1608,6 @@ impl BacktraceFrame {
         self.shape & FRAME_DEBUG_ON_EXIT != 0
     }
 
-    fn set_debug_on_exit(&mut self, enabled: bool) {
-        if enabled {
-            self.shape |= FRAME_DEBUG_ON_EXIT;
-        } else {
-            self.shape &= !FRAME_DEBUG_ON_EXIT;
-        }
-    }
-
     /// Whether dropping the frame releases nothing: no detail, which holds
     /// whatever a frame owns (the frame of an ordinary call).
     #[inline(always)]
@@ -1738,14 +1730,17 @@ impl BacktraceFrame {
     }
 
     fn detail_mut(&mut self) -> &mut FrameDetail {
-        self.detail.get_or_insert_with(|| {
-            FRAME_DETAIL_POOL
-                .try_with(|pool| pool.try_borrow_mut().ok()?.pop())
-                .ok()
-                .flatten()
-                .unwrap_or_default()
-        })
+        self.detail.get_or_insert_with(take_frame_detail)
     }
+}
+
+/// A detail for a frame: a released one, else a new one.
+fn take_frame_detail() -> Box<FrameDetail> {
+    FRAME_DETAIL_POOL
+        .try_with(|pool| pool.try_borrow_mut().ok()?.pop())
+        .ok()
+        .flatten()
+        .unwrap_or_default()
 }
 
 /// Released details are kept here for the next frame that needs one (a
@@ -1774,6 +1769,450 @@ impl Drop for BacktraceFrame {
                 pool.push(detail);
             }
         });
+    }
+}
+
+/// eval.c's specpdl as its backtrace records (record_in_backtrace's
+/// SPECPDL_BACKTRACE entries) and specpdl_ptr: one block, `BacktraceBlock',
+/// whose header holds the length and the capacity and is followed by the
+/// frames.  The state holds the block's address alone.
+///
+/// S-SIGPROF: profiler.c's SIGPROF handler and the allocator's
+/// malloc_probe record the backtrace where they interrupt the Lisp thread
+/// (`profiler::BACKTRACE' names the block of the Lisp thread that runs, as
+/// GNU's handler reads current_thread's specpdl).  Rust allows them to
+/// read the frames only where no data race and no live unique reference
+/// meets their reads, so: no reference to the interpreter covers the block
+/// (a separate allocation); a push writes the frame into the room past the
+/// length and then stores the length with Release, so a frame is complete
+/// before the length that covers it is seen (the handler loads it with
+/// Acquire, and reads only below it); the `function' and `shape' of a frame
+/// the length covers, which the readers load atomically, are changed only
+/// by atomic stores, through the block's own pointer (never a `&mut' of a
+/// frame); a frame's detail, which the readers never read, is allocated
+/// before the frame is touched, so no frame is half-changed where an
+/// allocation can run the probe; and a full block is copied into a new
+/// one, which the profiler is pointed to before the old one is freed, so a
+/// reader sees the old block whole or the new one, never one freed.
+struct Backtrace(std::ptr::NonNull<BacktraceBlock>);
+
+/// The block of a `Backtrace': the header, then CAPACITY frames, the first
+/// LEN written.
+#[repr(C)]
+pub(crate) struct BacktraceBlock {
+    /// specpdl_ptr's count of backtrace records: the frames below it are
+    /// written, and the profiler's readers read no other.
+    len: std::sync::atomic::AtomicUsize,
+    capacity: usize,
+    frames: [BacktraceFrame; 0],
+}
+
+impl Backtrace {
+    fn new() -> Self {
+        Self::with_capacity(0)
+    }
+
+    fn layout(capacity: usize) -> std::alloc::Layout {
+        std::alloc::Layout::new::<BacktraceBlock>()
+            .extend(std::alloc::Layout::array::<BacktraceFrame>(capacity).expect("backtrace size"))
+            .expect("backtrace size")
+            .0
+            .pad_to_align()
+    }
+
+    fn with_capacity(capacity: usize) -> Self {
+        let layout = Self::layout(capacity);
+        // SAFETY: the layout has the header's size, which is not zero.
+        let block = unsafe { std::alloc::alloc(layout) }.cast::<BacktraceBlock>();
+        let Some(block) = std::ptr::NonNull::new(block) else {
+            std::alloc::handle_alloc_error(layout)
+        };
+        // SAFETY: the allocation is the block's, the header uninitialized.
+        unsafe {
+            block.as_ptr().write(BacktraceBlock {
+                len: std::sync::atomic::AtomicUsize::new(0),
+                capacity,
+                frames: [],
+            });
+        }
+        Self(block)
+    }
+
+    /// The block, for the profiler's pointer to it (`profiler::BACKTRACE').
+    #[inline(always)]
+    fn block(&self) -> *mut BacktraceBlock {
+        self.0.as_ptr()
+    }
+
+    #[inline(always)]
+    fn frames_ptr(&self) -> *mut BacktraceFrame {
+        // SAFETY: the block is allocated; a place, no reference.
+        unsafe { (&raw mut (*self.0.as_ptr()).frames).cast() }
+    }
+
+    #[inline(always)]
+    fn len(&self) -> usize {
+        // SAFETY: the block is allocated.  This thread alone stores the
+        // length (the readers only load it), so its own read of it races
+        // with nothing and need not be atomic, and stays a plain load the
+        // optimizer can share.
+        unsafe { *(*self.0.as_ptr()).len.as_ptr() }
+    }
+
+    #[inline(always)]
+    fn capacity(&self) -> usize {
+        // SAFETY: the block is allocated; only growth writes the capacity,
+        // in a block no reader has been shown yet.
+        unsafe { (*self.0.as_ptr()).capacity }
+    }
+
+    /// record_in_backtrace's stores into `specpdl_ptr' and grow_specpdl:
+    /// the frame FUNCTION, ARGS, SHAPE and no detail pushed.
+    #[inline(always)]
+    fn push(&mut self, function: Value, args: *const usize, shape: usize) {
+        let len = self.len();
+        if len == self.capacity() {
+            self.grow();
+        }
+        // SAFETY: the room past LEN, the length, was made above.
+        unsafe { self.push_in_room(len, function, args, shape) }
+    }
+
+    /// `push' into the room past LEN, which the caller found.
+    ///
+    /// # Safety
+    /// LEN is the length, and the capacity is above it.
+    #[inline(always)]
+    unsafe fn push_in_room(
+        &mut self,
+        len: usize,
+        function: Value,
+        args: *const usize,
+        shape: usize,
+    ) {
+        debug_assert!(len == self.len() && len < self.capacity());
+        let block = self.0.as_ptr();
+        // SAFETY: the slot past the length is in the block and no reader
+        // reads it (S-SIGPROF): every field is written before the length
+        // covers it, and the Release store orders the writes before it.
+        unsafe {
+            let slot = (&raw mut (*block).frames).cast::<BacktraceFrame>().add(len);
+            (&raw mut (*slot).function).write(function);
+            (&raw mut (*slot).args).write(args);
+            (&raw mut (*slot).shape).write(shape);
+            (&raw mut (*slot).detail).write(None);
+            std::sync::atomic::compiler_fence(std::sync::atomic::Ordering::Release);
+            (*block)
+                .len
+                .store(len + 1, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+
+    /// grow_specpdl_allocation: a block of twice the room (four at
+    /// least), the frames moved into it, the profiler pointed to it, the
+    /// old one freed (S-SIGPROF: a reader sees one block or the other).
+    #[cold]
+    #[inline(never)]
+    fn grow(&mut self) {
+        let len = self.len();
+        let old_capacity = self.capacity();
+        let grown =
+            Self::with_capacity(old_capacity.checked_mul(2).expect("backtrace size").max(4));
+        // SAFETY: the LEN frames are moved into the new block's room, which
+        // no reader reads before the profiler is pointed to it.
+        unsafe {
+            std::ptr::copy_nonoverlapping(self.frames_ptr(), grown.frames_ptr(), len);
+            (*grown.0.as_ptr())
+                .len
+                .store(len, std::sync::atomic::Ordering::Relaxed);
+        }
+        crate::lisp::primitives::profiler::backtrace_moved(self.block(), grown.block());
+        let old = std::mem::replace(&mut self.0, grown.0);
+        std::mem::forget(grown);
+        // SAFETY: the old block's frames were moved out, and no reader can
+        // be pointed to it any more.
+        unsafe { std::alloc::dealloc(old.as_ptr().cast(), Self::layout(old_capacity)) };
+    }
+
+    /// The frames from LEN on forgotten: their records hold nothing to
+    /// release, and the length moves back, as specpdl_ptr does.
+    ///
+    /// # Safety
+    /// LEN is at most the length, and no frame above it owns anything.
+    #[inline(always)]
+    unsafe fn set_len(&mut self, len: usize) {
+        debug_assert!(len <= self.len());
+        let block = self.0.as_ptr();
+        // SAFETY: the block is allocated.
+        unsafe {
+            (*block)
+                .len
+                .store(len, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+
+    /// The frames from LEN on popped and dropped, the length first.
+    fn truncate(&mut self, len: usize) {
+        let old = self.len();
+        if len >= old {
+            return;
+        }
+        // SAFETY: LEN is below the length; the frames above it are
+        // written, and once the length is LEN no reader reads them.
+        unsafe {
+            self.set_len(len);
+            for index in len..old {
+                std::ptr::drop_in_place(self.frames_ptr().add(index));
+            }
+        }
+    }
+
+    /// The frame at INDEX, which the caller knows is below the length.
+    ///
+    /// # Safety
+    /// INDEX is below the length.
+    #[inline(always)]
+    unsafe fn get_unchecked(&self, index: usize) -> &BacktraceFrame {
+        debug_assert!(index < self.len());
+        // SAFETY: the caller's; the frame is written.
+        unsafe { &*self.frames_ptr().add(index) }
+    }
+
+    /// The frame at INDEX's `shape' word, which a reader may be loading.
+    fn shape_word(&mut self, index: usize) -> &std::sync::atomic::AtomicUsize {
+        assert!(index < self.len(), "a frame of the backtrace");
+        // SAFETY: the frame is in the block and written; the word is a
+        // usize's, aligned as an AtomicUsize, and every access to it while
+        // the length covers it is this one or a reader's atomic load.
+        unsafe {
+            std::sync::atomic::AtomicUsize::from_ptr(&raw mut (*self.frames_ptr().add(index)).shape)
+        }
+    }
+
+    /// eval.c's set_backtrace_args on the innermost frame, which eval_sub
+    /// recorded before the arguments were evaluated: FUNCTION, the ARGS
+    /// words and NARGS evaluated arguments, debug-on-exit kept.  The
+    /// function is stored before the shape: a reader between the two sees
+    /// the frame unevaluated with the function word, whose
+    /// backtrace_function is the function when it is no cons.
+    #[inline(always)]
+    fn set_top_args(&mut self, function: Value, args: *const usize, nargs: usize) {
+        let Some(top) = self.len().checked_sub(1) else {
+            return;
+        };
+        // SAFETY: TOP is below the length.  The function and shape words
+        // are usizes (Value is its word), stored atomically while the
+        // length covers them; this thread alone stores them, so its read of
+        // the shape need not be atomic; no reader reads `args'.
+        unsafe {
+            let slot = self.frames_ptr().add(top);
+            std::sync::atomic::AtomicUsize::from_ptr((&raw mut (*slot).function).cast())
+                .store(function.word(), std::sync::atomic::Ordering::Relaxed);
+            (&raw mut (*slot).args).write(args);
+            let shape = &raw mut (*slot).shape;
+            let flags = *shape & FRAME_DEBUG_ON_EXIT;
+            std::sync::atomic::AtomicUsize::from_ptr(shape).store(
+                BacktraceFrame::shape(nargs, false, true) | flags,
+                std::sync::atomic::Ordering::Relaxed,
+            );
+        }
+    }
+
+    /// eval.c:set_backtrace_debug_on_exit of the frame at INDEX.
+    fn set_debug_on_exit(&mut self, index: usize, enabled: bool) {
+        let shape = self.shape_word(index);
+        let word = shape.load(std::sync::atomic::Ordering::Relaxed);
+        let word = if enabled {
+            word | FRAME_DEBUG_ON_EXIT
+        } else {
+            word & !FRAME_DEBUG_ON_EXIT
+        };
+        shape.store(word, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// The detail of the frame at INDEX, made first if it has none: the
+    /// allocation comes before anything of the frame is changed.
+    fn detail_mut(&mut self, index: usize) -> &mut FrameDetail {
+        assert!(index < self.len(), "a frame of the backtrace");
+        let slot = self.frames_ptr().wrapping_add(index);
+        // SAFETY: SLOT is a written frame of the block; the reference is to
+        // its `detail' field alone, which no reader reads.
+        let detail = unsafe { &mut (*slot).detail };
+        if detail.is_none() {
+            *detail = Some(take_frame_detail());
+        }
+        detail.as_deref_mut().expect("the detail made above")
+    }
+
+    /// The frame at INDEX's arguments become VALUES, held in its detail
+    /// (`BacktraceFrame::own_lisp_values' of a frame the length covers).
+    fn own_lisp_values(&mut self, index: usize, values: Vec<Value>) {
+        let nargs = values.len();
+        let detail = self.detail_mut(index);
+        detail.owned_words = Vec::new();
+        detail.owned_values = values;
+        let args = detail.owned_values.as_ptr().cast::<usize>();
+        // SAFETY: as `set_top_args'; INDEX is below the length (above).
+        unsafe { (&raw mut (*self.frames_ptr().add(index)).args).write(args) };
+        let shape = self.shape_word(index);
+        let flags =
+            shape.load(std::sync::atomic::Ordering::Relaxed) & (FRAME_EVALD | FRAME_DEBUG_ON_EXIT);
+        shape.store(nargs | flags, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// The frame at INDEX's argument words become ARGS (Fapply's store into
+    /// its own frame's vector), which no reader reads.
+    fn set_args(&mut self, index: usize, args: *const usize) {
+        assert!(index < self.len(), "a frame of the backtrace");
+        // SAFETY: a written frame's `args' field, which no reader reads.
+        unsafe { (&raw mut (*self.frames_ptr().add(index)).args).write(args) };
+    }
+
+    /// The frames as a slice the caller may change, for a backtrace the
+    /// profiler is not pointed to (an interpreter's copy).
+    #[cfg(test)]
+    fn frames_mut(&mut self) -> &mut [BacktraceFrame] {
+        debug_assert!(!crate::lisp::primitives::profiler::reads_backtrace(
+            self.block()
+        ));
+        // SAFETY: the LEN frames are written, and no reader reads them.
+        unsafe { std::slice::from_raw_parts_mut(self.frames_ptr(), self.len()) }
+    }
+}
+
+impl std::ops::Deref for Backtrace {
+    type Target = [BacktraceFrame];
+
+    #[inline(always)]
+    fn deref(&self) -> &[BacktraceFrame] {
+        // SAFETY: the frames below the length are written; readers only
+        // read them, and they change only through `&mut self'.
+        unsafe { std::slice::from_raw_parts(self.frames_ptr(), self.len()) }
+    }
+}
+
+impl Default for Backtrace {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Clone for Backtrace {
+    fn clone(&self) -> Self {
+        let mut copy = Self::with_capacity(self.len());
+        for frame in self.iter() {
+            let frame = frame.clone();
+            let len = copy.len();
+            // SAFETY: the copy has room for every frame; the frame's words
+            // are moved into it.
+            unsafe {
+                copy.frames_ptr().add(len).write(frame);
+                copy.set_len_grown(len + 1);
+            }
+        }
+        copy
+    }
+}
+
+impl Backtrace {
+    /// The length raised over a frame written in place.
+    ///
+    /// # Safety
+    /// The frames below LEN are written.
+    unsafe fn set_len_grown(&mut self, len: usize) {
+        // SAFETY: the block is allocated.
+        unsafe {
+            (*self.0.as_ptr())
+                .len
+                .store(len, std::sync::atomic::Ordering::Release);
+        }
+    }
+}
+
+impl std::fmt::Debug for Backtrace {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_list().entries(self.iter()).finish()
+    }
+}
+
+impl Drop for Backtrace {
+    fn drop(&mut self) {
+        crate::lisp::primitives::profiler::backtrace_freed(self.block());
+        self.truncate(0);
+        // SAFETY: the frames are dropped and no reader is pointed to the
+        // block.
+        unsafe { std::alloc::dealloc(self.0.as_ptr().cast(), Self::layout(self.capacity())) };
+    }
+}
+
+/// eval.c:get_backtrace and backtrace_top_function for profiler.c's
+/// record (S-SIGPROF, see `Backtrace'): the backtrace of BLOCK read as
+/// SIGPROF's handler and malloc_probe may read it, on the thread whose
+/// backtrace it is, whatever that thread was doing: the length loaded with
+/// Acquire, and of each frame below it only its function and shape words,
+/// atomically.
+pub(crate) struct BacktraceReader(*const BacktraceBlock);
+
+impl BacktraceReader {
+    /// # Safety
+    /// BLOCK is null or the block of a live `Backtrace' of the Lisp thread
+    /// that runs on this OS thread, which the caller interrupts or runs in
+    /// the middle of an allocation.
+    pub(crate) unsafe fn new(block: *const BacktraceBlock) -> Self {
+        Self(block)
+    }
+
+    fn len(&self) -> usize {
+        if self.0.is_null() {
+            return 0;
+        }
+        // SAFETY: the block is live (`new').
+        unsafe { (*self.0).len.load(std::sync::atomic::Ordering::Acquire) }
+    }
+
+    /// backtrace_function of the frame at INDEX (below the length): its
+    /// function word, or for eval_sub's unevaluated frame, whose word is
+    /// the form, the form's car (GNU's original_fun).
+    fn function(&self, index: usize) -> Value {
+        // SAFETY: the block is live and the frame below the length written
+        // before the length was stored; its two words are loaded
+        // atomically, as they are stored once the length covers them.  The
+        // form lives as long as the frame (its evaluating caller holds it).
+        unsafe {
+            let slot = (&raw const (*self.0).frames)
+                .cast::<BacktraceFrame>()
+                .add(index)
+                .cast_mut();
+            let shape = std::sync::atomic::AtomicUsize::from_ptr(&raw mut (*slot).shape)
+                .load(std::sync::atomic::Ordering::Relaxed);
+            let word = std::sync::atomic::AtomicUsize::from_ptr((&raw mut (*slot).function).cast())
+                .load(std::sync::atomic::Ordering::Relaxed);
+            let function = Value::from_word(word);
+            match function.cons_ref() {
+                Some(form) if shape & FRAME_EVALD == 0 => form.car.get(),
+                _ => function,
+            }
+        }
+    }
+
+    /// backtrace_top_function: the innermost frame's function, or nil.
+    pub(crate) fn top_function(&self) -> Value {
+        match self.len().checked_sub(1) {
+            Some(top) => self.function(top),
+            None => Value::Nil,
+        }
+    }
+
+    /// get_backtrace: ARRAY filled with the functions, innermost first,
+    /// and padded with nil.
+    pub(crate) fn fill(&self, array: &mut [Value]) {
+        let len = self.len();
+        for (i, slot) in array.iter_mut().enumerate() {
+            *slot = match len.checked_sub(i + 1) {
+                Some(index) => self.function(index),
+                None => Value::Nil,
+            };
+        }
     }
 }
 
@@ -6226,7 +6665,7 @@ impl Interpreter {
             mark(&watch.descriptor);
             mark(&watch.callback);
         }
-        for frame in &self.backtrace_frames {
+        for frame in self.backtrace_frames.iter() {
             mark(&frame.function);
             for argument in frame.lisp_values().unwrap_or(&[]) {
                 mark(argument);
@@ -6759,7 +7198,7 @@ impl Interpreter {
                 watch.descriptor = c.copy(&watch.descriptor.clone());
                 watch.callback = c.copy(&watch.callback.clone());
             }
-            for frame in &mut clone.backtrace_frames {
+            for frame in clone.backtrace_frames.frames_mut() {
                 frame.function = c.copy(&frame.function);
                 // The clone's frames own their arguments (`clone').
                 if let Some(values) = frame.owned_lisp_values_mut() {
@@ -7053,6 +7492,8 @@ impl Clone for Interpreter {
 
 impl Drop for InterpreterState {
     fn drop(&mut self) {
+        // The profiler reads no frame of a state going away (S-SIGPROF).
+        crate::lisp::primitives::profiler::backtrace_freed(self.backtrace_frames.block());
         // The stacks of the threads that never ran go with the state; the
         // shutdown ran the others to their ends
         // (`unwind_suspended_threads_for_shutdown').
@@ -7574,7 +8015,7 @@ pub struct InterpreterState {
     /// thread.c's current_thread.
     current_thread: ThreadRef,
     last_thread_error: Option<Value>,
-    backtrace_frames: Vec<BacktraceFrame>,
+    backtrace_frames: Backtrace,
     /// The lexical environments interpreted code installed, by frame (see
     /// `FrameEnvironment').
     frame_environments: Vec<FrameEnvironment>,
@@ -8100,7 +8541,7 @@ impl Interpreter {
             main_thread,
             current_thread: main_thread,
             last_thread_error: None,
-            backtrace_frames: Vec::new(),
+            backtrace_frames: Backtrace::new(),
             frame_environments: Vec::new(),
             active_handlers: Vec::new(),
             handler_generation: 0,

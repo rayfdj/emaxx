@@ -1537,7 +1537,7 @@ impl Interpreter {
     /// room the backtrace has for it (`enter_fitting_funcall').  A case
     /// those tests leave open (a collection maybe due, a runtime lent to a
     /// loader callback, collections stressed, the entry not yet found, no
-    /// room for the record, profiler samples to file) goes on out of line
+    /// room for the record) goes on out of line
     /// (`funcall_value_otherwise'), from where it began.
     pub(crate) fn funcall_value(
         &mut self,
