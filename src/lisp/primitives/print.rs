@@ -1976,6 +1976,58 @@ mod tests {
         .expect("print the table");
         assert_eq!(found, Value::T);
     }
+
+    #[test]
+    fn print_preprocess_reads_a_vectorlike_s_slots_as_it_comes_to_them() {
+        // print.c:print_preprocess pushes a vectorlike's contents as one
+        // entry (pp_stack_push_values) and reads each slot as it pops it.
+        // The `print-number-table''s Lisp test, hashing the first slot,
+        // stores into a later slot: the walk sees the slot's new value,
+        // here one met before, which gets a label.  The test also
+        // collects at every hash (inhibited inside it, as GNU's
+        // hash_table_user_defined_call inhibits it) and around each
+        // print.  GNU 30.2's answers, -Q --batch.
+        let mut interp = crate::test_support::initialized_upstream_batch_interpreter();
+        let mut env = Env::new();
+        let found = crate::test_support::eval_lisp(
+            &mut interp,
+            &mut env,
+            r##"(progn
+                 (defvar pp-walk-hook nil)
+                 (defvar pp-walk-trigger nil)
+                 (define-hash-table-test 'pp-walk-test (lambda (a b) (eq a b))
+                   (lambda (k)
+                     (when (and pp-walk-hook (eq k pp-walk-trigger))
+                       (let ((hook pp-walk-hook)) (setq pp-walk-hook nil) (funcall hook)))
+                     (garbage-collect)
+                     (sxhash-eq k)))
+                 (defun pp-walk-print (object trigger hook)
+                   (setq pp-walk-trigger trigger pp-walk-hook hook)
+                   (garbage-collect)
+                   (prog1 (let ((print-circle t) (print-continuous-numbering t)
+                                (print-number-table (make-hash-table :test 'pp-walk-test)))
+                            (prin1-to-string object))
+                     (garbage-collect)))
+                 (let ((got
+                        (list
+                         (let* ((a (list 'a)) (v (vector a (list 'b) (list 'c) (list 'd))))
+                           (pp-walk-print v a (lambda () (aset v 2 (aref v 1)))))
+                         (let* ((a (list 'a)) (v (vector a (list 'b) (list 'c) (list 'd))))
+                           (pp-walk-print v a (lambda () (aset v 3 a))))
+                         (let* ((a (list 'a)) (v (vector a (list 'b) (make-string 3 ?x) 'e)))
+                           (pp-walk-print v a (lambda () (aset v 2 (aref v 1)))))
+                         (let* ((a (list 'a)) (r (record 'pp-walk-rec a (list 'b) (list 'c))))
+                           (pp-walk-print r a (lambda () (aset r 3 (aref r 2)))))
+                         (let* ((a (list 'a)) (v (vector (list 'x) (list 'y) (list 'z))))
+                           (pp-walk-print (list a v) a (lambda () (aset v 2 (aref v 0))))))))
+                   (if (equal got '("[(a) #1=(b) #1# (d)]" "[#2=(a) (b) (c) #2#]"
+                                    "[(a) #3=(b) #3# e]" "#s(pp-walk-rec (a) #4=(b) #4#)"
+                                    "((a) [#5=(x) (y) #5#])"))
+                       t got)))"##,
+        )
+        .expect("print the objects");
+        assert_eq!(found, Value::T, "{found}");
+    }
     /// FORM, evaluated in a batch interpreter whose `char-from-name' is
     /// advised to call `read-store-test-store' first, gives t when the
     /// reads found what they expect, else what they found.
