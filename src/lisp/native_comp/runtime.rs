@@ -1312,72 +1312,354 @@ struct NativeHandler {
     bytes: [u8; HANDLER_SIZE],
 }
 
+/// eval.c's handler types native code pushes (comp.c's push_handler of
+/// `catcher' and `condition-case').
+const CATCHER: i32 = 0;
+const CONDITION_CASE: i32 = 1;
+
+/// struct handler's `type', `tag_or_ch' and `nextfree', at the offsets
+/// GNU's layout gives them on every supported target (before the jump
+/// buffer, whose size is the target's).
+const HANDLER_TYPE_OFFSET: usize = 0;
+const HANDLER_TAG_OFFSET: usize = 8;
+const HANDLER_NEXTFREE_OFFSET: usize = 40;
+/// The words after the jump buffer: GNU's `f_lisp_eval_depth' and
+/// `pdlcount', which push_handler_nosignal records and unwind_to_catch
+/// restores, then two of Emaxx's own where GNU keeps `act_rec' and the C
+/// core's counters, which Emaxx's runtime has no use for: the depth of
+/// the backtrace (GNU's frames are specpdl entries, which `pdlcount'
+/// covers; Emaxx's backtrace is a stack of its own) and the record's
+/// place among the interpreter's registrations (`HandlerPlace').
+const HANDLER_LISP_EVAL_DEPTH_OFFSET: usize =
+    (HANDLER_JMP_OFFSET + SYS_JMP_BUF_SIZE).next_multiple_of(std::mem::size_of::<NativeWord>());
+const HANDLER_PDLCOUNT_OFFSET: usize = HANDLER_LISP_EVAL_DEPTH_OFFSET + 8;
+const HANDLER_BACKTRACE_DEPTH_OFFSET: usize = HANDLER_PDLCOUNT_OFFSET + 8;
+const HANDLER_PLACE_OFFSET: usize = HANDLER_BACKTRACE_DEPTH_OFFSET + 8;
+const _: () = assert!(HANDLER_PLACE_OFFSET + 8 <= HANDLER_SIZE);
+
+/// A record of a runtime shell's handler list, read and written through
+/// its own pointer, which native code holds too (its `_setjmp' writes the
+/// jump buffer, its pop reads `next', its fetch_handler `val'): no
+/// reference to a record is made.
+///
+/// # Safety (each function)
+///
+/// RECORD is one of a live shell's records (`HandlerRecords'), which stay
+/// allocated until the shell is dropped.
 impl NativeHandler {
-    fn new(next: *mut NativeHandler) -> Self {
-        let mut handler = Self {
+    unsafe fn word(record: *const Self, offset: usize) -> NativeWord {
+        // SAFETY: the caller's; OFFSET is a field's within the record.
+        unsafe {
+            record
+                .cast::<u8>()
+                .add(offset)
+                .cast::<NativeWord>()
+                .read_unaligned()
+        }
+    }
+
+    unsafe fn set_word(record: *mut Self, offset: usize, value: NativeWord) {
+        // SAFETY: as `word's.
+        unsafe {
+            record
+                .cast::<u8>()
+                .add(offset)
+                .cast::<NativeWord>()
+                .write_unaligned(value)
+        }
+    }
+
+    /// `next': the record below this one on the list.
+    unsafe fn next(record: *const Self) -> *mut Self {
+        // SAFETY: the caller's (`word's).
+        unsafe { Self::word(record, HANDLER_NEXT_OFFSET) as *mut Self }
+    }
+
+    /// `nextfree': the record a push above this one reuses.
+    unsafe fn next_free(record: *const Self) -> *mut Self {
+        // SAFETY: the caller's (`word's).
+        unsafe { Self::word(record, HANDLER_NEXTFREE_OFFSET) as *mut Self }
+    }
+
+    /// `type': CATCHER or CONDITION_CASE.
+    unsafe fn kind(record: *const Self) -> i32 {
+        // SAFETY: as `word's; GNU's `enum handlertype' is an int.
+        unsafe {
+            record
+                .cast::<u8>()
+                .add(HANDLER_TYPE_OFFSET)
+                .cast::<i32>()
+                .read_unaligned()
+        }
+    }
+
+    /// `tag_or_ch': a catch's tag, a condition-case clause's conditions.
+    unsafe fn tag(record: *const Self) -> NativeWord {
+        // SAFETY: the caller's (`word's).
+        unsafe { Self::word(record, HANDLER_TAG_OFFSET) }
+    }
+
+    unsafe fn set_value(record: *mut Self, value: NativeWord) {
+        // SAFETY: the caller's (`word's).
+        unsafe { Self::set_word(record, HANDLER_VALUE_OFFSET, value) }
+    }
+
+    unsafe fn value(record: *const Self) -> NativeWord {
+        // SAFETY: the caller's (`word's).
+        unsafe { Self::word(record, HANDLER_VALUE_OFFSET) }
+    }
+
+    /// `pdlcount': the specpdl's depth at the push.
+    unsafe fn unwind_depth(record: *const Self) -> usize {
+        // SAFETY: the caller's (`word's).
+        unsafe { Self::word(record, HANDLER_PDLCOUNT_OFFSET) }
+    }
+
+    /// `f_lisp_eval_depth'.
+    unsafe fn lisp_eval_depth(record: *const Self) -> usize {
+        // SAFETY: the caller's (`word's).
+        unsafe { Self::word(record, HANDLER_LISP_EVAL_DEPTH_OFFSET) }
+    }
+
+    unsafe fn backtrace_depth(record: *const Self) -> usize {
+        // SAFETY: the caller's (`word's).
+        unsafe { Self::word(record, HANDLER_BACKTRACE_DEPTH_OFFSET) }
+    }
+
+    unsafe fn place(record: *const Self) -> usize {
+        // SAFETY: the caller's (`word's).
+        unsafe { Self::word(record, HANDLER_PLACE_OFFSET) }
+    }
+
+    /// eval.c:push_handler_nosignal's stores into a record it pushes
+    /// onto NEXT: the type, the tag, `val' nil and `next'.
+    unsafe fn fill(record: *mut Self, kind: i32, tag: NativeWord, next: *mut Self) {
+        // SAFETY: as `word's; the type is GNU's int.
+        unsafe {
+            record
+                .cast::<u8>()
+                .add(HANDLER_TYPE_OFFSET)
+                .cast::<i32>()
+                .write_unaligned(kind);
+            Self::set_word(record, HANDLER_TAG_OFFSET, tag);
+            Self::set_word(record, HANDLER_VALUE_OFFSET, 0);
+            Self::set_word(record, HANDLER_NEXT_OFFSET, next as NativeWord);
+        }
+    }
+
+    /// push_handler_nosignal's `f_lisp_eval_depth' and `pdlcount', and
+    /// Emaxx's two words.
+    unsafe fn set_depths(
+        record: *mut Self,
+        lisp_eval_depth: usize,
+        unwind_depth: usize,
+        backtrace_depth: usize,
+        place: usize,
+    ) {
+        // SAFETY: the caller's (`word's).
+        unsafe {
+            Self::set_word(record, HANDLER_LISP_EVAL_DEPTH_OFFSET, lisp_eval_depth);
+            Self::set_word(record, HANDLER_PDLCOUNT_OFFSET, unwind_depth);
+            Self::set_word(record, HANDLER_BACKTRACE_DEPTH_OFFSET, backtrace_depth);
+            Self::set_word(record, HANDLER_PLACE_OFFSET, place);
+        }
+    }
+}
+
+/// A shell's handler records, GNU's way: each is pushed where the one
+/// below it keeps it (`nextfree'; the first where GNU's
+/// handlerlist_sentinel keeps it, `first'), made the first time, and
+/// reused at every later push at its depth, so a record native code pops
+/// inline (`m_handlerlist = m_handlerlist->next') stays reachable from
+/// the one below it, with nothing of it kept anywhere else.  They are
+/// freed with the shell (thread.c frees a thread's the same way).
+struct HandlerRecords {
+    first: *mut NativeHandler,
+}
+
+impl HandlerRecords {
+    /// The place of the record a push onto HEAD reuses: HEAD's
+    /// `nextfree', or `first' for an empty list.
+    ///
+    /// # Safety
+    ///
+    /// HEAD is null or one of these records.
+    unsafe fn free_slot(&mut self, head: *mut NativeHandler) -> *mut *mut NativeHandler {
+        if head.is_null() {
+            &raw mut self.first
+        } else {
+            // SAFETY: the caller's; the field is pointer-aligned in GNU's
+            // layout, as `next' is.
+            unsafe {
+                head.cast::<u8>()
+                    .add(HANDLER_NEXTFREE_OFFSET)
+                    .cast::<*mut NativeHandler>()
+            }
+        }
+    }
+
+    /// A record to push onto HEAD: the one kept there, or a new one kept
+    /// there now (push_handler_nosignal's `handlerlist->nextfree').
+    ///
+    /// # Safety
+    ///
+    /// As `free_slot's.
+    unsafe fn record_above(&mut self, head: *mut NativeHandler) -> *mut NativeHandler {
+        // SAFETY: the caller's.
+        let slot = unsafe { self.free_slot(head) };
+        // SAFETY: SLOT is `first' or a live record's field.
+        let record = unsafe { slot.read() };
+        if !record.is_null() {
+            return record;
+        }
+        let record = Box::into_raw(Box::new(NativeHandler {
             bytes: [0; HANDLER_SIZE],
-        };
-        handler.set_next(next);
-        handler
+        }));
+        // SAFETY: as above; the new record's `nextfree' is null.
+        unsafe { slot.write(record) };
+        record
     }
+}
 
-    fn set_word(&mut self, offset: usize, value: NativeWord) {
-        unsafe {
-            std::ptr::write_unaligned(
-                self.bytes.as_mut_ptr().add(offset).cast::<NativeWord>(),
-                value,
-            );
-        }
-    }
-
-    fn set_next(&mut self, next: *mut NativeHandler) {
-        self.set_word(HANDLER_NEXT_OFFSET, next as NativeWord);
-    }
-
-    /// This record as `new' makes it, for its reuse.
-    /// A spare record reused, as push_handler_nosignal reuses
-    /// `nextfree': only the words read before they are written again are
-    /// set. Generated code reads `next' and `val' (the caller sets it),
-    /// and its setjmp fills the jump buffer before anything jumps there.
-    fn reset(&mut self, next: *mut NativeHandler) {
-        self.set_next(next);
-    }
-
-    fn set_value(&mut self, value: NativeWord) {
-        self.set_word(HANDLER_VALUE_OFFSET, value);
-    }
-
-    fn value(&self) -> NativeWord {
-        unsafe {
-            std::ptr::read_unaligned(
-                self.bytes
-                    .as_ptr()
-                    .add(HANDLER_VALUE_OFFSET)
-                    .cast::<NativeWord>(),
-            )
+impl Drop for HandlerRecords {
+    fn drop(&mut self) {
+        let mut record = self.first;
+        while !record.is_null() {
+            // SAFETY: each record was made by `record_above' from a Box
+            // and is reached once, from the one below it; native code
+            // holds none once its shell is dropped.
+            let next = unsafe { NativeHandler::next_free(record) };
+            drop(unsafe { Box::from_raw(record) });
+            record = next;
         }
     }
 }
 
-enum HandlerRegistration {
-    Catch(usize),
-    ConditionCase(usize),
+/// The running Lisp thread's native handler list as the interpreter's
+/// searches read it (eval.c has one handlerlist, which Fthrow and
+/// signal_or_quit walk): the records native code pushed and has not
+/// popped, innermost first, read where they are.  Each record has its
+/// place among the interpreter's registrations (`active_handlers'): it
+/// lies above the registration below that index and below the one at it
+/// (`HandlerPlace').  None outside a native call of the interpreter.
+#[derive(Clone, Copy)]
+pub(crate) struct NativeHandlers {
+    head: *mut NativeHandler,
 }
 
-struct HandlerEntry {
-    storage: Box<NativeHandler>,
-    kind: i32,
-    match_value: Value,
-    unwind_depth: usize,
-    lisp_eval_depth: usize,
-    backtrace_depth: usize,
-    registration: HandlerRegistration,
+/// A record of the running list, read through its pointer while it is
+/// on the list: a walk that runs Lisp (a handler-bind handler) keeps only
+/// records below the point it reached, which the handler's own pushes
+/// and pops leave in place.
+#[derive(Clone, Copy)]
+pub(crate) struct NativeHandlerRecord {
+    record: *mut NativeHandler,
 }
 
-impl HandlerEntry {
-    fn address(&self) -> *mut NativeHandler {
-        (&*self.storage as *const NativeHandler).cast_mut()
+impl NativeHandlers {
+    pub(crate) fn none() -> Self {
+        Self {
+            head: std::ptr::null_mut(),
+        }
     }
+
+    /// The list of the active call's runtime shell (S-ACTIVE: GNU's
+    /// current_thread), when the call is INTERPRETER's: a thread's shell
+    /// holds its own list, and a switch parks it (`with_thread_suspended').
+    pub(crate) fn of(interpreter: &Interpreter) -> Self {
+        let active = ACTIVE_CALL.get();
+        if active.is_null() {
+            return Self::none();
+        }
+        // SAFETY: `with_active_call' installs the pointer only for the
+        // synchronous extent in which its pointees live; the runtime is
+        // reached for this statement alone.
+        let active = unsafe { &*active };
+        if !std::ptr::eq(active.interpreter.get(), interpreter) {
+            return Self::none();
+        }
+        Self {
+            head: unsafe { &*active.runtime }.thread.handler(),
+        }
+    }
+
+    /// The head, for a search's memo: a push or pop changes it.
+    pub(crate) fn head_address(self) -> usize {
+        self.head as usize
+    }
+
+    pub(crate) fn top(self) -> Option<NativeHandlerRecord> {
+        (!self.head.is_null()).then_some(NativeHandlerRecord { record: self.head })
+    }
+
+    /// How many records the list holds.
+    pub(crate) fn len(self) -> usize {
+        std::iter::successors(self.top(), |record| record.next()).count()
+    }
+
+    /// How many records lie below the registration at INDEX: those
+    /// placed at or below it.
+    pub(crate) fn below_registration(self, index: usize) -> usize {
+        std::iter::successors(self.top(), |record| record.next())
+            .find(|record| record.place() <= index)
+            .map_or(0, NativeHandlerRecord::depth)
+    }
+
+    /// Fthrow's search of the records: a CATCHER whose tag is TAG.
+    pub(crate) fn catches(self, tag: Value) -> bool {
+        std::iter::successors(self.top(), |record| record.next())
+            .any(|record| !record.is_condition_case() && crate::lisp::types::eq(record.tag(), tag))
+    }
+}
+
+impl NativeHandlerRecord {
+    /// A CONDITION_CASE, else a CATCHER.
+    pub(crate) fn is_condition_case(self) -> bool {
+        // SAFETY: the record is on the running list (the type's doc).
+        unsafe { NativeHandler::kind(self.record) == CONDITION_CASE }
+    }
+
+    /// `tag_or_ch': the catch's tag or the clause's conditions.
+    pub(crate) fn tag(self) -> Value {
+        // SAFETY: as `is_condition_case's; a pushed record's tag is a live
+        // Lisp_Object, which the collector marks while it is on the list.
+        unsafe { Value::from_word(NativeHandler::tag(self.record)) }
+    }
+
+    /// Its place among the registrations: their count at its push.
+    pub(crate) fn place(self) -> usize {
+        // SAFETY: as `is_condition_case's.
+        unsafe { NativeHandler::place(self.record) }
+    }
+
+    /// The record below it.
+    pub(crate) fn next(self) -> Option<Self> {
+        // SAFETY: as `is_condition_case's.
+        let next = unsafe { NativeHandler::next(self.record) };
+        (!next.is_null()).then_some(Self { record: next })
+    }
+
+    /// The records at and below it.
+    fn depth(self) -> usize {
+        std::iter::successors(Some(self), |record| record.next()).count()
+    }
+
+    /// How many entries of the one list lie below it: the registrations
+    /// below its place and the records below it.
+    pub(crate) fn units_below(self) -> usize {
+        self.place() + self.depth() - 1
+    }
+}
+
+/// Whether the handler search that ERROR's signal made (a handler-bind
+/// handler's own) passed over RECORD: eval.c's SKIP_CONDITIONS entries
+/// hide the handlers from the handler's form up.
+///
+/// # Safety
+///
+/// RECORD is on the running list.
+unsafe fn native_record_skipped(error: &LispError, record: *mut NativeHandler) -> bool {
+    error.skipped_unit(|| NativeHandlerRecord { record }.units_below())
 }
 
 /// Native execution shell. The shared allocation can move to a different
@@ -1398,23 +1680,13 @@ pub(crate) struct NativeRuntime {
     /// reference made here for a statement is made from it.  Through a
     /// Box, each such reference would end the pointer generated code holds.
     thread: crate::lisp::eval::StateOwner<NativeThreadState>,
-    handlers: Vec<HandlerEntry>,
-    /// The innermost handler's record, null for none: what the thread's
-    /// handler list points to while the two agree.
-    top_handler: *mut NativeHandler,
-    /// Records of popped handlers, for the next pushes (eval.c keeps its
-    /// popped handlers on `nextfree' the same way). Each stays boxed: a
-    /// record's address is what native code holds, and it moves between
-    /// this vector and a handler entry.
-    #[allow(clippy::vec_box)]
-    spare_handlers: Vec<Box<NativeHandler>>,
+    /// The records of the thread's handler list (its m_handlerlist), the
+    /// only place a native handler is kept.
+    handler_records: HandlerRecords,
     /// The innermost call's record (`NativeCallFrame'), or null.
     call: *const NativeCallFrame,
     ephemeral_root_ranges: Vec<NativeRootRange>,
 }
-
-/// The most popped handler records a runtime keeps.
-const SPARE_HANDLERS: usize = 16;
 
 /// One editor's native heap and loaded-code relocation storage. GNU's
 /// current-thread relocation points to a stable cell shared by all units;
@@ -1476,8 +1748,9 @@ impl std::ops::DerefMut for NativeRuntime {
 /// longjmp, and each handler and specpdl entry carries what an exit to it
 /// restores.  Generated code can be left only to the Rust frame that
 /// called it, through ESCAPE_BUFFER.  The call's first push on the
-/// handler, unwind or root stack records that stack's depth
-/// (`note_call_push'), and until then the stack is as the call found it,
+/// handler list, unwind or root stack records that stack's depth, the
+/// list's head (`note_call_push'), and until then each is as the call
+/// found it,
 /// so a call that pushes nothing on any of them has nothing to settle
 /// when it returns: its STATE is 0.
 struct NativeCallFrame {
@@ -1489,7 +1762,9 @@ struct NativeCallFrame {
     /// stacks whose depths below are recorded, and `PENDING_ERROR' once
     /// PENDING_ERROR holds the call's signal.
     state: Cell<u8>,
-    handler_depth: Cell<usize>,
+    /// The thread's handler list as the call's first push found it: the
+    /// call's own records are those above it.
+    handler_base: Cell<*mut NativeHandler>,
     unwind_depth: Cell<usize>,
     ephemeral_root_depth: Cell<usize>,
     /// Written by `remember_error' and taken by `settle_call_frame',
@@ -1520,26 +1795,36 @@ impl NativeCallFrame {
             lisp_eval_depth,
             backtrace_depth,
             state: Cell::new(0),
-            handler_depth: Cell::new(0),
+            handler_base: Cell::new(std::ptr::null_mut()),
             unwind_depth: Cell::new(0),
             ephemeral_root_depth: Cell::new(0),
             pending_error: ManuallyDrop::new(UnsafeCell::new(None)),
         }
     }
 
-    /// The depth of the stack that KIND (a `PUSHED_' bit) names when the
-    /// call began: the one recorded at its first push there, else LEN,
-    /// the stack's own.
+    /// The depth of the stack that KIND (`PUSHED_UNWIND' or
+    /// `PUSHED_ROOTS') names when the call began: the one recorded at its
+    /// first push there, else LEN, the stack's own.
     #[inline(always)]
     fn depth(&self, kind: u8, len: usize) -> usize {
+        debug_assert_ne!(kind, PUSHED_HANDLERS);
         if self.state.get() & kind == 0 {
             return len;
         }
         match kind {
-            PUSHED_HANDLERS => self.handler_depth.get(),
             PUSHED_UNWIND => self.unwind_depth.get(),
             _ => self.ephemeral_root_depth.get(),
         }
+    }
+
+    /// The handler list's head when the call began: the one its first
+    /// push found, else HEAD, the list's own.
+    #[inline(always)]
+    fn handler_base(&self, head: *mut NativeHandler) -> *mut NativeHandler {
+        if self.state.get() & PUSHED_HANDLERS == 0 {
+            return head;
+        }
+        self.handler_base.get()
     }
 
     fn pending_error(&self) -> Option<&LispError> {
@@ -1609,9 +1894,9 @@ impl Default for NativeRuntime {
                 suspended_stacks: suspension::SuspendedNativeStacks::default(),
             })),
             thread,
-            handlers: Vec::new(),
-            top_handler: std::ptr::null_mut(),
-            spare_handlers: Vec::new(),
+            handler_records: HandlerRecords {
+                first: std::ptr::null_mut(),
+            },
             call: std::ptr::null(),
             ephemeral_root_ranges: Vec::new(),
         }
@@ -1631,8 +1916,7 @@ impl NativeRuntime {
     }
 
     pub(crate) fn is_pristine(&self) -> bool {
-        self.handlers.is_empty()
-            && self.call.is_null()
+        self.call.is_null()
             && !self.linked_code
             && self.ephemeral_root_ranges.is_empty()
             && self.suspended_stacks.is_empty()
@@ -1691,17 +1975,13 @@ impl NativeRuntime {
         CallFrames::of(&self.call)
     }
 
-    /// The depth of the stack that KIND (a `PUSHED_' bit other than
-    /// `PUSHED_UNWIND') names when the innermost call began
-    /// (`NativeCallFrame::depth'), or its length with no call.
-    fn call_depth(&self, kind: u8) -> usize {
-        debug_assert_ne!(kind, PUSHED_UNWIND);
-        let len = match kind {
-            PUSHED_HANDLERS => self.handlers.len(),
-            _ => self.ephemeral_root_ranges.len(),
-        };
+    /// The handler list's head when the innermost call began
+    /// (`NativeCallFrame::handler_base'), or the head with no call: the
+    /// call's own records are those above it.
+    fn call_handler_base(&self) -> *mut NativeHandler {
+        let head = self.thread.handler();
         self.current_call()
-            .map_or(len, |call| call.depth(kind, len))
+            .map_or(head, |call| call.handler_base(head))
     }
 
     /// The depth of INTERPRETER's specpdl when the innermost call began:
@@ -1713,9 +1993,8 @@ impl NativeRuntime {
     }
 
     /// Before a push on the stack that KIND (a `PUSHED_' bit) names:
-    /// the stack's depth, if this is the innermost call's first push
-    /// there.  A handler is pushed after `sync_handlers', so that the
-    /// depth leaves out the ones generated code has popped.
+    /// the stack's depth, or the handler list's head, if this is the
+    /// innermost call's first push there.
     #[inline(always)]
     fn note_call_push(&self, kind: u8) {
         let Some(call) = self.current_call() else {
@@ -1727,7 +2006,7 @@ impl NativeRuntime {
         }
         call.state.set(state | kind);
         match kind {
-            PUSHED_HANDLERS => call.handler_depth.set(self.handlers.len()),
+            PUSHED_HANDLERS => call.handler_base.set(self.thread.handler()),
             _ => call
                 .ephemeral_root_depth
                 .set(self.ephemeral_root_ranges.len()),
@@ -1757,12 +2036,10 @@ impl NativeRuntime {
     ) {
         // Persistent native data is reached through each live unit's seven
         // Lisp fields, as in comp.c. Only active ephemeral load ranges and
-        // active/suspended execution stacks are additional native roots.
-        let mut roots = self
-            .handlers
-            .iter()
-            .map(|handler| handler.storage.value())
-            .collect::<Vec<_>>();
+        // active/suspended execution stacks are additional native roots;
+        // the handler list's records are marked as Lisp roots
+        // (thread.c:mark_one_thread).
+        let mut roots = Vec::new();
         for range in &self.ephemeral_root_ranges {
             if range.len != 0 {
                 roots.extend(unsafe { std::slice::from_raw_parts(range.start, range.len) });
@@ -1770,7 +2047,7 @@ impl NativeRuntime {
         }
         self.suspended_stacks.append_words(&mut roots);
         let lisp_roots = suspension::NativeLispRoots {
-            handlers: &self.handlers,
+            handlers: self.thread.handler(),
             calls: CallFrames::of(&self.call),
         };
         let heap = &mut self
@@ -2325,9 +2602,9 @@ impl NativeRuntime {
     }
 
     /// `finish_frame' of a call whose STATE records pushes or a pending
-    /// error: the handlers reconciled with the native list, the root
-    /// ranges cut back to the call's depth, the handler and unwind stacks
-    /// checked at theirs, and the pending error answered.
+    /// error: the root ranges cut back to the call's depth, the handler
+    /// list and the unwind stack checked at theirs, and the pending error
+    /// answered.
     #[inline(never)]
     fn settle_call_frame(
         &mut self,
@@ -2335,16 +2612,13 @@ impl NativeRuntime {
         frame: &NativeCallFrame,
         state: u8,
     ) -> Result<(), LispError> {
-        let sync_result = self.sync_handlers(interpreter);
         if state & PUSHED_ROOTS != 0 {
             self.ephemeral_root_ranges
                 .truncate(frame.ephemeral_root_depth.get());
         }
-        sync_result?;
+        let head = self.thread.handler();
         let specpdl = interpreter.specpdl_index();
-        if frame.depth(PUSHED_HANDLERS, self.handlers.len()) != self.handlers.len()
-            || frame.depth(PUSHED_UNWIND, specpdl) != specpdl
-        {
+        if frame.handler_base(head) != head || frame.depth(PUSHED_UNWIND, specpdl) != specpdl {
             return Err(super::lisp::native_ice(
                 "generated function returned with an unbalanced dynamic stack",
             ));
@@ -2352,63 +2626,6 @@ impl NativeRuntime {
         match frame.take_pending_error() {
             Some(error) => Err(error),
             None => Ok(()),
-        }
-    }
-
-    /// Reconcile the Rust handler registrations with the native handler
-    /// list. They agree on every call that pushed and popped no handler.
-    #[inline(always)]
-    fn sync_handlers(&mut self, interpreter: &mut Interpreter) -> Result<(), LispError> {
-        let current = self.thread.handler();
-        if self.top_handler == current {
-            return Ok(());
-        }
-        self.sync_handlers_unwinding(interpreter, current)
-    }
-
-    /// Whether the runtime's handlers agree with the thread's list, so
-    /// that `sync_handlers' has nothing to do.
-    #[inline(always)]
-    fn handlers_in_sync(&self) -> bool {
-        self.top_handler == self.thread.handler()
-    }
-
-    #[inline(never)]
-    fn sync_handlers_unwinding(
-        &mut self,
-        interpreter: &mut Interpreter,
-        current: *mut NativeHandler,
-    ) -> Result<(), LispError> {
-        while self
-            .handlers
-            .last()
-            .is_some_and(|entry| entry.address() != current)
-        {
-            let entry = self.handlers.pop().expect("last checked above");
-            match entry.registration {
-                HandlerRegistration::Catch(start) | HandlerRegistration::ConditionCase(start) => {
-                    interpreter.pop_handler_bindings(start)
-                }
-            }
-            if self.spare_handlers.len() < SPARE_HANDLERS {
-                self.spare_handlers.push(entry.storage);
-            }
-        }
-        self.top_handler = self
-            .handlers
-            .last()
-            .map_or(std::ptr::null_mut(), HandlerEntry::address);
-        if current.is_null()
-            || self
-                .handlers
-                .last()
-                .is_some_and(|entry| entry.address() == current)
-        {
-            Ok(())
-        } else {
-            Err(super::lisp::native_ice(
-                "native handler list points outside the Rust-owned handler stack",
-            ))
         }
     }
 
@@ -2423,39 +2640,57 @@ impl NativeRuntime {
         }
     }
 
+    /// The innermost of the innermost call's handlers that ERROR exits
+    /// to: eval.c:Fthrow's CATCHER of the thrown tag, signal_or_quit's
+    /// CONDITION_CASE whose conditions name the signal's (find_handler_clause),
+    /// one its search passed over (a handler-bind handler's signal)
+    /// excepted.  The call's records are those above the head its first
+    /// push found (`call_handler_base').
     fn matching_handler(
         &mut self,
         interpreter: &mut Interpreter,
         environment: &Env,
         error: &LispError,
-    ) -> Option<usize> {
+    ) -> Option<*mut NativeHandler> {
         let is_throw = matches!(error.kind(), LispErrorKind::Throw(_, _));
-        let conditions = if is_throw || matches!(error.kind(), LispErrorKind::Terminate(_)) {
+        let terminate = matches!(error.kind(), LispErrorKind::Terminate(_));
+        let conditions = if is_throw || terminate {
             crate::lisp::eval::ConditionNames::new()
         } else {
             interpreter.error_condition_names_of(&error.condition_symbol())
         };
-        let handler_depth = self.call_depth(PUSHED_HANDLERS);
-        self.handlers[handler_depth..]
-            .iter()
-            .rposition(|handler| match handler.kind {
-                0 => match error.kind() {
-                    LispErrorKind::Throw(tag, _) => crate::lisp::primitives::values_eq_in_env(
+        let base = self.call_handler_base();
+        let mut record = self.thread.handler();
+        while record != base {
+            // SAFETY: a record above the call's base is on the thread's
+            // list, one of this shell's.
+            let (kind, tag) = unsafe { (NativeHandler::kind(record), NativeHandler::tag(record)) };
+            // SAFETY: a pushed record's tag is a live Lisp_Object, which
+            // the collector marks while the record is on the list.
+            let tag = unsafe { Value::from_word(tag) };
+            let matches = match (kind, error.kind()) {
+                (CATCHER, LispErrorKind::Throw(thrown, _)) => {
+                    crate::lisp::primitives::values_eq_in_env(
                         interpreter,
-                        &handler.match_value,
-                        tag,
+                        &tag,
+                        thrown,
                         environment,
-                    ),
-                    _ => false,
-                },
-                1 if !is_throw && !matches!(error.kind(), LispErrorKind::Terminate(_)) => {
-                    !matches!(handler.registration, HandlerRegistration::ConditionCase(start)
-                        if error.skipped_by_search(start))
-                        && Interpreter::clause_head_matches(&handler.match_value, &conditions)
+                    )
+                }
+                (CONDITION_CASE, _) if !is_throw && !terminate => {
+                    // SAFETY: as above.
+                    !unsafe { native_record_skipped(error, record) }
+                        && Interpreter::clause_head_matches(&tag, &conditions)
                 }
                 _ => false,
-            })
-            .map(|index| handler_depth + index)
+            };
+            if matches {
+                return Some(record);
+            }
+            // SAFETY: as above.
+            record = unsafe { NativeHandler::next(record) };
+        }
+        None
     }
 
     /// Prepare GNU's `unwind_to_catch` transition and return the exact jmp
@@ -2492,29 +2727,26 @@ impl NativeRuntime {
         else {
             std::process::abort();
         };
-        // Generated code can pop a handler immediately before a runtime
-        // helper signals. GNU searches the live thread handler list.
-        if let Err(sync_error) = unsafe { &mut *runtime }.sync_handlers(interpreter) {
-            unsafe { &mut *runtime }.remember_error(sync_error);
-            return escape_buffer;
-        }
-        // The call's depths, the handlers' once the popped ones are gone.
-        let handler_depth = unsafe { &*runtime }.call_depth(PUSHED_HANDLERS);
+        // The call's records are those above BASE: generated code may
+        // have popped some (`m_handlerlist = m_handlerlist->next'), and
+        // the list is read as it is now, as GNU searches it.
+        let base = unsafe { &*runtime }.call_handler_base();
         let unwind_depth = unsafe { &*runtime }.call_specpdl_depth(interpreter);
         'dispatch: loop {
-            let target_index =
+            let target =
                 unsafe { &mut *runtime }.matching_handler(interpreter, environment, &error);
-            let retained_handlers = target_index.map_or(handler_depth, |index| index + 1);
             // eval.c:unwind_to_catch unbinds to EACH handler's pdlcount
             // before removing that handler. Cleanup may throw or signal to
             // an inner handler that the original exit was going to bypass.
             // Removing all inner handlers first changes that control flow.
-            while unsafe { &*runtime }.handlers.len() > retained_handlers {
-                let boundary = unsafe { &*runtime }
-                    .handlers
-                    .last()
-                    .expect("inner handler")
-                    .unwind_depth;
+            loop {
+                let head = unsafe { &*runtime }.thread.handler();
+                if head == base || Some(head) == target {
+                    break;
+                }
+                // SAFETY: HEAD is above the call's base, a record on the
+                // list; an undo's pushes and pops above it are balanced.
+                let boundary = unsafe { NativeHandler::unwind_depth(head) };
                 while interpreter.specpdl_index() > boundary {
                     // The error is not in pending_error or handler storage
                     // yet. Cleanup can collect its boxed Lisp payload.
@@ -2526,21 +2758,13 @@ impl NativeRuntime {
                         continue 'dispatch;
                     }
                 }
-                let shell = unsafe { &mut *runtime };
-                let next = shell
-                    .handlers
-                    .len()
-                    .checked_sub(2)
-                    .map(|index| shell.handlers[index].address())
-                    .unwrap_or(std::ptr::null_mut());
-                shell.thread.set_handler(next);
-                if let Err(sync_error) = shell.sync_handlers(interpreter) {
-                    shell.remember_error(sync_error);
-                    return escape_buffer;
-                }
+                // SAFETY: as above.
+                let next = unsafe { NativeHandler::next(head) };
+                unsafe { &mut *runtime }.thread.set_handler(next);
             }
-            let boundary = target_index.map_or(unwind_depth, |index| {
-                unsafe { &*runtime }.handlers[index].unwind_depth
+            // SAFETY: TARGET is the head, a record on the list.
+            let boundary = target.map_or(unwind_depth, |record| unsafe {
+                NativeHandler::unwind_depth(record)
             });
             while interpreter.specpdl_index() > boundary {
                 let result = interpreter.with_lisp_stack_roots(&error, |interpreter| {
@@ -2553,7 +2777,7 @@ impl NativeRuntime {
             }
             // No undo is left: the rest runs no Lisp.
             let shell = unsafe { &mut *runtime };
-            let Some(target_index) = target_index else {
+            let Some(target) = target else {
                 interpreter.lisp_eval_depth = lisp_eval_depth;
                 interpreter.truncate_backtrace_frames(backtrace_depth);
                 shell.remember_error(error);
@@ -2571,11 +2795,15 @@ impl NativeRuntime {
                     return escape_buffer;
                 }
             };
-            let target = &mut shell.handlers[target_index];
-            interpreter.lisp_eval_depth = target.lisp_eval_depth;
-            interpreter.truncate_backtrace_frames(target.backtrace_depth);
-            target.storage.set_value(encoded);
-            return unsafe { target.address().cast::<u8>().add(HANDLER_JMP_OFFSET).cast() };
+            // SAFETY: TARGET is the list's head, a record of the call
+            // (unwind_to_catch: `catch->val = value', the depths restored,
+            // then the jump to `catch->jmp').
+            unsafe {
+                interpreter.lisp_eval_depth = NativeHandler::lisp_eval_depth(target);
+                interpreter.truncate_backtrace_frames(NativeHandler::backtrace_depth(target));
+                NativeHandler::set_value(target, encoded);
+                return target.cast::<u8>().add(HANDLER_JMP_OFFSET).cast();
+            }
         }
     }
 
@@ -2871,9 +3099,9 @@ pub(crate) fn invoke_subr(index: usize, arguments: &[NativeWord]) -> NativeWord 
     };
     // The usual call: an ordinary subr given its whole arity, whose
     // direct entry its first such call recorded, called as native code's
-    // freloc call is once the handlers are current.
+    // freloc call is.
     if let Some(direct) = subroutine.full_arity_entry(arguments.len()) {
-        return invoke_direct_subr(subroutine, direct, arguments);
+        return invoke_direct_subr(direct, arguments);
     }
     // Every path from here is a call in tail position, so that the
     // dispatch saves no registers: a subr with no word-level path is
@@ -2923,11 +3151,10 @@ fn invoke_kind_subr(index: usize, byte: u8, arguments: &[NativeWord]) -> NativeW
     invoke_word_level_subr(index, kind, arguments)
 }
 
-/// `invoke_subr' of a subr with no word-level path: the handlers brought
-/// up to date, then its own entry.  The usual call -- the handlers already
-/// current, a direct entry taking this many arguments -- holds nothing
-/// across the subr but its result, as native code's call through the
-/// freloc table does, so it saves no registers: any other case is
+/// `invoke_subr' of a subr with no word-level path: its own entry.  The
+/// usual call -- a direct entry taking this many arguments -- holds
+/// nothing across the subr but its result, as native code's call through
+/// the freloc table does, so it saves no registers: any other case is
 /// `invoke_other_subr_slow's, and a signal finds the active call again.
 #[inline(never)]
 /// `invoke_subr' of a subr outside the defsubr table, whose entry passes
@@ -2950,8 +3177,7 @@ fn invoke_other_subr(
     // SAFETY: `with_active_call' installs the pointer only for the
     // synchronous extent in which its pointees live.
     let active = unsafe { &*active };
-    let direct = subroutine.resolved_direct_admitting(arguments.len());
-    let (Some(direct), true) = (direct, unsafe { &*active.runtime }.handlers_in_sync()) else {
+    let Some(direct) = subroutine.resolved_direct_admitting(arguments.len()) else {
         return invoke_other_subr_slow(subroutine, arguments);
     };
     subroutine.note_full_arity_entry(arguments.len(), direct);
@@ -2965,10 +3191,9 @@ fn invoke_other_subr(
     }
 }
 
-/// `invoke_other_subr' through DIRECT, SUBROUTINE's full-arity entry.
+/// `invoke_other_subr' through DIRECT, a subr's full-arity entry.
 #[inline(always)]
 fn invoke_direct_subr(
-    subroutine: &'static super::abi::NativeSubr,
     direct: crate::lisp::primitives::DirectPrimitive,
     arguments: &[NativeWord],
 ) -> NativeWord {
@@ -2978,9 +3203,6 @@ fn invoke_direct_subr(
     }
     // SAFETY: as `invoke_other_subr'.
     let active = unsafe { &*active };
-    if !unsafe { &*active.runtime }.handlers_in_sync() {
-        return invoke_other_subr_slow(subroutine, arguments);
-    }
     // SAFETY: generated code passes live Lisp_Object words.
     let values = unsafe { live_values(arguments) };
     match direct(unsafe { &mut *active.interpreter.get() }, values, unsafe {
@@ -2991,23 +3213,15 @@ fn invoke_direct_subr(
     }
 }
 
-/// `invoke_other_subr' when the handlers need bringing up to date or the
-/// subr has no direct entry for this many arguments.
+/// `invoke_other_subr' when the subr has no direct entry for this many
+/// arguments.
 #[cold]
 #[inline(never)]
 fn invoke_other_subr_slow(
     subroutine: &'static super::abi::NativeSubr,
     arguments: &[NativeWord],
 ) -> NativeWord {
-    with_active(|active| {
-        if let Err(error) =
-            unsafe { &mut *active.runtime }.sync_handlers(unsafe { &mut *active.interpreter.get() })
-        {
-            remember_helper_error(active, error);
-            return 0;
-        }
-        invoke_subr_entry(active, subroutine, arguments)
-    })
+    with_active(|active| invoke_subr_entry(active, subroutine, arguments))
 }
 
 /// `remember_helper_error' of the active call, for a caller that holds
@@ -3127,13 +3341,8 @@ fn native_variable_subr(
     }
 }
 
-/// The subr at INDEX in the ABI's table, with the handlers brought to the
-/// ABI thread's state.  A generated handler pop updates that state first;
-/// the Rust-owned handler stack must match it before any C-subr behavior,
-/// including allocation and otherwise non-signaling word operations.
-/// Delaying this can retain dead handler roots across a collection, which
-/// GNU does not do.  None (the error remembered) for an index past the
-/// table or a failed synchronization.
+/// The subr at INDEX in the ABI's table, or None (the error remembered)
+/// for an index past the table.
 #[inline(always)]
 fn entered_subr(active: &ActiveCall, index: usize) -> Option<&'static super::abi::NativeSubr> {
     let Some(subroutine) = super::abi::native_subrs().get(index) else {
@@ -3143,12 +3352,6 @@ fn entered_subr(active: &ActiveCall, index: usize) -> Option<&'static super::abi
         );
         return None;
     };
-    if let Err(error) =
-        unsafe { &mut *active.runtime }.sync_handlers(unsafe { &mut *active.interpreter.get() })
-    {
-        remember_helper_error(active, error);
-        return None;
-    }
     Some(subroutine)
 }
 
@@ -3882,9 +4085,8 @@ pub(super) extern "C" fn direct_native_aset(
     invoke_subr(subr_index(&ASET_SUBR_INDEX, "aset"), &[array, index, value])
 }
 
-/// fns.c:Fgethash at the native ABI: the subr's own lookup, with the
-/// handlers synchronized as its generic entry does them, without that
-/// entry's dispatch.
+/// fns.c:Fgethash at the native ABI: the subr's own lookup, without its
+/// generic entry's dispatch.
 pub(super) extern "C" fn direct_native_gethash(
     key: NativeWord,
     table: NativeWord,
@@ -3892,22 +4094,20 @@ pub(super) extern "C" fn direct_native_gethash(
 ) -> NativeWord {
     with_active(|active| {
         let interpreter = unsafe { &mut *active.interpreter.get() };
-        let result = unsafe { &mut *active.runtime }
-            .sync_handlers(interpreter)
-            .and_then(|()| {
-                // SAFETY: the caller's argument words are live.
-                let table =
-                    crate::lisp::primitives::check_hash_table(&unsafe { Value::from_word(table) })?;
-                let (_, slot) = crate::lisp::primitives::hash_table_lookup(
-                    interpreter,
-                    table,
-                    &unsafe { Value::from_word(key) },
-                    unsafe { &mut *active.environment.get() },
-                )?;
-                Ok(slot
-                    .and_then(|slot| table.entry(slot))
-                    .map_or(default, |(_, value)| value.word()))
-            });
+        let result = (|| {
+            // SAFETY: the caller's argument words are live.
+            let table =
+                crate::lisp::primitives::check_hash_table(&unsafe { Value::from_word(table) })?;
+            let (_, slot) = crate::lisp::primitives::hash_table_lookup(
+                interpreter,
+                table,
+                &unsafe { Value::from_word(key) },
+                unsafe { &mut *active.environment.get() },
+            )?;
+            Ok(slot
+                .and_then(|slot| table.entry(slot))
+                .map_or(default, |(_, value)| value.word()))
+        })();
         match result {
             Ok(word) => word,
             Err(error) => {
@@ -3926,20 +4126,18 @@ pub(super) extern "C" fn direct_native_puthash(
 ) -> NativeWord {
     with_active(|active| {
         let interpreter = unsafe { &mut *active.interpreter.get() };
-        let result = unsafe { &mut *active.runtime }
-            .sync_handlers(interpreter)
-            .and_then(|()| {
-                // SAFETY: the caller's argument words are live.
-                let table =
-                    crate::lisp::primitives::check_hash_table(&unsafe { Value::from_word(table) })?;
-                crate::lisp::primitives::hash_table_put(
-                    interpreter,
-                    table,
-                    unsafe { Value::from_word(key) },
-                    unsafe { Value::from_word(value) },
-                    unsafe { &mut *active.environment.get() },
-                )
-            });
+        let result = (|| {
+            // SAFETY: the caller's argument words are live.
+            let table =
+                crate::lisp::primitives::check_hash_table(&unsafe { Value::from_word(table) })?;
+            crate::lisp::primitives::hash_table_put(
+                interpreter,
+                table,
+                unsafe { Value::from_word(key) },
+                unsafe { Value::from_word(value) },
+                unsafe { &mut *active.environment.get() },
+            )
+        })();
         match result {
             Ok(()) => value,
             Err(error) => {
@@ -4010,12 +4208,6 @@ pub(super) extern "C" fn direct_native_symbol_value(symbol: NativeWord) -> Nativ
         return value.word();
     }
     with_active(|active| {
-        if let Err(error) =
-            unsafe { &mut *active.runtime }.sync_handlers(unsafe { &mut *active.interpreter.get() })
-        {
-            remember_helper_error(active, error);
-            return 0;
-        }
         if let Some(result) = invoke_native_symbol_value(active, symbol) {
             result
         } else {
@@ -4037,12 +4229,6 @@ pub(super) unsafe extern "C" fn direct_native_funcall(
         // the pointer was checked above.
         let words = unsafe { std::slice::from_raw_parts(arguments, argument_count as usize) };
         let direct = with_active(|active| {
-            if let Err(error) = unsafe { &mut *active.runtime }
-                .sync_handlers(unsafe { &mut *active.interpreter.get() })
-            {
-                remember_helper_error(active, error);
-                return Some(0);
-            }
             plain_native_funcall(active, words).or_else(|| invoke_native_funcall(active, words))
         });
         if let Some(result) = direct {
@@ -4110,12 +4296,6 @@ pub(super) unsafe extern "C" fn direct_native_list(
         unsafe { std::slice::from_raw_parts(arguments, count) }
     };
     with_active(|active| {
-        if let Err(error) =
-            unsafe { &mut *active.runtime }.sync_handlers(unsafe { &mut *active.interpreter.get() })
-        {
-            remember_helper_error(active, error);
-            return 0;
-        }
         let heap = &mut unsafe { &mut *active.runtime }.heap;
         values
             .iter()
@@ -4141,12 +4321,6 @@ pub(super) unsafe extern "C" fn direct_native_nconc(
         unsafe { std::slice::from_raw_parts(arguments, count) }
     };
     with_active(|active| {
-        if let Err(error) =
-            unsafe { &mut *active.runtime }.sync_handlers(unsafe { &mut *active.interpreter.get() })
-        {
-            remember_helper_error(active, error);
-            return 0;
-        }
         // SAFETY: generated code passes live Lisp_Object words.
         let values = unsafe { live_values(values) };
         match crate::lisp::primitives::nconc_values(values, || {
@@ -4163,49 +4337,19 @@ pub(super) unsafe extern "C" fn direct_native_nconc(
 }
 
 pub(super) extern "C" fn direct_native_memq(element: NativeWord, list: NativeWord) -> NativeWord {
-    with_active(|active| {
-        if let Err(error) =
-            unsafe { &mut *active.runtime }.sync_handlers(unsafe { &mut *active.interpreter.get() })
-        {
-            remember_helper_error(active, error);
-            return 0;
-        }
-        native_memq(active, element, list)
-    })
+    with_active(|active| native_memq(active, element, list))
 }
 
 pub(super) extern "C" fn direct_native_assq(key: NativeWord, list: NativeWord) -> NativeWord {
-    with_active(|active| {
-        if let Err(error) =
-            unsafe { &mut *active.runtime }.sync_handlers(unsafe { &mut *active.interpreter.get() })
-        {
-            remember_helper_error(active, error);
-            return 0;
-        }
-        native_assq(active, key, list)
-    })
+    with_active(|active| native_assq(active, key, list))
 }
 
 pub(super) extern "C" fn direct_native_get(symbol: NativeWord, property: NativeWord) -> NativeWord {
-    with_active(|active| {
-        if let Err(error) =
-            unsafe { &mut *active.runtime }.sync_handlers(unsafe { &mut *active.interpreter.get() })
-        {
-            remember_helper_error(active, error);
-            return 0;
-        }
-        invoke_native_get(active, symbol, property)
-    })
+    with_active(|active| invoke_native_get(active, symbol, property))
 }
 
 pub(super) extern "C" fn direct_native_nreverse(sequence: NativeWord) -> NativeWord {
     with_active(|active| {
-        if let Err(error) =
-            unsafe { &mut *active.runtime }.sync_handlers(unsafe { &mut *active.interpreter.get() })
-        {
-            remember_helper_error(active, error);
-            return 0;
-        }
         invoke_native_nreverse(active, sequence)
             .unwrap_or_else(|| slow_unary_subr(&NREVERSE_SUBR_INDEX, "nreverse", sequence))
     })
@@ -4213,12 +4357,6 @@ pub(super) extern "C" fn direct_native_nreverse(sequence: NativeWord) -> NativeW
 
 pub(super) extern "C" fn direct_native_length(sequence: NativeWord) -> NativeWord {
     with_active(|active| {
-        if let Err(error) =
-            unsafe { &mut *active.runtime }.sync_handlers(unsafe { &mut *active.interpreter.get() })
-        {
-            remember_helper_error(active, error);
-            return 0;
-        }
         invoke_native_length(active, sequence)
             .unwrap_or_else(|| slow_unary_subr(&LENGTH_SUBR_INDEX, "length", sequence))
     })
@@ -4229,15 +4367,7 @@ pub(super) extern "C" fn direct_native_plist_member(
     property: NativeWord,
     predicate: NativeWord,
 ) -> NativeWord {
-    with_active(|active| {
-        if let Err(error) =
-            unsafe { &mut *active.runtime }.sync_handlers(unsafe { &mut *active.interpreter.get() })
-        {
-            remember_helper_error(active, error);
-            return 0;
-        }
-        native_plist_member(active, plist, property, predicate)
-    })
+    with_active(|active| native_plist_member(active, plist, property, predicate))
 }
 
 pub(super) unsafe extern "C" fn direct_native_make_closure(
@@ -4251,15 +4381,7 @@ pub(super) unsafe extern "C" fn direct_native_make_closure(
         return invoke_subr_error("make-closure native ABI requires a prototype");
     }
     let arguments = unsafe { std::slice::from_raw_parts(arguments, argument_count) };
-    with_active(|active| {
-        if let Err(error) =
-            unsafe { &mut *active.runtime }.sync_handlers(unsafe { &mut *active.interpreter.get() })
-        {
-            remember_helper_error(active, error);
-            return 0;
-        }
-        invoke_native_make_closure(active, arguments)
-    })
+    with_active(|active| invoke_native_make_closure(active, arguments))
 }
 
 fn native_subr_address(index: usize) -> *mut c_void {
@@ -4974,16 +5096,9 @@ fn invoke_native_mapcar(active: &ActiveCall, arguments: &[NativeWord]) -> Option
     let mut mapped_count = 0;
     while mapped_count < length && native_consp(tail) {
         let item = unsafe { native_car(tail) };
-        // mapcar1's Ffuncall, as `invoke_subr' reaches it for funcall: the
-        // handlers brought to the ABI's state, then the direct path.
+        // mapcar1's Ffuncall, as `invoke_subr' reaches it for funcall:
+        // the direct path.
         let words = [*function, item];
-        if let Err(error) =
-            unsafe { &mut *active.runtime }.sync_handlers(unsafe { &mut *active.interpreter.get() })
-        {
-            results.release(active);
-            remember_helper_error(active, error);
-            return Some(0);
-        }
         mapped[mapped_count] = match plain_native_funcall(active, &words)
             .or_else(|| invoke_native_funcall(active, &words))
         {
@@ -5119,12 +5234,6 @@ fn hash_table_native_hash(
                 &key,
             );
         }
-        if let Err(error) =
-            unsafe { &mut *active.runtime }.sync_handlers(unsafe { &mut *active.interpreter.get() })
-        {
-            remember_helper_error(active, error);
-            return 0;
-        }
         match crate::lisp::primitives::hash_table_hash_code(
             unsafe { &mut *active.interpreter.get() },
             table,
@@ -5174,12 +5283,6 @@ fn hash_table_native_compare(
         let table = unsafe { crate::lisp::types::HashTableRef::from_raw(table.cast()) };
         let left = unsafe { Value::from_word(left) };
         let right = unsafe { Value::from_word(right) };
-        if let Err(error) =
-            unsafe { &mut *active.runtime }.sync_handlers(unsafe { &mut *active.interpreter.get() })
-        {
-            remember_helper_error(active, error);
-            return 0;
-        }
         match crate::lisp::primitives::hash_table_key_matches(
             unsafe { &mut *active.interpreter.get() },
             table,
@@ -6075,10 +6178,7 @@ fn prepare_helper_exit(active: &ActiveCall, error: LispError) -> *mut c_void {
     // Ffuncall, so settling only at that outer boundary loses their frames.
     let interpreter = unsafe { &mut *active.interpreter.get() };
     let environment = unsafe { &mut *active.environment.get() };
-    let error = match unsafe { &mut *active.runtime }.sync_handlers(interpreter) {
-        Ok(()) => interpreter.signal_or_quit(error, environment),
-        Err(error) => error,
-    };
+    let error = interpreter.signal_or_quit(error, environment);
     // SAFETY: the active call's runtime, no reference to it live here.
     unsafe {
         NativeRuntime::prepare_nonlocal_exit(
@@ -6143,55 +6243,43 @@ extern "C" fn runtime_pure_write_error(value: NativeWord) {
     });
 }
 
-extern "C" fn runtime_push_handler(match_value: NativeWord, kind: i32) -> *mut NativeHandler {
+/// eval.c:push_handler, as native code calls it through freloc: a record
+/// of KIND (CATCHER or CONDITION_CASE) for TAG, from this thread's records
+/// (push_handler_nosignal), on its list; native code pops it inline.
+extern "C" fn runtime_push_handler(tag: NativeWord, kind: i32) -> *mut NativeHandler {
     with_active(|active| {
-        let result = (|| {
-            let match_value = decode_word(active, match_value)?;
-            let interpreter = unsafe { &mut *active.interpreter.get() };
-            let runtime = unsafe { &mut *active.runtime };
-            runtime.sync_handlers(interpreter)?;
-            let registration = match kind {
-                0 => HandlerRegistration::Catch(interpreter.push_active_catch_tag(match_value)),
-                1 => HandlerRegistration::ConditionCase(
-                    interpreter.push_condition_case_handler(vec![match_value]),
-                ),
-                _ => {
-                    return Err(super::lisp::native_ice(
-                        "native push_handler received an unknown handler type",
-                    ));
-                }
-            };
-            let next = runtime.thread.handler();
-            let mut storage = match runtime.spare_handlers.pop() {
-                Some(mut storage) => {
-                    storage.reset(next);
-                    storage
-                }
-                None => Box::new(NativeHandler::new(next)),
-            };
-            storage.set_value(0);
-            let address = (&mut *storage) as *mut NativeHandler;
-            runtime.thread.set_handler(address);
-            runtime.note_call_push(PUSHED_HANDLERS);
-            runtime.handlers.push(HandlerEntry {
-                storage,
-                kind,
-                match_value,
-                unwind_depth: interpreter.specpdl_index(),
-                lisp_eval_depth: interpreter.lisp_eval_depth,
-                backtrace_depth: interpreter.backtrace_frames_len(),
-                registration,
-            });
-            runtime.top_handler = address;
-            Ok(address)
-        })();
-        match result {
-            Ok(address) => address,
-            Err(error) => {
-                remember_helper_error(active, error);
-                std::ptr::null_mut()
-            }
+        if !matches!(kind, CATCHER | CONDITION_CASE) {
+            remember_helper_error(
+                active,
+                super::lisp::native_ice("native push_handler received an unknown handler type"),
+            );
+            return std::ptr::null_mut();
         }
+        let interpreter = unsafe { &mut *active.interpreter.get() };
+        // A search's memo of the list is of the list it read.
+        let place = interpreter.note_native_handler_push();
+        let runtime = unsafe { &mut *active.runtime };
+        let head = runtime.thread.handler();
+        // SAFETY: HEAD is null or the list's head, one of the shell's
+        // records; the record answered is the one kept above it, on no
+        // list until the store below.
+        let record = unsafe { runtime.handler_records.record_above(head) };
+        // SAFETY: RECORD is one of the shell's records, which native code
+        // reaches only once it is on the list (the store below): no other
+        // pointer to it is in use while it is filled.
+        unsafe {
+            NativeHandler::fill(record, kind, tag, head);
+            NativeHandler::set_depths(
+                record,
+                interpreter.lisp_eval_depth,
+                interpreter.specpdl_index(),
+                interpreter.backtrace_frames_len(),
+                place,
+            );
+        }
+        runtime.note_call_push(PUSHED_HANDLERS);
+        runtime.thread.set_handler(record);
+        record
     })
 }
 
@@ -6240,12 +6328,6 @@ extern "C" fn runtime_unbind_n(count: NativeWord) -> NativeWord {
 /// Lisp: a watcher, a cleanup, or a store more than plain.
 #[inline(never)]
 fn unbind_n_running(active: &ActiveCall, count: usize) -> Result<(), LispError> {
-    let interpreter = unsafe { &mut *active.interpreter.get() };
-    let runtime = unsafe { &mut *active.runtime };
-    // helper_unbind_n can call an interpreted cleanup without crossing
-    // invoke_subr or NativeRuntime::invoke. Retire handlers already popped
-    // by generated code before that cleanup runs.
-    runtime.sync_handlers(interpreter)?;
     for _ in 0..count {
         // An entry's undo can run Lisp (a cleanup, a watcher), whose
         // native code makes its own references from these pointers and
@@ -10057,9 +10139,10 @@ mod tests {
         }
         eval_form(&mut interpreter, &mut environment, "(setq purify-flag nil)");
 
-        // A handler native code pushed and then popped by its own store:
-        // its registration stays until a general entry reconciles it.  Each
-        // entry answers as its primitive does and leaves it so.
+        // A handler native code pushed and then popped by its own store
+        // (comp.c's pop_handler): nothing of it is left but the record the
+        // next push reuses (`nextfree').  Each entry answers as its
+        // primitive does and leaves the list as native code left it.
         let frame = runtime.new_call_frame(std::ptr::null_mut(), &interpreter);
         runtime.begin_call(&frame);
         let condition = runtime
@@ -10071,7 +10154,11 @@ mod tests {
         });
         assert!(!handler.is_null());
         runtime.thread.set_handler(std::ptr::null_mut());
-        assert!(!runtime.handlers_in_sync());
+        assert!(
+            runtime.handler_records.first == handler
+                && unsafe { NativeHandler::next_free(handler) }.is_null(),
+            "the popped record is the list's first, reached from nowhere else"
+        );
         let object = Value::symbol("context-entry");
         for name in CONTEXT_ENTRIES {
             let arguments: &[Value] = if *name == "purecopy" {
@@ -10104,14 +10191,19 @@ mod tests {
             );
             assert_eq!(native, ordinary.word(), "{name} with a popped handler");
             assert!(
-                !runtime.handlers_in_sync() && runtime.handlers.len() == 1,
-                "{name} leaves the popped handler to the next general entry"
+                runtime.thread.handler().is_null() && runtime.handler_records.first == handler,
+                "{name} leaves the list as native code left it"
             );
         }
+        let again = with_active_call(&mut interpreter, &mut environment, &mut runtime, || {
+            runtime_push_handler(condition, 1)
+        });
+        assert_eq!(again, handler, "the next push reuses the popped record");
+        runtime.thread.set_handler(std::ptr::null_mut());
         runtime
             .finish_call(&mut interpreter, &frame)
-            .expect("the call reconciles the popped handler");
-        assert!(runtime.handlers.is_empty());
+            .expect("the call ends with its handlers popped");
+        assert!(runtime.thread.handler().is_null() && runtime.call.is_null());
     }
 
     /// The agreement of an entry with its primitive shows one function
@@ -11064,18 +11156,37 @@ mod tests {
         assert!(HANDLER_VALUE_OFFSET + std::mem::size_of::<NativeWord>() <= HANDLER_NEXT_OFFSET);
         const { assert!(HANDLER_JMP_OFFSET < HANDLER_SIZE) };
 
-        let mut handler = NativeHandler::new(std::ptr::null_mut());
-        handler.set_value(0x1234);
+        // GNU's own words lie before the jump buffer, Emaxx's after it.
+        const {
+            assert!(HANDLER_NEXTFREE_OFFSET + 8 <= HANDLER_JMP_OFFSET);
+            assert!(HANDLER_LISP_EVAL_DEPTH_OFFSET >= HANDLER_JMP_OFFSET + SYS_JMP_BUF_SIZE);
+        };
+        // struct handler's f_lisp_eval_depth and pdlcount on the pinned
+        // x86-64 reference build.
+        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        assert_eq!(
+            (HANDLER_LISP_EVAL_DEPTH_OFFSET, HANDLER_PDLCOUNT_OFFSET),
+            (264, 272)
+        );
+
+        let mut records = HandlerRecords {
+            first: std::ptr::null_mut(),
+        };
+        // SAFETY: the records are this test's; none is on a list.
+        let handler = unsafe { records.record_above(std::ptr::null_mut()) };
+        unsafe { NativeHandler::set_value(handler, 0x1234) };
         let stored = unsafe {
-            std::ptr::read_unaligned(
-                handler
-                    .bytes
-                    .as_ptr()
-                    .add(HANDLER_VALUE_OFFSET)
-                    .cast::<NativeWord>(),
-            )
+            handler
+                .cast::<u8>()
+                .add(HANDLER_VALUE_OFFSET)
+                .cast::<NativeWord>()
+                .read_unaligned()
         };
         assert_eq!(stored, 0x1234);
+        assert_eq!(
+            unsafe { records.record_above(std::ptr::null_mut()) },
+            handler
+        );
     }
 
     #[test]
@@ -14902,30 +15013,24 @@ mod tests {
             runtime_push_handler(condition, 1)
         });
         assert!(!popped.is_null());
-        // Generated code pops a handler by storing its successor, and the
-        // registration stays until the next reconciliation.
+        // Generated code pops a handler by storing its successor, and
+        // nothing else holds it.
         runtime.thread.set_handler(std::ptr::null_mut());
-        assert_eq!(runtime.handlers.len(), 1);
+        assert!(runtime.call_handler_base().is_null());
 
         let inner = runtime.new_call_frame(std::ptr::null_mut(), &interpreter);
         runtime.link_call_frame(&inner);
-        assert_eq!(
-            runtime.call_depth(PUSHED_HANDLERS),
-            1,
-            "a call that pushed nothing has the stack's own depth"
+        assert!(
+            runtime.call_handler_base().is_null(),
+            "a call that pushed nothing has the list's own head"
         );
         let handler = with_active_call(&mut interpreter, &mut environment, &mut runtime, || {
             runtime_push_handler(condition, 1)
         });
-        assert_eq!(
-            runtime.handlers.len(),
-            1,
-            "the push reconciles the popped registration first"
-        );
-        assert_eq!(
-            runtime.call_depth(PUSHED_HANDLERS),
-            0,
-            "the depth below the call's first handler"
+        assert_eq!(handler, popped, "the push reuses the popped record");
+        assert!(
+            runtime.call_handler_base().is_null() && runtime.thread.handler() == handler,
+            "the head below the call's first handler"
         );
         // SAFETY: the runtime is this test's, no reference to it live.
         let caught = unsafe {
@@ -14951,7 +15056,7 @@ mod tests {
             )
         };
         assert_eq!(escape, inner.escape_buffer);
-        assert!(runtime.handlers.is_empty());
+        assert!(runtime.thread.handler().is_null());
         let error = runtime
             .finish_frame(&mut interpreter, &inner, false)
             .expect_err("the escaped call's signal");

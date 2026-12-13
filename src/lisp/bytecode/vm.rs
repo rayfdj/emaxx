@@ -5629,9 +5629,9 @@ fn run_loop(
                             | (HandlerKind::ConditionCase(_), LispErrorKind::Terminate(_))
                             | (HandlerKind::Catch(_), _) => None,
                             (HandlerKind::ConditionCase(_), _)
-                                if handler
-                                    .registry_start
-                                    .is_some_and(|start| error.skipped_by_search(start)) =>
+                                if handler.registry_start.is_some_and(|start| {
+                                    error.skipped_by_search(interp, start)
+                                }) =>
                             {
                                 None
                             }

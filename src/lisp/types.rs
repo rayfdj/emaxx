@@ -3918,8 +3918,9 @@ struct ErrorBox {
     /// For a signal that left a `handler-bind' handler: the handler
     /// search that chose its catcher passed over eval.c's SKIP_CONDITIONS
     /// entries, those from the handler's own `handler-bind' form to the
-    /// first signal's point, so no catcher registered at or above this
-    /// index of `active_handlers' is it.
+    /// first signal's point, so no catcher with this many entries of the
+    /// handler list below it, or more, is it (the entries are the
+    /// interpreter's registrations and the native records, `HandlerWalk').
     skip_floor: Option<usize>,
     /// How Fsignal's ERROR-SYMBOL and DATA made the signal's object, which
     /// `signal-hook-function' is called with as they were.
@@ -3990,14 +3991,32 @@ impl LispError {
         self.0.signaled = true;
     }
 
-    /// Whether the catcher registered at REGISTRY in `active_handlers'
-    /// is among the entries this signal's handler search skipped.
+    /// Whether the catcher registered at REGISTRY in INTERPRETER's
+    /// `active_handlers' is among the entries this signal's handler
+    /// search skipped: the registrations below it and the native records
+    /// placed at or below it are the entries below it.
     #[inline]
-    pub(crate) fn skipped_by_search(&self, registry: usize) -> bool {
-        self.0.skip_floor.is_some_and(|floor| registry >= floor)
+    pub(crate) fn skipped_by_search(
+        &self,
+        interpreter: &crate::lisp::eval::Interpreter,
+        registry: usize,
+    ) -> bool {
+        self.skipped_unit(|| {
+            registry
+                + crate::lisp::native_comp::NativeHandlers::of(interpreter)
+                    .below_registration(registry)
+        })
     }
 
-    /// The entries from FLOOR up were skipped by this signal's search.
+    /// Whether the entry with BELOW entries of the handler list below it
+    /// is among those this signal's handler search skipped.
+    #[inline]
+    pub(crate) fn skipped_unit(&self, below: impl FnOnce() -> usize) -> bool {
+        self.0.skip_floor.is_some_and(|floor| below() >= floor)
+    }
+
+    /// The entries with FLOOR entries below them, or more, were skipped by
+    /// this signal's search.
     pub(crate) fn skip_entries_from(&mut self, floor: usize) {
         self.0.skip_floor = Some(self.0.skip_floor.map_or(floor, |old| old.min(floor)));
     }

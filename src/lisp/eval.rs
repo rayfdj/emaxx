@@ -8020,11 +8020,11 @@ pub struct InterpreterState {
 /// `signal' walks this innermost-first: a matching `condition-case' clause
 /// stops the search before any outer `handler-bind' functions run, while
 /// matching `handler-bind' functions run at the signal point (pre-unwind).
-/// One signal's search of `active_handlers' from the innermost entry.
-/// signal_or_quit searches once per signal; Emaxx asks at every frame
-/// boundary the error unwinds through, so the answer is kept while the
-/// same error (its box and condition) meets the same stack, or one that
-/// lost only entries inside the ones the search stopped at.
+/// One signal's search of the handlers (`HandlerWalk') from the innermost
+/// entry.  signal_or_quit searches once per signal; Emaxx asks at every
+/// frame boundary the error unwinds through, so the answer is kept while
+/// the same error (its box and condition) meets the same stack, or one
+/// that lost only entries inside the ones the search stopped at.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct HandlerSearch {
     error: usize,
@@ -8034,8 +8034,13 @@ pub(crate) struct HandlerSearch {
     /// collection since may have freed the condition's symbol and made
     /// another in its cell.
     collections: u32,
-    /// The innermost module boundary or matching entry; the search stops
-    /// at the innermost matching `condition-case'.
+    /// The native handler list's head (`NativeHandlers::head_address'):
+    /// native code pops its handlers with no registration to count.
+    native_head: usize,
+    /// The innermost module boundary or matching entry, when it is a
+    /// registration; the search stops at the innermost matching
+    /// `condition-case'.  None when there is none, or it is a native
+    /// record: a condition-case native code pushed.
     pub(crate) decisive: Option<usize>,
 }
 

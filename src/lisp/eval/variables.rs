@@ -3820,6 +3820,14 @@ impl Interpreter {
         start
     }
 
+    /// eval.c:push_handler_nosignal of a native record: the count of
+    /// registrations, the record's place among them (`HandlerWalk'), and
+    /// a search's memo let go, as a registration's push lets it go.
+    pub(crate) fn note_native_handler_push(&mut self) -> usize {
+        self.handler_generation += 1;
+        self.active_handlers.len()
+    }
+
     pub(crate) fn push_module_handler(&mut self) -> usize {
         let start = self.active_handlers.len();
         self.handler_generation += 1;
@@ -3913,21 +3921,41 @@ impl Interpreter {
         }
         let error_type = error.condition_type();
         let condition_list = self.error_condition_names(&error_type);
-        handler_search_order(&self.active_handlers).any(|(_, handler)| match handler {
-            ActiveHandler::Module | ActiveHandler::Internal(_) => true,
-            ActiveHandler::Case(heads) => heads
-                .iter()
-                .any(|head| Self::clause_head_matches(head, &condition_list)),
-            ActiveHandler::Bind(conditions, _, _) => {
-                Self::clause_head_matches(conditions, &condition_list)
+        let mut walk = HandlerWalk::new(
+            self.active_handlers.len(),
+            crate::lisp::native_comp::NativeHandlers::of(self),
+        );
+        while let Some(unit) = walk.search_step(&self.active_handlers) {
+            let matches = match unit {
+                HandlerUnit::Native(record) => {
+                    record.is_condition_case()
+                        && Self::clause_head_matches(&record.tag(), &condition_list)
+                }
+                HandlerUnit::Registration(index) => match &self.active_handlers[index] {
+                    ActiveHandler::Module | ActiveHandler::Internal(_) => true,
+                    ActiveHandler::Case(heads) => heads
+                        .iter()
+                        .any(|head| Self::clause_head_matches(head, &condition_list)),
+                    ActiveHandler::Bind(conditions, _, _) => {
+                        Self::clause_head_matches(conditions, &condition_list)
+                    }
+                    ActiveHandler::Skip(_) | ActiveHandler::Catch(_) => false,
+                },
+            };
+            if matches {
+                return true;
             }
-            ActiveHandler::Skip(_) | ActiveHandler::Catch(_) => false,
-        })
+        }
+        false
     }
 
-    /// ERROR's search of the active handlers (see `HandlerSearch'): the
-    /// error's condition names and each entry's match, once per signal.
-    fn handler_search(&mut self, error: &LispError) -> HandlerSearch {
+    /// ERROR's search of the handlers (see `HandlerSearch'): the error's
+    /// condition names and each entry's match, once per signal.
+    fn handler_search(
+        &mut self,
+        error: &LispError,
+        native: crate::lisp::native_comp::NativeHandlers,
+    ) -> HandlerSearch {
         let error_symbol = error.condition_symbol();
         let identity = error.identity();
         let condition = error_symbol.identity_ptr();
@@ -3938,38 +3966,46 @@ impl Interpreter {
             && memo.condition == condition
             && memo.generation == self.handler_generation
             && memo.collections == collections
+            && memo.native_head == native.head_address()
             && memo.decisive.is_none_or(|index| index < depth)
         {
             return memo;
         }
         let condition_list = self.error_condition_names_of(&error_symbol);
         let mut decisive = None;
-        let mut catching_case = None;
-        for (index, entry) in handler_search_order(&self.active_handlers) {
-            let matches = match entry {
-                ActiveHandler::Module => true,
-                ActiveHandler::Internal(_) => {
-                    catching_case = Some(index);
-                    true
+        let mut walk = HandlerWalk::new(depth, native);
+        while let Some(unit) = walk.search_step(&self.active_handlers) {
+            let (matches, catching) = match unit {
+                // A native record that matches is a condition-case: the
+                // search stops there, and no handler-bind is decisive.
+                HandlerUnit::Native(record) => {
+                    let catches = record.is_condition_case()
+                        && Self::clause_head_matches(&record.tag(), &condition_list);
+                    (catches, catches)
                 }
-                ActiveHandler::Case(heads) => {
-                    let catches = heads
-                        .iter()
-                        .any(|head| Self::clause_head_matches(head, &condition_list));
-                    if catches {
-                        catching_case = Some(index);
+                HandlerUnit::Registration(index) => match &self.active_handlers[index] {
+                    ActiveHandler::Module => (true, false),
+                    ActiveHandler::Internal(_) => (true, true),
+                    ActiveHandler::Case(heads) => {
+                        let catches = heads
+                            .iter()
+                            .any(|head| Self::clause_head_matches(head, &condition_list));
+                        (catches, catches)
                     }
-                    catches
-                }
-                ActiveHandler::Bind(conditions, _, _) => {
-                    Self::clause_head_matches(conditions, &condition_list)
-                }
-                ActiveHandler::Skip(_) | ActiveHandler::Catch(_) => false,
+                    ActiveHandler::Bind(conditions, _, _) => (
+                        Self::clause_head_matches(conditions, &condition_list),
+                        false,
+                    ),
+                    ActiveHandler::Skip(_) | ActiveHandler::Catch(_) => (false, false),
+                },
             };
             if matches && decisive.is_none() {
-                decisive = Some(index);
+                decisive = Some(match unit {
+                    HandlerUnit::Registration(index) => Some(index),
+                    HandlerUnit::Native(_) => None,
+                });
             }
-            if catching_case.is_some() {
+            if catching {
                 break;
             }
         }
@@ -3978,7 +4014,8 @@ impl Interpreter {
             condition,
             generation: self.handler_generation,
             collections,
-            decisive,
+            native_head: native.head_address(),
+            decisive: decisive.flatten(),
         };
         self.handler_search_memo = Some(search);
         search
@@ -4102,7 +4139,38 @@ impl Interpreter {
     fn catching_clause(&mut self, error: &LispError) -> CatchingClause {
         let error_symbol = error.condition_symbol();
         let condition_list = self.error_condition_names_of(&error_symbol);
-        for (_, entry) in handler_search_order(&self.active_handlers) {
+        // The clause HEAD that names the condition: `debug' among its
+        // conditions lets the debugger in.
+        let clause = |head: &Value| {
+            let debug = head.to_vec().is_ok_and(|items| {
+                items.iter().any(|item| {
+                    item.symbol_cell()
+                        .is_some_and(|symbol| symbol.is(cached_symbol!("debug")))
+                })
+            });
+            if debug {
+                CatchingClause::Debug
+            } else {
+                CatchingClause::All
+            }
+        };
+        let mut walk = HandlerWalk::new(
+            self.active_handlers.len(),
+            crate::lisp::native_comp::NativeHandlers::of(self),
+        );
+        while let Some(unit) = walk.search_step(&self.active_handlers) {
+            let entry = match unit {
+                HandlerUnit::Native(record) => {
+                    let head = record.tag();
+                    if record.is_condition_case()
+                        && Self::clause_head_matches(&head, &condition_list)
+                    {
+                        return clause(&head);
+                    }
+                    continue;
+                }
+                HandlerUnit::Registration(index) => &self.active_handlers[index],
+            };
             match entry {
                 ActiveHandler::Module => return CatchingClause::All,
                 ActiveHandler::Internal(InternalHandlers::All) => return CatchingClause::All,
@@ -4114,17 +4182,7 @@ impl Interpreter {
                         .iter()
                         .find(|head| Self::clause_head_matches(head, &condition_list))
                     {
-                        let debug = head.to_vec().is_ok_and(|items| {
-                            items.iter().any(|item| {
-                                item.symbol_cell()
-                                    .is_some_and(|symbol| symbol.is(cached_symbol!("debug")))
-                            })
-                        });
-                        return if debug {
-                            CatchingClause::Debug
-                        } else {
-                            CatchingClause::All
-                        };
+                        return clause(head);
                     }
                 }
                 ActiveHandler::Bind(..) | ActiveHandler::Skip(_) | ActiveHandler::Catch(_) => {}
@@ -4248,8 +4306,9 @@ impl Interpreter {
         // once per signal: most signals meet their `condition-case' first,
         // and then neither the stack's copy nor the handlers' argument is
         // made.
+        let native = crate::lisp::native_comp::NativeHandlers::of(self);
         let Some(innermost) = self
-            .handler_search(&error)
+            .handler_search(&error, native)
             .decisive
             .filter(|&index| matches!(self.active_handlers[index], ActiveHandler::Bind(..)))
         else {
@@ -4261,16 +4320,25 @@ impl Interpreter {
         let mut handled = false;
         // signal_or_quit walks the live handler list: a handler pushes and
         // pops only above the entry the walk is at, so the entries below
-        // stay as they were, and no copy is made (a handler signaling
-        // again in each nested call costs a stack, not a copy a level).
-        let mut next = self.active_handlers.len();
-        while next > 0 {
-            next -= 1;
-            if let ActiveHandler::Skip(count) = &self.active_handlers[next] {
-                next = next.saturating_sub(*count);
-                continue;
-            }
-            let index = next;
+        // stay as they were, the native records among them, and no copy is
+        // made (a handler signaling again in each nested call costs a
+        // stack, not a copy a level).
+        let mut walk = HandlerWalk::new(self.active_handlers.len(), native);
+        while let Some(unit) = walk.search_step(&self.active_handlers) {
+            let index = match unit {
+                // A native condition-case that names the condition handles
+                // the error itself, as a registered one does below.
+                HandlerUnit::Native(record) => {
+                    if record.place() <= innermost
+                        && record.is_condition_case()
+                        && Self::clause_head_matches(&record.tag(), &condition_list)
+                    {
+                        break;
+                    }
+                    continue;
+                }
+                HandlerUnit::Registration(index) => index,
+            };
             if index > innermost {
                 continue;
             }
@@ -4305,9 +4373,13 @@ impl Interpreter {
                     // between it and the signal only when the walk met no
                     // marker; else fewer, and the search sees the rest
                     // again, as GNU's does.
-                    let skip = handler_search_steps(&self.active_handlers, index);
-                    let covered = (skip + *below as usize + 1).min(self.active_handlers.len());
-                    let form_start = self.active_handlers.len() - covered;
+                    // The entries are counted as signal_or_quit's loop
+                    // counts them, the native records among them, and
+                    // FORM_START is the units below the ones covered.
+                    let skip = handler_search_steps(&self.active_handlers, native, index);
+                    let units = self.active_handlers.len() + native.len();
+                    let covered = (skip + *below as usize + 1).min(units);
+                    let form_start = units - covered;
                     let handler = *handler;
                     let marker = self.push_skip_conditions(covered);
                     let result = self.with_ensured_room(20, |interp| {
@@ -4724,39 +4796,109 @@ fn watcher_operation(action: &str) -> Value {
     Value::Symbol(key.with(Clone::clone))
 }
 
-/// signal_or_quit's `skip' when its walk of ACTIVE reaches the entry at
-/// TARGET: the loop's steps before it, each entry it looks at one and each
-/// SKIP_CONDITIONS marker one, the entries the marker covers none.
-fn handler_search_steps(active: &[ActiveHandler], target: usize) -> usize {
+/// signal_or_quit's `skip' when its walk of ACTIVE and NATIVE's records
+/// reaches the registration at TARGET: the loop's steps before it, each
+/// entry it looks at one and each SKIP_CONDITIONS marker one, the entries
+/// the marker covers none.
+fn handler_search_steps(
+    active: &[ActiveHandler],
+    native: crate::lisp::native_comp::NativeHandlers,
+    target: usize,
+) -> usize {
     let mut steps = 0;
-    let mut next = active.len();
-    while next > target + 1 {
-        next -= 1;
-        if let ActiveHandler::Skip(count) = &active[next] {
-            next = next.saturating_sub(*count);
+    let mut walk = HandlerWalk::new(active.len(), native);
+    while walk.above(target) {
+        if let Some(HandlerUnit::Registration(index)) = walk.step()
+            && let ActiveHandler::Skip(count) = &active[index]
+        {
+            walk.skip(*count);
         }
         steps += 1;
     }
     steps
 }
 
-/// signal_or_quit's walk of the handler list: ACTIVE from the innermost
-/// entry outward, the entries a SKIP_CONDITIONS marker
-/// (`ActiveHandler::Skip') covers passed over.
-pub(crate) fn handler_search_order(
-    active: &[ActiveHandler],
-) -> impl Iterator<Item = (usize, &ActiveHandler)> + '_ {
-    let mut next = active.len();
-    std::iter::from_fn(move || {
-        while next > 0 {
-            next -= 1;
-            match &active[next] {
-                ActiveHandler::Skip(count) => next = next.saturating_sub(*count),
-                entry => return Some((next, entry)),
+/// One entry of eval.c's handlerlist, which Emaxx keeps in two places:
+/// the interpreter's registrations (`active_handlers'), an index of
+/// theirs, and the native handler list's records (`NativeHandlers').
+#[derive(Clone, Copy)]
+pub(crate) enum HandlerUnit {
+    Registration(usize),
+    Native(crate::lisp::native_comp::NativeHandlerRecord),
+}
+
+/// signal_or_quit's walk of handlerlist from the innermost entry
+/// outward, over both: a native record of place P lies above the
+/// registration at P - 1 and below the one at P (its place is the count
+/// of registrations at its push, which outlive it, and a callee's are
+/// gone before native code pushes again).  It holds no borrow of the
+/// registrations: a handler-bind handler runs between two steps, pushing
+/// and popping above the point reached, which leaves the rest in place.
+pub(crate) struct HandlerWalk {
+    /// The registrations not yet passed, those below this index.
+    next: usize,
+    /// The next native record.
+    record: Option<crate::lisp::native_comp::NativeHandlerRecord>,
+}
+
+impl HandlerWalk {
+    pub(crate) fn new(
+        registrations: usize,
+        native: crate::lisp::native_comp::NativeHandlers,
+    ) -> Self {
+        Self {
+            next: registrations,
+            record: native.top(),
+        }
+    }
+
+    /// The next entry, a SKIP_CONDITIONS marker as any other.
+    fn step(&mut self) -> Option<HandlerUnit> {
+        match self.record {
+            Some(record) if record.place() >= self.next => {
+                self.record = record.next();
+                Some(HandlerUnit::Native(record))
+            }
+            _ if self.next > 0 => {
+                self.next -= 1;
+                Some(HandlerUnit::Registration(self.next))
+            }
+            _ => None,
+        }
+    }
+
+    /// Whether the next entry lies above the registration at INDEX.
+    fn above(&self, index: usize) -> bool {
+        match self.record {
+            Some(record) if record.place() >= self.next => record.place() > index,
+            _ => self.next > index + 1,
+        }
+    }
+
+    /// signal_or_quit's SKIP_CONDITIONS case: the COUNT entries below
+    /// the marker passed over.
+    fn skip(&mut self, count: usize) {
+        for _ in 0..count {
+            if self.step().is_none() {
+                break;
             }
         }
-        None
-    })
+    }
+
+    /// The next entry the search considers: a marker's entries passed
+    /// over (`ActiveHandler::Skip').
+    pub(crate) fn search_step(&mut self, active: &[ActiveHandler]) -> Option<HandlerUnit> {
+        loop {
+            let unit = self.step()?;
+            match unit {
+                HandlerUnit::Registration(index) => match &active[index] {
+                    ActiveHandler::Skip(count) => self.skip(*count),
+                    _ => return Some(unit),
+                },
+                HandlerUnit::Native(_) => return Some(unit),
+            }
+        }
+    }
 }
 
 #[cfg(test)]

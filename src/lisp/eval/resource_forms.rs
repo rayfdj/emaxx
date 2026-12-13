@@ -234,7 +234,7 @@ impl Interpreter {
                 let condition_list = self.error_condition_names_of(&symbol);
                 let innermost = handler_start + clauses.len();
                 for (position, (head, body)) in clauses.iter().enumerate() {
-                    if e.skipped_by_search(innermost - 1 - position)
+                    if e.skipped_by_search(self, innermost - 1 - position)
                         || !Self::clause_head_matches(head, &condition_list)
                     {
                         continue;

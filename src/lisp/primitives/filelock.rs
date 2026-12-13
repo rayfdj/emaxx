@@ -715,7 +715,7 @@ pub(crate) fn unlock_file_primitive(
             if !matches!(
                 error.kind(),
                 LispErrorKind::Throw(_, _) | LispErrorKind::Terminate(_)
-            ) && !error.skipped_by_search(handlers)
+            ) && !error.skipped_by_search(interp, handlers)
                 && interp
                     .error_condition_names(&error.condition_type())
                     .iter()
