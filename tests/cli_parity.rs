@@ -2804,6 +2804,41 @@ fn native_ignore_errors_and_condition_case_success_act_as_gnus() {
 }
 
 #[test]
+fn a_native_catchs_tag_held_by_its_record_alone_outlives_a_collection() {
+    // thread.c:mark_one_thread marks each handler's tag_or_ch: a native catch
+    // of a list made for it alone keeps it through the collections under it,
+    // so none of the lists made since, thrown to one after another, is that
+    // tag, and each throw signals no-catch; a native condition-case's
+    // conditions the same.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "native-catch-own-tag.el",
+        r##";;; -*- lexical-binding: t -*-
+;; A native catch's tag made for it alone, a collection under it, then
+;; throws to conses made since: none is the catch's tag, which the
+;; collection kept (thread.c:mark_one_thread marks tag_or_ch), so each
+;; signals no-catch.
+(defvar zz-hits 0)
+(defvar zz-tries 0)
+(defun zz-throw-fresh ()
+  (garbage-collect)
+  (dotimes (_ 3000)
+    (let ((tag (list (setq zz-tries (1+ zz-tries)))))
+      (condition-case nil (throw tag 'hit) (no-catch nil))))
+  'done)
+(defun zz-gc-own-tag (n) (catch (list n) (zz-throw-fresh)))
+(native-compile 'zz-gc-own-tag)
+(defun zz-gc-own-case (n) (condition-case nil (zz-throw-fresh) ((zz-a zz-b) (list 'caught n))))
+(native-compile 'zz-gc-own-case)
+(prin1 (list (let ((r nil)) (dotimes (i 20) (push (zz-gc-own-tag i) r)) r)
+             (zz-gc-own-case 1) zz-tries))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
 fn a_dynamic_binding_functions_formals_are_bound_before_its_frame_is_entered() {
     // eval.c:funcall_lambda specbinds a dynamic-binding function's formals
     // and then calls `exec_byte_code (fun, 0, 0, NULL)', which enters the
