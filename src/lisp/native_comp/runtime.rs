@@ -5008,17 +5008,16 @@ fn invoke_native_apply(active: &ActiveCall, arguments: &[NativeWord]) -> Option<
     // may signal, jumping past this frame.
     let mut inline = [0; 8];
     let words = NativeWords::take(active, &mut inline, total);
-    // Fapply's copies into funcall_args, each a store through the words'
-    // pointer (`NativeWords::set'); the call reads them as its arguments.
-    for (index, &word) in fixed.iter().enumerate() {
-        words.set(index, word);
-    }
+    // Fapply's copies into funcall_args, stores through the words'
+    // pointer (`NativeWords::store'); the call reads them as its arguments.
+    words.store(0, fixed);
     let mut tail = spread;
-    for index in fixed.len()..given {
-        words.set(index, unsafe { native_car(tail) });
+    words.store_each(fixed.len()..given, || {
+        let car = unsafe { native_car(tail) };
         tail = unsafe { native_cdr(tail) };
-    }
-    let funcall_arguments = words.arguments();
+        car
+    });
+    let funcall_arguments = words.stored();
     let result = plain_native_funcall(active, funcall_arguments)
         .or_else(|| invoke_native_funcall(active, funcall_arguments));
     words.release(active);
@@ -5112,12 +5111,13 @@ fn invoke_native_mapcar(active: &ActiveCall, arguments: &[NativeWord]) -> Option
         mapped_count += 1;
         tail = unsafe { native_cdr(tail) };
     }
-    // Fmapcar's Flist (nmapped, args).
-    let result = (0..mapped_count).rev().fold(0, |tail, index| {
-        unsafe { &mut *active.runtime }
-            .heap
-            .cons(results.get(index), tail)
-    });
+    // Fmapcar's Flist (nmapped, args), which allocates and runs no Lisp.
+    let result = results.stored()[..mapped_count]
+        .iter()
+        .rev()
+        .fold(0, |tail, value| {
+            unsafe { &mut *active.runtime }.heap.cons(*value, tail)
+        });
     results.release(active);
     Some(result)
 }
@@ -5190,20 +5190,37 @@ impl NativeWords {
         unsafe { self.address.add(index).write(word) }
     }
 
-    /// The word at INDEX, read through the pointer as `set' writes it.
+    /// Store WORDS from INDEX on, as `set' stores one: Fapply's copy of
+    /// its fixed arguments, the range asserted once as the slice's copy
+    /// asserted it.
     #[inline(always)]
-    fn get(self, index: usize) -> NativeWord {
-        assert!(index < self.count);
-        // SAFETY: as `set'.
-        unsafe { self.address.add(index).read() }
+    fn store(self, index: usize, words: &[NativeWord]) {
+        assert!(index <= self.count && words.len() <= self.count - index);
+        // SAFETY: inside the COUNT words, by the assertion; WORDS are the
+        // caller's, which no word of the helper's overlaps.
+        unsafe {
+            std::ptr::copy_nonoverlapping(words.as_ptr(), self.address.add(index), words.len());
+        }
     }
 
-    /// The words, all stored, as the arguments of the call Fapply makes
-    /// with them: a shared slice, which the collector's reads during the
-    /// call leave valid, and through which nothing is stored while it is
-    /// held.
+    /// Store at each index of RANGE the word NEXT makes, as `set' stores
+    /// one: Fapply's walk of its spread list into funcall_args, the range
+    /// asserted once as the slice's walk asserted it.  NEXT runs no Lisp.
     #[inline(always)]
-    fn arguments<'a>(self) -> &'a [NativeWord] {
+    fn store_each(self, range: std::ops::Range<usize>, mut next: impl FnMut() -> NativeWord) {
+        assert!(range.start <= range.end && range.end <= self.count);
+        for index in range {
+            // SAFETY: inside the COUNT words, by the assertion.
+            unsafe { self.address.add(index).write(next()) }
+        }
+    }
+
+    /// The words, all stored, as a shared slice: for the call Fapply makes
+    /// with them, through which nothing is stored while it is held (the
+    /// collector's reads during the call leave it valid), and for
+    /// Fmapcar's Flist, which runs no Lisp while it reads them.
+    #[inline(always)]
+    fn stored<'a>(self) -> &'a [NativeWord] {
         // SAFETY: COUNT words that stay where they are until `release' or
         // the unwinding past the helper; no store is made to them while
         // the slice is held.
