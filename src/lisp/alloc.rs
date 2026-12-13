@@ -1194,9 +1194,46 @@ impl<T> RootedVec<T> {
         self.refresh();
     }
 
+    /// Push each of VALUES as it is made, room for as many as the
+    /// iterator promises reserved first.  An iterator that runs Lisp,
+    /// which can collect, finds the values it made before in the
+    /// registered buffer, as GNU's C loop that gathers values between
+    /// calls into Lisp keeps them where the collector scans them (its
+    /// stack, or the SAFE_ALLOCA_LISP array it stores into); `Vec's
+    /// own `extend' would grow an unregistered buffer while the
+    /// registry still named the one it freed.
     pub fn extend(&mut self, values: impl IntoIterator<Item = T>) {
-        self.inner.extend(values);
-        self.refresh();
+        let mut values = values.into_iter();
+        let promised = values.size_hint().0;
+        if promised > self.inner.capacity() - self.inner.len() {
+            self.reserve(promised);
+        }
+        loop {
+            // The room the registered buffer has, each value stored and
+            // counted before the next is made.
+            let buffer = self.inner.as_mut_ptr();
+            let room = self.inner.capacity();
+            let mut len = self.inner.len();
+            while len < room {
+                let Some(value) = values.next() else {
+                    return;
+                };
+                // SAFETY: the slot at LEN is within the capacity and holds
+                // no element; `Vec::as_mut_ptr's pointer stays valid across
+                // `set_len', and nothing else moves the buffer meanwhile
+                // (the iterator cannot reach this vector).
+                unsafe {
+                    buffer.add(len).write(value);
+                    self.inner.set_len(len + 1);
+                }
+                len += 1;
+            }
+            // Past the room, `push' grows the buffer and registers it.
+            let Some(value) = values.next() else {
+                return;
+            };
+            self.push(value);
+        }
     }
 
     pub fn pop(&mut self) -> Option<T> {
@@ -1340,9 +1377,13 @@ impl<T> From<Vec<T>> for RootedVec<T> {
     }
 }
 
+/// The values an iterator makes, each in the registered buffer as soon
+/// as it is made (`extend').
 impl<T> FromIterator<T> for RootedVec<T> {
     fn from_iter<I: IntoIterator<Item = T>>(iter: I) -> Self {
-        Self::from_vec(iter.into_iter().collect())
+        let mut rooted = Self::new();
+        rooted.extend(iter);
+        rooted
     }
 }
 
