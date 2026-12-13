@@ -22991,6 +22991,33 @@ fn detection_reads_each_category_s_coding_system_as_coding_c() {
 }
 
 #[test]
+fn detection_reads_latin_extra_code_table_as_coding_c() {
+    // coding.c's detect_coding_iso_2022 and detect_coding_charset accept
+    // a code in 0x80..0x9F that AREF (Vlatin_extra_code_table, C) holds
+    // non-nil: with #x81 marked, text holding it detects as iso-latin-1
+    // and the ISO-2022 8-bit categories, without it as Shift-JIS or raw
+    // text.  GNU 30.2's answer, the same under LANG=C, C.UTF-8 and unset.
+    let program = r#"
+(let ((s1 (unibyte-string #x61 #x81 #xe9 #xa0))
+      (s2 (unibyte-string #x1b #x2d #x41 #x61 #x81 #xe9)))
+  (list (detect-coding-string s1)
+        (detect-coding-string s2)
+        (let ((latin-extra-code-table (make-vector 256 nil)))
+          (aset latin-extra-code-table #x81 t)
+          (list (detect-coding-string s1) (detect-coding-string s2)
+                (detect-coding-string s1 t)))))"#;
+    assert_oracle_contract_matches_interpreter(
+        program,
+        concat!(
+            "((japanese-shift-jis raw-text) (emacs-mule japanese-shift-jis raw-text) ",
+            "((iso-latin-1 japanese-shift-jis iso-2022-8bit-ss2) ",
+            "(iso-latin-1 iso-2022-8bit-ss2 japanese-shift-jis) iso-latin-1))"
+        ),
+        "detection with latin-extra-code-table",
+    );
+}
+
+#[test]
 fn set_coding_system_priority_of_a_positioned_symbol_is_coding_c_s() {
     // coding.c's Fset_coding_system_priority: CHECK_CODING_SYSTEM_GET_SPEC
     // of a positioned symbol finds no spec while `symbols-with-pos-enabled'
