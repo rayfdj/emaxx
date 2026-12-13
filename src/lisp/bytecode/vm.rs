@@ -5902,6 +5902,62 @@ mod tests {
     }
 
     #[test]
+    fn save_window_excursion_reads_its_body_s_tail_as_it_goes() {
+        // bytecode.c's Bsave_window_excursion (obsolete since 24.1) runs
+        // Fprogn (TOP), which reads XCDR (body) as it goes (eval.c): a
+        // form that cuts the list after the next ends the walk there, the
+        // forms cut off unrun (here a collection follows the cut, which
+        // may free them), and one that cuts its own cell's cdr does not,
+        // that cdr read already; a dotted tail ends the walk, and a body
+        // that is no list gives nil.  The program is constant 0;
+        // save-window-excursion; return.  GNU 30.2 answers ((second nil)
+        // ((third second) (third second)) (dotted dotted nil)).
+        let mut interp = Interpreter::new();
+        let mut env = Env::new();
+        let form = super::super::super::reader::Reader::new(
+            r#"(progn
+                 (defvar p1b-body nil)
+                 (defvar p1b-log nil)
+                 (list
+                  (progn
+                    (setq p1b-log nil
+                          p1b-body
+                          (list (list 'setcdr (list 'cdr 'p1b-body) nil)
+                                (list 'progn (list 'garbage-collect) (list 'quote 'second))
+                                (list 'setq 'p1b-log (list 'cons (list 'quote 'third) 'p1b-log))
+                                (list 'setq 'p1b-log (list 'cons (list 'quote 'fourth) 'p1b-log))))
+                    (list (funcall (make-byte-code 0 (unibyte-string 192 139 135)
+                                                   (vector p1b-body) 2))
+                          p1b-log))
+                  (progn
+                    (setq p1b-log nil
+                          p1b-body
+                          (list (list 'setcdr 'p1b-body nil)
+                                (list 'setq 'p1b-log (list 'cons (list 'quote 'second) 'p1b-log))
+                                (list 'setq 'p1b-log (list 'cons (list 'quote 'third) 'p1b-log))))
+                    (list (funcall (make-byte-code 0 (unibyte-string 192 139 135)
+                                                   (vector p1b-body) 2))
+                          p1b-log))
+                  (progn
+                    (setq p1b-log nil)
+                    (list (funcall (make-byte-code 0 (unibyte-string 192 139 135)
+                                                   (vector (cons '(setq p1b-log 'dotted) 'tail))
+                                                   2))
+                          p1b-log
+                          (funcall (make-byte-code 0 (unibyte-string 192 139 135)
+                                                   [5] 2))))))"#,
+        )
+        .read()
+        .expect("read form")
+        .expect("a form");
+        let value = interp.eval(&form, &mut env).expect("the runs");
+        assert_eq!(
+            format!("{value}"),
+            "((second nil) ((third second) (third second)) (dotted dotted nil))"
+        );
+    }
+
+    #[test]
     fn a_closure_at_a_swept_closures_address_runs_its_own_program() {
         // The entry cache answers for a closure's address until a vector
         // sweep, which alone frees a closure: a closure allocated where a
