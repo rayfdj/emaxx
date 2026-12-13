@@ -48,8 +48,12 @@ pub(crate) fn autoload_is_macro(
 
 // The arguments an interactive spec produced, with the command-history
 // entry a string spec's call records once the reading bindings are gone.
+// The values are callint.c's ARGS (a string spec's) or the list Fapply
+// spreads into its Ffuncall's arguments (a Lisp form's), which the
+// collector marks while the bindings are undone, the history is added
+// to and `command-debug-status' is bound, all of which can run Lisp.
 pub(crate) struct InteractiveArgs {
-    pub(crate) values: Vec<Value>,
+    pub(crate) values: crate::lisp::alloc::RootedVec<Value>,
     pub(crate) history: Option<Value>,
     pub(crate) record_then_fail: bool,
 }
@@ -180,7 +184,7 @@ pub(crate) fn collect_interactive_args(
         add_command_history(interp, Value::cons(*function, values), env)?;
     }
     Ok(InteractiveArgs {
-        values: specs.to_vec()?,
+        values: crate::lisp::alloc::RootedVec::from_vec(specs.to_vec()?),
         history: None,
         record_then_fail: false,
     })

@@ -1190,9 +1190,10 @@ pub(crate) fn eval_callable_metadata_form(
 // per-argument `varies': 1 to 4 name the call -- (point), (mark),
 // (region-beginning), (region-end) -- the command history records in
 // place of the value, -1 marks an argument found without I/O, and 0 one
-// read from the terminal.
+// read from the terminal.  The values are callint.c's ARGS, which the
+// collector marks until Ffuncall calls the command with them.
 pub(crate) struct InteractiveStringArgs {
-    pub(crate) values: Vec<Value>,
+    pub(crate) values: crate::lisp::alloc::RootedVec<Value>,
     pub(crate) varies: Vec<i8>,
     // `*' in a read-only buffer under RECORD-FLAG, when every later
     // character is r, p, P or a newline: the call is recorded and only
@@ -1307,21 +1308,29 @@ pub(crate) fn parse_interactive_string(
         }
         Ok(mark)
     };
-    let mut values = Vec::new();
-    let mut varies: Vec<i8> = Vec::new();
-    // The up-event a `k' or `K' sequence ending in a down-event left, for
-    // a later `U'.
-    let mut up_event = Value::Nil;
-    // GNU formats each prompt with `format-message' against the
-    // arguments read so far (callint.c builds callint_message from the
-    // visargs); a later prompt's %s shows the earlier answer.
-    let mut visible: Vec<Value> = Vec::new();
     // One argument a line; a final newline ends the spec, while an empty
     // line inside it is a newline control letter.
     let mut lines: Vec<&str> = rest.split('\n').collect();
     if lines.last().is_some_and(|line| line.is_empty()) {
         lines.pop();
     }
+    // callint.c's SAFE_NALLOCA (args, 3, nargs), cleared at its
+    // allocation: ARGS, the answers read so far, and VISARGS, their
+    // visible forms, in arrays the collector marks, since every later
+    // code letter runs Lisp that can collect (`X' evaluates what it
+    // reads, each prompt is format-message's); an `r' line is two
+    // arguments.
+    let nargs = lines.len() + lines.iter().filter(|line| line.starts_with('r')).count();
+    let mut values = crate::lisp::alloc::RootedVec::with_capacity(nargs);
+    let mut varies: Vec<i8> = Vec::with_capacity(nargs);
+    // The up-event a `k' or `K' sequence ending in a down-event left, for
+    // a later `U'.
+    let mut up_event = Value::Nil;
+    // GNU formats each prompt with `format-message' against the
+    // arguments read so far (callint.c builds callint_message from the
+    // visargs); a later prompt's %s shows the earlier answer.
+    let mut visible: crate::lisp::alloc::RootedVec<Value> =
+        crate::lisp::alloc::RootedVec::with_capacity(nargs);
     for line in lines {
         let mut chars = line.chars();
         let Some(code) = chars.next() else {
@@ -1477,13 +1486,20 @@ pub(crate) fn parse_interactive_string(
                 )?;
                 let events =
                     read_key_sequence_vs(interp, message, false, code == 'K', false, false, env);
-                interp.restore_special_binding_carrying(cursor, &events, env)?;
-                let events = events?;
-                let keys = crate::lisp::primitives::dispatch::event_array(&events, code == 'K');
+                // Fread_key_sequence's array, and its last event, made
+                // before the binding is undone (the unbinding can run a
+                // watcher), as values of this frame.
+                let keys = events.map(|events| {
+                    (
+                        crate::lisp::primitives::dispatch::event_array(&events, code == 'K'),
+                        events.last().copied().unwrap_or(Value::Nil),
+                    )
+                });
+                interp.restore_special_binding_carrying(cursor, &keys, env)?;
+                let (keys, last) = keys?;
                 seen = call1(interp, env, "key-description", &[keys])?;
                 // A sequence ending in a down-event: its up-event follows,
                 // read and kept for `U'.
-                let last = events.last().copied().unwrap_or(Value::Nil);
                 let head = last.car_if_list().unwrap_or(last);
                 if let Kind::Symbol(name) = head.kind()
                     && interp
