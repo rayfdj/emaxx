@@ -1487,6 +1487,54 @@ fn the_debugger_reads_an_unevaluated_frame_as_its_form_was_at_the_call() {
 }
 
 #[test]
+fn a_macros_and_a_special_forms_frames_keep_the_head_and_the_arguments_of_the_call() {
+    // eval.c:eval_sub's frame of a macro call stays UNEVALLED while the
+    // macro expands (apply1 (Fcdr (fun), original_args)) and while the
+    // expansion is evaluated (eval_sub (exp)), and a special form's while
+    // its body runs, each keeping original_fun and original_args: a
+    // macro, an `if' and a `let' that replace their own form's car and cdr
+    // are read by `mapbacktrace' with the head and the arguments of the
+    // call, as GNU 30.2 reads them.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "macro-special-form-frames.el",
+        r##";;; -*- lexical-binding: t -*-
+(defun zz-report (names)
+  (let (seen)
+    (mapbacktrace (lambda (evald fn args flags)
+                    (when (memq fn names) (push (list evald fn args flags) seen)))
+                  'zz-report)
+    (nreverse seen)))
+(defvar zz-mform nil)
+(defvar zz-during nil)
+(defmacro zz-mac (&rest body)
+  (setcar zz-mform 'zz-mac-renamed)
+  (setcdr zz-mform (list 'zz-gone))
+  (setq zz-during (zz-report '(zz-mac zz-mac-renamed)))
+  `(progn ,@body (zz-report '(zz-mac zz-mac-renamed progn))))
+(setq zz-mform (list 'zz-mac '(+ 1 2)))
+(prin1 (list (eval zz-mform t) zz-during zz-mform))
+(terpri)
+(defvar zz-iform (list 'if
+                       '(progn (setcar zz-iform 'zz-if-renamed)
+                               (setcdr zz-iform (list nil 'zz-else))
+                               (setq zz-during (zz-report '(if zz-if-renamed progn))))
+                       ''then
+                       ''else))
+(prin1 (list (eval zz-iform t) zz-during zz-iform))
+(terpri)
+(defvar zz-lform (list 'let '((zz-x 1))
+                       '(setcar zz-lform 'zz-let-renamed)
+                       '(setcdr zz-lform nil)
+                       '(zz-report '(let zz-let-renamed))))
+(prin1 (list (eval zz-lform t) zz-lform))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
 fn huge_years_keep_glibcs_daylight_saving_rules() {
     // glibc's tzset.c:compute_change counts the days to a year's January
     // 1st in int; from year 5,881,581 the count wraps, and the daylight
