@@ -4843,9 +4843,9 @@ fn a_coding_system_defined_at_run_time_is_carried_by_the_image() {
                             (coding-system-aliases 'zz-dcs) (coding-system-aliases 'zz-dalias-unix)
                             (coding-system-base 'zz-dalias-mac) (coding-system-eol-type 'zz-dalias)
                             (coding-system-priority-list t) coding-category-charset
-                            (string-to-list
-                             (encode-coding-string (string ?a #xe9 ?\n) 'zz-dalias-dos))
-                            (string-to-list (decode-coding-string (string ?a #xe9) 'zz-dcs))))"#;
+                            (append (encode-coding-string (string ?a #xe9 ?\n) 'zz-dalias-dos)
+                                    nil)
+                            (append (decode-coding-string (string ?a #xe9) 'zz-dcs) nil)))"#;
     let expected = Value::string(
         "(t t (:ascii-compatible-p t :category coding-category-charset :name zz-dcs :zz-kept 7) \
          t t t (zz-dcs zz-dalias) (zz-dcs-unix zz-dalias-unix) zz-dcs \
