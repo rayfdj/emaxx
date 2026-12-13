@@ -22942,6 +22942,55 @@ fn iso_2022_designations_follow_the_roman_oldjis_and_revision_flags() {
 }
 
 #[test]
+fn detection_reads_each_category_s_coding_system_as_coding_c() {
+    // coding.c's detect_coding_system: each detect_coding_* reads its
+    // category's coding system (coding_categories[]) for its attributes:
+    // iso-7, iso-7-else (locking shift), iso-8-2 (SS2), iso-8-1, sjis,
+    // emacs-mule, utf-16 with each signature, utf-8 with and without,
+    // big5 and raw-text among the candidates, with dos and mac eols.
+    // GNU 30.2's answer, the same under LANG=C, C.UTF-8 and unset.
+    let program = r#"
+(mapcar (lambda (s) (detect-coding-string s))
+        (list (unibyte-string #x1b #x24 #x29 #x43 #x0e #x21 #x21 #x0f)
+              (unibyte-string #x1b #x24 #x42 #x24 #x22 #x1b #x28 #x42)
+              (unibyte-string #x1b #x2d #x41 #x61 #x1b #x4e #x61)
+              (unibyte-string #x8e #xb1 #xa4 #xa2)
+              (unibyte-string #xa4 #xa4 #xa4 #xa2 #xb0)
+              (unibyte-string #x81 #xa9 #x61 #x92 #xa4 #xa2)
+              (unibyte-string #xfe #xff #x30 #x42)
+              (unibyte-string #xff #xfe #x42 #x30)
+              (unibyte-string #x61 0 #x62 #x0d #x0a)
+              (unibyte-string #xef #xbb #xbf #x61 #xc3 #xa9)
+              (unibyte-string #x82 #xa0 #x82 #xa2)
+              (unibyte-string #x9b #x31 #x6d #xe9)
+              (unibyte-string #xe9 #x0d #x0a #x61)
+              (unibyte-string #x61 #x0d #x62)))"#;
+    assert_oracle_contract_matches_interpreter(
+        program,
+        concat!(
+            "((iso-2022-7bit-lock iso-2022-8bit-ss2) ",
+            "(iso-2022-7bit iso-2022-7bit-lock iso-2022-8bit-ss2 iso-2022-jp) ",
+            "(iso-2022-7bit-lock iso-2022-8bit-ss2) (japanese-shift-jis raw-text) ",
+            "(iso-latin-1 in-is13194-devanagari chinese-iso-8bit japanese-shift-jis ",
+            "iso-2022-8bit-ss2) ",
+            "(emacs-mule japanese-shift-jis raw-text) ",
+            "(iso-latin-1 in-is13194-devanagari chinese-iso-8bit utf-16 ",
+            "utf-16be-with-signature chinese-big5 iso-2022-8bit-ss2) ",
+            "(iso-latin-1 in-is13194-devanagari chinese-iso-8bit utf-16 ",
+            "utf-16le-with-signature chinese-big5 iso-2022-8bit-ss2) ",
+            "(no-conversion) ",
+            "(utf-8 iso-latin-1 emacs-mule in-is13194-devanagari utf-8-auto ",
+            "utf-8-with-signature japanese-shift-jis chinese-big5 iso-2022-8bit-ss2) ",
+            "(emacs-mule japanese-shift-jis raw-text) (raw-text) ",
+            "(iso-latin-1-dos emacs-mule-dos in-is13194-devanagari-dos ",
+            "iso-2022-8bit-ss2-dos) ",
+            "(undecided-mac))"
+        ),
+        "detection of each category",
+    );
+}
+
+#[test]
 fn set_coding_system_priority_of_a_positioned_symbol_is_coding_c_s() {
     // coding.c's Fset_coding_system_priority: CHECK_CODING_SYSTEM_GET_SPEC
     // of a positioned symbol finds no spec while `symbols-with-pos-enabled'
