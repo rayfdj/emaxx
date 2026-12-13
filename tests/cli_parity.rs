@@ -10270,6 +10270,51 @@ fn call_interactively_reads_keys_as_callint_c_reads_them() {
     assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
 }
 
+#[test]
+fn call_interactively_keeps_the_answers_it_read_while_later_codes_run_lisp() {
+    // callint.c:Fcall_interactively keeps ARGS and VISARGS, the answers
+    // read so far and their visible forms, in one array the collector
+    // marks (SAFE_NALLOCA, cleared at its allocation) until Ffuncall
+    // calls the command with ARGS: a later code letter's Lisp (`X'
+    // evaluates what it reads, each prompt is format-message's) and the
+    // `command-debug-status' binding's watcher collect and allocate, and
+    // the command still gets the strings read first, and a later prompt
+    // still shows an `S' answer's text and an `n' answer's digits.  The
+    // answers come from `unread-command-events' through the minibuffer
+    // (`executing-kbd-macro' non-nil), kept out of the history.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "callint-collect.el",
+        r##";;; -*- lexical-binding: t -*-
+(setq gc-cons-threshold 100000 gc-cons-percentage 0.0)
+(defun ci-churn ()
+  (garbage-collect) (dotimes (_ 60000) (make-string 7 ?z))
+  (garbage-collect) (dotimes (_ 60000) (make-string 7 ?y))
+  'evaluated)
+(defvar ci-prompts nil)
+(add-hook 'minibuffer-setup-hook (lambda () (push (minibuffer-prompt) ci-prompts)))
+(defun ci-run (input spec)
+  (let ((executing-kbd-macro t) (history-add-new-input nil)
+        (unread-command-events (append input nil)))
+    (call-interactively
+     (eval `(lambda (&rest args) (interactive ,spec) args) t))))
+(prin1 (ci-run "alpha-one\rbeta-two\r(ci-churn)\rdelta-four\r(ci-churn)\r"
+               "sFirst: \nsSecond %s: \nXExpr: \nsFourth: \nXExpr2: "))
+(terpri)
+(setq ci-prompts nil)
+(prin1 (list (ci-run "gamma-three\r4711\r(ci-churn)\repsilon\r"
+                     "SSym: \nnNum: \nXExpr: \nsLast %s %s: ")
+             (car ci-prompts)))
+(terpri)
+(add-variable-watcher 'command-debug-status
+                      (lambda (_s _n op _w) (when (eq op 'let) (ci-churn))))
+(prin1 (ci-run "zeta-six\reta-seven\r" "sA: \nsB: "))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
 #[cfg(unix)]
 #[test]
 fn a_mouse_command_gets_its_event_as_callint_c_gives_it() {
