@@ -301,11 +301,17 @@ fn take_tenure() {
 /// the heap-root registry while it waits.
 #[cfg(test)]
 pub(crate) fn release_while<R>(wait: impl FnOnce() -> R) -> R {
-    struct Retake(Entered);
+    struct Retake(
+        Entered,
+        Option<crate::lisp::primitives::profiler::LentProfiler>,
+    );
     impl Drop for Retake {
         fn drop(&mut self) {
             RUNTIME.acquire(PATIENCE, &mut report_wait);
             ENTERED.set(self.0);
+            if let Some(lent) = self.1.take() {
+                crate::lisp::primitives::profiler::retake(lent);
+            }
         }
     }
     if !held() {
@@ -325,8 +331,10 @@ pub(crate) fn release_while<R>(wait: impl FnOnce() -> R) -> R {
     // The runtime is taken again before the stacks leave the registry.
     let result = crate::lisp::alloc::with_stacks_lent(base, || {
         let entered = ENTERED.replace(Entered::NONE);
+        // What the profiler's handler reads stays the lender's.
+        let lent = crate::lisp::primitives::profiler::lend();
         RUNTIME.release(false);
-        let _retake = Retake(entered);
+        let _retake = Retake(entered, Some(lent));
         wait()
     });
     drop(roots);

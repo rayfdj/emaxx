@@ -161,6 +161,47 @@ fn read_backtrace_of(interp: &Interpreter) {
     LISP_THREAD.store(this_thread(), Relaxed);
 }
 
+/// What SIGPROF's handler and malloc_probe read, parked with a thread that
+/// lends the runtime to another (`runtime::release_while'), as GNU's
+/// release_global_lock and acquire_global_lock move current_thread: while
+/// it is lent the borrower finds no log or backtrace of the lender's, and
+/// no handler records (S-SIGPROF: two OS threads never touch one log).
+#[cfg(test)]
+pub(crate) struct LentProfiler {
+    cpu_log: *mut ProfilerLog,
+    memory_log: *mut ProfilerLog,
+    backtrace: *mut crate::lisp::eval::BacktraceBlock,
+    lisp_thread: usize,
+    memory_running: bool,
+}
+
+/// The lender's profiler parked, before the runtime goes: the thread first
+/// (from here no handler and no probe records), then the rest.
+#[cfg(test)]
+pub(crate) fn lend() -> LentProfiler {
+    let lisp_thread = LISP_THREAD.swap(0, AcqRel);
+    LentProfiler {
+        memory_running: MEMORY_RUNNING.swap(false, Relaxed),
+        cpu_log: CPU_LOG.swap(std::ptr::null_mut(), AcqRel),
+        memory_log: MEMORY_LOG.swap(std::ptr::null_mut(), AcqRel),
+        backtrace: BACKTRACE.swap(std::ptr::null_mut(), AcqRel),
+        lisp_thread,
+    }
+}
+
+/// The lender's profiler back, once it holds the runtime again: whatever
+/// the borrower left goes (its release took its own, `release_thread_state'),
+/// then LENT's, the thread last.
+#[cfg(test)]
+pub(crate) fn retake(lent: LentProfiler) {
+    drop((take_log(&CPU_LOG), take_log(&MEMORY_LOG)));
+    CPU_LOG.store(lent.cpu_log, Release);
+    MEMORY_LOG.store(lent.memory_log, Release);
+    BACKTRACE.store(lent.backtrace, Release);
+    MEMORY_RUNNING.store(lent.memory_running, Relaxed);
+    LISP_THREAD.store(lent.lisp_thread, Release);
+}
+
 /// The log LOG names taken out of it, so no handler or probe writes it.
 fn take_log(log: &AtomicPtr<ProfilerLog>) -> Option<Box<ProfilerLog>> {
     let log = log.swap(std::ptr::null_mut(), AcqRel);
