@@ -22845,6 +22845,31 @@ fn an_iso_2022_coding_s_safe_charsets_are_those_its_attributes_hold() {
 }
 
 #[test]
+fn a_category_s_coding_system_is_the_name_set_coding_system_priority_gave() {
+    // coding.c's Fset_coding_system_priority sets up coding_categories[]
+    // for the coding system as named, its id CODING_SYSTEM_ID of that
+    // symbol (a key of Vcoding_system_hash_table, an alias among them),
+    // and detection answers CODING_ID_NAME of the category's id: the
+    // alias, where coding-system-priority-list answers the base name.
+    // GNU 30.2's answer.
+    let program = r#"
+(progn
+  (define-coding-system-alias 'r12-jis-al 'iso-2022-7bit)
+  (set-coding-system-priority 'r12-jis-al)
+  (list (detect-coding-string "a\e$B$\"\e(Bb" t)
+        (let ((l (detect-coding-string "a\e$B$\"\e(Bb"))) (list (nth 0 l) (nth 1 l)))
+        (coding-system-priority-list t)
+        (with-temp-buffer
+          (insert "a\e$B$\"\e(Bb")
+          (detect-coding-region (point-min) (point-max) t))))"#;
+    assert_oracle_contract_matches_interpreter(
+        program,
+        "(r12-jis-al (r12-jis-al iso-2022-7bit-lock) iso-2022-7bit r12-jis-al)",
+        "a category's coding system by its id",
+    );
+}
+
+#[test]
 fn charset_codings_go_through_the_charset_table_like_charset_c() {
     // charset.c:define_charset_internal gives the five C charsets their
     // :dimension, :code-space and :iso-final-char; coding.c:decode_eol
