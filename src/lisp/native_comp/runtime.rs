@@ -1583,11 +1583,6 @@ impl NativeHandlers {
         }
     }
 
-    /// The head, for a search's memo: a push or pop changes it.
-    pub(crate) fn head_address(self) -> usize {
-        self.head as usize
-    }
-
     pub(crate) fn top(self) -> Option<NativeHandlerRecord> {
         (!self.head.is_null()).then_some(NativeHandlerRecord { record: self.head })
     }

@@ -8024,7 +8024,8 @@ pub struct InterpreterState {
 /// entry.  signal_or_quit searches once per signal; Emaxx asks at every
 /// frame boundary the error unwinds through, so the answer is kept while
 /// the same error (its box and condition) meets the same stack, or one
-/// that lost only entries inside the ones the search stopped at.
+/// that lost only entries inside the ones the search stopped at, and the
+/// list holds no native record.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct HandlerSearch {
     error: usize,
@@ -8034,9 +8035,6 @@ pub(crate) struct HandlerSearch {
     /// collection since may have freed the condition's symbol and made
     /// another in its cell.
     collections: u32,
-    /// The native handler list's head (`NativeHandlers::head_address'):
-    /// native code pops its handlers with no registration to count.
-    native_head: usize,
     /// The innermost module boundary or matching entry, when it is a
     /// registration; the search stops at the innermost matching
     /// `condition-case'.  None when there is none, or it is a native
