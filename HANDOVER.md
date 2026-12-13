@@ -332,6 +332,10 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   Round 435: the crashes found after stage A5; Lisp run during a hash
   table's walk, a string's read or a gather sees the object as it then
   is, as GNU's code reads it.
+  Round 439: call-interactively's answers and native mapcar's and
+  apply's words are kept where the collector reads them, stored
+  through cells and the pointer; a census lists 287 heap-held sites
+  for the next soundness round.
 - **Done: A3.3** (the audit of 4 December 2026).  The mirrors plan
   closes it after its stages R14 and R15, which landed in round 392.
   The audit: no cons carries a serial (the word is gone from the
@@ -24807,6 +24811,99 @@ setup_process_coding_systems's check now refuses). A 13-form
   own editor, the same four types and answers; and the gate's two
   void-function checks, which compare the name's bytes as before through
   the renamed accessor.
+- **Round 439: call-interactively's answers and native mapcar's and
+  apply's words are kept where the collector reads them (M2, A2.5,
+  soundness round E; none closed).**  **GNU**: callint.c's
+  Fcall_interactively keeps ARGS and VISARGS in one SAFE_NALLOCA array
+  of its own frame, cleared, stores `args[i]' through its pointer as
+  each code letter's reader returns, and calls the command with it; the
+  readers run Lisp that collects meanwhile, and the collector marks the
+  array (on the stack, or the heap part SAFE_NALLOCA records).  fns.c's
+  mapcar1 writes `vals[i]' after each Ffuncall into Fmapcar's
+  SAFE_ALLOCA_LISP array, i below the array's length, and Fapply copies
+  its arguments into its Ffuncall's array; keyboard.c's read_avail_input
+  stores a tty's events into kbd_buffer, which is marked, before
+  Fdelete_terminal runs Lisp.  **Before**: call-interactively gathered
+  its answers in plain vectors no collection saw, so an `X' answer whose
+  evaluation collected could free the strings read before it: copying an
+  answer panicked, or a later prompt's format was given other strings'
+  text (file names) and signalled "Memory exhausted"; native mapcar and
+  apply held a `&mut' slice of their words across each callback while
+  the collector read the same words, which Rust's aliasing model makes
+  undefined; a tty's events waited in a local vector across
+  delete-terminal's Lisp; the image loader's comment said the image is
+  written only through string data after the load.  **Now**:
+  call_interactively_bound keeps the arguments in its own frame, eight
+  stack slots the stack's scan reads and a rooted vector past eight,
+  made only by a longer spec; the readers hold it by a shared reference
+  and store each answer through a cell, as Flet's temporaries are
+  stored, and the stored answers are lent as a slice only to the history
+  entry and to Ffuncall, which store none; native mapcar and apply write
+  each word through the pointer, mapcar's range asserted once as
+  mapcar1's length bounds it and apply's copies checked by range as
+  before, and Flist reads the stored words; a tty's events are queued
+  before the terminal is deleted; the loader's comment says what the
+  load writes and what the slice reads, checked by tracing every read of
+  a startup (none inside a block the load adopts).  A census of the
+  values held in heap storage across calls that run Lisp lists 392
+  sites: 105 rooted by rule, these five fixed, 287 for the next
+  soundness round to read, with the statics and thread-locals.
+  **Counts** (round 438's release build against this round's, under
+  LANG=C.UTF-8, instructions a unit without the loops' no-ops):
+  call-interactively of a seven-code spec read with no input 20,912.3 to
+  20,333.9, its two plain vectors' allocations gone (GNU's not taken);
+  of an `s' and an `X' answer through the minibuffer 1,702,133.1 to
+  1,702,016.2 (GNU 1,629,009.6); native mapcar 515.4 to 514.1 an element
+  (548.7) and native apply 642.2 to 640.1 a call (541.0); native funcall
+  388.1 (315.0), mapcar over byte code 565.6 (891.3), mapc 273.4
+  (287.9), an interpreted `ignore' 2,547.0 (2,208.0), the lexical
+  recursion 328.1 (313.9), the dynamic 593.1 (634.2), a byte-code call
+  96.7 (180.0) and mapc of a subr 173.4 (178.9), the same; startup
+  without no-ops, under a fixed minimal environment, two runs each,
+  122,257,227 to 122,256,732 on average, the binary's own -2,364 and the
+  other objects +1,868 (libc's comparisons under getenv and the
+  obarray's lookups, which move with the environment and the image; the
+  total with no-ops rises 9.7k, alignment).  Rises found and removed
+  before landing: call-interactively's rooted vectors (about 1,000 a
+  call in registrations, then 580 with the arrays moved through three
+  frames, now below the base), a per-index assertion in native apply
+  (+8.9 a call) and in native mapcar (+2.6, then 1.2 an element).
+  **Lisp sees**, each GNU's answer: call-interactively of "sFirst:
+  \nsSecond %s: \nXExpr: \nsFourth: \nXExpr2: " whose `X' answers
+  collect and reallocate returns the four answers typed and the
+  evaluated forms, the second prompt showing the first answer; twelve
+  answers, past the eight slots, the same.  Native mapcar over 10, 32,
+  33 and 40 elements and apply of eleven arguments through callbacks
+  that collect: GNU's answers before and after (the change is the
+  aliasing model's; no difference was seen).  Three tests, GNU's answers
+  beside them; the two of call-interactively fail on the build before
+  (the copy's panic, and "Memory exhausted" with file names for the
+  answers), and each passes under the collector's verification.  **The
+  independent review** (does the round cheat or break something) ran
+  call-interactively over every code letter with answers that collect,
+  plain and under the collector's verification, past the eight slots and
+  with `k' and `K' keys whose unbinding collects, and native mapcar,
+  mapc and mapconcat over lists of 0 to 1,000 elements whose callbacks
+  collect, throw, signal, shorten, extend or change the list, on GNU,
+  the build before and the round: no cheat, no break, every difference
+  moving to GNU's answer.  It found two faults of the round's own, fixed
+  before landing: the readers first filled the arguments through a
+  `&mut' live across their Lisp calls while the collector read the slots
+  (now the cells), and native mapcar's per-element range check cost 1.2
+  instructions an element and 1.1k at startup (now the one assertion).
+  Validation of the round's twelve commits, landed on round 438 as the
+  reviewed branches made them (gate profile, one test thread a process).
+  The grouped gate 3,880 passed, 0 failed, 2 ignored; cli 30, cli_parity
+  224 (the round's two call-interactively tests among them), ert_runner
+  3, native_comp_identity 1, native_thread_continuations 18 (with the
+  native mapcar and apply test), package_lifecycle 5, runtime_ownership
+  7 and runtime_forgotten_handle 1; the doctests, 9 passing and 18 that
+  must fail to compile; the harness's own tests 59; clippy `-D warnings'
+  and rustfmt clean.  The round audit reports no hard finding, 499
+  changed lines with 3 tests and 6 assertions added; it lists two reads
+  of a last answer with nil for none: the `k' code's last event (moved,
+  read as before) and the string answer a later prompt shows, read only
+  after the test that there is one (its `.cloned()' gone with the cell).
 - **Round 367 is unfinished: its draft is packaged in `wip/r367/`, and
   `src/` is round 366's.**  The subject is the finding below that `nil'
   and `t' are symbols to eval_sub.  `wip/r367/impl.patch` is the change
@@ -29139,6 +29236,20 @@ ert-tests as a whole 26,307 ms against 27,211.
   The first acceptance was in round 396's run: GNU's side timed out.
 
 **Findings recorded, not fixed:**
+- **Found after the scope lock (round 439 and its review), outside the
+  round.**  One line each: call-interactively's `X' (and `x', `z', `Z')
+  leaves nil in VISARGS where callint.c stores last_minibuf_string, so a
+  later prompt's %s shows nil where GNU shows the text typed;
+  callint.c's `K' calls key-description before its unbind_to and `k'
+  after, where Emaxx unbinds first for both; GNU 30.2 itself aborts in a
+  natively compiled mapconcat over 33 elements when the callback signals
+  after a collection, where Emaxx signals the error.  In A2.5's class
+  and so taken into the next soundness round rather than left:
+  eval_sub's argument array held as `&mut' across each argument's
+  evaluation while the collector scans it, apply's shared argument slice
+  a protected argument of the native funcall while a non-local exit
+  frees the specpdl, and Fapply's spilled arguments past nine (a heap
+  vector no frame roots) passed to a subr.
 - **Found after the scope lock (round 438 and its review), outside the
   round.**  One line each: the evaluator's default process filter and
   sentinel are recognised by name, so a filter that is a new symbol of
