@@ -1108,17 +1108,6 @@ impl<'a> Reader<'a> {
         Ok(())
     }
 
-    fn retreat_ascii(&mut self, byte: u8) {
-        self.pos -= 1;
-        self.input.retreat_ascii(byte);
-        // unreadchar of a character read from a string: the count back
-        // by it, the byte index taken again from the count.
-        if self.string.is_some() {
-            self.string_count -= 1;
-            self.unread_string_character();
-        }
-    }
-
     fn peek_char(&mut self) -> Result<Option<char>, LispError> {
         if let Some(byte) = self.slice.get(self.pos)
             && byte < 0x80
@@ -1396,7 +1385,10 @@ impl<'a> Reader<'a> {
                 self.advance()?;
                 ReadStep::Object(self.close_entry(base_sp, close)?)
             }
-            Some(b'"') => ReadStep::of(self.read_string()?),
+            Some(b'"') => {
+                self.advance()?;
+                ReadStep::of(self.read_string_literal()?)
+            }
             // lread.c: the heads are the symbols named "`", "," and ",@".
             Some(b'\'') => {
                 self.advance()?;
@@ -1663,8 +1655,9 @@ impl<'a> Reader<'a> {
         }))
     }
 
-    fn read_string(&mut self) -> Result<Option<Value>, LispError> {
-        self.advance()?; // consume opening '"'
+    /// lread.c read_string_literal: the string literal whose opening `"'
+    /// has been read.
+    fn read_string_literal(&mut self) -> Result<Option<Value>, LispError> {
         let mut s = String::new();
         let mut extended_chars = Vec::new();
         let mut has_explicit_multibyte = false;
@@ -2366,8 +2359,7 @@ impl<'a> Reader<'a> {
                         _ => return Err(LispError::ReadError("#&".into())),
                     }
                 }
-                self.retreat_ascii(b'"');
-                let string = self.read_string()?.ok_or(LispError::EndOfInput())?;
+                let string = self.read_string_literal()?.ok_or(LispError::EndOfInput())?;
                 let Kind::StringObject(state) = string.kind() else {
                     return Err(LispError::ReadError("#&...".into()));
                 };

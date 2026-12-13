@@ -111,8 +111,8 @@ impl Character {
 
 pub(super) struct FunctionInput<'a> {
     pub(super) stream: &'a mut dyn ReaderStream,
-    // The parser looks ahead at most two bytes beyond its current byte.
-    // Four characters also leave room for its one-byte syntax rewind.
+    // The parser looks ahead at most two bytes beyond its current byte;
+    // four characters hold them.
     characters: [Character; 4],
     len: usize,
     first_byte: usize,
@@ -158,15 +158,6 @@ impl FunctionInput<'_> {
             self.position += 1;
         }
         Ok(Some(byte))
-    }
-
-    fn retreat_ascii(&mut self, byte: u8) {
-        assert_eq!(self.first_byte, 0);
-        assert!(byte.is_ascii() && self.len < self.characters.len());
-        self.characters.copy_within(0..self.len, 1);
-        self.characters[0] = Character::new(i64::from(byte));
-        self.len += 1;
-        self.position -= 1;
     }
 
     fn unread_lookahead(&mut self) -> Result<(), LispError> {
@@ -305,12 +296,6 @@ impl<'a> Input<'a> {
                 Some(position)
             }
             Self::Function(_) => None,
-        }
-    }
-
-    pub(super) fn retreat_ascii(&mut self, byte: u8) {
-        if let Self::Function(input) = self {
-            input.retreat_ascii(byte);
         }
     }
 
