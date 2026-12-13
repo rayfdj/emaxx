@@ -5089,6 +5089,9 @@ fn invoke_native_mapcar(active: &ActiveCall, arguments: &[NativeWord]) -> Option
     // this frame.
     let mut inline = [0; 32];
     let results = NativeWords::take(active, &mut inline, length);
+    // mapcar1 writes `vals[i]' for i < leni, the array's length: the range
+    // asserted once, each store below unchecked.
+    assert!(length <= results.count);
     let mut tail = *sequence;
     let mut mapped_count = 0;
     while mapped_count < length && native_consp(tail) {
@@ -5103,7 +5106,9 @@ fn invoke_native_mapcar(active: &ActiveCall, arguments: &[NativeWord]) -> Option
             None => invoke_subr(funcall, &words),
         };
         // mapcar1's `vals[i] = dummy', after the call.
-        results.set(mapped_count, mapped);
+        // SAFETY: mapped_count < length <= count, by the loop's test and
+        // the assertion above.
+        unsafe { results.set_unchecked(mapped_count, mapped) };
         if native_call_has_pending_error(active) {
             results.release(active);
             return Some(0);
@@ -5181,16 +5186,21 @@ impl NativeWords {
     /// such a call: a `&mut' slice kept across it is what both aliasing
     /// models forbid, the collector's read being a foreign read of the
     /// memory it covers, after which a store through it is undefined.
-    /// Each store is one write through the pointer, made by no reference.
+    /// Each store is one write through the pointer, made by no reference,
+    /// and checked by the caller's assertion of its whole range, as
+    /// mapcar1 stores `vals[i]' for i < leni unchecked.
+    ///
+    /// # Safety
+    /// INDEX is less than the count of words taken.
     #[inline(always)]
-    fn set(self, index: usize, word: NativeWord) {
-        assert!(index < self.count);
-        // SAFETY: one of the COUNT words, which stay where they are until
-        // `release' or the unwinding past the helper.
+    unsafe fn set_unchecked(self, index: usize, word: NativeWord) {
+        debug_assert!(index < self.count);
+        // SAFETY: one of the COUNT words (the caller's), which stay where
+        // they are until `release' or the unwinding past the helper.
         unsafe { self.address.add(index).write(word) }
     }
 
-    /// Store WORDS from INDEX on, as `set' stores one: Fapply's copy of
+    /// Store WORDS from INDEX on, as `set_unchecked' stores one: Fapply's copy of
     /// its fixed arguments, the range asserted once as the slice's copy
     /// asserted it.
     #[inline(always)]
@@ -5203,7 +5213,7 @@ impl NativeWords {
         }
     }
 
-    /// Store at each index of RANGE the word NEXT makes, as `set' stores
+    /// Store at each index of RANGE the word NEXT makes, as `set_unchecked' stores
     /// one: Fapply's walk of its spread list into funcall_args, the range
     /// asserted once as the slice's walk asserted it.  NEXT runs no Lisp.
     #[inline(always)]
