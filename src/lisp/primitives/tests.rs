@@ -22900,6 +22900,48 @@ fn an_emacs_mule_encoding_sets_the_coding_s_charset_list_to_the_current_one() {
 }
 
 #[test]
+fn iso_2022_designations_follow_the_roman_oldjis_and_revision_flags() {
+    // coding.c's ISO-2022 codec under ISO_FLAG_USE_ROMAN and
+    // ISO_FLAG_USE_OLDJIS (japanese-iso-7bit-1978-irv): DECODE_DESIGNATION
+    // takes latin-jisx0201 as ASCII and japanese-jisx0208-1978 as
+    // japanese-jisx0208, ENCODE_ISO_CHARACTER the other way, the initial
+    // designation restored at eol; without the flags (iso-2022-jp) each
+    // charset stays itself.  ENCODE_DESIGNATION writes ESC & of a
+    // charset's revision under ISO_FLAG_REVISION, for a charset and a
+    // coding system defined at run time.  GNU 30.2's answer.
+    let program = r#"
+(progn
+  (define-charset 'r12d-rev "rev" :code-space [33 126] :code-offset #x3E4000
+                  :iso-final-char ?~ :iso-revision-number 2 :dimension 1)
+  (define-coding-system 'r12d-iso "rev" :coding-type 'iso-2022 :mnemonic ?R
+    :designation [ascii nil nil nil] :flags '(7-bit designation revision ascii-at-eol)
+    :charset-list '(ascii r12d-rev latin-jisx0201 japanese-jisx0208))
+  (let ((d (lambda (s c) (let ((x (decode-coding-string s c)))
+                           (list (append x nil) (get-text-property 1 'charset x))))))
+    (list (append (encode-coding-string (string ?a #xa5 ?b #x3042 ?\n ?c)
+                                        'japanese-iso-7bit-1978-irv)
+                  nil)
+          (funcall d "a\e(Jb\\\e$@$\"\e$B$$\e(Bc\n" 'japanese-iso-7bit-1978-irv)
+          (funcall d "\e(J\\\e$@$\"" 'iso-2022-jp)
+          (append (encode-coding-string (string ?a #x3E4021 ?b #x3E4022 ?\n #x3E4023) 'r12d-iso)
+                  nil)
+          (funcall d "a\e&B\e(~!b" 'r12d-iso)
+          (funcall d "a\e(~!\e(B\n\e(~\"" 'r12d-iso))))"#;
+    assert_oracle_contract_matches_interpreter(
+        program,
+        concat!(
+            "((97 92 98 27 36 64 36 34 27 40 74 10 99) ",
+            "((97 98 92 12354 12356 99 10) latin-jisx0201) ",
+            "((165 12354) japanese-jisx0208-1978) ",
+            "(97 27 38 66 27 40 126 66 27 40 66 98 27 38 66 27 40 126 67 27 40 66 10 ",
+            "27 38 66 27 40 126 68 27 40 66) ",
+            "((97 4079616 4079681) r12d-rev) ((97 4079616 10 4079617) r12d-rev))"
+        ),
+        "ISO-2022 designations under use-roman, use-oldjis and revision",
+    );
+}
+
+#[test]
 fn set_coding_system_priority_of_a_positioned_symbol_is_coding_c_s() {
     // coding.c's Fset_coding_system_priority: CHECK_CODING_SYSTEM_GET_SPEC
     // of a positioned symbol finds no spec while `symbols-with-pos-enabled'
