@@ -34,9 +34,9 @@ pub(crate) struct IsoAttributes {
     /// which a later definition extends in place (its charsets are found
     /// there).
     pub(crate) list: Value,
-    /// charset -> graphic register, CODING_ATTR_SAFE_CHARSETS' entries
-    /// other than 255.
-    pub(crate) safe: HashMap<SymbolName, u8, crate::lisp::types::IdentityBuildHasher>,
+    /// CODING_ATTR_SAFE_CHARSETS, read in place (coding->safe_charsets):
+    /// each charset id's graphic register, 255 for an unsafe charset.
+    safe: Value,
     pub(crate) ascii_compatible: bool,
     pub(crate) default_char: u32,
     /// latin-jisx0201, japanese-jisx0208 and japanese-jisx0208-1978, for
@@ -81,14 +81,41 @@ impl IsoAttributes {
         list_ids(self.list).any(|id| id == charset.id)
     }
 
-    fn safe_charset(&self, charset: SymbolName) -> bool {
-        self.safe.contains_key(&charset)
+    /// SAFE_CHARSET_P (coding, id): the register CODING_ATTR_SAFE_CHARSETS
+    /// holds at ID, none past its end or at 255.
+    fn safe_register(&self, id: usize) -> Option<u8> {
+        let Kind::StringObject(string) = self.safe.kind() else {
+            return None;
+        };
+        string
+            .borrow()
+            .bytes()
+            .get(id)
+            .copied()
+            .filter(|reg| *reg != 255)
+    }
+
+    /// SAFE_CHARSET_P of the charset CHARSET names.
+    pub(crate) fn safe_charset(&self, interp: &Interpreter, charset: SymbolName) -> bool {
+        interp
+            .charset_id(&charset)
+            .and_then(|id| usize::try_from(id).ok())
+            .is_some_and(|id| self.safe_register(id).is_some())
     }
 
     /// CODING_ISO_REQUEST: the register the charset asks for, if it is a
     /// usable one.
-    fn request(&self, charset: SymbolName) -> Option<u8> {
-        self.safe.get(&charset).copied().filter(|reg| *reg < 4)
+    fn request(&self, interp: &Interpreter, charset: SymbolName) -> Option<u8> {
+        self.request_id(
+            interp
+                .charset_id(&charset)
+                .and_then(|id| usize::try_from(id).ok())?,
+        )
+    }
+
+    /// CODING_ISO_REQUEST of the charset id ID.
+    fn request_id(&self, id: usize) -> Option<u8> {
+        self.safe_register(id).filter(|reg| *reg < 4)
     }
 }
 
@@ -233,27 +260,27 @@ fn make_iso_attributes(
             *slot = charset_name(id);
         }
     }
-    let mut safe = HashMap::default();
-    if let Kind::StringObject(string) = attrs.get(coding_attr::SAFE_CHARSETS).kind() {
-        let registers = string.borrow().bytes().to_vec();
-        for (id, register) in registers.into_iter().enumerate() {
-            if register != 255
-                && let Some(name) = charset_name(Value::Integer(id as i64))
-            {
-                safe.insert(name, register);
-            }
-        }
-    }
+    let safe = attrs.get(coding_attr::SAFE_CHARSETS);
+    let flags = attrs.iso_flags();
     Some(IsoAttributes {
-        flags: attrs.iso_flags(),
+        flags,
         initial,
         list: attrs.get(coding_attr::CHARSET_LIST),
         safe,
         ascii_compatible: attrs.get(coding_attr::ASCII_COMPAT).is_truthy(),
         default_char: attrs.default_char(),
-        roman: interp.charset_canonical_name("latin-jisx0201"),
-        jisx0208: interp.charset_canonical_name("japanese-jisx0208"),
-        jisx0208_1978: interp.charset_canonical_name("japanese-jisx0208-1978"),
+        // The encoder reads these under the use-roman and use-oldjis flags
+        // only (charset_jisx0201_roman, charset_jisx0208_1978 and
+        // charset_jisx0208 in coding.c).
+        roman: (flags & ISO_FLAG_USE_ROMAN != 0)
+            .then(|| interp.charset_canonical_name("latin-jisx0201"))
+            .flatten(),
+        jisx0208: (flags & ISO_FLAG_USE_OLDJIS != 0)
+            .then(|| interp.charset_canonical_name("japanese-jisx0208"))
+            .flatten(),
+        jisx0208_1978: (flags & ISO_FLAG_USE_OLDJIS != 0)
+            .then(|| interp.charset_canonical_name("japanese-jisx0208-1978"))
+            .flatten(),
     })
 }
 
@@ -559,7 +586,8 @@ pub(crate) fn decode_call<S: Units + ?Sized>(
             } else {
                 interp.iso_charset_for(dim, chars_96, final_char)
             };
-            let Some(mut id) = charset.filter(|charset| attrs.safe_charset(*charset)) else {
+            let Some(mut id) = charset.filter(|charset| attrs.safe_charset(interp, *charset))
+            else {
                 state.designation[reg] = Designation::Invalid;
                 return false;
             };
@@ -1209,7 +1237,7 @@ impl Encoder<'_> {
         {
             Some(reg) => reg,
             None => {
-                let reg = usize::from(self.attrs.request(charset).unwrap_or(0));
+                let reg = usize::from(self.attrs.request(self.interp, charset).unwrap_or(0));
                 self.encode_designation(charset, reg);
                 reg
             }
@@ -1314,7 +1342,7 @@ impl Encoder<'_> {
             let Some((charset, _)) = self.attrs.char_charset(self.interp, c) else {
                 continue;
             };
-            if let Some(reg) = self.attrs.request(charset.name)
+            if let Some(reg) = self.attrs.request_id(charset.id)
                 && registers[usize::from(reg)].is_none()
             {
                 found += 1;

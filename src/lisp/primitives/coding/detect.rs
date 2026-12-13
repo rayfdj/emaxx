@@ -9,7 +9,6 @@
 //! character code of a multibyte character (a raw byte8 character is its
 //! own byte, as the macro recovers it from its C0/C1 lead).
 
-use super::iso2022::{IsoAttributes, iso_attributes};
 use super::*;
 use crate::lisp::eval::coding::*;
 use crate::lisp::types::Kind;
@@ -244,25 +243,25 @@ impl<'a> DetectSource<'a> {
 /// The per-category state coding.c keeps in `coding_categories': each
 /// category's representative coding system.
 struct Categories {
-    representatives: Vec<Option<SymbolName>>,
-    priorities: Vec<usize>,
+    /// Vcoding_system_hash_table, whose key at a category's id names it.
+    table: crate::lisp::types::HashTableRef,
+    /// coding_categories[].id.
+    ids: [Option<usize>; CODING_CATEGORY_COUNT],
+    priorities: [usize; CODING_CATEGORY_COUNT],
 }
 
 impl Categories {
     fn new(interp: &Interpreter) -> Self {
         Categories {
-            // CODING_ID_NAME of each category's id.
-            representatives: interp
-                .coding_category_representatives
-                .iter()
-                .map(|id| id.and_then(|id| interp.coding_id_name(id)))
-                .collect(),
-            priorities: interp.coding_category_priorities.clone(),
+            table: interp.coding_system_hash_table,
+            ids: std::array::from_fn(|category| interp.coding_category_representatives[category]),
+            priorities: std::array::from_fn(|index| interp.coding_category_priorities[index]),
         }
     }
 
+    /// CODING_ID_NAME of the category's id.
     fn representative(&self, category: usize) -> Option<SymbolName> {
-        self.representatives[category]
+        self.table.entry(self.ids[category]?)?.0.symbol_cell()
     }
 }
 
@@ -755,7 +754,7 @@ fn detect_charset(
         if c < 0 {
             continue;
         }
-        let Some(charsets) = &valids[c as usize] else {
+        let Some(charsets) = valids.get(c as usize) else {
             info.rejected |= MASK_CHARSET;
             return false;
         };
@@ -769,7 +768,7 @@ fn detect_charset(
         // The trailing bytes must fit one of the charsets' code spaces.
         let mut idx = 1usize;
         let mut matched = false;
-        for &id in charsets {
+        for id in charsets.ids() {
             let charset = interp.charset_from_id(id);
             let dim = charset.dimension as usize;
             let bounds = charset.code_space.as_deref().unwrap_or_default();
@@ -801,41 +800,32 @@ fn detect_charset(
     true
 }
 
-/// The ISO-2022 categories' representatives, as detect_coding_iso_2022
-/// consults them: each one's safe charsets are set up as that detector
-/// starts, its other attributes read the first time it asks, which it
-/// does only for text holding an escape or an eight-bit byte.
-struct IsoCategories<'a> {
-    interp: &'a Interpreter,
-    representatives: [Option<SymbolName>; 6],
-    attrs: [std::cell::OnceCell<Option<std::rc::Rc<IsoAttributes>>>; 6],
+/// The ISO-2022 categories' systems, as detect_coding_iso_2022 reads
+/// coding_categories[]: each one's attribute vector (CODING_ID_ATTRS of
+/// its id), whose ISO flags and safe charsets the detector reads in place.
+struct IsoCategories {
+    attrs: [Option<crate::lisp::eval::CodingAttrs>; 6],
 }
 
-impl<'a> IsoCategories<'a> {
-    fn new(interp: &'a Interpreter, categories: &Categories) -> Self {
+impl IsoCategories {
+    fn new(interp: &Interpreter) -> Self {
         IsoCategories {
-            interp,
-            representatives: std::array::from_fn(|category| categories.representative(category)),
-            attrs: Default::default(),
+            attrs: std::array::from_fn(|category| {
+                interp.coding_category_representatives[category]
+                    .map(|id| interp.coding_spec_at(id).attrs())
+            }),
         }
     }
 
-    fn attrs(&self, category: usize) -> Option<&IsoAttributes> {
-        self.attrs[category]
-            .get_or_init(|| {
-                self.representatives[category]
-                    .and_then(|coding| iso_attributes(self.interp, &coding))
-            })
-            .as_deref()
+    /// SAFE_CHARSET_P (&coding_categories[CATEGORY], ID).
+    fn safe(&self, category: usize, id: Option<usize>) -> bool {
+        id.zip(self.attrs[category])
+            .is_some_and(|(id, attrs)| attrs.safe_charset_register(id).is_some())
     }
 
-    fn safe(&self, category: usize, charset: SymbolName) -> bool {
-        self.attrs(category)
-            .is_some_and(|attrs| attrs.safe.contains_key(&charset))
-    }
-
+    /// CODING_ISO_FLAGS (&coding_categories[CATEGORY]).
     fn flags(&self, category: usize) -> u32 {
-        self.attrs(category).map_or(0, |attrs| attrs.flags)
+        self.attrs[category].map_or(0, |attrs| attrs.iso_flags())
     }
 }
 
@@ -843,7 +833,7 @@ fn detect_iso_2022(
     interp: &Interpreter,
     src: &DetectSource,
     head_ascii: usize,
-    iso: &IsoCategories<'_>,
+    iso: &IsoCategories,
     inhibit_iso_escape_detection: bool,
     latin_extra: &Option<Vec<Value>>,
     info: &mut DetectInfo,
@@ -859,14 +849,23 @@ fn detect_iso_2022(
     // Each category's system, a full-support one whose charset list is
     // no longer Viso_2022_charset_list, has its safe charsets made again
     // first (setup_iso_safe_charsets).
-    for coding in iso.representatives.iter().flatten() {
-        if let Some(attrs) = interp.coding_system(coding) {
-            crate::lisp::primitives::coding::setup_iso_safe_charsets(interp, attrs);
+    let current = interp.iso_2022_charset_list_value();
+    for attrs in iso.attrs.iter().flatten() {
+        if attrs.iso_flags() & ISO_FLAG_FULL_SUPPORT != 0
+            && !crate::lisp::types::eq(
+                attrs.get(crate::lisp::eval::coding::coding_attr::CHARSET_LIST),
+                current,
+            )
+        {
+            crate::lisp::primitives::coding::setup_iso_safe_charsets(interp, *attrs);
         }
     }
 
     let designation_found = |rejected: &mut u32, found: &mut u32, charset: SymbolName| {
         *rejected |= MASK_ISO_8BIT;
+        let charset = interp
+            .charset_id(&charset)
+            .and_then(|id| usize::try_from(id).ok());
         for (category, bit) in [
             (CODING_CATEGORY_ISO_7, MASK_ISO_7),
             (CODING_CATEGORY_ISO_7_TIGHT, MASK_ISO_7_TIGHT),
@@ -1107,7 +1106,7 @@ fn sjis_max_first_byte(interp: &Interpreter, coding: &(impl CodingRef + ?Sized))
 struct Detector<'a> {
     interp: &'a Interpreter,
     categories: Categories,
-    iso: IsoCategories<'a>,
+    iso: IsoCategories,
     latin_extra: Option<Vec<Value>>,
     inhibit_iso_escape_detection: bool,
 }
@@ -1115,7 +1114,7 @@ struct Detector<'a> {
 impl<'a> Detector<'a> {
     fn new(interp: &'a Interpreter) -> Self {
         let categories = Categories::new(interp);
-        let iso = IsoCategories::new(interp, &categories);
+        let iso = IsoCategories::new(interp);
         Detector {
             interp,
             categories,

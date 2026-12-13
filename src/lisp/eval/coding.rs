@@ -372,6 +372,20 @@ impl CodingAttrs {
             .unwrap_or(u32::from(b' '))
     }
 
+    /// SAFE_CHARSET_P's register: CODING_ATTR_SAFE_CHARSETS' byte at the
+    /// charset id ID, none past its end or at 255.
+    pub(crate) fn safe_charset_register(self, id: usize) -> Option<u8> {
+        let Kind::StringObject(string) = self.get(coding_attr::SAFE_CHARSETS).kind() else {
+            return None;
+        };
+        string
+            .borrow()
+            .bytes()
+            .get(id)
+            .copied()
+            .filter(|reg| *reg != 255)
+    }
+
     /// XFIXNUM (AREF (attrs, coding_attr_iso_flags)).
     pub(crate) fn iso_flags(self) -> u32 {
         self.get(coding_attr::ISO_FLAGS)
@@ -1129,8 +1143,10 @@ impl Interpreter {
             .and_then(|vector| vector.aliases().cons_values())
             .and_then(|(first, _)| first.symbol_cell())
             .filter(|first| {
-                self.coding_system_entry(Value::Symbol(*first))
-                    .is_some_and(|(_, spec)| spec.word() == vector.word())
+                first == coding_system
+                    || self
+                        .coding_system_entry(Value::Symbol(*first))
+                        .is_some_and(|(_, spec)| spec.word() == vector.word())
             })
             .unwrap_or(*coding_system);
         Some(CodingId { spec, name })

@@ -299,17 +299,17 @@ pub(super) fn charset_call<S: Units + ?Sized>(
                 break 'invalid;
             }
             let byte = c as usize;
-            let Some(list) = valids[byte].as_ref() else {
+            let Some(list) = valids.get(byte) else {
                 break 'invalid;
             };
             let (charset, ch) = match single[byte] {
-                Single::Decoded(index, ch) => (interp.charset_from_id(list[index]), ch),
+                Single::Decoded(id, ch) => (interp.charset_from_id(id), ch),
                 Single::Invalid => break 'invalid,
                 Single::Unknown => {
                     let mut code = c as u32;
                     let mut len = 1;
                     let mut decoded = None;
-                    for (index, &id) in list.iter().enumerate() {
+                    for id in list.ids() {
                         let charset = interp.charset_from_id(id);
                         while len < charset.dimension as usize {
                             let c = one_more!(src, p, break 'call CallEnd::Ended(src_base));
@@ -317,7 +317,7 @@ pub(super) fn charset_call<S: Units + ?Sized>(
                             len += 1;
                         }
                         if let Some(ch) = charset.decode(interp, code) {
-                            decoded = Some((index, ch));
+                            decoded = Some((id, ch));
                             break;
                         }
                     }
@@ -325,14 +325,14 @@ pub(super) fn charset_call<S: Units + ?Sized>(
                     // stays so for the decode.
                     if len == 1 {
                         single[byte] = match decoded {
-                            Some((index, ch)) => Single::Decoded(index, ch),
+                            Some((id, ch)) => Single::Decoded(id, ch),
                             None => Single::Invalid,
                         };
                     }
-                    let Some((index, ch)) = decoded else {
+                    let Some((id, ch)) = decoded else {
                         break 'invalid;
                     };
-                    (interp.charset_from_id(list[index]), ch)
+                    (interp.charset_from_id(id), ch)
                 }
             };
             if runs.opens(charset) {
@@ -373,7 +373,7 @@ impl CharsetDecode {
     }
 }
 
-/// A first unit's decoding by its one-dimensional charsets: the index of
+/// A first unit's decoding by its one-dimensional charsets: the id of
 /// the charset that decoded it and the character, none of them, or not
 /// yet known (or needing another unit).
 #[derive(Clone, Copy)]
