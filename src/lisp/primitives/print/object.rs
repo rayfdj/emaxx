@@ -332,20 +332,19 @@ fn number_table_put(
     hash_table_put(interp, table, obj, state, env)
 }
 
-/// An entry of print.c's print_pp_stack: one value; or the LEFT slots of
-/// OBJECT's contents still to pop from VALUES on (pp_stack_push_values
+/// An entry of print.c's print_pp_stack: one value; or OBJECT's contents
+/// still to pop, from VALUES up to END (pp_stack_push_values
 /// of a vector's, record's, closure's, char-table's or font's
 /// contents), read as they are popped through the pointer as GNU's
 /// `u.values', OBJECT kept with them so that the stack keeps it alive;
 /// or a hash table's key_and_value words from AT up to END (of
 /// h->key_and_value), read from the table.
-#[derive(Clone, Copy)]
 enum PpEntry {
     Value(Value),
     Contents {
         object: Value,
-        values: *const std::cell::Cell<Value>,
-        left: usize,
+        values: std::cell::Cell<*const std::cell::Cell<Value>>,
+        end: *const std::cell::Cell<Value>,
     },
     Table {
         table: crate::lisp::types::HashTableRef,
@@ -362,37 +361,43 @@ enum PpEntry {
 /// none), are passed over, but for a last one, read as nil.
 fn pp_stack_pop(pending: &mut crate::lisp::alloc::RootedVec<PpEntry>) -> Option<Value> {
     let top = pending.len().checked_sub(1)?;
-    match pending[top] {
+    match &pending[top] {
         PpEntry::Value(value) => {
+            let value = *value;
             pending.pop();
             Some(value)
         }
         PpEntry::Contents {
             object,
             values,
-            left,
+            end,
         } => {
-            // SAFETY: VALUES points at one of OBJECT's slots, LEFT of them
-            // from it on still unread (`push_contents'): the object, which
-            // this entry keeps alive, does not move, nor does its slot
-            // count change, and its slots are cells, written through
-            // `Cell' alone.
-            let (value, next) = unsafe { ((*values).get(), values.add(1)) };
-            if left == 1 {
+            let at = values.get();
+            // SAFETY: AT points at one of OBJECT's slots, those from it up to
+            // END still unread (`push_contents'): the object, which this
+            // entry keeps alive, does not move, nor does its slot count
+            // change, and its slots are cells, written through `Cell' alone.
+            let (value, next) = unsafe { ((*at).get(), at.add(1)) };
+            if next == *end {
+                // The object whose slots these were, kept by the entry to
+                // the last of them.
+                debug_assert!(matches!(
+                    object.kind(),
+                    Kind::Vector(_)
+                        | Kind::LispRecord(_)
+                        | Kind::Closure(_)
+                        | Kind::CharTable(_)
+                        | Kind::SubCharTable(_)
+                        | Kind::Font(_)
+                ));
                 pending.pop();
             } else {
-                pending.set(
-                    top,
-                    PpEntry::Contents {
-                        object,
-                        values: next,
-                        left: left - 1,
-                    },
-                );
+                values.set(next);
             }
             Some(value)
         }
-        PpEntry::Table { table, mut at, end } => {
+        &PpEntry::Table { table, at, end } => {
+            let mut at = at;
             let mut entry = table.entry(at / 2);
             // An unused slot's two words, no candidates, are passed over
             // together.
@@ -522,8 +527,8 @@ fn push_contents(
     if !contents.is_empty() {
         pending.push(PpEntry::Contents {
             object,
-            values: contents.as_ptr(),
-            left: contents.len(),
+            values: std::cell::Cell::new(contents.as_ptr()),
+            end: contents.as_ptr_range().end,
         });
     }
 }
