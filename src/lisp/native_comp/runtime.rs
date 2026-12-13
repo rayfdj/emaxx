@@ -5008,13 +5008,17 @@ fn invoke_native_apply(active: &ActiveCall, arguments: &[NativeWord]) -> Option<
     // may signal, jumping past this frame.
     let mut inline = [0; 8];
     let words = NativeWords::take(active, &mut inline, total);
-    let funcall_arguments = words.words();
-    funcall_arguments[..fixed.len()].copy_from_slice(fixed);
+    // Fapply's copies into funcall_args, each a store through the words'
+    // pointer (`NativeWords::set'); the call reads them as its arguments.
+    for (index, &word) in fixed.iter().enumerate() {
+        words.set(index, word);
+    }
     let mut tail = spread;
-    for slot in &mut funcall_arguments[fixed.len()..given] {
-        *slot = unsafe { native_car(tail) };
+    for index in fixed.len()..given {
+        words.set(index, unsafe { native_car(tail) });
         tail = unsafe { native_cdr(tail) };
     }
+    let funcall_arguments = words.arguments();
     let result = plain_native_funcall(active, funcall_arguments)
         .or_else(|| invoke_native_funcall(active, funcall_arguments));
     words.release(active);
@@ -5086,7 +5090,6 @@ fn invoke_native_mapcar(active: &ActiveCall, arguments: &[NativeWord]) -> Option
     // this frame.
     let mut inline = [0; 32];
     let results = NativeWords::take(active, &mut inline, length);
-    let mapped = results.words();
     let mut tail = *sequence;
     let mut mapped_count = 0;
     while mapped_count < length && native_consp(tail) {
@@ -5094,12 +5097,14 @@ fn invoke_native_mapcar(active: &ActiveCall, arguments: &[NativeWord]) -> Option
         // mapcar1's Ffuncall, as `invoke_subr' reaches it for funcall:
         // the direct path.
         let words = [*function, item];
-        mapped[mapped_count] = match plain_native_funcall(active, &words)
+        let mapped = match plain_native_funcall(active, &words)
             .or_else(|| invoke_native_funcall(active, &words))
         {
             Some(result) => result,
             None => invoke_subr(funcall, &words),
         };
+        // mapcar1's `vals[i] = dummy', after the call.
+        results.set(mapped_count, mapped);
         if native_call_has_pending_error(active) {
             results.release(active);
             return Some(0);
@@ -5107,8 +5112,11 @@ fn invoke_native_mapcar(active: &ActiveCall, arguments: &[NativeWord]) -> Option
         mapped_count += 1;
         tail = unsafe { native_cdr(tail) };
     }
-    let result = mapped[..mapped_count].iter().rev().fold(0, |tail, value| {
-        unsafe { &mut *active.runtime }.heap.cons(*value, tail)
+    // Fmapcar's Flist (nmapped, args).
+    let result = (0..mapped_count).rev().fold(0, |tail, index| {
+        unsafe { &mut *active.runtime }
+            .heap
+            .cons(results.get(index), tail)
     });
     results.release(active);
     Some(result)
@@ -5164,12 +5172,42 @@ impl NativeWords {
         }
     }
 
-    /// The words, for the helper that took them.
+    /// Store WORD as the word at INDEX: mapcar1's `vals[i] = dummy' and
+    /// Fapply's copies, stores through the SAFE_ALLOCA_LISP pointer.  The
+    /// collector reads the words through that same pointer during any
+    /// call that can collect (the ephemeral root range in
+    /// `collect_native_heap_now', the specpdl vector in its entry's
+    /// `mark_values'), so a helper holds no reference to them across
+    /// such a call: a `&mut' slice kept across it is what both aliasing
+    /// models forbid, the collector's read being a foreign read of the
+    /// memory it covers, after which a store through it is undefined.
+    /// Each store is one write through the pointer, made by no reference.
     #[inline(always)]
-    fn words<'a>(self) -> &'a mut [NativeWord] {
+    fn set(self, index: usize, word: NativeWord) {
+        assert!(index < self.count);
+        // SAFETY: one of the COUNT words, which stay where they are until
+        // `release' or the unwinding past the helper.
+        unsafe { self.address.add(index).write(word) }
+    }
+
+    /// The word at INDEX, read through the pointer as `set' writes it.
+    #[inline(always)]
+    fn get(self, index: usize) -> NativeWord {
+        assert!(index < self.count);
+        // SAFETY: as `set'.
+        unsafe { self.address.add(index).read() }
+    }
+
+    /// The words, all stored, as the arguments of the call Fapply makes
+    /// with them: a shared slice, which the collector's reads during the
+    /// call leave valid, and through which nothing is stored while it is
+    /// held.
+    #[inline(always)]
+    fn arguments<'a>(self) -> &'a [NativeWord] {
         // SAFETY: COUNT words that stay where they are until `release' or
-        // the unwinding past the helper; only the helper reaches them.
-        unsafe { std::slice::from_raw_parts_mut(self.address, self.count) }
+        // the unwinding past the helper; no store is made to them while
+        // the slice is held.
+        unsafe { std::slice::from_raw_parts(self.address, self.count) }
     }
 
     /// SAFE_FREE: the words given back on a path that returns.
