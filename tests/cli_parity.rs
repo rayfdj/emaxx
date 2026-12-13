@@ -2570,6 +2570,72 @@ fn each_level_of_interleaved_native_byte_code_and_interpreted_frames_takes_its_t
 }
 
 #[test]
+fn handler_bind_meets_native_handlers_where_handlerlist_has_them() {
+    // signal_or_quit walks handlerlist once from the innermost entry: a
+    // CONDITION_CASE whose clause matches stops it, a CATCHER is passed over,
+    // and a HANDLER_BIND whose conditions match calls its handler with a
+    // SKIP_CONDITIONS entry over the entries from the signal to the
+    // handler's form, so a signal from the handler passes over a native
+    // condition-case between them.  Handlers bound around native functions
+    // with a catch or a condition-case, inside native code around byte code,
+    // throwing to a native catch, signalling into a native condition-case of
+    // their own, and nested.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "handler-bind-native.el",
+        r##";;; -*- lexical-binding: t -*-
+(define-error 'zz-err "zz")
+(define-error 'zz-err2 "zz2")
+(defvar zz-log nil)
+(defun zz-native-case (f) (condition-case e (funcall f) (zz-err (list 'native-caught e))))
+(native-compile 'zz-native-case)
+(defun zz-native-case2 (f) (condition-case e (funcall f) (zz-err2 (list 'native-caught2 e))))
+(native-compile 'zz-native-case2)
+(defun zz-native-catch (f) (catch 'zz-x (funcall f)))
+(native-compile 'zz-native-catch)
+(defun zz-bc-case (f) (condition-case e (funcall f) (zz-err (list 'bc-caught e))))
+(byte-compile 'zz-bc-case)
+(defun zz-native-hb (f) (handler-bind ((zz-err (lambda (e) (push (list 'native-hb e) zz-log)))) (funcall f)))
+(native-compile 'zz-native-hb)
+(defun zz-sig () (signal 'zz-err '(1)))
+(defmacro zz-run (&rest body)
+  `(progn (setq zz-log nil)
+          (let ((r (condition-case e (progn ,@body) (error (list 'top e)))))
+            (prin1 (list r (reverse zz-log))) (terpri))))
+;; A native condition-case inside handler-bind: the handler is not run.
+(zz-run (handler-bind ((zz-err (lambda (e) (push (list 'hb e) zz-log)))) (zz-native-case #'zz-sig)))
+;; A native catch is no condition-case: the handler runs, the signal goes on.
+(zz-run (handler-bind ((zz-err (lambda (e) (push (list 'hb e) zz-log)))) (zz-native-catch #'zz-sig)))
+;; A native condition-case for another error: the handler runs.
+(zz-run (handler-bind ((zz-err (lambda (e) (push (list 'hb e) zz-log)))) (zz-native-case2 #'zz-sig)))
+;; The handler signals: the native condition-case between the form and
+;; the first signal is skipped, the outer one catches.
+(zz-run (condition-case e
+            (handler-bind ((zz-err (lambda (_) (signal 'zz-err2 '(from-handler)))))
+              (zz-native-case2 #'zz-sig))
+          (zz-err2 (list 'outer e))))
+;; The same with the handler-bind in native code around byte code.
+(zz-run (zz-native-hb (lambda () (zz-bc-case #'zz-sig))))
+(zz-run (zz-native-hb (lambda () (zz-native-catch #'zz-sig))))
+(zz-run (zz-native-case (lambda () (zz-native-hb #'zz-sig))))
+;; A handler throwing to a native catch between it and the signal.
+(zz-run (zz-native-catch (lambda () (handler-bind ((zz-err (lambda (_) (throw 'zz-x 'thrown-by-handler)))) (zz-native-case2 #'zz-sig)))))
+;; A handler that signals inside a native condition-case of its own.
+(zz-run (handler-bind ((zz-err (lambda (e) (push (zz-native-case2 (lambda () (signal 'zz-err2 (list 'in-handler e)))) zz-log))))
+          (zz-native-catch #'zz-sig)))
+;; Nested: two handler-binds, the inner handler's signal searched past
+;; the native records it skips.
+(zz-run (handler-bind ((zz-err2 (lambda (e) (push (list 'outer-hb e) zz-log))))
+          (zz-native-case2
+           (lambda ()
+             (handler-bind ((zz-err (lambda (_) (push 'inner-hb zz-log) (signal 'zz-err2 '(again)))))
+               (zz-native-catch (lambda () (zz-native-case2 #'zz-sig))))))))
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
 fn a_dynamic_binding_functions_formals_are_bound_before_its_frame_is_entered() {
     // eval.c:funcall_lambda specbinds a dynamic-binding function's formals
     // and then calls `exec_byte_code (fun, 0, 0, NULL)', which enters the
