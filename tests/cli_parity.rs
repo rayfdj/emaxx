@@ -2466,6 +2466,55 @@ fn a_subr_byte_code_calls_files_the_memory_profilers_samples_under_its_record() 
 }
 
 #[test]
+fn a_native_catch_left_by_its_inline_pop_is_no_catch_of_a_later_throw() {
+    // comp.c's pop_handler is `current_thread->m_handlerlist =
+    // current_thread->m_handlerlist->next', inline: a native function that
+    // leaves its catch or condition-case and then calls code that throws to
+    // the catch's tag or signals its condition finds handlerlist without it,
+    // as Fthrow and signal_or_quit walk it; with no other catch the throw
+    // signals no-catch.  Each catch of zz-n3 is left in turn, one inside
+    // another, before its throw; five hundred calls leave the list as they
+    // found it.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "native-inline-pops.el",
+        r##";;; -*- lexical-binding: t -*-
+(define-error 'zz-err "zz")
+(defun zz-throw (tag v) (throw tag v))
+(defun zz-sig (v) (signal 'zz-err (list v)))
+;; A catch left by its inline pop, then a throw to its tag from below.
+(defun zz-n1 (x f)
+  (let ((a (catch 'zz-t (if (eq x 'early) (throw 'zz-t 'caught-early) 'normal))))
+    (list a (funcall f 'zz-t x))))
+(native-compile 'zz-n1)
+;; A condition-case left by its inline pop, then a signal from below.
+(defun zz-n2 (x f)
+  (let ((a (condition-case nil (if (eq x 'early) (signal 'zz-err nil) 'normal) (zz-err 'caught-early))))
+    (list a (funcall f x))))
+(native-compile 'zz-n2)
+;; Several catches left in turn, one inside another, then a throw.
+(defun zz-n3 (f)
+  (let ((r nil))
+    (dotimes (i 3)
+      (push (catch 'zz-t (catch 'zz-u (if (= i 1) (throw 'zz-u i) i))) r))
+    (push (funcall f 'zz-t 'after) r)
+    r))
+(native-compile 'zz-n3)
+(prin1 (list (catch 'zz-t (zz-n1 'late #'zz-throw))
+             (catch 'zz-t (zz-n1 'early #'zz-throw))
+             (condition-case e (zz-n1 'late #'zz-throw) (no-catch (list 'no-catch e)))
+             (condition-case e (zz-n2 'late #'zz-sig) (zz-err (list 'outer e)))
+             (condition-case e (zz-n2 'early #'zz-sig) (zz-err (list 'outer e)))
+             (catch 'zz-t (zz-n3 #'zz-throw))
+             (condition-case e (zz-n3 #'zz-throw) (no-catch (list 'no-catch e)))
+             (let ((i 0) (n 0)) (while (< i 500) (when (eq (catch 'zz-t (zz-n1 'late #'zz-throw)) 'late) (setq n (1+ n))) (setq i (1+ i))) n)))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
 fn a_dynamic_binding_functions_formals_are_bound_before_its_frame_is_entered() {
     // eval.c:funcall_lambda specbinds a dynamic-binding function's formals
     // and then calls `exec_byte_code (fun, 0, 0, NULL)', which enters the
