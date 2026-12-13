@@ -2033,7 +2033,9 @@ fn a_subr_byte_code_calls_signals_throws_and_reads_the_backtrace_as_gnus_does() 
     // frame; and of subrs that read the backtrace, which holds the subr's
     // record with its evaluated arguments as record_in_backtrace wrote
     // it.  Two thousand signals and throws leave the depth as they found
-    // it.
+    // it.  A `handler-bind' handler (eval.c's signal_or_quit runs it from
+    // `signal' itself) sees the record of the `signal' that byte code
+    // called, with the frames below it.
     let corpus = Corpus::new();
     let program = corpus.write(
         "subr-nonlocal-exits.el",
@@ -2049,7 +2051,14 @@ fn a_subr_byte_code_calls_signals_throws_and_reads_the_backtrace_as_gnus_does() 
       (push (pop lines) kept))
     (list (nreverse kept) (backtrace-frame 1 'zz-bt) (backtrace-frame 2 'zz-bt))))
 (byte-compile 'zz-bt)
-(prin1 (list (zz-t3 1) (condition-case e (let ((i 0)) (while (< i 2000) (zz-t3 i) (setq i (1+ i))) i) (error e))))
+(defvar zz-seen nil)
+(defun zz-t3h (x)
+  (condition-case e
+      (handler-bind ((zz-error (lambda (_) (setq zz-seen (list (backtrace-frame 0 'signal) (backtrace-frame 0 'zz-t3h))))))
+        (list 'ok (signal 'zz-error (list x))))
+    (zz-error (list 'caught e zz-seen (zz-up)))))
+(byte-compile 'zz-t3h)
+(prin1 (list (zz-t3 1) (zz-t3h 2) (condition-case e (let ((i 0)) (while (< i 2000) (zz-t3 i) (setq i (1+ i))) i) (error e))))
 (terpri)
 (prin1 (list (catch 'zz-tag (zz-t4 1)) (condition-case e (let ((i 0)) (while (< i 2000) (catch 'zz-tag (zz-t4 i)) (setq i (1+ i))) i) (error e))))
 (terpri)
