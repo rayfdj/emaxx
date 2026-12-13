@@ -456,6 +456,21 @@ impl CodingSpec {
     pub(crate) fn eol_type(self) -> Value {
         self.0.get(2).unwrap_or(Value::Nil)
     }
+
+    /// The eol type as Fcoding_system_eol_type numbers it, None when it
+    /// is the vector of subsidiaries.
+    pub(crate) fn eol_type_number(self) -> Option<i64> {
+        let eol_type = self.eol_type();
+        if eol_type.is_key(cached_symbol!("unix")) {
+            Some(0)
+        } else if eol_type.is_key(cached_symbol!("dos")) {
+            Some(1)
+        } else if eol_type.is_key(cached_symbol!("mac")) {
+            Some(2)
+        } else {
+            None
+        }
+    }
 }
 
 impl Interpreter {
@@ -1200,16 +1215,7 @@ impl Interpreter {
         &self,
         coding: &(impl CodingRef + ?Sized),
     ) -> Option<i64> {
-        let eol_type = self.coding_spec(coding)?.eol_type();
-        if eol_type.is_key(cached_symbol!("unix")) {
-            Some(0)
-        } else if eol_type.is_key(cached_symbol!("dos")) {
-            Some(1)
-        } else if eol_type.is_key(cached_symbol!("mac")) {
-            Some(2)
-        } else {
-            None
-        }
+        self.coding_spec(coding)?.eol_type_number()
     }
 
     /// Fputhash (NAME, SPEC, Vcoding_system_hash_table): NAME's entry

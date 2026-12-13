@@ -3714,6 +3714,7 @@ fn decode_process_output(
         decoded,
         coding: settled,
         for_unibyte,
+        ..
     } = decoded?;
     let text = decoded_string_value(interp, decoded, !for_unibyte, env)?;
     let settled_value = Value::Symbol(settled);

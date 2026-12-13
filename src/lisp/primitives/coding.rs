@@ -328,8 +328,16 @@ pub(crate) fn coding_attr(
     coding: &(impl CodingRef + ?Sized),
     property: &str,
 ) -> Option<Value> {
+    coding_attr_of(interp.coding_system(coding)?, property)
+}
+
+/// `coding_attr' of the attribute vector ATTRS (CODING_ID_ATTRS of a
+/// coding id the caller has).
+pub(crate) fn coding_attr_of(
+    attrs: crate::lisp::eval::CodingAttrs,
+    property: &str,
+) -> Option<Value> {
     use crate::lisp::eval::coding::coding_attr;
-    let attrs = interp.coding_system(coding)?;
     Some(match property {
         ":post-read-conversion" => attrs.get(coding_attr::POST_READ),
         ":pre-write-conversion" => attrs.get(coding_attr::PRE_WRITE),
@@ -2712,7 +2720,13 @@ pub(crate) fn charset_valids(
     interp: &Interpreter,
     coding: &(impl CodingRef + ?Sized),
 ) -> CharsetValids {
-    CharsetValids(interp.coding_system(coding).and_then(|attrs| {
+    charset_valids_of(interp.coding_system(coding))
+}
+
+/// CODING_ATTR_CHARSET_VALIDS (ATTRS), the attributes of a coding id the
+/// caller has; none without them.
+pub(crate) fn charset_valids_of(attrs: Option<crate::lisp::eval::CodingAttrs>) -> CharsetValids {
+    CharsetValids(attrs.and_then(|attrs| {
         match attrs
             .get(crate::lisp::eval::coding::coding_attr::CHARSET_VALIDS)
             .kind()
@@ -3940,6 +3954,9 @@ pub(crate) struct CodingDecode {
     /// The settled coding's CODING_FOR_UNIBYTE: a string decoded with it
     /// is unibyte.
     pub(crate) for_unibyte: bool,
+    /// coding->id once detect_coding has settled it, whose attributes
+    /// (CODING_ID_ATTRS) the rest of decode_coding_object reads.
+    pub(crate) settled: crate::lisp::eval::coding::CodingId,
 }
 
 /// CODING_ID_EOL_TYPE as a settled type (0 unix, 1 dos, 2 mac), or None
@@ -3948,13 +3965,26 @@ pub(crate) fn coding_eol_type(
     interp: &Interpreter,
     coding: &(impl CodingRef + ?Sized),
 ) -> Option<i64> {
-    let canonical = interp.coding_system_canonical_name(coding)?;
-    if canonical.is_named("no-conversion") || canonical.is_named("binary") {
+    // CODING_ID_EOL_TYPE of the coding id (an alias's spec is its
+    // target's), found once.
+    let id = interp.coding_id(coding)?;
+    if id.name.is_named("no-conversion") || id.name.is_named("binary") {
         // `binary' and `no-conversion' are unix in GNU; the native
         // accessor keeps them out of the eol-variant table.
         return Some(0);
     }
-    interp.coding_system_eol_type_value(&canonical)
+    interp.coding_system_eol_type_value(&id)
+}
+
+/// setup_coding_system's CHECK_CODING_SYSTEM_GET_ID: the coding id of
+/// CODING, found once at a conversion's entry and passed down.
+fn setup_coding_id(
+    interp: &Interpreter,
+    coding: &(impl CodingRef + ?Sized),
+) -> Result<crate::lisp::eval::coding::CodingId, LispError> {
+    interp
+        .coding_id(coding)
+        .ok_or_else(|| coding_system_error(coding.coding_value()))
 }
 
 /// coding.c decode_coding_object without its destination: SOURCE decoded
@@ -3971,7 +4001,16 @@ pub(crate) fn decode_coding_object(
     coding: &(impl CodingRef + ?Sized),
     dst_multibyte: Option<bool>,
 ) -> Result<CodingDecode, LispError> {
-    decode_coding(interp, source, coding, dst_multibyte, false, None)
+    let id = setup_coding_id(interp, coding)?;
+    decode_coding(
+        interp,
+        source,
+        &id,
+        coding.coding_symbol(),
+        dst_multibyte,
+        false,
+        None,
+    )
 }
 
 /// decode_coding_c_string of one block of a stream: BYTES after what
@@ -3985,10 +4024,12 @@ pub(crate) fn decode_coding_block(
     dst_multibyte: Option<bool>,
     decoder: &mut BlockDecoder,
 ) -> Result<CodingDecode, LispError> {
+    let id = setup_coding_id(interp, coding)?;
     decode_coding(
         interp,
         DecodeSource::Bytes(bytes),
-        coding,
+        &id,
+        coding.coding_symbol(),
         dst_multibyte,
         false,
         Some(decoder),
@@ -4004,29 +4045,31 @@ pub(crate) fn decode_coding_gap(
     coding: &(impl CodingRef + ?Sized),
     dst_multibyte: bool,
 ) -> Result<CodingDecode, LispError> {
+    let id = setup_coding_id(interp, coding)?;
     decode_coding(
         interp,
         DecodeSource::Gap(bytes),
-        coding,
+        &id,
+        coding.coding_symbol(),
         Some(dst_multibyte),
         true,
         None,
     )
 }
 
+/// decode_coding_object over the coding struct its caller set up: CODING
+/// is the coding id setup_coding_system found (its name the canonical
+/// one), GIVEN the coding system as the caller named it.
 fn decode_coding(
     interp: &Interpreter,
     source: DecodeSource<'_>,
-    coding: &(impl CodingRef + ?Sized),
+    coding: &crate::lisp::eval::coding::CodingId,
+    given: SymbolName,
     dst_multibyte: Option<bool>,
     gap: bool,
     mut decoder: Option<&mut BlockDecoder>,
 ) -> Result<CodingDecode, LispError> {
-    // setup_coding_system: the coding id, whose name is the canonical one.
-    let canonical_id = interp
-        .coding_id(coding)
-        .ok_or_else(|| coding_system_error(coding.coding_value()))?;
-    let canonical = canonical_id.name;
+    let canonical_id = *coding;
     let last_block = decoder.as_ref().is_none_or(|decoder| decoder.last_block);
     // coding->src_multibyte = chars < bytes: a multibyte text of ASCII
     // characters alone is read as its bytes.
@@ -4050,8 +4093,8 @@ fn decode_coding(
         }
         DecodeSource::Text(string) => (std::borrow::Cow::Borrowed(&[][..]), Some(string)),
     };
-    let mut name = coding.coding_symbol();
-    let mut settled = canonical;
+    let mut name = given;
+    let mut settled_id = canonical_id;
     let mut detection = detect::DetectOutcome::default();
     if interp.coding_system_kind_name(&canonical_id).as_deref() == Some("undecided")
         || coding_system_auto_detects_bom(interp, &canonical_id)
@@ -4069,13 +4112,14 @@ fn decode_coding(
         detection = detect::detect_coding_outcome(interp, &src, &canonical_id);
         if let Some(found) = &detection.found {
             name = adjust_coding_eol_type(interp, found, coding_eol_type(interp, &canonical_id));
-            settled = interp.coding_system_canonical_name(&name).unwrap_or(name);
+            // detect_coding's setup_coding_system of the system found: the
+            // coding id whose attributes are read from here on.
+            settled_id = interp
+                .coding_id(&name)
+                .ok_or_else(|| coding_system_error(Value::Symbol(name)))?;
         }
     }
-    // setup_coding_system's coding id: the attributes read through it.
-    let settled_id = interp
-        .coding_id(&settled)
-        .ok_or_else(|| coding_system_error(Value::Symbol(settled)))?;
+    let settled = settled_id.name;
     let for_unibyte =
         coding_attr(interp, &settled_id, ":for-unibyte").is_some_and(|value| value.is_truthy());
     let inhibit_eol_conversion = interp
@@ -4152,6 +4196,7 @@ fn decode_coding(
             decoded,
             coding: name,
             for_unibyte,
+            settled: settled_id,
         });
     }
     // produce_chars copies the source of a raw-text decode (undecided
@@ -4233,6 +4278,7 @@ fn decode_coding(
         decoded,
         coding: name,
         for_unibyte,
+        settled: settled_id,
     })
 }
 
@@ -4343,9 +4389,9 @@ fn decode_coding_parts(
             overrun: None,
         });
     };
-    let canonical = interp
-        .coding_system_canonical_name(&coding)
-        .ok_or_else(|| coding_system_error(coding.coding_value()))?;
+    // code_convert_string's setup_coding_system: the coding id, found
+    // once for the conversion.
+    let canonical = setup_coding_id(interp, &coding)?;
     let inhibit_eol_conversion = interp
         .symbol_value_key(cached_symbol!("inhibit-eol-conversion"))
         .is_some_and(|value| value.is_truthy());
@@ -4385,15 +4431,19 @@ fn decode_coding_parts(
         mut decoded,
         coding: actual_coding,
         for_unibyte,
-    } = decode_coding_object(
+        settled,
+    } = decode_coding(
         interp,
         match (&unibyte, &string) {
             (Some(bytes), _) => DecodeSource::Bytes(bytes),
             (None, Some(string)) => DecodeSource::Text(string),
             (None, None) => unreachable!("a string is unibyte or multibyte"),
         },
-        &coding,
+        &canonical,
+        coding,
         dst_multibyte,
+        false,
+        None,
     )?;
     let overrun = decoded.overrun.take();
     if dst_multibyte.is_none()
@@ -4410,8 +4460,7 @@ fn decode_coding_parts(
     // produce_annotation's `charset' properties of the decoded text.
     let layout = decoded.take_layout();
     let charset_props = decoded_annotation_props(&mut decoded);
-    let post_read =
-        coding_attr(interp, &actual_coding, ":post-read-conversion").unwrap_or(Value::Nil);
+    let post_read = coding_attr(interp, &settled, ":post-read-conversion").unwrap_or(Value::Nil);
     let decoded = StringLike {
         text: decoded.text,
         props: charset_props,
