@@ -2213,4 +2213,34 @@ mod tests {
         );
         assert_eq!(found, Value::T, "{found}");
     }
+
+    #[test]
+    fn read_from_string_takes_its_byte_index_again_at_each_unread() {
+        // lread.c's unreadchar on a string takes read_from_string_index_byte
+        // again from the count, string_char_to_byte (string,
+        // read_from_string_index), wherever read0 unreads.  A store that
+        // narrows a character before the read position, made at a
+        // `\N{NAME}' in a string literal, leaves the byte index one byte
+        // on in the moved text until the next unread: here the one after
+        // `,' (no `@' follows), at the end of a radix integer, and after
+        // `.'.  GNU 30.2's answers.
+        let found = read_with_a_store(
+            r##"(let* ((narrow (lambda () (aset read-store-test-string 1 ?x)))
+                       (got
+                        (list
+                         (read-store-test
+                          "zα (\"\\N{LATIN SMALL LETTER A WITH GRAVE}bb\"  ,cc dd) zz" narrow
+                          (lambda (s) (read-from-string s 3)))
+                         (read-store-test
+                          "zα (\"\\N{LATIN SMALL LETTER A WITH GRAVE}bb\"  #x1F dd) zz" narrow
+                          (lambda (s) (read-from-string s 3)))
+                         (read-store-test
+                          "zα (\"\\N{LATIN SMALL LETTER A WITH GRAVE}bb\"  . dd) zz" narrow
+                          (lambda (s) (read-from-string s 3))))))
+                  (if (equal got '((("àb" (\, (\, cc)) dd) . 52) (("àb" 31 F dd) . 53)
+                                   (error (invalid-read-syntax "."))))
+                      t got))"##,
+        );
+        assert_eq!(found, Value::T, "{found}");
+    }
 }
