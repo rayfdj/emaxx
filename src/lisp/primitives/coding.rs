@@ -4058,6 +4058,7 @@ fn decode_coding(
     gap: bool,
     mut decoder: Option<&mut BlockDecoder>,
 ) -> Result<CodingDecode, LispError> {
+    use crate::lisp::eval::coding::coding_attr;
     let canonical_id = *coding;
     let last_block = decoder.as_ref().is_none_or(|decoder| decoder.last_block);
     // coding->src_multibyte = chars < bytes: a multibyte text of ASCII
@@ -4085,8 +4086,11 @@ fn decode_coding(
     let mut name = given;
     let mut settled_id = canonical_id;
     let mut detection = detect::DetectOutcome::default();
-    if interp.coding_system_kind_name(&canonical_id).as_deref() == Some("undecided")
-        || coding_system_auto_detects_bom(interp, &canonical_id)
+    // attrs = CODING_ID_ATTRS (coding->id): the attribute vector read
+    // once, each attribute an AREF of it.
+    let attrs = interp.coding_spec_at(canonical_id.spec).attrs();
+    if attrs.type_is("undecided")
+        || coding_attr_of(attrs, ":bom").is_some_and(|value| value.cons_values().is_some())
     {
         let src = match text {
             Some(string) => detect::DetectSource::from_codes(string.character_codes_iter()),
@@ -4109,8 +4113,9 @@ fn decode_coding(
         }
     }
     let settled = settled_id.name;
-    let for_unibyte =
-        coding_attr(interp, &settled_id, ":for-unibyte").is_some_and(|value| value.is_truthy());
+    // CODING_ID_ATTRS of the settled id, read once.
+    let attrs = interp.coding_spec_at(settled_id.spec).attrs();
+    let for_unibyte = attrs.get(coding_attr::FOR_UNIBYTE).is_truthy();
     let inhibit_eol_conversion = interp
         .symbol_value_key(cached_symbol!("inhibit-eol-conversion"))
         .is_some_and(|value| value.is_truthy());
@@ -4122,17 +4127,15 @@ fn decode_coding(
     // detection), else check_ascii's (only LF under
     // `inhibit-eol-conversion' or a settled eol), still name an undecided
     // eol's subsidiary, and a dos or mac eol still converts.
-    let utf_8_whole = detection.utf8_whole
-        && interp.coding_system_kind_name(&settled_id).as_deref() == Some("utf-8");
+    let utf_8_whole = detection.utf8_whole && attrs.type_is("utf-8");
     if gap
         && text.is_none()
         && (bytes.is_ascii() || utf_8_whole)
         && interp
             .symbol_value_key(cached_symbol!("disable-ascii-optimization"))
             .is_none_or(|value| value.is_nil())
-        && coding_system_is_ascii_compatible(interp, &settled_id)
-        && coding_attr(interp, &settled_id, ":post-read-conversion")
-            .is_none_or(|value| value.is_nil())
+        && attrs.get(coding_attr::ASCII_COMPAT).is_truthy()
+        && attrs.get(coding_attr::POST_READ).is_nil()
         && !decode_translation_table_p(interp, &settled_id)
     {
         let mut decoded = if bytes.is_ascii() {
@@ -4145,7 +4148,7 @@ fn decode_coding(
             // their head when the settled coding has one
             // (CODING_UTF_8_BOM not utf_without_bom).
             let bom = bytes.starts_with(&[0xEF, 0xBB, 0xBF])
-                && coding_attr(interp, &settled_id, ":bom").is_some_and(|value| !value.is_nil());
+                && coding_attr_of(attrs, ":bom").is_some_and(|value| !value.is_nil());
             let skip = if bom { 3 } else { 0 };
             if detection.utf8_standard {
                 let mut bytes = bytes.into_owned();
@@ -4199,11 +4202,7 @@ fn decode_coding(
             interp,
             string,
             &settled,
-            !dst_multibyte
-                && matches!(
-                    interp.coding_system_kind_name(&settled_id).as_deref(),
-                    Some("raw-text" | "undecided")
-                ),
+            !dst_multibyte && (attrs.type_is("raw-text") || attrs.type_is("undecided")),
             eol_dos,
         )?,
         None => {
