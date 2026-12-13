@@ -1190,10 +1190,10 @@ pub(crate) fn eval_callable_metadata_form(
 // per-argument `varies': 1 to 4 name the call -- (point), (mark),
 // (region-beginning), (region-end) -- the command history records in
 // place of the value, -1 marks an argument found without I/O, and 0 one
-// read from the terminal.  The values are callint.c's ARGS, which the
-// collector marks until Ffuncall calls the command with them.
+// read from the terminal.  The values themselves are in the caller's
+// ARGS (`CallintArgs'), where the collector finds them until Ffuncall
+// calls the command with them.
 pub(crate) struct InteractiveStringArgs {
-    pub(crate) values: CallintArgs,
     pub(crate) varies: Vec<i8>,
     // `*' in a read-only buffer under RECORD-FLAG, when every later
     // character is r, p, P or a newline: the call is recorded and only
@@ -1209,43 +1209,52 @@ const CALLINT_STACK_ARGS: usize = 8;
 /// the collector's scan of the stack reads as it reads alloca's array,
 /// and a rooted vector past them, as SAFE_ALLOCA's heap array is recorded
 /// for the collector (the stack array of `eval_sub''s and Fapply's
-/// argument vectors).  The frames that hold it move it until Ffuncall
-/// takes the arguments.
+/// argument vectors).  Fcall_interactively keeps it in its own frame:
+/// `call_interactively_bound' makes it, the readers fill it in place
+/// through `&mut', and Ffuncall takes the arguments from it there.
 pub(crate) struct CallintArgs {
     stack: [Value; CALLINT_STACK_ARGS],
     len: usize,
-    heap: crate::lisp::alloc::RootedVec<Value>,
+    /// The heap array past the stack slots, made only by a spec of more
+    /// arguments, so that the usual one has nothing to release.
+    heap: Option<crate::lisp::alloc::RootedVec<Value>>,
 }
 
 impl CallintArgs {
-    #[inline]
+    #[inline(always)]
     pub(crate) fn new() -> Self {
         Self {
             stack: [Value::Nil; CALLINT_STACK_ARGS],
             len: 0,
-            heap: crate::lisp::alloc::RootedVec::new(),
+            heap: None,
         }
     }
 
-    /// The arguments VALUES, as Fapply spreads a Lisp form's list.
-    pub(crate) fn from_values(values: &[Value]) -> Self {
-        let mut array = Self::new();
-        for &value in values {
-            array.push(value);
-        }
-        array
-    }
-
-    #[inline]
+    /// `args[i] = VALUE' for the next I.
+    #[inline(always)]
     pub(crate) fn push(&mut self, value: Value) {
         if self.len < CALLINT_STACK_ARGS {
             self.stack[self.len] = value;
+            self.len += 1;
         } else {
-            if self.len == CALLINT_STACK_ARGS {
-                self.heap.extend(self.stack);
-            }
-            self.heap.push(value);
+            self.spill(value);
         }
+    }
+
+    /// `push' past the stack slots: the stack's values copied into the
+    /// heap array made at the first, as SAFE_ALLOCA takes one array for a
+    /// count past MAX_ALLOCA.
+    #[cold]
+    #[inline(never)]
+    fn spill(&mut self, value: Value) {
+        let stack = self.stack;
+        self.heap
+            .get_or_insert_with(|| {
+                let mut heap = crate::lisp::alloc::RootedVec::with_capacity(2 * CALLINT_STACK_ARGS);
+                heap.extend(stack);
+                heap
+            })
+            .push(value);
         self.len += 1;
     }
 }
@@ -1253,12 +1262,11 @@ impl CallintArgs {
 impl std::ops::Deref for CallintArgs {
     type Target = [Value];
 
-    #[inline]
+    #[inline(always)]
     fn deref(&self) -> &[Value] {
-        if self.len <= CALLINT_STACK_ARGS {
-            &self.stack[..self.len]
-        } else {
-            &self.heap
+        match &self.heap {
+            None => &self.stack[..self.len],
+            Some(heap) => heap,
         }
     }
 }
@@ -1268,6 +1276,7 @@ pub(crate) fn parse_interactive_string(
     spec: &str,
     record_flag: bool,
     keys: &[Value],
+    values: &mut CallintArgs,
     interp: &mut Interpreter,
     env: &mut Env,
 ) -> Result<InteractiveStringArgs, LispError> {
@@ -1377,10 +1386,10 @@ pub(crate) fn parse_interactive_string(
         lines.pop();
     }
     // callint.c's SAFE_NALLOCA (args, 3, nargs): ARGS, the answers read
-    // so far, and VISARGS, their visible forms, where the collector finds
-    // them, since every later code letter runs Lisp that can collect (`X'
-    // evaluates what it reads, each prompt is format-message's).
-    let mut values = CallintArgs::new();
+    // so far (the caller's VALUES), and VISARGS, their visible forms,
+    // where the collector finds them, since every later code letter runs
+    // Lisp that can collect (`X' evaluates what it reads, each prompt is
+    // format-message's).
     let mut varies: Vec<i8> = Vec::new();
     // The up-event a `k' or `K' sequence ending in a down-event left, for
     // a later `U'.
@@ -1707,7 +1716,6 @@ pub(crate) fn parse_interactive_string(
         varies.push(vary);
     }
     Ok(InteractiveStringArgs {
-        values,
         varies,
         record_then_fail,
     })

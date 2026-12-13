@@ -48,12 +48,12 @@ pub(crate) fn autoload_is_macro(
 
 // The arguments an interactive spec produced, with the command-history
 // entry a string spec's call records once the reading bindings are gone.
-// The values are callint.c's ARGS (a string spec's) or the list Fapply
-// spreads into its Ffuncall's arguments (a Lisp form's), which the
-// collector marks while the bindings are undone, the history is added
-// to and `command-debug-status' is bound, all of which can run Lisp.
+// The values themselves go into the caller's `CallintArgs': callint.c's
+// ARGS (a string spec's) or the list Fapply spreads into its Ffuncall's
+// arguments (a Lisp form's), which the collector finds there while the
+// bindings are undone, the history is added to and
+// `command-debug-status' is bound, all of which can run Lisp.
 pub(crate) struct InteractiveArgs {
-    pub(crate) values: crate::lisp::primitives::interactive::CallintArgs,
     pub(crate) history: Option<Value>,
     pub(crate) record_then_fail: bool,
 }
@@ -135,24 +135,33 @@ fn add_command_history(
     )
 }
 
+/// call-interactively's FUNCTION argument and the function it names
+/// (its definition, an autoload loaded).
+pub(crate) struct InteractiveCommand<'a> {
+    pub(crate) function: &'a Value,
+    pub(crate) func: &'a Value,
+}
+
 pub(crate) fn collect_interactive_args(
     interp: &mut Interpreter,
-    function: &Value,
-    func: &Value,
+    command: InteractiveCommand<'_>,
     spec: Value,
     record_flag: bool,
     keys: &[Value],
+    values: &mut crate::lisp::primitives::interactive::CallintArgs,
     env: &mut Env,
 ) -> Result<InteractiveArgs, LispError> {
+    let InteractiveCommand { function, func } = command;
     if let Kind::StringObject(state) = spec.kind() {
         let text = state.borrow().text();
-        let parsed = parse_interactive_string(function, &text, record_flag, keys, interp, env)?;
+        let parsed =
+            parse_interactive_string(function, &text, record_flag, keys, values, interp, env)?;
         // Recorded when an argument came from the terminal, or on request:
         // point, mark and the region as the calls that find them again.
         let history = (record_flag || parsed.varies.contains(&0)).then(|| {
-            let mut entry = Vec::with_capacity(parsed.values.len() + 1);
+            let mut entry = Vec::with_capacity(values.len() + 1);
             entry.push(*function);
-            for (value, vary) in parsed.values.iter().zip(&parsed.varies) {
+            for (value, vary) in values.iter().zip(&parsed.varies) {
                 entry.push(match vary {
                     1 => Value::list([Value::Symbol("point".into())]),
                     2 => Value::list([Value::Symbol("mark".into())]),
@@ -164,7 +173,6 @@ pub(crate) fn collect_interactive_args(
             Value::list(entry)
         });
         return Ok(InteractiveArgs {
-            values: parsed.values,
             history,
             record_then_fail: parsed.record_then_fail,
         });
@@ -183,8 +191,10 @@ pub(crate) fn collect_interactive_args(
         fix_command(interp, function, values, env)?;
         add_command_history(interp, Value::cons(*function, values), env)?;
     }
+    for value in specs.to_vec()? {
+        values.push(value);
+    }
     Ok(InteractiveArgs {
-        values: crate::lisp::primitives::interactive::CallintArgs::from_values(&specs.to_vec()?),
         history: None,
         record_then_fail: false,
     })
@@ -318,19 +328,30 @@ fn call_interactively_bound(
         }
         _ => None,
     };
-    let interactive_args =
-        collect_interactive_args(interp, &args[0], &func, spec, record_flag, keys, env);
+    // callint.c's ARGS, in this frame until Ffuncall takes them.
+    let mut interactive_args = crate::lisp::primitives::interactive::CallintArgs::new();
+    let collected = collect_interactive_args(
+        interp,
+        InteractiveCommand {
+            function: &args[0],
+            func: &func,
+        },
+        spec,
+        record_flag,
+        keys,
+        &mut interactive_args,
+        env,
+    );
     if let Some(restore) = recursive_binding {
-        interp.restore_special_binding_carrying(restore, &interactive_args, env)?;
+        interp.restore_special_binding_carrying(restore, &collected, env)?;
     }
     if string_spec && let Some(restore) = minibuffer_command.take() {
-        interp.restore_special_binding_carrying(restore, &interactive_args, env)?;
+        interp.restore_special_binding_carrying(restore, &collected, env)?;
     }
     let InteractiveArgs {
-        values: interactive_args,
         history,
         record_then_fail,
-    } = interactive_args?;
+    } = collected?;
     if let Some(entry) = history {
         add_command_history(interp, entry, env)?;
     }
