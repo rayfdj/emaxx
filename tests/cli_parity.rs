@@ -2676,6 +2676,49 @@ fn the_innermost_catch_of_a_tag_takes_the_throw_whatever_frame_pushed_it() {
 }
 
 #[test]
+fn native_handlers_keep_their_tags_across_collections() {
+    // thread.c:mark_one_thread marks each handler's tag_or_ch and val, from
+    // m_handlerlist down: a native catch of a tag made fresh, whose body
+    // collects and allocates before it throws, still takes the throw, a
+    // native condition-case still takes its signal through a collection, and
+    // a catch left by its inline pop before a collection is no catch of a
+    // throw after it.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "native-handlers-gc.el",
+        r##";;; -*- lexical-binding: t -*-
+;; Collections while native handlers are live, then their use: the
+;; tags are made fresh, and the bodies collect and allocate before the
+;; throws and signals reach them.
+(define-error 'zz-err "zz")
+(defun zz-churn () (dotimes (_ 20) (make-list 2000 (make-string 10 ?x))) (garbage-collect))
+(defun zz-gc-catch (tag f) (catch tag (funcall f) 'normal))
+(native-compile 'zz-gc-catch)
+(defun zz-gc-case (f) (condition-case e (funcall f) (zz-err (list 'caught (cadr e)))))
+(native-compile 'zz-gc-case)
+(defun zz-gc-left (tag f)
+  ;; A catch left by its inline pop before the collection.
+  (list (catch tag 'left) (funcall f)))
+(native-compile 'zz-gc-left)
+(defvar zz-k 0)
+(defun zz-mk () (list (make-string 3 ?t) (setq zz-k (1+ zz-k))))
+(prin1 (let ((out nil))
+         (dotimes (i 5)
+           (let* ((tag (zz-mk))
+                  (r (zz-gc-catch tag (lambda () (zz-churn) (throw tag (list 'thrown i (length (car tag))))))))
+             (push r out)))
+         (push (zz-gc-case (lambda () (zz-churn) (signal 'zz-err (list (make-string 4 ?s))))) out)
+         (push (zz-gc-catch 'zz-t (lambda () (zz-gc-case (lambda () (zz-churn) (throw 'zz-t 'through-case))))) out)
+         (push (condition-case e (zz-gc-left (zz-mk) (lambda () (zz-churn) 'after-gc)) (error (list 'error e))) out)
+         (push (let ((tag (zz-mk))) (condition-case e (zz-gc-left tag (lambda () (zz-churn) (throw tag 'late))) (no-catch (list 'no-catch (cadr e) (eq (cadr e) tag))))) out)
+         (nreverse out)))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
 fn a_dynamic_binding_functions_formals_are_bound_before_its_frame_is_entered() {
     // eval.c:funcall_lambda specbinds a dynamic-binding function's formals
     // and then calls `exec_byte_code (fun, 0, 0, NULL)', which enters the
