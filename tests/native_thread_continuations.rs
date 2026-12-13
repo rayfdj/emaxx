@@ -250,6 +250,30 @@ fn a_signal_out_of_a_native_dynamic_function_outlives_its_unbinding() {
     run_cases("native-dynamic-unbind", &cases, true);
 }
 
+/// fns.c:mapcar1 stores each result into Fmapcar's SAFE_ALLOCA_LISP
+/// array after its Ffuncall, and Fapply copies its arguments into its
+/// Ffuncall's array, which the collector marks while the callee runs:
+/// native code's mapcar over lists of 10 and 32 elements (the helper's
+/// own array, an ephemeral root range) and of 33 and 40 (the specpdl's
+/// vector), whose callback collects, conses and makes strings at two
+/// elements, and its apply of eleven arguments to a function that
+/// collects, each value a string made before the collections.  The
+/// collector's verifier is on in each editor's environment.
+#[test]
+fn native_mapcar_and_apply_keep_their_words_through_the_callbacks_collections() {
+    let cases = [(
+        "native-mapcar-collect",
+        include_str!("fixtures/native-mapcar-collect.el"),
+        None,
+        concat!(
+            "(t ((10 10 \"r1\" nil \"r10\" t) (32 32 \"r1\" \"r31\" \"r32\" t) ",
+            "(33 33 \"r1\" \"r31\" \"r33\" t) (40 40 \"r1\" \"r31\" \"r40\" t)) ",
+            "\"a1,b,c,d4,e,f,g,h,i,j,k\")\n"
+        ),
+    )];
+    run_cases("native-mapcar-collect", &cases, true);
+}
+
 /// eval.c:unbind_to (COUNT, VALUE) of an interpreted form's dynamic
 /// bindings while a signal or a throw leaves the form: the variable's
 /// `unlet' watcher conses enough to collect, and the handler or the catch
