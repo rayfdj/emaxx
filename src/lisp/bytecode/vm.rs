@@ -972,11 +972,11 @@ fn call_plain(
             vm.interp.call_subr(subr, call_args, vm.env, true)
         }
     };
-    let result = vm
-        .interp
-        .settle_call_result(backtrace_depth, result, vm.env);
+    // Bcall's `lisp_eval_depth--', `backtrace_debug_on_exit (specpdl_ptr
+    // - 1)' and `specpdl_ptr--': the call left its record the innermost,
+    // which a value not marked for the debugger takes off at once.
+    let result = leave_recorded_call(vm.interp, backtrace_depth, result, vm.env);
     let state: &mut crate::lisp::eval::InterpreterState = vm.interp;
-    state.leave_plain_funcall(backtrace_depth);
     // A call returns with the stack's top where it found it, above the
     // arguments (exec_byte_code's `top', which the call leaves as it
     // is), so the function's slot is found from there again: nothing
