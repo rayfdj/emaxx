@@ -1973,4 +1973,152 @@ mod tests {
         .expect("print the table");
         assert_eq!(found, Value::T);
     }
+    /// FORM, evaluated in a batch interpreter whose `char-from-name' is
+    /// advised to call `read-store-test-store' first, gives t when the
+    /// reads found what they expect, else what they found.
+    fn read_with_a_store(form: &str) -> Value {
+        let mut interp = crate::test_support::initialized_upstream_batch_interpreter();
+        let mut env = Env::new();
+        crate::test_support::eval_lisp(
+            &mut interp,
+            &mut env,
+            r#"(progn
+                 (defvar read-store-test-string nil)
+                 (defvar read-store-test-store nil)
+                 (defun read-store-test-advice (&rest _) (funcall read-store-test-store))
+                 (advice-add 'char-from-name :before #'read-store-test-advice)
+                 (defun read-store-test (string store reader)
+                   (setq read-store-test-string (copy-sequence string)
+                         read-store-test-store store)
+                   (condition-case err (funcall reader read-store-test-string)
+                     (error (list 'error err)))))"#,
+        )
+        .expect("define the store");
+        crate::test_support::eval_lisp(&mut interp, &mut env, form).expect("the reads")
+    }
+
+    // lread.c's readchar reads a string as SREF (string, i), a character
+    // at a time where the string has its bytes now, its index and index
+    // byte kept between characters and its limit a character count: a
+    // store into the string from Lisp run in the middle of the read
+    // (`char-from-name' for a `\N{NAME}' escape, here advised; a hash
+    // table literal's Lisp test) is read at the next character, the
+    // string's data reallocated when the store widens a character.  GNU
+    // 30.2's answers, -Q --batch with the same forms.
+
+    #[test]
+    fn read_reads_a_store_char_from_name_makes_into_the_string() {
+        // After the escape: same width and widening, in a list and in a
+        // string literal.
+        let found = read_with_a_store(
+            r#"(let ((got
+                      (list
+                       (read-store-test
+                        "(?\\N{LATIN SMALL LETTER A WITH GRAVE} bb)"
+                        (lambda () (aset read-store-test-string
+                                         (string-search "bb" read-store-test-string) ?x))
+                        #'read)
+                       (read-store-test
+                        "(?\\N{LATIN SMALL LETTER A WITH GRAVE} bb)"
+                        (lambda () (aset read-store-test-string
+                                         (string-search "bb" read-store-test-string) ?α))
+                        #'read)
+                       (read-store-test
+                        "(\"\\N{LATIN SMALL LETTER A WITH GRAVE}bb\" cc)"
+                        (lambda () (aset read-store-test-string
+                                         (1+ (string-search "}" read-store-test-string)) ?x))
+                        #'read)
+                       (read-store-test
+                        "(\"\\N{LATIN SMALL LETTER A WITH GRAVE}bb\" cc)"
+                        (lambda () (aset read-store-test-string
+                                         (1+ (string-search "}" read-store-test-string)) ?α))
+                        #'read))))
+                 (if (equal got '((224 xb) (224 αb) ("àxb" cc) ("àαb" cc))) t got))"#,
+        );
+        assert_eq!(found, Value::T);
+    }
+
+    #[test]
+    fn read_from_string_reads_a_store_char_from_name_makes_into_the_string() {
+        // START and END, the END a character count past a widened
+        // character or cutting the list; the index after a widening
+        // store; a multibyte string; a store before the read position.
+        let found = read_with_a_store(
+            r#"(let ((got
+                      (list
+                       (read-store-test
+                        "zz (?\\N{LATIN SMALL LETTER A WITH GRAVE} bbb) zz"
+                        (lambda () (aset read-store-test-string
+                                         (string-search "bbb" read-store-test-string) ?α))
+                        (lambda (s) (read-from-string s 3 (1+ (string-search ")" s)))))
+                       (read-store-test
+                        "(?\\N{LATIN SMALL LETTER A WITH GRAVE} bbb cc) zz"
+                        (lambda () (aset read-store-test-string
+                                         (string-search "bbb" read-store-test-string) ?α))
+                        (lambda (s)
+                          (condition-case nil
+                              (read-from-string s 0 (+ 2 (string-search "bbb" s)))
+                            (end-of-file 'end-of-file))))
+                       (read-store-test
+                        "(?\\N{LATIN SMALL LETTER A WITH GRAVE} bb) cc"
+                        (lambda () (aset read-store-test-string
+                                         (string-search "bb" read-store-test-string) ?α))
+                        #'read-from-string)
+                       (read-store-test
+                        "(?\\N{LATIN SMALL LETTER A WITH GRAVE} β bb)"
+                        (lambda () (aset read-store-test-string
+                                         (string-search "bb" read-store-test-string) ?x))
+                        #'read-from-string)
+                       (read-store-test
+                        "(aa ?\\N{LATIN SMALL LETTER A WITH GRAVE} bb)"
+                        (lambda () (aset read-store-test-string 1 ?z))
+                        #'read-from-string))))
+                 (if (equal got '(((224 αbb) . 45) end-of-file ((224 αb) . 41)
+                                  ((224 β xb) . 43) ((aa 224 bb) . 44)))
+                     t got))"#,
+        );
+        assert_eq!(found, Value::T);
+    }
+
+    #[test]
+    fn read_positioning_symbols_counts_a_widened_character_once() {
+        // The symbols after a widening store are at their character
+        // positions in the string as it is.
+        let found = read_with_a_store(
+            r#"(let ((got
+                      (read-store-test
+                       "(?\\N{LATIN SMALL LETTER A WITH GRAVE} bb cc)"
+                       (lambda () (aset read-store-test-string
+                                        (string-search "bb" read-store-test-string) ?α))
+                       (lambda (s)
+                         (mapcar (lambda (x)
+                                   (if (symbol-with-pos-p x)
+                                       (list (bare-symbol x) (symbol-with-pos-pos x))
+                                     x))
+                                 (read-positioning-symbols s))))))
+                 (if (equal got '(224 (αb 38) (cc 41))) t got))"#,
+        );
+        assert_eq!(found, Value::T);
+    }
+
+    #[test]
+    fn read_from_string_reads_a_store_a_literal_s_lisp_test_makes() {
+        // A hash table literal whose test is Lisp's: its hash function,
+        // run as the literal is built, widens a character after it.
+        let found = read_with_a_store(
+            r#"(progn
+                 (define-hash-table-test 'read-store-test-test
+                   (lambda (a b) (eq a b))
+                   (lambda (k)
+                     (aset read-store-test-string
+                           (string-search "bb" read-store-test-string) ?α)
+                     (sxhash-eq k)))
+                 (let* ((r (read-store-test
+                            "(#s(hash-table test read-store-test-test data (k 1)) bb cc)"
+                            #'ignore #'read-from-string))
+                        (got (list (cdr (car r)) (cdr r) (hash-table-count (car (car r))))))
+                   (if (equal got '((αb cc) 59 1)) t got)))"#,
+        );
+        assert_eq!(found, Value::T);
+    }
 }
