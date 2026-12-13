@@ -601,7 +601,11 @@ pub struct Reader<'a> {
     string: Option<LispStringSource>,
     /// lread.c's read_from_string_index less its first value: the
     /// characters readchar has read from the string, less those
-    /// unreadchar gave back.
+    /// unreadchar gave back.  Kept as readchar keeps its count, a
+    /// character at a time whatever the input (read for a string's
+    /// alone): one for each byte `advance' reads in place, which is an
+    /// ASCII character of a string, and one for each character decoded
+    /// whole.
     string_count: usize,
     /// Whether the string's characters are its bytes (SCHARS == SBYTES),
     /// taken with its bytes: nothing changes it between calls into Lisp.
@@ -797,21 +801,10 @@ impl<'a> Reader<'a> {
         reader
     }
 
-    /// readchar's read_from_string_index++ for a byte BYTE it read from a
-    /// string: a character's first byte, or any byte of a unibyte string.
-    #[inline(always)]
-    fn count_string_byte(&mut self, byte: u8) {
-        if self.string.is_some() {
-            self.string_count += usize::from(!self.multibyte_source || byte & 0xC0 != 0x80);
-        }
-    }
-
-    /// readchar's count of COUNT characters read from a string.
+    /// readchar's read_from_string_index++ for COUNT characters read.
     #[inline(always)]
     fn count_string_characters(&mut self, count: usize) {
-        if self.string.is_some() {
-            self.string_count += count;
-        }
+        self.string_count += count;
     }
 
     /// lread.c's unreadchar on a string, where read0 unreads a character
@@ -1093,7 +1086,9 @@ impl<'a> Reader<'a> {
     fn advance(&mut self) -> Result<Option<u8>, LispError> {
         if let Some(byte) = self.slice.get(self.pos) {
             self.pos += 1;
-            self.count_string_byte(byte);
+            // readchar's read_from_string_index++: the callers read a
+            // string's ASCII characters here.
+            self.string_count += 1;
             return Ok(Some(byte));
         }
         let byte = self.input.advance(self.pos)?;
@@ -2210,7 +2205,13 @@ impl<'a> Reader<'a> {
             // lread.c read0: `#!' (the shebang line of an executable
             // script) skips the rest of the line and reads on.
             Some(b'!') => {
+                // READCHAR to the end of the line, a character at a time
+                // as readchar counts them: an ASCII byte, or the character
+                // a byte begins (a byte that begins none read alone).
                 while let Some(byte) = self.peek()? {
+                    if byte >= 0x80 && self.read_code()?.is_some() {
+                        continue;
+                    }
                     self.advance()?;
                     if byte == b'\n' {
                         break;
