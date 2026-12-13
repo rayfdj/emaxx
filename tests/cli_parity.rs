@@ -2766,6 +2766,44 @@ fn each_lisp_thread_throws_only_to_its_own_native_catches() {
 }
 
 #[test]
+fn native_ignore_errors_and_condition_case_success_act_as_gnus() {
+    // Native code's condition-case is comp.c's push_handler of each clause's
+    // conditions, its `:success' clause the code after the pop: ignore-errors
+    // catches every error and no throw, a `:success' clause runs with the
+    // body's value bound once the handler is popped, so a signal from it is
+    // none of its own form's to catch, and three hundred calls leave
+    // handlerlist as they found it.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "native-success.el",
+        r##";;; -*- lexical-binding: t -*-
+;; ignore-errors and condition-case with :success in native code.
+(define-error 'zz-err "zz")
+(defun zz-ie (f) (ignore-errors (funcall f)))
+(native-compile 'zz-ie)
+(defun zz-cs (f) (condition-case e (funcall f) (zz-err (list 'caught e)) (:success (list 'ok e))))
+(native-compile 'zz-cs)
+(defun zz-cs2 (f) (condition-case nil (funcall f) ((zz-err arith-error) 'either) (:success 'fine)))
+(native-compile 'zz-cs2)
+(defun zz-cs3 (f) (condition-case e (funcall f) (zz-err (list 'caught e)) (:success (signal 'zz-err (list 'in-success e)))))
+(native-compile 'zz-cs3)
+(prin1 (list (zz-ie (lambda () 1)) (zz-ie (lambda () (signal 'zz-err nil))) (zz-ie (lambda () (/ 1 0)))
+             (condition-case e (zz-ie (lambda () (throw 'zz-t 1))) (no-catch (list 'no-catch e)))
+             (catch 'zz-t (zz-ie (lambda () (throw 'zz-t 'thrown))))
+             (zz-cs (lambda () 'v)) (zz-cs (lambda () (signal 'zz-err '(x))))
+             (condition-case e (zz-cs (lambda () (error "other"))) (error (list 'outer e)))
+             (zz-cs2 (lambda () 1)) (zz-cs2 (lambda () (/ 1 0))) (zz-cs2 (lambda () (signal 'zz-err nil)))
+             ;; :success's body signalling: no handler of its own form takes it.
+             (condition-case e (zz-cs (lambda () (signal 'zz-err '(in-body)))) (zz-err (list 'outer e)))
+             (condition-case e (zz-cs3 (lambda () 'v)) (zz-err (list 'outer e)))
+             (let ((n 0)) (dotimes (i 300) (when (zz-ie (lambda () (if (= (% i 3) 0) (signal 'zz-err nil) i))) (setq n (1+ n)))) n)))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
 fn a_dynamic_binding_functions_formals_are_bound_before_its_frame_is_entered() {
     // eval.c:funcall_lambda specbinds a dynamic-binding function's formals
     // and then calls `exec_byte_code (fun, 0, 0, NULL)', which enters the
