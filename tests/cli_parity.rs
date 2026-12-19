@@ -10347,6 +10347,99 @@ fn call_interactively_keeps_more_answers_than_its_stack_array_holds() {
     assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
 }
 
+#[test]
+fn kill_all_local_variables_keeps_what_the_watchers_left() {
+    // buffer.c:reset_buffer_local_variables reads each binding of
+    // local_var_alist as its walk reaches it, after the watchers of the
+    // bindings before it ran: a `makunbound' watcher that sets a later
+    // permanent local to a new string and collects leaves that string the
+    // binding's value (the old one, which nothing marks any more, freed),
+    // and a permanent hook keeps its permanent functions.  A second call
+    // runs no watcher.  GNU 30.2 prints ("new-kkk" (e2-kept-fn)
+    // (makunbound)) and ("new-kkk" (e2-kept-fn)).
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "killall-watchers.el",
+        r##";;; -*- lexical-binding: t -*-
+(setq gc-cons-threshold 100000 gc-cons-percentage 0.0)
+(defvar e2-ops nil)
+(dolist (s '(e2-a e2-keep e2-hook)) (set-default s nil))
+(put 'e2-keep 'permanent-local t)
+(put 'e2-hook 'permanent-local 'permanent-local-hook)
+(defun e2-kept-fn ()) (put 'e2-kept-fn 'permanent-local-hook t)
+(defun e2-other-fn ())
+(add-variable-watcher
+ 'e2-a (lambda (_s _n op _w)
+         (push op e2-ops)
+         (when (eq op 'makunbound)
+           (setq e2-keep (concat "new-" (make-string 3 ?k)))
+           (garbage-collect)
+           (dotimes (_ 60000) (make-string 7 ?z))
+           (garbage-collect))))
+(with-temp-buffer
+  (setq-local e2-a 1 e2-keep (concat "old-" (make-string 4 ?x))
+              e2-hook (list 'e2-other-fn 'e2-kept-fn))
+  (setq e2-ops nil)
+  (kill-all-local-variables)
+  (prin1 (list e2-keep e2-hook e2-ops))
+  (terpri)
+  (kill-all-local-variables)
+  (prin1 (list e2-keep e2-hook))
+  (terpri))
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn kill_all_local_variables_leaves_a_kept_binding_the_watchers_remade() {
+    // reset_buffer_local_variables keeps a permanent binding where it
+    // stands in local_var_alist and splices out the ones it deletes, so a
+    // kept binding a watcher kills during the walk stays killed, and one
+    // the watcher makes anew (a permanent local, or a partially permanent
+    // hook with all its functions) stays as the watcher left it, with the
+    // binding made after the call listed last.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "killall-remade.el",
+        r##";;; -*- lexical-binding: t -*-
+(defun e2-locals ()
+  (let (locals)
+    (dolist (binding (buffer-local-variables) (nreverse locals))
+      (when (and (consp binding)
+                 (string-prefix-p "e2-" (symbol-name (car binding))))
+        (push binding locals)))))
+(dolist (s '(e2-a e2-b e2-keep e2-keep2 e2-hook)) (set-default s nil))
+(put 'e2-keep 'permanent-local t)
+(put 'e2-keep2 'permanent-local t)
+(put 'e2-hook 'permanent-local 'permanent-local-hook)
+(defun e2-kept-fn ()) (put 'e2-kept-fn 'permanent-local-hook t)
+(defun e2-other-fn ())
+(defvar e2-case nil)
+(add-variable-watcher
+ 'e2-a (lambda (_s _n op _w)
+         (when (eq op 'makunbound)
+           (pcase e2-case
+             ('kill (kill-local-variable 'e2-keep))
+             ('remake (kill-local-variable 'e2-keep)
+                      (setq-local e2-keep (concat "re" "made")))
+             ('remake-hook (kill-local-variable 'e2-hook)
+                           (setq-local e2-hook (list 'e2-other-fn 'e2-kept-fn)))))))
+(dolist (case '(kill remake remake-hook))
+  (setq e2-case case)
+  (with-temp-buffer
+    (setq-local e2-keep 1 e2-hook (list 'e2-other-fn 'e2-kept-fn) e2-a 1
+                e2-keep2 2 e2-b 2)
+    (kill-all-local-variables)
+    (prin1 (list case (e2-locals) e2-keep e2-hook))
+    (setq-local e2-b 3)
+    (prin1 (e2-locals))
+    (terpri)))
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
 #[cfg(unix)]
 #[test]
 fn a_mouse_command_gets_its_event_as_callint_c_gives_it() {
