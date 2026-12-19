@@ -1988,6 +1988,56 @@ fn mode_line_string_reads_the_invisibility_spec_at_its_check() {
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn message_from_the_echo_areas_own_lisp_is_shown_at_once() {
+    // message3_nolog calls echo_area_display at once, and the echo area's
+    // display realizes the message's faces, whose Lisp may show a message
+    // of its own: that message3 replaces the echo area's text and displays
+    // it through the same echo_area_display, and the outer display goes
+    // on over the text as it now stands.  GNU draws INNERMSG and never
+    // OUTERMSG; the build before took the echo area's display out of its
+    // slot for the outer call, so the inner message waited for the next
+    // redisplay, after the outer one had drawn OUTERMSG.
+    let corpus = Corpus::new();
+    let probe = corpus.write(
+        "inner.el",
+        r##"(defvar e3-armed nil)
+(advice-add 'tty-color-desc :before
+            (lambda (&rest _)
+              (when e3-armed
+                (setq e3-armed nil)
+                (message "INNERMSG"))))
+(global-set-key "\C-ct" (lambda () (interactive)
+  (setq e3-armed t)
+  (message "%s" (propertize "OUTERMSG" 'face '(:foreground "#123456")))
+  (sit-for 1)
+  (kill-emacs 0)))"##,
+    );
+    let glass = |binary: &Path| {
+        let (screen, status) = corpus.run_pty_typing(
+            binary,
+            &["-nw", "-Q", "-l", &probe],
+            Some("xterm"),
+            24,
+            80,
+            &[(0.5, b"\x03t")],
+        );
+        (
+            screen.contains("INNERMSG"),
+            screen.contains("OUTERMSG"),
+            status,
+        )
+    };
+    let expected = glass(&oracle());
+    assert_eq!(expected, (true, false, Some(0)), "GNU's session");
+    assert_eq!(
+        glass(emaxx()),
+        expected,
+        "Emaxx (left) and GNU (right) differ"
+    );
+}
+
 #[test]
 fn huge_years_keep_glibcs_daylight_saving_rules() {
     // glibc's tzset.c:compute_change counts the days to a year's January
