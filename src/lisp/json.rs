@@ -1044,10 +1044,11 @@ impl JsonOut<'_> {
                 }
                 _ => key,
             };
-            // CHECK_SYMBOL, then SYMBOL_NAME (key), the string written.
-            let name = key.as_symbol_object()?.lisp_name();
-            let Kind::StringObject(name) = name.kind() else {
-                return Err(LispError::WrongTypeArgument("stringp".into(), name));
+            // CHECK_SYMBOL, then SYMBOL_NAME (key), the string written
+            // and the one string_not_unicode signals with.
+            let key_str = key.as_symbol_object()?.lisp_name();
+            let Kind::StringObject(name) = key_str.kind() else {
+                return Err(LispError::WrongTypeArgument("stringp".into(), key_str));
             };
             if symset.add(key.word() as u64) {
                 if !first {
@@ -1060,7 +1061,7 @@ impl JsonOut<'_> {
                     // Skip a plist key's leading `:' (str[0] == ':' && str[1]).
                     let skip = usize::from(!is_alist && bytes.len() > 1 && bytes[0] == b':');
                     json_out_string(&mut self.buf, bytes, name.is_multibyte(), skip)
-                        .map_err(|()| not_json_value(&key))?;
+                        .map_err(|()| not_json_value(&key_str))?;
                 }
                 self.buf.push(b':');
                 self.something(&value)?;
