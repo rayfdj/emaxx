@@ -11767,6 +11767,101 @@ fn mapatoms_visits_only_the_initial_obarray_s_symbols() {
     assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
 }
 
+#[test]
+fn a_face_made_after_unintern_holds_unspecified_as_its_symbol() {
+    // xfaces.c's Finternal_make_lisp_face fills a new face's vector
+    // with Qunspecified, and Fface_attributes_as_vector its own: after
+    // an unintern of the name they hold the old symbol, which
+    // UNSPECIFIEDP (EQ against Qunspecified) takes for unspecified.
+    // GNU 30.2 prints (t t "red" t t).
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "face-made-after-unintern.el",
+        r##";;; -*- lexical-binding: t -*-
+(let ((old 'unspecified))
+  (unintern "unspecified" obarray)
+  (intern "unspecified")
+  (internal-make-lisp-face 'r443f)
+  (let ((v (internal-get-lisp-face-attribute 'r443f :foreground t)))
+    (prin1 (list (eq v old)
+                 (face-attribute-relative-p :foreground v)
+                 (merge-face-attribute :foreground v "red")
+                 (internal-lisp-face-empty-p 'r443f t)
+                 (eq (aref (face-attributes-as-vector nil) 1) old)))))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn transient_mark_mode_only_ends_after_unintern_of_identity() {
+    // keyboard.c's command_loop_1, after a command with the mark
+    // active, sets transient-mark-mode from `only' to Qidentity and
+    // from a value EQ to Qidentity to nil: after an unintern of
+    // `identity' the mode still ends after the second command.
+    // post-command-hook sees each value before the loop changes it.
+    // GNU 30.2 prints ((("only" nil) ("only" nil) ("identity" t) ("nil"
+    // nil) ("nil" nil)) nil nil).
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "tmm-only-after-unintern.el",
+        r##";;; -*- lexical-binding: t -*-
+(let ((old 'identity) (log nil))
+  (unintern "identity" obarray)
+  (fset (intern "identity") (symbol-function old))
+  (switch-to-buffer (get-buffer-create "r443-tmm"))
+  (insert "abcdefghij")
+  (goto-char 1)
+  (push-mark (point) t t)
+  (setq transient-mark-mode 'only)
+  (add-hook 'post-command-hook
+            (lambda ()
+              (push (list (if (symbolp transient-mark-mode)
+                              (symbol-name transient-mark-mode)
+                            transient-mark-mode)
+                          (eq transient-mark-mode old))
+                    log)))
+  (execute-kbd-macro (kbd "C-f C-f C-f C-f"))
+  (prin1 (list (nreverse log) transient-mark-mode (eq transient-mark-mode old))))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn void_variable_is_signalled_with_its_symbol_after_unintern() {
+    // data.c's Fsymbol_value and Fdefault_value, eval.c's eval_sub and
+    // Fdefault_toplevel_value, buffer.c's Fbuffer_local_value and the
+    // byte-code varref signal with xsignal1 (Qvoid_variable, ...): after
+    // an unintern of the name the signal is the old symbol, an error
+    // condition-case catches with its message.  GNU 30.2 prints six
+    // (t "Symbol's value as variable is void: r443-unbound").
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "void-variable-after-unintern.el",
+        r##";;; -*- lexical-binding: t -*-
+(defvar r443-unbound nil)
+(makunbound 'r443-unbound)
+(let ((old 'void-variable))
+  (unintern "void-variable" obarray)
+  (intern "void-variable")
+  (prin1 (mapcar (lambda (f)
+                   (condition-case e (progn (funcall f) 'no-error)
+                     (error (list (eq (car e) old) (error-message-string e)))))
+                 (list (lambda () (symbol-value 'r443-unbound))
+                       (lambda () (eval 'r443-unbound))
+                       (lambda () (default-value 'r443-unbound))
+                       (lambda () (default-toplevel-value 'r443-unbound))
+                       (lambda () (buffer-local-value 'r443-unbound (current-buffer)))
+                       (make-byte-code 0 "\010\207" [r443-unbound] 1)))))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
 #[cfg(unix)]
 #[test]
 fn a_mouse_command_gets_its_event_as_callint_c_gives_it() {
