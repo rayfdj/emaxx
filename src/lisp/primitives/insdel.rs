@@ -175,18 +175,40 @@ pub(crate) fn prepare_to_modify_buffer(
     )?;
     // The overlays' hooks recorded for after the change (GNU's
     // last_overlay_modification_hooks, staticpro'd) are roots across the
-    // watchers of `deactivate-mark'.
-    with_overlay_hook_roots(interp, &overlay_calls, |interp| {
+    // watchers of `deactivate-mark' (out of line: most changes have none).
+    if overlay_calls.is_empty() {
+        set_internal_symbol(
+            interp,
+            &cached_symbol!("deactivate-mark").with(Clone::clone),
+            Value::T,
+            env,
+        )?;
+    } else {
+        deactivate_mark_keeping(interp, &overlay_calls, env)?;
+    }
+    Ok(PreparedChange {
+        start: preserved,
+        overlay_calls,
+    })
+}
+
+/// prepare_to_modify_buffer's Fset (Qdeactivate_mark, Qt) with CALLS, the
+/// overlays' hooks recorded for after the change, a root across its
+/// watchers.
+#[cold]
+#[inline(never)]
+fn deactivate_mark_keeping(
+    interp: &mut Interpreter,
+    calls: &OverlayHookCalls,
+    env: &mut Env,
+) -> Result<(), LispError> {
+    with_overlay_hook_roots(interp, calls, |interp| {
         set_internal_symbol(
             interp,
             &cached_symbol!("deactivate-mark").with(Clone::clone),
             Value::T,
             env,
         )
-    })?;
-    Ok(PreparedChange {
-        start: preserved,
-        overlay_calls,
     })
 }
 
