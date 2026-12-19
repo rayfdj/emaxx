@@ -4481,18 +4481,34 @@ impl Interpreter {
                     let form_start = units - covered;
                     let handler = *handler;
                     let marker = self.push_skip_conditions(covered);
-                    let result = self.with_ensured_room(20, |interp| {
-                        interp
-                            .call_function_value(
-                                handler,
-                                None,
-                                std::slice::from_ref(&error_value),
-                                env,
-                            )
-                            // The handler's own signal is searched with
-                            // the marker in place, wherever it settles.
-                            .map_err(|next| interp.signal_or_quit(next, env))
-                    });
+                    let mut call = |interp: &mut Self| {
+                        interp.with_ensured_room(20, |interp| {
+                            interp
+                                .call_function_value(
+                                    handler,
+                                    None,
+                                    std::slice::from_ref(&error_value),
+                                    env,
+                                )
+                                // The handler's own signal is searched with
+                                // the marker in place, wherever it settles.
+                                .map_err(|next| interp.signal_or_quit(next, env))
+                        })
+                    };
+                    // signal_or_quit's CONDITIONS, the error symbol's
+                    // `error-conditions' list in a frame word, is read by
+                    // the walk after each handler's Lisp; past eight the
+                    // names are on the heap, and are kept as roots across
+                    // the handler.
+                    let result = if condition_list.spilled() {
+                        let roots: Vec<Value> = condition_list
+                            .iter()
+                            .map(|name| Value::Symbol(*name))
+                            .collect();
+                        self.with_lisp_stack_roots(&roots, call)
+                    } else {
+                        call(self)
+                    };
                     self.pop_handler_bindings(marker);
                     match result {
                         Ok(_) => handled = true,
