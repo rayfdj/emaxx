@@ -1,0 +1,23 @@
+src/lisp/eval/specpdl.rs:77  payload  UnwindAction::Restriction  in exec_op_inline (src/lisp/bytecode/vm.rs:3744) across prim@3847(+29)  ROOTED  moved into the specpdl at once (record_unwind), which the collector marks as GNU's mark_specpdl
+src/lisp/eval/specpdl.rs:77  payload  UnwindAction::Restriction  in run_unwind_action (src/lisp/eval/specpdl.rs:452) across call_function_value@474(+5)  NOTHING BETWEEN  its arm restores the restriction (markers, no Lisp); the call found is the Cleanup arm's
+src/lisp/primitives/coding.rs:2333  field  DecodeLayout.eol  in insert_decoded_calls_at (src/lisp/primitives/hash_insert.rs:916) across add_text_properties@995(+0)  NO LISP VALUE  CR positions, text, character codes and charset names (symbols the charset table holds); composition properties are made when inserted
+src/lisp/reader.rs:105  payload  ReadLiteral::HashTable  in build_read_object (src/lisp/eval/macros.rs:136) across hash_table_from_read_fields@167(+0)  FIXED  by round E2 on wip/e2 (reader.rs literal: a hash table literal's fields read only before its Lisp); not repeated here
+src/lisp/reader.rs:105  payload  ReadLiteral::HashTable  in sequence_object (src/lisp/reader.rs:1501) across literal_object@1520(+3)  FIXED  by round E2 on wip/e2 (reader.rs literal: a hash table literal's fields read only before its Lisp); not repeated here
+src/lisp/reader.rs:106  payload  ReadLiteral::CharTable  in sequence_object (src/lisp/reader.rs:1501) across literal_object@1551(+1)  NOTHING BETWEEN  a char-table literal is built without Lisp; the call found is the hash table arm's
+src/lisp/reader.rs:107  payload  ReadLiteral::SubCharTable  in sequence_object (src/lisp/reader.rs:1501) across literal_object@1575(+0)  NOTHING BETWEEN  as ReadLiteral::CharTable
+src/lisp/reader.rs:108  payload  ReadLiteral::Record  in build_read_object (src/lisp/eval/macros.rs:136) across prepare_closure_literal@153(+1)  NOTHING BETWEEN  a record or closure literal is built without Lisp (make-record's and the closure's slots); the calls found are the hash table arm's
+src/lisp/reader.rs:108  payload  ReadLiteral::Record  in sequence_object (src/lisp/reader.rs:1501) across literal_object@1529(+2)  NOTHING BETWEEN  a record or closure literal is built without Lisp (make-record's and the closure's slots); the calls found are the hash table arm's
+src/lisp/reader.rs:109  payload  ReadLiteral::Closure  in build_read_object (src/lisp/eval/macros.rs:136) across prepare_closure_literal@153(+1)  NOTHING BETWEEN  as ReadLiteral::Record
+src/tty.rs:694  closure  run_owned#1[env,interpreter,queue,state]  in run_owned (src/tty.rs:565) across specbind_symbol@712(+3)  ROOTED  the frame redraw hook: captures the keyboard queue (with_keyboard_buffer) and the TtyState Rc (RootedVecs); interpreter and env are its parameters
+src/tty.rs:743  closure  run_owned#2[env,interpreter,rows,state,terminal]  in run_owned (src/tty.rs:565) across resize_mini_window@755(+1)  ROOTED  resize_echo_area_exactly: captures the TtyState Rc; rows and terminal are numbers
+src/tty.rs:765  closure  run_owned#3[env,interpreter,state]  in run_owned (src/tty.rs:565) across draw_echo_row_composed@767(+0)  ROOTED  echo_area_display: captures the TtyState Rc
+src/tty.rs:780  closure  run_owned#4[env,interpreter,queue,tty_fd]  in run_owned (src/tty.rs:565) across read_avail_input@782(+0)  ROOTED  the keyboard terminal's read_socket_hook: captures the keyboard queue (with_keyboard_buffer) and the descriptor
+src/tty.rs:892  field  SharedEventQueue.0  in read_avail_input (src/tty.rs:920) across kbd_buffer_store_event@965(+0)  ROOTED  the keyboard buffer, rooted by with_keyboard_buffer for the session (mark_kboards)
+src/tty.rs:1206  closure  make_event_poller#1[]  in make_event_poller (src/tty.rs:1202) across draw_echo_row@1207(+1)  ROOTED  captures the keyboard queue and the TtyState Rc
+src/tty.rs:3149  field  CharacterDisplay.face_spans  in translate_for (src/tty.rs:3018) across no_font_method_for@3079(+0)  NOTHING BETWEEN  translate_for has the interpreter only through &self: no Lisp
+src/tty.rs:15126  closure  make_menu_activate#1[menu]  in make_menu_activate (src/tty.rs:15092) across realized_face@15149(+8)  ROOTED  captures the TtyState Rc; menu is its parameter
+src/tty/redisplay_window.rs:56  field  Rows.visuals  in visual (src/tty/redisplay_window.rs:136) across glyphless_visual_line_at@140(+0)  NOTHING BETWEEN  Rows holds a &Buffer and no interpreter: no Lisp
+
+# fields and payloads holding Lisp values in heap storage: 170
+# counts: 19 sites; FIXED 2, NO LISP VALUE 1, NOTHING BETWEEN 8, ROOTED 8
+# readings matching no site: 0

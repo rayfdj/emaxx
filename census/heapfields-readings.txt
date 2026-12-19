@@ -1,0 +1,18 @@
+# heapfields.py readings, by hand (tab-separated): KIND  WHAT  FUNCTION (* for all)  READING  note
+payload	UnwindAction::Restriction	exec_op_inline	ROOTED	moved into the specpdl at once (record_unwind), which the collector marks as GNU's mark_specpdl
+payload	UnwindAction::Restriction	run_unwind_action	NOTHING BETWEEN	its arm restores the restriction (markers, no Lisp); the call found is the Cleanup arm's
+field	DecodeLayout.eol	insert_decoded_calls_at	NO LISP VALUE	CR positions, text, character codes and charset names (symbols the charset table holds); composition properties are made when inserted
+payload	ReadLiteral::HashTable	*	FIXED	by round E2 on wip/e2 (reader.rs literal: a hash table literal's fields read only before its Lisp); not repeated here
+payload	ReadLiteral::CharTable	sequence_object	NOTHING BETWEEN	a char-table literal is built without Lisp; the call found is the hash table arm's
+payload	ReadLiteral::SubCharTable	sequence_object	NOTHING BETWEEN	as ReadLiteral::CharTable
+payload	ReadLiteral::Record	*	NOTHING BETWEEN	a record or closure literal is built without Lisp (make-record's and the closure's slots); the calls found are the hash table arm's
+payload	ReadLiteral::Closure	build_read_object	NOTHING BETWEEN	as ReadLiteral::Record
+closure	run_owned#1	run_owned	ROOTED	the frame redraw hook: captures the keyboard queue (with_keyboard_buffer) and the TtyState Rc (RootedVecs); interpreter and env are its parameters
+closure	run_owned#2	run_owned	ROOTED	resize_echo_area_exactly: captures the TtyState Rc; rows and terminal are numbers
+closure	run_owned#3	run_owned	ROOTED	echo_area_display: captures the TtyState Rc
+closure	run_owned#4	run_owned	ROOTED	the keyboard terminal's read_socket_hook: captures the keyboard queue (with_keyboard_buffer) and the descriptor
+closure	make_event_poller#1	make_event_poller	ROOTED	captures the keyboard queue and the TtyState Rc
+closure	make_menu_activate#1	make_menu_activate	ROOTED	captures the TtyState Rc; menu is its parameter
+field	SharedEventQueue.0	read_avail_input	ROOTED	the keyboard buffer, rooted by with_keyboard_buffer for the session (mark_kboards)
+field	CharacterDisplay.face_spans	translate_for	NOTHING BETWEEN	translate_for has the interpreter only through &self: no Lisp
+field	Rows.visuals	visual	NOTHING BETWEEN	Rows holds a &Buffer and no interpreter: no Lisp

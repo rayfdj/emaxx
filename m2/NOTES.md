@@ -68,3 +68,20 @@ integration targets); probes; the handover entry; push; CI rust and frozen.
 - Part 3 dispatched (same agent): borrows.py and heapfields.py, every site read; E2's LEFT sites
   (47 tty, window-config restore, mode_line row, tty closures and statics, WALK_LAYOUTS); final
   checks and probes (e3final).
+
+## 19 Dec: round 440 (E2) reviewed and fixed
+- E2 part 3 (wip/e2 535e3507): treesit pattern_expand in Fmapconcat's form (test), 5 census fixes
+  (535e3507), census UNREAD 0.  Review (m2/r440-review.md): no cheat; one regression F1 (treesit
+  named treesit-pattern-expand by its text: after unintern void-function where GNU and base expand);
+  census misclasses backend.rs:721 (NO LISP VALUE) and vm.rs:5302 (NOTHING BETWEEN), corrected in
+  census/.  Fixed by me: c12897ea (test, GNU ("(a b [c d])" "(a) b")) and 7788dcd8 (KEY_NAMES entry,
+  cached_symbol!).  Both treesit tests pass plain and under GC_VERIFY; clippy clean.
+- The container runs as root: two library tests (write-protected save; unwritable byte-compile
+  target) cannot fail as root and the serial gate stops at the first failing group.  New:
+  env/gate-user-setup.sh (user `gate', own toolchain copy and registry, /home/gate/emacs -> GNU) and
+  env/gate-nonroot.sh WORKTREE TAG (the full gate as `gate' in /home/gate/val).
+- Final probes (bin/r440fin, 7788dcd8) against base439: callint 1,152,894.0, killall 35,042.9,
+  replace-match 31,715.6, string-match 2,577.6, callint-p 17,315.4, startup 121,141,449; lex-rec
+  +2.8 (fn.py: +2.6 PAD min / -26.2 PAD 1000, all the conservative stack scan) and mapcar-bc +20.6
+  (-1.2 / +0.9): layout.
+- Entry drafts: scratch/r440-entry.md, scratch/r440-found.md (not pushed: scratch/ is ignored).

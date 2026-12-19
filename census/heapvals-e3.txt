@@ -1,0 +1,342 @@
+src/batch.rs:843  args  Vec<?>  run_embedder_top_level@852(+0) in initialize_interpreter  NO-LISP-VALUE  command-line strings (String)
+src/buffer.rs:3705  extended  Vec<?>  graft@3739(+3) in transpose_regions  NO-LISP-VALUE  (offset, char) pairs
+src/buffer.rs:3735  tree1  Option<Intervals>  graft@3739(+0) in transpose_regions  NOTHING-BETWEEN  graft/clear are closures over Buffer methods; no Lisp
+src/buffer.rs:3736  tree2  Option<Intervals>  graft@3739(+1) in transpose_regions  NOTHING-BETWEEN  as 3735
+src/buffer.rs:3745  tree1  Option<Intervals>  graft@3751(+0) in transpose_regions  NOTHING-BETWEEN  as 3735
+src/buffer.rs:3746  tree2  Option<Intervals>  graft@3751(+1) in transpose_regions  NOTHING-BETWEEN  as 3735
+src/buffer.rs:3762  tree1  Option<Intervals>  graft@3767(+0) in transpose_regions  NOTHING-BETWEEN  as 3735
+src/buffer.rs:3763  tree_mid  Option<Intervals>  graft@3767(+1) in transpose_regions  NOTHING-BETWEEN  as 3735
+src/buffer.rs:3764  tree2  Option<Intervals>  graft@3767(+2) in transpose_regions  NOTHING-BETWEEN  as 3735
+src/lisp/bytecode/vm.rs:688  error  LispError (Err)  call_function@778(+2) in bytecode_call  NOTHING-BETWEEN  handed to settle_frame_result at once (the tool misread the if-let's scope)
+src/lisp/bytecode/vm.rs:1501  error  LispError  undo_specpdl_entry@1507(+0) in unbind_entries_after_error  ROOTED  rooting call
+src/lisp/bytecode/vm.rs:1621  facts  crate::lisp::primitives::NameFacts  call_with_facts@1622(+0) in prim  NO-LISP-VALUE  a primitive's static facts
+src/lisp/bytecode/vm.rs:1633  facts  crate::lisp::primitives::NameFacts  call_with_facts@1635(+0) in prim_rooted  ROOTED  rooting call
+src/lisp/bytecode/vm.rs:3860  result  Result<(), LispError>  restore_window_configuration@3874(+0) in exec_op_inline  UNREAD  
+src/lisp/bytecode/vm.rs:3884  error  LispError (Err)  prim@3887(+0) in exec_op_inline  ROOTED  rooting call
+src/lisp/bytecode/vm.rs:4064  items  Vec<Value>  prim_rooted@4065(+0) in exec_op_inline  UNREAD  
+src/lisp/bytecode/vm.rs:4097  items  Vec<Value>  prim_rooted@4098(+0) in exec_op_inline  UNREAD  
+src/lisp/bytecode/vm.rs:4837  left  Left  run_verified@4838(+3) in run_entered_then  UNREAD  
+src/lisp/bytecode/vm.rs:4957  error  LispError (Err)  run_loop@4980(+0) in run_dynamic  UNREAD  
+src/lisp/bytecode/vm.rs:5070  result  Result<Value, LispError>  undo_specpdl_entry@5082(+1) in unwind_activation  ROOTED  rooting call
+src/lisp/bytecode/vm.rs:5296  entry_exit  Option<FastExit>  maybe_gc@5327(+4) in run_loop  UNREAD  
+src/lisp/bytecode/vm.rs:5352  unbound  Result<(), LispError>  call_exit_debugger@5357(+1) in run_loop  UNREAD  
+src/lisp/bytecode/vm.rs:5408  left  Left  run_verified@5412(+0) in run_loop  UNREAD  
+src/lisp/bytecode/vm.rs:5605  error  LispError  prim@5625(+4) in run_loop  UNREAD  
+src/lisp/eval.rs:6389  marked  LispReachability  registered_gc_view@6414(+3) in weak_hash_reachability  UNREAD  
+src/lisp/eval/control_forms.rs:213  values  RootedVec<?>  let_with_values@214(+0) in sf_let  ROOTED  RootedVec
+src/lisp/eval/core.rs:1111  args  smallvec::SmallVec<[Value  call_function_value@1113(+0) in eval_call  UNREAD  
+src/lisp/eval/core.rs:1344  args  RootedVec<?>  eval_call_argument_error@1356(+3) in eval_call_rooted  ROOTED  RootedVec
+src/lisp/eval/core.rs:1378  error  LispError  settle_frame_result@1380(+0) in eval_call_argument_error  UNREAD  
+src/lisp/eval/core.rs:1774  reserve  Result<BigInt, LispError>  f@1778(+0) in with_ensured_room  UNREAD  
+src/lisp/eval/core.rs:1814  restores  Vec<?>  bind_special_dynamic@1821(+2) in call_debugger_with_room  UNREAD  
+src/lisp/eval/core.rs:1823  error  LispError (Err)  restore_special_binding_with_error@1825(+0) in call_debugger_with_room  UNREAD  
+src/lisp/eval/core.rs:1837  args  smallvec::SmallVec<[Value  call_function_value@1838(+0) in call_debugger_with_room  UNREAD  
+src/lisp/eval/core.rs:1838  result  Result<Value, LispError>  restore_special_binding_carrying@1840(+0) in call_debugger_with_room  ROOTED  rooting call
+src/lisp/eval/core.rs:2668  result  Result<Value, LispError>  unbind_to_carrying@2673(+0) in funcall_interpreted_lambda  ROOTED  rooting call
+src/lisp/eval/macros.rs:370  error  LispError (Err)  unbind_to_carrying@377(+0) in with_macro_lexical_binding  ROOTED  carried by unbind_to_carrying
+src/lisp/eval/resource_forms.rs:127  result  Result<Value, LispError>  eval@143(+0) in sf_unwind_protect  ROOTED  rooting call
+src/lisp/eval/resource_forms.rs:173  clauses  Vec<(Value, Value)>  invalid_condition_handler@183(+4) in sf_condition_case  NOTHING-BETWEEN  read from the form, which the frame holds; invalid_condition_handler returns an error, no Lisp before the clauses' last read
+src/lisp/eval/resource_forms.rs:220  e  LispError (Err)  skipped_by_search@237(+1) in sf_condition_case  NOTHING-BETWEEN  skipped_by_search reads the handler stack, runs no Lisp
+src/lisp/eval/resource_forms.rs:234  condition_list  ConditionNames  skipped_by_search@237(+0) in sf_condition_case  NOTHING-BETWEEN  as 220
+src/lisp/eval/resource_forms.rs:292  result  Result<Value, LispError>  unbind_to_carrying@293(+0) in eval_condition_case_handler  ROOTED  rooting call
+src/lisp/eval/resource_forms.rs:309  result  Result<Value, LispError>  unbind_to_carrying@310(+0) in sf_save_excursion  ROOTED  rooting call
+src/lisp/eval/resource_forms.rs:323  result  Result<Value, LispError>  unbind_to_carrying@324(+0) in sf_save_current_buffer  ROOTED  rooting call
+src/lisp/eval/resource_forms.rs:337  result  Result<Value, LispError>  unbind_to_carrying@338(+0) in sf_save_restriction  ROOTED  rooting call
+src/lisp/eval/runtime.rs:373  restores  Vec<?>  bind_special_variable@384(+2) in load_foreign_resolved_path  NO-LISP-VALUE  specpdl references
+src/lisp/eval/runtime.rs:386  error  LispError (Err)  restore_special_binding_with_error@388(+0) in load_foreign_resolved_path  ROOTED  restore_special_binding_with_error
+src/lisp/eval/runtime.rs:2052  saved_windows  crate::lisp::alloc::RootedVec<Value>  call_named_function@2107(+0) in restore_window_configuration_with  ROOTED  RootedVec
+src/lisp/eval/runtime.rs:2060  saved_window_objects  Vec<Option<primitives::WindowRef>>  call_named_function@2107(+0) in restore_window_configuration_with  ROOTED  each window is its saved vector's SW_WINDOW, and the vectors are in saved_windows (a RootedVec, to the function's end); Lisp cannot reach the configuration's saved vectors to change them
+src/lisp/eval/runtime.rs:2260  kept_windows  RootedVec<?>  kept@2346(+6) in restore_window_configuration_with  ROOTED  RootedVec
+src/lisp/eval/runtime.rs:2261  dead_windows  Vec<?>  kept@2346(+3) in restore_window_configuration_with  ROOTED  as 2060: every window pushed is one of saved_window_objects, held by saved_windows through the deletion loop
+src/lisp/eval/runtime.rs:3637  error  LispError (Err)  call@3638(+0) in safe_funcall  NOTHING-BETWEEN  E2's runtime.rs:3633: a LispErrorKind on the stack (its words the frame's); the condition value is made before
+src/lisp/eval/runtime.rs:3638  message  Result<Value, LispError>  log_message_text@3650(+0) in safe_funcall  NOTHING-BETWEEN  E2's runtime.rs:3634: a Result<Value>: the Ok word on the stack; the error not read after
+src/lisp/eval/threads.rs:5160  values  Vec<Value>  safe_funcall@5162(+0) in run_pending_funcalls  FIXED  pending funcall's arguments rooted across safe_funcall
+src/lisp/eval/variables.rs:2331  error  LispError (Err)  call@2335(+2) in check_per_buffer_set  UNREAD  
+src/lisp/eval/variables.rs:2526  error  LispError  undo_specpdl_entry@2531(+0) in unbind_to_after_error  ROOTED  rooting call
+src/lisp/eval/variables.rs:3923  condition_list  ConditionNames  of@3926(+0) in some_active_handler_matches  UNREAD  
+src/lisp/eval/variables.rs:4066  error  LispError  with_ensured_room@4098(+1) in signal_or_quit_entering  UNREAD  
+src/lisp/eval/variables.rs:4358  error  LispError  with_ensured_room@4451(+2) in dispatch_handler_bindings  UNREAD  
+src/lisp/mod.rs:1032  dynamic_restores  Vec<?>  bind_special_dynamic@1078(+8) in read_lisp_file_bytes  NO-LISP-VALUE  specpdl references
+src/lisp/mod.rs:1080  error  LispError (Err)  restore_special_dynamic_bindings@1081(+0) in read_lisp_file_bytes  ROOTED  each restore roots it (restore_special_binding_with_error)
+src/lisp/mod.rs:1104  error  LispError (Err)  restore_special_dynamic_bindings@1112(+0) in read_lisp_file_bytes  ROOTED  as 1080
+src/lisp/native_comp/backend.rs:721  frame  Vec<?>  call_lisp_one@753(+1) in begin_function  ROOTED  (reachable) comp's mvars, reachable from the function object the caller holds
+src/lisp/native_comp/backend.rs:756  blocks  HashMap<?>  call_lisp_one@783(+0) in begin_function  ROOTED  (reachable) as 721
+src/lisp/native_comp/backend.rs:777  bodies  Vec<?>  call_lisp_one@783(+0) in begin_function  ROOTED  (reachable) as 721
+src/lisp/native_comp/backend.rs:1655  fields  Vec<Value>  mvar_rvalue@1677(+16) in emit_instruction  ROOTED  (reachable) the instruction's elements, the instruction a frame word
+src/lisp/native_comp/lisp.rs:170  functions  Vec<?>  call_one@173(+4) in read  ROOTED  (reachable) comp's function objects, reachable from comp-ctxt
+src/lisp/native_comp/lisp.rs:171  function_values  Vec<?>  call_one@173(+4) in read  ROOTED  (reachable) as 170
+src/lisp/native_comp/lisp.rs:367  error  LispError (Err)  restore_bindings@368(+0) in print_static  ROOTED  restore_bindings carries it
+src/lisp/native_comp/lisp.rs:373  rendered  Result<PrintOutput, LispError>  restore_bindings@374(+0) in print_static  NO-LISP-VALUE  PrintOutput is bytes; its error carried by restore_bindings
+src/lisp/native_comp/mod.rs:390  error  LispError (Err)  finish_garbage_collection@401(+1) in garbage_collect_now_below_top  ROOTED  restore_special_binding_with_error roots it
+src/lisp/native_comp/runtime.rs:2327  frame  NativeCallFrame  is_nested_call@2330(+0) in invoke_registers  UNREAD  
+src/lisp/native_comp/runtime.rs:2451  frame  NativeCallFrame  get@2471(+0) in invoke_nested  UNREAD  
+src/lisp/native_comp/runtime.rs:2710  error  LispError  unwind_one@2749(+1) in prepare_nonlocal_exit  ROOTED  rooting call
+src/lisp/native_comp/runtime.rs:5468  decoded_vars  SmallVec<[Value; 8]>  get@5476(+0) in invoke_native_make_closure  UNREAD  
+src/lisp/native_comp/runtime.rs:6241  error  LispError  get@6246(+0) in prepare_helper_exit  UNREAD  
+src/lisp/native_comp/runtime.rs:7072  lisp_roots  Vec<Value>  weak_hash_reachability@7081(+0) in collect_below_stack_top  UNREAD  
+src/lisp/native_comp/state.rs:278  unit  UnitData  emit_functions@285(+0) in compile_current_unit_with  ROOTED  (reachable) comp's unit data from comp-ctxt
+src/lisp/primitives/buffers.rs:418  prepared  PreparedChange  replace_range_with_hooks@500(+2) in translate_region_internal  ROOTED  with_overlay_hook_roots over the change (line 423)
+src/lisp/primitives/charset.rs:312  members  Vec<?>  call@314(+1) in define_charset_internal  NO-LISP-VALUE  charset code points (integers)
+src/lisp/primitives/coding.rs:621  source  StringLike  properties@623(+1) in pre_write_for_file  UNREAD  
+src/lisp/primitives/coding.rs:1416  out  Vec<?>  coding_char_charset@1423(+1) in encode_coding_sjis  UNREAD  
+src/lisp/primitives/coding.rs:1502  out  Vec<?>  coding_char_charset@1509(+1) in encode_coding_big5  UNREAD  
+src/lisp/primitives/coding.rs:2914  names  Vec<SymbolName>  char_encodable_p@2915(+0) in terminal_char_encodable  UNREAD  
+src/lisp/primitives/coding.rs:2962  tables  Vec<Value>  char_encodable_p@2999(+0) in unencodable_char_position_value  UNREAD  
+src/lisp/primitives/coding.rs:3100  out  Vec<?>  char_charset@3110(+1) in encode_coding_emacs_mule  UNREAD  
+src/lisp/primitives/coding.rs:3393  checks  Vec<?>  char_encodable_p@3409(+0) in check_coding_systems_region_value  UNREAD  
+src/lisp/primitives/coding.rs:3702  preferred  Vec<Option<SymbolName>>  encode_text_bytes_with_charsets@3706(+0) in encode_coding_converted  UNREAD  
+src/lisp/primitives/coding.rs:3705  translation  Vec<Value>  encode_text_bytes_with_charsets@3706(+0) in encode_coding_converted  UNREAD  
+src/lisp/primitives/coding.rs:3747  preferred  Vec<Option<SymbolName>>  encode_text_bytes_with_charsets@3749(+0) in encode_process_block  UNREAD  
+src/lisp/primitives/coding.rs:3748  translation  Vec<Value>  encode_text_bytes_with_charsets@3749(+0) in encode_process_block  UNREAD  
+src/lisp/primitives/coding.rs:3903  staged  StringLike  decode_into_work_buffer@3909(+0) in decoded_string_value  UNREAD  
+src/lisp/primitives/coding.rs:4440  layout  Option<DecodeLayout>  decode_into_work_buffer@4471(+0) in decode_coding_parts  UNREAD  
+src/lisp/primitives/coding.rs:4443  decoded  StringLike  decode_into_work_buffer@4471(+0) in decode_coding_parts  UNREAD  
+src/lisp/primitives/coding/iso2022.rs:1387  encoder  Encoder  encode@1433(+3) in encode  ROOTED  (reachable) designations of charsets from the coding spec
+src/lisp/primitives/completion.rs:955  best  RootedVec<?>  compare_prefixes@962(+5) in try_completion  ROOTED  RootedVec
+src/lisp/primitives/completion.rs:1090  allmatches  RootedVec<?>  compare_prefixes@1100(+1) in all_completions  ROOTED  RootedVec
+src/lisp/primitives/completion.rs:1143  table  CompletionTable  call_completion_table@1146(+2) in test_completion  NOTHING-BETWEEN  the table is the collection (a frame word) or its hash table
+src/lisp/primitives/completion.rs:1149  roots  RootedVec<?>  hash_table_lookup@1152(+5) in test_completion  ROOTED  RootedVec
+src/lisp/primitives/completion.rs:2058  exit  Result<(), LispError>  unwind_active_minibuffer@2060(+1) in exit_hook_and_unwind_minibuffer  ROOTED  with_lisp_stack_roots(error) across the unwind
+src/lisp/primitives/dispatch/buffer_edit.rs:239  codes  Vec<?>  replace_range_with_hooks@247(+0) in internal_self_insert  NO-LISP-VALUE  character codes
+src/lisp/primitives/dispatch/buffer_edit.rs:252  extended_chars  Vec<?>  insert_text_with_hooks@256(+0) in internal_self_insert  NO-LISP-VALUE  
+src/lisp/primitives/dispatch/buffer_edit.rs:2310  starts  Vec<?>  motion_line_number_columns@2323(+2) in visual_segment_starts  NO-LISP-VALUE  positions
+src/lisp/primitives/dispatch/buffer_meta.rs:1341  codes  Vec<?>  find_charsets_in_text@1346(+0) in call  NO-LISP-VALUE  character codes
+src/lisp/primitives/dispatch/buffer_meta.rs:1529  result  Result<Value, LispError>  unbind_to_carrying@1530(+0) in call  ROOTED  rooting call
+src/lisp/primitives/dispatch/comp.rs:381  opened  Result<Library, LispError>  c_primitive@383(+0) in native_elisp_load  FIXED  b58f97b2: the open's text kept across the rename, the error made after (Fnative_elisp_load)
+src/lisp/primitives/dispatch/composition.rs:946  restores  Vec<?>  bind_special_dynamic@949(+1) in remove_auto_composed  NO-LISP-VALUE  specpdl references
+src/lisp/primitives/dispatch/display.rs:169  result  Result<Value, LispError>  restore_special_binding_carrying@170(+0) in clear_message  ROOTED  rooting call
+src/lisp/primitives/dispatch/display.rs:222  error  LispError (Err)  call@226(+0) in redisplay_safe_call  UNREAD  
+src/lisp/primitives/dispatch/display.rs:518  result  Result<Value, LispError>  restore_special_binding_carrying@519(+0) in set_message  ROOTED  rooting call
+src/lisp/primitives/dispatch/display.rs:1605  motion_args  RootedVec<?>  posn_at_window_xy@1628(+1) in position_at_coordinates  ROOTED  RootedVec
+src/lisp/primitives/dispatch/display.rs:3371  inner  Result<(), LispError>  run_window_funs@3377(+0) in run_window_configuration_change_hook  UNREAD  
+src/lisp/primitives/dispatch/display.rs:4253  result  Result<(), LispError>  restore_special_binding_carrying@4255(+0) in run_window_change_functions  ROOTED  rooting call
+src/lisp/primitives/dispatch/display.rs:4991  result  Result<T, LispError>  restore_special_binding_carrying@5010(+0) in prin1_to_string  ROOTED  rooting call
+src/lisp/primitives/dispatch/display/mode_line.rs:253  roots  RootedVec<?>  single_display_spec_replaces@255(+0) in display_prop_intangible_p  ROOTED  RootedVec
+src/lisp/primitives/dispatch/display/mode_line.rs:349  result  Result<Value, LispError>  restore_special_binding_carrying@350(+0) in dsafe_eval  ROOTED  rooting call
+src/lisp/primitives/dispatch/display/mode_line.rs:1135  value  Result<Value, LispError>  restore_special_binding_carrying@1137(+0) in handle_display_spec  ROOTED  rooting call
+src/lisp/primitives/dispatch/display/mode_line.rs:2000  ml  ModeLine  display_mode_element@2014(+0) in format_mode_line  ROOTED  E2's mode_line.rs:1998: strings is a RootedVec; the rest frame words
+src/lisp/primitives/dispatch/display/mode_line.rs:2074  pieces  Vec<Value>  primitive@2078(+0) in result  ROOTED  E2's mode_line.rs:2072: copies of `strings', which still holds them
+src/lisp/primitives/dispatch/display/mode_line.rs:2101  ml  ModeLine  primitive@2115(+9) in display_mode_line  FIXED  4df21e3e: the row's InvisibilitySpec (symbols in a heap Vec) is gone, the spec read at each check; the rest of ModeLine is RootedVecs (strings, the row's faces) and words of the frame (window, string_face, string_face_prop, min_width)
+src/lisp/primitives/dispatch/display/mode_line.rs:2122  string_ml  ModeLine  display_mode_element@2123(+0) in display_mode_line  ROOTED  E2's mode_line.rs:2125, as 2000
+src/lisp/primitives/dispatch/files_process.rs:2795  error  LispError (Err)  call@2798(+0) in call  NO-LISP-VALUE  the resolver's error text (a String)
+src/lisp/primitives/dispatch/files_process.rs:3088  output  Vec<?>  update_deleted_text_properties@3155(+0) in call  NO-LISP-VALUE  bytes
+src/lisp/primitives/dispatch/files_process.rs:3250  lookup  Vec<?>  find_operation_coding_system_value@3253(+0) in call  NOTHING-BETWEEN  the operation's arguments, the caller's frame words; read before any Lisp
+src/lisp/primitives/dispatch/files_process.rs:3287  call_args  Vec<?>  call_process@3292(+0) in call  ROOTED  rooting call
+src/lisp/primitives/dispatch/files_process.rs:3943  handler_args  Vec<?>  call_function_value@3946(+0) in make_process_value  ROOTED  the handler's call records the slice (Ffuncall's record_in_backtrace); every element but the interned `make-process' is the caller's argument
+src/lisp/primitives/dispatch/files_process.rs:4685  roots  RootedVec<?>  bind_special_dynamic@4692(+0) in file_name_completion  ROOTED  RootedVec
+src/lisp/primitives/dispatch/files_process.rs:4693  result  Result<Value, LispError>  restore_special_binding_carrying@4694(+0) in file_name_completion  ROOTED  rooting call
+src/lisp/primitives/dispatch/gnutls.rs:2497  result  Result<Value, LispError>  flush_gnutls_log@2499(+0) in call  UNREAD  
+src/lisp/primitives/dispatch/gnutls.rs:2661  status  Result<Value, LispError>  flush_gnutls_log@2671(+0) in call  UNREAD  
+src/lisp/primitives/dispatch/gnutls.rs:2688  formatted  Result<Value, LispError>  flush_gnutls_log@2690(+0) in call  UNREAD  
+src/lisp/primitives/dispatch/lists.rs:106  error  LispError (Err)  maybe_quit@116(+0) in execute_kbd_macro  ROOTED  result rooted across unbind_to
+src/lisp/primitives/dispatch/lists.rs:423  line  Vec<?>  batch_stdin_byte@426(+0) in read_minibuffer_value_from_batch_stdin  NO-LISP-VALUE  bytes
+src/lisp/primitives/dispatch/lists.rs:763  results  RootedVec<?>  map_sequence@764(+0) in call  ROOTED  RootedVec
+src/lisp/primitives/dispatch/lists.rs:771  mapped  RootedVec<?>  map_sequence@772(+0) in call  ROOTED  RootedVec
+src/lisp/primitives/dispatch/lists.rs:797  mapped  RootedVec<?>  map_sequence_of@816(+0) in call  ROOTED  RootedVec
+src/lisp/primitives/dispatch/lists.rs:923  spilled  Vec<Value>  call_function_value@959(+0) in call  ROOTED  the callee's frame records its slice; the fill and indirect_function run no Lisp; a respread is recorded by apply's own frame
+src/lisp/primitives/dispatch/lists.rs:1214  result  Result<Value, LispError>  restore_special_binding_carrying@1215(+0) in call  ROOTED  rooting call
+src/lisp/primitives/dispatch/misc_keymaps.rs:95  garbled  Vec<?>  call@108(+3) in lookup_key_value  NO-LISP-VALUE  booleans
+src/lisp/primitives/dispatch/misc_keymaps.rs:106  string  Option<StringLike>  call@108(+0) in lookup_key_value  NOTHING-BETWEEN  text copied before downcase's call (read after: Rust text)
+src/lisp/primitives/dispatch/misc_keymaps.rs:353  prefix_bindings  RootedVec<?>  lookup_key_value@355(+0) in call  ROOTED  RootedVec
+src/lisp/primitives/dispatch/search_coding.rs:167  pieces  Vec<?>  call@209(+0) in replace_match  NOTHING-BETWEEN  no Lisp between the substrings and concat, whose frame records them
+src/lisp/primitives/dispatch/search_coding.rs:536  edit_result  Result<(), LispError>  restore_special_binding_carrying@574(+0) in apply_buffer_replacement_hunks  ROOTED  rooting call
+src/lisp/primitives/dispatch/search_coding.rs:1447  decoded  BufferDecode  insert_converted_text@1456(+0) in call  NOTHING-BETWEEN  E2's search_coding.rs:1446: its value is a frame word; the rest no Lisp value
+src/lisp/primitives/dispatch/treesit.rs:191  items  Option<Vec<Value>>  expand_patterns@194(+0) in pattern_expand  UNREAD  found: prin1 (print-unreadable-function) can run Lisp while the copied elements wait; GNU's Fmapconcat reads each element as it reaches it: to fix in that form
+src/lisp/primitives/dispatch/treesit.rs:428  values  Vec<Value>  validate_predicate@436(+0) in validate_predicate  ROOTED  (reachable) elements of the predicate form, the caller's query, which functionp's call does not change
+src/lisp/primitives/dispatch/treesit.rs:834  args  Result<Vec<?>, ?>  call_function_value@843(+0) in query_match_passes  ROOTED  handed to the #pred function's call, whose frame records them
+src/lisp/primitives/dispatch/treesit.rs:924  descendants  RootedVec<?>  sparse_nodes@926(+1) in sparse_nodes  ROOTED  RootedVec
+src/lisp/primitives/file_io.rs:571  written  Result<Value, LispError>  unbind_to_carrying@581(+0) in make_temp_file_internal  ROOTED  rooting call
+src/lisp/primitives/file_io.rs:923  bytes  Vec<?>  emacs_read_quit@934(+0) in read  NO-LISP-VALUE  bytes
+src/lisp/primitives/file_io.rs:1195  result  Result<Value, LispError>  unbind_to_carrying@1205(+0) in write_region_value_with_logical_path  ROOTED  rooting call
+src/lisp/primitives/file_io.rs:1291  source  StringLike  encode_text_bytes_for_write@1308(+0) in encode_region_for_write  NOTHING-BETWEEN  read by the encoder, no Lisp between (pre-write converted already)
+src/lisp/primitives/file_io.rs:1307  translation  Vec<Value>  encode_text_bytes_for_write@1308(+0) in encode_region_for_write  ROOTED  (reachable) from the coding spec
+src/lisp/primitives/file_io.rs:1376  source  StringLike  encode_text_bytes_for_write@1393(+0) in write_region_with_coding  NOTHING-BETWEEN  as 1291
+src/lisp/primitives/file_io.rs:1392  translation  Vec<Value>  encode_text_bytes_for_write@1393(+0) in write_region_with_coding  ROOTED  (reachable) as 1307
+src/lisp/primitives/file_io.rs:1752  sink  PrintSink  setup_echo_area_for_printing@1756(+0) in print_prepared  UNREAD  
+src/lisp/primitives/file_io.rs:2727  error  LispError (Err)  decide_file_coding@2739(+3) in insert_file_contents  UNREAD  
+src/lisp/primitives/file_io.rs:3097  edit_result  Result<(), LispError>  restore_special_binding_carrying@3193(+0) in replace_file_contents  ROOTED  rooting call
+src/lisp/primitives/file_io.rs:3137  replacement_extended  Vec<?>  delete_region_with_hooks@3159(+1) in replace_file_contents  UNREAD  
+src/lisp/primitives/file_io.rs:3232  args  Result<Vec<Value>, LispError>  call_function_value@3235(+0) in call_insert_format_function  UNREAD  
+src/lisp/primitives/filelock.rs:708  result  Result<(), LispError>  skipped_by_search@718(+1) in unlock_file_primitive  NOTHING-BETWEEN  skipped_by_search and error_condition_names run no Lisp; the error is made a value before the handler's call
+src/lisp/primitives/font.rs:1627  extra_props  Vec<(Value, Value)>  font_intern_prop@1630(+14) in font_parse_fcname  NOTHING-BETWEEN  font_intern_prop interns into the obarray and runs no Lisp; the values are interned symbols, strings and numbers stored before any Lisp
+src/lisp/primitives/font.rs:2169  props  Vec<Value>  font_score_differs@2178(+0) in font_match_p  NOTHING-BETWEEN  copies of the spec's slots; font_score_differs compares and runs no Lisp
+src/lisp/primitives/fontset.rs:701  def  Option<Vec<Value>>  char_charset_p@705(+0) in fontset_font  NOTHING-BETWEEN  char_charset_p runs no Lisp (the tool's merge)
+src/lisp/primitives/hash_insert.rs:546  extended_chars  Vec<?>  insert_text_with_hooks@548(+0) in insert_impl  NO-LISP-VALUE  
+src/lisp/primitives/insdel.rs:109  prepared  PreparedChange  edit@112(+1) in modify_current_buffer  ROOTED  with_overlay_hook_roots (line 111)
+src/lisp/primitives/insdel.rs:169  overlay_calls  OverlayHookCalls  set_internal_symbol@176(+0) in prepare_to_modify_buffer  FIXED  rooted across deactivate-mark's Fset (this round)
+src/lisp/primitives/insdel.rs:381  result  Result<OverlayHookCalls, LispError>  restore_special_binding_carrying@422(+0) in signal_before_change  ROOTED  rooting call
+src/lisp/primitives/insdel.rs:403  calls  OverlayHookCalls  run_overlay_hook_calls@405(+0) in signal_before_change  UNREAD  
+src/lisp/primitives/interactive.rs:733  roots  RootedVec<?>  keymap_access_event@734(+0) in run_one_special_event  ROOTED  RootedVec
+src/lisp/primitives/interactive.rs:1432  visible  CallintArgs  call1@1450(+39) in parse_interactive_string  ROOTED  CallintArgs: stack slots and a RootedVec (round 439)
+src/lisp/primitives/interactive.rs:1448  args  Vec<CallintArgs>  call1@1450(+0) in parse_interactive_string  ROOTED  format-message's call records the slice, the prompt string its first element (GNU's visargs array)
+src/lisp/primitives/interactive.rs:1913  roots  RootedVec<?>  command_remapping@1922(+0) in resolve_read_key_binding  ROOTED  RootedVec
+src/lisp/primitives/interactive.rs:2139  outcome  Result<Value, LispError>  restore_special_binding_carrying@2148(+0) in timer_check  ROOTED  rooting call
+src/lisp/primitives/interactive.rs:2370  saved  RootedVec<?>  call_function_value@2372(+2) in run_help_form  ROOTED  RootedVec
+src/lisp/primitives/interactive.rs:2371  read  Result<Value, LispError>  call@2392(+0) in run_help_form  FIXED  part 3: the read's result, an error on its way out included, a root across the window configuration's restore (GNU's handler value across read_char_help_form_unwind)
+src/lisp/primitives/interactive.rs:3208  result  Result<Value, LispError>  unbind_to_carrying@3210(+0) in read_char_input_method  ROOTED  rooting call
+src/lisp/primitives/interactive.rs:3488  error  LispError (Err)  restore_special_binding_with_error@3489(+0) in cmd_error  UNREAD  
+src/lisp/primitives/interactive/command_loop.rs:342  roots  RootedVec<?>  finalize_command@361(+1) in command_loop_1  ROOTED  RootedVec
+src/lisp/primitives/interactive/command_loop.rs:757  roots  RootedVec<?>  display_prop_intangible_p@759(+2) in adjust_point_for_property  ROOTED  RootedVec
+src/lisp/primitives/interactive/echo.rs:82  bytes  Vec<?>  call@92(+0) in echo_add_key  NO-LISP-VALUE  
+src/lisp/primitives/interactive/key_sequence.rs:210  result  Result<Value, LispError>  unbind_to@211(+0) in step  ROOTED  rooting call
+src/lisp/primitives/interactive/key_sequence.rs:772  read  Result<ReadKeySequence, LispError>  unbind_to_carrying@780(+0) in read_key_sequence_vs  ROOTED  rooting call
+src/lisp/primitives/interactive/key_sequence.rs:828  reader  KeySequenceReader  at_end_of_macro_p@836(+3) in read_key_sequence  ROOTED  keys, raw and roots are RootedVecs; the rest positions and flags
+src/lisp/primitives/interactive/key_sequence.rs:832  delayed_switch_frame  RootedVec<?>  at_end_of_macro_p@836(+3) in read_key_sequence  ROOTED  RootedVec
+src/lisp/primitives/keymap.rs:397  roots  RootedVec<?>  access_keymap_1@398(+1) in access_keymap_1  ROOTED  RootedVec
+src/lisp/primitives/keymap.rs:444  roots  RootedVec<?>  get_keymap@455(+7) in access_keymap_1  ROOTED  RootedVec
+src/lisp/primitives/keymap.rs:706  roots  RootedVec<?>  invalid_event_message@719(+2) in lookup_key_1  ROOTED  RootedVec
+src/lisp/primitives/keymap.rs:782  roots  RootedVec<?>  get_keymap@784(+1) in set_keymap_parent  ROOTED  RootedVec
+src/lisp/primitives/keymap.rs:815  roots  RootedVec<?>  map_keymap@819(+1) in map_keymap  ROOTED  RootedVec
+src/lisp/primitives/keymap.rs:1089  roots  RootedVec<?>  possibly_translate_key_sequence@1108(+3) in define_key  ROOTED  RootedVec
+src/lisp/primitives/keymap.rs:1315  roots  RootedVec<?>  call@1320(+3) in accessible_keymaps  ROOTED  RootedVec
+src/lisp/primitives/keymap.rs:1466  roots  RootedVec<?>  call@1475(+8) in where_is_internal  ROOTED  RootedVec
+src/lisp/primitives/keymap.rs:1488  maps_list  Vec<Value>  get_keymap@1490(+1) in where_is_internal  ROOTED  (reachable) mirrored into roots[2], a list of the same entries in a RootedVec, after each keymap's entries, before the next get_keymap's Lisp (GNU's `maps')
+src/lisp/primitives/keymap.rs:1621  roots  RootedVec<?>  call@1630(+5) in where_is_internal_command  ROOTED  RootedVec
+src/lisp/primitives/keys.rs:636  items  Vec<?>  copy_keymap_char_table@643(+3) in copy_keymap_1  NOTHING-BETWEEN  copy-keymap runs no Lisp: get_keymap of a keymap list autoloads nothing, copy-sequence is a builtin's dispatch, nothing collects (keymap.c's copy_keymap_1 likewise)
+src/lisp/primitives/keys.rs:714  cells  Vec<?>  copy_keymap_1@721(+0) in copy_keymap_item  NOTHING-BETWEEN  as 636
+src/lisp/primitives/keys.rs:732  cells  Vec<?>  copy_keymap_1@741(+0) in copy_keymap_item  NOTHING-BETWEEN  as 636
+src/lisp/primitives/loading.rs:272  result  Result<Value, LispError>  restore_special_binding_carrying@285(+0) in call_interactively_checked  ROOTED  rooting call
+src/lisp/primitives/loading.rs:334  interactive_args  CallintArgs  collect_interactive_args@335(+5) in call_interactively_bound  ROOTED  CallintArgs: stack slots and a RootedVec (round 439)
+src/lisp/primitives/loading.rs:335  collected  Result<InteractiveArgs, LispError>  restore_special_binding_carrying@348(+1) in call_interactively_bound  ROOTED  rooting call
+src/lisp/primitives/loading.rs:1585  values  RootedVec<?>  call@1593(+2) in get_load_suffixes_value  ROOTED  RootedVec
+src/lisp/primitives/loading/file.rs:170  result  Result<(Value, Value, Option<LoadCompletion>), LispError>  call_function_value@177(+1) in load_file  NOTHING-BETWEEN  an error returns at once (`?'); the Ok tuple is moved into this frame's locals (stack words) before any Lisp
+src/lisp/primitives/menu.rs:531  maps  RootedVec<?>  access_keymap@571(+0) in menu_bar_items_1  ROOTED  RootedVec
+src/lisp/primitives/menu.rs:1254  left  Result<BigInt, LispError>  call@1255(+3) in x_popup_menu_1  NO-LISP-VALUE  a BigInt result (Rust)
+src/lisp/primitives/menu.rs:1255  top  Result<BigInt, LispError>  call@1261(+2) in x_popup_menu_1  NO-LISP-VALUE  a BigInt result (Rust)
+src/lisp/primitives/menu.rs:1262  margin  Result<BigInt, LispError>  call@1263(+1) in x_popup_menu_1  NO-LISP-VALUE  a BigInt result (Rust)
+src/lisp/primitives/menu.rs:1263  tab_line  Result<BigInt, LispError>  call@1269(+0) in x_popup_menu_1  NO-LISP-VALUE  a BigInt result (Rust)
+src/lisp/primitives/menu.rs:1347  maps  RootedVec<?>  get_keymap@1352(+0) in parse_popup_menu  ROOTED  RootedVec
+src/lisp/primitives/menu.rs:1362  maps  RootedVec<?>  keymap_panes@1363(+0) in parse_popup_menu  ROOTED  RootedVec
+src/lisp/primitives/pdumper/mod.rs:80  result  Result<Value, LispError>  restore_special_binding_carrying@81(+0) in dump_emacs_portable  ROOTED  rooting call
+src/lisp/primitives/pdumper/mod.rs:179  ctx  DumpContext  write_image@180(+1) in write_dump  FIXED  part 3: the referrers (a HashMap of Values) and the unsupported object roots across print_paths_to_root's prin1, as GNU's ctx->referrers hash table in its frame; the rest of the dump runs no Lisp
+src/lisp/primitives/print.rs:712  sink  PrintSink  print_string_to_function@714(+0) in print_string  ROOTED  as file_io.rs:1781
+src/lisp/primitives/print.rs:771  sink  PrintSink  call_function_value@774(+0) in printchar  ROOTED  as file_io.rs:1781
+src/lisp/primitives/print.rs:934  sink  PrintSink  printchar_to_stream@938(+0) in printchar_unsigned  ROOTED  as file_io.rs:1781
+src/lisp/primitives/print.rs:1538  items  Vec<Value>  call@1544(+0) in hash_table_from_plist  UNREAD  
+src/lisp/primitives/print/object.rs:224  sink  PrintSink  print_preprocess@228(+1) in print  ROOTED  as file_io.rs:1781
+src/lisp/primitives/print/object.rs:253  printer  Printer  print_object@261(+0) in print  ROOTED  its output is bytes and flags; its sink's function is a word of the struct on the stack
+src/lisp/primitives/print/object.rs:438  pending  RootedVec<?>  number_table_get@446(+3) in print_preprocess  ROOTED  RootedVec
+src/lisp/primitives/print/object.rs:1867  name  Result<Vec<Value>, LispError>  strout@1868(+1) in print_vectorlike_unreadable  NO-LISP-VALUE  a subr's name's bytes
+src/lisp/primitives/processes.rs:684  encoder  crate::lisp::primitives::coding::EncoderSpec  encode_process_input_with@685(+0) in encode_process_input  ROOTED  (reachable) the coding spec's charsets
+src/lisp/primitives/processes.rs:782  encoder  crate::lisp::primitives::coding::EncoderSpec  encode_process_input_with@787(+0) in flush_process_encoder  ROOTED  (reachable) the coding spec's charsets
+src/lisp/primitives/processes.rs:1101  error  LispError (Err)  decode_file_value@1102(+0) in call_process  NO-LISP-VALUE  an io::Error (the tool typed every Err(e) of a LispError function as LispError)
+src/lisp/primitives/processes.rs:1125  error  LispError (Err)  decode_file_value@1127(+0) in call_process  NO-LISP-VALUE  an io::Error (the tool typed every Err(e) of a LispError function as LispError)
+src/lisp/primitives/processes.rs:1165  bytes  Vec<?>  read_child_output@1166(+1) in call_process  NO-LISP-VALUE  bytes or lengths
+src/lisp/primitives/processes.rs:1300  buffer  Vec<?>  maybe_quit@1316(+0) in read_child_output  UNREAD  
+src/lisp/primitives/processes.rs:2878  lookup  Vec<?>  find_operation_coding_system_value@2882(+0) in make_process_coding_systems  UNREAD  
+src/lisp/primitives/processes.rs:2929  encoded  Vec<?>  load_coding_system@2947(+1) in make_process_arguments  UNREAD  
+src/lisp/primitives/processes.rs:3591  decoded  Result<(usize, crate::lisp::types::SymbolName), LispError>  restore_special_binding_carrying@3599(+0) in insert_process_output  ROOTED  rooting call
+src/lisp/primitives/processes.rs:3641  layout  Option<DecodeLayout>  insert_text_before_point@3643(+0) in decode_process_bytes_at_point  UNREAD  
+src/lisp/primitives/processes.rs:3642  props  Option<crate::intervals::Intervals>  insert_text_before_point@3643(+0) in decode_process_bytes_at_point  UNREAD  
+src/lisp/primitives/processes.rs:4526  contact  Vec<Value>  call@4608(+3) in make_network_process  UNREAD  
+src/lisp/primitives/purecopy.rs:39  copied_cars  Vec<?>  purecopy_inner@47(+1) in purecopy_cons_chain  ROOTED  rooting call
+src/lisp/primitives/sequences.rs:148  keyed  crate::lisp::alloc::RootedVec<_>  call_function_value@154(+1) in sort_sequence_items  ROOTED  RootedVec
+src/lisp/primitives/styled_format.rs:675  specs  SmallVec<[FormatSpec  prin1_to_string@812(+1) in styled_format  FIXED  part 3: past four specs, the texts made so far are roots across each prin1 (GNU's info array is SAFE_ALLOCA's stack block)
+src/lisp/primitives/syntax_scan.rs:3317  scanner  Scanner  scan_sexps_forward@3319(+0) in parse_partial_sexp  ROOTED  the gl_state in use is a root across each Lisp call the scan makes (parse_sexp_propertize's with_lisp_stack_roots); the rest flags and tables the buffer holds
+src/lisp/primitives/system.rs:3060  handler_args  Vec<?>  call_function_value@3063(+0) in dispatch_file_name_handler  UNREAD  
+src/lisp/primitives/system.rs:3300  entries  Vec<?>  file_attributes@3324(+0) in directory_files  UNREAD  
+src/lisp/primitives/system.rs:3402  names  Vec<crate::lisp::types::SymbolName>  note@3423(+1) in find_charsets_in_text  UNREAD  
+src/lisp/primitives/values.rs:1850  description  RootedVec<?>  call@1886(+12) in describe_buffer_bindings  ROOTED  RootedVec
+src/lisp/primitives/values.rs:2093  result  Result<(), LispError>  restore_special_binding_carrying@2109(+0) in help_describe_vector  ROOTED  rooting call
+src/lisp/primitives/values.rs:2144  result  Result<(), LispError>  restore_special_binding_carrying@2160(+0) in describe_vector_primitive  ROOTED  rooting call
+src/lisp/reader.rs:1060  literal  ReadLiteral  build@1062(+0) in literal_object  FIXED  a hash table literal's fields are read only before its Lisp (this round)
+src/lisp/reader.rs:1505  elements  Vec<Value>  literal_object@1518(+4) in sequence_object  NOTHING-BETWEEN  moved into the literal; a hash table's copy is read before its first Fputhash's Lisp (part 1's hash_table_from_plist) and ELEMENTS is not read after
+src/lisp/reader.rs:1624  forms  RootedVec<?>  read@1625(+0) in read_all  ROOTED  RootedVec
+src/lisp/reader.rs:1657  extended_chars  Vec<?>  read_char_escape@1719(+0) in read_string_literal  NO-LISP-VALUE  bytes or lengths
+src/main.rs:168  runtime  Runtime  try_main@169(+0) in main_status  NO-LISP-VALUE  process arguments / the runtime handle
+src/main.rs:288  argv  Result<Vec<?>, ?>  startup_image_loads@347(+0) in try_main  NO-LISP-VALUE  process arguments / the runtime handle
+src/main.rs:543  command_line_args  Vec<?>  version_banner@563(+2) in try_main  NO-LISP-VALUE  process arguments / the runtime handle
+src/tty.rs:1000  events  Vec<Value>  next_raw_event@1039(+2) in decode_event  NO-LISP-VALUE  across next_raw_event every event is a fixnum: the loop goes on only while the last is a byte, the earlier ones checked before
+src/tty.rs:1205  queue  SharedEventQueue  draw_echo_row@1207(+0) in make_event_poller  ROOTED  the keyboard buffer: with_keyboard_buffer roots the queue (trace_lisp_roots, as mark_kboards marks kbd_buffer) for the whole session the poller runs in
+src/tty.rs:1205  state  std::rc::Rc<std::cell::RefCell<TtyState>>  draw_echo_row@1207(+0) in make_event_poller  ROOTED  TtyState's Lisp values are RootedVecs (views, last_layout); since cb5ea16d no borrow of it is held across Lisp
+src/tty.rs:1894  spec  InvisibilitySpec  glyphless_visual_line_at@1899(+0) in window_render_geometry  NOTHING-BETWEEN  the buffer is borrowed through spec's last use, so no call taking the interpreter mutably (no Lisp) comes between
+src/tty.rs:3019  display  CharacterDisplay  no_font_method_for@3054(+2) in translate_for  NOTHING-BETWEEN  translate_for has the interpreter only through &self (CharacterDisplayContext): no Lisp
+src/tty.rs:4171  visual  VisualLine  line_prefix_runs@4178(+1) in glyphless_visual_line_at  NOTHING-BETWEEN  glyphless_visual_line_at and line_prefix_runs read a &Buffer: no interpreter, no Lisp
+src/tty.rs:8124  _  Result<(), LispError>  count_redisplay_cause@8146(+11) in redraw_with_echo_policy  NOTHING-BETWEEN  `let _ =' drops the result at once
+src/tty.rs:8226  layout  crate::lisp::alloc::RootedVec<WindowRenderInfo>  realized_face@8272(+12) in redraw_with_echo_policy  ROOTED  RootedVec
+src/tty.rs:8306  layout_windows  Vec<crate::lisp::primitives::WindowRef>  lnum_for@8524(+37) in redraw_with_echo_policy  ROOTED  the windows of `layout' (window_render_layout's RootedVec, alive to the function's end)
+src/tty.rs:8311  redisplayed  std::collections::HashSet<crate::lisp::primitives::WindowRef>  lnum_for@8524(+8) in redraw_with_echo_policy  ROOTED  as 8306
+src/tty.rs:8349  declined_by_window  std::collections::HashMap< crate::lisp::primitives::WindowRef, Vec<usize>, >  lnum_for@8524(+6) in redraw_with_echo_policy  ROOTED  as 8306 (its keys; the values are indexes)
+src/tty.rs:8375  mode_line_jobs  Vec<ModeLineJob>  lnum_for@8524(+22) in redraw_with_echo_policy  ROOTED  as 8306 (each job's window; the rest are numbers and metrics)
+src/tty.rs:8383  tab_line_jobs  Vec<ModeLineJob>  lnum_for@8524(+26) in redraw_with_echo_policy  ROOTED  as 8375
+src/tty.rs:8384  header_line_jobs  Vec<ModeLineJob>  lnum_for@8524(+29) in redraw_with_echo_policy  ROOTED  as 8375
+src/tty.rs:8409  text_face_jobs  Vec<TextFaceJob>  lnum_for@8524(+8) in redraw_with_echo_policy  ROOTED  as 8306 (each job's window; rows and anchors are numbers)
+src/tty.rs:8453  margin_string_jobs  crate::lisp::RootedVec<MarginStringJob>  lnum_for@8524(+13) in redraw_with_echo_policy  FIXED  ab1d08aa: a RootedVec; the strings are painted after the windows' and the faces' Lisp, which may drop the property they came from
+src/tty.rs:8455  line_number_jobs  Vec<LineNumberJob>  lnum_for@8524(+15) in redraw_with_echo_policy  ROOTED  as 8306 (each job's window; its layout is numbers)
+src/tty.rs:9102  display_face_jobs  crate::lisp::RootedVec<(usize, usize, usize, Value)>  glyphless_visual_line_at@9138(+0) in redraw_with_echo_policy  ROOTED  RootedVec
+src/tty.rs:9106  extend_jobs  crate::lisp::RootedVec<(usize, usize, usize, Value)>  glyphless_visual_line_at@9138(+1) in redraw_with_echo_policy  ROOTED  RootedVec
+src/tty.rs:9108  ellipsis_jobs  Vec<?>  glyphless_visual_line_at@9138(+2) in redraw_with_echo_policy  NO-LISP-VALUE  (row, column, length) triples
+src/tty.rs:9117  job_invisibility  InvisibilitySpec  glyphless_visual_line_at@9138(+0) in redraw_with_echo_policy  NOTHING-BETWEEN  read while the job's buffer is borrowed (no Lisp can run until drop (buffer)), not used after
+src/tty.rs:9122  line_layout  Option<(usize, VisualLine, layout::LineLayout)>  glyphless_visual_line_at@9138(+0) in redraw_with_echo_policy  NOTHING-BETWEEN  as 9113
+src/tty.rs:9544  spec  InvisibilitySpec  glyphless_visual_line_at@9585(+1) in redraw_with_echo_policy  NOTHING-BETWEEN  as 9113, in the line number pass
+src/tty.rs:10417  face_spans  FaceSpans  realized_face@10467(+3) in compose_echo_row  ROOTED  FaceSpans is a RootedVec (e13f561d)
+src/tty.rs:10451  column_of  HashMap<?>  realized_face@10467(+4) in compose_echo_row  NO-LISP-VALUE  character index to column
+src/tty.rs:15094  state  std::rc::Rc<std::cell::RefCell<TtyState>>  realized_face@15149(+1) in make_menu_activate  ROOTED  as 1205 state (the menu activation's capture)
+src/tty/redisplay_window.rs:158  visual  Rc<VisualLine>  laid_at@162(+0) in row_starts  NOTHING-BETWEEN  Rows holds a &Buffer and no interpreter: none of its methods runs Lisp (the graph merges laid_at, visual, next, prev ... by name with functions that do)
+src/tty/redisplay_window.rs:194  visual  Rc<VisualLine>  laid_at@201(+0) in line_info  NOTHING-BETWEEN  as 158
+src/tty/redisplay_window.rs:211  row  Row  line_info@212(+0) in next  NO-LISP-VALUE  redisplay_window's Row is three usizes (line, seg, origin); the graph merged it by name with mode_line.rs's Row
+src/tty/redisplay_window.rs:230  row  Row  prev@238(+1) in prev  NO-LISP-VALUE  as 211
+src/tty/redisplay_window.rs:255  row  Row  row_starts@260(+1) in row_start  NO-LISP-VALUE  as 211
+src/tty/redisplay_window.rs:283  row  Row  end_pos@284(+0) in ends_past_start  NO-LISP-VALUE  as 211
+src/tty/redisplay_window.rs:290  row  Row  laid_at@291(+2) in end_pos  NO-LISP-VALUE  as 211
+src/tty/redisplay_window.rs:333  row  Row  visual@334(+1) in row_in_layout  NO-LISP-VALUE  as 211
+src/tty/redisplay_window.rs:334  visual  Rc<VisualLine>  laid_at@336(+0) in row_in_layout  NOTHING-BETWEEN  as 158
+src/tty/redisplay_window.rs:359  row  Row  visual@375(+1) in top_row  NO-LISP-VALUE  as 211
+src/tty/redisplay_window.rs:360  origin  Row  visual@375(+1) in top_row  NO-LISP-VALUE  as 211
+src/tty/redisplay_window.rs:405  row  Row  laid_at@406(+1) in row_indexes  NO-LISP-VALUE  as 211
+src/tty/redisplay_window.rs:422  row  Row  visual@423(+0) in string_newline_ending  NO-LISP-VALUE  as 211
+src/tty/redisplay_window.rs:423  visual  Rc<VisualLine>  row_indexes@424(+0) in string_newline_ending  NOTHING-BETWEEN  as 158
+src/tty/redisplay_window.rs:440  prev  Option<Row>  string_newline_ending@441(+1) in string_row_end  NO-LISP-VALUE  as 211
+src/tty/redisplay_window.rs:440  row  Row  string_newline_ending@441(+1) in string_row_end  NO-LISP-VALUE  as 211
+src/tty/redisplay_window.rs:467  prev  Row  string_newline_ending@468(+3) in seen_this_string  NO-LISP-VALUE  as 211
+src/tty/redisplay_window.rs:471  visual  Rc<VisualLine>  row_indexes@472(+1) in seen_this_string  NOTHING-BETWEEN  as 158
+src/tty/redisplay_window.rs:503  row  Row  visual@504(+2) in string_row_cursor_x  NO-LISP-VALUE  as 211
+src/tty/redisplay_window.rs:504  visual  Rc<VisualLine>  row_indexes@505(+1) in string_row_cursor_x  NOTHING-BETWEEN  as 158
+src/tty/redisplay_window.rs:565  top  Row  row_of@566(+0) in row_in  NO-LISP-VALUE  as 211
+src/tty/redisplay_window.rs:598  row  Row  next@601(+0) in forward  NO-LISP-VALUE  as 211
+src/tty/redisplay_window.rs:619  row  Row  prev@621(+0) in backward  NO-LISP-VALUE  as 211
+
+# statics and thread-locals holding Lisp values
+src/lisp/alloc.rs:372  FREE_LIST  Cell<*mut ConsCell>  thread_local  NO-LISP-VALUE  the allocator's free cons cells (dead cells, no value)
+src/lisp/alloc/strings.rs:556  FREE_LIST  Cell<*mut StringCell>  thread_local  NO-LISP-VALUE  the allocator's free string cells
+src/lisp/alloc/symbols.rs:1149  SYMBOL_FREE_LIST  Cell<*mut SymbolCell>  thread_local  NO-LISP-VALUE  the allocator's free symbol cells
+src/lisp/bytecode/verify.rs:260  CLOSURES  Cell<*mut ClosureEntry>  static  NO-LISP-VALUE  a weak entry cache off the scanned stack: an entry is used only when the closure's identity and code_changes match, and a sweep that frees its closure forgets it
+src/lisp/bytecode/verify.rs:268  CLOSURE_TABLE  ClosureTable  static  NO-LISP-VALUE  the owner of CLOSURES' table (freed at thread exit)
+src/lisp/eval.rs:1744  FRAME_DETAIL_POOL  RefCell<Vec<Box<FrameDetail>>>  thread_local  NO-LISP-VALUE  released details, emptied (lexical_context, owned_values, owned_words) before they are pooled
+src/lisp/eval/continuations.rs:45  CURRENT_RESUME  Cell<*const ResumeContext>  thread_local  NO-LISP-VALUE  the address of a resume context on the stack
+src/lisp/eval/terminal.rs:1537  PRIMARY_TOP_FRAME  std::cell::Cell<Option<crate::lisp::types::FrameRef>>  thread_local  ROOTED  E2's terminal.rs:1534: mark_frame_route (mark_thread_local_roots)
+src/lisp/eval/terminal.rs:1538  CONTROLLING_OUTPUT  std::cell::RefCell<Option<ControllingOutput>>  static  ROOTED  E2's terminal.rs:1535: its terminal marked by mark_frame_route
+src/lisp/modules/mod.rs:322  ACTIVE_ENVS  RefCell<HashMap<usize, *const Activation>>  thread_local  NO-LISP-VALUE  addresses of live module activations; their values are the module env's roots
+src/lisp/modules/mod.rs:323  ACTIVE_RUNTIMES  RefCell<HashMap<usize, *mut ModuleEnv>>  thread_local  NO-LISP-VALUE  addresses of module envs, as 322
+src/lisp/native_comp/gccjit.rs:548  API  OnceLock<Result<Api, String>>  static  NO-LISP-VALUE  the libgccjit entry points
+src/lisp/native_comp/loader.rs:161  ACTIVE_REGISTERED_RUNTIME  Cell<*mut NativeRuntime>  thread_local  NO-LISP-VALUE  the address of the native runtime (its heap is the collector's)
+src/lisp/native_comp/loader.rs:163  ACTIVE_COMPILER  Cell<*const SharedCompiler>  thread_local  NO-LISP-VALUE  the address of the compiler state
+src/lisp/native_comp/runtime.rs:730  ACTIVE_CALL  Cell<*mut ActiveCall>  thread_local  UNREAD
+src/lisp/primitives/atimer.rs:74  ATIMERS  std::cell::RefCell<Atimers>  thread_local  ROOTED  mark_atimers marks each DelayedMessage's string
+src/lisp/primitives/dispatch.rs:398  NAME_FACTS  std::cell::RefCell< std::collections::HashMap<String, NameFacts, FnvBuildHasher>, >  thread_local  NO-LISP-VALUE  a primitive's static facts by name
+src/lisp/primitives/dispatch/display.rs:30  ECHO_AREA_MESSAGE  std::cell::RefCell<Option<(String, EchoSpans)>>  thread_local  UNREAD
+src/lisp/primitives/dispatch/display.rs:35  ECHO_AREA_MESSAGE_VALUE  std::cell::RefCell<Option<Value>>  thread_local  UNREAD
+src/lisp/primitives/dispatch/display.rs:43  ECHO_AREA_LAST_DISPLAYED  std::cell::RefCell<Option<(String, EchoSpans)>>  static  UNREAD
+src/lisp/primitives/dispatch/display.rs:482  ECHO_AREA_DISPLAY  std::cell::RefCell<Option<EchoAreaDisplay>>  thread_local  ROOTED  a closure holding the TtyState Rc (RootedVecs); called holding nothing since 96981821
+src/lisp/primitives/interactive.rs:1761  TTY_EVENT_READER  std::cell::RefCell<Option<TtyEventReader>>  thread_local  NO-LISP-VALUE  no frontend installs one (only library tests' feeds, Rc<RefCell<Vec<Value>>> of fixnums and test values on their own stacks); called holding nothing since 0fd87198
+src/lisp/primitives/interactive.rs:1775  TTY_EVENT_POLLER  std::cell::RefCell<Option<TtyEventPoller>>  thread_local  ROOTED  a closure holding the keyboard queue (with_keyboard_buffer) and the TtyState Rc; called holding nothing since 0fd87198
+src/lisp/primitives/interactive.rs:2165  TTY_FRAME_REDRAW  std::cell::RefCell<Option<TtyFrameRedraw>>  thread_local  ROOTED  as TTY_EVENT_POLLER; called holding nothing since e71763ee
+src/lisp/primitives/interactive.rs:3013  PREVIOUS_ECHO_AREA_MESSAGE  std::cell::Cell<Option<Value>>  thread_local  ROOTED  mark_read_char_roots
+src/lisp/primitives/interactive/command_loop.rs:23  RESIZE_ECHO_AREA_EXACTLY  std::cell::RefCell<Option<std::rc::Rc<ResizeEchoAreaExactly>>>  thread_local  ROOTED  a closure holding the TtyState Rc; already an Rc called holding nothing
+src/lisp/primitives/interactive/kbd_input.rs:39  KEYBOARD_TERMINAL  std::cell::RefCell<Option<KeyboardTerminal>>  thread_local  ROOTED  its read_socket_hook holds the keyboard queue (with_keyboard_buffer); called holding nothing since 448082fc
+src/lisp/primitives/menu.rs:1673  TTY_MENU_ACTIVATE  std::cell::RefCell<Option<TtyMenuActivate>>  thread_local  ROOTED  a closure holding the TtyState Rc; called holding nothing since ea604780
+src/lisp/primitives/print/object.rs:124  PRSTACK  std::cell::RefCell<crate::lisp::alloc::RootedVec<PrintEntry>>  static  ROOTED  a RootedVec
+src/lisp/primitives/profiler.rs:36  CPU_LOG  AtomicPtr<ProfilerLog>  static  ROOTED  mark_profiler marks the log's keys (the working trace is copied into them)
+src/lisp/primitives/profiler.rs:38  MEMORY_LOG  AtomicPtr<ProfilerLog>  static  ROOTED  as 36
+src/lisp/primitives/profiler.rs:41  BACKTRACE  AtomicPtr<crate::lisp::eval::BacktraceBlock>  static  NO-LISP-VALUE  the address of the backtrace block, which the interpreter marks
+src/lisp/primitives/syntax_scan.rs:343  GL_STATE  std::cell::Cell<Option<Box<GlState>>>  thread_local  ROOTED  mark_kept_gl_state (round 393)
+src/lisp/reader.rs:505  RDSTACK  std::cell::RefCell<crate::lisp::alloc::RootedVec<ReadEntry>>  thread_local  ROOTED  a RootedVec
+src/lisp/runtime.rs:42  RUNTIME  GlobalLock  static  NO-LISP-VALUE  the runtime lock
+src/lisp/types/string_data.rs:472  STRING_CHAR_BYTE_CACHE  Cell<Option<StringCharByteCache>>  thread_local  NO-LISP-VALUE  addresses compared, never followed unmatched (GNU's string_char_byte_cache_string, not staticpro'd)
+src/lisp/types/symbols.rs:1386  ACTIVE  RefCell<Option<Rc<Symbols>>>  thread_local  UNREAD
+src/lisp/types/symbols.rs:1391  ACTIVE_KEYS  Cell<*const KeySlots>  thread_local  UNREAD
+src/tty.rs:5348  WALK_LAYOUTS  std::cell::RefCell< Option<std::collections::HashMap<WalkLayoutKey, std::rc::Rc<ScreenLineLayout>>>, >  thread_local  NOTHING-BETWEEN  kept only while no Lisp runs between the walks of one window: share_walk_layouts (false) empties it before every fontification and at the end; the layouts' strings are the buffer's own properties, unchanged while it is kept
+
+# counts: 297 sites; FIXED 9, NO-LISP-VALUE 51, NOTHING-BETWEEN 42, ROOTED 134, UNREAD 61
+# not listed: 323 locals whose initializer's callee resolves to several functions, not all of a heap type
+# the call graph: 11000 functions, 2960 of them (2886 names) can run Lisp or collect

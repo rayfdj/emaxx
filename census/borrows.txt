@@ -1,0 +1,24 @@
+src/lisp/native_comp/state.rs:272  local compiler  ?  read@278(+2) in compile_current_unit_with  [compiler]  HELD BY DESIGN  the unit's compiler context, used mutably through the unit's compilation as GNU's comp.ctxt is through compile_ctxt_to_file; a nested compile finds it in use (try_borrow_mut: a native ICE, no corruption); the nested comp--release-ctxt panic is a Found entry (record)
+src/lisp/primitives/dispatch/display.rs:5111  temp -  message.borrow()  call@5113(+1) in print_error_message  [message.borrow()]  NOTHING BETWEEN  a match guard: its temporary drops at the guard's end, before the arm's princ
+src/lisp/primitives/dispatch/files_process.rs:613  local buffer  buffer  stat_visited_modtime@624(+0) in call  [buffer]  NO LISP  stat_visited_modtime takes &Interpreter (host_file_name and a stat): no Lisp
+src/lisp/primitives/filelock.rs:321  temp -  state.borrow()  call_named_function@321(+0) in lock_host_name  [state.borrow()]  NOTHING BETWEEN  a match guard, as display.rs print_error_message
+src/lisp/primitives/print.rs:400  local state  string  print_prune_string_charset@404(+0) in print_pruned_string  [state]  NO LISP  print_prune_string_charset takes &Interpreter
+src/lisp/primitives/styled_format.rs:256  local state  state  string_width_walk@258(+0) in lisp_string_width  [state]  NO LISP  string_width_walk with the composition callback |_, _| Ok(None) and display_char_width (char tables): no Lisp on this path (the string has no intervals)
+src/tty.rs:5423  local buffer  interpreter.buffer  lay_out_line@5447(+0) in lay_out  [buffer]  NO LISP  the walk holds the interpreter by a shared reference (self.interpreter): lay_out_line runs no Lisp
+src/tty.rs:10047  local state  state  encode_terminal_cells@10055(+1) in redraw_with_echo_policy  [state#2]  NO LISP  the paint after the last Lisp (cb5ea16d): encode_terminal_cells and minibuffer_echo_owns_hardware_cursor take &Interpreter, paint_row writes bytes; dropped before mark_redisplay_done
+src/tty.rs:15381  local state  state  menu_display@15382(+0) in make_menu_activate  [state]  NO LISP  menu_display takes &Interpreter (a closure: no Lisp); the faces were resolved before (e1b6c781)
+src/tty.rs:15595  local state_ref  state  menu_display@15596(+0) in make_menu_activate  [state_ref]  NO LISP  as state
+
+# counts: 10 sites; HELD BY DESIGN 1, NO LISP 7, NOTHING BETWEEN 2
+# readings matching no site (stale or fixed away): 0
+# the call graph: 11000 functions, 2960 of them can run Lisp or collect; 13 functions return a Ref or RefMut
+
+# fixed by round E3 (the same tool on round 439, 5e3b449d; gone at the head):
+#   src/lisp/primitives/interactive.rs:1813  with -  TTY_EVENT_READER.with_borrow_mut  reader@1813(+0) in read_via_tty_event_reader  [TTY_EVENT_READER.with_borrow_mut]  FIXED
+#   src/lisp/primitives/interactive.rs:1826  with -  TTY_EVENT_POLLER.with_borrow_mut  poller@1826(+0) in poll_via_tty_event_poller  [TTY_EVENT_POLLER.with_borrow_mut]  FIXED
+#   src/tty.rs:727  local state  state  redraw_with_echo_policy@728(+0) in run_owned  [state]  FIXED
+#   src/tty.rs:749  local resized  state  run_tty_frame_redraw@758(+0) in run_owned  [resized]  FIXED
+#   src/tty.rs:750  local state  state  resize_mini_window@753(+0) in run_owned  [state#2]  FIXED
+#   src/tty.rs:1422  local state  state  resize_mini_window@1438(+0) in draw_echo_row_composed  [state]  FIXED
+#   src/tty.rs:15109  local state  state  realized_face@15111(+0) in make_menu_activate  [state]  FIXED
+#   interactive.rs:1813, 1826: 0fd87198 (the reader and poller cloned out of their slots); tty.rs:727, 749-750, 1422: cb5ea16d (TtyState borrowed per access); tty.rs:15109: e1b6c781 (the menu face resolution borrows no TtyState)

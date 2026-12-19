@@ -1,0 +1,11 @@
+# borrows.py readings, by hand (tab-separated): FILE FUNCTION KEY READING note
+src/lisp/native_comp/state.rs	compile_current_unit_with	compiler	HELD BY DESIGN	the unit's compiler context, used mutably through the unit's compilation as GNU's comp.ctxt is through compile_ctxt_to_file; a nested compile finds it in use (try_borrow_mut: a native ICE, no corruption); the nested comp--release-ctxt panic is a Found entry (record)
+src/lisp/primitives/dispatch/display.rs	print_error_message	message.borrow()	NOTHING BETWEEN	a match guard: its temporary drops at the guard's end, before the arm's princ
+src/lisp/primitives/filelock.rs	lock_host_name	state.borrow()	NOTHING BETWEEN	a match guard, as display.rs print_error_message
+src/lisp/primitives/dispatch/files_process.rs	call	buffer	NO LISP	stat_visited_modtime takes &Interpreter (host_file_name and a stat): no Lisp
+src/lisp/primitives/print.rs	print_pruned_string	state	NO LISP	print_prune_string_charset takes &Interpreter
+src/lisp/primitives/styled_format.rs	lisp_string_width	state	NO LISP	string_width_walk with the composition callback |_, _| Ok(None) and display_char_width (char tables): no Lisp on this path (the string has no intervals)
+src/tty.rs	lay_out	buffer	NO LISP	the walk holds the interpreter by a shared reference (self.interpreter): lay_out_line runs no Lisp
+src/tty.rs	redraw_with_echo_policy	state#2	NO LISP	the paint after the last Lisp (cb5ea16d): encode_terminal_cells and minibuffer_echo_owns_hardware_cursor take &Interpreter, paint_row writes bytes; dropped before mark_redisplay_done
+src/tty.rs	make_menu_activate	state	NO LISP	menu_display takes &Interpreter (a closure: no Lisp); the faces were resolved before (e1b6c781)
+src/tty.rs	make_menu_activate	state_ref	NO LISP	as state

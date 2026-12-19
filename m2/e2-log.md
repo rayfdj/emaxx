@@ -210,3 +210,243 @@ Left, in order: (1) the failing library test (bisect, fix); (2) replace-match's 
 prepare_to_modify_buffer; (3) the batch-reachable census holes (format-mode-line's ModeLine.strings,
 files_process.rs:3943 handler args, lists.rs:923 apply's spill, interactive.rs:1448 prompt args) and the
 57 UNREAD sites, the 39 statics; (4) the full library run and cli_parity again at the final head.
+
+# Part 2 (the second implementer, from cd809cf5)
+
+## 1. The library test that failed: the locale, not the round
+lisp::eval::tests::uninterned_symbols::coding_types_and_eol_types_are_their_symbols_not_their_names
+(its fourth answer), and with it two more of part 1's run, conversions_run_in_codings_work_buffer_
+through_safe_call and file_names_reach_the_host_through_encode_file_and_return_through_decode_file:
+part 1 ran the library tests with LANG and LC_ALL unset.  tools/grouped_gate.py (gate_environment) runs
+them under LANG=C LC_ALL=C.  The `charset' property is there in every case (text-properties-at shows
+(charset iso-8859-1) on GNU, base439 and head alike); print.c's print_prune_string_charset prints it
+only when CHAR_CHARSET of a character is not the property's charset, and CHAR_CHARSET follows the
+charset priority set-locale-environment makes: with LANG unset it puts iso-8859-1 first (GNU prints
+"é"), under LANG=C it does not (GNU prints #("é" 0 1 (charset iso-8859-1))).  Checked: the program of
+the test's rows on GNU, base439 and e2head3, LANG unset -> "é" for all three, LANG=C -> the property
+for all three; the head's library test binary (cd809cf5) passes all three tests under LANG=C, LANG=C
+alone, LC_ALL=C alone and LANG=C.UTF-8, and fails them with both unset.  Nothing to bisect or fix.
+Part 1's run at cd809cf5 finished: 569 passed, these 3 failed.  Every library run of part 2 sets
+LANG=C LC_ALL=C.
+
+## 2. replace-match's +3: GNU's last_overlay_modification_hooks
+By instruction (callgrind --dump-instr, rm probe N=200, toggled on prepare_to_modify_buffer, base439
+against e2head3): 621 calls, +607 = one instruction more on the 607 calls that reach signal_before_change
+(a `jmp' to the common return after the Fset now made at signal_before_change's early exit, where the
+base fell through, plus a `nop' moved): the block layout of the Fset's two copies.  GNU's form needs no
+rooting at the Fset: report_overlay_modification records the hook lists in
+last_overlay_modification_hooks, staticpro'd (buffer.c:4046, 5065), runs a copy (SAFE_ALLOCA_LISP),
+and signal_after_change runs a copy of whatever it holds then, when buffer_has_overlays (after the
+after-change functions).  Made so: InterpreterState.last_overlay_modification_hooks, a Vec of
+(functions, overlay), marked with the static roots (eval.rs), emptied in the image's clone and listed
+in ROOTS_RESET_AFTER_LOAD (last_overlay_modification_hooks_used is a plain static, 0 when a dumped Emacs
+starts); report_overlay_modification_before resets and fills it (taken out of its slot for the search,
+which runs no Lisp: Foverlay_get reads plists) and runs it; report_overlay_modification copies it to a
+rooted OverlayHookCopy and runs that.  prepare_to_modify_buffer returns the start (PreparedChange,
+OverlayHookCalls and with_overlay_hook_roots are gone: modify_current_buffer, translate-region,
+text property changes and insert-file-contents no longer root a per-change list) and makes the Fset
+after signal_before_change, as round 439.  A program shows the difference (GNU's behaviour where a
+`deactivate-mark' watcher changes another buffer with overlays): cli_parity
+a_change_runs_the_overlay_hooks_its_buffer_last_recorded, GNU ("abXcdef" "0123x456789" ((a nil) (b
+nil) (b t))), base439 and cd809cf5 ((a nil) (b nil) (b t) (a t)).  Also now as GNU (no test): a
+signal_after_change without a prepare of its own (combine-after-change-execute, an empty print into a
+buffer) runs the hooks last recorded, filtered by buffer, where Emaxx ran none.
+Commits a5803fb7 (test), b5345cca (fix).
+
+## 3. kill-all-local-variables: a hook binding its own watcher kills
+m2/hookkill.el: GNU (nil nil ((makunbound nil t) (makunbound (e2-kept) t))), base439 (t (e2-kept) ...
+same log), cd809cf5 (t nil ((makunbound nil t) (makunbound nil t))).  The fix: for a trapped
+partially permanent hook, `held' = the binding's value read before the watchers (a stack word); after
+them `standing' = the binding if it stands; value = standing or held; newlist from it; watchers told
+newlist; set into the binding only when it still stands (read again only when Lisp could have run
+since: trapped, or Fnreverse of a non-list), else the name is neither killed nor kept (it is gone from
+the cells; LocalCells::splice's eq check holds).  An untrapped hook reads once, as before.
+Cannot follow (found, left): (a) a watcher that sets the value and then kills the binding: GNU's cons
+holds the set value (swap_in_global_binding), Emaxx's `held' the value before the watchers; (b) a
+watcher that kills and makes the binding again during the first notification: GNU's XSETCDR goes into
+the dead cons and the new binding keeps the watcher's value, Emaxx computes newlist from the new
+binding's value and stores it there; (c) GNU's later deletions (a kill of a binding the walk is past)
+that splice through the dead cons.  Test: cli_parity
+kill_all_local_variables_leaves_killed_a_hook_its_watcher_killed (hookkill.el, GNU's answer).
+Both new tests and the three earlier kill-all tests pass plain and under EMAXX_GC_VERIFY=1.
+Commits d1d0a215 (test), 6f2c2792 (fix).
+
+## 4. The census (part 2)
+The four "batch-reachable holes" of part 1, read again, are not holes:
+- format-mode-line's ModeLine.strings is a RootedVec (since b09102ee; the census's type was wrong);
+  string_face and string_face_prop are words of the struct on the stack; `pieces' (mode_line.rs:2072)
+  copies strings, which still holds them, and concat's frame records them.  ROOTED.
+- files_process.rs:3943 handler_args, lists.rs:923 apply's spill, interactive.rs:1448 the prompt's
+  arguments: each is handed to call_function_value as the call's ARGS, and the call records them in
+  its backtrace frame before any Lisp runs (enter_fitting_funcall / call_function_value_named, GNU's
+  record_in_backtrace), which the collector marks (BacktraceFrame::lisp_values, mark_specpdl's
+  backtrace args); between the fill and the call nothing runs Lisp (begin_funcall's maybe_quit and the
+  excessive-nesting signal can, but then the call fails and ARGS is never read again, as in GNU, whose
+  Ffuncall also signals before record_in_backtrace).  The handler's other arguments are the caller's;
+  the prompt string is the slice's first element (GNU's visargs[1]).  ROOTED.
+Fixed in GNU's form (b58f97b2, no program shows either): comp.rs:381, Fnative_elisp_load's error made
+after the rename back (the open's dlerror text held across it, as comp.c); variables.rs:4417,
+dispatch_handler_bindings' condition names past eight rooted across each handler-bind handler
+(signal_or_quit's CONDITIONS, as 88455097 did for skip_debugger).
+Found, to fix next: treesit.rs:191 pattern_expand copies a vector's (or list's) elements and prin1s
+them (print-unreadable-function can run Lisp) where GNU's Fmapconcat reads each as it reaches it.
+The 39 statics and thread-locals, each read: ROOTED 14, NO LISP VALUE 17, LEFT 8 (tty frontend
+closures capturing TtyState or the input queue: ECHO_AREA_DISPLAY, TTY_EVENT_READER, TTY_EVENT_POLLER,
+TTY_FRAME_REDRAW, RESIZE_ECHO_AREA_EXACTLY, KEYBOARD_TERMINAL, TTY_MENU_ACTIVATE; and WALK_LAYOUTS,
+whose layouts hold glyph strings across a tty redisplay): E3.  Readings in census/readings.txt.
+Counts now (census/heapvals.txt at b58f97b2): 292 sites; ROOTED 130, NOTHING BETWEEN 29, NO LISP
+VALUE 46, FIXED 8, LEFT 50, UNREAD 29.  LEFT: 47 tty redisplay sites (tty.rs,
+tty/redisplay_window.rs), 2 of window-configuration restore (runtime.rs 2056, 2257), the tty mode
+line's row (mode_line.rs:2103).  UNREAD (29, in census/heapvals.txt): treesit.rs:191 (found, above),
+file_io.rs:1781 sink, filelock.rs:708, font.rs 1627 and 2169, interactive.rs:2371,
+key_sequence.rs:828, keymap.rs:1488, keys.rs 636/714/732, loading.rs:334, loading/file.rs:170,
+pdumper/mod.rs:179, print.rs 712/771/934, print/object.rs 224/253/1867, processes.rs 3646/4530,
+styled_format.rs:675, syntax_scan.rs:3317, system.rs 2696/2990/3228/3330, reader.rs:1505.
+
+## Probes at b58f97b2's tree with 6f2c2792 (e2p2a; label e2p2aaa, the base's path length)
+base439 against e2p2a: native-funcall 427.2/427.1, native-apply 427.1/427.1, native-mapcar
+3252.6/3240.6, mapcar-bc 33876.8/33899.5 (+22.7), interp-ignore 3055.4/3055.2, lex-rec
+46515.3/46499.8, dyn-rec 29795.2/29794.6, apply-11 1271.7/1271.7, callint 1,165,476.0/1,156,782.3
+(-8,694), callint-p 17324.2/17322.2, string-match 2591.6/2577.7 (-13.9), killall 36985.9/36122.2,
+replace-match 31960.2/31715.2 (-245: the per-change list and its rooting gone), upcase-unibyte
+8129.5/8129.3, startup 121,171,245/121,133,203.
+killall against cd809cf5 (35994.7): +127.5.  By function (fn.py PAD min, e2head3 against e2p2a):
++127.0 all in the walk (misc_keymaps' lifted dispatch): `hook', `trapped' and `held' kept across
+every binding's notification call.  Fixed in the working tree (to commit): the walk tests
+trapped_write before notifying, as reset_buffer_local_variables does (an untrapped binding makes no
+call), and the hook's steps are a function of their own (reset_permanent_hook).  Release e2p2b of that
+tree building.
+mapcar-bc +22.7: still to show by function in two environments (part 1 at e2head2: PAD min -2.3, PAD
+1000 +4.5, the loader's one-time work).
+- e2p2b (b58f97b2 + the walk's trapped test, committed as 06b3707b): killall 35,042.9 (cd809cf5
+  35,994.7, base439 36,985.9); callint 1,155,158.8 (cd809cf5 1,157,390.9, base439 1,165,476.0).
+- mapcar-bc by function, base439 against e2p2a: PAD min total -8.8 (no function of the binary rises
+  above 0.7: hashbrown's insert, loader side); PAD 1000 +3.8 = pdumper_load +2.5 and hashbrown's
+  HashMap<String, i64, RandomState> insert +1.5 (one-time loader work whose N1/N2 difference is the
+  random hash seed's noise, values near 0 or negative), _int_malloc +0.8: no function of the per-unit
+  path rises; the probes.sh +22.7 is layout/environment, as part 1 found at e2head2.
+
+## Checks (part 2)
+- Library tests (gate, LANG=C LC_ALL=C, --test-threads=2; filters overlay change kill_all
+  insert_file translate text_prop modification every_reset_root interpreter_fields
+  image_round_trips deactivate combine_after insdel hook: 209 tests) at 6f2c2792's tree with
+  b58f97b2's edits in progress: 208 passed, 1 failed:
+  compat_02::save_buffer_skips_unmodified_and_unchanged_files expects a write-protected save to
+  prompt; the container runs as root (uid 0), for whom the file is writable: GNU 30.2 as root saves it
+  too ((t saved) from file-writable-p and save-buffer).  The environment's, not the round's.
+- New cli_parity tests (2) and the three earlier kill-all tests: pass plain and under
+  EMAXX_GC_VERIFY=1 at 06b3707b's tree.
+- clippy --all-targets --all-features -D warnings: clean at 06b3707b.  rustfmt clean.
+- round_audit --base 5e3b449d at 06b3707b: HARD 0; R2 8: vm.rs:3879 and file_io.rs:1497 and
+  search.rs:1077 as part 1; buffers.rs:429/473 and file_io.rs:3053/3086 lines re-indented when the
+  rooting closures went (unchanged); misc_keymaps.rs:1751 the trapped hook's held value with nil for
+  no binding (the walk has verified the binding stands).  Part 1's misc_keymaps R2 (a killed hook
+  binding read as nil) is gone with its fault.  2,188 changed lines; tests +7, assertions +8.
+- cli_parity in full at 06b3707b (gate, LANG=C): 231 passed, 0 failed (1,119.9 s).
+
+## STATUS at hand-back of part 2 (exact)
+wip/e2 at 06b3707b, pushed.  Part 2's commits: a5803fb7 Test (overlay hooks recorded), b5345cca
+buffer.c last_overlay_modification_hooks, d1d0a215 Test (kill-all hook killed by its watcher),
+6f2c2792 buffer.c hook binding not made again, b58f97b2 the load failure's error and spilled
+conditions, 06b3707b kill-all notifies only trapped bindings.
+Done: items 1 (diagnosed: the locale; nothing to fix), 2, 3; item 4 in part: the four holes read
+(not holes), two census fixes, the 39 statics read, 28 local sites read.
+Left, in order: (1) treesit.rs:191 pattern_expand in Fmapconcat's form (found); (2) the 29 UNREAD
+local sites listed above, each read and fixed in GNU's form where it holds a value across Lisp
+without a root; (3) at the final head: cli_parity in full (231/231 at 06b3707b), the library tests of the files touched (under LANG=C LC_ALL=C;
+the root-only save test fails in this container whatever the tree), clippy, round_audit, the release
+build e2final and probes.sh e2final against base439 (use a 7-character label or account for the
+workdir's path length).
+
+# Part 3 (from 06b3707b)
+
+## 1. treesit-pattern-expand in Fmapconcat's form
+GNU (treesit.c:2597): a vector or list is concat3 (open, Fmapconcat (Qtreesit_pattern_expand, pattern,
+" "), close), and Ftreesit_query_expand is Fmapconcat (Qtreesit_pattern_expand, query, " "): each element
+read as mapcar1 reaches it, expanded by the function the symbol names (an advice sees it), the pieces Lisp
+strings (their properties kept).  Emaxx copied the elements into a Vec (held across prin1's Lisp) and
+expanded them in Rust.  Now pattern_expand and query_expand call the mapconcat and concat primitives
+(primitives::call, GNU's direct C calls) with the symbol; source_string reads the text of the string
+treesit-query-expand makes.  A batch program shows it (treesit is built into GNU here):
+cli_parity treesit_pattern_expand_maps_its_elements_through_the_function, GNU (#("(a ZZ [ZZ . \"s\"])" 3
+5 (face bold) 7 9 (face bold)) #("ZZ (b @c)" 0 2 (face bold)) 11), base439 and 06b3707b ("(a zz [zz .
+\"s\"])" "zz (b @c)" 1); passes plain and under EMAXX_GC_VERIFY=1.  Commits e0b2c4db (test), e17a1bfe.
+
+## 2. The 29 UNREAD sites, each read (census/readings.txt, "# part 3")
+Fixed in GNU's form (535e3507; no program showed a difference on base439: tried a help form read at EOF
+(GNU and base both wait at stdin's EOF), a process's latin-1 output under collecting
+before-change-functions (the same answer on GNU, base439 and the gate build under EMAXX_GC_VERIFY=1), a
+format of six %S whose printer's print-unreadable-function collects (the same answer)):
+- interactive.rs:2371 run_help_form: the read's Result rooted across the configuration's restore (an
+  error on its way out was not; GNU's handler value is).
+- pdumper/mod.rs:179: the referrers map and the unsupported object rooted across print_paths_to_root's
+  prin1 (GNU's ctx->referrers is a Lisp hash table in the frame).
+- processes.rs:3646: the decoded charset runs' plists rooted across the insertion's change hooks until
+  grafted (GNU's produce_charset puts them on the buffer text).
+- styled_format.rs:675: past four specs, the texts made so far rooted across each later prin1 (GNU's
+  info array is SAFE_ALLOCA's stack block).
+- system.rs:3228 directory_files: the entries made so far a RootedVec (dired.c's LIST, a frame word)
+  across the next names' decoding.
+Read FIXED by E3, not repeated here: system.rs:2696 file_primitive_preamble's expanded names (wip/e3
+b7e9c173, "a file primitive's expanded names are stack words"); at E2's head alone the site is as round
+439 left it, and the landing of E3 closes it.
+The others: ROOTED (print sinks and the Printer: an enum or struct on the stack; key_sequence's reader:
+RootedVecs; keymap.rs:1488 mirrored in a rooted list; loading.rs:334 CallintArgs; the scanner's gl_state
+rooted across its Lisp; system.rs:2990 handler arguments recorded by the call; processes.rs:4530 the
+caller's arguments; the two treesit sites moved by part 3's edit), NOTHING BETWEEN (filelock.rs:708,
+font.rs 1627 and 2169, keys.rs 636/714/732 (copy-keymap runs no Lisp, as copy_keymap_1),
+loading/file.rs:170, system.rs:3330 (&Interpreter), reader.rs:1505), NO LISP VALUE
+(print/object.rs:1867, a name's bytes).
+Census at 535e3507 (census/heapvals.txt): 293 sites; ROOTED 144, NOTHING BETWEEN 38, NO LISP VALUE 47,
+FIXED 14, LEFT 50, UNREAD 0.  LEFT: 47 tty redisplay sites (tty.rs, tty/redisplay_window.rs), 2 of
+window-configuration restore (runtime.rs 2056, 2257), the tty mode line row (mode_line.rs:2103), all
+E3's class.  Statics and thread-locals (39): ROOTED 14, NO LISP VALUE 17, LEFT 8 (the tty frontend
+closures and WALK_LAYOUTS, E3).
+
+## Found (not this round's)
+- treesit-pattern-expand compares the keywords :anchor ... :pred by name where GNU compares with the
+  symbols (BASE_EQ QCanchor ...), and calls `treesit-pattern-expand' by name where GNU calls its startup
+  symbol: after an `unintern' the two differ (round 438's class).
+- directory-files sorts its names in Rust where GNU's Fsort calls `string-lessp' (or
+  `file-attributes-lessp') by its symbol: an advice on either is not run.
+- directory-files: verified, GNU runs an advice on string-lessp 14 times for /home/user/emaxx-work/briefs,
+  Emaxx 0.
+- lisp::primitives::tests::dump_emacs_portable_restores_context_and_reports_native_image_limit fails
+  in this container at round 439's own tree too (5e3b449d built in a scratch worktree
+  /home/user/emaxx-e2-base, since removed: the same panic at tests.rs:7432, "root group
+  CodingSystemHashTable"): iso-2022-7bit's charset list prints (... 37 40 41 42 ... 50 52 53 54 ...) in
+  the writer and (... 37 42 ... 50 54 ... 64 40 41 52 53 68 ...) after the load.  Under LANG=C, LANG=C.UTF-8
+  and LANG unset alike.  Not the round's; not diagnosed.
+
+## 3. Final-head checks (535e3507)
+- rustfmt: clean.  clippy --all-targets --all-features -D warnings: clean.
+- round_audit --base 5e3b449d: HARD 0; R2 8 (the same 8 as part 2's list); 2,371 changed lines; tests +8,
+  assertions +9.
+- cli_parity in full (gate, LANG=C LC_ALL=C): 232 passed, 0 failed (1,120.3 s).
+- Library tests of the files touched (gate, LANG=C LC_ALL=C, --test-threads=2; filters search regexp
+  kill_all hash_table coding decode encode native_mapcar native_apply native_funcall funcall auto_save
+  insert_file write_region gnutls overlay add_to_log input_method call_process debugger macro change
+  translate text_prop modification every_reset_root interpreter_fields image_round_trips deactivate
+  combine_after insdel hook treesit format process directory dump help_form print): 1,031 tests, 1,029
+  passed, 2 failed, both the container's: compat_02::save_buffer_skips_unmodified_and_unchanged_files
+  (needs a user other than root; GNU as root saves too) and the dump test above (fails at round 439's
+  tree too).
+- The new cli_parity tests (3 in parts 2 and 3) and the three earlier kill-all tests pass plain and
+  under EMAXX_GC_VERIFY=1.
+- Release build e2final (535e3507, clean tree; bin/e2final) and probes.sh e2final (label of the base's
+  length) against base439 (m2/probes/e2final.txt):
+  native-funcall 427.2/427.1, native-apply 427.1/427.2, native-mapcar 3252.6/3241.0, mapcar-bc
+  33876.8/33893.9 (+17.1, the layout accounted for at e2p2a: by function PAD min -8.8, PAD 1000 +3.8 in
+  pdumper_load and a RandomState HashMap insert, the loader's one-time work), interp-ignore
+  3055.4/3055.3, lex-rec 46515.3/46480.0, dyn-rec 29795.2/29795.1, apply-11 1271.7/1271.7, callint
+  1,165,476.0/1,155,460.2 (-10,016), callint-p 17324.2/17324.3, string-match 2591.6/2577.6 (-14.0),
+  killall 36985.9/35043.3 (-1,942.6), replace-match 31960.2/31715.7 (-244.5), upcase-unibyte
+  8129.5/8129.2, startup 121,171,245/121,135,491.  No other probe is dearer than the base by more than
+  0.1.
+
+## STATUS at hand-back of part 3 (exact)
+wip/e2 at 535e3507, pushed.  Part 3's commits: e0b2c4db Test (treesit-pattern-expand through the
+function), e17a1bfe treesit.c Fmapconcat, 535e3507 five more places kept as GNU keeps them.
+Census: 293 sites, UNREAD 0 (ROOTED 144, NOTHING BETWEEN 38, NO LISP VALUE 47, FIXED 14, LEFT 50, all
+LEFT tty redisplay or window-configuration restore); statics 39 (ROOTED 14, NO LISP VALUE 17, LEFT 8,
+tty).  system.rs:2696 is closed by E3's b7e9c173, not on this branch.  All three items of part 3 done.

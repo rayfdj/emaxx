@@ -1,0 +1,67 @@
+# heapvals readings for round E2's LEFT sites, read by round E3 on wip/e3 (lines of wip/e3's head)
+src/lisp/eval/runtime.rs:2060 saved_window_objects ROOTED each window is its saved vector's SW_WINDOW, and the vectors are in saved_windows (a RootedVec, to the function's end); Lisp cannot reach the configuration's saved vectors to change them
+src/lisp/eval/runtime.rs:2261 dead_windows ROOTED as 2060: every window pushed is one of saved_window_objects, held by saved_windows through the deletion loop
+src/lisp/primitives/dispatch/display/mode_line.rs:2101 ml FIXED 4df21e3e: the row's InvisibilitySpec (symbols in a heap Vec) is gone, the spec read at each check; the rest of ModeLine is RootedVecs (strings, the row's faces) and words of the frame (window, string_face, string_face_prop, min_width)
+src/tty.rs:1000 events NO-LISP-VALUE across next_raw_event every event is a fixnum: the loop goes on only while the last is a byte, the earlier ones checked before
+src/tty.rs:1205 queue ROOTED the keyboard buffer: with_keyboard_buffer roots the queue (trace_lisp_roots, as mark_kboards marks kbd_buffer) for the whole session the poller runs in
+src/tty.rs:1205 state ROOTED TtyState's Lisp values are RootedVecs (views, last_layout); since cb5ea16d no borrow of it is held across Lisp
+src/tty.rs:1894 spec NOTHING-BETWEEN the buffer is borrowed through spec's last use, so no call taking the interpreter mutably (no Lisp) comes between
+src/tty.rs:3019 display NOTHING-BETWEEN translate_for has the interpreter only through &self (CharacterDisplayContext): no Lisp
+src/tty.rs:4171 visual NOTHING-BETWEEN glyphless_visual_line_at and line_prefix_runs read a &Buffer: no interpreter, no Lisp
+src/tty.rs:8124 _ NOTHING-BETWEEN `let _ =' drops the result at once
+src/tty.rs:8306 layout_windows ROOTED the windows of `layout' (window_render_layout's RootedVec, alive to the function's end)
+src/tty.rs:8311 redisplayed ROOTED as 8306
+src/tty.rs:8349 declined_by_window ROOTED as 8306 (its keys; the values are indexes)
+src/tty.rs:8375 mode_line_jobs ROOTED as 8306 (each job's window; the rest are numbers and metrics)
+src/tty.rs:8383 tab_line_jobs ROOTED as 8375
+src/tty.rs:8384 header_line_jobs ROOTED as 8375
+src/tty.rs:8409 text_face_jobs ROOTED as 8306 (each job's window; rows and anchors are numbers)
+src/tty.rs:8453 margin_string_jobs FIXED ab1d08aa: a RootedVec; the strings are painted after the windows' and the faces' Lisp, which may drop the property they came from
+src/tty.rs:8455 line_number_jobs ROOTED as 8306 (each job's window; its layout is numbers)
+src/tty.rs:9108 ellipsis_jobs NO-LISP-VALUE (row, column, length) triples
+src/tty.rs:9117 job_invisibility NOTHING-BETWEEN read while the job's buffer is borrowed (no Lisp can run until drop (buffer)), not used after
+src/tty.rs:9122 line_layout NOTHING-BETWEEN as 9113
+src/tty.rs:9544 spec NOTHING-BETWEEN as 9113, in the line number pass
+src/tty.rs:10417 face_spans ROOTED FaceSpans is a RootedVec (e13f561d)
+src/tty.rs:10451 column_of NO-LISP-VALUE character index to column
+src/tty.rs:15094 state ROOTED as 1205 state (the menu activation's capture)
+src/tty/redisplay_window.rs:158 visual NOTHING-BETWEEN Rows holds a &Buffer and no interpreter: none of its methods runs Lisp (the graph merges laid_at, visual, next, prev ... by name with functions that do)
+src/tty/redisplay_window.rs:194 visual NOTHING-BETWEEN as 158
+src/tty/redisplay_window.rs:211 row NO-LISP-VALUE redisplay_window's Row is three usizes (line, seg, origin); the graph merged it by name with mode_line.rs's Row
+src/tty/redisplay_window.rs:230 row NO-LISP-VALUE as 211
+src/tty/redisplay_window.rs:255 row NO-LISP-VALUE as 211
+src/tty/redisplay_window.rs:283 row NO-LISP-VALUE as 211
+src/tty/redisplay_window.rs:290 row NO-LISP-VALUE as 211
+src/tty/redisplay_window.rs:333 row NO-LISP-VALUE as 211
+src/tty/redisplay_window.rs:334 visual NOTHING-BETWEEN as 158
+src/tty/redisplay_window.rs:359 row NO-LISP-VALUE as 211
+src/tty/redisplay_window.rs:360 origin NO-LISP-VALUE as 211
+src/tty/redisplay_window.rs:405 row NO-LISP-VALUE as 211
+src/tty/redisplay_window.rs:422 row NO-LISP-VALUE as 211
+src/tty/redisplay_window.rs:423 visual NOTHING-BETWEEN as 158
+src/tty/redisplay_window.rs:440 prev NO-LISP-VALUE as 211
+src/tty/redisplay_window.rs:440 row NO-LISP-VALUE as 211
+src/tty/redisplay_window.rs:467 prev NO-LISP-VALUE as 211
+src/tty/redisplay_window.rs:471 visual NOTHING-BETWEEN as 158
+src/tty/redisplay_window.rs:503 row NO-LISP-VALUE as 211
+src/tty/redisplay_window.rs:504 visual NOTHING-BETWEEN as 158
+src/tty/redisplay_window.rs:565 top NO-LISP-VALUE as 211
+src/tty/redisplay_window.rs:598 row NO-LISP-VALUE as 211
+src/tty/redisplay_window.rs:619 row NO-LISP-VALUE as 211
+src/lisp/primitives/dispatch/display.rs:482 ECHO_AREA_DISPLAY ROOTED a closure holding the TtyState Rc (RootedVecs); called holding nothing since 96981821
+src/lisp/primitives/interactive.rs:1761 TTY_EVENT_READER NO-LISP-VALUE no frontend installs one (only library tests' feeds, Rc<RefCell<Vec<Value>>> of fixnums and test values on their own stacks); called holding nothing since 0fd87198
+src/lisp/primitives/interactive.rs:1775 TTY_EVENT_POLLER ROOTED a closure holding the keyboard queue (with_keyboard_buffer) and the TtyState Rc; called holding nothing since 0fd87198
+src/lisp/primitives/interactive.rs:2165 TTY_FRAME_REDRAW ROOTED as TTY_EVENT_POLLER; called holding nothing since e71763ee
+src/lisp/primitives/interactive/command_loop.rs:23 RESIZE_ECHO_AREA_EXACTLY ROOTED a closure holding the TtyState Rc; already an Rc called holding nothing
+src/lisp/primitives/interactive/kbd_input.rs:39 KEYBOARD_TERMINAL ROOTED its read_socket_hook holds the keyboard queue (with_keyboard_buffer); called holding nothing since 448082fc
+src/lisp/primitives/menu.rs:1673 TTY_MENU_ACTIVATE ROOTED a closure holding the TtyState Rc; called holding nothing since ea604780
+src/tty.rs:5348 WALK_LAYOUTS NOTHING-BETWEEN kept only while no Lisp runs between the walks of one window: share_walk_layouts (false) empties it before every fontification and at the end; the layouts' strings are the buffer's own properties, unchanged while it is kept
+# E2's readings of sites whose lines moved on wip/e3 (files E2 did not touch), re-keyed:
+src/lisp/eval/runtime.rs:3637 error NOTHING-BETWEEN E2's runtime.rs:3633: a LispErrorKind on the stack (its words the frame's); the condition value is made before
+src/lisp/eval/runtime.rs:3638 message NOTHING-BETWEEN E2's runtime.rs:3634: a Result<Value>: the Ok word on the stack; the error not read after
+src/lisp/primitives/dispatch/display/mode_line.rs:2000 ml ROOTED E2's mode_line.rs:1998: strings is a RootedVec; the rest frame words
+src/lisp/primitives/dispatch/display/mode_line.rs:2074 pieces ROOTED E2's mode_line.rs:2072: copies of `strings', which still holds them
+src/lisp/primitives/dispatch/display/mode_line.rs:2122 string_ml ROOTED E2's mode_line.rs:2125, as 2000
+src/lisp/primitives/dispatch/search_coding.rs:1447 decoded NOTHING-BETWEEN E2's search_coding.rs:1446: its value is a frame word; the rest no Lisp value
+src/lisp/eval/terminal.rs:1537 PRIMARY_TOP_FRAME ROOTED E2's terminal.rs:1534: mark_frame_route (mark_thread_local_roots)
+src/lisp/eval/terminal.rs:1538 CONTROLLING_OUTPUT ROOTED E2's terminal.rs:1535: its terminal marked by mark_frame_route

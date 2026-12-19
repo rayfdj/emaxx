@@ -14,7 +14,7 @@ src/lisp/bytecode/vm.rs:4070 items ROOTED prim_rooted roots its arguments (with_
 src/lisp/bytecode/vm.rs:4103 items ROOTED as 4070
 src/lisp/bytecode/vm.rs:4843 left NO-LISP-VALUE the verified loop's exit record (counts)
 src/lisp/bytecode/vm.rs:4963 error NOTHING-BETWEEN handed to the unbinding at once
-src/lisp/bytecode/vm.rs:5302 entry_exit NO-LISP-VALUE FastExit's Value variant is a frame word (enum on the stack)
+src/lisp/bytecode/vm.rs:5302 entry_exit NOTHING-BETWEEN taken before the loop's first Lisp; FastExit's Value a frame word (round 440 review)
 src/lisp/bytecode/vm.rs:5358 unbound ROOTED the unbinding's error carried by unbind_frame_entries' rooting; read after call_exit_debugger only for Ok
 src/lisp/bytecode/vm.rs:5414 left NO-LISP-VALUE as 4843
 src/lisp/bytecode/vm.rs:5611 error ROOTED signal_or_quit settled; eq's prim runs no Lisp (a subr of no Lisp)
@@ -44,7 +44,7 @@ src/lisp/eval/variables.rs:4377 error UNREAD
 src/lisp/mod.rs:1032 dynamic_restores NO-LISP-VALUE specpdl references
 src/lisp/mod.rs:1080 error ROOTED each restore roots it (restore_special_binding_with_error)
 src/lisp/mod.rs:1104 error ROOTED as 1080
-src/lisp/native_comp/backend.rs:721 frame ROOTED (reachable) comp's mvars, reachable from the function object the caller holds
+src/lisp/native_comp/backend.rs:721 frame NO-LISP-VALUE Vec<*mut LValueOpaque>, libgccjit handles (round 440 review)
 src/lisp/native_comp/backend.rs:756 blocks ROOTED (reachable) as 721
 src/lisp/native_comp/backend.rs:777 bodies ROOTED (reachable) as 721
 src/lisp/native_comp/backend.rs:1655 fields ROOTED (reachable) the instruction's elements, the instruction a frame word
@@ -215,3 +215,113 @@ src/tty/redisplay_window.rs:504 visual LEFT tty redisplay, which a batch run doe
 src/tty/redisplay_window.rs:565 top LEFT tty redisplay, which a batch run does not reach; not read site by site (E3)
 src/tty/redisplay_window.rs:598 row LEFT tty redisplay, which a batch run does not reach; not read site by site (E3)
 src/tty/redisplay_window.rs:619 row LEFT tty redisplay, which a batch run does not reach; not read site by site (E3)
+# statics and thread-locals (part 2)
+src/lisp/alloc.rs:372 FREE_LIST NO-LISP-VALUE the allocator's free cons cells (dead cells, no value)
+src/lisp/alloc/strings.rs:556 FREE_LIST NO-LISP-VALUE the allocator's free string cells
+src/lisp/alloc/symbols.rs:1149 SYMBOL_FREE_LIST NO-LISP-VALUE the allocator's free symbol cells
+src/lisp/bytecode/verify.rs:260 CLOSURES NO-LISP-VALUE a weak entry cache off the scanned stack: an entry is used only when the closure's identity and code_changes match, and a sweep that frees its closure forgets it
+src/lisp/bytecode/verify.rs:268 CLOSURE_TABLE NO-LISP-VALUE the owner of CLOSURES' table (freed at thread exit)
+src/lisp/eval.rs:1744 FRAME_DETAIL_POOL NO-LISP-VALUE released details, emptied (lexical_context, owned_values, owned_words) before they are pooled
+src/lisp/eval/continuations.rs:45 CURRENT_RESUME NO-LISP-VALUE the address of a resume context on the stack
+src/lisp/eval/terminal.rs:1534 PRIMARY_TOP_FRAME ROOTED mark_frame_route (mark_thread_local_roots)
+src/lisp/eval/terminal.rs:1535 CONTROLLING_OUTPUT ROOTED its terminal marked by mark_frame_route
+src/lisp/modules/mod.rs:322 ACTIVE_ENVS NO-LISP-VALUE addresses of live module activations; their values are the module env's roots
+src/lisp/modules/mod.rs:323 ACTIVE_RUNTIMES NO-LISP-VALUE addresses of module envs, as 322
+src/lisp/native_comp/gccjit.rs:548 API NO-LISP-VALUE the libgccjit entry points
+src/lisp/native_comp/loader.rs:161 ACTIVE_REGISTERED_RUNTIME NO-LISP-VALUE the address of the native runtime (its heap is the collector's)
+src/lisp/native_comp/loader.rs:163 ACTIVE_COMPILER NO-LISP-VALUE the address of the compiler state
+src/lisp/native_comp/runtime.rs:820 ACTIVE_CALL NO-LISP-VALUE the address of the active native call's record on the stack (scanned with it)
+src/lisp/primitives/atimer.rs:74 ATIMERS ROOTED mark_atimers marks each DelayedMessage's string
+src/lisp/primitives/dispatch.rs:398 NAME_FACTS NO-LISP-VALUE a primitive's static facts by name
+src/lisp/primitives/dispatch/display.rs:28 ECHO_AREA_MESSAGE ROOTED mark_echo_area_roots marks its face spans (the text is a String)
+src/lisp/primitives/dispatch/display.rs:33 ECHO_AREA_MESSAGE_VALUE ROOTED mark_echo_area_roots (xdisp.c's echo_area_buffer, staticpro'd)
+src/lisp/primitives/dispatch/display.rs:41 ECHO_AREA_LAST_DISPLAYED ROOTED mark_echo_area_roots marks its face spans
+src/lisp/primitives/dispatch/display.rs:479 ECHO_AREA_DISPLAY LEFT a tty frontend closure capturing TtyState (tty redisplay state): E3
+src/lisp/primitives/interactive.rs:1761 TTY_EVENT_READER LEFT a tty frontend closure capturing its input queue and TtyState: E3
+src/lisp/primitives/interactive.rs:1773 TTY_EVENT_POLLER LEFT as 1761: E3
+src/lisp/primitives/interactive.rs:2163 TTY_FRAME_REDRAW LEFT a tty frontend closure capturing TtyState: E3
+src/lisp/primitives/interactive.rs:3013 PREVIOUS_ECHO_AREA_MESSAGE ROOTED mark_read_char_roots
+src/lisp/primitives/interactive/command_loop.rs:23 RESIZE_ECHO_AREA_EXACTLY LEFT a tty frontend closure capturing TtyState: E3
+src/lisp/primitives/interactive/kbd_input.rs:38 KEYBOARD_TERMINAL LEFT tty read_socket_hook closures capturing the input queue: E3
+src/lisp/primitives/menu.rs:1671 TTY_MENU_ACTIVATE LEFT a tty frontend closure capturing TtyState: E3
+src/lisp/primitives/print/object.rs:124 PRSTACK ROOTED a RootedVec
+src/lisp/primitives/profiler.rs:36 CPU_LOG ROOTED mark_profiler marks the log's keys (the working trace is copied into them)
+src/lisp/primitives/profiler.rs:38 MEMORY_LOG ROOTED as 36
+src/lisp/primitives/profiler.rs:41 BACKTRACE NO-LISP-VALUE the address of the backtrace block, which the interpreter marks
+src/lisp/primitives/syntax_scan.rs:343 GL_STATE ROOTED mark_kept_gl_state (round 393)
+src/lisp/reader.rs:505 RDSTACK ROOTED a RootedVec
+src/lisp/runtime.rs:42 RUNTIME NO-LISP-VALUE the runtime lock
+src/lisp/types/string_data.rs:472 STRING_CHAR_BYTE_CACHE NO-LISP-VALUE addresses compared, never followed unmatched (GNU's string_char_byte_cache_string, not staticpro'd)
+src/lisp/types/symbols.rs:1387 ACTIVE ROOTED the symbol table; mark_interned_symbol_roots
+src/lisp/types/symbols.rs:1392 ACTIVE_KEYS ROOTED the key slots, marked with ACTIVE
+src/tty.rs:5340 WALK_LAYOUTS LEFT tty layouts' glyph_objects and row_prefix_objects (strings) across a tty redisplay: E3
+# locals read in part 2
+src/lisp/eval/core.rs:1413 error NOTHING-BETWEEN handed to settle_frame_result or returned, no Lisp first
+src/lisp/eval/core.rs:1809 reserve NO-LISP-VALUE an integer
+src/lisp/eval/core.rs:1849 restores NO-LISP-VALUE specpdl restore records (indices)
+src/lisp/eval/core.rs:1858 error ROOTED restore_special_binding_with_error roots it
+src/lisp/eval/core.rs:1872 args FIXED 88455097: past four rooted
+src/lisp/eval/variables.rs:2362 error ROOTED (reachable) its one Lisp datum is VALUE, a frame word here and an argument of the set-default call
+src/lisp/eval/variables.rs:4097 error ROOTED the signal hook's call roots the error's condition object, which holds its values
+src/lisp/eval/variables.rs:4293 conditions FIXED 88455097 (the known miss)
+src/lisp/eval/variables.rs:4391 error ROOTED error_value, its condition object (a frame word holding its values), is each handler's argument; the condition names past eight FIXED in b58f97b2
+src/lisp/native_comp/mod.rs:390 error ROOTED restore_special_binding_with_error roots it
+src/lisp/native_comp/runtime.rs:6346 error NOTHING-BETWEEN signal_or_quit takes it; prepare_nonlocal_exit at once
+src/lisp/primitives/completion.rs:2058 exit ROOTED with_lisp_stack_roots(error) across the unwind
+src/lisp/primitives/dispatch/comp.rs:381 opened FIXED b58f97b2: the open's text kept across the rename, the error made after (Fnative_elisp_load)
+src/lisp/primitives/dispatch/display.rs:220 error ROOTED its condition value is made before format-message, whose frame records it as an argument; not read after
+src/lisp/primitives/dispatch/display.rs:3370 inner NOTHING-BETWEEN held only across select_window_norecord (no Lisp)
+src/lisp/primitives/dispatch/display/mode_line.rs:1998 ml ROOTED strings is a RootedVec (the census's type was wrong); string_face and string_face_prop are words of the struct on the stack
+src/lisp/primitives/dispatch/display/mode_line.rs:2072 pieces ROOTED copies of `strings', which still holds them; concat's frame records them
+src/lisp/primitives/dispatch/display/mode_line.rs:2103 ml LEFT the tty mode line's row (Target::Display): E3
+src/lisp/primitives/dispatch/display/mode_line.rs:2125 string_ml ROOTED as 1998
+src/lisp/primitives/dispatch/files_process.rs:2795 error NO-LISP-VALUE the resolver's error text (a String)
+src/lisp/primitives/dispatch/files_process.rs:3943 handler_args ROOTED the handler's call records the slice (Ffuncall's record_in_backtrace); every element but the interned `make-process' is the caller's argument
+src/lisp/primitives/dispatch/lists.rs:106 error ROOTED result rooted across unbind_to
+src/lisp/primitives/dispatch/lists.rs:923 spilled ROOTED the callee's frame records its slice; the fill and indirect_function run no Lisp; a respread is recorded by apply's own frame
+src/lisp/primitives/dispatch/search_coding.rs:167 pieces NOTHING-BETWEEN no Lisp between the substrings and concat, whose frame records them
+src/lisp/primitives/dispatch/treesit.rs:191 items UNREAD found: prin1 (print-unreadable-function) can run Lisp while the copied elements wait; GNU's Fmapconcat reads each element as it reaches it: to fix in that form
+src/lisp/primitives/dispatch/treesit.rs:428 values ROOTED (reachable) elements of the predicate form, the caller's query, which functionp's call does not change
+src/lisp/primitives/dispatch/treesit.rs:834 args ROOTED handed to the #pred function's call, whose frame records them
+src/lisp/primitives/interactive.rs:1448 args ROOTED format-message's call records the slice, the prompt string its first element (GNU's visargs array)
+src/lisp/primitives/interactive.rs:1432 visible ROOTED CallintArgs: stack slots and a RootedVec (round 439)
+# part 2: sites whose lines moved with part 2's edits
+src/lisp/eval/variables.rs:4417 condition_list FIXED b58f97b2: past eight the names are roots across each handler-bind handler (signal_or_quit's CONDITIONS)
+src/lisp/native_comp/mod.rs:393 error ROOTED restore_special_binding_with_error roots it
+src/lisp/primitives/file_io.rs:2754 save_errno NO-LISP-VALUE an io::Error (this round's form)
+src/lisp/primitives/file_io.rs:3159 replacement_extended NO-LISP-VALUE
+src/lisp/primitives/file_io.rs:3248 args ROOTED handed to the format function's call, whose frame records them (the caller's words and an integer)
+# part 3
+src/lisp/primitives/dispatch/treesit.rs:435 values ROOTED (reachable) elements of the predicate form, the caller's query, which functionp's call does not change
+src/lisp/primitives/dispatch/treesit.rs:841 args ROOTED handed to the #pred function's call, whose frame records them
+src/lisp/primitives/file_io.rs:1781 sink ROOTED PrintSink is an enum on the stack; its Function's value is a frame word
+src/lisp/primitives/filelock.rs:708 result NOTHING-BETWEEN skipped_by_search and error_condition_names run no Lisp; the error is made a value before the handler's call
+src/lisp/primitives/font.rs:1627 extra_props NOTHING-BETWEEN font_intern_prop interns into the obarray and runs no Lisp; the values are interned symbols, strings and numbers stored before any Lisp
+src/lisp/primitives/font.rs:2169 props NOTHING-BETWEEN copies of the spec's slots; font_score_differs compares and runs no Lisp
+src/lisp/primitives/interactive.rs:2371 read FIXED part 3: the read's result, an error on its way out included, a root across the window configuration's restore (GNU's handler value across read_char_help_form_unwind)
+src/lisp/primitives/interactive/key_sequence.rs:828 reader ROOTED keys, raw and roots are RootedVecs; the rest positions and flags
+src/lisp/primitives/keymap.rs:1488 maps_list ROOTED (reachable) mirrored into roots[2], a list of the same entries in a RootedVec, after each keymap's entries, before the next get_keymap's Lisp (GNU's `maps')
+src/lisp/primitives/keys.rs:636 items NOTHING-BETWEEN copy-keymap runs no Lisp: get_keymap of a keymap list autoloads nothing, copy-sequence is a builtin's dispatch, nothing collects (keymap.c's copy_keymap_1 likewise)
+src/lisp/primitives/keys.rs:714 cells NOTHING-BETWEEN as 636
+src/lisp/primitives/keys.rs:732 cells NOTHING-BETWEEN as 636
+src/lisp/primitives/loading.rs:334 interactive_args ROOTED CallintArgs: stack slots and a RootedVec (round 439)
+src/lisp/primitives/loading/file.rs:170 result NOTHING-BETWEEN an error returns at once (`?'); the Ok tuple is moved into this frame's locals (stack words) before any Lisp
+src/lisp/primitives/pdumper/mod.rs:179 ctx FIXED part 3: the referrers (a HashMap of Values) and the unsupported object roots across print_paths_to_root's prin1, as GNU's ctx->referrers hash table in its frame; the rest of the dump runs no Lisp
+src/lisp/primitives/print.rs:712 sink ROOTED as file_io.rs:1781
+src/lisp/primitives/print.rs:771 sink ROOTED as file_io.rs:1781
+src/lisp/primitives/print.rs:934 sink ROOTED as file_io.rs:1781
+src/lisp/primitives/print/object.rs:224 sink ROOTED as file_io.rs:1781
+src/lisp/primitives/print/object.rs:253 printer ROOTED its output is bytes and flags; its sink's function is a word of the struct on the stack
+src/lisp/primitives/print/object.rs:1867 name NO-LISP-VALUE a subr's name's bytes
+src/lisp/primitives/processes.rs:3646 props FIXED part 3: the decoded charset runs' plists roots across the insertion's change hooks until grafted (produce_charset puts them on the buffer's text)
+src/lisp/primitives/processes.rs:4530 contact ROOTED (reachable) the caller's arguments and the nil its one plist_put stores; listed before the process is made
+src/lisp/primitives/styled_format.rs:675 specs FIXED part 3: past four specs, the texts made so far are roots across each prin1 (GNU's info array is SAFE_ALLOCA's stack block)
+src/lisp/primitives/syntax_scan.rs:3317 scanner ROOTED the gl_state in use is a root across each Lisp call the scan makes (parse_sexp_propertize's with_lisp_stack_roots); the rest flags and tables the buffer holds
+src/lisp/primitives/system.rs:2696 args FIXED in E3's b7e9c173 (wip/e3: a file primitive's expanded names are stack words); not repeated here, to land without a conflict
+src/lisp/primitives/system.rs:2990 handler_args ROOTED handed to the handler's call, whose frame records them; read after it with no Lisp between
+src/lisp/primitives/system.rs:3228 entries FIXED part 3: the entries made so far a RootedVec across the next names' decoding and matching (dired.c's LIST, a frame word)
+src/lisp/primitives/system.rs:3330 names NOTHING-BETWEEN find_charsets_in_text takes &Interpreter: no Lisp can run; charset names
+src/lisp/reader.rs:1505 elements NOTHING-BETWEEN moved into the literal; a hash table's copy is read before its first Fputhash's Lisp (part 1's hash_table_from_plist) and ELEMENTS is not read after
+src/lisp/primitives/processes.rs:3651 plists ROOTED the insertion (the closure the tool reads at its definition) runs inside with_lisp_stack_roots(&plists) when there are any
+src/lisp/primitives/processes.rs:4542 contact ROOTED (reachable) as 4530 (its line moved)
+src/lisp/primitives/system.rs:3335 names NOTHING-BETWEEN as 3330 (its line moved)
