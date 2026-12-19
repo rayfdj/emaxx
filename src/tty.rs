@@ -635,7 +635,7 @@ fn run_owned(
     crate::lisp::primitives::set_tty_input_modes(
         Some(input_modes),
         tty_modes.borrow().controlling,
-        Some(Box::new({
+        Some(std::rc::Rc::new({
             let tty_modes = std::rc::Rc::clone(&tty_modes);
             let queue = queue.clone();
             move |op| {
@@ -777,7 +777,7 @@ fn run_owned(
     // asked for SIGIO on it with interrupt_input).
     crate::lisp::primitives::set_keyboard_terminal(Some(
         crate::lisp::primitives::KeyboardTerminal {
-            read_socket_hook: Box::new({
+            read_socket_hook: std::rc::Rc::new({
                 let queue = queue.clone();
                 move |interpreter, env| queue.read_avail_input(interpreter, env, tty_fd)
             }),

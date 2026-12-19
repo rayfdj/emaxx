@@ -31787,7 +31787,7 @@ impl PipeKeyboard {
         let [read_fd, write_fd] = fds;
         let buffer = std::rc::Rc::new(std::cell::RefCell::new(std::collections::VecDeque::new()));
         set_keyboard_terminal(Some(KeyboardTerminal {
-            read_socket_hook: Box::new({
+            read_socket_hook: std::rc::Rc::new({
                 let buffer = std::rc::Rc::clone(&buffer);
                 move |interp, env| {
                     let mut byte = [0u8; 64];
