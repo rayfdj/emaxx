@@ -2039,6 +2039,60 @@ fn message_from_the_echo_areas_own_lisp_is_shown_at_once() {
 }
 
 #[test]
+fn tty_redisplay_keeps_its_face_spans_while_faces_realize() {
+    // xdisp.c realizes a face when its iterator reaches it, and the
+    // realization's Lisp (tty-color-desc) may delete the overlays the
+    // faces came from and collect.  GNU asks for the first overlay's
+    // colour and finds no other overlay after; Emaxx realizes the faces it
+    // gathered for the window (a difference of order the round records),
+    // kept where the collector reads them, so every colour it asks for is
+    // one the program set or a basic face's.  GNU writes (t t); this guards
+    // the kept spans (the build before freed them, and in this form still
+    // asked only for colours the program set).
+    let corpus = Corpus::new();
+    let probe = corpus.write(
+        "spans2.el",
+        r##";;; -*- lexical-binding: t -*-
+(setq gc-cons-threshold 100000 gc-cons-percentage 0.0)
+(defvar e3-colors nil)
+(defvar e3-asked nil)
+(defvar e3-phase nil)
+(advice-add 'tty-color-desc :before
+            (lambda (color &rest _)
+              (when e3-phase
+                (push color e3-asked)
+                (when (and (eq e3-phase 'arm) (member color e3-colors))
+                  (setq e3-phase 'done)
+                  (with-current-buffer "e3" (delete-all-overlays))
+                  (garbage-collect)
+                  (dotimes (_ 20000) (list :foreground (make-string 3 ?q)))
+                  (garbage-collect)))))
+(switch-to-buffer (get-buffer-create "e3"))
+(dotimes (i 20) (insert (format "line %02d\n" i)))
+(dotimes (i 20)
+  (let ((o (make-overlay (+ 1 (* i 8)) (+ 5 (* i 8))))
+        (color (format "#%02x%02x%02x" (* i 8) 40 200)))
+    (push color e3-colors)
+    (overlay-put o 'face (list :foreground (copy-sequence color)))))
+(goto-char (point-min))
+(setq e3-phase 'arm)
+(redisplay t)
+(setq e3-phase nil)
+(with-temp-file (expand-file-name "spans2.out" command-line-default-directory)
+  (insert (format "%S\n" (list (<= (length e3-asked) 30)
+                               (seq-every-p (lambda (c)
+                                              (or (member c e3-colors)
+                                                  (member c '("unspecified-bg" "unspecified-fg" "brown"))))
+                                            e3-asked)))))
+(kill-emacs 0)"##,
+    );
+    let expected = corpus.run_tty(&oracle(), &probe, "spans2.out", "C", &[]);
+    let actual = corpus.run_tty(emaxx(), &probe, "spans2.out", "C", &[]);
+    assert_eq!(expected.as_deref(), Some("(t t)\n"), "GNU's session");
+    assert_eq!(actual, expected, "Emaxx (left) and GNU (right) differ");
+}
+
+#[test]
 fn huge_years_keep_glibcs_daylight_saving_rules() {
     // glibc's tzset.c:compute_change counts the days to a year's January
     // 1st in int; from year 5,881,581 the count wraps, and the daylight
