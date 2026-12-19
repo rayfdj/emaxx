@@ -11862,6 +11862,60 @@ fn void_variable_is_signalled_with_its_symbol_after_unintern() {
     assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
 }
 
+#[test]
+fn values_the_c_code_stores_are_its_symbols_after_unintern() {
+    // GNU's C stores the symbols it interned at startup: syntax.c's
+    // Fparse_partial_sexp Qsyntax_table for a generic comment's style,
+    // coding.c's produce_charset the Qcharset property and
+    // Ffind_coding_systems_region_internal Qraw_text, keymap.c's
+    // Fcopy_keymap Qkeymap and minibuf.c's Ftest_completion Qlambda as a
+    // function table's action.  After an unintern of each name they are
+    // the old symbols.  GNU 30.2 prints t for each.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "stores-after-unintern.el",
+        r##";;; -*- lexical-binding: t -*-
+(defun r443-show (label value) (princ (format "%s: %S\n" label value)))
+(r443-show "ppss-comment-style"
+           (let ((old 'syntax-table))
+             (unintern "syntax-table" obarray)
+             (intern "syntax-table")
+             (with-temp-buffer
+               (let ((table (make-syntax-table)))
+                 (modify-syntax-entry ?! "!" table)
+                 (set-syntax-table table)
+                 (insert "a ! b")
+                 (eq (nth 7 (parse-partial-sexp 1 5)) old)))))
+(r443-show "decode-charset"
+           (let ((old 'charset))
+             (unintern "charset" obarray)
+             (intern "charset")
+             (eq (car (text-properties-at
+                       0 (decode-coding-string "\e$B$\"\e(B" 'iso-2022-jp)))
+                 old)))
+(r443-show "find-coding-systems"
+           (let ((old 'raw-text))
+             (unintern "raw-text" obarray)
+             (intern "raw-text")
+             (condition-case e
+                 (and (memq old (find-coding-systems-region-internal (string #x3042 ?a) nil)) t)
+               (error e))))
+(r443-show "copy-keymap"
+           (let ((old 'keymap) (m (make-sparse-keymap)))
+             (unintern "keymap" obarray)
+             (intern "keymap")
+             (eq (car (copy-keymap m)) old)))
+(r443-show "test-completion"
+           (let* ((seen nil) (old 'lambda) (table (lambda (_s _p action) (setq seen action) nil)))
+             (unintern "lambda" obarray)
+             (intern "lambda")
+             (test-completion "a" table)
+             (eq seen old)))
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
 #[cfg(unix)]
 #[test]
 fn a_mouse_command_gets_its_event_as_callint_c_gives_it() {
