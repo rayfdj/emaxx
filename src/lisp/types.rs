@@ -600,7 +600,7 @@ impl SymbolName {
     /// BODY of SDATA (SYMBOL_NAME (symbol)), for the byte tests GNU makes
     /// of a name; no bytes for a name that is no string.
     #[inline(always)]
-    fn with_name_bytes<R>(&self, body: impl FnOnce(&[u8]) -> R) -> R {
+    pub(crate) fn with_name_bytes<R>(&self, body: impl FnOnce(&[u8]) -> R) -> R {
         let Kind::StringObject(name) = self.lisp_name().kind() else {
             return body(&[]);
         };
@@ -609,13 +609,32 @@ impl SymbolName {
         name.with_bytes_and_chars(|bytes, _| body(bytes))
     }
 
+    /// SREF (SYMBOL_NAME (symbol), 0): the name's first byte, None for an
+    /// empty name.
+    #[inline]
+    pub(crate) fn name_first_byte(&self) -> Option<u8> {
+        self.with_name_bytes(|name| name.first().copied())
+    }
+
+    /// BODY of SDATA (SYMBOL_NAME (symbol)) as text, read in place as
+    /// `with_string_text' reads a string (a decoded copy only for raw
+    /// bytes): the name as the string holds it now, the same for an
+    /// uninterned or a private obarray's symbol as for the interned one
+    /// of that name.  BODY runs no Lisp.
+    pub(crate) fn with_name_str<R>(&self, body: impl FnOnce(&str) -> R) -> R {
+        let name = self.lisp_name();
+        if name.is_string() {
+            crate::lisp::primitives::with_string_text(&name, body).expect("a string name")
+        } else {
+            body("")
+        }
+    }
+
     /// SDATA (SYMBOL_NAME (symbol)) as text: the Lisp-visible name, the
     /// same for an uninterned or a private obarray's symbol as for the
     /// interned one of that name.
     pub(crate) fn name_text(&self) -> String {
-        self.lisp_name()
-            .as_string()
-            .unwrap_or_else(|_| visible_symbol_name(self.host_text()).to_owned())
+        self.lisp_name().as_string().unwrap_or_default()
     }
 
     /// data.c:Fkeywordp of a symbol, in the DEFUN's order: the first byte
@@ -673,9 +692,10 @@ impl PartialOrd for SymbolName {
 }
 
 impl Ord for SymbolName {
+    /// The Lisp names' bytes, then the addresses: two symbols of one name
+    /// are two keys.
     fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-        self.host_text()
-            .cmp(other.host_text())
+        self.with_name_bytes(|left| other.with_name_bytes(|right| left.cmp(right)))
             .then_with(|| self.identity_ptr().cmp(&other.identity_ptr()))
     }
 }
@@ -687,8 +707,13 @@ impl std::hash::Hash for SymbolName {
 }
 
 impl fmt::Debug for SymbolName {
+    /// The Lisp name, `#:' before a symbol not interned in the initial
+    /// obarray, as print.c prints one with `print-gensym'.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.host_text().fmt(f)
+        if self.cell().interned() != crate::lisp::alloc::SymbolInterned::InInitialObarray {
+            f.write_str("#:")?;
+        }
+        self.with_name_str(|name| name.fmt(f))
     }
 }
 
@@ -2716,15 +2741,14 @@ pub(crate) fn visible_symbol_name(symbol: &str) -> &str {
 /// print.c escapes a symbol's, `nil' and `t' as themselves.
 fn render_error_symbol(symbol: &Value) -> String {
     match symbol.kind() {
-        Kind::Symbol(symbol) => render_error_symbol_name(symbol.host_text()),
+        Kind::Symbol(symbol) => symbol.with_name_str(render_error_symbol_name),
         Kind::Nil => "nil".into(),
         Kind::T => "t".into(),
         _ => format!("{symbol}"),
     }
 }
 
-fn render_error_symbol_name(symbol: &str) -> String {
-    let visible = visible_symbol_name(symbol);
+fn render_error_symbol_name(visible: &str) -> String {
     if visible.is_empty() {
         return "##".into();
     }
@@ -3249,6 +3273,17 @@ impl Value {
         }
     }
 
+    /// CHECK_SYMBOL, then XSYMBOL: the symbol a bare symbol is, nil and t
+    /// included (their cells, whose names Fsymbol_name gives).
+    pub(crate) fn as_symbol_object(&self) -> Result<SymbolName, LispError> {
+        match self.kind() {
+            Kind::Nil => Ok(symbols::builtin_boolean(false)),
+            Kind::T => Ok(symbols::builtin_boolean(true)),
+            Kind::Symbol(symbol) => Ok(symbol),
+            _ => Err(LispError::WrongTypeArgument("symbolp".into(), *self)),
+        }
+    }
+
     /// lisp.h:CHECK_SYMBOL: the wrong-type-argument `symbolp' error for a
     /// value that is no symbol, and nothing read of one that is.
     #[inline]
@@ -3614,7 +3649,7 @@ fn format_value(
         Kind::StringObject(state) => {
             write!(f, "\"{}\"", state.borrow().text())
         }
-        Kind::Symbol(s) => write!(f, "{}", visible_symbol_name(s.host_text())),
+        Kind::Symbol(s) => s.with_name_str(|name| f.write_str(name)),
         Kind::Vector(vector) => {
             let id = vector.identity();
             if !seen.insert(id) {
