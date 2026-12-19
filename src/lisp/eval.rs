@@ -4630,6 +4630,9 @@ pub(crate) struct FrameState {
     /// How many times the frame's realized faces were freed
     /// (free_realized_faces), which a cache of them is valid for.
     pub(crate) realized_faces_epoch: u64,
+    /// FRAME_FACE_CACHE: the frame's realized faces, by face and
+    /// remapping; free_realized_faces empties it.
+    pub(crate) face_cache: std::collections::HashMap<String, crate::lisp::primitives::TtyFaceAttrs>,
 }
 
 fn empty_lisp_face_vector() -> Value {
@@ -6316,6 +6319,7 @@ impl Interpreter {
                 redisplay: true,
                 face_change: false,
                 realized_faces_epoch: 0,
+                face_cache: std::collections::HashMap::new(),
             },
         )
     }
@@ -8246,6 +8250,7 @@ impl Interpreter {
                 redisplay: true,
                 face_change: false,
                 realized_faces_epoch: 0,
+                face_cache: std::collections::HashMap::new(),
             },
         );
         initial_terminal.borrow_mut().top_frame = Some(initial_frame);

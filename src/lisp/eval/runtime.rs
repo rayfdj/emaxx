@@ -1178,11 +1178,13 @@ impl Interpreter {
             Some(frame) => {
                 let mut frame = frame.borrow_mut();
                 frame.realized_faces_epoch = frame.realized_faces_epoch.wrapping_add(1);
+                frame.face_cache.clear();
             }
             None => {
                 for frame in self.frame_states.iter().filter(|frame| frame.is_live()) {
                     let mut frame = frame.borrow_mut();
                     frame.realized_faces_epoch = frame.realized_faces_epoch.wrapping_add(1);
+                    frame.face_cache.clear();
                 }
                 self.windows_or_buffers_changed = 58;
             }

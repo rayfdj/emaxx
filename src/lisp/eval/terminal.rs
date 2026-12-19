@@ -1216,6 +1216,7 @@ impl Interpreter {
                 redisplay: true,
                 face_change: false,
                 realized_faces_epoch: 0,
+                face_cache: std::collections::HashMap::new(),
             },
         );
         self.frame_states.insert(0, frame);
@@ -1277,6 +1278,8 @@ impl Interpreter {
         let mut frame = id.borrow_mut();
         frame.root_window = None;
         let terminal = frame.terminal.take().expect("live frame terminal");
+        // free_frame_faces: the face cache goes with the frame.
+        frame.face_cache = std::collections::HashMap::new();
         drop(frame);
         self.frame_states.retain(|object| *object != id);
         let replacement = self
