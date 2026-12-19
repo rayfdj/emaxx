@@ -4078,11 +4078,14 @@ fn make_process_value(
             interp.make_childless_pty_process(process_id, Some((master, slave, Some(pty_name))))?;
             return setup_process_coding_systems(interp, env, process_id, decoding, encoding);
         }
+        // program_args, XCDR (command), read before the program is looked
+        // for (openp can run a file name handler).
+        let program_args = command
+            .cons_values()
+            .map_or(Value::Nil, |(_, program_args)| program_args);
         let executable = locate_program_for_exec(interp, env, program, true)?;
         let executable = host_file_name(interp, &executable)?.into_os_string();
-        let arguments = command.to_vec()?;
-        let arguments =
-            make_process_arguments(interp, env, arguments.get(1..).unwrap_or(&[]), encoding)?;
+        let arguments = make_process_arguments(interp, env, program_args, encoding)?;
         let mut setup_coding = |interp: &mut Interpreter, env: &mut Env| {
             setup_process_coding_systems(interp, env, process_id, decoding, encoding)
         };
