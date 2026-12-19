@@ -1914,4 +1914,112 @@ mod tests {
         assert_eq!(cells, SYMBOLS_PER_BLOCK - 1, "a new block's other cells");
         assert_eq!(stale, 0, "a cell of the block the thread left is a symbol");
     }
+
+    #[test]
+    fn a_symbol_cell_is_gnu_s_six_words_in_their_order() {
+        // lisp.h's struct Lisp_Symbol: the word of its bits (gcmarkbit,
+        // redirect, trapped_write, interned, declared_special, pinned),
+        // then name, val, function, plist and next, 48 bytes.
+        use super::SymbolCell;
+        use std::mem::{offset_of, size_of};
+        assert_eq!(size_of::<SymbolCell>(), 48);
+        assert!(offset_of!(SymbolCell, flags) < 8);
+        assert!(offset_of!(SymbolCell, bits) < 8);
+        assert!(offset_of!(SymbolCell, state) < 8);
+        assert_eq!(offset_of!(SymbolCell, lisp_name), 8);
+        assert_eq!(offset_of!(SymbolCell, payload), 16);
+        assert_eq!(offset_of!(SymbolCell, function), 24);
+        assert_eq!(offset_of!(SymbolCell, plist), 32);
+        assert_eq!(offset_of!(SymbolCell, next), 40);
+        assert_eq!(SYMBOL_CELL_SIZE, 48);
+    }
+
+    /// The free cells of the heap's symbol blocks, read cell by cell:
+    /// below each block's bump limit, a cell whose function is
+    /// dead_object ().
+    fn free_cells_of_the_blocks() -> std::collections::HashSet<usize> {
+        let bump_next = SYMBOL_BUMP_NEXT.get();
+        let bump_end = SYMBOL_BUMP_END.get();
+        let mut free = std::collections::HashSet::new();
+        for (start, image_block) in
+            crate::lisp::alloc::sweep_blocks_of(crate::lisp::alloc::BlockKind::Symbol)
+        {
+            if image_block {
+                continue;
+            }
+            let lim = if bump_end == start + SYMBOLS_PER_BLOCK * SYMBOL_CELL_SIZE {
+                (bump_next - start) / SYMBOL_CELL_SIZE
+            } else {
+                SYMBOLS_PER_BLOCK
+            };
+            for index in 0..lim {
+                let cell = start + index * SYMBOL_CELL_SIZE;
+                // SAFETY: a cell of a registered block below its limit,
+                // whose function slot is a word whatever it holds.
+                let function = unsafe { (*(cell as *const super::SymbolCell)).function.get() };
+                if function.deadp() {
+                    free.insert(cell);
+                }
+            }
+        }
+        free
+    }
+
+    #[test]
+    fn the_free_list_links_free_cells_through_next_and_the_census_counts_them() {
+        // alloc.c's sweep_symbols links a freed symbol through its
+        // `next' (`sym->u.s.next = symbol_free_list'), so its header,
+        // the gcmarkbit clear, and its function, dead_object (), stay
+        // readable; total_free_symbols counts the cells it links, and
+        // Fmake_symbol takes the head (`symbol_free_list =
+        // symbol_free_list->u.s.next').
+        let _runtime = crate::Runtime::lock();
+        let mut interpreter = Interpreter::new();
+        abandon_allocation_frontier();
+        make_symbols(&mut interpreter, 4 * SYMBOLS_PER_BLOCK);
+        crate::lisp::alloc::clobber_stack();
+        primitives::call(&mut interpreter, "garbage-collect", &[], &mut Env::new())
+            .expect("collect");
+        let free = free_cells_of_the_blocks();
+        let mut linked = Vec::new();
+        let mut cell = super::SYMBOL_FREE_LIST.get();
+        while free.contains(&(cell as usize)) && linked.len() <= free.len() {
+            linked.push(cell as usize);
+            // SAFETY: a free cell, whose `next' word is the link.
+            cell = unsafe {
+                std::ptr::addr_of!((*cell).next)
+                    .cast::<*mut super::SymbolCell>()
+                    .read()
+            };
+        }
+        assert!(cell.is_null(), "the list ends in a null link");
+        assert!(!linked.is_empty(), "the collection freed cells");
+        assert_eq!(
+            linked.len(),
+            super::free_symbols(),
+            "the census counts the list"
+        );
+        for &cell in &linked {
+            // SAFETY: a free cell.
+            let bits = unsafe { (*(cell as *const super::SymbolCell)).bits.get() };
+            assert_eq!(bits & super::GCMARKBIT, 0, "a free cell is unmarked");
+        }
+        let head = linked[0];
+        let made = primitives::call(
+            &mut interpreter,
+            "make-symbol",
+            &[Value::String("again".into())],
+            &mut Env::new(),
+        )
+        .expect("make a symbol");
+        let Kind::Symbol(made) = made.kind() else {
+            panic!("a symbol");
+        };
+        assert_eq!(made.identity_ptr(), head, "Fmake_symbol takes the head");
+        assert_eq!(
+            super::SYMBOL_FREE_LIST.get() as usize,
+            linked.get(1).copied().unwrap_or(0),
+            "and the head's link is the next head"
+        );
+    }
 }
