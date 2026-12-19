@@ -1762,7 +1762,9 @@ thread_local! {
         const { std::cell::RefCell::new(None) };
 }
 
-pub(crate) type TtyEventReader = Box<dyn FnMut(&mut Interpreter) -> Option<Value>>;
+/// Held as term.c holds a terminal's hooks, in place while it runs: a
+/// read inside it (a timer's) finds it.
+pub(crate) type TtyEventReader = std::rc::Rc<dyn Fn(&mut Interpreter) -> Option<Value>>;
 
 // A non-blocking companion to the reader: wait briefly for one event and
 // answer None when the terminal stays quiet.  Blocking reads poll
@@ -1778,7 +1780,7 @@ thread_local! {
 
 /// The keyboard buffer's next event (Some(None) for none yet), or None
 /// once the terminal's device is gone.
-pub(crate) type TtyEventPoller = Box<dyn FnMut(&mut Interpreter) -> Option<Option<Value>>>;
+pub(crate) type TtyEventPoller = std::rc::Rc<dyn Fn(&mut Interpreter) -> Option<Option<Value>>>;
 
 /// read_avail_input's -2 for the last terminal, its device terminated (a
 /// feed's end, for an embedder's or a test's keyboard):
@@ -1809,8 +1811,8 @@ fn read_via_tty_event_reader(
     cursor_in_echo_area: bool,
 ) -> Option<Option<Value>> {
     TTY_CURSOR_IN_ECHO_AREA.set(cursor_in_echo_area);
-    let result =
-        TTY_EVENT_READER.with_borrow_mut(|slot| slot.as_mut().map(|reader| reader(interp)));
+    let reader = TTY_EVENT_READER.with_borrow(Option::clone);
+    let result = reader.map(|reader| reader(interp));
     TTY_CURSOR_IN_ECHO_AREA.set(false);
     result
 }
@@ -1822,8 +1824,8 @@ fn poll_via_tty_event_poller(
 ) -> Option<Option<Option<Value>>> {
     TTY_CURSOR_IN_ECHO_AREA.set(cursor_in_echo_area);
     let outer_end_time = TTY_READ_END_TIME.replace(end_time);
-    let result =
-        TTY_EVENT_POLLER.with_borrow_mut(|slot| slot.as_mut().map(|poller| poller(interp)));
+    let poller = TTY_EVENT_POLLER.with_borrow(Option::clone);
+    let result = poller.map(|poller| poller(interp));
     TTY_READ_END_TIME.set(outer_end_time);
     TTY_CURSOR_IN_ECHO_AREA.set(false);
     result
