@@ -5004,3 +5004,94 @@ fn a_dumped_float_is_never_collected_as_a_dumped_one_is_not() {
         Value::string("(-0.0 1.0e+INF 0.0e+NaN 2.5)").to_string()
     );
 }
+
+/// Dump the value of SETUP's form as a root, load the image into a new
+/// interpreter as `zz-v', and give PROBE's value there as printed.
+fn image_probe(setup: &str, probe: &str) -> String {
+    let mut interp = Interpreter::new();
+    let form = crate::lisp::reader::Reader::new(setup)
+        .read()
+        .expect("setup parses")
+        .expect("setup has a form");
+    let graph = interp
+        .eval(&form, &mut crate::lisp::types::Env::new())
+        .expect("setup evaluates");
+    let bytes = dump(&mut interp, vec![(RootSlot::LoadPath, graph)]);
+    let mut target = Interpreter::new();
+    let image = load_image(&bytes, &mut target).unwrap_or_else(|error| panic!("load: {error:?}"));
+    let root = loaded_root(&image, RootSlot::LoadPath);
+    target
+        .install_image(
+            &image,
+            crate::lisp::eval::PdumperLoadRecord {
+                filename: "zz-probe.pdmp".into(),
+                load_time: std::time::Duration::ZERO,
+                dump_size: bytes.len() as u64,
+            },
+        )
+        .expect("install");
+    target.set_global_binding("zz-v", root);
+    let form = crate::lisp::reader::Reader::new(probe)
+        .read()
+        .expect("probe parses")
+        .expect("probe has a form");
+    let value = target
+        .eval(&form, &mut crate::lisp::types::Env::new())
+        .unwrap_or_else(|error| panic!("probe: {error:?}"));
+    let printed = crate::lisp::primitives::call(
+        &mut target,
+        "prin1-to-string",
+        &[value],
+        &mut crate::lisp::types::Env::new(),
+    )
+    .expect("print");
+    string_like(&printed).expect("printed").text
+}
+
+#[test]
+fn image_symbols_keep_their_name_strings_and_identities() {
+    // pdumper.c's dump_symbol writes the name, the value, the function,
+    // the plist, the next symbol and the `interned' field, and the
+    // loaded symbol is that object: an uninterned symbol, a private
+    // obarray's, a keyword and a name uninterned and interned again
+    // come back as themselves, each with its own name string (`eq' to
+    // the string the root holds beside it), the keyword its own constant
+    // value, the interned name the obarray's and the uninterned one not.
+    let setup = r#"
+        (let* ((ob (obarray-make))
+               (un-name (copy-sequence "zz-image-un"))
+               (un (make-symbol un-name))
+               (private (intern "zz-image-private" ob))
+               (key (intern ":zz-image-key"))
+               (old (intern "zz-image-again")))
+          (put un 'zz-prop 1)
+          (set private 2)
+          (unintern old obarray)
+          (let ((new (intern "zz-image-again")))
+            (put new 'zz-prop 3)
+            (vector un un-name private (symbol-name private) key (symbol-name key)
+                    old new (symbol-name new) ob)))"#;
+    let probe = r#"
+        (let ((v zz-v))
+          (list (eq (symbol-name (aref v 0)) (aref v 1))
+                (get (aref v 0) 'zz-prop)
+                (intern-soft "zz-image-un")
+                (eq (symbol-name (aref v 2)) (aref v 3))
+                (eq (intern-soft "zz-image-private" (aref v 9)) (aref v 2))
+                (symbol-value (aref v 2))
+                (intern-soft "zz-image-private")
+                (eq (symbol-name (aref v 4)) (aref v 5))
+                (keywordp (aref v 4))
+                (eq (symbol-value (aref v 4)) (aref v 4))
+                (eq (intern ":zz-image-key") (aref v 4))
+                (eq (aref v 6) (aref v 7))
+                (eq (intern-soft "zz-image-again") (aref v 7))
+                (eq (symbol-name (aref v 7)) (aref v 8))
+                (get (aref v 7) 'zz-prop)
+                (get (aref v 6) 'zz-prop)
+                (symbol-name (aref v 6))))"#;
+    assert_eq!(
+        image_probe(setup, probe),
+        "(t 1 nil t t 2 nil t t t t nil t t 3 nil \"zz-image-again\")"
+    );
+}
