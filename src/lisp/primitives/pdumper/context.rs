@@ -533,8 +533,8 @@ pub(crate) struct DumpContext {
     vector_cells: crate::lisp::alloc::vectors::ImageVectorWriter,
     /// The first vector block's offset, once the vectors are written.
     vector_blocks: Option<u32>,
-    /// The words and key text of each symbol the image maps in place, in
-    /// the order they were dumped: written as the image's symbol blocks
+    /// The six words of each symbol the image maps in place, in the order
+    /// they were dumped: written as the image's symbol blocks
     /// with the other blocks, each until then at its offset there plus
     /// `SYMBOL_PROVISIONAL'.
     symbol_cells: Vec<[u64; 6]>,

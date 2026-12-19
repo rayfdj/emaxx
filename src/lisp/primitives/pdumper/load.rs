@@ -255,20 +255,20 @@ impl PermanentImage {
         // SAFETY: the bytes are never released.  The load writes them,
         // through pointers made from `at' or the image's address: the
         // relocated words of the cons, vector and symbol blocks it adopts
-        // where they lie, the symbol cells' keys and names, the hash
-        // tables it thaws in place and the Cell fields of objects of those
-        // blocks; after the load Lisp's stores and the collector write
-        // those blocks, and `aset' and its kin a string's data.  This
-        // slice, and each slice made from it (the loader's `Reader', the
-        // start and relocation tables, the native subrs' names, the
-        // symbols' key texts), reads only the object records the start
-        // table names, the tables, the names and the key texts, which the
-        // dumper lays out apart from the blocks and the strings' data and
-        // which nothing writes: no byte written is read through it again,
-        // as Stacked and Tree Borrows require of a shared slice whose
-        // bytes are written through its parent.  (Traced over a load: each
-        // of its 53,779 reads outside every adopted block and unchanged
-        // since the image was mapped, no key text in a string's data.)
+        // where they lie, the symbol cells' names, the hash tables it
+        // thaws in place and the Cell fields of objects of those blocks;
+        // after the load Lisp's stores and the collector write those
+        // blocks, and `aset' and its kin a string's data.  This slice, and
+        // each slice made from it (the loader's `Reader', the start and
+        // relocation tables, the native subrs' names), reads only the
+        // object records the start table names, the tables and the names,
+        // which the dumper lays out apart from the blocks and the strings'
+        // data and which nothing writes: no byte written is read through
+        // it again, as Stacked and Tree Borrows require of a shared slice
+        // whose bytes are written through its parent.  (Traced over a load
+        // of the earlier image, whose symbol cells also had key texts read
+        // through it: each of its 53,779 reads outside every adopted block
+        // and unchanged since the image was mapped.)
         unsafe { std::slice::from_raw_parts(self.address.as_ptr(), self.len) }
     }
 
@@ -1928,11 +1928,9 @@ impl Loader<'_> {
     /// heap's image blocks where the image holds them once their place in
     /// the hot section is checked, and each of their symbols filed in the
     /// initial obarray, as pdumper.c's dumped obarray holds its symbols:
-    /// each cell's key text (the image's address and the word's offset,
-    /// RELOC_DUMP_TO_DUMP_PTR_RAW, checked to lie in the image and be
-    /// UTF-8) and its name (a string of the string blocks) are relocated
-    /// first, its other words once every object they can name exists
-    /// (`relocate_symbols').  The obarray is the dumped one: a builtin
+    /// each cell's name (its word at 8, a string of the string blocks) is
+    /// relocated first, its other words once every object they can name
+    /// exists (`relocate_symbols').  The obarray is the dumped one: a builtin
     /// symbol another is filed under the name of was not in the dumping
     /// process's obarray (Funintern leaves a lispsym symbol where it is),
     /// and is uninterned; a name another symbol already has is an image
@@ -1991,8 +1989,8 @@ impl Loader<'_> {
         }
         // SAFETY: the blocks are inside the image by the check above, the
         // image is aligned to a block and stays for the life of the
-        // process; the dumper wrote the cells' layout and their keys and
-        // names are relocated.
+        // process; the dumper wrote the cells' layout and their names are
+        // relocated.
         unsafe {
             crate::lisp::alloc::adopt_image_symbol_blocks(self.image.at(start).as_ptr(), count)
         };
