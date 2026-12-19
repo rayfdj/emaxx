@@ -2207,30 +2207,16 @@ pub(crate) fn callable_interactive_form_items(func: &Value) -> Option<Vec<Value>
     })
 }
 
+/// data.c:Finteractive_form's `Fassq (Qinteractive, body)': the first
+/// form of BODY that is a cons whose car is `interactive', whatever
+/// precedes it.
 fn interactive_form_in_body(body: &[Value]) -> Option<Vec<Value>> {
-    for form in body.iter() {
-        if matches!(form.kind(), Kind::StringObject(_)) {
-            continue;
-        }
-        // Internal evaluator closure markers precede the interactive form
-        // in lowered bodies.
-        if matches!(form.kind(), Kind::Symbol(marker) if marker.with_name_str(|name| name.starts_with(":closure-")))
-        {
-            continue;
-        }
-        if is_declare_form(form) {
-            continue;
-        }
-        let Ok(items) = form.to_vec() else {
-            break;
-        };
-        if matches!(items.first().map(|v| v.kind()), Some(Kind::Symbol(name)) if name.is(cached_symbol!("interactive")))
-        {
-            return Some(items);
-        }
-        break;
-    }
-    None
+    body.iter()
+        .find(|form| {
+            form.cons_ref()
+                .is_some_and(|cell| cell.car.get().is_key(cached_symbol!("interactive")))
+        })
+        .and_then(|form| form.to_vec().ok())
 }
 
 #[cfg(test)]

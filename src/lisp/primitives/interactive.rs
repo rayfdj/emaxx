@@ -2815,12 +2815,6 @@ pub(crate) fn is_mouse_down_event(value: &Value) -> bool {
         .is_some_and(|name| name.with_name_str(|name| name.contains("down-mouse")))
 }
 
-pub(crate) fn is_declare_form(form: &Value) -> bool {
-    form.to_vec().ok().is_some_and(
-        |items| matches!(items.first().map(|v| v.kind()), Some(Kind::Symbol(name)) if name.is(cached_symbol!("declare"))),
-    )
-}
-
 pub(crate) fn invalid_interactive_control_letter(interp: &Interpreter, ch: char) -> LispError {
     let code = raw_byte_from_regex_char(ch)
         .map(u32::from)

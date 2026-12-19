@@ -1367,9 +1367,8 @@ const KEY_NAMES: &[&str] = &[
     // The names compared through the host text until it was deleted,
     // each interned by GNU at startup: eval.c's backtrace-eval, process.c's
     // connection types and default sentinel, coding.c's no-conversion,
-    // keyboard.c's focus-in, frame.c's initial-window-system, byte-run's
-    // declare, search.c's and fileio.c's error symbols, comp.c's mvar
-    // and scratch slot.
+    // keyboard.c's focus-in, frame.c's initial-window-system, search.c's
+    // and fileio.c's error symbols, comp.c's mvar and scratch slot.
     "backtrace-eval",
     "network",
     "serial",
@@ -1377,7 +1376,6 @@ const KEY_NAMES: &[&str] = &[
     "no-conversion",
     "focus-in",
     "initial-window-system",
-    "declare",
     "search-failed",
     "file-missing",
     "comp-mvar",
