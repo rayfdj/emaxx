@@ -1751,6 +1751,46 @@ fn window_change_functions_are_walked_in_place() {
 }
 
 #[test]
+fn tty_menu_shown_from_a_window_change_function_reads_its_item() {
+    // redisplay_internal runs the window change functions at its end, and
+    // one of them may show a tty menu: tty_menu_activate draws over the
+    // frame redisplay just updated and reads the menu's keys, C-n twice
+    // and RET choosing the third item.  GNU writes gamma; the build before
+    // held the terminal's display state across the redisplay's Lisp and
+    // panicked ("RefCell already borrowed") when the menu took it.
+    let corpus = Corpus::new();
+    let probe = corpus.write(
+        "twm.el",
+        r#";;; -*- lexical-binding: t -*-
+(defvar e3-result 'none)
+(defvar e3-once nil)
+(global-set-key [f6] (lambda () (interactive)
+  (with-temp-file (expand-file-name "twm.out" command-line-default-directory)
+    (insert (format "%S\n" e3-result)))
+  (kill-emacs 0)))
+(add-hook 'window-buffer-change-functions
+          (lambda (_frame)
+            (unless e3-once
+              (setq e3-once t)
+              (setq e3-result
+                    (x-popup-menu (list '(2 2) (selected-window))
+                                  '("Title" ("Pane" ("Alpha" . alpha) ("Beta" . beta)
+                                             ("Gamma" . gamma))))))))
+(switch-to-buffer (get-buffer-create "e3"))"#,
+    );
+    let input: Vec<(f64, &[u8])> = vec![
+        (0.5, b"\x0e"),
+        (0.5, b"\x0e"),
+        (0.5, b"\r"),
+        (1.0, b"\x1b[17~"),
+    ];
+    let expected = corpus.run_tty(&oracle(), &probe, "twm.out", "C", &input);
+    let actual = corpus.run_tty(emaxx(), &probe, "twm.out", "C", &input);
+    assert_eq!(expected.as_deref(), Some("gamma\n"), "GNU's session");
+    assert_eq!(actual, expected, "Emaxx (left) and GNU (right) differ");
+}
+
+#[test]
 fn huge_years_keep_glibcs_daylight_saving_rules() {
     // glibc's tzset.c:compute_change counts the days to a year's January
     // 1st in int; from year 5,881,581 the count wraps, and the daylight
