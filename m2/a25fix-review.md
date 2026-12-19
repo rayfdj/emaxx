@@ -2,7 +2,7 @@
 
 Reviewer notes, 19 Dec 2026.  Tree untouched; build: the worktree's own target/gate (cargo found it
 fresh: sources last written 11:31, binary 11:37, HEAD 91453277 clean), RUSTUP_TOOLCHAIN=1.100.0, -j2,
-LANG=C LC_ALL=C.  Programs in /tmp/claude-0/s/131007314694/scratchpad/rev/ (the key ones are inlined
+LANG=C LC_ALL=C.  Programs in m2/a25progs/ (copied from the review's scratch directory) (the key ones are inlined
 below, since that directory can be cleared).
 
 ## Verdicts
