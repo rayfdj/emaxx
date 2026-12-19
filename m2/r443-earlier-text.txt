@@ -1,0 +1,177 @@
+error	src/batch.rs:389	Value::symbol("error"),
+minibuffer	src/batch.rs:992	Value::list([Value::cons(Value::symbol("minibuffer"), Value::T)]);
+display	src/tty.rs:3734	&& let Some(value) = overlay.get_prop(&Value::Symbol("display".into()))
+display	src/tty.rs:4156	.get_prop(&Value::Symbol("display".into()))
+default	src/tty.rs:8198	&Value::symbol("default"),
+default	src/tty.rs:9490	&Value::symbol("default"),
+default	src/tty.rs:9778	&Value::symbol("default"),
+:priority	src/lisp/eval.rs:298	Value::Symbol(":priority".into()),
+ipv6	src/lisp/eval.rs:307	pair(":family", Value::Symbol("ipv6".into())),
+ipv4	src/lisp/eval.rs:308	pair(":family", Value::Symbol("ipv4".into())),
+left	src/lisp/eval.rs:1068	Value::symbol("left"),
+right	src/lisp/eval.rs:1069	Value::symbol("right"),
+overwrite-mode-binary	src/lisp/eval.rs:1087	Value::symbol("overwrite-mode-binary"),
+internal-default-process-filter	src/lisp/eval.rs:4056	filter: Value::symbol("internal-default-process-filter"),
+normal	src/lisp/eval.rs:4660	attributes[index] = Value::symbol("normal");
+wall	src/lisp/eval.rs:8198	.unwrap_or_else(|_| Value::Symbol("wall".into()));
+minibuffer	src/lisp/eval.rs:8234	param_alist: Value::list([Value::cons(Value::symbol("minibuffer"), Value::T)]),
+ascii	src/lisp/eval.rs:8446	iso_charsets: vec![(1, 94, 'B' as u32, SymbolName::intern_str("ascii"))],
+error	src/lisp/eval.rs:8702	Value::symbol("error"),
+left	src/lisp/eval.rs:8804	("default-frame-scroll-bars", Value::symbol("left")),
+select-window	src/lisp/eval.rs:8997	Value::symbol("select-window"),
+list	src/lisp/eval.rs:9335	interp.define_special_variable("input-method-function", Value::Symbol("list".into()));
+default	src/lisp/eval.rs:9405	Value::Symbol("default".into()),
+display	src/lisp/eval.rs:9443	Value::cons(Value::Symbol("display".into()), Value::T),
+tab-bar-lines	src/lisp/eval.rs:9717	Value::Symbol("tab-bar-lines".into()),
+:ascii-compatible-p	src/lisp/eval.rs:10178	Value::symbol(":ascii-compatible-p"),
+end-of-file	src/lisp/eval.rs:10226	LispErrorKind::EndOfInput => Value::list([Value::Symbol("end-of-file".into())]),
+error	src/lisp/eval.rs:10232	Value::Symbol("error".into()),
+error	src/lisp/json.rs:43	Value::symbol("error"),
+error	src/lisp/json.rs:909	Value::symbol("error"),
+error	src/lisp/json.rs:952	Value::symbol("error"),
+integer	src/lisp/types.rs:3459	Kind::Integer(_) => "integer".into(),
+integer	src/lisp/types.rs:3460	Kind::BigInteger(_) => "integer".into(),
+interactive	src/lisp/modules/callbacks.rs:461	Value::list([Value::symbol("interactive")])
+interactive	src/lisp/modules/callbacks.rs:463	Value::list([Value::symbol("interactive"), spec])
+many	src/lisp/modules/mod.rs:166	Value::symbol("many")
+many	src/lisp/native_comp/abi.rs:351	NativeMaxArgs::Many => Value::symbol("many"),
+error	src/lisp/native_comp/runtime.rs:6402	Value::symbol("error"),
+emacs	src/lisp/primitives/batch_stdout.rs:237	.unwrap_or_else(|| "emacs".into());
+error	src/lisp/primitives/charset.rs:446	Value::symbol("error"),
+translation-table	src/lisp/primitives/coding.rs:3241	dispatch::misc::direct_get(interp, &[value, Value::symbol("translation-table")], env)
+metadata	src/lisp/primitives/completion.rs:1305	Value::Symbol("metadata".into()),
+category	src/lisp/primitives/completion.rs:1307	Value::Symbol("category".into()),
+user-error	src/lisp/primitives/completion.rs:1847	Value::symbol("user-error"),
+interactive	src/lisp/primitives/completion.rs:2173	.map(|spec| vec![Value::Symbol("interactive".into()), spec])
+interactive	src/lisp/primitives/completion.rs:2203	Value::symbol("interactive"),
+file-error	src/lisp/primitives/file_io.rs:154	Value::Symbol("file-error".into()),
+file-error	src/lisp/primitives/file_io.rs:162	Value::Symbol("file-error".into()),
+file-error	src/lisp/primitives/file_io.rs:189	Value::symbol("file-error"),
+write-region	src/lisp/primitives/file_io.rs:540	let operation = Value::symbol("write-region");
+file-error	src/lisp/primitives/file_io.rs:833	Value::symbol("file-error"),
+file-error	src/lisp/primitives/file_io.rs:840	Value::symbol("file-error"),
+unix	src/lisp/primitives/file_io.rs:1016	Value::symbol("unix"),
+write-region	src/lisp/primitives/file_io.rs:1062	Value::symbol("write-region"),
+error	src/lisp/primitives/file_io.rs:1956	Value::Symbol("error".into()),
+insert-file-contents	src/lisp/primitives/file_io.rs:2532	let mut lookup_args = vec![Value::Symbol("insert-file-contents".into())];
+insert-file-contents	src/lisp/primitives/file_io.rs:2688	"insert-file-contents".into()
+file-error	src/lisp/primitives/file_io.rs:2872	Value::symbol("file-error"),
+write-region	src/lisp/primitives/file_io.rs:3642	&[auto_save_name, Value::symbol("write-region")],
+file-error	src/lisp/primitives/filelock.rs:706	let handlers = interp.push_condition_case_handler(vec![Value::symbol("file-error")]);
+ascii	src/lisp/primitives/fontset.rs:450	encoding = Value::symbol("ascii");
+append	src/lisp/primitives/fontset.rs:648	let append = Value::symbol("append");
+error	src/lisp/primitives/hash_insert.rs:45	Value::symbol("error"),
+error	src/lisp/primitives/hash_insert.rs:94	Value::symbol("error"),
+top	src/lisp/primitives/hash_insert.rs:370	[Value::symbol("top"), Value::Nil]
+quit	src/lisp/primitives/interactive.rs:2486	Some(_) => Err(LispError::SignalValue(Value::list([Value::symbol("quit")]))),
+invisible	src/lisp/primitives/invisibility.rs:246	let Some(value) = overlay.get_prop(&Value::Symbol("invisible".into())) else {
+quote	src/lisp/primitives/keymap.rs:356	let form = Value::list([filter, Value::list([Value::symbol("quote"), object])]);
+error	src/lisp/primitives/keymap.rs:613	Value::symbol("error"),
+error	src/lisp/primitives/keymap.rs:637	Value::symbol("error"),
+quote	src/lisp/primitives/loading.rs:65	Value::list([Value::Symbol("quote".into()), value])
+read	src/lisp/primitives/loading.rs:924	.unwrap_or_else(|| Value::Symbol("read".into()));
+read	src/lisp/primitives/loading.rs:1065	interp.push_backtrace_frame(Value::symbol("read"), &[readcharfun]);
+quit	src/lisp/primitives/menu.rs:1970	return Err(LispError::SignalValue(Value::list([Value::symbol("quit")])));
+display	src/lisp/primitives/move_it.rs:150	let name = Value::Symbol("display".into());
+many	src/lisp/primitives/numeric_time.rs:228	-1 => Value::Symbol("many".into()),
+many	src/lisp/primitives/numeric_time.rs:302	Value::Symbol("many".into())
+many	src/lisp/primitives/numeric_time.rs:337	Value::Symbol("many".into()),
+error	src/lisp/primitives/numeric_time.rs:985	Value::symbol("error"),
+error	src/lisp/primitives/numeric_time.rs:1360	Value::symbol("error"),
+wall	src/lisp/primitives/numeric_time.rs:1878	Value::symbol("wall")
+wall	src/lisp/primitives/numeric_time.rs:1884	TimeZone::Tz(None) => Value::symbol("wall"),
+end-of-file	src/lisp/primitives/print.rs:979	Value::Symbol("end-of-file".into()),
+write-region	src/lisp/primitives/print.rs:1735	&[Value::symbol("write-region"), b, e, filename],
+emacs	src/lisp/primitives/processes.rs:294	let command = std::env::args_os().next().unwrap_or_else(|| "emacs".into());
+open-network-stream	src/lisp/primitives/processes.rs:2793	Value::symbol("open-network-stream"),
+error	src/lisp/primitives/processes.rs:3070	data = Value::cons(Value::symbol("error"), data);
+default	src/lisp/primitives/syntax.rs:259	return (vec!["default".into()], false);
+error	src/lisp/primitives/values.rs:1206	Value::symbol("error"),
+error	src/lisp/primitives/values.rs:2868	Ok(message) => LispError::SignalValue(Value::list([Value::symbol("error"), message])),
+error	src/lisp/primitives/loading/file.rs:161	Value::symbol("error"),
+minibuffer-quit	src/lisp/primitives/interactive/command_loop.rs:279	crate::lisp::eval::CaseHeads::One(Value::symbol("minibuffer-quit")),
+undefined	src/lisp/primitives/interactive/command_loop.rs:405	interp.call_function_value(Value::symbol("undefined"), Some("undefined"), &[], env)?;
+display	src/lisp/primitives/interactive/command_loop.rs:726	let display = Value::symbol("display");
+invisible	src/lisp/primitives/interactive/command_loop.rs:727	let invisible = Value::symbol("invisible");
+error	src/lisp/primitives/interactive/key_sequence.rs:221	Value::symbol("error"),
+undefined	src/lisp/primitives/interactive/key_sequence.rs:296	let undefined = Value::symbol("undefined");
+autosaved	src/lisp/primitives/dispatch/buffer_edit.rs:1444	Value::Symbol("autosaved".into())
+buffer-undo-list	src/lisp/primitives/dispatch/buffer_meta.rs:765	Value::Symbol("buffer-undo-list".into()),
+macro	src/lisp/primitives/dispatch/buffer_meta.rs:1009	&& values_eq_in_env(interp, &car, &Value::Symbol("macro".into()), env)
+:ascii-compatible-p	src/lisp/primitives/dispatch/coding_systems.rs:679	Value::symbol(":ascii-compatible-p"),
+error	src/lisp/primitives/dispatch/collections.rs:750	Value::symbol("error"),
+error	src/lisp/primitives/dispatch/collections.rs:777	Value::symbol("error"),
+category-table	src/lisp/primitives/dispatch/collections.rs:1414	let table = CharTableRef::new(Value::symbol("category-table"), Value::Nil, 2);
+file-error	src/lisp/primitives/dispatch/comp.rs:23	Value::symbol("file-error"),
+error	src/lisp/primitives/dispatch/comp.rs:490	Value::symbol("error"),
+error	src/lisp/primitives/dispatch/display.rs:210	Value::symbol("error"),
+user-error	src/lisp/primitives/dispatch/display.rs:895	Value::symbol("user-error"),
+right-to-left	src/lisp/primitives/dispatch/display.rs:1059	Value::symbol("right-to-left")
+error	src/lisp/primitives/dispatch/display.rs:5046	let error = Value::symbol("error");
+file-error	src/lisp/primitives/dispatch/display.rs:5096	&[Value::symbol("file-error"), conditions],
+error	src/lisp/primitives/dispatch/display.rs:5236	let error = Value::symbol("error");
+encoded	src/lisp/primitives/dispatch/display.rs:5988	3 => Value::symbol("encoded"),
+left-margin	src/lisp/primitives/dispatch/display.rs:6376	return Ok(Value::symbol("left-margin"));
+right-margin	src/lisp/primitives/dispatch/display.rs:6379	return Ok(Value::symbol("right-margin"));
+display	src/lisp/primitives/dispatch/display.rs:7029	Value::symbol("display"),
+default	src/lisp/primitives/dispatch/faces.rs:52	return Ok(Value::symbol("default"));
+default	src/lisp/primitives/dispatch/faces.rs:372	let default = Value::symbol("default");
+display	src/lisp/primitives/dispatch/faces.rs:2045	let parameter = super::frames::get_frame_param(candidate, Value::symbol("display"));
+default	src/lisp/primitives/dispatch/faces.rs:2069	let default = Value::symbol("default");
+file-error	src/lisp/primitives/dispatch/files_process.rs:2184	Value::symbol("file-error"),
+internal-default-process-filter	src/lisp/primitives/dispatch/files_process.rs:2403	Value::symbol("internal-default-process-filter")
+error	src/lisp/primitives/dispatch/files_process.rs:2618	Value::Symbol("error".into()),
+default	src/lisp/primitives/dispatch/frames.rs:544	let default = Value::symbol("default");
+default	src/lisp/primitives/dispatch/frames.rs:587	let default = Value::symbol("default");
+height	src/lisp/primitives/dispatch/frames.rs:694	result.push(Value::cons(Value::symbol("height"), Value::Integer(height)));
+width	src/lisp/primitives/dispatch/frames.rs:697	result.push(Value::cons(Value::symbol("width"), Value::Integer(width)));
+top	src/lisp/primitives/dispatch/frames.rs:700	result.push(Value::cons(Value::symbol("top"), Value::Integer(top)));
+left	src/lisp/primitives/dispatch/frames.rs:703	result.push(Value::cons(Value::symbol("left"), Value::Integer(left)));
+error	src/lisp/primitives/dispatch/gnutls.rs:650	Value::symbol("error"),
+:type	src/lisp/primitives/dispatch/gnutls.rs:681	Value::symbol(":type"),
+:type	src/lisp/primitives/dispatch/gnutls.rs:718	Value::symbol(":type"),
+:type	src/lisp/primitives/dispatch/gnutls.rs:748	Value::symbol(":type"),
+error	src/lisp/primitives/dispatch/gnutls.rs:765	Value::symbol("error"),
+error	src/lisp/primitives/dispatch/gnutls.rs:799	Value::symbol("error"),
+gnutls-e-again	src/lisp/primitives/dispatch/gnutls.rs:1247	-28 => Value::symbol("gnutls-e-again"),
+macro	src/lisp/primitives/dispatch/lists.rs:191	let frame = Value::symbol("macro");
+end-of-file	src/lisp/primitives/dispatch/lists.rs:455	Value::Symbol("end-of-file".into()),
+quit	src/lisp/primitives/dispatch/lists.rs:583	return Err(LispError::SignalValue(Value::list([Value::symbol("quit")])));
+error	src/lisp/primitives/dispatch/lists.rs:587	Value::symbol("error"),
+user-error	src/lisp/primitives/dispatch/lists.rs:1335	Value::symbol("user-error"),
+inhibit-read-only	src/lisp/primitives/dispatch/lists.rs:1383	&[position, Value::symbol("inhibit-read-only")],
+inhibit-read-only	src/lisp/primitives/dispatch/lists.rs:1670	interp.specbind_symbol(&"inhibit-read-only".into(), Value::Nil, env)?;
+error	src/lisp/primitives/dispatch/misc.rs:626	condition = Value::symbol("error");
+autoload	src/lisp/primitives/dispatch/misc.rs:933	Value::Symbol("autoload".into()),
+variable-documentation	src/lisp/primitives/dispatch/misc.rs:1389	Value::symbol("variable-documentation"),
+user-error	src/lisp/primitives/dispatch/misc.rs:1553	Value::symbol("user-error"),
+user-error	src/lisp/primitives/dispatch/misc.rs:1559	Value::symbol("user-error"),
+user-error	src/lisp/primitives/dispatch/misc.rs:1565	Value::symbol("user-error"),
+error	src/lisp/primitives/dispatch/misc_keymaps.rs:679	Value::symbol("error"),
+error	src/lisp/primitives/dispatch/misc_keymaps.rs:770	Value::symbol("error"),
+error	src/lisp/primitives/dispatch/overlays.rs:53	Value::symbol("error"),
+error	src/lisp/primitives/dispatch/search_coding.rs:127	Value::symbol("error"),
+or	src/lisp/primitives/dispatch/treesit.rs:355	Value::symbol("or"),
+not	src/lisp/primitives/dispatch/treesit.rs:1006	Value::list([Value::symbol("not"), Value::T]),
+name	src/lisp/primitives/dispatch/display/mode_line.rs:1459	&[Value::Nil, Value::symbol("name")],
+error	src/lisp/alloc/strings.rs:161	Value::symbol("error"),
+many	src/lisp/alloc/vectors/native_functions.rs:285	Value::symbol("many")
+read	src/lisp/eval/bindings.rs:477	"load-read-function" => Some(Value::Symbol("read".into())),
+name	src/lisp/eval/bindings.rs:637	Value::symbol("name"),
+category-table	src/lisp/eval/coding.rs:1530	let id = CharTableRef::new(Value::symbol("category-table"), Value::Nil, 2);
+error	src/lisp/eval/control_forms.rs:188	Value::symbol("error"),
+quit	src/lisp/eval/core.rs:2028	let quit = LispError::SignalValue(Value::list([Value::symbol("quit")]));
+error	src/lisp/eval/definitions.rs:167	Value::symbol("error"),
+default	src/lisp/eval/faces.rs:22	let default = Value::symbol("default");
+wall	src/lisp/eval/image_install.rs:241	.unwrap_or_else(|_| Value::Symbol("wall".into()));
+macro	src/lisp/eval/macros.rs:437	Value::symbol("macro"),
+file-error	src/lisp/eval/runtime.rs:367	Value::symbol("file-error"),
+minibuffer	src/lisp/eval/terminal.rs:1201	param_alist: Value::list([Value::cons(Value::symbol("minibuffer"), Value::T)]),
+noelisp	src/lisp/eval/terminal.rs:1524	&[Value::Terminal(*id), Value::symbol("noelisp")],
+internal-default-process-filter	src/lisp/eval/threads.rs:1646	state.filter = filter.unwrap_or_else(|| Value::symbol("internal-default-process-filter"));
+internal-default-process-filter	src/lisp/eval/threads.rs:1696	state.filter = filter.unwrap_or_else(|| Value::symbol("internal-default-process-filter"));
+run	src/lisp/eval/threads.rs:2381	ProcessStatus::Run | ProcessStatus::Open => "run".into(),
+internal-default-process-filter	src/lisp/eval/threads.rs:2900	process.filter = filter.unwrap_or_else(|| Value::symbol("internal-default-process-filter"));
+error	src/lisp/eval/variables.rs:2330	Value::symbol("error"),
+error	src/lisp/eval/variables.rs:4330	self.call_debugger(Value::list([Value::symbol("error"), object]), env)?;
+error	src/lisp/eval/variables.rs:4880	Value::symbol("error"),
