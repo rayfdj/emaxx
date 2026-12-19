@@ -691,7 +691,7 @@ fn run_owned(
     // Command code that reads events itself (the minibuffer) repaints the
     // frame through this hook, so window-configuration changes made
     // mid-read — a *Completions* pop-up — reach the glass immediately.
-    crate::lisp::primitives::set_tty_frame_redraw(Some(Box::new({
+    crate::lisp::primitives::set_tty_frame_redraw(Some(std::rc::Rc::new({
         let queue = queue.clone();
         let state = std::rc::Rc::clone(&state);
         move |interpreter, env| {
