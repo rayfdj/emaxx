@@ -50,3 +50,21 @@ integration targets); probes; the handover entry; push; CI rust and frozen.
   sets then kills the hook gets the value from before the watchers; a watcher that kills and
   re-makes the binding gets the new list in the new binding; GNU's later deletions into the dead
   cons not followed; the library tests need the gate's environment (three LANG=C, one non-root).
+
+## 19 Dec: E3 part 2 accepted (wip/e3 ec65ed8a)
+- 19 commits (record items 15-31 done), Ray/Ray, attribution grep 0.  Round's 13 cli_parity
+  tests pass plain and under GC_VERIFY; audit at 5c191c44 HARD 0, R2 4.
+- Probes against base439: upcase-unibyte 8,129.5 -> 7,992.6, callint 1,165,476 -> 1,164,896.8,
+  replace-match -8.1, startup -37k; mapcar-bc +16.5 (by function +5.5 PAD min, +1.2 PAD 1000:
+  hash seed and loader, layout).
+- Item 15's trigger: the bell was timing; keys sent after the menu is up give GNU's menu.
+- Point 2 (tty face spans): base439 read freed spans (2 ("brown" ...)); head sound but realizes all
+  20 kept spans then escape-glyph (21) where GNU realizes in buffer order at each stop (2).  The
+  renderer's design (display_face_jobs after layout); recorded as found after the scope lock.
+- Found, not this round's: GNU 30.2 Fatal error 11 with x-popup-menu from pre-redisplay-function
+  or menu-bar-update-hook on a tty; replace-match reads NEWTEXT's characters before the
+  before-change hooks (GNU copies after: an aset in a hook changes what is inserted); the tty
+  renderer's face order and liveness.
+- Part 3 dispatched (same agent): borrows.py and heapfields.py, every site read; E2's LEFT sites
+  (47 tty, window-config restore, mode_line row, tty closures and statics, WALK_LAYOUTS); final
+  checks and probes (e3final).
