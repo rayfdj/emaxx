@@ -1303,21 +1303,29 @@ impl CallintArgs {
     }
 }
 
-/// callint.c's Faref of the key array's last element: a string's last
-/// character, a vector's last event, nil for no keys.
-fn last_key(keys: Value) -> Value {
-    match keys.kind() {
+/// callint.c's Faref (args[i], length - 1) of the key array KEYS: a
+/// string's last character, a vector's last event, args-out-of-range for
+/// none (the empty sequence read at a keyboard macro's end).
+fn last_key(keys: Value) -> Result<Value, LispError> {
+    let last = match keys.kind() {
         Kind::StringObject(state) => {
             let state = state.borrow();
             state
                 .len()
                 .checked_sub(1)
                 .and_then(|index| state.character_at(index))
-                .map_or(Value::Nil, Value::Integer)
+                .map(Value::Integer)
         }
-        Kind::Vector(vector) => vector.slots().last().unwrap_or(Value::Nil),
-        _ => Value::Nil,
-    }
+        Kind::Vector(vector) => vector.slots().last(),
+        _ => None,
+    };
+    last.ok_or_else(|| {
+        LispError::SignalValue(Value::list([
+            Value::symbol("args-out-of-range"),
+            keys,
+            Value::Integer(-1),
+        ]))
+    })
 }
 
 pub(crate) fn parse_interactive_string(
@@ -1612,12 +1620,22 @@ pub(crate) fn parse_interactive_string(
                     },
                     env,
                 );
-                // The array's last element (callint.c's Faref), read
-                // before the binding is undone, as values of this frame.
-                let keys = keys.map(|keys| (keys, last_key(keys)));
+                // `K' describes the keys before the binding is undone,
+                // `k' after it.
+                let keys = match keys {
+                    Ok(keys) if code == 'K' => {
+                        call1(interp, env, "key-description", &[keys]).map(|seen| (keys, seen))
+                    }
+                    keys => keys.map(|keys| (keys, Value::Nil)),
+                };
                 interp.restore_special_binding_carrying(cursor, &keys, env)?;
-                let (keys, last) = keys?;
-                seen = call1(interp, env, "key-description", &[keys])?;
+                let (keys, described) = keys?;
+                seen = if code == 'K' {
+                    described
+                } else {
+                    call1(interp, env, "key-description", &[keys])?
+                };
+                let last = last_key(keys)?;
                 // A sequence ending in a down-event: its up-event follows,
                 // read and kept for `U'.
                 let head = last.car_if_list().unwrap_or(last);
