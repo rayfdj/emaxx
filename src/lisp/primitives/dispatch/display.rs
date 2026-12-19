@@ -474,8 +474,9 @@ pub(crate) fn message3_nolog(
 
 /// The terminal frontend's xdisp.c:echo_area_display (true): the echo
 /// area displayed and the frame updated now, unless redisplay is
-/// inhibited or running.
-pub(crate) type EchoAreaDisplay = Box<dyn FnMut(&mut Interpreter, &mut Env)>;
+/// inhibited or running.  Held as a function GNU calls by name, in place
+/// while it runs: a message from the display's own Lisp displays itself.
+pub(crate) type EchoAreaDisplay = std::rc::Rc<dyn Fn(&mut Interpreter, &mut Env)>;
 
 thread_local! {
     static ECHO_AREA_DISPLAY: std::cell::RefCell<Option<EchoAreaDisplay>> =
@@ -494,15 +495,10 @@ fn echo_area_display(interp: &mut Interpreter, env: &mut Env) {
     if echo_area_message_value().is_none() && interp.minibuffer_depth() > 0 {
         return;
     }
-    let Some(mut display) = ECHO_AREA_DISPLAY.with_borrow_mut(Option::take) else {
+    let Some(display) = ECHO_AREA_DISPLAY.with_borrow(Option::clone) else {
         return;
     };
     display(interp, env);
-    ECHO_AREA_DISPLAY.with_borrow_mut(|slot| {
-        if slot.is_none() {
-            *slot = Some(display);
-        }
-    });
 }
 
 /// xdisp.c:set_message: `set-message-function' may replace MESSAGE or

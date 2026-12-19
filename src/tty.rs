@@ -762,7 +762,7 @@ fn run_owned(
     })));
     // message3_nolog's echo_area_display (true): a message, or its
     // clearing, reaches the glass when it is made.
-    crate::lisp::primitives::set_echo_area_display(Some(Box::new({
+    crate::lisp::primitives::set_echo_area_display(Some(std::rc::Rc::new({
         let state = std::rc::Rc::clone(&state);
         move |interpreter, env| draw_echo_row_composed(interpreter, env, &state)
     })));
@@ -1427,6 +1427,7 @@ fn draw_echo_row_composed(
     // the frame when the height changes).
     let frame_rows = rows.min(interpreter.frame_height().max(1) as usize);
     let frame_cols = cols.min(interpreter.frame_width().max(1) as usize);
+    let message_tick = crate::lisp::primitives::echo_area_message_tick();
     let MiniWindowEcho {
         echo_long: long,
         echo_cursor,
@@ -1434,6 +1435,13 @@ fn draw_echo_row_composed(
         changed,
         ..
     } = resize_mini_window(interpreter, env, state, frame_cols, frame_rows, false);
+    // The message's faces realized, their Lisp may have shown a message of
+    // its own, displayed at once by its own echo_area_display; GNU's outer
+    // display goes on over the echo area's text as it now stands, which
+    // that display has already put on the glass.
+    if crate::lisp::primitives::echo_area_message_tick() != message_tick {
+        return;
+    }
     let mini_rows = state.borrow().echo_rows.max(1);
     // Not once shut_down_emacs has cleared Vrun_hooks: redisplay needs
     // to run hooks.
