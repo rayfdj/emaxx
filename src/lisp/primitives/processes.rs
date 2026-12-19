@@ -2920,20 +2920,25 @@ pub(crate) fn make_process_coding_systems(
     Ok((decoding, encoding))
 }
 
-/// Fmake_process's arguments for the child: each of ARGUMENTS a string, a
-/// multibyte one encoded (code_convert_string_norecord) by ENCODING as
-/// complement_process_encoding_system completes it.
+/// process.c:Fmake_process's walk of PROGRAM_ARGS, COMMAND's cdr: each
+/// argument a string, a multibyte one encoded by the complement of the
+/// process's ENCODING (code_convert_string_norecord, whose
+/// pre-write-conversion runs Lisp that can change the list), consed onto
+/// TEM, a list of this frame; the next argument is the cdr read after the
+/// encoding.  NEW_ARGV's bytes are taken from TEM once the walk is done.
 pub(crate) fn make_process_arguments(
     interp: &mut Interpreter,
     env: &mut Env,
-    arguments: &[Value],
+    program_args: Value,
     encoding: Value,
 ) -> Result<Vec<Vec<u8>>, LispError> {
     let mut argument_coding = None;
-    let mut encoded = Vec::with_capacity(arguments.len());
-    for argument in arguments {
+    let mut tem = Value::Nil;
+    let mut new_argc = 0;
+    let mut tem2 = program_args;
+    while let Some((argument, _)) = tem2.cons_values() {
         let Kind::StringObject(state) = argument.kind() else {
-            return Err(LispError::WrongTypeArgument("stringp".into(), *argument));
+            return Err(LispError::WrongTypeArgument("stringp".into(), argument));
         };
         let multibyte = state.borrow().is_multibyte();
         let argument = if multibyte {
@@ -2951,16 +2956,27 @@ pub(crate) fn make_process_arguments(
                 load_coding_system(interp, &coding, env)?;
                 Some(checked_coding_symbol(interp, &coding)?)
             };
-            encode_coding_value_recording(interp, argument, name, false, false, env)?
+            encode_coding_value_recording(interp, &argument, name, false, false, env)?
         } else {
-            *argument
+            argument
+        };
+        tem = Value::cons(argument, tem);
+        new_argc += 1;
+        tem2 = tem2.cons_values().map_or(Value::Nil, |(_, next)| next);
+    }
+    // Now that everything is encoded, the strings collected, last first.
+    let mut new_argv = vec![Vec::new(); new_argc];
+    for slot in new_argv.iter_mut().rev() {
+        let Some((argument, next)) = tem.cons_values() else {
+            break;
         };
         match argument.kind() {
-            Kind::StringObject(state) => encoded.push(state.borrow().bytes().to_vec()),
+            Kind::StringObject(state) => *slot = state.borrow().bytes().to_vec(),
             _ => return Err(LispError::WrongTypeArgument("stringp".into(), argument)),
         }
+        tem = next;
     }
-    Ok(encoded)
+    Ok(new_argv)
 }
 
 /// process.c's frame around a process filter or sentinel

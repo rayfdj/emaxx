@@ -1609,6 +1609,155 @@ fn frame_or_buffer_changed_p_answers_t_when_its_watchers_outgrow_the_vector() {
 }
 
 #[test]
+fn read_key_sequence_keeps_its_keys_across_its_unbinding() {
+    // keyboard.c:read_key_sequence_vs makes its array of the keys
+    // (make_event_array or Fvector of keybuf, a C array on its stack)
+    // before unbind_to undoes input-method-use-echo-area, whose watcher
+    // runs Lisp.  The watcher here drops every other reference to the
+    // twelve events, collects and conses: GNU's array keeps them, so the
+    // weak table still counts twelve and both reads return the events.
+    // The build before this fix freed them: its vector held reused
+    // cells, and call-interactively's `K' failed in key-description.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "rks-unbind.el",
+        r##";;; -*- lexical-binding: t -*-
+(defvar a25-wt (make-hash-table :test 'eq :weakness 'key))
+(defvar a25-seen nil)
+(defvar a25-busy nil)
+(let ((map (make-sparse-keymap)))
+  (dotimes (_ 11)
+    (let ((outer (make-sparse-keymap)))
+      (define-key outer [a25-p] map)
+      (setq map outer)))
+  (define-key global-map [a25-p] map))
+(add-variable-watcher
+ 'input-method-use-echo-area
+ (lambda (_sym _new op _where)
+   (when (and (eq op 'unlet) (not a25-busy))
+     (let ((a25-busy t))
+       (setq unread-command-events (list 'a25-other))
+       (read-key-sequence-vector nil))
+     (setq last-input-event nil last-nonmenu-event nil)
+     (clear-this-command-keys)
+     (garbage-collect)
+     (push (list 'count-after-gc (hash-table-count a25-wt)) a25-seen)
+     (let (junk) (dotimes (_ 5000) (push (list 'junk (make-string 7 ?z)) junk))))))
+(defun a25-mk ()
+  (setq a25-seen nil)
+  (let (events)
+    (dotimes (i 12)
+      (let ((e (list 'a25-p (format "payload-%d" i))))
+        (puthash e t a25-wt)
+        (push e events)))
+    (setq unread-command-events (nreverse (cons (list 'a25-end (format "end")) events)))
+    nil))
+(a25-mk)
+(let ((v (read-key-sequence-vector nil)))
+  (prin1 (list a25-seen (length v) v)) (terpri))
+(a25-mk)
+(let ((v (call-interactively (lambda (k) (interactive "K") k))))
+  (prin1 (list a25-seen (length v) v)) (terpri))
+"##,
+    );
+    let (actual, expected) = both(&corpus, &["--batch", "-Q", "-l", &program]);
+    assert_eq!(actual.0, expected.0, "Emaxx (left) and GNU (right) differ");
+    assert_eq!(actual.2, expected.2, "the exit statuses differ");
+}
+
+#[test]
+fn make_process_encodes_the_arguments_its_command_list_still_has() {
+    // process.c:Fmake_process walks COMMAND's cdr with CONSP and XCDR,
+    // encoding each multibyte argument (code_convert_string_norecord runs
+    // the coding's pre-write-conversion) and consing what it encoded onto
+    // TEM, a list on its stack; new_argv is made from TEM after the walk.
+    // A pre-write-conversion that cuts the list after the argument being
+    // encoded leaves the child that argument alone.  The build before this
+    // fix copied the list into a heap vector first: the child got all
+    // forty arguments, and when the process's own copy was cut too and
+    // the conversion collected, strings the vector held were freed and
+    // the child was given reused cells.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "mkproc-walk.el",
+        r##";;; -*- lexical-binding: t -*-
+(defvar r-cmd nil)
+(defvar r-cut-copy nil)
+(defvar r-log nil)
+(defun r-pre-write (_from _to)
+  (when r-cmd
+    (when r-cut-copy
+      (setcdr (cddr (process-command (get-process "r"))) nil))
+    (setcdr (cddr r-cmd) nil)
+    (setq r-cmd nil)
+    (garbage-collect)
+    (let (junk) (dotimes (_ 20000) (push (list 'junk (make-string 7 ?z)) junk))))
+  nil)
+(define-coding-system 'r-pw "test" :coding-type 'utf-8 :mnemonic ?R
+  :pre-write-conversion 'r-pre-write)
+(dolist (cut '(nil t))
+  (setq r-cut-copy cut)
+  (setq r-cmd (append (list "printf" "[%s]" (concat "\u00e9" "1"))
+                      (let (l) (dotimes (i 40) (push (format "arg%d" i) l)) (nreverse l))))
+  (let* ((out "")
+         (p (make-process :name "r" :command r-cmd :coding 'r-pw
+                          :connection-type 'pipe
+                          :filter (lambda (_p s) (setq out (concat out s))))))
+    (while (process-live-p p) (accept-process-output p 0.1))
+    (accept-process-output p 0.1)
+    (prin1 (list cut (length (process-command p)) out)) (terpri)))
+"##,
+    );
+    let (actual, expected) = both(&corpus, &["--batch", "-Q", "-l", &program]);
+    assert_eq!(actual.0, expected.0, "Emaxx (left) and GNU (right) differ");
+    assert_eq!(actual.2, expected.2, "the exit statuses differ");
+}
+
+#[test]
+fn call_interactively_reads_key_sequences_as_callint_does() {
+    // callint.c's `k' and `K' take the last element of the array read
+    // with Faref (args[i], length - 1), which signals args-out-of-range
+    // for the empty sequence read at a keyboard macro's end; `K' calls
+    // Fkey_description before unbind_to undoes cursor-in-echo-area, `k'
+    // after.  The build before this fix answered the empty sequence and
+    // described both after the unbinding.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "callint-k.el",
+        r##";;; -*- lexical-binding: t -*-
+(defun r-cmd () (interactive)
+  (condition-case err
+      (prin1 (list 'got (call-interactively (lambda (k) (interactive "k") k))))
+    (error (prin1 (list 'err err))))
+  (terpri))
+(global-set-key "a" 'r-cmd)
+(execute-kbd-macro "a")
+(defun r-cmd2 () (interactive)
+  (condition-case err
+      (prin1 (list 'got (call-interactively (lambda (k) (interactive "K") k))))
+    (error (prin1 (list 'err err))))
+  (terpri))
+(global-set-key "b" 'r-cmd2)
+(execute-kbd-macro "b")
+(defvar r-log nil)
+(add-variable-watcher 'cursor-in-echo-area
+  (lambda (_s new op _w) (push (list 'watch op new) r-log)))
+(dolist (code '("k" "K"))
+  (setq r-log nil unread-command-events (list 1.5))
+  (let ((signal-hook-function
+         (lambda (sym _data) (push (list 'signal sym cursor-in-echo-area) r-log))))
+    (condition-case err
+        (push (list 'got (call-interactively (eval `(lambda (k) (interactive ,code) k) t))) r-log)
+      (error (push (list 'err (car err)) r-log))))
+  (prin1 (list code (reverse r-log))) (terpri))
+"##,
+    );
+    let (actual, expected) = both(&corpus, &["--batch", "-Q", "-l", &program]);
+    assert_eq!(actual.0, expected.0, "Emaxx (left) and GNU (right) differ");
+    assert_eq!(actual.2, expected.2, "the exit statuses differ");
+}
+
+#[test]
 fn file_primitives_keep_their_expanded_names_across_handlers() {
     // fileio.c's Fcopy_file, Frename_file, Fadd_name_to_file,
     // Ffile_newer_than_file_p and write_region keep the names they expand
