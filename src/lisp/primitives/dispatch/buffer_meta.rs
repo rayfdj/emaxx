@@ -694,9 +694,14 @@ define_dispatch!(
                 };
                 let undo_list = cached_symbol!("buffer-undo-list").with(|undo| symbol == *undo);
                 if interp.live_buffer_id(buffer).is_none() {
-                    let killed = interp
-                        .killed_buffer_local_slots(&buffer.borrow())
+                    // Only the symbol buffer.c's DEFVAR_PER_BUFFER forwarded
+                    // reaches a slot of the killed buffer.
+                    let killed = symbol
+                        .cell()
+                        .is_native_buffer_slot()
+                        .then(|| interp.killed_buffer_local_slots(&buffer.borrow()))
                         .into_iter()
+                        .flatten()
                         .find(|(name, _)| symbol.name_bytes_eq(name.as_bytes()))
                         .map(|(_, value)| value);
                     let value = if undo_list {

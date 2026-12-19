@@ -1574,7 +1574,16 @@ impl Interpreter {
         let resolved = self.resolve_variable_symbol(symbol)?;
         Ok(self
             .global_binding_value_symbol(&resolved)
-            .or_else(|| resolved.with_name_str(buffer_defaults_value))
+            .or_else(|| {
+                // buffer_defaults' slot is reached through the symbol
+                // buffer.c's DEFVAR_PER_BUFFER forwarded, never through
+                // another of its name.
+                resolved
+                    .cell()
+                    .is_native_buffer_slot()
+                    .then(|| resolved.with_name_str(buffer_defaults_value))
+                    .flatten()
+            })
             .or_else(|| self.builtin_symbol_value(&resolved)))
     }
 
