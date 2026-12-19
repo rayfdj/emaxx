@@ -1342,17 +1342,24 @@ fn frame_or_buffer_changed(
     }
     // Reallocated when the data has grown past it or it has shrunk a
     // lot, with 20 extra so it grows less often.
-    let state = match &old_items {
-        Some(items) if size <= items.len() && size + 20 >= items.len() / 2 => state,
+    let (state, current) = match &old_items {
+        Some(items) if size <= items.len() && size + 20 >= items.len() / 2 => (state, current),
         _ => {
             let state = Value::vector(std::iter::repeat_n(lambda, size + 20));
             match &variable {
                 Some((_, symbol)) => {
+                    // Fset runs VARIABLE's watchers: the new data is read
+                    // after them, as GNU's loops read the frames and
+                    // buffers after the Fset.
+                    drop(current);
                     super::misc::set_internal_symbol(interp, symbol, state, env)?;
+                    (state, current_frame_and_buffer_state(interp).0)
                 }
-                None => interp.set_frame_and_buffer_state(state),
+                None => {
+                    interp.set_frame_and_buffer_state(state);
+                    (state, current)
+                }
             }
-            state
         }
     };
     let slots = vector_items(&state)?.len();
