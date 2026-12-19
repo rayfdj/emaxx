@@ -17831,3 +17831,40 @@ fn interactive_form_takes_the_spec_from_anywhere_in_a_lambda_s_body() {
     );
     assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
 }
+
+#[test]
+fn backtrace_eval_through_an_alias_evaluates_in_its_caller_s_frame() {
+    // eval.c's Fbacktrace_eval reads the specpdl whichever way it was
+    // reached: called through an alias (defalias of a new symbol to
+    // backtrace-eval, or of another to that one), by funcall, apply,
+    // from byte code or nested in its own evaluation, frame 0 is its own
+    // call and EXP is eval_sub under the environment of the frame with
+    // the lexical variable, an assignment made there included.  GNU 30.2
+    // prints (42 42 (7) 8 9 (10 11) 12 (13 14) (error void-variable)).
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "backtrace-eval-alias.el",
+        r##";;; -*- lexical-binding: t -*-
+(defmacro r444-try (form) `(condition-case e ,form (error (list 'error (car e)))))
+(defalias 'r444-bt #'backtrace-eval)
+(defalias 'r444-bt2 'r444-bt)
+(defun r444-f (n) (let ((r444-x n)) (r444-bt 'r444-x 0)))
+(defun r444-g (n) (let ((r444-x n)) (r444-bt '(setq r444-x (* 2 r444-x)) 0) r444-x))
+(defalias 'r444-b (byte-compile (lambda (f) (funcall f 'r444-x 0))))
+(prin1 (list (r444-try (r444-f 42))
+             (r444-try (r444-g 21))
+             (r444-try (let ((r444-x 7)) (funcall #'r444-bt '(list r444-x) 0)))
+             (r444-try (let ((r444-x 8)) (apply #'r444-bt '(r444-x 0))))
+             (r444-try (let ((r444-x 9)) (r444-bt2 'r444-x 0)))
+             (r444-try (mapcar (lambda (r444-x) (r444-bt 'r444-x 0)) '(10 11)))
+             (r444-try (let ((r444-x 12)) (r444-b 'r444-bt)))
+             (r444-try (let ((r444-x 13))
+                         (r444-bt '(let ((r444-z 14)) (r444-bt '(list r444-x r444-z) 0)) 0)))
+             (r444-try (let ((r444-x 15))
+                         (r444-bt '(funcall (lambda (r444-z) (r444-bt '(list r444-x r444-z) 1)) 16)
+                                  0)))))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
