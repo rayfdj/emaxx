@@ -572,10 +572,14 @@ pub(crate) fn add_to_log(
     args: &[Value],
     env: &mut Env,
 ) -> Result<(), LispError> {
-    let mut message_args = Vec::with_capacity(args.len() + 1);
-    message_args.push(Value::string(format));
-    message_args.extend_from_slice(args);
-    let message = super::call(interp, "format-message", &message_args, env)?;
+    // vadd_to_log's `Lisp_Object args[10]', on the stack (the stack's
+    // scan reads it) across Fformat_message's Lisp.
+    let nargs = args.len() + 1;
+    assert!(nargs <= 10, "add_to_log takes at most nine arguments");
+    let mut message_args = [Value::Nil; 10];
+    message_args[0] = Value::string(format);
+    message_args[1..nargs].copy_from_slice(args);
+    let message = super::call(interp, "format-message", &message_args[..nargs], env)?;
     if let Some(text) = string_like(&message) {
         log_message_text(interp, &text.text, env);
     }

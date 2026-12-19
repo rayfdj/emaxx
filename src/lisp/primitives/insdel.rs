@@ -173,12 +173,17 @@ pub(crate) fn prepare_to_modify_buffer(
         preserve_start.then_some(&mut preserved),
         env,
     )?;
-    set_internal_symbol(
-        interp,
-        &cached_symbol!("deactivate-mark").with(Clone::clone),
-        Value::T,
-        env,
-    )?;
+    // The overlays' hooks recorded for after the change (GNU's
+    // last_overlay_modification_hooks, staticpro'd) are roots across the
+    // watchers of `deactivate-mark'.
+    with_overlay_hook_roots(interp, &overlay_calls, |interp| {
+        set_internal_symbol(
+            interp,
+            &cached_symbol!("deactivate-mark").with(Clone::clone),
+            Value::T,
+            env,
+        )
+    })?;
     Ok(PreparedChange {
         start: preserved,
         overlay_calls,

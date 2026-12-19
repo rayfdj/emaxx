@@ -1517,7 +1517,10 @@ fn hash_table_from_plist(
             .find(|[key, _]| crate::lisp::types::eq(*key, prop))
             .map_or(Value::Nil, |[_, value]| *value)
     };
-    let mut params = Vec::new();
+    // GNU's `Lisp_Object params[4 * 2]', on the stack (the stack's scan
+    // reads it) across Flength's and Fmake_hash_table's calls.
+    let mut params = [Value::Nil; 8];
+    let mut count = 0;
     for (name, keyword) in [
         ("test", ":test"),
         ("weakness", ":weakness"),
@@ -1525,25 +1528,34 @@ fn hash_table_from_plist(
     ] {
         let value = plist_get(name);
         if !value.is_nil() {
-            params.push(Value::symbol(keyword));
-            params.push(value);
+            params[count] = Value::symbol(keyword);
+            params[count + 1] = value;
+            count += 2;
         }
     }
-    let data = plist_get("data");
+    let mut data = plist_get("data");
     if !(data.is_nil() || data.is_cons()) {
         return Err(LispError::Signal("Hash table data is not a list".into()));
     }
     // list_length, which refuses a dotted or circular list as Flength.
-    call(interp, "length", &[data], env)?;
-    let items = data.to_vec()?;
-    if items.len() % 2 == 1 {
+    let data_len = call(interp, "length", &[data], env)?
+        .integer_value()
+        .unwrap_or(0);
+    if data_len & 1 == 1 {
         return Err(LispError::Signal("Hash table data length is odd".into()));
     }
-    params.push(Value::symbol(":size"));
-    params.push(Value::Integer((items.len() / 2) as i64));
-    let table = call(interp, "make-hash-table", &params, env)?;
+    params[count] = Value::symbol(":size");
+    params[count + 1] = Value::Integer(data_len / 2);
+    count += 2;
+    let table = call(interp, "make-hash-table", &params[..count], env)?;
     let object = check_hash_table(&table)?;
-    for &[key, value] in items.as_chunks::<2>().0 {
+    // The pairs read from DATA as the walk reaches them, each Fputhash
+    // (which can call a test's Lisp) given its key and value.
+    while let Some(cell) = data.cons_ref() {
+        let key = cell.car.get();
+        data = cell.cdr.get();
+        let value = data.cons_ref().map_or(Value::Nil, |cell| cell.car.get());
+        data = data.cons_ref().map_or(Value::Nil, |cell| cell.cdr.get());
         hash_table_put(interp, object, key, value, env)?;
     }
     Ok(table)
