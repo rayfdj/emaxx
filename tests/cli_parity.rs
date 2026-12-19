@@ -11443,6 +11443,27 @@ fn where_is_internal_skips_the_mouse_prefixes_by_their_symbols() {
 }
 
 #[test]
+fn init_image_library_takes_an_image_type_by_its_symbol_after_unintern() {
+    // image.c's lookup_image_type compares TYPE with EQ against each
+    // image type's symbol: after an unintern of the names the symbols
+    // interned since name no type.  GNU 30.2 prints (t t t t)((t t t t)
+    // (nil nil nil nil)).
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "image-type-unintern.el",
+        r##";;; -*- lexical-binding: t -*-
+(let ((olds (list 'pbm 'png 'xbm 'svg)) (names '("pbm" "png" "xbm" "svg")))
+  (prin1 (mapcar #'init-image-library olds))
+  (dolist (n names) (unintern n obarray))
+  (prin1 (list (mapcar #'init-image-library olds)
+               (mapcar #'init-image-library (mapcar #'intern names)))))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
 fn locale_info_takes_its_items_by_their_symbols_after_unintern() {
     // fns.c's Flocale_info compares ITEM with EQ against Qcodeset,
     // Qdays, Qmonths and Qpaper: the symbols interned after an unintern
