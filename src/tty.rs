@@ -193,24 +193,32 @@ fn face_remapping(interpreter: &Interpreter, buffer_id: Option<u64>) -> FaceRema
     FaceRemapping { alist, key }
 }
 
-/// FACE realized as REMAPPING has it, cached by face and remapping.
+/// FACE realized as REMAPPING has it on FRAME, cached in the frame's
+/// face cache (FRAME_FACE_CACHE) by face and remapping.  Realizing a face
+/// can run Lisp (`tty-color-desc'), which can realize faces of its own:
+/// the frame is not borrowed meanwhile, and a frame that Lisp deleted
+/// keeps nothing.
 fn realized_face(
-    cache: &mut std::collections::HashMap<String, CellAttrs>,
+    frame: crate::lisp::types::FrameRef,
     interpreter: &mut Interpreter,
     env: &mut Env,
     remapping: &FaceRemapping,
     face: &Value,
 ) -> CellAttrs {
-    *cache
-        .entry(format!("{}{face}", remapping.key))
-        .or_insert_with(|| {
-            crate::lisp::primitives::resolve_tty_face_attrs_remapped(
-                interpreter,
-                env,
-                face,
-                remapping.alist,
-            )
-        })
+    let key = format!("{}{face}", remapping.key);
+    if let Some(attrs) = frame.borrow().face_cache.get(&key) {
+        return *attrs;
+    }
+    let attrs = crate::lisp::primitives::resolve_tty_face_attrs_remapped(
+        interpreter,
+        env,
+        face,
+        remapping.alist,
+    );
+    if frame.is_live() {
+        frame.borrow_mut().face_cache.insert(key, attrs);
+    }
+    attrs
 }
 
 /// A padding glyph: a cell after the first of a wide character (term.c
@@ -462,10 +470,9 @@ struct TtyState {
     /// SIGWINCH (handle_window_change_signal), none yet its
     /// init_display_interactive.
     terminal_size: Option<(usize, usize)>,
-    /// Resolved face attributes, GNU's realized faces of the frame and
-    /// the count of its frees they belong to.
-    face_cache: std::collections::HashMap<String, CellAttrs>,
-    face_cache_epoch: Option<(crate::lisp::types::FrameRef, u64)>,
+    /// The frame the rows were painted with the faces of (its id) and the
+    /// count of the frees of its realized faces they belong to.
+    face_cache_epoch: Option<(u64, u64)>,
     /// Identity of the read whose grow-only minibuffer height is retained.
     /// Minibuffer buffers are reused, so the buffer id alone cannot detect
     /// entry into a fresh read.
@@ -531,7 +538,6 @@ impl TtyState {
             echo_max_rows: 6,
             painted_size: (0, 0),
             terminal_size: None,
-            face_cache: std::collections::HashMap::new(),
             face_cache_epoch: None,
             minibuffer_activation_id: None,
             painted_message_tick: 0,
@@ -629,7 +635,7 @@ fn run_owned(
     crate::lisp::primitives::set_tty_input_modes(
         Some(input_modes),
         tty_modes.borrow().controlling,
-        Some(Box::new({
+        Some(std::rc::Rc::new({
             let tty_modes = std::rc::Rc::clone(&tty_modes);
             let queue = queue.clone();
             move |op| {
@@ -685,7 +691,7 @@ fn run_owned(
     // Command code that reads events itself (the minibuffer) repaints the
     // frame through this hook, so window-configuration changes made
     // mid-read — a *Completions* pop-up — reach the glass immediately.
-    crate::lisp::primitives::set_tty_frame_redraw(Some(Box::new({
+    crate::lisp::primitives::set_tty_frame_redraw(Some(std::rc::Rc::new({
         let queue = queue.clone();
         let state = std::rc::Rc::clone(&state);
         move |interpreter, env| {
@@ -724,8 +730,8 @@ fn run_owned(
                 // Painting yields to the input, but redisplay_internal
                 // runs the window change functions before any update.
                 let _ = crate::lisp::primitives::run_window_change_functions(interpreter, env);
-            } else if let Ok(mut state) = state.try_borrow_mut() {
-                let _ = redraw_with_echo_policy(interpreter, env, &mut state, false);
+            } else {
+                let _ = redraw_with_echo_policy(interpreter, env, &state, false);
             }
             let _ = interpreter.unbind_to(count, env);
         }
@@ -746,12 +752,7 @@ fn run_owned(
             let cols = usize::from(cols.max(1)).min(interpreter.frame_width().max(1) as usize);
             let rows = usize::from(rows.max(1)).min(interpreter.frame_height().max(1) as usize);
             let exactly = interpreter.minibuffer_depth() == 0;
-            let resized = {
-                let Ok(mut state) = state.try_borrow_mut() else {
-                    return;
-                };
-                resize_mini_window(interpreter, env, &mut state, cols, rows, exactly).changed
-            };
+            let resized = resize_mini_window(interpreter, env, &state, cols, rows, exactly).changed;
             if resized {
                 interpreter.windows_or_buffers_changed = 42;
                 interpreter.update_mode_lines = 30;
@@ -761,7 +762,7 @@ fn run_owned(
     })));
     // message3_nolog's echo_area_display (true): a message, or its
     // clearing, reaches the glass when it is made.
-    crate::lisp::primitives::set_echo_area_display(Some(Box::new({
+    crate::lisp::primitives::set_echo_area_display(Some(std::rc::Rc::new({
         let state = std::rc::Rc::clone(&state);
         move |interpreter, env| draw_echo_row_composed(interpreter, env, &state)
     })));
@@ -776,7 +777,7 @@ fn run_owned(
     // asked for SIGIO on it with interrupt_input).
     crate::lisp::primitives::set_keyboard_terminal(Some(
         crate::lisp::primitives::KeyboardTerminal {
-            read_socket_hook: Box::new({
+            read_socket_hook: std::rc::Rc::new({
                 let queue = queue.clone();
                 move |interpreter, env| queue.read_avail_input(interpreter, env, tty_fd)
             }),
@@ -1202,7 +1203,7 @@ fn make_event_poller(
     queue: SharedEventQueue,
     state: std::rc::Rc<std::cell::RefCell<TtyState>>,
 ) -> crate::lisp::primitives::TtyEventPoller {
-    Box::new(move |interpreter| {
+    std::rc::Rc::new(move |interpreter| {
         draw_echo_row(interpreter, &state);
         // gobble_input's -2: the terminal device terminated.
         if TERMINAL_GONE.get() && !queue.input_pending() {
@@ -1419,9 +1420,6 @@ fn draw_echo_row_composed(
     let Ok((cols, rows)) = crate::lisp::eval::terminal::output_size() else {
         return;
     };
-    let Ok(mut state) = state.try_borrow_mut() else {
-        return;
-    };
     let cols = usize::from(cols.max(1));
     let rows = usize::from(rows.max(1));
     // display_echo_area_1 resizes the mini window before displaying, so
@@ -1429,14 +1427,22 @@ fn draw_echo_row_composed(
     // the frame when the height changes).
     let frame_rows = rows.min(interpreter.frame_height().max(1) as usize);
     let frame_cols = cols.min(interpreter.frame_width().max(1) as usize);
+    let message_tick = crate::lisp::primitives::echo_area_message_tick();
     let MiniWindowEcho {
         echo_long: long,
         echo_cursor,
         mut echo_paint,
         changed,
         ..
-    } = resize_mini_window(interpreter, env, &mut state, frame_cols, frame_rows, false);
-    let mini_rows = state.echo_rows.max(1);
+    } = resize_mini_window(interpreter, env, state, frame_cols, frame_rows, false);
+    // The message's faces realized, their Lisp may have shown a message of
+    // its own, displayed at once by its own echo_area_display; GNU's outer
+    // display goes on over the echo area's text as it now stands, which
+    // that display has already put on the glass.
+    if crate::lisp::primitives::echo_area_message_tick() != message_tick {
+        return;
+    }
+    let mini_rows = state.borrow().echo_rows.max(1);
     // Not once shut_down_emacs has cleared Vrun_hooks: redisplay needs
     // to run hooks.
     if changed && !interpreter.hooks_cleared {
@@ -1444,7 +1450,6 @@ fn draw_echo_row_composed(
         // redisplay_internal that pending input does not interrupt
         // (`redisplay-dont-pause' bound to t), in place of the echo
         // area's own update_frame.
-        drop(state);
         let frame = interpreter.selected_frame_id;
         interpreter.fset_redisplay(frame);
         let count = interpreter.specpdl_index();
@@ -1492,22 +1497,25 @@ fn draw_echo_row_composed(
             (base + row).min(rows.saturating_sub(1)) as u16,
         )
     } else {
+        let state = state.borrow();
         state
             .views
             .get(interpreter.selected_window_ref())
             .and_then(|view| view.frame_cursor)
             .unwrap_or(state.window_cursor)
     };
-    state.update_cursor = cursor_position;
+    state.borrow_mut().update_cursor = cursor_position;
     let _ = queue!(
         out,
         cursor::MoveTo(cursor_position.0, cursor_position.1),
         cursor::Show,
     );
     let _ = out.flush();
-    state.painted_message_tick = crate::lisp::primitives::echo_area_message_tick();
-    state.painted_echo = echo_paint;
-    drop(state);
+    {
+        let mut state = state.borrow_mut();
+        state.painted_message_tick = crate::lisp::primitives::echo_area_message_tick();
+        state.painted_echo = echo_paint;
+    }
     mark_mini_window_for_echo_cursor(interpreter);
 }
 
@@ -3149,10 +3157,10 @@ impl CharacterDisplay {
             .unwrap_or_else(|| *self.offsets.last().unwrap_or(&0))
     }
 
-    fn remap_faces(&self, spans: &mut [(usize, usize, Value)]) {
-        for (from, to, _) in spans {
-            *from = self.offset(*from);
-            *to = self.offset(*to);
+    fn remap_faces(&self, spans: &mut crate::lisp::primitives::EchoSpans) {
+        for index in 0..spans.len() {
+            let (from, to, face) = spans[index];
+            spans.set(index, (self.offset(from), self.offset(to), face));
         }
     }
 }
@@ -3216,7 +3224,7 @@ fn apply_character_display(
     buffer_id: u64,
     window: crate::lisp::primitives::WindowRef,
     text: String,
-    spans: &mut Vec<(usize, usize, Value)>,
+    spans: &mut crate::lisp::primitives::EchoSpans,
 ) -> String {
     let display = CharacterDisplayContext::for_mode_line(interpreter, buffer_id, window)
         .translate_for(&text, true);
@@ -3230,9 +3238,9 @@ fn apply_character_display(
     );
     let cells = display_cells(&display.text);
     let cell_of = |offset: usize| cells[offset.min(cells.len() - 1)];
-    for (from, to, _) in spans.iter_mut() {
-        *from = cell_of(*from);
-        *to = cell_of(*to);
+    for index in 0..spans.len() {
+        let (from, to, face) = spans[index];
+        spans.set(index, (cell_of(from), cell_of(to), face));
     }
     display.text
 }
@@ -3258,7 +3266,7 @@ struct VisualLine {
     /// (produce_stretch_glyph), unlike an `:align-to' space or a TAB.
     stretch_spans: Vec<(usize, usize)>,
     /// Faces carried by overlay before/after strings, in display indexes.
-    display_face_spans: Vec<(usize, usize, Value)>,
+    display_face_spans: crate::lisp::primitives::EchoSpans,
     /// `line-prefix'/`wrap-prefix' runs over the line's raw offsets.
     prefixes: Vec<layout::PrefixRun>,
     /// The buffer's `word-wrap' (and `word-wrap-by-category').
@@ -3573,12 +3581,12 @@ fn visible_overlay_string(
 fn string_glyph_face_spans(
     objects: &[(Value, bool)],
     object_of: &[Option<(usize, usize)>],
-) -> Vec<(usize, usize, Value)> {
-    let faces: Vec<Vec<(usize, usize, Value)>> = objects
+) -> crate::lisp::primitives::EchoSpans {
+    let faces: Vec<crate::lisp::primitives::EchoSpans> = objects
         .iter()
         .map(|(value, _)| crate::lisp::primitives::string_face_spans(value))
         .collect();
-    let mut spans: Vec<(usize, usize, Value)> = Vec::new();
+    let mut spans = crate::lisp::primitives::EchoSpans::new();
     for (index, glyph) in object_of.iter().enumerate() {
         let Some((object, character)) = *glyph else {
             continue;
@@ -3589,9 +3597,9 @@ fn string_glyph_face_spans(
         else {
             continue;
         };
-        match spans.last_mut() {
-            Some((_, end, last)) if *end == index && crate::lisp::types::eq(*last, face) => {
-                *end = index + 1
+        match spans.last().copied() {
+            Some((start, end, last)) if end == index && crate::lisp::types::eq(last, face) => {
+                spans.set(spans.len() - 1, (start, index + 1, face));
             }
             _ => spans.push((index, index + 1, face)),
         }
@@ -3716,7 +3724,7 @@ fn visual_line_with(
     let mut lines_spanned = 1usize;
     let mut ellipses: Vec<usize> = Vec::new();
     let mut stretch_spans: Vec<(usize, usize)> = Vec::new();
-    let mut display_face_spans: Vec<(usize, usize, Value)> = Vec::new();
+    let mut display_face_spans = crate::lisp::primitives::EchoSpans::new();
     let mut overlay_strings = Vec::new();
     let mut overlay_displays = Vec::new();
     for overlay in &buffer.overlays {
@@ -7931,29 +7939,29 @@ struct MiniWindowEcho {
 fn resize_mini_window(
     interpreter: &mut Interpreter,
     env: &mut Env,
-    state: &mut TtyState,
+    state: &std::cell::RefCell<TtyState>,
     cols: usize,
     rows: usize,
     exact_echo: bool,
 ) -> MiniWindowEcho {
     let menu_lines = crate::lisp::primitives::frame_top_margin(interpreter.selected_frame_id)
         .clamp(0, (rows as i64 - 2).max(0)) as usize;
-    let old_rows = state.echo_rows;
+    let old_rows = state.borrow().echo_rows;
     // The mini window's height comes first: a tall message shrinks the
     // window tree above it (GNU's resize_mini_window, grow-only policy).
     let max_mini = max_mini_window_rows(interpreter, rows - menu_lines, rows);
-    state.echo_max_rows = max_mini.max(1);
+    state.borrow_mut().echo_max_rows = max_mini.max(1);
     let (echo_long, echo_from_minibuffer, echo_cursor) = compose_echo_row(
         interpreter,
         env,
         cols * max_mini.max(1),
-        &mut state.face_cache,
+        interpreter.selected_frame_id,
     );
     let echo_paint = wrap_echo_paint(&echo_long, cols, max_mini.max(1));
     let minibuffer_activation_id = interpreter.active_minibuffer_activation_id();
     let new_minibuffer_activation =
-        echo_from_minibuffer && state.minibuffer_activation_id != minibuffer_activation_id;
-    state.minibuffer_activation_id = minibuffer_activation_id;
+        echo_from_minibuffer && state.borrow().minibuffer_activation_id != minibuffer_activation_id;
+    state.borrow_mut().minibuffer_activation_id = minibuffer_activation_id;
     let echo_empty = echo_paint.len() == 1
         && echo_paint[0].text.iter().all(|c| *c == ' ')
         && !echo_from_minibuffer;
@@ -7965,8 +7973,9 @@ fn resize_mini_window(
         .unwrap_or(Value::Nil);
     let grow_only =
         matches!(policy.kind(), Kind::Symbol(name) if name.is(cached_symbol!("grow-only")));
-    state.echo_rows = if policy.is_nil() {
-        state.echo_rows.max(1)
+    let echo_rows = state.borrow().echo_rows;
+    let echo_rows = if policy.is_nil() {
+        echo_rows.max(1)
     } else if !grow_only {
         echo_paint.len().min(max_mini.max(1))
     } else if echo_empty {
@@ -7983,8 +7992,9 @@ fn resize_mini_window(
         // there, so keyboard.c never resizes it exactly).
         echo_paint.len().min(max_mini.max(1))
     } else {
-        state.echo_rows.max(echo_paint.len()).min(max_mini.max(1))
+        echo_rows.max(echo_paint.len()).min(max_mini.max(1))
     };
+    state.borrow_mut().echo_rows = echo_rows;
     // GNU's grow_mini_window/shrink_mini_window resize the real window
     // tree.  Reconcile against the tree's live height, rather than applying
     // the change in frontend echo rows as a blind delta: restoring a
@@ -7993,7 +8003,7 @@ fn resize_mini_window(
     // minibuffer.  Applying that stale delta grows the root past the frame
     // and makes the next split too tall.
     let desired_root_height = rows
-        .saturating_sub(state.echo_rows)
+        .saturating_sub(echo_rows)
         .saturating_sub(menu_lines)
         .max(1) as i64;
     // Failures from the Lisp resizer are deliberately not propagated: the
@@ -8031,7 +8041,7 @@ fn resize_mini_window(
             Ok(())
         },
     );
-    if state.echo_rows != old_rows {
+    if state.borrow().echo_rows != old_rows {
         let frame = interpreter.selected_frame_id;
         interpreter.fset_redisplay(frame);
     }
@@ -8040,17 +8050,18 @@ fn resize_mini_window(
         echo_from_minibuffer,
         echo_cursor,
         echo_paint,
-        changed: state.echo_rows != old_rows,
+        changed: state.borrow().echo_rows != old_rows,
     }
 }
 
 fn redraw_with_echo_policy(
     interpreter: &mut Interpreter,
     env: &mut Env,
-    state: &mut TtyState,
+    state: &std::cell::RefCell<TtyState>,
     exact_echo: bool,
 ) -> io::Result<()> {
-    state.activate_terminal(interpreter.selected_terminal_id());
+    let terminal = interpreter.selected_terminal_id();
+    state.borrow_mut().activate_terminal(terminal);
     // redisplay_internal: a frame the terminal did not show last is
     // garbaged and its `tty-color-mode' set up; it paints with its
     // terminal's colors.
@@ -8071,14 +8082,15 @@ fn redraw_with_echo_policy(
     // pending, `menu-bar-lines' changes included.
     // handle_window_change_signal takes a size only above 5x2; a
     // smaller terminal leaves the frames their size.
-    match state.terminal_size {
+    let terminal_size = state.borrow().terminal_size;
+    match terminal_size {
         None => interpreter.set_tty_frame_size(cols as i64, rows as i64),
         Some(size) if size != (cols, rows) && cols > 5 && rows > 2 => {
             interpreter.tty_window_change(cols as i64, rows as i64)
         }
         Some(_) => {}
     }
-    state.terminal_size = Some((cols, rows));
+    state.borrow_mut().terminal_size = Some((cols, rows));
     let _ = crate::lisp::primitives::do_pending_window_change(interpreter, env);
     // The frame's size as it stands: set-frame-size can make it smaller
     // than the terminal, whose remaining rows and columns stay as they
@@ -8091,7 +8103,7 @@ fn redraw_with_echo_policy(
     if interpreter.face_change {
         interpreter.windows_or_buffers_changed = 47;
     }
-    if crate::lisp::primitives::frame_garbaged() || state.painted_size != (cols, rows) {
+    if crate::lisp::primitives::frame_garbaged() || state.borrow().painted_size != (cols, rows) {
         let frame = interpreter.selected_frame_id;
         interpreter.fset_redisplay(frame);
     }
@@ -8144,8 +8156,8 @@ fn redraw_with_echo_policy(
             mode_lines_cause,
         );
     }
-    let frame_rows = rows - state.echo_rows; // everything above the echo area
-    let full_repaint = state.painted_size != (cols, rows);
+    let frame_rows = rows - state.borrow().echo_rows; // everything above the echo area
+    let full_repaint = state.borrow().painted_size != (cols, rows);
     // frame_garbaged: the terminal's screen is not what was painted (the
     // modes reentered after a suspension, a SIGWINCH), so the whole frame
     // is painted again (clear_garbaged_frames's redraw_frame).
@@ -8153,22 +8165,23 @@ fn redraw_with_echo_policy(
     if full_repaint {
         // A resize changes the wrap geometry under every saved segment
         // index; re-anchor each window instead of trusting stale ones.
-        state.views.clear();
+        state.borrow_mut().views.clear();
     }
     // init_iterator frees the realized faces after a face change (every
     // frame's for face_change, the frame's for its own); the faces cached
     // here are the displayed frame's, as GNU realizes faces per frame.
     let displayed_frame = interpreter.selected_frame_id;
     interpreter.init_iterator_faces(displayed_frame);
-    let face_epoch = (
-        displayed_frame,
-        displayed_frame.borrow().realized_faces_epoch,
-    );
-    let face_changed = state.face_cache_epoch != Some(face_epoch);
+    let face_epoch = {
+        let frame = displayed_frame.borrow();
+        (frame.id, frame.realized_faces_epoch)
+    };
+    let face_changed = state.borrow().face_cache_epoch != Some(face_epoch);
     if full_repaint || face_changed {
-        state.face_cache.clear();
-        state.face_cache_epoch = Some(face_epoch);
+        displayed_frame.borrow_mut().face_cache.clear();
+        state.borrow_mut().face_cache_epoch = Some(face_epoch);
     }
+    let face_frame = displayed_frame;
     // PRODUCE_GLYPHS of what follows: the realized faces glyphs now use
     // may not be freed (inhibit_free_realized_faces) until a redisplay
     // starts afresh.
@@ -8179,7 +8192,7 @@ fn redraw_with_echo_policy(
     // whose buffer remaps `default' has its text merged over that.
     let frame_faces = face_remapping(interpreter, None);
     let default_face = realized_face(
-        &mut state.face_cache,
+        face_frame,
         interpreter,
         env,
         &frame_faces,
@@ -8201,7 +8214,8 @@ fn redraw_with_echo_policy(
         inverse_video,
         interpreter.tty_suppress_bold_inverse_default_colors,
     );
-    if face_changed || state.painted_faces != Some(paint_faces) {
+    if face_changed || state.borrow().painted_faces != Some(paint_faces) {
+        let mut state = state.borrow_mut();
         state.painted_faces = Some(paint_faces);
         for row in &mut state.painted_rows {
             *row = PaintRow::unpainted();
@@ -8247,6 +8261,7 @@ fn redraw_with_echo_policy(
         ]);
     }
     state
+        .borrow_mut()
         .views
         .retain(|held| layout.iter().any(|window| window.window == held));
 
@@ -8255,7 +8270,7 @@ fn redraw_with_echo_policy(
     // inherit chain reaches mode-line-inactive's reverse video).
     let divider_attrs = if layout.iter().any(|info| info.left + info.width < cols) {
         realized_face(
-            &mut state.face_cache,
+            face_frame,
             interpreter,
             env,
             &frame_faces,
@@ -8274,12 +8289,12 @@ fn redraw_with_echo_policy(
             .iter()
             .map(|info| (info.window, info.left, info.top, info.width, info.height))
             .collect();
-        if signature != state.last_layout && !consider_all_windows {
+        if signature != state.borrow().last_layout && !consider_all_windows {
             let frame = interpreter.selected_frame_id;
             interpreter.fset_redisplay(frame);
             consider_all_windows = true;
         }
-        state.last_layout = signature;
+        state.borrow_mut().last_layout = signature;
         interpreter.windows_or_buffers_changed != 0 || full_repaint || face_changed
     };
     // The windows redisplay_window redisplays: with every window
@@ -8308,14 +8323,15 @@ fn redraw_with_echo_policy(
     // shows of them (their current matrices): every window other than the
     // selected one that is not redisplayed and whose cells the last paint
     // has where the window still is.
-    let painted_valid = !full_repaint && !garbaged && state.painted_rows.len() == frame_rows;
+    let painted_valid =
+        !full_repaint && !garbaged && state.borrow().painted_rows.len() == frame_rows;
     let kept: std::collections::HashSet<crate::lisp::primitives::WindowRef> = layout
         .iter()
         .filter(|info| {
             painted_valid
                 && !info.selected
                 && !redisplayed.contains(&info.window)
-                && state.views.get(info.window).is_some_and(|view| {
+                && state.borrow().views.get(info.window).is_some_and(|view| {
                     view.painted_rect == Some((info.top, info.left, info.width, info.height))
                 })
         })
@@ -8431,7 +8447,11 @@ fn redraw_with_echo_policy(
         width: usize,
         value: Value,
     }
-    let mut margin_string_jobs: Vec<MarginStringJob> = Vec::new();
+    // Each margin string is painted after the windows' and the faces'
+    // Lisp, which may drop the property it came from: the jobs are kept
+    // where the collector reads them.
+    let mut margin_string_jobs: crate::lisp::RootedVec<MarginStringJob> =
+        crate::lisp::RootedVec::new();
     let mut line_number_jobs: Vec<LineNumberJob> = Vec::new();
     // GNU's overlay arrow on a tty: a variable in
     // `overlay-arrow-variable-list' holding a marker overlays its
@@ -8447,7 +8467,7 @@ fn redraw_with_echo_policy(
             for row in info.top..(info.top + info.height).min(frame_rows) {
                 keep_painted_cells(
                     &mut frame,
-                    &state.painted_rows,
+                    &state.borrow().painted_rows,
                     &(row, info.left, info.width),
                 );
             }
@@ -8504,12 +8524,18 @@ fn redraw_with_echo_policy(
         let mut lnum = lnum_for(
             interpreter,
             state
+                .borrow()
                 .views
                 .get(info.window)
                 .map(|view| view.top_line)
                 .unwrap_or(0),
         );
-        let previous_view = state.views.get(info.window).copied().unwrap_or_default();
+        let previous_view = state
+            .borrow()
+            .views
+            .get(info.window)
+            .copied()
+            .unwrap_or_default();
         let cursor_movement_usable = cursor_movement_usable(interpreter, env, info);
         let (mut start_state, restriction, modiff) = window_start_state(
             interpreter,
@@ -8552,7 +8578,7 @@ fn redraw_with_echo_policy(
                         lnum,
                         cursor_row_start,
                     );
-                    let mut view = state.views.entry(info.window);
+                    let mut view = state.borrow_mut().views.entry(info.window);
                     let Some(buffer) = (if info.buffer_id == interpreter.current_buffer_id() {
                         Some(interpreter.buffer.borrow())
                     } else {
@@ -8577,7 +8603,7 @@ fn redraw_with_echo_policy(
                         &geometry,
                         info.selected,
                     );
-                    state.views.set(info.window, view);
+                    state.borrow_mut().views.set(info.window, view);
                     match planned {
                         PlanOutcome::Hook {
                             stage,
@@ -8956,7 +8982,7 @@ fn redraw_with_echo_policy(
         // once its display is done, `fontification-functions' and the
         // other redisplay Lisp included.
         {
-            let mut view = state.views.entry(info.window);
+            let mut view = state.borrow_mut().views.entry(info.window);
             view.frame_cursor = frame_cursor;
             view.last_start = Some(info.start);
             view.last_restriction = Some(restriction);
@@ -8970,7 +8996,7 @@ fn redraw_with_echo_policy(
             view.last_top_pos = Some(plan.top_pos);
             view.last_chars_modiff = Some(chars_modiff);
             view.painted_rect = Some((info.top, info.left, info.width, info.height));
-            state.views.set(info.window, view);
+            state.borrow_mut().views.set(info.window, view);
         }
         let display = window_displays_mode_line(
             interpreter,
@@ -9059,22 +9085,26 @@ fn redraw_with_echo_policy(
         let resolved: Vec<(usize, usize, CellAttrs)> = spans
             .iter()
             .map(|(begin, end, face)| {
-                let attrs =
-                    realized_face(&mut state.face_cache, interpreter, env, &remapping, face);
+                let attrs = realized_face(face_frame, interpreter, env, &remapping, face);
                 (*begin, *end, attrs)
             })
             .collect();
         let glyphless_attrs = realized_face(
-            &mut state.face_cache,
+            face_frame,
             interpreter,
             env,
             &remapping,
             &Value::symbol("glyphless-char"),
         );
-        let mut display_face_jobs = Vec::new();
+        // The jobs' faces are realized after the rows are laid out, each
+        // realization's Lisp able to drop the properties they came from:
+        // they are kept where the collector reads them.
+        let mut display_face_jobs: crate::lisp::RootedVec<(usize, usize, usize, Value)> =
+            crate::lisp::RootedVec::new();
         // A string's face at the newline ending its row, painted to the
         // window's edge when it has `:extend'.
-        let mut extend_jobs: Vec<(usize, usize, usize, Value)> = Vec::new();
+        let mut extend_jobs: crate::lisp::RootedVec<(usize, usize, usize, Value)> =
+            crate::lisp::RootedVec::new();
         let mut ellipsis_jobs = Vec::new();
         let buffer = if job.buffer_id == interpreter.current_buffer_id() {
             interpreter.buffer.borrow()
@@ -9412,7 +9442,7 @@ fn redraw_with_echo_policy(
         }
         drop(buffer);
         for (row_index, from, to, face) in display_face_jobs {
-            let attrs = realized_face(&mut state.face_cache, interpreter, env, &remapping, &face);
+            let attrs = realized_face(face_frame, interpreter, env, &remapping, &face);
             let row = &mut frame[row_index];
             if face.is_key(cached_symbol!("default")) {
                 row.replace_attrs(from, to, attrs);
@@ -9421,7 +9451,7 @@ fn redraw_with_echo_policy(
             }
         }
         for (row_index, from, to, face) in extend_jobs {
-            let attrs = realized_face(&mut state.face_cache, interpreter, env, &remapping, &face);
+            let attrs = realized_face(face_frame, interpreter, env, &remapping, &face);
             if attrs.extend && from < to {
                 frame[row_index].overlay(from, to, attrs);
             }
@@ -9454,7 +9484,7 @@ fn redraw_with_echo_policy(
         // the buffer row remains the background beneath it.
         let remapping = face_remapping(interpreter, Some(job.buffer_id));
         let default = realized_face(
-            &mut state.face_cache,
+            face_frame,
             interpreter,
             env,
             &remapping,
@@ -9471,7 +9501,7 @@ fn redraw_with_echo_policy(
             default.foreground,
         );
         for (from, to, face) in crate::lisp::primitives::string_face_spans(&job.value) {
-            let attrs = realized_face(&mut state.face_cache, interpreter, env, &remapping, &face);
+            let attrs = realized_face(face_frame, interpreter, env, &remapping, &face);
             frame[job.row].overlay(
                 job.left + from.min(job.width),
                 job.left + to.min(job.width),
@@ -9491,7 +9521,7 @@ fn redraw_with_echo_policy(
         let remapping = face_remapping(interpreter, Some(job.buffer_id));
         let mut resolve = |name: &str| -> CellAttrs {
             realized_face(
-                &mut state.face_cache,
+                face_frame,
                 interpreter,
                 env,
                 &remapping,
@@ -9742,7 +9772,7 @@ fn redraw_with_echo_policy(
             continue;
         }
         let window_default = realized_face(
-            &mut state.face_cache,
+            face_frame,
             interpreter,
             env,
             &remapping,
@@ -9767,7 +9797,7 @@ fn redraw_with_echo_policy(
     // from), `mode-line-inactive' for the others.
     // Each face as the window's buffer remaps it (lookup_basic_face).
     for job in &mode_line_jobs {
-        if !job.display && keep_painted_cells(&mut frame, &state.painted_rows, job) {
+        if !job.display && keep_painted_cells(&mut frame, &state.borrow().painted_rows, job) {
             continue;
         }
         crate::lisp::primitives::begin_display_mode_lines(job.window);
@@ -9795,7 +9825,10 @@ fn redraw_with_echo_policy(
             // must be visible.
             Err(error) => {
                 debug_log(&format!("mode-line render: {error:?}"));
-                (format!("[mode-line render error: {error:?}]"), Vec::new())
+                (
+                    format!("[mode-line render error: {error:?}]"),
+                    crate::lisp::primitives::EchoSpans::new(),
+                )
             }
         };
         mode_line = apply_character_display(
@@ -9816,7 +9849,7 @@ fn redraw_with_echo_policy(
             (mode_line, shown) = take_cells_padded(&mode_line, job.body_width, '-');
         }
         let mode_line_attrs = realized_face(
-            &mut state.face_cache,
+            face_frame,
             interpreter,
             env,
             &remapping,
@@ -9830,7 +9863,7 @@ fn redraw_with_echo_policy(
         // The renderer's face spans (the buffer name's mode-line-buffer-id)
         // layer over the base mode-line face, clipped to the body.
         for (from, to, face) in spans {
-            let attrs = realized_face(&mut state.face_cache, interpreter, env, &remapping, &face);
+            let attrs = realized_face(face_frame, interpreter, env, &remapping, &face);
             let from = job.left + from.min(shown);
             let to = job.left + to.min(shown);
             frame[job.row].overlay(from, to, attrs);
@@ -9843,12 +9876,12 @@ fn redraw_with_echo_policy(
     // enabling the global tab-bar UI (Flycheck's grouping controls do so).
     if !tab_line_jobs.is_empty() {
         for job in &tab_line_jobs {
-            if !job.display && keep_painted_cells(&mut frame, &state.painted_rows, job) {
+            if !job.display && keep_painted_cells(&mut frame, &state.borrow().painted_rows, job) {
                 continue;
             }
             let remapping = face_remapping(interpreter, Some(job.buffer_id));
             let tab_attrs = realized_face(
-                &mut state.face_cache,
+                face_frame,
                 interpreter,
                 env,
                 &remapping,
@@ -9870,7 +9903,10 @@ fn redraw_with_echo_policy(
                 Ok((text, spans)) => (text, spans),
                 Err(error) => {
                     debug_log(&format!("tab-line render: {error:?}"));
-                    (format!("[tab-line render error: {error:?}]"), Vec::new())
+                    (
+                        format!("[tab-line render error: {error:?}]"),
+                        crate::lisp::primitives::EchoSpans::new(),
+                    )
                 }
             };
             tab = apply_character_display(interpreter, job.buffer_id, job.window, tab, &mut spans);
@@ -9885,8 +9921,7 @@ fn redraw_with_echo_policy(
             ));
             frame[job.row].blit(job.left, &padded, tab_attrs);
             for (from, to, face) in spans {
-                let attrs =
-                    realized_face(&mut state.face_cache, interpreter, env, &remapping, &face);
+                let attrs = realized_face(face_frame, interpreter, env, &remapping, &face);
                 let from = job.left + from.min(shown);
                 let to = job.left + to.min(shown);
                 frame[job.row].overlay(from, to, attrs);
@@ -9899,12 +9934,12 @@ fn redraw_with_echo_policy(
     // display_mode_line for the header row).
     if !header_line_jobs.is_empty() {
         for job in &header_line_jobs {
-            if !job.display && keep_painted_cells(&mut frame, &state.painted_rows, job) {
+            if !job.display && keep_painted_cells(&mut frame, &state.borrow().painted_rows, job) {
                 continue;
             }
             let remapping = face_remapping(interpreter, Some(job.buffer_id));
             let header_attrs = realized_face(
-                &mut state.face_cache,
+                face_frame,
                 interpreter,
                 env,
                 &remapping,
@@ -9929,7 +9964,10 @@ fn redraw_with_echo_policy(
                 Ok((text, spans)) => (text, spans),
                 Err(error) => {
                     debug_log(&format!("header-line render: {error:?}"));
-                    (format!("[header-line render error: {error:?}]"), Vec::new())
+                    (
+                        format!("[header-line render error: {error:?}]"),
+                        crate::lisp::primitives::EchoSpans::new(),
+                    )
                 }
             };
             header =
@@ -9945,8 +9983,7 @@ fn redraw_with_echo_policy(
             ));
             frame[job.row].blit(job.left, &padded, header_attrs);
             for (from, to, face) in spans {
-                let attrs =
-                    realized_face(&mut state.face_cache, interpreter, env, &remapping, &face);
+                let attrs = realized_face(face_frame, interpreter, env, &remapping, &face);
                 let from = job.left + from.min(shown);
                 let to = job.left + to.min(shown);
                 frame[job.row].overlay(from, to, attrs);
@@ -9961,6 +9998,7 @@ fn redraw_with_echo_policy(
         && !frame.is_empty()
         && !(!menu_bar_display
             && state
+                .borrow()
                 .painted_rows
                 .first()
                 .filter(|row| row.text.len() == cols && row.text != ['\u{0}'])
@@ -9968,7 +10006,7 @@ fn redraw_with_echo_policy(
                 .is_some())
     {
         let menu_attrs = realized_face(
-            &mut state.face_cache,
+            face_frame,
             interpreter,
             env,
             &frame_faces,
@@ -9993,7 +10031,7 @@ fn redraw_with_echo_policy(
                     }
                     let attrs = merge_cell_attrs(
                         menu_attrs,
-                        realized_face(&mut state.face_cache, interpreter, env, &frame_faces, &face),
+                        realized_face(face_frame, interpreter, env, &frame_faces, &face),
                     );
                     row.overlay((column + from).min(cols), (column + to).min(cols), attrs);
                 }
@@ -10005,6 +10043,8 @@ fn redraw_with_echo_policy(
     // Emit only rows that changed since the last paint (dispnew's
     // current-matrix idea, one line deep): a self-insert repaints one
     // text row, not the frame.
+    // No Lisp runs from here on: the display state is borrowed once.
+    let mut state = state.borrow_mut();
     if full_repaint || garbaged {
         state.painted_echo = Vec::new();
         state.painted_size = (cols, rows);
@@ -10078,6 +10118,7 @@ fn redraw_with_echo_policy(
         cursor::MoveTo(cursor_position.0, cursor_position.1),
         cursor::Show
     )?;
+    drop(state);
     mark_redisplay_done(interpreter, &layout_windows, consider_all_windows);
     out.flush()
 }
@@ -10170,13 +10211,15 @@ fn prepare_menu_bars(interpreter: &mut Interpreter, env: &mut Env) {
     };
     if all_windows {
         let mut hooks_run = false;
-        let frames: Vec<_> = interpreter
+        // FOR_EACH_FRAME across the menu bar's Lisp: the frames are kept
+        // where the collector reads them.
+        let frames: crate::lisp::RootedVec<_> = interpreter
             .frame_states
             .iter()
             .copied()
             .filter(|frame| frame.is_live())
             .collect();
-        for frame in frames {
+        for &frame in frames.iter() {
             let window = frame
                 .borrow()
                 .selected_window
@@ -10283,7 +10326,7 @@ fn compose_echo_row(
     interpreter: &mut Interpreter,
     env: &mut Env,
     cols: usize,
-    face_cache: &mut std::collections::HashMap<String, CellAttrs>,
+    face_frame: crate::lisp::types::FrameRef,
 ) -> (PaintRow, bool, Option<usize>) {
     let mut row;
     let mut message_cursor = None;
@@ -10328,7 +10371,7 @@ fn compose_echo_row(
             after: bool,
             id: usize,
             text: String,
-            base_faces: Vec<Value>,
+            base_faces: crate::lisp::RootedVec<Value>,
             spans: crate::lisp::primitives::EchoSpans,
             cursor: Option<usize>,
         }
@@ -10357,7 +10400,7 @@ fn compose_echo_row(
                         after,
                         id: overlay.identity(),
                         text,
-                        base_faces: Vec::new(),
+                        base_faces: crate::lisp::RootedVec::new(),
                         spans: crate::lisp::primitives::string_face_spans(&value),
                         cursor: tty_string_cursor_position(&value),
                     });
@@ -10414,18 +10457,18 @@ fn compose_echo_row(
         let splice = |row: &mut PaintRow,
                       col: &mut usize,
                       string: &OverlayString,
-                      face_cache: &mut std::collections::HashMap<String, CellAttrs>,
+                      face_frame: crate::lisp::types::FrameRef,
                       interpreter: &mut Interpreter,
                       env: &mut Env| {
             let start = *col;
             row.blit(start, &string.text, CellAttrs::default());
             *col += string.text.chars().count();
             for face in &string.base_faces {
-                let attrs = realized_face(face_cache, interpreter, env, &remapping, face);
+                let attrs = realized_face(face_frame, interpreter, env, &remapping, face);
                 row.overlay(start.min(cols), (*col).min(cols), attrs);
             }
             for (from, to, face) in &string.spans {
-                let attrs = realized_face(face_cache, interpreter, env, &remapping, face);
+                let attrs = realized_face(face_frame, interpreter, env, &remapping, face);
                 row.overlay((start + from).min(cols), (start + to).min(cols), attrs);
             }
             string.cursor.map(|offset| start + offset)
@@ -10445,7 +10488,7 @@ fn compose_echo_row(
                     &mut row,
                     &mut col,
                     &strings[index],
-                    face_cache,
+                    face_frame,
                     interpreter,
                     env,
                 );
@@ -10462,7 +10505,7 @@ fn compose_echo_row(
                     &mut row,
                     &mut col,
                     &strings[index],
-                    face_cache,
+                    face_frame,
                     interpreter,
                     env,
                 );
@@ -10478,7 +10521,7 @@ fn compose_echo_row(
             }
         }
         for (from, to, face) in &face_spans {
-            let attrs = realized_face(face_cache, interpreter, env, &remapping, face);
+            let attrs = realized_face(face_frame, interpreter, env, &remapping, face);
             for position in *from..*to {
                 if let Some(&col) = column_of.get(&position) {
                     row.overlay(col.min(cols), (col + 1).min(cols), attrs);
@@ -10494,7 +10537,7 @@ fn compose_echo_row(
             row,
             overlay_cursor.or(cursor),
             output_cols,
-            face_cache,
+            face_frame,
         );
         return (row, true, cursor);
     }
@@ -10506,7 +10549,7 @@ fn compose_echo_row(
     // An echo area message: the frame's faces.
     let frame_faces = face_remapping(interpreter, None);
     for (from, to, face) in spans {
-        let attrs = realized_face(face_cache, interpreter, env, &frame_faces, &face);
+        let attrs = realized_face(face_frame, interpreter, env, &frame_faces, &face);
         row.overlay(from.min(cols), to.min(cols), attrs);
     }
     let (row, cursor) = translate_echo_paint(
@@ -10516,7 +10559,7 @@ fn compose_echo_row(
         row,
         Some(message_cursor.unwrap_or(cols)),
         output_cols,
-        face_cache,
+        face_frame,
     );
     (row, false, cursor)
 }
@@ -10528,7 +10571,7 @@ fn translate_echo_paint(
     source: PaintRow,
     cursor: Option<usize>,
     cols: usize,
-    face_cache: &mut std::collections::HashMap<String, CellAttrs>,
+    face_frame: crate::lisp::types::FrameRef,
 ) -> (PaintRow, Option<usize>) {
     let text: String = source.text.iter().collect();
     // The minibuffer's remapping; an echo area message's (BUFFER_ID 0)
@@ -10558,7 +10601,7 @@ fn translate_echo_paint(
             .into_iter()
             .map(|(from, to)| (from, to, Value::symbol("glyphless-char"))),
     ) {
-        let attrs = realized_face(face_cache, interpreter, env, &remapping, &face);
+        let attrs = realized_face(face_frame, interpreter, env, &remapping, &face);
         row.overlay(cell_of(from).min(cols), cell_of(to).min(cols), attrs);
     }
     (row, cursor)
@@ -11727,7 +11770,8 @@ mod tests {
                 (1, 2, Value::symbol("underline"))
             ]
         );
-        let mut spans = vec![(0, 2, Value::symbol("italic"))];
+        let mut spans: crate::lisp::primitives::EchoSpans =
+            vec![(0, 2, Value::symbol("italic"))].into();
         let rendered = apply_character_display(
             &interpreter,
             interpreter.current_buffer_id(),
@@ -11755,9 +11799,9 @@ mod tests {
           (aset standard-display-table ?x [65 66])
           (aset standard-display-table ?y []))",
         );
-        let mut cache = std::collections::HashMap::new();
+        let frame = interpreter.selected_frame_id;
         crate::lisp::primitives::set_echo_area_message(Some("yyyxZ".into()));
-        let (row, mini, cursor) = compose_echo_row(&mut interpreter, &mut env, 3, &mut cache);
+        let (row, mini, cursor) = compose_echo_row(&mut interpreter, &mut env, 3, frame);
         assert!(!mini);
         assert_eq!(row.text.iter().collect::<String>(), "ABZ");
         assert_eq!(cursor, Some(3));
@@ -11770,7 +11814,7 @@ mod tests {
         )
         .expect("display test minibuffer activates");
         crate::lisp::primitives::set_echo_area_message(None);
-        let (row, mini, cursor) = compose_echo_row(&mut interpreter, &mut env, 8, &mut cache);
+        let (row, mini, cursor) = compose_echo_row(&mut interpreter, &mut env, 8, frame);
         crate::lisp::primitives::unwind_active_minibuffer(&mut interpreter, active, &mut env)
             .expect("unwind the read");
         assert!(mini);
@@ -11817,7 +11861,7 @@ mod tests {
             ellipses: Vec::new(),
             glyphless_spans: Vec::new(),
             stretch_spans: Vec::new(),
-            display_face_spans: Vec::new(),
+            display_face_spans: crate::lisp::primitives::EchoSpans::new(),
             prefixes: Vec::new(),
             line_wrap: layout::LineWrap::Window,
             wrap_categories: Vec::new(),
@@ -12148,7 +12192,8 @@ mod tests {
         interpreter
             .eval(&form, &mut env)
             .expect("tabulated-list mode initializes");
-        let mut spans = vec![(0, 3, Value::Symbol("bold".into()))];
+        let mut spans: crate::lisp::primitives::EchoSpans =
+            vec![(0, 3, Value::Symbol("bold".into()))].into();
         let rendered = apply_character_display(
             &interpreter,
             interpreter.current_buffer_id(),
@@ -13455,12 +13500,10 @@ mod tests {
         .expect("minibuffer activates");
         crate::lisp::primitives::set_echo_area_message(Some("\"inner\"".into()));
 
-        let (row, from_minibuffer, cursor) = compose_echo_row(
-            &mut interpreter,
-            &mut env,
-            80,
-            &mut std::collections::HashMap::new(),
-        );
+        let frame = interpreter.selected_frame_id;
+
+        let (row, from_minibuffer, cursor) =
+            compose_echo_row(&mut interpreter, &mut env, 80, frame);
 
         crate::lisp::primitives::set_echo_area_message(None);
         crate::lisp::primitives::unwind_active_minibuffer(&mut interpreter, active, &mut env)
@@ -13493,12 +13536,8 @@ mod tests {
         interpreter
             .eval(&form, &mut env)
             .expect("status overlay is installed");
-        let (row, from_minibuffer, _) = compose_echo_row(
-            &mut interpreter,
-            &mut env,
-            80,
-            &mut std::collections::HashMap::new(),
-        );
+        let frame = interpreter.selected_frame_id;
+        let (row, from_minibuffer, _) = compose_echo_row(&mut interpreter, &mut env, 80, frame);
         crate::lisp::primitives::unwind_active_minibuffer(&mut interpreter, active, &mut env)
             .expect("unwind the read");
         assert!(from_minibuffer);
@@ -15084,7 +15123,7 @@ fn make_menu_activate(
         ScrollForward,
         ScrollBack,
     }
-    Box::new(
+    std::rc::Rc::new(
         move |interpreter: &mut Interpreter,
               env: &mut Env,
               menu: &mut TtyMenu,
@@ -15106,10 +15145,9 @@ fn make_menu_activate(
             let x0 = x0.max(1);
             let y0 = y0.max(1);
             let mut resolve_face = |name: &str| {
-                let mut state = state.borrow_mut();
                 // A tty menu's faces are the frame's.
                 realized_face(
-                    &mut state.face_cache,
+                    sf,
                     interpreter,
                     env,
                     &face_remapping(interpreter, None),
@@ -15751,13 +15789,14 @@ fn read_menu_command(interpreter: &mut Interpreter, env: &mut Env) -> Result<Val
 fn selected_window_mode_line_checks(
     interpreter: &mut Interpreter,
     env: &mut Env,
-    state: &TtyState,
+    state: &std::cell::RefCell<TtyState>,
 ) {
     let window = interpreter.selected_window_ref();
     let Some(buffer_id) = redisplay_flags::window_buffer(interpreter, window) else {
         return;
     };
     let shown_bounds = state
+        .borrow()
         .views
         .get(window)
         .filter(|view| view.last_buffer_id == Some(buffer_id))
@@ -15771,7 +15810,11 @@ fn selected_window_mode_line_checks(
     // Point moved into or out of a composition since the window's last
     // display (window_end_valid: a display of it to compare with) has the
     // window redisplayed as for a narrowing change.
-    let shown = state.views.get(window).and_then(|view| view.last_buffer_id);
+    let shown = state
+        .borrow()
+        .views
+        .get(window)
+        .and_then(|view| view.last_buffer_id);
     if let Some(shown_buffer) = shown
         && interpreter
             .get_buffer_by_id(buffer_id)

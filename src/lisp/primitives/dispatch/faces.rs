@@ -1478,13 +1478,15 @@ define_dispatch!(
                         return Err(invalid_face_error(face));
                     }
                     set_face_attribute(interp, face, attribute, &args[2], true, env)?;
-                    let frames: Vec<_> = interp
+                    // FOR_EACH_FRAME across Finternal_set_lisp_face_attribute's
+                    // Lisp: the frames are kept where the collector reads them.
+                    let frames: crate::lisp::RootedVec<_> = interp
                         .frame_states
                         .iter()
                         .filter(|frame| frame.is_live())
                         .copied()
                         .collect();
-                    for frame in frames {
+                    for &frame in frames.iter() {
                         set_face_attribute_on(interp, face, attribute, &args[2], Some(frame), env)?;
                     }
                     Ok(face)

@@ -180,7 +180,13 @@ fn write_dump(
     let summary = match write_image(&mut ctx, interp, RootSource::Interpreter) {
         Ok(summary) => summary,
         Err(DumpError::Unsupported(unsupported)) => {
-            ctx.print_paths_to_root(interp, env, &unsupported.object);
+            // The referrers, and the object, roots across the paths'
+            // printing (prin1's Lisp), as ctx->referrers is GNU's.
+            let mut roots = ctx.referrer_values();
+            roots.push(unsupported.object);
+            interp.with_lisp_stack_roots(&roots, |interp| {
+                ctx.print_paths_to_root(interp, env, &unsupported.object);
+            });
             return Err(LispError::Signal(format!(
                 "unsupported object type in dump: {}",
                 unsupported.message

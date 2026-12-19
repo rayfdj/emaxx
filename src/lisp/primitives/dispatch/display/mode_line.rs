@@ -48,7 +48,6 @@ struct Row<'a> {
     /// it->min_width_property and it->min_width_start.
     min_width: Value,
     min_width_start: usize,
-    invisibility: crate::lisp::primitives::invisibility::InvisibilitySpec,
 }
 
 impl Row<'_> {
@@ -1012,9 +1011,12 @@ impl<'a> ModeLine<'a> {
                     face = string_property(interp, &string, pos, cached_symbol!("face"));
                     let invisible =
                         string_property(interp, &string, pos, cached_symbol!("invisible"));
-                    let class = crate::lisp::primitives::invisibility::invisible_value_class(
-                        &row.invisibility,
-                        &invisible,
+                    // TEXT_PROP_MEANS_INVISIBLE reads the buffer's
+                    // `buffer-invisibility-spec' at the check, after the
+                    // Lisp of the elements before.
+                    let class = crate::lisp::primitives::invisibility::text_prop_means_invisible(
+                        invisible,
+                        bvar(interp, cached_symbol!("buffer-invisibility-spec")),
                     );
                     if class != 0 {
                         let mut skip = pos;
@@ -2096,10 +2098,6 @@ pub(super) fn display_mode_line(
         Kind::Integer(width) if (1..=1000).contains(&width) => width as usize,
         _ => 8,
     };
-    let invisibility = crate::lisp::primitives::invisibility::invisibility_spec_of(bvar(
-        interp,
-        cached_symbol!("buffer-invisibility-spec"),
-    ));
     let mut ml = ModeLine::new(Target::Display, window);
     ml.row = Some(Row {
         cells,
@@ -2112,7 +2110,6 @@ pub(super) fn display_mode_line(
         tab_width,
         min_width: Value::Nil,
         min_width_start: 0,
-        invisibility,
     });
     // record_unwind_save_match_data.
     let match_data = primitive(interp, env, "match-data", &[])?;

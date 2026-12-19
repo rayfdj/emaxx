@@ -1266,67 +1266,79 @@ define_dispatch!(
                 // buffer_permanent_local_flags keeps it.  The always-local
                 // slots a buffer is made with stay where they are, so the
                 // walk is of the other bindings.
-                let locals = interp.buffer_alist_cells(buffer_id);
-                let mut permanent = Vec::new();
-                for (name, value) in &locals {
-                    if let Some(slot) = interp
-                        .is_per_buffer_symbol(name)
-                        .then(|| crate::lisp::eval::native_per_buffer_slot(name))
-                        .flatten()
-                    {
-                        if slot.always_local || (slot.permanent && !kill_permanent) {
-                            permanent.push((*name, *value));
-                        } else {
-                            interp.mark_buffer_local_special_binding_killed(buffer_id, name);
-                        }
+                //
+                // GNU walks the alist in place, reading each binding as it
+                // reaches it and splicing out the conses it deletes: a
+                // watcher's Lisp may collect, kill a binding the walk has
+                // still to reach (it is then not walked) or make one.  The
+                // walk here is of the symbols bound at its start, each read
+                // only while its binding stands (the binding keeps the
+                // symbol; a symbol whose binding is gone is compared by
+                // address alone), the killed ones gathered at the front of
+                // NAMES and deleted after, the kept staying where they are.
+                let mut names = interp.buffer_alist_symbols(buffer_id);
+                let mut kept = Vec::new();
+                let mut killed = 0;
+                let permanent_local = cached_symbol!("permanent-local").symbol();
+                // Whether Lisp can have run since the walk began (a
+                // trapped symbol's watchers, a hook's Fnreverse): until
+                // then every name's binding stands.
+                let mut lisp_ran = false;
+                for index in 0..names.len() {
+                    let name = names[index];
+                    if lisp_ran && interp.buffer_alist_value(buffer_id, &name).is_none() {
                         continue;
                     }
-                    let prop = cached_symbol!("permanent-local")
-                        .with(|property| interp.get_symbol_property_of(name, property))
-                        .filter(|value| !kill_permanent && value.is_truthy());
-                    interp.notify_variable_watchers_symbol(
-                        name,
-                        Value::Nil,
-                        "makunbound",
-                        Some(buffer_id),
-                        env,
-                    )?;
-                    match prop {
-                        // A partially permanent hook variable keeps only the
-                        // elements that want to be kept.
-                        Some(prop)
-                            if crate::lisp::types::eq(
-                                prop,
-                                Value::symbol("permanent-local-hook"),
-                            ) =>
-                        {
-                            let newlist = permanent_hook_elements(interp, *value, env)?;
-                            interp.notify_variable_watchers_symbol(
-                                name,
-                                newlist,
-                                "makunbound",
-                                Some(buffer_id),
-                                env,
-                            )?;
-                            permanent.push((*name, newlist));
-                            continue;
+                    let keep = if let Some(slot) = interp
+                        .is_per_buffer_symbol(&name)
+                        .then(|| crate::lisp::eval::native_per_buffer_slot(&name))
+                        .flatten()
+                    {
+                        slot.always_local || (slot.permanent && !kill_permanent)
+                    } else {
+                        let prop = interp
+                            .get_symbol_property_of(&name, &permanent_local)
+                            .filter(|value| !kill_permanent && value.is_truthy());
+                        // if (trapped_write == SYMBOL_TRAPPED_WRITE)
+                        //   notify_variable_watchers (...): an untrapped
+                        // binding runs no Lisp.
+                        let trapped = name.cell().is_trapped_write();
+                        match prop {
+                            // A partially permanent hook variable keeps only
+                            // the elements that want to be kept.
+                            Some(prop) if prop.is_key(cached_symbol!("permanent-local-hook")) => {
+                                let (stands, ran) =
+                                    reset_permanent_hook(interp, buffer_id, &name, trapped, env)?;
+                                lisp_ran |= ran;
+                                if !stands {
+                                    continue;
+                                }
+                                true
+                            }
+                            _ => {
+                                if trapped {
+                                    lisp_ran = true;
+                                    interp.notify_variable_watchers_symbol(
+                                        &name,
+                                        Value::Nil,
+                                        "makunbound",
+                                        Some(buffer_id),
+                                        env,
+                                    )?;
+                                }
+                                prop.is_some()
+                            }
                         }
-                        Some(_) => {
-                            permanent.push((*name, *value));
-                            continue;
-                        }
-                        None => {}
+                    };
+                    if keep {
+                        kept.push(name);
+                    } else {
+                        interp.mark_buffer_local_special_binding_killed(buffer_id, &name);
+                        names[killed] = name;
+                        killed += 1;
                     }
-                    interp.mark_buffer_local_special_binding_killed(buffer_id, name);
                 }
-                if kill_permanent {
-                    interp.clear_buffer_local_state(buffer_id);
-                } else {
-                    interp.clear_buffer_local_state_for_mode_change(buffer_id);
-                }
-                for (name, value) in permanent {
-                    interp.set_buffer_local_value_symbol(buffer_id, &name, value);
-                }
+                interp.clear_buffer_local_state_for_mode_change(buffer_id, &names[..killed], &kept);
                 interp.reset_major_mode_slots(buffer_id);
                 // Force mode-line redisplay: every major mode calls this.
                 interp.bset_update_mode_line(buffer_id);
@@ -1716,6 +1728,62 @@ fn garbage_collect_report(census: &crate::lisp::eval::LiveObjectCensus) -> Value
     ])
 }
 
+/// reset_buffer_local_variables' walk at NAME's binding, a partially
+/// permanent hook: its watchers told of the kill (when TRAPPED), the
+/// elements kept computed from the binding as they left it, the watchers
+/// told of them, and the binding set to them.  GNU's walk holds the
+/// binding's cons (`tmp'): when a watcher kills the binding, the cons
+/// keeps the value it had (swap_in_global_binding writes it back), the
+/// kept elements come from it, and XSETCDR stores them into the cons no
+/// longer in the list, so the binding stays killed.  That value is read
+/// before the watchers run, a stack word the collector scans.  Whether
+/// the binding still stands, and whether Lisp can have run.
+fn reset_permanent_hook(
+    interp: &mut Interpreter,
+    buffer_id: u64,
+    name: &crate::lisp::types::SymbolName,
+    trapped: bool,
+    env: &mut crate::lisp::types::Env,
+) -> Result<(bool, bool), LispError> {
+    let held = if trapped {
+        let held = interp
+            .buffer_alist_value(buffer_id, name)
+            .unwrap_or(Value::Nil);
+        interp.notify_variable_watchers_symbol(
+            name,
+            Value::Nil,
+            "makunbound",
+            Some(buffer_id),
+            env,
+        )?;
+        held
+    } else {
+        Value::Nil
+    };
+    let standing = interp.buffer_alist_value(buffer_id, name);
+    let value = standing.unwrap_or(held);
+    // Fnreverse of a value that is no list, or the watchers below, can
+    // run Lisp.
+    let runs_lisp = trapped || !value.is_cons();
+    let newlist = permanent_hook_elements(interp, value, env)?;
+    if trapped {
+        interp.notify_variable_watchers_symbol(
+            name,
+            newlist,
+            "makunbound",
+            Some(buffer_id),
+            env,
+        )?;
+    }
+    // XSETCDR (XCAR (tmp), newlist): a binding a watcher killed is not
+    // made again.
+    if standing.is_none() || (runs_lisp && interp.buffer_alist_value(buffer_id, name).is_none()) {
+        return Ok((false, runs_lisp));
+    }
+    interp.set_buffer_local_value_symbol(buffer_id, name, newlist);
+    Ok((true, runs_lisp))
+}
+
 /// reset_buffer_local_variables' partially permanent hook: the elements
 /// of LIST that are t or a symbol with a `permanent-local-hook' property,
 /// in order; a LIST that is no cons is what Fnreverse makes of it.
@@ -1727,19 +1795,15 @@ fn permanent_hook_elements(
     if !list.is_cons() {
         return super::call(interp, "nreverse", &[list], env);
     }
+    // reset_buffer_local_variables' Fget (elt, Qpermanent_local_hook).
+    let property = Value::Symbol(cached_symbol!("permanent-local-hook").symbol());
     let mut kept = Vec::new();
     let mut tail = list;
     while let Some(cell) = tail.cons_ref() {
         let element = cell.car.get();
         if matches!(element.kind(), Kind::T)
             || (element.is_symbol()
-                && super::call(
-                    interp,
-                    "get",
-                    &[element, Value::symbol("permanent-local-hook")],
-                    env,
-                )?
-                .is_truthy())
+                && super::misc::direct_get(interp, &[element, property], env)?.is_truthy())
         {
             kept.push(element);
         }

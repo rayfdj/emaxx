@@ -579,12 +579,25 @@ pub(crate) fn pre_write_convert(
     let src_multibyte =
         source.multibyte && (!source.text.is_ascii() || !source.extended_chars.is_empty());
     let work = code_conversion_save(interp, src_multibyte, env)?;
-    let converted = (|| -> Result<(StringLike, u64), LispError> {
+    // What is to be encoded is kept as a string made from the buffer
+    // (a Lisp_Object the stack's scan reads, as encode_coding_object's
+    // source object is) while the buffers are killed, whose Lisp can
+    // collect; an error is a root across that.
+    let converted = (|| -> Result<(Value, u64), LispError> {
         interp.set_current_buffer_id(work.id)?;
         insert_conversion_source(interp, source);
         let z = interp.current_buffer().z() as i64;
         interp.safe_funcall(function, &[Value::Integer(1), Value::Integer(z)], env)?;
-        Ok((whole_buffer_text(interp), interp.current_buffer_id()))
+        let text = whole_buffer_text(interp);
+        Ok((
+            make_shared_string_value_with_extended_chars(
+                text.text,
+                text.props,
+                text.multibyte,
+                text.extended_chars,
+            ),
+            interp.current_buffer_id(),
+        ))
     })();
     let killed = match &converted {
         Ok((_, current)) if *current != work.id => interp
@@ -594,11 +607,14 @@ pub(crate) fn pre_write_convert(
         _ => Ok(()),
     };
     interp.set_c_variable("deactivate-mark", old_deactivate_mark);
-    let restored = code_conversion_restore(interp, work, env);
-    let (converted, _) = converted?;
+    let converted = converted.map(|(text, _)| text);
+    let restored = interp.with_lisp_stack_roots(&converted, |interp| {
+        code_conversion_restore(interp, work, env)
+    });
+    let converted = converted?;
     killed?;
     restored?;
-    Ok(converted)
+    Ok(string_like(&converted).expect("the converted text is a string"))
 }
 
 /// e_write's encode_coding_object of SOURCE by CODING for a file: the
@@ -639,12 +655,18 @@ pub(crate) fn decode_into_work_buffer(
     layout: Option<&DecodeLayout>,
     post_read: Value,
     env: &mut Env,
-) -> Result<StringLike, LispError> {
+) -> Result<Value, LispError> {
     let old_deactivate_mark = interp
         .symbol_value_key(cached_symbol!("deactivate-mark"))
         .unwrap_or(Value::Nil);
     let work = code_conversion_save(interp, decoded.multibyte, env)?;
-    let result = (|| -> Result<StringLike, LispError> {
+    // The conversion's result is the string made from the work buffer
+    // (decode_coding_object's make_buffer_string into `dst_object', a
+    // Lisp_Object the stack's scan reads) before the buffer is killed,
+    // whose Lisp (`kill-buffer-hook') can collect; an error is a root
+    // across it, as handlerlist's `val' is while code_conversion_restore
+    // unwinds.
+    let result = (|| -> Result<Value, LispError> {
         interp.set_current_buffer_id(work.id)?;
         match layout {
             // decode_coding's insert_from_gap a call at a time into the
@@ -678,15 +700,16 @@ pub(crate) fn decode_into_work_buffer(
         }
         let buffer = interp.buffer.borrow();
         let (begv, zv) = (buffer.point_min(), buffer.point_max());
-        Ok(StringLike {
-            text: buffer.buffer_string(),
-            props: buffer.copy_intervals(begv, zv),
-            multibyte: buffer.is_multibyte(),
-            extended_chars: buffer.substring_extended_chars(begv, zv),
-        })
+        Ok(make_shared_string_value_with_extended_chars(
+            buffer.buffer_string(),
+            buffer.copy_intervals(begv, zv),
+            buffer.is_multibyte(),
+            buffer.substring_extended_chars(begv, zv),
+        ))
     })();
     interp.set_c_variable("deactivate-mark", old_deactivate_mark);
-    let restored = code_conversion_restore(interp, work, env);
+    let restored =
+        interp.with_lisp_stack_roots(&result, |interp| code_conversion_restore(interp, work, env));
     let result = result?;
     restored?;
     Ok(result)
@@ -3906,13 +3929,7 @@ pub(crate) fn decoded_string_value(
         multibyte,
         extended_chars: decoded.extended,
     };
-    let converted = decode_into_work_buffer(interp, &staged, Some(&layout), Value::Nil, env)?;
-    Ok(make_shared_string_value_with_extended_chars(
-        converted.text,
-        converted.props,
-        converted.multibyte,
-        converted.extended_chars,
-    ))
+    decode_into_work_buffer(interp, &staged, Some(&layout), Value::Nil, env)
 }
 
 /// A text decode_coding_object reads.
@@ -4475,12 +4492,7 @@ fn decode_coding_parts(
         set_last_coding_system_used(interp, &actual_coding, env);
     }
     Ok(BufferDecode {
-        value: make_shared_string_value_with_extended_chars(
-            converted.text,
-            converted.props,
-            converted.multibyte,
-            converted.extended_chars,
-        ),
+        value: converted,
         coding: actual_coding,
         post_read: Value::Nil,
         layout: None,

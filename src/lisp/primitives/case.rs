@@ -608,24 +608,31 @@ pub(crate) fn casify_value(
         }
         return Ok(Value::Integer(i64::from(mapped | flags)));
     }
-    let input = string_like(value)
-        .ok_or_else(|| LispError::WrongTypeArgument("char-or-string-p".into(), *value))?;
-    if !input.multibyte {
-        // casefiddle.c:do_casify_unibyte_string cases a Fcopy_sequence of
-        // the string one byte for one, its intervals copied with their
-        // plists. In locales such as Turkish, an ASCII-to-wide mapping
+    if let Kind::StringObject(object) = value.kind()
+        && !object.borrow().is_multibyte()
+    {
+        // casefiddle.c:do_casify_unibyte_string: `obj = Fcopy_sequence
+        // (obj)', its intervals copied with the string, cased in place one
+        // byte for one (SSET), the copy a root across the Lisp a table's
+        // load runs. In locales such as Turkish, an ASCII-to-wide mapping
         // falls back to the Unicode ASCII table.
-        let props = match &input.props {
-            Some(intervals) => intervals.copy(0, intervals.total_length())?,
-            None => None,
+        let copy = crate::lisp::primitives::coding::shared_string_copy(value)?;
+        let Kind::StringObject(copy_ref) = copy.kind() else {
+            unreachable!("Fcopy_sequence of a string is a string");
         };
-        return interp.with_lisp_stack_roots(value, |interp| {
+        return interp.with_lisp_stack_roots(&copy, |interp| {
             let (down, up) = current_case_table_ids(interp)?;
             let symbols_as_words = case_symbols_as_words_enabled(interp);
             let mut in_word = false;
-            let mut output = String::new();
-            for ch in input.text.chars() {
-                let byte = string_character_code(false, ch) as u32;
+            let length = copy_ref.borrow().len();
+            for index in 0..length {
+                // SREF (obj, i): the copy's byte, as no Lisp reaches it.
+                let byte = u32::from(copy_ref.borrow().bytes()[index]);
+                let ch = if byte < 128 {
+                    char::from(byte as u8)
+                } else {
+                    raw_byte_regex_char(byte as u8)
+                };
                 let code = if byte < 128 {
                     byte
                 } else {
@@ -635,10 +642,7 @@ pub(crate) fn casify_value(
                 in_word = case_word_char(interp, ch, symbols_as_words);
                 let flag = match action {
                     CaseAction::Capitalize if was_in_word => CaseAction::Down,
-                    CaseAction::UpcaseInitials if was_in_word => {
-                        output.push(ch);
-                        continue;
-                    }
+                    CaseAction::UpcaseInitials if was_in_word => continue,
                     other => other,
                 };
                 // GNU converts high bytes to byte8 character codes before
@@ -669,18 +673,17 @@ pub(crate) fn casify_value(
                         .and_then(|value| u32::try_from(value).ok())
                         .unwrap_or(code);
                 }
-                let byte = (mapped & 0xff) as u8;
-                output.push(if byte < 128 {
-                    char::from(byte)
-                } else {
-                    raw_byte_regex_char(byte)
-                });
+                if mapped != code {
+                    copy_ref
+                        .borrow_mut()
+                        .store_character_in_place(index, mapped & 0xff);
+                }
             }
-            Ok(make_shared_string_value_with_multibyte(
-                output, props, false,
-            ))
+            Ok(copy)
         });
     }
+    let input = string_like(value)
+        .ok_or_else(|| LispError::WrongTypeArgument("char-or-string-p".into(), *value))?;
     let cased = {
         let mut casing = Casing::new(interp, context, action, false)?;
         casify_multibyte_text(&mut casing, &input.text, &input.extended_chars, false)

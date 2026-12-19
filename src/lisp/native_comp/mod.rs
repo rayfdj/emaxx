@@ -22,7 +22,10 @@ mod loader;
 mod runtime;
 mod state;
 
-pub(crate) use loader::{DumpedNativeFunction, RegistrationKind, UnitLibrary, open_unit};
+pub(crate) use loader::{
+    DumpedNativeFunction, RegistrationKind, UnitLibrary, open_unit, open_unit_library,
+    unit_load_failed,
+};
 pub(crate) use runtime::with_thread_suspended;
 pub(crate) use runtime::{
     MEMORY_FULL_CONS_THRESHOLD, active_collection_cannot_be_due, bump_consing_until_gc,

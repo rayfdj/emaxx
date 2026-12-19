@@ -4630,6 +4630,9 @@ pub(crate) struct FrameState {
     /// How many times the frame's realized faces were freed
     /// (free_realized_faces), which a cache of them is valid for.
     pub(crate) realized_faces_epoch: u64,
+    /// FRAME_FACE_CACHE: the frame's realized faces, by face and
+    /// remapping; free_realized_faces empties it.
+    pub(crate) face_cache: std::collections::HashMap<String, crate::lisp::primitives::TtyFaceAttrs>,
 }
 
 fn empty_lisp_face_vector() -> Value {
@@ -6164,18 +6167,21 @@ impl Interpreter {
             .unwrap_or_default()
     }
 
-    /// The buffer's `local_var_alist' alone: its local bindings but the
-    /// always-local slots it was made with (struct buffer's fields).
-    pub(crate) fn buffer_alist_cells(&self, id: u64) -> Vec<(SymbolName, Value)> {
+    /// The symbols of the buffer's `local_var_alist' alone (its local
+    /// bindings but the always-local slots it was made with, struct
+    /// buffer's fields), in first-binding order.
+    pub(crate) fn buffer_alist_symbols(&self, id: u64) -> Vec<SymbolName> {
         self.buffer_locals
             .get(&id)
-            .map(|cells| {
-                cells
-                    .alist_iter()
-                    .map(|(symbol, value)| (*symbol, value))
-                    .collect()
-            })
+            .map(|cells| cells.alist_symbols().copied().collect())
             .unwrap_or_default()
+    }
+
+    /// SYMBOL's binding in the buffer's `local_var_alist' as it stands
+    /// (XCDR of its cell), a void local as `Value::Unbound'; None when
+    /// the alist has none.
+    pub(crate) fn buffer_alist_value(&self, id: u64, symbol: &SymbolName) -> Option<Value> {
+        self.buffer_locals.get(&id)?.alist_value(symbol)
     }
 
     /// BVAR (b, syntax_table) of buffer ID.
@@ -6313,6 +6319,7 @@ impl Interpreter {
                 redisplay: true,
                 face_change: false,
                 realized_faces_epoch: 0,
+                face_cache: std::collections::HashMap::new(),
             },
         )
     }
@@ -6648,6 +6655,10 @@ impl Interpreter {
         }
         for hooks in &self.interval_insert_hooks {
             mark(hooks);
+        }
+        for (functions, overlay) in &self.last_overlay_modification_hooks {
+            mark(functions);
+            mark(&Value::Overlay(*overlay));
         }
         mark(&self.fundamental_mode_name);
         for notification in &self.pending_file_notifications {
@@ -7179,6 +7190,8 @@ impl Interpreter {
             for hooks in &mut clone.interval_insert_hooks {
                 *hooks = c.copy(hooks);
             }
+            // No change is being made in the image.
+            clone.last_overlay_modification_hooks = Vec::new();
             clone.fundamental_mode_name = c.copy(&clone.fundamental_mode_name);
             for notification in &mut clone.pending_file_notifications {
                 if let Some(event) = &notification.raw_event {
@@ -7982,6 +7995,12 @@ pub struct InterpreterState {
     /// in a buffer with intervals found beside the insertion, run after
     /// each insertion until another check replaces them.
     pub(crate) interval_insert_hooks: [Value; 2],
+    /// buffer.c's staticpro'd last_overlay_modification_hooks, its used
+    /// part: each hook list report_overlay_modification found before the
+    /// last change of a buffer with overlays, with its overlay
+    /// (add_overlay_mod_hooklist's pair), run before that change and
+    /// after whichever change next asks.
+    pub(crate) last_overlay_modification_hooks: Vec<(Value, crate::overlay::OverlayRef)>,
     /// buffer.c's staticpro'd QSFundamental: the "Fundamental" every
     /// buffer's `mode-name' starts as (reset_buffer_local_variables).
     pub(crate) fundamental_mode_name: Value,
@@ -8231,6 +8250,7 @@ impl Interpreter {
                 redisplay: true,
                 face_change: false,
                 realized_faces_epoch: 0,
+                face_cache: std::collections::HashMap::new(),
             },
         );
         initial_terminal.borrow_mut().top_frame = Some(initial_frame);
@@ -8522,6 +8542,7 @@ impl Interpreter {
             lambda_capture_overrides: Vec::new(),
             combined_after_change: None,
             interval_insert_hooks: [Value::Nil, Value::Nil],
+            last_overlay_modification_hooks: Vec::new(),
             fundamental_mode_name: Value::Nil,
             process_alist: Value::Nil,
             process_update_tick: 0,

@@ -20,8 +20,10 @@ pub(crate) use mode_line::{
 // before input is consumed.  Batch sessions never write it — their
 // `message' contract (stderr + *Messages*) is unchanged.
 /// (START, END, FACE) face runs in char offsets, the currency between
-/// renderers and the frontend's paint layer.
-pub(crate) type FaceSpans = Vec<(usize, usize, Value)>;
+/// renderers and the frontend's paint layer.  Rooted: a run's face is
+/// read from a property the Lisp that realizes an earlier run's face can
+/// change, as GNU's iterator reads each face when it reaches it.
+pub(crate) type FaceSpans = crate::lisp::RootedVec<(usize, usize, Value)>;
 pub(crate) type EchoSpans = FaceSpans;
 
 thread_local! {
@@ -73,7 +75,7 @@ pub(crate) fn set_echo_area_message(text: Option<String>) {
         .as_ref()
         .map(|text| crate::lisp::primitives::strings::string_like_value(text.clone(), None));
     ECHO_AREA_MESSAGE_VALUE.with_borrow_mut(|slot| *slot = value);
-    let message = text.map(|text| (text, Vec::new()));
+    let message = text.map(|text| (text, EchoSpans::new()));
     // message3 displays right away: the new message (or, for a clear,
     // nothing) becomes the last-displayed one too.
     ECHO_AREA_LAST_DISPLAYED.with_borrow_mut(|slot| slot.clone_from(&message));
@@ -472,8 +474,9 @@ pub(crate) fn message3_nolog(
 
 /// The terminal frontend's xdisp.c:echo_area_display (true): the echo
 /// area displayed and the frame updated now, unless redisplay is
-/// inhibited or running.
-pub(crate) type EchoAreaDisplay = Box<dyn FnMut(&mut Interpreter, &mut Env)>;
+/// inhibited or running.  Held as a function GNU calls by name, in place
+/// while it runs: a message from the display's own Lisp displays itself.
+pub(crate) type EchoAreaDisplay = std::rc::Rc<dyn Fn(&mut Interpreter, &mut Env)>;
 
 thread_local! {
     static ECHO_AREA_DISPLAY: std::cell::RefCell<Option<EchoAreaDisplay>> =
@@ -492,15 +495,10 @@ fn echo_area_display(interp: &mut Interpreter, env: &mut Env) {
     if echo_area_message_value().is_none() && interp.minibuffer_depth() > 0 {
         return;
     }
-    let Some(mut display) = ECHO_AREA_DISPLAY.with_borrow_mut(Option::take) else {
+    let Some(display) = ECHO_AREA_DISPLAY.with_borrow(Option::clone) else {
         return;
     };
     display(interp, env);
-    ECHO_AREA_DISPLAY.with_borrow_mut(|slot| {
-        if slot.is_none() {
-            *slot = Some(display);
-        }
-    });
 }
 
 /// xdisp.c:set_message: `set-message-function' may replace MESSAGE or
@@ -572,10 +570,14 @@ pub(crate) fn add_to_log(
     args: &[Value],
     env: &mut Env,
 ) -> Result<(), LispError> {
-    let mut message_args = Vec::with_capacity(args.len() + 1);
-    message_args.push(Value::string(format));
-    message_args.extend_from_slice(args);
-    let message = super::call(interp, "format-message", &message_args, env)?;
+    // vadd_to_log's `Lisp_Object args[10]', on the stack (the stack's
+    // scan reads it) across Fformat_message's Lisp.
+    let nargs = args.len() + 1;
+    assert!(nargs <= 10, "add_to_log takes at most nine arguments");
+    let mut message_args = [Value::Nil; 10];
+    message_args[0] = Value::string(format);
+    message_args[1..nargs].copy_from_slice(args);
+    let message = super::call(interp, "format-message", &message_args[..nargs], env)?;
     if let Some(text) = string_like(&message) {
         log_message_text(interp, &text.text, env);
     }
@@ -902,7 +904,7 @@ pub(crate) fn echo_area_print(text: &str) {
     bump_echo_message_tick();
     ECHO_AREA_MESSAGE.with_borrow_mut(|slot| match slot {
         Some((existing, _)) if appending => existing.push_str(text),
-        _ => *slot = Some((text.to_string(), Vec::new())),
+        _ => *slot = Some((text.to_string(), EchoSpans::new())),
     });
     ECHO_AREA_LAST_DISPLAYED
         .with_borrow_mut(|slot| *slot = ECHO_AREA_MESSAGE.with_borrow(|current| current.clone()));
@@ -961,11 +963,11 @@ pub(crate) fn with_preserved_echo_redisplay<T>(f: impl FnOnce() -> T) -> T {
 /// The face runs of a propertized string value, in char offsets.
 pub(crate) fn string_face_spans(value: &Value) -> EchoSpans {
     let Kind::StringObject(state) = value.kind() else {
-        return Vec::new();
+        return EchoSpans::new();
     };
     let state = state.borrow();
     let Some(intervals) = state.props.intervals() else {
-        return Vec::new();
+        return EchoSpans::new();
     };
     intervals
         .iter()
@@ -1342,21 +1344,33 @@ fn frame_or_buffer_changed(
     }
     // Reallocated when the data has grown past it or it has shrunk a
     // lot, with 20 extra so it grows less often.
-    let state = match &old_items {
-        Some(items) if size <= items.len() && size + 20 >= items.len() / 2 => state,
+    let (state, current) = match &old_items {
+        Some(items) if size <= items.len() && size + 20 >= items.len() / 2 => (state, current),
         _ => {
             let state = Value::vector(std::iter::repeat_n(lambda, size + 20));
             match &variable {
                 Some((_, symbol)) => {
+                    // Fset runs VARIABLE's watchers: the new data is read
+                    // after them, as GNU's loops read the frames and
+                    // buffers after the Fset.
+                    drop(current);
                     super::misc::set_internal_symbol(interp, symbol, state, env)?;
+                    (state, current_frame_and_buffer_state(interp).0)
                 }
-                None => interp.set_frame_and_buffer_state(state),
+                None => {
+                    interp.set_frame_and_buffer_state(state);
+                    (state, current)
+                }
             }
-            state
         }
     };
     let slots = vector_items(&state)?.len();
-    for (index, value) in current.iter().enumerate() {
+    // GNU's ASET checks the index only by eassert: when VARIABLE's
+    // watchers made more frames or buffers than the vector has room for,
+    // its loops write past the vector's end and the call answers t.  What
+    // fits is recorded; the vector then ends with no lambda, so the next
+    // call finds the data changed and records it again, as GNU's would.
+    for (index, value) in current.iter().take(slots).enumerate() {
         aset_vector_value(&state, index, *value)?;
     }
     for index in current.len()..slots {
@@ -2486,8 +2500,8 @@ pub(crate) fn window_face_spans(
     from: usize,
     to: usize,
     region_for_selected: bool,
-) -> Vec<(usize, usize, Value)> {
-    let mut spans = Vec::new();
+) -> FaceSpans {
+    let mut spans = FaceSpans::new();
     let is_current = buffer_id == interp.current_buffer_id();
     let mut overlay_spans: Vec<(i64, usize, usize, usize, Value)> = Vec::new();
     {
@@ -4143,27 +4157,24 @@ fn run_window_change_functions_1(
     record_frames: &mut bool,
     env: &mut Env,
 ) -> Result<(), LispError> {
-    let functions = match buffer {
-        None => interp
-            .default_value(symbol)
-            .and_then(|value| value.to_vec().ok())
-            .unwrap_or_default(),
-        Some(buffer) => interp
-            .buffer_local_value(buffer, symbol)
-            .and_then(|value| value.to_vec().ok())
-            .unwrap_or_default(),
-    };
-    for function in functions {
+    let mut funs = match buffer {
+        None => interp.default_value(symbol),
+        Some(buffer) => interp.buffer_local_value(buffer, symbol),
+    }
+    .unwrap_or(Value::Nil);
+    // The list is walked in place, each cell's cdr read before its
+    // function runs, as GNU's `next'.
+    while let Some((function, next)) = funs.cons_values() {
         let live = match window_or_frame.kind() {
             Kind::Frame(frame) => interp.frame_is_live(frame),
             _ => WindowRef::from_value(&window_or_frame)
                 .is_some_and(|window| is_live_ordinary_window(interp, window)),
         };
-        if matches!(function.kind(), Kind::T) || !live {
-            continue;
+        if !matches!(function.kind(), Kind::T) && live {
+            *record_frames = true;
+            window_change_safe_call(interp, function, &[window_or_frame], env)?;
         }
-        *record_frames = true;
-        window_change_safe_call(interp, function, &[window_or_frame], env)?;
+        funs = next;
     }
     Ok(())
 }
@@ -4263,13 +4274,15 @@ fn run_window_change_functions_body(
     let old_selected_frame = interp.old_selected_frame_id;
     let selected_frame_change = selected_frame != old_selected_frame;
     let mut run_window_state_change_hook = false;
-    let frames: Vec<_> = interp
+    // FOR_EACH_FRAME's walk of Vframe_list across the functions' Lisp:
+    // the frames are kept where the collector reads them.
+    let frames: crate::lisp::RootedVec<_> = interp
         .frame_states
         .iter()
         .filter(|frame| frame.is_live())
         .copied()
         .collect();
-    for frame in frames {
+    for &frame in frames.iter() {
         if !frame.is_live() || !frame.borrow().after_make_frame {
             continue;
         }

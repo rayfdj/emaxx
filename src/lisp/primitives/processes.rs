@@ -1169,9 +1169,13 @@ pub(crate) fn call_process(
             append_process_bytes_to_buffer(interp, &buffer, &bytes, true, "call-process", args, env)
         });
         if let Err(error) = inserted {
-            // Fkill_emacs leaves without unwinding: no cleanup runs.
+            // Fkill_emacs leaves without unwinding: no cleanup runs.  The
+            // error on its way out (handlerlist's `val' in GNU's unwind) is
+            // a root across the cleanup's Lisp.
             if !matches!(error.kind(), LispErrorKind::Terminate(_)) {
-                call_process_cleanup(interp, env, child)?;
+                interp.with_lisp_stack_roots(&error, |interp| {
+                    call_process_cleanup(interp, env, child)
+                })?;
             }
             return Err(error);
         }
@@ -3640,16 +3644,28 @@ fn decode_process_bytes_at_point(
     let mut produced = decoded.char_count();
     let layout = decoded.take_layout();
     let props = decoded_annotation_props(&mut decoded);
-    insert_text_before_point(
-        interp,
-        &decoded.text,
-        props.as_ref(),
-        &decoded.extended,
-        produced,
-        true,
-        layout.as_ref(),
-        env,
-    )?;
+    // The decoded charset runs' plists wait in heap storage across the
+    // insertion's change hooks until they are grafted onto the text
+    // (produce_charset puts them on the buffer's text itself): roots
+    // until then.
+    let plists: Vec<Value> = props.iter().flat_map(|props| props.plists()).collect();
+    let mut insert = |interp: &mut Interpreter| {
+        insert_text_before_point(
+            interp,
+            &decoded.text,
+            props.as_ref(),
+            &decoded.extended,
+            produced,
+            true,
+            layout.as_ref(),
+            env,
+        )
+    };
+    if plists.is_empty() {
+        insert(interp)?;
+    } else {
+        interp.with_lisp_stack_roots(&plists, insert)?;
+    }
     let post_read = coding_attr(
         interp,
         &interp

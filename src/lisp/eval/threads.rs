@@ -5157,9 +5157,13 @@ impl Interpreter {
     /// deletion hooks of a frame or terminal deleted with Lisp unsafe.
     pub(crate) fn run_pending_funcalls(&mut self, env: &mut Env) -> Result<(), LispError> {
         while let Some(call) = self.pending_funcalls.pop() {
+            // safe_call2 (Qapply, ...): Fapply's array of the call's
+            // words, marked while the function runs.
             let values = call.to_vec()?;
             if let Some(function) = values.first() {
-                self.safe_funcall(*function, &values[1..], env)?;
+                self.with_lisp_stack_roots(&values, |interp| {
+                    interp.safe_funcall(*function, &values[1..], env)
+                })?;
             }
         }
         Ok(())

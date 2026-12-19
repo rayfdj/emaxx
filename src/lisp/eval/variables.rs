@@ -626,9 +626,40 @@ impl Interpreter {
         }
     }
 
-    pub fn clear_buffer_local_state_for_mode_change(&mut self, buffer_id: u64) {
+    /// reset_buffer_local_variables' splice of BUFFER_ID's local_var_alist
+    /// after its walk: the bindings of KILLED deleted, those of KEPT where
+    /// they stand (`LocalCells::splice').  A current buffer's evaluator
+    /// cells then load what it sees.
+    fn splice_buffer_alist_locals(
+        &mut self,
+        buffer_id: u64,
+        killed: &[SymbolName],
+        kept: &[SymbolName],
+    ) {
+        let refresh =
+            buffer_id == self.current_buffer_id() && self.has_forwarded_eval_local(buffer_id);
+        let state = &mut **self;
+        if let Some(locals) = state.buffer_locals.get_mut(&buffer_id) {
+            locals.splice(killed, kept, &state.loaded_bindings);
+            if locals.is_empty() {
+                self.buffer_locals.remove(&buffer_id);
+            }
+        }
+        if refresh {
+            self.refresh_forwarded_eval_cells();
+        }
+    }
+
+    /// reset_buffer_local_variables after the walk of the local_var_alist,
+    /// whose bindings KILLED are deleted and KEPT stay, and the slots reset.
+    pub fn clear_buffer_local_state_for_mode_change(
+        &mut self,
+        buffer_id: u64,
+        killed: &[SymbolName],
+        kept: &[SymbolName],
+    ) {
         self.reset_buffer_text_conversion_style(buffer_id);
-        self.remove_buffer_alist_locals(buffer_id);
+        self.splice_buffer_alist_locals(buffer_id, killed, kept);
         crate::lisp::primitives::casetab::reset_buffer_case_tables(self, buffer_id);
         // The syntax and category tables' per-buffer indices are not
         // permanent (buffer_permanent_local_flags), so they return to the
@@ -4273,7 +4304,16 @@ impl Interpreter {
                 .unwrap_or(Value::Nil);
             wants_debugger(list, &conditions)
         };
-        if !wanted || self.skip_debugger(&conditions, object, env)? {
+        if !wanted {
+            return Ok(false);
+        }
+        // signal_or_quit's CONDITIONS, the list itself: skip_debugger
+        // walks it after Ferror_message_string's Lisp, a stack word that
+        // keeps it and its symbols.
+        let conditions = cached_symbol!("error-conditions")
+            .with(|property| self.get_symbol_property_of(&error_symbol, property))
+            .unwrap_or(Value::Nil);
+        if self.skip_debugger(conditions, object, env)? {
             return Ok(false);
         }
         let integer = |interp: &mut Self, name: &str| {
@@ -4292,10 +4332,10 @@ impl Interpreter {
     }
 
     /// eval.c:skip_debugger: whether `debug-ignored-errors' names one of
-    /// CONDITIONS or holds a regexp matching the error's message.
+    /// the list CONDITIONS or holds a regexp matching the error's message.
     fn skip_debugger(
         &mut self,
-        conditions: &[SymbolName],
+        conditions: Value,
         object: Value,
         env: &mut Env,
     ) -> Result<bool, LispError> {
@@ -4328,11 +4368,14 @@ impl Interpreter {
                 {
                     return Ok(true);
                 }
-            } else if item
-                .symbol_cell()
-                .is_some_and(|symbol| conditions.contains(&symbol))
-            {
-                return Ok(true);
+            } else {
+                let mut contail = conditions;
+                while let Some(cell) = contail.cons_ref() {
+                    if crate::lisp::types::eq(item, cell.car.get()) {
+                        return Ok(true);
+                    }
+                    contail = cell.cdr.get();
+                }
             }
         }
         Ok(false)
@@ -4436,18 +4479,34 @@ impl Interpreter {
                     let form_start = units - covered;
                     let handler = *handler;
                     let marker = self.push_skip_conditions(covered);
-                    let result = self.with_ensured_room(20, |interp| {
-                        interp
-                            .call_function_value(
-                                handler,
-                                None,
-                                std::slice::from_ref(&error_value),
-                                env,
-                            )
-                            // The handler's own signal is searched with
-                            // the marker in place, wherever it settles.
-                            .map_err(|next| interp.signal_or_quit(next, env))
-                    });
+                    let mut call = |interp: &mut Self| {
+                        interp.with_ensured_room(20, |interp| {
+                            interp
+                                .call_function_value(
+                                    handler,
+                                    None,
+                                    std::slice::from_ref(&error_value),
+                                    env,
+                                )
+                                // The handler's own signal is searched with
+                                // the marker in place, wherever it settles.
+                                .map_err(|next| interp.signal_or_quit(next, env))
+                        })
+                    };
+                    // signal_or_quit's CONDITIONS, the error symbol's
+                    // `error-conditions' list in a frame word, is read by
+                    // the walk after each handler's Lisp; past eight the
+                    // names are on the heap, and are kept as roots across
+                    // the handler.
+                    let result = if condition_list.spilled() {
+                        let roots: Vec<Value> = condition_list
+                            .iter()
+                            .map(|name| Value::Symbol(*name))
+                            .collect();
+                        self.with_lisp_stack_roots(&roots, call)
+                    } else {
+                        call(self)
+                    };
                     self.pop_handler_bindings(marker);
                     match result {
                         Ok(_) => handled = true,

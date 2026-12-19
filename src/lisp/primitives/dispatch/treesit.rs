@@ -168,8 +168,8 @@ fn query_string(text: &str) -> String {
 fn pattern_expand(
     interp: &mut Interpreter,
     pattern: &Value,
-    env: &Env,
-) -> Result<String, LispError> {
+    env: &mut Env,
+) -> Result<Value, LispError> {
     if let Ok(symbol) = pattern.as_symbol_host_text()
         && let Some(expanded) = match symbol {
             ":anchor" => Some("."),
@@ -182,40 +182,47 @@ fn pattern_expand(
             _ => None,
         }
     {
-        return Ok(expanded.into());
+        return Ok(Value::String(expanded.into()));
+    }
+    // concat3 (opening, Fmapconcat (Qtreesit_pattern_expand, pattern,
+    // " "), closing): each element read as Fmapconcat reaches it and
+    // expanded by the function its symbol names.
+    let vector = is_vector_value(pattern);
+    if vector || pattern.is_cons() {
+        let (opening, closing) = if vector { ("[", "]") } else { ("(", ")") };
+        let inner = query_expand(interp, pattern, env)?;
+        return primitives::call(
+            interp,
+            "concat",
+            &[Value::string(opening), inner, Value::string(closing)],
+            env,
+        );
     }
     if let Some(string) = primitives::string_like(pattern) {
-        return Ok(query_string(&string.text));
+        return Ok(Value::String(query_string(&string.text).into()));
     }
-    if is_vector_value(pattern) {
-        let items = vector_items(pattern)?;
-        return Ok(format!(
-            "[{}]",
-            expand_patterns(interp, &items, env)?.join(" ")
-        ));
-    }
-    if pattern.is_cons() {
-        return Ok(format!(
-            "({})",
-            expand_patterns(interp, &pattern.to_vec()?, env)?.join(" ")
-        ));
-    }
-    print::render_prin1_ephemeral(interp, pattern, env)
+    Ok(Value::String(
+        print::render_prin1_ephemeral(interp, pattern, env)?.into(),
+    ))
 }
 
-fn expand_patterns(
+/// Ftreesit_query_expand: Fmapconcat (Qtreesit_pattern_expand, query,
+/// " ").
+fn query_expand(
     interp: &mut Interpreter,
-    patterns: &[Value],
-    env: &Env,
-) -> Result<Vec<String>, LispError> {
-    patterns
-        .iter()
-        .map(|pattern| pattern_expand(interp, pattern, env))
-        .collect()
-}
-
-fn query_expand(interp: &mut Interpreter, query: &Value, env: &Env) -> Result<String, LispError> {
-    Ok(expand_patterns(interp, &query.to_vec()?, env)?.join(" "))
+    query: &Value,
+    env: &mut Env,
+) -> Result<Value, LispError> {
+    primitives::call(
+        interp,
+        "mapconcat",
+        &[
+            Value::Symbol(cached_symbol!("treesit-pattern-expand").symbol()),
+            *query,
+            Value::string(" "),
+        ],
+        env,
+    )
 }
 
 fn query_error(error: tree_sitter::QueryError, source: String) -> LispError {
@@ -240,7 +247,7 @@ fn query_error(error: tree_sitter::QueryError, source: String) -> LispError {
 
 fn source_string(interp: &mut Interpreter, source: &Value, env: &Env) -> Result<String, LispError> {
     if source.is_cons() {
-        query_expand(interp, source, env)
+        primitives::string_text(&query_expand(interp, source, &mut env.clone())?)
     } else {
         primitives::string_like(source)
             .map(|string| string.text)
@@ -878,21 +885,24 @@ fn query_capture(
         compile_query(interp, &grammar, query_value, env)?
     };
     let matches = collect_query_matches(interp, source, &query, range)?;
-    let mut result = Vec::new();
+    // treesit.c's RESULT, newest first: a list the stack holds across the
+    // later matches' `#pred' calls, reversed at the end.
+    let mut result = Value::Nil;
     for found in matches {
         if !query_match_passes(interp, source, &query, &found, env)? {
             continue;
         }
         for capture in found.captures {
             let node = interp.related_treesit_node(source, Some(capture.node))?;
-            result.push(if node_only {
+            let cap = if node_only {
                 node
             } else {
                 Value::cons(Value::symbol(&capture.name), node)
-            });
+            };
+            result = Value::cons(cap, result);
         }
     }
-    Ok(Value::list(result))
+    crate::lisp::primitives::strings::nreverse_sequence_value(interp, &result)
 }
 
 fn sparse_nodes(
@@ -1294,11 +1304,11 @@ define_dispatch!(
             }
             "treesit-pattern-expand" => {
                 need_args(name, args, 1)?;
-                Ok(Value::String(pattern_expand(interp, &args[0], env)?.into()))
+                pattern_expand(interp, &args[0], env)
             }
             "treesit-query-expand" => {
                 need_args(name, args, 1)?;
-                Ok(Value::String(query_expand(interp, &args[0], env)?.into()))
+                query_expand(interp, &args[0], env)
             }
             "treesit-compiled-query-p" => {
                 need_args(name, args, 1)?;

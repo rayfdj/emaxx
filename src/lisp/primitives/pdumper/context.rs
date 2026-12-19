@@ -779,6 +779,16 @@ impl DumpContext {
     }
 
     /// print_paths_to_root, through the interpreter's printer.
+    /// Every referrer the context recorded: GNU's ctx->referrers is a
+    /// Lisp hash table in Fdump_emacs_portable's frame, which the stack's
+    /// scan marks while print_paths_to_root's Fprin1_to_string runs Lisp.
+    pub(crate) fn referrer_values(&self) -> Vec<Value> {
+        self.referrers
+            .iter()
+            .flat_map(|referrers| referrers.values().flatten().copied())
+            .collect()
+    }
+
     pub(crate) fn print_paths_to_root(
         &self,
         interp: &mut Interpreter,

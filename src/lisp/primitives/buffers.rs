@@ -415,119 +415,112 @@ pub(crate) fn translate_region_internal(
         }
         TranslationTable::Chars(_) => None,
     };
-    let prepared = prepare_to_modify_buffer(interp, from, to, false, env)?;
+    prepare_to_modify_buffer(interp, from, to, false, env)?;
     // The rest of modify_text: the first change recorded, and the change
     // of the whole region counted once.
     interp.buffer.borrow_mut().modify_text(from, to);
 
-    with_overlay_hook_roots(interp, &prepared.overlay_calls, |interp| {
-        let mut pos = from;
-        let mut end_pos = to;
-        let mut changed = 0_i64;
-        while pos < end_pos.min(interp.current_buffer().zv()) {
-            let oc = public_buffer_char_code_at(interp, pos)
-                .and_then(|code| u32::try_from(code).ok())
-                .unwrap_or_default();
-            let old_bytes = if multibyte {
-                multibyte_char_bytes(oc)
-            } else {
-                1
-            };
-            // The simple translation's character and its encoding's size,
-            // or a sequence: the characters it replaces and those it puts.
-            let mut simple = None;
-            let mut sequence = None;
-            match (&table, &string_table) {
-                (_, Some((codes, table_multibyte, translatable))) => {
-                    if (oc as usize) < *translatable
-                        && let Some(&code) = codes.get(oc as usize)
-                    {
-                        let (nc, bytes) = if *table_multibyte {
-                            (code, multibyte_char_bytes(code))
-                        } else if code >= 0x80 && multibyte {
-                            (RAW_BYTE8_BASE + code, 2)
+    let mut pos = from;
+    let mut end_pos = to;
+    let mut changed = 0_i64;
+    while pos < end_pos.min(interp.current_buffer().zv()) {
+        let oc = public_buffer_char_code_at(interp, pos)
+            .and_then(|code| u32::try_from(code).ok())
+            .unwrap_or_default();
+        let old_bytes = if multibyte {
+            multibyte_char_bytes(oc)
+        } else {
+            1
+        };
+        // The simple translation's character and its encoding's size,
+        // or a sequence: the characters it replaces and those it puts.
+        let mut simple = None;
+        let mut sequence = None;
+        match (&table, &string_table) {
+            (_, Some((codes, table_multibyte, translatable))) => {
+                if (oc as usize) < *translatable
+                    && let Some(&code) = codes.get(oc as usize)
+                {
+                    let (nc, bytes) = if *table_multibyte {
+                        (code, multibyte_char_bytes(code))
+                    } else if code >= 0x80 && multibyte {
+                        (RAW_BYTE8_BASE + code, 2)
+                    } else {
+                        (code, 1)
+                    };
+                    // GNU compares the table's own byte with the
+                    // character, before it stands for a raw byte.
+                    simple = Some((nc, bytes, code));
+                }
+            }
+            (TranslationTable::Chars(table_id), None) => {
+                let mapping = interp.char_table_get(*table_id, oc);
+                match mapping.as_ref().map(|value| value.kind()) {
+                    Some(Kind::Integer(code)) if code >= 0 => {
+                        let nc = code as u32;
+                        let bytes = if multibyte {
+                            multibyte_char_bytes(nc)
                         } else {
-                            (code, 1)
+                            1
                         };
-                        // GNU compares the table's own byte with the
-                        // character, before it stands for a raw byte.
-                        simple = Some((nc, bytes, code));
+                        simple = Some((nc, bytes, nc));
                     }
-                }
-                (TranslationTable::Chars(table_id), None) => {
-                    let mapping = interp.char_table_get(*table_id, oc);
-                    match mapping.as_ref().map(|value| value.kind()) {
-                        Some(Kind::Integer(code)) if code >= 0 => {
-                            let nc = code as u32;
-                            let bytes = if multibyte {
-                                multibyte_char_bytes(nc)
-                            } else {
-                                1
-                            };
-                            simple = Some((nc, bytes, nc));
+                    Some(Kind::Cons(_)) => {
+                        let source: Vec<u32> = (pos..end_pos)
+                            .map(|position| {
+                                public_buffer_char_code_at(interp, position)
+                                    .and_then(|code| u32::try_from(code).ok())
+                                    .unwrap_or_default()
+                            })
+                            .collect();
+                        sequence = mapping
+                            .as_ref()
+                            .and_then(|value| translation_sequence_match(value, &source));
+                        if sequence.is_none() {
+                            pos += 1;
+                            continue;
                         }
-                        Some(Kind::Cons(_)) => {
-                            let source: Vec<u32> = (pos..end_pos)
-                                .map(|position| {
-                                    public_buffer_char_code_at(interp, position)
-                                        .and_then(|code| u32::try_from(code).ok())
-                                        .unwrap_or_default()
-                                })
-                                .collect();
-                            sequence = mapping
-                                .as_ref()
-                                .and_then(|value| translation_sequence_match(value, &source));
-                            if sequence.is_none() {
-                                pos += 1;
-                                continue;
-                            }
-                        }
-                        Some(_) if mapping.as_ref().is_some_and(is_vector_value) => {
-                            sequence = mapping
-                                .as_ref()
-                                .and_then(translation_characters)
-                                .map(|characters| (1, characters));
-                        }
-                        _ => {}
                     }
+                    Some(_) if mapping.as_ref().is_some_and(is_vector_value) => {
+                        sequence = mapping
+                            .as_ref()
+                            .and_then(translation_characters)
+                            .map(|characters| (1, characters));
+                    }
+                    _ => {}
                 }
-                (TranslationTable::String(_), None) => unreachable!("string table read above"),
             }
-            if let Some((nc, new_bytes, compared)) = simple
-                && compared != oc
-            {
-                if new_bytes != old_bytes {
-                    replace_range_with_hooks(interp, pos, pos + 1, &[nc], env)?;
-                } else {
-                    // record_change's make_buffer_string of the character.
-                    crate::lisp::primitives::textprop::update_buffer_properties(
-                        interp,
-                        pos,
-                        pos + 1,
-                        env,
-                    )?;
-                    replace_character_in_place(interp, pos, nc)?;
-                    signal_after_change(
-                        interp,
-                        AfterChange::new(pos, 1, 1),
-                        &prepared.overlay_calls,
-                        env,
-                    )?;
-                    update_compositions(interp, pos, pos + 1, CHECK_BORDER, env)?;
-                }
-                changed += 1;
-            } else if let Some((length, replacement)) = sequence {
-                let inserted = replacement.len();
-                replace_range_with_hooks(interp, pos, pos + length, &replacement, env)?;
-                pos += inserted;
-                changed += inserted as i64;
-                end_pos = (end_pos + inserted).saturating_sub(length);
-                continue;
-            }
-            pos += 1;
+            (TranslationTable::String(_), None) => unreachable!("string table read above"),
         }
-        Ok(Value::Integer(changed))
-    })
+        if let Some((nc, new_bytes, compared)) = simple
+            && compared != oc
+        {
+            if new_bytes != old_bytes {
+                replace_range_with_hooks(interp, pos, pos + 1, &[nc], env)?;
+            } else {
+                // record_change's make_buffer_string of the character.
+                crate::lisp::primitives::textprop::update_buffer_properties(
+                    interp,
+                    pos,
+                    pos + 1,
+                    env,
+                )?;
+                replace_character_in_place(interp, pos, nc)?;
+                signal_after_change(interp, AfterChange::new(pos, 1, 1), env)?;
+                update_compositions(interp, pos, pos + 1, CHECK_BORDER, env)?;
+            }
+            changed += 1;
+        } else if let Some((length, replacement)) = sequence {
+            let inserted = replacement.len();
+            replace_range_with_hooks(interp, pos, pos + length, &replacement, env)?;
+            pos += inserted;
+            changed += inserted as i64;
+            end_pos = (end_pos + inserted).saturating_sub(length);
+            continue;
+        }
+        pos += 1;
+    }
+    Ok(Value::Integer(changed))
 }
 
 /// One character at POS replaced by NC where the text stands, its

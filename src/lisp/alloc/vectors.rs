@@ -1651,6 +1651,20 @@ unsafe fn census_on_allocate(header: *mut VectorHeader) {
     }
 }
 
+/// A reclaimed frame's payload dropped, its face cache with it, out of
+/// `cleanup_vector': inlined, the cache's walk widened the prologue of
+/// every reclaimed vector's cleanup, of whatever kind.
+///
+/// # Safety
+/// FRAME is the payload of an allocated frame nothing reaches, dropped
+/// once.
+#[cold]
+#[inline(never)]
+unsafe fn drop_frame(frame: *mut crate::lisp::types::FrameValue) {
+    // SAFETY: the caller's contract.
+    unsafe { std::ptr::drop_in_place(frame) }
+}
+
 /// alloc.c's `cleanup_vector': the kind's destructor, before its storage
 /// goes to a free list.
 ///
@@ -1689,9 +1703,7 @@ unsafe fn cleanup_vector(header: *mut VectorHeader) {
                 debug_assert!((*marker).is_detached());
                 std::ptr::drop_in_place(marker);
             }
-            VectorTag::Frame => {
-                std::ptr::drop_in_place(body.cast::<crate::lisp::types::FrameValue>())
-            }
+            VectorTag::Frame => drop_frame(body.cast::<crate::lisp::types::FrameValue>()),
             VectorTag::Terminal => {
                 std::ptr::drop_in_place(body.cast::<crate::lisp::types::TerminalValue>())
             }

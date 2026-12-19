@@ -1762,7 +1762,9 @@ thread_local! {
         const { std::cell::RefCell::new(None) };
 }
 
-pub(crate) type TtyEventReader = Box<dyn FnMut(&mut Interpreter) -> Option<Value>>;
+/// Held as term.c holds a terminal's hooks, in place while it runs: a
+/// read inside it (a timer's) finds it.
+pub(crate) type TtyEventReader = std::rc::Rc<dyn Fn(&mut Interpreter) -> Option<Value>>;
 
 // A non-blocking companion to the reader: wait briefly for one event and
 // answer None when the terminal stays quiet.  Blocking reads poll
@@ -1778,7 +1780,7 @@ thread_local! {
 
 /// The keyboard buffer's next event (Some(None) for none yet), or None
 /// once the terminal's device is gone.
-pub(crate) type TtyEventPoller = Box<dyn FnMut(&mut Interpreter) -> Option<Option<Value>>>;
+pub(crate) type TtyEventPoller = std::rc::Rc<dyn Fn(&mut Interpreter) -> Option<Option<Value>>>;
 
 /// read_avail_input's -2 for the last terminal, its device terminated (a
 /// feed's end, for an embedder's or a test's keyboard):
@@ -1809,8 +1811,8 @@ fn read_via_tty_event_reader(
     cursor_in_echo_area: bool,
 ) -> Option<Option<Value>> {
     TTY_CURSOR_IN_ECHO_AREA.set(cursor_in_echo_area);
-    let result =
-        TTY_EVENT_READER.with_borrow_mut(|slot| slot.as_mut().map(|reader| reader(interp)));
+    let reader = TTY_EVENT_READER.with_borrow(Option::clone);
+    let result = reader.map(|reader| reader(interp));
     TTY_CURSOR_IN_ECHO_AREA.set(false);
     result
 }
@@ -1822,8 +1824,8 @@ fn poll_via_tty_event_poller(
 ) -> Option<Option<Option<Value>>> {
     TTY_CURSOR_IN_ECHO_AREA.set(cursor_in_echo_area);
     let outer_end_time = TTY_READ_END_TIME.replace(end_time);
-    let result =
-        TTY_EVENT_POLLER.with_borrow_mut(|slot| slot.as_mut().map(|poller| poller(interp)));
+    let poller = TTY_EVENT_POLLER.with_borrow(Option::clone);
+    let result = poller.map(|poller| poller(interp));
     TTY_READ_END_TIME.set(outer_end_time);
     TTY_CURSOR_IN_ECHO_AREA.set(false);
     result
@@ -2164,24 +2166,22 @@ thread_local! {
         const { std::cell::RefCell::new(None) };
 }
 
-pub(crate) type TtyFrameRedraw = Box<dyn FnMut(&mut Interpreter, &mut Env)>;
+/// The frontend's redisplay_internal, held in place while it runs, as GNU
+/// calls it by name: a call from inside it returns at once on
+/// redisplaying_p, as GNU's does.
+pub(crate) type TtyFrameRedraw = std::rc::Rc<dyn Fn(&mut Interpreter, &mut Env)>;
 
 pub(crate) fn set_tty_frame_redraw(hook: Option<TtyFrameRedraw>) {
     TTY_FRAME_REDRAW.with_borrow_mut(|slot| *slot = hook);
 }
 
-/// Run the frontend's frame repaint if one is installed.  The hook is
-/// taken out for the call: redisplay evaluates Lisp (mode lines), which
-/// must not re-enter the hook cell.
+/// Run the frontend's frame repaint if one is installed, cloned out of
+/// its slot for the call: redisplay evaluates Lisp (mode lines), which
+/// may call it again and finds it.
 pub(crate) fn run_tty_frame_redraw(interp: &mut Interpreter, env: &mut Env) {
-    let hook = TTY_FRAME_REDRAW.with_borrow_mut(std::mem::take);
-    if let Some(mut hook) = hook {
+    let hook = TTY_FRAME_REDRAW.with_borrow(Option::clone);
+    if let Some(hook) = hook {
         hook(interp, env);
-        TTY_FRAME_REDRAW.with_borrow_mut(|slot| {
-            if slot.is_none() {
-                *slot = Some(hook);
-            }
-        });
     }
 }
 
@@ -2382,10 +2382,10 @@ pub(crate) fn run_help_form(
         }
         Ok(c)
     })();
-    // Remove the help from the frame, the event read kept alive.
-    let c = read.as_ref().copied().unwrap_or(Value::Nil);
-    let roots = [c];
-    let restored = interp.with_lisp_stack_roots(&roots.as_slice(), |interp| {
+    // Remove the help from the frame (unbind_to's
+    // read_char_help_form_unwind), the event read, or the error on its
+    // way out (the handler's value in GNU's), kept alive.
+    let restored = interp.with_lisp_stack_roots(&read, |interp| {
         if saved[0].is_nil() {
             Ok(())
         } else {
@@ -3186,7 +3186,10 @@ pub(crate) fn read_char_input_method(
         saved_echo_string.unwrap_or(Value::Nil),
         saved_echo_prompt.unwrap_or(Value::Nil),
     ];
-    let call = interp.with_lisp_stack_roots(&roots.as_slice(), |interp| {
+    // read_char's `keys', the copy of this_command_keys a Lisp_Object of
+    // its frame, is a root across the input method's Lisp with the echo
+    // state.
+    let call = interp.with_lisp_stack_roots(&(roots.as_slice(), &saved_keys), |interp| {
         // Wipe the echo area.
         if crate::lisp::primitives::dispatch::display::echo_area_message_value().is_some() {
             crate::lisp::primitives::safe_run_hooks(

@@ -285,12 +285,59 @@ impl LocalCells {
         self.present == 0 && self.cells.is_empty()
     }
 
-    /// The bindings but the fixed slots (the local_var_alist), in
-    /// first-binding order.
-    pub(crate) fn alist_iter(&self) -> impl Iterator<Item = (&SymbolName, Value)> {
-        self.cells
-            .iter()
-            .map(|(symbol, value)| (symbol, value.get()))
+    /// The symbols of the bindings but the fixed slots (the
+    /// local_var_alist), in first-binding order.
+    pub(crate) fn alist_symbols(&self) -> impl Iterator<Item = &SymbolName> {
+        self.cells.keys()
+    }
+
+    /// SYMBOL's binding among those but the fixed slots, a void local as
+    /// `Value::Unbound'.
+    pub(crate) fn alist_value(&self, symbol: &SymbolName) -> Option<Value> {
+        self.cells.get(symbol).map(Cell::get)
+    }
+
+    /// reset_buffer_local_variables' splice of the local_var_alist: the
+    /// bindings of KILLED (those still here) are deleted, each one's
+    /// symbol unloaded in LOADED, and those of KEPT stay where they stand.
+    /// A binding a watcher made or killed during the walk leaves the
+    /// alist other than KEPT once KILLED is out; then only KEPT's stay.
+    /// The symbols are compared by address alone: one a watcher unbound
+    /// may be gone.
+    pub(crate) fn splice(
+        &mut self,
+        killed: &[SymbolName],
+        kept: &[SymbolName],
+        loaded: &LoadedBindings,
+    ) {
+        for symbol in killed {
+            if self.cells.remove(symbol).is_some() {
+                self.unloaded(symbol, loaded);
+            }
+        }
+        if self.cells.keys().eq(kept.iter()) {
+            return;
+        }
+        let mut gone = 0;
+        self.cells.retain(|symbol, _| {
+            let keep = kept.contains(symbol);
+            if !keep {
+                loaded.unload(symbol);
+                if super::variables::is_forwarded_eval_cell(symbol) {
+                    gone += 1;
+                }
+            }
+            keep
+        });
+        self.forwarded_eval -= gone;
+    }
+
+    /// The count and loaded binding of SYMBOL, whose binding was deleted.
+    fn unloaded(&mut self, symbol: &SymbolName, loaded: &LoadedBindings) {
+        loaded.unload(symbol);
+        if super::variables::is_forwarded_eval_cell(symbol) {
+            self.forwarded_eval -= 1;
+        }
     }
 
     /// Bindings in first-binding order, a void local as `Value::Unbound'.

@@ -2641,59 +2641,123 @@ fn expand_cp_target(
     }
 }
 
-/// ARGS with the nils of the optional arguments the caller left out: a C
-/// primitive calls its handler with every argument it declares.
+/// The number of arguments OPERATION declares when the caller gave
+/// GIVEN, fewer: a C primitive calls its handler with every argument it
+/// declares, the optional ones left out nil.
+fn declared_arguments(operation: &str, given: usize) -> usize {
+    super::generated_builtin_arities::generated_builtin_arity(operation)
+        .and_then(|(_, maximum)| usize::try_from(maximum).ok())
+        .filter(|maximum| given < *maximum)
+        .unwrap_or(given)
+}
+
+/// ARGS with the nils of the optional arguments the caller left out.
 fn with_omitted_arguments(operation: &str, args: &[Value]) -> Vec<Value> {
     let mut args = args.to_vec();
-    if let Some((_, maximum)) = super::generated_builtin_arities::generated_builtin_arity(operation)
-        && let Ok(maximum) = usize::try_from(maximum)
-        && args.len() < maximum
-    {
-        args.resize(maximum, Value::Nil);
-    }
+    args.resize(declared_arguments(operation, args.len()), Value::Nil);
     args
+}
+
+/// The most words `FileArgs' holds: write-region's seven arguments and
+/// the operation's symbol its handler is called with before them.
+const FILE_ARGS: usize = 8;
+
+/// A file primitive's arguments and the names it expands, as the C
+/// primitive keeps them: its parameters and locals (FILE, NEWNAME,
+/// ABSNAME1, VISIT_FILE) and call8's argument array, stack words the
+/// collector's scan of the stack reads while the next name's expansion,
+/// the operation's handler or its own body runs Lisp.  The primitives
+/// that expand their names take at most `FILE_ARGS' less one arguments
+/// (their arity is checked before they run).
+#[derive(Clone, Copy)]
+pub(crate) struct FileArgs {
+    words: [Value; FILE_ARGS],
+    len: usize,
+}
+
+impl FileArgs {
+    fn new() -> Self {
+        Self {
+            words: [Value::Nil; FILE_ARGS],
+            len: 0,
+        }
+    }
+
+    fn from_slice(values: &[Value]) -> Self {
+        let mut args = Self::new();
+        args.words[..values.len()].copy_from_slice(values);
+        args.len = values.len();
+        args
+    }
+
+    fn push(&mut self, value: Value) {
+        self.words[self.len] = value;
+        self.len += 1;
+    }
+
+    /// LEN words, those past the old length nil.
+    fn resize(&mut self, len: usize) {
+        self.words[self.len.min(len)..len].fill(Value::Nil);
+        self.len = len;
+    }
+
+    /// The words with the nils of the optional arguments the caller left
+    /// out (`with_omitted_arguments').
+    fn with_omitted(mut self, operation: &str) -> Self {
+        self.resize(declared_arguments(operation, self.len));
+        self
+    }
+}
+
+impl std::ops::Deref for FileArgs {
+    type Target = [Value];
+
+    fn deref(&self) -> &[Value] {
+        &self.words[..self.len]
+    }
+}
+
+impl std::ops::DerefMut for FileArgs {
+    fn deref_mut(&mut self) -> &mut [Value] {
+        &mut self.words[..self.len]
+    }
 }
 
 /// What a C file primitive does with its file names before it calls
 /// Ffind_file_name_handler: the arguments its handler receives, those its
 /// own body then runs on, and the names searched for a handler, in order.
 struct FilePreamble {
-    handler_args: Vec<Value>,
-    native_args: Vec<Value>,
-    lookups: Vec<Value>,
+    handler_args: FileArgs,
+    native_args: FileArgs,
+    lookups: FileArgs,
     /// Fwrite_region's VISIT_FILE, the name a handled visit records.
     visit_file: Option<Value>,
 }
 
 impl FilePreamble {
-    fn new(operation: &str, args: Vec<Value>, lookups: Vec<Value>) -> Self {
+    fn new(operation: &str, args: FileArgs, lookups: &[Value]) -> Self {
         Self {
-            handler_args: with_omitted_arguments(operation, &args),
+            handler_args: args.with_omitted(operation),
             native_args: args,
-            lookups,
+            lookups: FileArgs::from_slice(lookups),
             visit_file: None,
         }
     }
 }
 
-enum PreambleOutcome {
-    Names(FilePreamble),
-    /// The primitive's value, settled before any handler lookup.
-    Value(Value),
-}
-
 /// The fileio.c, dired.c and buffer.c bodies up to their handler lookup.
 /// Each expands its names (through `expand-file-name' handlers) before it
 /// searches for a handler of its own operation, and both the handler and
-/// the native body then see the expanded names.  None for an operation
-/// whose lookup takes its names as they are.
+/// the native body then see the expanded names; Break is the primitive's
+/// value, settled before any handler lookup.  None for an operation whose
+/// lookup takes its names as they are.
 fn file_primitive_preamble(
     interp: &mut Interpreter,
     env: &mut Env,
     operation: &str,
     args: &[Value],
-) -> Result<Option<PreambleOutcome>, LispError> {
-    let mut args = args.to_vec();
+) -> Result<Option<std::ops::ControlFlow<Value, FilePreamble>>, LispError> {
+    let mut args = FileArgs::from_slice(args);
     let preamble = match operation {
         "directory-files"
         | "directory-files-and-attributes"
@@ -2708,8 +2772,7 @@ fn file_primitive_preamble(
         | "get-file-buffer"
         | "insert-file-contents" => {
             args[0] = expand_file_name_nil(interp, env, args[0])?;
-            let lookups = vec![args[0]];
-            FilePreamble::new(operation, args, lookups)
+            FilePreamble::new(operation, args, &[args[0]])
         }
         // Faccess_file: CHECK_STRING of STRING after the expansion, and
         // its error names FILENAME as given, which the body receives
@@ -2719,9 +2782,9 @@ fn file_primitive_preamble(
             let absname = expand_file_name_nil(interp, env, filename)?;
             let string = check_string(args[1])?;
             FilePreamble {
-                handler_args: vec![absname, string],
-                native_args: vec![absname, string, filename],
-                lookups: vec![absname],
+                handler_args: FileArgs::from_slice(&[absname, string]),
+                native_args: FileArgs::from_slice(&[absname, string, filename]),
+                lookups: FileArgs::from_slice(&[absname]),
                 visit_file: None,
             }
         }
@@ -2735,7 +2798,7 @@ fn file_primitive_preamble(
             interp.pop_handler_bindings(handlers);
             match expanded {
                 Ok(filename) if filename.is_string() => args[0] = filename,
-                Ok(_) => return Ok(Some(PreambleOutcome::Value(Value::Nil))),
+                Ok(_) => return Ok(Some(std::ops::ControlFlow::Break(Value::Nil))),
                 Err(error)
                     if matches!(
                         error.kind(),
@@ -2745,17 +2808,17 @@ fn file_primitive_preamble(
                 {
                     return Err(error);
                 }
-                Err(_) => return Ok(Some(PreambleOutcome::Value(Value::Nil))),
+                Err(_) => return Ok(Some(std::ops::ControlFlow::Break(Value::Nil))),
             }
             let id_format = args.get(1).copied().unwrap_or(Value::Nil);
             let handler_args = if id_format.is_nil() {
-                vec![args[0]]
+                FileArgs::from_slice(&[args[0]])
             } else {
-                vec![args[0], id_format]
+                FileArgs::from_slice(&[args[0], id_format])
             };
             FilePreamble {
                 handler_args,
-                lookups: vec![args[0]],
+                lookups: FileArgs::from_slice(&[args[0]]),
                 native_args: args,
                 visit_file: None,
             }
@@ -2766,16 +2829,14 @@ fn file_primitive_preamble(
         | "file-regular-p"
         | "file-selinux-context" => {
             args[0] = expand_and_dir_to_file(interp, env, args[0])?;
-            let lookups = vec![args[0]];
-            FilePreamble::new(operation, args, lookups)
+            FilePreamble::new(operation, args, &[args[0]])
         }
         "file-newer-than-file-p" => {
             check_string(args[0])?;
             check_string(args[1])?;
             args[0] = expand_and_dir_to_file(interp, env, args[0])?;
             args[1] = expand_and_dir_to_file(interp, env, args[1])?;
-            let lookups = vec![args[0], args[1]];
-            FilePreamble::new(operation, args, lookups)
+            FilePreamble::new(operation, args, &[args[0], args[1]])
         }
         // Expanded against BVAR (current_buffer, directory), after the
         // checks that come first: Fset_file_modes' CHECK_FIXNUM (MODE),
@@ -2793,14 +2854,12 @@ fn file_primitive_preamble(
                 .symbol_value_key(cached_symbol!("default-directory"))
                 .unwrap_or(Value::Nil);
             args[0] = fexpand_file_name(interp, env, args[0], directory)?;
-            let lookups = vec![args[0]];
-            FilePreamble::new(operation, args, lookups)
+            FilePreamble::new(operation, args, &[args[0]])
         }
         // DIRECTORY expanded and searched, then FILE as it is.
         "file-name-all-completions" | "file-name-completion" => {
             args[1] = expand_file_name_nil(interp, env, args[1])?;
-            let lookups = vec![args[1], args[0]];
-            FilePreamble::new(operation, args, lookups)
+            FilePreamble::new(operation, args, &[args[1], args[0]])
         }
         // Fcopy_file and Fadd_name_to_file expand FILE and run
         // expand_cp_target; Frename_file feeds it (directory-file-name
@@ -2813,8 +2872,7 @@ fn file_primitive_preamble(
                 args[0]
             };
             args[1] = expand_cp_target(interp, env, basename_source, args[1])?;
-            let lookups = vec![args[0], args[1]];
-            FilePreamble::new(operation, args, lookups)
+            FilePreamble::new(operation, args, &[args[0], args[1]])
         }
         // Fmake_symbolic_link keeps TARGET as given, so that links to
         // relative names stay possible; only an interactive call (a fixnum
@@ -2839,8 +2897,7 @@ fn file_primitive_preamble(
             }
             args[0] = target;
             args[1] = expand_cp_target(interp, env, target, args[1])?;
-            let lookups = vec![args[1]];
-            FilePreamble::new(operation, args, lookups)
+            FilePreamble::new(operation, args, &[args[1]])
         }
         // Fwrite_region up to its lookup: the visiting check, the region,
         // FILENAME expanded, the MUSTBENEW query, VISIT_FILE and the
@@ -2848,7 +2905,7 @@ fn file_primitive_preamble(
         // The body, past the query, runs as for a nil non-`excl'
         // MUSTBENEW.
         "write-region" => {
-            args.resize(7, Value::Nil);
+            args.resize(7);
             let visit = args[4];
             let visiting = matches!(visit.kind(), Kind::T) || visit.is_string();
             if visiting && interp.buffer_base_id(interp.current_buffer_id()).is_some() {
@@ -2860,7 +2917,7 @@ fn file_primitive_preamble(
                 super::file_io::validate_write_region(interp, args[0], args[1])?;
             }
             args[2] = expand_file_name_nil(interp, env, args[2])?;
-            let mut native_args = args.clone();
+            let mut native_args = args;
             let mustbenew = args[6];
             if mustbenew.is_truthy() && !mustbenew.is_key(cached_symbol!("excl")) {
                 let filename = string_text(&args[2])?;
@@ -2884,7 +2941,7 @@ fn file_primitive_preamble(
                 args[5] = visit_file;
                 native_args[5] = visit_file;
             }
-            let mut lookups = vec![args[2]];
+            let mut lookups = FileArgs::from_slice(&[args[2]]);
             if visit.is_string() {
                 lookups.push(visit);
             }
@@ -2905,8 +2962,10 @@ fn file_primitive_preamble(
                     buffer.visited_file_modtime().stamp != crate::buffer::ModtimeStamp::Unknown
                 })
             };
-            let lookups = file.iter().map(|file| Value::string(file)).collect();
-            FilePreamble::new(operation, args, lookups)
+            match file {
+                Some(file) => FilePreamble::new(operation, args, &[Value::string(&file)]),
+                None => FilePreamble::new(operation, args, &[]),
+            }
         }
         // Fset_visited_file_modtime without TIME-FLAG, in a buffer that is
         // not indirect, expands the buffer's file name and searches it;
@@ -2915,23 +2974,23 @@ fn file_primitive_preamble(
             let time_flag = args.first().copied().unwrap_or(Value::Nil);
             if time_flag.is_truthy() || interp.buffer_base_id(interp.current_buffer_id()).is_some()
             {
-                FilePreamble::new(operation, args, Vec::new())
+                FilePreamble::new(operation, args, &[])
             } else {
                 let file = interp
                     .symbol_value_key(cached_symbol!("buffer-file-name"))
                     .unwrap_or(Value::Nil);
                 let filename = expand_file_name_nil(interp, env, file)?;
                 FilePreamble {
-                    handler_args: vec![Value::Nil],
-                    native_args: vec![Value::Nil, filename],
-                    lookups: vec![filename],
+                    handler_args: FileArgs::from_slice(&[Value::Nil]),
+                    native_args: FileArgs::from_slice(&[Value::Nil, filename]),
+                    lookups: FileArgs::from_slice(&[filename]),
                     visit_file: None,
                 }
             }
         }
         _ => return Ok(None),
     };
-    Ok(Some(PreambleOutcome::Names(preamble)))
+    Ok(Some(std::ops::ControlFlow::Continue(preamble)))
 }
 
 /// Outcome of the file-name-handler choke point: either a handler produced
@@ -2940,7 +2999,7 @@ fn file_primitive_preamble(
 /// before the handler lookup.
 pub(crate) enum FileNameDispatch {
     Handled(Value),
-    Native(Option<Vec<Value>>),
+    Native(Option<FileArgs>),
 }
 
 pub(crate) fn dispatch_file_name_handler(
@@ -2958,12 +3017,15 @@ pub(crate) fn dispatch_file_name_handler(
         false
     };
     let preamble = match file_primitive_preamble(interp, env, operation, args)? {
-        Some(PreambleOutcome::Value(value)) => return Ok(FileNameDispatch::Handled(value)),
-        Some(PreambleOutcome::Names(preamble)) => Some(preamble),
+        Some(std::ops::ControlFlow::Break(value)) => return Ok(FileNameDispatch::Handled(value)),
+        Some(std::ops::ControlFlow::Continue(preamble)) => Some(preamble),
         None => None,
     };
+    // The names without a preamble are the caller's arguments and the
+    // variables' values; Ffind_file_name_handler runs no Lisp between
+    // them.
     let candidates = match &preamble {
-        Some(preamble) => preamble.lookups.clone(),
+        Some(preamble) => preamble.lookups.to_vec(),
         None => file_name_handler_candidates(interp, specification, args),
     };
 
@@ -2983,20 +3045,30 @@ pub(crate) fn dispatch_file_name_handler(
             }
             function => (function.value(), None),
         };
-        let handler_args = match &preamble {
-            Some(preamble) => preamble.handler_args.clone(),
-            None => with_omitted_arguments(operation, args),
+        let original_name = original_name.as_ref().map(|name| name.host_text());
+        let result = match &preamble {
+            // callN (handler, operation, ...) of the expanded names.
+            Some(preamble) => {
+                let mut handler_args = FileArgs::new();
+                handler_args.push(Value::Symbol(operation.into()));
+                for arg in preamble.handler_args.iter() {
+                    handler_args.push(*arg);
+                }
+                interp.call_function_value(function, original_name, &handler_args, env)?
+            }
+            None => {
+                let handler_args = std::iter::once(Value::Symbol(operation.into()))
+                    .chain(with_omitted_arguments(operation, args))
+                    .collect::<Vec<_>>();
+                interp.call_function_value(function, original_name, &handler_args, env)?
+            }
         };
-        let handler_args = std::iter::once(Value::Symbol(operation.into()))
-            .chain(handler_args)
-            .collect::<Vec<_>>();
-        let result = interp.call_function_value(
-            function,
-            original_name.as_ref().map(|name| name.host_text()),
-            &handler_args,
-            env,
-        )?;
-        let args = &handler_args[1..];
+        // The arguments the handler was given: insert-file-contents and
+        // write-region, which read them below, have a preamble.
+        let args: &[Value] = match &preamble {
+            Some(preamble) => &preamble.handler_args,
+            None => args,
+        };
         let result = match operation {
             // Funhandled_file_name_directory and Ffile_name_directory
             // accept only a string from the handler; every other value
@@ -3226,6 +3298,10 @@ pub(crate) fn directory_files(
     // dired.c: fast_string_match_internal, case-sensitive off Windows.
     let mut match_env = env.clone();
     let mut entries = Vec::new();
+    // dired.c conses each entry onto LIST, a frame word, across the next
+    // names' decoding and matching (a post-read conversion's Lisp): the
+    // entries made so far are roots.
+    let mut kept = crate::lisp::alloc::RootedVec::new();
     for host_name in names {
         if count.is_some_and(|count| entries.len() >= count) {
             break;
@@ -3274,6 +3350,7 @@ pub(crate) fn directory_files(
             Some(attributes) => Value::cons(finalname, attributes),
             None => finalname,
         };
+        kept.push(entry);
         entries.push((text, entry));
     }
     // The list is consed up in reading order, so NOSORT gives it last

@@ -557,7 +557,20 @@ unsafe fn fill_relocations(
 /// `path` is what the dynamic loader opens, which `native-elisp-load` may
 /// have renamed to force a fresh handle.
 pub(crate) fn open_unit(file: &Value, path: &str) -> Result<Library, LispError> {
-    unsafe { Library::new(Path::new(path)) }.map_err(|error| load_failed(file, error.to_string()))
+    open_unit_library(path).map_err(|message| load_failed(file, message))
+}
+
+/// comp.c's dynlib_open_for_eln of PATH: the handle, or dynlib_error ()'s
+/// text, from which `unit_load_failed' makes the error when it is
+/// signalled.
+pub(crate) fn open_unit_library(path: &str) -> Result<Library, String> {
+    unsafe { Library::new(Path::new(path)) }.map_err(|error| error.to_string())
+}
+
+/// Fnative_elisp_load's xsignal2 (Qnative_lisp_load_failed, filename,
+/// build_string (dynlib_error ())).
+pub(crate) fn unit_load_failed(file: &Value, message: String) -> LispError {
+    load_failed(file, message)
 }
 
 /// comp.c:load_comp_unit for an in-process (non-dump) load.

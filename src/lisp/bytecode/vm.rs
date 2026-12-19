@@ -3871,7 +3871,13 @@ fn exec_op_inline(vm: &mut VmFrames<'_>, op: Op) -> Result<(), LispError> {
                     }
                     Ok(())
                 });
-            let _ = interp.restore_window_configuration(configuration);
+            // Bsave_window_excursion's unbind_to (count1, TOP) runs the
+            // restore, whose Lisp can collect, with the error on its way
+            // out (handlerlist's `val') or the value marked: the error is
+            // a root across it, the value a word of this frame.
+            interp.with_lisp_stack_roots(&result, |interp| {
+                let _ = interp.restore_window_configuration(configuration);
+            });
             result?;
             push!(value);
         }

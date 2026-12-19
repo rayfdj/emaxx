@@ -1535,6 +1535,598 @@ fn a_macros_and_a_special_forms_frames_keep_the_head_and_the_arguments_of_the_ca
 }
 
 #[test]
+fn frame_or_buffer_changed_p_records_the_state_its_watchers_left() {
+    // dispnew.c:Fframe_or_buffer_changed_p makes a new state vector and
+    // Fset's VARIABLE to it, which runs its watchers, and only then walks
+    // the frames and buffers to record them: a watcher that gives a
+    // buffer a new `buffer-read-only' and marks it modified, then
+    // collects, is recorded, and the next call finds nothing changed.
+    // GNU prints (t ((new "nnn") t) nil); the build before recorded the
+    // state it had gathered before the watcher, the old read-only value
+    // freed by the collection and its cell reused, and found the buffer
+    // changed again: (t ((lambda lambda lambda lambda lambda) nil) t).
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "fbc-watcher.el",
+        r##";;; -*- lexical-binding: t -*-
+(setq gc-cons-threshold 100000 gc-cons-percentage 0.0)
+(defvar e3-state nil)
+(defvar e3-buffer (get-buffer-create "e3-watched"))
+(with-current-buffer e3-buffer
+  (setq buffer-read-only (list 'old (make-string 3 ?o))))
+(add-variable-watcher
+ 'e3-state
+ (lambda (_s _n op _w)
+   (when (eq op 'set)
+     (with-current-buffer e3-buffer
+       (setq buffer-read-only (list 'new (make-string 3 ?n)))
+       (set-buffer-modified-p t))
+     (garbage-collect)
+     (dotimes (_ 20000) (list 'churn (make-string 3 ?c)))
+     (garbage-collect))))
+(prin1 (list (frame-or-buffer-changed-p 'e3-state)
+             (let ((tail (memq e3-buffer (append e3-state nil))))
+               (list (nth 1 tail) (nth 2 tail)))
+             (frame-or-buffer-changed-p 'e3-state)))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn frame_or_buffer_changed_p_answers_t_when_its_watchers_outgrow_the_vector() {
+    // dispnew.c:Fframe_or_buffer_changed_p sizes the new vector for the
+    // frames and buffers it counted, with 20 to spare, and records them
+    // after Fset's watchers have run.  A watcher that makes fifteen
+    // buffers leaves it 25 words short: GNU's ASET checks the index only
+    // by eassert, so its loops write past the vector's end and the call
+    // answers t, and GNU 30.2 then dies of the corruption.  The call's
+    // answer and the vector's length are compared, the first line both
+    // print; the build before this fix signalled args-out-of-range.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "fbc-outgrown.el",
+        r##";;; -*- lexical-binding: t -*-
+(defvar e3-state nil)
+(add-variable-watcher
+ 'e3-state
+ (lambda (_s _n op _w)
+   (when (eq op 'set)
+     (dotimes (i 15) (get-buffer-create (format "e3b%d" i))))))
+(prin1 (list (condition-case e (frame-or-buffer-changed-p 'e3-state) (error e))
+             (length e3-state)))
+(terpri)
+"##,
+    );
+    let (actual, expected) = both(&corpus, &["--batch", "-Q", "-l", &program]);
+    assert_eq!(
+        actual.0.lines().next(),
+        expected.0.lines().next(),
+        "Emaxx (left) and GNU (right) differ"
+    );
+    assert_eq!(actual.2, Some(0), "Emaxx writes nothing past the vector");
+}
+
+#[test]
+fn file_primitives_keep_their_expanded_names_across_handlers() {
+    // fileio.c's Fcopy_file, Frename_file, Fadd_name_to_file,
+    // Ffile_newer_than_file_p and write_region keep the names they expand
+    // in C locals (FILE, NEWNAME, ABSNAME1, VISIT_FILE) while the next
+    // name's Fexpand_file_name or Fdirectory_file_name runs a handler,
+    // and while their own operation's handler runs: each handler here
+    // collects, and the operation's handler gets the expanded names, and
+    // a handled visit records VISIT_FILE.  GNU prints
+    // ((copy-file "/e3:a-x" "/e3:b-x" nil nil nil nil)
+    //  (rename-file "/e3:c-x" "/e3:d-x" nil)
+    //  (add-name-to-file "/e3:e-x" "/e3:f-x" nil)
+    //  (file-newer-than-file-p "/e3:g-x" "/e3:h-x")
+    //  (write-region nil nil "/e3:w-x" nil "/e3:v" "/e3:v-x" nil) "/e3:v-x");
+    // the build before held the expanded names in a heap vector across
+    // the next name's handler, and the collection freed them for that
+    // handler's string: (file-newer-than-file-p "/e3:h-x" "/e3:h-x") and
+    // (write-region nil nil "/e3:v-x" ...).
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "expanded-names.el",
+        r##";;; -*- lexical-binding: t -*-
+(setq gc-cons-threshold 100000 gc-cons-percentage 0.0)
+(defun e3-churn ()
+  (garbage-collect) (dotimes (_ 20000) (make-string 5 ?z)) (garbage-collect))
+(defvar e3-ops nil)
+(defun e3-handler (op &rest args)
+  (pcase op
+    ('expand-file-name (e3-churn) (concat (car args) "-x"))
+    ('directory-file-name (e3-churn) (concat (car args) ""))
+    (_ (e3-churn) (push (cons op args) e3-ops) (list op))))
+(push '("\\`/e3:" . e3-handler) file-name-handler-alist)
+(copy-file "/e3:a" "/e3:b")
+(rename-file "/e3:c" "/e3:d")
+(add-name-to-file "/e3:e" "/e3:f")
+(file-newer-than-file-p "/e3:g" "/e3:h")
+(with-temp-buffer
+  (insert "text")
+  (write-region nil nil "/e3:w" nil "/e3:v")
+  (push buffer-file-name e3-ops))
+(prin1 (reverse e3-ops))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn insert_file_contents_replace_keeps_the_decoded_charset_runs() {
+    // fileio.c's Finsert_file_contents with REPLACE decodes a file that
+    // needs decoding into its conversion buffer, whose intervals hold the
+    // `charset' runs decode_coding_gap's produce_charset put there, and
+    // insert_from_buffer copies them after the deletion's and the
+    // insertion's before-change hooks have run.  A hook that collects
+    // leaves them as they were: GNU prints
+    // (83 (nil (charset chinese-gb2312) (charset greek-iso8859-7))); the
+    // build before held the copied runs' plists where no collection saw
+    // them, and put on the text the freed cells, read as garbage.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "replace-charsets.el",
+        r##";;; -*- lexical-binding: t -*-
+(setq gc-cons-threshold 100000 gc-cons-percentage 0.0)
+(defvar e3-file (expand-file-name "replace-jp.txt"))
+(defvar e3-new (apply #'concat (make-list 40 "a\u65e5b\u0391c\u672c")))
+(let ((coding-system-for-write 'iso-2022-7bit))
+  (write-region (concat "<<" e3-new ">>\n") nil e3-file))
+(with-temp-buffer
+  (insert "<<XYZW>>\n")
+  (add-hook 'before-change-functions
+            (lambda (&rest _)
+              (garbage-collect)
+              (dotimes (_ 20000) (list 'churn 'x))
+              (garbage-collect))
+            nil t)
+  (let ((coding-system-for-read 'iso-2022-7bit))
+    (insert-file-contents e3-file nil nil nil t))
+  (let (runs (pos 1))
+    (while pos
+      (push (cons pos (text-properties-at pos)) runs)
+      (setq pos (next-property-change pos)))
+    (prin1 (list (length runs) (seq-uniq (mapcar #'cdr runs)))))
+  (terpri))
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn skip_debugger_keeps_the_conditions_across_the_message() {
+    // eval.c:signal_or_quit holds CONDITIONS, Fget (real_error_symbol,
+    // Qerror_conditions), a C local, and skip_debugger walks that list for
+    // each element of `debug-ignored-errors' that is no string, after the
+    // first string's Ferror_message_string has run
+    // `substitute-command-keys': Lisp there that gives the signal new
+    // conditions, collects and makes uninterned symbols enough to reuse
+    // the old ones' places, and puts them in `debug-ignored-errors', has
+    // none of them match.  GNU prints (e3-sig done t 3001), the debugger
+    // entered; the build before printed the same, its copy of the
+    // condition names (past eight, on the heap) not reused.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "skip-debugger.el",
+        r##";;; -*- lexical-binding: t -*-
+(setq gc-cons-threshold 100000 gc-cons-percentage 0.0)
+(defvar e3-conditions
+  (cons 'e3-sig
+        (cons 'error (mapcar (lambda (i) (make-symbol (format "c%d" i)))
+                             (number-sequence 1 12)))))
+(put 'e3-sig 'error-conditions e3-conditions)
+(put 'e3-sig 'error-message "E3 signal")
+(defvar e3-phase nil)
+(defvar e3-made nil)
+(defvar e3-debugged nil)
+(advice-add 'substitute-command-keys :before
+            (lambda (&rest _)
+              (when (eq e3-phase 'run)
+                (setq e3-phase 'done)
+                (put 'e3-sig 'error-conditions (list 'e3-sig 'error))
+                (setq e3-conditions nil)
+                (garbage-collect)
+                (setq e3-made (mapcar (lambda (i) (make-symbol (format "n%d" i)))
+                                      (number-sequence 1 3000)))
+                (setcdr debug-ignored-errors e3-made))))
+(prin1 (let ((debugger (lambda (&rest _) (setq e3-debugged t) nil))
+             (debug-on-error t)
+             (debug-ignored-errors (list "no match here")))
+         (setq e3-phase 'run)
+         (list (condition-case err (signal 'e3-sig '(1))
+                 ((debug e3-sig) (car err)))
+               e3-phase e3-debugged (length debug-ignored-errors))))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[cfg(unix)]
+#[test]
+fn window_change_functions_are_walked_in_place() {
+    // window.c:run_window_change_functions_1 walks the hook's list in
+    // place, reading each cell's cdr before it calls the cell's function:
+    // a function that cuts the list after the next one has the next run
+    // and the cut ones not, though they are left for the collector.
+    // GNU writes (a b); the build before called the functions of a copy
+    // of the list, the cut-out closure freed by the function's
+    // collection, and died (Fatal error 11: Segmentation fault).
+    let corpus = Corpus::new();
+    let probe = corpus.write(
+        "wcf.el",
+        r#";;; -*- lexical-binding: t -*-
+(setq gc-cons-threshold 100000 gc-cons-percentage 0.0)
+(defvar e3-log nil)
+(defun e3-fn (name splice)
+  (lambda (_frame)
+    (push name e3-log)
+    (when splice
+      (setcdr (cdr (default-value 'window-buffer-change-functions)) nil)
+      (garbage-collect)
+      (dotimes (_ 20000) (let ((n (random))) (lambda () n)))
+      (garbage-collect))))
+(redisplay t)
+(setq-default window-buffer-change-functions
+              (list (e3-fn 'a t) (e3-fn 'b nil) (e3-fn (intern (concat "c" "")) nil)))
+(switch-to-buffer (get-buffer-create "e3-other"))
+(redisplay t)
+(with-temp-file (expand-file-name "wcf.out" command-line-default-directory)
+  (insert (format "%S\n" (reverse e3-log))))
+(kill-emacs 0)"#,
+    );
+    let expected = corpus.run_tty(&oracle(), &probe, "wcf.out", "C", &[]);
+    let actual = corpus.run_tty(emaxx(), &probe, "wcf.out", "C", &[]);
+    assert!(expected.is_some(), "GNU's session wrote nothing");
+    assert_eq!(actual, expected, "Emaxx (left) and GNU (right) differ");
+}
+
+#[test]
+fn tty_menu_shown_from_a_window_change_function_reads_its_item() {
+    // redisplay_internal runs the window change functions at its end, and
+    // one of them may show a tty menu: tty_menu_activate draws over the
+    // frame redisplay just updated and reads the menu's keys, C-n twice
+    // and RET choosing the third item.  GNU writes gamma; the build before
+    // held the terminal's display state across the redisplay's Lisp and
+    // panicked ("RefCell already borrowed") when the menu took it.
+    let corpus = Corpus::new();
+    let probe = corpus.write(
+        "twm.el",
+        r#";;; -*- lexical-binding: t -*-
+(defvar e3-result 'none)
+(defvar e3-once nil)
+(global-set-key [f6] (lambda () (interactive)
+  (with-temp-file (expand-file-name "twm.out" command-line-default-directory)
+    (insert (format "%S\n" e3-result)))
+  (kill-emacs 0)))
+(add-hook 'window-buffer-change-functions
+          (lambda (_frame)
+            (unless e3-once
+              (setq e3-once t)
+              (setq e3-result
+                    (x-popup-menu (list '(2 2) (selected-window))
+                                  '("Title" ("Pane" ("Alpha" . alpha) ("Beta" . beta)
+                                             ("Gamma" . gamma))))))))
+(switch-to-buffer (get-buffer-create "e3"))"#,
+    );
+    let input: Vec<(f64, &[u8])> = vec![
+        (0.5, b"\x0e"),
+        (0.5, b"\x0e"),
+        (0.5, b"\r"),
+        (1.0, b"\x1b[17~"),
+    ];
+    let expected = corpus.run_tty(&oracle(), &probe, "twm.out", "C", &input);
+    let actual = corpus.run_tty(emaxx(), &probe, "twm.out", "C", &input);
+    assert_eq!(expected.as_deref(), Some("gamma\n"), "GNU's session");
+    assert_eq!(actual, expected, "Emaxx (left) and GNU (right) differ");
+}
+
+#[test]
+fn timer_reads_while_a_tty_keys_bytes_are_decoded() {
+    // read_decoded_event_from_main_queue waits for the rest of a key the
+    // keyboard coding system encodes in several bytes, and timers run in
+    // that wait: one that reads an event reads through the terminal's
+    // read_socket_hook, which stays in its place, and times out; the
+    // second byte then completes the first key.  GNU writes ((timer nil)
+    // (key 233)); the build before took the terminal's read hook out of a
+    // borrowed slot for the outer read and aborted ("RefCell already
+    // borrowed") at the timer's.
+    let corpus = Corpus::new();
+    let probe = corpus.write(
+        "kbd.el",
+        r#";;; -*- lexical-binding: t -*-
+(defvar e3-log nil)
+(global-set-key (vector #xe9) (lambda () (interactive) (push (list 'key last-command-event) e3-log)))
+(global-set-key "\C-ct" (lambda () (interactive)
+  (run-at-time 0.5 nil (lambda ()
+    (garbage-collect)
+    (push (list 'timer (read-event nil nil 0.3)) e3-log)))))
+(global-set-key [f6] (lambda () (interactive)
+  (with-temp-file (expand-file-name "kbd.out" command-line-default-directory)
+    (insert (format "%S\n" (reverse e3-log))))
+  (kill-emacs 0)))"#,
+    );
+    let input: Vec<(f64, &[u8])> = vec![
+        (0.5, b"\x03t"),
+        (0.3, b"\xc3"),
+        (1.5, b"\xa9"),
+        (0.5, b"\x1b[17~"),
+    ];
+    let expected = corpus.run_tty(&oracle(), &probe, "kbd.out", "C.UTF-8", &input);
+    let actual = corpus.run_tty(emaxx(), &probe, "kbd.out", "C.UTF-8", &input);
+    assert!(expected.is_some(), "GNU's session wrote nothing");
+    assert_eq!(actual, expected, "Emaxx (left) and GNU (right) differ");
+}
+
+#[test]
+fn tty_menu_shown_inside_a_tty_menu_reads_its_item() {
+    // tty_menu_activate reads the menu's keys with read_menu_command, and
+    // timers run in that read: one that shows a menu has term.c's
+    // menu_show_hook, always in its place, activate a second menu over
+    // the first, which reads its own keys (C-n RET) before the first
+    // reads its (C-n C-n RET).  GNU writes ((inner beta) (outer gamma));
+    // the build before took the activation out of its slot for the outer
+    // menu, so the inner one signalled "Can't activate menu" and its keys
+    // went to the outer menu: ((outer beta)).
+    let corpus = Corpus::new();
+    let probe = corpus.write(
+        "nest.el",
+        r#";;; -*- lexical-binding: t -*-
+(defvar e3-log nil)
+(defun e3-menu (title)
+  (x-popup-menu (list '(2 2) (selected-window))
+                (list title (list "Pane" '("Alpha" . alpha) '("Beta" . beta) '("Gamma" . gamma)))))
+(global-set-key "\C-ct" (lambda () (interactive)
+  (run-at-time 1.0 nil (lambda () (push (list 'inner (e3-menu "Inner")) e3-log)))
+  (push (list 'outer (e3-menu "Outer")) e3-log)))
+(global-set-key [f6] (lambda () (interactive)
+  (with-temp-file (expand-file-name "nest.out" command-line-default-directory)
+    (insert (format "%S\n" (reverse e3-log))))
+  (kill-emacs 0)))"#,
+    );
+    let input: Vec<(f64, &[u8])> = vec![
+        (0.5, b"\x03t"),
+        (2.0, b"\x0e"),
+        (0.5, b"\r"),
+        (0.5, b"\x0e"),
+        (0.5, b"\x0e"),
+        (0.5, b"\r"),
+        (1.0, b"\x1b[17~"),
+    ];
+    let expected = corpus.run_tty(&oracle(), &probe, "nest.out", "C", &input);
+    let actual = corpus.run_tty(emaxx(), &probe, "nest.out", "C", &input);
+    assert!(expected.is_some(), "GNU's session wrote nothing");
+    assert_eq!(actual, expected, "Emaxx (left) and GNU (right) differ");
+}
+
+#[test]
+fn replace_match_grafts_newtexts_intervals_after_the_hooks() {
+    // insdel.c:replace_range runs prepare_to_modify_buffer, and only then
+    // reads string_intervals (NEW) and grafts them: a before-change
+    // function that gives NEWTEXT other properties has those inserted.
+    // GNU prints (face (new 1)); the build before copied NEWTEXT's
+    // intervals before the hooks and inserted (face (old "12345")), a
+    // plist the string no longer held, across the hook's collections.
+    let corpus = Corpus::new();
+    assert_same(
+        &corpus,
+        &[
+            "--batch",
+            "-Q",
+            "--eval",
+            r#"(with-temp-buffer
+  (insert "abcdefgh")
+  (let ((new (propertize "12345" 'face (list 'old (copy-sequence "12345")))))
+    (add-hook 'before-change-functions
+              (lambda (&rest _)
+                (set-text-properties 0 5 (list 'face (list 'new 1)) new)
+                (garbage-collect)
+                (dotimes (_ 20000) (list 'junk (make-string 3 ?q)))
+                (garbage-collect))
+              nil t)
+    (goto-char 1)
+    (re-search-forward "bcd")
+    (replace-match new t t)
+    (princ (format "%S %S\n" (buffer-string) (text-properties-at 2)))))"#,
+        ],
+    );
+}
+
+#[test]
+fn upcase_of_a_unibyte_string_keeps_the_copied_plists() {
+    // casefiddle.c:do_casify_unibyte_string cases OBJ's Fcopy_sequence,
+    // its intervals copied with the string, and a character an ASCII one
+    // cases to a wide one (a Turkish i) is cased by the `uppercase'
+    // table, which uniprop_table loads when its entry names a file: the
+    // load's Lisp collects after it drops the original's properties, and
+    // the copy keeps its own.  GNU prints the 24 faces; the build before
+    // held the copied intervals outside any root and printed freed plists
+    // reused by the load's forms.
+    let corpus = Corpus::new();
+    std::fs::create_dir_all(corpus.directory.join("international")).unwrap();
+    corpus.write(
+        "international/e3up.el",
+        r#"(setq gc-cons-threshold 100000 gc-cons-percentage 0.0)
+(set-text-properties 0 (length e3-s) nil e3-s)
+(garbage-collect)
+(dotimes (_ 20000) (list 'junk (make-string 3 ?q)))
+(garbage-collect)
+(setq e3-loads (1+ e3-loads))
+(setcdr (assq 'uppercase char-code-property-alist) e3-orig)"#,
+    );
+    let probe = corpus.write(
+        "up.el",
+        r#"(defvar e3-loads 0)
+(defvar e3-s nil)
+(defvar e3-orig (unicode-property-table-internal 'uppercase))
+(push command-line-default-directory load-path)
+(setcdr (assq 'uppercase char-code-property-alist) "e3up.el")
+(let ((tbl (copy-case-table (standard-case-table)))
+      (s (string-to-unibyte (concat "x" "iyabcdefghijklmnopqrstuvw"))))
+  (dotimes (i 24)
+    (put-text-property i (1+ i) 'face (list 'p i (make-string 3 (+ ?a i))) s))
+  (setq e3-s s)
+  (set-case-syntax-pair ?İ ?i tbl)
+  (let ((r (with-case-table tbl (upcase s))))
+    (princ (format "%S %S %S %S\n" r (multibyte-string-p r) s e3-loads))))"#,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &probe]);
+}
+
+#[cfg(unix)]
+#[test]
+fn mode_line_string_reads_the_invisibility_spec_at_its_check() {
+    // display_mode_element displays each element as it comes, and the
+    // iterator's handle_invisible_prop tests a string's `invisible'
+    // property against `buffer-invisibility-spec' as it stands when it
+    // reaches the string: an :eval before the string that sets the spec
+    // hides it, though an :eval after it clears the spec again.  GNU
+    // draws E3LEFT::E3RIGHT; the build before read the spec once before
+    // the mode line's Lisp and drew E3LEFT:HIDDEN:E3RIGHT.
+    let corpus = Corpus::new();
+    let probe = corpus.write(
+        "ml.el",
+        r#"(setq-default mode-line-format
+              (list "E3LEFT:"
+                    '(:eval (progn (setq buffer-invisibility-spec (list 'e3h)) ""))
+                    (propertize "HIDDEN" 'invisible 'e3h)
+                    '(:eval (progn (setq buffer-invisibility-spec nil) ""))
+                    ":E3RIGHT"))
+(setq buffer-invisibility-spec nil)
+(run-at-time 2 nil #'kill-emacs 0)"#,
+    );
+    let glass = |binary: &Path| {
+        let (screen, status) = corpus.run_pty_typing(
+            binary,
+            &["-nw", "-Q", "-l", &probe],
+            Some("xterm"),
+            24,
+            80,
+            &[],
+        );
+        (
+            screen.contains("E3LEFT::E3RIGHT"),
+            screen.contains("HIDDEN"),
+            status,
+        )
+    };
+    let expected = glass(&oracle());
+    assert_eq!(expected, (true, false, Some(0)), "GNU's session");
+    assert_eq!(
+        glass(emaxx()),
+        expected,
+        "Emaxx (left) and GNU (right) differ"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn message_from_the_echo_areas_own_lisp_is_shown_at_once() {
+    // message3_nolog calls echo_area_display at once, and the echo area's
+    // display realizes the message's faces, whose Lisp may show a message
+    // of its own: that message3 replaces the echo area's text and displays
+    // it through the same echo_area_display, and the outer display goes
+    // on over the text as it now stands.  GNU draws INNERMSG and never
+    // OUTERMSG; the build before took the echo area's display out of its
+    // slot for the outer call, so the inner message waited for a
+    // redisplay that never came (the command kills Emacs) and the outer
+    // one drew OUTERMSG.
+    let corpus = Corpus::new();
+    let probe = corpus.write(
+        "inner.el",
+        r##"(defvar e3-armed nil)
+(advice-add 'tty-color-desc :before
+            (lambda (&rest _)
+              (when e3-armed
+                (setq e3-armed nil)
+                (message "INNERMSG"))))
+(global-set-key "\C-ct" (lambda () (interactive)
+  (setq e3-armed t)
+  (message "%s" (propertize "OUTERMSG" 'face '(:foreground "#123456")))
+  (kill-emacs 0)))"##,
+    );
+    let glass = |binary: &Path| {
+        let (screen, status) = corpus.run_pty_typing(
+            binary,
+            &["-nw", "-Q", "-l", &probe],
+            Some("xterm"),
+            24,
+            80,
+            &[(0.5, b"\x03t")],
+        );
+        (
+            screen.contains("INNERMSG"),
+            screen.contains("OUTERMSG"),
+            status,
+        )
+    };
+    let expected = glass(&oracle());
+    assert_eq!(expected, (true, false, Some(0)), "GNU's session");
+    assert_eq!(
+        glass(emaxx()),
+        expected,
+        "Emaxx (left) and GNU (right) differ"
+    );
+}
+
+#[test]
+fn tty_redisplay_keeps_its_face_spans_while_faces_realize() {
+    // xdisp.c realizes a face when its iterator reaches it, and the
+    // realization's Lisp (tty-color-desc) may delete the overlays the
+    // faces came from and collect.  GNU asks for the first overlay's
+    // colour and finds no other overlay after; Emaxx realizes the faces it
+    // gathered for the window (a difference of order the round records),
+    // kept where the collector reads them, so every colour it asks for is
+    // one the program set or a basic face's.  GNU writes (t t); this guards
+    // the kept spans (the build before freed them, and in this form still
+    // asked only for colours the program set).
+    let corpus = Corpus::new();
+    let probe = corpus.write(
+        "spans2.el",
+        r##";;; -*- lexical-binding: t -*-
+(setq gc-cons-threshold 100000 gc-cons-percentage 0.0)
+(defvar e3-colors nil)
+(defvar e3-asked nil)
+(defvar e3-phase nil)
+(advice-add 'tty-color-desc :before
+            (lambda (color &rest _)
+              (when e3-phase
+                (push color e3-asked)
+                (when (and (eq e3-phase 'arm) (member color e3-colors))
+                  (setq e3-phase 'done)
+                  (with-current-buffer "e3" (delete-all-overlays))
+                  (garbage-collect)
+                  (dotimes (_ 20000) (list :foreground (make-string 3 ?q)))
+                  (garbage-collect)))))
+(switch-to-buffer (get-buffer-create "e3"))
+(dotimes (i 20) (insert (format "line %02d\n" i)))
+(dotimes (i 20)
+  (let ((o (make-overlay (+ 1 (* i 8)) (+ 5 (* i 8))))
+        (color (format "#%02x%02x%02x" (* i 8) 40 200)))
+    (push color e3-colors)
+    (overlay-put o 'face (list :foreground (copy-sequence color)))))
+(goto-char (point-min))
+(setq e3-phase 'arm)
+(redisplay t)
+(setq e3-phase nil)
+(with-temp-file (expand-file-name "spans2.out" command-line-default-directory)
+  (insert (format "%S\n" (list (<= (length e3-asked) 30)
+                               (seq-every-p (lambda (c)
+                                              (or (member c e3-colors)
+                                                  (member c '("unspecified-bg" "unspecified-fg" "brown"))))
+                                            e3-asked)))))
+(kill-emacs 0)"##,
+    );
+    let expected = corpus.run_tty(&oracle(), &probe, "spans2.out", "C", &[]);
+    let actual = corpus.run_tty(emaxx(), &probe, "spans2.out", "C", &[]);
+    assert_eq!(expected.as_deref(), Some("(t t)\n"), "GNU's session");
+    assert_eq!(actual, expected, "Emaxx (left) and GNU (right) differ");
+}
+
+#[test]
 fn huge_years_keep_glibcs_daylight_saving_rules() {
     // glibc's tzset.c:compute_change counts the days to a year's January
     // 1st in int; from year 5,881,581 the count wraps, and the daylight
@@ -10341,6 +10933,331 @@ fn call_interactively_keeps_more_answers_than_its_stack_array_holds() {
                   (interactive "s1: \ns2: \ns3: \ns4: \ns5: \ns6: \ns7: \ns8: \ns9: \nS10: \nX11: \nsLast %9$s %10$s: ")
                   args))
                (car ci-prompts))))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn kill_all_local_variables_keeps_what_the_watchers_left() {
+    // buffer.c:reset_buffer_local_variables reads each binding of
+    // local_var_alist as its walk reaches it, after the watchers of the
+    // bindings before it ran: a `makunbound' watcher that sets a later
+    // permanent local to a new string and collects leaves that string the
+    // binding's value (the old one, which nothing marks any more, freed),
+    // and a permanent hook keeps its permanent functions.  A second call
+    // runs no watcher.  GNU 30.2 prints ("new-kkk" (e2-kept-fn)
+    // (makunbound)) and ("new-kkk" (e2-kept-fn)).
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "killall-watchers.el",
+        r##";;; -*- lexical-binding: t -*-
+(setq gc-cons-threshold 100000 gc-cons-percentage 0.0)
+(defvar e2-ops nil)
+(dolist (s '(e2-a e2-keep e2-hook)) (set-default s nil))
+(put 'e2-keep 'permanent-local t)
+(put 'e2-hook 'permanent-local 'permanent-local-hook)
+(defun e2-kept-fn ()) (put 'e2-kept-fn 'permanent-local-hook t)
+(defun e2-other-fn ())
+(add-variable-watcher
+ 'e2-a (lambda (_s _n op _w)
+         (push op e2-ops)
+         (when (eq op 'makunbound)
+           (setq e2-keep (concat "new-" (make-string 3 ?k)))
+           (garbage-collect)
+           (dotimes (_ 60000) (make-string 7 ?z))
+           (garbage-collect))))
+(with-temp-buffer
+  (setq-local e2-a 1 e2-keep (concat "old-" (make-string 4 ?x))
+              e2-hook (list 'e2-other-fn 'e2-kept-fn))
+  (setq e2-ops nil)
+  (kill-all-local-variables)
+  (prin1 (list e2-keep e2-hook e2-ops))
+  (terpri)
+  (kill-all-local-variables)
+  (prin1 (list e2-keep e2-hook))
+  (terpri))
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn kill_all_local_variables_leaves_a_kept_binding_the_watchers_remade() {
+    // reset_buffer_local_variables keeps a permanent binding where it
+    // stands in local_var_alist and splices out the ones it deletes, so a
+    // kept binding a watcher kills during the walk stays killed, and one
+    // the watcher makes anew (a permanent local, or a partially permanent
+    // hook with all its functions) stays as the watcher left it, with the
+    // binding made after the call listed last.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "killall-remade.el",
+        r##";;; -*- lexical-binding: t -*-
+(defun e2-locals ()
+  (let (locals)
+    (dolist (binding (buffer-local-variables) (nreverse locals))
+      (when (and (consp binding)
+                 (string-prefix-p "e2-" (symbol-name (car binding))))
+        (push binding locals)))))
+(dolist (s '(e2-a e2-b e2-keep e2-keep2 e2-hook)) (set-default s nil))
+(put 'e2-keep 'permanent-local t)
+(put 'e2-keep2 'permanent-local t)
+(put 'e2-hook 'permanent-local 'permanent-local-hook)
+(defun e2-kept-fn ()) (put 'e2-kept-fn 'permanent-local-hook t)
+(defun e2-other-fn ())
+(defvar e2-case nil)
+(add-variable-watcher
+ 'e2-a (lambda (_s _n op _w)
+         (when (eq op 'makunbound)
+           (pcase e2-case
+             ('kill (kill-local-variable 'e2-keep))
+             ('remake (kill-local-variable 'e2-keep)
+                      (setq-local e2-keep (concat "re" "made")))
+             ('remake-hook (kill-local-variable 'e2-hook)
+                           (setq-local e2-hook (list 'e2-other-fn 'e2-kept-fn)))))))
+(dolist (case '(kill remake remake-hook))
+  (setq e2-case case)
+  (with-temp-buffer
+    (setq-local e2-keep 1 e2-hook (list 'e2-other-fn 'e2-kept-fn) e2-a 1
+                e2-keep2 2 e2-b 2)
+    (kill-all-local-variables)
+    (prin1 (list case (e2-locals) e2-keep e2-hook))
+    (setq-local e2-b 3)
+    (prin1 (e2-locals))
+    (terpri)))
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn an_auto_save_error_is_shown_after_a_bell_that_collects() {
+    // fileio.c:auto_save_error rings the bell, whose `ring-bell-function'
+    // can collect, then formats the error it was handed, a Lisp_Object
+    // of its frame, into the warning.  A write that cannot open its
+    // auto-save file reports its file-missing error with the file's
+    // name; the build before printed a "peculiar error" of freed words.
+    // GNU 30.2: the warning, then (1 t).
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "autosave-error.el",
+        r##";;; -*- lexical-binding: t -*-
+(setq gc-cons-threshold 100000 gc-cons-percentage 0.0)
+(defun e2-churn ()
+  (garbage-collect) (dotimes (_ 60000) (make-string 7 ?z)) (garbage-collect))
+(defvar e2-bells 0)
+(setq ring-bell-function (lambda () (setq e2-bells (1+ e2-bells)) (e2-churn)))
+(with-current-buffer (get-buffer-create "e2-autosave")
+  (insert "some text")
+  (setq buffer-auto-save-file-name
+        (concat "/nonexistent-e2-dir/" (make-string 3 ?s) "/#e2#"))
+  (do-auto-save t t)
+  (princ (format "%S\n" (list e2-bells (recent-auto-save-p)))))
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn a_hash_table_literal_keeps_its_data_while_its_test_collects() {
+    // lread.c:hash_table_from_plist walks the literal's DATA list as it
+    // Fputhash'es each pair, a hash function that collects running
+    // between.  GNU 30.2: (3 (("key-one" "value-one") ("key-two"
+    // ("value" "two")) ("key-three" "value-three"))), as before.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "hash-literal.el",
+        r##";;; -*- lexical-binding: t -*-
+(setq gc-cons-threshold 100000 gc-cons-percentage 0.0)
+(defun e2-churn ()
+  (garbage-collect)
+  (dotimes (_ 60000) (make-string 7 ?z) (cons 1 2))
+  (garbage-collect))
+(define-hash-table-test 'e2-test #'string=
+  (lambda (key) (e2-churn) (sxhash-equal key)))
+(let ((table (read (concat "#s(hash-table test e2-test data ("
+                           "\"key-one\" \"value-one\" \"key-two\" (\"value\" \"two\") "
+                           "\"key-three\" \"value-three\"))"))))
+  (let (pairs)
+    (maphash (lambda (k v) (push (list k v) pairs)) table)
+    (prin1 (list (hash-table-count table) (nreverse pairs))))
+  (terpri))
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn a_search_keeps_its_cached_pattern_while_syntax_propertize_collects() {
+    // search.c:compile_pattern marks the cache cell busy and the search
+    // reads `cp->buf' through the cell; a syntax-propertize-function the
+    // matcher runs, which replaces the buffer's syntax table, searches
+    // with the same pattern and another (each compiled into a cell of its
+    // own) and collects, leaves the running search its pattern.  GNU
+    // 30.2: ((44 "xx") (47 "yy") (nil 1) (44 "xx" 1)), as before.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "search-propertize.el",
+        r##";;; -*- lexical-binding: t -*-
+(setq gc-cons-threshold 100000 gc-cons-percentage 0.0)
+(defvar e2-calls 0)
+(defun e2-churn ()
+  (garbage-collect) (dotimes (_ 60000) (make-string 7 ?z)) (garbage-collect))
+(with-temp-buffer
+  (insert (make-string 41 ?\s) "xx-yy" "  ")
+  (put-text-property 20 30 'syntax-table '(0))
+  (setq-local parse-sexp-lookup-properties t)
+  (setq-local syntax-propertize-function
+              (lambda (_start _end)
+                (setq e2-calls (1+ e2-calls))
+                (let ((table (make-syntax-table)))
+                  (modify-syntax-entry ?- "w" table)
+                  (set-syntax-table table))
+                (save-excursion (save-match-data
+                  (goto-char (point-min))
+                  (re-search-forward "\\sw+" nil t)
+                  (re-search-forward "\\sw+\\(?:-\\sw+\\)?" nil t)))
+                (e2-churn)))
+  (setq-local syntax-propertize--done -1)
+  (goto-char (point-min))
+  (prin1 (list (list (re-search-forward "\\sw+" nil t) (match-string 0))
+               (list (re-search-forward "\\sw+" nil t) (match-string 0))
+               (list (re-search-forward "\\sw+" nil t) e2-calls)
+               (progn (goto-char (point-min))
+                      (list (re-search-forward "\\sw+" nil t) (match-string 0)
+                            e2-calls))))
+  (terpri))
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn a_change_runs_the_overlay_hooks_its_buffer_last_recorded() {
+    // buffer.c:report_overlay_modification records the overlays' hooks
+    // before a change in last_overlay_modification_hooks, staticpro'd,
+    // and runs after it what the vector holds then: a `deactivate-mark'
+    // watcher that changes another buffer with overlays (after
+    // signal_before_change, at prepare_to_modify_buffer_1's Fset)
+    // records that buffer's hooks over the first buffer's, and the
+    // first change's after-hooks run none of its own (the recorded
+    // overlay is not in the current buffer).  GNU 30.2 prints ("abXcdef"
+    // "0123x456789" ((a nil) (b nil) (b t))).
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "overlay-hooks-recorded.el",
+        r##";;; -*- lexical-binding: t -*-
+(defvar e2-log nil)
+(defvar e2-b (generate-new-buffer "e2-b"))
+(with-current-buffer e2-b
+  (insert "0123456789")
+  (overlay-put (make-overlay 2 8) 'modification-hooks
+               (list (lambda (_o after &rest _) (push (list 'b after) e2-log)))))
+(defvar e2-nest nil)
+(add-variable-watcher
+ 'deactivate-mark
+ (lambda (_s _n op _w)
+   (when (and e2-nest (eq op 'set))
+     (setq e2-nest nil)
+     (with-current-buffer e2-b (goto-char 5) (insert "x")))))
+(with-temp-buffer
+  (insert "abcdef")
+  (overlay-put (make-overlay 2 5) 'modification-hooks
+               (list (lambda (_o after &rest _) (push (list 'a after) e2-log))))
+  (goto-char 3)
+  (setq e2-nest t)
+  (insert "X")
+  (prin1 (list (buffer-string) (with-current-buffer e2-b (buffer-string))
+               (reverse e2-log))))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn kill_all_local_variables_leaves_killed_a_hook_its_watcher_killed() {
+    // buffer.c:reset_buffer_local_variables holds the binding's cons
+    // (`tmp') across a partially permanent hook's watchers: when its own
+    // `makunbound' watcher kills the binding, XCDR (XCAR (tmp)) is still
+    // the value the binding had (swap_in_global_binding wrote it back),
+    // the kept elements are computed from it and told to the watchers,
+    // and XSETCDR stores them into the cons no longer in the buffer's
+    // list, so the variable stays killed.  GNU 30.2 prints (nil nil
+    // ((makunbound nil t) (makunbound (e2-kept) t))); round 439 made the
+    // binding again with (e2-kept), and this round so far made it again
+    // empty and told the watchers nil.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "killall-hook-killed.el",
+        r##";;; -*- lexical-binding: t -*-
+(defvar e2-h nil)
+(defvar e2-log nil)
+(put 'e2-h 'permanent-local 'permanent-local-hook)
+(defun e2-kept ()) (put 'e2-kept 'permanent-local-hook t)
+(defun e2-other ())
+(defvar e2-inside nil)
+(add-variable-watcher
+ 'e2-h (lambda (_s new op where)
+         (push (list op new (bufferp where)) e2-log)
+         (when (and (eq op 'makunbound) (not e2-inside))
+           (let ((e2-inside t)) (kill-local-variable 'e2-h)))))
+(with-temp-buffer
+  (setq-local e2-h (list 'e2-other 'e2-kept))
+  (setq e2-log nil)
+  (kill-all-local-variables)
+  (prin1 (list (local-variable-p 'e2-h) e2-h (reverse e2-log))))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn treesit_pattern_expand_maps_its_elements_through_the_function() {
+    // treesit.c:Ftreesit_pattern_expand expands a vector or list with
+    // Fmapconcat (Qtreesit_pattern_expand, pattern, " "), which calls
+    // the function by its symbol on each element as it reaches it, and
+    // concat3 keeps the pieces' properties; treesit-query-expand is the
+    // same Fmapconcat over the query.  An advice sees every element.
+    // GNU 30.2 prints (#("(a ZZ [ZZ . \"s\"])" 3 5 (face bold) 7 9 (face
+    // bold)) #("ZZ (b @c)" 0 2 (face bold)) 11).
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "treesit-pattern-advice.el",
+        r##";;; -*- lexical-binding: t -*-
+(defvar e2-seen nil)
+(advice-add 'treesit-pattern-expand :around
+            (lambda (f p)
+              (push p e2-seen)
+              (if (eq p 'zz) (propertize "ZZ" 'face 'bold) (funcall f p))))
+(prin1 (list (treesit-pattern-expand '(a zz [zz :anchor "s"]))
+             (treesit-query-expand '(zz (b @c)))
+             (length e2-seen)))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn treesit_pattern_expand_maps_through_its_own_symbol_after_unintern() {
+    // treesit.c's Fmapconcat calls name Qtreesit_pattern_expand, the
+    // symbol syms_of_treesit interned at startup, not whatever symbol
+    // the name reads as later: with the name uninterned, both subrs
+    // still expand through the original symbol's function.
+    // GNU 30.2 prints ("(a b [c d])" "(a) b").
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "treesit-pattern-unintern.el",
+        r##";;; -*- lexical-binding: t -*-
+(let ((f (symbol-function 'treesit-pattern-expand))
+      (q (symbol-function 'treesit-query-expand)))
+  (unintern "treesit-pattern-expand" obarray)
+  (prin1 (list (condition-case e (funcall f '(a b [c d])) (error e))
+               (condition-case e (funcall q '((a) b)) (error e)))))
 (terpri)
 "##,
     );

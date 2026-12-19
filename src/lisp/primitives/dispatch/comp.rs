@@ -378,15 +378,20 @@ pub(crate) fn native_elisp_load(
                     "rename-file",
                     &[*filename, temporary, Value::T],
                 )?;
+                // The handle or dynlib_error ()'s text across the rename
+                // back, whose file name handlers can run Lisp; the error
+                // is made after it, as Fnative_elisp_load signals it.
                 let opened =
-                    crate::lisp::native_comp::open_unit(filename, &string_argument(&temporary)?);
+                    crate::lisp::native_comp::open_unit_library(&string_argument(&temporary)?);
                 c_primitive(
                     interp,
                     env,
                     "rename-file",
                     &[temporary, *filename, Value::Nil],
                 )?;
-                opened?
+                opened.map_err(|message| {
+                    crate::lisp::native_comp::unit_load_failed(filename, message)
+                })?
             } else {
                 crate::lisp::native_comp::open_unit(filename, &name)?
             }
