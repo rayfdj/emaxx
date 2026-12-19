@@ -678,12 +678,7 @@ fn bytecode_call(
         || {
             // The function FUNC's cell holds (or FUNC) is eval.c's
             // backtrace-eval.
-            let function = func
-                .symbol_cell()
-                .map_or(func, |name| name.cell().function.get());
-            function
-                .builtin_ref()
-                .is_some_and(|subr| crate::lisp::eval::is_backtrace_eval_name(subr.as_str()))
+            crate::lisp::eval::is_backtrace_eval(callee_function(func))
         },
         env,
     );

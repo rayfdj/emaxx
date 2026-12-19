@@ -4819,7 +4819,7 @@ fn invoke_plain_builtin_funcall(
     if count < usize::from(descriptor.min_args)
         || maximum == -1
         || (!many && count > maximum as usize)
-        || crate::lisp::eval::is_backtrace_eval_name(subr.as_str())
+        || subr == crate::lisp::native_comp::abi::backtrace_eval_subr()
         || !unsafe { &*interpreter }.plain_bcall_entry()
         || !unsafe { &*active.runtime }.heap.collection_cannot_be_due()
     {

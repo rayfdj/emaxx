@@ -1,5 +1,5 @@
 use super::*;
-use crate::lisp::native_comp::abi::NativeMaxArgs;
+use crate::lisp::native_comp::abi::{NativeMaxArgs, backtrace_eval_subr};
 use crate::lisp::types::Kind;
 use crate::lisp::types::LispErrorKind;
 use crate::lisp::types::SharedCons;
@@ -680,7 +680,7 @@ impl Interpreter {
         let argvals: &[Value] =
             unsafe { std::slice::from_raw_parts(argvals.as_ptr().cast::<Value>(), maximum) };
         self.set_backtrace_args(&argvals[..nargs]);
-        self.capture_call_backtrace_context(|| is_backtrace_eval_name(subr.as_str()), env);
+        self.capture_call_backtrace_context(|| subr == backtrace_eval_subr(), env);
         let args = argvals;
         let result = match subr.descriptor().direct_entry() {
             Some(direct) => direct(self, args, env),
@@ -834,7 +834,7 @@ impl Interpreter {
         let args: &[Value] =
             unsafe { std::slice::from_raw_parts(argvals.as_ptr().cast::<Value>(), argnum) };
         self.set_backtrace_args(args);
-        self.capture_call_backtrace_context(|| is_backtrace_eval_name(subr.as_str()), env);
+        self.capture_call_backtrace_context(|| subr == backtrace_eval_subr(), env);
         let result = match subr.descriptor().direct_entry() {
             Some(direct) => direct(self, args, env),
             None => primitives::call_with_facts_arity_checked(
@@ -1439,7 +1439,7 @@ impl Interpreter {
                     &args[..backtrace_argc],
                 );
             }
-            self.capture_call_backtrace_context(|| is_backtrace_eval_name(subr.as_str()), env);
+            self.capture_call_backtrace_context(|| subr == backtrace_eval_subr(), env);
             let result = if arity_checked {
                 primitives::call_with_facts_arity_checked(self, subr.as_str(), facts, args, env)
             } else {
@@ -2060,13 +2060,7 @@ impl Interpreter {
         // The frame is written and popped in place, as eval_sub's is.
         let depth = self.backtrace_frames.len();
         self.push_backtrace_frame_borrowed(backtrace_function, args);
-        self.capture_call_backtrace_context(
-            || {
-                func.builtin_ref()
-                    .is_some_and(|subr| is_backtrace_eval_name(subr.as_str()))
-            },
-            env,
-        );
+        self.capture_call_backtrace_context(|| is_backtrace_eval(func), env);
         if marked {
             self.set_frame_debug_on_exit(depth, true);
         }
@@ -2747,7 +2741,7 @@ impl InterpreterState {
             let subr = function.builtin_ref()?;
             if subr.descriptor().max_args()
                 == crate::lisp::native_comp::abi::NativeMaxArgs::Unevalled
-                || is_backtrace_eval_name(subr.as_str())
+                || subr == backtrace_eval_subr()
             {
                 return None;
             }
@@ -2933,6 +2927,14 @@ fn function_head(funcar: Value) -> FunctionHead {
 #[inline(always)]
 pub(crate) fn is_backtrace_eval_name(name: &str) -> bool {
     <&[u8; 14]>::try_from(name.as_bytes()).is_ok_and(|bytes| bytes == b"backtrace-eval")
+}
+
+/// Whether FUNCTION is eval.c's backtrace-eval, the subr object itself
+/// (`Sbacktrace_eval'): one compare of its word with the subr's tagged
+/// address, which the link fixes.
+#[inline(always)]
+pub(crate) fn is_backtrace_eval(function: Value) -> bool {
+    function.word() == Value::BuiltinFunc(backtrace_eval_subr()).word()
 }
 
 #[cfg(test)]

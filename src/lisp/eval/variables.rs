@@ -3234,8 +3234,9 @@ impl Interpreter {
     }
 
     /// `capture_current_backtrace_context' of a call, whose function is
-    /// `backtrace-eval' when BACKTRACE_EVAL answers so: it is asked only
-    /// when Edebug is not entered, and reads the function's name in place.
+    /// eval.c's backtrace-eval when BACKTRACE_EVAL answers so: it is asked
+    /// only when Edebug is not entered, and compares the function in place
+    /// with the subr.
     #[inline(always)]
     pub(crate) fn capture_call_backtrace_context(
         &mut self,

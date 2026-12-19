@@ -271,6 +271,16 @@ fn emit(table: &Table) -> String {
         ));
     }
     generated.push_str("];\n\n");
+    // The subr objects Emaxx's C-side code names, as GNU's names its
+    // DEFUN's static `S' object: each entry's index in the table.
+    let backtrace_eval = registration
+        .iter()
+        .position(|primitive| primitive.name == "backtrace-eval")
+        .expect("eval.c registers backtrace-eval");
+    generated.push_str(&format!(
+        "// eval.c's Sbacktrace_eval: the index of its entry above.\n\
+         pub(crate) const SBACKTRACE_EVAL: usize = {backtrace_eval};\n\n"
+    ));
     generated.push_str(
         "pub(crate) fn native_subr_address(index: usize) -> *mut std::ffi::c_void {\n\
          \x20   NATIVE_SUBRS.get(index).map_or(std::ptr::null_mut(), |subr| subr.function.cast_mut())\n\

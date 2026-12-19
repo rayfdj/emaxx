@@ -27,7 +27,7 @@ pub(crate) mod coding;
 pub(crate) mod continuations;
 mod control_forms;
 mod core;
-pub(crate) use core::is_backtrace_eval_name;
+pub(crate) use core::is_backtrace_eval;
 mod definitions;
 mod dump_roots;
 mod faces;
