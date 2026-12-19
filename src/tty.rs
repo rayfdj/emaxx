@@ -8447,7 +8447,11 @@ fn redraw_with_echo_policy(
         width: usize,
         value: Value,
     }
-    let mut margin_string_jobs: Vec<MarginStringJob> = Vec::new();
+    // Each margin string is painted after the windows' and the faces'
+    // Lisp, which may drop the property it came from: the jobs are kept
+    // where the collector reads them.
+    let mut margin_string_jobs: crate::lisp::RootedVec<MarginStringJob> =
+        crate::lisp::RootedVec::new();
     let mut line_number_jobs: Vec<LineNumberJob> = Vec::new();
     // GNU's overlay arrow on a tty: a variable in
     // `overlay-arrow-variable-list' holding a marker overlays its
