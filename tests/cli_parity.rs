@@ -10585,6 +10585,44 @@ fn a_change_runs_the_overlay_hooks_its_buffer_last_recorded() {
     assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
 }
 
+#[test]
+fn kill_all_local_variables_leaves_killed_a_hook_its_watcher_killed() {
+    // buffer.c:reset_buffer_local_variables holds the binding's cons
+    // (`tmp') across a partially permanent hook's watchers: when its own
+    // `makunbound' watcher kills the binding, XCDR (XCAR (tmp)) is still
+    // the value the binding had (swap_in_global_binding wrote it back),
+    // the kept elements are computed from it and told to the watchers,
+    // and XSETCDR stores them into the cons no longer in the buffer's
+    // list, so the variable stays killed.  GNU 30.2 prints (nil nil
+    // ((makunbound nil t) (makunbound (e2-kept) t))); round 439 made the
+    // binding again with (e2-kept), and this round so far made it again
+    // empty and told the watchers nil.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "killall-hook-killed.el",
+        r##";;; -*- lexical-binding: t -*-
+(defvar e2-h nil)
+(defvar e2-log nil)
+(put 'e2-h 'permanent-local 'permanent-local-hook)
+(defun e2-kept ()) (put 'e2-kept 'permanent-local-hook t)
+(defun e2-other ())
+(defvar e2-inside nil)
+(add-variable-watcher
+ 'e2-h (lambda (_s new op where)
+         (push (list op new (bufferp where)) e2-log)
+         (when (and (eq op 'makunbound) (not e2-inside))
+           (let ((e2-inside t)) (kill-local-variable 'e2-h)))))
+(with-temp-buffer
+  (setq-local e2-h (list 'e2-other 'e2-kept))
+  (setq e2-log nil)
+  (kill-all-local-variables)
+  (prin1 (list (local-variable-p 'e2-h) e2-h (reverse e2-log))))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
 #[cfg(unix)]
 #[test]
 fn a_mouse_command_gets_its_event_as_callint_c_gives_it() {
