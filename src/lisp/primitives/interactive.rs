@@ -3186,7 +3186,10 @@ pub(crate) fn read_char_input_method(
         saved_echo_string.unwrap_or(Value::Nil),
         saved_echo_prompt.unwrap_or(Value::Nil),
     ];
-    let call = interp.with_lisp_stack_roots(&roots.as_slice(), |interp| {
+    // read_char's `keys', the copy of this_command_keys a Lisp_Object of
+    // its frame, is a root across the input method's Lisp with the echo
+    // state.
+    let call = interp.with_lisp_stack_roots(&(roots.as_slice(), &saved_keys), |interp| {
         // Wipe the echo area.
         if crate::lisp::primitives::dispatch::display::echo_area_message_value().is_some() {
             crate::lisp::primitives::safe_run_hooks(

@@ -1748,6 +1748,20 @@ pub(crate) fn flush_gnutls_log(interp: &mut Interpreter, env: &mut Env) -> Resul
     Ok(())
 }
 
+/// `flush_gnutls_log' after a call whose RESULT is a root across the
+/// messages' Lisp, which can collect: GNU's call shows its log while it
+/// runs, its result a Lisp_Object of its frame and any error signalled
+/// after.
+#[cfg(unix)]
+fn flush_gnutls_log_carrying(
+    interp: &mut Interpreter,
+    env: &mut Env,
+    result: Result<Value, LispError>,
+) -> Result<Value, LispError> {
+    interp.with_lisp_stack_roots(&result, |interp| flush_gnutls_log(interp, env))?;
+    result
+}
+
 /// SSDATA of a Lisp string up to its first NUL, as a C string.
 fn c_bytes(bytes: &[u8]) -> std::ffi::CString {
     let end = bytes
@@ -2496,7 +2510,7 @@ define_dispatch!(
                 need_args(name, args, 3)?;
                 let result = gnutls_boot(interp, env, &args[0], &args[1], &args[2]);
                 #[cfg(unix)]
-                flush_gnutls_log(interp, env)?;
+                let result = flush_gnutls_log_carrying(interp, env, result);
                 result
             }
             "gnutls-bye" => {
@@ -2506,7 +2520,7 @@ define_dispatch!(
                     .process_gnutls_bye(process_id, args[1].is_truthy())
                     .map(gnutls_result);
                 #[cfg(unix)]
-                flush_gnutls_log(interp, env)?;
+                let result = flush_gnutls_log_carrying(interp, env, result);
                 result
             }
             "gnutls-ciphers" => {
@@ -2668,7 +2682,7 @@ define_dispatch!(
                 );
                 // What GnuTLS logged while the report was made.
                 #[cfg(unix)]
-                flush_gnutls_log(interp, env)?;
+                let status = flush_gnutls_log_carrying(interp, env, status);
                 status
             }
             "gnutls-peer-status-warning-describe" => {
@@ -2687,7 +2701,7 @@ define_dispatch!(
                 need_args(name, args, 1)?;
                 let formatted = gnutls_format_certificate(&args[0]);
                 #[cfg(unix)]
-                flush_gnutls_log(interp, env)?;
+                let formatted = flush_gnutls_log_carrying(interp, env, formatted);
                 formatted
             }
             "gnutls-symmetric-decrypt" | "gnutls-symmetric-encrypt" => {

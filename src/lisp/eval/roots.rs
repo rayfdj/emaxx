@@ -112,6 +112,11 @@ impl TraceLispRoots for LispError {
     }
 }
 
+/// A result that carries no value but its error's.
+impl TraceLispRoots for () {
+    fn trace_lisp_roots(&self, _marker: &mut LispRootMarker<'_>) {}
+}
+
 impl<T: TraceLispRoots, E: TraceLispRoots> TraceLispRoots for Result<T, E> {
     fn trace_lisp_roots(&self, marker: &mut LispRootMarker<'_>) {
         match self {

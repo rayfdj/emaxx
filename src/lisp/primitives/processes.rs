@@ -1169,9 +1169,13 @@ pub(crate) fn call_process(
             append_process_bytes_to_buffer(interp, &buffer, &bytes, true, "call-process", args, env)
         });
         if let Err(error) = inserted {
-            // Fkill_emacs leaves without unwinding: no cleanup runs.
+            // Fkill_emacs leaves without unwinding: no cleanup runs.  The
+            // error on its way out (handlerlist's `val' in GNU's unwind) is
+            // a root across the cleanup's Lisp.
             if !matches!(error.kind(), LispErrorKind::Terminate(_)) {
-                call_process_cleanup(interp, env, child)?;
+                interp.with_lisp_stack_roots(&error, |interp| {
+                    call_process_cleanup(interp, env, child)
+                })?;
             }
             return Err(error);
         }
