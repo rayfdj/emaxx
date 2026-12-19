@@ -730,8 +730,8 @@ fn run_owned(
                 // Painting yields to the input, but redisplay_internal
                 // runs the window change functions before any update.
                 let _ = crate::lisp::primitives::run_window_change_functions(interpreter, env);
-            } else if let Ok(mut state) = state.try_borrow_mut() {
-                let _ = redraw_with_echo_policy(interpreter, env, &mut state, false);
+            } else {
+                let _ = redraw_with_echo_policy(interpreter, env, &state, false);
             }
             let _ = interpreter.unbind_to(count, env);
         }
@@ -752,12 +752,7 @@ fn run_owned(
             let cols = usize::from(cols.max(1)).min(interpreter.frame_width().max(1) as usize);
             let rows = usize::from(rows.max(1)).min(interpreter.frame_height().max(1) as usize);
             let exactly = interpreter.minibuffer_depth() == 0;
-            let resized = {
-                let Ok(mut state) = state.try_borrow_mut() else {
-                    return;
-                };
-                resize_mini_window(interpreter, env, &mut state, cols, rows, exactly).changed
-            };
+            let resized = resize_mini_window(interpreter, env, &state, cols, rows, exactly).changed;
             if resized {
                 interpreter.windows_or_buffers_changed = 42;
                 interpreter.update_mode_lines = 30;
@@ -1425,9 +1420,6 @@ fn draw_echo_row_composed(
     let Ok((cols, rows)) = crate::lisp::eval::terminal::output_size() else {
         return;
     };
-    let Ok(mut state) = state.try_borrow_mut() else {
-        return;
-    };
     let cols = usize::from(cols.max(1));
     let rows = usize::from(rows.max(1));
     // display_echo_area_1 resizes the mini window before displaying, so
@@ -1441,8 +1433,8 @@ fn draw_echo_row_composed(
         mut echo_paint,
         changed,
         ..
-    } = resize_mini_window(interpreter, env, &mut state, frame_cols, frame_rows, false);
-    let mini_rows = state.echo_rows.max(1);
+    } = resize_mini_window(interpreter, env, state, frame_cols, frame_rows, false);
+    let mini_rows = state.borrow().echo_rows.max(1);
     // Not once shut_down_emacs has cleared Vrun_hooks: redisplay needs
     // to run hooks.
     if changed && !interpreter.hooks_cleared {
@@ -1450,7 +1442,6 @@ fn draw_echo_row_composed(
         // redisplay_internal that pending input does not interrupt
         // (`redisplay-dont-pause' bound to t), in place of the echo
         // area's own update_frame.
-        drop(state);
         let frame = interpreter.selected_frame_id;
         interpreter.fset_redisplay(frame);
         let count = interpreter.specpdl_index();
@@ -1498,22 +1489,25 @@ fn draw_echo_row_composed(
             (base + row).min(rows.saturating_sub(1)) as u16,
         )
     } else {
+        let state = state.borrow();
         state
             .views
             .get(interpreter.selected_window_ref())
             .and_then(|view| view.frame_cursor)
             .unwrap_or(state.window_cursor)
     };
-    state.update_cursor = cursor_position;
+    state.borrow_mut().update_cursor = cursor_position;
     let _ = queue!(
         out,
         cursor::MoveTo(cursor_position.0, cursor_position.1),
         cursor::Show,
     );
     let _ = out.flush();
-    state.painted_message_tick = crate::lisp::primitives::echo_area_message_tick();
-    state.painted_echo = echo_paint;
-    drop(state);
+    {
+        let mut state = state.borrow_mut();
+        state.painted_message_tick = crate::lisp::primitives::echo_area_message_tick();
+        state.painted_echo = echo_paint;
+    }
     mark_mini_window_for_echo_cursor(interpreter);
 }
 
@@ -7937,18 +7931,18 @@ struct MiniWindowEcho {
 fn resize_mini_window(
     interpreter: &mut Interpreter,
     env: &mut Env,
-    state: &mut TtyState,
+    state: &std::cell::RefCell<TtyState>,
     cols: usize,
     rows: usize,
     exact_echo: bool,
 ) -> MiniWindowEcho {
     let menu_lines = crate::lisp::primitives::frame_top_margin(interpreter.selected_frame_id)
         .clamp(0, (rows as i64 - 2).max(0)) as usize;
-    let old_rows = state.echo_rows;
+    let old_rows = state.borrow().echo_rows;
     // The mini window's height comes first: a tall message shrinks the
     // window tree above it (GNU's resize_mini_window, grow-only policy).
     let max_mini = max_mini_window_rows(interpreter, rows - menu_lines, rows);
-    state.echo_max_rows = max_mini.max(1);
+    state.borrow_mut().echo_max_rows = max_mini.max(1);
     let (echo_long, echo_from_minibuffer, echo_cursor) = compose_echo_row(
         interpreter,
         env,
@@ -7958,8 +7952,8 @@ fn resize_mini_window(
     let echo_paint = wrap_echo_paint(&echo_long, cols, max_mini.max(1));
     let minibuffer_activation_id = interpreter.active_minibuffer_activation_id();
     let new_minibuffer_activation =
-        echo_from_minibuffer && state.minibuffer_activation_id != minibuffer_activation_id;
-    state.minibuffer_activation_id = minibuffer_activation_id;
+        echo_from_minibuffer && state.borrow().minibuffer_activation_id != minibuffer_activation_id;
+    state.borrow_mut().minibuffer_activation_id = minibuffer_activation_id;
     let echo_empty = echo_paint.len() == 1
         && echo_paint[0].text.iter().all(|c| *c == ' ')
         && !echo_from_minibuffer;
@@ -7971,8 +7965,9 @@ fn resize_mini_window(
         .unwrap_or(Value::Nil);
     let grow_only =
         matches!(policy.kind(), Kind::Symbol(name) if name.is(cached_symbol!("grow-only")));
-    state.echo_rows = if policy.is_nil() {
-        state.echo_rows.max(1)
+    let echo_rows = state.borrow().echo_rows;
+    let echo_rows = if policy.is_nil() {
+        echo_rows.max(1)
     } else if !grow_only {
         echo_paint.len().min(max_mini.max(1))
     } else if echo_empty {
@@ -7989,8 +7984,9 @@ fn resize_mini_window(
         // there, so keyboard.c never resizes it exactly).
         echo_paint.len().min(max_mini.max(1))
     } else {
-        state.echo_rows.max(echo_paint.len()).min(max_mini.max(1))
+        echo_rows.max(echo_paint.len()).min(max_mini.max(1))
     };
+    state.borrow_mut().echo_rows = echo_rows;
     // GNU's grow_mini_window/shrink_mini_window resize the real window
     // tree.  Reconcile against the tree's live height, rather than applying
     // the change in frontend echo rows as a blind delta: restoring a
@@ -7999,7 +7995,7 @@ fn resize_mini_window(
     // minibuffer.  Applying that stale delta grows the root past the frame
     // and makes the next split too tall.
     let desired_root_height = rows
-        .saturating_sub(state.echo_rows)
+        .saturating_sub(echo_rows)
         .saturating_sub(menu_lines)
         .max(1) as i64;
     // Failures from the Lisp resizer are deliberately not propagated: the
@@ -8037,7 +8033,7 @@ fn resize_mini_window(
             Ok(())
         },
     );
-    if state.echo_rows != old_rows {
+    if state.borrow().echo_rows != old_rows {
         let frame = interpreter.selected_frame_id;
         interpreter.fset_redisplay(frame);
     }
@@ -8046,17 +8042,18 @@ fn resize_mini_window(
         echo_from_minibuffer,
         echo_cursor,
         echo_paint,
-        changed: state.echo_rows != old_rows,
+        changed: state.borrow().echo_rows != old_rows,
     }
 }
 
 fn redraw_with_echo_policy(
     interpreter: &mut Interpreter,
     env: &mut Env,
-    state: &mut TtyState,
+    state: &std::cell::RefCell<TtyState>,
     exact_echo: bool,
 ) -> io::Result<()> {
-    state.activate_terminal(interpreter.selected_terminal_id());
+    let terminal = interpreter.selected_terminal_id();
+    state.borrow_mut().activate_terminal(terminal);
     // redisplay_internal: a frame the terminal did not show last is
     // garbaged and its `tty-color-mode' set up; it paints with its
     // terminal's colors.
@@ -8077,14 +8074,15 @@ fn redraw_with_echo_policy(
     // pending, `menu-bar-lines' changes included.
     // handle_window_change_signal takes a size only above 5x2; a
     // smaller terminal leaves the frames their size.
-    match state.terminal_size {
+    let terminal_size = state.borrow().terminal_size;
+    match terminal_size {
         None => interpreter.set_tty_frame_size(cols as i64, rows as i64),
         Some(size) if size != (cols, rows) && cols > 5 && rows > 2 => {
             interpreter.tty_window_change(cols as i64, rows as i64)
         }
         Some(_) => {}
     }
-    state.terminal_size = Some((cols, rows));
+    state.borrow_mut().terminal_size = Some((cols, rows));
     let _ = crate::lisp::primitives::do_pending_window_change(interpreter, env);
     // The frame's size as it stands: set-frame-size can make it smaller
     // than the terminal, whose remaining rows and columns stay as they
@@ -8097,7 +8095,7 @@ fn redraw_with_echo_policy(
     if interpreter.face_change {
         interpreter.windows_or_buffers_changed = 47;
     }
-    if crate::lisp::primitives::frame_garbaged() || state.painted_size != (cols, rows) {
+    if crate::lisp::primitives::frame_garbaged() || state.borrow().painted_size != (cols, rows) {
         let frame = interpreter.selected_frame_id;
         interpreter.fset_redisplay(frame);
     }
@@ -8150,8 +8148,8 @@ fn redraw_with_echo_policy(
             mode_lines_cause,
         );
     }
-    let frame_rows = rows - state.echo_rows; // everything above the echo area
-    let full_repaint = state.painted_size != (cols, rows);
+    let frame_rows = rows - state.borrow().echo_rows; // everything above the echo area
+    let full_repaint = state.borrow().painted_size != (cols, rows);
     // frame_garbaged: the terminal's screen is not what was painted (the
     // modes reentered after a suspension, a SIGWINCH), so the whole frame
     // is painted again (clear_garbaged_frames's redraw_frame).
@@ -8159,7 +8157,7 @@ fn redraw_with_echo_policy(
     if full_repaint {
         // A resize changes the wrap geometry under every saved segment
         // index; re-anchor each window instead of trusting stale ones.
-        state.views.clear();
+        state.borrow_mut().views.clear();
     }
     // init_iterator frees the realized faces after a face change (every
     // frame's for face_change, the frame's for its own); the faces cached
@@ -8170,10 +8168,10 @@ fn redraw_with_echo_policy(
         let frame = displayed_frame.borrow();
         (frame.id, frame.realized_faces_epoch)
     };
-    let face_changed = state.face_cache_epoch != Some(face_epoch);
+    let face_changed = state.borrow().face_cache_epoch != Some(face_epoch);
     if full_repaint || face_changed {
         displayed_frame.borrow_mut().face_cache.clear();
-        state.face_cache_epoch = Some(face_epoch);
+        state.borrow_mut().face_cache_epoch = Some(face_epoch);
     }
     let face_frame = displayed_frame;
     // PRODUCE_GLYPHS of what follows: the realized faces glyphs now use
@@ -8208,7 +8206,8 @@ fn redraw_with_echo_policy(
         inverse_video,
         interpreter.tty_suppress_bold_inverse_default_colors,
     );
-    if face_changed || state.painted_faces != Some(paint_faces) {
+    if face_changed || state.borrow().painted_faces != Some(paint_faces) {
+        let mut state = state.borrow_mut();
         state.painted_faces = Some(paint_faces);
         for row in &mut state.painted_rows {
             *row = PaintRow::unpainted();
@@ -8254,6 +8253,7 @@ fn redraw_with_echo_policy(
         ]);
     }
     state
+        .borrow_mut()
         .views
         .retain(|held| layout.iter().any(|window| window.window == held));
 
@@ -8281,12 +8281,12 @@ fn redraw_with_echo_policy(
             .iter()
             .map(|info| (info.window, info.left, info.top, info.width, info.height))
             .collect();
-        if signature != state.last_layout && !consider_all_windows {
+        if signature != state.borrow().last_layout && !consider_all_windows {
             let frame = interpreter.selected_frame_id;
             interpreter.fset_redisplay(frame);
             consider_all_windows = true;
         }
-        state.last_layout = signature;
+        state.borrow_mut().last_layout = signature;
         interpreter.windows_or_buffers_changed != 0 || full_repaint || face_changed
     };
     // The windows redisplay_window redisplays: with every window
@@ -8315,14 +8315,15 @@ fn redraw_with_echo_policy(
     // shows of them (their current matrices): every window other than the
     // selected one that is not redisplayed and whose cells the last paint
     // has where the window still is.
-    let painted_valid = !full_repaint && !garbaged && state.painted_rows.len() == frame_rows;
+    let painted_valid =
+        !full_repaint && !garbaged && state.borrow().painted_rows.len() == frame_rows;
     let kept: std::collections::HashSet<crate::lisp::primitives::WindowRef> = layout
         .iter()
         .filter(|info| {
             painted_valid
                 && !info.selected
                 && !redisplayed.contains(&info.window)
-                && state.views.get(info.window).is_some_and(|view| {
+                && state.borrow().views.get(info.window).is_some_and(|view| {
                     view.painted_rect == Some((info.top, info.left, info.width, info.height))
                 })
         })
@@ -8454,7 +8455,7 @@ fn redraw_with_echo_policy(
             for row in info.top..(info.top + info.height).min(frame_rows) {
                 keep_painted_cells(
                     &mut frame,
-                    &state.painted_rows,
+                    &state.borrow().painted_rows,
                     &(row, info.left, info.width),
                 );
             }
@@ -8511,12 +8512,18 @@ fn redraw_with_echo_policy(
         let mut lnum = lnum_for(
             interpreter,
             state
+                .borrow()
                 .views
                 .get(info.window)
                 .map(|view| view.top_line)
                 .unwrap_or(0),
         );
-        let previous_view = state.views.get(info.window).copied().unwrap_or_default();
+        let previous_view = state
+            .borrow()
+            .views
+            .get(info.window)
+            .copied()
+            .unwrap_or_default();
         let cursor_movement_usable = cursor_movement_usable(interpreter, env, info);
         let (mut start_state, restriction, modiff) = window_start_state(
             interpreter,
@@ -8559,7 +8566,7 @@ fn redraw_with_echo_policy(
                         lnum,
                         cursor_row_start,
                     );
-                    let mut view = state.views.entry(info.window);
+                    let mut view = state.borrow_mut().views.entry(info.window);
                     let Some(buffer) = (if info.buffer_id == interpreter.current_buffer_id() {
                         Some(interpreter.buffer.borrow())
                     } else {
@@ -8584,7 +8591,7 @@ fn redraw_with_echo_policy(
                         &geometry,
                         info.selected,
                     );
-                    state.views.set(info.window, view);
+                    state.borrow_mut().views.set(info.window, view);
                     match planned {
                         PlanOutcome::Hook {
                             stage,
@@ -8963,7 +8970,7 @@ fn redraw_with_echo_policy(
         // once its display is done, `fontification-functions' and the
         // other redisplay Lisp included.
         {
-            let mut view = state.views.entry(info.window);
+            let mut view = state.borrow_mut().views.entry(info.window);
             view.frame_cursor = frame_cursor;
             view.last_start = Some(info.start);
             view.last_restriction = Some(restriction);
@@ -8977,7 +8984,7 @@ fn redraw_with_echo_policy(
             view.last_top_pos = Some(plan.top_pos);
             view.last_chars_modiff = Some(chars_modiff);
             view.painted_rect = Some((info.top, info.left, info.width, info.height));
-            state.views.set(info.window, view);
+            state.borrow_mut().views.set(info.window, view);
         }
         let display = window_displays_mode_line(
             interpreter,
@@ -9778,7 +9785,7 @@ fn redraw_with_echo_policy(
     // from), `mode-line-inactive' for the others.
     // Each face as the window's buffer remaps it (lookup_basic_face).
     for job in &mode_line_jobs {
-        if !job.display && keep_painted_cells(&mut frame, &state.painted_rows, job) {
+        if !job.display && keep_painted_cells(&mut frame, &state.borrow().painted_rows, job) {
             continue;
         }
         crate::lisp::primitives::begin_display_mode_lines(job.window);
@@ -9857,7 +9864,7 @@ fn redraw_with_echo_policy(
     // enabling the global tab-bar UI (Flycheck's grouping controls do so).
     if !tab_line_jobs.is_empty() {
         for job in &tab_line_jobs {
-            if !job.display && keep_painted_cells(&mut frame, &state.painted_rows, job) {
+            if !job.display && keep_painted_cells(&mut frame, &state.borrow().painted_rows, job) {
                 continue;
             }
             let remapping = face_remapping(interpreter, Some(job.buffer_id));
@@ -9915,7 +9922,7 @@ fn redraw_with_echo_policy(
     // display_mode_line for the header row).
     if !header_line_jobs.is_empty() {
         for job in &header_line_jobs {
-            if !job.display && keep_painted_cells(&mut frame, &state.painted_rows, job) {
+            if !job.display && keep_painted_cells(&mut frame, &state.borrow().painted_rows, job) {
                 continue;
             }
             let remapping = face_remapping(interpreter, Some(job.buffer_id));
@@ -9979,6 +9986,7 @@ fn redraw_with_echo_policy(
         && !frame.is_empty()
         && !(!menu_bar_display
             && state
+                .borrow()
                 .painted_rows
                 .first()
                 .filter(|row| row.text.len() == cols && row.text != ['\u{0}'])
@@ -10023,6 +10031,8 @@ fn redraw_with_echo_policy(
     // Emit only rows that changed since the last paint (dispnew's
     // current-matrix idea, one line deep): a self-insert repaints one
     // text row, not the frame.
+    // No Lisp runs from here on: the display state is borrowed once.
+    let mut state = state.borrow_mut();
     if full_repaint || garbaged {
         state.painted_echo = Vec::new();
         state.painted_size = (cols, rows);
@@ -10096,6 +10106,7 @@ fn redraw_with_echo_policy(
         cursor::MoveTo(cursor_position.0, cursor_position.1),
         cursor::Show
     )?;
+    drop(state);
     mark_redisplay_done(interpreter, &layout_windows, consider_all_windows);
     out.flush()
 }
@@ -15766,13 +15777,14 @@ fn read_menu_command(interpreter: &mut Interpreter, env: &mut Env) -> Result<Val
 fn selected_window_mode_line_checks(
     interpreter: &mut Interpreter,
     env: &mut Env,
-    state: &TtyState,
+    state: &std::cell::RefCell<TtyState>,
 ) {
     let window = interpreter.selected_window_ref();
     let Some(buffer_id) = redisplay_flags::window_buffer(interpreter, window) else {
         return;
     };
     let shown_bounds = state
+        .borrow()
         .views
         .get(window)
         .filter(|view| view.last_buffer_id == Some(buffer_id))
@@ -15786,7 +15798,11 @@ fn selected_window_mode_line_checks(
     // Point moved into or out of a composition since the window's last
     // display (window_end_valid: a display of it to compare with) has the
     // window redisplayed as for a narrowing change.
-    let shown = state.views.get(window).and_then(|view| view.last_buffer_id);
+    let shown = state
+        .borrow()
+        .views
+        .get(window)
+        .and_then(|view| view.last_buffer_id);
     if let Some(shown_buffer) = shown
         && interpreter
             .get_buffer_by_id(buffer_id)
