@@ -3140,11 +3140,17 @@ fn replace_file_contents(
             .map(|&(index, code)| (index - prefix, code))
             .collect::<Vec<_>>();
         // insert_from_buffer of the conversion buffer's middle, the
-        // `charset' runs its decoding put there going with it.
+        // `charset' runs its decoding put there going with it.  Until
+        // they are inserted their plists are roots, as the conversion
+        // buffer's intervals are while the deletion's and the
+        // insertion's modification hooks run.
         let replacement_props = match charset_props.as_ref() {
             Some(intervals) => intervals.copy(prefix, new_end - prefix)?,
             None => None,
         };
+        let _replacement_plists = replacement_props.as_ref().map(|intervals| {
+            crate::lisp::alloc::RootedVec::from_vec(intervals.plists().collect::<Vec<_>>())
+        });
         let replacement_len = replacement.chars().count();
         inserted_chars = replacement.chars().count();
         if start != end {
