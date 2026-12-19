@@ -661,7 +661,13 @@ impl Interpreter {
         // word).
         let mut argvals = [std::mem::MaybeUninit::<Value>::uninit(); 8];
         let mut args_left = original_args;
-        for slot in &mut argvals[..maximum] {
+        // Each slot written through a cell once its evaluation returned,
+        // as eval_sub stores `argvals[i]': an evaluation can collect, and
+        // the collection reads the array (the stack's scan), a foreign
+        // read of a `&mut' to a slot after which a store through it is
+        // undefined under both aliasing models; shared cells survive it.
+        let slots = std::cell::Cell::from_mut(&mut argvals[..]).as_slice_of_cells();
+        for slot in &slots[..maximum] {
             let cell = args_left.cons_ref();
             let form = match cell {
                 Some(cell) => cell.car.get(),
@@ -671,10 +677,12 @@ impl Interpreter {
                     return self.eval_call_argument_error(depth, true, error, env);
                 }
             };
-            slot.write(match self.eval_nested(&form, env) {
-                Ok(value) => value,
-                Err(error) => return self.eval_call_argument_error(depth, true, error, env),
-            });
+            slot.set(std::mem::MaybeUninit::new(
+                match self.eval_nested(&form, env) {
+                    Ok(value) => value,
+                    Err(error) => return self.eval_call_argument_error(depth, true, error, env),
+                },
+            ));
             args_left = cell.map_or(Value::Nil, |cell| cell.cdr.get());
         }
         // SAFETY: the loop wrote the first MAXIMUM slots.
@@ -737,7 +745,13 @@ impl Interpreter {
         // As `eval_fixed_subr's slots.
         let mut argvals = [std::mem::MaybeUninit::<Value>::uninit(); 8];
         let mut args_left = original_args;
-        for slot in &mut argvals[..maximum] {
+        // Each slot written through a cell once its evaluation returned,
+        // as eval_sub stores `argvals[i]': an evaluation can collect, and
+        // the collection reads the array (the stack's scan), a foreign
+        // read of a `&mut' to a slot after which a store through it is
+        // undefined under both aliasing models; shared cells survive it.
+        let slots = std::cell::Cell::from_mut(&mut argvals[..]).as_slice_of_cells();
+        for slot in &slots[..maximum] {
             let cell = args_left.cons_ref();
             let form = match cell {
                 Some(cell) => cell.car.get(),
@@ -747,10 +761,12 @@ impl Interpreter {
                     return self.eval_call_argument_error(depth, true, error, env);
                 }
             };
-            slot.write(match self.eval_nested(&form, env) {
-                Ok(value) => value,
-                Err(error) => return self.eval_call_argument_error(depth, true, error, env),
-            });
+            slot.set(std::mem::MaybeUninit::new(
+                match self.eval_nested(&form, env) {
+                    Ok(value) => value,
+                    Err(error) => return self.eval_call_argument_error(depth, true, error, env),
+                },
+            ));
             args_left = cell.map_or(Value::Nil, |cell| cell.cdr.get());
         }
         // SAFETY: the loop wrote the first MAXIMUM slots.
@@ -808,15 +824,19 @@ impl Interpreter {
         let mut argvals = [std::mem::MaybeUninit::<Value>::uninit(); 8];
         let mut args_left = original_args;
         let mut argnum = 0;
-        for slot in &mut argvals[..nargs] {
+        // Written through cells, as `eval_fixed_subr's.
+        let slots = std::cell::Cell::from_mut(&mut argvals[..]).as_slice_of_cells();
+        for slot in &slots[..nargs] {
             let Some(cell) = args_left.cons_ref() else {
                 break;
             };
             args_left = cell.cdr.get();
-            slot.write(match self.eval_nested(&cell.car.get(), env) {
-                Ok(value) => value,
-                Err(error) => return self.eval_call_argument_error(depth, true, error, env),
-            });
+            slot.set(std::mem::MaybeUninit::new(
+                match self.eval_nested(&cell.car.get(), env) {
+                    Ok(value) => value,
+                    Err(error) => return self.eval_call_argument_error(depth, true, error, env),
+                },
+            ));
             argnum += 1;
         }
         // SAFETY: the loop wrote the first ARGNUM slots.
@@ -882,15 +902,19 @@ impl Interpreter {
         let mut argvals = [std::mem::MaybeUninit::<Value>::uninit(); 8];
         let mut args_left = original_args;
         let mut argnum = 0;
-        for slot in &mut argvals[..nargs] {
+        // Written through cells, as `eval_fixed_subr's.
+        let slots = std::cell::Cell::from_mut(&mut argvals[..]).as_slice_of_cells();
+        for slot in &slots[..nargs] {
             let Some(cell) = args_left.cons_ref() else {
                 break;
             };
             args_left = cell.cdr.get();
-            slot.write(match self.eval_nested(&cell.car.get(), env) {
-                Ok(value) => value,
-                Err(error) => return self.eval_call_argument_error(depth, true, error, env),
-            });
+            slot.set(std::mem::MaybeUninit::new(
+                match self.eval_nested(&cell.car.get(), env) {
+                    Ok(value) => value,
+                    Err(error) => return self.eval_call_argument_error(depth, true, error, env),
+                },
+            ));
             argnum += 1;
         }
         // eval_sub's `vals', which the frame records and the function is
@@ -1217,7 +1241,9 @@ impl Interpreter {
         let mut argvals = [Value::Nil; 8];
         let limit = fixed_max.map_or(nargs, usize::from);
         let mut argnum = 0usize;
-        for slot in &mut argvals[..limit] {
+        // Written through cells, as `eval_fixed_subr's.
+        let slots = std::cell::Cell::from_mut(&mut argvals[..]).as_slice_of_cells();
+        for slot in &slots[..limit] {
             let cell = match args_left.cons_ref() {
                 Some(cell) => Some(cell),
                 None if subr.is_some() && fixed_max.is_none() => break,
@@ -1233,12 +1259,12 @@ impl Interpreter {
             if fixed_max.is_none() {
                 args_left = cell.map_or(Value::Nil, |cell| cell.cdr.get());
             }
-            *slot = match self.eval(&form, env) {
+            slot.set(match self.eval(&form, env) {
                 Ok(value) => value,
                 Err(error) => {
                     return self.eval_call_argument_error(depth, unevald_frame, error, env);
                 }
-            };
+            });
             if fixed_max.is_some() {
                 args_left = cell.map_or(Value::Nil, |cell| cell.cdr.get());
             }
