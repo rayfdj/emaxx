@@ -33,3 +33,20 @@ integration targets); probes; the handover entry; push; CI rust and frozen.
   base439; replace-match +3 (prepare_to_modify_buffer) open; a library test regressed (coding charset
   property); kill-all regression found at hand-back (m2/hookkill.el: GNU (nil nil (... (makunbound (e2-kept)
   t))), r439 (t (e2-kept) ...same log), head (t nil (... (makunbound nil t)))).  Part 2 running (briefs/e2b).
+
+## 19 Dec: E2 part 2 accepted (wip/e2 06b3707b)
+- Six commits, Ray/Ray, attribution grep 0.  m2/hookkill.el on e2p2a and e2p2b gives GNU's
+  (nil nil ((makunbound nil t) (makunbound (e2-kept) t))).
+- Part 1's failing library test was the locale: under LANG=C LC_ALL=C (the gate's) it passes
+  (checked myself in the e2 worktree: 1 passed, 0 failed).
+- Probes (e2p2a/e2p2b against base439): replace-match 31,960.2 -> 31,715.2, killall 36,985.9 ->
+  35,042.9, callint 1,165,476 -> 1,155,159, string-match 2,591.6 -> 2,577.7; mapcar-bc +22.7 under
+  probes.sh, by function layout (PAD min -8.8).
+- Census 292: ROOTED 130, NOTHING BETWEEN 29, NO LISP VALUE 46, FIXED 8, LEFT 50, UNREAD 29;
+  statics 39: ROOTED 14, NO LISP VALUE 17, LEFT 8 (tty closures, WALK_LAYOUTS: E3's).
+- Part 3 dispatched (same agent): treesit.rs:191 pattern_expand, the 29 UNREAD, final checks and
+  probes (e2final).
+- Found, not this round's (for round 440's "Found after the scope lock"): kill-all's watcher that
+  sets then kills the hook gets the value from before the watchers; a watcher that kills and
+  re-makes the binding gets the new list in the new binding; GNU's later deletions into the dead
+  cons not followed; the library tests need the gate's environment (three LANG=C, one non-root).
