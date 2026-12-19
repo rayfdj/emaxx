@@ -1416,16 +1416,19 @@ fn write_region_with_coding(
     // fileio.c:write_region's open, lseek and write, each failure
     // report_file_errno with its errno: "Opening output file", "Lseek
     // error", and "Write error" for the write or the close (once the
-    // file is open, after the lock is given back).
+    // file is open, after the lock is given back).  The failure is kept
+    // as its message and errno (write_region's `save_errno') and the
+    // error object made after the unlock's Lisp, which can collect; a Lisp
+    // error from the write (a quit) is the outer one.
     let mut opened = false;
     // FILENAME, the Lisp name report_file_errno is given.
     let filename = args[2];
-    let write_result = (|| {
+    let write_result = (|| -> Result<Result<(), (&'static str, std::io::Error)>, LispError> {
         use std::os::unix::io::IntoRawFd;
         if let Some(file) = descriptor.as_deref_mut() {
             opened = true;
-            return emacs_write_quit(interp, env, file, &bytes)?
-                .map_err(|error| report_file_errno(interp, "Write error", filename, &error));
+            return Ok(emacs_write_quit(interp, env, file, &bytes)?
+                .map_err(|save_errno| ("Write error", save_errno)));
         }
         let exclusive = args[6].is_key(cached_symbol!("excl"));
         // An auto-save file is made with auto_save_mode_bits.
@@ -1454,37 +1457,60 @@ fn write_region_with_coding(
         if offset.is_none() && args[3].is_truthy() {
             flags |= libc::O_APPEND;
         }
-        let mut file = emacs_open(interp, env, &host, flags, mode)?
-            .map_err(|error| report_file_errno(interp, "Opening output file", filename, &error))?;
+        let mut file = match emacs_open(interp, env, &host, flags, mode)? {
+            Ok(file) => file,
+            Err(open_errno) => return Ok(Err(("Opening output file", open_errno))),
+        };
         opened = true;
-        if let Some(offset) = offset {
-            file.seek(SeekFrom::Start(offset as u64))
-                .map_err(|error| report_file_errno(interp, "Lseek error", filename, &error))?;
+        if let Some(offset) = offset
+            && let Err(lseek_errno) = file.seek(SeekFrom::Start(offset as u64))
+        {
+            return Ok(Err(("Lseek error", lseek_errno)));
         }
-        emacs_write_quit(interp, env, &mut file, &bytes)?
-            .map_err(|error| report_file_errno(interp, "Write error", filename, &error))?;
+        if let Err(save_errno) = emacs_write_quit(interp, env, &mut file, &bytes)? {
+            return Ok(Err(("Write error", save_errno)));
+        }
         // NFS can report a write failure at the close.
         let fd = file.into_raw_fd();
         // SAFETY: the descriptor was just released by its File.
         if unsafe { libc::close(fd) } < 0 {
-            let error = std::io::Error::last_os_error();
-            if error.kind() != ErrorKind::Interrupted {
-                return Err(report_file_errno(interp, "Write error", filename, &error));
+            let save_errno = std::io::Error::last_os_error();
+            if save_errno.kind() != ErrorKind::Interrupted {
+                return Ok(Err(("Write error", save_errno)));
             }
         }
-        Ok(())
+        Ok(Ok(()))
     })();
-    let unlock_result = if auto_saving || !open_and_close_file {
-        Ok(())
-    } else {
-        funlock_file(interp, env, Value::String(lock_path.clone().into()))
-    };
     // A visited file that was opened has its modtime recorded before a
     // write error is reported, so that the next save sees no change on
     // disk.
     let visiting = args
         .get(4)
         .is_some_and(|visit| matches!(visit.kind(), Kind::T) || string_like(visit).is_some());
+    let write_result = match write_result {
+        Ok(written) => written,
+        // A Lisp error from the write, a root across the unlock's Lisp and
+        // the modtime's; it is the call's error whatever the unlock's.
+        Err(error) => {
+            interp.with_lisp_stack_roots(&error, |interp| {
+                if !auto_saving && open_and_close_file {
+                    let _ = funlock_file(interp, env, Value::String(lock_path.clone().into()));
+                }
+                if opened
+                    && visiting
+                    && let Ok(Ok(modtime)) = stat_visited_modtime(interp, path)
+                {
+                    interp.buffer.borrow_mut().set_visited_file_modtime(modtime);
+                }
+            });
+            return Err(error);
+        }
+    };
+    let unlock_result = if auto_saving || !open_and_close_file {
+        Ok(())
+    } else {
+        funlock_file(interp, env, Value::String(lock_path.clone().into()))
+    };
     if write_result.is_err()
         && opened
         && visiting
@@ -1493,7 +1519,10 @@ fn write_region_with_coding(
         interp.buffer.borrow_mut().set_visited_file_modtime(modtime);
     }
     match (write_result, unlock_result) {
-        (Err(error), _) | (Ok(()), Err(error)) => return Err(error),
+        (Err((message, save_errno)), _) => {
+            return Err(report_file_errno(interp, message, filename, &save_errno));
+        }
+        (Ok(()), Err(error)) => return Err(error),
         (Ok(()), Ok(())) => {}
     }
     if !existed_before_write {
@@ -2704,27 +2733,27 @@ pub(crate) fn insert_file_contents(
         args.get(3).copied().unwrap_or(Value::Nil),
         args.get(4).copied().unwrap_or(Value::Nil),
     ];
-    let mut open_failure = crate::buffer::ModtimeStamp::Unknown;
     // orig_filename = filename; filename = ENCODE_FILE (filename), the name
     // emacs_open (O_RDONLY) opens and Funlock_file later unlocks.
     let encoded_filename = super::system::encode_file_value(interp, env, args[0])?;
     let host = super::system::encoded_host_path(&encoded_filename);
-    let opened = match emacs_open(interp, env, &host, libc::O_RDONLY, 0)? {
-        Ok(file) => Ok(file),
-        Err(error) => {
-            open_failure = time_error_value(&error);
-            Err(report_file_errno(
+    // The open's error is kept as fileio.c keeps `save_errno', and the
+    // error object made from it when it is reported: after a visit's Lisp
+    // (decide_file_coding, record_visit, the after-insert functions),
+    // which can collect, as report_file_errno is called at `notfound''s
+    // end.
+    let file = match emacs_open(interp, env, &host, libc::O_RDONLY, 0)? {
+        Ok(file) => file,
+        Err(save_errno) if !visit => {
+            return Err(report_file_errno(
                 interp,
                 "Opening input file",
                 args[0],
-                &error,
-            ))
+                &save_errno,
+            ));
         }
-    };
-    let file = match opened {
-        Ok(file) => file,
-        Err(error) if !visit => return Err(error),
-        Err(error) => {
+        Err(save_errno) => {
+            let open_failure = time_error_value(&save_errno);
             // notfound: a visit completes before the failure to open is
             // reported (`find-file-noselect' relies on it for a file that
             // does not exist yet), with `coding-system-for-read' made the
@@ -2757,7 +2786,12 @@ pub(crate) fn insert_file_contents(
             record_visit(interp, env, args[0], encoded_filename, empty_undo_list_p)?;
             set_last_coding_system_used(interp, &coding, env);
             finish_insert_file_contents(interp, env, 0, &args[1..], empty_undo_list_p)?;
-            return Err(error);
+            return Err(report_file_errno(
+                interp,
+                "Opening input file",
+                args[0],
+                &save_errno,
+            ));
         }
     };
     // emacs_fd_fstat of the opened file, before any of it is read: its
@@ -3465,13 +3499,14 @@ fn auto_save_1(interp: &mut Interpreter, env: &mut Env) -> Result<Value, LispErr
 }
 
 /// fileio.c auto_save_error: the bell, and a warning naming the buffer
-/// and the error.
-fn auto_save_error(interp: &mut Interpreter, env: &mut Env, error: &LispError) {
+/// and the error, ERROR_VAL, the error object internal_condition_case
+/// hands it: a Lisp_Object of its frame across the bell's Lisp
+/// (`ring-bell-function'), which can collect.
+fn auto_save_error(interp: &mut Interpreter, env: &mut Env, error_val: Value) {
     AUTO_SAVE_ERROR_OCCURRED.set(true);
     let _ = super::dispatch::display::ring_bell(interp, env);
-    let condition = crate::lisp::eval::error_condition_value(error);
     let name = interp.current_buffer().name();
-    let message = call(interp, "error-message-string", &[condition], env).and_then(|text| {
+    let message = call(interp, "error-message-string", &[error_val], env).and_then(|text| {
         call(
             interp,
             "format",
@@ -3670,7 +3705,8 @@ pub(crate) fn do_auto_save(
                     ) {
                         return Err(error);
                     }
-                    auto_save_error(interp, env, &error);
+                    let error_val = crate::lisp::eval::error_condition_value(&error);
+                    auto_save_error(interp, env, error_val);
                 }
                 auto_saved = true;
                 buffer.borrow_mut().set_autosaved();
