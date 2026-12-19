@@ -39,7 +39,7 @@ pub(crate) use kbd_input::{
 use kbd_input::{quit_throw_to_read_char_outside_signal, waiting_for_input};
 #[cfg(test)]
 pub(crate) use key_sequence::KeySequenceReader;
-pub(crate) use key_sequence::{read_key_sequence, read_key_sequence_vs};
+pub(crate) use key_sequence::{KeySequenceFlags, read_key_sequence, read_key_sequence_vs};
 
 #[cfg(unix)]
 use std::sync::atomic::{AtomicUsize, Ordering as UserSignalOrdering};
@@ -1303,6 +1303,23 @@ impl CallintArgs {
     }
 }
 
+/// callint.c's Faref of the key array's last element: a string's last
+/// character, a vector's last event, nil for no keys.
+fn last_key(keys: Value) -> Value {
+    match keys.kind() {
+        Kind::StringObject(state) => {
+            let state = state.borrow();
+            state
+                .len()
+                .checked_sub(1)
+                .and_then(|index| state.character_at(index))
+                .map_or(Value::Nil, Value::Integer)
+        }
+        Kind::Vector(vector) => vector.slots().last().unwrap_or(Value::Nil),
+        _ => Value::Nil,
+    }
+}
+
 pub(crate) fn parse_interactive_string(
     function: &Value,
     spec: &str,
@@ -1583,17 +1600,21 @@ pub(crate) fn parse_interactive_string(
                     Value::T,
                     env,
                 )?;
-                let events =
-                    read_key_sequence_vs(interp, message, false, code == 'K', false, false, env);
-                // Fread_key_sequence's array, and its last event, made
-                // before the binding is undone (the unbinding can run a
-                // watcher), as values of this frame.
-                let keys = events.map(|events| {
-                    (
-                        crate::lisp::primitives::dispatch::event_array(&events, code == 'K'),
-                        events.last().copied().unwrap_or(Value::Nil),
-                    )
-                });
+                let keys = read_key_sequence_vs(
+                    interp,
+                    message,
+                    KeySequenceFlags {
+                        continue_echo: false,
+                        dont_downcase_last: code == 'K',
+                        can_return_switch_frame: false,
+                        cmd_loop: false,
+                        allow_string: code == 'k',
+                    },
+                    env,
+                );
+                // The array's last element (callint.c's Faref), read
+                // before the binding is undone, as values of this frame.
+                let keys = keys.map(|keys| (keys, last_key(keys)));
                 interp.restore_special_binding_carrying(cursor, &keys, env)?;
                 let (keys, last) = keys?;
                 seen = call1(interp, env, "key-description", &[keys])?;

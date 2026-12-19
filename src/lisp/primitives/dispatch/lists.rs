@@ -1477,16 +1477,18 @@ define_dispatch!(
                     return Err(LispError::WrongTypeArgument("stringp".into(), args[0]));
                 }
                 ensure_interaction_allowed(interp)?;
-                let events = crate::lisp::primitives::read_key_sequence_vs(
+                crate::lisp::primitives::read_key_sequence_vs(
                     interp,
                     args[0],
-                    args.get(1).is_some_and(Value::is_truthy),
-                    args.get(2).is_some_and(Value::is_truthy),
-                    args.get(3).is_some_and(Value::is_truthy),
-                    args.get(4).is_some_and(Value::is_truthy),
+                    crate::lisp::primitives::KeySequenceFlags {
+                        continue_echo: args.get(1).is_some_and(Value::is_truthy),
+                        dont_downcase_last: args.get(2).is_some_and(Value::is_truthy),
+                        can_return_switch_frame: args.get(3).is_some_and(Value::is_truthy),
+                        cmd_loop: args.get(4).is_some_and(Value::is_truthy),
+                        allow_string: name == "read-key-sequence",
+                    },
                     env,
-                )?;
-                Ok(event_array(&events, name == "read-key-sequence-vector"))
+                )
             }
             "read-event" | "read-char" | "read-char-exclusive" => {
                 ensure_interaction_allowed(interp)?;
