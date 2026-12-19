@@ -1622,6 +1622,47 @@ fn file_primitives_keep_their_expanded_names_across_handlers() {
 }
 
 #[test]
+fn insert_file_contents_replace_keeps_the_decoded_charset_runs() {
+    // fileio.c's Finsert_file_contents with REPLACE decodes a file that
+    // needs decoding into its conversion buffer, whose intervals hold the
+    // `charset' runs decode_coding_gap's produce_charset put there, and
+    // insert_from_buffer copies them after the deletion's and the
+    // insertion's before-change hooks have run.  A hook that collects
+    // leaves them as they were: GNU prints
+    // (83 (nil (charset chinese-gb2312) (charset greek-iso8859-7))); the
+    // build before held the copied runs' plists where no collection saw
+    // them, and put on the text the freed cells, read as garbage.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "replace-charsets.el",
+        r##";;; -*- lexical-binding: t -*-
+(setq gc-cons-threshold 100000 gc-cons-percentage 0.0)
+(defvar e3-file (expand-file-name "replace-jp.txt"))
+(defvar e3-new (apply #'concat (make-list 40 "a\u65e5b\u0391c\u672c")))
+(let ((coding-system-for-write 'iso-2022-7bit))
+  (write-region (concat "<<" e3-new ">>\n") nil e3-file))
+(with-temp-buffer
+  (insert "<<XYZW>>\n")
+  (add-hook 'before-change-functions
+            (lambda (&rest _)
+              (garbage-collect)
+              (dotimes (_ 20000) (list 'churn 'x))
+              (garbage-collect))
+            nil t)
+  (let ((coding-system-for-read 'iso-2022-7bit))
+    (insert-file-contents e3-file nil nil nil t))
+  (let (runs (pos 1))
+    (while pos
+      (push (cons pos (text-properties-at pos)) runs)
+      (setq pos (next-property-change pos)))
+    (prin1 (list (length runs) (seq-uniq (mapcar #'cdr runs)))))
+  (terpri))
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
 fn huge_years_keep_glibcs_daylight_saving_rules() {
     // glibc's tzset.c:compute_change counts the days to a year's January
     // 1st in int; from year 5,881,581 the count wraps, and the daylight
