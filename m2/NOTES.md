@@ -29,3 +29,7 @@ integration targets); probes; the handover entry; push; CI rust and frozen.
   and installs Rust 1.100.0 for future sessions; this session stayed on Default.
 - main e3dc98ac: rounds 433-439 merged (owner allowed pushing to main as Ray, 19 Dec).
 - E3 part 1: wip/e3 e1b6c781, the record's commits 1-14; part 2 running.  E2 running on wip/e2.
+- E2 part 1: wip/e2 cd809cf5 (14 commits); probes: callint -8,085, string-match -13.9, killall -991 against
+  base439; replace-match +3 (prepare_to_modify_buffer) open; a library test regressed (coding charset
+  property); kill-all regression found at hand-back (m2/hookkill.el: GNU (nil nil (... (makunbound (e2-kept)
+  t))), r439 (t (e2-kept) ...same log), head (t nil (... (makunbound nil t)))).  Part 2 running (briefs/e2b).
