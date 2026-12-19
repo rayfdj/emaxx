@@ -11264,6 +11264,181 @@ fn treesit_pattern_expand_maps_through_its_own_symbol_after_unintern() {
     assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
 }
 
+#[test]
+fn sort_takes_value_lt_and_identity_by_their_symbols_after_unintern() {
+    // sort.c's tim_sort compares PREDICATE with Qvaluelt and KEYFUNC
+    // with Qidentity by EQ: the symbols fns.c interned at startup stay
+    // the defaults after an unintern of their names, and the symbols
+    // interned since are ordinary functions, void here.
+    // GNU 30.2 prints ((1 2 3) (void-function value<) (1 2 3)
+    // (void-function identity)).
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "sort-unintern.el",
+        r##";;; -*- lexical-binding: t -*-
+(let ((old-lt 'value<) (old-id 'identity) (id-fn (symbol-function 'identity)))
+  (unintern "value<" obarray)
+  (unintern "identity" obarray)
+  (let ((new-lt (intern "value<")) (new-id (intern "identity")))
+    (prin1 (list (sort (list 3 1 2) :lessp old-lt)
+                 (condition-case e (sort (list 3 1 2) :lessp new-lt) (error e))
+                 (sort (list 3 1 2) :key old-id)
+                 (condition-case e (sort (list 3 1 2) :key new-id) (error e))))
+    (fset new-id id-fn)))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn parse_partial_sexp_takes_syntax_table_by_its_symbol_after_unintern() {
+    // syntax.c's Fparse_partial_sexp reads COMMENTSTOP as -1 when it is
+    // EQ to Qsyntax_table, any other non-nil value as 1: a symbol of the
+    // name interned after an unintern stops at the comment's start, not
+    // after the string's.  GNU 30.2 prints (2 10).
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "ppss-unintern.el",
+        r##";;; -*- lexical-binding: t -*-
+(let ((old 'syntax-table))
+  (unintern "syntax-table" obarray)
+  (let ((new (intern "syntax-table")))
+    (with-temp-buffer
+      (insert "\"ab\" ;c\nd")
+      (prin1 (list (progn (parse-partial-sexp 1 (point-max) nil nil nil old) (point))
+                   (progn (parse-partial-sexp 1 (point-max) nil nil nil new) (point)))))))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn secure_hash_takes_iv_auto_by_its_symbol_after_unintern() {
+    // fns.c's extract_data_from_object tests OBJECT with EQ against
+    // Qiv_auto: after an unintern of the name the symbol interned since
+    // is an invalid object.  GNU 30.2 prints (32 (error "Invalid object
+    // argument" iv-auto)).
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "iv-auto-unintern.el",
+        r##";;; -*- lexical-binding: t -*-
+(let ((old 'iv-auto))
+  (unintern "iv-auto" obarray)
+  (let ((new (intern "iv-auto")))
+    (prin1 (list (length (secure-hash 'md5 old 4))
+                 (condition-case e (secure-hash 'md5 new 4) (error e))))))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn face_attributes_take_unspecified_by_its_symbol_after_unintern() {
+    // xfaces.c's UNSPECIFIEDP is EQ (ATTR, Qunspecified): the symbol
+    // interned after an unintern of the name is an ordinary value, not
+    // relative and not merged away.  GNU 30.2 prints (t nil "red" t t t).
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "unspecified-unintern.el",
+        r##";;; -*- lexical-binding: t -*-
+(let ((old 'unspecified))
+  (unintern "unspecified" obarray)
+  (let ((new (intern "unspecified")))
+    (prin1 (list (face-attribute-relative-p :foreground old)
+                 (face-attribute-relative-p :foreground new)
+                 (merge-face-attribute :foreground old "red")
+                 (eq new (merge-face-attribute :foreground new "red"))
+                 (face-attribute-relative-p :height old)
+                 (face-attribute-relative-p :height new)))))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn treesit_pattern_keywords_are_their_symbols_after_unintern() {
+    // treesit.c's Ftreesit_pattern_expand tests PATTERN with BASE_EQ
+    // against QCanchor, QCquestion, QCstar, QCplus, QCequal, QCmatch and
+    // QCpred: after an unintern of the names the keywords interned since
+    // are printed as any other symbol.  GNU 30.2 prints (("." "?" "*"
+    // "+" "#equal" "#match" "#pred") (":anchor" ":?" ":*" ":+" ":equal"
+    // ":match" ":pred") ". ? * + #equal #match #pred" ":anchor :? :* :+
+    // :equal :match :pred").
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "treesit-keywords-unintern.el",
+        r##";;; -*- lexical-binding: t -*-
+(let ((olds (list :anchor :? :* :+ :equal :match :pred))
+      (names '(":anchor" ":?" ":*" ":+" ":equal" ":match" ":pred")))
+  (dolist (n names) (unintern n obarray))
+  (let ((news (mapcar #'intern names)))
+    (prin1 (list (mapcar #'treesit-pattern-expand olds)
+                 (mapcar #'treesit-pattern-expand news)
+                 (treesit-query-expand olds)
+                 (treesit-query-expand news)))))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn treesit_load_name_override_is_found_by_its_symbol() {
+    // treesit.c's treesit_find_override_name compares each entry's
+    // language with LANGUAGE_SYMBOL by EQ: an entry made for a symbol
+    // that has been uninterned overrides only that symbol's library,
+    // and the symbol interned since loads by its own name.  The test
+    // reads only which library each failure names, as the candidate
+    // lists differ by the libraries' versions.  GNU 30.2 prints ((nil
+    // not-found t nil) (nil not-found nil t)).
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "treesit-override-unintern.el",
+        r##";;; -*- lexical-binding: t -*-
+(let ((old (intern "r442lang")))
+  (setq treesit-load-name-override-list
+        (list (list old "libtree-sitter-r442other" "tree_sitter_r442other")))
+  (unintern "r442lang" obarray)
+  (let ((new (intern "r442lang")))
+    (prin1 (mapcar (lambda (language)
+                     (let ((answer (treesit-language-available-p language t)))
+                       (list (car answer) (cadr answer)
+                             (and (string-search "r442other" (nth 2 answer)) t)
+                             (and (string-search "r442lang" (nth 2 answer)) t))))
+                   (list old new)))))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn locale_info_takes_its_items_by_their_symbols_after_unintern() {
+    // fns.c's Flocale_info compares ITEM with EQ against Qcodeset,
+    // Qdays, Qmonths and Qpaper: the symbols interned after an unintern
+    // of the names are no items, and the answer is nil.  GNU 30.2 under
+    // LC_ALL=C prints (("ANSI_X3.4-1968" [...] [...] (210 297)) (nil
+    // nil nil nil)).
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "locale-info-unintern.el",
+        r##";;; -*- lexical-binding: t -*-
+(let ((olds (list 'codeset 'days 'months 'paper))
+      (names '("codeset" "days" "months" "paper")))
+  (dolist (n names) (unintern n obarray))
+  (let ((news (mapcar #'intern names)))
+    (prin1 (list (mapcar #'locale-info olds)
+                 (mapcar #'locale-info news)))))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
 #[cfg(unix)]
 #[test]
 fn a_mouse_command_gets_its_event_as_callint_c_gives_it() {
