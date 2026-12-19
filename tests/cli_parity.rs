@@ -11916,6 +11916,36 @@ fn values_the_c_code_stores_are_its_symbols_after_unintern() {
     assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
 }
 
+#[test]
+fn lookup_image_map_takes_a_hot_spot_shape_by_its_symbol() {
+    // xdisp.c's on_hot_spot_p tests an area's shape with EQ against
+    // Qrect, Qcircle and Qpoly: after an unintern of a shape's name the
+    // symbol interned since is no shape, nor is an uninterned one of the
+    // name.  GNU 30.2 prints ((((rect (0 . 0) 10 . 10) area-old) nil
+    // nil) (((circle (5 . 5) . 3) area-old) nil nil) (((poly . [0 0 10 0
+    // 10 10 0 10]) area-old) nil nil)).
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "hot-spot-shapes.el",
+        r##";;; -*- lexical-binding: t -*-
+(defun r443-maps (kind shape)
+  (let* ((old (intern kind))
+         (map-old (list (list (cons old shape) 'area-old)))
+         (_ (unintern kind obarray))
+         (new (intern kind))
+         (map-new (list (list (cons new shape) 'area-new)))
+         (map-un (list (list (cons (make-symbol kind) shape) 'area-un))))
+    (list (lookup-image-map map-old 5 5) (lookup-image-map map-new 5 5)
+          (lookup-image-map map-un 5 5))))
+(prin1 (list (r443-maps "rect" (cons (cons 0 0) (cons 10 10)))
+             (r443-maps "circle" (cons (cons 5 5) 3))
+             (r443-maps "poly" (vector 0 0 10 0 10 10 0 10))))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
 #[cfg(unix)]
 #[test]
 fn a_mouse_command_gets_its_event_as_callint_c_gives_it() {
