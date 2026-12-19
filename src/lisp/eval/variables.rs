@@ -4304,21 +4304,16 @@ impl Interpreter {
                 .unwrap_or(Value::Nil);
             wants_debugger(list, &conditions)
         };
-        // skip_debugger's CONDITIONS is the error symbol's
-        // `error-conditions' list, reachable from it; past eight the names
-        // are on the heap, and are kept as roots across
-        // `error-message-string''s Lisp.
-        let skip = wanted
-            && if conditions.spilled() {
-                let roots: Vec<Value> =
-                    conditions.iter().map(|name| Value::Symbol(*name)).collect();
-                self.with_lisp_stack_roots(&roots, |interp| {
-                    interp.skip_debugger(&conditions, object, env)
-                })?
-            } else {
-                self.skip_debugger(&conditions, object, env)?
-            };
-        if !wanted || skip {
+        if !wanted {
+            return Ok(false);
+        }
+        // signal_or_quit's CONDITIONS, the list itself: skip_debugger
+        // walks it after Ferror_message_string's Lisp, a stack word that
+        // keeps it and its symbols.
+        let conditions = cached_symbol!("error-conditions")
+            .with(|property| self.get_symbol_property_of(&error_symbol, property))
+            .unwrap_or(Value::Nil);
+        if self.skip_debugger(conditions, object, env)? {
             return Ok(false);
         }
         let integer = |interp: &mut Self, name: &str| {
@@ -4337,10 +4332,10 @@ impl Interpreter {
     }
 
     /// eval.c:skip_debugger: whether `debug-ignored-errors' names one of
-    /// CONDITIONS or holds a regexp matching the error's message.
+    /// the list CONDITIONS or holds a regexp matching the error's message.
     fn skip_debugger(
         &mut self,
-        conditions: &[SymbolName],
+        conditions: Value,
         object: Value,
         env: &mut Env,
     ) -> Result<bool, LispError> {
@@ -4373,11 +4368,14 @@ impl Interpreter {
                 {
                     return Ok(true);
                 }
-            } else if item
-                .symbol_cell()
-                .is_some_and(|symbol| conditions.contains(&symbol))
-            {
-                return Ok(true);
+            } else {
+                let mut contail = conditions;
+                while let Some(cell) = contail.cons_ref() {
+                    if crate::lisp::types::eq(item, cell.car.get()) {
+                        return Ok(true);
+                    }
+                    contail = cell.cdr.get();
+                }
             }
         }
         Ok(false)
