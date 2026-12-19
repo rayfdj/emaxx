@@ -218,12 +218,11 @@ fn replace_match(
     // directives rebuild it (and then without properties).
     let buf_multibyte = interp.current_buffer().multibyte();
     let newtext_parts = string_like(&newtext).expect("newtext is a string");
-    let (text, extended, props) = if literal {
-        (
-            newtext_parts.text,
-            newtext_parts.extended_chars,
-            newtext_parts.props,
-        )
+    // Whether NEWTEXT itself is inserted, its intervals grafted as
+    // replace_range finds them after the hooks; a substituted text is a
+    // new string with none.
+    let (text, extended, newtext_inserted) = if literal {
+        (newtext_parts.text, newtext_parts.extended_chars, true)
     } else {
         let str_multibyte = newtext_parts.multibyte;
         let codes = newtext_parts.character_codes();
@@ -287,13 +286,9 @@ fn replace_match(
         }
         if really_changed {
             let (text, extended) = text_from_codes(&substed, buf_multibyte);
-            (text, extended, None)
+            (text, extended, false)
         } else {
-            (
-                newtext_parts.text,
-                newtext_parts.extended_chars,
-                newtext_parts.props,
-            )
+            (newtext_parts.text, newtext_parts.extended_chars, true)
         }
     };
     let inschars = text.chars().count();
@@ -315,9 +310,14 @@ fn replace_match(
                 interp, from, to, false, env,
             )?;
             let to = to.min(interp.current_buffer().zv()).max(from);
-            // insdel.c:replace_range grafts the new text's intervals
-            // without inheritance.
-            let source = match &props {
+            // insdel.c:replace_range grafts the new text's intervals as
+            // string_intervals (NEW) reads them after the hooks, without
+            // inheritance; no Lisp runs while they are read.
+            let newtext_state = newtext_inserted.then(|| newtext_ref.borrow());
+            let source = match newtext_state
+                .as_ref()
+                .and_then(|state| state.props.intervals())
+            {
                 Some(intervals) => crate::buffer::InsertedProperties::Intervals {
                     source: intervals,
                     inherit: false,
@@ -325,6 +325,7 @@ fn replace_match(
                 None => crate::buffer::InsertedProperties::PLAIN,
             };
             let from = interp.replace_range_current_buffer(from, to, &text, &extended, source);
+            drop(newtext_state);
             if let Some(match_data) = interp.last_match_data.as_mut() {
                 regexp::update_search_regs(match_data, from, to, from + inschars);
             }
