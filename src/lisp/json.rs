@@ -1,5 +1,5 @@
 use super::eval::Interpreter;
-use super::types::{Kind, LispError, Value, visible_symbol_name};
+use super::types::{Kind, LispError, Value};
 use num_bigint::BigInt;
 use num_traits::ToPrimitive;
 
@@ -1044,19 +1044,25 @@ impl JsonOut<'_> {
                 }
                 _ => key,
             };
-            let name = match key.kind() {
-                Kind::Nil | Kind::T | Kind::Symbol(_) => key.as_symbol_host_text()?,
-                _ => return Err(LispError::WrongTypeArgument("symbolp".into(), key)),
+            // CHECK_SYMBOL, then SYMBOL_NAME (key), the string written
+            // and the one string_not_unicode signals with.
+            let key_str = key.as_symbol_object()?.lisp_name();
+            let Kind::StringObject(name) = key_str.kind() else {
+                return Err(LispError::WrongTypeArgument("stringp".into(), key_str));
             };
             if symset.add(key.word() as u64) {
                 if !first {
                     self.buf.push(b',');
                 }
                 first = false;
-                let name = visible_symbol_name(name);
-                let skip = usize::from(!is_alist && name.len() > 1 && name.starts_with(':'));
-                json_out_string(&mut self.buf, name.as_bytes(), !name.is_ascii(), skip)
-                    .map_err(|()| not_json_value(&key))?;
+                {
+                    let name = name.borrow();
+                    let bytes = name.bytes();
+                    // Skip a plist key's leading `:' (str[0] == ':' && str[1]).
+                    let skip = usize::from(!is_alist && bytes.len() > 1 && bytes[0] == b':');
+                    json_out_string(&mut self.buf, bytes, name.is_multibyte(), skip)
+                        .map_err(|()| not_json_value(&key_str))?;
+                }
                 self.buf.push(b':');
                 self.something(&value)?;
             }

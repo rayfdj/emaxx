@@ -5778,7 +5778,7 @@ fn invoke_native_symbol_value(active: &ActiveCall, word: NativeWord) -> Option<N
         // data.c:Fsymbol_value uses the original SYMBOL in xsignal1,
         // not the name of the final cell reached through a variable alias.
         LispErrorKind::Void(_) => LispError::SignalValue(Value::list([
-            Value::symbol("void-variable"),
+            Value::Symbol(cached_symbol!("void-variable").symbol()),
             Value::Symbol(symbol),
         ])),
         _ => error,
@@ -14998,10 +14998,7 @@ mod tests {
                 let Kind::Symbol(symbol) = value.kind() else {
                     panic!("retained symbol");
                 };
-                assert_eq!(
-                    crate::lisp::types::visible_symbol_name(symbol.host_text()),
-                    "retained-native-symbol"
-                );
+                assert_eq!(symbol.name_text(), "retained-native-symbol");
             } else {
                 assert!(heap.decode(hidden[2] ^ HIDE).is_err());
             }
@@ -18931,7 +18928,10 @@ mod tests {
             assert_eq!(
                 faces
                     .entries()
-                    .find(|(_, face, _)| face.symbol_host_text() == Some("escaped-frame-face"))
+                    .find(|(_, face, _)| {
+                        face.symbol_cell()
+                            .is_some_and(|face| face.name_bytes_eq(b"escaped-frame-face"))
+                    })
                     .map(|(_, _, lface)| lface)
                     .expect("frame owns its face after its interpreter exits")
                     .word()
@@ -19045,7 +19045,9 @@ mod tests {
             .into_iter()
             .find_map(|entry| {
                 let (key, value) = entry.cons_values()?;
-                (key.symbol_host_text() == Some("frame-copy-parameter")).then_some(value)
+                key.symbol_cell()
+                    .is_some_and(|key| key.name_bytes_eq(b"frame-copy-parameter"))
+                    .then_some(value)
             })
             .expect("copied parameter");
         assert_ne!(copied_payload.word(), payload.word());

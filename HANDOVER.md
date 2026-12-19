@@ -34,7 +34,7 @@ A round's review answers whether the round cheats or breaks something; it does
 not survey the neighbourhood of the change. Current user instructions take
 precedence over this plan as over everything here.
 
-### M2: structure and performance — 10 of 30 done
+### M2: structure and performance — 11 of 30 done
 
 **Baseline of 23 November 2026**, on `394d57de` (round 366's source) under
 Rust 1.100.0, with GNU 30.2 on this host as the oracle.
@@ -174,6 +174,9 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   Round 438: stage S5d; coding systems, processes, loading, keymaps,
   completion, JSON, SQLite and time compare with the symbols interned
   at startup; 158 names join the keys, host text's uses 250 to 227.
+  Round 443: stages S5e and S6; the rest of the comparisons are keys,
+  names are read from the Lisp name, the values the C code stores are
+  its symbols; 47 names join the keys, host text's uses 227 to 156.
 - **How a mechanism GNU does not have is judged** (the owner's rule,
   restated 25 November 2026): Emaxx does a thing GNU's way.  A way of
   its own stays only where Rust's soundness forces it, with the
@@ -263,7 +266,7 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   Round 434: stage R12; coding systems are coding.c's attribute and
   spec vectors in its Lisp hash table, a conversion carrying its coding
   id.  Stage R12 is complete.
-- **In progress: A2.5, A4.7, C5.1, C5.3 and D43** (runtime ownership
+- **In progress: A4.7, C5.1, C5.3 and D43** (runtime ownership
   and thread access; the plan: docs/plans/runtime-ownership.md, stages
   0 to 9).  Round 388: stages 0 to 2; the runtime lock names its
   holder, an editor is built only by the thread holding it, and the
@@ -343,6 +346,17 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   Lisp are kept as GNU's code keeps them, the tty's among them; two
   census tools added (borrows, struct fields), every site of the three
   read, none left.
+  Round 442: the closing audit; a key sequence's array and
+  make-process's arguments kept as GNU's code keeps them, and every
+  site of the three corrected censuses read, none left.  A2.5 closes.
+- **Done: A2.5** (round 442).  Its condition holds: the aliasing
+  plan's stages A0 to A7 landed (rounds 401 to 430); every site of the
+  unbind sweep, redone in round 442 (158 lines), is fixed or holds no
+  value across Lisp, and so is every site the three censuses list; a
+  non-local jump is made only from remember_helper_error; the closing
+  audit (m2/a25-close.md on the notes branch) and its review found two
+  holes, the key sequence's array and make-process's arguments, both
+  fixed in round 442, and the fix's review found no other.
 - **Done: A3.3** (the audit of 4 December 2026).  The mirrors plan
   closes it after its stages R14 and R15, which landed in round 392.
   The audit: no cons carries a serial (the word is gone from the
@@ -25174,6 +25188,138 @@ setup_process_coding_systems's check now refuses). A 13-form
   absent `error-conditions', a window's hook value, nil when not local,
   redisplay's terminal write error (dropped as before, the line changed
   only to pass the state) and a window's view before its first display.
+- **Round 442: a key sequence's array and a process's arguments are
+  kept as GNU's code keeps them across the Lisp they run; A2.5's
+  closing audit (M2, A2.5; closes A2.5).**  **GNU**: keyboard.c's
+  read_key_sequence_vs makes the array of its keys, make_event_array's
+  or Fvector's of keybuf, a C array on its stack, as the argument of
+  its unbind_to, so before the bindings of input-method-use-echo-area
+  and -exit-on-first-char are undone (their watchers run Lisp), and a
+  rejected menu quits with those bindings in place; callint.c's `K'
+  calls Fkey_description before its unbind_to and `k' after, and both
+  take the last event with Faref (args[i], length - 1), which signals
+  args-out-of-range for the empty sequence a keyboard macro's end
+  reads; process.c's Fmake_process takes program_args, XCDR (command),
+  before it looks for the program, and walks that list with CONSP and
+  XCDR while it encodes each multibyte argument
+  (code_convert_string_norecord runs the coding's
+  pre-write-conversion), consing each result onto TEM, a list on its
+  stack, and makes new_argv from TEM after the walk.  **Before**: the
+  keys were returned as a heap vector across the unbinding, which
+  roots only an error, so a watcher that collected freed them:
+  read-key-sequence-vector returned reused cells and
+  call-interactively's `K' failed in key-description; make-process
+  copied COMMAND into a heap vector after the lookup and held it
+  across the encodings, so a conversion that cut the list still had
+  every argument passed and one that also collected gave the child
+  freed strings; `k' and `K' described after the unbinding and took
+  nil for an empty sequence's last key.  **Now**: the array is made,
+  and carried, before the unbinding, in GNU's order; make-process
+  walks the live list and conses its results as GNU's does; `K'
+  describes before the unbinding and both raise Faref's error.
+  **The closing audit** (m2/a25-close.md on the notes branch), one
+  independent reader of round 441's tree: stages A0 to A7 do what
+  their entries say, in a sample of each; the unbind sweep of round
+  417, whose list was lost, redone, 158 lines (carried 89, the
+  helpers' own bodies 21, only stack values held 17, nothing held 13,
+  rooted 11, an undo that runs no Lisp 6, and the key sequence's hole
+  1); a non-local jump only from remember_helper_error, whose gate
+  test passes, with no siglongjmp, `C-unwind' or _Unwind in the tree,
+  a panic aborting at every `extern "C"' frame, and no value with a
+  destructor live at any of the 139 jumping calls.  The audit's
+  review found the make-process hole the census could not see: the
+  census tool took every `*_carrying' call as a root, left 324 locals
+  whose callee names several functions unlisted, and stopped a local's
+  uses at a later `let' of its name, that `let''s own initializer
+  included.  With the three corrected it lists 364 sites on this
+  round's tree, every one read (FIXED 13, ROOTED 170, NOTHING-BETWEEN
+  60, NO-HEAP 39, NO-LISP-VALUE 81, and 1 whose keys are not read
+  after); the borrow census lists 10 sites and the struct-field census
+  19, none unread or left.  Validation of the round's six commits (three
+  tests, each before its fix), gate profile, one test thread a process,
+  run as a user other than root.  The grouped gate 3,887 passed, 0
+  failed, 2 ignored; cli 30, cli_parity 250 (the round's three tests
+  among them), ert_runner 3, native_comp_identity 1,
+  native_thread_continuations 18, package_lifecycle 5, runtime_ownership
+  7 and runtime_forgotten_handle 1; the doctests, 9 passing and 18 that
+  must fail to compile; the harness's own tests 59; clippy `-D warnings'
+  and rustfmt clean.  The round audit reports no finding of any kind,
+  332 changed lines with 3 tests and 6 assertions added.  Instructions a
+  unit against round 441's release: no probe dearer by more than 1.5
+  (mapcar-bc), callint 1,153,077.0 against 1,153,253.0 and lex-rec
+  46,484.9 against 46,548.4; startup reads 460 instructions more, which
+  is the binary's directory name, two characters longer: with both
+  binaries in directories of one length it is 121,091,813 against
+  121,092,845 and, with a thousand bytes more of environment,
+  121,095,628 against 121,102,212 (one binary's runs differ by about
+  3,000, the host hash tables' random seeds).
+- **Round 443: the rest of the comparisons with literals are symbols,
+  the names read are the symbols' Lisp names, and the values the C code
+  stores are its symbols (M2, A3.6 and A2.3, the symbols plan's stages
+  S5e and S6; none closed).**  **GNU**: the C code compares a symbol
+  with EQ against its Qfoo (sort.c's value< and identity, syntax.c's
+  syntax-table, fns.c's iv-auto and locale-info's items, xfaces.c's
+  UNSPECIFIEDP, keyboard.c's identity, only, mouse-movement,
+  switch-frame and kill-emacs, coding.c's coding types, treesit.c's
+  pattern keywords, node properties and load-name override, keymap.c's
+  mouse events, image.c's image types, xdisp.c's display specs and hot
+  spot shapes), stores the same Qfoo where it makes such a value (a
+  face's unspecified attributes, transient-mark-mode's identity, the
+  quit flag's kill-emacs, void-variable's signal), and reads a name as
+  SYMBOL_NAME, the symbol's Lisp string, wherever it prints, signals,
+  describes or looks up by name: a symbol interned after an `unintern'
+  is not the C code's, and a name string changed after creation is the
+  name read.  **Before**: these sites compared or read the host text,
+  the copy of the name made at interning, so a re-interned name passed
+  for the C code's symbol, the old one no longer did, and a changed or
+  uninterned name was read from the copy (signal-process's "0^_5",
+  find-operation-coding-system's and json-serialize's names). **Now**:
+  every remaining `match' of host text and `as_symbol_host_text'
+  dispatch is a key (eq_symbol_named deleted, its 21 callers keys);
+  with_name_str and name_first_byte read the Lisp name in place, and the
+  readers of signal and socket option names, key descriptions and
+  modifiers, treesit language names, JSON object keys, the "-unix"
+  suffix, value<'s and string-collate-lessp's symbol names, messages,
+  `Display', `Debug' (`#:' before a symbol not in the initial obarray)
+  and the error renderer read it; the mapatoms filter reads the
+  `interned' field.  The review found that a compare made a key while
+  Emaxx's own code still made the value by its text turned
+  transient-mark-mode `only' into a mode that never ends, and a face
+  made after an unintern of `unspecified' into one whose every attribute
+  was set: the census of the round's 85 names found 92 such
+  constructions, of which 91 store the key (big5's, GNU's
+  Vbig5_coding_system, stays by name), and 14 helpers and tables more.
+  Hot spots' rect, circle and poly are keys as xdisp.c's EQ, and a JSON
+  key that is not Unicode signals with its name string.  47 names join
+  the keys (1,120 in all), each interned by GNU -Q at startup;
+  cursor-sensor-functions, which is not, is found by its name and the
+  `interned' field; host_text's uses 227 to 156.  Validation of the
+  round's twenty commits (the plan's ten, a merge of round 442, the
+  review's eight; twenty-one tests, each before its fix, thirteen of the
+  first fifteen failing on the base and two guards), gate profile, one
+  test thread a process, run as a user other than root.  The grouped
+  gate 3,887 passed, 0 failed, 2 ignored; cli 30, cli_parity 271 (the
+  round's twenty-one tests among them), ert_runner 3,
+  native_comp_identity 1, native_thread_continuations 18,
+  package_lifecycle 5, runtime_ownership 7 and runtime_forgotten_handle
+  1; the doctests, 9 passing and 18 that must fail to compile; the
+  harness's own tests 59; clippy `-D warnings' and rustfmt clean.  The
+  round audit reports no hard finding, 2,049 changed lines with 21 tests
+  and 23 assertions added; two assertions changed, each reading the Lisp
+  name where it read the host text, one comment naming the oracle's
+  answer, and three results defaulted as GNU's: locale-info's codeset
+  nil, treesit-language-abi-version's optional language nil, and a name
+  that is no string read as "", which GNU never has.  Instructions a
+  unit against round 442's release: call-interactively's minibuffer read
+  6,238.8 lower and kill-all 248.8 lower, startup about 115,000 lower in
+  directories of one name length; four read higher, each traced by
+  function in two environments: the lexical recursion +14.3 (-65.7 and
+  +45.9, all of it the collector's conservative scan of the stack),
+  mapcar over byte code +4.2 (the host hash tables' seeds and the
+  image's load), call-interactively with "p" +5.2 (all of it memcmp in
+  the address cache's hit check) and string-match +4.0 (+0.1 in
+  directories of one name length); no function on any probe's own path
+  rises.
 - **Round 367 is unfinished: its draft is packaged in `wip/r367/`, and
   `src/` is round 366's.**  The subject is the finding below that `nil'
   and `t' are symbols to eval_sub.  `wip/r367/impl.patch` is the change
@@ -29527,6 +29673,44 @@ ert-tests as a whole 26,307 ms against 27,211.
   korean-ksc5601 in the restored one); no encode tried tells the two
   orders apart, the release build's output being GNU's byte for byte.
 
+**On `a3b8906`** (round 441): the frozen run (run 50479668187) matched
+  all 7,928 outcomes with no unsuccessful execution, on its first
+  attempt; `eglot-test-rust-completion-exit-function' passed on both
+  sides, so round 394's rule was not needed.  Setup 57.6 s against 53.1
+  s (1.086), test bodies 238.4 s against 225.4 s (1.058), in all 1.063
+  (GNU's suite took 278 s, a faster runner than round 440's 324 s).  Of
+  the bodies' gap of 13.0 s, 10.2 s is process-tests (11.74 s against
+  1.57 s), where `process-tests/multiple-threads-waiting' took 9.77 s
+  against 3 ms, the wait recorded on round 427.  Without process-tests
+  the bodies read 1.013, without it and the eglot file 1.017 (round 440:
+  1.059).  Over the files whose body took GNU more than a second the
+  median of the per-file body ratios is 1.015 (round 440: 1.024).  The
+  widest other body gaps are tramp-tests (15.83 s against 14.36 s),
+  comp-tests (11.73 against 10.33), package-tests (6.05 against 5.56),
+  mule-tests (1.63 against 1.21) and semantic-utest-ia (2.55 against
+  2.23).  The Rust gate (run 50479666231) passed: 3,887 library tests,
+  the eight integration targets (312, the round's fourteen new tests
+  among them), the binaries' tests (63) and the doc stage, nine doctests
+  passing and eighteen that must fail to compile, none failed.
+
+**On `8f1e4b8`** (round 442): the frozen run (run 50496329415) matched
+  all 7,928 outcomes with no unsuccessful execution, on its first
+  attempt; `eglot-test-rust-completion-exit-function' passed on both
+  sides.  Setup 67.2 s against 59.7 s (1.126), test bodies 270.7 s
+  against 254.0 s (1.066), in all 1.077, on a slower runner (GNU's suite
+  took 314 s, round 441's 278 s).  Process-tests' bodies took 11.81 s
+  against 1.88 s; without them the bodies read 1.027, without them and
+  the eglot file 1.033 (round 441: 1.013 and 1.017).  Over the 38 files
+  whose body took GNU more than a second the median of the per-file body
+  ratios is 1.024 (round 441: 1.015).  The widest other body gaps are
+  tramp-tests (18.43 s against 16.41 s), comp-tests (15.02 against
+  13.41), mule-tests (2.51 against 1.80), epg-tests (2.38 against 1.85)
+  and semantic-utest-ia (3.07 against 2.55).  The Rust gate (run
+  50496327365) passed: 3,887 library tests, the eight integration
+  targets (315, the round's three new tests among them), the binaries'
+  tests (63) and the doc stage, nine doctests passing and eighteen that
+  must fail to compile, none failed.
+
 **The eglot mismatch of rounds 383 to 389 is GNU's own race**, found on
   25 Nov by running the one test alone.
   `eglot-test-rust-completion-exit-function' connects twice
@@ -29553,6 +29737,43 @@ ert-tests as a whole 26,307 ms against 27,211.
   The first acceptance was in round 396's run: GNU's side timed out.
 
 **Findings recorded, not fixed:**
+- **Found after the scope lock (round 443 and its review), outside the
+  round.**  One line each: treesit-node-check checks PROPERTY before
+  NODE and `live' before treesit_check_node, so (treesit-node-check 1 2)
+  signals (wrong-type-argument symbolp 2) where GNU's signals
+  (wrong-type-argument treesit-node-p 1); value< on strings compares
+  decoded text where GNU's string_cmp compares the internal bytes, so a
+  raw byte against U+10FFFF answers t where GNU's answers nil; move_it's
+  list of display specs lacks space-width and height; the thing settings
+  search every entry of a language where GNU's assq takes the first;
+  treesit's failure candidate lists differ from GNU's; the treesit
+  language cache is keyed by name; func-arity takes a special form's
+  arity by its symbol's name; 177 constructions by text of 60 names that
+  the stages before S5e compare as keys (error 42, file-error 11,
+  default 11, display 7, ...) answer as GNU's only while the C-side name
+  is not uninterned, the plan's S8; kill-emacs is called by its name at
+  eight sites where GNU's code calls Fkill_emacs; the census's list is
+  m2/r443-earlier-text.txt on the notes branch.
+- **Found after the scope lock (round 442, its audit and review),
+  outside the round.**  One line each: read_menu_command (the tty's
+  menu bar) returns the command its own read found, where GNU's reads
+  the global read_key_sequence_cmd after its unbind_to, so a watcher of
+  echo-keystrokes that reads a key sequence changes GNU's answer only
+  (tty only, not run); a cons event whose head is not a symbol, ((a)),
+  makes GNU's read_key_sequence signal wrong-type-argument inside its
+  bindings, where Emaxx reads it and key-description signals `error'
+  after them; runtime.rs's check for a leftover clone of the host
+  obarray runs after the lock is released, so were its assertion ever
+  to fire the clone's count could change on two threads at once
+  (reasoning only, not reachable); E3's comp--release-ctxt panic did
+  not reproduce (ncrelease.el gives (result t 1) on both).  The census
+  tools keep their stated limits: functions merged by name, calls made
+  in a Drop, Lisp run by an object a callee stores.  The call-process
+  ISO-2022 miscount of round 434 is reproduced and explained
+  (m2/cp2022 on the notes branch): a designation that ends at the
+  first 16 KB block's end is lost, so the next block's two bytes of a
+  kanji are read as two ASCII characters; put to the owner as data
+  loss.
 - **Found after the scope lock (round 441 and its review), outside the
   round.**  One line each: skip_debugger reads the next element of
   `debug-ignored-errors' before the error message's Lisp runs, where

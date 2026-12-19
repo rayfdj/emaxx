@@ -34,9 +34,12 @@ fn library_suffixes(interp: &Interpreter) -> Result<Vec<String>, LispError> {
         .collect()
 }
 
+/// treesit_find_override_name: the library and function of the entry of
+/// `treesit-load-name-override-list' whose language is EQ to
+/// LANGUAGE_SYMBOL.
 fn language_override(
     interp: &Interpreter,
-    language: &str,
+    language_symbol: Value,
 ) -> Result<Option<(String, String)>, LispError> {
     for entry in interp
         .symbol_value_key(cached_symbol!("treesit-load-name-override-list"))
@@ -48,7 +51,7 @@ fn language_override(
             continue;
         };
         entry_language.check_symbol()?;
-        if entry_language.as_symbol_host_text()? == language {
+        if crate::lisp::types::eq(*entry_language, language_symbol) {
             let library = fields
                 .get(1)
                 .ok_or_else(|| LispError::TypeError("stringp".into(), "nil".into()))?;
@@ -538,10 +541,14 @@ fn delete_from_list(list: Value, element: Value) -> Value {
 }
 
 impl Interpreter {
+    /// treesit_load_language of the symbol LANGUAGE.
     pub(crate) fn require_treesit_language(
         &mut self,
-        language: &str,
+        language_symbol: Value,
     ) -> Result<tree_sitter::Language, LispError> {
+        // Fsymbol_name (language_symbol), whatever obarray it is in.
+        let language = language_symbol.as_symbol_object()?.name_text();
+        let language = language.as_str();
         if let Some(state) = self
             .treesit_languages
             .iter()
@@ -552,8 +559,8 @@ impl Interpreter {
 
         let default_library = format!("libtree-sitter-{language}");
         let default_function = format!("tree_sitter_{}", language.replace('-', "_"));
-        let (library_base, function) =
-            language_override(self, language)?.unwrap_or((default_library, default_function));
+        let (library_base, function) = language_override(self, language_symbol)?
+            .unwrap_or((default_library, default_function));
         let mut errors = Vec::new();
 
         for candidate in language_candidates(self, &library_base)? {
@@ -640,8 +647,7 @@ impl Interpreter {
         list_buffer: crate::lisp::types::BufferRef,
         tag: Value,
     ) -> Result<Value, LispError> {
-        let language_name = language.as_symbol_host_text()?.to_string();
-        let grammar = self.require_treesit_language(&language_name)?;
+        let grammar = self.require_treesit_language(language)?;
         let mut parser = tree_sitter::Parser::new();
         parser.set_language(&grammar).map_err(|_| {
             load_error(
@@ -1006,7 +1012,8 @@ impl Interpreter {
                 parser
                     .language_symbol
                     .get()
-                    .symbol_host_text()
+                    .as_symbol_object()
+                    .map(|language| language.name_text())
                     .unwrap_or_default()
             ),
             Kind::TsNode(node) => {

@@ -552,14 +552,18 @@ fn menu_bar_items_1(
             maps.push(otlm);
         }
         let pt = interp.current_buffer().pt() as i64;
-        let tem = super::get_local_map(interp, pt, "keymap")?;
+        let tem = super::get_local_map(interp, pt, cached_symbol!("keymap"))?;
         if !tem.is_nil() {
             maps.push(tem);
         }
         for (_, map) in super::current_minor_maps(interp, env)? {
             maps.push(map);
         }
-        maps.push(super::get_local_map(interp, pt, "local-map")?);
+        maps.push(super::get_local_map(
+            interp,
+            pt,
+            cached_symbol!("local-map"),
+        )?);
     }
     maps.push(interp.current_global_map_value());
 

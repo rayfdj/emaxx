@@ -1314,7 +1314,7 @@ define_dispatch!(
                                     }
                                     if let Some(charset) = charset {
                                         let plist = Value::list([
-                                            Value::symbol("charset"),
+                                            Value::Symbol(cached_symbol!("charset").symbol()),
                                             Value::Symbol(charset),
                                         ]);
                                         crate::lisp::primitives::textprop::add_text_properties(

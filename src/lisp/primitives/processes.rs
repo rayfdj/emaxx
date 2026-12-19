@@ -707,7 +707,7 @@ fn encode_process_input_with(
     use super::coding::{EncoderSpec, coding_requires_encoding, coding_requires_flushing};
     let name = |coding: Value| {
         if coding.is_nil() {
-            Value::symbol("undecided")
+            Value::Symbol(cached_symbol!("undecided").symbol())
         } else {
             coding
         }
@@ -842,7 +842,7 @@ pub(crate) fn call_process_arguments(
     let coding = if !coding_for_write.is_nil() {
         coding_for_write
     } else if !must_encode {
-        Value::symbol("raw-text")
+        Value::Symbol(cached_symbol!("raw-text").symbol())
     } else {
         let mut lookup = Vec::with_capacity(operation_args.len() + 1);
         lookup.push(Value::symbol("call-process"));
@@ -854,7 +854,7 @@ pub(crate) fn call_process_arguments(
     let coding = complement_process_encoding_system(interp, coding)?;
     // setup_coding_system reads nil as `undecided'.
     let mut coding = if coding.is_nil() {
-        crate::lisp::types::SymbolName::intern_str("undecided")
+        cached_symbol!("undecided").symbol()
     } else {
         load_coding_system(interp, &coding, env)?;
         checked_coding_symbol(interp, &coding)?
@@ -2920,20 +2920,25 @@ pub(crate) fn make_process_coding_systems(
     Ok((decoding, encoding))
 }
 
-/// Fmake_process's arguments for the child: each of ARGUMENTS a string, a
-/// multibyte one encoded (code_convert_string_norecord) by ENCODING as
-/// complement_process_encoding_system completes it.
+/// process.c:Fmake_process's walk of PROGRAM_ARGS, COMMAND's cdr: each
+/// argument a string, a multibyte one encoded by the complement of the
+/// process's ENCODING (code_convert_string_norecord, whose
+/// pre-write-conversion runs Lisp that can change the list), consed onto
+/// TEM, a list of this frame; the next argument is the cdr read after the
+/// encoding.  NEW_ARGV's bytes are taken from TEM once the walk is done.
 pub(crate) fn make_process_arguments(
     interp: &mut Interpreter,
     env: &mut Env,
-    arguments: &[Value],
+    program_args: Value,
     encoding: Value,
 ) -> Result<Vec<Vec<u8>>, LispError> {
     let mut argument_coding = None;
-    let mut encoded = Vec::with_capacity(arguments.len());
-    for argument in arguments {
+    let mut tem = Value::Nil;
+    let mut new_argc = 0;
+    let mut tem2 = program_args;
+    while let Some((argument, _)) = tem2.cons_values() {
         let Kind::StringObject(state) = argument.kind() else {
-            return Err(LispError::WrongTypeArgument("stringp".into(), *argument));
+            return Err(LispError::WrongTypeArgument("stringp".into(), argument));
         };
         let multibyte = state.borrow().is_multibyte();
         let argument = if multibyte {
@@ -2951,16 +2956,27 @@ pub(crate) fn make_process_arguments(
                 load_coding_system(interp, &coding, env)?;
                 Some(checked_coding_symbol(interp, &coding)?)
             };
-            encode_coding_value_recording(interp, argument, name, false, false, env)?
+            encode_coding_value_recording(interp, &argument, name, false, false, env)?
         } else {
-            *argument
+            argument
+        };
+        tem = Value::cons(argument, tem);
+        new_argc += 1;
+        tem2 = tem2.cons_values().map_or(Value::Nil, |(_, next)| next);
+    }
+    // Now that everything is encoded, the strings collected, last first.
+    let mut new_argv = vec![Vec::new(); new_argc];
+    for slot in new_argv.iter_mut().rev() {
+        let Some((argument, next)) = tem.cons_values() else {
+            break;
         };
         match argument.kind() {
-            Kind::StringObject(state) => encoded.push(state.borrow().bytes().to_vec()),
+            Kind::StringObject(state) => *slot = state.borrow().bytes().to_vec(),
             _ => return Err(LispError::WrongTypeArgument("stringp".into(), argument)),
         }
+        tem = next;
     }
-    Ok(encoded)
+    Ok(new_argv)
 }
 
 /// process.c's frame around a process filter or sentinel
@@ -3511,7 +3527,7 @@ pub(crate) fn append_process_bytes_to_buffer(
     let coding = match coding {
         Some(coding) if !multibyte => raw_text_coding_system(interp, &coding),
         Some(coding) => coding,
-        None => crate::lisp::types::SymbolName::intern_str("undecided"),
+        None => cached_symbol!("undecided").symbol(),
     };
     let result = insert_process_output(interp, bytes, &coding, multibyte, env);
     let result = result.map(|coding_used| {
@@ -3719,8 +3735,8 @@ fn decode_process_output(
     let coding = match checked_coding_given(interp, &decoding)? {
         Some(coding) if unibyte_buffer => raw_text_coding_system(interp, &coding),
         Some(coding) => coding,
-        None if unibyte_buffer => crate::lisp::types::SymbolName::intern_str("raw-text"),
-        None => crate::lisp::types::SymbolName::intern_str("undecided"),
+        None if unibyte_buffer => cached_symbol!("raw-text").symbol(),
+        None => cached_symbol!("undecided").symbol(),
     };
     // decode_coding_c_string through the process's coding struct: the
     // carryover and decoder state the last read left, the read's bytes,
@@ -4952,9 +4968,10 @@ pub(crate) fn connect_network_socket(
             let Some(symbol) = crate::lisp::primitives::lisp_symbol(interp, key) else {
                 return Err(wrong_type_argument("symbolp", key));
             };
+            // set_socket_option's strcmp of SSDATA (SYMBOL_NAME (opt)).
             let option = symbol
-                .as_symbol_host_text()
-                .map(|raw| crate::lisp::types::visible_symbol_name(raw).to_string())
+                .as_symbol_object()
+                .map(|symbol| symbol.name_text())
                 .unwrap_or_default();
             if crate::lisp::primitives::dispatch::files_process::set_socket_option(
                 interp, fd, &option, &key, &value,

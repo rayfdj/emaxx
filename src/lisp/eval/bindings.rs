@@ -793,7 +793,10 @@ impl Interpreter {
             return Ok(binding.cdr.get());
         }
         self.symbol_value_symbol(&resolved).ok_or_else(|| {
-            LispError::SignalValue(Value::list([Value::symbol("void-variable"), *form]))
+            LispError::SignalValue(Value::list([
+                Value::Symbol(cached_symbol!("void-variable").symbol()),
+                *form,
+            ]))
         })
     }
 
@@ -827,7 +830,7 @@ impl Interpreter {
         let resolved = self.resolve_variable_symbol(name)?;
         self.find_symbol_value_resolved(&resolved).ok_or_else(|| {
             LispError::SignalValue(Value::list([
-                Value::symbol("void-variable"),
+                Value::Symbol(cached_symbol!("void-variable").symbol()),
                 Value::Symbol(*name),
             ]))
         })
@@ -995,17 +998,19 @@ impl Interpreter {
     pub fn known_symbol_names(&self) -> Vec<String> {
         self.standard_obarray_symbols()
             .iter()
-            .map(|symbol| symbol.host_text().to_string())
+            .map(|symbol| symbol.name_text())
             .collect()
     }
 
-    /// The initial obarray's symbols in DOOBARRAY's order, those whose
-    /// names are visible.
+    /// The initial obarray's symbols in DOOBARRAY's order, those its
+    /// buckets hold as interned there (the `interned' field).
     pub(crate) fn standard_obarray_symbols(&self) -> Vec<SymbolName> {
         self.globals
             .names()
             .into_iter()
-            .filter(|symbol| crate::lisp::types::is_visible_symbol_name(symbol.host_text()))
+            .filter(|symbol| {
+                symbol.cell().interned() == crate::lisp::alloc::SymbolInterned::InInitialObarray
+            })
             .collect()
     }
 

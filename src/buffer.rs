@@ -1346,33 +1346,45 @@ impl std::error::Error for BufferError {}
 /// `composition', the prefixes, `category' and those not known) may
 /// change how text is laid out.
 pub(crate) fn layout_neutral_property(name: Value) -> bool {
-    const NEUTRAL: &[&str] = &[
-        "fontified",
-        "face",
-        "font-lock-face",
-        "font-lock-multiline",
-        "jit-lock-defer-multiline",
-        "syntax-table",
-        "syntax-multiline",
-        "mouse-face",
-        "help-echo",
-        "pointer",
-        "keymap",
-        "local-map",
-        "rear-nonsticky",
-        "front-sticky",
-        "read-only",
-        "field",
-        "point-entered",
-        "point-left",
-        "cursor-sensor-functions",
-        "modification-hooks",
-        "insert-in-front-hooks",
-        "insert-behind-hooks",
+    use crate::lisp::cached_symbol;
+    use crate::lisp::types::symbols::SymbolKey;
+    const NEUTRAL: [SymbolKey; 21] = [
+        cached_symbol!("fontified"),
+        cached_symbol!("face"),
+        cached_symbol!("font-lock-face"),
+        cached_symbol!("font-lock-multiline"),
+        cached_symbol!("jit-lock-defer-multiline"),
+        cached_symbol!("syntax-table"),
+        cached_symbol!("syntax-multiline"),
+        cached_symbol!("mouse-face"),
+        cached_symbol!("help-echo"),
+        cached_symbol!("pointer"),
+        cached_symbol!("keymap"),
+        cached_symbol!("local-map"),
+        cached_symbol!("rear-nonsticky"),
+        cached_symbol!("front-sticky"),
+        cached_symbol!("read-only"),
+        cached_symbol!("field"),
+        cached_symbol!("point-entered"),
+        cached_symbol!("point-left"),
+        cached_symbol!("modification-hooks"),
+        cached_symbol!("insert-in-front-hooks"),
+        cached_symbol!("insert-behind-hooks"),
     ];
-    NEUTRAL
-        .iter()
-        .any(|neutral| crate::lisp::types::eq_symbol_named(name, neutral))
+    // EQ to each: the bare symbol, a symbol with position's while
+    // `symbols-with-pos-enabled' is set, compared with the keys' slots.
+    let Some(symbol) = crate::lisp::types::eq_dispatch(name).symbol_cell() else {
+        return false;
+    };
+    SymbolKey::position_in(&NEUTRAL, &symbol).is_some() || cursor_sensor_functions(symbol)
+}
+
+/// The symbol the initial obarray holds as `cursor-sensor-functions', a
+/// name GNU's startup leaves to the library that defines it (so no key
+/// names it): one so named and interned there.
+fn cursor_sensor_functions(symbol: crate::lisp::types::SymbolName) -> bool {
+    symbol.name_bytes_eq(b"cursor-sensor-functions")
+        && symbol.cell().interned() == crate::lisp::alloc::SymbolInterned::InInitialObarray
 }
 
 impl Buffer {

@@ -142,8 +142,13 @@ impl KeySequenceReader {
             }
         }
         let maps = current_active_maps(interp, env, true, Some(&position))?;
-        self.roots
-            .set(6, Value::cons(Value::symbol("keymap"), Value::list(maps)));
+        self.roots.set(
+            6,
+            Value::cons(
+                Value::Symbol(cached_symbol!("keymap").symbol()),
+                Value::list(maps),
+            ),
+        );
         self.read = 0;
         self.first_unbound = READ_KEY_ELTS + 1;
         self.omitted.clear();
@@ -748,19 +753,37 @@ fn interactive_p(interp: &Interpreter) -> bool {
             .is_some_and(|value| value.is_truthy())
 }
 
+/// read_key_sequence_vs's flags: Fread_key_sequence's CONTINUE-ECHO,
+/// DONT-DOWNCASE-LAST, CAN-RETURN-SWITCH-FRAME and CMD-LOOP, and its
+/// caller's ALLOW_STRING (Fread_key_sequence's true,
+/// Fread_key_sequence_vector's false).
+pub(crate) struct KeySequenceFlags {
+    pub(crate) continue_echo: bool,
+    pub(crate) dont_downcase_last: bool,
+    pub(crate) can_return_switch_frame: bool,
+    pub(crate) cmd_loop: bool,
+    pub(crate) allow_string: bool,
+}
+
 /// keyboard.c:read_key_sequence_vs: outside the command loop (CMD_LOOP
 /// false) an input method stops at the first character and uses the echo
 /// area; without CONTINUE_ECHO the sequence starts this-command-keys
-/// afresh; the raw keys start empty.
+/// afresh; the raw keys start empty.  The keys are returned as an array,
+/// a string where ALLOW_STRING and they are all characters
+/// (make_event_array), else a vector (Fvector).
 pub(crate) fn read_key_sequence_vs(
     interp: &mut Interpreter,
     prompt: Value,
-    continue_echo: bool,
-    dont_downcase_last: bool,
-    can_return_switch_frame: bool,
-    cmd_loop: bool,
+    flags: KeySequenceFlags,
     env: &mut Env,
-) -> Result<Vec<Value>, LispError> {
+) -> Result<Value, LispError> {
+    let KeySequenceFlags {
+        continue_echo,
+        dont_downcase_last,
+        can_return_switch_frame,
+        cmd_loop,
+        allow_string,
+    } = flags;
     let flag = if cmd_loop { Value::Nil } else { Value::T };
     let count = interp.specpdl_index();
     interp.specbind_symbol(&"input-method-exit-on-first-char".into(), flag, env)?;
@@ -777,14 +800,21 @@ pub(crate) fn read_key_sequence_vs(
         false,
         env,
     );
-    interp.unbind_to_carrying(count, &read, env)?;
-    let read = read?;
-    // A rejected menu (read_key_sequence's -1) quits.
-    if read.menu_rejected {
-        interp.set_c_variable("quit-flag", Value::T);
-        interp.maybe_quit(env)?;
-    }
-    Ok(read.keys)
+    // A rejected menu (read_key_sequence's -1) quits, the bindings still
+    // in place; the array is made before unbind_to undoes them (their
+    // watchers run Lisp), as GNU's argument to it, a value of this frame.
+    let keys = read.and_then(|read| {
+        if read.menu_rejected {
+            interp.set_c_variable("quit-flag", Value::T);
+            interp.maybe_quit(env)?;
+        }
+        Ok(crate::lisp::primitives::dispatch::event_array(
+            &read.keys,
+            !allow_string,
+        ))
+    });
+    interp.unbind_to_carrying(count, &keys, env)?;
+    keys
 }
 
 /// EVENT_HAS_PARAMETERS with EVENT_HEAD_KIND switch-frame: a
@@ -793,7 +823,7 @@ pub(crate) fn switch_frame_event_p(interp: &Interpreter, event: Value) -> bool {
     event.cons_values().is_some_and(|(head, _)| {
         interp
             .get_property_of_symbol_value(head, cached_symbol!("event-kind"))
-            .is_some_and(|kind| crate::lisp::types::eq_symbol_named(kind, "switch-frame"))
+            .is_some_and(|kind| kind.is_key(cached_symbol!("switch-frame")))
     })
 }
 
@@ -872,7 +902,10 @@ pub(crate) fn read_key_sequence(
                 && !switch_frame_event_p(interp, first)
             {
                 // make_lispy_switch_frame.
-                let switch = Value::list([Value::symbol("switch-frame"), interrupted_frame]);
+                let switch = Value::list([
+                    Value::Symbol(cached_symbol!("switch-frame").symbol()),
+                    interrupted_frame,
+                ]);
                 interp.keyboard_input.kbd_queue.insert(0, switch);
             }
             reader.replay_entire(interp, env)?;

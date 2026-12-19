@@ -1085,87 +1085,82 @@ fn with_selected_window_buffer<T>(
     }
 }
 
+/// xdisp.c's on_hot_spot_p: AREA's shape tested with EQ against Qrect,
+/// Qcircle and Qpoly.
 fn image_hot_spot_contains(area: &Value, x: i64, y: i64) -> bool {
-    let Ok(kind) = area
-        .car()
-        .and_then(|value| value.as_symbol_host_text().map(str::to_string))
-    else {
+    let Ok(kind) = area.car() else {
         return false;
     };
     let Ok(shape) = area.cdr() else {
         return false;
     };
-    match kind.as_str() {
-        "rect" => {
-            let Ok((top_left, bottom_right)) = shape
-                .cons_values()
-                .ok_or_else(|| wrong_type_argument("consp", shape))
-            else {
-                return false;
-            };
-            let Ok((x0, y0)) = top_left
-                .cons_values()
-                .ok_or_else(|| wrong_type_argument("consp", top_left))
-                .and_then(|(x, y)| Ok((x.as_integer()?, y.as_integer()?)))
-            else {
-                return false;
-            };
-            let Ok((x1, y1)) = bottom_right
-                .cons_values()
-                .ok_or_else(|| wrong_type_argument("consp", bottom_right))
-                .and_then(|(x, y)| Ok((x.as_integer()?, y.as_integer()?)))
-            else {
-                return false;
-            };
-            x0 <= x && x <= x1 && y0 <= y && y <= y1
+    if kind.is_key(cached_symbol!("rect")) {
+        let Ok((top_left, bottom_right)) = shape
+            .cons_values()
+            .ok_or_else(|| wrong_type_argument("consp", shape))
+        else {
+            return false;
+        };
+        let Ok((x0, y0)) = top_left
+            .cons_values()
+            .ok_or_else(|| wrong_type_argument("consp", top_left))
+            .and_then(|(x, y)| Ok((x.as_integer()?, y.as_integer()?)))
+        else {
+            return false;
+        };
+        let Ok((x1, y1)) = bottom_right
+            .cons_values()
+            .ok_or_else(|| wrong_type_argument("consp", bottom_right))
+            .and_then(|(x, y)| Ok((x.as_integer()?, y.as_integer()?)))
+        else {
+            return false;
+        };
+        x0 <= x && x <= x1 && y0 <= y && y <= y1
+    } else if kind.is_key(cached_symbol!("circle")) {
+        let Some((center, radius)) = shape.cons_values() else {
+            return false;
+        };
+        let Some((x0, y0)) = center.cons_values() else {
+            return false;
+        };
+        let (Ok(x0), Ok(y0), Ok(radius)) = (x0.as_integer(), y0.as_integer(), radius.as_float())
+        else {
+            return false;
+        };
+        let dx = x0 as f64 - x as f64;
+        let dy = y0 as f64 - y as f64;
+        dx * dx + dy * dy <= radius * radius
+    } else if kind.is_key(cached_symbol!("poly")) {
+        let Ok(coordinates) = vector_items(&shape) else {
+            return false;
+        };
+        if coordinates.len() < 6 || coordinates.len() % 2 != 0 {
+            return false;
         }
-        "circle" => {
-            let Some((center, radius)) = shape.cons_values() else {
+        let Ok(mut x0) = coordinates[coordinates.len() - 2].as_integer() else {
+            return false;
+        };
+        let Ok(mut y0) = coordinates[coordinates.len() - 1].as_integer() else {
+            return false;
+        };
+        let mut inside = false;
+        for pair in coordinates.as_chunks::<2>().0 {
+            let (x1, y1) = (x0, y0);
+            let (Ok(next_x), Ok(next_y)) = (pair[0].as_integer(), pair[1].as_integer()) else {
                 return false;
             };
-            let Some((x0, y0)) = center.cons_values() else {
-                return false;
-            };
-            let (Ok(x0), Ok(y0), Ok(radius)) =
-                (x0.as_integer(), y0.as_integer(), radius.as_float())
-            else {
-                return false;
-            };
-            let dx = x0 as f64 - x as f64;
-            let dy = y0 as f64 - y as f64;
-            dx * dx + dy * dy <= radius * radius
-        }
-        "poly" => {
-            let Ok(coordinates) = vector_items(&shape) else {
-                return false;
-            };
-            if coordinates.len() < 6 || coordinates.len() % 2 != 0 {
-                return false;
+            x0 = next_x;
+            y0 = next_y;
+            if (x0 >= x && x1 >= x) || (x0 < x && x1 < x) || (y > y0 && y > y1) {
+                continue;
             }
-            let Ok(mut x0) = coordinates[coordinates.len() - 2].as_integer() else {
-                return false;
-            };
-            let Ok(mut y0) = coordinates[coordinates.len() - 1].as_integer() else {
-                return false;
-            };
-            let mut inside = false;
-            for pair in coordinates.as_chunks::<2>().0 {
-                let (x1, y1) = (x0, y0);
-                let (Ok(next_x), Ok(next_y)) = (pair[0].as_integer(), pair[1].as_integer()) else {
-                    return false;
-                };
-                x0 = next_x;
-                y0 = next_y;
-                if (x0 >= x && x1 >= x) || (x0 < x && x1 < x) || (y > y0 && y > y1) {
-                    continue;
-                }
-                if y < y0 + ((y1 - y0) * (x - x0)) / (x1 - x0) {
-                    inside = !inside;
-                }
+            if y < y0 + ((y1 - y0) * (x - x0)) / (x1 - x0) {
+                inside = !inside;
             }
-            inside
         }
-        _ => false,
+        inside
+    } else {
+        false
     }
 }
 
@@ -2408,7 +2403,7 @@ fn resolve_tty_face_reference_options(
     let Ok(items) = face.to_vec() else {
         return TtyFaceAttrOptions::default();
     };
-    if !matches!(items.first().map(|v| v.kind()), Some(Kind::Symbol(name)) if name.host_text().starts_with(':'))
+    if !matches!(items.first().map(|v| v.kind()), Some(Kind::Symbol(name)) if name.name_first_byte() == Some(b':'))
     {
         let mut merged = TtyFaceAttrOptions::default();
         for item in items.iter().rev() {
@@ -2432,7 +2427,7 @@ fn resolve_tty_face_reference_options(
             continue;
         };
         let value = &pair[1];
-        if crate::lisp::types::eq_symbol_named(value, "unspecified") {
+        if value.is_key(cached_symbol!("unspecified")) {
             continue;
         }
         if name.is(cached_symbol!(":foreground")) {
@@ -2470,7 +2465,7 @@ fn resolve_tty_face_attr_options(
                 env,
             )
             .ok()
-            .filter(|value| !crate::lisp::types::eq_symbol_named(value, "unspecified"))
+            .filter(|value| !value.is_key(cached_symbol!("unspecified")))
     };
     let foreground = attribute(interp, env, ":foreground");
     let background = attribute(interp, env, ":background");
@@ -3360,7 +3355,7 @@ fn run_window_configuration_change_hook(
             let frames = [frame];
             let windows = window_list_windows(
                 interp,
-                Some(&Value::symbol("lambda")),
+                Some(&Value::Symbol(cached_symbol!("lambda").symbol())),
                 start.as_ref(),
                 &frames,
             );
@@ -3385,7 +3380,7 @@ fn run_window_configuration_change_hook(
                         Some(id) => match interp.buffer_local_value_symbol(id, &hook) {
                             Some(local) => run_window_funs(interp, local, env),
                             None => Err(LispError::SignalValue(Value::list([
-                                Value::symbol("void-variable"),
+                                Value::Symbol(cached_symbol!("void-variable").symbol()),
                                 Value::Symbol(hook),
                             ]))),
                         },
@@ -6114,15 +6109,24 @@ define_dispatch!(
 
             "init-image-library" => {
                 need_args(name, args, 1)?;
-                // lookup_image_type compares TYPE with each type's symbol.
-                let Ok(image_type) = args[0].as_symbol_host_text() else {
-                    return Ok(Value::Nil);
-                };
+                // lookup_image_type compares TYPE with each type's symbol
+                // (EQ against builtin_lisp_symbol (type->type)).
+                let image_type = args[0];
                 Ok(
-                    if matches!(
-                        image_type,
-                        "pbm" | "png" | "jpeg" | "gif" | "svg" | "xbm" | "xpm" | "webp" | "tiff"
-                    ) {
+                    if [
+                        cached_symbol!("pbm"),
+                        cached_symbol!("png"),
+                        cached_symbol!("jpeg"),
+                        cached_symbol!("gif"),
+                        cached_symbol!("svg"),
+                        cached_symbol!("xbm"),
+                        cached_symbol!("xpm"),
+                        cached_symbol!("webp"),
+                        cached_symbol!("tiff"),
+                    ]
+                    .into_iter()
+                    .any(|key| image_type.is_key(key))
+                    {
                         Value::T
                     } else {
                         Value::Nil
@@ -6356,13 +6360,13 @@ define_dispatch!(
                 let header_line = window_line_height(interp, buffer_id, "header-line-format");
                 let mode_line = window_line_height(interp, buffer_id, "mode-line-format");
                 if tab_line > 0 && local_y < tab_line {
-                    return Ok(Value::symbol("tab-line"));
+                    return Ok(Value::Symbol(cached_symbol!("tab-line").symbol()));
                 }
                 if header_line > 0 && local_y < tab_line + header_line {
-                    return Ok(Value::symbol("header-line"));
+                    return Ok(Value::Symbol(cached_symbol!("header-line").symbol()));
                 }
                 if mode_line > 0 && local_y >= height - mode_line {
-                    return Ok(Value::symbol("mode-line"));
+                    return Ok(Value::Symbol(cached_symbol!("mode-line").symbol()));
                 }
                 let (left_margin, right_margin) =
                     crate::lisp::primitives::window_margin_cols(window);

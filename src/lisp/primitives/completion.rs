@@ -213,7 +213,7 @@ pub(crate) fn obarray_symbol_matches(value: &Value, symbol_name: &str) -> bool {
         (Kind::Nil, "nil") | (Kind::T, "t")
     ) || matches!(
         value.kind(),
-        Kind::Symbol(name) if crate::lisp::types::visible_symbol_name(name.host_text()) == symbol_name
+        Kind::Symbol(name) if name.with_name_str(|name| name == symbol_name)
     )
 }
 
@@ -1142,7 +1142,7 @@ pub(crate) fn test_completion(
     let collection = args[1];
     let table = completion_table_type(interp, &collection, env);
     if table == CompletionTable::Function {
-        let action = Value::Symbol("lambda".into());
+        let action = Value::Symbol(cached_symbol!("lambda").symbol());
         return call_completion_table(interp, string, collection, args.get(2), action, env);
     }
     let ignore_case = completion_ignores_case(interp);
@@ -1309,7 +1309,7 @@ pub(crate) fn internal_complete_buffer(
             ),
             Value::cons(
                 Value::Symbol("cycle-sort-function".into()),
-                Value::Symbol("identity".into()),
+                Value::Symbol(cached_symbol!("identity").symbol()),
             ),
         ])),
         _ => Ok(Value::Nil),
@@ -1659,8 +1659,10 @@ pub(crate) fn activate_minibuffer_with_history(
             .symbol_value("minibuffer-completing-file-name")
             .is_some_and(|value| value.is_truthy())
         {
-            interp
-                .set_symbol_value_cell("minibuffer-completing-file-name", Value::symbol("lambda"));
+            interp.set_symbol_value_cell(
+                "minibuffer-completing-file-name",
+                Value::Symbol(cached_symbol!("lambda").symbol()),
+            );
         }
         // If the history variable is unbound, make it nil.
         if history_variable.is_symbol()
@@ -1728,8 +1730,12 @@ pub(crate) fn activate_minibuffer_with_history(
                 )
                 .map(drop)
             };
-            for name in ["front-sticky", "rear-nonsticky", "field"] {
-                stamp(interp, env, Value::symbol(name), Value::T)?;
+            for key in [
+                cached_symbol!("front-sticky"),
+                cached_symbol!("rear-nonsticky"),
+                cached_symbol!("field"),
+            ] {
+                stamp(interp, env, Value::Symbol(key.symbol()), Value::T)?;
             }
             let properties = interp
                 .symbol_value_key(cached_symbol!("minibuffer-prompt-properties"))

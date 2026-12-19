@@ -80,14 +80,17 @@ fn single_display_spec(spec: &Value) -> Option<DisplaySpec> {
         let value = tail.cons_values().map_or(Value::Nil, |(value, _)| value);
         return Some(string_spec(&value, false).unwrap_or(DisplaySpec::Other));
     }
-    match head.symbol_host_text()? {
-        "image" | "space" => Some(DisplaySpec::Other),
+    let head = head.symbol_cell()?;
+    if head.is(cached_symbol!("image")) || head.is(cached_symbol!("space")) {
+        Some(DisplaySpec::Other)
+    } else if (head.is(cached_symbol!("left-fringe")) || head.is(cached_symbol!("right-fringe")))
+        && tail.cons_values().is_some()
+    {
         // A terminal has no fringes: POSITION has been advanced across
         // the text with this property.
-        "left-fringe" | "right-fringe" if tail.cons_values().is_some() => {
-            Some(DisplaySpec::Nothing)
-        }
-        _ => None,
+        Some(DisplaySpec::Nothing)
+    } else {
+        None
     }
 }
 
@@ -105,12 +108,19 @@ fn display_spec(value: Value) -> DisplaySpec {
     }
     let list_of_specs = spec.cons_values().is_some_and(|(head, _)| {
         !head.is_nil()
-            && !matches!(
-                head.symbol_host_text(),
-                Some(
-                    "image" | "slice" | "space" | "when" | "raise" | "left-fringe" | "right-fringe"
-                )
-            )
+            && !head.symbol_cell().is_some_and(|head| {
+                [
+                    cached_symbol!("image"),
+                    cached_symbol!("slice"),
+                    cached_symbol!("space"),
+                    cached_symbol!("when"),
+                    cached_symbol!("raise"),
+                    cached_symbol!("left-fringe"),
+                    cached_symbol!("right-fringe"),
+                ]
+                .into_iter()
+                .any(|key| head.is(key))
+            })
             && !head
                 .cons_values()
                 .is_some_and(|(margin, _)| margin.is_key(cached_symbol!("margin")))

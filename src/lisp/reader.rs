@@ -3071,10 +3071,7 @@ mod tests {
         let Kind::Symbol(symbol) = value.kind() else {
             panic!("expected symbol");
         };
-        assert_eq!(
-            crate::lisp::types::visible_symbol_name(symbol.host_text()),
-            "a"
-        );
+        assert_eq!(symbol.name_text(), "a");
         assert!(!symbol.is_named("a"));
         assert!(!symbol.is_named(":a"));
     }

@@ -545,7 +545,10 @@ pub(crate) fn process_interrupt_signal(interp: &mut Interpreter, env: &mut Env) 
     let signals = PENDING_INTERRUPTS.swap(0, std::sync::atomic::Ordering::Relaxed);
     for _ in 0..signals {
         if !dev_tty_terminal() {
-            interp.set_c_variable("quit-flag", Value::symbol("kill-emacs"));
+            interp.set_c_variable(
+                "quit-flag",
+                Value::Symbol(cached_symbol!("kill-emacs").symbol()),
+            );
             continue;
         }
         handle_interrupt(interp, env, true);
@@ -1057,7 +1060,11 @@ fn quit_throw_to_read_char(
     env: &mut Env,
     from_signal: bool,
 ) -> Result<(), LispError> {
-    if !from_signal && crate::lisp::types::eq_symbol_named(interp.quit_flag_value(), "kill-emacs") {
+    if !from_signal
+        && interp
+            .quit_flag_value()
+            .is_key(cached_symbol!("kill-emacs"))
+    {
         call(interp, "kill-emacs", &[Value::Nil, Value::Nil], env)?;
     }
     WAITING_FOR_INPUT.set(false);

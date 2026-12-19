@@ -1609,6 +1609,155 @@ fn frame_or_buffer_changed_p_answers_t_when_its_watchers_outgrow_the_vector() {
 }
 
 #[test]
+fn read_key_sequence_keeps_its_keys_across_its_unbinding() {
+    // keyboard.c:read_key_sequence_vs makes its array of the keys
+    // (make_event_array or Fvector of keybuf, a C array on its stack)
+    // before unbind_to undoes input-method-use-echo-area, whose watcher
+    // runs Lisp.  The watcher here drops every other reference to the
+    // twelve events, collects and conses: GNU's array keeps them, so the
+    // weak table still counts twelve and both reads return the events.
+    // The build before this fix freed them: its vector held reused
+    // cells, and call-interactively's `K' failed in key-description.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "rks-unbind.el",
+        r##";;; -*- lexical-binding: t -*-
+(defvar a25-wt (make-hash-table :test 'eq :weakness 'key))
+(defvar a25-seen nil)
+(defvar a25-busy nil)
+(let ((map (make-sparse-keymap)))
+  (dotimes (_ 11)
+    (let ((outer (make-sparse-keymap)))
+      (define-key outer [a25-p] map)
+      (setq map outer)))
+  (define-key global-map [a25-p] map))
+(add-variable-watcher
+ 'input-method-use-echo-area
+ (lambda (_sym _new op _where)
+   (when (and (eq op 'unlet) (not a25-busy))
+     (let ((a25-busy t))
+       (setq unread-command-events (list 'a25-other))
+       (read-key-sequence-vector nil))
+     (setq last-input-event nil last-nonmenu-event nil)
+     (clear-this-command-keys)
+     (garbage-collect)
+     (push (list 'count-after-gc (hash-table-count a25-wt)) a25-seen)
+     (let (junk) (dotimes (_ 5000) (push (list 'junk (make-string 7 ?z)) junk))))))
+(defun a25-mk ()
+  (setq a25-seen nil)
+  (let (events)
+    (dotimes (i 12)
+      (let ((e (list 'a25-p (format "payload-%d" i))))
+        (puthash e t a25-wt)
+        (push e events)))
+    (setq unread-command-events (nreverse (cons (list 'a25-end (format "end")) events)))
+    nil))
+(a25-mk)
+(let ((v (read-key-sequence-vector nil)))
+  (prin1 (list a25-seen (length v) v)) (terpri))
+(a25-mk)
+(let ((v (call-interactively (lambda (k) (interactive "K") k))))
+  (prin1 (list a25-seen (length v) v)) (terpri))
+"##,
+    );
+    let (actual, expected) = both(&corpus, &["--batch", "-Q", "-l", &program]);
+    assert_eq!(actual.0, expected.0, "Emaxx (left) and GNU (right) differ");
+    assert_eq!(actual.2, expected.2, "the exit statuses differ");
+}
+
+#[test]
+fn make_process_encodes_the_arguments_its_command_list_still_has() {
+    // process.c:Fmake_process walks COMMAND's cdr with CONSP and XCDR,
+    // encoding each multibyte argument (code_convert_string_norecord runs
+    // the coding's pre-write-conversion) and consing what it encoded onto
+    // TEM, a list on its stack; new_argv is made from TEM after the walk.
+    // A pre-write-conversion that cuts the list after the argument being
+    // encoded leaves the child that argument alone.  The build before this
+    // fix copied the list into a heap vector first: the child got all
+    // forty arguments, and when the process's own copy was cut too and
+    // the conversion collected, strings the vector held were freed and
+    // the child was given reused cells.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "mkproc-walk.el",
+        r##";;; -*- lexical-binding: t -*-
+(defvar r-cmd nil)
+(defvar r-cut-copy nil)
+(defvar r-log nil)
+(defun r-pre-write (_from _to)
+  (when r-cmd
+    (when r-cut-copy
+      (setcdr (cddr (process-command (get-process "r"))) nil))
+    (setcdr (cddr r-cmd) nil)
+    (setq r-cmd nil)
+    (garbage-collect)
+    (let (junk) (dotimes (_ 20000) (push (list 'junk (make-string 7 ?z)) junk))))
+  nil)
+(define-coding-system 'r-pw "test" :coding-type 'utf-8 :mnemonic ?R
+  :pre-write-conversion 'r-pre-write)
+(dolist (cut '(nil t))
+  (setq r-cut-copy cut)
+  (setq r-cmd (append (list "printf" "[%s]" (concat "\u00e9" "1"))
+                      (let (l) (dotimes (i 40) (push (format "arg%d" i) l)) (nreverse l))))
+  (let* ((out "")
+         (p (make-process :name "r" :command r-cmd :coding 'r-pw
+                          :connection-type 'pipe
+                          :filter (lambda (_p s) (setq out (concat out s))))))
+    (while (process-live-p p) (accept-process-output p 0.1))
+    (accept-process-output p 0.1)
+    (prin1 (list cut (length (process-command p)) out)) (terpri)))
+"##,
+    );
+    let (actual, expected) = both(&corpus, &["--batch", "-Q", "-l", &program]);
+    assert_eq!(actual.0, expected.0, "Emaxx (left) and GNU (right) differ");
+    assert_eq!(actual.2, expected.2, "the exit statuses differ");
+}
+
+#[test]
+fn call_interactively_reads_key_sequences_as_callint_does() {
+    // callint.c's `k' and `K' take the last element of the array read
+    // with Faref (args[i], length - 1), which signals args-out-of-range
+    // for the empty sequence read at a keyboard macro's end; `K' calls
+    // Fkey_description before unbind_to undoes cursor-in-echo-area, `k'
+    // after.  The build before this fix answered the empty sequence and
+    // described both after the unbinding.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "callint-k.el",
+        r##";;; -*- lexical-binding: t -*-
+(defun r-cmd () (interactive)
+  (condition-case err
+      (prin1 (list 'got (call-interactively (lambda (k) (interactive "k") k))))
+    (error (prin1 (list 'err err))))
+  (terpri))
+(global-set-key "a" 'r-cmd)
+(execute-kbd-macro "a")
+(defun r-cmd2 () (interactive)
+  (condition-case err
+      (prin1 (list 'got (call-interactively (lambda (k) (interactive "K") k))))
+    (error (prin1 (list 'err err))))
+  (terpri))
+(global-set-key "b" 'r-cmd2)
+(execute-kbd-macro "b")
+(defvar r-log nil)
+(add-variable-watcher 'cursor-in-echo-area
+  (lambda (_s new op _w) (push (list 'watch op new) r-log)))
+(dolist (code '("k" "K"))
+  (setq r-log nil unread-command-events (list 1.5))
+  (let ((signal-hook-function
+         (lambda (sym _data) (push (list 'signal sym cursor-in-echo-area) r-log))))
+    (condition-case err
+        (push (list 'got (call-interactively (eval `(lambda (k) (interactive ,code) k) t))) r-log)
+      (error (push (list 'err (car err)) r-log))))
+  (prin1 (list code (reverse r-log))) (terpri))
+"##,
+    );
+    let (actual, expected) = both(&corpus, &["--batch", "-Q", "-l", &program]);
+    assert_eq!(actual.0, expected.0, "Emaxx (left) and GNU (right) differ");
+    assert_eq!(actual.2, expected.2, "the exit statuses differ");
+}
+
+#[test]
 fn file_primitives_keep_their_expanded_names_across_handlers() {
     // fileio.c's Fcopy_file, Frename_file, Fadd_name_to_file,
     // Ffile_newer_than_file_p and write_region keep the names they expand
@@ -11258,6 +11407,573 @@ fn treesit_pattern_expand_maps_through_its_own_symbol_after_unintern() {
   (unintern "treesit-pattern-expand" obarray)
   (prin1 (list (condition-case e (funcall f '(a b [c d])) (error e))
                (condition-case e (funcall q '((a) b)) (error e)))))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn sort_takes_value_lt_and_identity_by_their_symbols_after_unintern() {
+    // sort.c's tim_sort compares PREDICATE with Qvaluelt and KEYFUNC
+    // with Qidentity by EQ: the symbols fns.c interned at startup stay
+    // the defaults after an unintern of their names, and the symbols
+    // interned since are ordinary functions, void here.
+    // GNU 30.2 prints ((1 2 3) (void-function value<) (1 2 3)
+    // (void-function identity)).
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "sort-unintern.el",
+        r##";;; -*- lexical-binding: t -*-
+(let ((old-lt 'value<) (old-id 'identity) (id-fn (symbol-function 'identity)))
+  (unintern "value<" obarray)
+  (unintern "identity" obarray)
+  (let ((new-lt (intern "value<")) (new-id (intern "identity")))
+    (prin1 (list (sort (list 3 1 2) :lessp old-lt)
+                 (condition-case e (sort (list 3 1 2) :lessp new-lt) (error e))
+                 (sort (list 3 1 2) :key old-id)
+                 (condition-case e (sort (list 3 1 2) :key new-id) (error e))))
+    (fset new-id id-fn)))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn parse_partial_sexp_takes_syntax_table_by_its_symbol_after_unintern() {
+    // syntax.c's Fparse_partial_sexp reads COMMENTSTOP as -1 when it is
+    // EQ to Qsyntax_table, any other non-nil value as 1: a symbol of the
+    // name interned after an unintern stops at the comment's start, not
+    // after the string's.  GNU 30.2 prints (2 10).
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "ppss-unintern.el",
+        r##";;; -*- lexical-binding: t -*-
+(let ((old 'syntax-table))
+  (unintern "syntax-table" obarray)
+  (let ((new (intern "syntax-table")))
+    (with-temp-buffer
+      (insert "\"ab\" ;c\nd")
+      (prin1 (list (progn (parse-partial-sexp 1 (point-max) nil nil nil old) (point))
+                   (progn (parse-partial-sexp 1 (point-max) nil nil nil new) (point)))))))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn secure_hash_takes_iv_auto_by_its_symbol_after_unintern() {
+    // fns.c's extract_data_from_object tests OBJECT with EQ against
+    // Qiv_auto: after an unintern of the name the symbol interned since
+    // is an invalid object.  GNU 30.2 prints (32 (error "Invalid object
+    // argument" iv-auto)).
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "iv-auto-unintern.el",
+        r##";;; -*- lexical-binding: t -*-
+(let ((old 'iv-auto))
+  (unintern "iv-auto" obarray)
+  (let ((new (intern "iv-auto")))
+    (prin1 (list (length (secure-hash 'md5 old 4))
+                 (condition-case e (secure-hash 'md5 new 4) (error e))))))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn face_attributes_take_unspecified_by_its_symbol_after_unintern() {
+    // xfaces.c's UNSPECIFIEDP is EQ (ATTR, Qunspecified): the symbol
+    // interned after an unintern of the name is an ordinary value, not
+    // relative and not merged away.  GNU 30.2 prints (t nil "red" t t t).
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "unspecified-unintern.el",
+        r##";;; -*- lexical-binding: t -*-
+(let ((old 'unspecified))
+  (unintern "unspecified" obarray)
+  (let ((new (intern "unspecified")))
+    (prin1 (list (face-attribute-relative-p :foreground old)
+                 (face-attribute-relative-p :foreground new)
+                 (merge-face-attribute :foreground old "red")
+                 (eq new (merge-face-attribute :foreground new "red"))
+                 (face-attribute-relative-p :height old)
+                 (face-attribute-relative-p :height new)))))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn treesit_pattern_keywords_are_their_symbols_after_unintern() {
+    // treesit.c's Ftreesit_pattern_expand tests PATTERN with BASE_EQ
+    // against QCanchor, QCquestion, QCstar, QCplus, QCequal, QCmatch and
+    // QCpred: after an unintern of the names the keywords interned since
+    // are printed as any other symbol.  GNU 30.2 prints (("." "?" "*"
+    // "+" "#equal" "#match" "#pred") (":anchor" ":?" ":*" ":+" ":equal"
+    // ":match" ":pred") ". ? * + #equal #match #pred" ":anchor :? :* :+
+    // :equal :match :pred").
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "treesit-keywords-unintern.el",
+        r##";;; -*- lexical-binding: t -*-
+(let ((olds (list :anchor :? :* :+ :equal :match :pred))
+      (names '(":anchor" ":?" ":*" ":+" ":equal" ":match" ":pred")))
+  (dolist (n names) (unintern n obarray))
+  (let ((news (mapcar #'intern names)))
+    (prin1 (list (mapcar #'treesit-pattern-expand olds)
+                 (mapcar #'treesit-pattern-expand news)
+                 (treesit-query-expand olds)
+                 (treesit-query-expand news)))))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn treesit_load_name_override_is_found_by_its_symbol() {
+    // treesit.c's treesit_find_override_name compares each entry's
+    // language with LANGUAGE_SYMBOL by EQ: an entry made for a symbol
+    // that has been uninterned overrides only that symbol's library,
+    // and the symbol interned since loads by its own name.  The test
+    // reads only which library each failure names, as the candidate
+    // lists differ by the libraries' versions.  GNU 30.2 prints ((nil
+    // not-found t nil) (nil not-found nil t)).
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "treesit-override-unintern.el",
+        r##";;; -*- lexical-binding: t -*-
+(let ((old (intern "r442lang")))
+  (setq treesit-load-name-override-list
+        (list (list old "libtree-sitter-r442other" "tree_sitter_r442other")))
+  (unintern "r442lang" obarray)
+  (let ((new (intern "r442lang")))
+    (prin1 (mapcar (lambda (language)
+                     (let ((answer (treesit-language-available-p language t)))
+                       (list (car answer) (cadr answer)
+                             (and (string-search "r442other" (nth 2 answer)) t)
+                             (and (string-search "r442lang" (nth 2 answer)) t))))
+                   (list old new)))))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn where_is_internal_skips_the_mouse_prefixes_by_their_symbols() {
+    // keymap.c's where_is_internal skips, without menus, a map reached by
+    // a sequence whose first event's base is in Vmouse_events (Fmemq of
+    // the symbols syms_of_keymap listed): a prefix of the name interned
+    // after an unintern of `mode-line' is an ordinary event.  GNU 30.2
+    // prints (nil [mode-line 98] ([mode-line 97]) ([mode-line 98])).
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "where-is-unintern.el",
+        r##";;; -*- lexical-binding: t -*-
+(let ((map (make-sparse-keymap)) (old 'mode-line))
+  (define-key map (vector old ?a) 'r442-a)
+  (unintern "mode-line" obarray)
+  (let ((new (intern "mode-line")))
+    (define-key map (vector new ?b) 'r442-b)
+    (prin1 (list (where-is-internal 'r442-a (list map) t)
+                 (where-is-internal 'r442-b (list map) t)
+                 (where-is-internal 'r442-a (list map))
+                 (where-is-internal 'r442-b (list map))))))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn init_image_library_takes_an_image_type_by_its_symbol_after_unintern() {
+    // image.c's lookup_image_type compares TYPE with EQ against each
+    // image type's symbol: after an unintern of the names the symbols
+    // interned since name no type.  GNU 30.2 prints (t t t t)((t t t t)
+    // (nil nil nil nil)).
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "image-type-unintern.el",
+        r##";;; -*- lexical-binding: t -*-
+(let ((olds (list 'pbm 'png 'xbm 'svg)) (names '("pbm" "png" "xbm" "svg")))
+  (prin1 (mapcar #'init-image-library olds))
+  (dolist (n names) (unintern n obarray))
+  (prin1 (list (mapcar #'init-image-library olds)
+               (mapcar #'init-image-library (mapcar #'intern names)))))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn locale_info_takes_its_items_by_their_symbols_after_unintern() {
+    // fns.c's Flocale_info compares ITEM with EQ against Qcodeset,
+    // Qdays, Qmonths and Qpaper: the symbols interned after an unintern
+    // of the names are no items, and the answer is nil.  GNU 30.2 under
+    // LC_ALL=C prints (("ANSI_X3.4-1968" [...] [...] (210 297)) (nil
+    // nil nil nil)).
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "locale-info-unintern.el",
+        r##";;; -*- lexical-binding: t -*-
+(let ((olds (list 'codeset 'days 'months 'paper))
+      (names '("codeset" "days" "months" "paper")))
+  (dolist (n names) (unintern n obarray))
+  (let ((news (mapcar #'intern names)))
+    (prin1 (list (mapcar #'locale-info olds)
+                 (mapcar #'locale-info news)))))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn signal_process_reads_an_uninterned_signal_name() {
+    // process.c's Fsignal_process reads a symbol's SYMBOL_NAME, whatever
+    // obarray it is in: an uninterned `0' names signal 0, which tests
+    // the process and answers 0.  GNU 30.2 prints 0.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "signal-name-uninterned.el",
+        r##";;; -*- lexical-binding: t -*-
+(prin1 (condition-case e (signal-process (emacs-pid) (make-symbol "0")) (error e)))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn treesit_reads_an_uninterned_language_name() {
+    // treesit.c's treesit_load_language builds the library's name from
+    // Fsymbol_name (language_symbol): an uninterned language names the
+    // same library as an interned one of its name.  The test reads only
+    // the library named, as the candidate lists differ by the libraries'
+    // versions.  GNU 30.2 prints (nil not-found t).
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "treesit-language-uninterned.el",
+        r##";;; -*- lexical-binding: t -*-
+(let ((answer (treesit-language-available-p (make-symbol "r442u") t)))
+  (prin1 (list (car answer) (cadr answer)
+               (and (string-match-p "libtree-sitter-r442u[.:]" (nth 2 answer)) t))))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn find_operation_coding_system_names_an_uninterned_operation() {
+    // coding.c's Ffind_operation_coding_system prints SDATA (SYMBOL_NAME
+    // (operation)) in its error.  GNU 30.2 prints ((error "Too few
+    // arguments") (error "Too few arguments for operation
+    // `insert-file-contents'")).
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "find-operation-uninterned.el",
+        r##";;; -*- lexical-binding: t -*-
+(let ((s (make-symbol "insert-file-contents")))
+  (put s 'target-idx 0)
+  (prin1 (list (condition-case e (find-operation-coding-system s) (error e))
+               (progn (put s 'target-idx 3)
+                      (condition-case e (find-operation-coding-system s 1) (error e))))))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn json_serialize_reads_a_key_by_its_name_as_it_is_now() {
+    // json.c's json_out_object writes SYMBOL_NAME (key): a symbol whose
+    // name string was changed after it was interned is written with the
+    // name it has now.  GNU 30.2 prints ("x442key" "{\"x442key\":1}"
+    // "{\"x442key\":2}").
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "json-key-renamed.el",
+        r##";;; -*- lexical-binding: t -*-
+(let ((k (intern (copy-sequence "r442key"))))
+  (aset (symbol-name k) 0 ?x)
+  (prin1 (list (symbol-name k)
+               (json-serialize (list (cons k 1)))
+               (json-serialize (list k 2)))))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn messages_read_uninterned_private_and_renamed_symbols_by_their_names() {
+    // print.c, doprnt.c and the C messages read SYMBOL_NAME: an
+    // uninterned or a private obarray's symbol prints its name, and a
+    // symbol whose name string was changed prints the name it has now,
+    // in format-message, an error's message and the top level's report.
+    // Round 441 gives GNU's answers; the test guards them.  GNU 30.2
+    // prints ("foo bar" "Symbol's function definition is void: x442abc"
+    // "Symbol's value as variable is void: zoo") and reports the void
+    // function x442abc.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "messages-renamed.el",
+        r##";;; -*- lexical-binding: t -*-
+(let ((s (intern (copy-sequence "r442abc"))))
+  (aset (symbol-name s) 0 ?x)
+  (prin1 (list (format-message "%s %S" (make-symbol "foo") (intern "bar" (obarray-make)))
+               (condition-case e (funcall s) (error (error-message-string e)))
+               (condition-case e (symbol-value (make-symbol "zoo"))
+                 (error (error-message-string e)))))
+  (terpri)
+  (funcall s))
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn mapatoms_visits_only_the_initial_obarray_s_symbols() {
+    // lread.c's map_obarray walks the obarray's buckets: an uninterned
+    // symbol, a private obarray's and one uninterned since are not
+    // visited (`r442-count' itself is the first of the name).  Round 441
+    // gives GNU's answer; the test guards it.  GNU 30.2 prints (1 3 2
+    // 1).
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "mapatoms-count.el",
+        r##";;; -*- lexical-binding: t -*-
+(defun r442-count ()
+  (let ((n 0))
+    (mapatoms (lambda (s) (when (string-prefix-p "r442-" (symbol-name s)) (setq n (1+ n)))))
+    n))
+(let ((before (r442-count)) (ob (obarray-make)))
+  (intern "r442-a") (intern "r442-b") (make-symbol "r442-c") (intern "r442-d" ob)
+  (let ((mid (r442-count)))
+    (unintern "r442-a" obarray)
+    (prin1 (list before mid (r442-count)
+                 (let ((n 0)) (mapatoms (lambda (_) (setq n (1+ n))) ob) n)))))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn a_face_made_after_unintern_holds_unspecified_as_its_symbol() {
+    // xfaces.c's Finternal_make_lisp_face fills a new face's vector
+    // with Qunspecified, and Fface_attributes_as_vector its own: after
+    // an unintern of the name they hold the old symbol, which
+    // UNSPECIFIEDP (EQ against Qunspecified) takes for unspecified.
+    // GNU 30.2 prints (t t "red" t t).
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "face-made-after-unintern.el",
+        r##";;; -*- lexical-binding: t -*-
+(let ((old 'unspecified))
+  (unintern "unspecified" obarray)
+  (intern "unspecified")
+  (internal-make-lisp-face 'r443f)
+  (let ((v (internal-get-lisp-face-attribute 'r443f :foreground t)))
+    (prin1 (list (eq v old)
+                 (face-attribute-relative-p :foreground v)
+                 (merge-face-attribute :foreground v "red")
+                 (internal-lisp-face-empty-p 'r443f t)
+                 (eq (aref (face-attributes-as-vector nil) 1) old)))))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn transient_mark_mode_only_ends_after_unintern_of_identity() {
+    // keyboard.c's command_loop_1, after a command with the mark
+    // active, sets transient-mark-mode from `only' to Qidentity and
+    // from a value EQ to Qidentity to nil: after an unintern of
+    // `identity' the mode still ends after the second command.
+    // post-command-hook sees each value before the loop changes it.
+    // GNU 30.2 prints ((("only" nil) ("only" nil) ("identity" t) ("nil"
+    // nil) ("nil" nil)) nil nil).
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "tmm-only-after-unintern.el",
+        r##";;; -*- lexical-binding: t -*-
+(let ((old 'identity) (log nil))
+  (unintern "identity" obarray)
+  (fset (intern "identity") (symbol-function old))
+  (switch-to-buffer (get-buffer-create "r443-tmm"))
+  (insert "abcdefghij")
+  (goto-char 1)
+  (push-mark (point) t t)
+  (setq transient-mark-mode 'only)
+  (add-hook 'post-command-hook
+            (lambda ()
+              (push (list (if (symbolp transient-mark-mode)
+                              (symbol-name transient-mark-mode)
+                            transient-mark-mode)
+                          (eq transient-mark-mode old))
+                    log)))
+  (execute-kbd-macro (kbd "C-f C-f C-f C-f"))
+  (prin1 (list (nreverse log) transient-mark-mode (eq transient-mark-mode old))))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn void_variable_is_signalled_with_its_symbol_after_unintern() {
+    // data.c's Fsymbol_value and Fdefault_value, eval.c's eval_sub and
+    // Fdefault_toplevel_value, buffer.c's Fbuffer_local_value and the
+    // byte-code varref signal with xsignal1 (Qvoid_variable, ...): after
+    // an unintern of the name the signal is the old symbol, an error
+    // condition-case catches with its message.  GNU 30.2 prints six
+    // (t "Symbol's value as variable is void: r443-unbound").
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "void-variable-after-unintern.el",
+        r##";;; -*- lexical-binding: t -*-
+(defvar r443-unbound nil)
+(makunbound 'r443-unbound)
+(let ((old 'void-variable))
+  (unintern "void-variable" obarray)
+  (intern "void-variable")
+  (prin1 (mapcar (lambda (f)
+                   (condition-case e (progn (funcall f) 'no-error)
+                     (error (list (eq (car e) old) (error-message-string e)))))
+                 (list (lambda () (symbol-value 'r443-unbound))
+                       (lambda () (eval 'r443-unbound))
+                       (lambda () (default-value 'r443-unbound))
+                       (lambda () (default-toplevel-value 'r443-unbound))
+                       (lambda () (buffer-local-value 'r443-unbound (current-buffer)))
+                       (make-byte-code 0 "\010\207" [r443-unbound] 1)))))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn values_the_c_code_stores_are_its_symbols_after_unintern() {
+    // GNU's C stores the symbols it interned at startup: syntax.c's
+    // Fparse_partial_sexp Qsyntax_table for a generic comment's style,
+    // coding.c's produce_charset the Qcharset property and
+    // Ffind_coding_systems_region_internal Qraw_text, keymap.c's
+    // Fcopy_keymap Qkeymap and minibuf.c's Ftest_completion Qlambda as a
+    // function table's action.  After an unintern of each name they are
+    // the old symbols.  GNU 30.2 prints t for each.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "stores-after-unintern.el",
+        r##";;; -*- lexical-binding: t -*-
+(defun r443-show (label value) (princ (format "%s: %S\n" label value)))
+(r443-show "ppss-comment-style"
+           (let ((old 'syntax-table))
+             (unintern "syntax-table" obarray)
+             (intern "syntax-table")
+             (with-temp-buffer
+               (let ((table (make-syntax-table)))
+                 (modify-syntax-entry ?! "!" table)
+                 (set-syntax-table table)
+                 (insert "a ! b")
+                 (eq (nth 7 (parse-partial-sexp 1 5)) old)))))
+(r443-show "decode-charset"
+           (let ((old 'charset))
+             (unintern "charset" obarray)
+             (intern "charset")
+             (eq (car (text-properties-at
+                       0 (decode-coding-string "\e$B$\"\e(B" 'iso-2022-jp)))
+                 old)))
+(r443-show "find-coding-systems"
+           (let ((old 'raw-text))
+             (unintern "raw-text" obarray)
+             (intern "raw-text")
+             (condition-case e
+                 (and (memq old (find-coding-systems-region-internal (string #x3042 ?a) nil)) t)
+               (error e))))
+(r443-show "copy-keymap"
+           (let ((old 'keymap) (m (make-sparse-keymap)))
+             (unintern "keymap" obarray)
+             (intern "keymap")
+             (eq (car (copy-keymap m)) old)))
+(r443-show "test-completion"
+           (let* ((seen nil) (old 'lambda) (table (lambda (_s _p action) (setq seen action) nil)))
+             (unintern "lambda" obarray)
+             (intern "lambda")
+             (test-completion "a" table)
+             (eq seen old)))
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn lookup_image_map_takes_a_hot_spot_shape_by_its_symbol() {
+    // xdisp.c's on_hot_spot_p tests an area's shape with EQ against
+    // Qrect, Qcircle and Qpoly: after an unintern of a shape's name the
+    // symbol interned since is no shape, nor is an uninterned one of the
+    // name.  GNU 30.2 prints ((((rect (0 . 0) 10 . 10) area-old) nil
+    // nil) (((circle (5 . 5) . 3) area-old) nil nil) (((poly . [0 0 10 0
+    // 10 10 0 10]) area-old) nil nil)).
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "hot-spot-shapes.el",
+        r##";;; -*- lexical-binding: t -*-
+(defun r443-maps (kind shape)
+  (let* ((old (intern kind))
+         (map-old (list (list (cons old shape) 'area-old)))
+         (_ (unintern kind obarray))
+         (new (intern kind))
+         (map-new (list (list (cons new shape) 'area-new)))
+         (map-un (list (list (cons (make-symbol kind) shape) 'area-un))))
+    (list (lookup-image-map map-old 5 5) (lookup-image-map map-new 5 5)
+          (lookup-image-map map-un 5 5))))
+(prin1 (list (r443-maps "rect" (cons (cons 0 0) (cons 10 10)))
+             (r443-maps "circle" (cons (cons 5 5) 3))
+             (r443-maps "poly" (vector 0 0 10 0 10 10 0 10))))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn json_serialize_signals_a_key_s_name_that_is_not_unicode() {
+    // json.c's json_out_object writes SYMBOL_NAME (key) with
+    // json_out_string, whose string_not_unicode signals
+    // (wrong-type-argument json-value-p STR): the key's name string
+    // itself, for a unibyte non-ASCII name, a raw byte or one changed
+    // to a raw byte after the symbol was made.  GNU 30.2 prints
+    // ((wrong-type-argument json-value-p t nil (233) t)
+    // (wrong-type-argument json-value-p t t (4194281) t)
+    // (wrong-type-argument json-value-p t t (4194281 122) t)
+    // "{\"ok\":1}").
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "json-key-not-unicode.el",
+        r##";;; -*- lexical-binding: t -*-
+(defun r443-json (s)
+  (condition-case e (json-serialize (list (cons s 1)))
+    (error (let ((datum (nth 2 e)))
+             (list (car e) (nth 1 e) (stringp datum)
+                   (and (stringp datum) (multibyte-string-p datum))
+                   (and (stringp datum) (append datum nil))
+                   (eq datum (symbol-name s)))))))
+(prin1 (list (r443-json (make-symbol "\351"))
+             (r443-json (make-symbol (string-to-multibyte "\351")))
+             (let* ((name (copy-sequence "zz")) (s (make-symbol name)))
+               (aset name 0 #x3fffe9)
+               (r443-json s))
+             (r443-json (make-symbol "ok"))))
 (terpri)
 "##,
     );

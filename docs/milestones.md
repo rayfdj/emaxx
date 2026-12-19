@@ -43,7 +43,7 @@ unfinished work pushed as a packaged draft (wip/r367).
 
 This document.
 
-## M2. Structure and performance (30 items; 10 done)
+## M2. Structure and performance (30 items; 11 done)
 
 Exit test: the remaining representation, collector and ownership engineering
 is done, the recorded per-call excesses are removed where GNU does less, and
@@ -59,6 +59,8 @@ interval within 0.97 and 1.03).
   Lisp)
 - A2.5: Rust soundness preserved (aliasing, lifetimes, thread access,
   unwinding across incompatible boundaries)
+  **Done** (rounds 401 to 442; the closing audit and its two fixes in
+  round 442).
 - A3.3: Necessary allocator metadata (e.g. the cons block's 8-byte weak-
   reference serial) accounted for separately and honestly
   **Done** (round 392's stages R14 and R15; the audit of 4 December 2026).

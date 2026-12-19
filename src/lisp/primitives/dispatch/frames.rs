@@ -548,7 +548,7 @@ fn update_face_from_frame_parameter(
     let color = if new_value.is_string() {
         new_value
     } else {
-        Value::symbol("unspecified")
+        Value::Symbol(cached_symbol!("unspecified").symbol())
     };
     crate::lisp::primitives::aset_vector_value(&lface, index, color)?;
     interp.note_face_definition_change(default, Some(id), 0);
@@ -556,26 +556,26 @@ fn update_face_from_frame_parameter(
 }
 
 /// The faces realize_basic_faces realizes beside the default, in its
-/// order.
-const BASIC_FACES: [&str; 18] = [
-    "mode-line-active",
-    "mode-line-inactive",
-    "tool-bar",
-    "fringe",
-    "header-line",
-    "scroll-bar",
-    "border",
-    "cursor",
-    "mouse",
-    "menu",
-    "vertical-border",
-    "window-divider",
-    "window-divider-first-pixel",
-    "window-divider-last-pixel",
-    "internal-border",
-    "child-frame-border",
-    "tab-bar",
-    "tab-line",
+/// order, each by its symbol (Qmode_line_active and the others).
+const BASIC_FACES: [crate::lisp::types::symbols::SymbolKey; 18] = [
+    cached_symbol!("mode-line-active"),
+    cached_symbol!("mode-line-inactive"),
+    cached_symbol!("tool-bar"),
+    cached_symbol!("fringe"),
+    cached_symbol!("header-line"),
+    cached_symbol!("scroll-bar"),
+    cached_symbol!("border"),
+    cached_symbol!("cursor"),
+    cached_symbol!("mouse"),
+    cached_symbol!("menu"),
+    cached_symbol!("vertical-border"),
+    cached_symbol!("window-divider"),
+    cached_symbol!("window-divider-first-pixel"),
+    cached_symbol!("window-divider-last-pixel"),
+    cached_symbol!("internal-border"),
+    cached_symbol!("child-frame-border"),
+    cached_symbol!("tab-bar"),
+    cached_symbol!("tab-line"),
 ];
 
 /// xfaces.c:realize_basic_faces on a text frame: realize_default_face
@@ -591,7 +591,7 @@ pub(crate) fn realize_basic_faces(interp: &mut Interpreter, id: FrameRef) -> Res
     };
     let unspecified = |index: usize| -> Result<bool, LispError> {
         Ok(matches!(vector_slot_value(&lface, index)?.kind(),
-            Kind::Symbol(symbol) if symbol.is_named("unspecified")))
+            Kind::Symbol(symbol) if symbol.is(cached_symbol!("unspecified"))))
     };
     let normal = Value::Symbol(cached_symbol!("normal").symbol());
     // !FRAME_WINDOW_P: one family string for the family and foundry,
@@ -633,7 +633,7 @@ pub(crate) fn realize_basic_faces(interp: &mut Interpreter, id: FrameRef) -> Res
         aset_vector_value(&lface, 11, Value::Nil)?;
     }
     for face in BASIC_FACES {
-        let face = Value::symbol(face);
+        let face = Value::Symbol(face.symbol());
         if interp.lisp_face_vector_on(face, Some(id)).is_none() {
             interp.make_lisp_face_on(face, Some(id), false)?;
         }

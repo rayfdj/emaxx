@@ -983,9 +983,10 @@ fn insert_decoded_calls_at(
                     continue;
                 }
                 let plist = match annotation {
-                    Annotation::Charset(_, _, charset) => {
-                        Value::list([Value::symbol("charset"), Value::Symbol(*charset)])
-                    }
+                    Annotation::Charset(_, _, charset) => Value::list([
+                        Value::Symbol(cached_symbol!("charset").symbol()),
+                        Value::Symbol(*charset),
+                    ]),
                     Annotation::Composition(composition) => match composition.property() {
                         Some(value) => Value::list([Value::symbol("composition"), value]),
                         None => continue,

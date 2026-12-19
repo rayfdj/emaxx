@@ -1788,7 +1788,7 @@ impl Interpreter {
         self.clear_debug_on_next_call();
         self.set_frame_debug_on_exit(depth, true);
         let code = if funcall {
-            Value::symbol("lambda")
+            Value::Symbol(cached_symbol!("lambda").symbol())
         } else {
             Value::T
         };

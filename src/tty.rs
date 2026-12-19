@@ -941,7 +941,7 @@ impl SharedEventQueue {
             self.0
                 .borrow_mut()
                 .push_back(QueuedInput::Lisp(Value::list([
-                    Value::symbol("switch-frame"),
+                    Value::Symbol(cached_symbol!("switch-frame").symbol()),
                     Value::Frame(frame),
                 ])));
         }
@@ -1171,25 +1171,24 @@ fn keyboard_decoding(interpreter: &Interpreter) -> Option<KeyboardDecoding> {
     let coding = interpreter
         .terminal_state(interpreter.selected_terminal_id())
         .and_then(|terminal| terminal.keyboard_coding)?;
-    let kind = interpreter.coding_system_kind_name(&coding)?;
-    match kind.as_str() {
+    let coding_type = interpreter.coding_system(&coding)?.coding_type();
+    if coding_type.is(cached_symbol!("raw-text")) {
         // setup_coding_system: raw-text (no-conversion among them) needs
         // decoding only for an eol type other than unix.
-        "raw-text" => {
-            let unix = interpreter
-                .coding_spec_index_symbol(&coding)
-                .is_some_and(|spec| {
-                    interpreter
-                        .coding_spec_at(spec)
-                        .eol_type()
-                        .is_key(cached_symbol!("unix"))
-                });
-            (!unix).then_some(KeyboardDecoding::RawText)
-        }
-        _ => Some(KeyboardDecoding::Coding {
-            utf8: kind == "utf-8",
+        let unix = interpreter
+            .coding_spec_index_symbol(&coding)
+            .is_some_and(|spec| {
+                interpreter
+                    .coding_spec_at(spec)
+                    .eol_type()
+                    .is_key(cached_symbol!("unix"))
+            });
+        (!unix).then_some(KeyboardDecoding::RawText)
+    } else {
+        Some(KeyboardDecoding::Coding {
+            utf8: coding_type.is(cached_symbol!("utf-8")),
             coding,
-        }),
+        })
     }
 }
 
@@ -9885,7 +9884,7 @@ fn redraw_with_echo_policy(
                 interpreter,
                 env,
                 &remapping,
-                &Value::symbol("tab-line"),
+                &Value::Symbol(cached_symbol!("tab-line").symbol()),
             );
             let measure = ModeLineMeasure {
                 buffer_id: job.buffer_id,
@@ -9943,7 +9942,7 @@ fn redraw_with_echo_policy(
                 interpreter,
                 env,
                 &remapping,
-                &Value::symbol("header-line"),
+                &Value::Symbol(cached_symbol!("header-line").symbol()),
             );
             let measure = ModeLineMeasure {
                 buffer_id: job.buffer_id,
@@ -10025,7 +10024,10 @@ fn redraw_with_echo_policy(
             row.blit(column, &text.text, menu_attrs);
             if let Some(props) = &text.props {
                 for (from, to, plist) in props.iter() {
-                    let face = crate::intervals::plist_get(plist, Value::symbol("face"));
+                    let face = crate::intervals::plist_get(
+                        plist,
+                        Value::Symbol(cached_symbol!("face").symbol()),
+                    );
                     if face.is_nil() {
                         continue;
                     }

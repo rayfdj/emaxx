@@ -238,15 +238,15 @@ fn gnu_image_special_variables() -> [(&'static str, Value); 6] {
         (
             "image-types",
             Value::list([
-                Value::symbol("svg"),
-                Value::symbol("webp"),
-                Value::symbol("png"),
-                Value::symbol("gif"),
-                Value::symbol("tiff"),
-                Value::symbol("jpeg"),
-                Value::symbol("xpm"),
-                Value::symbol("xbm"),
-                Value::symbol("pbm"),
+                Value::Symbol(cached_symbol!("svg").symbol()),
+                Value::Symbol(cached_symbol!("webp").symbol()),
+                Value::Symbol(cached_symbol!("png").symbol()),
+                Value::Symbol(cached_symbol!("gif").symbol()),
+                Value::Symbol(cached_symbol!("tiff").symbol()),
+                Value::Symbol(cached_symbol!("jpeg").symbol()),
+                Value::Symbol(cached_symbol!("xpm").symbol()),
+                Value::Symbol(cached_symbol!("xbm").symbol()),
+                Value::Symbol(cached_symbol!("pbm").symbol()),
             ]),
         ),
         ("max-image-size", Value::float(10.0)),
@@ -4637,8 +4637,8 @@ pub(crate) struct FrameState {
 
 fn empty_lisp_face_vector() -> Value {
     Value::vector(
-        std::iter::once(Value::symbol("face")).chain(std::iter::repeat_n(
-            Value::symbol("unspecified"),
+        std::iter::once(Value::Symbol(cached_symbol!("face").symbol())).chain(std::iter::repeat_n(
+            Value::Symbol(cached_symbol!("unspecified").symbol()),
             LFACE_VECTOR_SIZE - 1,
         )),
     )
@@ -4651,8 +4651,8 @@ fn empty_lisp_face_vector() -> Value {
 /// inheritance and distant foreground stay unspecified).
 fn tty_default_lisp_face_vector() -> Value {
     let mut attributes =
-        std::iter::repeat_n(Value::symbol("unspecified"), LFACE_VECTOR_SIZE).collect::<Vec<_>>();
-    attributes[0] = Value::symbol("face");
+        vec![Value::Symbol(cached_symbol!("unspecified").symbol()); LFACE_VECTOR_SIZE];
+    attributes[0] = Value::Symbol(cached_symbol!("face").symbol());
     let family = Value::String("default".into());
     attributes[1] = family;
     attributes[2] = family;
@@ -8995,7 +8995,7 @@ impl Interpreter {
                     Value::symbol("thread-event"),
                     Value::symbol("file-notify"),
                     Value::symbol("select-window"),
-                    Value::symbol("help-echo"),
+                    Value::Symbol(cached_symbol!("help-echo").symbol()),
                     Value::symbol("move-frame"),
                     Value::symbol("iconify-frame"),
                     Value::symbol("make-frame-visible"),
@@ -9436,7 +9436,10 @@ impl Interpreter {
             "text-property-default-nonsticky",
             Value::list([
                 Value::cons(Value::Symbol("composition".into()), Value::T),
-                Value::cons(Value::Symbol("syntax-table".into()), Value::T),
+                Value::cons(
+                    Value::Symbol(cached_symbol!("syntax-table").symbol()),
+                    Value::T,
+                ),
                 Value::cons(Value::Symbol("display".into()), Value::T),
             ]),
         );
@@ -9500,7 +9503,10 @@ impl Interpreter {
         // and are consumed by preloaded prompt helpers.
         interp.define_special_variable(
             "minibuffer-prompt-properties",
-            Value::list([Value::Symbol("read-only".into()), Value::T]),
+            Value::list([
+                Value::Symbol(cached_symbol!("read-only").symbol()),
+                Value::T,
+            ]),
         );
         interp.define_special_variable("minibuffer-auto-raise", Value::Nil);
         // minibuf.c defines this host boolean beside the native minibuffer
@@ -10204,9 +10210,10 @@ pub(crate) fn error_condition_value(error: &LispError) -> Value {
             Value::Symbol(predicate.clone().into()),
             *value,
         ]),
-        LispErrorKind::Void(symbol) => {
-            Value::list([Value::Symbol("void-variable".into()), *symbol])
-        }
+        LispErrorKind::Void(symbol) => Value::list([
+            Value::Symbol(cached_symbol!("void-variable").symbol()),
+            *symbol,
+        ]),
         LispErrorKind::VoidFunction(symbol) => {
             Value::list([Value::Symbol("void-function".into()), *symbol])
         }
@@ -10238,11 +10245,11 @@ pub(crate) fn error_condition_value(error: &LispError) -> Value {
 fn is_lambda_form(interp: &Interpreter, value: &Value, env: &Env) -> bool {
     value.to_vec().ok().is_some_and(|items| {
         items.first().is_some_and(|head| {
-            crate::lisp::types::eq_symbol_named(head, "lambda")
+            head.is_key(cached_symbol!("lambda"))
                 || (crate::lisp::primitives::symbols_with_pos_enabled(interp, env)
                     && matches!(
                         crate::lisp::primitives::symbol_with_pos_parts(interp, head).map(|(a0, a1)| (a0.kind(), a1)),
-                        Some((Kind::Symbol(name), _)) if name.is_named("lambda")
+                        Some((Kind::Symbol(name), _)) if name.is(cached_symbol!("lambda"))
                     ))
         })
     })

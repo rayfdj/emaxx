@@ -212,7 +212,6 @@ fn event_modifier_elements(modifiers: i64) -> Vec<Value> {
 }
 
 pub(crate) fn event_symbol_name_modifiers(symbol: &str) -> (i64, &str) {
-    let symbol = crate::lisp::types::visible_symbol_name(symbol);
     let mut modifiers = 0;
     let mut offset = 0;
     while offset + 1 < symbol.len() {
@@ -260,10 +259,7 @@ pub(crate) fn parse_event_symbol_modifiers(
     // parse_modifiers reads SYMBOL_NAME, whatever obarray SYMBOL is in,
     // and Fget/Fput XSYMBOL's cell: a positioned symbol's while enabled.
     let value = &crate::lisp::primitives::interactive::check_symbol(interp, *value)?;
-    let name = match value.kind() {
-        Kind::Symbol(symbol) => symbol.name_text(),
-        _ => value.as_symbol_host_text()?.to_owned(),
-    };
+    let name = value.as_symbol_object()?.name_text();
     let symbol = name.as_str();
     let element_mask_key = cached_symbol!("event-symbol-element-mask");
     let elements_key = cached_symbol!("event-symbol-elements");
@@ -363,7 +359,9 @@ pub(crate) fn single_key_description_text(
     match key.kind() {
         Kind::Nil => Ok(describe_symbolic_key("nil", no_angles)),
         Kind::Integer(code) => Ok(describe_key_code(code)),
-        Kind::Symbol(symbol) => Ok(describe_symbolic_key(symbol.host_text(), no_angles)),
+        Kind::Symbol(symbol) => {
+            Ok(symbol.with_name_str(|name| describe_symbolic_key(name, no_angles)))
+        }
         Kind::T => Ok(describe_symbolic_key("t", no_angles)),
         Kind::StringObject(state) => Ok(state.borrow().text()),
         Kind::Cons(_) => list_event_key_description_text(key, no_angles),
@@ -388,34 +386,39 @@ pub(crate) fn list_event_key_description_text(
 
     let mut bits = 0;
     for modifier in modifiers {
-        bits |= match modifier.as_symbol_host_text()? {
-            "alt" => KEY_DESCRIPTION_ALT_BIT,
-            "control" => KEY_DESCRIPTION_CTRL_BIT,
-            "hyper" => KEY_DESCRIPTION_HYPER_BIT,
-            "meta" => KEY_DESCRIPTION_META_BIT,
-            "shift" => KEY_DESCRIPTION_SHIFT_BIT,
-            "super" => KEY_DESCRIPTION_SUPER_BIT,
-            _ => {
-                return Err(LispError::TypeError(
-                    "event modifier".into(),
-                    modifier.type_name(),
-                ));
-            }
+        // keyboard.c's parse_solitary_modifier reads SYMBOL_NAME's bytes.
+        let bit = modifier
+            .as_symbol_object()?
+            .with_name_str(|name| match name {
+                "alt" => Some(KEY_DESCRIPTION_ALT_BIT),
+                "control" => Some(KEY_DESCRIPTION_CTRL_BIT),
+                "hyper" => Some(KEY_DESCRIPTION_HYPER_BIT),
+                "meta" => Some(KEY_DESCRIPTION_META_BIT),
+                "shift" => Some(KEY_DESCRIPTION_SHIFT_BIT),
+                "super" => Some(KEY_DESCRIPTION_SUPER_BIT),
+                _ => None,
+            });
+        let Some(bit) = bit else {
+            return Err(LispError::TypeError(
+                "event modifier".into(),
+                modifier.type_name(),
+            ));
         };
+        bits |= bit;
     }
 
     match base.kind() {
         Kind::Integer(code) => Ok(describe_key_code(code | bits)),
-        Kind::Symbol(symbol) => {
-            if let Some(ch) = event_name_character(symbol.host_text()) {
+        Kind::Symbol(symbol) => symbol.with_name_str(|name| {
+            if let Some(ch) = event_name_character(name) {
                 Ok(describe_key_code(ch as i64 | bits))
             } else {
                 Ok(describe_symbolic_key(
-                    &symbolic_kbd_event(bits, symbol.host_text()),
+                    &symbolic_kbd_event(bits, name),
                     no_angles,
                 ))
             }
-        }
+        }),
         Kind::StringObject(state) => {
             let text = state.borrow().text();
             if let Some(ch) = event_name_character(&text) {
@@ -663,7 +666,10 @@ fn copy_keymap_1(
     for item in items.into_iter().rev() {
         result = Value::cons(item, result);
     }
-    Ok(Value::cons(Value::symbol("keymap"), result))
+    Ok(Value::cons(
+        Value::Symbol(cached_symbol!("keymap").symbol()),
+        result,
+    ))
 }
 
 /// `Fcopy_sequence' of the char-table, then every entry's definition sent

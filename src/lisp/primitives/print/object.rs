@@ -1182,8 +1182,7 @@ impl Printer {
         escape: bool,
     ) -> Result<(), LispError> {
         let Kind::StringObject(name) = symbol.lisp_name().kind() else {
-            let visible = crate::lisp::types::visible_symbol_name(symbol.host_text()).to_owned();
-            return self.printchars(interp, env, &visible);
+            return self.printchars(interp, env, &symbol.name_text());
         };
         let (size_byte, mut confusing) = {
             let state = name.borrow();

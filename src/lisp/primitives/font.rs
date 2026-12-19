@@ -223,12 +223,10 @@ pub(crate) fn font_make_spec() -> Value {
 }
 
 fn symbol_name_text(value: &Value) -> Option<String> {
-    match value.kind() {
-        Kind::Nil => Some("nil".into()),
-        Kind::T => Some("t".into()),
-        Kind::Symbol(symbol) => Some(symbol.host_text().to_string()),
-        _ => None,
-    }
+    value
+        .as_symbol_object()
+        .ok()
+        .map(|symbol| symbol.name_text())
 }
 
 /// SDATA (SYMBOL_NAME (SYMBOL)) of a symbol, as its internal bytes.

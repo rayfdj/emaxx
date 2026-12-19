@@ -100,7 +100,10 @@ fn echo_add_key(interp: &mut Interpreter, c: Value, env: &mut Env) -> Result<(),
     }
     if (echo.is_nil() || schars(&echo) == 0) && help_char_p(interp, c) {
         let help = Value::string(" (Type ? for further options, C-q for quick help)");
-        let props = Value::list([Value::symbol("face"), Value::symbol("help-key-binding")]);
+        let props = Value::list([
+            Value::Symbol(cached_symbol!("face").symbol()),
+            Value::symbol("help-key-binding"),
+        ]);
         call(
             interp,
             "add-text-properties",
@@ -202,7 +205,7 @@ pub(super) fn mouse_movement_p(interp: &Interpreter, c: &Value) -> bool {
     };
     interp
         .get_property_of_symbol_value(head, cached_symbol!("event-kind"))
-        .is_some_and(|kind| crate::lisp::types::eq_symbol_named(kind, "mouse-movement"))
+        .is_some_and(|kind| kind.is_key(cached_symbol!("mouse-movement")))
 }
 
 /// keyboard.c:echo_now: echoing at once from now (echo_update and

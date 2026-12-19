@@ -251,8 +251,9 @@ impl Interpreter {
 
 /// Every attribute of the lface vector LFACE back to `unspecified'.
 fn reset_lisp_face_vector(lface: &Value) -> Result<(), LispError> {
+    let unspecified = Value::Symbol(cached_symbol!("unspecified").symbol());
     for slot in 1..LFACE_VECTOR_SIZE {
-        aset_vector_value(lface, slot, Value::symbol("unspecified"))?;
+        aset_vector_value(lface, slot, unspecified)?;
     }
     Ok(())
 }

@@ -2230,7 +2230,7 @@ pub(crate) fn decode_file_name(interp: &Interpreter, bytes: &[u8]) -> Result<Val
     let Some(coding) = file_name_coding(interp)? else {
         return Ok(super::bytes_to_unibyte_value(bytes));
     };
-    let unix = coding.host_text().ends_with("-unix");
+    let unix = coding.with_name_bytes(|name| name.ends_with(b"-unix"));
     if bytes.is_ascii()
         && super::coding_system_is_ascii_compatible(interp, &coding)
         && (unix || !bytes.contains(&b'\r'))

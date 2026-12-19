@@ -710,7 +710,7 @@ define_dispatch!(
                     };
                     return value.ok_or_else(|| {
                         LispError::SignalValue(Value::list([
-                            Value::symbol("void-variable"),
+                            Value::Symbol(cached_symbol!("void-variable").symbol()),
                             args[0],
                         ]))
                     });
@@ -736,7 +736,10 @@ define_dispatch!(
                     }
                 };
                 value.ok_or_else(|| {
-                    LispError::SignalValue(Value::list([Value::symbol("void-variable"), args[0]]))
+                    LispError::SignalValue(Value::list([
+                        Value::Symbol(cached_symbol!("void-variable").symbol()),
+                        args[0],
+                    ]))
                 })
             }
             "buffer-local-variables" => {
@@ -885,9 +888,7 @@ define_dispatch!(
                             "message",
                             &[
                                 Value::string("Making %s buffer-local while locally let-bound!"),
-                                Value::string(crate::lisp::types::visible_symbol_name(
-                                    symbol.host_text(),
-                                )),
+                                Value::string(&symbol.name_text()),
                             ],
                             env,
                         )?;
@@ -1906,13 +1907,22 @@ pub(super) fn check_may_be_buffer_local(
     if interp.symbol_redirect(symbol) != crate::lisp::eval::Redirect::KeyboardSlot {
         return Ok(());
     }
-    Err(crate::lisp::primitives::values::doprnt_error(
+    Err(may_not_be_buffer_local(interp, variable))
+}
+
+/// check_may_be_buffer_local's error, out of its caller's line: the
+/// name's copy is made only here.
+#[cold]
+#[inline(never)]
+fn may_not_be_buffer_local(
+    interp: &Interpreter,
+    variable: &crate::lisp::types::SymbolName,
+) -> LispError {
+    crate::lisp::primitives::values::doprnt_error(
         interp,
         "Symbol {} may not be buffer-local",
-        &[&crate::lisp::types::visible_symbol_name(
-            variable.host_text(),
-        )],
-    ))
+        &[&variable.name_text()],
+    )
 }
 
 /// data.c:buffer_local_value's Fdefault_value of SYMBOL (no alias) for a

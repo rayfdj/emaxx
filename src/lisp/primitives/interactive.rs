@@ -39,7 +39,7 @@ pub(crate) use kbd_input::{
 use kbd_input::{quit_throw_to_read_char_outside_signal, waiting_for_input};
 #[cfg(test)]
 pub(crate) use key_sequence::KeySequenceReader;
-pub(crate) use key_sequence::{read_key_sequence, read_key_sequence_vs};
+pub(crate) use key_sequence::{KeySequenceFlags, read_key_sequence, read_key_sequence_vs};
 
 #[cfg(unix)]
 use std::sync::atomic::{AtomicUsize, Ordering as UserSignalOrdering};
@@ -788,7 +788,9 @@ fn dribble_event_bytes(event: &Value) -> Vec<u8> {
             .map(|character| character.to_string().into_bytes())
             .unwrap_or_else(|| format!("<{code}>").into_bytes()),
         Kind::StringObject(state) => state.borrow().text().as_bytes().to_vec(),
-        Kind::Symbol(symbol) => format!("<{}>", symbol.host_text()).into_bytes(),
+        Kind::Symbol(symbol) => symbol
+            .with_name_str(|name| format!("<{name}>"))
+            .into_bytes(),
         other => format!("<{other}>").into_bytes(),
     }
 }
@@ -1303,6 +1305,31 @@ impl CallintArgs {
     }
 }
 
+/// callint.c's Faref (args[i], length - 1) of the key array KEYS: a
+/// string's last character, a vector's last event, args-out-of-range for
+/// none (the empty sequence read at a keyboard macro's end).
+fn last_key(keys: Value) -> Result<Value, LispError> {
+    let last = match keys.kind() {
+        Kind::StringObject(state) => {
+            let state = state.borrow();
+            state
+                .len()
+                .checked_sub(1)
+                .and_then(|index| state.character_at(index))
+                .map(Value::Integer)
+        }
+        Kind::Vector(vector) => vector.slots().last(),
+        _ => None,
+    };
+    last.ok_or_else(|| {
+        LispError::SignalValue(Value::list([
+            Value::symbol("args-out-of-range"),
+            keys,
+            Value::Integer(-1),
+        ]))
+    })
+}
+
 pub(crate) fn parse_interactive_string(
     function: &Value,
     spec: &str,
@@ -1496,7 +1523,7 @@ pub(crate) fn parse_interactive_string(
                     "propertize",
                     &[
                         message,
-                        Value::Symbol("face".into()),
+                        Value::Symbol(cached_symbol!("face").symbol()),
                         Value::Symbol("minibuffer-prompt".into()),
                     ],
                 )
@@ -1522,13 +1549,13 @@ pub(crate) fn parse_interactive_string(
                         interp
                             .symbol_value_key(cached_symbol!("default-directory"))
                             .unwrap_or(Value::Nil),
-                        Value::Symbol("lambda".into()),
+                        Value::Symbol(cached_symbol!("lambda").symbol()),
                         Value::Nil,
                         Value::Symbol("file-directory-p".into()),
                     ),
                     'f' => (
                         Value::Nil,
-                        Value::Symbol("lambda".into()),
+                        Value::Symbol(cached_symbol!("lambda").symbol()),
                         Value::Nil,
                         Value::Nil,
                     ),
@@ -1550,7 +1577,9 @@ pub(crate) fn parse_interactive_string(
                 let Some(event) = keys.get(next_event).copied() else {
                     return Err(LispError::Signal(format!(
                         "{} must be bound to an event with parameters",
-                        function.symbol_host_text().unwrap_or("command")
+                        function
+                            .as_symbol_object()
+                            .map_or_else(|_| "command".into(), |function| function.name_text())
                     )));
                 };
                 values.push(event);
@@ -1574,7 +1603,7 @@ pub(crate) fn parse_interactive_string(
                     "propertize",
                     &[
                         message,
-                        Value::symbol("face"),
+                        Value::Symbol(cached_symbol!("face").symbol()),
                         Value::symbol("minibuffer-prompt"),
                     ],
                 )?;
@@ -1583,20 +1612,34 @@ pub(crate) fn parse_interactive_string(
                     Value::T,
                     env,
                 )?;
-                let events =
-                    read_key_sequence_vs(interp, message, false, code == 'K', false, false, env);
-                // Fread_key_sequence's array, and its last event, made
-                // before the binding is undone (the unbinding can run a
-                // watcher), as values of this frame.
-                let keys = events.map(|events| {
-                    (
-                        crate::lisp::primitives::dispatch::event_array(&events, code == 'K'),
-                        events.last().copied().unwrap_or(Value::Nil),
-                    )
-                });
+                let keys = read_key_sequence_vs(
+                    interp,
+                    message,
+                    KeySequenceFlags {
+                        continue_echo: false,
+                        dont_downcase_last: code == 'K',
+                        can_return_switch_frame: false,
+                        cmd_loop: false,
+                        allow_string: code == 'k',
+                    },
+                    env,
+                );
+                // `K' describes the keys before the binding is undone,
+                // `k' after it.
+                let keys = match keys {
+                    Ok(keys) if code == 'K' => {
+                        call1(interp, env, "key-description", &[keys]).map(|seen| (keys, seen))
+                    }
+                    keys => keys.map(|keys| (keys, Value::Nil)),
+                };
                 interp.restore_special_binding_carrying(cursor, &keys, env)?;
-                let (keys, last) = keys?;
-                seen = call1(interp, env, "key-description", &[keys])?;
+                let (keys, described) = keys?;
+                seen = if code == 'K' {
+                    described
+                } else {
+                    call1(interp, env, "key-description", &[keys])?
+                };
+                let last = last_key(keys)?;
                 // A sequence ending in a down-event: its up-event follows,
                 // read and kept for `U'.
                 let head = last.car_if_list().unwrap_or(last);

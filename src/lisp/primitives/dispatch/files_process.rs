@@ -2734,13 +2734,10 @@ define_dispatch!(
                 // process.c:2881 CHECK_SYMBOL (opt).
                 // process.c:2881 matches by SYMBOL NAME (strcmp), not by eq,
                 // so an uninterned or foreign-obarray symbol works in GNU.
-                // Emaxx stores those with internal markers in the raw name, so
-                // matching the raw name would silently turn a supported option
-                // into "Unknown or unsupported option".
-                let raw = args[1]
-                    .as_symbol_host_text()
-                    .map_err(|_| wrong_type_argument("symbolp", args[1]))?;
-                let option = crate::lisp::types::visible_symbol_name(raw).to_string();
+                let option = args[1]
+                    .as_symbol_object()
+                    .map_err(|_| wrong_type_argument("symbolp", args[1]))?
+                    .name_text();
                 if set_socket_option(interp, fd, &option, &args[1], &args[2])? {
                     // process.c:2990 records the accepted option on the
                     // process's contact plist, which `process-contact' reads.
@@ -3245,7 +3242,7 @@ define_dispatch!(
                     let coding = if !coding.is_nil() {
                         coding
                     } else if !interp.current_buffer().multibyte() {
-                        Value::symbol("raw-text")
+                        Value::Symbol(cached_symbol!("raw-text").symbol())
                     } else {
                         let lookup = std::iter::once(Value::symbol(name))
                             .chain(args.iter().copied())
@@ -4078,11 +4075,14 @@ fn make_process_value(
             interp.make_childless_pty_process(process_id, Some((master, slave, Some(pty_name))))?;
             return setup_process_coding_systems(interp, env, process_id, decoding, encoding);
         }
+        // program_args, XCDR (command), read before the program is looked
+        // for (openp can run a file name handler).
+        let program_args = command
+            .cons_values()
+            .map_or(Value::Nil, |(_, program_args)| program_args);
         let executable = locate_program_for_exec(interp, env, program, true)?;
         let executable = host_file_name(interp, &executable)?.into_os_string();
-        let arguments = command.to_vec()?;
-        let arguments =
-            make_process_arguments(interp, env, arguments.get(1..).unwrap_or(&[]), encoding)?;
+        let arguments = make_process_arguments(interp, env, program_args, encoding)?;
         let mut setup_coding = |interp: &mut Interpreter, env: &mut Env| {
             setup_process_coding_systems(interp, env, process_id, decoding, encoding)
         };
@@ -4125,8 +4125,8 @@ fn process_signal_code(interp: &Interpreter, value: &Value) -> Result<i32, LispE
     }
     // CHECK_SYMBOL, then SYMBOL_NAME of XSYMBOL.
     let symbol = check_symbol(interp, *value)?;
-    let symbol_name = symbol.as_symbol_host_text()?;
-    abbr_to_signal(symbol_name)
+    let symbol_name = symbol.as_symbol_object()?.name_text();
+    abbr_to_signal(&symbol_name)
         .ok_or_else(|| LispError::Signal(format!("Undefined signal name {symbol_name}")))
 }
 

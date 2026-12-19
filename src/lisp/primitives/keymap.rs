@@ -258,7 +258,7 @@ pub(crate) fn apply_modifiers(
         return Ok(Value::Integer(code | modifiers));
     }
     const CLICK: i64 = 1 << 3;
-    let base_name = base.as_symbol_host_text()?;
+    let base_symbol = base.as_symbol_object()?;
     let cache = symbol_get(interp, base, cached_symbol!("modifier-cache"));
     let index = Value::Integer(modifiers & !CLICK);
     let mut tail = cache;
@@ -276,7 +276,7 @@ pub(crate) fn apply_modifiers(
         Some(symbol) => symbol,
         None => {
             let symbol = crate::lisp::primitives::intern_modified_event_symbol(
-                &modified_event_symbol_name(modifiers, base_name),
+                &base_symbol.with_name_str(|name| modified_event_symbol_name(modifiers, name)),
             );
             symbol_put(
                 interp,
@@ -1000,7 +1000,12 @@ pub(crate) fn store_in_keymap(
             Some((from, to)) => {
                 // Not all of IDX's characters were handled, so this keymap
                 // has no char-table: insert one.
-                let table = interp.make_char_table(Some("keymap".into()), Value::Nil);
+                let table = interp
+                    .make_char_table_for_purpose(
+                        Value::Symbol(cached_symbol!("keymap").symbol()),
+                        Value::Nil,
+                    )
+                    .expect("internal character table purpose");
                 let Kind::CharTable(table_ref) = table.kind() else {
                     unreachable!("make-char-table returns a char-table")
                 };
@@ -1037,13 +1042,17 @@ fn define_as_prefix(
 /// characters, not function keys.
 fn silly_event_symbol_error(interp: &mut Interpreter, c: Value) -> Result<(), LispError> {
     let (base, modifiers) = parse_modifiers(interp, c)?;
-    let keystring = match base.as_symbol_host_text()? {
-        "DEL" => "\\d",
-        "TAB" => "\\t",
-        "RET" => "\\r",
-        "ESC" => "\\e",
-        "SPC" => " ",
-        _ => return Ok(()),
+    // Fassoc (Fsymbol_name (base), exclude_keys): the name, as text.
+    let keystring = base.as_symbol_object()?.with_name_str(|name| match name {
+        "DEL" => Some("\\d"),
+        "TAB" => Some("\\t"),
+        "RET" => Some("\\r"),
+        "ESC" => Some("\\e"),
+        "SPC" => Some(" "),
+        _ => None,
+    });
+    let Some(keystring) = keystring else {
+        return Ok(());
     };
     let mut new_mods = String::new();
     for (bit, prefix) in [
@@ -1059,7 +1068,7 @@ fn silly_event_symbol_error(interp: &mut Interpreter, c: Value) -> Result<(), Li
         }
     }
     let c = reorder_modifiers(interp, c)?;
-    let name = c.as_symbol_host_text()?;
+    let name = c.as_symbol_object()?.name_text();
     Err(LispError::Signal(format!(
         "To bind the key {name}, use [?{new_mods}{keystring}], not [{name}]"
     )))
@@ -1433,22 +1442,24 @@ pub(crate) fn shadow_lookup(
     Ok(value)
 }
 
-/// keymap.c's Vmouse_events.
+/// Fmemq (SYMBOL, Vmouse_events): keymap.c's list of the symbols
+/// syms_of_keymap made, compared with EQ.
 fn mouse_event_p(symbol: Value) -> bool {
-    matches!(
-        symbol.as_symbol_host_text(),
-        Ok("menu-bar"
-            | "tab-bar"
-            | "tool-bar"
-            | "tab-line"
-            | "header-line"
-            | "mode-line"
-            | "mouse-1"
-            | "mouse-2"
-            | "mouse-3"
-            | "mouse-4"
-            | "mouse-5")
-    )
+    [
+        cached_symbol!("menu-bar"),
+        cached_symbol!("tab-bar"),
+        cached_symbol!("tool-bar"),
+        cached_symbol!("tab-line"),
+        cached_symbol!("header-line"),
+        cached_symbol!("mode-line"),
+        cached_symbol!("mouse-1"),
+        cached_symbol!("mouse-2"),
+        cached_symbol!("mouse-3"),
+        cached_symbol!("mouse-4"),
+        cached_symbol!("mouse-5"),
+    ]
+    .into_iter()
+    .any(|key| symbol.is_key(key))
 }
 
 /// keymap.c:where_is_internal: the sequences in KEYMAPS bound to DEFINITION,

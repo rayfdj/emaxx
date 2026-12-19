@@ -3310,7 +3310,7 @@ pub(super) fn parse_partial_sexp(
     let mut state = internalize_parse_state(arg(4))?;
     let commentstop = match arg(5) {
         value if value.is_nil() => 0,
-        value if crate::lisp::types::eq_symbol_named(value, "syntax-table") => -1,
+        value if value.is_key(cached_symbol!("syntax-table")) => -1,
         _ => 1,
     };
     let text = interp.buffer.borrow().scan_text();
@@ -3358,7 +3358,7 @@ pub(super) fn parse_partial_sexp(
         Value::Integer(state.mindepth),
         if state.comstyle != 0 {
             if state.comstyle == ST_COMMENT_STYLE {
-                Value::symbol("syntax-table")
+                Value::Symbol(cached_symbol!("syntax-table").symbol())
             } else {
                 Value::Integer(i64::from(state.comstyle))
             }
