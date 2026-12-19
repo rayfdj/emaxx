@@ -10650,6 +10650,28 @@ fn treesit_pattern_expand_maps_its_elements_through_the_function() {
     assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
 }
 
+#[test]
+fn treesit_pattern_expand_maps_through_its_own_symbol_after_unintern() {
+    // treesit.c's Fmapconcat calls name Qtreesit_pattern_expand, the
+    // symbol syms_of_treesit interned at startup, not whatever symbol
+    // the name reads as later: with the name uninterned, both subrs
+    // still expand through the original symbol's function.
+    // GNU 30.2 prints ("(a b [c d])" "(a) b").
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "treesit-pattern-unintern.el",
+        r##";;; -*- lexical-binding: t -*-
+(let ((f (symbol-function 'treesit-pattern-expand))
+      (q (symbol-function 'treesit-query-expand)))
+  (unintern "treesit-pattern-expand" obarray)
+  (prin1 (list (condition-case e (funcall f '(a b [c d])) (error e))
+               (condition-case e (funcall q '((a) b)) (error e)))))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
 #[cfg(unix)]
 #[test]
 fn a_mouse_command_gets_its_event_as_callint_c_gives_it() {
