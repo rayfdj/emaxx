@@ -99,7 +99,9 @@ define_dispatch!(
                 // terminal.c:delete_terminal clears the terminal name before
                 // deleting its frames, preventing recursive terminal deletion.
                 interp.retire_terminal(terminal);
-                let frames: Vec<_> = interp
+                // FOR_EACH_FRAME's walk of Vframe_list, whose frames the
+                // collector marks.
+                let frames: crate::lisp::RootedVec<_> = interp
                     .frame_states
                     .iter()
                     .filter(|frame| {
@@ -111,7 +113,7 @@ define_dispatch!(
                     })
                     .copied()
                     .collect();
-                let result = frames.into_iter().try_for_each(|frame| {
+                let result = frames.iter().try_for_each(|&frame| {
                     super::frames::delete_frame(interp, frame, true, true, env).map(|_| ())
                 });
                 interp
