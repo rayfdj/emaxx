@@ -3149,10 +3149,10 @@ impl CharacterDisplay {
             .unwrap_or_else(|| *self.offsets.last().unwrap_or(&0))
     }
 
-    fn remap_faces(&self, spans: &mut [(usize, usize, Value)]) {
-        for (from, to, _) in spans {
-            *from = self.offset(*from);
-            *to = self.offset(*to);
+    fn remap_faces(&self, spans: &mut crate::lisp::primitives::EchoSpans) {
+        for index in 0..spans.len() {
+            let (from, to, face) = spans[index];
+            spans.set(index, (self.offset(from), self.offset(to), face));
         }
     }
 }
@@ -3216,7 +3216,7 @@ fn apply_character_display(
     buffer_id: u64,
     window: crate::lisp::primitives::WindowRef,
     text: String,
-    spans: &mut Vec<(usize, usize, Value)>,
+    spans: &mut crate::lisp::primitives::EchoSpans,
 ) -> String {
     let display = CharacterDisplayContext::for_mode_line(interpreter, buffer_id, window)
         .translate_for(&text, true);
@@ -3230,9 +3230,9 @@ fn apply_character_display(
     );
     let cells = display_cells(&display.text);
     let cell_of = |offset: usize| cells[offset.min(cells.len() - 1)];
-    for (from, to, _) in spans.iter_mut() {
-        *from = cell_of(*from);
-        *to = cell_of(*to);
+    for index in 0..spans.len() {
+        let (from, to, face) = spans[index];
+        spans.set(index, (cell_of(from), cell_of(to), face));
     }
     display.text
 }
@@ -3258,7 +3258,7 @@ struct VisualLine {
     /// (produce_stretch_glyph), unlike an `:align-to' space or a TAB.
     stretch_spans: Vec<(usize, usize)>,
     /// Faces carried by overlay before/after strings, in display indexes.
-    display_face_spans: Vec<(usize, usize, Value)>,
+    display_face_spans: crate::lisp::primitives::EchoSpans,
     /// `line-prefix'/`wrap-prefix' runs over the line's raw offsets.
     prefixes: Vec<layout::PrefixRun>,
     /// The buffer's `word-wrap' (and `word-wrap-by-category').
@@ -3573,12 +3573,12 @@ fn visible_overlay_string(
 fn string_glyph_face_spans(
     objects: &[(Value, bool)],
     object_of: &[Option<(usize, usize)>],
-) -> Vec<(usize, usize, Value)> {
-    let faces: Vec<Vec<(usize, usize, Value)>> = objects
+) -> crate::lisp::primitives::EchoSpans {
+    let faces: Vec<crate::lisp::primitives::EchoSpans> = objects
         .iter()
         .map(|(value, _)| crate::lisp::primitives::string_face_spans(value))
         .collect();
-    let mut spans: Vec<(usize, usize, Value)> = Vec::new();
+    let mut spans = crate::lisp::primitives::EchoSpans::new();
     for (index, glyph) in object_of.iter().enumerate() {
         let Some((object, character)) = *glyph else {
             continue;
@@ -3589,9 +3589,9 @@ fn string_glyph_face_spans(
         else {
             continue;
         };
-        match spans.last_mut() {
-            Some((_, end, last)) if *end == index && crate::lisp::types::eq(*last, face) => {
-                *end = index + 1
+        match spans.last().copied() {
+            Some((start, end, last)) if end == index && crate::lisp::types::eq(last, face) => {
+                spans.set(spans.len() - 1, (start, index + 1, face));
             }
             _ => spans.push((index, index + 1, face)),
         }
@@ -3716,7 +3716,7 @@ fn visual_line_with(
     let mut lines_spanned = 1usize;
     let mut ellipses: Vec<usize> = Vec::new();
     let mut stretch_spans: Vec<(usize, usize)> = Vec::new();
-    let mut display_face_spans: Vec<(usize, usize, Value)> = Vec::new();
+    let mut display_face_spans = crate::lisp::primitives::EchoSpans::new();
     let mut overlay_strings = Vec::new();
     let mut overlay_displays = Vec::new();
     for overlay in &buffer.overlays {
@@ -9071,10 +9071,15 @@ fn redraw_with_echo_policy(
             &remapping,
             &Value::symbol("glyphless-char"),
         );
-        let mut display_face_jobs = Vec::new();
+        // The jobs' faces are realized after the rows are laid out, each
+        // realization's Lisp able to drop the properties they came from:
+        // they are kept where the collector reads them.
+        let mut display_face_jobs: crate::lisp::RootedVec<(usize, usize, usize, Value)> =
+            crate::lisp::RootedVec::new();
         // A string's face at the newline ending its row, painted to the
         // window's edge when it has `:extend'.
-        let mut extend_jobs: Vec<(usize, usize, usize, Value)> = Vec::new();
+        let mut extend_jobs: crate::lisp::RootedVec<(usize, usize, usize, Value)> =
+            crate::lisp::RootedVec::new();
         let mut ellipsis_jobs = Vec::new();
         let buffer = if job.buffer_id == interpreter.current_buffer_id() {
             interpreter.buffer.borrow()
@@ -9795,7 +9800,10 @@ fn redraw_with_echo_policy(
             // must be visible.
             Err(error) => {
                 debug_log(&format!("mode-line render: {error:?}"));
-                (format!("[mode-line render error: {error:?}]"), Vec::new())
+                (
+                    format!("[mode-line render error: {error:?}]"),
+                    crate::lisp::primitives::EchoSpans::new(),
+                )
             }
         };
         mode_line = apply_character_display(
@@ -9870,7 +9878,10 @@ fn redraw_with_echo_policy(
                 Ok((text, spans)) => (text, spans),
                 Err(error) => {
                     debug_log(&format!("tab-line render: {error:?}"));
-                    (format!("[tab-line render error: {error:?}]"), Vec::new())
+                    (
+                        format!("[tab-line render error: {error:?}]"),
+                        crate::lisp::primitives::EchoSpans::new(),
+                    )
                 }
             };
             tab = apply_character_display(interpreter, job.buffer_id, job.window, tab, &mut spans);
@@ -9929,7 +9940,10 @@ fn redraw_with_echo_policy(
                 Ok((text, spans)) => (text, spans),
                 Err(error) => {
                     debug_log(&format!("header-line render: {error:?}"));
-                    (format!("[header-line render error: {error:?}]"), Vec::new())
+                    (
+                        format!("[header-line render error: {error:?}]"),
+                        crate::lisp::primitives::EchoSpans::new(),
+                    )
                 }
             };
             header =
@@ -10330,7 +10344,7 @@ fn compose_echo_row(
             after: bool,
             id: usize,
             text: String,
-            base_faces: Vec<Value>,
+            base_faces: crate::lisp::RootedVec<Value>,
             spans: crate::lisp::primitives::EchoSpans,
             cursor: Option<usize>,
         }
@@ -10359,7 +10373,7 @@ fn compose_echo_row(
                         after,
                         id: overlay.identity(),
                         text,
-                        base_faces: Vec::new(),
+                        base_faces: crate::lisp::RootedVec::new(),
                         spans: crate::lisp::primitives::string_face_spans(&value),
                         cursor: tty_string_cursor_position(&value),
                     });
@@ -11729,7 +11743,8 @@ mod tests {
                 (1, 2, Value::symbol("underline"))
             ]
         );
-        let mut spans = vec![(0, 2, Value::symbol("italic"))];
+        let mut spans: crate::lisp::primitives::EchoSpans =
+            vec![(0, 2, Value::symbol("italic"))].into();
         let rendered = apply_character_display(
             &interpreter,
             interpreter.current_buffer_id(),
@@ -11819,7 +11834,7 @@ mod tests {
             ellipses: Vec::new(),
             glyphless_spans: Vec::new(),
             stretch_spans: Vec::new(),
-            display_face_spans: Vec::new(),
+            display_face_spans: crate::lisp::primitives::EchoSpans::new(),
             prefixes: Vec::new(),
             line_wrap: layout::LineWrap::Window,
             wrap_categories: Vec::new(),
@@ -12150,7 +12165,8 @@ mod tests {
         interpreter
             .eval(&form, &mut env)
             .expect("tabulated-list mode initializes");
-        let mut spans = vec![(0, 3, Value::Symbol("bold".into()))];
+        let mut spans: crate::lisp::primitives::EchoSpans =
+            vec![(0, 3, Value::Symbol("bold".into()))].into();
         let rendered = apply_character_display(
             &interpreter,
             interpreter.current_buffer_id(),
