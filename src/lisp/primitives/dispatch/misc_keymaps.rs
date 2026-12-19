@@ -1537,14 +1537,14 @@ pub(crate) fn value_is_oclosure(
             .unwrap_or(false)
 }
 
-pub(crate) fn oclosure_type_of(value: &Value) -> Option<String> {
+/// Foclosure_type's TYPE: the symbol in VALUE's public slot four.
+pub(crate) fn oclosure_type_of(value: &Value) -> Option<Value> {
     let Kind::Closure(lambda) = value.kind() else {
         return None;
     };
     // GNU oclosure-type recognizes a closure whose public slot four is a
     // symbol.  Read the actual slot without reconstructing closure metadata.
-    (lambda.public_len() > 4)
-        .then(|| Some(lambda.documentation()?.as_symbol_object().ok()?.name_text()))?
+    (lambda.public_len() > 4).then(|| lambda.documentation().filter(Value::is_symbol))?
 }
 
 /// fns.c:Fwidget_get: PROPERTY's value in WIDGET's plist (plist_member),

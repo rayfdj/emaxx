@@ -338,20 +338,32 @@ impl SymbolName {
     /// the text's bytes and characters.
     #[inline]
     fn find_interned(text: &str) -> Option<Self> {
-        use obarray::Buckets;
         // A primitive naming a symbol by its literal text presents the same
         // address on every call: the text is hashed once, not each time.
         // The slot's symbol answers while it is in the initial obarray
         // (Funintern leaves the slot: see `AddressNames') and its name is
         // still the text (oblookup's test of each symbol of a bucket).
         let key = (text.as_ptr() as usize) ^ (text.len() << 48);
-        let (bytes, chars) = obarray::text_key(text);
+        // A slot's symbol was found for a text of its key by oblookup's
+        // bytes and characters; with the same bytes in its name now it has
+        // the same characters (a unibyte name of bytes other than ASCII is
+        // never found by a text's characters, and no store changes a
+        // string's characters but not its bytes).
         if let Some(symbol) = symbols::with_address_names(|cache| cache.get(key))
             && symbol.cell().interned() == crate::lisp::alloc::SymbolInterned::InInitialObarray
-            && obarray::name_is(symbol, bytes, chars)
+            && symbol.name_bytes_eq(text.as_bytes())
         {
             return Some(symbol);
         }
+        Self::find_interned_in_buckets(text, key)
+    }
+
+    /// `find_interned' past its slot: oblookup of TEXT's bytes and
+    /// characters, whose symbol fills the slot of KEY.
+    #[inline(never)]
+    fn find_interned_in_buckets(text: &str, key: usize) -> Option<Self> {
+        use obarray::Buckets;
+        let (bytes, chars) = obarray::text_key(text);
         let symbol = INTERNED_SYMBOL_NAMES.with_borrow(|names| names.lookup(bytes, chars).ok())?;
         symbols::with_address_names_mut(|cache| cache.insert(key, symbol));
         Some(symbol)
@@ -368,6 +380,7 @@ impl SymbolName {
     /// C's intern of TEXT in the initial obarray (intern_1): the symbol
     /// found by its bytes and characters, without allocating, or a new
     /// one named by a string made of TEXT on a miss only.
+    #[inline]
     pub(crate) fn intern_str(text: &str) -> Self {
         if let Some(name) = Self::find_interned(text) {
             return name;

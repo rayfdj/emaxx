@@ -30,7 +30,28 @@ const FORWARDED_EVAL_CELLS: [crate::lisp::types::symbols::SymbolKey; 13] = [
 /// Whether SYMBOL is one of the variables whose C variables the evaluator
 /// reads, which hold the current buffer's binding.
 pub(super) fn is_forwarded_eval_cell(symbol: &SymbolName) -> bool {
-    crate::lisp::types::symbols::SymbolKey::position_in(&FORWARDED_EVAL_CELLS, symbol).is_some()
+    // The names first, by the length and bytes of SYMBOL_NAME: a symbol
+    // named like none of them is none of them, and the editor's key table
+    // is read only for one that is.
+    symbol.with_name_bytes(|name| {
+        matches!(
+            name,
+            b"quit-flag"
+                | b"inhibit-quit"
+                | b"throw-on-input"
+                | b"overriding-plist-environment"
+                | b"load-path"
+                | b"max-lisp-eval-depth"
+                | b"debug-on-next-call"
+                | b"symbols-with-pos-enabled"
+                | b"undo-inhibit-record-point"
+                | b"attempt-orderly-shutdown-on-fatal-signal"
+                | b"case-fold-search"
+                | b"parse-sexp-lookup-properties"
+                | b"inhibit-changing-match-data"
+        )
+    }) && crate::lisp::types::symbols::SymbolKey::position_in(&FORWARDED_EVAL_CELLS, symbol)
+        .is_some()
 }
 
 /// Whether SYMBOL's bindings may be loaded (`LoadedBindings'): a
@@ -1374,12 +1395,10 @@ impl Interpreter {
         let Some(symbol) = SymbolName::find(name) else {
             return Ok(name.to_string());
         };
-        let resolved = self.resolve_variable_symbol(&symbol)?;
-        Ok(if resolved == symbol {
-            name.to_string()
-        } else {
-            resolved.name_text()
-        })
+        if symbol.cell().alias().is_none() {
+            return Ok(name.to_string());
+        }
+        Ok(self.resolve_variable_symbol(&symbol)?.name_text())
     }
 
     /// `resolve_variable_name' for a symbol in hand: the alias chain is

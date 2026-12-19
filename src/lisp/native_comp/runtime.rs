@@ -4752,14 +4752,14 @@ fn invoke_plain_native_funcall(
         None => function,
     };
     let Some(native) = callee.native_function_ref() else {
-        return invoke_plain_builtin_funcall(active, function, name, callee, arguments);
+        return invoke_plain_builtin_funcall(active, function, callee, arguments);
     };
     let native = RegisteredNative(native);
     let fixed = native.admits(arguments.len());
     // SAFETY: the activation's pointees outlive this call, and no other
     // reference to them is live in this frame.
     if !(fixed || native.admits_many(arguments.len()))
-        || !unsafe { &*interpreter }.plain_bcall_entry(name)
+        || !unsafe { &*interpreter }.plain_bcall_entry()
         || !unsafe { &*active.runtime }.heap.collection_cannot_be_due()
     {
         return None;
@@ -4805,11 +4805,11 @@ fn invoke_plain_native_funcall(
 fn invoke_plain_builtin_funcall(
     active: &ActiveCall,
     function: Value,
-    name: Option<SymbolName>,
     callee: Value,
     arguments: NativeArgs,
 ) -> Option<Result<NativeWord, LispError>> {
-    let descriptor = callee.builtin_ref()?.descriptor();
+    let subr = callee.builtin_ref()?;
+    let descriptor = subr.descriptor();
     let count = arguments.len();
     let maximum = descriptor.max_args_word();
     let interpreter = active.interpreter.get();
@@ -4819,7 +4819,8 @@ fn invoke_plain_builtin_funcall(
     if count < usize::from(descriptor.min_args)
         || maximum == -1
         || (!many && count > maximum as usize)
-        || !unsafe { &*interpreter }.plain_bcall_entry(name)
+        || crate::lisp::eval::is_backtrace_eval_name(subr.as_str())
+        || !unsafe { &*interpreter }.plain_bcall_entry()
         || !unsafe { &*active.runtime }.heap.collection_cannot_be_due()
     {
         return None;
@@ -4890,7 +4891,7 @@ fn invoke_plain_bytecode_funcall(
         .closure_ref()
         .filter(|closure| closure.is_bytecode())?;
     // SAFETY: the activation's pointees outlive this call.
-    if !unsafe { &*active.interpreter.get() }.plain_bcall_entry(name)
+    if !unsafe { &*active.interpreter.get() }.plain_bcall_entry()
         || !unsafe { &*active.runtime }.heap.collection_cannot_be_due()
     {
         return None;

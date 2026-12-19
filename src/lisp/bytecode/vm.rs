@@ -674,12 +674,17 @@ fn bytecode_call(
     // callee's disjoint storage until return/unwind.
     let call_args = unsafe { interp.bc_stack.slice_from(args_start, argc) };
     interp.push_backtrace_frame_borrowed(func, call_args);
-    let callee_name = match func.kind() {
-        Kind::Symbol(name) => Some(name),
-        _ => None,
-    };
     interp.capture_call_backtrace_context(
-        || callee_name.is_some_and(|name| name.is(cached_symbol!("backtrace-eval"))),
+        || {
+            // The function FUNC's cell holds (or FUNC) is eval.c's
+            // backtrace-eval.
+            let function = func
+                .symbol_cell()
+                .map_or(func, |name| name.cell().function.get());
+            function
+                .builtin_ref()
+                .is_some_and(|subr| crate::lisp::eval::is_backtrace_eval_name(subr.as_str()))
+        },
         env,
     );
     // `if (debug_on_next_call) do_debug_on_call (Qlambda, count1)': a
@@ -855,7 +860,7 @@ fn call_native_nested(
         return None;
     }
     let target = native.target();
-    if !interp.plain_bcall_entry(func.symbol_cell()) {
+    if !interp.plain_bcall_entry() {
         return None;
     }
     let nested = crate::lisp::native_comp::NestedCall::of(interp)?;
@@ -945,7 +950,7 @@ fn call_plain(
 ) -> Option<Result<Value, LispError>> {
     let state: &mut crate::lisp::eval::InterpreterState = vm.interp;
     state.bc_stack.top = top;
-    let callee = state.plain_bcall_callee(func, function)?;
+    let callee = state.plain_bcall_callee(function)?;
     if !crate::lisp::native_comp::collection_cannot_be_due(state) {
         return None;
     }
@@ -1001,7 +1006,7 @@ fn enter_closure_frame(
     let args_start = state.bc_stack.len() - argc;
     // The entry tests (`plain_bcall_entry') for CLOSURE, which the caller
     // found in FUNC's cell (or as FUNC itself).
-    if !state.plain_bcall_entry(func.symbol_cell()) {
+    if !state.plain_bcall_entry() {
         return None;
     }
     let function = Value::Closure(closure);
@@ -1227,18 +1232,18 @@ fn plain_dynamic_bindings(
     // The binding that gets the list of the rest, and where the rest
     // starts: the list is made once the walk is known to bind.
     let mut rest_list = None;
-    // Qand_rest and Qand_optional, which each formal is compared with.
-    let and_rest = cached_symbol!("&rest").symbol();
-    let and_optional = cached_symbol!("&optional").symbol();
     while let Some(cell) = arguments.cons_ref() {
         let symbol = cell.car.get().symbol_cell()?;
-        if symbol == and_rest {
+        // Only a symbol whose name starts with `&' can be either
+        // keyword: the keys are read for those alone.
+        let keyword = symbol.name_first_byte() == Some(b'&');
+        if keyword && symbol.is(cached_symbol!("&rest")) {
             if rest || previous_rest {
                 return None;
             }
             rest = true;
             previous_rest = true;
-        } else if symbol == and_optional {
+        } else if keyword && symbol.is(cached_symbol!("&optional")) {
             if optional || rest || previous_rest {
                 return None;
             }
@@ -5120,9 +5125,6 @@ fn bind_dynamic_arguments(
     };
     let mut index = 0;
     let (mut optional, mut rest, mut previous_rest) = (false, false, false);
-    // Qand_rest and Qand_optional, which each formal is compared with.
-    let and_rest = cached_symbol!("&rest").symbol();
-    let and_optional = cached_symbol!("&optional").symbol();
     while let Some(cell) = arguments.cons_ref() {
         interp.maybe_quit(env)?;
         let next = cell.car.get();
@@ -5136,13 +5138,16 @@ fn bind_dynamic_arguments(
                 .callable_symbol_name(&next, env)
                 .ok_or_else(invalid)?,
         };
-        if symbol == and_rest {
+        // Only a symbol whose name starts with `&' can be either
+        // keyword: the keys are read for those alone.
+        let keyword = symbol.name_first_byte() == Some(b'&');
+        if keyword && symbol.is(cached_symbol!("&rest")) {
             if rest || previous_rest {
                 return Err(invalid());
             }
             rest = true;
             previous_rest = true;
-        } else if symbol == and_optional {
+        } else if keyword && symbol.is(cached_symbol!("&optional")) {
             if optional || rest || previous_rest {
                 return Err(invalid());
             }

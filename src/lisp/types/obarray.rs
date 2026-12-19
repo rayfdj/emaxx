@@ -55,7 +55,7 @@ fn with_name_key<R>(name: Value, body: impl FnOnce(&[u8], usize) -> R) -> Option
 
 /// oblookup's comparison: SYMBOL's name has NCHARS characters in BYTES.
 #[inline(always)]
-pub(super) fn name_is(symbol: SymbolName, bytes: &[u8], nchars: usize) -> bool {
+fn name_is(symbol: SymbolName, bytes: &[u8], nchars: usize) -> bool {
     with_name_key(symbol.lisp_name(), |name, chars| {
         chars == nchars && same_bytes(name, bytes)
     })

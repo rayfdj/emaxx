@@ -1121,20 +1121,23 @@ impl Interpreter {
             return;
         }
 
-        // bset_filename and bset_file_truename: the object itself.
-        if symbol.is(cached_symbol!("buffer-file-name")) {
+        // The BVAR slots buffer.c's DEFVAR_PER_BUFFER makes, each stored
+        // as the buffer's field: bset_filename and bset_file_truename, the
+        // object itself.
+        let native_slot = symbol.cell().is_native_buffer_slot();
+        if native_slot && symbol.is(cached_symbol!("buffer-file-name")) {
             self.set_current_buffer_file_name(value);
             return;
         }
-        if symbol.is(cached_symbol!("buffer-file-truename")) {
+        if native_slot && symbol.is(cached_symbol!("buffer-file-truename")) {
             self.buffer.borrow_mut().set_file_truename(value);
             return;
         }
-        if symbol.is(cached_symbol!("mark-active")) {
+        if native_slot && symbol.is(cached_symbol!("mark-active")) {
             self.buffer.borrow_mut().set_mark_active_value(value);
             return;
         }
-        if symbol.is(cached_symbol!("buffer-undo-list")) {
+        if native_slot && symbol.is(cached_symbol!("buffer-undo-list")) {
             // BVAR (current_buffer, undo_list) itself.
             self.buffer.borrow_mut().set_undo_list(value);
             return;
