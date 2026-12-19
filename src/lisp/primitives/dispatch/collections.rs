@@ -1081,11 +1081,9 @@ define_dispatch!(
             }
             "locale-info" => {
                 need_args(name, args, 1)?;
-                // fns.c:Flocale_info compares ITEM with EQ, so what is no
-                // symbol has no answer.
-                let Some(item) = args[0].symbol_host_text() else {
-                    return Ok(Value::Nil);
-                };
+                // fns.c:Flocale_info compares ITEM with EQ against Qcodeset,
+                // Qdays, Qmonths and Qpaper; anything else has no answer.
+                let item = args[0];
                 // fns.c:Flocale_info -- real langinfo(3) answers.  This was
                 // a stub returning nil for every ITEM, which sent GNU's own
                 // set-locale-environment down the no-codeset branch at boot
@@ -1110,56 +1108,53 @@ define_dispatch!(
                                 .unwrap_or(Value::Nil)
                         }))
                     }
-                    match item {
-                        "codeset" => {
-                            return Ok(langinfo_string(libc::CODESET)
-                                .filter(|name| !name.is_empty())
-                                .map(|name| Value::String(name.into()))
-                                .unwrap_or(Value::Nil));
-                        }
-                        "days" => {
-                            return Ok(langinfo_vector(&[
-                                libc::DAY_1,
-                                libc::DAY_2,
-                                libc::DAY_3,
-                                libc::DAY_4,
-                                libc::DAY_5,
-                                libc::DAY_6,
-                                libc::DAY_7,
-                            ]));
-                        }
-                        "months" => {
-                            return Ok(langinfo_vector(&[
-                                libc::MON_1,
-                                libc::MON_2,
-                                libc::MON_3,
-                                libc::MON_4,
-                                libc::MON_5,
-                                libc::MON_6,
-                                libc::MON_7,
-                                libc::MON_8,
-                                libc::MON_9,
-                                libc::MON_10,
-                                libc::MON_11,
-                                libc::MON_12,
-                            ]));
-                        }
-                        #[cfg(target_os = "linux")]
-                        "paper" => {
-                            // glibc returns the millimeter value IN the
-                            // pointer, exactly as fns.c casts it.  The
-                            // nl_item codes are _NL_ITEM(LC_PAPER = 7,
-                            // index): height 0, width 1.  Darwin has no
-                            // LC_PAPER; GNU there answers nil, and so does
-                            // the cfg fall-through below.
-                            let width = unsafe { libc::nl_langinfo((7 << 16) | 1) } as isize;
-                            let height = unsafe { libc::nl_langinfo(7 << 16) } as isize;
-                            return Ok(Value::list([
-                                Value::Integer(width as i64),
-                                Value::Integer(height as i64),
-                            ]));
-                        }
-                        _ => {}
+                    if item.is_key(cached_symbol!("codeset")) {
+                        return Ok(langinfo_string(libc::CODESET)
+                            .filter(|name| !name.is_empty())
+                            .map(|name| Value::String(name.into()))
+                            .unwrap_or(Value::Nil));
+                    }
+                    if item.is_key(cached_symbol!("days")) {
+                        return Ok(langinfo_vector(&[
+                            libc::DAY_1,
+                            libc::DAY_2,
+                            libc::DAY_3,
+                            libc::DAY_4,
+                            libc::DAY_5,
+                            libc::DAY_6,
+                            libc::DAY_7,
+                        ]));
+                    }
+                    if item.is_key(cached_symbol!("months")) {
+                        return Ok(langinfo_vector(&[
+                            libc::MON_1,
+                            libc::MON_2,
+                            libc::MON_3,
+                            libc::MON_4,
+                            libc::MON_5,
+                            libc::MON_6,
+                            libc::MON_7,
+                            libc::MON_8,
+                            libc::MON_9,
+                            libc::MON_10,
+                            libc::MON_11,
+                            libc::MON_12,
+                        ]));
+                    }
+                    #[cfg(target_os = "linux")]
+                    if item.is_key(cached_symbol!("paper")) {
+                        // glibc returns the millimeter value IN the
+                        // pointer, exactly as fns.c casts it.  The
+                        // nl_item codes are _NL_ITEM(LC_PAPER = 7,
+                        // index): height 0, width 1.  Darwin has no
+                        // LC_PAPER; GNU there answers nil, and so does
+                        // the cfg fall-through below.
+                        let width = unsafe { libc::nl_langinfo((7 << 16) | 1) } as isize;
+                        let height = unsafe { libc::nl_langinfo(7 << 16) } as isize;
+                        return Ok(Value::list([
+                            Value::Integer(width as i64),
+                            Value::Integer(height as i64),
+                        ]));
                     }
                 }
                 Ok(Value::Nil)

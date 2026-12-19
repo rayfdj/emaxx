@@ -591,7 +591,7 @@ pub(crate) fn realize_basic_faces(interp: &mut Interpreter, id: FrameRef) -> Res
     };
     let unspecified = |index: usize| -> Result<bool, LispError> {
         Ok(matches!(vector_slot_value(&lface, index)?.kind(),
-            Kind::Symbol(symbol) if symbol.is_named("unspecified")))
+            Kind::Symbol(symbol) if symbol.is(cached_symbol!("unspecified"))))
     };
     let normal = Value::Symbol(cached_symbol!("normal").symbol());
     // !FRAME_WINDOW_P: one family string for the family and foundry,

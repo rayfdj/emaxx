@@ -1310,6 +1310,26 @@ const KEY_NAMES: &[&str] = &[
     "sha512",
     "vertical-line",
     "wall",
+    // Stage S5e: textprop.c's, xfaces.c's, keyboard.c's, sort.c's and
+    // fns.c's symbols, and the text properties the layout count passes
+    // over.
+    "codeset",
+    "days",
+    "font-lock-multiline",
+    "iv-auto",
+    "jit-lock-defer-multiline",
+    "local-map",
+    "months",
+    "mouse-face",
+    "mouse-movement",
+    "only",
+    "paper",
+    "point-entered",
+    "point-left",
+    "pointer",
+    "syntax-multiline",
+    "unspecified",
+    "value<",
 ];
 
 struct Symbols {

@@ -1784,7 +1784,7 @@ pub(crate) fn md5_source_bytes(
         }
         coding = validate(interp, coding)?;
         *source
-    } else if crate::lisp::types::eq_symbol_named(source, "iv-auto") {
+    } else if source.is_key(cached_symbol!("iv-auto")) {
         let Kind::Integer(length @ 0..) = start.kind() else {
             return Err(crate::lisp::primitives::values::doprnt_error(
                 interp,

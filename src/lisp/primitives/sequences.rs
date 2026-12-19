@@ -117,9 +117,7 @@ pub(crate) fn sort_sequence_items(
         return Ok(items);
     }
     let predicate = match lessp.copied().unwrap_or(Value::Nil) {
-        value if value.is_nil() || crate::lisp::types::eq_symbol_named(value, "value<") => {
-            Value::Nil
-        }
+        value if value.is_nil() || value.is_key(cached_symbol!("value<")) => Value::Nil,
         value => resolve_sort_function(interp, value, env)?,
     };
     // GNU reverses before key computation, then reverses the result to keep
@@ -128,9 +126,7 @@ pub(crate) fn sort_sequence_items(
         items.reverse();
     }
     let key_function = match key.copied().unwrap_or(Value::Nil) {
-        value if value.is_nil() || crate::lisp::types::eq_symbol_named(value, "identity") => {
-            Value::Nil
-        }
+        value if value.is_nil() || value.is_key(cached_symbol!("identity")) => Value::Nil,
         value => match resolve_sort_function(interp, value, env) {
             Ok(function) => function,
             Err(error) => {

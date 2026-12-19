@@ -3835,8 +3835,7 @@ impl fmt::Display for LispErrorKind {
             LispErrorKind::Signal(msg) => write!(f, "{}", msg),
             LispErrorKind::SignalValue(value) => match value.to_vec() {
                 Ok(items)
-                    if items.len() == 2
-                        && crate::lisp::types::eq_symbol_named(items[0], "void-variable") =>
+                    if items.len() == 2 && items[0].is_key(cached_symbol!("void-variable")) =>
                 {
                     // Preserve the host diagnostic when Fsymbol_value
                     // carries its original Lisp object instead of a name.
@@ -4233,19 +4232,6 @@ pub fn eq_dispatch(value: impl std::borrow::Borrow<Value>) -> Value {
     let value = *value.borrow();
     let bare = maybe_remove_pos(value);
     if bare.is_nil() { value } else { bare }
-}
-
-/// Whether VALUE is a symbol whose host text is NAME (or, while
-/// `symbols-with-pos-enabled' is set, a symbol with position of one):
-/// the interned symbol, and any former one `unintern' released.  The
-/// comparisons of the later rounds' files, until each becomes a key.
-#[inline]
-pub fn eq_symbol_named(value: impl std::borrow::Borrow<Value>, name: &str) -> bool {
-    let object = *value.borrow();
-    object.symbol_host_text() == Some(name)
-        || (object.is_vectorlike()
-            && symbols::symbols_with_pos_enabled()
-            && matches!(object.kind(), Kind::SymbolWithPos(symbol) if symbol.symbol().symbol_host_text() == Some(name)))
 }
 
 /// The object types' share of `runtime::release_thread_state'.

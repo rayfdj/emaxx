@@ -202,7 +202,7 @@ pub(super) fn mouse_movement_p(interp: &Interpreter, c: &Value) -> bool {
     };
     interp
         .get_property_of_symbol_value(head, cached_symbol!("event-kind"))
-        .is_some_and(|kind| crate::lisp::types::eq_symbol_named(kind, "mouse-movement"))
+        .is_some_and(|kind| kind.is_key(cached_symbol!("mouse-movement")))
 }
 
 /// keyboard.c:echo_now: echoing at once from now (echo_update and

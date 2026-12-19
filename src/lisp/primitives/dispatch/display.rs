@@ -2432,7 +2432,7 @@ fn resolve_tty_face_reference_options(
             continue;
         };
         let value = &pair[1];
-        if crate::lisp::types::eq_symbol_named(value, "unspecified") {
+        if value.is_key(cached_symbol!("unspecified")) {
             continue;
         }
         if name.is(cached_symbol!(":foreground")) {
@@ -2470,7 +2470,7 @@ fn resolve_tty_face_attr_options(
                 env,
             )
             .ok()
-            .filter(|value| !crate::lisp::types::eq_symbol_named(value, "unspecified"))
+            .filter(|value| !value.is_key(cached_symbol!("unspecified")))
     };
     let foreground = attribute(interp, env, ":foreground");
     let background = attribute(interp, env, ":background");

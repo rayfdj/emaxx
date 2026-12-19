@@ -514,9 +514,9 @@ fn update_mark_after_command(
     let transient = interp
         .symbol_value_key(cached_symbol!("transient-mark-mode"))
         .unwrap_or(Value::Nil);
-    if crate::lisp::types::eq_symbol_named(transient, "identity") {
+    if transient.is_key(cached_symbol!("identity")) {
         interp.set_symbol_value_key(cached_symbol!("transient-mark-mode"), Value::Nil);
-    } else if crate::lisp::types::eq_symbol_named(transient, "only") {
+    } else if transient.is_key(cached_symbol!("only")) {
         interp.set_symbol_value_key(
             cached_symbol!("transient-mark-mode"),
             Value::symbol("identity"),
@@ -587,10 +587,10 @@ fn set_primary_from_region(interp: &mut Interpreter, env: &mut Env) -> Result<()
     let transient = interp
         .symbol_value_key(cached_symbol!("transient-mark-mode"))
         .unwrap_or(Value::Nil);
-    let wanted = if crate::lisp::types::eq_symbol_named(select, "only") {
+    let wanted = if select.is_key(cached_symbol!("only")) {
         transient
             .cons_values()
-            .is_some_and(|(head, _)| crate::lisp::types::eq_symbol_named(head, "only"))
+            .is_some_and(|(head, _)| head.is_key(cached_symbol!("only")))
     } else {
         select.is_truthy() && transient.is_truthy()
     };

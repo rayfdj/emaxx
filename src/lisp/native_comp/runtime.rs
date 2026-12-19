@@ -18931,7 +18931,10 @@ mod tests {
             assert_eq!(
                 faces
                     .entries()
-                    .find(|(_, face, _)| face.symbol_host_text() == Some("escaped-frame-face"))
+                    .find(|(_, face, _)| {
+                        face.symbol_cell()
+                            .is_some_and(|face| face.name_bytes_eq(b"escaped-frame-face"))
+                    })
                     .map(|(_, _, lface)| lface)
                     .expect("frame owns its face after its interpreter exits")
                     .word()
@@ -19045,7 +19048,9 @@ mod tests {
             .into_iter()
             .find_map(|entry| {
                 let (key, value) = entry.cons_values()?;
-                (key.symbol_host_text() == Some("frame-copy-parameter")).then_some(value)
+                key.symbol_cell()
+                    .is_some_and(|key| key.name_bytes_eq(b"frame-copy-parameter"))
+                    .then_some(value)
             })
             .expect("copied parameter");
         assert_ne!(copied_payload.word(), payload.word());
