@@ -27002,7 +27002,7 @@ fn native_minibuffer_runs_initial_post_command_hook_before_input() {
         .expect("initial post-command setup should evaluate");
     let script = std::rc::Rc::new(std::cell::RefCell::new(vec![Value::Integer(13)]));
     let feed = std::rc::Rc::clone(&script);
-    set_tty_event_reader(Some(Box::new(move |_| feed.borrow_mut().pop())));
+    set_tty_event_reader(Some(std::rc::Rc::new(move |_| feed.borrow_mut().pop())));
     let result = call(
         &mut interp,
         "completing-read",
@@ -29339,7 +29339,7 @@ fn keyboard_macro_records_minibuffer_command_events_exactly_once() {
             .collect::<Vec<_>>(),
     ));
     let feed = std::rc::Rc::clone(&script);
-    set_tty_event_reader(Some(Box::new(move |_| feed.borrow_mut().pop())));
+    set_tty_event_reader(Some(std::rc::Rc::new(move |_| feed.borrow_mut().pop())));
     let recorded = crate::test_support::eval_lisp(
         &mut interp,
         &mut env,
@@ -31713,7 +31713,7 @@ fn tty_event_reader_feeds_interactive_event_reads() {
     let mut interp = Interpreter::new();
     let mut env = crate::lisp::types::Env::new();
     interp.set_symbol_value_key(cached_symbol!("noninteractive"), Value::Nil);
-    set_tty_event_reader(Some(Box::new(|_| Some(Value::Integer(121)))));
+    set_tty_event_reader(Some(std::rc::Rc::new(|_| Some(Value::Integer(121)))));
     let event = call(&mut interp, "read-event", &[], &mut env);
     set_tty_event_reader(None);
     assert_eq!(
@@ -31727,7 +31727,7 @@ fn tty_event_reader_quit_signals_gnu_quit() {
     let mut interp = Interpreter::new();
     let mut env = crate::lisp::types::Env::new();
     interp.set_symbol_value_key(cached_symbol!("noninteractive"), Value::Nil);
-    set_tty_event_reader(Some(Box::new(|_| Some(Value::Integer(7)))));
+    set_tty_event_reader(Some(std::rc::Rc::new(|_| Some(Value::Integer(7)))));
     let event = call(&mut interp, "read-event", &[], &mut env);
     set_tty_event_reader(None);
     let Err(LispErrorKind::SignalValue(data)) = event.as_ref().map_err(LispError::kind) else {
@@ -31736,7 +31736,7 @@ fn tty_event_reader_quit_signals_gnu_quit() {
     // keyboard.c signal_quit: Fsignal (Qquit, Qnil), whose error object
     // is the list (quit).
     assert_eq!(*data, Value::list([Value::symbol("quit")]));
-    set_tty_event_reader(Some(Box::new(|_| Some(Value::Integer(7)))));
+    set_tty_event_reader(Some(std::rc::Rc::new(|_| Some(Value::Integer(7)))));
     let caught = crate::test_support::eval_lisp(
         &mut interp,
         &mut env,
@@ -31758,7 +31758,7 @@ fn tty_event_reader_does_not_preempt_queued_events() {
         cached_symbol!("unread-command-events"),
         Value::list([Value::Integer(97)]),
     );
-    set_tty_event_reader(Some(Box::new(|_| Some(Value::Integer(98)))));
+    set_tty_event_reader(Some(std::rc::Rc::new(|_| Some(Value::Integer(98)))));
     let event = call(&mut interp, "read-event", &[], &mut env);
     set_tty_event_reader(None);
     assert_eq!(
@@ -31815,7 +31815,7 @@ impl PipeKeyboard {
             }),
             fd: Some(read_fd),
         }));
-        set_tty_event_poller(Some(Box::new(move |_| {
+        set_tty_event_poller(Some(std::rc::Rc::new(move |_| {
             Some(buffer.borrow_mut().pop_front())
         })));
         let writer = std::thread::spawn(move || {
@@ -32025,7 +32025,7 @@ fn timed_tty_event_read_pumps_process_output_and_deferred_callbacks() {
     let mut interp = crate::test_support::initialized_upstream_batch_interpreter();
     let mut env = crate::lisp::types::Env::new();
     interp.set_symbol_value_key(cached_symbol!("noninteractive"), Value::Nil);
-    set_tty_event_poller(Some(Box::new(|_| Some(None))));
+    set_tty_event_poller(Some(std::rc::Rc::new(|_| Some(None))));
     let result = crate::test_support::eval_lisp(
         &mut interp,
         &mut env,
@@ -32080,7 +32080,7 @@ fn live_minibuffer_leaves_its_last_command_and_call_interactively_restores() {
                 .map(|ch| Value::Integer(ch as i64))
                 .collect::<Vec<_>>(),
         ));
-        set_tty_event_reader(Some(Box::new(move |_| script.borrow_mut().pop())));
+        set_tty_event_reader(Some(std::rc::Rc::new(move |_| script.borrow_mut().pop())));
     };
 
     outer(&mut interp);
@@ -32158,7 +32158,7 @@ fn write_region_mustbenew_uses_gnu_short_answer_and_preserves_remaining_events()
             .collect::<Vec<_>>(),
     ));
     let feed = std::rc::Rc::clone(&script);
-    set_tty_event_reader(Some(Box::new(move |_| feed.borrow_mut().pop())));
+    set_tty_event_reader(Some(std::rc::Rc::new(move |_| feed.borrow_mut().pop())));
     let result = call(
         &mut interp,
         "write-region",
@@ -32201,7 +32201,7 @@ fn tty_events_answer_interactive_minibuffer_prompts() {
                 .collect(),
         ));
     let feed = std::rc::Rc::clone(&script);
-    set_tty_event_reader(Some(Box::new(move |_| feed.borrow_mut().pop())));
+    set_tty_event_reader(Some(std::rc::Rc::new(move |_| feed.borrow_mut().pop())));
     let result = call(
         &mut interp,
         "read-string",
@@ -32239,7 +32239,7 @@ fn read_string_history_keeps_the_minibuffer_map_and_initial_properties() {
 
     let script = std::rc::Rc::new(std::cell::RefCell::new(vec![Value::Integer(13)]));
     let feed = std::rc::Rc::clone(&script);
-    set_tty_event_reader(Some(Box::new(move |_| feed.borrow_mut().pop())));
+    set_tty_event_reader(Some(std::rc::Rc::new(move |_| feed.borrow_mut().pop())));
     let result = call(
         &mut interp,
         "read-string",
@@ -32269,7 +32269,7 @@ fn live_read_string_records_an_accepted_default_in_history() {
     interp.set_symbol_value_cell("emaxx-default-history", Value::Nil);
     let script = std::rc::Rc::new(std::cell::RefCell::new(vec![Value::Integer(13)]));
     let feed = std::rc::Rc::clone(&script);
-    set_tty_event_reader(Some(Box::new(move |_| feed.borrow_mut().pop())));
+    set_tty_event_reader(Some(std::rc::Rc::new(move |_| feed.borrow_mut().pop())));
 
     let result = call(
         &mut interp,
@@ -32312,7 +32312,7 @@ fn tty_minibuffer_edits_complete_and_recall_history() {
                 .collect(),
         ));
     let feed = std::rc::Rc::clone(&script);
-    set_tty_event_reader(Some(Box::new(move |_| feed.borrow_mut().pop())));
+    set_tty_event_reader(Some(std::rc::Rc::new(move |_| feed.borrow_mut().pop())));
     let result = call(
         &mut interp,
         "read-from-minibuffer",
@@ -32359,7 +32359,7 @@ fn tty_minibuffer_history_recall_submits_the_recalled_entry() {
                 .collect(),
         ));
     let feed = std::rc::Rc::clone(&script);
-    set_tty_event_reader(Some(Box::new(move |_| feed.borrow_mut().pop())));
+    set_tty_event_reader(Some(std::rc::Rc::new(move |_| feed.borrow_mut().pop())));
     let result = call(
         &mut interp,
         "read-from-minibuffer",
@@ -32385,7 +32385,7 @@ fn tty_minibuffer_quit_signals_gnu_quit() {
     // C-g from the keyboard runs minibuffer.el's `abort-minibuffers', whose
     // throw to `exit' calls a function signalling `minibuffer-quit' (a
     // `quit'), as GNU's does.
-    set_tty_event_reader(Some(Box::new(|_| Some(Value::Integer(7)))));
+    set_tty_event_reader(Some(std::rc::Rc::new(|_| Some(Value::Integer(7)))));
     let result = call(
         &mut interp,
         "read-string",
@@ -32411,7 +32411,7 @@ fn tty_completing_read_completes_with_tab() {
                 .collect(),
         ));
     let feed = std::rc::Rc::clone(&script);
-    set_tty_event_reader(Some(Box::new(move |_| feed.borrow_mut().pop())));
+    set_tty_event_reader(Some(std::rc::Rc::new(move |_| feed.borrow_mut().pop())));
     let result = call(
         &mut interp,
         "completing-read",
@@ -32435,7 +32435,7 @@ fn tty_completing_read_completes_with_tab() {
 fn tty_read_buffer_formats_a_buffer_default_into_the_prompt() {
     let (mut interp, mut env) = upstream_interactive_interpreter();
     let current = Value::Buffer(interp.buffer);
-    set_tty_event_reader(Some(Box::new(|_| Some(Value::Integer(13)))));
+    set_tty_event_reader(Some(std::rc::Rc::new(|_| Some(Value::Integer(13)))));
     let prompts = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
     let observed = std::rc::Rc::clone(&prompts);
     set_tty_frame_redraw(Some(Box::new(move |interp, _env| {
@@ -32499,7 +32499,7 @@ fn tty_real_minibuffer_loop_runs_the_lisp_minibuffer_commands() {
                 .collect(),
         ));
     let feed = std::rc::Rc::clone(&script);
-    set_tty_event_reader(Some(Box::new(move |_| feed.borrow_mut().pop())));
+    set_tty_event_reader(Some(std::rc::Rc::new(move |_| feed.borrow_mut().pop())));
     let result = call(
         &mut interp,
         "completing-read",
@@ -32546,7 +32546,7 @@ fn minibuffer_prompt_carries_its_face_through_the_read() {
                 .collect(),
         ));
     let feed = std::rc::Rc::clone(&script);
-    set_tty_event_reader(Some(Box::new(move |_| feed.borrow_mut().pop())));
+    set_tty_event_reader(Some(std::rc::Rc::new(move |_| feed.borrow_mut().pop())));
     // Observe the live minibuffer from the frame-redraw hook, exactly
     // where the frontend composes the echo row.
     let observed: std::rc::Rc<std::cell::RefCell<Vec<(Value, Value)>>> =
@@ -32676,7 +32676,7 @@ fn tty_real_minibuffer_history_recalls_through_simple_el() {
                     .collect(),
             ));
         let feed = std::rc::Rc::clone(&script);
-        set_tty_event_reader(Some(Box::new(move |_| feed.borrow_mut().pop())));
+        set_tty_event_reader(Some(std::rc::Rc::new(move |_| feed.borrow_mut().pop())));
     };
     let history = Value::Symbol("emaxx--test-history".into());
     feed_events("first\r");
@@ -34497,7 +34497,7 @@ fn tty_ambiguous_tab_pops_the_completions_window_and_submit_dismisses_it() {
                 .collect(),
         ));
     let feed = std::rc::Rc::clone(&script);
-    set_tty_event_reader(Some(Box::new(move |_| feed.borrow_mut().pop())));
+    set_tty_event_reader(Some(std::rc::Rc::new(move |_| feed.borrow_mut().pop())));
     // The frame-redraw hook runs once per minibuffer iteration; observing
     // the layout there sees the pop-up while the read is still live.
     type LayoutSnapshots = Vec<(Option<String>, Vec<(String, usize, bool)>, Option<String>)>;
@@ -34642,7 +34642,7 @@ fn tmm_nested_menu_keeps_the_completions_window_at_its_first_line() {
                 .collect(),
         ));
     let feed = std::rc::Rc::clone(&script);
-    set_tty_event_reader(Some(Box::new(move |_| feed.borrow_mut().pop())));
+    set_tty_event_reader(Some(std::rc::Rc::new(move |_| feed.borrow_mut().pop())));
     let observed: std::rc::Rc<std::cell::RefCell<Vec<usize>>> =
         std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
     let sink = std::rc::Rc::clone(&observed);
@@ -34689,7 +34689,7 @@ fn minibuffer_reads_select_the_minibuffer_window_and_restore_the_entry_window() 
                 .collect(),
         ));
     let feed = std::rc::Rc::clone(&script);
-    set_tty_event_reader(Some(Box::new(move |_| feed.borrow_mut().pop())));
+    set_tty_event_reader(Some(std::rc::Rc::new(move |_| feed.borrow_mut().pop())));
     let observed: std::rc::Rc<std::cell::RefCell<Vec<(Value, String)>>> =
         std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
     let sink = std::rc::Rc::clone(&observed);
@@ -37261,7 +37261,7 @@ fn input_decode_raw_reads_unwrap_pending_events_before_terminal_polling() {
         }
     }
     let _poller = ClearPoller;
-    set_tty_event_poller(Some(Box::new(|_| Some(None))));
+    set_tty_event_poller(Some(std::rc::Rc::new(|_| Some(None))));
     assert_oracle_contract_matches_interpreter(
         include_str!("../../../tests/fixtures/input-decode-unread-wrapper.el"),
         include_str!("../../../tests/fixtures/input-decode-unread-wrapper.expected").trim(),

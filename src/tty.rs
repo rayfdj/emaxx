@@ -1203,7 +1203,7 @@ fn make_event_poller(
     queue: SharedEventQueue,
     state: std::rc::Rc<std::cell::RefCell<TtyState>>,
 ) -> crate::lisp::primitives::TtyEventPoller {
-    Box::new(move |interpreter| {
+    std::rc::Rc::new(move |interpreter| {
         draw_echo_row(interpreter, &state);
         // gobble_input's -2: the terminal device terminated.
         if TERMINAL_GONE.get() && !queue.input_pending() {
