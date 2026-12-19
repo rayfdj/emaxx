@@ -1280,9 +1280,13 @@ define_dispatch!(
                 let mut kept = Vec::new();
                 let mut killed = 0;
                 let permanent_local = cached_symbol!("permanent-local").symbol();
+                // Whether Lisp can have run since the walk began (a
+                // trapped symbol's watchers, a hook's Fnreverse): until
+                // then every name's binding stands.
+                let mut lisp_ran = false;
                 for index in 0..names.len() {
                     let name = names[index];
-                    if interp.buffer_alist_value(buffer_id, &name).is_none() {
+                    if lisp_ran && interp.buffer_alist_value(buffer_id, &name).is_none() {
                         continue;
                     }
                     let keep = if let Some(slot) = interp
@@ -1295,6 +1299,7 @@ define_dispatch!(
                         let prop = interp
                             .get_symbol_property_of(&name, &permanent_local)
                             .filter(|value| !kill_permanent && value.is_truthy());
+                        lisp_ran |= name.cell().is_trapped_write();
                         interp.notify_variable_watchers_symbol(
                             &name,
                             Value::Nil,
@@ -1310,6 +1315,7 @@ define_dispatch!(
                                 let value = interp
                                     .buffer_alist_value(buffer_id, &name)
                                     .unwrap_or(Value::Nil);
+                                lisp_ran |= !value.is_cons();
                                 let newlist = permanent_hook_elements(interp, value, env)?;
                                 interp.notify_variable_watchers_symbol(
                                     &name,
