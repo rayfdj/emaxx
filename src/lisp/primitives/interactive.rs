@@ -2382,10 +2382,10 @@ pub(crate) fn run_help_form(
         }
         Ok(c)
     })();
-    // Remove the help from the frame, the event read kept alive.
-    let c = read.as_ref().copied().unwrap_or(Value::Nil);
-    let roots = [c];
-    let restored = interp.with_lisp_stack_roots(&roots.as_slice(), |interp| {
+    // Remove the help from the frame (unbind_to's
+    // read_char_help_form_unwind), the event read, or the error on its
+    // way out (the handler's value in GNU's), kept alive.
+    let restored = interp.with_lisp_stack_roots(&read, |interp| {
         if saved[0].is_nil() {
             Ok(())
         } else {

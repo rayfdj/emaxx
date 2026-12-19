@@ -809,13 +809,19 @@ pub(crate) fn styled_format(
             // Fprin1_to_string of every one, numbers included: the printer
             // writes into the hidden prin1 buffer and reads its variables
             // there, and takes whatever text that buffer held before.
-            text = Some(prin1_to_string(
-                interp,
-                env,
-                &arg,
-                conversion == b's',
-                None,
-            )?);
+            //
+            // GNU's info array, whose `argument's hold the texts made so
+            // far, is SAFE_ALLOCA's stack block, which the scan reads;
+            // past four specs these are on the heap, and are roots across
+            // the printer's Lisp.
+            text = Some(if specs.spilled() {
+                let roots: Vec<Value> = specs.iter().map(|spec| spec.argument).collect();
+                interp.with_lisp_stack_roots(&roots, |interp| {
+                    prin1_to_string(interp, env, &arg, conversion == b's', None)
+                })?
+            } else {
+                prin1_to_string(interp, env, &arg, conversion == b's', None)?
+            });
             conversion = b's';
         } else if conversion == b'c' {
             if let Kind::Integer(code) = arg.kind()

@@ -3226,6 +3226,10 @@ pub(crate) fn directory_files(
     // dired.c: fast_string_match_internal, case-sensitive off Windows.
     let mut match_env = env.clone();
     let mut entries = Vec::new();
+    // dired.c conses each entry onto LIST, a frame word, across the next
+    // names' decoding and matching (a post-read conversion's Lisp): the
+    // entries made so far are roots.
+    let mut kept = crate::lisp::alloc::RootedVec::new();
     for host_name in names {
         if count.is_some_and(|count| entries.len() >= count) {
             break;
@@ -3274,6 +3278,7 @@ pub(crate) fn directory_files(
             Some(attributes) => Value::cons(finalname, attributes),
             None => finalname,
         };
+        kept.push(entry);
         entries.push((text, entry));
     }
     // The list is consed up in reading order, so NOSORT gives it last
