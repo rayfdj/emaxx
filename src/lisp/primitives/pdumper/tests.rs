@@ -5095,3 +5095,26 @@ fn image_symbols_keep_their_name_strings_and_identities() {
         "(t 1 nil t t 2 nil t t t t nil t t 3 nil \"zz-image-again\")"
     );
 }
+
+#[test]
+fn image_symbols_named_with_control_characters_are_interned_as_any_other() {
+    // A name holding U+001F or U+001E is a name like any other to
+    // lread.c's intern_driver and to pdumper.c, which dumps the symbol's
+    // name and `interned' field: loaded, the initial obarray's symbol is
+    // the one `intern-soft' finds, the private obarray's its obarray's,
+    // and the uninterned one of the same name neither.
+    let setup = r#"
+        (let ((ob (obarray-make)))
+          (vector (intern (string ?z ?z #x1f ?9))
+                  (intern (string ?z ?z #x1e ?9) ob)
+                  ob
+                  (make-symbol (string ?z ?z #x1f ?9))))"#;
+    let probe = r#"
+        (let ((v zz-v))
+          (list (eq (intern-soft (string ?z ?z #x1f ?9)) (aref v 0))
+                (eq (intern-soft (string ?z ?z #x1e ?9) (aref v 2)) (aref v 1))
+                (intern-soft (string ?z ?z #x1e ?9))
+                (eq (aref v 3) (aref v 0))
+                (equal (symbol-name (aref v 3)) (symbol-name (aref v 0)))))"#;
+    assert_eq!(image_probe(setup, probe), "(t t nil nil t)");
+}

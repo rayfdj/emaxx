@@ -17764,3 +17764,46 @@ fn mode_line_constructs_are_their_symbols_not_their_names() {
     assert!(expected.is_some(), "GNU's session wrote nothing");
     assert_eq!(actual, expected, "Emaxx (left) and GNU (right) differ");
 }
+
+#[test]
+fn names_with_control_characters_intern_as_any_other_name() {
+    // lread.c's intern_driver files a symbol under any name, its bytes
+    // and characters compared by oblookup: a name holding U+001F or
+    // U+001E is interned like any other, found again by `intern' and
+    // `intern-soft', seen by `mapatoms' and printed with its character
+    // escaped, and `unintern' takes it out; a keyword of such a name is
+    // its own value.  GNU 30.2 prints
+    // ((t t t "a\^_5" t nil nil) (t t t "a\^^5" t nil nil) (t t) (t t)
+    // ("c\^_1" nil)), the control characters raw.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "marked-names.el",
+        r##";;; -*- lexical-binding: t -*-
+(defmacro r444-try (form) `(condition-case e ,form (error (list 'error (car e)))))
+(defun r444-marked (code)
+  (let* ((name (string ?a code ?5))
+         (s (intern name))
+         (seen nil))
+    (mapatoms (lambda (x) (when (eq x s) (setq seen t))))
+    (list (eq s (intern name))
+          (eq (intern-soft name) s)
+          (eq (symbol-name s) name)
+          (format "%S" s)
+          seen
+          (progn (unintern s obarray) (intern-soft name))
+          (eq (intern name) s))))
+(prin1 (list (r444-try (r444-marked #x1f))
+             (r444-try (r444-marked #x1e))
+             (r444-try (let ((ob (obarray-make)))
+                         (list (eq (intern (string ?b #x1f) ob) (intern (string ?b #x1f) ob))
+                               (eq (intern (string ?b #x1e) ob)
+                                   (intern-soft (string ?b #x1e) ob)))))
+             (r444-try (let ((k (intern (string ?: ?k #x1f))))
+                         (list (keywordp k) (eq (symbol-value k) k))))
+             (r444-try (let ((s (make-symbol (string ?c #x1f ?1))))
+                         (list (format "%S" s) (intern-soft (symbol-name s)))))))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
