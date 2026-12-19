@@ -1824,7 +1824,6 @@ fn print_finish_insertion(
         super::insdel::signal_after_change(
             interp,
             super::insdel::AfterChange::new(point, 0, 0),
-            &super::hooks_overlays::OverlayHookCalls::none(),
             env,
         )?;
         return Ok(None);
@@ -2929,7 +2928,6 @@ fn insert_file_bytes(
     old_deactivate_mark: Value,
     point_marker: Option<Value>,
 ) -> Result<(crate::lisp::types::SymbolName, usize), LispError> {
-    use super::hooks_overlays::{OverlayHookCalls, with_overlay_hook_roots};
     use super::insdel::{AfterChange, prepare_to_modify_buffer, signal_after_change};
     // Prevent redisplay optimizations.
     let current = interp.current_buffer_id();
@@ -2962,142 +2960,132 @@ fn insert_file_bytes(
         let buffer = interp.buffer.borrow();
         (buffer.point(), buffer.point_min(), buffer.point_max())
     };
-    let overlay_calls = if !visit && total > 0 {
-        prepare_to_modify_buffer(interp, point, point, false, env)?.overlay_calls
-    } else {
-        OverlayHookCalls::none()
-    };
-    with_overlay_hook_roots(interp, &overlay_calls, |interp| {
-        let erase = !source.regular && replacing;
-        if erase {
-            let (begv, zv) = {
-                let buffer = interp.buffer.borrow();
-                (buffer.point_min(), buffer.point_max())
-            };
-            crate::lisp::primitives::delete_region_with_hooks(interp, begv, zv, env)?;
-        }
-        source.check_gap(interp.buffer.borrow().size_total())?;
-        // FILENAME, insert-file-contents' first argument.
-        let read = source.read(interp, env, operation_args[0], false)?;
-        if read.bytes.is_empty() {
-            if we_locked_file
-                && let Some(truename) =
-                    interp.symbol_value_key(cached_symbol!("buffer-file-truename"))
-            {
-                super::call(interp, "unlock-file", &[truename], env)?;
-            }
-            interp.set_c_variable("deactivate-mark", old_deactivate_mark);
-        } else {
-            interp.set_c_variable("deactivate-mark", Value::T);
-        }
-        if let Some(error) = read.error {
-            return Err(report_file_errno(
-                interp,
-                "Read error",
-                operation_args[0],
-                &error,
-            ));
-        }
-        let bytes = read.bytes;
-        let (coding, decided_bytes) = match decision.take() {
-            Some(decision) => decision,
-            None => decide_file_coding(interp, env, &bytes, literal, path, operation_args)?,
+    if !visit && total > 0 {
+        prepare_to_modify_buffer(interp, point, point, false, env)?;
+    }
+    let erase = !source.regular && replacing;
+    if erase {
+        let (begv, zv) = {
+            let buffer = interp.buffer.borrow();
+            (buffer.point_min(), buffer.point_max())
         };
-        let FileDecode {
-            decoded,
-            coding: coding_used,
-            for_unibyte,
-            charset_props,
-            layout,
-        } = decode_file_bytes(
+        crate::lisp::primitives::delete_region_with_hooks(interp, begv, zv, env)?;
+    }
+    source.check_gap(interp.buffer.borrow().size_total())?;
+    // FILENAME, insert-file-contents' first argument.
+    let read = source.read(interp, env, operation_args[0], false)?;
+    if read.bytes.is_empty() {
+        if we_locked_file
+            && let Some(truename) = interp.symbol_value_key(cached_symbol!("buffer-file-truename"))
+        {
+            super::call(interp, "unlock-file", &[truename], env)?;
+        }
+        interp.set_c_variable("deactivate-mark", old_deactivate_mark);
+    } else {
+        interp.set_c_variable("deactivate-mark", Value::T);
+    }
+    if let Some(error) = read.error {
+        return Err(report_file_errno(
             interp,
-            decided_bytes.unwrap_or(bytes),
-            coding,
-            visit && !replacing,
+            "Read error",
+            operation_args[0],
+            &error,
+        ));
+    }
+    let bytes = read.bytes;
+    let (coding, decided_bytes) = match decision.take() {
+        Some(decision) => decision,
+        None => decide_file_coding(interp, env, &bytes, literal, path, operation_args)?,
+    };
+    let FileDecode {
+        decoded,
+        coding: coding_used,
+        for_unibyte,
+        charset_props,
+        layout,
+    } = decode_file_bytes(
+        interp,
+        decided_bytes.unwrap_or(bytes),
+        coding,
+        visit && !replacing,
+    )?;
+    // A visit with a coding for unibyte text makes the buffer unibyte
+    // (not when part of it might be preserved).
+    if visit && !replacing && for_unibyte {
+        interp.buffer.borrow_mut().set_multibyte(false);
+    }
+    let mut inserted_chars = decoded.char_count();
+    let start = interp.current_buffer().pt();
+    if !decoded.text.is_empty() {
+        // decode_coding_gap's decode_coding: the text before point,
+        // produce_charset's `charset' runs put through
+        // Fput_text_property, a visit's among them.
+        crate::lisp::primitives::insert_converted_text_at(
+            interp,
+            start,
+            &decoded.text,
+            charset_props.as_ref(),
+            &decoded.extended,
+            inserted_chars,
+            true,
+            layout.as_ref(),
+            env,
         )?;
-        // A visit with a coding for unibyte text makes the buffer unibyte
-        // (not when part of it might be preserved).
-        if visit && !replacing && for_unibyte {
-            interp.buffer.borrow_mut().set_multibyte(false);
+        interp.buffer.borrow_mut().goto_char(start);
+    }
+    // decode_coding_gap's post-read conversion: called with point at
+    // the inserted text and its length, with undo off, the text it
+    // adds or removes counting as inserted.
+    let post_read = coding_attr(
+        interp,
+        &interp
+            .coding_system_canonical_name(&coding_used)
+            .unwrap_or(coding_used),
+        ":post-read-conversion",
+    )
+    .filter(|function| !function.is_nil());
+    if let Some(function) = post_read
+        && inserted_chars > 0
+    {
+        let prev_z = interp.buffer.borrow().size_total();
+        let undo_list = interp
+            .symbol_value_key(cached_symbol!("buffer-undo-list"))
+            .unwrap_or(Value::Nil);
+        interp.set_symbol_value_key(cached_symbol!("buffer-undo-list"), Value::T);
+        let result = interp.call_function_value(
+            function,
+            None,
+            &[Value::Integer(inserted_chars as i64)],
+            env,
+        );
+        interp.set_symbol_value_key(cached_symbol!("buffer-undo-list"), undo_list);
+        let value = result?;
+        if value.integer_value().is_none_or(|count| count < 0) {
+            return Err(LispError::WrongTypeArgument("wholenump".into(), value));
         }
-        let mut inserted_chars = decoded.char_count();
-        let start = interp.current_buffer().pt();
-        if !decoded.text.is_empty() {
-            // decode_coding_gap's decode_coding: the text before point,
-            // produce_charset's `charset' runs put through
-            // Fput_text_property, a visit's among them.
-            crate::lisp::primitives::insert_converted_text_at(
-                interp,
-                start,
-                &decoded.text,
-                charset_props.as_ref(),
-                &decoded.extended,
-                inserted_chars,
-                true,
-                layout.as_ref(),
-                env,
-            )?;
-            interp.buffer.borrow_mut().goto_char(start);
-        }
-        // decode_coding_gap's post-read conversion: called with point at
-        // the inserted text and its length, with undo off, the text it
-        // adds or removes counting as inserted.
-        let post_read = coding_attr(
-            interp,
-            &interp
-                .coding_system_canonical_name(&coding_used)
-                .unwrap_or(coding_used),
-            ":post-read-conversion",
-        )
-        .filter(|function| !function.is_nil());
-        if let Some(function) = post_read
-            && inserted_chars > 0
-        {
-            let prev_z = interp.buffer.borrow().size_total();
-            let undo_list = interp
-                .symbol_value_key(cached_symbol!("buffer-undo-list"))
-                .unwrap_or(Value::Nil);
-            interp.set_symbol_value_key(cached_symbol!("buffer-undo-list"), Value::T);
-            let result = interp.call_function_value(
-                function,
-                None,
-                &[Value::Integer(inserted_chars as i64)],
-                env,
-            );
-            interp.set_symbol_value_key(cached_symbol!("buffer-undo-list"), undo_list);
-            let value = result?;
-            if value.integer_value().is_none_or(|count| count < 0) {
-                return Err(LispError::WrongTypeArgument("wholenump".into(), value));
-            }
-            let z = interp.buffer.borrow().size_total();
-            inserted_chars = (inserted_chars as i64 + z as i64 - prev_z as i64).max(0) as usize;
-        }
-        // Visiting (without REPLACE) is done in a new buffer "before" it
-        // is changed, so no after-change functions run.
-        if inserted_chars > 0 && total > 0 && (!visit || replacing) {
-            signal_after_change(
-                interp,
-                AfterChange::new(start, 0, inserted_chars),
-                &overlay_calls,
-                env,
-            )?;
-            let point = interp.current_buffer().pt();
-            update_compositions(interp, point, point, CHECK_BORDER, env)?;
-        }
-        // restore_window_points over the erased accessible portion.
-        if erase
-            && inserted_chars > 0
-            && point > begv
-            && point <= zv
-            && let Some(Kind::Marker(marker)) = point_marker.map(|marker| marker.kind())
-        {
-            let growth = inserted_chars as f64 / (zv - begv) as f64;
-            let position = (begv as f64 + growth * (point - begv) as f64) as usize;
-            let buffer_id = interp.current_buffer_id();
-            let _ = interp.set_marker(marker, Some(position), Some(buffer_id));
-        }
-        Ok((coding_used, inserted_chars))
-    })
+        let z = interp.buffer.borrow().size_total();
+        inserted_chars = (inserted_chars as i64 + z as i64 - prev_z as i64).max(0) as usize;
+    }
+    // Visiting (without REPLACE) is done in a new buffer "before" it
+    // is changed, so no after-change functions run.
+    if inserted_chars > 0 && total > 0 && (!visit || replacing) {
+        signal_after_change(interp, AfterChange::new(start, 0, inserted_chars), env)?;
+        let point = interp.current_buffer().pt();
+        update_compositions(interp, point, point, CHECK_BORDER, env)?;
+    }
+    // restore_window_points over the erased accessible portion.
+    if erase
+        && inserted_chars > 0
+        && point > begv
+        && point <= zv
+        && let Some(Kind::Marker(marker)) = point_marker.map(|marker| marker.kind())
+    {
+        let growth = inserted_chars as f64 / (zv - begv) as f64;
+        let position = (begv as f64 + growth * (point - begv) as f64) as usize;
+        let buffer_id = interp.current_buffer_id();
+        let _ = interp.set_marker(marker, Some(position), Some(buffer_id));
+    }
+    Ok((coding_used, inserted_chars))
 }
 
 /// Finsert_file_contents's REPLACE of the accessible portion with the

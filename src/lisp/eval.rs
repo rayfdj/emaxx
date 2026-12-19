@@ -6652,6 +6652,10 @@ impl Interpreter {
         for hooks in &self.interval_insert_hooks {
             mark(hooks);
         }
+        for (functions, overlay) in &self.last_overlay_modification_hooks {
+            mark(functions);
+            mark(&Value::Overlay(*overlay));
+        }
         mark(&self.fundamental_mode_name);
         for notification in &self.pending_file_notifications {
             if let Some(event) = &notification.raw_event {
@@ -7182,6 +7186,8 @@ impl Interpreter {
             for hooks in &mut clone.interval_insert_hooks {
                 *hooks = c.copy(hooks);
             }
+            // No change is being made in the image.
+            clone.last_overlay_modification_hooks = Vec::new();
             clone.fundamental_mode_name = c.copy(&clone.fundamental_mode_name);
             for notification in &mut clone.pending_file_notifications {
                 if let Some(event) = &notification.raw_event {
@@ -7985,6 +7991,12 @@ pub struct InterpreterState {
     /// in a buffer with intervals found beside the insertion, run after
     /// each insertion until another check replaces them.
     pub(crate) interval_insert_hooks: [Value; 2],
+    /// buffer.c's staticpro'd last_overlay_modification_hooks, its used
+    /// part: each hook list report_overlay_modification found before the
+    /// last change of a buffer with overlays, with its overlay
+    /// (add_overlay_mod_hooklist's pair), run before that change and
+    /// after whichever change next asks.
+    pub(crate) last_overlay_modification_hooks: Vec<(Value, crate::overlay::OverlayRef)>,
     /// buffer.c's staticpro'd QSFundamental: the "Fundamental" every
     /// buffer's `mode-name' starts as (reset_buffer_local_variables).
     pub(crate) fundamental_mode_name: Value,
@@ -8525,6 +8537,7 @@ impl Interpreter {
             lambda_capture_overrides: Vec::new(),
             combined_after_change: None,
             interval_insert_hooks: [Value::Nil, Value::Nil],
+            last_overlay_modification_hooks: Vec::new(),
             fundamental_mode_name: Value::Nil,
             process_alist: Value::Nil,
             process_update_tick: 0,

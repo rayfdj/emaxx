@@ -100,13 +100,12 @@ pub(crate) fn flush_combined_after_change(
         .symbol_value_key(cached_symbol!("combine-after-change-calls"))
         .unwrap_or(Value::Nil);
     let result = interp.with_lisp_stack_roots(&[flag], |interp| {
-        let result =
-            signal_after_change(interp, change, &OverlayHookCalls::none(), env).and_then(|()| {
-                if begin < 1 || end < begin {
-                    return Ok(());
-                }
-                update_compositions(interp, begin as usize, end as usize, CHECK_ALL, env)
-            });
+        let result = signal_after_change(interp, change, env).and_then(|()| {
+            if begin < 1 || end < begin {
+                return Ok(());
+            }
+            update_compositions(interp, begin as usize, end as usize, CHECK_ALL, env)
+        });
         interp.set_symbol_value_cell("combine-after-change-calls", flag);
         result
     });
@@ -466,70 +465,63 @@ pub(crate) fn file_notify_error_with_errno(
     ))
 }
 
-struct OverlayHookCall {
-    overlay: crate::overlay::OverlayRef,
-    functions: Value,
-}
+/// report_overlay_modification's `copy' of last_overlay_modification_hooks
+/// (SAFE_ALLOCA_LISP, which the collector marks): the hook lists and
+/// their overlays, run while a hook's own change records others.
+struct OverlayHookCopy(Vec<(Value, crate::overlay::OverlayRef)>);
 
-/// The overlays' hook functions buffer.c:report_overlay_modification
-/// found before a change, run again after it.
-pub(crate) struct OverlayHookCalls {
-    calls: Vec<OverlayHookCall>,
-}
-
-impl OverlayHookCalls {
-    pub(crate) fn none() -> Self {
-        Self { calls: Vec::new() }
-    }
-
-    pub(crate) fn is_empty(&self) -> bool {
-        self.calls.is_empty()
-    }
-}
-
-impl crate::lisp::eval::roots::TraceLispRoots for OverlayHookCalls {
+impl crate::lisp::eval::roots::TraceLispRoots for OverlayHookCopy {
     fn trace_lisp_roots(&self, marker: &mut crate::lisp::eval::roots::LispRootMarker<'_>) {
-        for call in &self.calls {
-            marker.value(&Value::Overlay(call.overlay));
-            marker.value(&call.functions);
+        for (functions, overlay) in &self.0 {
+            marker.value(functions);
+            marker.value(&Value::Overlay(*overlay));
         }
     }
 }
 
-pub(crate) fn with_overlay_hook_roots<R>(
-    interp: &mut Interpreter,
-    calls: &OverlayHookCalls,
-    body: impl FnOnce(&mut Interpreter) -> R,
-) -> R {
-    if calls.calls.is_empty() {
-        body(interp)
-    } else {
-        interp.with_lisp_stack_roots(calls, body)
-    }
-}
-
-/// buffer.c:report_overlay_modification's search before a change of
-/// [FROM, TO) (FROM = TO for an insertion): the `modification-hooks' of
-/// the overlays it touches and, for an insertion, the
+/// buffer.c:report_overlay_modification before a change of [FROM, TO)
+/// (FROM = TO for an insertion) of the current buffer, which has
+/// overlays: last_overlay_modification_hooks made the `modification-hooks'
+/// of the overlays the change touches and, for an insertion, the
 /// `insert-in-front-hooks' and `insert-behind-hooks' of those starting or
-/// ending there, each read by Foverlay_get, which can signal.
-pub(crate) fn overlay_change_hook_calls(
-    interp: &Interpreter,
-    buffer: &crate::buffer::Buffer,
+/// ending there, each read by Foverlay_get (add_overlay_mod_hooklist), and
+/// then run with the change's bounds.
+pub(crate) fn report_overlay_modification_before(
+    interp: &mut Interpreter,
     from: usize,
     to: usize,
-) -> Result<OverlayHookCalls, LispError> {
-    let mut calls = Vec::new();
-    // A buffer with no overlays has none to search.
+    env: &mut crate::lisp::types::Env,
+) -> Result<(), LispError> {
+    // last_overlay_modification_hooks_used = 0.  The search reads the
+    // overlays and their plists and runs no Lisp: no collection sees the
+    // vector while it is out of its slot.
+    let mut hooks = std::mem::take(&mut interp.last_overlay_modification_hooks);
+    hooks.clear();
+    let found = record_overlay_modification_hooks(interp, &mut hooks, from, to);
+    interp.last_overlay_modification_hooks = hooks;
+    found?;
+    let bounds = [Value::Integer(from as i64), Value::Integer(to as i64)];
+    report_overlay_modification(interp, false, &bounds, env)
+}
+
+/// report_overlay_modification's search before a change: HOOKS, each
+/// non-nil hook list with its overlay.
+fn record_overlay_modification_hooks(
+    interp: &Interpreter,
+    hooks: &mut Vec<(Value, crate::overlay::OverlayRef)>,
+    from: usize,
+    to: usize,
+) -> Result<(), LispError> {
+    let buffer = interp.buffer.borrow();
     if buffer.overlays.is_empty() {
-        return Ok(OverlayHookCalls { calls });
+        return Ok(());
     }
     let insertion = from == to;
     let mut add = |overlay, property| -> Result<(), LispError> {
         if let Some(functions) =
             overlay_property_with_category(interp, &overlay, property)?.filter(Value::is_truthy)
         {
-            calls.push(OverlayHookCall { overlay, functions });
+            hooks.push((functions, overlay));
         }
         Ok(())
     };
@@ -552,44 +544,51 @@ pub(crate) fn overlay_change_hook_calls(
             add(overlay, cached_symbol!("modification-hooks"))?;
         }
     }
-    Ok(OverlayHookCalls { calls })
+    Ok(())
 }
 
-/// buffer.c:report_overlay_modification's calls: each recorded function
-/// with its overlay, AFTER, and ARGS (the change's bounds before it, its
-/// bounds and replaced length after it).
-pub(crate) fn run_overlay_hook_calls(
+/// buffer.c:report_overlay_modification's calls: each function of the
+/// hook lists last_overlay_modification_hooks holds, copied first, with
+/// its overlay, AFTER, and ARGS (the change's bounds before it, its
+/// bounds and replaced length after it), when the overlay is still in
+/// the current buffer.
+pub(crate) fn report_overlay_modification(
     interp: &mut Interpreter,
-    calls: &OverlayHookCalls,
     after: bool,
     args: &[Value],
     env: &mut crate::lisp::types::Env,
 ) -> Result<(), LispError> {
-    for call in &calls.calls {
-        // GNU skips a recorded hook when an earlier callback deleted or
-        // moved its overlay, both before and after the edit.
-        if !call
-            .overlay
-            .buffer()
-            .is_some_and(|owner| owner.ptr_eq(&interp.buffer))
-        {
-            continue;
-        }
-        let mut hook_args = [Value::Nil; 5];
-        hook_args[0] = Value::Overlay(call.overlay);
-        hook_args[1] = if after { Value::T } else { Value::Nil };
-        hook_args[2..2 + args.len()].copy_from_slice(args);
-        let hook_args = &hook_args[..2 + args.len()];
-        let mut list = call.functions;
-        while let Kind::Cons(cell) = list.kind() {
-            let function = cell.car.get();
-            interp.with_lisp_stack_roots(&list, |interp| {
-                call_function_value(interp, &function, hook_args, env)
-            })?;
-            list = cell.cdr.get();
-        }
+    if interp.last_overlay_modification_hooks.is_empty() {
+        return Ok(());
     }
-    Ok(())
+    let copy = OverlayHookCopy(interp.last_overlay_modification_hooks.clone());
+    interp.with_lisp_stack_roots(&copy, |interp| {
+        for (functions, overlay) in &copy.0 {
+            // GNU skips a recorded hook when an earlier callback deleted or
+            // moved its overlay, both before and after the edit.
+            if !overlay
+                .buffer()
+                .is_some_and(|owner| owner.ptr_eq(&interp.buffer))
+            {
+                continue;
+            }
+            let mut hook_args = [Value::Nil; 5];
+            hook_args[0] = Value::Overlay(*overlay);
+            hook_args[1] = if after { Value::T } else { Value::Nil };
+            hook_args[2..2 + args.len()].copy_from_slice(args);
+            let hook_args = &hook_args[..2 + args.len()];
+            // call_overlay_mod_hooks.
+            let mut list = *functions;
+            while let Kind::Cons(cell) = list.kind() {
+                let function = cell.car.get();
+                interp.with_lisp_stack_roots(&list, |interp| {
+                    call_function_value(interp, &function, hook_args, env)
+                })?;
+                list = cell.cdr.get();
+            }
+        }
+        Ok(())
+    })
 }
 
 /// insdel.c:del_range_1 with its hooks and no RET_STRING: [FROM, TO) of
@@ -717,16 +716,13 @@ pub(crate) fn modify_buffer_text_properties(
     if buffer_id != original {
         interp.set_current_buffer_id(buffer_id)?;
     }
-    let result = prepare_to_modify_buffer(interp, start, end, false, env).and_then(|prepared| {
-        with_overlay_hook_roots(interp, &prepared.overlay_calls, |interp| {
-            interp.apply_text_property_change_shared_for(buffer_id, apply);
-            signal_after_change(
-                interp,
-                AfterChange::new(start, end - start, end - start),
-                &prepared.overlay_calls,
-                env,
-            )
-        })
+    let result = prepare_to_modify_buffer(interp, start, end, false, env).and_then(|_| {
+        interp.apply_text_property_change_shared_for(buffer_id, apply);
+        signal_after_change(
+            interp,
+            AfterChange::new(start, end - start, end - start),
+            env,
+        )
     });
     if buffer_id != original && interp.has_buffer_id(original) {
         interp.set_current_buffer_id(original)?;

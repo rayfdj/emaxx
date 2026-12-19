@@ -85,14 +85,6 @@ pub(crate) fn modification_hooks_inhibited(interp: &Interpreter) -> bool {
         .is_some_and(|value| !value.is_nil())
 }
 
-/// What prepare_to_modify_buffer leaves its change: the start the
-/// caller preserved through the hooks, and the overlays' hooks to run
-/// after the change (buffer.c's last_overlay_modification_hooks).
-pub(crate) struct PreparedChange {
-    pub(crate) start: usize,
-    pub(crate) overlay_calls: OverlayHookCalls,
-}
-
 /// A change of [START, END) of the current buffer (START = END for an
 /// insertion there) under insdel.c's protocol: prepare_to_modify_buffer,
 /// then EDIT, then signal_after_change of the change EDIT reports (none
@@ -106,16 +98,13 @@ pub(crate) fn modify_current_buffer<R>(
     env: &mut Env,
     edit: impl FnOnce(&mut Interpreter, usize, &mut Env) -> Result<(Option<AfterChange>, R), LispError>,
 ) -> Result<R, LispError> {
-    let prepared = prepare_to_modify_buffer(interp, start, end, preserve_start, env)?;
-    let start = prepared.start;
-    with_overlay_hook_roots(interp, &prepared.overlay_calls, |interp| {
-        let (change, result) = edit(interp, start, env)?;
-        if let Some(change) = change {
-            signal_after_change(interp, change, &prepared.overlay_calls, env)?;
-            update_change_compositions(interp, change, env)?;
-        }
-        Ok(result)
-    })
+    let start = prepare_to_modify_buffer(interp, start, end, preserve_start, env)?;
+    let (change, result) = edit(interp, start, env)?;
+    if let Some(change) = change {
+        signal_after_change(interp, change, env)?;
+        update_change_compositions(interp, change, env)?;
+    }
+    Ok(result)
 }
 
 /// The update_compositions CHANGE asks for after its signal.
@@ -132,14 +121,16 @@ pub(crate) fn update_change_compositions(
 }
 
 /// insdel.c:prepare_to_modify_buffer_1 before a change of [START, END)
-/// of the current buffer.
+/// of the current buffer: the start, preserved through the hooks when
+/// PRESERVE_START asks.  The overlays' hooks to run after the change are
+/// in last_overlay_modification_hooks.
 pub(crate) fn prepare_to_modify_buffer(
     interp: &mut Interpreter,
     start: usize,
     end: usize,
     preserve_start: bool,
     env: &mut Env,
-) -> Result<PreparedChange, LispError> {
+) -> Result<usize, LispError> {
     let (start, end) = if start <= end {
         (start, end)
     } else {
@@ -160,49 +151,23 @@ pub(crate) fn prepare_to_modify_buffer(
         )?;
     }
     if modification_hooks_inhibited(interp) {
-        return Ok(PreparedChange {
-            start: preserved,
-            overlay_calls: OverlayHookCalls::none(),
-        });
+        return Ok(preserved);
     }
     lock_file_on_first_change(interp, env)?;
-    let overlay_calls = signal_before_change(
+    signal_before_change(
         interp,
         start,
         end,
         preserve_start.then_some(&mut preserved),
         env,
     )?;
-    // signal_before_change made the Fset of `deactivate-mark' that follows
-    // it here.
-    Ok(PreparedChange {
-        start: preserved,
-        overlay_calls,
-    })
-}
-
-/// prepare_to_modify_buffer's Fset (Qdeactivate_mark, Qt), made at the
-/// end of signal_before_change, which it follows.
-#[inline(always)]
-fn set_deactivate_mark(interp: &mut Interpreter, env: &mut Env) -> Result<(), LispError> {
     set_internal_symbol(
         interp,
         &cached_symbol!("deactivate-mark").with(Clone::clone),
         Value::T,
         env,
-    )
-}
-
-/// `set_deactivate_mark' after hooks ran, CALLS, the overlays' hooks
-/// recorded for after the change (GNU's last_overlay_modification_hooks,
-/// staticpro'd), a root across its watchers.
-#[inline(never)]
-fn deactivate_mark_keeping(
-    interp: &mut Interpreter,
-    calls: &OverlayHookCalls,
-    env: &mut Env,
-) -> Result<(), LispError> {
-    with_overlay_hook_roots(interp, calls, |interp| set_deactivate_mark(interp, env))
+    )?;
+    Ok(preserved)
 }
 
 /// buffer.c:Fbarf_if_buffer_read_only at POS.
@@ -366,17 +331,16 @@ impl crate::lisp::eval::roots::TraceLispRoots for BeforeChangeMarkers {
 /// insdel.c:signal_before_change of [START, END), with
 /// `inhibit-modification-hooks' bound: `first-change-hook' when the
 /// buffer is unmodified, `before-change-functions', then the overlays'
-/// hooks, the bounds following the earlier hooks' changes.  The overlays'
-/// hooks to run after the change.  prepare_to_modify_buffer's Fset of
-/// `deactivate-mark', which follows it, is made here, where the recorded
-/// hooks are known to be none or are rooted across its watchers.
+/// hooks, the bounds following the earlier hooks' changes; the overlays'
+/// hooks are recorded in last_overlay_modification_hooks for after the
+/// change.
 fn signal_before_change(
     interp: &mut Interpreter,
     start: usize,
     end: usize,
     preserved: Option<&mut usize>,
     env: &mut Env,
-) -> Result<OverlayHookCalls, LispError> {
+) -> Result<(), LispError> {
     // MODIFF <= SAVE_MODIFF && !NILP (Vfirst_change_hook).
     let first_change = !interp.buffer.borrow().is_modified()
         && interp
@@ -385,8 +349,7 @@ fn signal_before_change(
     let before_change = has_change_functions(interp, ChangeHook::Before);
     let overlays = !interp.buffer.borrow().overlays.is_empty();
     if !first_change && !before_change && !overlays {
-        set_deactivate_mark(interp, env)?;
-        return Ok(OverlayHookCalls::none());
+        return Ok(());
     }
     // PRESERVE_START_END before either hook, PRESERVE_VALUE before any.
     let markers = BeforeChangeMarkers {
@@ -401,40 +364,33 @@ fn signal_before_change(
             .map(|position| temporary_marker(interp, **position)),
     };
     let restore = interp.bind_special_dynamic("inhibit-modification-hooks", Value::T, env)?;
-    let result: Result<OverlayHookCalls, LispError> =
-        interp.with_lisp_stack_roots(&markers, |interp| {
-            let fetch = |interp: &Interpreter| match markers.bounds {
-                Some([start_marker, end_marker]) => (
-                    interp.marker_position(start_marker).unwrap_or(start),
-                    interp.marker_position(end_marker).unwrap_or(end),
-                ),
-                None => (start, end),
-            };
-            if first_change {
-                run_hook(interp, &cached_symbol!("first-change-hook").symbol(), env)?;
-            }
-            if has_change_functions(interp, ChangeHook::Before) {
-                let (start, end) = fetch(interp);
-                run_change_functions(
-                    interp,
-                    ChangeHook::Before,
-                    &[Value::Integer(start as i64), Value::Integer(end as i64)],
-                    env,
-                )?;
-            }
+    let result: Result<(), LispError> = interp.with_lisp_stack_roots(&markers, |interp| {
+        let fetch = |interp: &Interpreter| match markers.bounds {
+            Some([start_marker, end_marker]) => (
+                interp.marker_position(start_marker).unwrap_or(start),
+                interp.marker_position(end_marker).unwrap_or(end),
+            ),
+            None => (start, end),
+        };
+        if first_change {
+            run_hook(interp, &cached_symbol!("first-change-hook").symbol(), env)?;
+        }
+        if has_change_functions(interp, ChangeHook::Before) {
             let (start, end) = fetch(interp);
-            let calls = overlay_change_hook_calls(interp, &interp.buffer.borrow(), start, end)?;
-            with_overlay_hook_roots(interp, &calls, |interp| {
-                run_overlay_hook_calls(
-                    interp,
-                    &calls,
-                    false,
-                    &[Value::Integer(start as i64), Value::Integer(end as i64)],
-                    env,
-                )
-            })?;
-            Ok(calls)
-        });
+            run_change_functions(
+                interp,
+                ChangeHook::Before,
+                &[Value::Integer(start as i64), Value::Integer(end as i64)],
+                env,
+            )?;
+        }
+        // if (buffer_has_overlays ()).
+        if !interp.buffer.borrow().overlays.is_empty() {
+            let (start, end) = fetch(interp);
+            report_overlay_modification_before(interp, start, end, env)?;
+        }
+        Ok(())
+    });
     for bound in markers.bounds.iter().flatten() {
         detach_marker(interp, *bound);
     }
@@ -443,22 +399,19 @@ fn signal_before_change(
         detach_marker(interp, marker);
     }
     let restore_result = interp.restore_special_binding_carrying(restore, &result, env);
-    let calls = result?;
-    restore_result?;
-    deactivate_mark_keeping(interp, &calls, env)?;
-    Ok(calls)
+    result?;
+    restore_result
 }
 
 /// insdel.c:signal_after_change of CHANGE, unless the hooks are
 /// inhibited: deferred under `combine-after-change-calls' when nothing
 /// else needs running, else with `inhibit-modification-hooks' bound
-/// `after-change-functions', the overlays' hooks OVERLAY_CALLS prepared
-/// before the change, and after an insertion the hooks the inserted
+/// `after-change-functions', the overlays' hooks last recorded (when the
+/// buffer has overlays), and after an insertion the hooks the inserted
 /// text's neighbours' properties named.
 pub(crate) fn signal_after_change(
     interp: &mut Interpreter,
     change: AfterChange,
-    overlay_calls: &OverlayHookCalls,
     env: &mut Env,
 ) -> Result<(), LispError> {
     if modification_hooks_inhibited(interp) {
@@ -475,7 +428,7 @@ pub(crate) fn signal_after_change(
             flush_combined_after_change(interp, env)?;
         }
         let after_change = has_change_functions(interp, ChangeHook::After);
-        let overlays = !overlay_calls.is_empty();
+        let overlays = !interp.buffer.borrow().overlays.is_empty();
         let insert_hooks = change.lendel == 0 && saved_insert_hooks.iter().any(|v| !v.is_nil());
         if !after_change && !overlays && !insert_hooks {
             return Ok(());
@@ -486,7 +439,10 @@ pub(crate) fn signal_after_change(
                 run_change_functions(interp, ChangeHook::After, &change.args(), env)?;
             }
             interp.interval_insert_hooks = saved_insert_hooks;
-            run_overlay_hook_calls(interp, overlay_calls, true, &change.args(), env)?;
+            // if (buffer_has_overlays ()), after the hooks.
+            if !interp.buffer.borrow().overlays.is_empty() {
+                report_overlay_modification(interp, true, &change.args(), env)?;
+            }
             if change.lendel == 0 {
                 report_interval_modification(
                     interp,
