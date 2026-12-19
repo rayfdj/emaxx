@@ -1902,6 +1902,47 @@ fn replace_match_grafts_newtexts_intervals_after_the_hooks() {
 }
 
 #[test]
+fn upcase_of_a_unibyte_string_keeps_the_copied_plists() {
+    // casefiddle.c:do_casify_unibyte_string cases OBJ's Fcopy_sequence,
+    // its intervals copied with the string, and a character an ASCII one
+    // cases to a wide one (a Turkish i) is cased by the `uppercase'
+    // table, which uniprop_table loads when its entry names a file: the
+    // load's Lisp collects after it drops the original's properties, and
+    // the copy keeps its own.  GNU prints the 24 faces; the build before
+    // held the copied intervals outside any root and printed freed plists
+    // reused by the load's forms.
+    let corpus = Corpus::new();
+    std::fs::create_dir_all(corpus.directory.join("international")).unwrap();
+    corpus.write(
+        "international/e3up.el",
+        r#"(setq gc-cons-threshold 100000 gc-cons-percentage 0.0)
+(set-text-properties 0 (length e3-s) nil e3-s)
+(garbage-collect)
+(dotimes (_ 20000) (list 'junk (make-string 3 ?q)))
+(garbage-collect)
+(setq e3-loads (1+ e3-loads))
+(setcdr (assq 'uppercase char-code-property-alist) e3-orig)"#,
+    );
+    let probe = corpus.write(
+        "up.el",
+        r#"(defvar e3-loads 0)
+(defvar e3-s nil)
+(defvar e3-orig (unicode-property-table-internal 'uppercase))
+(push command-line-default-directory load-path)
+(setcdr (assq 'uppercase char-code-property-alist) "e3up.el")
+(let ((tbl (copy-case-table (standard-case-table)))
+      (s (string-to-unibyte (concat "x" "iyabcdefghijklmnopqrstuvw"))))
+  (dotimes (i 24)
+    (put-text-property i (1+ i) 'face (list 'p i (make-string 3 (+ ?a i))) s))
+  (setq e3-s s)
+  (set-case-syntax-pair ?İ ?i tbl)
+  (let ((r (with-case-table tbl (upcase s))))
+    (princ (format "%S %S %S %S\n" r (multibyte-string-p r) s e3-loads))))"#,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &probe]);
+}
+
+#[test]
 fn huge_years_keep_glibcs_daylight_saving_rules() {
     // glibc's tzset.c:compute_change counts the days to a year's January
     // 1st in int; from year 5,881,581 the count wraps, and the daylight
