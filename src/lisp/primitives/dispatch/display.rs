@@ -20,8 +20,10 @@ pub(crate) use mode_line::{
 // before input is consumed.  Batch sessions never write it — their
 // `message' contract (stderr + *Messages*) is unchanged.
 /// (START, END, FACE) face runs in char offsets, the currency between
-/// renderers and the frontend's paint layer.
-pub(crate) type FaceSpans = Vec<(usize, usize, Value)>;
+/// renderers and the frontend's paint layer.  Rooted: a run's face is
+/// read from a property the Lisp that realizes an earlier run's face can
+/// change, as GNU's iterator reads each face when it reaches it.
+pub(crate) type FaceSpans = crate::lisp::RootedVec<(usize, usize, Value)>;
 pub(crate) type EchoSpans = FaceSpans;
 
 thread_local! {
@@ -73,7 +75,7 @@ pub(crate) fn set_echo_area_message(text: Option<String>) {
         .as_ref()
         .map(|text| crate::lisp::primitives::strings::string_like_value(text.clone(), None));
     ECHO_AREA_MESSAGE_VALUE.with_borrow_mut(|slot| *slot = value);
-    let message = text.map(|text| (text, Vec::new()));
+    let message = text.map(|text| (text, EchoSpans::new()));
     // message3 displays right away: the new message (or, for a clear,
     // nothing) becomes the last-displayed one too.
     ECHO_AREA_LAST_DISPLAYED.with_borrow_mut(|slot| slot.clone_from(&message));
@@ -902,7 +904,7 @@ pub(crate) fn echo_area_print(text: &str) {
     bump_echo_message_tick();
     ECHO_AREA_MESSAGE.with_borrow_mut(|slot| match slot {
         Some((existing, _)) if appending => existing.push_str(text),
-        _ => *slot = Some((text.to_string(), Vec::new())),
+        _ => *slot = Some((text.to_string(), EchoSpans::new())),
     });
     ECHO_AREA_LAST_DISPLAYED
         .with_borrow_mut(|slot| *slot = ECHO_AREA_MESSAGE.with_borrow(|current| current.clone()));
@@ -961,11 +963,11 @@ pub(crate) fn with_preserved_echo_redisplay<T>(f: impl FnOnce() -> T) -> T {
 /// The face runs of a propertized string value, in char offsets.
 pub(crate) fn string_face_spans(value: &Value) -> EchoSpans {
     let Kind::StringObject(state) = value.kind() else {
-        return Vec::new();
+        return EchoSpans::new();
     };
     let state = state.borrow();
     let Some(intervals) = state.props.intervals() else {
-        return Vec::new();
+        return EchoSpans::new();
     };
     intervals
         .iter()
@@ -2493,8 +2495,8 @@ pub(crate) fn window_face_spans(
     from: usize,
     to: usize,
     region_for_selected: bool,
-) -> Vec<(usize, usize, Value)> {
-    let mut spans = Vec::new();
+) -> FaceSpans {
+    let mut spans = FaceSpans::new();
     let is_current = buffer_id == interp.current_buffer_id();
     let mut overlay_spans: Vec<(i64, usize, usize, usize, Value)> = Vec::new();
     {
