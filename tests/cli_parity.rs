@@ -11465,6 +11465,138 @@ fn locale_info_takes_its_items_by_their_symbols_after_unintern() {
     assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
 }
 
+#[test]
+fn signal_process_reads_an_uninterned_signal_name() {
+    // process.c's Fsignal_process reads a symbol's SYMBOL_NAME, whatever
+    // obarray it is in: an uninterned `0' names signal 0, which tests
+    // the process and answers 0.  GNU 30.2 prints 0.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "signal-name-uninterned.el",
+        r##";;; -*- lexical-binding: t -*-
+(prin1 (condition-case e (signal-process (emacs-pid) (make-symbol "0")) (error e)))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn treesit_reads_an_uninterned_language_name() {
+    // treesit.c's treesit_load_language builds the library's name from
+    // Fsymbol_name (language_symbol): an uninterned language names the
+    // same library as an interned one of its name.  The test reads only
+    // the library named, as the candidate lists differ by the libraries'
+    // versions.  GNU 30.2 prints (nil not-found t).
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "treesit-language-uninterned.el",
+        r##";;; -*- lexical-binding: t -*-
+(let ((answer (treesit-language-available-p (make-symbol "r442u") t)))
+  (prin1 (list (car answer) (cadr answer)
+               (and (string-match-p "libtree-sitter-r442u[.:]" (nth 2 answer)) t))))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn find_operation_coding_system_names_an_uninterned_operation() {
+    // coding.c's Ffind_operation_coding_system prints SDATA (SYMBOL_NAME
+    // (operation)) in its error.  GNU 30.2 prints ((error "Too few
+    // arguments") (error "Too few arguments for operation
+    // `insert-file-contents'")).
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "find-operation-uninterned.el",
+        r##";;; -*- lexical-binding: t -*-
+(let ((s (make-symbol "insert-file-contents")))
+  (put s 'target-idx 0)
+  (prin1 (list (condition-case e (find-operation-coding-system s) (error e))
+               (progn (put s 'target-idx 3)
+                      (condition-case e (find-operation-coding-system s 1) (error e))))))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn json_serialize_reads_a_key_by_its_name_as_it_is_now() {
+    // json.c's json_out_object writes SYMBOL_NAME (key): a symbol whose
+    // name string was changed after it was interned is written with the
+    // name it has now.  GNU 30.2 prints ("x442key" "{\"x442key\":1}"
+    // "{\"x442key\":2}").
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "json-key-renamed.el",
+        r##";;; -*- lexical-binding: t -*-
+(let ((k (intern (copy-sequence "r442key"))))
+  (aset (symbol-name k) 0 ?x)
+  (prin1 (list (symbol-name k)
+               (json-serialize (list (cons k 1)))
+               (json-serialize (list k 2)))))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn messages_read_uninterned_private_and_renamed_symbols_by_their_names() {
+    // print.c, doprnt.c and the C messages read SYMBOL_NAME: an
+    // uninterned or a private obarray's symbol prints its name, and a
+    // symbol whose name string was changed prints the name it has now,
+    // in format-message, an error's message and the top level's report.
+    // Round 441 gives GNU's answers; the test guards them.  GNU 30.2
+    // prints ("foo bar" "Symbol's function definition is void: x442abc"
+    // "Symbol's value as variable is void: zoo") and reports the void
+    // function x442abc.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "messages-renamed.el",
+        r##";;; -*- lexical-binding: t -*-
+(let ((s (intern (copy-sequence "r442abc"))))
+  (aset (symbol-name s) 0 ?x)
+  (prin1 (list (format-message "%s %S" (make-symbol "foo") (intern "bar" (obarray-make)))
+               (condition-case e (funcall s) (error (error-message-string e)))
+               (condition-case e (symbol-value (make-symbol "zoo"))
+                 (error (error-message-string e)))))
+  (terpri)
+  (funcall s))
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn mapatoms_visits_only_the_initial_obarray_s_symbols() {
+    // lread.c's map_obarray walks the obarray's buckets: an uninterned
+    // symbol, a private obarray's and one uninterned since are not
+    // visited (`r442-count' itself is the first of the name).  Round 441
+    // gives GNU's answer; the test guards it.  GNU 30.2 prints (1 3 2
+    // 1).
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "mapatoms-count.el",
+        r##";;; -*- lexical-binding: t -*-
+(defun r442-count ()
+  (let ((n 0))
+    (mapatoms (lambda (s) (when (string-prefix-p "r442-" (symbol-name s)) (setq n (1+ n)))))
+    n))
+(let ((before (r442-count)) (ob (obarray-make)))
+  (intern "r442-a") (intern "r442-b") (make-symbol "r442-c") (intern "r442-d" ob)
+  (let ((mid (r442-count)))
+    (unintern "r442-a" obarray)
+    (prin1 (list before mid (r442-count)
+                 (let ((n 0)) (mapatoms (lambda (_) (setq n (1+ n))) ob) n)))))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
 #[cfg(unix)]
 #[test]
 fn a_mouse_command_gets_its_event_as_callint_c_gives_it() {
