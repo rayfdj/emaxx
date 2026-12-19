@@ -1869,6 +1869,39 @@ fn tty_menu_shown_inside_a_tty_menu_reads_its_item() {
 }
 
 #[test]
+fn replace_match_grafts_newtexts_intervals_after_the_hooks() {
+    // insdel.c:replace_range runs prepare_to_modify_buffer, and only then
+    // reads string_intervals (NEW) and grafts them: a before-change
+    // function that gives NEWTEXT other properties has those inserted.
+    // GNU prints (face (new 1)); the build before copied NEWTEXT's
+    // intervals before the hooks and inserted (face (old "12345")), a
+    // plist the string no longer held, across the hook's collections.
+    let corpus = Corpus::new();
+    assert_same(
+        &corpus,
+        &[
+            "--batch",
+            "-Q",
+            "--eval",
+            r#"(with-temp-buffer
+  (insert "abcdefgh")
+  (let ((new (propertize "12345" 'face (list 'old (copy-sequence "12345")))))
+    (add-hook 'before-change-functions
+              (lambda (&rest _)
+                (set-text-properties 0 5 (list 'face (list 'new 1)) new)
+                (garbage-collect)
+                (dotimes (_ 20000) (list 'junk (make-string 3 ?q)))
+                (garbage-collect))
+              nil t)
+    (goto-char 1)
+    (re-search-forward "bcd")
+    (replace-match new t t)
+    (princ (format "%S %S\n" (buffer-string) (text-properties-at 2)))))"#,
+        ],
+    );
+}
+
+#[test]
 fn huge_years_keep_glibcs_daylight_saving_rules() {
     // glibc's tzset.c:compute_change counts the days to a year's January
     // 1st in int; from year 5,881,581 the count wraps, and the daylight
