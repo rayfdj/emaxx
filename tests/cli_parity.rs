@@ -10623,6 +10623,33 @@ fn kill_all_local_variables_leaves_killed_a_hook_its_watcher_killed() {
     assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
 }
 
+#[test]
+fn treesit_pattern_expand_maps_its_elements_through_the_function() {
+    // treesit.c:Ftreesit_pattern_expand expands a vector or list with
+    // Fmapconcat (Qtreesit_pattern_expand, pattern, " "), which calls
+    // the function by its symbol on each element as it reaches it, and
+    // concat3 keeps the pieces' properties; treesit-query-expand is the
+    // same Fmapconcat over the query.  An advice sees every element.
+    // GNU 30.2 prints (#("(a ZZ [ZZ . \"s\"])" 3 5 (face bold) 7 9 (face
+    // bold)) #("ZZ (b @c)" 0 2 (face bold)) 11).
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "treesit-pattern-advice.el",
+        r##";;; -*- lexical-binding: t -*-
+(defvar e2-seen nil)
+(advice-add 'treesit-pattern-expand :around
+            (lambda (f p)
+              (push p e2-seen)
+              (if (eq p 'zz) (propertize "ZZ" 'face 'bold) (funcall f p))))
+(prin1 (list (treesit-pattern-expand '(a zz [zz :anchor "s"]))
+             (treesit-query-expand '(zz (b @c)))
+             (length e2-seen)))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
 #[cfg(unix)]
 #[test]
 fn a_mouse_command_gets_its_event_as_callint_c_gives_it() {
