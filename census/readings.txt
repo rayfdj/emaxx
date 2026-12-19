@@ -1,0 +1,217 @@
+# heapvals readings, by hand: file:line local READING note
+src/batch.rs:843 args NO-LISP-VALUE command-line strings (String)
+src/buffer.rs:3705 extended NO-LISP-VALUE (offset, char) pairs
+src/buffer.rs:3735 tree1 NOTHING-BETWEEN graft/clear are closures over Buffer methods; no Lisp
+src/buffer.rs:3736 tree2 NOTHING-BETWEEN as 3735
+src/buffer.rs:3745 tree1 NOTHING-BETWEEN as 3735
+src/buffer.rs:3746 tree2 NOTHING-BETWEEN as 3735
+src/buffer.rs:3762 tree1 NOTHING-BETWEEN as 3735
+src/buffer.rs:3763 tree_mid NOTHING-BETWEEN as 3735
+src/buffer.rs:3764 tree2 NOTHING-BETWEEN as 3735
+src/lisp/bytecode/vm.rs:688 error NOTHING-BETWEEN handed to settle_frame_result at once (the tool misread the if-let's scope)
+src/lisp/bytecode/vm.rs:1621 facts NO-LISP-VALUE a primitive's static facts
+src/lisp/bytecode/vm.rs:4070 items ROOTED prim_rooted roots its arguments (with_lisp_stack_roots)
+src/lisp/bytecode/vm.rs:4103 items ROOTED as 4070
+src/lisp/bytecode/vm.rs:4843 left NO-LISP-VALUE the verified loop's exit record (counts)
+src/lisp/bytecode/vm.rs:4963 error NOTHING-BETWEEN handed to the unbinding at once
+src/lisp/bytecode/vm.rs:5302 entry_exit NO-LISP-VALUE FastExit's Value variant is a frame word (enum on the stack)
+src/lisp/bytecode/vm.rs:5358 unbound ROOTED the unbinding's error carried by unbind_frame_entries' rooting; read after call_exit_debugger only for Ok
+src/lisp/bytecode/vm.rs:5414 left NO-LISP-VALUE as 4843
+src/lisp/bytecode/vm.rs:5611 error ROOTED signal_or_quit settled; eq's prim runs no Lisp (a subr of no Lisp)
+src/lisp/eval.rs:6388 marked ROOTED the collector's own mark stack, during a collection
+src/lisp/eval/core.rs:1135 args FIXED macro arguments past eight (a spilled SmallVec) rooted, as apply1's SAFE_ALLOCA_LISP array
+src/lisp/eval/core.rs:1404 error NOTHING-BETWEEN handed to settle_frame_result
+src/lisp/eval/core.rs:1800 reserve NO-LISP-VALUE a bignum, Rust's
+src/lisp/eval/core.rs:1840 restores NO-LISP-VALUE specpdl references (indices)
+src/lisp/eval/core.rs:1849 error ROOTED restore_special_binding_with_error roots it
+src/lisp/eval/core.rs:1863 args FIXED debugger arguments past four rooted, as GNU's array
+src/lisp/eval/macros.rs:370 error ROOTED carried by unbind_to_carrying
+src/lisp/eval/resource_forms.rs:173 clauses NOTHING-BETWEEN read from the form, which the frame holds; invalid_condition_handler returns an error, no Lisp before the clauses' last read
+src/lisp/eval/resource_forms.rs:220 e NOTHING-BETWEEN skipped_by_search reads the handler stack, runs no Lisp
+src/lisp/eval/resource_forms.rs:234 condition_list NOTHING-BETWEEN as 220
+src/lisp/eval/runtime.rs:373 restores NO-LISP-VALUE specpdl references
+src/lisp/eval/runtime.rs:386 error ROOTED restore_special_binding_with_error
+src/lisp/eval/runtime.rs:2056 saved_window_objects LEFT window configuration restore: WindowRefs held across the restore's hooks (redisplay-side; E3)
+src/lisp/eval/runtime.rs:2257 dead_windows LEFT as 2056
+src/lisp/eval/runtime.rs:3633 error NOTHING-BETWEEN a LispErrorKind on the stack (its words the frame's); the condition value is made before format-message
+src/lisp/eval/runtime.rs:3634 message NOTHING-BETWEEN a Result<Value>: the Ok word on the stack; the error not read after
+src/lisp/eval/threads.rs:5160 values FIXED pending funcall's arguments rooted across safe_funcall
+src/lisp/eval/variables.rs:2362 error UNREAD
+src/lisp/eval/variables.rs:3954 condition_list NOTHING-BETWEEN NativeHandlers::of reads the handler list, no Lisp
+src/lisp/eval/variables.rs:4097 error UNREAD
+src/lisp/eval/variables.rs:4293 conditions UNREAD the known miss: skip_debugger's SmallVec across error-message-string
+src/lisp/eval/variables.rs:4377 error UNREAD
+src/lisp/mod.rs:1032 dynamic_restores NO-LISP-VALUE specpdl references
+src/lisp/mod.rs:1080 error ROOTED each restore roots it (restore_special_binding_with_error)
+src/lisp/mod.rs:1104 error ROOTED as 1080
+src/lisp/native_comp/backend.rs:721 frame ROOTED (reachable) comp's mvars, reachable from the function object the caller holds
+src/lisp/native_comp/backend.rs:756 blocks ROOTED (reachable) as 721
+src/lisp/native_comp/backend.rs:777 bodies ROOTED (reachable) as 721
+src/lisp/native_comp/backend.rs:1655 fields ROOTED (reachable) the instruction's elements, the instruction a frame word
+src/lisp/native_comp/lisp.rs:170 functions ROOTED (reachable) comp's function objects, reachable from comp-ctxt
+src/lisp/native_comp/lisp.rs:171 function_values ROOTED (reachable) as 170
+src/lisp/native_comp/lisp.rs:367 error ROOTED restore_bindings carries it
+src/lisp/native_comp/lisp.rs:373 rendered NO-LISP-VALUE PrintOutput is bytes; its error carried by restore_bindings
+src/lisp/native_comp/mod.rs:390 error UNREAD
+src/lisp/native_comp/runtime.rs:2417 frame NO-LISP-VALUE the call's escape record (pointers)
+src/lisp/native_comp/runtime.rs:2541 frame NO-LISP-VALUE as 2417
+src/lisp/native_comp/runtime.rs:5573 decoded_vars NOTHING-BETWEEN filled then handed to make_closure, which copies them before any Lisp
+src/lisp/native_comp/runtime.rs:6346 error UNREAD
+src/lisp/native_comp/runtime.rs:7177 lisp_roots ROOTED the collector's own roots, inside the collection
+src/lisp/native_comp/state.rs:278 unit ROOTED (reachable) comp's unit data from comp-ctxt
+src/lisp/primitives/buffers.rs:418 prepared ROOTED with_overlay_hook_roots over the change (line 423)
+src/lisp/primitives/charset.rs:312 members NO-LISP-VALUE charset code points (integers)
+src/lisp/primitives/coding.rs:637 source NOTHING-BETWEEN properties() copies intervals, no Lisp; read before pre_write_convert's Lisp only
+src/lisp/primitives/coding.rs:1439 out NO-LISP-VALUE bytes
+src/lisp/primitives/coding.rs:1525 out NO-LISP-VALUE bytes
+src/lisp/primitives/coding.rs:2937 names ROOTED (interned) charset names, interned symbols
+src/lisp/primitives/coding.rs:2985 tables ROOTED (reachable) translation tables from the coding system's spec (Vcoding_system_hash_table)
+src/lisp/primitives/coding.rs:3123 out NO-LISP-VALUE bytes
+src/lisp/primitives/coding.rs:3416 checks ROOTED (reachable) coding systems' charsets/tables from their specs
+src/lisp/primitives/coding.rs:3725 preferred ROOTED (interned) charset names
+src/lisp/primitives/coding.rs:3728 translation ROOTED (reachable) as 2985
+src/lisp/primitives/coding.rs:3770 preferred ROOTED (interned) as 3725
+src/lisp/primitives/coding.rs:3771 translation ROOTED (reachable) as 2985
+src/lisp/primitives/coding.rs:3926 staged FIXED read before the work buffer's Lisp only (the result is now a string)
+src/lisp/primitives/coding.rs:4457 layout NO-LISP-VALUE insertion lengths
+src/lisp/primitives/coding.rs:4460 decoded FIXED as 3926
+src/lisp/primitives/coding/iso2022.rs:1387 encoder ROOTED (reachable) designations of charsets from the coding spec
+src/lisp/primitives/completion.rs:1143 table NOTHING-BETWEEN the table is the collection (a frame word) or its hash table
+src/lisp/primitives/completion.rs:2058 exit UNREAD
+src/lisp/primitives/dispatch/buffer_edit.rs:239 codes NO-LISP-VALUE character codes
+src/lisp/primitives/dispatch/buffer_edit.rs:252 extended_chars NO-LISP-VALUE
+src/lisp/primitives/dispatch/buffer_edit.rs:2310 starts NO-LISP-VALUE positions
+src/lisp/primitives/dispatch/buffer_meta.rs:1341 codes NO-LISP-VALUE character codes
+src/lisp/primitives/dispatch/comp.rs:381 opened NO-LISP-VALUE a dlopen handle; its error a LispError read only if Err (UNREAD)
+src/lisp/primitives/dispatch/composition.rs:946 restores NO-LISP-VALUE specpdl references
+src/lisp/primitives/dispatch/display.rs:220 error UNREAD redisplay_safe_call formats the error with Lisp while holding it
+src/lisp/primitives/dispatch/display.rs:3370 inner UNREAD
+src/lisp/primitives/dispatch/display/mode_line.rs:1998 ml UNREAD real: format-mode-line's strings (Vec<Value>) across :eval's Lisp; GNU staticpro's mode_line_string_list (batch-reachable: fix next)
+src/lisp/primitives/dispatch/display/mode_line.rs:2072 pieces UNREAD as 1998 (concat by name)
+src/lisp/primitives/dispatch/display/mode_line.rs:2103 ml UNREAD as 1998
+src/lisp/primitives/dispatch/display/mode_line.rs:2125 string_ml UNREAD as 1998
+src/lisp/primitives/dispatch/files_process.rs:2795 error UNREAD an error formatted by `call' while held
+src/lisp/primitives/dispatch/files_process.rs:3088 output NO-LISP-VALUE bytes
+src/lisp/primitives/dispatch/files_process.rs:3250 lookup NOTHING-BETWEEN the operation's arguments, the caller's frame words; read before any Lisp
+src/lisp/primitives/dispatch/files_process.rs:3943 handler_args UNREAD a handler's arguments in a Vec across the handler (GNU: CALLN's stack array)
+src/lisp/primitives/dispatch/lists.rs:106 error UNREAD
+src/lisp/primitives/dispatch/lists.rs:423 line NO-LISP-VALUE bytes
+src/lisp/primitives/dispatch/lists.rs:923 spilled UNREAD apply's spread past its stack part
+src/lisp/primitives/dispatch/misc_keymaps.rs:95 garbled NO-LISP-VALUE booleans
+src/lisp/primitives/dispatch/misc_keymaps.rs:106 string NOTHING-BETWEEN text copied before downcase's call (read after: Rust text)
+src/lisp/primitives/dispatch/misc_keymaps.rs:1279 names FIXED kill-all's walk: each name read only while its binding stands (compared by address otherwise)
+src/lisp/primitives/dispatch/search_coding.rs:167 pieces UNREAD replace-match's pieces across concat (by name)
+src/lisp/primitives/dispatch/search_coding.rs:1446 decoded NOTHING-BETWEEN its value is a frame word; the rest no Lisp value
+src/lisp/primitives/dispatch/treesit.rs:191 items UNREAD
+src/lisp/primitives/dispatch/treesit.rs:428 values UNREAD
+src/lisp/primitives/dispatch/treesit.rs:834 args UNREAD a #pred's arguments across its Lisp (E3's treesit item)
+src/lisp/primitives/file_io.rs:923 bytes NO-LISP-VALUE bytes
+src/lisp/primitives/file_io.rs:1291 source NOTHING-BETWEEN read by the encoder, no Lisp between (pre-write converted already)
+src/lisp/primitives/file_io.rs:1307 translation ROOTED (reachable) from the coding spec
+src/lisp/primitives/file_io.rs:1376 source NOTHING-BETWEEN as 1291
+src/lisp/primitives/file_io.rs:1392 translation ROOTED (reachable) as 1307
+src/lisp/primitives/file_io.rs:1781 sink UNREAD
+src/lisp/primitives/file_io.rs:2755 save_errno NO-LISP-VALUE an io::Error (this round's form)
+src/lisp/primitives/file_io.rs:3171 replacement_extended NO-LISP-VALUE
+src/lisp/primitives/file_io.rs:3260 args UNREAD
+src/lisp/primitives/filelock.rs:708 result UNREAD
+src/lisp/primitives/font.rs:1627 extra_props UNREAD
+src/lisp/primitives/font.rs:2169 props UNREAD
+src/lisp/primitives/fontset.rs:701 def NOTHING-BETWEEN char_charset_p runs no Lisp (the tool's merge)
+src/lisp/primitives/hash_insert.rs:546 extended_chars NO-LISP-VALUE
+src/lisp/primitives/insdel.rs:109 prepared ROOTED with_overlay_hook_roots (line 111)
+src/lisp/primitives/insdel.rs:169 overlay_calls FIXED rooted across deactivate-mark's Fset (this round)
+src/lisp/primitives/insdel.rs:408 calls ROOTED with_overlay_hook_roots
+src/lisp/primitives/interactive.rs:1432 visible UNREAD
+src/lisp/primitives/interactive.rs:1448 args UNREAD a prompt's format arguments in a Vec across format-message
+src/lisp/primitives/interactive.rs:2371 read UNREAD
+src/lisp/primitives/interactive.rs:3491 error ROOTED restore_special_binding_with_error
+src/lisp/primitives/interactive/echo.rs:82 bytes NO-LISP-VALUE
+src/lisp/primitives/interactive/key_sequence.rs:828 reader UNREAD read_key_sequence's state (keys) across its Lisp
+src/lisp/primitives/keymap.rs:1488 maps_list UNREAD
+src/lisp/primitives/keys.rs:636 items UNREAD
+src/lisp/primitives/keys.rs:714 cells UNREAD
+src/lisp/primitives/keys.rs:732 cells UNREAD
+src/lisp/primitives/loading.rs:334 interactive_args UNREAD
+src/lisp/primitives/loading/file.rs:170 result UNREAD
+src/lisp/primitives/menu.rs:1254 left NO-LISP-VALUE a BigInt result (Rust)
+src/lisp/primitives/menu.rs:1255 top NO-LISP-VALUE a BigInt result (Rust)
+src/lisp/primitives/menu.rs:1262 margin NO-LISP-VALUE a BigInt result (Rust)
+src/lisp/primitives/menu.rs:1263 tab_line NO-LISP-VALUE a BigInt result (Rust)
+src/lisp/primitives/pdumper/mod.rs:179 ctx UNREAD
+src/lisp/primitives/print.rs:712 sink UNREAD
+src/lisp/primitives/print.rs:771 sink UNREAD
+src/lisp/primitives/print.rs:934 sink UNREAD
+src/lisp/primitives/print/object.rs:224 sink UNREAD
+src/lisp/primitives/print/object.rs:253 printer UNREAD
+src/lisp/primitives/print/object.rs:1867 name UNREAD
+src/lisp/primitives/processes.rs:684 encoder ROOTED (reachable) the coding spec's charsets
+src/lisp/primitives/processes.rs:782 encoder ROOTED (reachable) the coding spec's charsets
+src/lisp/primitives/processes.rs:1101 error NO-LISP-VALUE an io::Error (the tool typed every Err(e) of a LispError function as LispError)
+src/lisp/primitives/processes.rs:1125 error NO-LISP-VALUE an io::Error (the tool typed every Err(e) of a LispError function as LispError)
+src/lisp/primitives/processes.rs:1165 bytes NO-LISP-VALUE bytes or lengths
+src/lisp/primitives/processes.rs:1304 buffer NO-LISP-VALUE bytes or lengths
+src/lisp/primitives/processes.rs:2882 lookup NOTHING-BETWEEN the operation's arguments, frame words, read before Lisp
+src/lisp/primitives/processes.rs:2933 encoded NO-LISP-VALUE bytes or lengths
+src/lisp/primitives/processes.rs:3645 layout NO-LISP-VALUE bytes or lengths
+src/lisp/primitives/processes.rs:3646 props UNREAD
+src/lisp/primitives/processes.rs:4530 contact UNREAD
+src/lisp/primitives/styled_format.rs:675 specs UNREAD
+src/lisp/primitives/syntax_scan.rs:3317 scanner UNREAD
+src/lisp/primitives/system.rs:2696 args UNREAD
+src/lisp/primitives/system.rs:2990 handler_args UNREAD
+src/lisp/primitives/system.rs:3228 entries UNREAD
+src/lisp/primitives/system.rs:3330 names UNREAD
+src/lisp/reader.rs:1060 literal FIXED a hash table literal's fields are read only before its Lisp (this round)
+src/lisp/reader.rs:1505 elements UNREAD
+src/lisp/reader.rs:1657 extended_chars NO-LISP-VALUE bytes or lengths
+src/main.rs:168 runtime NO-LISP-VALUE process arguments / the runtime handle
+src/main.rs:288 argv NO-LISP-VALUE process arguments / the runtime handle
+src/main.rs:543 command_line_args NO-LISP-VALUE process arguments / the runtime handle
+src/tty.rs:999 events LEFT tty redisplay, which a batch run does not reach; not read site by site (E3)
+src/tty.rs:1204 queue LEFT tty redisplay, which a batch run does not reach; not read site by site (E3)
+src/tty.rs:1204 state LEFT tty redisplay, which a batch run does not reach; not read site by site (E3)
+src/tty.rs:1886 spec LEFT tty redisplay, which a batch run does not reach; not read site by site (E3)
+src/tty.rs:3011 display LEFT tty redisplay, which a batch run does not reach; not read site by site (E3)
+src/tty.rs:4163 visual LEFT tty redisplay, which a batch run does not reach; not read site by site (E3)
+src/tty.rs:8112 _ LEFT tty redisplay, which a batch run does not reach; not read site by site (E3)
+src/tty.rs:8291 layout_windows LEFT tty redisplay, which a batch run does not reach; not read site by site (E3)
+src/tty.rs:8296 redisplayed LEFT tty redisplay, which a batch run does not reach; not read site by site (E3)
+src/tty.rs:8333 declined_by_window LEFT tty redisplay, which a batch run does not reach; not read site by site (E3)
+src/tty.rs:8359 mode_line_jobs LEFT tty redisplay, which a batch run does not reach; not read site by site (E3)
+src/tty.rs:8367 tab_line_jobs LEFT tty redisplay, which a batch run does not reach; not read site by site (E3)
+src/tty.rs:8368 header_line_jobs LEFT tty redisplay, which a batch run does not reach; not read site by site (E3)
+src/tty.rs:8393 text_face_jobs LEFT tty redisplay, which a batch run does not reach; not read site by site (E3)
+src/tty.rs:8434 margin_string_jobs LEFT tty redisplay, which a batch run does not reach; not read site by site (E3)
+src/tty.rs:8435 line_number_jobs LEFT tty redisplay, which a batch run does not reach; not read site by site (E3)
+src/tty.rs:9074 display_face_jobs LEFT tty redisplay, which a batch run does not reach; not read site by site (E3)
+src/tty.rs:9077 extend_jobs LEFT tty redisplay, which a batch run does not reach; not read site by site (E3)
+src/tty.rs:9078 ellipsis_jobs LEFT tty redisplay, which a batch run does not reach; not read site by site (E3)
+src/tty.rs:9087 job_invisibility LEFT tty redisplay, which a batch run does not reach; not read site by site (E3)
+src/tty.rs:9092 line_layout LEFT tty redisplay, which a batch run does not reach; not read site by site (E3)
+src/tty.rs:9514 spec LEFT tty redisplay, which a batch run does not reach; not read site by site (E3)
+src/tty.rs:10374 face_spans LEFT tty redisplay, which a batch run does not reach; not read site by site (E3)
+src/tty.rs:10408 column_of LEFT tty redisplay, which a batch run does not reach; not read site by site (E3)
+src/tty/redisplay_window.rs:158 visual LEFT tty redisplay, which a batch run does not reach; not read site by site (E3)
+src/tty/redisplay_window.rs:194 visual LEFT tty redisplay, which a batch run does not reach; not read site by site (E3)
+src/tty/redisplay_window.rs:211 row LEFT tty redisplay, which a batch run does not reach; not read site by site (E3)
+src/tty/redisplay_window.rs:230 row LEFT tty redisplay, which a batch run does not reach; not read site by site (E3)
+src/tty/redisplay_window.rs:255 row LEFT tty redisplay, which a batch run does not reach; not read site by site (E3)
+src/tty/redisplay_window.rs:283 row LEFT tty redisplay, which a batch run does not reach; not read site by site (E3)
+src/tty/redisplay_window.rs:290 row LEFT tty redisplay, which a batch run does not reach; not read site by site (E3)
+src/tty/redisplay_window.rs:333 row LEFT tty redisplay, which a batch run does not reach; not read site by site (E3)
+src/tty/redisplay_window.rs:334 visual LEFT tty redisplay, which a batch run does not reach; not read site by site (E3)
+src/tty/redisplay_window.rs:359 row LEFT tty redisplay, which a batch run does not reach; not read site by site (E3)
+src/tty/redisplay_window.rs:360 origin LEFT tty redisplay, which a batch run does not reach; not read site by site (E3)
+src/tty/redisplay_window.rs:405 row LEFT tty redisplay, which a batch run does not reach; not read site by site (E3)
+src/tty/redisplay_window.rs:422 row LEFT tty redisplay, which a batch run does not reach; not read site by site (E3)
+src/tty/redisplay_window.rs:423 visual LEFT tty redisplay, which a batch run does not reach; not read site by site (E3)
+src/tty/redisplay_window.rs:440 prev LEFT tty redisplay, which a batch run does not reach; not read site by site (E3)
+src/tty/redisplay_window.rs:440 row LEFT tty redisplay, which a batch run does not reach; not read site by site (E3)
+src/tty/redisplay_window.rs:467 prev LEFT tty redisplay, which a batch run does not reach; not read site by site (E3)
+src/tty/redisplay_window.rs:471 visual LEFT tty redisplay, which a batch run does not reach; not read site by site (E3)
+src/tty/redisplay_window.rs:503 row LEFT tty redisplay, which a batch run does not reach; not read site by site (E3)
+src/tty/redisplay_window.rs:504 visual LEFT tty redisplay, which a batch run does not reach; not read site by site (E3)
+src/tty/redisplay_window.rs:565 top LEFT tty redisplay, which a batch run does not reach; not read site by site (E3)
+src/tty/redisplay_window.rs:598 row LEFT tty redisplay, which a batch run does not reach; not read site by site (E3)
+src/tty/redisplay_window.rs:619 row LEFT tty redisplay, which a batch run does not reach; not read site by site (E3)
