@@ -1711,6 +1711,45 @@ fn skip_debugger_keeps_the_conditions_across_the_message() {
     assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
 }
 
+#[cfg(unix)]
+#[test]
+fn window_change_functions_are_walked_in_place() {
+    // window.c:run_window_change_functions_1 walks the hook's list in
+    // place, reading each cell's cdr before it calls the cell's function:
+    // a function that cuts the list after the next one has the next run
+    // and the cut ones not, though they are left for the collector.
+    // GNU writes (a b); the build before called the functions of a copy
+    // of the list, the cut-out closure freed by the function's
+    // collection, and died (Fatal error 11: Segmentation fault).
+    let corpus = Corpus::new();
+    let probe = corpus.write(
+        "wcf.el",
+        r#";;; -*- lexical-binding: t -*-
+(setq gc-cons-threshold 100000 gc-cons-percentage 0.0)
+(defvar e3-log nil)
+(defun e3-fn (name splice)
+  (lambda (_frame)
+    (push name e3-log)
+    (when splice
+      (setcdr (cdr (default-value 'window-buffer-change-functions)) nil)
+      (garbage-collect)
+      (dotimes (_ 20000) (let ((n (random))) (lambda () n)))
+      (garbage-collect))))
+(redisplay t)
+(setq-default window-buffer-change-functions
+              (list (e3-fn 'a t) (e3-fn 'b nil) (e3-fn (intern (concat "c" "")) nil)))
+(switch-to-buffer (get-buffer-create "e3-other"))
+(redisplay t)
+(with-temp-file (expand-file-name "wcf.out" command-line-default-directory)
+  (insert (format "%S\n" (reverse e3-log))))
+(kill-emacs 0)"#,
+    );
+    let expected = corpus.run_tty(&oracle(), &probe, "wcf.out", "C", &[]);
+    let actual = corpus.run_tty(emaxx(), &probe, "wcf.out", "C", &[]);
+    assert!(expected.is_some(), "GNU's session wrote nothing");
+    assert_eq!(actual, expected, "Emaxx (left) and GNU (right) differ");
+}
+
 #[test]
 fn huge_years_keep_glibcs_daylight_saving_rules() {
     // glibc's tzset.c:compute_change counts the days to a year's January
