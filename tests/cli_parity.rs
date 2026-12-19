@@ -10440,6 +10440,108 @@ fn kill_all_local_variables_leaves_a_kept_binding_the_watchers_remade() {
     assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
 }
 
+#[test]
+fn an_auto_save_error_is_shown_after_a_bell_that_collects() {
+    // fileio.c:auto_save_error rings the bell, whose `ring-bell-function'
+    // can collect, then formats the error it was handed, a Lisp_Object
+    // of its frame, into the warning.  A write that cannot open its
+    // auto-save file reports its file-missing error with the file's
+    // name; the build before printed a "peculiar error" of freed words.
+    // GNU 30.2: the warning, then (1 t).
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "autosave-error.el",
+        r##";;; -*- lexical-binding: t -*-
+(setq gc-cons-threshold 100000 gc-cons-percentage 0.0)
+(defun e2-churn ()
+  (garbage-collect) (dotimes (_ 60000) (make-string 7 ?z)) (garbage-collect))
+(defvar e2-bells 0)
+(setq ring-bell-function (lambda () (setq e2-bells (1+ e2-bells)) (e2-churn)))
+(with-current-buffer (get-buffer-create "e2-autosave")
+  (insert "some text")
+  (setq buffer-auto-save-file-name
+        (concat "/nonexistent-e2-dir/" (make-string 3 ?s) "/#e2#"))
+  (do-auto-save t t)
+  (princ (format "%S\n" (list e2-bells (recent-auto-save-p)))))
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn a_hash_table_literal_keeps_its_data_while_its_test_collects() {
+    // lread.c:hash_table_from_plist walks the literal's DATA list as it
+    // Fputhash'es each pair, a hash function that collects running
+    // between.  GNU 30.2: (3 (("key-one" "value-one") ("key-two"
+    // ("value" "two")) ("key-three" "value-three"))), as before.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "hash-literal.el",
+        r##";;; -*- lexical-binding: t -*-
+(setq gc-cons-threshold 100000 gc-cons-percentage 0.0)
+(defun e2-churn ()
+  (garbage-collect)
+  (dotimes (_ 60000) (make-string 7 ?z) (cons 1 2))
+  (garbage-collect))
+(define-hash-table-test 'e2-test #'string=
+  (lambda (key) (e2-churn) (sxhash-equal key)))
+(let ((table (read (concat "#s(hash-table test e2-test data ("
+                           "\"key-one\" \"value-one\" \"key-two\" (\"value\" \"two\") "
+                           "\"key-three\" \"value-three\"))"))))
+  (let (pairs)
+    (maphash (lambda (k v) (push (list k v) pairs)) table)
+    (prin1 (list (hash-table-count table) (nreverse pairs))))
+  (terpri))
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn a_search_keeps_its_cached_pattern_while_syntax_propertize_collects() {
+    // search.c:compile_pattern marks the cache cell busy and the search
+    // reads `cp->buf' through the cell; a syntax-propertize-function the
+    // matcher runs, which replaces the buffer's syntax table, searches
+    // with the same pattern and another (each compiled into a cell of its
+    // own) and collects, leaves the running search its pattern.  GNU
+    // 30.2: ((44 "xx") (47 "yy") (nil 1) (44 "xx" 1)), as before.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "search-propertize.el",
+        r##";;; -*- lexical-binding: t -*-
+(setq gc-cons-threshold 100000 gc-cons-percentage 0.0)
+(defvar e2-calls 0)
+(defun e2-churn ()
+  (garbage-collect) (dotimes (_ 60000) (make-string 7 ?z)) (garbage-collect))
+(with-temp-buffer
+  (insert (make-string 41 ?\s) "xx-yy" "  ")
+  (put-text-property 20 30 'syntax-table '(0))
+  (setq-local parse-sexp-lookup-properties t)
+  (setq-local syntax-propertize-function
+              (lambda (_start _end)
+                (setq e2-calls (1+ e2-calls))
+                (let ((table (make-syntax-table)))
+                  (modify-syntax-entry ?- "w" table)
+                  (set-syntax-table table))
+                (save-excursion (save-match-data
+                  (goto-char (point-min))
+                  (re-search-forward "\\sw+" nil t)
+                  (re-search-forward "\\sw+\\(?:-\\sw+\\)?" nil t)))
+                (e2-churn)))
+  (setq-local syntax-propertize--done -1)
+  (goto-char (point-min))
+  (prin1 (list (list (re-search-forward "\\sw+" nil t) (match-string 0))
+               (list (re-search-forward "\\sw+" nil t) (match-string 0))
+               (list (re-search-forward "\\sw+" nil t) e2-calls)
+               (progn (goto-char (point-min))
+                      (list (re-search-forward "\\sw+" nil t) (match-string 0)
+                            e2-calls))))
+  (terpri))
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
 #[cfg(unix)]
 #[test]
 fn a_mouse_command_gets_its_event_as_callint_c_gives_it() {
