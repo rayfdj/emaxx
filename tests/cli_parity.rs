@@ -1663,6 +1663,55 @@ fn insert_file_contents_replace_keeps_the_decoded_charset_runs() {
 }
 
 #[test]
+fn skip_debugger_keeps_the_conditions_across_the_message() {
+    // eval.c:signal_or_quit holds CONDITIONS, Fget (real_error_symbol,
+    // Qerror_conditions), a C local, and skip_debugger walks that list for
+    // each element of `debug-ignored-errors' that is no string, after the
+    // first string's Ferror_message_string has run
+    // `substitute-command-keys': Lisp there that gives the signal new
+    // conditions, collects and makes uninterned symbols enough to reuse
+    // the old ones' places, and puts them in `debug-ignored-errors', has
+    // none of them match.  GNU prints (e3-sig done t 3001), the debugger
+    // entered; the build before printed the same, its copy of the
+    // condition names (past eight, on the heap) not reused.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "skip-debugger.el",
+        r##";;; -*- lexical-binding: t -*-
+(setq gc-cons-threshold 100000 gc-cons-percentage 0.0)
+(defvar e3-conditions
+  (cons 'e3-sig
+        (cons 'error (mapcar (lambda (i) (make-symbol (format "c%d" i)))
+                             (number-sequence 1 12)))))
+(put 'e3-sig 'error-conditions e3-conditions)
+(put 'e3-sig 'error-message "E3 signal")
+(defvar e3-phase nil)
+(defvar e3-made nil)
+(defvar e3-debugged nil)
+(advice-add 'substitute-command-keys :before
+            (lambda (&rest _)
+              (when (eq e3-phase 'run)
+                (setq e3-phase 'done)
+                (put 'e3-sig 'error-conditions (list 'e3-sig 'error))
+                (setq e3-conditions nil)
+                (garbage-collect)
+                (setq e3-made (mapcar (lambda (i) (make-symbol (format "n%d" i)))
+                                      (number-sequence 1 3000)))
+                (setcdr debug-ignored-errors e3-made))))
+(prin1 (let ((debugger (lambda (&rest _) (setq e3-debugged t) nil))
+             (debug-on-error t)
+             (debug-ignored-errors (list "no match here")))
+         (setq e3-phase 'run)
+         (list (condition-case err (signal 'e3-sig '(1))
+                 ((debug e3-sig) (car err)))
+               e3-phase e3-debugged (length debug-ignored-errors))))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
 fn huge_years_keep_glibcs_daylight_saving_rules() {
     // glibc's tzset.c:compute_change counts the days to a year's January
     // 1st in int; from year 5,881,581 the count wraps, and the daylight
