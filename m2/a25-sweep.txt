@@ -1,0 +1,164 @@
+# A2.5 closing audit: the unbind sweep redone on runtime-performance a3b89061 (src, tests excluded).
+# One line a site: file:line  call  in function  READING: what is held across the unbinding and how it is kept.
+# READINGS: CARRIED (Err rooted by the carrying helper; Ok checked to be frame words), ROOTED (with_lisp_stack_roots/RootedVec),
+# FRAME-WORD (only Values in the frame, read by the stack scan), NOTHING-HELD, NO-LISP-IN-UNDO (the undone records run no Lisp),
+# HELPER-BODY (the forms' own bodies), HOLE.
+src/lisp/bytecode/vm.rs:1318  unbind_plain_to  in leave_plain_funcall path  FRAME-WORD: plain entries only (unbind_quiet_innermost runs nothing); value a frame word
+src/lisp/bytecode/vm.rs:1352  unbind_quiet_innermost  in unbind_plain_to  HELPER-BODY: runs nothing
+src/lisp/bytecode/vm.rs:1353  unbind_environment_to  in unbind_plain_to  HELPER-BODY: runs nothing
+src/lisp/bytecode/vm.rs:1366  unbind_environment_innermost/unbind_quiet_innermost  in unbind_environment_to  HELPER-BODY: runs nothing
+src/lisp/bytecode/vm.rs:1466  unbind_frame_entries  in leave_frame_unwinding  FRAME-WORD: Breturn's value is on bc_stack / a frame word; frame is a popped copy
+src/lisp/bytecode/vm.rs:1483  undo_specpdl_entry  in unbind_frame_entries  NOTHING-HELD: nothing of its own; an error goes to the rooting path
+src/lisp/bytecode/vm.rs:1484  unbind_entries_after_error  in unbind_frame_entries  CARRIED: error rooted (vm.rs:1507)
+src/lisp/bytecode/vm.rs:1507  undo_specpdl_entry  in unbind_entries_after_error  ROOTED: error under with_lisp_stack_roots
+src/lisp/bytecode/vm.rs:3144  unbind_plain  in Bunbind fast path  HELPER-BODY: runs nothing
+src/lisp/bytecode/vm.rs:3152  unbind_plain_n  in Bunbind fast path  HELPER-BODY: runs nothing
+src/lisp/bytecode/vm.rs:3472  unbind_quiet_innermost  in unbind_plain  HELPER-BODY
+src/lisp/bytecode/vm.rs:3483  unbind_quiet_innermost  in unbind_plain_n  HELPER-BODY
+src/lisp/bytecode/vm.rs:3492  undo_specpdl_entry  in unbind_innermost  NOTHING-HELD: values live on bc_stack (an interpreter root)
+src/lisp/bytecode/vm.rs:3825  unbind_plain  in Op::Unbind  HELPER-BODY
+src/lisp/bytecode/vm.rs:3826  unbind_innermost  in Op::Unbind  NOTHING-HELD: operands on bc_stack
+src/lisp/bytecode/vm.rs:3951  unbind_innermost  in Op temp-output-buffer-show  NOTHING-HELD: value pushed on bc_stack first
+src/lisp/bytecode/vm.rs:5047  unbind_plain  in finish_activation  HELPER-BODY
+src/lisp/bytecode/vm.rs:5078  unbind_environment_innermost/unbind_plain  in unwind_activation  HELPER-BODY: runs nothing
+src/lisp/bytecode/vm.rs:5088  undo_specpdl_entry  in unwind_activation  ROOTED: result under with_lisp_stack_roots
+src/lisp/bytecode/vm.rs:5089  unbind_entries_after_error  in unwind_activation  CARRIED
+src/lisp/bytecode/vm.rs:5358  unbind_frame_entries  in breturn!  FRAME-WORD: value a frame word; then call_exit_debugger
+src/lisp/bytecode/vm.rs:5665  undo_specpdl_entry  in condition-case handler  ROOTED: (&error, &value) rooted
+src/lisp/eval/control_forms.rs:304  unbind_to_carrying  in let_with_values  CARRIED: Result<Value>
+src/lisp/eval/control_forms.rs:432  unbind_to_carrying  in sf_letstar  CARRIED: Result<Value>
+src/lisp/eval/core.rs:1860  restore_special_binding_with_error  in call_debugger_with_room  CARRIED; restores a Vec<SpecpdlRef> (no Lisp value)
+src/lisp/eval/core.rs:1884  restore_special_binding_carrying  in call_debugger_with_room  CARRIED: Result<Value>; spilled args rooted during the call only, not read after
+src/lisp/eval/core.rs:2717  unbind_to_carrying  in funcall_interpreted_lambda  CARRIED: Result<Value>
+src/lisp/eval/ert.rs:237  restore_special_binding  in run_ert_tests_with_selector  FRAME-WORD/test runner: result Result<Value>; an Err box held across a plain restore and a kill-buffer call (ERT runner, not GNU code)
+src/lisp/eval/ert.rs:261  restore_special_binding  in run_ert_tests_with_selector  FRAME-WORD/test runner: as 237
+src/lisp/eval/macros.rs:339  unbind_to_carrying  in with_macro_lexical_binding  CARRIED: Result<Value>
+src/lisp/eval/macros.rs:373  unbind_to_with_error  in with_macro_lexical_binding  CARRIED
+src/lisp/eval/macros.rs:377  unbind_to_carrying  in with_macro_lexical_binding  CARRIED: Result<Value>
+src/lisp/eval/resource_forms.rs:293  unbind_to_carrying  in eval_condition_case_handler  CARRIED: Result<Value>
+src/lisp/eval/resource_forms.rs:310  unbind_to_carrying  in sf_save_excursion  CARRIED: Result<Value>
+src/lisp/eval/resource_forms.rs:324  unbind_to_carrying  in sf_save_current_buffer  CARRIED: Result<Value>
+src/lisp/eval/resource_forms.rs:338  unbind_to_carrying  in sf_save_restriction  CARRIED: Result<Value>
+src/lisp/eval/runtime.rs:388  restore_special_binding_with_error  in load_foreign_resolved_path  CARRIED
+src/lisp/eval/runtime.rs:417  restore_special_binding_carrying  in load_foreign_resolved_path  CARRIED: Result<Value>
+src/lisp/eval/runtime.rs:2756  restore_special_dynamic  in run_doomed_finalizers  FRAME-WORD: a Throw/Terminate kind unboxed (into_kind) to the frame
+src/lisp/eval/runtime.rs:2773  restore_special_dynamic  in run_doomed_finalizers  NOTHING-HELD: result dropped
+src/lisp/eval/runtime.rs:3614  restore_special_binding_carrying  in menu_item_eval_property  CARRIED: Result<Value>
+src/lisp/eval/runtime.rs:3657  restore_special_binding_carrying  in safe_funcall  CARRIED: Result<Value>
+src/lisp/eval/specpdl.rs:306  unbind_plain_innermost  in unbind_quiet_innermost  HELPER-BODY
+src/lisp/eval/variables.rs:2540  unbind_to_after_error  in unbind_to  CARRIED: error rooted (variables.rs:2560)
+src/lisp/eval/variables.rs:2586  unbind_to  in unbind_to_carrying  HELPER-BODY: Ok path -- roots nothing; Ok(T) must be frame words (key_sequence.rs:780 is not)
+src/lisp/eval/variables.rs:2587  unbind_to_with_error  in unbind_to_carrying  HELPER-BODY
+src/lisp/eval/variables.rs:2606  unbind_plain_innermost  in unbind_to_with_error  HELPER-BODY
+src/lisp/eval/variables.rs:2608  unbind_to  in unbind_to_with_error  ROOTED: error under with_lisp_stack_roots
+src/lisp/eval/variables.rs:2846  restore_special_binding  in restore_special_dynamic  HELPER-BODY: the non-carrying form; its callers below
+src/lisp/eval/variables.rs:2961  unbind_to  in restore_special_binding  HELPER-BODY
+src/lisp/eval/variables.rs:2972  unbind_to_carrying  in restore_special_binding_carrying  HELPER-BODY
+src/lisp/eval/variables.rs:2984  unbind_to_with_error  in restore_special_binding_with_error  HELPER-BODY
+src/lisp/mod.rs:1081  restore_special_dynamic_bindings  in read_lisp_file_bytes  CARRIED: Some(&error)
+src/lisp/mod.rs:1112  restore_special_dynamic_bindings  in read_lisp_file_bytes  CARRIED: Some(&error)
+src/lisp/mod.rs:1149  restore_special_dynamic_bindings  in read_lisp_file_bytes  CARRIED: Some(&error)
+src/lisp/mod.rs:1183  restore_special_dynamic_bindings  in read_lisp_file_bytes  CARRIED: Some(&error)
+src/lisp/mod.rs:1192  restore_special_dynamic_bindings  in read_lisp_file_bytes  NOTHING-HELD: None; nothing held but frame words
+src/lisp/mod.rs:1230  restore_special_binding_with_error  in restore_special_dynamic_bindings  CARRIED: the load's error rooted per binding
+src/lisp/native_comp/lisp.rs:368  restore_bindings  in print_static  CARRIED: Some(&error)
+src/lisp/native_comp/lisp.rs:374  restore_bindings  in print_static  CARRIED: rendered Err carried; Ok PrintOutput bytes
+src/lisp/native_comp/lisp.rs:392  restore_special_binding_with_error  in restore_bindings  CARRIED: the print's error rooted
+src/lisp/native_comp/loader.rs:1507  restore_special_binding_carrying  in invoke_dynamic_function  CARRIED: Result<Value>; Ok a frame word
+src/lisp/native_comp/mod.rs:396  restore_special_binding_with_error  in garbage_collect_now_below_top  CARRIED: compaction error rooted
+src/lisp/native_comp/mod.rs:410  restore_special_binding_with_error  in garbage_collect_now_below_top  CARRIED: exit of post-gc-hook/finalizer rooted; Ok is LiveObjectCensus (counts, no Lisp value)
+src/lisp/native_comp/mod.rs:413  restore_special_dynamic  in garbage_collect_now_below_top  FRAME-WORD: Ok(Some(LiveObjectCensus)) counts only
+src/lisp/native_comp/runtime.rs:2839  unwind_one  in (caller)  NOTHING-HELD: see prepare_nonlocal_exit
+src/lisp/native_comp/runtime.rs:2840  unwind_one (prepare_nonlocal_exit)  in prepare_nonlocal_exit  ROOTED: error under with_lisp_stack_roots (both loops)
+src/lisp/native_comp/runtime.rs:2914  undo_specpdl_entry  in unwind_one  HELPER-BODY
+src/lisp/native_comp/runtime.rs:5379  undo_specpdl_entry  in release_specpdl  NO-LISP-IN-UNDO: the array entry runs nothing
+src/lisp/native_comp/runtime.rs:6474  unbind_plain_innermost  in runtime_unbind_n  HELPER-BODY: runs nothing
+src/lisp/native_comp/runtime.rs:6478  unbind_n_running  in runtime_unbind_n  NOTHING-HELD: no Lisp value held in Rust; native frame words are the stack scan's
+src/lisp/native_comp/runtime.rs:6503  unbind_plain_innermost  in unbind_n_running  HELPER-BODY
+src/lisp/native_comp/runtime.rs:6504  unwind_one  in unbind_n_running  NOTHING-HELD: references made per entry (round 409)
+src/lisp/primitives/completion.rs:2014  restore_special_binding_with_error  in with_minibuffer_edits_inhibited  CARRIED
+src/lisp/primitives/completion.rs:2020  restore_special_binding_carrying  in with_minibuffer_edits_inhibited  CARRIED: callers' T is () (completion.rs:1715, 2070)
+src/lisp/primitives/completion.rs:2060  unwind_active_minibuffer  in exit_hook_and_unwind_minibuffer  ROOTED: the exit hook's throw under with_lisp_stack_roots; ActiveMinibuffer's Values (saved_windows, windows) passed by value, frame words
+src/lisp/primitives/completion.rs:2093  read_minibuf_unwind  in unwind_active_minibuffer  FRAME-WORD: saved_windows taken to a frame word before; Lisp of minibuffer-inactive-mode runs inside
+src/lisp/primitives/dispatch/buffer_meta.rs:1530  unbind_to_carrying  in call (read-coding-system)  CARRIED: Result<Value>
+src/lisp/primitives/dispatch/composition.rs:970  restore_special_binding_carrying  in remove_auto_composed  CARRIED: Result<()>
+src/lisp/primitives/dispatch/display.rs:170  restore_special_binding_carrying  in clear_message  CARRIED: Result<Value>
+src/lisp/primitives/dispatch/display.rs:244  restore_special_binding_carrying  in redisplay_safe_call  CARRIED: Result<Value>
+src/lisp/primitives/dispatch/display.rs:519  restore_special_binding_carrying  in set_message  CARRIED: Result<Value>; message a frame word
+src/lisp/primitives/dispatch/display.rs:4264  restore_special_binding_carrying  in run_window_change_functions  CARRIED: Result<()>
+src/lisp/primitives/dispatch/display.rs:5019  restore_special_binding_carrying  in prin1_to_string  CARRIED: Result<Value>
+src/lisp/primitives/dispatch/display.rs:6861  unbind_to  in call (scroll-up/down)  NO-LISP-IN-UNDO: Err held; only the excursion record above COUNT
+src/lisp/primitives/dispatch/display.rs:6891  unbind_to_carrying  in call (scroll-up/down)  CARRIED: Result<()>
+src/lisp/primitives/dispatch/display.rs:7312  unbind_to  in call (redisplay)  NOTHING-HELD: nothing held; answers t
+src/lisp/primitives/dispatch/display/mode_line.rs:297  unbind_to_carrying  in single_display_spec_replaces  CARRIED: Result<Value>
+src/lisp/primitives/dispatch/display/mode_line.rs:350  restore_special_binding_carrying  in dsafe_eval  CARRIED: Result<Value>
+src/lisp/primitives/dispatch/display/mode_line.rs:1137  restore_special_binding_carrying  in handle_display_spec  CARRIED: Result<Value>
+src/lisp/primitives/dispatch/files_process.rs:1688  restore_special_binding_carrying  in call (move-file-to-trash)  CARRIED: Result<Value>
+src/lisp/primitives/dispatch/files_process.rs:3321  unbind_to  in call (kill-buffer)  NO-LISP-IN-UNDO: Err held; only the excursion record above
+src/lisp/primitives/dispatch/files_process.rs:3425  unbind_to  in call (kill-buffer)  NO-LISP-IN-UNDO: Result<Option<Value>> held; the hooks' own bindings are theirs to undo, the excursion runs no Lisp
+src/lisp/primitives/dispatch/files_process.rs:4694  restore_special_binding_carrying  in file_name_completion  CARRIED: Result<Value>; roots a RootedVec
+src/lisp/primitives/dispatch/lists.rs:142  unbind_to  in execute_kbd_macro  ROOTED: result under with_lisp_stack_roots
+src/lisp/primitives/dispatch/lists.rs:1215  restore_special_binding_carrying  in call (internal--track-mouse)  CARRIED: Result<Value>
+src/lisp/primitives/dispatch/lists.rs:1749  unbind_to_carrying  in call (read-from-minibuffer/read-string)  CARRIED: Result<Value>
+src/lisp/primitives/dispatch/lists.rs:1836  unbind_to_carrying  in call (read-buffer)  CARRIED: Result<Value>
+src/lisp/primitives/dispatch/search_coding.rs:574  restore_special_binding_carrying  in apply_buffer_replacement_hunks  CARRIED: Result<()>; marker and point frame words
+src/lisp/primitives/file_io.rs:581  unbind_to_carrying  in make_temp_file_internal  CARRIED: Result<Value>
+src/lisp/primitives/file_io.rs:1205  unbind_to_carrying  in write_region_value_with_logical_path  CARRIED: Result<Value>
+src/lisp/primitives/file_io.rs:1231  unbind_to_carrying  in encode_process_input  CARRIED: Ok is Vec<u8> (no Lisp value)
+src/lisp/primitives/file_io.rs:1232  restore_special_binding_carrying  in encode_process_input  CARRIED: as 1231
+src/lisp/primitives/file_io.rs:1237  restore_special_binding_carrying  in encode_process_input  CARRIED: as 1231
+src/lisp/primitives/file_io.rs:2118  restore_special_binding_carrying  in with_print_overrides  CARRIED: callers' T Value (display.rs:5000, 5526)
+src/lisp/primitives/file_io.rs:3215  restore_special_binding_carrying  in replace_file_contents  CARRIED: Result<()>; coding_used and counts frame words
+src/lisp/primitives/file_io.rs:3399  restore_special_binding_carrying  in finish_insert_file_contents  CARRIED: Result<()>, `inserted' a count
+src/lisp/primitives/hooks_overlays.rs:260  unbind_to_carrying  in safe_run_hooks_maybe_narrowed  CARRIED: Result<Value>
+src/lisp/primitives/hooks_overlays.rs:284  unbind_to_carrying  in safe_run_hooks_with_args  CARRIED: Result<Value>
+src/lisp/primitives/insdel.rs:401  restore_special_binding_carrying  in signal_before_change  CARRIED: Result<()>
+src/lisp/primitives/insdel.rs:456  restore_special_binding_carrying  in signal_after_change  CARRIED: Result<()>
+src/lisp/primitives/interactive.rs:1597  restore_special_binding_carrying  in parse_interactive_string  CARRIED: (Value, Value) made before (round 439); but the events came from read_key_sequence_vs, which already unbound its own bindings holding them in a Vec (HOLE at key_sequence.rs:780)
+src/lisp/primitives/interactive.rs:2148  restore_special_binding_carrying  in timer_check  CARRIED: Result<Value>; timer and old_deactivate_mark frame words
+src/lisp/primitives/interactive.rs:3061  unbind_to_carrying  in minibuffer_message_timeout  CARRIED: Result<Value>
+src/lisp/primitives/interactive.rs:3213  unbind_to_carrying  in read_char_input_method  CARRIED: Result<Value>
+src/lisp/primitives/interactive.rs:3492  restore_special_binding_with_error  in cmd_error  CARRIED
+src/lisp/primitives/interactive.rs:3507  restore_special_binding_carrying  in cmd_error  CARRIED: data rooted across the report; Result<()>
+src/lisp/primitives/interactive.rs:3508  restore_special_binding_carrying  in cmd_error  CARRIED: as 3507
+src/lisp/primitives/interactive/command_loop.rs:89  unbind_to_carrying  in recursive_edit_1  CARRIED: Result<Value>
+src/lisp/primitives/interactive/command_loop.rs:194  unbind_to  in top_level_catch  NOTHING-HELD: the error dropped; answers t
+src/lisp/primitives/interactive/command_loop.rs:221  unbind_to  in internal_catch  FRAME-WORD: thrown value copied to a frame word before; the LispError box is not read after
+src/lisp/primitives/interactive/command_loop.rs:309  unbind_to_with_error  in command_loop_2  CARRIED
+src/lisp/primitives/interactive/key_sequence.rs:211  unbind_to  in step  ROOTED: result under with_lisp_stack_roots; keys/roots are RootedVecs
+src/lisp/primitives/interactive/key_sequence.rs:780  unbind_to_carrying  in read_key_sequence_vs  HOLE: Ok(ReadKeySequence) holds keys: Vec<Value> (heap) across the unbinding of input-method-use-echo-area / -exit-on-first-char; unbind_to_carrying roots only Err.  GNU builds Fvector before unbind_to.  progs/rks-many.el: GNU (((count-after-gc 12)) 13 [(a25-p "payload-0") ...]); Emaxx (((count-after-gc 0)) 13 [((junk "zzzzzzz") ...)...]) plain and under EMAXX_GC_VERIFY=1 (no report). Census heapvals reads it ROOTED "rooting call" (wrong)
+src/lisp/primitives/loading.rs:285  restore_special_binding_carrying  in call_interactively_checked  CARRIED: Result<Value>
+src/lisp/primitives/loading.rs:348  restore_special_binding_carrying  in call_interactively_bound  CARRIED: InteractiveArgs (Option<Value>, bool); args in CallintArgs (frame slots / RootedVec, round 439)
+src/lisp/primitives/loading.rs:351  restore_special_binding_carrying  in call_interactively_bound  CARRIED: as 348
+src/lisp/primitives/loading.rs:393  restore_special_binding_carrying  in call_interactively_bound  CARRIED: Result<Value>
+src/lisp/primitives/loading.rs:563  restore_special_binding_carrying  in eval_buffer_impl  CARRIED: Result<Value>
+src/lisp/primitives/loading.rs:569  unbind_to_carrying  in eval_buffer_impl  CARRIED: as 563
+src/lisp/primitives/loading.rs:575  restore_special_binding_carrying  in eval_buffer_impl  CARRIED: as 563
+src/lisp/primitives/loading.rs:690  restore_special_binding_carrying  in eval_region_impl  CARRIED: Result<Value>
+src/lisp/primitives/loading.rs:839  unbind_to  in read_region_form  NO-LISP-IN-UNDO: Err held, but only excursion records above COUNT (restore_excursion_state runs no Lisp)
+src/lisp/primitives/loading.rs:883  unbind_to  in read_region_form  NO-LISP-IN-UNDO: Result<Option<(Value,bool)>>; undos are excursion x2 and restriction (no Lisp)
+src/lisp/primitives/loading/file.rs:348  restore_special_binding_carrying  in load_with_context  CARRIED: (Value, Option<&str>); history a Value
+src/lisp/primitives/loading/file.rs:353  restore_special_binding_carrying  in load_with_context  CARRIED: as 348
+src/lisp/primitives/menu.rs:1909  unbind_to  in tty_menu_show_1  ROOTED: Err under with_lisp_stack_roots
+src/lisp/primitives/menu.rs:1910  unbind_to  in tty_menu_show_1  FRAME-WORD: Ok of the activation, frame words
+src/lisp/primitives/menu.rs:2066  unbind_to  in update_menu_bar  ROOTED: Err rooted
+src/lisp/primitives/menu.rs:2067  unbind_to  in update_menu_bar  FRAME-WORD: Ok(bool); saved_match_data a frame word
+src/lisp/primitives/pdumper/mod.rs:81  restore_special_binding_carrying  in dump_emacs_portable  CARRIED: Result<Value>
+src/lisp/primitives/print.rs:579  restore_special_binding_with_error  in with_printer_buffer_escape  CARRIED; Ok path restore_special_dynamic with T = PrintOutput / (T, Option<Vec<u8>>) holding bytes only
+src/lisp/primitives/print.rs:582  restore_special_dynamic  in with_printer_buffer_escape  FRAME-WORD: Ok(T), T bytes (PrintOutput) at both callers
+src/lisp/primitives/print/object.rs:1781  restore_special_binding_carrying  in print_unreadable_function  CARRIED: Result<Value>
+src/lisp/primitives/processes.rs:3009  unbind_to_carrying  in run_asynch_code  CARRIED: Result<()>; outer_match_data a frame word
+src/lisp/primitives/processes.rs:3603  restore_special_binding_carrying  in insert_process_output  CARRIED: (usize, SymbolName)
+src/lisp/primitives/values.rs:2109  restore_special_binding_carrying  in help_describe_vector  CARRIED: Result<()>
+src/lisp/primitives/values.rs:2160  restore_special_binding_carrying  in describe_vector_primitive  CARRIED: Result<()>
+src/lisp/primitives/window.rs:1610  unbind_to_carrying  in window_scroll  CARRIED: Result<()>
+src/tty.rs:736  unbind_to  in run_owned  NOTHING-HELD: the redraws' results dropped before it; no Lisp value of the frame read after
+src/tty.rs:1466  unbind_to  in draw_echo_row_composed  NOTHING-HELD: frame redraw done; nothing read after but the frame id
+src/tty.rs:7104  unbind_to  in fontify_buffer_range  FRAME-WORD: `functions' a Value in the frame (stack scan); then restore_special_dynamic (below)
+src/tty.rs:7105  restore_special_dynamic  in fontify_buffer_range  FRAME-WORD: as 7104
+src/tty.rs:10290  unbind_to  in dsafe_call  FRAME-WORD: `value' a Value in the frame
+src/tty.rs:10306  unbind_to_with_error  in with_inhibit_quit  CARRIED: Err rooted by the helper
+src/tty.rs:10309  unbind_to  in with_inhibit_quit  FRAME-WORD: Ok(T); callers' T: () (resize_mini_window) and (String, FaceSpans) (FaceSpans a RootedVec) at tty.rs:9810/9952
+src/tty.rs:15770  unbind_to  in read_menu_command  ROOTED: Err under with_lisp_stack_roots
+src/tty.rs:15771  unbind_to  in read_menu_command  FRAME-WORD: Ok(ReadKeySequence) held across the echo-keystrokes unbinding with its keys in a heap Vec, but only keys.is_empty() and cmd (a frame word in the struct) are read after; the Vec elements are not read
+# total 158 site lines; CARRIED 89, FRAME-WORD 17, HELPER-BODY 21, HOLE 1, NO-LISP-IN-UNDO 6, NOTHING-HELD 13, ROOTED 11

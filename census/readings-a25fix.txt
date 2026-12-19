@@ -1,0 +1,13 @@
+# The A2.5 fix (wip/a25fix): moved lines, each the reading of its line on a3b89061
+src/lisp/primitives/dispatch/lists.rs:2149 item NO-HEAP a Cell::get() of a Value, a pointer or a function pointer, a word of this frame (the census took `get' for a table lookup) (2147 before the fix)
+src/lisp/primitives/dispatch/lists.rs:2355 elt NO-HEAP a Cell::get() of a Value, a pointer or a function pointer, a word of this frame (the census took `get' for a table lookup) (2353 before the fix)
+src/lisp/primitives/interactive.rs:1449 visible ROOTED CallintArgs: stack slots and a RootedVec (round 439) (1432 before the fix)
+src/lisp/primitives/interactive.rs:1465 args ROOTED format-message's call records the slice, the prompt string its first element (GNU's visargs array) (1448 before the fix)
+src/lisp/primitives/interactive.rs:3231 recorded NO-HEAP a Cell::get() of a Value, a pointer or a function pointer, a word of this frame (the census took `get' for a table lookup) (3210 before the fix)
+src/lisp/primitives/interactive.rs:3512 error ROOTED restore_special_binding_with_error (3491 before the fix)
+src/lisp/primitives/interactive/key_sequence.rs:853 reader ROOTED keys, raw and roots are RootedVecs; the rest positions and flags (828 before the fix)
+src/lisp/primitives/interactive.rs:1782 TTY_EVENT_READER NO-LISP-VALUE no frontend installs one (only library tests' feeds, Rc<RefCell<Vec<Value>>> of fixnums and test values on their own stacks); called holding nothing since 0fd87198 (1761 before the fix)
+src/lisp/primitives/interactive.rs:1796 TTY_EVENT_POLLER ROOTED a closure holding the keyboard queue (with_keyboard_buffer) and the TtyState Rc; called holding nothing since 0fd87198 (1775 before the fix)
+src/lisp/primitives/interactive.rs:2186 TTY_FRAME_REDRAW ROOTED as TTY_EVENT_POLLER; called holding nothing since e71763ee (2165 before the fix)
+src/lisp/primitives/interactive.rs:3034 PREVIOUS_ECHO_AREA_MESSAGE ROOTED mark_read_char_roots (3013 before the fix)
+src/lisp/primitives/interactive/key_sequence.rs:790 read NO-LISP-VALUE held across maybe_quit only for a rejected menu, whose keys are empty and cmd and remapped nil; the array is made and carried before the unbinding (the closing audit's hole, fixed)

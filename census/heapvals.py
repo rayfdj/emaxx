@@ -501,7 +501,15 @@ def infer_type(init, fn_text, local, local_types, after, f=None):
             if heap and len(heap) == len(rets):
                 return heap[0]
             if heap:
-                AMBIGUOUS.append((local, heap[0], len(heap), len(rets)))
+                # a callee of several functions, some of a heap type: the
+                # local is listed with the first of those types (sorted,
+                # so every run lists the same) that is not a reference, to
+                # be read
+                heap = sorted(heap)
+                owned = [r for r in heap if not re.match(r'(&|\*|impl\b|(std::cell::)?(Ref|RefMut|Cell)\s*<\s*[\'*&]|(Vec|Option)<\s*&)', r) and not r.startswith('Self')]
+                pick = owned[0] if owned else heap[0]
+                AMBIGUOUS.append((local, pick, len(heap), len(rets)))
+                return pick
     if re.match(r'[a-z_]\w*\s*$', init) and init in local_types:
         return local_types[init]
     return ''
@@ -681,6 +689,10 @@ for f in FNS:
             # rooting calls mentioning the local
             rooted_spans = []
             for c in calls:
+                # a `*_carrying' call roots only an error: a local whose Ok
+                # value is of a heap type is not rooted by it
+                if c[1].endswith('_carrying') and heap_type(result_ok(ty)):
+                    continue
                 if c[1] in ROOTING and se < c[0] < last + 1 and re.search(r'\b' + re.escape(name) + r'\b', c[4]):
                     rooted_spans.append((c[0], c[5]))
             uncovered = [c for c in between if not any(a <= c[0] <= b for a, b in rooted_spans)]
@@ -735,7 +747,7 @@ for st in sorted(statics):
     print('%s  %s  %s  %s  %s' % (key, st[2], st[3], st[4], ('%s  %s' % r) if r else 'UNREAD'))
 print()
 print('# counts: %d sites; %s' % (len(out), ', '.join('%s %d' % kv for kv in sorted(counts.items()))))
-print('# not listed: %d locals whose initializer\'s callee resolves to several functions, not all of a heap type' % len(AMBIGUOUS))
+print('# listed through a callee of several functions, not all of a heap type: %d locals' % len(AMBIGUOUS))
 print('# the call graph: %d functions, %d of them (%d names) can run Lisp or collect' % (len(FNS), len(LISP), len(LISP_NAMES)))
 
 if os.environ.get('WHY'):

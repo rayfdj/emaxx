@@ -1,0 +1,58 @@
+# A2.5 closing: the sites the corrected heapvals.py lists on a3b89061 (ambiguous callees listed, `*_carrying' no root for an Ok of a heap type)
+src/lisp/bytecode/vm.rs:3868 form NO-HEAP a Cell::get() of a Value, a pointer or a function pointer, a word of this frame (the census took `get' for a table lookup)
+src/lisp/eval/control_forms.rs:43 clause NO-HEAP a Cell::get() of a Value, a pointer or a function pointer, a word of this frame (the census took `get' for a table lookup)
+src/lisp/eval/core.rs:535 head NO-HEAP a Cell::get() of a Value, a pointer or a function pointer, a word of this frame (the census took `get' for a table lookup)
+src/lisp/eval/core.rs:537 tail NO-HEAP a Cell::get() of a Value, a pointer or a function pointer, a word of this frame (the census took `get' for a table lookup)
+src/lisp/eval/core.rs:2128 function NO-HEAP a Value (the function cell), a word of this frame; the callee name resolves to several functions
+src/lisp/eval/definitions.rs:14 sym NO-HEAP a Cell::get() of a Value, a pointer or a function pointer, a word of this frame (the census took `get' for a table lookup)
+src/lisp/eval/definitions.rs:18 value_form NO-HEAP a Cell::get() of a Value, a pointer or a function pointer, a word of this frame (the census took `get' for a table lookup)
+src/lisp/eval/definitions.rs:272 first NO-HEAP a Cell::get() of a Value, a pointer or a function pointer, a word of this frame (the census took `get' for a table lookup)
+src/lisp/eval/resource_forms.rs:176 clause NO-HEAP a Cell::get() of a Value, a pointer or a function pointer, a word of this frame (the census took `get' for a table lookup)
+src/lisp/eval/resource_forms.rs:185 head NO-HEAP a Cell::get() of a Value, a pointer or a function pointer, a word of this frame (the census took `get' for a table lookup)
+src/lisp/eval/runtime.rs:216 first NO-HEAP a Cell::get() of a Value, a pointer or a function pointer, a word of this frame (the census took `get' for a table lookup)
+src/lisp/eval/runtime.rs:372 load_environment ROOTED Env is a RootedVec (env.clone())
+src/lisp/eval/runtime.rs:2741 function NO-HEAP a Value (the finalizer's function), a word of this frame
+src/lisp/eval/variables.rs:4348 item NO-HEAP a Cell::get() of a Value, a pointer or a function pointer, a word of this frame (the census took `get' for a table lookup)
+src/lisp/native_comp/runtime.rs:974 previous NO-HEAP a Cell::get() of a Value, a pointer or a function pointer, a word of this frame (the census took `get' for a table lookup)
+src/lisp/native_comp/runtime.rs:1023 call NO-HEAP a Cell::get() of a Value, a pointer or a function pointer, a word of this frame (the census took `get' for a table lookup)
+src/lisp/native_comp/runtime.rs:2419 previous NO-HEAP a Cell::get() of a Value, a pointer or a function pointer, a word of this frame (the census took `get' for a table lookup)
+src/lisp/native_comp/runtime.rs:4746 interpreter NO-HEAP a Cell::get() of a Value, a pointer or a function pointer, a word of this frame (the census took `get' for a table lookup)
+src/lisp/native_comp/runtime.rs:4815 interpreter NO-HEAP a Cell::get() of a Value, a pointer or a function pointer, a word of this frame (the census took `get' for a table lookup)
+src/lisp/native_comp/runtime.rs:4830 target NO-HEAP a Cell::get() of a Value, a pointer or a function pointer, a word of this frame (the census took `get' for a table lookup)
+src/lisp/primitives/completion.rs:2089 saved_windows NO-HEAP saved_windows: Option<Value>, a word of this frame
+src/lisp/primitives/dispatch/collections.rs:124 rest NO-HEAP a Cell::get() of a Value, a pointer or a function pointer, a word of this frame (the census took `get' for a table lookup)
+src/lisp/primitives/dispatch/composition.rs:1179 saved_match_data NO-LISP-VALUE last_match_data: Option<Vec<Option<(usize, usize)>>>, positions
+src/lisp/primitives/dispatch/display.rs:3380 inner NOTHING-BETWEEN held only across select_window_norecord (no Lisp) (3375 on c689bbb7)
+src/lisp/primitives/dispatch/display/mode_line.rs:413 car NO-HEAP a Cell::get() of a Value, a pointer or a function pointer, a word of this frame (the census took `get' for a table lookup)
+src/lisp/primitives/dispatch/display/mode_line.rs:414 cdr NO-HEAP a Cell::get() of a Value, a pointer or a function pointer, a word of this frame (the census took `get' for a table lookup)
+src/lisp/primitives/dispatch/display/mode_line.rs:505 rest NO-HEAP a Cell::get() of a Value, a pointer or a function pointer, a word of this frame (the census took `get' for a table lookup)
+src/lisp/primitives/dispatch/display/mode_line.rs:1127 form NO-HEAP a Cell::get() of a Value, a pointer or a function pointer, a word of this frame (the census took `get' for a table lookup)
+src/lisp/primitives/dispatch/faces.rs:1220 tail2 NO-HEAP a Value (entry), a word of this frame
+src/lisp/primitives/dispatch/lists.rs:2147 item NO-HEAP a Cell::get() of a Value, a pointer or a function pointer, a word of this frame (the census took `get' for a table lookup)
+src/lisp/primitives/dispatch/lists.rs:2353 elt NO-HEAP a Cell::get() of a Value, a pointer or a function pointer, a word of this frame (the census took `get' for a table lookup)
+src/lisp/primitives/dispatch/search_coding.rs:1241 transformed_props ROOTED the plists are the decoded string's, held by buffer_decode.value (a word of this frame used after the hooks); an encode's result has none (scratch/a25/progs2/dec-hook.el: GNU's answers, plain and EMAXX_GC_VERIFY=1)
+src/lisp/primitives/dispatch/search_coding.rs:1683 props ROOTED the plists are CONVERTED's, a string the caller holds by reference across the call (dec-hook.el's third case)
+src/lisp/primitives/dispatch/strings.rs:824 table NO-HEAP a Cell::get() of a Value, a pointer or a function pointer, a word of this frame (the census took `get' for a table lookup)
+src/lisp/primitives/file_io.rs:1715 fd NO-LISP-VALUE a file descriptor (i32)
+src/lisp/primitives/file_io.rs:2342 work_env ROOTED Env is a RootedVec (env.clone())
+src/lisp/primitives/file_io.rs:2838 read NO-LISP-VALUE InsertFileRead: bytes and an io::Error
+src/lisp/primitives/file_io.rs:2976 read NO-LISP-VALUE InsertFileRead: bytes and an io::Error
+src/lisp/primitives/insdel.rs:257 function NO-HEAP a Cell::get() of a Value, a pointer or a function pointer, a word of this frame (the census took `get' for a table lookup)
+src/lisp/primitives/interactive.rs:3210 recorded NO-HEAP a Cell::get() of a Value, a pointer or a function pointer, a word of this frame (the census took `get' for a table lookup)
+src/lisp/primitives/interactive/key_sequence.rs:772 read FIXED the A2.5 closing audit's hole: the keys a heap Vec across the unbinding; the array now made and carried before it, as GNU's read_key_sequence_vs
+src/lisp/primitives/keymap.rs:336 head NO-HEAP a Cell::get() of a Value, a pointer or a function pointer, a word of this frame (the census took `get' for a table lookup)
+src/lisp/primitives/keymap.rs:350 next NO-HEAP a Cell::get() of a Value, a pointer or a function pointer, a word of this frame (the census took `get' for a table lookup)
+src/lisp/primitives/keymap.rs:1657 candidate NO-HEAP a Cell::get() of a Value, a pointer or a function pointer, a word of this frame (the census took `get' for a table lookup)
+src/lisp/primitives/loading.rs:1326 load_env ROOTED Env is a RootedVec (env.clone())
+src/lisp/primitives/pdumper/mod.rs:529 sibling NO-LISP-VALUE a PathBuf
+src/lisp/primitives/print.rs:1150 message NO-LISP-VALUE ReadError's message, a String
+src/lisp/primitives/print/object.rs:1969 name NO-HEAP a Cell::get() of a Value, a pointer or a function pointer, a word of this frame (the census took `get' for a table lookup)
+src/lisp/primitives/system.rs:2440 handler NO-HEAP a Cell::get() of a Value, a pointer or a function pointer, a word of this frame (the census took `get' for a table lookup)
+src/tty.rs:695 queue ROOTED the keyboard queue Rc the collector marks (as TTY_EVENT_POLLER's reading)
+src/tty.rs:15574 sub_path NO-LISP-VALUE a menu path of row indices (usize)
+src/tty.rs:15594 path NO-LISP-VALUE a menu path of row indices (usize)
+src/lisp/primitives/print.rs:400 state NOTHING-BETWEEN print_prune_string_charset takes &Interpreter: no Lisp (the census joins it through iso2022's `encode' by name)
+src/lisp/primitives/styled_format.rs:256 state NOTHING-BETWEEN the walk's composition answers None here and display_char_width takes &Interpreter: no Lisp
+src/tty.rs:5423 buffer NOTHING-BETWEEN lay_out_line's layouter holds &Interpreter: no Lisp
+src/tty.rs:10047 state NOTHING-BETWEEN encode_terminal_cells takes &Interpreter: no Lisp
+src/tty.rs:15595 state_ref NOTHING-BETWEEN the menu_display closure takes &Interpreter: no Lisp

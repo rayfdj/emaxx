@@ -1,0 +1,36 @@
+;;; -*- lexical-binding: t -*-
+;; A key sequence of 12 cons events through a chain of prefix maps;
+;; read_key_sequence_vs's unbinding watcher drops every other reference,
+;; collects and conses before the caller sees the vector.
+(defvar a25-wt (make-hash-table :test 'eq :weakness 'key))
+(defvar a25-seen nil)
+(defvar a25-busy nil)
+(let ((map (make-sparse-keymap)))
+  (dotimes (_ 11)
+    (let ((outer (make-sparse-keymap)))
+      (define-key outer [a25-p] map)
+      (setq map outer)))
+  (define-key global-map [a25-p] map))
+(add-variable-watcher
+ 'input-method-use-echo-area
+ (lambda (_sym _new op _where)
+   (when (and (eq op 'unlet) (not a25-busy))
+     (let ((a25-busy t))
+       (setq unread-command-events (list 'a25-other))
+       (read-key-sequence-vector nil))
+     (setq last-input-event nil last-nonmenu-event nil)
+     (clear-this-command-keys)
+     (garbage-collect)
+     (push (list 'count-after-gc (hash-table-count a25-wt)) a25-seen)
+     (let (junk) (dotimes (_ 5000) (push (list 'junk (make-string 7 ?z)) junk))))))
+(defun a25-mk ()
+  (let (events)
+    (dotimes (i 12)
+      (let ((e (list 'a25-p (format "payload-%d" i))))
+        (puthash e t a25-wt)
+        (push e events)))
+    (setq unread-command-events (nreverse (cons (list (quote a25-end) (format "end")) events)))
+    nil))
+(a25-mk)
+(let ((v (read-key-sequence-vector nil)))
+  (prin1 (list a25-seen (length v) v)) (terpri))

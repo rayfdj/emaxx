@@ -1,0 +1,22 @@
+;;; -*- lexical-binding: t -*-
+(defvar a25-wt (make-hash-table :test 'eq :weakness 'key))
+(defvar a25-seen nil)
+(add-variable-watcher
+ 'input-method-use-echo-area
+ (lambda (_sym _new op _where)
+   (when (eq op 'unlet)
+     (setq last-input-event nil last-nonmenu-event nil)
+     (clear-this-command-keys)
+     (garbage-collect)
+     (push (list 'count-after-gc (hash-table-count a25-wt)
+                 'this-command-keys (this-command-keys-vector)
+                 'recent (length (recent-keys)))
+           a25-seen))))
+(defun a25-mk ()
+  (let ((e (list 'a25-event (concat "pay" "load"))))
+    (puthash e t a25-wt)
+    (setq unread-command-events (list e))
+    nil))
+(a25-mk)
+(let ((v (read-key-sequence-vector nil)))
+  (prin1 (list a25-seen v)) (terpri))
