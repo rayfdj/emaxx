@@ -1828,6 +1828,47 @@ fn timer_reads_while_a_tty_keys_bytes_are_decoded() {
 }
 
 #[test]
+fn tty_menu_shown_inside_a_tty_menu_reads_its_item() {
+    // tty_menu_activate reads the menu's keys with read_menu_command, and
+    // timers run in that read: one that shows a menu has term.c's
+    // menu_show_hook, always in its place, activate a second menu over
+    // the first, which reads its own keys (C-n RET) before the first
+    // reads its (C-n C-n RET).  GNU writes ((inner beta) (outer gamma));
+    // the build before took the activation out of its slot for the outer
+    // menu, so the inner one signalled "Can't activate menu" and its keys
+    // went to the outer menu: ((outer beta)).
+    let corpus = Corpus::new();
+    let probe = corpus.write(
+        "nest.el",
+        r#";;; -*- lexical-binding: t -*-
+(defvar e3-log nil)
+(defun e3-menu (title)
+  (x-popup-menu (list '(2 2) (selected-window))
+                (list title (list "Pane" '("Alpha" . alpha) '("Beta" . beta) '("Gamma" . gamma)))))
+(global-set-key "\C-ct" (lambda () (interactive)
+  (run-at-time 1.0 nil (lambda () (push (list 'inner (e3-menu "Inner")) e3-log)))
+  (push (list 'outer (e3-menu "Outer")) e3-log)))
+(global-set-key [f6] (lambda () (interactive)
+  (with-temp-file (expand-file-name "nest.out" command-line-default-directory)
+    (insert (format "%S\n" (reverse e3-log))))
+  (kill-emacs 0)))"#,
+    );
+    let input: Vec<(f64, &[u8])> = vec![
+        (0.5, b"\x03t"),
+        (2.0, b"\x0e"),
+        (0.5, b"\r"),
+        (0.5, b"\x0e"),
+        (0.5, b"\x0e"),
+        (0.5, b"\r"),
+        (1.0, b"\x1b[17~"),
+    ];
+    let expected = corpus.run_tty(&oracle(), &probe, "nest.out", "C", &input);
+    let actual = corpus.run_tty(emaxx(), &probe, "nest.out", "C", &input);
+    assert!(expected.is_some(), "GNU's session wrote nothing");
+    assert_eq!(actual, expected, "Emaxx (left) and GNU (right) differ");
+}
+
+#[test]
 fn huge_years_keep_glibcs_daylight_saving_rules() {
     // glibc's tzset.c:compute_change counts the days to a year's January
     // 1st in int; from year 5,881,581 the count wraps, and the daylight
