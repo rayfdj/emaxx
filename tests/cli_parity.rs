@@ -1609,6 +1609,63 @@ fn frame_or_buffer_changed_p_answers_t_when_its_watchers_outgrow_the_vector() {
 }
 
 #[test]
+fn read_key_sequence_keeps_its_keys_across_its_unbinding() {
+    // keyboard.c:read_key_sequence_vs makes its array of the keys
+    // (make_event_array or Fvector of keybuf, a C array on its stack)
+    // before unbind_to undoes input-method-use-echo-area, whose watcher
+    // runs Lisp.  The watcher here drops every other reference to the
+    // twelve events, collects and conses: GNU's array keeps them, so the
+    // weak table still counts twelve and both reads return the events.
+    // The build before this fix freed them: its vector held reused
+    // cells, and call-interactively's `K' failed in key-description.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "rks-unbind.el",
+        r##";;; -*- lexical-binding: t -*-
+(defvar a25-wt (make-hash-table :test 'eq :weakness 'key))
+(defvar a25-seen nil)
+(defvar a25-busy nil)
+(let ((map (make-sparse-keymap)))
+  (dotimes (_ 11)
+    (let ((outer (make-sparse-keymap)))
+      (define-key outer [a25-p] map)
+      (setq map outer)))
+  (define-key global-map [a25-p] map))
+(add-variable-watcher
+ 'input-method-use-echo-area
+ (lambda (_sym _new op _where)
+   (when (and (eq op 'unlet) (not a25-busy))
+     (let ((a25-busy t))
+       (setq unread-command-events (list 'a25-other))
+       (read-key-sequence-vector nil))
+     (setq last-input-event nil last-nonmenu-event nil)
+     (clear-this-command-keys)
+     (garbage-collect)
+     (push (list 'count-after-gc (hash-table-count a25-wt)) a25-seen)
+     (let (junk) (dotimes (_ 5000) (push (list 'junk (make-string 7 ?z)) junk))))))
+(defun a25-mk ()
+  (setq a25-seen nil)
+  (let (events)
+    (dotimes (i 12)
+      (let ((e (list 'a25-p (format "payload-%d" i))))
+        (puthash e t a25-wt)
+        (push e events)))
+    (setq unread-command-events (nreverse (cons (list 'a25-end (format "end")) events)))
+    nil))
+(a25-mk)
+(let ((v (read-key-sequence-vector nil)))
+  (prin1 (list a25-seen (length v) v)) (terpri))
+(a25-mk)
+(let ((v (call-interactively (lambda (k) (interactive "K") k))))
+  (prin1 (list a25-seen (length v) v)) (terpri))
+"##,
+    );
+    let (actual, expected) = both(&corpus, &["--batch", "-Q", "-l", &program]);
+    assert_eq!(actual.0, expected.0, "Emaxx (left) and GNU (right) differ");
+    assert_eq!(actual.2, expected.2, "the exit statuses differ");
+}
+
+#[test]
 fn file_primitives_keep_their_expanded_names_across_handlers() {
     // fileio.c's Fcopy_file, Frename_file, Fadd_name_to_file,
     // Ffile_newer_than_file_p and write_region keep the names they expand
