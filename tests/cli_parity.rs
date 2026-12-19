@@ -1791,6 +1791,43 @@ fn tty_menu_shown_from_a_window_change_function_reads_its_item() {
 }
 
 #[test]
+fn timer_reads_while_a_tty_keys_bytes_are_decoded() {
+    // read_decoded_event_from_main_queue waits for the rest of a key the
+    // keyboard coding system encodes in several bytes, and timers run in
+    // that wait: one that reads an event reads through the terminal's
+    // read_socket_hook, which stays in its place, and times out; the
+    // second byte then completes the first key.  GNU writes ((timer nil)
+    // (key 233)); the build before took the terminal's read hook out of a
+    // borrowed slot for the outer read and aborted ("RefCell already
+    // borrowed") at the timer's.
+    let corpus = Corpus::new();
+    let probe = corpus.write(
+        "kbd.el",
+        r#";;; -*- lexical-binding: t -*-
+(defvar e3-log nil)
+(global-set-key (vector #xe9) (lambda () (interactive) (push (list 'key last-command-event) e3-log)))
+(global-set-key "\C-ct" (lambda () (interactive)
+  (run-at-time 0.5 nil (lambda ()
+    (garbage-collect)
+    (push (list 'timer (read-event nil nil 0.3)) e3-log)))))
+(global-set-key [f6] (lambda () (interactive)
+  (with-temp-file (expand-file-name "kbd.out" command-line-default-directory)
+    (insert (format "%S\n" (reverse e3-log))))
+  (kill-emacs 0)))"#,
+    );
+    let input: Vec<(f64, &[u8])> = vec![
+        (0.5, b"\x03t"),
+        (0.3, b"\xc3"),
+        (1.5, b"\xa9"),
+        (0.5, b"\x1b[17~"),
+    ];
+    let expected = corpus.run_tty(&oracle(), &probe, "kbd.out", "C.UTF-8", &input);
+    let actual = corpus.run_tty(emaxx(), &probe, "kbd.out", "C.UTF-8", &input);
+    assert!(expected.is_some(), "GNU's session wrote nothing");
+    assert_eq!(actual, expected, "Emaxx (left) and GNU (right) differ");
+}
+
+#[test]
 fn huge_years_keep_glibcs_daylight_saving_rules() {
     // glibc's tzset.c:compute_change counts the days to a year's January
     // 1st in int; from year 5,881,581 the count wraps, and the daylight
