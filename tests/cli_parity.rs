@@ -17807,3 +17807,27 @@ fn names_with_control_characters_intern_as_any_other_name() {
     );
     assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
 }
+
+#[test]
+fn interactive_form_takes_the_spec_from_anywhere_in_a_lambda_s_body() {
+    // data.c's Finteractive_form of a lambda list is `Fassq
+    // (Qinteractive, Fcdr (XCDR (fun)))': the first element of the body
+    // that is a cons whose car is `interactive', whatever comes before
+    // it -- a form, a number, a doc string, a `declare' of any symbol.
+    // GNU 30.2 prints ((interactive "p") t (interactive "P")
+    // (interactive "s") (interactive "i") nil).
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "interactive-assq.el",
+        r##";;; -*- lexical-binding: t -*-
+(prin1 (list (interactive-form '(lambda () (message "x") (interactive "p")))
+             (commandp '(lambda () (ignore) (interactive)))
+             (interactive-form '(lambda () "doc" (declare (indent 1)) (interactive "P")))
+             (interactive-form (list 'lambda nil (list (make-symbol "declare")) '(interactive "s")))
+             (interactive-form '(lambda () 3 (interactive "i")))
+             (commandp '(lambda () (foo)))))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
