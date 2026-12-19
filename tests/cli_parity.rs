@@ -10542,6 +10542,49 @@ fn a_search_keeps_its_cached_pattern_while_syntax_propertize_collects() {
     assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
 }
 
+#[test]
+fn a_change_runs_the_overlay_hooks_its_buffer_last_recorded() {
+    // buffer.c:report_overlay_modification records the overlays' hooks
+    // before a change in last_overlay_modification_hooks, staticpro'd,
+    // and runs after it what the vector holds then: a `deactivate-mark'
+    // watcher that changes another buffer with overlays (after
+    // signal_before_change, at prepare_to_modify_buffer_1's Fset)
+    // records that buffer's hooks over the first buffer's, and the
+    // first change's after-hooks run none of its own (the recorded
+    // overlay is not in the current buffer).  GNU 30.2 prints ("abXcdef"
+    // "0123x456789" ((a nil) (b nil) (b t))).
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "overlay-hooks-recorded.el",
+        r##";;; -*- lexical-binding: t -*-
+(defvar e2-log nil)
+(defvar e2-b (generate-new-buffer "e2-b"))
+(with-current-buffer e2-b
+  (insert "0123456789")
+  (overlay-put (make-overlay 2 8) 'modification-hooks
+               (list (lambda (_o after &rest _) (push (list 'b after) e2-log)))))
+(defvar e2-nest nil)
+(add-variable-watcher
+ 'deactivate-mark
+ (lambda (_s _n op _w)
+   (when (and e2-nest (eq op 'set))
+     (setq e2-nest nil)
+     (with-current-buffer e2-b (goto-char 5) (insert "x")))))
+(with-temp-buffer
+  (insert "abcdef")
+  (overlay-put (make-overlay 2 5) 'modification-hooks
+               (list (lambda (_o after &rest _) (push (list 'a after) e2-log))))
+  (goto-char 3)
+  (setq e2-nest t)
+  (insert "X")
+  (prin1 (list (buffer-string) (with-current-buffer e2-b (buffer-string))
+               (reverse e2-log))))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
 #[cfg(unix)]
 #[test]
 fn a_mouse_command_gets_its_event_as_callint_c_gives_it() {
