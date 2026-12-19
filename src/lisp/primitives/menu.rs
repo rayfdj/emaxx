@@ -1656,8 +1656,10 @@ pub(crate) struct TtyMenuActivation {
 
 /// term.c:tty_menu_activate as the frontend runs it: MENU shown at X0,
 /// Y0 (one-based) under the navigation map until a choice or a quit.
-pub(crate) type TtyMenuActivate = Box<
-    dyn FnMut(
+/// Held as term.c holds menu_show_hook, in place while it runs: a menu
+/// shown from a timer inside the menu's read finds it.
+pub(crate) type TtyMenuActivate = std::rc::Rc<
+    dyn Fn(
         &mut Interpreter,
         &mut Env,
         &mut TtyMenu,
@@ -1684,7 +1686,7 @@ fn run_tty_menu_activate(
     y0: i64,
     kbd_navigation: bool,
 ) -> Result<TtyMenuActivation, LispError> {
-    let Some(mut activate) = TTY_MENU_ACTIVATE.with_borrow_mut(|slot| slot.take()) else {
+    let Some(activate) = TTY_MENU_ACTIVATE.with_borrow(Option::clone) else {
         // A frame of a terminal whose frontend draws no menu.
         return Ok(TtyMenuActivation {
             status: TTYM_FAILURE,
@@ -1692,13 +1694,7 @@ fn run_tty_menu_activate(
             selidx: 0,
         });
     };
-    let outcome = activate(interp, env, menu, x0, y0, kbd_navigation);
-    TTY_MENU_ACTIVATE.with_borrow_mut(|slot| {
-        if slot.is_none() {
-            *slot = Some(activate);
-        }
-    });
-    outcome
+    activate(interp, env, menu, x0, y0, kbd_navigation)
 }
 
 /// tty_menu_show's construction of the tty_menu from menu_items: a pane
