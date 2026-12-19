@@ -76,7 +76,11 @@ pub(super) fn initial_syntax_table(codes: Value) -> CharTableRef {
         unreachable!()
     };
     let code = |index| codes.get(index).expect("syntax code");
-    let table = CharTableRef::new(Value::symbol("syntax-table"), code(0), 0);
+    let table = CharTableRef::new(
+        Value::Symbol(cached_symbol!("syntax-table").symbol()),
+        code(0),
+        0,
+    );
     for ch in 0..32 {
         table.set(ch, code(1));
     }

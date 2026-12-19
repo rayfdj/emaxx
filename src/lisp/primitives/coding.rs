@@ -2962,7 +2962,7 @@ pub(crate) fn unencodable_char_position_value(
 ) -> Result<Value, LispError> {
     // setup_coding_system reads nil as `undecided'.
     let coding = if args[2].is_nil() {
-        "undecided".coding_symbol()
+        cached_symbol!("undecided").symbol()
     } else {
         load_coding_system(interp, &args[2], env)?;
         checked_coding_symbol(interp, &args[2])?
@@ -3366,7 +3366,10 @@ pub(crate) fn find_coding_systems_region_internal_value(
     }
     // coding.c always supplies these two fallbacks, including when EXCLUDE
     // names them. They do not need a charset-list to preserve the bytes.
-    codings.extend([Value::symbol("raw-text"), Value::symbol("no-conversion")]);
+    codings.extend([
+        Value::Symbol(cached_symbol!("raw-text").symbol()),
+        Value::symbol("no-conversion"),
+    ]);
     Ok(Value::list(codings))
 }
 
@@ -3873,7 +3876,10 @@ pub(crate) fn decoded_annotation_props(
             Annotation::Charset(start, end, charset) => (
                 start,
                 end,
-                Value::list([Value::symbol("charset"), Value::Symbol(*charset)]),
+                Value::list([
+                    Value::Symbol(cached_symbol!("charset").symbol()),
+                    Value::Symbol(*charset),
+                ]),
             ),
             Annotation::Composition(composition) => {
                 let Some(value) = composition.property() else {

@@ -57,10 +57,14 @@ fn lookup_key_value(
     let Kind::Vector(original) = key.kind() else {
         return Ok(found);
     };
-    if !original
-        .get(0)
-        .is_some_and(|event| values_eq_in_env(interp, &event, &Value::symbol("menu-bar"), env))
-    {
+    if !original.get(0).is_some_and(|event| {
+        values_eq_in_env(
+            interp,
+            &event,
+            &Value::Symbol(cached_symbol!("menu-bar").symbol()),
+            env,
+        )
+    }) {
         return Ok(found);
     }
     let unicode = match interp.unicode_menu_case_table.kind() {

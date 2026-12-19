@@ -1365,7 +1365,7 @@ pub(crate) fn add_face_text_property(
     object: Value,
     env: &mut Env,
 ) -> Result<(), LispError> {
-    let properties = Value::list([Value::symbol("face"), face]);
+    let properties = Value::list([Value::Symbol(cached_symbol!("face").symbol()), face]);
     let set_type = if append {
         PropertySetType::Append
     } else {

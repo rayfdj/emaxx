@@ -1142,7 +1142,7 @@ pub(crate) fn test_completion(
     let collection = args[1];
     let table = completion_table_type(interp, &collection, env);
     if table == CompletionTable::Function {
-        let action = Value::Symbol("lambda".into());
+        let action = Value::Symbol(cached_symbol!("lambda").symbol());
         return call_completion_table(interp, string, collection, args.get(2), action, env);
     }
     let ignore_case = completion_ignores_case(interp);
@@ -1659,8 +1659,10 @@ pub(crate) fn activate_minibuffer_with_history(
             .symbol_value("minibuffer-completing-file-name")
             .is_some_and(|value| value.is_truthy())
         {
-            interp
-                .set_symbol_value_cell("minibuffer-completing-file-name", Value::symbol("lambda"));
+            interp.set_symbol_value_cell(
+                "minibuffer-completing-file-name",
+                Value::Symbol(cached_symbol!("lambda").symbol()),
+            );
         }
         // If the history variable is unbound, make it nil.
         if history_variable.is_symbol()
@@ -1728,8 +1730,12 @@ pub(crate) fn activate_minibuffer_with_history(
                 )
                 .map(drop)
             };
-            for name in ["front-sticky", "rear-nonsticky", "field"] {
-                stamp(interp, env, Value::symbol(name), Value::T)?;
+            for key in [
+                cached_symbol!("front-sticky"),
+                cached_symbol!("rear-nonsticky"),
+                cached_symbol!("field"),
+            ] {
+                stamp(interp, env, Value::Symbol(key.symbol()), Value::T)?;
             }
             let properties = interp
                 .symbol_value_key(cached_symbol!("minibuffer-prompt-properties"))

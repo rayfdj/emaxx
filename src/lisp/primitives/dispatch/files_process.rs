@@ -3242,7 +3242,7 @@ define_dispatch!(
                     let coding = if !coding.is_nil() {
                         coding
                     } else if !interp.current_buffer().multibyte() {
-                        Value::symbol("raw-text")
+                        Value::Symbol(cached_symbol!("raw-text").symbol())
                     } else {
                         let lookup = std::iter::once(Value::symbol(name))
                             .chain(args.iter().copied())

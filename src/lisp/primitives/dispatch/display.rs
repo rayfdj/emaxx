@@ -3360,7 +3360,7 @@ fn run_window_configuration_change_hook(
             let frames = [frame];
             let windows = window_list_windows(
                 interp,
-                Some(&Value::symbol("lambda")),
+                Some(&Value::Symbol(cached_symbol!("lambda").symbol())),
                 start.as_ref(),
                 &frames,
             );
@@ -6365,13 +6365,13 @@ define_dispatch!(
                 let header_line = window_line_height(interp, buffer_id, "header-line-format");
                 let mode_line = window_line_height(interp, buffer_id, "mode-line-format");
                 if tab_line > 0 && local_y < tab_line {
-                    return Ok(Value::symbol("tab-line"));
+                    return Ok(Value::Symbol(cached_symbol!("tab-line").symbol()));
                 }
                 if header_line > 0 && local_y < tab_line + header_line {
-                    return Ok(Value::symbol("header-line"));
+                    return Ok(Value::Symbol(cached_symbol!("header-line").symbol()));
                 }
                 if mode_line > 0 && local_y >= height - mode_line {
-                    return Ok(Value::symbol("mode-line"));
+                    return Ok(Value::Symbol(cached_symbol!("mode-line").symbol()));
                 }
                 let (left_margin, right_margin) =
                     crate::lisp::primitives::window_margin_cols(window);

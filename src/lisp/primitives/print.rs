@@ -426,7 +426,7 @@ fn print_prune_string_charset(
     codes: &[u32],
     intervals: &crate::intervals::Intervals,
 ) -> Result<(Option<crate::intervals::Intervals>, bool), LispError> {
-    let charset_symbol = Value::symbol("charset");
+    let charset_symbol = Value::Symbol(cached_symbol!("charset").symbol());
     let (mut non_charset, mut unsafe_charset) = (false, false);
     for (start, end, plist) in intervals.iter() {
         if plist.is_nil() || (non_charset && unsafe_charset) {
@@ -1663,7 +1663,7 @@ pub(crate) fn md5_source_bytes(
         {
             Ok(coding)
         } else if noerror {
-            Ok(Value::symbol("raw-text"))
+            Ok(Value::Symbol(cached_symbol!("raw-text").symbol()))
         } else {
             Err(LispError::SignalValue(Value::list([
                 Value::symbol("coding-system-error"),
@@ -1759,7 +1759,7 @@ pub(crate) fn md5_source_bytes(
                         )?;
                     }
                     if force_raw {
-                        coding = Value::symbol("raw-text");
+                        coding = Value::Symbol(cached_symbol!("raw-text").symbol());
                     }
                 }
                 coding = validate(interp, coding)?;
@@ -1779,7 +1779,7 @@ pub(crate) fn md5_source_bytes(
                     .map(|name| Value::Symbol(*name))
                     .unwrap_or(Value::Nil)
             } else {
-                Value::symbol("raw-text")
+                Value::Symbol(cached_symbol!("raw-text").symbol())
             };
         }
         coding = validate(interp, coding)?;

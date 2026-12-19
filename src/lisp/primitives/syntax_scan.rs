@@ -3358,7 +3358,7 @@ pub(super) fn parse_partial_sexp(
         Value::Integer(state.mindepth),
         if state.comstyle != 0 {
             if state.comstyle == ST_COMMENT_STYLE {
-                Value::symbol("syntax-table")
+                Value::Symbol(cached_symbol!("syntax-table").symbol())
             } else {
                 Value::Integer(i64::from(state.comstyle))
             }

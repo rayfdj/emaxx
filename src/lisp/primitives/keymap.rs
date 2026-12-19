@@ -1000,7 +1000,12 @@ pub(crate) fn store_in_keymap(
             Some((from, to)) => {
                 // Not all of IDX's characters were handled, so this keymap
                 // has no char-table: insert one.
-                let table = interp.make_char_table(Some("keymap".into()), Value::Nil);
+                let table = interp
+                    .make_char_table_for_purpose(
+                        Value::Symbol(cached_symbol!("keymap").symbol()),
+                        Value::Nil,
+                    )
+                    .expect("internal character table purpose");
                 let Kind::CharTable(table_ref) = table.kind() else {
                     unreachable!("make-char-table returns a char-table")
                 };

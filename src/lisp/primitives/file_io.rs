@@ -981,7 +981,7 @@ pub(crate) fn inherit_write_coding_eol(
     parent: Value,
 ) -> Result<Value, LispError> {
     let coding = if coding.is_nil() {
-        Value::symbol("raw-text")
+        Value::Symbol(cached_symbol!("raw-text").symbol())
     } else {
         checked_coding_symbol(interp, &coding)?;
         coding
@@ -1251,7 +1251,7 @@ fn encode_region_for_write(
         end,
         Value::string(""),
         Value::Nil,
-        Value::symbol("lambda"),
+        Value::Symbol(cached_symbol!("lambda").symbol()),
         Value::Nil,
         Value::Nil,
     ];
@@ -2548,8 +2548,7 @@ pub(crate) fn decide_file_coding(
             .unwrap_or(pair);
         coding = checked_coding_given(interp, &decoding)?;
     }
-    let mut coding =
-        coding.unwrap_or_else(|| crate::lisp::types::SymbolName::intern_str("undecided"));
+    let mut coding = coding.unwrap_or_else(|| cached_symbol!("undecided").symbol());
     if !interp.current_buffer().multibyte() {
         coding = raw_text_coding_system(interp, &coding);
     }
@@ -3474,7 +3473,7 @@ fn auto_save_1(interp: &mut Interpreter, env: &mut Env) -> Result<Value, LispErr
     {
         Value::T
     } else {
-        Value::symbol("lambda")
+        Value::Symbol(cached_symbol!("lambda").symbol())
     };
     call(
         interp,

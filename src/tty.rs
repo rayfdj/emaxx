@@ -941,7 +941,7 @@ impl SharedEventQueue {
             self.0
                 .borrow_mut()
                 .push_back(QueuedInput::Lisp(Value::list([
-                    Value::symbol("switch-frame"),
+                    Value::Symbol(cached_symbol!("switch-frame").symbol()),
                     Value::Frame(frame),
                 ])));
         }
@@ -9884,7 +9884,7 @@ fn redraw_with_echo_policy(
                 interpreter,
                 env,
                 &remapping,
-                &Value::symbol("tab-line"),
+                &Value::Symbol(cached_symbol!("tab-line").symbol()),
             );
             let measure = ModeLineMeasure {
                 buffer_id: job.buffer_id,
@@ -9942,7 +9942,7 @@ fn redraw_with_echo_policy(
                 interpreter,
                 env,
                 &remapping,
-                &Value::symbol("header-line"),
+                &Value::Symbol(cached_symbol!("header-line").symbol()),
             );
             let measure = ModeLineMeasure {
                 buffer_id: job.buffer_id,
@@ -10024,7 +10024,10 @@ fn redraw_with_echo_policy(
             row.blit(column, &text.text, menu_attrs);
             if let Some(props) = &text.props {
                 for (from, to, plist) in props.iter() {
-                    let face = crate::intervals::plist_get(plist, Value::symbol("face"));
+                    let face = crate::intervals::plist_get(
+                        plist,
+                        Value::Symbol(cached_symbol!("face").symbol()),
+                    );
                     if face.is_nil() {
                         continue;
                     }

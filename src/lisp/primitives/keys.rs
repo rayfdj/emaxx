@@ -666,7 +666,10 @@ fn copy_keymap_1(
     for item in items.into_iter().rev() {
         result = Value::cons(item, result);
     }
-    Ok(Value::cons(Value::symbol("keymap"), result))
+    Ok(Value::cons(
+        Value::Symbol(cached_symbol!("keymap").symbol()),
+        result,
+    ))
 }
 
 /// `Fcopy_sequence' of the char-table, then every entry's definition sent

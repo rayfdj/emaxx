@@ -1496,7 +1496,9 @@ pub(crate) fn make_runtime_keymap(_interp: &mut Interpreter, prompt: Value) -> V
 }
 
 pub(crate) fn make_runtime_full_keymap(interp: &mut Interpreter, prompt: Value) -> Value {
-    let table = interp.make_char_table(Some("keymap".into()), Value::Nil);
+    let table = interp
+        .make_char_table_for_purpose(keymap_symbol(), Value::Nil)
+        .expect("internal character table purpose");
     let tail = if prompt.is_nil() {
         Value::Nil
     } else {
@@ -1951,7 +1953,7 @@ pub(crate) fn describe_buffer_bindings(
         // get_local_map (BUF_PT, buffer, Qkeymap).
         let property = with_keymap_description_buffer(interp, buffer, |interp| {
             let point = interp.current_buffer().pt() as i64;
-            get_local_map(interp, point, "keymap")
+            get_local_map(interp, point, cached_symbol!("keymap"))
         })?;
         if !property.is_nil() {
             insert_keymap_description(
@@ -1982,7 +1984,7 @@ pub(crate) fn describe_buffer_bindings(
                 // BVAR (current_buffer, keymap).
                 let normal = interp.buffer.borrow().keymap();
                 let point = interp.current_buffer().pt() as i64;
-                let local = get_local_map(interp, point, "local-map")?;
+                let local = get_local_map(interp, point, cached_symbol!("local-map"))?;
                 let major = interp
                     .symbol_value_key(cached_symbol!("major-mode"))
                     .unwrap_or(Value::Nil);
@@ -2436,7 +2438,7 @@ fn insert_described_key_of(
                 Value::Integer(0),
                 length,
                 Value::list([
-                    Value::symbol("font-lock-face"),
+                    Value::Symbol(cached_symbol!("font-lock-face").symbol()),
                     Value::symbol("help-key-binding"),
                 ]),
                 description,
@@ -2550,11 +2552,11 @@ pub(crate) fn active_minor_mode_maps(
 pub(crate) fn get_local_map(
     interp: &Interpreter,
     position: i64,
-    type_: &str,
+    type_: crate::lisp::types::symbols::SymbolKey,
 ) -> Result<Value, LispError> {
     let (begv, zv) = interp.buffer.borrow().restriction();
     let position = position.clamp(begv as i64, zv as i64);
-    let prop = crate::lisp::types::PropertyName::symbol(type_);
+    let prop = crate::lisp::types::PropertyName::key(type_);
     let buffer = Value::Buffer(interp.buffer);
     interp.buffer.borrow_mut().widen();
     let found = super::textprop::get_char_property(interp, &Value::Integer(position), prop, buffer)
@@ -2569,7 +2571,7 @@ pub(crate) fn get_local_map(
     let map = super::keymap::get_keymap_noload(interp, found?, &Env::new());
     if map.is_cons() {
         Ok(map)
-    } else if type_ == "keymap" {
+    } else if prop.value().is_key(cached_symbol!("keymap")) {
         Ok(Value::Nil)
     } else {
         Ok(interp.buffer.borrow().keymap())
@@ -2666,8 +2668,8 @@ fn current_active_maps_1(
         return Ok(vec![map, global_map]);
     }
     let pt = click_position(interp, &position)?;
-    let mut local_map = get_local_map(interp, pt, "local-map")?;
-    let mut keymap = get_local_map(interp, pt, "keymap")?;
+    let mut local_map = get_local_map(interp, pt, cached_symbol!("local-map"))?;
+    let mut keymap = get_local_map(interp, pt, cached_symbol!("keymap"))?;
     if position.is_cons() {
         let string = posn_nth(&position, 4)?;
         if string.is_nil() {
@@ -2675,8 +2677,8 @@ fn current_active_maps_1(
             if let Kind::Integer(pos) = posn_nth(&position, 5)?.kind() {
                 let z = interp.current_buffer().z() as i64;
                 if (1..=z).contains(&pos) {
-                    local_map = get_local_map(interp, pos, "local-map")?;
-                    keymap = get_local_map(interp, pos, "keymap")?;
+                    local_map = get_local_map(interp, pos, cached_symbol!("local-map"))?;
+                    keymap = get_local_map(interp, pos, cached_symbol!("keymap"))?;
                 }
             }
         }
@@ -2698,7 +2700,7 @@ fn current_active_maps_1(
             let map = super::textprop::get_text_property(
                 interp,
                 &Value::Integer(pos),
-                crate::lisp::types::PropertyName::symbol("local-map"),
+                crate::lisp::types::PropertyName::key(cached_symbol!("local-map")),
                 text,
             )?;
             if map.is_truthy() || line_area {
@@ -2707,7 +2709,7 @@ fn current_active_maps_1(
             let map = super::textprop::get_text_property(
                 interp,
                 &Value::Integer(pos),
-                crate::lisp::types::PropertyName::symbol("keymap"),
+                crate::lisp::types::PropertyName::key(cached_symbol!("keymap")),
                 text,
             )?;
             if map.is_truthy() || line_area {

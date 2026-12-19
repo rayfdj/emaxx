@@ -822,7 +822,7 @@ impl<'a> ModeLine<'a> {
     ) -> Result<i64, LispError> {
         let mut n = 0;
         let len;
-        let face_symbol = Value::symbol("face");
+        let face_symbol = Value::Symbol(cached_symbol!("face").symbol());
         if empty {
             len = 0;
             lisp_string = Value::String(String::new().into());
@@ -2009,7 +2009,7 @@ pub(super) fn format_mode_line(
             ml.string_face_prop = if face.is_nil() {
                 Value::Nil
             } else {
-                Value::list([Value::symbol("face"), face])
+                Value::list([Value::Symbol(cached_symbol!("face").symbol()), face])
             };
             ml.display_mode_element(interp, env, 0, 0, 0, format, Value::Nil, false)?;
             ml.result(interp, env)

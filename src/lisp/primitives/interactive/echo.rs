@@ -100,7 +100,10 @@ fn echo_add_key(interp: &mut Interpreter, c: Value, env: &mut Env) -> Result<(),
     }
     if (echo.is_nil() || schars(&echo) == 0) && help_char_p(interp, c) {
         let help = Value::string(" (Type ? for further options, C-q for quick help)");
-        let props = Value::list([Value::symbol("face"), Value::symbol("help-key-binding")]);
+        let props = Value::list([
+            Value::Symbol(cached_symbol!("face").symbol()),
+            Value::symbol("help-key-binding"),
+        ]);
         call(
             interp,
             "add-text-properties",

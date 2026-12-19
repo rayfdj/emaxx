@@ -1350,6 +1350,16 @@ const KEY_NAMES: &[&str] = &[
     "mouse-3",
     "mouse-4",
     "mouse-5",
+    // xfaces.c's basic faces that were not keys yet.
+    "child-frame-border",
+    "internal-border",
+    "menu",
+    "mode-line-active",
+    "mode-line-inactive",
+    "vertical-border",
+    "window-divider",
+    "window-divider-first-pixel",
+    "window-divider-last-pixel",
 ];
 
 struct Symbols {

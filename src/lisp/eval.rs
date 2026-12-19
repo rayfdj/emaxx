@@ -238,15 +238,15 @@ fn gnu_image_special_variables() -> [(&'static str, Value); 6] {
         (
             "image-types",
             Value::list([
-                Value::symbol("svg"),
-                Value::symbol("webp"),
-                Value::symbol("png"),
-                Value::symbol("gif"),
-                Value::symbol("tiff"),
-                Value::symbol("jpeg"),
-                Value::symbol("xpm"),
-                Value::symbol("xbm"),
-                Value::symbol("pbm"),
+                Value::Symbol(cached_symbol!("svg").symbol()),
+                Value::Symbol(cached_symbol!("webp").symbol()),
+                Value::Symbol(cached_symbol!("png").symbol()),
+                Value::Symbol(cached_symbol!("gif").symbol()),
+                Value::Symbol(cached_symbol!("tiff").symbol()),
+                Value::Symbol(cached_symbol!("jpeg").symbol()),
+                Value::Symbol(cached_symbol!("xpm").symbol()),
+                Value::Symbol(cached_symbol!("xbm").symbol()),
+                Value::Symbol(cached_symbol!("pbm").symbol()),
             ]),
         ),
         ("max-image-size", Value::float(10.0)),
@@ -4637,7 +4637,7 @@ pub(crate) struct FrameState {
 
 fn empty_lisp_face_vector() -> Value {
     Value::vector(
-        std::iter::once(Value::symbol("face")).chain(std::iter::repeat_n(
+        std::iter::once(Value::Symbol(cached_symbol!("face").symbol())).chain(std::iter::repeat_n(
             Value::Symbol(cached_symbol!("unspecified").symbol()),
             LFACE_VECTOR_SIZE - 1,
         )),
@@ -4652,7 +4652,7 @@ fn empty_lisp_face_vector() -> Value {
 fn tty_default_lisp_face_vector() -> Value {
     let mut attributes =
         vec![Value::Symbol(cached_symbol!("unspecified").symbol()); LFACE_VECTOR_SIZE];
-    attributes[0] = Value::symbol("face");
+    attributes[0] = Value::Symbol(cached_symbol!("face").symbol());
     let family = Value::String("default".into());
     attributes[1] = family;
     attributes[2] = family;
@@ -8995,7 +8995,7 @@ impl Interpreter {
                     Value::symbol("thread-event"),
                     Value::symbol("file-notify"),
                     Value::symbol("select-window"),
-                    Value::symbol("help-echo"),
+                    Value::Symbol(cached_symbol!("help-echo").symbol()),
                     Value::symbol("move-frame"),
                     Value::symbol("iconify-frame"),
                     Value::symbol("make-frame-visible"),
@@ -9436,7 +9436,10 @@ impl Interpreter {
             "text-property-default-nonsticky",
             Value::list([
                 Value::cons(Value::Symbol("composition".into()), Value::T),
-                Value::cons(Value::Symbol("syntax-table".into()), Value::T),
+                Value::cons(
+                    Value::Symbol(cached_symbol!("syntax-table").symbol()),
+                    Value::T,
+                ),
                 Value::cons(Value::Symbol("display".into()), Value::T),
             ]),
         );
@@ -9500,7 +9503,10 @@ impl Interpreter {
         // and are consumed by preloaded prompt helpers.
         interp.define_special_variable(
             "minibuffer-prompt-properties",
-            Value::list([Value::Symbol("read-only".into()), Value::T]),
+            Value::list([
+                Value::Symbol(cached_symbol!("read-only").symbol()),
+                Value::T,
+            ]),
         );
         interp.define_special_variable("minibuffer-auto-raise", Value::Nil);
         // minibuf.c defines this host boolean beside the native minibuffer

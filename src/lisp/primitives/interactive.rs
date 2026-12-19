@@ -1523,7 +1523,7 @@ pub(crate) fn parse_interactive_string(
                     "propertize",
                     &[
                         message,
-                        Value::Symbol("face".into()),
+                        Value::Symbol(cached_symbol!("face").symbol()),
                         Value::Symbol("minibuffer-prompt".into()),
                     ],
                 )
@@ -1549,13 +1549,13 @@ pub(crate) fn parse_interactive_string(
                         interp
                             .symbol_value_key(cached_symbol!("default-directory"))
                             .unwrap_or(Value::Nil),
-                        Value::Symbol("lambda".into()),
+                        Value::Symbol(cached_symbol!("lambda").symbol()),
                         Value::Nil,
                         Value::Symbol("file-directory-p".into()),
                     ),
                     'f' => (
                         Value::Nil,
-                        Value::Symbol("lambda".into()),
+                        Value::Symbol(cached_symbol!("lambda").symbol()),
                         Value::Nil,
                         Value::Nil,
                     ),
@@ -1603,7 +1603,7 @@ pub(crate) fn parse_interactive_string(
                     "propertize",
                     &[
                         message,
-                        Value::symbol("face"),
+                        Value::Symbol(cached_symbol!("face").symbol()),
                         Value::symbol("minibuffer-prompt"),
                     ],
                 )?;

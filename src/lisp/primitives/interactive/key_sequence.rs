@@ -142,8 +142,13 @@ impl KeySequenceReader {
             }
         }
         let maps = current_active_maps(interp, env, true, Some(&position))?;
-        self.roots
-            .set(6, Value::cons(Value::symbol("keymap"), Value::list(maps)));
+        self.roots.set(
+            6,
+            Value::cons(
+                Value::Symbol(cached_symbol!("keymap").symbol()),
+                Value::list(maps),
+            ),
+        );
         self.read = 0;
         self.first_unbound = READ_KEY_ELTS + 1;
         self.omitted.clear();
@@ -897,7 +902,10 @@ pub(crate) fn read_key_sequence(
                 && !switch_frame_event_p(interp, first)
             {
                 // make_lispy_switch_frame.
-                let switch = Value::list([Value::symbol("switch-frame"), interrupted_frame]);
+                let switch = Value::list([
+                    Value::Symbol(cached_symbol!("switch-frame").symbol()),
+                    interrupted_frame,
+                ]);
                 interp.keyboard_input.kbd_queue.insert(0, switch);
             }
             reader.replay_entire(interp, env)?;
