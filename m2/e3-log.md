@@ -114,3 +114,31 @@ Left, in order:
    upcase-unibyte read closely).  No release build or probe was run in this part.
 Tools: scratch/e3/tools/stage.py + names.txt (stage the new cli_parity tests one commit at a time),
 commit.sh (commit as Ray, push with retries), ptyrun.py (run a probe on a pty and type steps).
+
+## Part 2
+
+Second implementer, from wip/e3 e1b6c781.  Scratch: scratch/e3/p2/ (probes, tools/, msg/).
+
+### Point 1: item 15's trigger
+
+The bell was timing, not GNU: GNU 30.2 answers x-popup-menu from window-buffer-change-functions during
+redisplay as from anywhere once the keys come after the menu is up (the first probe typed RET 2 s after
+start, before GNU's xterm start-up queries and first redisplay were done).  scratch/e3/p2/menu2.el, keys
+at 3 s: GNU alpha for window-buffer-change-functions and for a mode line :eval (twice each), base439
+panics "RefCell already borrowed" at tty.rs:15109 for both.  Other triggers read on GNU: pre-redisplay-
+function and menu-bar-update-hook make GNU 30.2 itself die (Fatal error 11) -- found, not ours;
+fontification-functions never ran the menu in GNU (none).  So the record's trigger stands.
+
+15. Test (ba52d7f1): a window change function shows a three-item menu; C-n C-n RET.  GNU gamma (asserted
+  as GNU's answer, and Emaxx compared with it); base: no output (the panic).
+16. TtyState borrowed per access (cb5ea16d).  GNU: redisplay reads and writes the matrices and
+  tty_display_info as plain data, and Lisp it runs may draw on the same terminal (tty_menu_activate
+  saves the current matrix, draws, restores).  redraw_with_echo_policy, resize_mini_window,
+  selected_window_mode_line_checks and draw_echo_row_composed take &RefCell<TtyState> and borrow per
+  access; the paint at the end (no Lisp from "Emit only rows" on: encode_terminal_cells takes
+  &Interpreter, paint_row writes bytes) borrows once, dropped before mark_redisplay_done.  The hook's
+  try_borrow_mut (redisplay silently skipped when borrowed) and resize_echo_area_exactly's are gone; the
+  echo area display no longer drops itself when the state is borrowed (nothing holds it across Lisp now).
+  Read and left: the menu's borrows (make_menu_activate) hold the state across menu_display, which takes
+  &Interpreter (no Lisp); draw_echo_row's try_borrow (event poller) is a read with no Lisp under it.
+  Item 15's test passes plain and under EMAXX_GC_VERIFY=1; lib tty:: 82 passed, 2 ignored.

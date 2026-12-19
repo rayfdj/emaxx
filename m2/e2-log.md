@@ -173,3 +173,40 @@ pdumper_load -1.8): no function of the binary rises; probes.sh's +20.5 is its wo
 (probes-base439 against probes-e2head), PAD 1000 still to run.
 - cli_parity in full (gate profile, at 88455097, GNU built): 229 passed, 0 failed (1,120.8 s).
 - Release build of 5ccd69d8 (e2head2) and its probes started.
+- e2head2 (5ccd69d8) probes: killall 35995.3 (-990.6 against base439), replace-match 31972.7 (+12.5),
+  mapcar-bc 33894.2 (+17.4), callint 1,157,370.4 (-8,105.6), callint-p 17318.6 (-5.6), string-match
+  2577.7 (-13.9), lex-rec -35.2, native-mapcar -11.7, the rest within 0.3; startup 121,163,117 (-8.1k).
+  By function, base439 against e2head2: mapcar-bc PAD min -2.3, PAD 1000 +4.5 (pdumper_load +3.9,
+  hashbrown's insert +2.2: the loader's one-time work, which moves with the heap's state; no function of
+  the per-unit path rises): layout.  replace-match PAD min +5.6, PAD 1000 +2.0, prepare_to_modify_buffer
+  +3.0 in both (the emptiness test before deactivate-mark's Fset): fixed in cd809cf5 (the Fset made at
+  signal_before_change's two exits, where the hooks are known).  e2head3 (cd809cf5) being probed.
+- e2head3 (cd809cf5) probes, base439 against head: native-funcall 427.2/427.1, native-apply 427.1/427.1,
+  native-mapcar 3252.6/3241.0, mapcar-bc 33876.8/33889.6 (+12.8: layout, by function at e2head2 in PAD
+  min -2.3 and 1000 +4.5, the loader's one-time work), interp-ignore 3055.4/3055.4, lex-rec
+  46515.3/46480.3, dyn-rec 29795.2/29795.2, apply-11 1271.7/1271.7, callint 1,165,476.0/1,157,390.9
+  (-8,085), callint-p 17324.2/17318.4, string-match 2591.6/2577.7 (-13.9), killall 36985.9/35994.7 (-991),
+  replace-match 31960.2/31972.1 (+11.9), upcase-unibyte 8129.5/8129.3, startup 121,171,245/121,162,340.
+  replace-match by function at e2head3: PAD min +2.9, PAD 1000 +4.8, prepare_to_modify_buffer +3.0 in
+  both, unchanged by cd809cf5 (so not the emptiness test): NOT yet explained -- open.
+- Library tests (gate, --test-threads=2, filters search regexp kill_all hash_table coding decode encode
+  native_* funcall auto_save insert_file write_region gnutls overlay add_to_log input_method
+  call_process debugger macro: 572 tests), at 88455097: FAILS
+  lisp::eval::tests::uninterned_symbols::coding_types_and_eol_types_are_their_symbols_not_their_names:
+  its fourth answer, a 'charset coding's decode-coding-string of "\351" in the test's sequence, is "é"
+  where GNU's (recorded) is #("é" 0 1 (charset iso-8859-1)).  Standalone, GNU, base439 and head all
+  print "é", so the property comes from the sequence; round 439's gate passed it.  Not diagnosed:
+  suspect 9d4dfa98 (decode_into_work_buffer makes its string before the restore) first; bisect the
+  round's commits on this one test.  The rest of that run was still going at hand-back
+  (scratch/e2/lib_sel.log).
+
+## STATUS at hand-back (exact)
+Done: census tool and readings (UNREAD 57 + 39 statics left); the record's fixes all made (kill-all,
+eval_sub cells, NativeArgs, the errors, the conversion's result, overlay hooks, hash literal, input
+method keys, call-process, add_to_log, the regexp cache) and four census fixes; tests: 5 cli_parity
+(3 of the record's form, 2 more), plain and GC_VERIFY pass; clippy clean; rustfmt clean; audit HARD 0;
+cli_parity full 229/229 at 88455097; probes as above.
+Left, in order: (1) the failing library test (bisect, fix); (2) replace-match's +3 in
+prepare_to_modify_buffer; (3) the batch-reachable census holes (format-mode-line's ModeLine.strings,
+files_process.rs:3943 handler args, lists.rs:923 apply's spill, interactive.rs:1448 prompt args) and the
+57 UNREAD sites, the 39 statics; (4) the full library run and cli_parity again at the final head.
