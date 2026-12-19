@@ -298,7 +298,7 @@ fn get_lface_attributes(
     if let Some(remap) = remapping
         && push_named_merge_point(points, face_name, NamedMergePointKind::Remap)
     {
-        attrs[1..].fill(Value::symbol("unspecified"));
+        attrs[1..].fill(Value::Symbol(cached_symbol!("unspecified").symbol()));
         let merged = merge_face_ref(interp, frame, remap, attrs, signal, points, env);
         points.pop();
         return merged;
@@ -364,7 +364,8 @@ fn merge_named_face(
         return Ok(false);
     }
     let merged = (|| {
-        let mut from: LfaceAttrs = std::array::from_fn(|_| Value::symbol("unspecified"));
+        let mut from: LfaceAttrs =
+            [Value::Symbol(cached_symbol!("unspecified").symbol()); LFACE_VECTOR_SIZE];
         let ok = get_lface_attributes(interp, frame, face_name, &mut from, false, points, env)?;
         if ok && !face_name.is_key(cached_symbol!("default")) {
             // FACE_FROM_ID (F, DEFAULT_FACE_ID)->lface.
@@ -839,7 +840,7 @@ fn checked_face_attribute(
                     &[attribute_symbol, face],
                     env,
                 )?;
-                value = Value::symbol("unspecified");
+                value = Value::Symbol(cached_symbol!("unspecified").symbol());
             }
             if !special_face_value(&value) && check_string(value)?.is_empty() {
                 return Err(signal_error(
@@ -1063,7 +1064,7 @@ fn set_face_attribute_on(
     )? {
         let old_value = match interp.lisp_face_vector_on(face, frame) {
             Some(lface) => vector_slot_value(&lface, index)?,
-            None => Value::symbol("unspecified"),
+            None => Value::Symbol(cached_symbol!("unspecified").symbol()),
         };
         interp.set_lisp_face_attribute_on(face, index, value, frame)?;
         // A changed value of a frame's face has its realized faces freed
@@ -1245,7 +1246,7 @@ fn face_boolean_x_resource_value(value: &Value, signal: bool) -> Result<Value, L
         } else if text.eq_ignore_ascii_case("off") || text.eq_ignore_ascii_case("false") {
             Value::Nil
         } else if text.eq_ignore_ascii_case("unspecified") {
-            Value::symbol("unspecified")
+            Value::Symbol(cached_symbol!("unspecified").symbol())
         } else if signal {
             return Err(signal_error(
                 "Invalid face attribute value from X resource",
@@ -1266,7 +1267,7 @@ fn resource_face_value(
     env: &mut Env,
 ) -> Result<Value, LispError> {
     if string_text(&value)?.eq_ignore_ascii_case("unspecified") {
-        return Ok(Value::symbol("unspecified"));
+        return Ok(Value::Symbol(cached_symbol!("unspecified").symbol()));
     }
     Ok(match attribute {
         ":height" => {
@@ -1575,7 +1576,7 @@ define_dispatch!(
                     .ok_or_else(|| face_attribute_error(&attribute))?;
                 let value = vector_slot_value(&vector, index)?;
                 Ok(if ignore_defface_p(&value) {
-                    Value::symbol("unspecified")
+                    Value::Symbol(cached_symbol!("unspecified").symbol())
                 } else {
                     value
                 })
@@ -1611,7 +1612,11 @@ define_dispatch!(
                 for index in 1..LFACE_VECTOR_SIZE {
                     let value = vector_slot_value(&global, index)?;
                     if ignore_defface_p(&value) {
-                        aset_vector_value(&local, index, Value::symbol("unspecified"))?;
+                        aset_vector_value(
+                            &local,
+                            index,
+                            Value::Symbol(cached_symbol!("unspecified").symbol()),
+                        )?;
                     } else if !value.is_key(cached_symbol!("unspecified")) {
                         aset_vector_value(&local, index, value)?;
                     }
@@ -1712,7 +1717,8 @@ define_dispatch!(
             // frame into a vector of unspecified attributes.
             "face-attributes-as-vector" => {
                 need_args(name, args, 1)?;
-                let mut lface: LfaceAttrs = std::array::from_fn(|_| Value::symbol("unspecified"));
+                let mut lface: LfaceAttrs =
+                    [Value::Symbol(cached_symbol!("unspecified").symbol()); LFACE_VECTOR_SIZE];
                 let frame = interp.selected_frame_id;
                 merge_face_ref(
                     interp,
@@ -2047,7 +2053,8 @@ pub(crate) fn display_supports_face_attributes_p(
         Kind::Frame(id) if id.is_live() => id,
         _ => return Err(wrong_type_argument("frame-live-p", frame)),
     };
-    let mut attrs: LfaceAttrs = std::array::from_fn(|_| Value::symbol("unspecified"));
+    let mut attrs: LfaceAttrs =
+        [Value::Symbol(cached_symbol!("unspecified").symbol()); LFACE_VECTOR_SIZE];
     merge_face_ref(
         interp,
         frame,

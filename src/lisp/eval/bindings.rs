@@ -793,7 +793,10 @@ impl Interpreter {
             return Ok(binding.cdr.get());
         }
         self.symbol_value_symbol(&resolved).ok_or_else(|| {
-            LispError::SignalValue(Value::list([Value::symbol("void-variable"), *form]))
+            LispError::SignalValue(Value::list([
+                Value::Symbol(cached_symbol!("void-variable").symbol()),
+                *form,
+            ]))
         })
     }
 
@@ -827,7 +830,7 @@ impl Interpreter {
         let resolved = self.resolve_variable_symbol(name)?;
         self.find_symbol_value_resolved(&resolved).ok_or_else(|| {
             LispError::SignalValue(Value::list([
-                Value::symbol("void-variable"),
+                Value::Symbol(cached_symbol!("void-variable").symbol()),
                 Value::Symbol(*name),
             ]))
         })

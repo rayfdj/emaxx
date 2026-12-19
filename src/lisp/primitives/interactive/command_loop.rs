@@ -519,7 +519,7 @@ fn update_mark_after_command(
     } else if transient.is_key(cached_symbol!("only")) {
         interp.set_symbol_value_key(
             cached_symbol!("transient-mark-mode"),
-            Value::symbol("identity"),
+            Value::Symbol(cached_symbol!("identity").symbol()),
         );
     }
     let deactivate = interp

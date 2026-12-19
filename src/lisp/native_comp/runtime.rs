@@ -5778,7 +5778,7 @@ fn invoke_native_symbol_value(active: &ActiveCall, word: NativeWord) -> Option<N
         // data.c:Fsymbol_value uses the original SYMBOL in xsignal1,
         // not the name of the final cell reached through a variable alias.
         LispErrorKind::Void(_) => LispError::SignalValue(Value::list([
-            Value::symbol("void-variable"),
+            Value::Symbol(cached_symbol!("void-variable").symbol()),
             Value::Symbol(symbol),
         ])),
         _ => error,

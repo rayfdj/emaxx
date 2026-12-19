@@ -967,7 +967,10 @@ define_dispatch!(
                 // `xsignal1 (Qvoid_variable, symbol)', the object given.
                 let symbol = checked_symbol_identity(interp, &args[0], env)?;
                 interp.default_value_symbol(&symbol)?.ok_or_else(|| {
-                    LispError::SignalValue(Value::list([Value::symbol("void-variable"), args[0]]))
+                    LispError::SignalValue(Value::list([
+                        Value::Symbol(cached_symbol!("void-variable").symbol()),
+                        args[0],
+                    ]))
                 })
             }
             "default-toplevel-value" => {
@@ -980,7 +983,7 @@ define_dispatch!(
                     .default_toplevel_value_symbol(&symbol)?
                     .ok_or_else(|| {
                         LispError::SignalValue(Value::list([
-                            Value::symbol("void-variable"),
+                            Value::Symbol(cached_symbol!("void-variable").symbol()),
                             args[0],
                         ]))
                     })
@@ -2497,7 +2500,7 @@ pub(super) fn direct_symbol_value(
         // XSYMBOL unwraps a symbol-with-position.
         Err(error) if matches!(error.kind(), LispErrorKind::Void(_)) => {
             Err(LispError::SignalValue(Value::list([
-                Value::symbol("void-variable"),
+                Value::Symbol(cached_symbol!("void-variable").symbol()),
                 args[0],
             ])))
         }

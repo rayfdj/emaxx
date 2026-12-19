@@ -1309,7 +1309,7 @@ pub(crate) fn internal_complete_buffer(
             ),
             Value::cons(
                 Value::Symbol("cycle-sort-function".into()),
-                Value::Symbol("identity".into()),
+                Value::Symbol(cached_symbol!("identity").symbol()),
             ),
         ])),
         _ => Ok(Value::Nil),

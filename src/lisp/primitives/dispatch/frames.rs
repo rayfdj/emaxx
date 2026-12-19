@@ -548,7 +548,7 @@ fn update_face_from_frame_parameter(
     let color = if new_value.is_string() {
         new_value
     } else {
-        Value::symbol("unspecified")
+        Value::Symbol(cached_symbol!("unspecified").symbol())
     };
     crate::lisp::primitives::aset_vector_value(&lface, index, color)?;
     interp.note_face_definition_change(default, Some(id), 0);

@@ -3385,7 +3385,7 @@ fn run_window_configuration_change_hook(
                         Some(id) => match interp.buffer_local_value_symbol(id, &hook) {
                             Some(local) => run_window_funs(interp, local, env),
                             None => Err(LispError::SignalValue(Value::list([
-                                Value::symbol("void-variable"),
+                                Value::Symbol(cached_symbol!("void-variable").symbol()),
                                 Value::Symbol(hook),
                             ]))),
                         },

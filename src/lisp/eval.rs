@@ -4638,7 +4638,7 @@ pub(crate) struct FrameState {
 fn empty_lisp_face_vector() -> Value {
     Value::vector(
         std::iter::once(Value::symbol("face")).chain(std::iter::repeat_n(
-            Value::symbol("unspecified"),
+            Value::Symbol(cached_symbol!("unspecified").symbol()),
             LFACE_VECTOR_SIZE - 1,
         )),
     )
@@ -4651,7 +4651,7 @@ fn empty_lisp_face_vector() -> Value {
 /// inheritance and distant foreground stay unspecified).
 fn tty_default_lisp_face_vector() -> Value {
     let mut attributes =
-        std::iter::repeat_n(Value::symbol("unspecified"), LFACE_VECTOR_SIZE).collect::<Vec<_>>();
+        vec![Value::Symbol(cached_symbol!("unspecified").symbol()); LFACE_VECTOR_SIZE];
     attributes[0] = Value::symbol("face");
     let family = Value::String("default".into());
     attributes[1] = family;
@@ -10204,9 +10204,10 @@ pub(crate) fn error_condition_value(error: &LispError) -> Value {
             Value::Symbol(predicate.clone().into()),
             *value,
         ]),
-        LispErrorKind::Void(symbol) => {
-            Value::list([Value::Symbol("void-variable".into()), *symbol])
-        }
+        LispErrorKind::Void(symbol) => Value::list([
+            Value::Symbol(cached_symbol!("void-variable").symbol()),
+            *symbol,
+        ]),
         LispErrorKind::VoidFunction(symbol) => {
             Value::list([Value::Symbol("void-function".into()), *symbol])
         }

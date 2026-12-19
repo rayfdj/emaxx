@@ -710,7 +710,7 @@ define_dispatch!(
                     };
                     return value.ok_or_else(|| {
                         LispError::SignalValue(Value::list([
-                            Value::symbol("void-variable"),
+                            Value::Symbol(cached_symbol!("void-variable").symbol()),
                             args[0],
                         ]))
                     });
@@ -736,7 +736,10 @@ define_dispatch!(
                     }
                 };
                 value.ok_or_else(|| {
-                    LispError::SignalValue(Value::list([Value::symbol("void-variable"), args[0]]))
+                    LispError::SignalValue(Value::list([
+                        Value::Symbol(cached_symbol!("void-variable").symbol()),
+                        args[0],
+                    ]))
                 })
             }
             "buffer-local-variables" => {

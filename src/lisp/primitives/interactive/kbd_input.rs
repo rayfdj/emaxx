@@ -545,7 +545,10 @@ pub(crate) fn process_interrupt_signal(interp: &mut Interpreter, env: &mut Env) 
     let signals = PENDING_INTERRUPTS.swap(0, std::sync::atomic::Ordering::Relaxed);
     for _ in 0..signals {
         if !dev_tty_terminal() {
-            interp.set_c_variable("quit-flag", Value::symbol("kill-emacs"));
+            interp.set_c_variable(
+                "quit-flag",
+                Value::Symbol(cached_symbol!("kill-emacs").symbol()),
+            );
             continue;
         }
         handle_interrupt(interp, env, true);

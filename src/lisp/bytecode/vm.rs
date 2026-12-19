@@ -3780,7 +3780,7 @@ fn exec_op_inline(vm: &mut VmFrames<'_>, op: Op) -> Result<(), LispError> {
                     Ok(value) => value,
                     Err(error) if matches!(error.kind(), LispErrorKind::Void(_)) => {
                         return Err(LispError::SignalValue(Value::list([
-                            Value::symbol("void-variable"),
+                            Value::Symbol(cached_symbol!("void-variable").symbol()),
                             name,
                         ])));
                     }
