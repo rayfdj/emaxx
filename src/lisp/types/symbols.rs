@@ -1360,6 +1360,10 @@ const KEY_NAMES: &[&str] = &[
     "window-divider",
     "window-divider-first-pixel",
     "window-divider-last-pixel",
+    // xdisp.c's hot spot shapes.
+    "circle",
+    "poly",
+    "rect",
 ];
 
 struct Symbols {
