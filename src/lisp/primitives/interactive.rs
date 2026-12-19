@@ -2166,24 +2166,22 @@ thread_local! {
         const { std::cell::RefCell::new(None) };
 }
 
-pub(crate) type TtyFrameRedraw = Box<dyn FnMut(&mut Interpreter, &mut Env)>;
+/// The frontend's redisplay_internal, held in place while it runs, as GNU
+/// calls it by name: a call from inside it returns at once on
+/// redisplaying_p, as GNU's does.
+pub(crate) type TtyFrameRedraw = std::rc::Rc<dyn Fn(&mut Interpreter, &mut Env)>;
 
 pub(crate) fn set_tty_frame_redraw(hook: Option<TtyFrameRedraw>) {
     TTY_FRAME_REDRAW.with_borrow_mut(|slot| *slot = hook);
 }
 
-/// Run the frontend's frame repaint if one is installed.  The hook is
-/// taken out for the call: redisplay evaluates Lisp (mode lines), which
-/// must not re-enter the hook cell.
+/// Run the frontend's frame repaint if one is installed, cloned out of
+/// its slot for the call: redisplay evaluates Lisp (mode lines), which
+/// may call it again and finds it.
 pub(crate) fn run_tty_frame_redraw(interp: &mut Interpreter, env: &mut Env) {
-    let hook = TTY_FRAME_REDRAW.with_borrow_mut(std::mem::take);
-    if let Some(mut hook) = hook {
+    let hook = TTY_FRAME_REDRAW.with_borrow(Option::clone);
+    if let Some(hook) = hook {
         hook(interp, env);
-        TTY_FRAME_REDRAW.with_borrow_mut(|slot| {
-            if slot.is_none() {
-                *slot = Some(hook);
-            }
-        });
     }
 }
 

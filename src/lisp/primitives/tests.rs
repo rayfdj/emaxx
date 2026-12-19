@@ -31866,7 +31866,7 @@ fn blocking_tty_event_read_redraws_after_a_due_timer() {
         PipeKeyboard::install(Value::Integer(120), std::time::Duration::from_millis(200));
     let saw_timer = std::rc::Rc::new(std::cell::Cell::new(false));
     let observed = std::rc::Rc::clone(&saw_timer);
-    set_tty_frame_redraw(Some(Box::new(move |interp, _env| {
+    set_tty_frame_redraw(Some(std::rc::Rc::new(move |interp, _env| {
         if interp
             .symbol_value("emaxx-test-timer-fired")
             .is_some_and(|value| value.is_truthy())
@@ -31913,7 +31913,7 @@ fn blocking_tty_event_read_redraws_after_process_output() {
     let keyboard =
         PipeKeyboard::install(Value::Integer(120), std::time::Duration::from_millis(1500));
     let redraw_observation = std::rc::Rc::clone(&saw_output);
-    set_tty_frame_redraw(Some(Box::new(move |interp, _env| {
+    set_tty_frame_redraw(Some(std::rc::Rc::new(move |interp, _env| {
         if interp
             .symbol_value("emaxx-test-process-output")
             .is_some_and(|value| value.is_truthy())
@@ -32438,7 +32438,7 @@ fn tty_read_buffer_formats_a_buffer_default_into_the_prompt() {
     set_tty_event_reader(Some(std::rc::Rc::new(|_| Some(Value::Integer(13)))));
     let prompts = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
     let observed = std::rc::Rc::clone(&prompts);
-    set_tty_frame_redraw(Some(Box::new(move |interp, _env| {
+    set_tty_frame_redraw(Some(std::rc::Rc::new(move |interp, _env| {
         if let Some(prompt) = interp.minibuffer_prompt_text() {
             observed.borrow_mut().push(prompt.to_string());
         }
@@ -32552,7 +32552,7 @@ fn minibuffer_prompt_carries_its_face_through_the_read() {
     let observed: std::rc::Rc<std::cell::RefCell<Vec<(Value, Value)>>> =
         std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
     let sink = std::rc::Rc::clone(&observed);
-    set_tty_frame_redraw(Some(Box::new(move |interp, _env| {
+    set_tty_frame_redraw(Some(std::rc::Rc::new(move |interp, _env| {
         let active = interp
             .active_minibuffer_buffer_id()
             .and_then(|id| interp.buffer_identity_value(id))
@@ -34504,7 +34504,7 @@ fn tty_ambiguous_tab_pops_the_completions_window_and_submit_dismisses_it() {
     let observed: std::rc::Rc<std::cell::RefCell<LayoutSnapshots>> =
         std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
     let sink = std::rc::Rc::clone(&observed);
-    crate::lisp::primitives::set_tty_frame_redraw(Some(Box::new(move |interp, _env| {
+    crate::lisp::primitives::set_tty_frame_redraw(Some(std::rc::Rc::new(move |interp, _env| {
         let windows = crate::lisp::primitives::window_render_layout(interp)
             .into_iter()
             .map(|info| {
@@ -34646,7 +34646,7 @@ fn tmm_nested_menu_keeps_the_completions_window_at_its_first_line() {
     let observed: std::rc::Rc<std::cell::RefCell<Vec<usize>>> =
         std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
     let sink = std::rc::Rc::clone(&observed);
-    crate::lisp::primitives::set_tty_frame_redraw(Some(Box::new(move |interp, _env| {
+    crate::lisp::primitives::set_tty_frame_redraw(Some(std::rc::Rc::new(move |interp, _env| {
         for info in crate::lisp::primitives::window_render_layout(interp) {
             if interp
                 .get_buffer_by_id(info.buffer_id)
@@ -34693,7 +34693,7 @@ fn minibuffer_reads_select_the_minibuffer_window_and_restore_the_entry_window() 
     let observed: std::rc::Rc<std::cell::RefCell<Vec<(Value, String)>>> =
         std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
     let sink = std::rc::Rc::clone(&observed);
-    crate::lisp::primitives::set_tty_frame_redraw(Some(Box::new(move |interp, env| {
+    crate::lisp::primitives::set_tty_frame_redraw(Some(std::rc::Rc::new(move |interp, env| {
         let selected = interp.selected_window_value();
         let shown = call(
             interp,
