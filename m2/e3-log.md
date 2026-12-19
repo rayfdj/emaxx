@@ -359,3 +359,49 @@ ab1d08aa xdisp.c: a tty redisplay's margin strings are kept until painted.  GNU 
   in a plain Vec.  Now a RootedVec.  No test: scratch/e3/p2/margin.el (a tty-color-desc advice deletes
   the overlay and collects): GNU never shows the margin string either (its redisplay goes again when
   its Lisp changes the buffer), nor did the base; without the deletion both show it.
+
+### Final checks at ab1d08aa (part 3)
+
+- rustfmt clean; clippy --all-targets --all-features -D warnings: 0 findings.
+- round_audit --base 5e3b449d: HARD 0; R2 4 (the same four as part 2: variables.rs:4284, display.rs:4155,
+  tty.rs:734, tty.rs:8538 -- 8534 before ab1d08aa's 4 lines); 1,544 changed lines, tests +13, assertions
+  +20.
+- cli_parity in full, LANG=C LC_ALL=C, --test-threads=1: 237 passed, 0 failed (2,274.5 s), the tty
+  tests included.
+- Release build e3final (ab1d08aa, clean tree); probes.sh into m2/probes/e3final.txt, base439 against
+  e3final: native-funcall 427.2 427.2; native-apply 427.1 427.1; native-mapcar 3,252.6 3,252.7; mapcar-bc
+  33,876.8 33,893.3 (+16.5); interp-ignore 3,055.4 3,055.3; lex-rec 46,515.3 46,480.0; dyn-rec 29,795.2
+  29,794.3; apply-11 1,271.7 1,271.7; callint 1,165,476.0 1,164,882.6; callint-p 17,324.2 17,321.8;
+  string-match 2,591.6 2,591.7; killall 36,985.9 36,985.6; replace-match 31,960.2 31,951.3;
+  upcase-unibyte 8,129.5 7,992.5; startup 121,171,245 121,134,297.
+  mapcar-bc by function on e3final (scratch/e3/p3/fn-mc-*.txt): PAD min total -3.8, PAD 1000 +5.6; the
+  movers are HashMap<String, i64, RandomState>::insert (a seeded hash: +1.7 and +5.6), pdumper_load
+  (+1.7, -2.3) and BigInt remainders (-2.2, +0.9): no function of mapcar's path rises -- layout and
+  noise, as at e3head2.
+- Library tests, LANG=C LC_ALL=C (gate): the touched areas (filters tty:: case mode_line replace_match
+  minibuffer menu echo frame_or_buffer window_change insert_file skip_debugger file_name_handler treesit
+  face terminal keyboard read_event timer redisplay): 463 passed, 0 failed, 2 ignored (2,047.7 s).
+  A full run was stopped after 1,231 passed (it ran at about 6 tests a minute under the release build and
+  valgrind beside it); two failed in it: eval_02 byte_compile_file_reports_an_unwritable_target_like_gnu
+  (unexpected-success: this container runs as root, so the "unwritable" directory is writable -- the
+  environment, failing alone too) and eval_01 subprocess_exit_is_event_driven_and_notifies_newest_
+  process_first_once (passes alone: timing under load).
+
+### Found in part 3, not this round's
+
+- The full library suite takes hours on this machine with two test threads; the root-run container
+  makes byte_compile_file_reports_an_unwritable_target_like_gnu fail.
+- styled_format.rs lisp_string_width: GNU's lisp_string_width also finds automatic compositions
+  (find_automatic_composition, Lisp through auto-composition-function); Emaxx's path for a string with
+  no intervals reads only static ones.
+
+## Status at hand-back of part 3, branch wip/e3 at ab1d08aa, pushed
+
+Done: the record's 31 commits and the part 2 additions; ab1d08aa (margin strings rooted); borrows.py and
+heapfields.py written, run on the head, every site read (borrows: 10 sites, HELD BY DESIGN 1, NOTHING
+BETWEEN 2, NO LISP 7, and 7 FIXED on the base; heapfields: 19 sites, ROOTED 8, NOTHING BETWEEN 8, NO
+LISP VALUE 1, FIXED 2); E2's 58 LEFT sites all classed (readings-e3.txt; heapvals-e3.txt has none LEFT,
+its 61 UNREAD are E2's own sites in files E2 changed, read on wip/e2); the final checks above.
+Left: the port onto wip/e2 (the coordinator's), after which heapvals.py should be rerun on the ported
+tree with readings.txt + readings-e3.txt (line keys move); heapfields.py's narrower reach (fields
+through paths not naming their type) is its stated limit.
