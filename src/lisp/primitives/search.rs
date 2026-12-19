@@ -35,13 +35,34 @@ struct CacheEntry {
 }
 
 /// A cell of searchbufs: its compiled pattern, if any, and the next cell
-/// in most-recently-used order.  A busy cell's pattern is lent to the
-/// search running it (GNU's `busy'), so a search Lisp code runs inside
-/// the matcher compiles its own copy into another cell.
+/// in most-recently-used order.  A busy cell's pattern is the one the
+/// search running it reads (GNU's `busy', set by compile_pattern while
+/// the search reads `cp->buf'), so a search Lisp code runs inside the
+/// matcher compiles its own copy into another cell.  The pattern stays in
+/// its cell, held by its address (Box::leak's): the running search reads
+/// it through the address while other searches' lookups pass the cell
+/// over, and a Box, which claims its pointee wherever it is reached,
+/// would claim the pattern the search holds into.  It is freed only while
+/// its cell is not busy (`free_entry').
 struct SearchBuf {
-    entry: Option<Box<CacheEntry>>,
+    entry: Option<std::ptr::NonNull<CacheEntry>>,
     busy: bool,
     next: Option<u8>,
+}
+
+impl Drop for SearchBuf {
+    fn drop(&mut self) {
+        free_entry(&mut self.entry);
+    }
+}
+
+/// A pattern taken from a cell that is not busy freed, the cell empty.
+fn free_entry(entry: &mut Option<std::ptr::NonNull<CacheEntry>>) {
+    if let Some(entry) = entry.take() {
+        // SAFETY: the address is Box::leak's, taken from its cell, which
+        // is not busy: no search reads through it.
+        drop(unsafe { Box::from_raw(entry.as_ptr()) });
+    }
 }
 
 /// searchbufs and searchbuf_head: REGEXP_CACHE_SIZE cells linked most
@@ -52,32 +73,35 @@ struct SearchBufs {
     head: Option<u8>,
 }
 
-/// A compiled pattern lent to one search by its busy cache cell, which
-/// holds it again when the search is done however it ends (GNU's
-/// unfreeze_pattern, run by an unwind-protect).
+/// The compiled pattern of a busy cache cell, read by one search through
+/// its address (search.c's `cp->buf'); the cell is no longer busy when
+/// the search is done however it ends (GNU's unfreeze_pattern, run by an
+/// unwind-protect).
 struct LentPattern {
-    entry: std::mem::ManuallyDrop<Box<CacheEntry>>,
+    entry: std::ptr::NonNull<CacheEntry>,
     cell: u8,
 }
 
 impl Drop for LentPattern {
     fn drop(&mut self) {
-        // SAFETY: the entry is taken once, here, and not used after.
-        let entry = unsafe { std::mem::ManuallyDrop::take(&mut self.entry) };
-        release_cell(self.cell, Some(entry));
+        release_cell(self.cell);
     }
 }
 
 impl std::ops::Deref for LentPattern {
     type Target = CacheEntry;
     fn deref(&self) -> &CacheEntry {
-        &self.entry
+        // SAFETY: the cell is busy while this lives, so the pattern is
+        // neither freed nor recompiled, and only this search uses it.
+        unsafe { self.entry.as_ref() }
     }
 }
 
 impl std::ops::DerefMut for LentPattern {
     fn deref_mut(&mut self) -> &mut CacheEntry {
-        &mut self.entry
+        // SAFETY: as `deref'; the collector reads the entry's table alone
+        // (`mark_regexp_cache'), a field the search does not write.
+        unsafe { self.entry.as_mut() }
     }
 }
 
@@ -911,7 +935,9 @@ fn compile_pattern(
                             chosen = Some((previous, index, false));
                             break;
                         }
-                        Some(entry) if matches(entry, bytes) => {
+                        // SAFETY: the cell is not busy: its pattern is
+                        // no search's, and only read here.
+                        Some(entry) if matches(unsafe { entry.as_ref() }, bytes) => {
                             chosen = Some((previous, index, true));
                             break;
                         }
@@ -929,19 +955,14 @@ fn compile_pattern(
             }
             let cell = &mut cache.cells[usize::from(index)];
             cell.busy = true;
-            Some((index, cell.entry.take(), found))
+            Some((index, cell.entry, found))
         })
     });
     let Some((cell, held, found)) = lent else {
         return Err(LispError::Signal("Too much matching reentrancy".into()));
     };
-    let mut held = match held {
-        Some(entry) if found => {
-            return Ok(LentPattern {
-                entry: std::mem::ManuallyDrop::new(entry),
-                cell,
-            });
-        }
+    let held = match held {
+        Some(entry) if found => return Ok(LentPattern { entry, cell }),
         held => held,
     };
 
@@ -953,9 +974,9 @@ fn compile_pattern(
     regexp_string.with_bytes(|bytes| pattern_codes_into(bytes, multibyte, &mut codes));
     let whitespace_codes = whitespace_bytes
         .map(|(string, multibyte)| string.with_bytes(|bytes| pattern_codes(bytes, multibyte)));
+    // SAFETY: the cell is busy, so its pattern is this search's alone.
     let buffer = held
-        .as_mut()
-        .map(|entry| std::mem::take(&mut entry.pattern.buffer))
+        .map(|entry| std::mem::take(unsafe { &mut (*entry.as_ptr()).pattern.buffer }))
         .unwrap_or_default();
     let compiled = rx::compile(
         &codes,
@@ -969,14 +990,16 @@ fn compile_pattern(
     PATTERN_CODES.set(codes);
     let pattern = compiled.map_err(|error| {
         // compile_pattern_1 leaves the cell empty.
-        release_cell(cell, None);
+        release_emptied_cell(cell);
         invalid_regexp(error.message())
     })?;
     let syntax_table = pattern.used_syntax.then_some(syntax_table);
     let whitespace =
         whitespace_bytes.map(|(string, multibyte)| (string.with_bytes(<[u8]>::to_vec), multibyte));
     let entry = match held {
-        Some(mut entry) => {
+        Some(mut address) => {
+            // SAFETY: as above; the pattern is compiled into in place.
+            let entry = unsafe { address.as_mut() };
             entry.regexp.clear();
             regexp_string.with_bytes(|bytes| entry.regexp.extend_from_slice(bytes));
             entry.multibyte = multibyte;
@@ -985,22 +1008,23 @@ fn compile_pattern(
             entry.whitespace = whitespace;
             entry.syntax_table = syntax_table;
             entry.pattern = pattern;
+            address
+        }
+        None => {
+            let entry = std::ptr::NonNull::from(Box::leak(Box::new(CacheEntry {
+                regexp: regexp_string.with_bytes(<[u8]>::to_vec),
+                multibyte,
+                translate,
+                posix,
+                whitespace,
+                syntax_table,
+                pattern,
+            })));
+            SEARCHBUFS.with_borrow_mut(|cache| cache.cells[usize::from(cell)].entry = Some(entry));
             entry
         }
-        None => Box::new(CacheEntry {
-            regexp: regexp_string.with_bytes(<[u8]>::to_vec),
-            multibyte,
-            translate,
-            posix,
-            whitespace,
-            syntax_table,
-            pattern,
-        }),
     };
-    Ok(LentPattern {
-        entry: std::mem::ManuallyDrop::new(entry),
-        cell,
-    })
+    Ok(LentPattern { entry, cell })
 }
 
 /// search.c:clear_regexp_cache, after a syntax table changes: every
@@ -1009,27 +1033,34 @@ fn compile_pattern(
 pub(crate) fn clear_regexp_cache() {
     SEARCHBUFS.with(|cache| {
         for cell in &mut cache.borrow_mut().cells {
+            // SAFETY: a cell that is not busy is no search's: its pattern
+            // is read here alone.
             if !cell.busy
                 && cell
                     .entry
-                    .as_ref()
-                    .is_some_and(|entry| entry.syntax_table.is_some())
+                    .is_some_and(|entry| unsafe { entry.as_ref() }.syntax_table.is_some())
             {
-                cell.entry = None;
+                free_entry(&mut cell.entry);
             }
         }
     });
 }
 
 /// syms_of_search's staticpro of each searchbufs[i].syntax_table: the
-/// cached patterns' tables, marked by every collection on this thread.
-/// A busy cell's pattern is lent to the running search, and its table,
-/// if any, is the one that search reads, held by the search's own frame
-/// (`LispMatchEnv::syntax_table').
+/// cached patterns' tables, a busy cell's among them, marked by every
+/// collection on this thread.  The field is read alone through the
+/// address: a running search holds the pattern it matches with.
 pub(crate) fn mark_regexp_cache(mark: &mut dyn FnMut(&Value)) {
     SEARCHBUFS.with_borrow(|cache| {
         for cell in &cache.cells {
-            if let Some(table) = cell.entry.as_ref().and_then(|entry| entry.syntax_table) {
+            // SAFETY: the address is a live pattern's (freed only once
+            // taken from its cell), and its `syntax_table' field is
+            // written only by the search whose cell is busy, which runs
+            // no collection while it writes it.
+            if let Some(entry) = cell.entry
+                && let Some(table) =
+                    unsafe { std::ptr::addr_of!((*entry.as_ptr()).syntax_table).read() }
+            {
                 mark(&Value::CharTable(table));
             }
         }
@@ -1041,12 +1072,19 @@ fn release_pattern(lent: LentPattern) {
     drop(lent);
 }
 
-/// CELL holds ENTRY again and is not busy.
-fn release_cell(cell: u8, entry: Option<Box<CacheEntry>>) {
+/// CELL is not busy.
+fn release_cell(cell: u8) {
+    let _ = SEARCHBUFS.try_with(|cache| {
+        cache.borrow_mut().cells[usize::from(cell)].busy = false;
+    });
+}
+
+/// CELL, whose compilation failed, is empty and not busy.
+fn release_emptied_cell(cell: u8) {
     let _ = SEARCHBUFS.try_with(|cache| {
         let cell = &mut cache.borrow_mut().cells[usize::from(cell)];
-        cell.entry = entry;
         cell.busy = false;
+        free_entry(&mut cell.entry);
     });
 }
 
