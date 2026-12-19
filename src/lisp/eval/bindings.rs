@@ -363,7 +363,7 @@ impl Interpreter {
         if !symbol.cell().has_c_slot() || self.forwarded_variable_detached(symbol) {
             return None;
         }
-        self.builtin_default_value(symbol.host_text())
+        symbol.with_name_str(|name| self.builtin_default_value(name))
     }
 
     pub(crate) fn builtin_var_value(&self, name: &str) -> Option<Value> {
@@ -922,11 +922,6 @@ impl Interpreter {
         }
     }
 
-    /// Metadata consumers see the same function cell that execution reads.
-    pub fn logical_function_binding(&self, name: &str, env: &Env) -> Option<Value> {
-        self.raw_function_binding(name, env)
-    }
-
     /// eval.c:Fmacroexpand resolves the current function cell, then reads
     /// its actual car/cdr. No cached verdict may outlive a direct cons store.
     /// The usual non-alias path needs no allocation or indirection tracking.
@@ -967,32 +962,8 @@ impl Interpreter {
         // Fast path: nearly every function cell holds the callable directly,
         // so don't pay for indirection-cycle bookkeeping until a symbol
         // chain actually appears.
-        let Some(binding) = self.raw_function_binding(name, env) else {
-            return Err(LispError::VoidFunction(Value::symbol(name)));
-        };
-        let Kind::Symbol(next) = binding.kind() else {
-            return Ok(binding);
-        };
-
-        let mut current = next.host_text().to_string();
-        let mut seen = HashSet::new();
-        seen.insert(name.to_string());
-        loop {
-            if !seen.insert(current.clone()) {
-                return Err(LispError::SignalValue(Value::list([
-                    Value::Symbol("cyclic-function-indirection".into()),
-                    Value::Symbol(name.to_string().into()),
-                ])));
-            }
-
-            let Some(binding) = self.raw_function_binding(&current, env) else {
-                return Err(LispError::VoidFunction(Value::symbol(name)));
-            };
-            match binding.kind() {
-                Kind::Symbol(next) => current = next.host_text().to_string(),
-                other => return Ok(other.value()),
-            }
-        }
+        // indirect_function of the symbol interned under NAME.
+        self.lookup_function_symbol(&SymbolName::intern_str(name), env)
     }
 
     pub fn known_symbol_names(&self) -> Vec<String> {
@@ -1140,8 +1111,6 @@ impl Interpreter {
 
     /// `set_symbol_value_cell' for a symbol whose alias chain is resolved.
     pub(crate) fn set_symbol_value_cell_resolved(&mut self, symbol: &SymbolName, value: Value) {
-        let resolved = symbol.host_text();
-
         if !symbol.cell().has_c_slot() {
             if let Some(SpecialBindingScope::BufferLocal(buffer_id)) = self.assignment_scope(symbol)
             {
@@ -1153,19 +1122,19 @@ impl Interpreter {
         }
 
         // bset_filename and bset_file_truename: the object itself.
-        if resolved == "buffer-file-name" {
+        if symbol.is(cached_symbol!("buffer-file-name")) {
             self.set_current_buffer_file_name(value);
             return;
         }
-        if resolved == "buffer-file-truename" {
+        if symbol.is(cached_symbol!("buffer-file-truename")) {
             self.buffer.borrow_mut().set_file_truename(value);
             return;
         }
-        if resolved == "mark-active" {
+        if symbol.is(cached_symbol!("mark-active")) {
             self.buffer.borrow_mut().set_mark_active_value(value);
             return;
         }
-        if resolved == "buffer-undo-list" {
+        if symbol.is(cached_symbol!("buffer-undo-list")) {
             // BVAR (current_buffer, undo_list) itself.
             self.buffer.borrow_mut().set_undo_list(value);
             return;

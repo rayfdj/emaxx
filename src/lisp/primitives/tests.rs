@@ -12565,8 +12565,12 @@ fn charset_helpers_cover_ascii_unicode_and_priority_mutation() {
     assert_eq!(interp.charset_id("unicode"), Some(2));
     assert_eq!(interp.charset_id("emacs"), Some(3));
     assert_eq!(interp.charset_id("eight-bit"), Some(4));
-    assert!(char_charset(&interp, 'A' as u32).0.is_named("ascii"));
-    assert!(char_charset(&interp, 'あ' as u32).0.is_named("unicode"));
+    assert!(char_charset(&interp, 'A' as u32).0.is_interned_as("ascii"));
+    assert!(
+        char_charset(&interp, 'あ' as u32)
+            .0
+            .is_interned_as("unicode")
+    );
 
     let latin = crate::lisp::types::SymbolName::intern_str("latin");
     let ascii = crate::lisp::types::SymbolName::intern_str("ascii");
@@ -12584,9 +12588,9 @@ fn charset_helpers_cover_ascii_unicode_and_priority_mutation() {
         interp
             .charset_priority_list()
             .iter()
-            .map(|name| name.host_text())
+            .map(|name| name.name_text())
             .collect::<Vec<_>>(),
-        vec!["ascii", "unicode", "iso-8859-1", "emacs", "eight-bit"]
+        ["ascii", "unicode", "iso-8859-1", "emacs", "eight-bit"]
     );
     assert_eq!(
         find_charsets_in_text(&interp, &['A' as u32, 'あ' as u32], true, &Value::Nil),
@@ -15505,7 +15509,7 @@ fn insert_signals_buffer_read_only_unless_inhibited() {
             if matches!(value.to_vec().ok().as_deref().map(crate::lisp::types::kinds).as_deref(), Some([
                 Kind::Symbol(name),
                 Kind::Buffer(_),
-            ]) if name.is_named("buffer-read-only"))
+            ]) if name.is_interned_as("buffer-read-only"))
     ));
 
     interp.set_symbol_value_key(cached_symbol!("inhibit-read-only"), Value::T);
@@ -18710,7 +18714,7 @@ fn native_gnutls_x509_verifies_explicit_trust_and_rejects_hostname_mismatch() {
     assert!(
         matches!(
             items.get(4).and_then(|error| error.car().ok()).map(|v| v.kind()),
-            Some(Kind::Symbol(symbol)) if symbol.is_named("error")
+            Some(Kind::Symbol(symbol)) if symbol.is_interned_as("error")
         ),
         "hostname mismatch should be a catchable error: {actual:?}"
     );
@@ -36987,7 +36991,7 @@ fn text_conversion_c_store_does_not_localize_or_duplicate_the_field() {
         interp
             .buffer_local_cells(current)
             .iter()
-            .all(|(name, _)| !name.is_named("text-conversion-style"))
+            .all(|(name, _)| !name.is_interned_as("text-conversion-style"))
     );
     assert_eq!(
         interp.default_value_key(cached_symbol!("text-conversion-style")),

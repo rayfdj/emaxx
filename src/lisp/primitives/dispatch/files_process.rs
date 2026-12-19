@@ -1947,7 +1947,17 @@ define_dispatch!(
                 let flags = args[1]
                     .to_vec()?
                     .into_iter()
-                    .filter_map(|flag| flag.symbol_host_text().map(str::to_string))
+                    // The name of each flag that is the symbol interned
+                    // under it, as kqueue.c's Qfoo are.
+                    .filter_map(|flag| {
+                        flag.as_symbol_object()
+                            .ok()
+                            .filter(|flag| {
+                                flag.cell().interned()
+                                    == crate::lisp::alloc::SymbolInterned::InInitialObarray
+                            })
+                            .map(|flag| flag.name_text())
+                    })
                     .collect::<Vec<_>>();
                 if !function_value_p(interp, &args[2], env) {
                     return Err(wrong_type_argument("invalid-function", args[2]));

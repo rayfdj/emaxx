@@ -2859,7 +2859,7 @@ pub(crate) use dump::DUMP;
 /// integer, a cons's address.
 fn describe(value: &super::types::Value) -> String {
     match value.kind() {
-        Kind::Symbol(symbol) => format!("symbol {}", symbol.host_text()),
+        Kind::Symbol(symbol) => format!("symbol {}", symbol.name_text()),
         Kind::Integer(n) => format!("integer {n}"),
         Kind::Cons(cell) => format!("cons {:#x}", cell.as_ptr() as usize),
         // A report made between the mark phase and the strings' sweep

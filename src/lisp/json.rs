@@ -877,7 +877,7 @@ pub(crate) fn hash_table_entries(
         return None;
     };
     Some((
-        table.test_name().symbol_host_text()?.to_owned(),
+        table.test_name().as_symbol_object().ok()?.name_text(),
         table
             .entries()
             .map(|(_, key, value)| (key, value))

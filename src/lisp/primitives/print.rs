@@ -964,7 +964,7 @@ pub(crate) fn is_end_of_file_error(error: &LispError) -> bool {
     match error.kind() {
         LispErrorKind::EndOfInput => true,
         LispErrorKind::SignalValue(data) => {
-            matches!(data.car().map(|head| head.kind()), Ok(Kind::Symbol(name)) if name.is_named("end-of-file"))
+            matches!(data.car().map(|head| head.kind()), Ok(Kind::Symbol(name)) if name.is(cached_symbol!("end-of-file")))
         }
         _ => false,
     }
@@ -1337,8 +1337,12 @@ impl CallableReader<'_> {
                 .call_function_value(self.source, None, args, self.env);
         }
         let callable = resolve_callable(self.interp, &self.source, self.env)?;
-        self.interp
-            .call_function_value(callable, self.source.symbol_host_text(), args, self.env)
+        self.interp.call_function_value_named_by(
+            callable,
+            self.source.as_symbol_object().ok(),
+            args,
+            self.env,
+        )
     }
 }
 

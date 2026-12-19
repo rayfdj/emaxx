@@ -2214,7 +2214,7 @@ fn interactive_form_in_body(body: &[Value]) -> Option<Vec<Value>> {
         }
         // Internal evaluator closure markers precede the interactive form
         // in lowered bodies.
-        if matches!(form.kind(), Kind::Symbol(marker) if marker.host_text().starts_with(":closure-"))
+        if matches!(form.kind(), Kind::Symbol(marker) if marker.with_name_str(|name| name.starts_with(":closure-")))
         {
             continue;
         }

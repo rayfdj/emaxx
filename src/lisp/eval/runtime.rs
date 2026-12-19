@@ -3601,9 +3601,9 @@ impl Interpreter {
                 if !matches!(
                     error.kind(),
                     LispErrorKind::Throw(_, _) | LispErrorKind::Terminate(_)
-                ) && error.condition_type() != "quit"
+                ) && !error.condition_symbol().is(cached_symbol!("quit"))
                     && self
-                        .error_condition_names(&error.condition_type())
+                        .error_condition_names_of(&error.condition_symbol())
                         .iter()
                         .any(|name| name.is(cached_symbol!("error"))) =>
             {

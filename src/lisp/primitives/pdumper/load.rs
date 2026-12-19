@@ -2036,7 +2036,7 @@ impl Loader<'_> {
             if let Err(existing) = filed {
                 return Err(LoadError::Error(format!(
                     "image symbol `{}' is already a symbol of this process",
-                    existing.host_text()
+                    existing.name_text()
                 )));
             }
         }

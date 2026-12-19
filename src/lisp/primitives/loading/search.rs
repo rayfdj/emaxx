@@ -150,9 +150,9 @@ pub(super) fn openp_search(
                     super::super::call(interp, "file-readable-p", std::slice::from_ref(&name), env)?
                         .is_truthy()
                 } else {
-                    let answer = interp.call_function_value(
+                    let answer = interp.call_function_value_named_by(
                         *predicate,
-                        predicate.symbol_host_text(),
+                        predicate.as_symbol_object().ok(),
                         std::slice::from_ref(&name),
                         env,
                     )?;

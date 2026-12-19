@@ -6365,10 +6365,16 @@ extern "C" fn runtime_wrong_type_argument(predicate: NativeWord, value: NativeWo
         let result = (|| {
             let predicate = decode_word(active, predicate)?;
             let value = decode_word(active, value)?;
-            let predicate = predicate
-                .as_symbol_host_text()
+            // wrong_type_argument (predicate, value): the predicate
+            // symbol itself is the datum.
+            predicate
+                .check_symbol()
                 .map_err(|_| wrong_type_argument("symbolp", predicate))?;
-            Err::<(), _>(wrong_type_argument(predicate, value))
+            Err::<(), _>(LispError::SignalValue(Value::list([
+                Value::Symbol(cached_symbol!("wrong-type-argument").symbol()),
+                predicate,
+                value,
+            ])))
         })();
         if let Err(error) = result {
             remember_helper_error(active, error);
@@ -6694,9 +6700,9 @@ extern "C" fn runtime_specbind(symbol: NativeWord, value: NativeWord) {
                 }
                 None => {
                     let name = symbol
-                        .as_symbol_host_text()
+                        .as_symbol_object()
                         .map_err(|_| wrong_type_argument("symbolp", symbol))?;
-                    interpreter.bind_special_dynamic(name, value, environment)?;
+                    interpreter.bind_special_symbol(&name, value, environment)?;
                 }
             }
             Ok(())
@@ -14588,7 +14594,7 @@ mod tests {
                 assert_eq!(name.identity_ptr(), address);
                 assert_eq!(name.lisp_name().word() ^ HIDE, name_word);
                 assert_eq!(name.lisp_name().as_string().expect("live name"), text);
-                assert_eq!(name.host_text(), text);
+                assert_eq!(name.name_text(), text);
             }
         }
         let mut interpreter = Interpreter::new();

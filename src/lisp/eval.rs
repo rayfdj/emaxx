@@ -1,7 +1,7 @@
 use crate::file_system as fs;
 use crate::lisp::types::{CharTableRef, LispRecordRef};
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::io::{ErrorKind, Read, Write};
 use std::path::PathBuf;
 #[cfg(not(unix))]
@@ -59,7 +59,6 @@ pub use threads::{CondVarRef, MutexRef, ProcessRef, ThreadRef, ThreadState};
 pub(crate) mod treesit;
 mod variables;
 use bootstrap::*;
-pub(crate) use core::BACKTRACE_EVAL;
 pub(crate) use core::NativeForm;
 pub(crate) use core::is_special_form_name;
 mod ert;
@@ -4115,9 +4114,9 @@ impl ProcessState {
     /// test it, and a process none of them is reads as real.
     fn kind(&self) -> ProcessKind {
         match self.process_type.kind() {
-            Kind::Symbol(symbol) if symbol.is_named("network") => ProcessKind::Network,
-            Kind::Symbol(symbol) if symbol.is_named("serial") => ProcessKind::Serial,
-            Kind::Symbol(symbol) if symbol.is_named("pipe") => ProcessKind::Pipe,
+            Kind::Symbol(symbol) if symbol.is(cached_symbol!("network")) => ProcessKind::Network,
+            Kind::Symbol(symbol) if symbol.is(cached_symbol!("serial")) => ProcessKind::Serial,
+            Kind::Symbol(symbol) if symbol.is(cached_symbol!("pipe")) => ProcessKind::Pipe,
             _ => ProcessKind::Real,
         }
     }
@@ -4125,12 +4124,18 @@ impl ProcessState {
     /// p->filter, None for `internal-default-process-filter', which the
     /// event pump runs without calling it.
     fn filter(&self) -> Option<Value> {
-        default_function(self.filter, "internal-default-process-filter")
+        default_function(
+            self.filter,
+            cached_symbol!("internal-default-process-filter"),
+        )
     }
 
     /// p->sentinel, None for `internal-default-process-sentinel'.
     fn sentinel(&self) -> Option<Value> {
-        default_function(self.sentinel, "internal-default-process-sentinel")
+        default_function(
+            self.sentinel,
+            cached_symbol!("internal-default-process-sentinel"),
+        )
     }
 
     /// p->log, None for nil.
@@ -4261,9 +4266,12 @@ impl ProcessRef {
 }
 
 /// FUNCTION, None when it is the symbol DEFAULT.
-fn default_function(function: Value, default: &str) -> Option<Value> {
+fn default_function(
+    function: Value,
+    default: crate::lisp::types::symbols::SymbolKey,
+) -> Option<Value> {
     match function.kind() {
-        Kind::Symbol(symbol) if symbol.is_named(default) => None,
+        Kind::Symbol(symbol) if symbol.is(default) => None,
         _ => Some(function),
     }
 }
@@ -4738,19 +4746,19 @@ impl ImageGraphCopier {
         if let Some(copied) = self.symbols.get(&symbol.identity_ptr()) {
             return *copied;
         }
+        // The copy's name is a string from the first, a placeholder until
+        // the copied name replaces it.
         let copied = match symbol.cell().interned() {
-            crate::lisp::alloc::SymbolInterned::Uninterned => SymbolName::make_uninterned(
-                Value::Nil,
-                crate::lisp::types::visible_symbol_name(symbol.host_text()),
-                crate::lisp::primitives::next_make_symbol_id(),
-            ),
+            crate::lisp::alloc::SymbolInterned::Uninterned => {
+                SymbolName::make_symbol(Value::string(""))
+            }
             // A private obarray's symbol: the copied obarray's buckets
             // hold the copy.
             crate::lisp::alloc::SymbolInterned::Interned => {
-                SymbolName::make_private(symbol.host_text().to_owned(), Value::Nil)
+                SymbolName::make_private_pending(Value::string(""), 0)
             }
             crate::lisp::alloc::SymbolInterned::InInitialObarray => {
-                SymbolName::intern_with_lisp_name(symbol.host_text().to_owned(), Some(Value::Nil))
+                SymbolName::intern(symbol.name_text())
             }
         };
         // Record the object before following its name: a name's properties
@@ -8610,7 +8618,7 @@ impl Interpreter {
         // for it (its coding id).
         for (name, spec) in builtin_coding_systems() {
             let id = interp.puthash_coding_system(name, spec);
-            if name.is_named("no-conversion") || name.is_named("undecided") {
+            if name.is(cached_symbol!("no-conversion")) || name.is(cached_symbol!("undecided")) {
                 interp.coding_category_representatives[spec.attrs().category()] = Some(id);
             }
         }
@@ -10189,7 +10197,7 @@ fn c_charset_plist(
 #[cfg(test)]
 fn symbol_name(value: &Value) -> Option<String> {
     match value.kind() {
-        Kind::Symbol(name) => Some(name.host_text().to_string()),
+        Kind::Symbol(name) => Some(name.name_text()),
         _ => None,
     }
 }

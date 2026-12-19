@@ -472,10 +472,10 @@ pub(crate) fn pdumper_load(
     // stand where the image recorded them, whatever this loader allocated
     // while rebuilding those objects.
     for symbol in &image.symbols {
-        let name = symbol.symbol.host_text();
+        // The counter the symbol's name names (its Lisp_Intfwd).
         if let Some((_, counter)) = crate::lisp::alloc::counters::FORWARDED_COUNTERS
             .iter()
-            .find(|(counter_name, _)| *counter_name == name)
+            .find(|(counter_name, _)| symbol.symbol.name_bytes_eq(counter_name.as_bytes()))
             && let Some(Ok(recorded)) = symbol.value.map(|value| value.as_integer())
         {
             counter.store(recorded, std::sync::atomic::Ordering::Relaxed);

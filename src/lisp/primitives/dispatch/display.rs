@@ -7444,9 +7444,9 @@ define_dispatch!(
                     ])
                 };
                 if let Some(metric) = args.get(3).filter(|metric| !metric.is_nil()) {
-                    return interp.call_function_value(
+                    return interp.call_function_value_named_by(
                         *metric,
-                        metric.symbol_host_text(),
+                        metric.as_symbol_object().ok(),
                         &[as_list(left), as_list(right)],
                         env,
                     );

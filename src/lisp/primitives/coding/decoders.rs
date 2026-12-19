@@ -1109,7 +1109,7 @@ pub(super) fn emacs_mule_call<S: Units + ?Sized>(
             match cmp.state {
                 COMPOSING_NO => {
                     match charset {
-                        Some(charset) if !charset.is_named("ascii") => {
+                        Some(charset) if !charset.is(cached_symbol!("ascii")) => {
                             if !runs.is(charset) {
                                 used += runs.open(charset, out);
                             }

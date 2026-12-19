@@ -74,10 +74,11 @@ enum CallName<'a> {
 }
 
 impl<'a> CallName<'a> {
-    fn as_str(self) -> &'a str {
+    /// The name, for the profile's table: a symbol's SYMBOL_NAME.
+    fn name_text(self) -> String {
         match self {
-            Self::Symbol(name) => name.host_text(),
-            Self::Text(name) => name,
+            Self::Symbol(name) => name.name_text(),
+            Self::Text(name) => name.to_owned(),
         }
     }
 
@@ -85,7 +86,7 @@ impl<'a> CallName<'a> {
     /// a symbol's text read with no text built for it.
     fn is_backtrace_eval(self) -> bool {
         match self {
-            Self::Symbol(name) => name.is_named(BACKTRACE_EVAL),
+            Self::Symbol(name) => name.is(cached_symbol!("backtrace-eval")),
             Self::Text(name) => is_backtrace_eval_name(name),
         }
     }
@@ -114,7 +115,7 @@ fn profile_enter() {
     PROFILE_CHILD_STACK.with(|stack| stack.borrow_mut().push(std::time::Duration::ZERO));
 }
 
-fn profile_leave(name: Option<&str>, elapsed: std::time::Duration, path: &str) {
+fn profile_leave(name: Option<String>, elapsed: std::time::Duration, path: &str) {
     let child_time = PROFILE_CHILD_STACK
         .with(|stack| stack.borrow_mut().pop())
         .unwrap_or_default();
@@ -123,7 +124,7 @@ fn profile_leave(name: Option<&str>, elapsed: std::time::Duration, path: &str) {
             *parent += elapsed;
         }
     });
-    let name = name.unwrap_or("<anonymous>");
+    let name = name.as_deref().unwrap_or("<anonymous>");
     PROFILE_TABLE.with(|table| {
         let mut table = table.borrow_mut();
         let entry = table.entry(name.to_string()).or_insert(ProfileEntry {
@@ -297,9 +298,9 @@ impl Interpreter {
         }
         if crate::lisp::primitives::symbols_with_pos_enabled(self, env)
             && let Some((symbol, _)) = crate::lisp::primitives::symbol_with_pos_parts(self, value)
-            && let Ok(name) = symbol.as_symbol_host_text()
+            && let Ok(name) = symbol.as_symbol_object()
         {
-            return Some(name.into());
+            return Some(name);
         }
         None
     }
@@ -689,7 +690,7 @@ impl Interpreter {
         let argvals: &[Value] =
             unsafe { std::slice::from_raw_parts(argvals.as_ptr().cast::<Value>(), maximum) };
         self.set_backtrace_args(&argvals[..nargs]);
-        self.capture_call_backtrace_context(|| name.is_named(BACKTRACE_EVAL), env);
+        self.capture_call_backtrace_context(|| name.is(cached_symbol!("backtrace-eval")), env);
         let args = argvals;
         let result = match subr.descriptor().direct_entry() {
             Some(direct) => direct(self, args, env),
@@ -773,7 +774,7 @@ impl Interpreter {
         let argvals: &[Value] =
             unsafe { std::slice::from_raw_parts(argvals.as_ptr().cast::<Value>(), maximum) };
         self.set_backtrace_args(&argvals[..nargs]);
-        self.capture_call_backtrace_context(|| name.is_named(BACKTRACE_EVAL), env);
+        self.capture_call_backtrace_context(|| name.is(cached_symbol!("backtrace-eval")), env);
         let result = crate::lisp::native_comp::call_function_inline(self, env, native, argvals);
         let result = self.settle_call_result(depth, result, env);
         self.truncate_backtrace_frames(depth);
@@ -843,7 +844,7 @@ impl Interpreter {
         let args: &[Value] =
             unsafe { std::slice::from_raw_parts(argvals.as_ptr().cast::<Value>(), argnum) };
         self.set_backtrace_args(args);
-        self.capture_call_backtrace_context(|| name.is_named(BACKTRACE_EVAL), env);
+        self.capture_call_backtrace_context(|| name.is(cached_symbol!("backtrace-eval")), env);
         let result = match subr.descriptor().direct_entry() {
             Some(direct) => direct(self, args, env),
             None => primitives::call_with_facts_arity_checked(
@@ -924,7 +925,7 @@ impl Interpreter {
         // SAFETY: the loop wrote the first ARGNUM slots.
         let args: &[Value] = unsafe { std::slice::from_raw_parts(vals, argnum) };
         self.set_backtrace_args(args);
-        self.capture_call_backtrace_context(|| name.is_named(BACKTRACE_EVAL), env);
+        self.capture_call_backtrace_context(|| name.is(cached_symbol!("backtrace-eval")), env);
         // SAFETY: VALS is this frame's array, its first ARGNUM slots
         // written, and ARGS is not used again; the backtrace frame keeps
         // the array's address, as GNU's does, and reads through it only.
@@ -1303,7 +1304,7 @@ impl Interpreter {
         env: &mut Env,
     ) -> Result<Value, LispError> {
         self.set_backtrace_args(args);
-        self.capture_call_backtrace_context(|| name.is_named(BACKTRACE_EVAL), env);
+        self.capture_call_backtrace_context(|| name.is(cached_symbol!("backtrace-eval")), env);
         // A native callee is tested first: the closure's test is not made
         // for it, and its usual call is made here.
         let result = if let Some(native) = func.native_function_ref() {
@@ -1439,9 +1440,6 @@ impl Interpreter {
             },
         };
         if let Some((subr, facts, arity_checked)) = builtin {
-            let original_name = callable_name
-                .as_ref()
-                .map_or(subr.as_str(), SymbolName::host_text);
             if callable_name.is_some() {
                 self.set_backtrace_args(&args[..backtrace_argc]);
             } else {
@@ -1450,13 +1448,19 @@ impl Interpreter {
                     &args[..backtrace_argc],
                 );
             }
-            self.capture_current_backtrace_context(Some(original_name), env, None);
+            self.capture_call_backtrace_context(
+                || match &callable_name {
+                    Some(name) => name.is(cached_symbol!("backtrace-eval")),
+                    None => is_backtrace_eval_name(subr.as_str()),
+                },
+                env,
+            );
             let result = if arity_checked {
                 primitives::call_with_facts_arity_checked(self, subr.as_str(), facts, args, env)
             } else {
                 primitives::call_with_facts(self, subr.as_str(), facts, args, env)
             }
-            .map_err(|error| Self::builtin_call_error(original_name, backtrace_argc, false, error));
+            .map_err(|error| Self::builtin_call_error(subr.as_str(), backtrace_argc, false, error));
             let result = self.settle_call_result(depth, result, env);
             self.truncate_backtrace_frames(depth);
             return result;
@@ -1471,7 +1475,10 @@ impl Interpreter {
                     && !profiling() =>
             {
                 self.set_backtrace_args(args);
-                self.capture_call_backtrace_context(|| name.is_named(BACKTRACE_EVAL), env);
+                self.capture_call_backtrace_context(
+                    || name.is(cached_symbol!("backtrace-eval")),
+                    env,
+                );
                 let result =
                     self.funcall_interpreted_lambda(func, Some(CallName::Symbol(name)), args, env);
                 let result = self.settle_call_result(depth, result, env);
@@ -1719,6 +1726,21 @@ impl Interpreter {
     /// `call_function_value' with the call's name as a symbol in hand: the
     /// frame records that symbol, where a text name was interned again
     /// for every call (each macro expansion of interpreted code).
+    /// `call_function_value' of FUNC named by the symbol NAME when there
+    /// is one (Ffuncall's ORIGINAL_FUN), as `call_function_value_as'.
+    pub(crate) fn call_function_value_named_by(
+        &mut self,
+        func: Value,
+        name: Option<SymbolName>,
+        args: &[Value],
+        env: &mut Env,
+    ) -> Result<Value, LispError> {
+        match name {
+            Some(name) => self.call_function_value_as(func, &name, args, env),
+            None => self.call_function_value(func, None, args, env),
+        }
+    }
+
     pub(crate) fn call_function_value_as(
         &mut self,
         func: Value,
@@ -2237,7 +2259,11 @@ impl Interpreter {
         let started = std::time::Instant::now();
         profile_enter();
         let result = self.call_function_value_inner(func, original_name, args, env, funcall);
-        profile_leave(original_name.map(CallName::as_str), started.elapsed(), path);
+        profile_leave(
+            original_name.map(CallName::name_text),
+            started.elapsed(),
+            path,
+        );
         result
     }
 
@@ -2531,7 +2557,7 @@ impl Interpreter {
                         // Fautoload_do_load; anything else would make a
                         // broken .el invisible for every native-armed name.
                         Err(error) => {
-                            if error.condition_type() == "file-missing"
+                            if error.condition_symbol().is(cached_symbol!("file-missing"))
                                 && let Some(name) = call_name.subr_name()
                                 && crate::lisp::primitives::is_builtin(&name)
                             {
@@ -2623,6 +2649,10 @@ impl Interpreter {
             let mut optional = false;
             let mut rest = false;
             let mut previous_rest = false;
+            // Qand_rest and Qand_optional, which each formal is compared
+            // with.
+            let and_rest = cached_symbol!("&rest").symbol();
+            let and_optional = cached_symbol!("&optional").symbol();
             while let Some(cell) = parameters.cons_ref() {
                 self.maybe_quit(env)?;
                 let value = cell.car.get();
@@ -2636,17 +2666,13 @@ impl Interpreter {
                         .callable_symbol_name(&value, env)
                         .ok_or_else(|| invalid_function(function))?,
                 };
-                // Only a name that starts with `&' can be either keyword,
-                // and neither is a symbol of `make-symbol' no text was
-                // built for (as the byte-code walks test).
-                let keyword = parameter.host_text_starts_with(b'&');
-                if keyword && parameter.is(cached_symbol!("&rest")) {
+                if parameter == and_rest {
                     if rest || previous_rest {
                         return Err(invalid_function(function));
                     }
                     rest = true;
                     previous_rest = true;
-                } else if keyword && parameter.is(cached_symbol!("&optional")) {
+                } else if parameter == and_optional {
                     if optional || rest || previous_rest {
                         return Err(invalid_function(function));
                     }
@@ -2778,7 +2804,7 @@ impl InterpreterState {
         (self.lisp_eval_depth as i64) < self.call_depth_gate
             && !primitives::atimer::signals_pending()
             && !self.edebug_may_be_entered()
-            && name.is_none_or(|name| !name.is_named(BACKTRACE_EVAL))
+            && name.is_none_or(|name| !name.is(cached_symbol!("backtrace-eval")))
     }
 
     /// alloc.c:maybe_gc's test as Ffuncall from Rust reads it on its way
@@ -2933,9 +2959,6 @@ fn function_head(funcar: Value) -> FunctionHead {
         FunctionHead::Other
     }
 }
-
-/// The function whose calls keep their lexical context for Edebug.
-pub(crate) const BACKTRACE_EVAL: &str = "backtrace-eval";
 
 /// Whether NAME is `backtrace-eval': its fourteen bytes compared as an
 /// array of known size, two loads rather than a call to memcmp.

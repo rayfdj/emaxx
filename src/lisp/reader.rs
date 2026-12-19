@@ -3072,8 +3072,8 @@ mod tests {
             panic!("expected symbol");
         };
         assert_eq!(symbol.name_text(), "a");
-        assert!(!symbol.is_named("a"));
-        assert!(!symbol.is_named(":a"));
+        assert!(!symbol.is_interned_as("a"));
+        assert!(!symbol.is_interned_as(":a"));
     }
 
     #[test]
@@ -3225,7 +3225,7 @@ mod tests {
         let slots = closure.slots().collect::<Vec<_>>();
         assert!(slots.first().is_some_and(|params| {
             params.to_vec().ok().is_some_and(
-                |params| matches!(params.first().map(|v| v.kind()), Some(Kind::Symbol(name)) if name.is_named("_tag")),
+                |params| matches!(params.first().map(|v| v.kind()), Some(Kind::Symbol(name)) if name.is_interned_as("_tag")),
             )
         }));
     }
@@ -3504,7 +3504,7 @@ mod tests {
         let items = value.to_vec().expect("quote form");
         assert!(matches!(
             items.first().map(|v| v.kind()),
-            Some(Kind::Symbol(symbol)) if symbol.is_named("quote")
+            Some(Kind::Symbol(symbol)) if symbol.is_interned_as("quote")
         ));
         let (_, tail) = items[1].cons_values().expect("the labelled list");
         assert!(tail.eq_value(items[1]));
@@ -3543,7 +3543,9 @@ mod tests {
 
         for (object, expected_head) in objects.iter().zip(["a", "b"]) {
             let (head, tail) = object.cons_values().expect("circular list head");
-            assert!(matches!(head.kind(), Kind::Symbol(symbol) if symbol.is_named(expected_head)));
+            assert!(
+                matches!(head.kind(), Kind::Symbol(symbol) if symbol.is_interned_as(expected_head))
+            );
             let (recursive, end) = tail.cons_values().expect("circular list tail");
             assert_eq!(end, Value::Nil);
             assert_eq!(
@@ -3606,12 +3608,12 @@ mod tests {
         assert!(matches!(
             slots.as_slice().iter().map(|v| v.kind()).collect::<Vec<_>>().as_slice(),
             [Kind::Symbol(kind), Kind::Symbol(field), Kind::LispRecord(nested), vector]
-                if kind.is_named("a")
-                    && field.is_named("b")
+                if kind.is_interned_as("a")
+                    && field.is_interned_as("b")
                     && nested.len() == 2
                     && crate::lisp::primitives::vector_items(&vector.value()).is_ok_and(|items| matches!(
                         crate::lisp::types::kinds(&items).as_slice(),
-                        [Kind::Symbol(item)] if item.is_named("e")
+                        [Kind::Symbol(item)] if item.is_interned_as("e")
                     ))
         ));
     }

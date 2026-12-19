@@ -1079,14 +1079,14 @@ pub(crate) fn checked_symbol_name(
     value: &Value,
     env: &Env,
 ) -> Result<String, LispError> {
-    if let Ok(symbol) = value.as_symbol_host_text() {
-        return Ok(symbol.to_string());
+    if let Ok(symbol) = value.as_symbol_object() {
+        return Ok(symbol.name_text());
     }
     if symbols_with_pos_enabled(interp, env)
         && let Some((symbol, _)) = symbol_with_pos_parts(interp, value)
-        && let Ok(symbol) = symbol.as_symbol_host_text()
+        && let Ok(symbol) = symbol.as_symbol_object()
     {
-        return Ok(symbol.to_string());
+        return Ok(symbol.name_text());
     }
     Err(LispError::WrongTypeArgument("symbolp".into(), *value))
 }
@@ -2811,13 +2811,13 @@ pub(crate) fn is_mouse_down_event(value: &Value) -> bool {
         .to_vec()
         .ok()
         .and_then(|items| items.first().cloned())
-        .and_then(|item| item.symbol_host_text().map(str::to_string))
-        .is_some_and(|name| name.contains("down-mouse"))
+        .and_then(|item| item.as_symbol_object().ok())
+        .is_some_and(|name| name.with_name_str(|name| name.contains("down-mouse")))
 }
 
 pub(crate) fn is_declare_form(form: &Value) -> bool {
     form.to_vec().ok().is_some_and(
-        |items| matches!(items.first().map(|v| v.kind()), Some(Kind::Symbol(name)) if name.is_named("declare")),
+        |items| matches!(items.first().map(|v| v.kind()), Some(Kind::Symbol(name)) if name.is(cached_symbol!("declare"))),
     )
 }
 

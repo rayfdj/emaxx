@@ -1355,7 +1355,7 @@ impl Printer {
         self.strout(interp, env, "#s(hash-table")?;
         let test = table.test_name();
         // `!BASE_EQ (h->test->name, Qeql)'.
-        if !matches!(test.kind(), Kind::Symbol(name) if name.is_named("eql")) {
+        if !matches!(test.kind(), Kind::Symbol(name) if name.is(cached_symbol!("eql"))) {
             self.strout(interp, env, " test ")?;
             self.print_object(interp, env, test, escape)?;
         }

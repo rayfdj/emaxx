@@ -6374,11 +6374,11 @@ fn copy_alist_copies_entry_cells() {
 fn copy_alist_rejects_vectors_and_strings() {
     assert!(matches!(
         eval_str("(condition-case err (copy-alist [(a . 1)]) (wrong-type-argument 'caught))").kind(),
-        Kind::Symbol(name) if name.is_named("caught")
+        Kind::Symbol(name) if name.is_interned_as("caught")
     ));
     assert!(matches!(
         eval_str("(condition-case err (copy-alist \"abc\") (wrong-type-argument 'caught))").kind(),
-        Kind::Symbol(name) if name.is_named("caught")
+        Kind::Symbol(name) if name.is_interned_as("caught")
     ));
 }
 
@@ -7290,21 +7290,21 @@ fn startup_global_values_and_special_declarations_share_one_registry() {
     let interp = Interpreter::new();
     for (name, _) in &interp.globals {
         let special = interp.is_special_variable_symbol(
-            &crate::lisp::types::SymbolName::intern_str(name.host_text()),
+            &crate::lisp::types::SymbolName::intern_str(&name.name_text()),
         );
         if crate::lisp::eval::gnu_non_special_startup_globals()
-            .any(|global| global == name.host_text())
+            .any(|global| name.name_bytes_eq(global.as_bytes()))
         {
             assert!(
                 !special,
                 "`{}` is a startup global GNU leaves non-special",
-                name.host_text()
+                name.name_text()
             );
         } else {
             assert!(
                 special,
                 "startup global `{}` was not registered as special",
-                name.host_text()
+                name.name_text()
             );
         }
     }
@@ -9357,9 +9357,9 @@ fn window_face_spans_layer_text_properties_region_and_overlays() {
     let without_region =
         crate::lisp::primitives::window_face_spans(&mut interp, buffer_id, 1, 11, false);
     assert!(
-        without_region
-            .iter()
-            .all(|(_, _, face)| !matches!(face.kind(), Kind::Symbol(s) if s.is_named("region"))),
+        without_region.iter().all(
+            |(_, _, face)| !matches!(face.kind(), Kind::Symbol(s) if s.is_interned_as("region"))
+        ),
         "non-selected windows do not paint the region"
     );
 }

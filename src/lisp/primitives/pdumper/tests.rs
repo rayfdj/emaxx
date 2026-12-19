@@ -486,7 +486,7 @@ fn text_conversion_buffer_fields_preserve_flags_sharing_and_cycles_in_images() {
             source
                 .buffer_local_cells(id)
                 .iter()
-                .all(|(name, _)| !name.is_named("text-conversion-style")),
+                .all(|(name, _)| !name.is_interned_as("text-conversion-style")),
             "the native field has no duplicate local payload; unrelated locals remain"
         );
     }
@@ -853,7 +853,7 @@ fn graph_matches(
         }
         (Kind::Symbol(x), Kind::Symbol(y)) => {
             let name = |symbol: &SymbolName| string_like(&symbol.lisp_name()).map(|s| s.text);
-            if x.host_text() != y.host_text() && name(&x) != name(&y) {
+            if name(&x) != name(&y) {
                 return Err(format!("symbol differs: {x:?} vs {y:?}"));
             }
             if x.cell().is_uninterned() != y.cell().is_uninterned() {
@@ -1056,14 +1056,18 @@ fn image_round_trips_sharing_cycles_and_every_supported_object_kind() {
     let gensyms = image
         .symbols
         .iter()
-        .filter(|symbol| symbol.symbol.host_text().starts_with("gensym"))
+        .filter(|symbol| {
+            symbol
+                .symbol
+                .with_name_str(|name| name.starts_with("gensym"))
+        })
         .count();
     assert_eq!(gensyms, 1);
     assert!(
         image
             .symbols
             .iter()
-            .any(|symbol| symbol.symbol.is_named("car"))
+            .any(|symbol| symbol.symbol.is_interned_as("car"))
     );
 }
 
@@ -1106,7 +1110,7 @@ fn image_records_symbol_cells_from_the_interpreter() {
         image
             .symbols
             .iter()
-            .find(|symbol| symbol.symbol.is_named(name))
+            .find(|symbol| symbol.symbol.is_interned_as(name))
             .unwrap_or_else(|| panic!("no record for {name}"))
             .clone()
     };
@@ -1124,7 +1128,7 @@ fn image_records_symbol_cells_from_the_interpreter() {
             image
                 .symbols
                 .iter()
-                .all(|symbol| !symbol.symbol.is_named(name)),
+                .all(|symbol| !symbol.symbol.is_interned_as(name)),
             "{name} is mapped, not a record"
         );
         assert_eq!(loaded[index], Value::symbol(name), "{name} is interned");
@@ -1830,8 +1834,8 @@ fn image_round_trips_closures_char_tables_records_and_bool_vectors() {
     assert_eq!(slots[4], target.main_thread().value());
     assert!(image.obarray.is_empty());
     assert_eq!(image.builtin_cells.len(), 2);
-    assert_eq!(image.builtin_cells[0].symbol.host_text(), "nil");
-    assert_eq!(image.builtin_cells[1].symbol.host_text(), "t");
+    assert_eq!(image.builtin_cells[0].symbol.name_text(), "nil");
+    assert_eq!(image.builtin_cells[1].symbol.name_text(), "t");
 }
 
 #[test]
@@ -2368,18 +2372,19 @@ fn image_round_trips_buffers_markers_finalizers_and_nilled_frames() {
     assert!(
         locals
             .iter()
-            .any(|(symbol, value)| symbol.is_named("mode-name")
+            .any(|(symbol, value)| symbol.is_interned_as("mode-name")
                 && printed(&mut target, value) == "\"Fundamental\"")
     );
     assert!(
         locals
             .iter()
-            .any(|(symbol, value)| symbol.is_named("deactivate-mark") && *value == Value::T)
+            .any(|(symbol, value)| symbol.is_interned_as("deactivate-mark") && *value == Value::T)
     );
     assert!(
         locals
             .iter()
-            .any(|(symbol, value)| symbol.is_named("zz-dump-local") && *value == Value::Integer(42))
+            .any(|(symbol, value)| symbol.is_interned_as("zz-dump-local")
+                && *value == Value::Integer(42))
     );
     let loaded_syntax_table = target
         .buffer_syntax_table_id(source_id)
@@ -2412,13 +2417,13 @@ fn image_round_trips_buffers_markers_finalizers_and_nilled_frames() {
     assert!(
         !locals
             .iter()
-            .any(|(symbol, _)| symbol.is_named("category-table"))
+            .any(|(symbol, _)| symbol.is_interned_as("category-table"))
     );
     // BVAR (b, keymap) likewise.
     assert!(
         !locals
             .iter()
-            .any(|(symbol, _)| symbol.is_named("current-local-map"))
+            .any(|(symbol, _)| symbol.is_interned_as("current-local-map"))
     );
     let loaded_keymap = target
         .buffer_object(source_id)

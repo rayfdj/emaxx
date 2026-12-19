@@ -410,12 +410,6 @@ impl From<String> for BuiltinRef {
     }
 }
 
-impl From<crate::lisp::types::SymbolName> for BuiltinRef {
-    fn from(name: crate::lisp::types::SymbolName) -> Self {
-        Self::from(name.host_text())
-    }
-}
-
 /// The subr named NAME: the first of that name in the table, through an
 /// index built on first use (the table is in defsubr order), or one of
 /// alloc.c's own watchers.

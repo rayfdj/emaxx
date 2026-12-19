@@ -2203,7 +2203,9 @@ fn print_override_bindings(overrides: &Value) -> Result<Vec<(&'static str, Value
             let variable = match key.kind() {
                 Kind::Symbol(key) => PRINT_VARIABLE_MAPPING
                     .iter()
-                    .find(|(name, _, _)| key.is_named(name))
+                    // Fassq of KEY in print_create_variable_mapping's
+                    // list, whose symbols it interns.
+                    .find(|(name, _, _)| crate::lisp::types::SymbolName::find(name) == Some(key))
                     .map(|&(_, variable, _)| variable),
                 _ => None,
             };
@@ -3242,7 +3244,7 @@ fn call_insert_format_function(
     interp: &mut Interpreter,
     env: &mut Env,
     function: Value,
-    name: Option<&str>,
+    name: Option<crate::lisp::types::SymbolName>,
     leading: &[Value],
     trailing: &[Value],
     replace: bool,
@@ -3253,7 +3255,7 @@ fn call_insert_format_function(
         let mut args = leading.to_vec();
         args.push(Value::Integer(count as i64));
         args.extend_from_slice(trailing);
-        interp.call_function_value(function, name, &args, env)
+        interp.call_function_value_named_by(function, name, &args, env)
     };
     if !replace {
         let insval = call(interp, env, *inserted)?;
@@ -3332,7 +3334,7 @@ pub(crate) fn finish_insert_file_contents(
             interp,
             env,
             format_decode,
-            Some("format-decode"),
+            Some(cached_symbol!("format-decode").symbol()),
             &[Value::Nil],
             &[visit],
             replace,
@@ -3355,7 +3357,7 @@ pub(crate) fn finish_insert_file_contents(
                 interp,
                 env,
                 function,
-                name.as_ref().map(|name| name.host_text()),
+                name,
                 &[],
                 &[],
                 replace,

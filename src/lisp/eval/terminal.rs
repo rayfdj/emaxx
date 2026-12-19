@@ -1474,7 +1474,7 @@ impl Interpreter {
                 .keyboard_coding
                 .unwrap_or_else(|| SymbolName::intern_str("no-conversion"));
             let mut consumed = terminal.pending_input.len();
-            if coding.host_text().starts_with("utf-8") {
+            if coding.with_name_str(|name| name.starts_with("utf-8")) {
                 let mut offset = 0;
                 while offset < terminal.pending_input.len() {
                     match std::str::from_utf8(&terminal.pending_input[offset..]) {

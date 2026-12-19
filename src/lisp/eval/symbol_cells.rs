@@ -239,10 +239,6 @@ impl SymbolCells {
         symbol.cell().alias()
     }
 
-    pub(crate) fn alias_by_name(&self, name: &str) -> Option<SymbolName> {
-        SymbolName::find(name)?.cell().alias()
-    }
-
     #[inline]
     pub(crate) fn plain_store(&self, symbol: &SymbolName) -> bool {
         symbol.cell().plain_store()
@@ -326,7 +322,7 @@ impl SymbolCells {
     /// Hold SYMBOL for the debugger flag probe when it is the interned
     /// `edebug-entered', just made special.
     fn note_special(&mut self, symbol: &SymbolName) {
-        if symbol.host_text() == "edebug-entered"
+        if symbol.name_bytes_eq(b"edebug-entered")
             && SymbolName::find("edebug-entered") == Some(*symbol)
         {
             self.edebug_entered = Some(*symbol);
@@ -396,10 +392,7 @@ mod tests {
     }
 
     fn names(cells: &SymbolCells) -> Vec<String> {
-        cells
-            .iter()
-            .map(|(name, _)| name.host_text().to_owned())
-            .collect()
+        cells.iter().map(|(name, _)| name.name_text()).collect()
     }
 
     #[test]
@@ -614,8 +607,8 @@ mod tests {
             cells.set_alias(symbol, first_target);
         }
         cells.set_alias(&symbols[0], next_target);
-        assert!(cells.clear_alias_by_name(symbols[1].host_text()));
-        assert!(!cells.clear_alias_by_name(symbols[1].host_text()));
+        assert!(cells.clear_alias_by_name(&symbols[1].name_text()));
+        assert!(!cells.clear_alias_by_name(&symbols[1].name_text()));
         cells.set_alias(&symbols[1], next_target);
         let transient = SymbolName::intern_str("alias-order-transient");
         let owner_count = cells.names_len();
@@ -625,7 +618,7 @@ mod tests {
             .collect::<Vec<_>>();
         for _ in 0..3000 {
             cells.set_alias(&transient, first_target);
-            assert!(cells.clear_alias_by_name(transient.host_text()));
+            assert!(cells.clear_alias_by_name(&transient.name_text()));
         }
         assert_eq!(cells.aliases_len(), 3);
         assert_eq!(cells.names_len(), owner_count);
@@ -702,7 +695,7 @@ mod tests {
         cells.set_function(&symbols[0], None);
         cells.set_function(&symbols[0], None);
         assert_eq!(cells.functions().count(), 3);
-        assert!(cells.function_by_name(symbols[0].host_text()).is_none());
+        assert!(cells.function_by_name(&symbols[0].name_text()).is_none());
     }
 
     #[test]

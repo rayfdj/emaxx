@@ -651,6 +651,13 @@ impl SymbolName {
             && self.cell().interned() == crate::lisp::alloc::SymbolInterned::InInitialObarray
     }
 
+    /// Whether this is the symbol the initial obarray holds under NAME
+    /// (`(eq symbol (intern-soft NAME))'), for the tests.
+    #[cfg(test)]
+    pub(crate) fn is_interned_as(&self, name: &str) -> bool {
+        Self::find(name) == Some(*self)
+    }
+
     /// The symbol's cell (for the census and the dump).
     pub(crate) fn cell(&self) -> &crate::lisp::alloc::SymbolCell {
         &self.0
@@ -3669,11 +3676,19 @@ fn format_value(
             // GNU prints reader shorthands: (quote X) as 'X and
             // (function X) as #'X.
             if let Kind::Symbol(head) = cell.car.get().kind()
-                && (head.is_named("quote") || head.is_named("function"))
+                && (head.is(cached_symbol!("quote")) || head.is(cached_symbol!("function")))
                 && let Kind::Cons(inner) = cell.cdr.get().kind()
                 && matches!(inner.cdr.get().kind(), Kind::Nil)
             {
-                write!(f, "{}", if head.is_named("quote") { "'" } else { "#'" })?;
+                write!(
+                    f,
+                    "{}",
+                    if head.is(cached_symbol!("quote")) {
+                        "'"
+                    } else {
+                        "#'"
+                    }
+                )?;
                 return format_value(&inner.car.get(), f, seen);
             }
             write!(f, "(")?;
@@ -3814,7 +3829,7 @@ pub enum LispErrorKind {
 
 impl LispErrorKind {
     pub fn condition_type(&self) -> String {
-        self.condition_symbol().host_text().to_owned()
+        self.condition_symbol().name_text()
     }
 
     /// The signaled condition: the car of a signal's data, or the symbol
@@ -3878,7 +3893,7 @@ impl fmt::Display for LispErrorKind {
                 }
                 Ok(items)
                     if items.len() >= 2
-                        && matches!(items.first().map(|v| v.kind()), Some(Kind::Symbol(kind)) if kind.is_named("search-failed")) =>
+                        && matches!(items.first().map(|v| v.kind()), Some(Kind::Symbol(kind)) if kind.is(cached_symbol!("search-failed"))) =>
                 {
                     match items[1].kind() {
                         Kind::StringObject(object) => {
@@ -3889,7 +3904,7 @@ impl fmt::Display for LispErrorKind {
                 }
                 Ok(items)
                     if items.len() >= 4
-                        && matches!(items.first().map(|v| v.kind()), Some(Kind::Symbol(kind)) if kind.is_named("file-error") || kind.is_named("file-missing")) =>
+                        && matches!(items.first().map(|v| v.kind()), Some(Kind::Symbol(kind)) if kind.is(cached_symbol!("file-error")) || kind.is(cached_symbol!("file-missing"))) =>
                 {
                     let message = match items[1].kind() {
                         Kind::StringObject(text) => text.borrow().text(),
@@ -5209,10 +5224,19 @@ pub(crate) mod tests {
         assert!(Value::Nil.is_symbol());
         assert!(Value::T.is_symbol());
         assert_eq!(
-            Value::Nil.as_symbol_host_text().expect("nil is a symbol"),
+            Value::Nil
+                .as_symbol_object()
+                .expect("nil is a symbol")
+                .name_text(),
             "nil"
         );
-        assert_eq!(Value::T.as_symbol_host_text().expect("t is a symbol"), "t");
+        assert_eq!(
+            Value::T
+                .as_symbol_object()
+                .expect("t is a symbol")
+                .name_text(),
+            "t"
+        );
     }
 
     #[test]

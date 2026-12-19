@@ -1936,7 +1936,7 @@ pub(crate) fn encode_text_bytes_with_charsets(
     let spec = block.unwrap_or(&mut whole);
     let canonical = interp
         .coding_id(coding)
-        .ok_or_else(|| coding_system_error(Value::symbol(coding.coding_text())))?;
+        .ok_or_else(|| coding_system_error(coding.coding_value()))?;
     // setup_coding_system chooses the encoder by the coding type.
     let encoder = interp
         .coding_system(&canonical)
@@ -3704,7 +3704,8 @@ fn encode_coding_converted(
         && string.text.is_ascii()
         && string.extended_chars.is_empty()
         && (interp.coding_system_eol_type_value(&canonical) == Some(0)
-            || matches!(canonical.as_str(), "no-conversion" | "binary")
+            || canonical.name.is(cached_symbol!("no-conversion"))
+            || canonical.name.is(cached_symbol!("binary"))
             || inhibit_eol_conversion
             || !string.text.contains('\n'));
     // The requested spelling, not the canonical name (the oracle answers

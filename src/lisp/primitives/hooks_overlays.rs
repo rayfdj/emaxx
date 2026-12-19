@@ -122,7 +122,7 @@ fn is_lambda_list(value: Value) -> bool {
         cell.car
             .get()
             .symbol_cell()
-            .is_some_and(|car| car.is_named("lambda"))
+            .is_some_and(|car| car.is(cached_symbol!("lambda")))
     })
 }
 

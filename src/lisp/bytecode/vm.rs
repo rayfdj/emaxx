@@ -679,7 +679,7 @@ fn bytecode_call(
         _ => None,
     };
     interp.capture_call_backtrace_context(
-        || callee_name.is_some_and(|name| name.is_named(crate::lisp::eval::BACKTRACE_EVAL)),
+        || callee_name.is_some_and(|name| name.is(cached_symbol!("backtrace-eval"))),
         env,
     );
     // `if (debug_on_next_call) do_debug_on_call (Qlambda, count1)': a
@@ -1227,18 +1227,18 @@ fn plain_dynamic_bindings(
     // The binding that gets the list of the rest, and where the rest
     // starts: the list is made once the walk is known to bind.
     let mut rest_list = None;
+    // Qand_rest and Qand_optional, which each formal is compared with.
+    let and_rest = cached_symbol!("&rest").symbol();
+    let and_optional = cached_symbol!("&optional").symbol();
     while let Some(cell) = arguments.cons_ref() {
         let symbol = cell.car.get().symbol_cell()?;
-        // Only a name that starts with `&' can be either keyword, and
-        // neither is a symbol of `make-symbol' no text was built for.
-        let keyword = symbol.host_text_starts_with(b'&');
-        if keyword && cached_symbol!("&rest").with(|key| *key == symbol) {
+        if symbol == and_rest {
             if rest || previous_rest {
                 return None;
             }
             rest = true;
             previous_rest = true;
-        } else if keyword && cached_symbol!("&optional").with(|key| *key == symbol) {
+        } else if symbol == and_optional {
             if optional || rest || previous_rest {
                 return None;
             }
@@ -3812,10 +3812,10 @@ fn exec_op_inline(vm: &mut VmFrames<'_>, op: Op) -> Result<(), LispError> {
             match name.symbol_cell() {
                 Some(symbol) => interp.specbind_symbol(&symbol, value, env)?,
                 None => {
-                    let name = name.as_symbol_host_text().map_err(|_| {
+                    let name = name.as_symbol_object().map_err(|_| {
                         LispError::Signal("varbind constant must be a symbol".into())
                     })?;
-                    interp.bind_special_variable(name, value, env)?;
+                    interp.bind_special_symbol(&name, value, env)?;
                 }
             }
         }
@@ -5120,6 +5120,9 @@ fn bind_dynamic_arguments(
     };
     let mut index = 0;
     let (mut optional, mut rest, mut previous_rest) = (false, false, false);
+    // Qand_rest and Qand_optional, which each formal is compared with.
+    let and_rest = cached_symbol!("&rest").symbol();
+    let and_optional = cached_symbol!("&optional").symbol();
     while let Some(cell) = arguments.cons_ref() {
         interp.maybe_quit(env)?;
         let next = cell.car.get();
@@ -5133,16 +5136,13 @@ fn bind_dynamic_arguments(
                 .callable_symbol_name(&next, env)
                 .ok_or_else(invalid)?,
         };
-        // Only a name that starts with `&' can be either keyword, and
-        // neither is a symbol of `make-symbol' no text was built for.
-        let keyword = symbol.host_text_starts_with(b'&');
-        if keyword && cached_symbol!("&rest").with(|key| *key == symbol) {
+        if symbol == and_rest {
             if rest || previous_rest {
                 return Err(invalid());
             }
             rest = true;
             previous_rest = true;
-        } else if keyword && cached_symbol!("&optional").with(|key| *key == symbol) {
+        } else if symbol == and_optional {
             if optional || rest || previous_rest {
                 return Err(invalid());
             }
@@ -7114,7 +7114,7 @@ fn an_activation_entered_from_rust_leaves_the_threads_stacks_as_it_found_them() 
             match (result, expected) {
                 (Ok(value), Ok(expected)) => assert_eq!(value.fixnum(), Some(expected), "{text}"),
                 (Err(error), Err(expected)) => {
-                    assert!(error.condition_symbol().is_named(expected), "{text}")
+                    assert!(error.condition_symbol().is_interned_as(expected), "{text}")
                 }
                 (result, _) => panic!("{text} by entry {entry}: {result:?}"),
             }
@@ -7126,7 +7126,14 @@ fn an_activation_entered_from_rust_leaves_the_threads_stacks_as_it_found_them() 
             );
         }
         let left = eval(&mut interp, &mut env, "emaxx-test-left");
-        assert_eq!(left.symbol_host_text(), Some("global"), "{text}");
+        assert_eq!(
+            left.as_symbol_object()
+                .map(|left| left.name_text())
+                .ok()
+                .as_deref(),
+            Some("global"),
+            "{text}"
+        );
     }
     assert_eq!(interp.bc_stack.leave_frame(), 0);
     assert_eq!(interp.bc_stack.frame_count(), 0);
@@ -7484,7 +7491,7 @@ fn a_function_rust_calls_with_no_name_is_recorded_and_entered_as_ffuncall_does()
                         signals
                             && error
                                 .condition_symbol()
-                                .is_named("wrong-number-of-arguments"),
+                                .is_interned_as("wrong-number-of-arguments"),
                         "{callee} on {argc} by entry {entry}: {error:?}"
                     ),
                 }

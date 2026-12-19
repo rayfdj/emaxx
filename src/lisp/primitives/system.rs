@@ -1508,9 +1508,9 @@ fn call_expand_file_name_handler(
         Kind::Symbol(symbol) => (interp.lookup_function_symbol(&symbol, env)?, Some(symbol)),
         other => (other.value(), None),
     };
-    let handled = interp.call_function_value(
+    let handled = interp.call_function_value_named_by(
         function,
-        original_name.as_ref().map(|name| name.host_text()),
+        original_name,
         &[expand_file_name_operation(), name, default_directory],
         env,
     )?;
@@ -3045,7 +3045,6 @@ pub(crate) fn dispatch_file_name_handler(
             }
             function => (function.value(), None),
         };
-        let original_name = original_name.as_ref().map(|name| name.host_text());
         let result = match &preamble {
             // callN (handler, operation, ...) of the expanded names.
             Some(preamble) => {
@@ -3054,13 +3053,13 @@ pub(crate) fn dispatch_file_name_handler(
                 for arg in preamble.handler_args.iter() {
                     handler_args.push(*arg);
                 }
-                interp.call_function_value(function, original_name, &handler_args, env)?
+                interp.call_function_value_named_by(function, original_name, &handler_args, env)?
             }
             None => {
                 let handler_args = std::iter::once(Value::Symbol(operation.into()))
                     .chain(with_omitted_arguments(operation, args))
                     .collect::<Vec<_>>();
-                interp.call_function_value(function, original_name, &handler_args, env)?
+                interp.call_function_value_named_by(function, original_name, &handler_args, env)?
             }
         };
         // The arguments the handler was given: insert-file-contents and
