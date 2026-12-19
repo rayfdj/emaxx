@@ -25028,14 +25028,14 @@ setup_process_coding_systems's check now refuses). A 13-form
   native_thread_continuations 18, package_lifecycle 5,
   runtime_ownership 7 and runtime_forgotten_handle 1; the doctests, 9
   passing and 18 that must fail to compile; the harness's own tests
-  59; clippy `-D warnings' and rustfmt clean.  The round audit reports no hard finding, 2,394
-  changed lines with 9 tests and 10 assertions added; it lists eight
-  dropped results, each as the code before had it or the log gives its
-  reason: save-window-excursion's restore and write-region's unlock and
-  marker (their errors dropped as before, the body's error now a root
-  across them), two re-indented buffer reads, the trapped hook's value
-  read as nil for no binding (the walk has just seen it stand), and the
-  regexp cache's busy-cell release.
+  59; clippy `-D warnings' and rustfmt clean.  The round audit reports
+  no hard finding, 2,394 changed lines with 9 tests and 10 assertions
+  added; it lists eight dropped results, each as the code before had it
+  or the log gives its reason: save-window-excursion's restore and
+  write-region's unlock and marker (their errors dropped as before, the
+  body's error now a root across them), two re-indented buffer reads,
+  the trapped hook's value read as nil for no binding (the walk has just
+  seen it stand), and the regexp cache's busy-cell release.
 - **Round 441: the hooks stay in their slots and the values held across
   Lisp are read where GNU's code reads them, the tty's among them (M2,
   A2.5, soundness round E3; none closed).**  **GNU**: a C function
@@ -29497,6 +29497,35 @@ ert-tests as a whole 26,307 ms against 27,211.
   the eight integration targets (289, the round's three new tests among
   them), the binaries' tests (63) and the doc stage, nine doctests
   passing and eighteen that must fail to compile, none failed.
+
+**On `3652d48`** (round 440): the frozen run (run 50465785595) matched
+  all 7,928 outcomes with no unsuccessful execution, on its first
+  attempt; `eglot-test-rust-completion-exit-function' passed on both
+  sides, so round 394's rule was not needed.  Setup 70.5 s against 61.9
+  s (1.138), test bodies 284.7 s against 261.9 s (1.087), in all 1.097
+  (GNU's suite took 324 s, a faster runner than round 439's 341 s).  Of
+  the bodies' gap of 22.8 s, 9.8 s is process-tests (11.68 s against
+  1.92 s), where `process-tests/multiple-threads-waiting' took 9.67 s
+  against 4 ms: the wait recorded on round 427, whose threads can miss
+  their processes' end, GNU's binary as well.  Without process-tests the
+  bodies read 1.050, without it and the eglot file 1.059 (round 439:
+  1.038).  Over the files whose body took GNU more than a second the
+  median of the per-file body ratios is 1.024 (round 439's run, counted
+  alike: 1.017).  The widest other body gaps are tramp-tests (20.98 s
+  against 18.37 s), comp-tests (15.51 against 13.88), mule-tests (2.82
+  against 1.98), package-tests (6.85 against 6.10) and semantic-utest-ia
+  (3.18 against 2.46).  The Rust gate (run 50465783938) passed: 3,887
+  library tests, the eight integration targets (298, the round's treesit
+  tests among them), the binaries' tests (63) and the doc stage, nine
+  doctests passing and eighteen that must fail to compile, none failed.
+  A correction to the round's entry: the portable dump's test of the
+  image's coding-system table fails in this container only when it runs
+  alone, as root or not, and passes in its group as the gate runs it,
+  here as on CI.  Alone, the table it dumps and the one it restores
+  differ only in the order of iso-2022-7bit's internal charset list
+  (latin-jisx0201, katakana-jisx0201 and chinese-big5-1 and -2 follow
+  korean-ksc5601 in the restored one); no encode tried tells the two
+  orders apart, the release build's output being GNU's byte for byte.
 
 **The eglot mismatch of rounds 383 to 389 is GNU's own race**, found on
   25 Nov by running the one test alone.
