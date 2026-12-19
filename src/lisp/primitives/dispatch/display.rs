@@ -6114,15 +6114,24 @@ define_dispatch!(
 
             "init-image-library" => {
                 need_args(name, args, 1)?;
-                // lookup_image_type compares TYPE with each type's symbol.
-                let Ok(image_type) = args[0].as_symbol_host_text() else {
-                    return Ok(Value::Nil);
-                };
+                // lookup_image_type compares TYPE with each type's symbol
+                // (EQ against builtin_lisp_symbol (type->type)).
+                let image_type = args[0];
                 Ok(
-                    if matches!(
-                        image_type,
-                        "pbm" | "png" | "jpeg" | "gif" | "svg" | "xbm" | "xpm" | "webp" | "tiff"
-                    ) {
+                    if [
+                        cached_symbol!("pbm"),
+                        cached_symbol!("png"),
+                        cached_symbol!("jpeg"),
+                        cached_symbol!("gif"),
+                        cached_symbol!("svg"),
+                        cached_symbol!("xbm"),
+                        cached_symbol!("xpm"),
+                        cached_symbol!("webp"),
+                        cached_symbol!("tiff"),
+                    ]
+                    .into_iter()
+                    .any(|key| image_type.is_key(key))
+                    {
                         Value::T
                     } else {
                         Value::Nil
