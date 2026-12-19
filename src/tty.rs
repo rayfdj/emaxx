@@ -15111,7 +15111,7 @@ fn make_menu_activate(
         ScrollForward,
         ScrollBack,
     }
-    Box::new(
+    std::rc::Rc::new(
         move |interpreter: &mut Interpreter,
               env: &mut Env,
               menu: &mut TtyMenu,
