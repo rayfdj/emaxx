@@ -885,21 +885,24 @@ fn query_capture(
         compile_query(interp, &grammar, query_value, env)?
     };
     let matches = collect_query_matches(interp, source, &query, range)?;
-    let mut result = Vec::new();
+    // treesit.c's RESULT, newest first: a list the stack holds across the
+    // later matches' `#pred' calls, reversed at the end.
+    let mut result = Value::Nil;
     for found in matches {
         if !query_match_passes(interp, source, &query, &found, env)? {
             continue;
         }
         for capture in found.captures {
             let node = interp.related_treesit_node(source, Some(capture.node))?;
-            result.push(if node_only {
+            let cap = if node_only {
                 node
             } else {
                 Value::cons(Value::symbol(&capture.name), node)
-            });
+            };
+            result = Value::cons(cap, result);
         }
     }
-    Ok(Value::list(result))
+    crate::lisp::primitives::strings::nreverse_sequence_value(interp, &result)
 }
 
 fn sparse_nodes(
