@@ -1666,6 +1666,54 @@ fn read_key_sequence_keeps_its_keys_across_its_unbinding() {
 }
 
 #[test]
+fn make_process_encodes_the_arguments_its_command_list_still_has() {
+    // process.c:Fmake_process walks COMMAND's cdr with CONSP and XCDR,
+    // encoding each multibyte argument (code_convert_string_norecord runs
+    // the coding's pre-write-conversion) and consing what it encoded onto
+    // TEM, a list on its stack; new_argv is made from TEM after the walk.
+    // A pre-write-conversion that cuts the list after the argument being
+    // encoded leaves the child that argument alone.  The build before this
+    // fix copied the list into a heap vector first: the child got all
+    // forty arguments, and when the process's own copy was cut too and
+    // the conversion collected, strings the vector held were freed and
+    // the child was given reused cells.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "mkproc-walk.el",
+        r##";;; -*- lexical-binding: t -*-
+(defvar r-cmd nil)
+(defvar r-cut-copy nil)
+(defvar r-log nil)
+(defun r-pre-write (_from _to)
+  (when r-cmd
+    (when r-cut-copy
+      (setcdr (cddr (process-command (get-process "r"))) nil))
+    (setcdr (cddr r-cmd) nil)
+    (setq r-cmd nil)
+    (garbage-collect)
+    (let (junk) (dotimes (_ 20000) (push (list 'junk (make-string 7 ?z)) junk))))
+  nil)
+(define-coding-system 'r-pw "test" :coding-type 'utf-8 :mnemonic ?R
+  :pre-write-conversion 'r-pre-write)
+(dolist (cut '(nil t))
+  (setq r-cut-copy cut)
+  (setq r-cmd (append (list "printf" "[%s]" (concat "\u00e9" "1"))
+                      (let (l) (dotimes (i 40) (push (format "arg%d" i) l)) (nreverse l))))
+  (let* ((out "")
+         (p (make-process :name "r" :command r-cmd :coding 'r-pw
+                          :connection-type 'pipe
+                          :filter (lambda (_p s) (setq out (concat out s))))))
+    (while (process-live-p p) (accept-process-output p 0.1))
+    (accept-process-output p 0.1)
+    (prin1 (list cut (length (process-command p)) out)) (terpri)))
+"##,
+    );
+    let (actual, expected) = both(&corpus, &["--batch", "-Q", "-l", &program]);
+    assert_eq!(actual.0, expected.0, "Emaxx (left) and GNU (right) differ");
+    assert_eq!(actual.2, expected.2, "the exit statuses differ");
+}
+
+#[test]
 fn file_primitives_keep_their_expanded_names_across_handlers() {
     // fileio.c's Fcopy_file, Frename_file, Fadd_name_to_file,
     // Ffile_newer_than_file_p and write_region keep the names they expand
