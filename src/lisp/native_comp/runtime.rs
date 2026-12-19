@@ -117,36 +117,126 @@ union SubrFunction {
 // Every member is the one address word GNU's union holds.
 const _: () = assert!(std::mem::size_of::<SubrFunction>() == std::mem::size_of::<*const c_void>());
 
+/// Ffuncall's `nargs' and `args': a native caller's argument words as an
+/// address and a count.  The words are the caller's (its frame's array, or
+/// a SAFE_ALLOCA_LISP one), and a non-local exit from below a call made
+/// with them can free them while the frames between are jumped over; a
+/// reference passed as an argument is protected for the whole of its
+/// call under both aliasing models (Stacked and Tree Borrows), so the
+/// frames of the native funcall path hold the address alone, as GNU's pass
+/// `nargs' and `args', and a slice is made only for a call that returns.
+#[derive(Clone, Copy)]
+struct NativeArgs {
+    address: *const NativeWord,
+    count: usize,
+}
+
+impl NativeArgs {
+    /// WORDS' address and count.
+    #[inline(always)]
+    fn of(words: &[NativeWord]) -> Self {
+        Self {
+            address: words.as_ptr(),
+            count: words.len(),
+        }
+    }
+
+    #[inline(always)]
+    fn len(self) -> usize {
+        self.count
+    }
+
+    /// The first word, Ffuncall's FUNCTION, and the words after it.
+    #[inline(always)]
+    fn split_first(self) -> Option<(NativeWord, Self)> {
+        if self.count == 0 {
+            return None;
+        }
+        // SAFETY: the caller's COUNT words, the first among them; the
+        // rest start one word on (at the end when there is none).
+        unsafe {
+            Some((
+                *self.address,
+                Self {
+                    address: self.address.add(1),
+                    count: self.count - 1,
+                },
+            ))
+        }
+    }
+
+    /// Word INDEX.
+    ///
+    /// # Safety
+    /// INDEX is below the count, and the words are live.
+    #[inline(always)]
+    unsafe fn word(self, index: usize) -> NativeWord {
+        // SAFETY: the caller's.
+        unsafe { *self.address.add(index) }
+    }
+
+    /// The words as a slice, for a call that returns.
+    ///
+    /// # Safety
+    /// The words stay live and unwritten while the slice is used.
+    #[inline(always)]
+    unsafe fn slice<'a>(self) -> &'a [NativeWord] {
+        // SAFETY: the caller's; the address is a slice's, never null.
+        unsafe { std::slice::from_raw_parts(self.address, self.count) }
+    }
+}
+
 /// Call the same machine-word ABI that eval.c:funcall_subr calls directly.
 /// The surrounding native activation owns non-local-exit handling; this call
 /// must not interpose another setjmp frame between Ffuncall and the subr.
 ///
 /// # Safety
 /// TARGET is a function of CONVENTION taking ARGUMENTS' count (MANY: any),
-/// the member of `SubrFunction' read for them.
+/// the member of `SubrFunction' read for them, and the words are live.
 unsafe fn call_word_target(
     target: *const c_void,
     convention: NativeCallingConvention,
-    arguments: &[NativeWord],
+    arguments: NativeArgs,
 ) -> NativeWord {
     let function = SubrFunction { address: target };
-    // SAFETY: the caller's: FUNCTION is a function of the member read.
-    match convention {
-        NativeCallingConvention::Many => unsafe {
-            (function.many)(arguments.len() as isize, arguments.as_ptr())
-        },
-        NativeCallingConvention::Fixed => match arguments {
-            [] => unsafe { (function.a0)() },
-            [a] => unsafe { (function.a1)(*a) },
-            [a, b] => unsafe { (function.a2)(*a, *b) },
-            [a, b, c] => unsafe { (function.a3)(*a, *b, *c) },
-            [a, b, c, d] => unsafe { (function.a4)(*a, *b, *c, *d) },
-            [a, b, c, d, e] => unsafe { (function.a5)(*a, *b, *c, *d, *e) },
-            [a, b, c, d, e, f] => unsafe { (function.a6)(*a, *b, *c, *d, *e, *f) },
-            [a, b, c, d, e, f, g] => unsafe { (function.a7)(*a, *b, *c, *d, *e, *f, *g) },
-            [a, b, c, d, e, f, g, h] => unsafe { (function.a8)(*a, *b, *c, *d, *e, *f, *g, *h) },
-            _ => unreachable!("fixed native functions have at most eight arguments"),
-        },
+    // SAFETY: the caller's: FUNCTION is a function of the member read,
+    // each word read below the count.
+    unsafe {
+        let word = |index| arguments.word(index);
+        match convention {
+            NativeCallingConvention::Many => {
+                (function.many)(arguments.count as isize, arguments.address)
+            }
+            NativeCallingConvention::Fixed => match arguments.count {
+                0 => (function.a0)(),
+                1 => (function.a1)(word(0)),
+                2 => (function.a2)(word(0), word(1)),
+                3 => (function.a3)(word(0), word(1), word(2)),
+                4 => (function.a4)(word(0), word(1), word(2), word(3)),
+                5 => (function.a5)(word(0), word(1), word(2), word(3), word(4)),
+                6 => (function.a6)(word(0), word(1), word(2), word(3), word(4), word(5)),
+                7 => (function.a7)(
+                    word(0),
+                    word(1),
+                    word(2),
+                    word(3),
+                    word(4),
+                    word(5),
+                    word(6),
+                ),
+                8 => (function.a8)(
+                    word(0),
+                    word(1),
+                    word(2),
+                    word(3),
+                    word(4),
+                    word(5),
+                    word(6),
+                    word(7),
+                ),
+                _ => unreachable!("fixed native functions have at most eight arguments"),
+            },
+        }
     }
 }
 
@@ -3362,8 +3452,8 @@ fn invoke_word_level_subr(index: usize, kind: DirectSubr, arguments: &[NativeWor
             // GNU native code enters Ffuncall directly. After synchronizing
             // handlers, use the same call path before unrelated primitive checks.
             if kind == DirectSubr::Funcall
-                && let Some(result) = plain_native_funcall(active, arguments)
-                    .or_else(|| invoke_native_funcall(active, arguments))
+                && let Some(result) = plain_native_funcall(active, NativeArgs::of(arguments))
+                    .or_else(|| invoke_native_funcall(active, NativeArgs::of(arguments)))
             {
                 return result;
             }
@@ -4220,9 +4310,12 @@ pub(super) unsafe extern "C" fn direct_native_funcall(
     arguments: *const NativeWord,
 ) -> NativeWord {
     if argument_count >= 1 && !arguments.is_null() {
-        // SAFETY: generated code supplies the GNU MANY count/pointer pair;
-        // the pointer was checked above.
-        let words = unsafe { std::slice::from_raw_parts(arguments, argument_count as usize) };
+        // Generated code supplies the GNU MANY count/pointer pair; the
+        // pointer was checked above.
+        let words = NativeArgs {
+            address: arguments,
+            count: argument_count as usize,
+        };
         let direct = with_active(|active| {
             plain_native_funcall(active, words).or_else(|| invoke_native_funcall(active, words))
         });
@@ -4438,16 +4531,12 @@ impl DirectFuncallTarget {
             .unwrap_or(argument_count)
     }
 
-    fn invoke(
-        self,
-        active: &ActiveCall,
-        arguments: &[NativeWord],
-    ) -> Result<NativeWord, LispError> {
+    fn invoke(self, active: &ActiveCall, arguments: NativeArgs) -> Result<NativeWord, LispError> {
         if let Self::ByteCode { closure } = self {
             // SAFETY: Ffuncall's argument vector belongs to the native
             // caller, which keeps each Lisp_Object live, as XUNTAG reads it
-            // without a reverse map.
-            let values = unsafe { live_values(arguments) };
+            // without a reverse map; byte code returns to this frame.
+            let values = unsafe { live_values(arguments.slice()) };
             let result = unsafe { &mut *active.interpreter.get() }.execute_bytecode_funcall_body(
                 closure,
                 values,
@@ -4506,8 +4595,13 @@ impl DirectFuncallTarget {
             if arguments.len() < maximum {
                 // funcall_subr's argbuf: a fixed target takes at most eight.
                 let mut padded = [0; 8];
-                padded[..arguments.len()].copy_from_slice(arguments);
-                return Ok(unsafe { call_word_target(target, convention, &padded[..maximum]) });
+                // SAFETY: the caller's live words, fewer than eight.
+                padded[..arguments.len()].copy_from_slice(unsafe { arguments.slice() });
+                let padded = NativeArgs {
+                    address: padded.as_ptr(),
+                    count: maximum,
+                };
+                return Ok(unsafe { call_word_target(target, convention, padded) });
             }
         }
         Ok(unsafe { call_word_target(target, convention, arguments) })
@@ -4576,7 +4670,7 @@ impl RegisteredNative {
     /// # Safety
     /// `admits' holds for the number of ARGUMENTS.
     #[inline(always)]
-    unsafe fn call(self, arguments: &[NativeWord]) -> NativeWord {
+    unsafe fn call(self, arguments: NativeArgs) -> NativeWord {
         let target = self.0.target();
         let maximum = self.0.max_args_word() as usize;
         if arguments.len() == maximum {
@@ -4584,9 +4678,14 @@ impl RegisteredNative {
             return unsafe { call_word_target(target, NativeCallingConvention::Fixed, arguments) };
         }
         let mut padded = [0; 6];
-        padded[..arguments.len()].copy_from_slice(arguments);
+        // SAFETY: the caller's live words, which `admits' bounds by six.
+        padded[..arguments.len()].copy_from_slice(unsafe { arguments.slice() });
+        let padded = NativeArgs {
+            address: padded.as_ptr(),
+            count: maximum,
+        };
         // SAFETY: as above, with the omitted arguments nil.
-        unsafe { call_word_target(target, NativeCallingConvention::Fixed, &padded[..maximum]) }
+        unsafe { call_word_target(target, NativeCallingConvention::Fixed, padded) }
     }
 }
 
@@ -4612,8 +4711,8 @@ fn funcall_function_cell(
 /// CLOSUREP): the call's word, or the error remembered and 0.  None,
 /// with nothing changed, for `invoke_native_funcall'.
 #[inline(always)]
-fn plain_native_funcall(active: &ActiveCall, arguments: &[NativeWord]) -> Option<NativeWord> {
-    let (&function_word, call_arguments) = arguments.split_first()?;
+fn plain_native_funcall(active: &ActiveCall, arguments: NativeArgs) -> Option<NativeWord> {
+    let (function_word, call_arguments) = arguments.split_first()?;
     // SAFETY: the caller's live word.
     let function = unsafe { Value::from_word(function_word) };
     let result = invoke_plain_native_funcall(active, function, call_arguments)
@@ -4642,7 +4741,7 @@ fn plain_native_funcall(active: &ActiveCall, arguments: &[NativeWord]) -> Option
 fn invoke_plain_native_funcall(
     active: &ActiveCall,
     function: Value,
-    arguments: &[NativeWord],
+    arguments: NativeArgs,
 ) -> Option<Result<NativeWord, LispError>> {
     let interpreter = active.interpreter.get();
     let name = function.symbol_cell();
@@ -4665,7 +4764,9 @@ fn invoke_plain_native_funcall(
     {
         return None;
     }
-    let depth = unsafe { &mut *interpreter }.enter_plain_native_funcall(function, arguments);
+    // SAFETY: the frame records the words' address and count, as GNU's
+    // record_in_backtrace does; the call returns.
+    let depth = unsafe { (*interpreter).enter_plain_native_funcall(function, arguments.slice()) };
     let word = if fixed {
         // SAFETY: the register counts admit this many arguments for the
         // native function's fixed-arity target.
@@ -4706,7 +4807,7 @@ fn invoke_plain_builtin_funcall(
     function: Value,
     name: Option<SymbolName>,
     callee: Value,
-    arguments: &[NativeWord],
+    arguments: NativeArgs,
 ) -> Option<Result<NativeWord, LispError>> {
     let descriptor = callee.builtin_ref()?.descriptor();
     let count = arguments.len();
@@ -4725,7 +4826,7 @@ fn invoke_plain_builtin_funcall(
     }
     // SAFETY: as `invoke_plain_native_funcall's: a reference for each
     // statement, none across the subr's call.
-    let depth = unsafe { &mut *interpreter }.enter_plain_native_funcall(function, arguments);
+    let depth = unsafe { (*interpreter).enter_plain_native_funcall(function, arguments.slice()) };
     let target = descriptor.function.get();
     // SAFETY: the descriptor's target takes this convention and count.
     let word = unsafe {
@@ -4735,12 +4836,12 @@ fn invoke_plain_builtin_funcall(
             call_word_target(target, NativeCallingConvention::Fixed, arguments)
         } else {
             let mut padded = [0; 8];
-            padded[..count].copy_from_slice(arguments);
-            call_word_target(
-                target,
-                NativeCallingConvention::Fixed,
-                &padded[..maximum as usize],
-            )
+            padded[..count].copy_from_slice(arguments.slice());
+            let padded = NativeArgs {
+                address: padded.as_ptr(),
+                count: maximum as usize,
+            };
+            call_word_target(target, NativeCallingConvention::Fixed, padded)
         }
     };
     // SAFETY: as above, after the call; the debugger's pointers are the
@@ -4778,7 +4879,7 @@ fn invoke_plain_builtin_funcall(
 fn invoke_plain_bytecode_funcall(
     active: &ActiveCall,
     function: Value,
-    arguments: &[NativeWord],
+    arguments: NativeArgs,
 ) -> Option<Result<NativeWord, LispError>> {
     let name = function.symbol_cell();
     let callee = match name {
@@ -4794,11 +4895,12 @@ fn invoke_plain_bytecode_funcall(
     {
         return None;
     }
-    let depth =
-        unsafe { &mut *active.interpreter.get() }.enter_plain_native_funcall(function, arguments);
+    let depth = unsafe { &mut *active.interpreter.get() }
+        .enter_plain_native_funcall(function, unsafe { arguments.slice() });
     // SAFETY: Ffuncall's argument vector belongs to the native caller,
-    // which keeps each word live until the call returns.
-    let values = unsafe { live_values(arguments) };
+    // which keeps each word live until the call returns; byte code
+    // returns to this frame.
+    let values = unsafe { live_values(arguments.slice()) };
     let result = crate::lisp::bytecode::vm::funcall_closure_in_place(
         unsafe { &mut *active.interpreter.get() },
         closure,
@@ -4860,8 +4962,8 @@ unsafe fn native_funcall_exit_debugger(
 /// non-dynamic native subrs are called directly in the current activation,
 /// with the same optional-argument rules as their C counterparts.
 #[inline(never)]
-fn invoke_native_funcall(active: &ActiveCall, arguments: &[NativeWord]) -> Option<NativeWord> {
-    let (&function_word, call_arguments) = arguments.split_first()?;
+fn invoke_native_funcall(active: &ActiveCall, arguments: NativeArgs) -> Option<NativeWord> {
+    let (function_word, call_arguments) = arguments.split_first()?;
     // The active call's pointers, which a call below leaves as they are (a
     // nested call puts the environment back).  A reference made from one
     // ends at each call that can run Lisp: native code under it makes its
@@ -4896,7 +4998,9 @@ fn invoke_native_funcall(active: &ActiveCall, arguments: &[NativeWord]) -> Optio
     let environment = unsafe { &mut *environment_pointer };
     // The frame is written and popped in place, as eval_sub's is.
     let depth = interpreter.backtrace_frames_len();
-    interpreter.push_native_backtrace_frame(original_function, call_arguments);
+    // SAFETY: the frame records the words' address and count; the call
+    // returns.
+    interpreter.push_native_backtrace_frame(original_function, unsafe { call_arguments.slice() });
     let result = {
         interpreter.capture_current_backtrace_context(None, environment, None);
 
@@ -4929,8 +5033,9 @@ fn invoke_native_funcall(active: &ActiveCall, arguments: &[NativeWord]) -> Optio
             None => match target() {
                 Some(target) => target.invoke(active, call_arguments),
                 None => {
-                    // SAFETY: as the byte-code case's: the caller's live words.
-                    let values = unsafe { live_values(call_arguments) };
+                    // SAFETY: as the byte-code case's: the caller's live
+                    // words, for a call that returns.
+                    let values = unsafe { live_values(call_arguments.slice()) };
                     interpreter
                         .funcall_body(original_function, values, environment)
                         .and_then(|value| {
@@ -5017,7 +5122,7 @@ fn invoke_native_apply(active: &ActiveCall, arguments: &[NativeWord]) -> Option<
         tail = unsafe { native_cdr(tail) };
         car
     });
-    let funcall_arguments = words.stored();
+    let funcall_arguments = NativeArgs::of(words.stored());
     let result = plain_native_funcall(active, funcall_arguments)
         .or_else(|| invoke_native_funcall(active, funcall_arguments));
     words.release(active);
@@ -5099,8 +5204,8 @@ fn invoke_native_mapcar(active: &ActiveCall, arguments: &[NativeWord]) -> Option
         // mapcar1's Ffuncall, as `invoke_subr' reaches it for funcall:
         // the direct path.
         let words = [*function, item];
-        let mapped = match plain_native_funcall(active, &words)
-            .or_else(|| invoke_native_funcall(active, &words))
+        let mapped = match plain_native_funcall(active, NativeArgs::of(&words))
+            .or_else(|| invoke_native_funcall(active, NativeArgs::of(&words)))
         {
             Some(result) => result,
             None => invoke_subr(funcall, &words),
@@ -8433,7 +8538,7 @@ mod tests {
             call_word_target(
                 native_subr_address(index).cast_const(),
                 NativeCallingConvention::Fixed,
-                &[value],
+                NativeArgs::of(&[value]),
             )
         }
     }
@@ -8509,7 +8614,7 @@ mod tests {
                     call_word_target(
                         native_subr_address(index).cast_const(),
                         NativeCallingConvention::Fixed,
-                        &[word],
+                        NativeArgs::of(&[word]),
                     )
                 },
                 expected,
@@ -10245,7 +10350,7 @@ mod tests {
                     call_word_target(
                         native_subr_address(index).cast_const(),
                         NativeCallingConvention::Fixed,
-                        &words,
+                        NativeArgs::of(&words),
                     )
                 },
             );
