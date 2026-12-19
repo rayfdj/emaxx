@@ -4304,7 +4304,21 @@ impl Interpreter {
                 .unwrap_or(Value::Nil);
             wants_debugger(list, &conditions)
         };
-        if !wanted || self.skip_debugger(&conditions, object, env)? {
+        // skip_debugger's CONDITIONS is the error symbol's
+        // `error-conditions' list, reachable from it; past eight the names
+        // are on the heap, and are kept as roots across
+        // `error-message-string''s Lisp.
+        let skip = wanted
+            && if conditions.spilled() {
+                let roots: Vec<Value> =
+                    conditions.iter().map(|name| Value::Symbol(*name)).collect();
+                self.with_lisp_stack_roots(&roots, |interp| {
+                    interp.skip_debugger(&conditions, object, env)
+                })?
+            } else {
+                self.skip_debugger(&conditions, object, env)?
+            };
+        if !wanted || skip {
             return Ok(false);
         }
         let integer = |interp: &mut Self, name: &str| {

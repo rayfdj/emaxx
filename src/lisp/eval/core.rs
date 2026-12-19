@@ -1134,6 +1134,15 @@ impl Interpreter {
                                 let nargs = interp.eval_list_length(original_args, env)?;
                                 let args: smallvec::SmallVec<[Value; 8]> =
                                     list_forms(&original_args).take(nargs).collect();
+                                // Past eight the forms are on the heap,
+                                // recorded for the collector as Fapply's
+                                // SAFE_ALLOCA_LISP array is.
+                                if args.spilled() {
+                                    let forms = args.as_slice();
+                                    return interp.with_lisp_stack_roots(&forms, |interp| {
+                                        interp.call_function_value(cell.cdr.get(), None, forms, env)
+                                    });
+                                }
                                 interp.call_function_value(cell.cdr.get(), None, &args, env)
                             },
                         );
@@ -1861,7 +1870,16 @@ impl Interpreter {
         // apply1 (Vdebugger, arg): ARG's elements are the debugger's
         // arguments, as debug.el's (debug &rest ARGS) reads them.
         let args: smallvec::SmallVec<[Value; 4]> = list_forms(&arg).collect();
-        let result = self.call_function_value(debugger, None, &args, env);
+        // Past four on the heap, recorded for the collector as Fapply's
+        // SAFE_ALLOCA_LISP array is.
+        let result = if args.spilled() {
+            let values = args.as_slice();
+            self.with_lisp_stack_roots(&values, |interp| {
+                interp.call_function_value(debugger, None, values, env)
+            })
+        } else {
+            self.call_function_value(debugger, None, &args, env)
+        };
         for restore in restores.into_iter().rev() {
             self.restore_special_binding_carrying(restore, &result, env)?;
         }
