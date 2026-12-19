@@ -17868,3 +17868,46 @@ fn backtrace_eval_through_an_alias_evaluates_in_its_caller_s_frame() {
     );
     assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
 }
+
+#[test]
+fn buffer_slot_defaults_answer_for_the_forwarded_symbol_only() {
+    // buffer.c's DEFVAR_PER_BUFFER forwards the symbol it interned, and
+    // data.c's default_value, buffer_local_value and default-boundp
+    // reach the slot through that symbol's redirect alone: a symbol of
+    // the same name made by make-symbol, interned in another obarray or
+    // interned again after the forwarded one was uninterned is a plain
+    // void variable, on a live buffer as on a killed one.  GNU 30.2
+    // prints ((error void-variable) nil (error void-variable)
+    // (error void-variable) (error void-variable) (error void-variable)
+    // (error void-variable) fundamental-mode nil fundamental-mode t
+    // ((error void-variable) nil (error void-variable))).
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "buffer-slot-names.el",
+        r##";;; -*- lexical-binding: t -*-
+(defmacro r444-try (form) `(condition-case e ,form (error (list 'error (car e)))))
+(let ((s (make-symbol "mode-name"))
+      (p (intern "buffer-read-only" (obarray-make)))
+      (b (generate-new-buffer "r444-killed")))
+  (kill-buffer b)
+  (prin1 (list (r444-try (default-value s))
+               (default-boundp s)
+               (r444-try (default-toplevel-value p))
+               (r444-try (buffer-local-value s (current-buffer)))
+               (r444-try (default-value (make-symbol "major-mode")))
+               (r444-try (buffer-local-value (make-symbol "major-mode") b))
+               (r444-try (buffer-local-value (make-symbol "buffer-file-name") b))
+               (r444-try (buffer-local-value 'major-mode b))
+               (r444-try (default-value 'mode-name))
+               (r444-try (default-value 'major-mode))
+               (default-boundp 'buffer-read-only)
+               (progn (unintern "mode-name" obarray)
+                      (let ((new (intern "mode-name")))
+                        (list (r444-try (default-value new))
+                              (default-boundp new)
+                              (r444-try (buffer-local-value new b))))))))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
