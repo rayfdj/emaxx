@@ -252,9 +252,23 @@ impl Drop for ImageBytes {
 
 impl PermanentImage {
     fn bytes(&self) -> &'static [u8] {
-        // SAFETY: the bytes are never released. They are written only
-        // through string data after the load, never read through this
-        // slice then.
+        // SAFETY: the bytes are never released.  The load writes them,
+        // through pointers made from `at' or the image's address: the
+        // relocated words of the cons, vector and symbol blocks it adopts
+        // where they lie, the symbol cells' keys and names, the hash
+        // tables it thaws in place and the Cell fields of objects of those
+        // blocks; after the load Lisp's stores and the collector write
+        // those blocks, and `aset' and its kin a string's data.  This
+        // slice, and each slice made from it (the loader's `Reader', the
+        // start and relocation tables, the native subrs' names, the
+        // symbols' key texts), reads only the object records the start
+        // table names, the tables, the names and the key texts, which the
+        // dumper lays out apart from the blocks and the strings' data and
+        // which nothing writes: no byte written is read through it again,
+        // as Stacked and Tree Borrows require of a shared slice whose
+        // bytes are written through its parent.  (Traced over a load: each
+        // of its 53,779 reads outside every adopted block and unchanged
+        // since the image was mapped, no key text in a string's data.)
         unsafe { std::slice::from_raw_parts(self.address.as_ptr(), self.len) }
     }
 

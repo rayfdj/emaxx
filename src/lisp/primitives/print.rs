@@ -983,22 +983,19 @@ fn end_of_file_error(interp: &Interpreter) -> LispError {
     }
 }
 
-pub(crate) fn read_encoded_form_in_env(
+/// read_internal_start on a string: the form lread.c's readchar reads
+/// from SOURCE, and the characters it read.
+pub(crate) fn read_lisp_string_form(
     interp: &mut Interpreter,
-    bytes: &[u8],
-    multibyte: bool,
+    source: crate::lisp::reader::LispStringSource,
     env: &mut Env,
 ) -> Result<(Value, usize), LispError> {
-    read_one_from_reader(
-        interp,
-        LispReaderInput::Encoded(bytes, multibyte),
-        &mut 0,
-        env,
-    )
+    read_one_from_reader(interp, LispReaderInput::String(source), &mut 0, env)
 }
 
 pub(crate) enum LispReaderInput<'a> {
-    Encoded(&'a [u8], bool),
+    /// A Lisp string, read where it has its bytes (no guard held).
+    String(crate::lisp::reader::LispStringSource),
     /// A buffer's text, read in place in its parts before the gap and
     /// after it (slices of a share of its bytes), and whether the buffer
     /// is multibyte.
@@ -1020,8 +1017,8 @@ fn read_one_from_reader(
     let read = (|| {
         let mut context = crate::lisp::eval::LispReadContext::current(interp, env);
         let reader = match input {
-            LispReaderInput::Encoded(bytes, multibyte) => {
-                crate::lisp::reader::Reader::from_encoded(bytes, multibyte, shorthands)
+            LispReaderInput::String(source) => {
+                crate::lisp::reader::Reader::from_lisp_string(source, shorthands)
             }
             LispReaderInput::Buffer(parts, multibyte) => {
                 crate::lisp::reader::Reader::from_buffer_parts(parts, multibyte, shorthands)
@@ -1238,18 +1235,21 @@ pub(crate) fn read_positioning_symbols_from_lisp_source(
             result.map(|(value, _)| value)
         }
         // readchar's report for a string is its multibyteness, as for
-        // `read'.
-        Kind::StringObject(state) => {
-            let contents = state.borrow();
-            read_one_positioned_form(
-                interp,
-                env,
-                LispReaderInput::Encoded(contents.bytes(), contents.is_multibyte()),
-                0,
-                &mut 0,
-            )
-            .map(|(value, _)| value)
-        }
+        // `read'; it reads the string where it has its bytes, no guard
+        // held across Lisp the read runs.
+        Kind::StringObject(string) => read_one_positioned_form(
+            interp,
+            env,
+            LispReaderInput::String(crate::lisp::reader::LispStringSource {
+                string,
+                first: 0,
+                start: 0,
+                limit: None,
+            }),
+            0,
+            &mut 0,
+        )
+        .map(|(value, _)| value),
         // lread.c:readchar calls the remaining stream objects, including
         // bytecode closures, through the ordinary function dispatcher.
         _ => read_callable_source(interp, source, env, true),
@@ -1272,10 +1272,9 @@ fn read_one_positioned_form(
     let read = (|| {
         let mut context = crate::lisp::eval::LispReadContext::current(interp, env);
         let reader = match input {
-            LispReaderInput::Encoded(bytes, multibyte) => {
-                crate::lisp::reader::Reader::from_encoded_positioned(
-                    bytes,
-                    multibyte,
+            LispReaderInput::String(source) => {
+                crate::lisp::reader::Reader::from_lisp_string_positioned(
+                    source,
                     symbol_shorthands,
                     base_position,
                 )
@@ -1609,11 +1608,17 @@ fn read_from_lisp_source_raw(
             interp.set_marker(id, Some((start + consumed).min(end)), Some(buffer_id))?;
             result.map(|(value, _)| value)
         }
-        Kind::StringObject(state) => {
-            let contents = state.borrow();
-            read_encoded_form_in_env(interp, contents.bytes(), contents.is_multibyte(), env)
-                .map(|(value, _)| value)
-        }
+        Kind::StringObject(string) => read_lisp_string_form(
+            interp,
+            crate::lisp::reader::LispStringSource {
+                string,
+                first: 0,
+                start: 0,
+                limit: None,
+            },
+            env,
+        )
+        .map(|(value, _)| value),
         _ => read_from_callable_source(interp, source, env),
     }
 }
@@ -1942,5 +1947,375 @@ mod tests {
             .host_text();
         let expected = format!("{}a{}", "([#s(r ".repeat(levels), ")])".repeat(levels));
         assert!(printed == expected, "deep object printed as GNU prints it");
+    }
+
+    #[test]
+    fn print_preprocess_reads_a_hash_table_s_entries_as_it_comes_to_them() {
+        // print.c:print_preprocess pushes a hash table's key_and_value
+        // words on its stack and reads each as it pops it.  Lisp runs in
+        // the walk when `print-number-table''s test is Lisp's: hashing the
+        // table's first key removes its second from the table printed,
+        // after the walk pushed the table and before it comes to the
+        // second, which it then does not visit; the second, met once in
+        // the list, gets no label.  GNU 30.2's answer, -Q --batch.
+        let mut interp = crate::test_support::initialized_upstream_batch_interpreter();
+        let mut env = Env::new();
+        let found = crate::test_support::eval_lisp(
+            &mut interp,
+            &mut env,
+            r#"(let* ((h (make-hash-table :test 'eq)) (o (list 'o)) (k (list 'kk)))
+                 (define-hash-table-test 'print-walk-test
+                   (lambda (a b) (eq a b))
+                   (lambda (x) (when (eq x o) (remhash k h)) (sxhash-eq x)))
+                 (puthash o 1 h)
+                 (puthash k 2 h)
+                 (let* ((print-circle t) (print-continuous-numbering t)
+                        (print-number-table (make-hash-table :test 'print-walk-test))
+                        (got (prin1-to-string (list h k))))
+                   (if (equal got "(#s(hash-table test eq data ((o) 1)) (kk))")
+                       t got)))"#,
+        )
+        .expect("print the table");
+        assert_eq!(found, Value::T);
+    }
+
+    #[test]
+    fn print_preprocess_reads_a_vectorlike_s_slots_as_it_comes_to_them() {
+        // print.c:print_preprocess pushes a vectorlike's contents as one
+        // entry (pp_stack_push_values) and reads each slot as it pops it.
+        // The `print-number-table''s Lisp test, hashing the first slot,
+        // stores into a later slot: the walk sees the slot's new value,
+        // here one met before, which gets a label.  The test also
+        // collects at every hash (inhibited inside it, as GNU's
+        // hash_table_user_defined_call inhibits it) and around each
+        // print.  GNU 30.2's answers, -Q --batch.
+        let mut interp = crate::test_support::initialized_upstream_batch_interpreter();
+        let mut env = Env::new();
+        let found = crate::test_support::eval_lisp(
+            &mut interp,
+            &mut env,
+            r##"(progn
+                 (defvar pp-walk-hook nil)
+                 (defvar pp-walk-trigger nil)
+                 (define-hash-table-test 'pp-walk-test (lambda (a b) (eq a b))
+                   (lambda (k)
+                     (when (and pp-walk-hook (eq k pp-walk-trigger))
+                       (let ((hook pp-walk-hook)) (setq pp-walk-hook nil) (funcall hook)))
+                     (garbage-collect)
+                     (sxhash-eq k)))
+                 (defun pp-walk-print (object trigger hook)
+                   (setq pp-walk-trigger trigger pp-walk-hook hook)
+                   (garbage-collect)
+                   (prog1 (let ((print-circle t) (print-continuous-numbering t)
+                                (print-number-table (make-hash-table :test 'pp-walk-test)))
+                            (prin1-to-string object))
+                     (garbage-collect)))
+                 (let ((got
+                        (list
+                         (let* ((a (list 'a)) (v (vector a (list 'b) (list 'c) (list 'd))))
+                           (pp-walk-print v a (lambda () (aset v 2 (aref v 1)))))
+                         (let* ((a (list 'a)) (v (vector a (list 'b) (list 'c) (list 'd))))
+                           (pp-walk-print v a (lambda () (aset v 3 a))))
+                         (let* ((a (list 'a)) (v (vector a (list 'b) (make-string 3 ?x) 'e)))
+                           (pp-walk-print v a (lambda () (aset v 2 (aref v 1)))))
+                         (let* ((a (list 'a)) (r (record 'pp-walk-rec a (list 'b) (list 'c))))
+                           (pp-walk-print r a (lambda () (aset r 3 (aref r 2)))))
+                         (let* ((a (list 'a)) (v (vector (list 'x) (list 'y) (list 'z))))
+                           (pp-walk-print (list a v) a (lambda () (aset v 2 (aref v 0))))))))
+                   (if (equal got '("[(a) #1=(b) #1# (d)]" "[#2=(a) (b) (c) #2#]"
+                                    "[(a) #3=(b) #3# e]" "#s(pp-walk-rec (a) #4=(b) #4#)"
+                                    "((a) [#5=(x) (y) #5#])"))
+                       t got)))"##,
+        )
+        .expect("print the objects");
+        assert_eq!(found, Value::T, "{found}");
+    }
+    /// FORM, evaluated in a batch interpreter whose `char-from-name' is
+    /// advised to call `read-store-test-store' first, gives t when the
+    /// reads found what they expect, else what they found.
+    fn read_with_a_store(form: &str) -> Value {
+        let mut interp = crate::test_support::initialized_upstream_batch_interpreter();
+        let mut env = Env::new();
+        crate::test_support::eval_lisp(
+            &mut interp,
+            &mut env,
+            r#"(progn
+                 (defvar read-store-test-string nil)
+                 (defvar read-store-test-store nil)
+                 (defun read-store-test-advice (&rest _) (funcall read-store-test-store))
+                 (advice-add 'char-from-name :before #'read-store-test-advice)
+                 (defun read-store-test (string store reader)
+                   (setq read-store-test-string (copy-sequence string)
+                         read-store-test-store store)
+                   (condition-case err (funcall reader read-store-test-string)
+                     (error (list 'error err)))))"#,
+        )
+        .expect("define the store");
+        crate::test_support::eval_lisp(&mut interp, &mut env, form).expect("the reads")
+    }
+
+    // lread.c's readchar reads a string as SREF (string, i), a character
+    // at a time where the string has its bytes now, its index and index
+    // byte kept between characters and its limit a character count: a
+    // store into the string from Lisp run in the middle of the read
+    // (`char-from-name' for a `\N{NAME}' escape, here advised; a hash
+    // table literal's Lisp test) is read at the next character, the
+    // string's data reallocated when the store widens a character.  GNU
+    // 30.2's answers, -Q --batch with the same forms.
+
+    #[test]
+    fn read_reads_a_store_char_from_name_makes_into_the_string() {
+        // After the escape: same width and widening, in a list and in a
+        // string literal.
+        let found = read_with_a_store(
+            r#"(let ((got
+                      (list
+                       (read-store-test
+                        "(?\\N{LATIN SMALL LETTER A WITH GRAVE} bb)"
+                        (lambda () (aset read-store-test-string
+                                         (string-search "bb" read-store-test-string) ?x))
+                        #'read)
+                       (read-store-test
+                        "(?\\N{LATIN SMALL LETTER A WITH GRAVE} bb)"
+                        (lambda () (aset read-store-test-string
+                                         (string-search "bb" read-store-test-string) ?α))
+                        #'read)
+                       (read-store-test
+                        "(\"\\N{LATIN SMALL LETTER A WITH GRAVE}bb\" cc)"
+                        (lambda () (aset read-store-test-string
+                                         (1+ (string-search "}" read-store-test-string)) ?x))
+                        #'read)
+                       (read-store-test
+                        "(\"\\N{LATIN SMALL LETTER A WITH GRAVE}bb\" cc)"
+                        (lambda () (aset read-store-test-string
+                                         (1+ (string-search "}" read-store-test-string)) ?α))
+                        #'read))))
+                 (if (equal got '((224 xb) (224 αb) ("àxb" cc) ("àαb" cc))) t got))"#,
+        );
+        assert_eq!(found, Value::T);
+    }
+
+    #[test]
+    fn read_from_string_reads_a_store_char_from_name_makes_into_the_string() {
+        // START and END, the END a character count past a widened
+        // character or cutting the list; the index after a widening
+        // store; a multibyte string; a store before the read position.
+        let found = read_with_a_store(
+            r#"(let ((got
+                      (list
+                       (read-store-test
+                        "zz (?\\N{LATIN SMALL LETTER A WITH GRAVE} bbb) zz"
+                        (lambda () (aset read-store-test-string
+                                         (string-search "bbb" read-store-test-string) ?α))
+                        (lambda (s) (read-from-string s 3 (1+ (string-search ")" s)))))
+                       (read-store-test
+                        "(?\\N{LATIN SMALL LETTER A WITH GRAVE} bbb cc) zz"
+                        (lambda () (aset read-store-test-string
+                                         (string-search "bbb" read-store-test-string) ?α))
+                        (lambda (s)
+                          (condition-case nil
+                              (read-from-string s 0 (+ 2 (string-search "bbb" s)))
+                            (end-of-file 'end-of-file))))
+                       (read-store-test
+                        "(?\\N{LATIN SMALL LETTER A WITH GRAVE} bb) cc"
+                        (lambda () (aset read-store-test-string
+                                         (string-search "bb" read-store-test-string) ?α))
+                        #'read-from-string)
+                       (read-store-test
+                        "(?\\N{LATIN SMALL LETTER A WITH GRAVE} β bb)"
+                        (lambda () (aset read-store-test-string
+                                         (string-search "bb" read-store-test-string) ?x))
+                        #'read-from-string)
+                       (read-store-test
+                        "(aa ?\\N{LATIN SMALL LETTER A WITH GRAVE} bb)"
+                        (lambda () (aset read-store-test-string 1 ?z))
+                        #'read-from-string))))
+                 (if (equal got '(((224 αbb) . 45) end-of-file ((224 αb) . 41)
+                                  ((224 β xb) . 43) ((aa 224 bb) . 44)))
+                     t got))"#,
+        );
+        assert_eq!(found, Value::T);
+    }
+
+    #[test]
+    fn read_positioning_symbols_counts_a_widened_character_once() {
+        // The symbols after a widening store are at their character
+        // positions in the string as it is.
+        let found = read_with_a_store(
+            r#"(let ((got
+                      (read-store-test
+                       "(?\\N{LATIN SMALL LETTER A WITH GRAVE} bb cc)"
+                       (lambda () (aset read-store-test-string
+                                        (string-search "bb" read-store-test-string) ?α))
+                       (lambda (s)
+                         (mapcar (lambda (x)
+                                   (if (symbol-with-pos-p x)
+                                       (list (bare-symbol x) (symbol-with-pos-pos x))
+                                     x))
+                                 (read-positioning-symbols s))))))
+                 (if (equal got '(224 (αb 38) (cc 41))) t got))"#,
+        );
+        assert_eq!(found, Value::T);
+    }
+
+    #[test]
+    fn read_from_string_reads_a_store_a_literal_s_lisp_test_makes() {
+        // A hash table literal whose test is Lisp's: its hash function,
+        // run as the literal is built, widens a character after it.
+        let found = read_with_a_store(
+            r#"(progn
+                 (define-hash-table-test 'read-store-test-test
+                   (lambda (a b) (eq a b))
+                   (lambda (k)
+                     (aset read-store-test-string
+                           (string-search "bb" read-store-test-string) ?α)
+                     (sxhash-eq k)))
+                 (let* ((r (read-store-test
+                            "(#s(hash-table test read-store-test-test data (k 1)) bb cc)"
+                            #'ignore #'read-from-string))
+                        (got (list (cdr (car r)) (cdr r) (hash-table-count (car (car r))))))
+                   (if (equal got '((αb cc) 59 1)) t got)))"#,
+        );
+        assert_eq!(found, Value::T);
+    }
+    #[test]
+    fn read_from_string_counts_the_characters_it_read_before_a_store() {
+        // lread.c keeps read_from_string_index (and readchar_offset, a
+        // symbol's position) as counters readchar advances a character
+        // at a time: a store that narrows a character before the read
+        // position (its byte index then one byte on in the new text, as
+        // GNU's read_from_string_index_byte is) does not change the
+        // count of the characters already read.  GNU 30.2's answers.
+        let found = read_with_a_store(
+            r#"(let* ((narrow (lambda () (aset read-store-test-string 1 ?x)))
+                      (got
+                       (list
+                        (read-store-test
+                         "zα (?\\N{LATIN SMALL LETTER A WITH GRAVE}  bbb) zz" narrow
+                         (lambda (s) (read-from-string s 3)))
+                        (read-store-test
+                         "zα (?\\N{LATIN SMALL LETTER A WITH GRAVE}  bbb cc) zz" narrow
+                         (lambda (s) (read-from-string s 3 49)))
+                        (read-store-test
+                         "zα (?\\N{LATIN SMALL LETTER A WITH GRAVE}  bbb) zz" narrow
+                         (lambda (s) (read-from-string s 3 (1+ (string-search ")" s)))))
+                        (read-store-test
+                         "(α ?\\N{LATIN SMALL LETTER A WITH GRAVE}  bb cc)" narrow
+                         (lambda (s)
+                           (mapcar (lambda (x)
+                                     (if (symbol-with-pos-p x)
+                                         (list (bare-symbol x) (symbol-with-pos-pos x))
+                                       x))
+                                   (read-positioning-symbols s)))))))
+                 (if (equal got '(((224 bbb) . 46) ((224 bbb cc) . 49) ((224 bbb) . 46)
+                                  ((α 1) 224 (bb 41) (cc 44))))
+                     t got))"#,
+        );
+        assert_eq!(found, Value::T, "{found}");
+    }
+
+    #[test]
+    fn read_from_string_takes_its_byte_index_again_at_each_unread() {
+        // lread.c's unreadchar on a string takes read_from_string_index_byte
+        // again from the count, string_char_to_byte (string,
+        // read_from_string_index), wherever read0 unreads.  A store that
+        // narrows a character before the read position, made at a
+        // `\N{NAME}' in a string literal, leaves the byte index one byte
+        // on in the moved text until the next unread: here the one after
+        // `,' (no `@' follows), at the end of a radix integer, and after
+        // `.'.  GNU 30.2's answers.
+        let found = read_with_a_store(
+            r##"(let* ((narrow (lambda () (aset read-store-test-string 1 ?x)))
+                       (got
+                        (list
+                         (read-store-test
+                          "zα (\"\\N{LATIN SMALL LETTER A WITH GRAVE}bb\"  ,cc dd) zz" narrow
+                          (lambda (s) (read-from-string s 3)))
+                         (read-store-test
+                          "zα (\"\\N{LATIN SMALL LETTER A WITH GRAVE}bb\"  #x1F dd) zz" narrow
+                          (lambda (s) (read-from-string s 3)))
+                         (read-store-test
+                          "zα (\"\\N{LATIN SMALL LETTER A WITH GRAVE}bb\"  . dd) zz" narrow
+                          (lambda (s) (read-from-string s 3))))))
+                  (if (equal got '((("àb" (\, (\, cc)) dd) . 52) (("àb" 31 F dd) . 53)
+                                   (error (invalid-read-syntax "."))))
+                      t got))"##,
+        );
+        assert_eq!(found, Value::T, "{found}");
+    }
+
+    #[test]
+    fn read_from_string_unreads_the_character_after_a_backslash_s() {
+        // lread.c's read_char_escape reads the character after `\s' and,
+        // when it is no `-', unreads it (UNREAD (c1)): a string's byte
+        // index is taken again from the count there.  After a store that
+        // narrows a character before the read position, made at a
+        // `\N{NAME}' in a string literal, the `\s' ending `\C-\s', `\^\s'
+        // or `\M-\s' later in the literal is that unread.  GNU 30.2's
+        // answers.
+        let found = read_with_a_store(
+            r##"(let* ((narrow (lambda () (aset read-store-test-string 1 ?x)))
+                       (got
+                        (list
+                         (read-store-test
+                          "zα (\"\\N{LATIN SMALL LETTER A WITH GRAVE}bb\\C-\\sQR\"  dd) zz" narrow
+                          (lambda (s) (read-from-string s 3)))
+                         (read-store-test
+                          "zα (\"\\N{LATIN SMALL LETTER A WITH GRAVE}bb\\^\\sQR\"  dd) zz" narrow
+                          (lambda (s) (read-from-string s 3)))
+                         (read-store-test
+                          "zα (\"\\N{LATIN SMALL LETTER A WITH GRAVE}bb\\M-\\sQR\"  dd) zz" narrow
+                          (lambda (s) (read-from-string s 3))))))
+                  (if (equal got '((("àb\0sQR" dd) . 55) (("àb\0sQR" dd) . 54)
+                                   (("àb\240sQR" dd) . 55)))
+                      t got))"##,
+        );
+        assert_eq!(found, Value::T, "{found}");
+    }
+
+    #[test]
+    fn read_from_string_starts_an_atom_with_the_dot_it_read() {
+        // lread.c's read0 reads a `.', reads and unreads the character
+        // after it, and when that is no separator falls through to
+        // read_symbol with the dot as the atom's first character, read
+        // already: the unread is the one there.  After a store that
+        // narrows a character before the read position, made at a
+        // `\N{NAME}' in a string literal, the byte index taken again from
+        // the count at that unread reads the dot a second time.  GNU
+        // 30.2's answers.
+        let found = read_with_a_store(
+            r##"(let* ((narrow (lambda () (aset read-store-test-string 1 ?x)))
+                       (got
+                        (list
+                         (read-store-test
+                          "zα (\"\\N{LATIN SMALL LETTER A WITH GRAVE}bb\"  .foo dd) zz" narrow
+                          (lambda (s) (read-from-string s 3)))
+                         (read-store-test
+                          "zα (\"\\N{LATIN SMALL LETTER A WITH GRAVE}bb\"  .5 dd) zz" narrow
+                          (lambda (s) (read-from-string s 3))))))
+                  (if (equal got '((("àb" \..foo dd) . 53) (("àb" \..5 dd) . 51)))
+                      t got))"##,
+        );
+        assert_eq!(found, Value::T, "{found}");
+    }
+
+    #[test]
+    fn read_from_string_reads_a_bool_vector_s_string_past_its_quote() {
+        // lread.c's read_bool_vector reads the length's digits and the
+        // `"' after them, then read_string_literal reads on from there:
+        // nothing is unread.  After a store that narrows a character
+        // before the read position, made at a `\N{NAME}' in a string
+        // literal, the byte index read on in the moved text gives the
+        // bool-vector GNU 30.2 gives.
+        let found = read_with_a_store(
+            r##"(let* ((narrow (lambda () (aset read-store-test-string 1 ?x)))
+                       (got
+                        (read-store-test
+                         "zα (\"\\N{LATIN SMALL LETTER A WITH GRAVE}bb\"  #&3\"a\" dd) zz" narrow
+                         (lambda (s) (read-from-string s 3)))))
+                  (if (equal got '(("àb" #&3"\1" dd d) . 55))
+                      t got))"##,
+        );
+        assert_eq!(found, Value::T, "{found}");
     }
 }

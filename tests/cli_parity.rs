@@ -1172,6 +1172,369 @@ fn profiler_is_profiler_c_s() {
 }
 
 #[test]
+fn the_cpu_profilers_call_tree_names_each_frame_kind_as_gnus_does() {
+    // profiler.c's SIGPROF handler records the backtrace it interrupts
+    // (handle_profiler_signal, add_sample, record_backtrace, with
+    // eval.c:get_backtrace's functions, innermost first): a native
+    // function's busy loop, called from byte code called from an
+    // interpreted function, is filed under the native function, the byte
+    // code and the interpreted function's own frames (eval_sub's records
+    // of `+', `setq', `progn', `while' and `let'), at a 1 ms interval.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "profiler-call-tree.el",
+        r##";;; -*- lexical-binding: t -*-
+(defun zz-native (n) (let ((i 0) (s 0)) (while (< i n) (setq s (+ s (* i i)) i (1+ i))) s))
+(native-compile 'zz-native)
+(defun zz-bc (n) (let ((s 0) (k 0)) (while (< k 20) (setq s (+ s (zz-native n)) k (1+ k))) s))
+(byte-compile 'zz-bc)
+(defun zz-interp (n) (let ((s 0) (k 0)) (while (< k 10) (setq s (+ s (zz-bc n)) k (1+ k))) s))
+(defun zz-upto (key)
+  (let (out (i 0) (done nil))
+    (while (and (not done) (< i (length key)))
+      (push (aref key i) out)
+      (when (eq (aref key i) 'zz-interp) (setq done t))
+      (setq i (1+ i)))
+    (and done (nreverse out))))
+(garbage-collect)
+(profiler-cpu-start 1000000)
+(zz-interp 300000)
+(let ((log (profiler-cpu-log)) traces)
+  (profiler-cpu-stop)
+  (maphash (lambda (key _) (let ((tr (zz-upto key)))
+                             (when (and tr (eq (car tr) 'zz-native)) (cl-pushnew tr traces :test #'equal))))
+           log)
+  (prin1 (sort traces (lambda (a b) (string< (format "%S" a) (format "%S" b))))))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn a_cpu_profile_of_a_recursion_past_the_backtraces_growth_files_its_frames() {
+    // Byte-code recursion to 500 and on to 16000 levels under the CPU
+    // profiler at a 0.1 ms interval: the backtrace grows (eval.c's
+    // grow_specpdl_allocation) while samples are taken, and every sample
+    // whose innermost function is the recursion's is filed under its
+    // frames down to the driver, sixteen of them (profiler-max-stack-depth)
+    // where the recursion is deep enough.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "profiler-growth.el",
+        r##";;; -*- lexical-binding: t -*-
+(defun zz-spin (n) (let ((i 0)) (while (< i n) (setq i (1+ i))) i))
+(defun zz-rec (n w) (zz-spin w) (if (> n 0) (1+ (zz-rec (1- n) w)) (zz-spin (* 50 w))))
+(defun zz-grow (depth w) (zz-rec depth w))
+(byte-compile 'zz-spin) (byte-compile 'zz-rec) (byte-compile 'zz-grow)
+(setq max-lisp-eval-depth 40000)
+(profiler-cpu-start 100000)
+(dolist (depth '(500 1000 2000 4000 8000 16000)) (zz-grow depth 400))
+(let ((log (profiler-cpu-log)) (deep nil) (ok t) (n 0))
+  (profiler-cpu-stop)
+  (maphash (lambda (key _)
+             (when (memq (aref key 0) '(zz-spin zz-rec))
+               (setq n (1+ n))
+               (let ((i (if (eq (aref key 0) 'zz-spin) 1 0)))
+                 (while (and (< i (length key)) (eq (aref key i) 'zz-rec)) (setq i (1+ i)))
+                 (cond ((= i (length key)) (setq deep t))
+                       ((not (eq (aref key i) 'zz-grow)) (setq ok (list 'bad key)))))))
+           log)
+  (prin1 (list (> n 0) deep ok)))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn the_memory_profiler_files_each_allocation_under_its_backtrace() {
+    // profiler.c:malloc_probe records the backtrace at the allocation: a
+    // native function's strings under the native function (native code
+    // calls make-string with no record of its own), byte code's vectors
+    // under the record Bcall writes for make-vector, an interpreted
+    // function's bool-vectors under eval_sub's records; no collection on
+    // the way.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "profiler-memory-pattern.el",
+        r##";;; -*- lexical-binding: t -*-
+(defun zz-m-native (n) (let (r (i 0)) (while (< i n) (setq r (make-string 3000 ?a) i (1+ i))) r))
+(native-compile 'zz-m-native)
+(defun zz-m-bc (n) (let (r (i 0)) (while (< i n) (setq r (make-vector 500 nil) i (1+ i))) (zz-m-native n) r))
+(byte-compile 'zz-m-bc)
+(defun zz-m-interp (n) (zz-m-bc n) (let (r (i 0)) (while (< i n) (setq r (make-bool-vector 30000 nil) i (1+ i))) r))
+(defun zz-upto (key)
+  (let (out (i 0) (done nil))
+    (while (and (not done) (< i (length key)))
+      (push (aref key i) out)
+      (when (eq (aref key i) 'zz-m-interp) (setq done t))
+      (setq i (1+ i)))
+    (and done (nreverse out))))
+(garbage-collect)
+(let ((gc-cons-threshold most-positive-fixnum))
+  (profiler-memory-start)
+  (zz-m-interp 20)
+  (profiler-memory-stop))
+(let (traces)
+  (maphash (lambda (key _) (let ((tr (zz-upto key)))
+                             (when (and tr (memq (car tr) '(make-string make-vector make-bool-vector zz-m-native)))
+                               (cl-pushnew tr traces :test #'equal))))
+           (profiler-memory-log))
+  (prin1 (sort traces (lambda (a b) (string< (format "%S" a) (format "%S" b))))))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn a_cpu_sample_taken_during_a_collection_counts_under_automatic_gc() {
+    // profiler.c:add_sample: a sample whose backtrace's top is
+    // garbage_collect's `Automatic GC' record goes to the log's GC count
+    // (exported as [Automatic\ GC nil]), never under a trace; forty
+    // collections of a heap with 400000 live conses at a 0.2 ms interval.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "profiler-collection.el",
+        r##";;; -*- lexical-binding: t -*-
+(defvar zz-keep (let (l) (dotimes (i 400000) (push (cons i (make-string 8 ?a)) l)) l))
+(defun zz-collect (n) (dotimes (_ n) (garbage-collect)))
+(byte-compile 'zz-collect)
+(profiler-cpu-start 200000)
+(zz-collect 40)
+(let ((log (profiler-cpu-log)) (gc 0) (inside nil))
+  (profiler-cpu-stop)
+  (maphash (lambda (key count)
+             (if (equal key [Automatic\ GC nil]) (setq gc count)
+               (when (memq 'Automatic\ GC (append key nil)) (setq inside key))))
+           log)
+  (prin1 (list (> gc 0) inside)))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn the_cpu_profiler_files_a_lisp_threads_samples_under_its_own_backtrace() {
+    // A Lisp thread runs while the CPU profiler runs.  The main thread's
+    // samples are filed under its frames, and none under the other's
+    // (profiler.c reads current_thread's backtrace).  GNU's timer counts
+    // the CPU time of the OS thread that started it
+    // (CLOCK_THREAD_CPUTIME_ID), and GNU runs each Lisp thread on an OS
+    // thread of its own, so GNU 30.2 takes no sample while the made thread
+    // runs: its last line is nil.  Emaxx runs every Lisp thread on the one
+    // OS thread, whose clock goes on: its samples of the made thread are
+    // filed under that thread's backtrace alone, the thread's function at
+    // its bottom.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "profiler-lisp-thread.el",
+        r##";;; -*- lexical-binding: t -*-
+(defun zz-t-leaf (i) (* i 2))
+(defun zz-t-work (n) (let ((i 0)) (while (< i n) (zz-t-leaf i) (setq i (1+ i)))))
+(defun zz-t-main (n) (zz-t-work n))
+(defun zz-t-body () (zz-t-work 2000000) 'done)
+(byte-compile 'zz-t-leaf) (byte-compile 'zz-t-work) (byte-compile 'zz-t-main) (byte-compile 'zz-t-body)
+(profiler-cpu-start 500000)
+(let* ((th (make-thread #'zz-t-body "zz")))
+  (zz-t-main 2000000)
+  (prin1 (thread-join th)))
+(terpri)
+(let ((log (profiler-cpu-log)) (main nil) (mixed nil) (thread nil))
+  (profiler-cpu-stop)
+  (maphash (lambda (key _)
+             (let ((k (append key nil)))
+               (when (and (memq 'zz-t-work k) (memq 'zz-t-main k)) (setq main t))
+               (when (and (memq 'zz-t-work k) (memq 'zz-t-body k)
+                          (null (nth (1+ (seq-position k 'zz-t-body)) k)))
+                 (setq thread t))
+               (when (and (memq 'zz-t-body k) (memq 'zz-t-main k)) (setq mixed k))))
+           log)
+  (prin1 (list main mixed))
+  (terpri)
+  (prin1 thread))
+(terpri)
+"##,
+    );
+    let (actual, expected) = both(&corpus, &["--batch", "-Q", "-l", &program]);
+    let (actual_lines, expected_lines) = (
+        actual.0.lines().collect::<Vec<_>>(),
+        expected.0.lines().collect::<Vec<_>>(),
+    );
+    assert_eq!(
+        (&actual_lines[..2], &actual.1, actual.2),
+        (&expected_lines[..2], &expected.1, expected.2),
+        "Emaxx (left) and GNU (right) differ"
+    );
+    assert_eq!(expected_lines[2], "nil", "GNU samples no other Lisp thread");
+    assert_eq!(actual_lines[2], "t", "the made thread's own samples");
+}
+
+#[test]
+fn the_cpu_profiler_names_an_unevaluated_frame_by_the_head_it_was_called_with() {
+    // eval.c:eval_sub records original_fun, the form's car as it was at
+    // the call (record_in_backtrace (original_fun, &original_args,
+    // UNEVALLED)), and profiler.c's record reads that frame's function
+    // (get_backtrace): a `progn' form that replaces its own car, then
+    // loops under the CPU profiler at 1 ms, is filed under `progn' alone.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "profiler-unevaluated-head.el",
+        r##";;; -*- lexical-binding: t -*-
+(defun zz-busy () (let ((s 0)) (dotimes (i 4000000) (setq s (+ s i))) s))
+(defvar zz-form (list 'progn '(setcar zz-form 'zz-renamed) '(zz-busy)))
+(profiler-cpu-start 1000000)
+(eval zz-form)
+(let ((log (profiler-cpu-log)) (names nil))
+  (profiler-cpu-stop)
+  (maphash (lambda (key _)
+             (when (vectorp key)
+               (mapc (lambda (f) (when (and (memq f '(progn zz-renamed)) (not (memq f names))) (push f names)))
+                     key)))
+           log)
+  (prin1 (list (sort names #'string<) (car zz-form))))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn backtrace_frame_reads_an_unevaluated_frame_as_its_form_was_at_the_call() {
+    // eval.c:eval_sub's frame keeps original_fun and &original_args, the
+    // form's car and cdr as they were at the call, and
+    // backtrace_frame_apply reads them (`*backtrace_args (pdl)' for
+    // UNEVALLED): `mapbacktrace' and `backtrace-frame' of a special form's
+    // and a function call's frame, while the arguments evaluate, after
+    // they replaced the form's car and cdr, answer the head and the
+    // arguments of the call.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "backtrace-unevaluated-frame.el",
+        r##";;; -*- lexical-binding: t -*-
+(defun zz-f (&rest args) args)
+(defun zz-report (names)
+  (let (seen)
+    (mapbacktrace (lambda (evald fn args flags)
+                    (when (memq fn names) (push (list evald fn args flags) seen)))
+                  'zz-report)
+    (list (nreverse seen) (backtrace-frame 1 'zz-report))))
+(defvar zz-sform (list 'progn
+                       '(setcar zz-sform 'zz-renamed)
+                       '(setcdr zz-sform (list 'zz-replaced))
+                       '(zz-report '(progn zz-renamed))))
+(prin1 (eval zz-sform))
+(terpri)
+(defvar zz-cform (list 'zz-f
+                       '(setcar zz-cform 'zz-g)
+                       '(setcdr zz-cform (list 9))
+                       '(zz-report '(zz-f zz-g))))
+(prin1 (eval zz-cform t))
+(terpri)
+(prin1 (list zz-sform zz-cform))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn the_debugger_reads_an_unevaluated_frame_as_its_form_was_at_the_call() {
+    // eval.c:signal_or_quit enters the debugger (maybe_call_debugger,
+    // call_debugger) under the frames of the error: a function call's and
+    // a special form's frames, whose arguments replaced the form's car and
+    // cdr before one signaled, are read by the debugger (`mapbacktrace'
+    // and backtrace--frames-from-thread) with the head and the arguments
+    // of the call, as eval_sub's frame keeps them.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "debugger-unevaluated-frame.el",
+        r##";;; -*- lexical-binding: t -*-
+(defun zz-f (&rest args) args)
+(defvar zz-recorded nil)
+(defun zz-debugger (&rest debugger-args)
+  (let (frames)
+    (mapbacktrace (lambda (evald fn args flags)
+                    (when (memq fn '(zz-f zz-g progn zz-renamed))
+                      (push (list evald fn args flags) frames)))
+                  'zz-debugger)
+    (push (list (car debugger-args) (nreverse frames)
+                (seq-filter (lambda (frame) (memq (cadr frame) '(zz-f zz-g progn zz-renamed)))
+                            (backtrace--frames-from-thread (current-thread))))
+          zz-recorded))
+  nil)
+(defvar zz-eform (list 'zz-f
+                       '(setcar zz-eform 'zz-g)
+                       '(setcdr zz-eform (list 9))
+                       '(error "zz boom")))
+(defvar zz-sform (list 'progn
+                       '(setcar zz-sform 'zz-renamed)
+                       '(setcdr zz-sform nil)
+                       '(car 'zz-not-a-list)))
+(let ((debugger #'zz-debugger) (debug-on-error t))
+  (prin1 (condition-case err (eval zz-eform t) ((debug error) (list 'caught err))))
+  (terpri)
+  (setq internal-when-entered-debugger -1)
+  (prin1 (condition-case err (eval zz-sform t) ((debug error) (list 'caught err)))))
+(terpri)
+(prin1 (reverse zz-recorded))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn a_macros_and_a_special_forms_frames_keep_the_head_and_the_arguments_of_the_call() {
+    // eval.c:eval_sub's frame of a macro call stays UNEVALLED while the
+    // macro expands (apply1 (Fcdr (fun), original_args)) and while the
+    // expansion is evaluated (eval_sub (exp)), and a special form's while
+    // its body runs, each keeping original_fun and original_args: a
+    // macro, an `if' and a `let' that replace their own form's car and cdr
+    // are read by `mapbacktrace' with the head and the arguments of the
+    // call, as GNU 30.2 reads them.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "macro-special-form-frames.el",
+        r##";;; -*- lexical-binding: t -*-
+(defun zz-report (names)
+  (let (seen)
+    (mapbacktrace (lambda (evald fn args flags)
+                    (when (memq fn names) (push (list evald fn args flags) seen)))
+                  'zz-report)
+    (nreverse seen)))
+(defvar zz-mform nil)
+(defvar zz-during nil)
+(defmacro zz-mac (&rest body)
+  (setcar zz-mform 'zz-mac-renamed)
+  (setcdr zz-mform (list 'zz-gone))
+  (setq zz-during (zz-report '(zz-mac zz-mac-renamed)))
+  `(progn ,@body (zz-report '(zz-mac zz-mac-renamed progn))))
+(setq zz-mform (list 'zz-mac '(+ 1 2)))
+(prin1 (list (eval zz-mform t) zz-during zz-mform))
+(terpri)
+(defvar zz-iform (list 'if
+                       '(progn (setcar zz-iform 'zz-if-renamed)
+                               (setcdr zz-iform (list nil 'zz-else))
+                               (setq zz-during (zz-report '(if zz-if-renamed progn))))
+                       ''then
+                       ''else))
+(prin1 (list (eval zz-iform t) zz-during zz-iform))
+(terpri)
+(defvar zz-lform (list 'let '((zz-x 1))
+                       '(setcar zz-lform 'zz-let-renamed)
+                       '(setcdr zz-lform nil)
+                       '(zz-report '(let zz-let-renamed))))
+(prin1 (list (eval zz-lform t) zz-lform))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
 fn huge_years_keep_glibcs_daylight_saving_rules() {
     // glibc's tzset.c:compute_change counts the days to a year's January
     // 1st in int; from year 5,881,581 the count wraps, and the daylight
@@ -1940,6 +2303,583 @@ fn a_function_c_calls_with_no_name_is_recorded_and_entered_as_ffuncall_does() {
 ;; call is active.
 (zz-calls)
 (thread-join (make-thread #'zz-calls))
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn a_subrs_record_marked_by_backtrace_debug_enters_the_debugger_once_at_bcalls_exit() {
+    // bytecode.c's Bcall of a subr: record_in_backtrace, funcall_subr,
+    // then `lisp_eval_depth--', `if (backtrace_debug_on_exit (specpdl_ptr
+    // - 1)) val = call_debugger (list2 (Qexit, val))' with the record
+    // still in place, and `specpdl_ptr--'.  zz-t1 is GNU 30.2's byte code
+    // of (defun zz-t1 (f args) (list (apply f args) 'after)), zz-mark of
+    // (defun zz-mark (&rest _) (backtrace-debug 0 t 'apply) 'marked),
+    // which marks the record of the `apply' byte code called: the
+    // debugger is entered once for each marked call, with (exit marked),
+    // sees the record marked (`mapbacktrace' from it), and its value is
+    // the call's; with max-lisp-eval-depth at 100 the debugger's room
+    // (call_debugger's max_ensure_room, 100 above the depth already
+    // lowered) decides the value it reads.  Two thousand calls, every
+    // other one marked, leave the depth as they found it.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "subr-exit-debugger.el",
+        r##";;; -*- lexical-binding: t -*-
+(defvar zz-log nil)
+(defvar zz-count 0)
+(defalias 'zz-mark (make-byte-code 128 (unibyte-string 192 193 194 195 35 196 135) [backtrace-debug 0 t apply marked] 6))
+(defalias 'zz-t1 (make-byte-code 514 (unibyte-string 192 2 2 34 193 68 135) [apply after] 5))
+(setq debugger
+      #'(lambda (&rest args)
+          (setq zz-count (1+ zz-count))
+          (when zz-log
+            (let ((frames nil))
+              (mapbacktrace #'(lambda (evald fn fargs flags) (when (< (length frames) 2) (push (list evald fn fargs flags) frames))) 'apply)
+              (setcdr zz-log (cons (list args (nreverse frames) max-lisp-eval-depth) (cdr zz-log)))))
+          'debugged))
+(setq zz-log (list 'log))
+(prin1 (list (zz-t1 #'zz-mark '(1 2)) (zz-t1 #'zz-mark nil) (zz-t1 #'ignore '(3)) zz-count (reverse (cdr zz-log))))
+(terpri)
+(setq zz-log (list 'log))
+(prin1 (list (let ((max-lisp-eval-depth 100)) (zz-t1 #'zz-mark '(3))) (mapcar #'caddr (cdr zz-log))))
+(terpri)
+(setq zz-log nil zz-count 0)
+(prin1 (condition-case e
+           (let ((i 0)) (while (< i 2000) (zz-t1 (if (= (% i 2) 0) #'zz-mark #'ignore) (list i)) (setq i (1+ i))) (list i zz-count))
+         (error e)))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn a_subr_byte_code_calls_stores_into_the_callers_code_and_the_frame_runs_the_stored_bytes() {
+    // exec_byte_code reads its code through bytestr_data, which an aset
+    // of the code string changes in place: after Bcall's funcall_subr the
+    // frame runs on (NEXT) from the stored bytes.  zz-t2's code (constant
+    // funcall; constant zz-poke; call 1; constant old; list2; return) is
+    // the string zz-poke stores into through `funcall', a subr the byte
+    // code calls: the stored byte makes its fourth op `constant new'.
+    // zz-t2b, GNU 30.2's byte code of (defun zz-t2b () (list (zz-t2)
+    // 'done)), calls it from byte code in turn.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "subr-code-store.el",
+        r##";;; -*- lexical-binding: t -*-
+(defvar zz-n 0)
+(defvar zz-code (unibyte-string 192 193 33 194 68 135))
+(defalias 'zz-poke #'(lambda () (setq zz-n (1+ zz-n)) (aset zz-code 3 195) zz-n))
+(defalias 'zz-t2 (make-byte-code 0 zz-code [funcall zz-poke old new] 2))
+(prin1 (list (zz-t2) (zz-t2) (progn (aset zz-code 3 194) (zz-t2)) (append zz-code nil)))
+(terpri)
+(defalias 'zz-t2b (make-byte-code 0 (unibyte-string 192 32 193 68 135) [zz-t2 done] 2))
+(prin1 (list (progn (aset zz-code 3 194) (zz-t2b)) (zz-t2b) zz-n))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn a_subr_byte_code_calls_signals_throws_and_reads_the_backtrace_as_gnus_does() {
+    // GNU 30.2's byte code of (defun zz-t3 (x) (condition-case e (list
+    // 'ok (signal 'zz-error (list x))) (zz-error (list 'caught e
+    // (zz-up))))), (defun zz-t4 (x) (list 'not-reached (throw 'zz-tag
+    // (list 'thrown x (zz-up))))) and (defun zz-t5 (x args) (list
+    // (backtrace-frame--internal #'list 0 'backtrace-frame--internal)
+    // (apply #'zz-bt args) x)): Bcall of `signal', caught by the frame's
+    // own handler with the subr's record gone (unbind_to and the
+    // handler's restored specpdl_ptr); of `throw' to a catch above the
+    // frame; and of subrs that read the backtrace, which holds the subr's
+    // record with its evaluated arguments as record_in_backtrace wrote
+    // it.  Two thousand signals and throws leave the depth as they found
+    // it, and a throw's leaves its caller's frame the innermost.  A
+    // `handler-bind' handler (eval.c's signal_or_quit runs it from
+    // `signal' itself) sees the record of the `signal' that byte code
+    // called, with the frames below it.  Each part's error is its own.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "subr-nonlocal-exits.el",
+        r##";;; -*- lexical-binding: t -*-
+(define-error 'zz-error "zz")
+(defalias 'zz-up #'(lambda () (backtrace-frame 1 #'zz-up)))
+(defalias 'zz-t3 (make-byte-code 257 (unibyte-string 192 49 13 0 193 194 195 3 67 34 68 48 135 196 1 197 32 69 135) [(zz-error) ok signal zz-error caught zz-up] 5))
+(defalias 'zz-t4 (make-byte-code 257 (unibyte-string 192 193 194 195 4 196 32 69 34 68 135) [not-reached throw zz-tag thrown zz-up] 7))
+(defalias 'zz-t5 (make-byte-code 514 (unibyte-string 192 193 194 192 35 195 196 3 34 3 69 135) [backtrace-frame--internal list 0 apply zz-bt] 6))
+(defun zz-bt (&rest _)
+  (let ((lines (split-string (with-output-to-string (backtrace)) "\n")) kept)
+    (while (and lines (not (string-prefix-p "  zz-t5(" (car kept))))
+      (push (pop lines) kept))
+    (list (nreverse kept) (backtrace-frame 1 'zz-bt) (backtrace-frame 2 'zz-bt))))
+(byte-compile 'zz-bt)
+(defvar zz-seen nil)
+(defun zz-t3h (x)
+  (condition-case e
+      (handler-bind ((zz-error (lambda (_) (setq zz-seen (list (backtrace-frame 0 'signal) (backtrace-frame 0 'zz-t3h))))))
+        (list 'ok (signal 'zz-error (list x))))
+    (zz-error (list 'caught e zz-seen (zz-up)))))
+(byte-compile 'zz-t3h)
+(defun zz-after-throw (x) (list (catch 'zz-tag (zz-t4 x)) (zz-up)))
+(prin1 (condition-case e (list (zz-t3 1) (zz-t3h 2) (let ((i 0)) (while (< i 2000) (zz-t3 i) (setq i (1+ i))) i)) (error (list 'error e))))
+(terpri)
+(prin1 (condition-case e (list (zz-after-throw 1) (let ((i 0)) (while (< i 2000) (catch 'zz-tag (zz-t4 i)) (setq i (1+ i))) i)) (error (list 'error e))))
+(terpri)
+(prin1 (condition-case e (zz-t5 1 '(a b)) (error (list 'error e))))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn a_subr_byte_code_calls_files_the_memory_profilers_samples_under_its_record() {
+    // profiler.c's malloc_probe records the backtrace at the allocation:
+    // make-string's large string (alloc.c's allocate_string_data, its own
+    // lisp_malloc) is filed under the record Bcall wrote for make-string,
+    // above the caller's, which Emaxx files when the call takes its record
+    // off (twenty strings, after a collection: none starts on the way).
+    // zz-t6 is GNU 30.2's byte code of (defun zz-t6
+    // (n) (let ((i 0) r) (while (< i n) (setq r (make-string 3000 ?a))
+    // (setq i (1+ i))) (length r))).
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "subr-memory-profile.el",
+        r##";;; -*- lexical-binding: t -*-
+(defalias 'zz-t6 (make-byte-code 257 (unibyte-string 192 193 1 3 87 131 21 0 194 195 196 34 178 1 1 84 178 2 130 2 0 71 135) [0 nil make-string 3000 97] 6))
+(garbage-collect)
+(profiler-memory-start)
+(zz-t6 20)
+(profiler-memory-stop)
+(let ((under-subr nil))
+  (maphash (lambda (key _)
+             (when (and (eq (aref key 0) 'make-string) (eq (aref key 1) 'zz-t6))
+               (setq under-subr t)))
+           (profiler-memory-log))
+  (prin1 under-subr))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn a_native_catch_left_by_its_inline_pop_is_no_catch_of_a_later_throw() {
+    // comp.c's pop_handler is `current_thread->m_handlerlist =
+    // current_thread->m_handlerlist->next', inline: a native function that
+    // leaves its catch or condition-case and then calls code that throws to
+    // the catch's tag or signals its condition finds handlerlist without it,
+    // as Fthrow and signal_or_quit walk it; with no other catch the throw
+    // signals no-catch.  Each catch of zz-n3 is left in turn, one inside
+    // another, before its throw; five hundred calls leave the list as they
+    // found it.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "native-inline-pops.el",
+        r##";;; -*- lexical-binding: t -*-
+(define-error 'zz-err "zz")
+(defun zz-throw (tag v) (throw tag v))
+(defun zz-sig (v) (signal 'zz-err (list v)))
+;; A catch left by its inline pop, then a throw to its tag from below.
+(defun zz-n1 (x f)
+  (let ((a (catch 'zz-t (if (eq x 'early) (throw 'zz-t 'caught-early) 'normal))))
+    (list a (funcall f 'zz-t x))))
+(native-compile 'zz-n1)
+;; A condition-case left by its inline pop, then a signal from below.
+(defun zz-n2 (x f)
+  (let ((a (condition-case nil (if (eq x 'early) (signal 'zz-err nil) 'normal) (zz-err 'caught-early))))
+    (list a (funcall f x))))
+(native-compile 'zz-n2)
+;; Several catches left in turn, one inside another, then a throw.
+(defun zz-n3 (f)
+  (let ((r nil))
+    (dotimes (i 3)
+      (push (catch 'zz-t (catch 'zz-u (if (= i 1) (throw 'zz-u i) i))) r))
+    (push (funcall f 'zz-t 'after) r)
+    r))
+(native-compile 'zz-n3)
+(prin1 (list (catch 'zz-t (zz-n1 'late #'zz-throw))
+             (catch 'zz-t (zz-n1 'early #'zz-throw))
+             (condition-case e (zz-n1 'late #'zz-throw) (no-catch (list 'no-catch e)))
+             (condition-case e (zz-n2 'late #'zz-sig) (zz-err (list 'outer e)))
+             (condition-case e (zz-n2 'early #'zz-sig) (zz-err (list 'outer e)))
+             (catch 'zz-t (zz-n3 #'zz-throw))
+             (condition-case e (zz-n3 #'zz-throw) (no-catch (list 'no-catch e)))
+             (let ((i 0) (n 0)) (while (< i 500) (when (eq (catch 'zz-t (zz-n1 'late #'zz-throw)) 'late) (setq n (1+ n))) (setq i (1+ i))) n)))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn each_level_of_interleaved_native_byte_code_and_interpreted_frames_takes_its_throw() {
+    // eval.c:Fthrow walks handlerlist from the innermost entry for the catch
+    // of its tag, whatever pushed it (internal_catch, Bpushcatch, comp.c's
+    // push_handler), and unwind_to_catch unbinds and pops every entry above
+    // it; signal_or_quit finds the innermost condition-case whose clause
+    // names the signal's condition.  Native, byte-code, interpreted and
+    // native frames, each with its own catch and condition-case, under an
+    // interpreted catch: a throw from the innermost reaches each level, and
+    // each condition reaches its own handler; then a native catch whose call
+    // has returned is no catch of a throw that follows from byte code.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "nested-catch-levels.el",
+        r##";;; -*- lexical-binding: t -*-
+;; Native, byte code and interpreted frames interleaved, each with a
+;; catch of its own, and a throw from the innermost to each level.
+(defvar zz-log nil)
+(defun zz-d (to) (catch 'zz-d (push 'd zz-log) (throw to (list 'thrown-to to)) 'd-normal))
+(native-compile 'zz-d)
+(defun zz-c (to) (list 'c (catch 'zz-c (zz-d to))))
+(defun zz-b (to) (list 'b (catch 'zz-b (zz-c to))))
+(byte-compile 'zz-b)
+(defun zz-a (to) (list 'a (catch 'zz-a (zz-b to))))
+(native-compile 'zz-a)
+(defun zz-outer (to) (list 'outer (catch 'zz-o (zz-a to))))
+(prin1 (mapcar #'zz-outer '(zz-d zz-c zz-b zz-a zz-o)))
+(terpri)
+;; The same with signals and condition-cases.
+(define-error 'zz-e1 "e1")
+(define-error 'zz-e2 "e2")
+(define-error 'zz-e3 "e3")
+(define-error 'zz-e4 "e4")
+(defun zz-sd (c) (condition-case e (signal c (list 'from-d)) (zz-e1 (list 'd e))))
+(native-compile 'zz-sd)
+(defun zz-sc (c) (condition-case e (zz-sd c) (zz-e2 (list 'c e))))
+(defun zz-sb (c) (condition-case e (zz-sc c) (zz-e3 (list 'b e))))
+(byte-compile 'zz-sb)
+(defun zz-sa (c) (condition-case e (zz-sb c) (zz-e4 (list 'a e))))
+(native-compile 'zz-sa)
+(prin1 (mapcar (lambda (c) (condition-case e (zz-sa c) (error (list 'top e)))) '(zz-e1 zz-e2 zz-e3 zz-e4 error)))
+(terpri)
+;; A catch inside a native function's catch, the inner one's tag thrown
+;; from byte code after the inner native call returned.
+(defun zz-inner (tag) (catch tag 'inner-done))
+(native-compile 'zz-inner)
+(defun zz-after (tag) (list (zz-inner tag) (catch 'zz-x (throw tag 'second))))
+(byte-compile 'zz-after)
+(prin1 (list (catch 'zz-y (zz-after 'zz-y)) (condition-case e (zz-after 'zz-z) (no-catch e))))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn handler_bind_meets_native_handlers_where_handlerlist_has_them() {
+    // signal_or_quit walks handlerlist once from the innermost entry: a
+    // CONDITION_CASE whose clause matches stops it, a CATCHER is passed over,
+    // and a HANDLER_BIND whose conditions match calls its handler with a
+    // SKIP_CONDITIONS entry over the entries from the signal to the
+    // handler's form, so a signal from the handler passes over a native
+    // condition-case between them.  Handlers bound around native functions
+    // with a catch or a condition-case, inside native code around byte code,
+    // throwing to a native catch, signalling into a native condition-case of
+    // their own, and nested.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "handler-bind-native.el",
+        r##";;; -*- lexical-binding: t -*-
+(define-error 'zz-err "zz")
+(define-error 'zz-err2 "zz2")
+(defvar zz-log nil)
+(defun zz-native-case (f) (condition-case e (funcall f) (zz-err (list 'native-caught e))))
+(native-compile 'zz-native-case)
+(defun zz-native-case2 (f) (condition-case e (funcall f) (zz-err2 (list 'native-caught2 e))))
+(native-compile 'zz-native-case2)
+(defun zz-native-catch (f) (catch 'zz-x (funcall f)))
+(native-compile 'zz-native-catch)
+(defun zz-bc-case (f) (condition-case e (funcall f) (zz-err (list 'bc-caught e))))
+(byte-compile 'zz-bc-case)
+(defun zz-native-hb (f) (handler-bind ((zz-err (lambda (e) (push (list 'native-hb e) zz-log)))) (funcall f)))
+(native-compile 'zz-native-hb)
+(defun zz-sig () (signal 'zz-err '(1)))
+(defmacro zz-run (&rest body)
+  `(progn (setq zz-log nil)
+          (let ((r (condition-case e (progn ,@body) (error (list 'top e)))))
+            (prin1 (list r (reverse zz-log))) (terpri))))
+;; A native condition-case inside handler-bind: the handler is not run.
+(zz-run (handler-bind ((zz-err (lambda (e) (push (list 'hb e) zz-log)))) (zz-native-case #'zz-sig)))
+;; A native catch is no condition-case: the handler runs, the signal goes on.
+(zz-run (handler-bind ((zz-err (lambda (e) (push (list 'hb e) zz-log)))) (zz-native-catch #'zz-sig)))
+;; A native condition-case for another error: the handler runs.
+(zz-run (handler-bind ((zz-err (lambda (e) (push (list 'hb e) zz-log)))) (zz-native-case2 #'zz-sig)))
+;; The handler signals: the native condition-case between the form and
+;; the first signal is skipped, the outer one catches.
+(zz-run (condition-case e
+            (handler-bind ((zz-err (lambda (_) (signal 'zz-err2 '(from-handler)))))
+              (zz-native-case2 #'zz-sig))
+          (zz-err2 (list 'outer e))))
+;; The same with the handler-bind in native code around byte code.
+(zz-run (zz-native-hb (lambda () (zz-bc-case #'zz-sig))))
+(zz-run (zz-native-hb (lambda () (zz-native-catch #'zz-sig))))
+(zz-run (zz-native-case (lambda () (zz-native-hb #'zz-sig))))
+;; A handler throwing to a native catch between it and the signal.
+(zz-run (zz-native-catch (lambda () (handler-bind ((zz-err (lambda (_) (throw 'zz-x 'thrown-by-handler)))) (zz-native-case2 #'zz-sig)))))
+;; A handler that signals inside a native condition-case of its own.
+(zz-run (handler-bind ((zz-err (lambda (e) (push (zz-native-case2 (lambda () (signal 'zz-err2 (list 'in-handler e)))) zz-log))))
+          (zz-native-catch #'zz-sig)))
+;; Nested: two handler-binds, the inner handler's signal searched past
+;; the native records it skips.
+(zz-run (handler-bind ((zz-err2 (lambda (e) (push (list 'outer-hb e) zz-log))))
+          (zz-native-case2
+           (lambda ()
+             (handler-bind ((zz-err (lambda (_) (push 'inner-hb zz-log) (signal 'zz-err2 '(again)))))
+               (zz-native-catch (lambda () (zz-native-case2 #'zz-sig))))))))
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn the_innermost_catch_of_a_tag_takes_the_throw_whatever_frame_pushed_it() {
+    // Fthrow takes the first CATCHER of its tag on handlerlist: a catch of a
+    // tag that an outer frame also catches takes the throw, whether native
+    // code, byte code or the interpreter pushed either, and a native catch
+    // of the tag whose call returned leaves the outer one to take it.  Under
+    // a native ignore-errors (a condition-case of `error') a throw passes to
+    // its catch.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "innermost-catch.el",
+        r##";;; -*- lexical-binding: t -*-
+;; A catch of a tag a later frame also catches: the innermost takes the
+;; throw, whatever kind of frame each is.
+(defun zz-thr (v) (throw 'zz-t v))
+(defun zz-nat (f v) (list 'native (catch 'zz-t (funcall f v))))
+(native-compile 'zz-nat)
+(defun zz-bc (f v) (list 'bc (catch 'zz-t (funcall f v))))
+(byte-compile 'zz-bc)
+(defun zz-int (f v) (list 'interp (catch 'zz-t (funcall f v))))
+(prin1 (list
+        (zz-nat (lambda (v) (zz-int #'zz-thr v)) 1)
+        (zz-int (lambda (v) (zz-nat #'zz-thr v)) 2)
+        (zz-nat (lambda (v) (zz-bc #'zz-thr v)) 3)
+        (zz-bc (lambda (v) (zz-nat #'zz-thr v)) 4)
+        (zz-nat (lambda (v) (zz-nat #'zz-thr v)) 5)
+        (zz-nat (lambda (v) (zz-nat (lambda (w) (zz-bc #'zz-thr w)) v)) 6)
+        (zz-int (lambda (v) (zz-nat (lambda (w) (list 'after-inner (zz-nat #'identity w) (zz-thr w))) v)) 7)))
+(terpri)
+;; The same tag, a native catch-all of the C core: `throw' inside a
+;; native catch under ignore-errors.
+(defun zz-nat-ie (v) (ignore-errors (catch 'zz-t (zz-thr v))))
+(native-compile 'zz-nat-ie)
+(prin1 (list (zz-nat-ie 8) (catch 'zz-t (list (zz-nat-ie 9) (zz-thr 10)))))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn native_handlers_keep_their_tags_across_collections() {
+    // thread.c:mark_one_thread marks each handler's tag_or_ch and val, from
+    // m_handlerlist down: a native catch of a tag made fresh, whose body
+    // collects and allocates before it throws, still takes the throw, a
+    // native condition-case still takes its signal through a collection, and
+    // a catch left by its inline pop before a collection is no catch of a
+    // throw after it.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "native-handlers-gc.el",
+        r##";;; -*- lexical-binding: t -*-
+;; Collections while native handlers are live, then their use: the
+;; tags are made fresh, and the bodies collect and allocate before the
+;; throws and signals reach them.
+(define-error 'zz-err "zz")
+(defun zz-churn () (dotimes (_ 20) (make-list 2000 (make-string 10 ?x))) (garbage-collect))
+(defun zz-gc-catch (tag f) (catch tag (funcall f) 'normal))
+(native-compile 'zz-gc-catch)
+(defun zz-gc-case (f) (condition-case e (funcall f) (zz-err (list 'caught (cadr e)))))
+(native-compile 'zz-gc-case)
+(defun zz-gc-left (tag f)
+  ;; A catch left by its inline pop before the collection.
+  (list (catch tag 'left) (funcall f)))
+(native-compile 'zz-gc-left)
+(defvar zz-k 0)
+(defun zz-mk () (list (make-string 3 ?t) (setq zz-k (1+ zz-k))))
+(prin1 (let ((out nil))
+         (dotimes (i 5)
+           (let* ((tag (zz-mk))
+                  (r (zz-gc-catch tag (lambda () (zz-churn) (throw tag (list 'thrown i (length (car tag))))))))
+             (push r out)))
+         (push (zz-gc-case (lambda () (zz-churn) (signal 'zz-err (list (make-string 4 ?s))))) out)
+         (push (zz-gc-catch 'zz-t (lambda () (zz-gc-case (lambda () (zz-churn) (throw 'zz-t 'through-case))))) out)
+         (push (condition-case e (zz-gc-left (zz-mk) (lambda () (zz-churn) 'after-gc)) (error (list 'error e))) out)
+         (push (let ((tag (zz-mk))) (condition-case e (zz-gc-left tag (lambda () (zz-churn) (throw tag 'late))) (no-catch (list 'no-catch (cadr e) (eq (cadr e) tag))))) out)
+         (nreverse out)))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn each_lisp_thread_throws_only_to_its_own_native_catches() {
+    // Each Lisp thread has its own handlerlist (thread.h's m_handlerlist,
+    // current_thread's): a thread's throw finds none of another thread's
+    // catches, native ones included, and signals no-catch; the main thread's
+    // throw finds none of a thread's while that thread waits in its native
+    // catch; two threads holding native handlers across yields each throw
+    // and signal to their own.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "thread-native-catches.el",
+        r##";;; -*- lexical-binding: t -*-
+;; A thread that throws while another holds native handlers: each Lisp
+;; thread searches its own handlers.
+(defvar zz-log nil)
+(defun zz-th-native (f) (catch 'zz-th (list 'main (funcall f))))
+(native-compile 'zz-th-native)
+(defun zz-th-case (f) (condition-case e (funcall f) (error (list 'case e))))
+(native-compile 'zz-th-case)
+(defun zz-in-thread ()
+  (condition-case e (throw 'zz-th 'from-thread) (no-catch (list 'no-catch (cdr e)))))
+;; The main thread's native catch is live while the thread throws.
+(prin1 (zz-th-native (lambda () (let ((th (make-thread #'zz-in-thread))) (thread-join th)))))
+(terpri)
+;; The thread holds a native catch and yields; the main thread throws.
+(defvar zz-go nil)
+(let ((th (make-thread (lambda () (zz-th-native (lambda () (while (not zz-go) (thread-yield)) (throw 'zz-th 'thread-caught)))))))
+  (thread-yield)
+  (prin1 (list (condition-case e (throw 'zz-th 'from-main) (no-catch (list 'main-no-catch (cdr e))))
+               (progn (setq zz-go t) (thread-join th)))))
+(terpri)
+;; Both hold native handlers across yields; each signals to its own.
+(defvar zz-turns 0)
+(defun zz-worker (name)
+  (zz-th-case (lambda ()
+                (zz-th-native (lambda ()
+                                (dotimes (_ 5) (setq zz-turns (1+ zz-turns)) (thread-yield))
+                                (if (eq name 'a) (throw 'zz-th (list 'thrown name)) (signal 'error (list name))))))))
+(let ((ta (make-thread (lambda () (zz-worker 'a))))
+      (tb (make-thread (lambda () (zz-worker 'b)))))
+  (prin1 (list (thread-join ta) (thread-join tb) (zz-worker 'main))))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn native_ignore_errors_and_condition_case_success_act_as_gnus() {
+    // Native code's condition-case is comp.c's push_handler of each clause's
+    // conditions, its `:success' clause the code after the pop: ignore-errors
+    // catches every error and no throw, a `:success' clause runs with the
+    // body's value bound once the handler is popped, so a signal from it is
+    // none of its own form's to catch, and three hundred calls leave
+    // handlerlist as they found it.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "native-success.el",
+        r##";;; -*- lexical-binding: t -*-
+;; ignore-errors and condition-case with :success in native code.
+(define-error 'zz-err "zz")
+(defun zz-ie (f) (ignore-errors (funcall f)))
+(native-compile 'zz-ie)
+(defun zz-cs (f) (condition-case e (funcall f) (zz-err (list 'caught e)) (:success (list 'ok e))))
+(native-compile 'zz-cs)
+(defun zz-cs2 (f) (condition-case nil (funcall f) ((zz-err arith-error) 'either) (:success 'fine)))
+(native-compile 'zz-cs2)
+(defun zz-cs3 (f) (condition-case e (funcall f) (zz-err (list 'caught e)) (:success (signal 'zz-err (list 'in-success e)))))
+(native-compile 'zz-cs3)
+(prin1 (list (zz-ie (lambda () 1)) (zz-ie (lambda () (signal 'zz-err nil))) (zz-ie (lambda () (/ 1 0)))
+             (condition-case e (zz-ie (lambda () (throw 'zz-t 1))) (no-catch (list 'no-catch e)))
+             (catch 'zz-t (zz-ie (lambda () (throw 'zz-t 'thrown))))
+             (zz-cs (lambda () 'v)) (zz-cs (lambda () (signal 'zz-err '(x))))
+             (condition-case e (zz-cs (lambda () (error "other"))) (error (list 'outer e)))
+             (zz-cs2 (lambda () 1)) (zz-cs2 (lambda () (/ 1 0))) (zz-cs2 (lambda () (signal 'zz-err nil)))
+             ;; :success's body signalling: no handler of its own form takes it.
+             (condition-case e (zz-cs (lambda () (signal 'zz-err '(in-body)))) (zz-err (list 'outer e)))
+             (condition-case e (zz-cs3 (lambda () 'v)) (zz-err (list 'outer e)))
+             (let ((n 0)) (dotimes (i 300) (when (zz-ie (lambda () (if (= (% i 3) 0) (signal 'zz-err nil) i))) (setq n (1+ n)))) n)))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn a_native_catchs_tag_held_by_its_record_alone_outlives_a_collection() {
+    // thread.c:mark_one_thread marks each handler's tag_or_ch: a native catch
+    // of a list made for it alone keeps it through the collections under it,
+    // so none of the lists made since, thrown to one after another, is that
+    // tag, and each throw signals no-catch; a native condition-case's
+    // conditions the same.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "native-catch-own-tag.el",
+        r##";;; -*- lexical-binding: t -*-
+;; A native catch's tag made for it alone, a collection under it, then
+;; throws to conses made since: none is the catch's tag, which the
+;; collection kept (thread.c:mark_one_thread marks tag_or_ch), so each
+;; signals no-catch.
+(defvar zz-hits 0)
+(defvar zz-tries 0)
+(defun zz-throw-fresh ()
+  (garbage-collect)
+  (dotimes (_ 3000)
+    (let ((tag (list (setq zz-tries (1+ zz-tries)))))
+      (condition-case nil (throw tag 'hit) (no-catch nil))))
+  'done)
+(defun zz-gc-own-tag (n) (catch (list n) (zz-throw-fresh)))
+(native-compile 'zz-gc-own-tag)
+(defun zz-gc-own-case (n) (condition-case nil (zz-throw-fresh) ((zz-a zz-b) (list 'caught n))))
+(native-compile 'zz-gc-own-case)
+(prin1 (list (let ((r nil)) (dotimes (i 20) (push (zz-gc-own-tag i) r)) r)
+             (zz-gc-own-case 1) zz-tries))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn a_native_functions_nested_handlers_each_take_their_own_exit() {
+    // eval.c:unwind_to_catch pops every handler above its target, unbinding
+    // to each one's pdlcount, and stores the value in the target, which native
+    // code's fetch_handler pops and reads after the jump: one native
+    // function's catches and condition-cases, nested, each the target of a
+    // throw or a signal from a function it calls, the inner ones passed over;
+    // five hundred exits leave the list as they found it.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "native-nested-handlers.el",
+        r##";;; -*- lexical-binding: t -*-
+;; One native function's catches and condition-case nested, each the
+;; target of a throw or signal from below: unwind_to_catch pops every
+;; handler above its target, and the target's own value is the one
+;; native code reads after the jump.
+(define-error 'zz-c "zz-c")
+(define-error 'zz-d "zz-d")
+(defun zz-nest (f)
+  (list 'outer
+        (catch 'zz-a
+          (list 'mid
+                (condition-case e
+                    (catch 'zz-b
+                      (list 'inner (condition-case nil (funcall f) (zz-c 'case-c))))
+                  (zz-d (list 'case-d (cdr e))))))))
+(native-compile 'zz-nest)
+(prin1 (list (zz-nest (lambda () (throw 'zz-a 1)))
+             (zz-nest (lambda () (throw 'zz-b 2)))
+             (zz-nest (lambda () (signal 'zz-c nil)))
+             (zz-nest (lambda () (signal 'zz-d '(3))))
+             (zz-nest (lambda () 'plain))
+             (condition-case e (zz-nest (lambda () (throw 'zz-e 4))) (no-catch (list 'no-catch e)))
+             (condition-case e (progn (zz-nest (lambda () (throw 'zz-a 5))) (throw 'zz-a 6))
+               (no-catch (list 'after e)))
+             (let ((n 0))
+               (dotimes (i 500)
+                 (when (equal (zz-nest (lambda () (if (= (% i 2) 0) (throw 'zz-a i) (signal 'zz-d (list i)))))
+                              (if (= (% i 2) 0) (list 'outer i) (list 'outer (list 'mid (list 'case-d (list i))))))
+                   (setq n (1+ n))))
+               n)))
+(terpri)
 "##,
     );
     assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
@@ -9326,6 +10266,83 @@ fn call_interactively_reads_keys_as_callint_c_reads_them() {
 (show "short" (lambda () (call-interactively 'pick nil [(mouse-1 (nil))])))
 (show "inhibit" (lambda () (let ((inhibit-mouse-event-check t)) (call-interactively 'pick nil [a b]))))
 (show "cmdkeys" (lambda () (call-interactively (lambda (e) (interactive "e") e))))"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn call_interactively_keeps_the_answers_it_read_while_later_codes_run_lisp() {
+    // callint.c:Fcall_interactively keeps ARGS and VISARGS, the answers
+    // read so far and their visible forms, in one array the collector
+    // marks (SAFE_NALLOCA, cleared at its allocation) until Ffuncall
+    // calls the command with ARGS: a later code letter's Lisp (`X'
+    // evaluates what it reads, each prompt is format-message's) and the
+    // `command-debug-status' binding's watcher collect and allocate, and
+    // the command still gets the strings read first, and a later prompt
+    // still shows an `S' answer's text and an `n' answer's digits.  The
+    // answers come from `unread-command-events' through the minibuffer
+    // (`executing-kbd-macro' non-nil), kept out of the history.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "callint-collect.el",
+        r##";;; -*- lexical-binding: t -*-
+(setq gc-cons-threshold 100000 gc-cons-percentage 0.0)
+(defun ci-churn ()
+  (garbage-collect) (dotimes (_ 60000) (make-string 7 ?z))
+  (garbage-collect) (dotimes (_ 60000) (make-string 7 ?y))
+  'evaluated)
+(defvar ci-prompts nil)
+(add-hook 'minibuffer-setup-hook (lambda () (push (minibuffer-prompt) ci-prompts)))
+(defun ci-run (input spec)
+  (let ((executing-kbd-macro t) (history-add-new-input nil)
+        (unread-command-events (append input nil)))
+    (call-interactively
+     (eval `(lambda (&rest args) (interactive ,spec) args) t))))
+(prin1 (ci-run "alpha-one\rbeta-two\r(ci-churn)\rdelta-four\r(ci-churn)\r"
+               "sFirst: \nsSecond %s: \nXExpr: \nsFourth: \nXExpr2: "))
+(terpri)
+(setq ci-prompts nil)
+(prin1 (list (ci-run "gamma-three\r4711\r(ci-churn)\repsilon\r"
+                     "SSym: \nnNum: \nXExpr: \nsLast %s %s: ")
+             (car ci-prompts)))
+(terpri)
+(add-variable-watcher 'command-debug-status
+                      (lambda (_s _n op _w) (when (eq op 'let) (ci-churn))))
+(prin1 (ci-run "zeta-six\reta-seven\r" "sA: \nsB: "))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn call_interactively_keeps_more_answers_than_its_stack_array_holds() {
+    // callint.c's SAFE_NALLOCA takes the heap past MAX_ALLOCA, an array
+    // recorded for the collector: twelve answers (nine strings, a symbol,
+    // an `X' answer whose Lisp collects and reallocates, then a string
+    // whose prompt shows the ninth and tenth answers' visible forms) are
+    // kept past the eight that Emaxx's array holds on the stack.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "callint-many.el",
+        r##";;; -*- lexical-binding: t -*-
+(setq gc-cons-threshold 100000 gc-cons-percentage 0.0)
+(defun ci-churn ()
+  (garbage-collect) (dotimes (_ 60000) (make-string 7 ?z))
+  (garbage-collect) (dotimes (_ 60000) (make-string 7 ?y))
+  'evaluated)
+(defvar ci-prompts nil)
+(add-hook 'minibuffer-setup-hook (lambda () (push (minibuffer-prompt) ci-prompts)))
+(prin1 (let ((executing-kbd-macro t) (history-add-new-input nil)
+             (unread-command-events
+              (append "one-1\rtwo-2\rthree-3\rfour-4\rfive-5\rsix-6\rseven-7\reight-8\rnine-9\rten-10\r(ci-churn)\rtwelve-12\r" nil)))
+         (list (call-interactively
+                (lambda (&rest args)
+                  (interactive "s1: \ns2: \ns3: \ns4: \ns5: \ns6: \ns7: \ns8: \ns9: \nS10: \nX11: \nsLast %9$s %10$s: ")
+                  args))
+               (car ci-prompts))))
+(terpri)
+"##,
     );
     assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
 }

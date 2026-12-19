@@ -272,18 +272,9 @@ impl BcStack {
         self.top = self.base + len.min(self.top - self.base);
     }
 
-    /// A call's end, the stack's top where the call found it: VALUE takes
-    /// the function's slot, ARGC operands below the top, and the arguments
-    /// above it go (`truncate' and a push), as Bcall's `TOP = val' after
-    /// `top -= op'.
-    #[inline(always)]
-    fn replace_call(&mut self, argc: usize, value: Value) {
-        assert!(argc < self.len(), "a call's function lies in the frame");
-        // SAFETY: as asserted, the slot lies in the frame, below the top.
-        unsafe { self.replace_call_below_top(self.len() - argc - 1, value) }
-    }
-
-    /// `replace_call' of a function slot known to lie below the top.
+    /// A call's end: VALUE takes the function's slot, LEN operands up the
+    /// frame, and the arguments above it go (`truncate' and a push), as
+    /// Bcall's `TOP = val' after `top -= op'.
     ///
     /// # Safety
     /// The slot LEN operands up the frame lies below the top.
@@ -940,11 +931,10 @@ fn call_native_nested_by_count(
 /// Bcall into a native-compiled function or a subr when nothing else
 /// happens on the way in (`plain_bcall_callee'; maybe_gc would not
 /// collect): Ffuncall's depth and frame
-/// record, the call, the frame's settling and pop, and the value replacing
-/// the function and its arguments, as the full Call arm does them for
-/// that case. The answer is the stack's top and the frame's depth after
-/// the call, or the call's signal; None, with nothing changed but the
-/// stack's TOP, for the full arm.
+/// record, the call, and the frame's settling and pop, as the full Call
+/// arm does them for that case. The answer is the call's value, which the
+/// caller puts in the function's slot, or its signal; None, with nothing
+/// changed but the stack's TOP, for the full arm.
 #[inline(always)]
 fn call_plain(
     vm: &mut VmFrames<'_>,
@@ -952,7 +942,7 @@ fn call_plain(
     argc: usize,
     func: Value,
     function: Value,
-) -> Option<Result<(usize, usize), LispError>> {
+) -> Option<Result<Value, LispError>> {
     let state: &mut crate::lisp::eval::InterpreterState = vm.interp;
     state.bc_stack.top = top;
     let callee = state.plain_bcall_callee(func, function)?;
@@ -964,28 +954,30 @@ fn call_plain(
     // until the call returns, and verification found them there.
     let call_args = unsafe { state.bc_stack.slice_from_unchecked(args_start, argc) };
     let backtrace_depth = state.enter_plain_funcall(func, call_args);
+    // Bcall's `lisp_eval_depth--', `backtrace_debug_on_exit (specpdl_ptr
+    // - 1)' and `specpdl_ptr--', after each callee's call where it
+    // answers: the call left its record the innermost, which a value not
+    // marked for the debugger takes off at once.
     let result = match callee {
         crate::lisp::eval::PlainCallee::Native(native) => {
-            crate::lisp::native_comp::call_function(vm.interp, vm.env, native, call_args)
+            let result =
+                crate::lisp::native_comp::call_function(vm.interp, vm.env, native, call_args);
+            leave_recorded_call(vm.interp, backtrace_depth, result, vm.env)
         }
         crate::lisp::eval::PlainCallee::Subr(subr) => {
-            vm.interp.call_subr(subr, call_args, vm.env, true)
+            let result = vm.interp.call_subr(subr, call_args, vm.env, true);
+            leave_recorded_call(vm.interp, backtrace_depth, result, vm.env)
         }
     };
-    let result = vm
-        .interp
-        .settle_call_result(backtrace_depth, result, vm.env);
-    let state: &mut crate::lisp::eval::InterpreterState = vm.interp;
-    state.leave_plain_funcall(backtrace_depth);
     // A call returns with the stack's top where it found it, above the
-    // arguments (exec_byte_code's `top', which the call leaves as it
-    // is), so the function's slot is found from there again: nothing
-    // of it is kept across the call.
-    Some(result.map(|value| {
-        debug_assert_eq!(state.bc_stack.top, top, "a call leaves the stack's top");
-        state.bc_stack.replace_call(argc, value);
-        (state.bc_stack.top, state.bc_stack.len())
-    }))
+    // arguments (exec_byte_code's `top', which the call leaves as it is),
+    // so the arm finds the function's slot from its SP again: nothing of
+    // it is kept across the call.
+    debug_assert!(
+        result.is_err() || vm.interp.bc_stack.top == top,
+        "a call leaves the stack's top"
+    );
+    Some(result)
 }
 
 /// Bcall's `goto setup_frame' into CLOSURE, FUNC's function, when the call
@@ -2351,14 +2343,22 @@ fn run_verified(
                         // and their verification current.
                         let changes = crate::lisp::alloc::code_changes();
                         macro_rules! resume_after_call {
-                            ($top:expr, $depth:expr) => {{
-                                let top = $top;
+                            ($value:expr) => {{
+                                // The value replaces the function and its
+                                // arguments: Bcall's `TOP = val' after `top
+                                // -= op'.
+                                // SAFETY: verification found this Bcall's
+                                // operands, the function and its ARGC
+                                // arguments, on the frame's stack, which
+                                // the call left as it found them: the
+                                // function's slot, ARGC operands below SP,
+                                // lies within the frame.
+                                sp = unsafe { sp.sub(argc) };
+                                unsafe { sp.write($value) };
                                 if crate::lisp::alloc::code_changes() == changes {
                                     // SAFETY: the bytes were current before
                                     // the call.
                                     code = unsafe { vm.state.program.code.data_unchanged() };
-                                    // SAFETY: TOP lies within the frame.
-                                    sp = unsafe { words.add(top - 1) };
                                     at = next;
                                     continue 'run;
                                 }
@@ -2371,13 +2371,19 @@ fn run_verified(
                                         .is_some_and(super::verify::VerifiedCode::is_current)
                                 {
                                     code = bytes;
-                                    // SAFETY: TOP lies within the frame.
-                                    sp = unsafe { words.add(top - 1) };
                                     at = next;
                                     continue 'run;
                                 }
+                                // SAFETY: sp lies within the active frame.
+                                let top = unsafe { sp.offset_from(words) as usize } + 1;
+                                // The stack's record of its top, which the
+                                // frame's way on from the exit reads: a
+                                // frame that goes on in place keeps its top
+                                // in SP alone, as exec_byte_code's `top', and
+                                // the next call or exit writes the record.
+                                vm.interp.bc_stack.top = top;
                                 vm.state.pc = next;
-                                break 'run FastExit::Switched(top, $depth);
+                                break 'run FastExit::Switched(top, vm.interp.bc_stack.len());
                             }};
                         }
                         macro_rules! raise_from_call {
@@ -2399,23 +2405,19 @@ fn run_verified(
                                 call_native_nested_by_count(vm, top, argc, func, native)
                         {
                             match result {
-                                Ok(value) => {
-                                    // The value replaces the function and its
-                                    // arguments, the stack's top left as
-                                    // `replace_call' leaves it.
-                                    let top = top - argc;
-                                    // SAFETY: the function's slot lies within
-                                    // the frame, below its arguments.
-                                    unsafe { *words.add(top - 1) = value };
-                                    vm.interp.bc_stack.top = top;
-                                    resume_after_call!(top, vm.interp.bc_stack.len())
-                                }
+                                Ok(value) => resume_after_call!(value),
                                 Err(error) => raise_from_call!(error),
                             }
                         }
                         if let Some(result) = call_plain(vm, top, argc, func, function) {
                             match result {
-                                Ok((top, depth)) => resume_after_call!(top, depth),
+                                Ok(value) => {
+                                    debug_assert!(
+                                        top - argc > vm.interp.bc_stack.base,
+                                        "a call's function lies in the frame"
+                                    );
+                                    resume_after_call!(value)
+                                }
                                 Err(error) => raise_from_call!(error),
                             }
                         }
@@ -3857,8 +3859,15 @@ fn exec_op_inline(vm: &mut VmFrames<'_>, op: Op) -> Result<(), LispError> {
             let mut value = Value::Nil;
             let result: Result<(), LispError> =
                 interp.with_lisp_stack_roots(&(&body, &configuration), |interp| {
-                    for form in &body.to_vec()? {
-                        value = interp.eval(form, env)?;
+                    // Fprogn (TOP): each form and the rest read from the
+                    // list as the walk comes to them, the rest before the
+                    // form runs (eval.c), so a form that cuts the list
+                    // ends the walk; a tail that is no cons ends it.
+                    let mut forms = body;
+                    while let Some(cell) = forms.cons_ref() {
+                        let form = cell.car.get();
+                        forms = cell.cdr.get();
+                        value = interp.eval(&form, env)?;
                     }
                     Ok(())
                 });
@@ -5620,9 +5629,9 @@ fn run_loop(
                             | (HandlerKind::ConditionCase(_), LispErrorKind::Terminate(_))
                             | (HandlerKind::Catch(_), _) => None,
                             (HandlerKind::ConditionCase(_), _)
-                                if handler
-                                    .registry_start
-                                    .is_some_and(|start| error.skipped_by_search(start)) =>
+                                if handler.registry_start.is_some_and(|start| {
+                                    error.skipped_by_search(interp, start)
+                                }) =>
                             {
                                 None
                             }
@@ -5897,6 +5906,65 @@ mod tests {
             .expect("a list");
         let values: Vec<_> = values.into_iter().map(Value::fixnum).collect();
         assert_eq!(values, [1, 1, 2, 1, 1, 1].map(Some));
+    }
+
+    #[test]
+    fn save_window_excursion_reads_its_body_s_tail_as_it_goes() {
+        // bytecode.c's Bsave_window_excursion (obsolete since 24.1) runs
+        // Fprogn (TOP), which reads XCDR (body) as it goes (eval.c): a
+        // form that cuts the list after the next ends the walk there, the
+        // forms cut off unrun (here a collection follows the cut, which
+        // may free them), and one that cuts its own cell's cdr does not,
+        // that cdr read already; a dotted tail ends the walk, and a body
+        // that is no list gives nil.  The program is constant 0;
+        // save-window-excursion; return.  GNU 30.2 answers ((second nil)
+        // ((third second) (third second)) (dotted dotted nil)).
+        let mut interp = Interpreter::new();
+        let mut env = Env::new();
+        let form = super::super::super::reader::Reader::new(
+            r#"(progn
+                 (defvar p1b-body nil)
+                 (defvar p1b-log nil)
+                 (let
+                  ((got
+                    (list
+                     (progn
+                       (setq p1b-log nil
+                             p1b-body
+                             (list (list 'setcdr (list 'cdr 'p1b-body) nil)
+                                   (list 'progn (list 'garbage-collect) (list 'quote 'second))
+                                   (list 'setq 'p1b-log (list 'cons (list 'quote 'third) 'p1b-log))
+                                   (list 'setq 'p1b-log (list 'cons (list 'quote 'fourth) 'p1b-log))))
+                       (list (funcall (make-byte-code 0 (unibyte-string 192 139 135)
+                                                      (vector p1b-body) 2))
+                             p1b-log))
+                     (progn
+                       (setq p1b-log nil
+                             p1b-body
+                             (list (list 'setcdr 'p1b-body nil)
+                                   (list 'setq 'p1b-log (list 'cons (list 'quote 'second) 'p1b-log))
+                                   (list 'setq 'p1b-log (list 'cons (list 'quote 'third) 'p1b-log))))
+                       (list (funcall (make-byte-code 0 (unibyte-string 192 139 135)
+                                                      (vector p1b-body) 2))
+                             p1b-log))
+                     (progn
+                       (setq p1b-log nil)
+                       (list (funcall (make-byte-code 0 (unibyte-string 192 139 135)
+                                                      (vector (cons '(setq p1b-log 'dotted) 'tail))
+                                                      2))
+                             p1b-log
+                             (funcall (make-byte-code 0 (unibyte-string 192 139 135)
+                                                      [5] 2)))))))
+                   (if (equal got '((second nil) ((third second) (third second))
+                                    (dotted dotted nil)))
+                       t
+                     got)))"#,
+        )
+        .read()
+        .expect("read form")
+        .expect("a form");
+        let value = interp.eval(&form, &mut env).expect("the runs");
+        assert_eq!(value, Value::T, "{value}");
     }
 
     #[test]

@@ -1359,64 +1359,7 @@ pub(crate) struct TreeSitterLanguageState {
     pub(crate) language: tree_sitter::Language,
 }
 
-/// coding.c's attribute vector of a coding system (CODING_ATTR_*): one
-/// for each Fdefine_coding_system_internal, shared by the spec of the
-/// system, its eol subsidiaries' specs and through them every alias.
-#[derive(Clone, Debug)]
-pub struct CodingSystemState {
-    /// CODING_ATTR_BASE_NAME: the symbol Fdefine_coding_system_internal
-    /// made this attribute vector for.
-    pub base: SymbolName,
-    /// CODING_ATTR_MNEMONIC: the mode line's character.
-    pub mnemonic: i64,
-    /// CODING_ATTR_TYPE: the :coding-type symbol.
-    pub kind: String,
-    /// CODING_ATTR_ASCII_COMPAT, as the definition settled it or
-    /// `coding-system-put' last set it.
-    pub ascii_compatible: Value,
-    /// CODING_ATTR_DECODE_TBL and CODING_ATTR_ENCODE_TBL.
-    pub decode_table: Value,
-    pub encode_table: Value,
-    /// CODING_ATTR_POST_READ and CODING_ATTR_PRE_WRITE.
-    pub post_read: Value,
-    pub pre_write: Value,
-    /// CODING_ATTR_FOR_UNIBYTE.
-    pub for_unibyte: bool,
-    /// CODING_ATTR_PLIST.
-    pub plist: Value,
-    /// coding.c's `enum coding_category' index (CODING_ATTR_CATEGORY).
-    pub category: usize,
-    /// CODING_ATTR_CHARSET_LIST: the charsets' canonical names in the
-    /// :charset-list's order, or the symbol `iso-2022' or `emacs-mule'
-    /// standing for that charset list.
-    pub charset_list: Value,
-    /// CODING_ATTR_DEFAULT_CHAR: the substitute for an unencodable
-    /// character, space unless :default-char says otherwise.
-    pub default_char: u32,
-    /// The type-specific trailing arguments of
-    /// `define-coding-system-internal' (for iso-2022: initial designations,
-    /// register usage, requests and the flag bits).
-    pub type_args: Vec<Value>,
-    /// CODING_ATTR_CHARSET_VALIDS and the ISO-2022 attributes.
-    pub(crate) derived: crate::lisp::primitives::coding::CodingDerived,
-}
-
-/// coding.c's spec vector [ATTRS ALIASES EOL-TYPE]: one for each name
-/// Fdefine_coding_system_internal defines, an alias's hash entry being
-/// its target's spec itself.
-#[derive(Clone, Debug)]
-pub(crate) struct CodingSpec {
-    /// The attribute vector, by index, shared by a system and its eol
-    /// subsidiaries.
-    pub(crate) attrs: usize,
-    /// The names of the spec, the one it was defined as first: the list
-    /// `coding-system-aliases' returns, Fdefine_coding_system_alias
-    /// extending it in place.
-    pub(crate) aliases: Value,
-    /// The symbol `unix', `dos' or `mac', or the vector of the three
-    /// subsidiaries an undecided eol type detects between.
-    pub(crate) eol_type: Value,
-}
+pub(crate) use coding::{CodingAttrs, CodingSpec};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum SpecialBindingScope {
@@ -1616,7 +1559,11 @@ impl SpecialBindingRestore {
 /// record_in_backtrace stores the caller's argument vector by address
 /// (`specpdl->bt.args = args`) for the life of the frame, and so does
 /// `args': the activation's Lisp values, or a native Ffuncall's machine
-/// words (decoded only if Lisp inspects the frame).  A frame that
+/// words (decoded only if Lisp inspects the frame); eval_sub's
+/// unevaluated frame (`record_in_backtrace (original_fun, &original_args,
+/// UNEVALLED)') holds the address of its caller's copy of the form's cdr,
+/// one value, until set_backtrace_args gives it the evaluated arguments
+/// or the frame is popped.  A frame that
 /// outlives its activation (one retained explicitly, or a copy of an
 /// interpreter) holds its arguments in its detail, `args' addressing them
 /// there; a frame without a detail owns nothing and leaves as a specpdl
@@ -1627,11 +1574,14 @@ impl SpecialBindingRestore {
 /// keeps its whole coroutine stack alive, so its frames stay valid too.
 #[derive(Debug)]
 struct BacktraceFrame {
-    /// bt.function: the called function, or for eval_sub's unevaluated
-    /// frame (nargs UNEVALLED) the form itself, which the evaluating
-    /// caller holds for the frame's whole life.
+    /// bt.function: the called function; for eval_sub's unevaluated frame
+    /// (nargs UNEVALLED) original_fun, the form's car as it was at the
+    /// call.  Written by the push and never again while the frame is on
+    /// the backtrace (S-SIGPROF: the one word the profiler reads).
     function: Value,
-    /// bt.args: Lisp values, or machine words under FRAME_NATIVE_WORDS.
+    /// bt.args: Lisp values, or machine words under FRAME_NATIVE_WORDS;
+    /// for an unevaluated frame &original_args, its count 1 (the word
+    /// mark_specpdl marks for UNEVALLED).
     args: *const usize,
     /// bt.nargs below FRAME_NARGS, the frame's flags above it.
     shape: usize,
@@ -1663,14 +1613,6 @@ impl BacktraceFrame {
     #[inline(always)]
     fn debug_on_exit(&self) -> bool {
         self.shape & FRAME_DEBUG_ON_EXIT != 0
-    }
-
-    fn set_debug_on_exit(&mut self, enabled: bool) {
-        if enabled {
-            self.shape |= FRAME_DEBUG_ON_EXIT;
-        } else {
-            self.shape &= !FRAME_DEBUG_ON_EXIT;
-        }
     }
 
     /// Whether dropping the frame releases nothing: no detail, which holds
@@ -1744,7 +1686,6 @@ impl Clone for BacktraceFrame {
             shape: self.shape & (FRAME_EVALD | FRAME_DEBUG_ON_EXIT),
             detail: self.detail.as_ref().map(|detail| {
                 Box::new(FrameDetail {
-                    source_form: detail.source_form,
                     lexical_context: detail.lexical_context.clone(),
                     owned_values: Vec::new(),
                     owned_words: Vec::new(),
@@ -1765,11 +1706,6 @@ impl Clone for BacktraceFrame {
 
 #[derive(Clone, Debug, Default)]
 struct FrameDetail {
-    /// Original list form for an unevaluated frame.  GNU backtraces retain
-    /// the live Lisp form; keeping it here avoids cloning its function symbol
-    /// and every argument on each interpreted call.  Debugger-facing APIs
-    /// materialize the two projections only when somebody inspects a frame.
-    source_form: Option<Value>,
     /// Snapshot of the evaluator environment at this activation while a
     /// debugger is active.  Frames retain their identity stamps so
     /// `backtrace-eval' assignments can update the suspended lexical cells.
@@ -1780,29 +1716,22 @@ struct FrameDetail {
 }
 
 impl BacktraceFrame {
-    fn source_form(&self) -> Option<Value> {
-        // An unevaluated frame (eval_sub's, nargs UNEVALLED) holds its
-        // form in the function word; the detail's copy is the older
-        // representation, kept for frames built that way.
-        if !self.evald() && self.function.is_cons() {
-            return Some(self.function);
-        }
-        self.detail.as_ref()?.source_form
-    }
-
     fn lexical_context(&self) -> Option<&Env> {
         self.detail.as_ref()?.lexical_context.as_ref()
     }
 
     fn detail_mut(&mut self) -> &mut FrameDetail {
-        self.detail.get_or_insert_with(|| {
-            FRAME_DETAIL_POOL
-                .try_with(|pool| pool.try_borrow_mut().ok()?.pop())
-                .ok()
-                .flatten()
-                .unwrap_or_default()
-        })
+        self.detail.get_or_insert_with(take_frame_detail)
     }
+}
+
+/// A detail for a frame: a released one, else a new one.
+fn take_frame_detail() -> Box<FrameDetail> {
+    FRAME_DETAIL_POOL
+        .try_with(|pool| pool.try_borrow_mut().ok()?.pop())
+        .ok()
+        .flatten()
+        .unwrap_or_default()
 }
 
 /// Released details are kept here for the next frame that needs one (a
@@ -1820,7 +1749,6 @@ impl Drop for BacktraceFrame {
         let Some(mut detail) = self.detail.take() else {
             return;
         };
-        detail.source_form = None;
         detail.lexical_context = None;
         detail.owned_values = Vec::new();
         detail.owned_words = Vec::new();
@@ -1831,6 +1759,458 @@ impl Drop for BacktraceFrame {
                 pool.push(detail);
             }
         });
+    }
+}
+
+/// eval.c's specpdl as its backtrace records (record_in_backtrace's
+/// SPECPDL_BACKTRACE entries) and specpdl_ptr: one block, `BacktraceBlock',
+/// whose header holds the length and the capacity and is followed by the
+/// frames.  The state holds the block's address alone.
+///
+/// S-SIGPROF: profiler.c's SIGPROF handler and the allocator's
+/// malloc_probe record the backtrace where they interrupt the Lisp thread
+/// (`profiler::BACKTRACE' names the block of the Lisp thread that runs, as
+/// GNU's handler reads current_thread's specpdl).  Rust allows them to
+/// read the frames only where no data race and no live unique reference
+/// meets their reads, so: no reference to the interpreter covers the block
+/// (a separate allocation); a push writes the frame into the room past the
+/// length and then, after a Release compiler fence, stores the length, so
+/// a frame is complete before the length that covers it is seen (the
+/// handler loads it with Acquire, and reads only below it); a push's
+/// writes into a slot come after every earlier write (a Release compiler
+/// fence before them), the store of the shorter length that freed the slot
+/// among them, so no reader that loads a length covering the slot meets it
+/// being rewritten; of a frame the readers read only `function', which
+/// they load atomically and which no store changes while the length
+/// covers it (an unevaluated frame's is eval_sub's original_fun, the
+/// form's car as it was at the call, never the form, whose car Lisp may
+/// store: set_backtrace_args stores the arguments and their count, as
+/// GNU's does, and not the function), and which they return without
+/// following it (no car of a cons is taken), so that no order of the
+/// stores into a frame's words leads them to a heap object that Lisp
+/// may change; its other words, which no reader reads, are changed only
+/// through the block's own pointer with plain stores (a `&mut' of one
+/// field at most, never of a frame); a frame's detail is allocated
+/// before the frame is touched, so no frame is half-changed where an
+/// allocation can run the probe; and a full block is copied into a new
+/// one, which the profiler is pointed to (an AcqRel exchange: the copy
+/// before it, the free after it) before the old one is freed, so a reader
+/// sees the old block whole or the new one, never one freed.
+struct Backtrace(std::ptr::NonNull<BacktraceBlock>);
+
+/// The block of a `Backtrace': the header, then CAPACITY frames, the first
+/// LEN written.
+#[repr(C)]
+pub(crate) struct BacktraceBlock {
+    /// specpdl_ptr's count of backtrace records: the frames below it are
+    /// written, and the profiler's readers read no other.
+    len: std::sync::atomic::AtomicUsize,
+    capacity: usize,
+    frames: [BacktraceFrame; 0],
+}
+
+impl Backtrace {
+    fn new() -> Self {
+        Self::with_capacity(0)
+    }
+
+    fn layout(capacity: usize) -> std::alloc::Layout {
+        std::alloc::Layout::new::<BacktraceBlock>()
+            .extend(std::alloc::Layout::array::<BacktraceFrame>(capacity).expect("backtrace size"))
+            .expect("backtrace size")
+            .0
+            .pad_to_align()
+    }
+
+    fn with_capacity(capacity: usize) -> Self {
+        let layout = Self::layout(capacity);
+        // SAFETY: the layout has the header's size, which is not zero.
+        let block = unsafe { std::alloc::alloc(layout) }.cast::<BacktraceBlock>();
+        let Some(block) = std::ptr::NonNull::new(block) else {
+            std::alloc::handle_alloc_error(layout)
+        };
+        // SAFETY: the allocation is the block's, the header uninitialized.
+        unsafe {
+            block.as_ptr().write(BacktraceBlock {
+                len: std::sync::atomic::AtomicUsize::new(0),
+                capacity,
+                frames: [],
+            });
+        }
+        Self(block)
+    }
+
+    /// The block, for the profiler's pointer to it (`profiler::BACKTRACE').
+    #[inline(always)]
+    fn block(&self) -> *mut BacktraceBlock {
+        self.0.as_ptr()
+    }
+
+    #[inline(always)]
+    fn frames_ptr(&self) -> *mut BacktraceFrame {
+        // SAFETY: the block is allocated; a place, no reference.
+        unsafe { (&raw mut (*self.0.as_ptr()).frames).cast() }
+    }
+
+    #[inline(always)]
+    fn len(&self) -> usize {
+        // SAFETY: the block is allocated.  This thread alone stores the
+        // length (the readers only load it), so its own read of it races
+        // with nothing and need not be atomic, and stays a plain load the
+        // optimizer can share.
+        unsafe { *(*self.0.as_ptr()).len.as_ptr() }
+    }
+
+    #[inline(always)]
+    fn capacity(&self) -> usize {
+        // SAFETY: the block is allocated; only growth writes the capacity,
+        // in a block no reader has been shown yet.
+        unsafe { (*self.0.as_ptr()).capacity }
+    }
+
+    /// record_in_backtrace's stores into `specpdl_ptr' and grow_specpdl:
+    /// the frame FUNCTION, ARGS, SHAPE and no detail pushed.
+    #[inline(always)]
+    fn push(&mut self, function: Value, args: *const usize, shape: usize) {
+        let len = self.len();
+        if len == self.capacity() {
+            self.grow();
+        }
+        // SAFETY: the room past LEN, the length, was made above.
+        unsafe { self.push_in_room(len, function, args, shape) }
+    }
+
+    /// `push' into the room past LEN, which the caller found.
+    ///
+    /// # Safety
+    /// LEN is the length, and the capacity is above it.
+    #[inline(always)]
+    unsafe fn push_in_room(
+        &mut self,
+        len: usize,
+        function: Value,
+        args: *const usize,
+        shape: usize,
+    ) {
+        debug_assert!(len == self.len() && len < self.capacity());
+        let block = self.0.as_ptr();
+        // S-SIGPROF: a Release compiler fence keeps every earlier write, the
+        // pop's store of the length that freed the slot among them, before
+        // the slot's writes, so a reader that loads a length covering the
+        // slot runs before them.
+        std::sync::atomic::compiler_fence(std::sync::atomic::Ordering::Release);
+        // SAFETY: the slot past the length is in the block and no reader
+        // reads it (above); every field is written before the length covers
+        // it, the second fence keeping the writes before the length's store.
+        unsafe {
+            let slot = (&raw mut (*block).frames).cast::<BacktraceFrame>().add(len);
+            (&raw mut (*slot).function).write(function);
+            (&raw mut (*slot).args).write(args);
+            (&raw mut (*slot).shape).write(shape);
+            (&raw mut (*slot).detail).write(None);
+            std::sync::atomic::compiler_fence(std::sync::atomic::Ordering::Release);
+            (*block)
+                .len
+                .store(len + 1, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+
+    /// grow_specpdl_allocation: a block of twice the room (four at
+    /// least), the frames moved into it, the profiler pointed to it, the
+    /// old one freed (S-SIGPROF: a reader sees one block or the other).
+    #[cold]
+    #[inline(never)]
+    fn grow(&mut self) {
+        let len = self.len();
+        let old_capacity = self.capacity();
+        let grown =
+            Self::with_capacity(old_capacity.checked_mul(2).expect("backtrace size").max(4));
+        // SAFETY: the LEN frames are moved into the new block's room, which
+        // no reader reads before the profiler is pointed to it.
+        unsafe {
+            std::ptr::copy_nonoverlapping(self.frames_ptr(), grown.frames_ptr(), len);
+            (*grown.0.as_ptr())
+                .len
+                .store(len, std::sync::atomic::Ordering::Relaxed);
+        }
+        crate::lisp::primitives::profiler::backtrace_moved(self.block(), grown.block());
+        let old = std::mem::replace(&mut self.0, grown.0);
+        std::mem::forget(grown);
+        // SAFETY: the old block's frames were moved out, and no reader can
+        // be pointed to it any more (`backtrace_moved's exchange, whose
+        // Acquire half keeps this free after it).
+        unsafe { std::alloc::dealloc(old.as_ptr().cast(), Self::layout(old_capacity)) };
+    }
+
+    /// The frames from LEN on forgotten: their records hold nothing to
+    /// release, and the length moves back, as specpdl_ptr does.
+    ///
+    /// # Safety
+    /// LEN is at most the length, and no frame above it owns anything.
+    #[inline(always)]
+    unsafe fn set_len(&mut self, len: usize) {
+        debug_assert!(len <= self.len());
+        let block = self.0.as_ptr();
+        // SAFETY: the block is allocated.
+        unsafe {
+            (*block)
+                .len
+                .store(len, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+
+    /// The frames from LEN on popped and dropped, the length first.
+    fn truncate(&mut self, len: usize) {
+        let old = self.len();
+        if len >= old {
+            return;
+        }
+        // SAFETY: LEN is below the length; the frames above it are
+        // written, and once the length is LEN no reader reads them.
+        unsafe {
+            self.set_len(len);
+            for index in len..old {
+                std::ptr::drop_in_place(self.frames_ptr().add(index));
+            }
+        }
+    }
+
+    /// The frame at INDEX, which the caller knows is below the length.
+    ///
+    /// # Safety
+    /// INDEX is below the length.
+    #[inline(always)]
+    unsafe fn get_unchecked(&self, index: usize) -> &BacktraceFrame {
+        debug_assert!(index < self.len());
+        // SAFETY: the caller's; the frame is written.
+        unsafe { &*self.frames_ptr().add(index) }
+    }
+
+    /// The frame at INDEX's `shape' word, which no reader reads.
+    fn shape_mut(&mut self, index: usize) -> &mut usize {
+        assert!(index < self.len(), "a frame of the backtrace");
+        // SAFETY: the frame is in the block and written; the reference is
+        // to its `shape' field alone, which no reader reads (S-SIGPROF).
+        unsafe { &mut (*self.frames_ptr().add(index)).shape }
+    }
+
+    /// eval.c's set_backtrace_args on the innermost frame, which eval_sub
+    /// recorded before the arguments were evaluated: the ARGS words and
+    /// NARGS evaluated arguments, debug-on-exit kept.  The function word,
+    /// the original_fun the push wrote, stays as it is.
+    #[inline(always)]
+    fn set_top_args(&mut self, args: *const usize, nargs: usize) {
+        let Some(top) = self.len().checked_sub(1) else {
+            return;
+        };
+        // SAFETY: TOP is below the length; its `args' and `shape' words,
+        // which no reader reads (S-SIGPROF), are stored through the
+        // block's pointer.
+        unsafe {
+            let slot = self.frames_ptr().add(top);
+            (&raw mut (*slot).args).write(args);
+            let shape = &raw mut (*slot).shape;
+            let flags = *shape & FRAME_DEBUG_ON_EXIT;
+            shape.write(BacktraceFrame::shape(nargs, false, true) | flags);
+        }
+    }
+
+    /// eval.c:set_backtrace_debug_on_exit of the frame at INDEX.
+    fn set_debug_on_exit(&mut self, index: usize, enabled: bool) {
+        let shape = self.shape_mut(index);
+        let word = *shape;
+        let word = if enabled {
+            word | FRAME_DEBUG_ON_EXIT
+        } else {
+            word & !FRAME_DEBUG_ON_EXIT
+        };
+        *shape = word;
+    }
+
+    /// The detail of the frame at INDEX, made first if it has none: the
+    /// allocation comes before anything of the frame is changed.
+    fn detail_mut(&mut self, index: usize) -> &mut FrameDetail {
+        assert!(index < self.len(), "a frame of the backtrace");
+        let slot = self.frames_ptr().wrapping_add(index);
+        // SAFETY: SLOT is a written frame of the block; the reference is to
+        // its `detail' field alone, which no reader reads.
+        let detail = unsafe { &mut (*slot).detail };
+        if detail.is_none() {
+            *detail = Some(take_frame_detail());
+        }
+        detail.as_deref_mut().expect("the detail made above")
+    }
+
+    /// The frame at INDEX's arguments become VALUES, held in its detail
+    /// (`BacktraceFrame::own_lisp_values' of a frame the length covers).
+    fn own_lisp_values(&mut self, index: usize, values: Vec<Value>) {
+        let nargs = values.len();
+        let detail = self.detail_mut(index);
+        detail.owned_words = Vec::new();
+        detail.owned_values = values;
+        let args = detail.owned_values.as_ptr().cast::<usize>();
+        // SAFETY: as `set_top_args'; INDEX is below the length (above).
+        unsafe { (&raw mut (*self.frames_ptr().add(index)).args).write(args) };
+        let shape = self.shape_mut(index);
+        let flags = *shape & (FRAME_EVALD | FRAME_DEBUG_ON_EXIT);
+        *shape = nargs | flags;
+    }
+
+    /// The frame at INDEX's argument words become ARGS (Fapply's store into
+    /// its own frame's vector), which no reader reads.
+    fn set_args(&mut self, index: usize, args: *const usize) {
+        assert!(index < self.len(), "a frame of the backtrace");
+        // SAFETY: a written frame's `args' field, which no reader reads.
+        unsafe { (&raw mut (*self.frames_ptr().add(index)).args).write(args) };
+    }
+
+    /// The frames as a slice the caller may change, for a backtrace the
+    /// profiler is not pointed to (an interpreter's copy).
+    #[cfg(test)]
+    fn frames_mut(&mut self) -> &mut [BacktraceFrame] {
+        debug_assert!(!crate::lisp::primitives::profiler::reads_backtrace(
+            self.block()
+        ));
+        // SAFETY: the LEN frames are written, and no reader reads them.
+        unsafe { std::slice::from_raw_parts_mut(self.frames_ptr(), self.len()) }
+    }
+}
+
+impl std::ops::Deref for Backtrace {
+    type Target = [BacktraceFrame];
+
+    #[inline(always)]
+    fn deref(&self) -> &[BacktraceFrame] {
+        // SAFETY: the frames below the length are written; readers only
+        // read them, and they change only through `&mut self'.
+        unsafe { std::slice::from_raw_parts(self.frames_ptr(), self.len()) }
+    }
+}
+
+impl Default for Backtrace {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Clone for Backtrace {
+    fn clone(&self) -> Self {
+        let mut copy = Self::with_capacity(self.len());
+        for frame in self.iter() {
+            let frame = frame.clone();
+            let len = copy.len();
+            // SAFETY: the copy has room for every frame; the frame's words
+            // are moved into it.
+            unsafe {
+                copy.frames_ptr().add(len).write(frame);
+                copy.set_len_grown(len + 1);
+            }
+        }
+        copy
+    }
+}
+
+impl Backtrace {
+    /// The length raised over a frame written in place.
+    ///
+    /// # Safety
+    /// The frames below LEN are written.
+    unsafe fn set_len_grown(&mut self, len: usize) {
+        // SAFETY: the block is allocated.
+        unsafe {
+            (*self.0.as_ptr())
+                .len
+                .store(len, std::sync::atomic::Ordering::Release);
+        }
+    }
+}
+
+impl std::fmt::Debug for Backtrace {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_list().entries(self.iter()).finish()
+    }
+}
+
+impl Drop for Backtrace {
+    fn drop(&mut self) {
+        crate::lisp::primitives::profiler::backtrace_freed(self.block());
+        self.truncate(0);
+        // SAFETY: the frames are dropped and no reader is pointed to the
+        // block.
+        unsafe { std::alloc::dealloc(self.0.as_ptr().cast(), Self::layout(self.capacity())) };
+    }
+}
+
+/// eval.c:get_backtrace and backtrace_top_function for profiler.c's
+/// record (S-SIGPROF, see `Backtrace'): the backtrace of BLOCK read as
+/// SIGPROF's handler and malloc_probe may read it, on the thread whose
+/// backtrace it is, whatever that thread was doing: the length loaded with
+/// Acquire, and of each frame below it only its function word, atomically.
+pub(crate) struct BacktraceReader(*const BacktraceBlock);
+
+impl BacktraceReader {
+    /// # Safety
+    /// BLOCK is null or the block of a live `Backtrace' of the Lisp thread
+    /// that runs on this OS thread, which the caller interrupts or runs in
+    /// the middle of an allocation.
+    pub(crate) unsafe fn new(block: *const BacktraceBlock) -> Self {
+        Self(block)
+    }
+
+    fn len(&self) -> usize {
+        if self.0.is_null() {
+            return 0;
+        }
+        // SAFETY: the block is live (`new').
+        unsafe { (*self.0).len.load(std::sync::atomic::Ordering::Acquire) }
+    }
+
+    /// backtrace_function of the frame at INDEX (below the length): its
+    /// function word as it is, which for eval_sub's unevaluated frame is
+    /// original_fun.  No other word of the frame is read, and the word is
+    /// followed nowhere: whatever it holds (a lambda list's cons among the
+    /// rest) is returned as the word, so no order of the stores into a
+    /// frame's words, and no state of the frame between two of them, leads
+    /// this reader into a heap object (the reader that took a cons's car
+    /// when the shape said unevaluated is gone with that read).
+    fn function(&self, index: usize) -> Value {
+        // SAFETY: the block is live and the frame below the length written
+        // before the length was stored; its function word, which no store
+        // changes while the length covers it, is loaded atomically, as a
+        // signal handler reads the memory of the code it interrupts.  The
+        // word is returned unread: no cons, symbol or other object it
+        // names is dereferenced here (the record's one read of an object,
+        // a closure's CLOSURE_CODE in profiler::closure_code, is of a slot
+        // set at the closure's making and never written).
+        unsafe {
+            let slot = (&raw const (*self.0).frames)
+                .cast::<BacktraceFrame>()
+                .add(index)
+                .cast_mut();
+            let word = std::sync::atomic::AtomicUsize::from_ptr((&raw mut (*slot).function).cast())
+                .load(std::sync::atomic::Ordering::Relaxed);
+            Value::from_word(word)
+        }
+    }
+
+    /// backtrace_top_function: the innermost frame's function, or nil.
+    pub(crate) fn top_function(&self) -> Value {
+        match self.len().checked_sub(1) {
+            Some(top) => self.function(top),
+            None => Value::Nil,
+        }
+    }
+
+    /// get_backtrace: ARRAY filled with the functions, innermost first,
+    /// and padded with nil.
+    pub(crate) fn fill(&self, array: &mut [Value]) {
+        let len = self.len();
+        for (i, slot) in array.iter_mut().enumerate() {
+            *slot = match len.checked_sub(i + 1) {
+                Some(index) => self.function(index),
+                None => Value::Nil,
+            };
+        }
     }
 }
 
@@ -4287,11 +4667,6 @@ fn tty_default_lisp_face_vector() -> Value {
 
 type BufferLocalBindings = HashMap<u64, LocalCells, crate::lisp::types::IdentityBuildHasher>;
 
-/// coding.c's Vcoding_system_hash_table, an `eq' table: each coding
-/// system symbol's spec, by index in `coding_specs'.
-pub(crate) type CodingSystemHash =
-    HashMap<SymbolName, usize, crate::lisp::types::IdentityBuildHasher>;
-
 #[derive(Clone, Debug, Default)]
 pub(crate) struct MinibufferRuntimeState {
     active_buffer_id: Option<u64>,
@@ -6264,25 +6639,8 @@ impl Interpreter {
         }
         mark(&Value::Frame(self.selected_frame_id));
         mark(&Value::Frame(self.old_selected_frame_id));
-        for coding in &self.coding_attrs {
-            mark(&Value::Symbol(coding.base));
-            for value in coding.values() {
-                mark(value);
-            }
-            // CODING_ATTR_CHARSET_LIST as setup_iso_safe_charsets set it:
-            // the Viso_2022_charset_list a full-support coding was set up
-            // for, which its EQ test compares.
-            if let Some(list) = coding.derived.iso_charset_list() {
-                mark(&list);
-            }
-        }
-        for spec in &self.coding_specs {
-            mark(&spec.aliases);
-            mark(&spec.eol_type);
-        }
-        for name in self.coding_system_hash.keys() {
-            mark(&Value::Symbol(*name));
-        }
+        // coding.c: Vcoding_system_hash_table, staticpro'd.
+        mark(&Value::HashTable(self.coding_system_hash_table));
         mark(&self.alternative_font_family_alist);
         mark(&self.alternative_font_registry_alist);
         if let Some(value) = &self.last_thread_error {
@@ -6305,13 +6663,10 @@ impl Interpreter {
             mark(&watch.descriptor);
             mark(&watch.callback);
         }
-        for frame in &self.backtrace_frames {
+        for frame in self.backtrace_frames.iter() {
             mark(&frame.function);
             for argument in frame.lisp_values().unwrap_or(&[]) {
                 mark(argument);
-            }
-            if let Some(form) = frame.source_form() {
-                mark(&form);
             }
             if let Some(context) = frame.lexical_context() {
                 for lexical_frame in context {
@@ -6793,38 +7148,13 @@ impl Interpreter {
             if let Some(frame) = &clone.keyboard_input.internal_last_event_frame {
                 clone.keyboard_input.internal_last_event_frame = Some(c.copy(frame));
             }
-            for coding in &mut clone.coding_attrs {
-                coding.base = c.copy_symbol(coding.base);
-                // What was set up from the source's objects is set up
-                // again from the copy's (an ISO-2022 coding's charset
-                // list among them).
-                coding.derived = Default::default();
-                for value in [
-                    &mut coding.ascii_compatible,
-                    &mut coding.decode_table,
-                    &mut coding.encode_table,
-                    &mut coding.post_read,
-                    &mut coding.pre_write,
-                    &mut coding.plist,
-                    &mut coding.charset_list,
-                ]
-                .into_iter()
-                .chain(coding.type_args.iter_mut())
-                {
-                    *value = c.copy(value);
-                }
-            }
-            for spec in &mut clone.coding_specs {
-                spec.aliases = c.copy(&spec.aliases);
-                spec.eol_type = c.copy(&spec.eol_type);
-            }
-            clone.coding_system_hash = std::mem::take(&mut clone.coding_system_hash)
-                .into_iter()
-                .map(|(name, spec)| (c.copy_symbol(name), spec))
-                .collect();
-            for name in clone.coding_category_representatives.iter_mut().flatten() {
-                *name = c.copy_symbol(*name);
-            }
+            let Kind::HashTable(coding_system_hash_table) = c
+                .copy(&Value::HashTable(clone.coding_system_hash_table))
+                .kind()
+            else {
+                unreachable!("a hash table copies to a hash table")
+            };
+            clone.coding_system_hash_table = coding_system_hash_table;
             clone.sjis_coding_system = c.copy_symbol(clone.sjis_coding_system);
             clone.big5_coding_system = c.copy_symbol(clone.big5_coding_system);
             if let Some(coding) = clone.safe_terminal_coding {
@@ -6863,18 +7193,13 @@ impl Interpreter {
                 watch.descriptor = c.copy(&watch.descriptor.clone());
                 watch.callback = c.copy(&watch.callback.clone());
             }
-            for frame in &mut clone.backtrace_frames {
+            for frame in clone.backtrace_frames.frames_mut() {
                 frame.function = c.copy(&frame.function);
                 // The clone's frames own their arguments (`clone').
                 if let Some(values) = frame.owned_lisp_values_mut() {
                     for arg in values {
                         *arg = c.copy(arg);
                     }
-                }
-                if let Some(detail) = &mut frame.detail
-                    && let Some(form) = &detail.source_form
-                {
-                    detail.source_form = Some(c.copy(form));
                 }
             }
             for installed in &mut clone.frame_environments {
@@ -7157,6 +7482,8 @@ impl Clone for Interpreter {
 
 impl Drop for InterpreterState {
     fn drop(&mut self) {
+        // The profiler reads no frame of a state going away (S-SIGPROF).
+        crate::lisp::primitives::profiler::backtrace_freed(self.backtrace_frames.block());
         // The stacks of the threads that never ran go with the state; the
         // shutdown ran the others to their ends
         // (`unwind_suspended_threads_for_shutdown').
@@ -7430,25 +7757,21 @@ pub struct InterpreterState {
     /// that `set-charset-priority' did not move to the front; char_charset
     /// answers `unicode' for a Unicode character on reaching it (EQ).
     charset_non_preferred_head: Value,
-    /// coding.c's attribute vectors, one for each definition.
-    pub(crate) coding_attrs: Vec<CodingSystemState>,
-    /// coding.c's spec vectors, by index.
-    pub(crate) coding_specs: Vec<CodingSpec>,
-    /// coding.c's Vcoding_system_hash_table: each coding system name's
-    /// spec, by index in `coding_specs'.
-    pub(crate) coding_system_hash: CodingSystemHash,
-    /// Vcoding_system_hash_table's books: a key for each coding system
-    /// and alias.
-    pub(crate) coding_table_books: crate::lisp::alloc::vectors::hash_tables::HostTableBooks,
+    /// coding.c's Vcoding_system_hash_table (staticpro'd): an eq hash
+    /// table of each coding system name's spec vector [ATTRS ALIASES
+    /// EOL-TYPE], an alias another key to its target's spec; a coding id
+    /// is the index of a name's entry (CODING_SYSTEM_ID).
+    pub(crate) coding_system_hash_table: crate::lisp::types::HashTableRef,
     /// ccl.c's Vccl_program_table: a vector whose slots are nil or a
     /// registered program's [NAME CCL_PROG RESOLVEDP UPDATEDP]; a symbol
     /// names its slot by its `ccl-program-idx' property.
     pub(crate) ccl_program_table: Value,
     /// ccl.c's statics, the running process's.
     pub(crate) ccl_statics: crate::lisp::primitives::ccl::CclStatics,
-    /// coding.c's `coding_categories[].id': the coding system standing for
-    /// each category in detection, by `enum coding_category' index.
-    pub(crate) coding_category_representatives: Vec<Option<SymbolName>>,
+    /// coding.c's `coding_categories[].id': the id of the coding system
+    /// standing for each category in detection (CODING_ID_NAME of it the
+    /// symbol it was set up as), by `enum coding_category' index.
+    pub(crate) coding_category_representatives: Vec<Option<usize>>,
     /// coding.c's `coding_priorities': the categories in detection order.
     pub(crate) coding_category_priorities: Vec<usize>,
     pub(crate) safe_terminal_coding: Option<SymbolName>,
@@ -7682,7 +8005,7 @@ pub struct InterpreterState {
     /// thread.c's current_thread.
     current_thread: ThreadRef,
     last_thread_error: Option<Value>,
-    backtrace_frames: Vec<BacktraceFrame>,
+    backtrace_frames: Backtrace,
     /// The lexical environments interpreted code installed, by frame (see
     /// `FrameEnvironment').
     frame_environments: Vec<FrameEnvironment>,
@@ -7697,11 +8020,12 @@ pub struct InterpreterState {
 /// `signal' walks this innermost-first: a matching `condition-case' clause
 /// stops the search before any outer `handler-bind' functions run, while
 /// matching `handler-bind' functions run at the signal point (pre-unwind).
-/// One signal's search of `active_handlers' from the innermost entry.
-/// signal_or_quit searches once per signal; Emaxx asks at every frame
-/// boundary the error unwinds through, so the answer is kept while the
-/// same error (its box and condition) meets the same stack, or one that
-/// lost only entries inside the ones the search stopped at.
+/// One signal's search of the handlers (`HandlerWalk') from the innermost
+/// entry.  signal_or_quit searches once per signal; Emaxx asks at every
+/// frame boundary the error unwinds through, so the answer is kept while
+/// the same error (its box and condition) meets the same stack, or one
+/// that lost only entries inside the ones the search stopped at, and the
+/// list holds no native record.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct HandlerSearch {
     error: usize,
@@ -7711,8 +8035,10 @@ pub(crate) struct HandlerSearch {
     /// collection since may have freed the condition's symbol and made
     /// another in its cell.
     collections: u32,
-    /// The innermost module boundary or matching entry; the search stops
-    /// at the innermost matching `condition-case'.
+    /// The innermost module boundary or matching entry, when it is a
+    /// registration; the search stops at the innermost matching
+    /// `condition-case'.  None when there is none, or it is a native
+    /// record: a condition-case native code pushed.
     pub(crate) decisive: Option<usize>,
 }
 
@@ -7908,7 +8234,6 @@ impl Interpreter {
             },
         );
         initial_terminal.borrow_mut().top_frame = Some(initial_frame);
-        let (coding_attrs, coding_specs, coding_system_hash) = builtin_coding_systems();
         let state = InterpreterState {
             image_template_token: None,
             detached_forwarded_variables: HashMap::default(),
@@ -8105,22 +8430,18 @@ impl Interpreter {
             // ascii's emacs-mule id is 0.
             emacs_mule_charset_list: Value::list([Value::Integer(0)]),
             charset_non_preferred_head: Value::Nil,
-            coding_table_books: crate::lisp::alloc::vectors::hash_tables::HostTableBooks::with_keys(
-                coding_system_hash.len(),
+            // syms_of_coding: CALLN (Fmake_hash_table, QCtest, Qeq), filled
+            // with the two C coding systems below, once the state is.
+            coding_system_hash_table: crate::lisp::types::HashTableRef::new(
+                crate::lisp::alloc::vectors::hash_tables::standard_descriptor(
+                    crate::lisp::eval::RuntimeHashTest::Eq,
+                ),
+                0,
+                0,
             ),
-            coding_attrs,
-            coding_specs,
-            coding_system_hash,
             ccl_program_table: crate::lisp::primitives::ccl::initial_program_table(),
             ccl_statics: Default::default(),
-            coding_category_representatives: {
-                let mut representatives = vec![None; coding::CODING_CATEGORY_COUNT];
-                representatives[coding::CODING_CATEGORY_RAW_TEXT] =
-                    Some(SymbolName::intern_str("no-conversion"));
-                representatives[coding::CODING_CATEGORY_UNDECIDED] =
-                    Some(SymbolName::intern_str("undecided"));
-                representatives
-            },
+            coding_category_representatives: vec![None; coding::CODING_CATEGORY_COUNT],
             coding_category_priorities: (0..coding::CODING_CATEGORY_COUNT).collect(),
             safe_terminal_coding: Some(SymbolName::intern_str("us-ascii")),
             input_interrupt_mode: true,
@@ -8213,7 +8534,7 @@ impl Interpreter {
             main_thread,
             current_thread: main_thread,
             last_thread_error: None,
-            backtrace_frames: Vec::new(),
+            backtrace_frames: Backtrace::new(),
             frame_environments: Vec::new(),
             active_handlers: Vec::new(),
             handler_generation: 0,
@@ -8261,6 +8582,16 @@ impl Interpreter {
             attributes[table::ATTR_NAME] = Value::Symbol(symbol);
             attributes[table::ATTR_PLIST] = c_charset_plist(name, definition);
             interp.register_charset(symbol, definition, Value::vector(attributes));
+        }
+        // syms_of_coding's two Fdefine_coding_system_internal calls: each
+        // name's spec under it in Vcoding_system_hash_table, in definition
+        // order, and the category of each of the two defined names set up
+        // for it (its coding id).
+        for (name, spec) in builtin_coding_systems() {
+            let id = interp.puthash_coding_system(name, spec);
+            if name.is_named("no-conversion") || name.is_named("undecided") {
+                interp.coding_category_representatives[spec.attrs().category()] = Some(id);
+            }
         }
         // init_buffer_once's Vbuffer_alist entry for *scratch*, whose car
         // is the buffer's own name.

@@ -301,11 +301,17 @@ fn take_tenure() {
 /// the heap-root registry while it waits.
 #[cfg(test)]
 pub(crate) fn release_while<R>(wait: impl FnOnce() -> R) -> R {
-    struct Retake(Entered);
+    struct Retake(
+        Entered,
+        Option<crate::lisp::primitives::profiler::LentProfiler>,
+    );
     impl Drop for Retake {
         fn drop(&mut self) {
             RUNTIME.acquire(PATIENCE, &mut report_wait);
             ENTERED.set(self.0);
+            if let Some(lent) = self.1.take() {
+                crate::lisp::primitives::profiler::retake(lent);
+            }
         }
     }
     if !held() {
@@ -325,8 +331,10 @@ pub(crate) fn release_while<R>(wait: impl FnOnce() -> R) -> R {
     // The runtime is taken again before the stacks leave the registry.
     let result = crate::lisp::alloc::with_stacks_lent(base, || {
         let entered = ENTERED.replace(Entered::NONE);
+        // What the profiler's handler reads stays the lender's.
+        let lent = crate::lisp::primitives::profiler::lend();
         RUNTIME.release(false);
-        let _retake = Retake(entered);
+        let _retake = Retake(entered, Some(lent));
         wait()
     });
     drop(roots);
@@ -1059,6 +1067,36 @@ mod tests {
         })
         .join()
         .expect("the scoped entry's thread");
+    }
+
+    #[test]
+    fn a_borrower_finds_none_of_the_lenders_profiler_logs() {
+        // profiler.c's logs are the process's, and a thread that lends the
+        // runtime keeps them with its other editor state: the borrower, a
+        // new process to them, finds no log, and the lender finds its own
+        // when it holds the runtime again (what SIGPROF's handler and
+        // malloc_probe read stays the lender's).
+        std::thread::spawn(|| {
+            let mut interp = crate::lisp::eval::Interpreter::new();
+            assert_eq!(
+                fixnum(
+                    &mut interp,
+                    "(progn (profiler-memory-start) (make-list 100 nil) 1)"
+                ),
+                1
+            );
+            let borrower = std::thread::spawn(|| {
+                let mut interp = crate::lisp::eval::Interpreter::new();
+                fixnum(&mut interp, "(if (profiler-memory-log) 1 0)")
+            });
+            assert_eq!(release_while(|| borrower.join()).expect("the borrower"), 0);
+            assert_eq!(
+                fixnum(&mut interp, "(if (hash-table-p (profiler-memory-log)) 1 0)"),
+                1
+            );
+        })
+        .join()
+        .expect("the lender's thread");
     }
 
     #[test]

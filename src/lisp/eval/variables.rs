@@ -67,10 +67,19 @@ pub(super) fn loadable(symbol: &SymbolName) -> bool {
 }
 
 impl BacktraceFrame {
+    /// backtrace_function: the frame's function word (an unevaluated
+    /// frame's original_fun).
     pub(super) fn function_snapshot(&self) -> Value {
-        self.source_form()
-            .and_then(|form| form.car_if_list())
-            .unwrap_or(self.function)
+        self.function
+    }
+
+    /// An UNEVALLED frame's `*backtrace_args (pdl)': original_args, the
+    /// form's cdr as it was at the call; None for an evaluated frame.
+    fn original_args(&self) -> Option<Value> {
+        if self.evald() {
+            return None;
+        }
+        self.lisp_values()?.first().copied()
     }
 
     pub(super) fn args_snapshot(&self) -> Vec<Value> {
@@ -79,23 +88,17 @@ impl BacktraceFrame {
                 .expect("a native backtrace frame is inspected only during its activation")
                 .expect("a native backtrace frame contains valid Lisp words");
         }
-        let Some(form) = self.source_form() else {
+        let Some(tail) = self.original_args() else {
             return self.lisp_values().unwrap_or(&[]).to_vec();
-        };
-        let Ok(tail) = form.cdr() else {
-            return Vec::new();
         };
         tail.to_vec().unwrap_or_else(|_| vec![tail])
     }
 
     /// backtrace_frame_apply's ARGS: an UNEVALLED frame's argument list
-    /// itself (the form's cdr), else a fresh list of the arguments.
+    /// itself (original_args), else a fresh list of the arguments.
     pub(super) fn args_list(&self) -> Value {
-        if !self.evald()
-            && self.native_words().is_none()
-            && let Some(form) = self.source_form()
-        {
-            return form.cdr().unwrap_or(Value::Nil);
+        if let Some(tail) = self.original_args() {
+            return tail;
         }
         Value::list(self.args_snapshot())
     }
@@ -3101,9 +3104,8 @@ impl Interpreter {
             std::ptr::NonNull::dangling().as_ptr(),
             BacktraceFrame::shape(0, false, evald),
         );
-        if let Some(frame) = self.backtrace_frames.last_mut() {
-            frame.own_lisp_values(args);
-        }
+        let top = self.backtrace_frames.len() - 1;
+        self.backtrace_frames.own_lisp_values(top, args);
     }
 
     /// alloc.c:garbage_collect's record_in_backtrace (QAutomatic_GC, 0, 0):
@@ -3116,24 +3118,6 @@ impl Interpreter {
         depth
     }
 
-    /// The profiler's pending samples filed under FRAMES (see
-    /// `profiler'): eval.c:get_backtrace's functions, innermost first, and
-    /// whether the innermost is garbage_collect's `Automatic GC'.
-    #[cold]
-    #[inline(never)]
-    pub(super) fn record_profiler_samples(frames: &[BacktraceFrame]) {
-        let top_is_gc = frames.last().is_some_and(|frame| {
-            matches!(frame.function_snapshot().kind(),
-                Kind::Symbol(name) if name.is(cached_symbol!("Automatic GC")))
-        });
-        crate::lisp::primitives::profiler::record_pending_samples(top_is_gc, |trace| {
-            let mut functions = frames.iter().rev().map(BacktraceFrame::function_snapshot);
-            for slot in trace {
-                *slot = functions.next().unwrap_or(Value::Nil);
-            }
-        });
-    }
-
     /// record_in_backtrace's stores into `specpdl_ptr': the frame's four
     /// words written into the vector's next slot (a frame built on the
     /// stack and copied in was a stall per interpreted call): FUNCTION,
@@ -3141,44 +3125,12 @@ impl Interpreter {
     /// no detail.
     #[inline(always)]
     fn write_backtrace_frame(
-        frames: &mut Vec<BacktraceFrame>,
+        frames: &mut Backtrace,
         function: Value,
         args: *const usize,
         shape: usize,
     ) {
-        if crate::lisp::primitives::profiler::samples_pending() {
-            Self::record_profiler_samples(frames);
-        }
-        frames.reserve(1);
-        // SAFETY: one slot past the length was reserved above.
-        unsafe { Self::write_backtrace_frame_in_room(frames, function, args, shape) }
-    }
-
-    /// `write_backtrace_frame' into the room it reserves, which the
-    /// caller has found.
-    ///
-    /// # Safety
-    /// FRAMES' capacity is above its length.
-    #[inline(always)]
-    unsafe fn write_backtrace_frame_in_room(
-        frames: &mut Vec<BacktraceFrame>,
-        function: Value,
-        args: *const usize,
-        shape: usize,
-    ) {
-        let len = frames.len();
-        debug_assert!(len < frames.capacity());
-        // SAFETY: the slot past the length is the caller's room; every
-        // field of the frame is written before the length covers the slot,
-        // and nothing reads the slot in between.
-        unsafe {
-            let slot = frames.as_mut_ptr().add(len);
-            std::ptr::addr_of_mut!((*slot).function).write(function);
-            std::ptr::addr_of_mut!((*slot).args).write(args);
-            std::ptr::addr_of_mut!((*slot).shape).write(shape);
-            std::ptr::addr_of_mut!((*slot).detail).write(None);
-            frames.set_len(len + 1);
-        }
+        frames.push(function, args, shape);
     }
 
     /// The frame native Ffuncall records: FUNCTION with the native words.
@@ -3216,34 +3168,36 @@ impl Interpreter {
     }
 
     /// eval.c's set_backtrace_args on the frame eval_sub recorded before
-    /// the arguments were evaluated: the frame now names the function and
-    /// holds the evaluated arguments (nargs no longer UNEVALLED).
+    /// the arguments were evaluated: the frame now holds the evaluated
+    /// ARGS and their count (nargs no longer UNEVALLED); its function,
+    /// original_fun, stays.
     #[inline(always)]
-    pub(super) fn set_backtrace_args(&mut self, function: Value, args: &[Value]) {
-        if let Some(frame) = self.backtrace_frames.last_mut() {
-            frame.function = function;
-            // Arguments the frame's detail held, if any, stay there unused
-            // until the frame goes.
-            frame.args = args.as_ptr().cast();
-            frame.shape = BacktraceFrame::shape(args.len(), false, true)
-                | (frame.shape & FRAME_DEBUG_ON_EXIT);
-        }
+    pub(super) fn set_backtrace_args(&mut self, args: &[Value]) {
+        // Arguments the frame's detail held, if any, stay there unused
+        // until the frame goes.
+        self.backtrace_frames
+            .set_top_args(args.as_ptr().cast(), args.len());
     }
 
+    /// eval.c:eval_sub's `record_in_backtrace (original_fun,
+    /// &original_args, UNEVALLED)': the frame names ORIGINAL_FUN, the
+    /// form's car as it was at the call, and holds ORIGINAL_ARGS, the
+    /// caller's copy of the form's cdr then, by address (one value), as
+    /// GNU's frame holds its local; neither is the form's own cell, which
+    /// Lisp may store while the frame lives.  The caller keeps its copy
+    /// until it pops the frame or gives it the evaluated arguments
+    /// (`set_backtrace_args'), as eval_sub's local outlives its frame.
     #[inline(always)]
-    pub(super) fn push_unevaluated_backtrace_frame(&mut self, source_form: &Value) {
-        // eval.c's eval_sub records the form itself (nargs UNEVALLED):
-        // the four-word frame holds it, and the debugger's projections
-        // read its head and tail when asked.  A boxed detail per
-        // interpreted call was a heap allocation and release per call.
-        // The word is the caller's form, borrowed for the frame's life
-        // as `bt.function' holds it; a non-cons form (evaluated through
-        // a path that records it) is owned.
+    pub(super) fn push_unevaluated_backtrace_frame(
+        &mut self,
+        original_fun: Value,
+        original_args: &Value,
+    ) {
         Self::write_backtrace_frame(
             &mut self.backtrace_frames,
-            *source_form,
-            std::ptr::NonNull::dangling().as_ptr(),
-            BacktraceFrame::shape(0, false, false),
+            original_fun,
+            std::ptr::from_ref(original_args).cast(),
+            BacktraceFrame::shape(1, false, false),
         );
     }
 
@@ -3307,8 +3261,8 @@ impl Interpreter {
         if let Some(frame) = activation_frame {
             context.push(frame.clone());
         }
-        if let Some(backtrace) = self.backtrace_frames.last_mut() {
-            backtrace.detail_mut().lexical_context = Some(context);
+        if let Some(top) = self.backtrace_frames.len().checked_sub(1) {
+            self.backtrace_frames.detail_mut(top).lexical_context = Some(context);
         }
     }
 
@@ -3318,14 +3272,15 @@ impl Interpreter {
     /// SPREAD, of the same length, until `restore_backtrace_args'.  False,
     /// and nothing changed, when the innermost frame is another's.
     pub(crate) fn respread_backtrace_args(&mut self, original: &[Value], spread: &[Value]) -> bool {
-        match self.backtrace_frames.last_mut() {
+        match self.backtrace_frames.last() {
             Some(frame)
                 if std::ptr::eq(frame.args, original.as_ptr().cast())
                     && frame.shape & FRAME_NATIVE_WORDS == 0
                     && frame.shape & FRAME_NARGS == original.len()
                     && spread.len() == original.len() =>
             {
-                frame.args = spread.as_ptr().cast();
+                let top = self.backtrace_frames.len() - 1;
+                self.backtrace_frames.set_args(top, spread.as_ptr().cast());
                 true
             }
             _ => false,
@@ -3335,10 +3290,12 @@ impl Interpreter {
     /// The frame `respread_backtrace_args' changed holds ORIGINAL again,
     /// before SPREAD goes.
     pub(crate) fn restore_backtrace_args(&mut self, spread: &[Value], original: &[Value]) {
-        if let Some(frame) = self.backtrace_frames.last_mut()
+        if let Some(frame) = self.backtrace_frames.last()
             && std::ptr::eq(frame.args, spread.as_ptr().cast())
         {
-            frame.args = original.as_ptr().cast();
+            let top = self.backtrace_frames.len() - 1;
+            self.backtrace_frames
+                .set_args(top, original.as_ptr().cast());
         }
     }
 
@@ -3351,6 +3308,12 @@ impl Interpreter {
 
     pub fn backtrace_frames_len(&self) -> usize {
         self.backtrace_frames.len()
+    }
+
+    /// The block of the running Lisp thread's backtrace, which profiler.c's
+    /// handler and probe read (S-SIGPROF, `Backtrace').
+    pub(crate) fn backtrace_block(&self) -> *mut BacktraceBlock {
+        self.backtrace_frames.block()
     }
 }
 
@@ -3404,9 +3367,8 @@ impl InterpreterState {
     }
 
     /// `enter_plain_funcall' with no call on its way: the record written
-    /// into the room the backtrace has for it when no profiler sample is
-    /// to be filed first (`write_backtrace_frame's two out-of-line steps),
-    /// or None with nothing done.  Ffuncall from Rust
+    /// into the room the backtrace has for it (`write_backtrace_frame's
+    /// out-of-line growth not needed), or None with nothing done.  Ffuncall from Rust
     /// (`Interpreter::funcall_value') passes its arguments on unmoved.
     #[inline(always)]
     pub(crate) fn enter_fitting_funcall(
@@ -3415,16 +3377,15 @@ impl InterpreterState {
         args: &[Value],
     ) -> Option<usize> {
         let depth = self.backtrace_frames.len();
-        if depth == self.backtrace_frames.capacity()
-            || crate::lisp::primitives::profiler::samples_pending()
-        {
+        if depth == self.backtrace_frames.capacity() {
             return None;
         }
         self.lisp_eval_depth += 1;
-        // SAFETY: the capacity is above the length, tested above.
+        // SAFETY: DEPTH is the length and the capacity is above it, tested
+        // above.
         unsafe {
-            Interpreter::write_backtrace_frame_in_room(
-                &mut self.backtrace_frames,
+            self.backtrace_frames.push_in_room(
+                depth,
                 function,
                 args.as_ptr().cast(),
                 BacktraceFrame::shape(args.len(), false, true),
@@ -3497,10 +3458,6 @@ impl InterpreterState {
             return false;
         }
         let owns_nothing = frame.owns_nothing();
-        // A sample taken while the frames stood is filed under them.
-        if crate::lisp::primitives::profiler::samples_pending() {
-            Interpreter::record_profiler_samples(&self.backtrace_frames);
-        }
         if owns_nothing {
             // SAFETY: the frames from RECORD on are the call's record
             // alone, which holds no allocation: forgetting it releases
@@ -3525,8 +3482,8 @@ impl InterpreterState {
 
     /// eval.c:set_backtrace_debug_on_exit of the frame at DEPTH.
     pub(crate) fn set_frame_debug_on_exit(&mut self, depth: usize, enabled: bool) {
-        if let Some(frame) = self.backtrace_frames.get_mut(depth) {
-            frame.set_debug_on_exit(enabled);
+        if depth < self.backtrace_frames.len() {
+            self.backtrace_frames.set_debug_on_exit(depth, enabled);
         }
     }
 
@@ -3536,17 +3493,16 @@ impl InterpreterState {
     /// been dispatched.
     #[inline(always)]
     pub fn truncate_backtrace_frames(&mut self, len: usize) {
-        // A sample taken while the frames stood is filed under them.
-        if crate::lisp::primitives::profiler::samples_pending() {
-            Interpreter::record_profiler_samples(&self.backtrace_frames);
-        }
         // Lisp words need no destructor, but copied frames can own argument
         // vectors even when their function is immediate and detail is empty.
         // Dropping every removed frame releases those Rust allocations; a
         // frame that owns nothing leaves as a specpdl entry does, by the
         // length moving back. A call's own frame is the usual one.
         let frames = &mut self.backtrace_frames;
-        if frames.len() == len.wrapping_add(1) && frames[len].owns_nothing() {
+        // SAFETY: LEN is below the length when the length is LEN + 1.
+        if frames.len() == len.wrapping_add(1)
+            && unsafe { frames.get_unchecked(len) }.owns_nothing()
+        {
             // SAFETY: the frame holds no allocation and its Drop would do
             // nothing; forgetting it releases nothing.
             unsafe { frames.set_len(len) };
@@ -3864,6 +3820,14 @@ impl Interpreter {
         start
     }
 
+    /// eval.c:push_handler_nosignal of a native record: the count of
+    /// registrations, the record's place among them (`HandlerWalk'), and
+    /// a search's memo let go, as a registration's push lets it go.
+    pub(crate) fn note_native_handler_push(&mut self) -> usize {
+        self.handler_generation += 1;
+        self.active_handlers.len()
+    }
+
     pub(crate) fn push_module_handler(&mut self) -> usize {
         let start = self.active_handlers.len();
         self.handler_generation += 1;
@@ -3957,27 +3921,51 @@ impl Interpreter {
         }
         let error_type = error.condition_type();
         let condition_list = self.error_condition_names(&error_type);
-        handler_search_order(&self.active_handlers).any(|(_, handler)| match handler {
-            ActiveHandler::Module | ActiveHandler::Internal(_) => true,
-            ActiveHandler::Case(heads) => heads
-                .iter()
-                .any(|head| Self::clause_head_matches(head, &condition_list)),
-            ActiveHandler::Bind(conditions, _, _) => {
-                Self::clause_head_matches(conditions, &condition_list)
+        let mut walk = HandlerWalk::new(
+            self.active_handlers.len(),
+            crate::lisp::native_comp::NativeHandlers::of(self),
+        );
+        while let Some(unit) = walk.search_step(&self.active_handlers) {
+            let matches = match unit {
+                HandlerUnit::Native(record) => {
+                    record.is_condition_case()
+                        && Self::clause_head_matches(&record.tag(), &condition_list)
+                }
+                HandlerUnit::Registration(_, entry) => match entry {
+                    ActiveHandler::Module | ActiveHandler::Internal(_) => true,
+                    ActiveHandler::Case(heads) => heads
+                        .iter()
+                        .any(|head| Self::clause_head_matches(head, &condition_list)),
+                    ActiveHandler::Bind(conditions, _, _) => {
+                        Self::clause_head_matches(conditions, &condition_list)
+                    }
+                    ActiveHandler::Skip(_) | ActiveHandler::Catch(_) => false,
+                },
+            };
+            if matches {
+                return true;
             }
-            ActiveHandler::Skip(_) | ActiveHandler::Catch(_) => false,
-        })
+        }
+        false
     }
 
-    /// ERROR's search of the active handlers (see `HandlerSearch'): the
-    /// error's condition names and each entry's match, once per signal.
-    fn handler_search(&mut self, error: &LispError) -> HandlerSearch {
+    /// ERROR's search of the handlers (see `HandlerSearch'): the error's
+    /// condition names and each entry's match, once per signal.
+    fn handler_search(
+        &mut self,
+        error: &LispError,
+        native: crate::lisp::native_comp::NativeHandlers,
+    ) -> HandlerSearch {
         let error_symbol = error.condition_symbol();
         let identity = error.identity();
         let condition = error_symbol.identity_ptr();
         let collections = crate::lisp::types::gcs_done();
         let depth = self.active_handlers.len();
-        if let Some(memo) = self.handler_search_memo
+        // A search is kept only while there is no native record: native
+        // code pops its records with no registration to count.
+        let registrations_alone = native.top().is_none();
+        if registrations_alone
+            && let Some(memo) = self.handler_search_memo
             && memo.error == identity
             && memo.condition == condition
             && memo.generation == self.handler_generation
@@ -3987,36 +3975,20 @@ impl Interpreter {
             return memo;
         }
         let condition_list = self.error_condition_names_of(&error_symbol);
-        let mut decisive = None;
-        let mut catching_case = None;
-        for (index, entry) in handler_search_order(&self.active_handlers) {
-            let matches = match entry {
-                ActiveHandler::Module => true,
-                ActiveHandler::Internal(_) => {
-                    catching_case = Some(index);
-                    true
-                }
-                ActiveHandler::Case(heads) => {
-                    let catches = heads
-                        .iter()
-                        .any(|head| Self::clause_head_matches(head, &condition_list));
-                    if catches {
-                        catching_case = Some(index);
-                    }
-                    catches
-                }
-                ActiveHandler::Bind(conditions, _, _) => {
-                    Self::clause_head_matches(conditions, &condition_list)
-                }
-                ActiveHandler::Skip(_) | ActiveHandler::Catch(_) => false,
-            };
-            if matches && decisive.is_none() {
-                decisive = Some(index);
-            }
-            if catching_case.is_some() {
-                break;
-            }
-        }
+        // With no native record, the registrations alone are the list.
+        let decisive = if registrations_alone {
+            Self::decisive_unit(
+                handler_search_order(&self.active_handlers)
+                    .map(|(index, entry)| HandlerUnit::Registration(index, entry)),
+                &condition_list,
+            )
+        } else {
+            let mut walk = HandlerWalk::new(depth, native);
+            Self::decisive_unit(
+                std::iter::from_fn(|| walk.search_step(&self.active_handlers)),
+                &condition_list,
+            )
+        };
         let search = HandlerSearch {
             error: identity,
             condition,
@@ -4024,8 +3996,54 @@ impl Interpreter {
             collections,
             decisive,
         };
-        self.handler_search_memo = Some(search);
+        self.handler_search_memo = registrations_alone.then_some(search);
         search
+    }
+
+    /// `handler_search's walk of UNITS: the innermost module boundary or
+    /// matching entry when it is a registration, the walk stopping at the
+    /// innermost matching `condition-case'.
+    #[inline(always)]
+    fn decisive_unit<'a>(
+        units: impl Iterator<Item = HandlerUnit<'a>>,
+        condition_list: &[SymbolName],
+    ) -> Option<usize> {
+        let mut decisive = None;
+        for unit in units {
+            let (matches, catching) = match unit {
+                // A native record that matches is a condition-case: the
+                // search stops there, and no handler-bind is decisive.
+                HandlerUnit::Native(record) => {
+                    let catches = record.is_condition_case()
+                        && Self::clause_head_matches(&record.tag(), condition_list);
+                    (catches, catches)
+                }
+                HandlerUnit::Registration(_, entry) => match entry {
+                    ActiveHandler::Module => (true, false),
+                    ActiveHandler::Internal(_) => (true, true),
+                    ActiveHandler::Case(heads) => {
+                        let catches = heads
+                            .iter()
+                            .any(|head| Self::clause_head_matches(head, condition_list));
+                        (catches, catches)
+                    }
+                    ActiveHandler::Bind(conditions, _, _) => {
+                        (Self::clause_head_matches(conditions, condition_list), false)
+                    }
+                    ActiveHandler::Skip(_) | ActiveHandler::Catch(_) => (false, false),
+                },
+            };
+            if matches && decisive.is_none() {
+                decisive = Some(match unit {
+                    HandlerUnit::Registration(index, _) => Some(index),
+                    HandlerUnit::Native(_) => None,
+                });
+            }
+            if catching {
+                break;
+            }
+        }
+        decisive.flatten()
     }
 
     /// eval.c:signal_or_quit's work for a signal, done once
@@ -4100,7 +4118,10 @@ impl Interpreter {
             frame.map_or(Value::Nil, |frame| frame.function_snapshot())
         };
         let identity = error.identity();
-        let mut error = match self.dispatch_handler_bindings(error, env) {
+        // The running thread's native records, read once for the walks
+        // below: a handler they run leaves the list as it found it.
+        let native = crate::lisp::native_comp::NativeHandlers::of(self);
+        let mut error = match self.dispatch_handler_bindings(error, native, env) {
             Err(error) => error,
             Ok(_) => unreachable!("handler-bind handlers return to signal"),
         };
@@ -4115,7 +4136,7 @@ impl Interpreter {
             return (error, false);
         }
         error.mark_signaled();
-        match self.signal_debugger(&error, env) {
+        match self.signal_debugger(&error, native, env) {
             Ok(entered) => (error, entered),
             Err(next) => (next, false),
         }
@@ -4124,8 +4145,13 @@ impl Interpreter {
     /// signal_or_quit's test of the clause that catches ERROR, then
     /// maybe_call_debugger: `debug-on-signal', no catching clause, a
     /// `debug' among its conditions, or the C core's `error' handler.
-    fn signal_debugger(&mut self, error: &LispError, env: &mut Env) -> Result<bool, LispError> {
-        let clause = self.catching_clause(error);
+    fn signal_debugger(
+        &mut self,
+        error: &LispError,
+        native: crate::lisp::native_comp::NativeHandlers,
+        env: &mut Env,
+    ) -> Result<bool, LispError> {
+        let clause = self.catching_clause(error, native);
         let debug_on_signal = self
             .symbol_value_key(cached_symbol!("debug-on-signal"))
             .is_some_and(|value| value.is_truthy());
@@ -4143,10 +4169,62 @@ impl Interpreter {
     /// The clause the handler search (signal_or_quit's loop) stops at for
     /// ERROR: the innermost condition-case clause matching it (the first
     /// of a `condition-case''s clauses), a catch-all, or none.
-    fn catching_clause(&mut self, error: &LispError) -> CatchingClause {
+    fn catching_clause(
+        &mut self,
+        error: &LispError,
+        native: crate::lisp::native_comp::NativeHandlers,
+    ) -> CatchingClause {
         let error_symbol = error.condition_symbol();
         let condition_list = self.error_condition_names_of(&error_symbol);
-        for (_, entry) in handler_search_order(&self.active_handlers) {
+        // With no native record, the registrations alone are the list.
+        if native.top().is_none() {
+            return Self::catching_unit(
+                handler_search_order(&self.active_handlers)
+                    .map(|(index, entry)| HandlerUnit::Registration(index, entry)),
+                &condition_list,
+            );
+        }
+        let mut walk = HandlerWalk::new(self.active_handlers.len(), native);
+        Self::catching_unit(
+            std::iter::from_fn(|| walk.search_step(&self.active_handlers)),
+            &condition_list,
+        )
+    }
+
+    /// `catching_clause's walk of UNITS.
+    #[inline(always)]
+    fn catching_unit<'a>(
+        units: impl Iterator<Item = HandlerUnit<'a>>,
+        condition_list: &[SymbolName],
+    ) -> CatchingClause {
+        // The clause HEAD that names the condition: `debug' among its
+        // conditions lets the debugger in.
+        let clause = |head: &Value| {
+            let debug = head.to_vec().is_ok_and(|items| {
+                items.iter().any(|item| {
+                    item.symbol_cell()
+                        .is_some_and(|symbol| symbol.is(cached_symbol!("debug")))
+                })
+            });
+            if debug {
+                CatchingClause::Debug
+            } else {
+                CatchingClause::All
+            }
+        };
+        for unit in units {
+            let entry = match unit {
+                HandlerUnit::Native(record) => {
+                    let head = record.tag();
+                    if record.is_condition_case()
+                        && Self::clause_head_matches(&head, condition_list)
+                    {
+                        return clause(&head);
+                    }
+                    continue;
+                }
+                HandlerUnit::Registration(_, entry) => entry,
+            };
             match entry {
                 ActiveHandler::Module => return CatchingClause::All,
                 ActiveHandler::Internal(InternalHandlers::All) => return CatchingClause::All,
@@ -4156,19 +4234,9 @@ impl Interpreter {
                 ActiveHandler::Case(heads) => {
                     if let Some(head) = heads
                         .iter()
-                        .find(|head| Self::clause_head_matches(head, &condition_list))
+                        .find(|head| Self::clause_head_matches(head, condition_list))
                     {
-                        let debug = head.to_vec().is_ok_and(|items| {
-                            items.iter().any(|item| {
-                                item.symbol_cell()
-                                    .is_some_and(|symbol| symbol.is(cached_symbol!("debug")))
-                            })
-                        });
-                        return if debug {
-                            CatchingClause::Debug
-                        } else {
-                            CatchingClause::All
-                        };
+                        return clause(head);
                     }
                 }
                 ActiveHandler::Bind(..) | ActiveHandler::Skip(_) | ActiveHandler::Catch(_) => {}
@@ -4273,6 +4341,7 @@ impl Interpreter {
     pub(crate) fn dispatch_handler_bindings(
         &mut self,
         error: LispError,
+        native: crate::lisp::native_comp::NativeHandlers,
         env: &mut Env,
     ) -> Result<Value, LispError> {
         if matches!(
@@ -4293,7 +4362,7 @@ impl Interpreter {
         // and then neither the stack's copy nor the handlers' argument is
         // made.
         let Some(innermost) = self
-            .handler_search(&error)
+            .handler_search(&error, native)
             .decisive
             .filter(|&index| matches!(self.active_handlers[index], ActiveHandler::Bind(..)))
         else {
@@ -4305,20 +4374,29 @@ impl Interpreter {
         let mut handled = false;
         // signal_or_quit walks the live handler list: a handler pushes and
         // pops only above the entry the walk is at, so the entries below
-        // stay as they were, and no copy is made (a handler signaling
-        // again in each nested call costs a stack, not a copy a level).
-        let mut next = self.active_handlers.len();
-        while next > 0 {
-            next -= 1;
-            if let ActiveHandler::Skip(count) = &self.active_handlers[next] {
-                next = next.saturating_sub(*count);
-                continue;
-            }
-            let index = next;
+        // stay as they were, the native records among them, and no copy is
+        // made (a handler signaling again in each nested call costs a
+        // stack, not a copy a level).
+        let mut walk = HandlerWalk::new(self.active_handlers.len(), native);
+        while let Some(unit) = walk.search_step(&self.active_handlers) {
+            let (index, entry) = match unit {
+                // A native condition-case that names the condition handles
+                // the error itself, as a registered one does below.
+                HandlerUnit::Native(record) => {
+                    if record.place() <= innermost
+                        && record.is_condition_case()
+                        && Self::clause_head_matches(&record.tag(), &condition_list)
+                    {
+                        break;
+                    }
+                    continue;
+                }
+                HandlerUnit::Registration(index, entry) => (index, entry),
+            };
             if index > innermost {
                 continue;
             }
-            let entry = self.active_handlers[index].clone();
+            let entry = entry.clone();
             match &entry {
                 ActiveHandler::Module | ActiveHandler::Internal(_) => break,
                 ActiveHandler::Skip(_) => unreachable!("the search passes over its markers"),
@@ -4349,9 +4427,13 @@ impl Interpreter {
                     // between it and the signal only when the walk met no
                     // marker; else fewer, and the search sees the rest
                     // again, as GNU's does.
-                    let skip = handler_search_steps(&self.active_handlers, index);
-                    let covered = (skip + *below as usize + 1).min(self.active_handlers.len());
-                    let form_start = self.active_handlers.len() - covered;
+                    // The entries are counted as signal_or_quit's loop
+                    // counts them, the native records among them, and
+                    // FORM_START is the units below the ones covered.
+                    let skip = handler_search_steps(&self.active_handlers, native, index);
+                    let units = self.active_handlers.len() + native.len();
+                    let covered = (skip + *below as usize + 1).min(units);
+                    let form_start = units - covered;
                     let handler = *handler;
                     let marker = self.push_skip_conditions(covered);
                     let result = self.with_ensured_room(20, |interp| {
@@ -4768,26 +4850,30 @@ fn watcher_operation(action: &str) -> Value {
     Value::Symbol(key.with(Clone::clone))
 }
 
-/// signal_or_quit's `skip' when its walk of ACTIVE reaches the entry at
-/// TARGET: the loop's steps before it, each entry it looks at one and each
-/// SKIP_CONDITIONS marker one, the entries the marker covers none.
-fn handler_search_steps(active: &[ActiveHandler], target: usize) -> usize {
+/// signal_or_quit's `skip' when its walk of ACTIVE and NATIVE's records
+/// reaches the registration at TARGET: the loop's steps before it, each
+/// entry it looks at one and each SKIP_CONDITIONS marker one, the entries
+/// the marker covers none.
+fn handler_search_steps(
+    active: &[ActiveHandler],
+    native: crate::lisp::native_comp::NativeHandlers,
+    target: usize,
+) -> usize {
     let mut steps = 0;
-    let mut next = active.len();
-    while next > target + 1 {
-        next -= 1;
-        if let ActiveHandler::Skip(count) = &active[next] {
-            next = next.saturating_sub(*count);
+    let mut walk = HandlerWalk::new(active.len(), native);
+    while walk.above(target) {
+        if let Some(HandlerUnit::Registration(_, ActiveHandler::Skip(count))) = walk.step(active) {
+            walk.skip(active, *count);
         }
         steps += 1;
     }
     steps
 }
 
-/// signal_or_quit's walk of the handler list: ACTIVE from the innermost
-/// entry outward, the entries a SKIP_CONDITIONS marker
-/// (`ActiveHandler::Skip') covers passed over.
-pub(crate) fn handler_search_order(
+/// signal_or_quit's walk of the handler list when it holds no native
+/// record: ACTIVE from the innermost entry outward, the entries a
+/// SKIP_CONDITIONS marker (`ActiveHandler::Skip') covers passed over.
+fn handler_search_order(
     active: &[ActiveHandler],
 ) -> impl Iterator<Item = (usize, &ActiveHandler)> + '_ {
     let mut next = active.len();
@@ -4801,6 +4887,91 @@ pub(crate) fn handler_search_order(
         }
         None
     })
+}
+
+/// One entry of eval.c's handlerlist, which Emaxx keeps in two places:
+/// the interpreter's registrations (`active_handlers'), an index of
+/// theirs and the entry, and the native handler list's records
+/// (`NativeHandlers').
+#[derive(Clone, Copy)]
+pub(crate) enum HandlerUnit<'a> {
+    Registration(usize, &'a ActiveHandler),
+    Native(crate::lisp::native_comp::NativeHandlerRecord),
+}
+
+/// signal_or_quit's walk of handlerlist from the innermost entry
+/// outward, over both: a native record of place P lies above the
+/// registration at P - 1 and below the one at P (its place is the count
+/// of registrations at its push, which outlive it, and a callee's are
+/// gone before native code pushes again).  It holds no borrow of the
+/// registrations: a handler-bind handler runs between two steps, pushing
+/// and popping above the point reached, which leaves the rest in place.
+#[derive(Clone, Copy)]
+pub(crate) struct HandlerWalk {
+    /// The registrations not yet passed, those below this index.
+    next: usize,
+    /// The next native record.
+    record: Option<crate::lisp::native_comp::NativeHandlerRecord>,
+}
+
+impl HandlerWalk {
+    pub(crate) fn new(
+        registrations: usize,
+        native: crate::lisp::native_comp::NativeHandlers,
+    ) -> Self {
+        Self {
+            next: registrations,
+            record: native.top(),
+        }
+    }
+
+    /// The next entry of ACTIVE's walk, a SKIP_CONDITIONS marker as any
+    /// other.
+    fn step<'a>(&mut self, active: &'a [ActiveHandler]) -> Option<HandlerUnit<'a>> {
+        if let Some(record) = self.record
+            && record.place() >= self.next
+        {
+            self.record = record.next();
+            return Some(HandlerUnit::Native(record));
+        }
+        let index = self.next.checked_sub(1)?;
+        self.next = index;
+        Some(HandlerUnit::Registration(index, active.get(index)?))
+    }
+
+    /// Whether the next entry lies above the registration at INDEX.
+    fn above(&self, index: usize) -> bool {
+        match self.record {
+            Some(record) if record.place() >= self.next => record.place() > index,
+            _ => self.next > index + 1,
+        }
+    }
+
+    /// signal_or_quit's SKIP_CONDITIONS case: the COUNT entries below
+    /// the marker passed over.
+    fn skip(&mut self, active: &[ActiveHandler], count: usize) {
+        for _ in 0..count {
+            if self.step(active).is_none() {
+                break;
+            }
+        }
+    }
+
+    /// The next entry of ACTIVE's walk the search considers: a marker's
+    /// entries passed over (`ActiveHandler::Skip').
+    pub(crate) fn search_step<'a>(
+        &mut self,
+        active: &'a [ActiveHandler],
+    ) -> Option<HandlerUnit<'a>> {
+        loop {
+            match self.step(active)? {
+                HandlerUnit::Registration(_, ActiveHandler::Skip(count)) => {
+                    self.skip(active, *count)
+                }
+                unit => return Some(unit),
+            }
+        }
+    }
 }
 
 #[cfg(test)]

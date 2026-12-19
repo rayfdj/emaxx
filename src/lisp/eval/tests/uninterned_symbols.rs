@@ -1408,3 +1408,239 @@ const FACE_ATTRIBUTE_OF_ITS_SYMBOL_ANSWERS: &[(&str, &str)] = &[
 fn face_attributes_and_values_are_their_symbols_not_their_names() {
     assert_gnu_answers(&[TWIN_HELPERS, FACE_ATTRIBUTE_OF_ITS_SYMBOL_ANSWERS].concat());
 }
+
+/// coding.c compares a property with QCmnemonic and the others
+/// (Fcoding_system_put), an operation with Qinsert_file_contents,
+/// Qwrite_region and Qopen_network_stream (Ffind_operation_coding_system),
+/// an endian with Qbig and Qlittle (Fdefine_coding_system_internal) and a
+/// terminal's coding with Qundecided (Fterminal_coding_system): after an
+/// `unintern' of each name the old symbol is still the property, the
+/// operation, the endian or `undecided', and the symbol interned since is
+/// an ordinary one.
+const CODING_OPTION_OF_ITS_SYMBOL_ANSWERS: &[(&str, &str)] = &[
+    (
+        "(let ((p (zz-pair \"undecided\"))) (define-coding-system-alias (cdr p) 'utf-8) (prog1 (list (progn (set-terminal-coding-system-internal (cdr p)) (eq (terminal-coding-system) (cdr p))) (progn (set-terminal-coding-system-internal (car p)) (terminal-coding-system))) (set-terminal-coding-system-internal nil)))",
+        "(t nil)",
+    ),
+    (
+        "(let ((m (zz-pair \":mnemonic\")) (r (zz-pair \":post-read-conversion\"))) (define-coding-system 'zz-cp \"x\" :coding-type 'utf-8 :mnemonic ?Z) (list (progn (coding-system-put 'zz-cp (car m) ?Q) (coding-system-mnemonic 'zz-cp)) (progn (coding-system-put 'zz-cp (cdr m) ?R) (coding-system-mnemonic 'zz-cp)) (condition-case e (coding-system-put 'zz-cp (car r) 5) (error e)) (condition-case e (coding-system-put 'zz-cp (cdr r) 5) (error e)) (plist-get (coding-system-plist 'zz-cp) (cdr m))))",
+        "(81 81 (wrong-type-argument symbolp 5) 5 82)",
+    ),
+    (
+        "(let ((b (zz-pair \"big\")) (l (zz-pair \"little\"))) (list (condition-case e (progn (define-coding-system-internal 'zz-e1 ?x 'utf-16 nil t nil nil nil nil nil nil nil nil nil (car b)) (list (encode-coding-string \"a\" 'zz-e1) (coding-system-get 'zz-e1 :endian))) (error e)) (condition-case e (progn (define-coding-system-internal 'zz-e2 ?x 'utf-16 nil t nil nil nil nil nil nil nil nil nil (cdr b)) (list (encode-coding-string \"a\" 'zz-e2) (coding-system-get 'zz-e2 :endian))) (error e)) (condition-case e (progn (define-coding-system-internal 'zz-e3 ?x 'utf-16 nil t nil nil nil nil nil nil nil nil nil (car l)) (list (encode-coding-string \"a\" 'zz-e3) (eq (coding-system-get 'zz-e3 :endian) (car l)))) (error e)) (condition-case e (progn (define-coding-system-internal 'zz-e4 ?x 'utf-16 nil t nil nil nil nil nil nil nil nil nil (cdr l)) (encode-coding-string \"a\" 'zz-e4)) (error e)) (condition-case e (progn (define-coding-system-internal 'zz-e5 ?x 'utf-16 nil t nil nil nil nil nil nil nil nil nil nil) (list (encode-coding-string \"a\" 'zz-e5) (eq (coding-system-get 'zz-e5 :endian) (car b)))) (error e))))",
+        "((\"\u{0}a\" nil) (error \"Invalid endian: big\") (\"a\u{0}\" nil) (error \"Invalid endian: little\") (\"\u{0}a\" nil))",
+    ),
+    (
+        "(let ((p (zz-pair \"write-region\")) (i (zz-pair \"insert-file-contents\")) (n (zz-pair \"open-network-stream\"))) (let ((file-coding-system-alist '((\"\\\\.zzq\\\\'\" . latin-1))) (process-coding-system-alist '((\"zzq\" . utf-16))) (network-coding-system-alist '((\"zzq\" . utf-8)))) (put (cdr p) 'target-idx 2) (put (cdr i) 'target-idx 0) (put (cdr n) 'target-idx 3) (list (find-operation-coding-system (car p) 1 2 \"a.zzq\") (find-operation-coding-system (cdr p) 1 2 \"a.zzq\") (find-operation-coding-system (car i) \"a.zzq\") (find-operation-coding-system (cdr i) \"a.zzq\") (condition-case e (find-operation-coding-system (car i) (cons \"a.zzq\" (current-buffer))) (error e)) (condition-case e (find-operation-coding-system (cdr i) (cons \"a.zzq\" (current-buffer))) (error e)) (condition-case e (find-operation-coding-system (car n) 1 2 3 t) (error e)) (condition-case e (find-operation-coding-system (cdr n) 1 2 3 t) (error e)) (find-operation-coding-system (car n) 1 2 3 \"zzq\") (find-operation-coding-system (cdr n) 1 2 3 \"zzq\"))))",
+        "((latin-1 . latin-1) (utf-16 . utf-16) (latin-1 . latin-1) (utf-16 . utf-16) (latin-1 . latin-1) (error \"Invalid argument 1 of operation `insert-file-contents'\") nil (error \"Invalid argument 4 of operation `open-network-stream'\") (utf-8 . utf-8) (utf-16 . utf-16))",
+    ),
+];
+
+#[test]
+fn coding_options_and_operations_are_their_symbols_not_their_names() {
+    assert_gnu_answers(&[TWIN_HELPERS, CODING_OPTION_OF_ITS_SYMBOL_ANSWERS].concat());
+}
+
+/// Fdefine_coding_system_internal takes a coding type EQ to Qcharset,
+/// Qutf_8 or another type symbol and an eol type EQ to Qunix, Qdos or
+/// Qmac, and raw_text_coding_system makes a unibyte buffer's coding
+/// Qraw_text: after an `unintern' of each name the symbol interned since
+/// is no type or eol type, and a unibyte read is still the raw text of
+/// the old `raw-text'.
+const CODING_TYPE_OF_ITS_SYMBOL_ANSWERS: &[(&str, &str)] = &[
+    (
+        "(let ((u (zz-pair \"unix\")) (d (zz-pair \"dos\"))) (list (condition-case e (progn (define-coding-system-internal 'zz-l1 ?x 'raw-text nil t nil nil nil nil nil nil nil (car d)) (encode-coding-string \"a\\nb\" 'zz-l1)) (error e)) (condition-case e (progn (define-coding-system-internal 'zz-l2 ?x 'raw-text nil t nil nil nil nil nil nil nil (cdr d)) (encode-coding-string \"a\\nb\" 'zz-l2)) (error e)) (condition-case e (progn (define-coding-system-internal 'zz-l3 ?x 'raw-text nil t nil nil nil nil nil nil nil (cdr u)) (coding-system-eol-type 'zz-l3)) (error e))))",
+        "(\"a\u{d}\nb\" (error \"Invalid eol-type\") (error \"Invalid eol-type\"))",
+    ),
+    (
+        "(let ((p (zz-pair \"raw-text\")) (f (make-temp-file \"zz-rt\"))) (with-temp-file f (insert \"ab\\r\\nc\")) (prog1 (mapcar (lambda (c) (condition-case e (with-temp-buffer (set-buffer-multibyte nil) (let ((coding-system-for-read c)) (insert-file-contents f)) (list (buffer-string) (eq last-coding-system-used (car p)) (symbol-name last-coding-system-used))) (error e))) '(latin-1 undecided latin-1-dos)) (delete-file f)))",
+        "((\"ab\nc\" nil \"raw-text-dos\") (\"ab\nc\" nil \"raw-text-dos\") (\"ab\nc\" nil \"raw-text-dos\"))",
+    ),
+    (
+        "(let ((p (zz-pair \"raw-text\")) (u (zz-pair \"utf-8\")) (c (zz-pair \"charset\"))) (list (condition-case e (progn (define-coding-system-internal 'zz-t1 ?x (car u) nil t nil nil nil nil nil nil nil nil nil) (list (decode-coding-string \"\\303\\251\" 'zz-t1) (eq (coding-system-type 'zz-t1) (car u)))) (error e)) (condition-case e (progn (define-coding-system-internal 'zz-t2 ?x (cdr u) nil t nil nil nil nil nil nil nil nil nil) (decode-coding-string \"\\303\\251\" 'zz-t2)) (error e)) (condition-case e (progn (define-coding-system-internal 'zz-t3 ?x (cdr p) nil t nil nil nil nil nil nil nil nil) (decode-coding-string \"\\303\\251\" 'zz-t3)) (error e)) (condition-case e (progn (define-coding-system-internal 'zz-t4 ?x (car c) '(iso-8859-1) t nil nil nil nil nil nil nil nil) (decode-coding-string \"\\351\" 'zz-t4)) (error e)) (condition-case e (progn (define-coding-system-internal 'zz-t5 ?x (cdr c) '(iso-8859-1) t nil nil nil nil nil nil nil nil) (decode-coding-string \"\\351\" 'zz-t5)) (error e))))",
+        "((\"é\" nil) (error \"Invalid coding system type: utf-8\") (error \"Invalid coding system type: raw-text\") #(\"é\" 0 1 (charset iso-8859-1)) (error \"Invalid coding system type: charset\"))",
+    ),
+];
+
+#[test]
+fn coding_types_and_eol_types_are_their_symbols_not_their_names() {
+    assert_gnu_answers(&[TWIN_HELPERS, CODING_TYPE_OF_ITS_SYMBOL_ANSWERS].concat());
+}
+
+/// process.c finds make-process's, make-pipe-process's and
+/// make-network-process's arguments with plist_get of QCname, QCcommand
+/// and the other keywords, and process-contact's KEY with Fplist_get;
+/// it compares a connection type with Qpty and Qpipe, a family with
+/// Qipv4, a stream with Qstdin and Qstdout and delete-process's argument
+/// with Qmessage: after an `unintern' of each name the old symbol is still
+/// the keyword or the value, and the symbol interned since is an ordinary
+/// one.
+const PROCESS_ARGUMENT_OF_ITS_SYMBOL_ANSWERS: &[(&str, &str)] = &[
+    (
+        "(let ((i (zz-pair \"stdin\")) (m (zz-pair \"message\"))) (let ((p (make-process :name \"zzt\" :command '(\"sleep\" \"1\") :connection-type 'pty))) (prog1 (list (stringp (process-tty-name p (car i))) (condition-case e (process-tty-name p (cdr i)) (error e)) (condition-case e (delete-process (cdr m)) (error e))) (delete-process p))))",
+        "(t (error \"Unknown stream\" stdin) (wrong-type-argument processp message))",
+    ),
+    (
+        "(let ((o (zz-pair \"stdout\"))) (let ((p (make-process :name \"zzt2\" :command '(\"sleep\" \"1\") :connection-type 'pty))) (prog1 (list (stringp (process-tty-name p (car o))) (condition-case e (process-tty-name p (cdr o)) (error e))) (delete-process p))))",
+        "(t (error \"Unknown stream\" stdout))",
+    ),
+    (
+        "(let ((f (zz-pair \"ipv4\")) (h (zz-pair \":host\")) (s (zz-pair \":service\"))) (list (condition-case e (let ((p (make-network-process :name \"zzn1\" :server t :service t :host \"127.0.0.1\" :family (car f)))) (prog1 (list (process-contact p (car h)) (process-contact p (cdr h)) (integerp (process-contact p (car s))) (process-contact p (cdr s)) (car (process-contact p))) (delete-process p))) (error e)) (condition-case e (make-network-process :name \"zzn2\" :server t :service t :host \"127.0.0.1\" :family (cdr f)) (error e)) (condition-case e (let ((p (make-network-process :name \"zzn3\" :server t (car s) t (cdr h) \"127.0.0.1\" :family (car f)))) (prog1 (list (process-contact p (car h)) (process-contact p (cdr h)) (car (process-contact p))) (delete-process p))) (error e))))",
+        "((\"127.0.0.1\" nil t nil \"127.0.0.1\") (error \"Unknown address family\") (nil \"127.0.0.1\" nil))",
+    ),
+    (
+        "(let ((b (zz-pair \":buffer\"))) (let ((p (make-process :name \"zz9\" :command '(\"true\") :stderr (get-buffer-create \"zz9e\")))) (prog1 (list (process-name p) (buffer-name (process-buffer (get-process \"zz9 stderr\")))) (delete-process p))))",
+        "(\"zz9\" \"zz9e\")",
+    ),
+    (
+        "(let ((nm (zz-pair \":name\")) (c (zz-pair \":command\")) (ct (zz-pair \":connection-type\")) (pp (zz-pair \"pipe\"))) (list (condition-case e (let ((p (make-process (car nm) \"zz1\" (car c) '(\"true\") (car ct) (car pp)))) (prog1 (list (process-name p) (process-command p) (process-tty-name p)) (delete-process p))) (error e)) (condition-case e (make-process (cdr nm) \"zz2\" (car c) '(\"true\")) (error e)) (condition-case e (let ((p (make-process (car nm) \"zz3\" (cdr c) '(\"true\")))) (prog1 (process-command p) (delete-process p))) (error e)) (condition-case e (let ((p (make-process (car nm) \"zz4\" (car c) '(\"true\") (cdr ct) 'pty))) (prog1 (stringp (process-tty-name p)) (delete-process p))) (error e)) (condition-case e (let ((p (make-process (car nm) \"zz5\" (car c) '(\"true\") (car ct) (cdr pp)))) (prog1 (process-tty-name p) (delete-process p))) (error (list (car e) (cadr e)))) (condition-case e (make-pipe-process (cdr nm) \"zz6\") (error e)) (condition-case e (let ((p (make-pipe-process (car nm) \"zz7\"))) (prog1 (process-name p) (delete-process p))) (error e))))",
+        "((\"zz1\" (\"true\") nil) (error \"Missing :name keyword parameter\") nil t (file-error \"Unknown connection type\") (error \"Missing :name keyword parameter\") \"zz7\")",
+    ),
+];
+
+#[test]
+fn process_arguments_and_options_are_their_symbols_not_their_names() {
+    assert_gnu_answers(&[TWIN_HELPERS, PROCESS_ARGUMENT_OF_ITS_SYMBOL_ANSWERS].concat());
+}
+
+/// gnutls.c compares an error with Qgnutls_e_again (Fgnutls_errorp), a
+/// warning with QCinvalid and the others
+/// (Fgnutls_peer_status_warning_describe) and a method plist's key with
+/// QCdigest_algorithm_id, and looks a digest's symbol up in the list
+/// Fgnutls_digests makes of names it interns: after an `unintern' of each
+/// name the old symbol is still the error, the warning and the key, and a
+/// digest is the symbol interned under its name now.
+const GNUTLS_NAME_OF_ITS_SYMBOL_ANSWERS: &[(&str, &str)] = &[
+    (
+        "(let ((p (zz-pair \"gnutls-e-again\"))) (list (gnutls-errorp (car p)) (gnutls-errorp (cdr p))))",
+        "(nil t)",
+    ),
+    (
+        "(let ((p (zz-pair \":invalid\"))) (list (gnutls-peer-status-warning-describe (car p)) (gnutls-peer-status-warning-describe (cdr p))))",
+        "(\"certificate could not be verified\" nil)",
+    ),
+    (
+        "(let ((p (zz-pair \"SHA256\")) (k (zz-pair \":digest-algorithm-id\"))) (list (condition-case e (length (gnutls-hash-digest (car p) \"a\")) (error e)) (condition-case e (length (gnutls-hash-digest (cdr p) \"a\")) (error e)) (condition-case e (length (gnutls-hash-digest \"SHA256\" \"a\")) (error e)) (condition-case e (length (gnutls-hash-digest (list (car k) 6) \"a\")) (error e)) (condition-case e (length (gnutls-hash-digest (list (cdr k) 6) \"a\")) (error e))))",
+        "((error \"GnuTLS digest-method is invalid or not found\" SHA256) 32 32 32 (error \"GnuTLS digest-method is invalid or not found\" (:digest-algorithm-id 6)))",
+    ),
+    (
+        "(length (gnutls-hash-digest (cdr (assq (intern \"SHA256\") (gnutls-digests))) \"a\"))",
+        "32",
+    ),
+];
+
+#[test]
+fn gnutls_errors_warnings_and_digests_are_their_symbols_not_their_names() {
+    assert_gnu_answers(&[TWIN_HELPERS, GNUTLS_NAME_OF_ITS_SYMBOL_ANSWERS].concat());
+}
+
+/// inotify.c compares an aspect with Qcreate and the others
+/// (symbol_to_inotifymask), doc.c's Snarf-documentation puts
+/// Qvariable_documentation, lread.c's readevalloop calls
+/// `load-read-function' whatever symbol it is and compares an eager
+/// expansion's head with Qprogn, and eval.c compares an autoload's head
+/// with Qautoload (AUTOLOADP) and its kind and MACRO-ONLY with Qmacro
+/// (Fautoload_do_load): after an `unintern' of each name the old symbol
+/// is still the aspect, the property, the reader, the head or the kind,
+/// and the symbol interned since is an ordinary one.
+const LOADING_HEAD_OF_ITS_SYMBOL_ANSWERS: &[(&str, &str)] = &[
+    (
+        "(let ((p (zz-pair \"create\"))) (list (condition-case e (let ((w (inotify-add-watch temporary-file-directory (list (car p)) #'ignore))) (inotify-rm-watch w) 'ok) (error e)) (condition-case e (let ((w (inotify-add-watch temporary-file-directory (list (cdr p)) #'ignore))) (inotify-rm-watch w) 'ok) (error e))))",
+        "(ok (file-notify-error \"Unknown aspect\" \"Invalid argument\" create))",
+    ),
+    (
+        "(let ((p (zz-pair \"variable-documentation\"))) (Snarf-documentation \"DOC\") (list (integerp (get 'fill-column (car p))) (get 'fill-column (cdr p))))",
+        "(t nil)",
+    ),
+    (
+        "(let ((p (zz-pair \"read\"))) (list (with-temp-buffer (insert \"(setq zz-lr1 1)\") (let ((load-read-function (car p))) (condition-case e (progn (eval-buffer) zz-lr1) (error e)))) (with-temp-buffer (insert \"(setq zz-lr2 2)\") (let ((load-read-function (cdr p))) (condition-case e (progn (eval-buffer) zz-lr2) (error e)))) (let ((f (make-temp-file \"zz-lrf\" nil \".el\" \"(setq zz-lr3 3)\"))) (prog1 (let ((load-read-function (cdr p))) (condition-case e (progn (load f nil t) zz-lr3) (error e))) (delete-file f)))))",
+        "(1 (void-function read) (void-function read))",
+    ),
+    (
+        "(let ((p (zz-pair \"progn\"))) (defalias 'zz-mac1 (cons 'macro (lambda () (list (cdr p) '(setq zz-ep1 1) '(setq zz-ep2 2))))) (defalias 'zz-mac2 (cons 'macro (lambda () (list (car p) '(setq zz-ep3 3) '(setq zz-ep4 4))))) (let ((f (make-temp-file \"zz-ep\" nil \".el\" \"(zz-mac1)\")) (g (make-temp-file \"zz-ep\" nil \".el\" \"(zz-mac2)\"))) (prog1 (list (condition-case e (progn (load f nil t) (list (boundp 'zz-ep1) (boundp 'zz-ep2))) (error e)) (condition-case e (progn (load g nil t) (list zz-ep3 zz-ep4)) (error e))) (delete-file f) (delete-file g))))",
+        "((void-function progn) (3 4))",
+    ),
+    (
+        "(let ((p (zz-pair \"macro\"))) (list (condition-case e (autoload-do-load (list 'autoload \"zz-nofile\" nil nil (cdr p)) 'zz-al3 (car p)) (error (car e))) (condition-case e (autoload-do-load (list 'autoload \"zz-nofile\" nil nil (car p)) 'zz-al3 (car p)) (error (car e))) (condition-case e (autoload-do-load (list 'autoload \"zz-nofile\" nil nil nil) 'zz-al4 (cdr p)) (error (car e))) (condition-case e (autoload-do-load (list 'autoload \"zz-nofile\" nil nil nil) 'zz-al4 (car p)) (error (car e)))))",
+        "((autoload \"zz-nofile\" nil nil macro) file-missing nil (autoload \"zz-nofile\" nil nil nil))",
+    ),
+    (
+        "(let ((p (zz-pair \"autoload\"))) (fset 'zz-al1 (list (cdr p) \"zz-nonexistent-file\")) (list (condition-case e (funcall 'zz-al1) (error e)) (condition-case e (autoload-do-load (list (cdr p) \"zz-nonexistent-file\") 'zz-al2) (error e)) (condition-case e (autoload-do-load (list (car p) \"zz-nonexistent-file\") 'zz-al2) (error (car e)))))",
+        "((invalid-function zz-al1) (autoload \"zz-nonexistent-file\") file-missing)",
+    ),
+];
+
+#[test]
+fn loading_heads_and_aspects_are_their_symbols_not_their_names() {
+    assert_gnu_answers(&[TWIN_HELPERS, LOADING_HEAD_OF_ITS_SYMBOL_ANSWERS].concat());
+}
+
+/// eval.c compares a lambda list's keyword with Qand_rest and
+/// Qand_optional (lambda_arity) and a form's head with Qlambda and
+/// Qinteractive (Finteractive_form); keyboard.c a list event's head with
+/// Qmode_line and the others (lucid_event_type_list_p); keymap.c a
+/// keymap's head with Qkeymap and Qmenu_item (Fcopy_keymap); minibuf.c a
+/// flag with Qlambda and Qmetadata (Finternal_complete_buffer); fileio.c
+/// a flag with Qautosaved; indent.c PIXELWISE with Qcolumns; fns.c sort's
+/// keywords with QClessp and the others and an algorithm with Qsha256 and
+/// the others (Fsecure_hash); json.c its options with QCobject_type and
+/// the others and makes QCnull its null object; sqlite.c a value with
+/// Qfalse and a return type with Qfull; timefns.c a zone with Qwall and a
+/// form with Qlist and Qinteger: after an `unintern' of each name the old
+/// symbol is still the keyword, the head or the value, and the symbol
+/// interned since is an ordinary one.
+const PRIMITIVE_OPTION_OF_ITS_SYMBOL_ANSWERS: &[(&str, &str)] = &[
+    (
+        "(mapcar (lambda (f) (condition-case e (func-arity f) (error e))) (list (quote (lambda 5)) (quote (lambda (a &body b))) (quote (lambda (a . b))) (quote (lambda (a 1))) (quote (lambda (a &optional b &rest c)))))",
+        "((invalid-function (lambda 5)) (3 . 3) (invalid-function (lambda (a . b))) (invalid-function (lambda (a 1))) (1 . many))",
+    ),
+    (
+        "(let ((r (zz-pair \"&rest\")) (o (zz-pair \"&optional\"))) (list (func-arity (list 'lambda (list 'a (car r) 'b))) (func-arity (list 'lambda (list 'a (cdr r) 'b))) (func-arity (list 'lambda (list 'a (car o) 'b))) (func-arity (list 'lambda (list 'a (cdr o) 'b)))))",
+        "((1 . many) (3 . 3) (1 . 2) (3 . 3))",
+    ),
+    (
+        "(let ((p (zz-pair \"mode-line\")) (m (make-sparse-keymap))) (list (condition-case e (progn (define-key m (vector (list (car p) 'mouse-1)) 'zz1) (lookup-key m (vector (list (car p) 'mouse-1)))) (error e)) (condition-case e (progn (define-key m (vector (list (cdr p) 'control ?a)) 'zz2) (list (lookup-key m [?\\C-a]) (lookup-key m (vector (list (cdr p) 'control ?a))))) (error e))))",
+        "(zz1 (error \"Two bases given in one event\"))",
+    ),
+    (
+        "(let ((k (zz-pair \"keymap\")) (mi (zz-pair \"menu-item\"))) (let* ((sub (list (car k) '(?b . zzb))) (nsub (list (cdr k) '(?b . zzb))) (m (list (car k) (cons ?a sub) (cons ?c nsub) (list ?d (car mi) \"x\" sub) (list ?e (cdr mi) \"x\" sub))) (c (copy-keymap m))) (list (eq (cdr (assq ?a c)) sub) (eq (cdr (assq ?c c)) nsub) (eq (nth 3 (assq ?d c)) sub) (eq (nth 3 (assq ?e c)) sub))))",
+        "(nil t nil t)",
+    ),
+    (
+        "(let ((p (zz-pair \"autosaved\"))) (with-temp-buffer (list (progn (restore-buffer-modified-p (car p)) (buffer-modified-p)) (progn (restore-buffer-modified-p nil) (restore-buffer-modified-p (cdr p)) (buffer-modified-p)))))",
+        "(autosaved t)",
+    ),
+    (
+        "(let ((c (zz-pair \"columns\")) (r (zz-pair \"relative\"))) (with-temp-buffer (set-window-buffer nil (current-buffer)) (dotimes (_ 200) (insert \"x\\n\")) (goto-char 3) (list (let ((display-line-numbers t)) (list (line-number-display-width (car c)) (line-number-display-width (cdr c)))) (let ((display-line-numbers (car r))) (line-number-display-width)) (let ((display-line-numbers (cdr r))) (line-number-display-width)))))",
+        "((4.0 4) 2 2)",
+    ),
+    (
+        "(let ((l (zz-pair \":lessp\")) (r (zz-pair \":reverse\"))) (list (condition-case e (sort (list 3 1 2) (car l) #'<) (error e)) (condition-case e (sort (list 3 1 2) (cdr l) #'<) (error e)) (condition-case e (sort (list 3 1 2) (car r) t) (error e)) (condition-case e (sort (list 3 1 2) (cdr r) t) (error e))))",
+        "((1 2 3) (error \"Invalid keyword argument\" :lessp) (3 2 1) (error \"Invalid keyword argument\" :reverse))",
+    ),
+    (
+        "(let ((o (zz-pair \":object-type\")) (a (zz-pair \"alist\")) (n (zz-pair \":null\"))) (list (condition-case e (json-parse-string \"{\\\"a\\\":1}\" (car o) (car a)) (error e)) (condition-case e (json-parse-string \"{\\\"a\\\":1}\" (cdr o) (car a)) (error e)) (condition-case e (json-parse-string \"{\\\"a\\\":1}\" (car o) (cdr a)) (error e)) (eq (json-parse-string \"null\") (car n)) (condition-case e (json-serialize (vector (car n))) (error e)) (condition-case e (json-serialize (vector (cdr n))) (error e))))",
+        "(((a . 1)) (error \"One of :object-type, :array-type, :null-object or :false-object should be specified\" alist) (error \"One of hash-table, alist or plist should be specified\" alist) t \"[null]\" (wrong-type-argument json-value-p :null))",
+    ),
+    (
+        "(let ((f (zz-pair \"false\")) (fu (zz-pair \"full\")) (db (sqlite-open))) (list (sqlite-select db \"select ?\" (list (car f))) (condition-case e (sqlite-select db \"select ?\" (list (cdr f))) (error e)) (sqlite-select db \"select 1 as a\" nil (car fu)) (sqlite-select db \"select 1 as a\" nil (cdr fu))))",
+        "(((0)) (sqlite-error \"invalid argument\") ((\"a\") (1)) ((1)))",
+    ),
+    (
+        "(let ((p (zz-pair \"sha256\"))) (list (length (secure-hash (car p) \"a\")) (condition-case e (secure-hash (cdr p) \"a\") (error e))))",
+        "(64 (error \"Invalid algorithm arg: sha256\"))",
+    ),
+    (
+        "(let ((l (zz-pair \"lambda\")) (m (zz-pair \"metadata\")) (i (zz-pair \"interactive\"))) (list (internal-complete-buffer \"*scratch*\" nil (car l)) (internal-complete-buffer \"*scratch*\" nil (cdr l)) (car (internal-complete-buffer \"\" nil (car m))) (internal-complete-buffer \"\" nil (cdr m)) (interactive-form (list (car l) nil (list (car i) \"p\"))) (interactive-form (list (cdr l) nil (list (car i) \"p\"))) (interactive-form (list (car l) nil (list (cdr i) \"p\")))))",
+        "(t nil metadata nil (interactive \"p\") nil nil)",
+    ),
+    (
+        "(let ((w (zz-pair \"wall\")) (l (zz-pair \"list\")) (i (zz-pair \"integer\"))) (list (condition-case e (length (decode-time 0 (car w))) (error e)) (condition-case e (decode-time 0 (cdr w)) (error (car e))) (time-convert 5 (car l)) (condition-case e (time-convert 5 (cdr l)) (error e)) (time-convert '(5 . 2) (car i)) (condition-case e (time-convert '(5 . 2) (cdr i)) (error e))))",
+        "(9 error (0 5 0 0) (error \"Invalid time frequency\" list) 2 (error \"Invalid time frequency\" integer))",
+    ),
+];
+
+#[test]
+fn primitive_options_and_heads_are_their_symbols_not_their_names() {
+    assert_gnu_answers(&[TWIN_HELPERS, PRIMITIVE_OPTION_OF_ITS_SYMBOL_ANSWERS].concat());
+}

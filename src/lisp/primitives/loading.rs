@@ -12,7 +12,7 @@ mod tests;
 
 pub(crate) fn autoload_parts(value: &Value) -> Option<(String, Value, Value)> {
     let items = value.to_vec().ok()?;
-    if !matches!(items.first().map(|v| v.kind()), Some(Kind::Symbol(name)) if name.is_named("autoload"))
+    if !matches!(items.first().map(|v| v.kind()), Some(Kind::Symbol(name)) if name.is(cached_symbol!("autoload")))
     {
         return None;
     }
@@ -31,7 +31,7 @@ pub(crate) fn autoload_is_macro(
 ) -> bool {
     autoload_parts(value).is_some_and(|(_, _, kind)| {
         matches!(kind.kind(), Kind::T)
-            || matches!(kind.kind(), Kind::Symbol(name) if name.is_named("t") || name.is_named("macro"))
+            || matches!(kind.kind(), Kind::Symbol(name) if name.is(cached_symbol!("macro")))
     }) || symbol.is_some_and(|symbol| {
         // A name GNU's startup does not intern: the symbol interned now
         // under it, as (get SYMBOL 'autoload-macro) in Lisp reads it.
@@ -48,8 +48,12 @@ pub(crate) fn autoload_is_macro(
 
 // The arguments an interactive spec produced, with the command-history
 // entry a string spec's call records once the reading bindings are gone.
+// The values themselves go into the caller's `CallintArgs': callint.c's
+// ARGS (a string spec's) or the list Fapply spreads into its Ffuncall's
+// arguments (a Lisp form's), which the collector finds there while the
+// bindings are undone, the history is added to and
+// `command-debug-status' is bound, all of which can run Lisp.
 pub(crate) struct InteractiveArgs {
-    pub(crate) values: Vec<Value>,
     pub(crate) history: Option<Value>,
     pub(crate) record_then_fail: bool,
 }
@@ -131,36 +135,46 @@ fn add_command_history(
     )
 }
 
+/// call-interactively's FUNCTION argument and the function it names
+/// (its definition, an autoload loaded).
+pub(crate) struct InteractiveCommand<'a> {
+    pub(crate) function: &'a Value,
+    pub(crate) func: &'a Value,
+}
+
 pub(crate) fn collect_interactive_args(
     interp: &mut Interpreter,
-    function: &Value,
-    func: &Value,
+    command: InteractiveCommand<'_>,
     spec: Value,
     record_flag: bool,
     keys: &[Value],
+    values: &crate::lisp::primitives::interactive::CallintArgs,
     env: &mut Env,
 ) -> Result<InteractiveArgs, LispError> {
+    let InteractiveCommand { function, func } = command;
     if let Kind::StringObject(state) = spec.kind() {
         let text = state.borrow().text();
-        let parsed = parse_interactive_string(function, &text, record_flag, keys, interp, env)?;
+        let parsed =
+            parse_interactive_string(function, &text, record_flag, keys, values, interp, env)?;
         // Recorded when an argument came from the terminal, or on request:
         // point, mark and the region as the calls that find them again.
         let history = (record_flag || parsed.varies.contains(&0)).then(|| {
-            let mut entry = Vec::with_capacity(parsed.values.len() + 1);
-            entry.push(*function);
-            for (value, vary) in parsed.values.iter().zip(&parsed.varies) {
-                entry.push(match vary {
-                    1 => Value::list([Value::Symbol("point".into())]),
-                    2 => Value::list([Value::Symbol("mark".into())]),
-                    3 => Value::list([Value::Symbol("region-beginning".into())]),
-                    4 => Value::list([Value::Symbol("region-end".into())]),
-                    _ => quotify_arg(*value),
-                });
-            }
-            Value::list(entry)
+            values.with_values(|values| {
+                let mut entry = Vec::with_capacity(values.len() + 1);
+                entry.push(*function);
+                for (value, vary) in values.iter().zip(&parsed.varies) {
+                    entry.push(match vary {
+                        1 => Value::list([Value::Symbol("point".into())]),
+                        2 => Value::list([Value::Symbol("mark".into())]),
+                        3 => Value::list([Value::Symbol("region-beginning".into())]),
+                        4 => Value::list([Value::Symbol("region-end".into())]),
+                        _ => quotify_arg(*value),
+                    });
+                }
+                Value::list(entry)
+            })
         });
         return Ok(InteractiveArgs {
-            values: parsed.values,
             history,
             record_then_fail: parsed.record_then_fail,
         });
@@ -179,8 +193,10 @@ pub(crate) fn collect_interactive_args(
         fix_command(interp, function, values, env)?;
         add_command_history(interp, Value::cons(*function, values), env)?;
     }
+    for value in specs.to_vec()? {
+        values.push(value);
+    }
     Ok(InteractiveArgs {
-        values: specs.to_vec()?,
         history: None,
         record_then_fail: false,
     })
@@ -314,19 +330,30 @@ fn call_interactively_bound(
         }
         _ => None,
     };
-    let interactive_args =
-        collect_interactive_args(interp, &args[0], &func, spec, record_flag, keys, env);
+    // callint.c's ARGS, in this frame until Ffuncall takes them.
+    let interactive_args = crate::lisp::primitives::interactive::CallintArgs::new();
+    let collected = collect_interactive_args(
+        interp,
+        InteractiveCommand {
+            function: &args[0],
+            func: &func,
+        },
+        spec,
+        record_flag,
+        keys,
+        &interactive_args,
+        env,
+    );
     if let Some(restore) = recursive_binding {
-        interp.restore_special_binding_carrying(restore, &interactive_args, env)?;
+        interp.restore_special_binding_carrying(restore, &collected, env)?;
     }
     if string_spec && let Some(restore) = minibuffer_command.take() {
-        interp.restore_special_binding_carrying(restore, &interactive_args, env)?;
+        interp.restore_special_binding_carrying(restore, &collected, env)?;
     }
     let InteractiveArgs {
-        values: interactive_args,
         history,
         record_then_fail,
-    } = interactive_args?;
+    } = collected?;
     if let Some(entry) = history {
         add_command_history(interp, entry, env)?;
     }
@@ -353,11 +380,13 @@ fn call_interactively_bound(
     // callint.c's Ffuncall (funcall-interactively, FUNCTION, ARGS...): the
     // frame `called-interactively-p''s backtrace walk stops at, FUNCTION
     // its first argument.
-    let frame_args: Vec<Value> = std::iter::once(call_target)
-        .chain(interactive_args.iter().copied())
-        .collect();
-    interp.push_backtrace_frame(Value::Symbol("funcall-interactively".into()), &frame_args);
-    let result = interp.call_function_value(call_target, None, &interactive_args, env);
+    let result = interactive_args.with_values(|interactive_args| {
+        let frame_args: Vec<Value> = std::iter::once(call_target)
+            .chain(interactive_args.iter().copied())
+            .collect();
+        interp.push_backtrace_frame(Value::Symbol("funcall-interactively".into()), &frame_args);
+        interp.call_function_value(call_target, None, interactive_args, env)
+    });
     interp.pop_backtrace_frame();
     interp.pop_interactive_call();
     if let Some(restore) = debug_status {
@@ -580,7 +609,7 @@ pub(crate) fn eval_region_impl(
     let read_function =
         explicit_reader.or_else(|| {
             interp.symbol_value_key(cached_symbol!("load-read-function")).filter(
-            |value| !matches!(value.kind(), Kind::Symbol(symbol) if symbol.is_named("read")),
+            |value| !matches!(value.kind(), Kind::Symbol(symbol) if symbol.is(cached_symbol!("read"))),
         )
         });
     let buffer_id = interp.current_buffer_id();
@@ -917,7 +946,7 @@ fn eval_buffer_forms(
         Ok(value)
     };
     with_fresh_eval_environment(interp, lexical, |interp, eval_env| {
-        if matches!(load_read.kind(), Kind::Symbol(symbol) if symbol.is_named("read")) {
+        if matches!(load_read.kind(), Kind::Symbol(symbol) if symbol.is(cached_symbol!("read"))) {
             read_eval_buffer_forms(interp, buffer_id, None, eval_env, evaluate)
         } else {
             // A customized reader (like `edebug--read') reads from the
@@ -1105,8 +1134,8 @@ fn read_next_eval_form(
     let (value, consumed) = {
         let mut context = crate::lisp::eval::LispReadContext::current(interp, env);
         let reader = match source.input_from(*offset) {
-            LispReaderInput::Encoded(bytes, multibyte) => {
-                crate::lisp::reader::Reader::from_encoded(bytes, multibyte, shorthands)
+            LispReaderInput::String(string) => {
+                crate::lisp::reader::Reader::from_lisp_string(string, shorthands)
             }
             LispReaderInput::Buffer(parts, multibyte) => {
                 crate::lisp::reader::Reader::from_buffer_parts(parts, multibyte, shorthands)
@@ -1174,7 +1203,7 @@ fn eager_expand_eval_inner(
 ) -> Result<Value, LispError> {
     let expanded = call_internal_macroexpand_for_load(interp, form, Value::Nil, env)?;
     if let Ok(items) = expanded.to_vec()
-        && matches!(items.first().map(|v| v.kind()), Some(Kind::Symbol(head)) if head.is_named("progn"))
+        && matches!(items.first().map(|v| v.kind()), Some(Kind::Symbol(head)) if head.is(cached_symbol!("progn")))
     {
         // A top-level progn is expanded form by form so a macro defined by
         // one subform is live while expanding the rest.

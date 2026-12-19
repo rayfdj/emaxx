@@ -316,11 +316,11 @@ pub(crate) fn lucid_event_type_list_p(event: &Value) -> bool {
     }
     if matches!(
         event.car().map(|v| v.kind()),
-        Ok(Kind::Symbol(head)) if head.is_named("help-echo")
-            || head.is_named("vertical-line")
-            || head.is_named("mode-line")
-            || head.is_named("tab-line")
-            || head.is_named("header-line")
+        Ok(Kind::Symbol(head)) if head.is(cached_symbol!("help-echo"))
+            || head.is(cached_symbol!("vertical-line"))
+            || head.is(cached_symbol!("mode-line"))
+            || head.is(cached_symbol!("tab-line"))
+            || head.is(cached_symbol!("header-line"))
     ) {
         return false;
     }
@@ -636,7 +636,7 @@ fn copy_keymap_1(
     let mut items = Vec::new();
     let mut tail = keymap.cdr()?;
     while let Some((elt, rest)) = tail.cons_values() {
-        if crate::lisp::types::eq_symbol_named(elt, "keymap") {
+        if elt.is_key(cached_symbol!("keymap")) {
             break;
         }
         let copied = if matches!(elt.kind(), Kind::CharTable(_)) {
@@ -648,7 +648,7 @@ fn copy_keymap_1(
             }
             Value::vector(copied)
         } else if let Some((car, cdr)) = elt.cons_values() {
-            if crate::lisp::types::eq_symbol_named(car, "keymap") {
+            if car.is_key(cached_symbol!("keymap")) {
                 copy_keymap_1(interp, &elt, depth + 1, env)?
             } else {
                 Value::cons(car, copy_keymap_item(interp, &cdr, depth + 1, env)?)
@@ -702,7 +702,7 @@ fn copy_keymap_item(
     let Some((car, cdr)) = elt.cons_values() else {
         return Ok(*elt);
     };
-    let is_keymap_list = |value: &Value| matches!(value.car().map(|v| v.kind()), Ok(Kind::Symbol(head)) if head.is_named("keymap"));
+    let is_keymap_list = |value: &Value| matches!(value.car().map(|v| v.kind()), Ok(Kind::Symbol(head)) if head.is(cached_symbol!("keymap")));
     let rebuild = |cells: Vec<Value>, rest: Value| {
         let mut result = rest;
         for cell in cells.into_iter().rev() {
@@ -710,7 +710,7 @@ fn copy_keymap_item(
         }
         result
     };
-    if crate::lisp::types::eq_symbol_named(car, "menu-item") {
+    if car.is_key(cached_symbol!("menu-item")) {
         let mut cells = vec![car];
         let mut rest = cdr;
         if let Some((name, after_name)) = rest.cons_values() {
@@ -744,7 +744,7 @@ fn copy_keymap_item(
         };
         return Ok(rebuild(cells, rest));
     }
-    if crate::lisp::types::eq_symbol_named(car, "keymap") {
+    if car.is_key(cached_symbol!("keymap")) {
         return copy_keymap_1(interp, elt, depth, env);
     }
     Ok(*elt)

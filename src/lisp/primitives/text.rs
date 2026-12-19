@@ -73,7 +73,14 @@ pub(crate) fn digest_hex(bytes: &[u8]) -> String {
 /// fns.c:Fsecure_hash: secure_hash of extract_data_from_object's bytes,
 /// as `md5' reads them without a coding system or NOERROR.
 /// fns.c:secure_hash's algorithms, chosen by EQ to their symbols.
-const SECURE_HASH_ALGORITHMS: [&str; 6] = ["md5", "sha1", "sha224", "sha256", "sha384", "sha512"];
+const SECURE_HASH_ALGORITHMS: [crate::lisp::types::symbols::SymbolKey; 6] = [
+    cached_symbol!("md5"),
+    cached_symbol!("sha1"),
+    cached_symbol!("sha224"),
+    cached_symbol!("sha256"),
+    cached_symbol!("sha384"),
+    cached_symbol!("sha512"),
+];
 
 pub(crate) fn secure_hash_value(
     interp: &mut Interpreter,
@@ -92,14 +99,14 @@ pub(crate) fn secure_hash_value(
     let input = md5_source_bytes(interp, &spec, env)?;
     let Some(algorithm) = SECURE_HASH_ALGORITHMS
         .into_iter()
-        .find(|name| algorithm.is_named(name))
+        .find(|key| algorithm.is(*key))
     else {
         return Err(LispError::Signal(format!(
             "Invalid algorithm arg: {}",
             algorithm.name_text()
         )));
     };
-    let digest = secure_hash_digest(algorithm, &input)?;
+    let digest = secure_hash_digest(algorithm.name(), &input)?;
     if binary.is_some_and(Value::is_truthy) {
         Ok(bytes_to_shared_unibyte_value(&digest))
     } else {

@@ -112,6 +112,9 @@ impl Interpreter {
         // own (installed with the buffer, before the symbols' defaults) or
         // the default.
         self.refresh_forwarded_eval_cells();
+        // pdumper_load's after-load hooks: coding.c's
+        // reset_coding_after_pdumper_load, once every root is in.
+        self.reset_coding_after_pdumper_load();
         self.pdumper_loaded = Some(record);
         Ok(())
     }

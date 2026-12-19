@@ -9,7 +9,6 @@
 //! character code of a multibyte character (a raw byte8 character is its
 //! own byte, as the macro recovers it from its C0/C1 lead).
 
-use super::iso2022::{IsoAttributes, iso_attributes};
 use super::*;
 use crate::lisp::eval::coding::*;
 use crate::lisp::types::Kind;
@@ -242,36 +241,64 @@ impl<'a> DetectSource<'a> {
 }
 
 /// The per-category state coding.c keeps in `coding_categories': each
-/// category's representative coding system.
-struct Categories {
-    representatives: Vec<Option<SymbolName>>,
-    priorities: Vec<usize>,
+/// category's representative coding system, read where the interpreter
+/// keeps it, as the detectors read the C arrays.
+struct Categories<'a> {
+    /// Vcoding_system_hash_table, whose key at a category's id names it.
+    table: crate::lisp::types::HashTableRef,
+    /// coding_categories[].id.
+    ids: &'a [Option<usize>],
+    /// coding_priorities[].
+    priorities: &'a [usize],
 }
 
-impl Categories {
-    fn new(interp: &Interpreter) -> Self {
+impl<'a> Categories<'a> {
+    fn new(interp: &'a Interpreter) -> Self {
         Categories {
-            representatives: interp.coding_category_representatives.clone(),
-            priorities: interp.coding_category_priorities.clone(),
+            table: interp.coding_system_hash_table,
+            ids: &interp.coding_category_representatives,
+            priorities: &interp.coding_category_priorities,
         }
     }
 
+    /// CODING_ID_NAME of the category's id.
     fn representative(&self, category: usize) -> Option<SymbolName> {
-        self.representatives[category]
+        self.table.entry(self.ids[category]?)?.0.symbol_cell()
+    }
+
+    /// The spec of the category's id, HASH_VALUE of its entry.
+    fn spec(&self, category: usize) -> Option<CodingSpec> {
+        CodingSpec::of(self.table.entry(self.ids[category]?)?.1)
+    }
+
+    /// CODING_ID_ATTRS of the category's id.
+    fn attrs(&self, category: usize) -> Option<CodingAttrs> {
+        self.spec(category).map(CodingSpec::attrs)
+    }
+
+    /// The category's coding system as a candidate of
+    /// detect_coding_system: its name and its spec.
+    fn candidate(&self, category: usize) -> Option<(SymbolName, Option<CodingSpec>)> {
+        Some((self.representative(category)?, self.spec(category)))
     }
 }
 
-fn latin_extra_code_table(interp: &Interpreter) -> Option<Vec<Value>> {
+/// Vlatin_extra_code_table, read in place (AREF) while it is a vector.
+fn latin_extra_code_table(interp: &Interpreter) -> Option<crate::lisp::types::VectorRef> {
     interp
         .symbol_value_key(cached_symbol!("latin-extra-code-table"))
-        .and_then(|table| vector_items(&table).ok())
+        .and_then(|table| match table.kind() {
+            Kind::Vector(vector) => Some(vector),
+            _ => None,
+        })
 }
 
-fn latin_extra_code(table: &Option<Vec<Value>>, c: i32) -> bool {
+/// ! NILP (AREF (Vlatin_extra_code_table, C)).
+fn latin_extra_code(table: &Option<crate::lisp::types::VectorRef>, c: i32) -> bool {
     table
         .as_ref()
         .and_then(|table| usize::try_from(c).ok().and_then(|index| table.get(index)))
-        .is_some_and(Value::is_truthy)
+        .is_some_and(|value| value.is_truthy())
 }
 
 fn truthy_var(interp: &Interpreter, name: crate::lisp::types::symbols::SymbolKey) -> bool {
@@ -668,43 +695,34 @@ fn detect_big5(src: &DetectSource, head_ascii: usize, info: &mut DetectInfo) -> 
     true
 }
 
-/// The `:valids' table of the ccl category's representative: 0 for an
-/// invalid byte, 1 for a valid one.
-fn ccl_valids(interp: &Interpreter, coding: &SymbolName) -> Option<[u8; 256]> {
-    let state = interp.coding_system(coding)?;
-    let ranges = state.type_args.get(2)?.to_vec().ok()?;
+/// CODING_ATTR_CCL_VALIDS of the ccl category's representative: 0 for
+/// an invalid byte, 1 for a valid one.
+fn ccl_valids(attrs: CodingAttrs) -> Option<[u8; 256]> {
+    let Kind::StringObject(string) = attrs.get(coding_attr::CCL_VALIDS).kind() else {
+        return None;
+    };
     let mut valids = [0u8; 256];
-    for range in ranges {
-        let (from, to) = match range.kind() {
-            Kind::Integer(byte) => (byte, byte),
-            other => {
-                let (from, to) = other.value().cons_values()?;
-                (from.integer_value()?, to.integer_value()?)
-            }
-        };
-        for byte in from.max(0)..=to.min(255) {
-            valids[byte as usize] = 1;
-        }
+    for (valid, byte) in valids.iter_mut().zip(string.borrow().bytes()) {
+        *valid = *byte;
     }
     Some(valids)
 }
 
 fn detect_ccl(
-    interp: &Interpreter,
     src: &DetectSource,
     head_ascii: usize,
-    representative: Option<SymbolName>,
+    attrs: Option<CodingAttrs>,
     info: &mut DetectInfo,
 ) -> bool {
     info.checked |= MASK_CCL;
-    let Some((representative, valids)) = representative
-        .and_then(|coding| ccl_valids(interp, &coding).map(|valids| (coding, valids)))
+    let Some((attrs, valids)) =
+        attrs.and_then(|attrs| ccl_valids(attrs).map(|valids| (attrs, valids)))
     else {
         info.rejected |= MASK_CCL;
         return false;
     };
     let units = &src.units;
-    let mut p = if coding_system_is_ascii_compatible(interp, &representative) {
+    let mut p = if attrs.get(coding_attr::ASCII_COMPAT).is_truthy() {
         head_ascii
     } else {
         0
@@ -729,24 +747,20 @@ fn detect_charset(
     src: &DetectSource,
     head_ascii: usize,
     representative: Option<SymbolName>,
-    latin_extra: &Option<Vec<Value>>,
+    attrs: Option<CodingAttrs>,
+    latin_extra: &Option<crate::lisp::types::VectorRef>,
     info: &mut DetectInfo,
 ) -> bool {
     info.checked |= MASK_CHARSET;
     // A category without a coding system names none: no charset is
     // valid for it, and the text is not ASCII-compatible.
-    let valids = match representative {
-        Some(coding) => charset_valids(interp, &coding),
-        None => charset_valids(interp, ""),
-    };
+    let valids = charset_valids_of(attrs);
     // SYMBOL_NAME of the coding system, as detect_coding_charset reads it.
     let name = representative.as_ref().map_or("", CodingRef::coding_text);
     let check_latin_extra = name.starts_with("iso-8859-") || name.starts_with("iso-latin-");
     let units = &src.units;
     let end = units.len();
-    let mut p = if representative
-        .is_some_and(|coding| coding_system_is_ascii_compatible(interp, &coding))
-    {
+    let mut p = if attrs.is_some_and(|attrs| attrs.get(coding_attr::ASCII_COMPAT).is_truthy()) {
         head_ascii
     } else {
         0
@@ -757,7 +771,7 @@ fn detect_charset(
         if c < 0 {
             continue;
         }
-        let Some(charsets) = &valids[c as usize] else {
+        let Some(charsets) = valids.get(c as usize) else {
             info.rejected |= MASK_CHARSET;
             return false;
         };
@@ -771,7 +785,7 @@ fn detect_charset(
         // The trailing bytes must fit one of the charsets' code spaces.
         let mut idx = 1usize;
         let mut matched = false;
-        for &id in charsets {
+        for id in charsets.ids() {
             let charset = interp.charset_from_id(id);
             let dim = charset.dimension as usize;
             let bounds = charset.code_space.as_deref().unwrap_or_default();
@@ -803,41 +817,32 @@ fn detect_charset(
     true
 }
 
-/// The ISO-2022 categories' representatives, as detect_coding_iso_2022
-/// consults them: each one's attributes are set up the first time that
-/// detector asks, which it does only for text holding an escape or an
-/// eight-bit byte.
-struct IsoCategories<'a> {
-    interp: &'a Interpreter,
-    representatives: [Option<SymbolName>; 6],
-    attrs: [std::cell::OnceCell<Option<std::rc::Rc<IsoAttributes>>>; 6],
+/// The ISO-2022 categories' systems, as detect_coding_iso_2022 reads
+/// coding_categories[]: each one's attribute vector (CODING_ID_ATTRS of
+/// its id), whose ISO flags and safe charsets the detector reads in place.
+struct IsoCategories {
+    attrs: [Option<crate::lisp::eval::CodingAttrs>; 6],
 }
 
-impl<'a> IsoCategories<'a> {
-    fn new(interp: &'a Interpreter, categories: &Categories) -> Self {
+impl IsoCategories {
+    fn new(interp: &Interpreter) -> Self {
         IsoCategories {
-            interp,
-            representatives: std::array::from_fn(|category| categories.representative(category)),
-            attrs: Default::default(),
+            attrs: std::array::from_fn(|category| {
+                interp.coding_category_representatives[category]
+                    .map(|id| interp.coding_spec_at(id).attrs())
+            }),
         }
     }
 
-    fn attrs(&self, category: usize) -> Option<&IsoAttributes> {
-        self.attrs[category]
-            .get_or_init(|| {
-                self.representatives[category]
-                    .and_then(|coding| iso_attributes(self.interp, &coding))
-            })
-            .as_deref()
+    /// SAFE_CHARSET_P (&coding_categories[CATEGORY], ID).
+    fn safe(&self, category: usize, id: Option<usize>) -> bool {
+        id.zip(self.attrs[category])
+            .is_some_and(|(id, attrs)| attrs.safe_charset_register(id).is_some())
     }
 
-    fn safe(&self, category: usize, charset: SymbolName) -> bool {
-        self.attrs(category)
-            .is_some_and(|attrs| attrs.safe.contains_key(&charset))
-    }
-
+    /// CODING_ISO_FLAGS (&coding_categories[CATEGORY]).
     fn flags(&self, category: usize) -> u32 {
-        self.attrs(category).map_or(0, |attrs| attrs.flags)
+        self.attrs[category].map_or(0, |attrs| attrs.iso_flags())
     }
 }
 
@@ -845,9 +850,9 @@ fn detect_iso_2022(
     interp: &Interpreter,
     src: &DetectSource,
     head_ascii: usize,
-    iso: &IsoCategories<'_>,
+    iso: &IsoCategories,
     inhibit_iso_escape_detection: bool,
-    latin_extra: &Option<Vec<Value>>,
+    latin_extra: &Option<crate::lisp::types::VectorRef>,
     info: &mut DetectInfo,
 ) -> bool {
     let units = &src.units;
@@ -858,9 +863,26 @@ fn detect_iso_2022(
     let mut found: u32 = 0;
     let mut composition_count: i32 = -1;
     info.checked |= MASK_ISO;
+    // Each category's system, a full-support one whose charset list is
+    // no longer Viso_2022_charset_list, has its safe charsets made again
+    // first (setup_iso_safe_charsets).
+    let current = interp.iso_2022_charset_list_value();
+    for attrs in iso.attrs.iter().flatten() {
+        if attrs.iso_flags() & ISO_FLAG_FULL_SUPPORT != 0
+            && !crate::lisp::types::eq(
+                attrs.get(crate::lisp::eval::coding::coding_attr::CHARSET_LIST),
+                current,
+            )
+        {
+            crate::lisp::primitives::coding::setup_iso_safe_charsets(interp, *attrs);
+        }
+    }
 
     let designation_found = |rejected: &mut u32, found: &mut u32, charset: SymbolName| {
         *rejected |= MASK_ISO_8BIT;
+        let charset = interp
+            .charset_id(&charset)
+            .and_then(|id| usize::try_from(id).ok());
         for (category, bit) in [
             (CODING_CATEGORY_ISO_7, MASK_ISO_7),
             (CODING_CATEGORY_ISO_7_TIGHT, MASK_ISO_7_TIGHT),
@@ -1075,44 +1097,42 @@ struct UndecidedSpec {
     prefer_utf_8: bool,
 }
 
-fn undecided_spec(interp: &Interpreter, coding: &(impl CodingRef + ?Sized)) -> UndecidedSpec {
-    let args = interp
-        .coding_system(coding)
-        .map(|state| state.type_args.clone())
-        .unwrap_or_default();
+/// The undecided spec setup_coding_system reads from ATTRS, the
+/// attributes of the coding id set up.
+fn undecided_spec(interp: &Interpreter, attrs: Option<CodingAttrs>) -> UndecidedSpec {
+    let attr = |index| attrs.map(|attrs| attrs.get(index));
     UndecidedSpec {
         inhibit_nbd: inhibit_flag(
-            args.first(),
+            attr(coding_attr::UNDECIDED_INHIBIT_NULL_BYTE_DETECTION).as_ref(),
             truthy_var(interp, cached_symbol!("inhibit-null-byte-detection")),
         ),
         inhibit_ied: inhibit_flag(
-            args.get(1),
+            attr(coding_attr::UNDECIDED_INHIBIT_ISO_ESCAPE_DETECTION).as_ref(),
             truthy_var(interp, cached_symbol!("inhibit-iso-escape-detection")),
         ),
-        prefer_utf_8: args.get(2).is_some_and(Value::is_truthy),
+        prefer_utf_8: attr(coding_attr::UNDECIDED_PREFER_UTF_8).is_some_and(|v| v.is_truthy()),
     }
 }
 
-fn sjis_max_first_byte(interp: &Interpreter, coding: &(impl CodingRef + ?Sized)) -> i32 {
-    let charsets = interp
-        .coding_system(coding)
-        .and_then(|state| state.charset_list.to_vec().ok())
-        .map_or(0, |list| list.len());
+/// detect_coding_sjis's max_first_byte_of_2_byte_code from ATTRS, the
+/// attributes of the coding struct the detector is given.
+fn sjis_max_first_byte(attrs: Option<CodingAttrs>) -> i32 {
+    let charsets = attrs.map_or(0, |attrs| attrs.charset_ids().count());
     if charsets <= 3 { 0xEF } else { 0xFC }
 }
 
 struct Detector<'a> {
     interp: &'a Interpreter,
-    categories: Categories,
-    iso: IsoCategories<'a>,
-    latin_extra: Option<Vec<Value>>,
+    categories: Categories<'a>,
+    iso: IsoCategories,
+    latin_extra: Option<crate::lisp::types::VectorRef>,
     inhibit_iso_escape_detection: bool,
 }
 
 impl<'a> Detector<'a> {
     fn new(interp: &'a Interpreter) -> Self {
         let categories = Categories::new(interp);
-        let iso = IsoCategories::new(interp, &categories);
+        let iso = IsoCategories::new(interp);
         Detector {
             interp,
             categories,
@@ -1126,17 +1146,18 @@ impl<'a> Detector<'a> {
     }
 
     /// `(*(this->detector)) (coding, &detect_info)' for CATEGORY, whose
-    /// representative is known to exist.  SJIS_CODING is the coding whose
-    /// charset list bounds the two-byte lead range.
+    /// representative is known to exist.  SJIS_CODING holds the attributes
+    /// of the coding whose charset list bounds the two-byte lead range.
     fn run_detector(
         &self,
         category: usize,
         src: &DetectSource,
         head_ascii: usize,
-        sjis_coding: &SymbolName,
+        sjis_coding: Option<CodingAttrs>,
         info: &mut DetectInfo,
     ) -> bool {
         let representative = self.categories.representative(category);
+        let attrs = self.categories.attrs(category);
         match category {
             CODING_CATEGORY_ISO_7
             | CODING_CATEGORY_ISO_7_TIGHT
@@ -1165,17 +1186,15 @@ impl<'a> Detector<'a> {
                 src,
                 head_ascii,
                 representative,
+                attrs,
                 &self.latin_extra,
                 info,
             ),
-            CODING_CATEGORY_SJIS => detect_sjis(
-                src,
-                head_ascii,
-                sjis_max_first_byte(self.interp, sjis_coding),
-                info,
-            ),
+            CODING_CATEGORY_SJIS => {
+                detect_sjis(src, head_ascii, sjis_max_first_byte(sjis_coding), info)
+            }
             CODING_CATEGORY_BIG5 => detect_big5(src, head_ascii, info),
-            CODING_CATEGORY_CCL => detect_ccl(self.interp, src, head_ascii, representative, info),
+            CODING_CATEGORY_CCL => detect_ccl(src, head_ascii, attrs, info),
             CODING_CATEGORY_EMACS_MULE => detect_emacs_mule(self.interp, src, head_ascii, info),
             _ => false,
         }
@@ -1368,11 +1387,21 @@ pub(crate) fn eol_type_for_seen(eol_seen: u8) -> Option<i64> {
 
 /// The name a coding system takes once an eol convention is decided:
 /// the subsidiary of an undecided-eol base, or itself.
-fn name_with_eol(interp: &Interpreter, coding: SymbolName, this_eol: u8) -> SymbolName {
-    if interp.coding_system_eol_type_value(&coding).is_some() {
+/// SPEC is the candidate's spec (CODING_SYSTEM_SPEC), none for a name
+/// that has none.
+fn name_with_eol(
+    interp: &Interpreter,
+    coding: SymbolName,
+    spec: Option<CodingSpec>,
+    this_eol: u8,
+) -> SymbolName {
+    let Some(spec) = spec else {
+        return coding;
+    };
+    if spec.eol_type_number().is_some() {
         return coding;
     }
-    let base = interp.coding_system_base_name(&coding).unwrap_or(coding);
+    let base = spec.attrs().base_name();
     match eol_type_for_seen(this_eol) {
         Some(eol) => coding_variant_name(interp, &base, Some(eol)),
         None => coding,
@@ -1397,28 +1426,31 @@ pub(crate) fn detect_coding_system(
     coding_system: Option<SymbolName>,
 ) -> Vec<SymbolName> {
     let requested = coding_system.unwrap_or_else(|| "undecided".coding_symbol());
-    let canonical = interp
-        .coding_system_canonical_name(&requested)
-        .unwrap_or(requested);
-    let state = interp.coding_system(&canonical);
-    let base_category = state
-        .as_ref()
-        .map_or(CODING_CATEGORY_UNDECIDED, |state| state.category);
-    let requested_eol = interp.coding_system_eol_type_value(&canonical);
+    // setup_coding_system (coding_system, &coding): the coding id, found
+    // once; its attributes and eol type are read through it.
+    let id = interp.coding_id(&requested);
+    let canonical = id.map_or(requested, |id| id.name);
+    let coding_spec = id.map(|id| interp.coding_spec_at(id.spec));
+    let attrs = coding_spec.map(CodingSpec::attrs);
+    let base_category = attrs.map_or(CODING_CATEGORY_UNDECIDED, CodingAttrs::category);
+    let requested_eol = coding_spec.and_then(CodingSpec::eol_type_number);
     let detector = Detector::new(interp);
     let categories = &detector.categories;
     let mut info = DetectInfo::default();
     let mut null_byte_found = false;
-    // The candidates as (category, coding name) pairs.
-    let mut val: Vec<(usize, SymbolName)> = Vec::new();
+    // The candidates as (coding name, its spec) pairs.
+    let mut val: Vec<(SymbolName, Option<CodingSpec>)> = Vec::new();
 
     if base_category == CODING_CATEGORY_UNDECIDED {
-        let spec = undecided_spec(interp, &canonical);
+        let spec = undecided_spec(interp, attrs);
         let (head_ascii, null, eight_bit_found, _) =
             detector.head_scan(src, &spec, &mut info, false);
         null_byte_found = null;
         let mut category = CODING_CATEGORY_UNDECIDED;
+        // `this', coding_categories + category: its name, and the category
+        // whose id it is.
         let mut this: Option<SymbolName> = None;
+        let mut this_category = CODING_CATEGORY_UNDECIDED;
         let mut i = 0usize;
         if null_byte_found || eight_bit_found || head_ascii < src.src_bytes || info.found != 0 {
             if head_ascii == src.src_bytes {
@@ -1426,6 +1458,7 @@ pub(crate) fn detect_coding_system(
                 while i < CODING_CATEGORY_RAW_TEXT {
                     category = categories.priorities[i];
                     this = categories.representative(category);
+                    this_category = category;
                     if info.found & mask(category) != 0 {
                         break;
                     }
@@ -1442,6 +1475,7 @@ pub(crate) fn detect_coding_system(
                 while i < CODING_CATEGORY_RAW_TEXT {
                     category = categories.priorities[i];
                     this = categories.representative(category);
+                    this_category = category;
                     if this.is_none() {
                         info.rejected |= mask(category);
                     } else if category >= CODING_CATEGORY_RAW_TEXT {
@@ -1449,8 +1483,7 @@ pub(crate) fn detect_coding_system(
                         if highest && info.found & mask(category) != 0 {
                             break;
                         }
-                    } else if detector
-                        .run_detector(category, src, head_ascii, &canonical, &mut info)
+                    } else if detector.run_detector(category, src, head_ascii, attrs, &mut info)
                         && highest
                         && info.found & mask(category) != 0
                     {
@@ -1470,25 +1503,20 @@ pub(crate) fn detect_coding_system(
 
         if info.rejected & MASK_ANY == MASK_ANY || null_byte_found {
             info.found = MASK_RAW_TEXT;
-            val.push((CODING_CATEGORY_RAW_TEXT, "no-conversion".coding_symbol()));
+            let name = "no-conversion".coding_symbol();
+            val.push((name, interp.coding_spec(&name)));
         } else if info.rejected == 0 && info.found == 0 {
             info.found = MASK_ANY;
-            if let Some(name) = categories.representative(CODING_CATEGORY_UNDECIDED) {
-                val.push((CODING_CATEGORY_UNDECIDED, name));
-            }
+            val.extend(categories.candidate(CODING_CATEGORY_UNDECIDED));
         } else if highest {
             if info.found != 0 {
                 info.found = mask(category);
-                if let Some(name) = this {
-                    val.push((category, name));
-                }
+                val.extend(this.map(|name| (name, categories.spec(this_category))));
             } else {
                 for &category in &categories.priorities[..CODING_CATEGORY_RAW_TEXT] {
                     if info.rejected & mask(category) == 0 {
                         info.found = mask(category);
-                        if let Some(name) = categories.representative(category) {
-                            val.push((category, name));
-                        }
+                        val.extend(categories.candidate(category));
                         break;
                     }
                 }
@@ -1496,15 +1524,15 @@ pub(crate) fn detect_coding_system(
         } else {
             let unmasked = info.rejected | info.found;
             let mut found = 0;
-            let mut unseen: Option<(usize, SymbolName)> = None;
+            let mut unseen: Option<(SymbolName, Option<CodingSpec>)> = None;
             for &category in categories.priorities[..CODING_CATEGORY_RAW_TEXT]
                 .iter()
                 .rev()
             {
                 if unmasked & mask(category) == 0 {
                     found |= mask(category);
-                    if let Some(name) = categories.representative(category) {
-                        unseen = Some((category, name));
+                    if let Some(candidate) = categories.candidate(category) {
+                        unseen = Some(candidate);
                     }
                 }
             }
@@ -1514,9 +1542,9 @@ pub(crate) fn detect_coding_system(
                 .rev()
             {
                 if info.found & mask(category) != 0
-                    && let Some(name) = categories.representative(category)
+                    && let Some(candidate) = categories.candidate(category)
                 {
-                    val.insert(0, (category, name));
+                    val.insert(0, candidate);
                 }
             }
             info.found |= found;
@@ -1528,9 +1556,7 @@ pub(crate) fn detect_coding_system(
             } else {
                 CODING_CATEGORY_UTF_8_NOSIG
             };
-            if let Some(name) = categories.representative(category) {
-                val.push((category, name));
-            }
+            val.extend(categories.candidate(category));
         }
     } else if base_category == CODING_CATEGORY_UTF_16_AUTO {
         if detect_utf_16(src, &mut info) {
@@ -1543,13 +1569,11 @@ pub(crate) fn detect_coding_system(
             } else {
                 CODING_CATEGORY_UTF_16_LE_NOSIG
             };
-            if let Some(name) = categories.representative(category) {
-                val.push((category, name));
-            }
+            val.extend(categories.candidate(category));
         }
     } else {
         info.found = mask(base_category);
-        val.push((base_category, canonical));
+        val.push((canonical, coding_spec));
     }
 
     // Then detect the eol format where the coding system leaves it open.
@@ -1583,16 +1607,14 @@ pub(crate) fn detect_coding_system(
     };
     let names: Vec<SymbolName> = val
         .into_iter()
-        .map(|(_, name)| {
-            let category = interp
-                .coding_system(&name)
-                .map_or(CODING_CATEGORY_UNDECIDED, |state| state.category);
+        .map(|(name, spec)| {
+            let category = spec.map_or(CODING_CATEGORY_UNDECIDED, |spec| spec.attrs().category());
             let this_eol = match utf_16_category(category) {
                 Some(false) => utf_16_be_eol,
                 Some(true) => utf_16_le_eol,
                 None => normal_eol,
             };
-            name_with_eol(interp, name, this_eol)
+            name_with_eol(interp, name, spec, this_eol)
         })
         .collect();
     if highest {
@@ -1664,27 +1686,29 @@ pub(crate) fn detect_coding_outcome(
     src: &DetectSource,
     coding: &(impl CodingRef + ?Sized),
 ) -> DetectOutcome {
-    let Some(canonical) = interp.coding_system_canonical_name(coding) else {
+    // The coding id the caller set up, whose attributes are read once.
+    let Some(id) = interp.coding_id(coding) else {
         return DetectOutcome::default();
     };
-    let Some(state) = interp.coding_system(&canonical) else {
+    let Some(state) = interp.coding_system(&id) else {
         return DetectOutcome::default();
     };
     let detector = Detector::new(interp);
     let categories = &detector.categories;
-    match state.kind.as_str() {
+    let coding_type = state.coding_type();
+    match coding_type.host_text() {
         "undecided" => {}
-        _ if state.category == CODING_CATEGORY_UTF_8_AUTO => {
+        _ if state.category() == CODING_CATEGORY_UTF_8_AUTO => {
             // An auto-BOM utf-8: the BOM decides between the pair, after
             // check_ascii (whose eol bits the gap's fast path uses).
             let mut info = DetectInfo::default();
             let inhibit = truthy_var(interp, cached_symbol!("inhibit-eol-conversion"))
-                || interp.coding_system_eol_type_value(&canonical).is_some();
+                || interp.coding_system_eol_type_value(&id).is_some();
             let mut outcome = DetectOutcome {
                 eol_seen: Some(check_ascii_eol(src, inhibit)),
                 ..DetectOutcome::default()
             };
-            let Some(pair) = coding_attr(interp, &canonical, ":bom")
+            let Some(pair) = coding_attr_of(state, ":bom")
                 .and_then(|bom| bom.cons_values())
                 .and_then(|(sig, nosig)| Some((sig.symbol_cell()?, nosig.symbol_cell()?)))
             else {
@@ -1707,13 +1731,13 @@ pub(crate) fn detect_coding_outcome(
             };
             return outcome;
         }
-        _ if state.category == CODING_CATEGORY_UTF_16_AUTO => {
+        _ if state.category() == CODING_CATEGORY_UTF_16_AUTO => {
             let mut info = DetectInfo::default();
             let mut outcome = DetectOutcome {
                 eol_seen: Some(EOL_SEEN_NONE),
                 ..DetectOutcome::default()
             };
-            let Some(pair) = coding_attr(interp, &canonical, ":bom")
+            let Some(pair) = coding_attr_of(state, ":bom")
                 .and_then(|bom| bom.cons_values())
                 .and_then(|(le, be)| Some((le.symbol_cell()?, be.symbol_cell()?)))
             else {
@@ -1730,7 +1754,7 @@ pub(crate) fn detect_coding_outcome(
         }
         _ => return DetectOutcome::default(),
     }
-    let spec = undecided_spec(interp, &canonical);
+    let spec = undecided_spec(interp, Some(state));
     let mut info = DetectInfo::default();
     let track_eol = !truthy_var(interp, cached_symbol!("disable-ascii-optimization"))
         && !truthy_var(interp, cached_symbol!("inhibit-eol-conversion"));
@@ -1763,11 +1787,11 @@ pub(crate) fn detect_coding_outcome(
             while i < CODING_CATEGORY_RAW_TEXT {
                 category = categories.priorities[i];
                 this = categories.representative(category);
-                let Some(representative) = this else {
+                if this.is_none() {
                     info.rejected |= mask(category);
                     i += 1;
                     continue;
-                };
+                }
                 if info.checked & mask(category) != 0 {
                     if info.found & mask(category) != 0 {
                         break;
@@ -1776,7 +1800,7 @@ pub(crate) fn detect_coding_outcome(
                     category,
                     src,
                     head_ascii,
-                    &representative,
+                    categories.attrs(category),
                     &mut info,
                 ) && info.found & mask(category) != 0
                 {
@@ -1788,8 +1812,10 @@ pub(crate) fn detect_coding_outcome(
         if i < CODING_CATEGORY_RAW_TEXT {
             let this = this?;
             if category == CODING_CATEGORY_UTF_8_AUTO {
-                if let Some((sig, nosig)) =
-                    coding_attr(interp, &this, ":bom").and_then(|bom| bom.cons_values())
+                if let Some((sig, nosig)) = categories
+                    .attrs(category)
+                    .and_then(|attrs| coding_attr_of(attrs, ":bom"))
+                    .and_then(|bom| bom.cons_values())
                 {
                     let pick = if info.found & MASK_UTF_8_SIG != 0 {
                         sig
@@ -1800,8 +1826,10 @@ pub(crate) fn detect_coding_outcome(
                 }
                 Some(this)
             } else if category == CODING_CATEGORY_UTF_16_AUTO {
-                if let Some((le, be)) =
-                    coding_attr(interp, &this, ":bom").and_then(|bom| bom.cons_values())
+                if let Some((le, be)) = categories
+                    .attrs(category)
+                    .and_then(|attrs| coding_attr_of(attrs, ":bom"))
+                    .and_then(|bom| bom.cons_values())
                 {
                     let pick = if info.found & MASK_UTF_16_LE != 0 {
                         Some(le)

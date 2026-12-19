@@ -116,7 +116,6 @@ pub(super) fn with_spilled_registers<R>(body: impl FnOnce(*const NativeWord) -> 
 
 struct SuspendedNativeWords {
     ranges: Vec<NativeRootRange>,
-    handlers: Vec<NativeWord>,
 }
 
 #[derive(Default)]
@@ -131,7 +130,6 @@ impl SuspendedNativeStacks {
 
     pub(super) fn append_words(&self, words: &mut Vec<NativeWord>) {
         for entry in self.entries.borrow().iter().flatten() {
-            words.extend_from_slice(&entry.handlers);
             for range in &entry.ranges {
                 // SAFETY: the private SuspendedStackGuard is inside the
                 // spill callback, which cannot return before deregistration.
@@ -156,21 +154,33 @@ impl Drop for SuspendedStackGuard {
 }
 
 /// The Lisp roots of executing and suspended native frames: their
-/// handlers and pending errors.  Their bindings and unwind records are
+/// handler list's records (thread.c:mark_one_thread marks each handler's
+/// `tag_or_ch' and `val' from m_handlerlist down) and their pending
+/// errors.  Their bindings and unwind records are
 /// entries of the interpreter's specpdl, which eval.c:mark_specpdl reaches
 /// with the thread.  Their environments are no root of theirs: every Env's
 /// buffer is one the collector scans at each mark (`RootedVec'), as
 /// thread.c:mark_threads reaches a thread's lexical environment through
 /// its specpdl and its stack.
 pub(super) struct NativeLispRoots<'a> {
-    pub(super) handlers: &'a [HandlerEntry],
+    /// The list's head: its records stay on it while these roots are held
+    /// (the collection's, or a parked thread's for its switch).
+    pub(super) handlers: *mut NativeHandler,
     pub(super) calls: CallFrames<'a>,
 }
 
 impl TraceLispRoots for NativeLispRoots<'_> {
     fn trace_lisp_roots(&self, marker: &mut LispRootMarker<'_>) {
-        for handler in self.handlers {
-            marker.value(&handler.match_value);
+        let mut record = self.handlers;
+        while !record.is_null() {
+            // SAFETY: a record on the list, one of its shell's; a pushed
+            // record's tag and value are live Lisp_Objects (`val' nil
+            // until an exit to it stores the value it returns).
+            unsafe {
+                marker.value(&Value::from_word(NativeHandler::tag(record)));
+                marker.value(&Value::from_word(NativeHandler::value(record)));
+                record = NativeHandler::next(record);
+            }
         }
         for call in self.calls {
             if let Some(error) = call.pending_error() {
@@ -219,7 +229,6 @@ pub(crate) fn with_thread_suspended<R>(
                 return Ok(body(interpreter));
             }
             let runtime = unsafe { &mut *runtime };
-            runtime.sync_handlers(interpreter)?;
 
             let mut ranges = runtime.ephemeral_root_ranges.clone();
             let bottom = runtime.heap.native_stack_bottom;
@@ -233,14 +242,7 @@ pub(crate) fn with_thread_suspended<R>(
                     len: end.saturating_sub(start) / alignment,
                 });
             }
-            let roots = SuspendedNativeWords {
-                ranges,
-                handlers: runtime
-                    .handlers
-                    .iter()
-                    .map(|entry| entry.storage.value())
-                    .collect(),
-            };
+            let roots = SuspendedNativeWords { ranges };
             let entries = Rc::clone(&runtime.suspended_stacks.entries);
             let slot = {
                 let mut entries = entries.borrow_mut();
@@ -270,7 +272,7 @@ pub(crate) fn with_thread_suspended<R>(
                     .then(|| ACTIVE_NATIVE_HEAP.swap(std::ptr::null_mut(), Ordering::Relaxed)),
             };
             let roots = NativeLispRoots {
-                handlers: &runtime.handlers,
+                handlers: runtime.thread.handler(),
                 calls: runtime.call_frames(),
             };
             let result = catch_unwind(AssertUnwindSafe(|| {

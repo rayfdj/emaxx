@@ -132,9 +132,11 @@ impl Interpreter {
     ) -> Result<Value, LispError> {
         // Fthrow looks for a catcher only when TAG is not nil: a nil tag
         // reaches no catch and no catch-all, and signals `no-catch'.  It
-        // walks the handler list for a CATCHER_ALL or a CATCHER of TAG.
+        // walks the handler list for a CATCHER_ALL or a CATCHER of TAG:
+        // the registrations, then the native records (which catch is
+        // innermost is the frames' to find as the throw unwinds them).
         if !tag.is_nil()
-            && self
+            && (self
                 .active_handlers
                 .iter()
                 .rev()
@@ -143,6 +145,7 @@ impl Interpreter {
                     ActiveHandler::Catch(candidate) => crate::lisp::types::eq(*candidate, tag),
                     _ => false,
                 })
+                || crate::lisp::native_comp::NativeHandlers::of(self).catches(tag))
         {
             Err(LispError::Throw(tag, value))
         } else {

@@ -111,6 +111,18 @@ impl FontRef {
         unsafe { (*self.cell(index)).set(value) }
     }
 
+    /// The font's Lisp words, its contents: `lisp_size' cells after its
+    /// header, which neither move nor change in number while it lives.
+    #[inline]
+    pub(crate) fn cells(&self) -> &[Cell<Value>] {
+        // SAFETY: the font's first `lisp_size' words after its header are
+        // Lisp words, initialized at its allocation; Cell permits stores
+        // through other handles while this slice is held.
+        unsafe {
+            std::slice::from_raw_parts(self.0.as_ptr().cast::<Cell<Value>>(), self.lisp_size())
+        }
+    }
+
     /// The font's Lisp words in order.
     pub(crate) fn props(self) -> impl Iterator<Item = Value> {
         (0..self.lisp_size()).map(move |index| self.prop(index))

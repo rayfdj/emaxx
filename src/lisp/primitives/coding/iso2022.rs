@@ -8,6 +8,7 @@
 
 use super::units::{CallEnd, CallRuns, MAX_ANNOTATION_LENGTH, Units, charbuf_size};
 use super::*;
+use crate::lisp::eval::CodingAttrs;
 use crate::lisp::eval::coding::CharsetRef;
 use crate::lisp::eval::coding::*;
 use crate::lisp::types::SymbolName;
@@ -26,25 +27,27 @@ const MAX_COMPOSITION_COMPONENTS: usize = 16;
 #[derive(Clone)]
 pub(crate) struct IsoAttributes {
     pub(crate) flags: u32,
-    pub(crate) initial: [Option<SymbolName>; 4],
-    pub(crate) charset_list: Vec<SymbolName>,
-    /// For a full-support coding, CODING_ATTR_CHARSET_LIST as
-    /// setup_iso_safe_charsets sets it: the Viso_2022_charset_list object
-    /// the safe charsets were made for, which a later definition extends
-    /// in place (its charsets are found there); nil for another coding.
+    /// CODING_ISO_INITIAL: the id of the charset each register holds at
+    /// the start, none for -1.
+    pub(crate) initial: [Option<usize>; 4],
+    /// CODING_ATTR_CHARSET_LIST as setup_iso_safe_charsets leaves it, a
+    /// list of charset ids: for a full-support coding the
+    /// Viso_2022_charset_list object the safe charsets were made for,
+    /// which a later definition extends in place (its charsets are found
+    /// there).
     pub(crate) list: Value,
-    /// charset -> graphic register (setup_iso_safe_charsets).
-    pub(crate) safe: HashMap<SymbolName, u8, crate::lisp::types::IdentityBuildHasher>,
+    /// CODING_ATTR_SAFE_CHARSETS, read in place (coding->safe_charsets):
+    /// each charset id's graphic register, 255 for an unsafe charset.
+    safe: Value,
     pub(crate) ascii_compatible: bool,
     pub(crate) default_char: u32,
-    /// The charset list's ids in charset_table, resolved once
-    /// (setup_coding_system).
-    charsets: Vec<usize>,
-    /// latin-jisx0201, japanese-jisx0208 and japanese-jisx0208-1978, for
-    /// the use-roman and use-oldjis flags.
-    roman: Option<SymbolName>,
-    jisx0208: Option<SymbolName>,
-    jisx0208_1978: Option<SymbolName>,
+    /// The ids of latin-jisx0201 under the use-roman flag, and of
+    /// japanese-jisx0208 and japanese-jisx0208-1978 under use-oldjis
+    /// (charset.c's charset_jisx0201_roman, charset_jisx0208 and
+    /// charset_jisx0208_1978).
+    roman: Option<usize>,
+    jisx0208: Option<usize>,
+    jisx0208_1978: Option<usize>,
 }
 
 /// The charset ids of LIST, a Lisp list of fixnums as charset.c keeps
@@ -58,9 +61,16 @@ fn list_ids(list: Value) -> impl Iterator<Item = usize> {
     })
 }
 
-/// charset.c's charset_ascii.
-fn ascii() -> SymbolName {
-    cached_symbol!("ascii").symbol()
+/// charset.c's charset_ascii: the id of `ascii', the first charset
+/// syms_of_charset defines.
+const CHARSET_ASCII: usize = 0;
+
+/// CHARSET_SYMBOL_ID of the charset NAME, for the charsets coding.c
+/// keeps by id.
+fn charset_symbol_id(interp: &Interpreter, name: &str) -> Option<usize> {
+    interp
+        .charset_id(name)
+        .and_then(|id| usize::try_from(id).ok())
 }
 
 impl IsoAttributes {
@@ -72,9 +82,6 @@ impl IsoAttributes {
             let charset = interp.charset_from_id(id);
             charset.encode(interp, c).map(|code| (charset, code))
         };
-        if self.list.is_nil() {
-            return self.charsets.iter().find_map(|&id| found(id));
-        }
         list_ids(self.list).find_map(found)
     }
 
@@ -82,32 +89,28 @@ impl IsoAttributes {
     /// Viso_2022_charset_list it holds, as that list is now, for a
     /// full-support coding.
     fn lists(&self, charset: &Charset) -> bool {
-        if self.list.is_nil() {
-            return self.charset_list.contains(&charset.name);
-        }
         list_ids(self.list).any(|id| id == charset.id)
     }
 
-    fn safe_charset(&self, charset: SymbolName) -> bool {
-        self.safe.contains_key(&charset)
+    /// SAFE_CHARSET_P (coding, id): the register CODING_ATTR_SAFE_CHARSETS
+    /// holds at ID, none past its end or at 255.
+    fn safe_register(&self, id: usize) -> Option<u8> {
+        let Kind::StringObject(string) = self.safe.kind() else {
+            return None;
+        };
+        string
+            .borrow()
+            .bytes()
+            .get(id)
+            .copied()
+            .filter(|reg| *reg != 255)
     }
 
-    /// CODING_ISO_REQUEST: the register the charset asks for, if it is a
-    /// usable one.
-    fn request(&self, charset: SymbolName) -> Option<u8> {
-        self.safe.get(&charset).copied().filter(|reg| *reg < 4)
+    /// CODING_ISO_REQUEST of the charset id ID: the register it asks
+    /// for, if it is a usable one.
+    fn request_id(&self, id: usize) -> Option<u8> {
+        self.safe_register(id).filter(|reg| *reg < 4)
     }
-}
-
-pub(crate) fn charset_iso_chars_96(
-    interp: &Interpreter,
-    charset: &(impl CharsetRef + ?Sized),
-) -> bool {
-    // charset.c: iso_chars_96 = (code_space[2] == 96), the size of the
-    // least significant byte range.
-    charset_code_space(interp, charset)
-        .and_then(|bounds| bounds.first().copied())
-        .is_some_and(|(min, max)| max.saturating_sub(min) + 1 == 96)
 }
 
 pub(crate) fn charset_dimension(interp: &Interpreter, charset: &(impl CharsetRef + ?Sized)) -> u32 {
@@ -129,135 +132,134 @@ pub(super) fn charset_iso_final(
         })
 }
 
-fn charset_iso_revision(interp: &Interpreter, charset: &(impl CharsetRef + ?Sized)) -> Option<u8> {
-    charset_info(interp, charset).and_then(|info| info.iso_revision)
+/// coding.c setup_iso_safe_charsets (ATTRS): a full-support coding's
+/// CODING_ATTR_CHARSET_LIST becomes Viso_2022_charset_list, and its
+/// CODING_ATTR_SAFE_CHARSETS is made again, when the list is not that
+/// one (EQ; `set-charset-priority' conses a new one, a definition
+/// extends it in place).  Safe charsets once made are kept: for each
+/// charset of the list the register its request names, else the 96- or
+/// 94-charset register when one is usable, 255 for none.
+pub(crate) fn setup_iso_safe_charsets(interp: &Interpreter, attrs: CodingAttrs) {
+    let mut charset_list = attrs.get(coding_attr::CHARSET_LIST);
+    let current = interp.iso_2022_charset_list_value();
+    if attrs.iso_flags() & ISO_FLAG_FULL_SUPPORT != 0
+        && !crate::lisp::types::eq(charset_list, current)
+    {
+        charset_list = current;
+        attrs.set(coding_attr::CHARSET_LIST, charset_list);
+        attrs.set(coding_attr::SAFE_CHARSETS, Value::Nil);
+    }
+    if matches!(
+        attrs.get(coding_attr::SAFE_CHARSETS).kind(),
+        Kind::StringObject(_)
+    ) {
+        return;
+    }
+    let max_charset_id = list_ids(charset_list).max().unwrap_or(0);
+    let mut safe_charsets = vec![255u8; max_charset_id + 1];
+    let request = attrs.get(coding_attr::ISO_REQUEST);
+    let (reg94, reg96) =
+        attrs
+            .get(coding_attr::ISO_USAGE)
+            .cons_values()
+            .map_or((4, 4), |(reg94, reg96)| {
+                (
+                    reg94.integer_value().unwrap_or(4),
+                    reg96.integer_value().unwrap_or(4),
+                )
+            });
+    for id in list_ids(charset_list) {
+        // Fcdr (Fassq (id, request)).
+        let mut reg = None;
+        let mut tail = request;
+        while let Some((element, rest)) = tail.cons_values() {
+            if let Some((key, value)) = element.cons_values()
+                && key.integer_value() == Some(id as i64)
+            {
+                reg = value.integer_value();
+                break;
+            }
+            tail = rest;
+        }
+        let usable = |reg: i64| (reg < 4).then_some(reg as u8);
+        let register = match reg {
+            Some(reg) => Some(reg as u8),
+            None if charset_struct_chars_96(interp.charset_from_id(id)) => usable(reg96),
+            None => usable(reg94),
+        };
+        if let Some(register) = register {
+            safe_charsets[id] = register;
+        }
+    }
+    attrs.set(
+        coding_attr::SAFE_CHARSETS,
+        Value::StringObject(crate::lisp::types::StringObjectRef::from_unibyte(
+            safe_charsets,
+        )),
+    );
+}
+
+/// charset.c's iso_chars_96 of a struct charset: its least significant
+/// byte's range has 96 codes.
+fn charset_struct_chars_96(charset: &Charset) -> bool {
+    charset
+        .code_space
+        .as_ref()
+        .and_then(|bounds| bounds.first().copied())
+        .is_some_and(|(min, max)| max.saturating_sub(min) + 1 == 96)
 }
 
 pub(crate) fn iso_attributes(
     interp: &Interpreter,
     coding: &(impl crate::lisp::eval::coding::CodingRef + ?Sized),
-) -> Option<std::rc::Rc<IsoAttributes>> {
-    let state = interp.coding_system(coding)?;
-    // setup_iso_safe_charsets: a full-support coding's charset list is
-    // Viso_2022_charset_list, its safe charsets made again when that list
-    // is not EQ to the one they were made for (`set-charset-priority'
-    // conses a new one; a definition extends it in place).
-    state.derived.iso(
-        |iso| {
-            iso.flags & ISO_FLAG_FULL_SUPPORT == 0
-                || crate::lisp::types::eq(iso.list, interp.iso_2022_charset_list_value())
-        },
-        || make_iso_attributes(interp, coding),
-    )
+) -> Option<IsoAttributes> {
+    make_iso_attributes(interp, coding)
 }
 
-/// setup_coding_system's ISO-2022 attributes of CODING.
+/// setup_coding_system's ISO-2022 attributes of CODING, read from its
+/// attribute vector once setup_iso_safe_charsets has set it up.
 fn make_iso_attributes(
     interp: &Interpreter,
     coding: &(impl crate::lisp::eval::coding::CodingRef + ?Sized),
 ) -> Option<IsoAttributes> {
-    let state = interp.coding_system(coding)?;
-    let args = &state.type_args;
-    let mut initial: [Option<SymbolName>; 4] = Default::default();
-    if let Some(items) = args.first().and_then(|value| vector_items(value).ok()) {
-        for (slot, item) in initial.iter_mut().zip(items) {
-            *slot = interp.charset_canonical_name(&item);
+    let attrs = interp.coding_system(coding)?;
+    if !attrs.type_is(cached_symbol!("iso-2022")) {
+        return None;
+    }
+    setup_iso_safe_charsets(interp, attrs);
+    // The ids the vector holds, -1 for none.
+    let charset_id = |id: Value| {
+        usize::try_from(id.integer_value()?)
+            .ok()
+            .filter(|id| *id < interp.charset_table.len())
+    };
+    let mut initial: [Option<usize>; 4] = Default::default();
+    if let Kind::Vector(ids) = attrs.get(coding_attr::ISO_INITIAL).kind() {
+        for (slot, id) in initial.iter_mut().zip(ids.slots()) {
+            *slot = charset_id(id);
         }
     }
-    let reg_usage = args
-        .get(1)
-        .and_then(Value::cons_values)
-        .map(|(reg94, reg96)| {
-            (
-                reg94.as_integer().unwrap_or(4),
-                reg96.as_integer().unwrap_or(4),
-            )
-        })
-        .unwrap_or((4, 4));
-    let request: Vec<(SymbolName, u8)> = args
-        .get(2)
-        .and_then(|value| value.to_vec().ok())
-        .unwrap_or_default()
-        .iter()
-        .filter_map(|pair| {
-            let (charset, reg) = pair.cons_values()?;
-            Some((
-                interp.charset_canonical_name(&charset)?,
-                u8::try_from(reg.integer_value()?).ok()?,
-            ))
-        })
-        .collect();
-    let full_support = crate::lisp::types::eq_symbol_named(state.charset_list, "iso-2022");
-    let flags = args
-        .get(3)
-        .and_then(|flags| flags.integer_value())
-        .unwrap_or(0) as u32
-        | if full_support {
-            ISO_FLAG_FULL_SUPPORT
-        } else {
-            0
-        };
-    let list = if full_support {
-        interp.iso_2022_charset_list_value()
-    } else {
-        Value::Nil
-    };
-    let charset_list: Vec<SymbolName> = if full_support {
-        interp.iso_2022_charset_list()
-    } else {
-        state
-            .charset_list
-            .to_vec()
-            .unwrap_or_default()
-            .iter()
-            .filter_map(|value| interp.charset_canonical_name(value))
-            .collect()
-    };
-    let mut safe = HashMap::default();
-    if full_support {
-        // setup_iso_safe_charsets, which the encoder and decoder re-run
-        // once `set-charset-priority' has replaced Viso_2022_charset_list:
-        // the requested register, else the 96- or 94-charset register when
-        // one is usable.
-        for charset in &charset_list {
-            if let Some((_, reg)) = request.iter().find(|(name, _)| name == charset) {
-                safe.insert(*charset, *reg);
-            } else if charset_iso_chars_96(interp, charset) {
-                if reg_usage.1 < 4 {
-                    safe.insert(*charset, reg_usage.1 as u8);
-                }
-            } else if reg_usage.0 < 4 {
-                safe.insert(*charset, reg_usage.0 as u8);
-            }
-        }
-    } else {
-        // Fdefine_coding_system_internal seeds `safe_charsets' with
-        // register 0 for every listed charset before the iso-2022 branch
-        // runs, and setup_iso_safe_charsets returns at once when that
-        // string exists: the :request registers and :reg-usage of an
-        // explicit charset list never take effect (the oracle designates
-        // iso-2022-kr's KSC5601 to G0 with ESC $ ( C, no locking shift).
-        for charset in &charset_list {
-            safe.insert(*charset, 0);
-        }
-    }
-    let charsets = charset_list
-        .iter()
-        .filter_map(|charset| charset_info(interp, charset))
-        .map(|charset| charset.id)
-        .collect();
+    let safe = attrs.get(coding_attr::SAFE_CHARSETS);
+    let flags = attrs.iso_flags();
     Some(IsoAttributes {
         flags,
         initial,
-        charset_list,
-        list,
+        list: attrs.get(coding_attr::CHARSET_LIST),
         safe,
-        ascii_compatible: coding_system_is_ascii_compatible(interp, coding),
-        default_char: state.default_char,
-        charsets,
-        roman: interp.charset_canonical_name("latin-jisx0201"),
-        jisx0208: interp.charset_canonical_name("japanese-jisx0208"),
-        jisx0208_1978: interp.charset_canonical_name("japanese-jisx0208-1978"),
+        ascii_compatible: attrs.get(coding_attr::ASCII_COMPAT).is_truthy(),
+        default_char: attrs.default_char(),
+        // The encoder reads these under the use-roman and use-oldjis flags
+        // only (charset_jisx0201_roman, charset_jisx0208_1978 and
+        // charset_jisx0208 in coding.c).
+        roman: (flags & ISO_FLAG_USE_ROMAN != 0)
+            .then(|| charset_symbol_id(interp, "latin-jisx0201"))
+            .flatten(),
+        jisx0208: (flags & ISO_FLAG_USE_OLDJIS != 0)
+            .then(|| charset_symbol_id(interp, "japanese-jisx0208"))
+            .flatten(),
+        jisx0208_1978: (flags & ISO_FLAG_USE_OLDJIS != 0)
+            .then(|| charset_symbol_id(interp, "japanese-jisx0208-1978"))
+            .flatten(),
     })
 }
 
@@ -267,11 +269,12 @@ enum Designation {
     Empty,
     /// -2: an invalid designation was seen.
     Invalid,
-    Charset(SymbolName),
+    /// The id of the charset designated.
+    Charset(usize),
 }
 
 impl Designation {
-    fn charset(&self) -> Option<SymbolName> {
+    fn charset(&self) -> Option<usize> {
         match self {
             Designation::Charset(name) => Some(*name),
             _ => None,
@@ -310,7 +313,7 @@ impl IsoState {
     }
 
     /// CODING_ISO_INVOKED_CHARSET.
-    fn invoked_charset(&self, plane: usize) -> Option<SymbolName> {
+    fn invoked_charset(&self, plane: usize) -> Option<usize> {
         let reg = self.invocation[plane];
         if reg < 0 {
             return None;
@@ -319,7 +322,7 @@ impl IsoState {
     }
 
     /// Whether CHARSET is CODING_ISO_INVOKED_CHARSET (PLANE).
-    fn invoked_charset_is(&self, plane: usize, charset: SymbolName) -> bool {
+    fn invoked_charset_is(&self, plane: usize, charset: usize) -> bool {
         let reg = self.invocation[plane];
         reg >= 0 && self.designation[reg as usize].charset() == Some(charset)
     }
@@ -546,11 +549,6 @@ pub(crate) fn decode_call<S: Units + ?Sized>(
         annotations += finish_composition(out, &mut cmp);
     }
     let mut byte_after_cr: i32 = -1;
-    let use_roman = flags & ISO_FLAG_USE_ROMAN != 0;
-    let use_oldjis = flags & ISO_FLAG_USE_OLDJIS != 0;
-    let roman = interp.charset_canonical_name("latin-jisx0201");
-    let jisx0208_1978 = interp.charset_canonical_name("japanese-jisx0208-1978");
-    let jisx0208 = interp.charset_canonical_name("japanese-jisx0208");
     let mut p = start;
     let mut src_base;
 
@@ -563,23 +561,28 @@ pub(crate) fn decode_call<S: Units + ?Sized>(
             } else {
                 interp.iso_charset_for(dim, chars_96, final_char)
             };
-            let Some(mut id) = charset.filter(|charset| attrs.safe_charset(*charset)) else {
+            // The id of ISO_CHARSET_TABLE's charset, which the table keeps
+            // by name: looked up once here, the designation holding it.
+            let safe = charset
+                .and_then(|charset| interp.charset_id(&charset))
+                .and_then(|id| usize::try_from(id).ok())
+                .filter(|id| attrs.safe_register(*id).is_some());
+            let Some(mut id) = safe else {
                 state.designation[reg] = Designation::Invalid;
                 return false;
             };
             let prev = state.designation[reg].clone();
-            if Some(id) == roman {
-                if use_roman {
-                    id = ascii();
-                }
-            } else if Some(id) == jisx0208_1978
-                && use_oldjis
-                && let Some(modern) = jisx0208
+            // The roman id is there under use-roman alone, the JIS X 0208
+            // ones under use-oldjis.
+            if Some(id) == attrs.roman {
+                id = CHARSET_ASCII;
+            } else if Some(id) == attrs.jisx0208_1978
+                && let Some(modern) = attrs.jisx0208
             {
                 id = modern;
             }
             state.designation[reg] = Designation::Charset(id);
-            !(prev == Designation::Invalid && id == ascii())
+            !(prev == Designation::Invalid && id == CHARSET_ASCII)
         };
 
     let end = 'main: loop {
@@ -663,21 +666,21 @@ pub(crate) fn decode_call<S: Units + ?Sized>(
 
             // The charset and first position code of the character to
             // produce, after the switch over iso_code_class.
-            let charset: SymbolName;
+            let charset: usize;
             let mut first = c1;
             match c1 {
                 0x20 | 0x7F => {
                     charset = match charset_id_0 {
-                        Some(id) if charset_iso_chars_96(interp, &id) => id,
-                        _ => ascii(),
+                        Some(id) if charset_struct_chars_96(interp.charset_from_id(id)) => id,
+                        _ => CHARSET_ASCII,
                     };
                 }
                 0x21..=0x7E => {
-                    charset = charset_id_0.unwrap_or_else(ascii);
+                    charset = charset_id_0.unwrap_or(CHARSET_ASCII);
                 }
                 0xA0 | 0xFF => match charset_id_1 {
                     Some(id)
-                        if charset_iso_chars_96(interp, &id)
+                        if charset_struct_chars_96(interp.charset_from_id(id))
                             && flags & ISO_FLAG_SEVEN_BITS == 0 =>
                     {
                         charset = id;
@@ -843,7 +846,7 @@ pub(crate) fn decode_call<S: Units + ?Sized>(
                                     invalid = true;
                                     break 'step;
                                 }
-                                charset = state.designation[reg].charset().unwrap_or_else(ascii);
+                                charset = state.designation[reg].charset().unwrap_or(CHARSET_ASCII);
                                 let next = one_more!(src, p, break 'main CallEnd::Ended(src_base));
                                 let Ok(next) = u8::try_from(next) else {
                                     invalid = true;
@@ -1041,13 +1044,15 @@ pub(crate) fn decode_call<S: Units + ?Sized>(
                 }
             }
 
-            if cmp.state == ComposingState::No && charset != ascii() && !runs.is(charset) {
-                annotations += runs.open(charset, out);
+            // CHARSET_FROM_ID of the id the designation holds.
+            let charset = interp.charset_from_id(charset);
+            if cmp.state == ComposingState::No && runs.opens(charset) {
+                annotations += runs.open_info(charset, out);
             }
 
             // Now we know CHARSET and the first position code; fetch the
             // second and third codes if the charset needs them.
-            let dim = charset_dimension(interp, &charset);
+            let dim = charset.dimension;
             let mut code = u32::from(first);
             if dim > 1 {
                 let c2 = one_more!(src, p, break 'main CallEnd::Ended(src_base));
@@ -1077,7 +1082,7 @@ pub(crate) fn decode_call<S: Units + ?Sized>(
                 }
             }
             code &= 0x7F7F7F;
-            let decoded = decode_charset_code(interp, &charset, code);
+            let decoded = charset.decode(interp, code);
             match decoded {
                 None => {
                     annotations += finish_composition(out, &mut cmp);
@@ -1128,8 +1133,8 @@ pub(crate) fn decode_call<S: Units + ?Sized>(
                 out.push_byte(c as u8);
             }
             state.invocation[0] = 0;
-            state.designation[0] = Designation::Charset("ascii".into());
-            charset_id_0 = Some("ascii".into());
+            state.designation[0] = Designation::Charset(CHARSET_ASCII);
+            charset_id_0 = Some(CHARSET_ASCII);
         }
     };
     // no_more_source (or the charbuf's end): the last block's unfinished
@@ -1163,19 +1168,24 @@ impl Encoder<'_> {
         self.attrs.flags
     }
 
-    /// ENCODE_DESIGNATION.
-    fn encode_designation(&mut self, charset: SymbolName, reg: usize) {
-        let final_char = charset_iso_final(self.interp, &charset).unwrap_or(b'B');
-        let chars_96 = charset_iso_chars_96(self.interp, &charset);
+    /// ENCODE_DESIGNATION of the struct charset CHARSET.
+    fn encode_designation(&mut self, charset: &Charset, reg: usize) {
+        // CHARSET_ISO_FINAL, else the ISO charset table's for a charset
+        // whose struct has none.
+        let final_char = charset
+            .iso_final
+            .or_else(|| charset_iso_final(self.interp, &charset.name))
+            .unwrap_or(b'B');
+        let chars_96 = charset_struct_chars_96(charset);
         let intermediate_94 = b"()*+";
         let intermediate_96 = b",-./";
         if self.flags() & ISO_FLAG_REVISION != 0
-            && let Some(revision) = charset_iso_revision(self.interp, &charset)
+            && let Some(revision) = charset.iso_revision
         {
             self.out.extend([ISO_CODE_ESC, b'&', b'@' + revision]);
         }
         self.out.push(ISO_CODE_ESC);
-        if charset_dimension(self.interp, &charset) == 1 {
+        if charset.dimension == 1 {
             self.out.push(if chars_96 {
                 intermediate_96[reg]
             } else {
@@ -1195,7 +1205,7 @@ impl Encoder<'_> {
             }
         }
         self.out.push(final_char);
-        self.state.designation[reg] = Designation::Charset(charset);
+        self.state.designation[reg] = Designation::Charset(charset.id);
     }
 
     fn shift_in(&mut self) {
@@ -1203,17 +1213,17 @@ impl Encoder<'_> {
         self.state.invocation[0] = 0;
     }
 
-    /// encode_invocation_designation.
-    fn encode_invocation_designation(&mut self, charset: SymbolName) {
+    /// encode_invocation_designation of the struct charset CHARSET.
+    fn encode_invocation_designation(&mut self, charset: &Charset) {
         let reg = match self
             .state
             .designation
             .iter()
-            .position(|designation| designation.charset() == Some(charset))
+            .position(|designation| designation.charset() == Some(charset.id))
         {
             Some(reg) => reg,
             None => {
-                let reg = usize::from(self.attrs.request(charset).unwrap_or(0));
+                let reg = usize::from(self.attrs.request_id(charset.id).unwrap_or(0));
                 self.encode_designation(charset, reg);
                 reg
             }
@@ -1248,6 +1258,7 @@ impl Encoder<'_> {
 
     /// ENCODE_RESET_PLANE_AND_REGISTER.
     fn reset_plane_and_register(&mut self) {
+        let interp = self.interp;
         if self.state.invocation[0] != 0 {
             self.shift_in();
         }
@@ -1255,27 +1266,29 @@ impl Encoder<'_> {
             if let Some(initial) = self.attrs.initial[reg]
                 && self.state.designation[reg].charset() != Some(initial)
             {
-                self.encode_designation(initial, reg);
+                self.encode_designation(interp.charset_from_id(initial), reg);
             }
         }
     }
 
-    /// ENCODE_ISO_CHARACTER.
-    fn encode_iso_character(&mut self, charset: SymbolName, dimension: u32, code: u32) {
+    /// ENCODE_ISO_CHARACTER of the struct charset CHARSET.
+    fn encode_iso_character(&mut self, charset: &Charset, code: u32) {
         let attrs = self.attrs;
+        let interp = self.interp;
+        let dimension = charset.dimension;
         let mut charset = charset;
         if dimension == 1 {
             if self.flags() & ISO_FLAG_USE_ROMAN != 0
-                && charset == ascii()
+                && charset.id == CHARSET_ASCII
                 && let Some(roman) = attrs.roman
             {
-                charset = roman;
+                charset = interp.charset_from_id(roman);
             }
         } else if self.flags() & ISO_FLAG_USE_OLDJIS != 0
-            && Some(charset) == attrs.jisx0208
+            && Some(charset.id) == attrs.jisx0208
             && let Some(old) = attrs.jisx0208_1978
         {
-            charset = old;
+            charset = interp.charset_from_id(old);
         }
         let pair = [((code >> 8) & 0xFF) as u8, (code & 0xFF) as u8];
         let bytes = if dimension == 1 {
@@ -1292,10 +1305,10 @@ impl Encoder<'_> {
                 }
                 self.state.single_shifting = false;
                 return;
-            } else if self.state.invoked_charset_is(0, charset) {
+            } else if self.state.invoked_charset_is(0, charset.id) {
                 self.out.extend(bytes.iter().map(|byte| byte & 0x7F));
                 return;
-            } else if self.state.invoked_charset_is(1, charset) {
+            } else if self.state.invoked_charset_is(1, charset.id) {
                 self.out.extend(bytes.iter().map(|byte| byte | 0x80));
                 return;
             }
@@ -1306,7 +1319,7 @@ impl Encoder<'_> {
     /// encode_designation_at_bol: designate, ahead of the line, the
     /// charsets its characters request.
     fn encode_designation_at_bol(&mut self, chars: &[u32]) {
-        let mut registers: [Option<SymbolName>; 4] = Default::default();
+        let mut registers: [Option<&Charset>; 4] = Default::default();
         let mut found = 0;
         for &c in chars {
             if found >= 4 {
@@ -1318,17 +1331,17 @@ impl Encoder<'_> {
             let Some((charset, _)) = self.attrs.char_charset(self.interp, c) else {
                 continue;
             };
-            if let Some(reg) = self.attrs.request(charset.name)
+            if let Some(reg) = self.attrs.request_id(charset.id)
                 && registers[usize::from(reg)].is_none()
             {
                 found += 1;
-                registers[usize::from(reg)] = Some(charset.name);
+                registers[usize::from(reg)] = Some(charset);
             }
         }
         if found > 0 {
             for (reg, requested) in registers.iter().enumerate() {
                 if let Some(charset) = *requested
-                    && self.state.designation[reg].charset() != Some(charset)
+                    && self.state.designation[reg].charset() != Some(charset.id)
                 {
                     self.encode_designation(charset, reg);
                 }
@@ -1367,6 +1380,7 @@ pub(crate) fn encode(
     let flags = attrs.flags;
     let ascii_compatible =
         attrs.ascii_compatible && flags & (ISO_FLAG_DESIGNATION | ISO_FLAG_LOCKING_SHIFT) == 0;
+    let ascii = interp.charset_from_id(CHARSET_ASCII);
     let state = carry
         .take()
         .map_or_else(|| IsoState::new(&attrs), |carry| carry.state);
@@ -1404,7 +1418,7 @@ pub(crate) fn encode(
             if ascii_compatible {
                 encoder.out.push(c as u8);
             } else {
-                encoder.encode_iso_character(ascii(), 1, c);
+                encoder.encode_iso_character(ascii, c);
             }
         } else if RAW_BYTE8_CHARS.contains(&c) {
             encoder.out.push((c - RAW_BYTE8_BASE) as u8);
@@ -1422,19 +1436,19 @@ pub(crate) fn encode(
             .or_else(|| attrs.char_charset(interp, c));
             match found {
                 Some((charset, code)) => {
-                    encoder.encode_iso_character(charset.name, charset.dimension, code);
+                    encoder.encode_iso_character(charset, code);
                 }
                 // CODING_MODE_SAFE_ENCODING (the `safe' flag) writes the
                 // inhibit-substitution marker `?'; otherwise the default
                 // character stands in.
                 None if flags & ISO_FLAG_SAFE != 0 => {
-                    encoder.encode_iso_character(ascii(), 1, u32::from(b'?'));
+                    encoder.encode_iso_character(ascii, u32::from(b'?'));
                 }
                 None => match attrs.char_charset(interp, attrs.default_char) {
                     Some((charset, code)) => {
-                        encoder.encode_iso_character(charset.name, charset.dimension, code);
+                        encoder.encode_iso_character(charset, code);
                     }
-                    None => encoder.encode_iso_character(ascii(), 1, u32::from(b' ')),
+                    None => encoder.encode_iso_character(ascii, u32::from(b' ')),
                 },
             }
         }

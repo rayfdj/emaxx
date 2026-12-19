@@ -142,6 +142,51 @@ pub(crate) trait ReadContext {
     }
 }
 
+/// A Lisp string `read' reads, lread.c's READCHARFUN a string: the
+/// string, the character its read starts at and its byte
+/// (read_from_string_index's and read_from_string_index_byte's first
+/// values), and read_from_string_limit, the character the read stops
+/// at, when it stops before the string's end.
+#[derive(Clone, Copy)]
+pub(crate) struct LispStringSource {
+    pub(crate) string: StringObjectRef,
+    pub(crate) first: usize,
+    pub(crate) start: usize,
+    pub(crate) limit: Option<usize>,
+}
+
+impl LispStringSource {
+    /// The string's bytes from START up to the limit where it has them
+    /// now, STRING_MULTIBYTE, and whether its characters are its bytes
+    /// (SCHARS == SBYTES, string_char_to_byte's first test).
+    fn bytes<'a>(self) -> (input::InPlace<'a>, bool, bool) {
+        self.string.with_state(|state| {
+            let size = state.bytes().len();
+            let end = match self.limit {
+                Some(limit) if limit < state.len() => state.char_to_byte(limit),
+                _ => size,
+            };
+            let start = self.start.min(end);
+            // SAFETY: SDATA's bytes from START to END, where the string
+            // has them now; the reader fetches them again after it next
+            // calls into Lisp (`Reader::refresh_string').
+            let bytes = unsafe { input::InPlace::of_string(state.data().add(start), end - start) };
+            (bytes, state.is_multibyte(), state.len() == size)
+        })
+    }
+
+    /// The byte, from START, of the character COUNT characters after
+    /// FIRST where the string has it now: string_char_to_byte (string,
+    /// read_from_string_index) as unreadchar takes it.
+    fn byte_after(self, count: usize) -> usize {
+        self.string.with_state(|state| {
+            state
+                .char_to_byte((self.first + count).min(state.len()))
+                .saturating_sub(self.start)
+        })
+    }
+}
+
 /// One of lread.c's saved_strings: the bytes `#@' skipped in a file while
 /// `load-force-doc-strings' was set, and the file position they start at.
 struct SavedString {
@@ -550,7 +595,21 @@ pub struct Reader<'a> {
     input: Input<'a>,
     /// The bytes of a text or encoded input, read at POS directly (empty
     /// for a stream or a buffer's text, read through INPUT).
-    slice: &'a [u8],
+    slice: input::InPlace<'a>,
+    /// The Lisp string the input's bytes are, fetched again after each
+    /// call into Lisp (`refresh_string').
+    string: Option<LispStringSource>,
+    /// lread.c's read_from_string_index less its first value: the
+    /// characters readchar has read from the string, less those
+    /// unreadchar gave back.  Kept as readchar keeps its count, a
+    /// character at a time whatever the input (read for a string's
+    /// alone): one for each byte `advance' reads in place, which is an
+    /// ASCII character of a string, and one for each character decoded
+    /// whole.
+    string_count: usize,
+    /// Whether the string's characters are its bytes (SCHARS == SBYTES),
+    /// taken with its bytes: nothing changes it between calls into Lisp.
+    string_identity: bool,
     pos: usize,
     symbol_shorthands: Vec<(String, String)>,
     context: Option<&'a mut dyn ReadContext>,
@@ -602,7 +661,10 @@ impl<'a> Reader<'a> {
     ) -> Self {
         Reader {
             input: Input::Text(input.as_bytes()),
-            slice: input.as_bytes(),
+            slice: input::InPlace::of_slice(input.as_bytes()),
+            string: None,
+            string_count: 0,
+            string_identity: false,
             pos: 0,
             symbol_shorthands,
             context: None,
@@ -654,6 +716,7 @@ impl<'a> Reader<'a> {
         symbol_shorthands: Vec<(String, String)>,
     ) -> Self {
         let mut reader = Self::with_symbol_shorthands("", symbol_shorthands);
+        let bytes = input::InPlace::of_slice(bytes);
         reader.input = Input::Encoded {
             bytes,
             multibyte,
@@ -687,6 +750,7 @@ impl<'a> Reader<'a> {
         symbol_shorthands: Vec<(String, String)>,
     ) -> Self {
         let mut reader = Self::with_symbol_shorthands("", symbol_shorthands);
+        let bytes = input::InPlace::of_slice(bytes);
         reader.input = Input::Encoded {
             bytes,
             multibyte: true,
@@ -695,6 +759,105 @@ impl<'a> Reader<'a> {
         reader.slice = bytes;
         reader.multibyte_source = true;
         reader
+    }
+
+    /// lread.c's readchar on the string SOURCE: SREF (string, i), each
+    /// character read where the string has its bytes now, as GNU reads
+    /// them.  No guard is held, and no reference to the bytes across a
+    /// call that can run Lisp (`char-from-name' for a `\N{NAME}' escape,
+    /// a literal's Lisp hash test), which can store into the string or
+    /// collect: after each the bytes are fetched again
+    /// (`refresh_string').  Inlined, so that the reader is made where
+    /// its caller keeps it (returned from a call, it was copied twice).
+    #[inline(always)]
+    pub(crate) fn from_lisp_string(
+        source: LispStringSource,
+        symbol_shorthands: Vec<(String, String)>,
+    ) -> Self {
+        let mut reader = Self::with_symbol_shorthands("", symbol_shorthands);
+        let (bytes, multibyte, identity) = source.bytes();
+        reader.input = Input::Encoded {
+            bytes,
+            multibyte,
+            lenient: false,
+        };
+        reader.slice = bytes;
+        reader.multibyte_source = multibyte;
+        reader.string = Some(source);
+        reader.string_identity = identity;
+        reader
+    }
+
+    /// `read-positioning-symbols' on the string SOURCE: each symbol
+    /// occurrence gets its character position, offset by BASE.
+    pub(crate) fn from_lisp_string_positioned(
+        source: LispStringSource,
+        symbol_shorthands: Vec<(String, String)>,
+        position_base: i64,
+    ) -> Self {
+        let mut reader = Self::from_lisp_string(source, symbol_shorthands);
+        reader.locate_symbols = true;
+        reader.position_base = position_base;
+        reader
+    }
+
+    /// readchar's read_from_string_index++ for COUNT characters read.
+    #[inline(always)]
+    fn count_string_characters(&mut self, count: usize) {
+        self.string_count += count;
+    }
+
+    /// lread.c's unreadchar on a string, where read0 unreads a character
+    /// it read (here peeked, so not counted): read_from_string_index_byte
+    /// taken again from the count, string_char_to_byte (string,
+    /// read_from_string_index), the identity for a unibyte or all-ASCII
+    /// string (its test, SCHARS == SBYTES, taken with the bytes); nothing
+    /// at the end of the input, where readchar read none.
+    #[inline(always)]
+    fn unread_string_character(&mut self) {
+        if let Some(source) = self.string
+            && self.slice.get(self.pos).is_some()
+        {
+            self.pos = if self.string_identity {
+                (source.first + self.string_count).saturating_sub(source.start)
+            } else {
+                source.byte_after(self.string_count)
+            };
+        }
+    }
+
+    /// read0's UNREAD: a function stream gets its lookahead back, and a
+    /// string's byte index is taken again from the count.
+    #[inline(always)]
+    fn unread_lookahead(&mut self) -> Result<(), LispError> {
+        self.input.unread_lookahead()?;
+        self.unread_string_character();
+        Ok(())
+    }
+
+    /// After a call into the Lisp world that can run Lisp, a string's
+    /// bytes where it has them now: readchar's SREF reads a store the
+    /// Lisp made (a widened character's data reallocated) and finds the
+    /// bytes a collection's compaction moved.  The byte index is kept
+    /// (read_from_string_index_byte), and the end is the limit's
+    /// character; STRING_MULTIBYTE as it is now.
+    fn refresh_string(&mut self) {
+        let Some(source) = self.string else {
+            return;
+        };
+        let (bytes, multibyte, identity) = source.bytes();
+        self.slice = bytes;
+        if let Input::Encoded {
+            bytes: input,
+            multibyte: input_multibyte,
+            ..
+        } = &mut self.input
+        {
+            *input = bytes;
+            *input_multibyte = multibyte;
+        }
+        self.multibyte_source = multibyte;
+        self.string_identity = identity;
     }
 
     /// A buffer's text, read in place in its two parts, slices of a share
@@ -787,10 +950,12 @@ impl<'a> Reader<'a> {
         if let Some(text) = usize::try_from(position).ok().and_then(saved_lazy_string) {
             return Ok(Value::StringObject(StringObjectRef::from_unibyte(text)));
         }
-        match self.read_context() {
+        let text = match self.read_context() {
             Some(context) => context.doc_string(reference),
             None => Ok(Value::Nil),
-        }
+        };
+        self.refresh_string();
+        text
     }
 
     /// bytecode_from_rev_list's reading of lazily loaded byte-code (the
@@ -823,6 +988,7 @@ impl<'a> Reader<'a> {
             }
             reader.read()?
         };
+        self.refresh_string();
         let Some((code, constants)) = pair.and_then(|pair| pair.cons_values()) else {
             return Err(LispError::ReadError("Invalid byte-code object".into()));
         };
@@ -892,14 +1058,16 @@ impl<'a> Reader<'a> {
     /// builds it.  Only the Lisp world builds one: a reader with no
     /// context signals the literal as invalid syntax.
     fn literal_object(&mut self, literal: ReadLiteral) -> Result<Value, LispError> {
-        match self.read_context() {
+        let object = match self.read_context() {
             Some(context) => context.build(literal),
             None => Err(LispError::ReadError(match literal {
                 ReadLiteral::HashTable { .. } | ReadLiteral::Record { .. } => "#s".into(),
                 ReadLiteral::CharTable { .. } | ReadLiteral::SubCharTable { .. } => "#^".into(),
                 ReadLiteral::Closure { .. } => "#[".into(),
             })),
-        }
+        };
+        self.refresh_string();
+        object
     }
 
     fn peek(&mut self) -> Result<Option<u8>, LispError> {
@@ -908,7 +1076,7 @@ impl<'a> Reader<'a> {
 
     #[inline]
     fn peek_at(&mut self, offset: usize) -> Result<Option<u8>, LispError> {
-        if let Some(&byte) = self.slice.get(self.pos + offset) {
+        if let Some(byte) = self.slice.get(self.pos + offset) {
             return Ok(Some(byte));
         }
         self.input.peek(self.pos, offset)
@@ -916,8 +1084,11 @@ impl<'a> Reader<'a> {
 
     #[inline]
     fn advance(&mut self) -> Result<Option<u8>, LispError> {
-        if let Some(&byte) = self.slice.get(self.pos) {
+        if let Some(byte) = self.slice.get(self.pos) {
             self.pos += 1;
+            // readchar's read_from_string_index++: the callers read a
+            // string's ASCII characters here.
+            self.string_count += 1;
             return Ok(Some(byte));
         }
         let byte = self.input.advance(self.pos)?;
@@ -932,14 +1103,8 @@ impl<'a> Reader<'a> {
         Ok(())
     }
 
-    fn retreat_ascii(&mut self, byte: u8) {
-        self.pos -= 1;
-        self.input.retreat_ascii(byte);
-    }
-
     fn peek_char(&mut self) -> Result<Option<char>, LispError> {
-        if let Input::Text(bytes) | Input::Encoded { bytes, .. } = &self.input
-            && let Some(&byte) = bytes.get(self.pos)
+        if let Some(byte) = self.slice.get(self.pos)
             && byte < 0x80
         {
             return Ok(Some(byte as char));
@@ -979,6 +1144,7 @@ impl<'a> Reader<'a> {
         // An encoded input's character, decoded once.
         if let Some((code, width)) = self.input.encoded_character(self.pos)? {
             self.pos += width;
+            self.count_string_characters(1);
             return Ok(Some(encoded_code_char(code)));
         }
         let character = self.peek_char()?;
@@ -996,10 +1162,12 @@ impl<'a> Reader<'a> {
         loop {
             // Skip whitespace: ASCII a byte at a time (in place when the
             // input's bytes are at hand), NO-BREAK SPACE as a character.
-            let slice: &'a [u8] = self.slice;
-            while slice.get(self.pos).is_some_and(|byte| *byte <= b' ') {
+            let slice = self.slice;
+            let from = self.pos;
+            while slice.get(self.pos).is_some_and(|byte| byte <= b' ') {
                 self.pos += 1;
             }
+            self.count_string_characters(self.pos - from);
             while let Some(byte) = self.peek()? {
                 if byte <= b' ' {
                     self.advance()?;
@@ -1017,6 +1185,16 @@ impl<'a> Reader<'a> {
             // Skip line comments (;)
             if self.peek()? == Some(b';') {
                 if let Some(next) = self.input.skip_line(self.pos) {
+                    if self.string.is_some() {
+                        // SAFETY: the comment's bytes, counted in this
+                        // statement, which runs no Lisp.
+                        let line = unsafe { self.slice.slice(self.pos, next) };
+                        self.string_count += if self.multibyte_source {
+                            line.iter().filter(|byte| **byte & 0xC0 != 0x80).count()
+                        } else {
+                            line.len()
+                        };
+                    }
                     self.pos = next;
                     continue;
                 }
@@ -1155,7 +1333,7 @@ impl<'a> Reader<'a> {
                         // RE_list_dot: skip_space_and_comments, which
                         // signals at the end, then the character read.
                         self.skip_whitespace_and_comments()?;
-                        self.input.unread_lookahead()?;
+                        self.unread_lookahead()?;
                         match self.read_code()? {
                             Some(0x29) => {}
                             None => return Err(LispError::EndOfInput()),
@@ -1202,7 +1380,10 @@ impl<'a> Reader<'a> {
                 self.advance()?;
                 ReadStep::Object(self.close_entry(base_sp, close)?)
             }
-            Some(b'"') => ReadStep::of(self.read_string()?),
+            Some(b'"') => {
+                self.advance()?;
+                ReadStep::of(self.read_string_literal()?)
+            }
             // lread.c: the heads are the symbols named "`", "," and ",@".
             Some(b'\'') => {
                 self.advance()?;
@@ -1218,7 +1399,7 @@ impl<'a> Reader<'a> {
                     self.advance()?;
                     ",@"
                 } else {
-                    self.input.unread_lookahead()?;
+                    self.unread_lookahead()?;
                     ","
                 };
                 ReadStep::Open(ReadEntry::Special { symbol })
@@ -1227,9 +1408,11 @@ impl<'a> Reader<'a> {
             Some(b'#') => self.read_hash()?,
             Some(b'.') => {
                 if !self.read_dot_separator()? {
-                    // The dot lookahead has already happened: this atom is
-                    // read directly.
-                    return Ok(ReadStep::of(self.read_atom()?));
+                    // read0's FALLTHROUGH to read_symbol: the atom starts
+                    // with the dot, read already.
+                    return Ok(ReadStep::of(
+                        self.read_atom_in_syntax(AtomSyntax::Ordinary, true)?,
+                    ));
                 }
                 // A separate dot after a list's element starts its tail
                 // (RE_list becomes RE_list_dot); anywhere else it is
@@ -1454,45 +1637,44 @@ impl<'a> Reader<'a> {
     }
 
     /// lread.c:read0 always reads and unreads the character after a dot,
-    /// even when the dot starts an ordinary symbol or number.
+    /// even when the dot starts an ordinary symbol or number; the dot
+    /// stays read, read_symbol's first character then.
     fn read_dot_separator(&mut self) -> Result<bool, LispError> {
         self.advance()?;
         let next = self.peek_char()?;
-        self.input.unread_lookahead()?;
-        let separator = next.is_none_or(|ch| {
+        self.unread_lookahead()?;
+        Ok(next.is_none_or(|ch| {
             ch <= ' '
                 || ch == '\u{a0}'
                 || matches!(ch, '"' | '\'' | ';' | '(' | '[' | '#' | '?' | '`' | ',')
-        });
-        if !separator {
-            self.retreat_ascii(b'.');
-        }
-        Ok(separator)
+        }))
     }
 
-    fn read_string(&mut self) -> Result<Option<Value>, LispError> {
-        self.advance()?; // consume opening '"'
+    /// lread.c read_string_literal: the string literal whose opening `"'
+    /// has been read.
+    fn read_string_literal(&mut self) -> Result<Option<Value>, LispError> {
         let mut s = String::new();
         let mut extended_chars = Vec::new();
         let mut has_explicit_multibyte = false;
         let mut has_raw_bytes = false;
         let mut has_invalid_unicode = false;
-        let slice: &'a [u8] = self.slice;
         loop {
             // A run of ASCII other than the quote and the backslash, copied
-            // in place when the input's bytes are at hand.
-            let run = slice
-                .get(self.pos..)
-                .unwrap_or_default()
+            // in place when the input's bytes are at hand: a string's as it
+            // has them after an escape's `char-from-name' ran Lisp.
+            let slice = self.slice;
+            // SAFETY: the run is counted and copied before anything that
+            // can run Lisp.
+            let rest = unsafe { slice.slice(self.pos.min(slice.len()), slice.len()) };
+            let run = rest
                 .iter()
                 .take_while(|byte| **byte < 0x80 && **byte != b'"' && **byte != b'\\')
                 .count();
             if run > 0 {
                 // SAFETY: the bytes are ASCII.
-                s.push_str(unsafe {
-                    std::str::from_utf8_unchecked(&slice[self.pos..self.pos + run])
-                });
+                s.push_str(unsafe { std::str::from_utf8_unchecked(&rest[..run]) });
                 self.pos += run;
+                self.count_string_characters(run);
             }
             match self.peek()? {
                 None => return Err(LispError::EndOfInput()),
@@ -1601,6 +1783,7 @@ impl<'a> Reader<'a> {
             // An encoded input's character, decoded once.
             Some((code, width)) => {
                 self.pos += width;
+                self.count_string_characters(1);
                 (Some(i64::from(code)), encoded_code_char(code))
             }
             None => {
@@ -1695,7 +1878,10 @@ impl<'a> Reader<'a> {
                 Some(letter @ (b'M' | b'S' | b'H' | b'A' | b's')) => {
                     if self.peek_code()? != Some(i64::from(b'-')) {
                         if letter == b's' {
-                            // \s not followed by a hyphen is SPC.
+                            // \s not followed by a hyphen is SPC; the
+                            // character read after it is unread (UNREAD
+                            // (c1)).
+                            self.unread_string_character();
                             break i64::from(b' ');
                         }
                         // \M, \S, \H, \A not followed by a hyphen is an
@@ -1748,7 +1934,12 @@ impl<'a> Reader<'a> {
                                 self.read_code()?;
                                 i = (i << 3) + (c - 0x30);
                             }
-                            _ => break,
+                            _ => {
+                                // read_char_escape's UNREAD of the
+                                // character after the digits.
+                                self.unread_string_character();
+                                break;
+                            }
                         }
                     }
                     if (0x80..0x100).contains(&i) {
@@ -1775,6 +1966,9 @@ impl<'a> Reader<'a> {
                         }
                         count += usize::from(count < 3);
                     }
+                    // read_char_escape's UNREAD of the character after
+                    // the digits.
+                    self.unread_string_character();
                     if count == 0 {
                         return Err(LispError::Signal(
                             "Invalid escape char syntax: \\x not followed by hex digit".into(),
@@ -1853,7 +2047,9 @@ impl<'a> Reader<'a> {
                     if name.is_empty() {
                         return Err(LispError::ReadError("Empty character name".into()));
                     }
-                    character_name_to_code(&name, self.read_context())?
+                    let code = character_name_to_code(&name, self.read_context())?;
+                    self.refresh_string();
+                    code
                 }
                 _ => c,
             };
@@ -1918,7 +2114,7 @@ impl<'a> Reader<'a> {
             // lread.c:read_char_literal reads and unreads one terminator,
             // including when the character literal is nested in a list.
             let next = self.peek_char()?;
-            self.input.unread_lookahead()?;
+            self.unread_lookahead()?;
             if next.is_some_and(|ch| {
                 ch > ' '
                     && !matches!(
@@ -1954,7 +2150,9 @@ impl<'a> Reader<'a> {
                 if matches!(ch, b'(' | b')' | b'[' | b']' | b'"' | b';')
                     && let Some(context) = self.read_context()
                 {
+                    // Its Fmemq can quit, and a quit's handlers run Lisp.
                     context.unescaped_character_literal(ch)?;
+                    self.refresh_string();
                 }
                 Ok(Some(Value::Integer(ch as i64)))
             }
@@ -2007,7 +2205,13 @@ impl<'a> Reader<'a> {
             // lread.c read0: `#!' (the shebang line of an executable
             // script) skips the rest of the line and reads on.
             Some(b'!') => {
+                // READCHAR to the end of the line, a character at a time
+                // as readchar counts them: an ASCII byte, or the character
+                // a byte begins (a byte that begins none read alone).
                 while let Some(byte) = self.peek()? {
+                    if byte >= 0x80 && self.read_code()?.is_some() {
+                        continue;
+                    }
                     self.advance()?;
                     if byte == b'\n' {
                         break;
@@ -2020,10 +2224,10 @@ impl<'a> Reader<'a> {
                 if symbol_terminator_code(self.peek_code()?) {
                     // No symbol character follows: this is the empty
                     // symbol.
-                    self.input.unread_lookahead()?;
+                    self.unread_lookahead()?;
                     self.resolve_symbol("").map(ReadStep::Object)
                 } else {
-                    self.read_atom_in_syntax(AtomSyntax::ShorthandExempt)
+                    self.read_atom_in_syntax(AtomSyntax::ShorthandExempt, false)
                         .map(ReadStep::of)
                 }
             }
@@ -2068,6 +2272,9 @@ impl<'a> Reader<'a> {
                             if nskip > 0 {
                                 self.read_code()?;
                                 nskip -= 1;
+                            } else {
+                                // skip_lazy_string's UNREAD.
+                                self.unread_string_character();
                             }
                             break;
                         }
@@ -2083,7 +2290,9 @@ impl<'a> Reader<'a> {
                         .read_context()
                         .is_some_and(|context| context.force_doc_strings())
                     {
-                        save_lazy_string(start, self.slice[start..end].to_vec());
+                        // SAFETY: a file's bytes, borrowed for the read
+                        // (`from_file'), copied in this statement.
+                        save_lazy_string(start, unsafe { self.slice.slice(start, end) }.to_vec());
                     }
                     self.pos = end;
                 } else {
@@ -2151,8 +2360,7 @@ impl<'a> Reader<'a> {
                         _ => return Err(LispError::ReadError("#&".into())),
                     }
                 }
-                self.retreat_ascii(b'"');
-                let string = self.read_string()?.ok_or(LispError::EndOfInput())?;
+                let string = self.read_string_literal()?.ok_or(LispError::EndOfInput())?;
                 let Kind::StringObject(state) = string.kind() else {
                     return Err(LispError::ReadError("#&...".into()));
                 };
@@ -2182,13 +2390,13 @@ impl<'a> Reader<'a> {
             Some(b':') => {
                 self.advance()?;
                 if symbol_terminator_code(self.peek_code()?) {
-                    self.input.unread_lookahead()?;
+                    self.unread_lookahead()?;
                     // lread.c's empty #: branch returns a bare fresh symbol.
                     Ok(ReadStep::Object(Value::Symbol(
                         crate::lisp::types::SymbolName::make_symbol(Value::String("".into())),
                     )))
                 } else {
-                    self.read_atom_in_syntax(AtomSyntax::Uninterned)
+                    self.read_atom_in_syntax(AtomSyntax::Uninterned, false)
                         .map(ReadStep::of)
                 }
             }
@@ -2294,7 +2502,7 @@ impl<'a> Reader<'a> {
     }
 
     fn read_atom(&mut self) -> Result<Option<Value>, LispError> {
-        self.read_atom_in_syntax(AtomSyntax::Ordinary)
+        self.read_atom_in_syntax(AtomSyntax::Ordinary, false)
     }
 
     /// Text positions use a monotonic scan; callable positions count source
@@ -2303,6 +2511,10 @@ impl<'a> Reader<'a> {
         if let Some(position) = self.input.function_position() {
             return self.position_base + position;
         }
+        // A string's: readchar_offset, the count of its characters read.
+        if self.string.is_some() {
+            return self.position_base + self.string_count as i64;
+        }
         if let Input::Encoded {
             bytes,
             multibyte,
@@ -2310,8 +2522,13 @@ impl<'a> Reader<'a> {
         } = &self.input
         {
             // A string's bytes: each character one byte, or else one lead
-            // byte and its trailing codes.
-            let span = &bytes[self.position_cursor_byte..self.pos];
+            // byte and its trailing codes, up to the end of the bytes (a
+            // store from Lisp may have shortened them).
+            let end = bytes.len();
+            let (from, to) = (self.position_cursor_byte.min(end), self.pos.min(end));
+            // SAFETY: the span is counted in this statement and the next,
+            // which run no Lisp.
+            let span = unsafe { bytes.slice(from, to) };
             self.position_cursor_char += if *multibyte {
                 span.iter().filter(|byte| **byte & 0xC0 != 0x80).count()
             } else {
@@ -2396,38 +2613,54 @@ impl<'a> Reader<'a> {
     }
 
     /// The atom at point read in place when it is ASCII without escapes,
-    /// the common case: the bytes up to read0's terminators.  None leaves
-    /// the input where it was, for the general loop.
-    fn ascii_token(&mut self) -> Option<&'a str> {
-        let slice: &'a [u8] = self.slice;
+    /// the common case: the bytes up to read0's terminators, after the dot
+    /// read already (DOT) when the byte before point is still it.  None
+    /// leaves the input where it was, for the general loop.
+    fn ascii_token(&mut self, dot: bool) -> Option<&'a str> {
+        let slice = self.slice;
         let start = self.pos;
+        let from = if dot {
+            start
+                .checked_sub(1)
+                .filter(|at| slice.get(*at) == Some(b'.'))?
+        } else {
+            start
+        };
         let mut end = start;
-        while let Some(&byte) = slice.get(end) {
+        while let Some(byte) = slice.get(end) {
             match byte {
                 0..=b' ' | b'(' | b')' | b'[' | b']' | b'"' | b';' => break,
-                b',' | b'\'' | b'`' | b'#' if end > start => break,
+                b',' | b'\'' | b'`' | b'#' if end > from => break,
                 b'\\' | 0x80.. => return None,
                 _ => end += 1,
             }
         }
-        if end == start {
+        if end == from {
             return None;
         }
         self.pos = end;
-        // SAFETY: the bytes are ASCII.
-        Some(unsafe { std::str::from_utf8_unchecked(&slice[start..end]) })
+        self.count_string_characters(end - start);
+        // SAFETY: the bytes are ASCII, and finish_atom interns the token
+        // (or reads it as a number) before anything that can run Lisp.
+        Some(unsafe { std::str::from_utf8_unchecked(slice.slice(from, end)) })
     }
 
-    fn read_atom_in_syntax(&mut self, syntax: AtomSyntax) -> Result<Option<Value>, LispError> {
+    /// read0's read_symbol, its first character C a dot read already when
+    /// DOT (the atom then starts one character back).
+    fn read_atom_in_syntax(
+        &mut self,
+        syntax: AtomSyntax,
+        dot: bool,
+    ) -> Result<Option<Value>, LispError> {
         let token_start = if self.locate_symbols {
-            self.character_position()
+            self.character_position() - i64::from(dot)
         } else {
             0
         };
-        if let Some(token) = self.ascii_token() {
+        if let Some(token) = self.ascii_token(dot) {
             return self.finish_atom(token_start, token, false, syntax);
         }
-        let mut token = String::new();
+        let mut token = String::from(if dot { "." } else { "" });
         let mut saw_escape = false;
         while let Some(ch) = self.peek()? {
             // GNU's reader also ends a symbol at unescaped quote, backquote,
@@ -2490,7 +2723,7 @@ impl<'a> Reader<'a> {
         saw_escape: bool,
         syntax: AtomSyntax,
     ) -> Result<Option<Value>, LispError> {
-        self.input.unread_lookahead()?;
+        self.unread_lookahead()?;
         if token.is_empty() {
             return Err(LispError::EndOfInput());
         }
@@ -2580,7 +2813,7 @@ impl<'a> Reader<'a> {
             token.push(code as u8 as char);
             c = self.peek_code()?;
         }
-        self.input.unread_lookahead()?;
+        self.unread_lookahead()?;
         if valid != 1 {
             return Err(LispError::ReadError(format!("integer, radix {radix}")));
         }

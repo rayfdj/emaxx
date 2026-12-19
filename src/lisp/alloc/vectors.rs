@@ -1242,7 +1242,7 @@ impl VectorRef {
     /// to update a word while another caller retains the vector. Neither
     /// reads nor writes expose references into mutable Lisp storage.
     #[inline]
-    fn cells(&self) -> &[Cell<Value>] {
+    pub(crate) fn cells(&self) -> &[Cell<Value>] {
         // SAFETY: LEN slots follow the header while the vector lives.
         // Cell<Value> has the same representation as its initialized Value.
         unsafe {
@@ -1377,7 +1377,7 @@ impl ClosureRef {
     }
 
     #[inline]
-    fn cells(&self) -> &[Cell<Value>] {
+    pub(crate) fn cells(&self) -> &[Cell<Value>] {
         // SAFETY: the header records the initialized inline slot count.
         // Cell permits loading/storing words without aliasing mutable refs.
         unsafe {

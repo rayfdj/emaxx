@@ -2,6 +2,8 @@ use super::*;
 use crate::lisp::eval::ProcessRef;
 use crate::lisp::types::Kind;
 use crate::lisp::types::LispErrorKind;
+use crate::lisp::types::PropertyKey;
+use crate::lisp::types::symbols::SymbolKey;
 
 /// Child-side setup shared by every Lisp-visible subprocess, mirroring GNU's
 /// `emacs_spawn' (callproc.c:1441) -- the single choke point both
@@ -549,7 +551,7 @@ pub(crate) struct ProcessDestination {
 }
 
 pub(crate) fn process_destination(destination: &Value) -> ProcessDestination {
-    let file_key = Value::Symbol(":file".into());
+    let file_key = Value::Symbol(cached_symbol!(":file").symbol());
     let mut buffer = *destination;
     let mut error_file = Value::T;
     if let Some((head, tail)) = buffer.cons_values()
@@ -608,7 +610,7 @@ fn preferred_coding_system(interp: &Interpreter) -> Value {
         .coding_category_priorities
         .first()
         .and_then(|&category| interp.coding_category_representatives.get(category))
-        .and_then(|representative| *representative)
+        .and_then(|id| id.and_then(|id| interp.coding_id_name(id)))
         .map_or(Value::Nil, Value::Symbol)
 }
 
@@ -637,7 +639,7 @@ pub(crate) fn complement_process_encoding_system(
             continue;
         };
         if coding_base.is_nil()
-            && interp.coding_system_kind_name(&canonical).as_deref() != Some("undecided")
+            && !interp.coding_system_type_is(&canonical, cached_symbol!("undecided"))
         {
             coding_base = interp
                 .coding_system_base_name(&canonical)
@@ -2575,8 +2577,8 @@ fn is_pty_from_symbol(
 ) -> Result<bool, LispError> {
     match crate::lisp::types::eq_dispatch(value).kind() {
         Kind::Nil => Ok(default_pty),
-        Kind::Symbol(name) if name.is_named("pty") => Ok(true),
-        Kind::Symbol(name) if name.is_named("pipe") => Ok(false),
+        Kind::Symbol(name) if name.is(cached_symbol!("pty")) => Ok(true),
+        Kind::Symbol(name) if name.is(cached_symbol!("pipe")) => Ok(false),
         _ => Err(crate::lisp::primitives::report_file_errno(
             interp,
             "Unknown connection type",
@@ -3076,9 +3078,9 @@ pub(crate) fn deliver_process_output_decoded(
     // and the default filter, read_and_insert_process_output, outside any
     // condition case, so its errors (an after-change function's) reach
     // the code that waited.
-    let default_filter = interp.process_filter(process_id).is_none_or(|filter| {
-        crate::lisp::types::eq_symbol_named(filter, "internal-default-process-filter")
-    });
+    let default_filter = interp
+        .process_filter(process_id)
+        .is_none_or(|filter| filter.is_key(cached_symbol!("internal-default-process-filter")));
     let fast = default_filter
         && interp
             .symbol_value_key(cached_symbol!("fast-read-process-output"))
@@ -3234,7 +3236,8 @@ pub(crate) fn internal_default_process_sentinel(
 ) -> Result<(), LispError> {
     if matches!(
         interp.process_status_value(process_id).map(|v| v.kind()),
-        Some(Kind::Symbol(status)) if matches!(status.host_text(), "run" | "open")
+        Some(Kind::Symbol(status))
+            if status.is(cached_symbol!("run")) || status.is(cached_symbol!("open"))
     ) {
         return Ok(());
     }
@@ -3542,8 +3545,7 @@ fn insert_process_output(
         .is_some_and(|value| value.is_truthy());
     // CODING_MAY_REQUIRE_DECODING: every coding but a raw-text one with a
     // unix eol and no post-read conversion requires decoding or detection.
-    let requires_decoding = interp.coding_system_kind_name(&canonical).as_deref()
-        != Some("raw-text")
+    let requires_decoding = !interp.coding_system_type_is(&canonical, cached_symbol!("raw-text"))
         || !(inhibit_eol_conversion || coding_eol_type(interp, &canonical) == Some(0))
         || coding_attr(interp, &canonical, ":post-read-conversion")
             .is_some_and(|function| !function.is_nil());
@@ -3714,6 +3716,7 @@ fn decode_process_output(
         decoded,
         coding: settled,
         for_unibyte,
+        ..
     } = decoded?;
     let text = decoded_string_value(interp, decoded, !for_unibyte, env)?;
     let settled_value = Value::Symbol(settled);
@@ -3983,17 +3986,15 @@ pub(crate) fn sockaddr_vector(addr: std::net::SocketAddr) -> Value {
     Value::vector(items)
 }
 
-/// plist_get on a proper-list plist value by keyword name.
-pub(crate) fn contact_plist_get(plist: &Value, key: &str) -> Value {
+/// plist_get on a proper-list plist value: the value after the first
+/// name EQ to KEY (a key's symbol, or the object a caller gives).
+pub(crate) fn contact_plist_get(plist: &Value, key: impl PropertyKey) -> Value {
     let Ok(items) = plist.to_vec() else {
         return Value::Nil;
     };
     let mut index = 0;
     while index + 1 < items.len() {
-        if items[index]
-            .as_symbol_host_text()
-            .is_ok_and(|name| name == key)
-        {
+        if key.is(items[index]) {
             return items[index + 1];
         }
         index += 2;
@@ -4003,19 +4004,16 @@ pub(crate) fn contact_plist_get(plist: &Value, key: &str) -> Value {
 
 /// plist_put on a flat Vec of plist items: replace KEY's value in place,
 /// or append the pair (GNU plist_put appends missing keys at the end).
-fn plist_items_put(items: &mut Vec<Value>, key: &str, value: Value) {
+fn plist_items_put(items: &mut Vec<Value>, key: SymbolKey, value: Value) {
     let mut index = 0;
     while index + 1 < items.len() {
-        if items[index]
-            .as_symbol_host_text()
-            .is_ok_and(|name| name == key)
-        {
+        if items[index].is_key(key) {
             items[index + 1] = value;
             return;
         }
         index += 2;
     }
-    items.push(Value::symbol(key));
+    items.push(Value::Symbol(key.symbol()));
     items.push(value);
 }
 
@@ -4479,12 +4477,13 @@ fn start_dns_request(
 fn required_string_keyword(
     interp: &Interpreter,
     contact: &[Value],
-    key: &str,
+    key: SymbolKey,
 ) -> Result<Value, LispError> {
     let position = contact
         .iter()
         .step_by(2)
         .position(|candidate| eq_named(interp, candidate, key));
+    let key = key.name();
     match position.and_then(|index| contact.get(2 * index + 1)) {
         None => Err(LispError::Signal(format!(
             "Missing {key} keyword parameter"
@@ -4520,31 +4519,38 @@ pub(crate) fn make_network_process(
     if args.is_empty() {
         return Ok(Value::Nil);
     }
-    let get = |interp: &Interpreter, key: &str| {
+    let get = |interp: &Interpreter, key: SymbolKey| {
         plist_member_value(interp, args, key).unwrap_or(Value::Nil)
     };
     // Flist (nargs, args), whose :host plist_put may change.
     let mut contact: Vec<Value> = args.to_vec();
-    let kind = get(interp, ":type");
+    let kind = get(interp, cached_symbol!(":type"));
     let socktype = if kind.is_nil() {
         libc::SOCK_STREAM
-    } else if eq_named(interp, &kind, "datagram") {
+    } else if eq_named(interp, &kind, cached_symbol!("datagram")) {
         libc::SOCK_DGRAM
     } else {
         return Err(LispError::Signal("Unsupported connection type".into()));
     };
-    let name = required_string_keyword(interp, args, ":name")?;
-    let buffer = get(interp, ":buffer");
-    let filter = get(interp, ":filter");
-    let sentinel = get(interp, ":sentinel");
-    let server = get(interp, ":server");
-    let nowait = !get(interp, ":nowait").is_nil();
+    let name = required_string_keyword(interp, args, cached_symbol!(":name"))?;
+    let buffer = get(interp, cached_symbol!(":buffer"));
+    let filter = get(interp, cached_symbol!(":filter"));
+    let sentinel = get(interp, cached_symbol!(":sentinel"));
+    let server = get(interp, cached_symbol!(":server"));
+    let nowait = !get(interp, cached_symbol!(":nowait")).is_nil();
     if !server.is_nil() && nowait {
         return Err(LispError::Signal(
             "`:server' is incompatible with `:nowait'".into(),
         ));
     }
-    let address = get(interp, if server.is_nil() { ":remote" } else { ":local" });
+    let address = get(
+        interp,
+        if server.is_nil() {
+            cached_symbol!(":remote")
+        } else {
+            cached_symbol!(":local")
+        },
+    );
     let mut host = Value::Nil;
     let mut service = Value::Nil;
     let mut addrinfos = Vec::new();
@@ -4561,14 +4567,14 @@ pub(crate) fn make_network_process(
             });
             break 'lookup;
         }
-        let family_value = get(interp, ":family");
+        let family_value = get(interp, cached_symbol!(":family"));
         let family = if family_value.is_nil() {
             libc::AF_UNSPEC
-        } else if eq_named(interp, &family_value, "local") {
+        } else if eq_named(interp, &family_value, cached_symbol!("local")) {
             libc::AF_UNIX
-        } else if eq_named(interp, &family_value, "ipv6") {
+        } else if eq_named(interp, &family_value, cached_symbol!("ipv6")) {
             libc::AF_INET6
-        } else if eq_named(interp, &family_value, "ipv4") {
+        } else if eq_named(interp, &family_value, cached_symbol!("ipv4")) {
             libc::AF_INET
         } else {
             match family_value.kind() {
@@ -4583,14 +4589,14 @@ pub(crate) fn make_network_process(
                 "127.0.0.1"
             })
         };
-        service = get(interp, ":service");
-        host = get(interp, ":host");
+        service = get(interp, cached_symbol!(":service"));
+        host = get(interp, cached_symbol!(":host"));
         if host.is_nil() {
             if family != libc::AF_UNIX {
                 host = loopback();
             }
         } else {
-            if eq_named(interp, &host, "local") {
+            if eq_named(interp, &host, cached_symbol!("local")) {
                 host = loopback();
             }
             if !matches!(host.kind(), Kind::StringObject(_)) {
@@ -4605,7 +4611,7 @@ pub(crate) fn make_network_process(
                     &[Value::string(":family local ignores the :host property")],
                     env,
                 )?;
-                plist_items_put(&mut contact, ":host", Value::Nil);
+                plist_items_put(&mut contact, cached_symbol!(":host"), Value::Nil);
                 host = Value::Nil;
             }
             if !matches!(service.kind(), Kind::StringObject(_)) {
@@ -4672,19 +4678,24 @@ pub(crate) fn make_network_process(
     )?;
     let process_id = interp.resolve_process_id(&process)?;
     let made = (|| -> Result<(), LispError> {
-        let plist = call(interp, "copy-sequence", &[get(interp, ":plist")], env)?;
+        let plist = call(
+            interp,
+            "copy-sequence",
+            &[get(interp, cached_symbol!(":plist"))],
+            env,
+        )?;
         interp.set_process_plist_value(process_id, plist);
         interp.set_process_buffer_only(process_id, buffer_id, buffer);
         interp.set_process_sentinel(process_id, present(sentinel));
         interp.set_process_filter(process_id, present(filter))?;
-        interp.set_process_log(process_id, present(get(interp, ":log")));
-        if !get(interp, ":noquery").is_nil() {
+        interp.set_process_log(process_id, present(get(interp, cached_symbol!(":log"))));
+        if !get(interp, cached_symbol!(":noquery")).is_nil() {
             interp.set_process_query_on_exit_flag(process_id, false)?;
         }
-        if !get(interp, ":stop").is_nil() {
+        if !get(interp, cached_symbol!(":stop")).is_nil() {
             interp.set_process_traffic_stopped(process_id, true)?;
         }
-        let tls_parameters = get(interp, ":tls-parameters");
+        let tls_parameters = get(interp, cached_symbol!(":tls-parameters"));
         if !tls_parameters.is_nil() && !matches!(tls_parameters.kind(), Kind::Cons(_)) {
             return Err(wrong_type_argument("listp", tls_parameters));
         }
@@ -4700,13 +4711,13 @@ pub(crate) fn make_network_process(
                 host,
                 service,
             },
-            get(interp, ":coding"),
+            get(interp, cached_symbol!(":coding")),
             buffer,
         )?;
         interp.set_process_coding_system(process_id, decoding, encoding)?;
         // !(!NILP (tem) || NILP (p->buffer) || !inherit_process_coding_system),
         // TEM being `:coding'.
-        let inherit = get(interp, ":coding").is_nil()
+        let inherit = get(interp, cached_symbol!(":coding")).is_nil()
             && !buffer.is_nil()
             && interp
                 .symbol_value_key(cached_symbol!("inherit-process-coding-system"))
@@ -4976,7 +4987,7 @@ pub(crate) fn connect_network_socket(
                 if unsafe { libc::getsockname(fd, (&raw mut bound).cast(), &mut length) } == 0 {
                     interp.process_contact_plist_put(
                         process_id,
-                        Value::symbol(":service"),
+                        Value::Symbol(cached_symbol!(":service").symbol()),
                         Value::Integer(i64::from(u16::from_be(bound.sin_port))),
                     )?;
                     // sin_port and sin6_port share their offset and width.
@@ -5076,7 +5087,9 @@ pub(crate) fn connect_network_socket(
         let mut zeroed = crate::lisp::eval::RawSockaddr::zeroed(address.length as usize);
         let remote = interp
             .process_contact_plist(process_id)
-            .map_or(Value::Nil, |contact| contact_plist_get(&contact, ":remote"));
+            .map_or(Value::Nil, |contact| {
+                contact_plist_get(&contact, cached_symbol!(":remote"))
+            });
         if !remote.is_nil()
             && let Some((remote_family, len)) = lisp_to_sockaddr_size(&remote)
             && remote_family == family
@@ -5100,7 +5113,7 @@ pub(crate) fn connect_network_socket(
             local.length = length;
             interp.process_contact_plist_put(
                 process_id,
-                Value::symbol(":local"),
+                Value::Symbol(cached_symbol!(":local").symbol()),
                 conv_sockaddr_to_lisp(&local),
             )?;
         }
@@ -5207,8 +5220,8 @@ fn finish_after_tls_connection(
     )?
     .is_truthy()
     {
-        let host = contact_plist_get(&contact, ":host");
-        let service = contact_plist_get(&contact, ":service");
+        let host = contact_plist_get(&contact, cached_symbol!(":host"));
+        let service = contact_plist_get(&contact, cached_symbol!(":service"));
         // call3 (Qnsm_verify_connection, ...): an autoload loads nsm.
         result = call_function_value(
             interp,
@@ -5233,7 +5246,7 @@ fn finish_after_tls_connection(
 /// plist_get (contact, KEY) over the arguments: the value after the first
 /// name EQ to the interned keyword KEY (a symbol with position standing for
 /// its symbol while symbols-with-pos-enabled).
-fn plist_member_value(interp: &Interpreter, items: &[Value], key: &str) -> Option<Value> {
+fn plist_member_value(interp: &Interpreter, items: &[Value], key: SymbolKey) -> Option<Value> {
     items
         .as_chunks::<2>()
         .0
@@ -5241,12 +5254,11 @@ fn plist_member_value(interp: &Interpreter, items: &[Value], key: &str) -> Optio
         .find_map(|pair| eq_named(interp, &pair[0], key).then(|| pair[1]))
 }
 
-/// EQ (VALUE, the interned symbol NAME): a symbol with position is its
-/// symbol while symbols-with-pos-enabled.
-fn eq_named(interp: &Interpreter, value: &Value, name: &str) -> bool {
-    crate::lisp::primitives::lisp_symbol(interp, *value).is_some_and(
-        |symbol| matches!(symbol.kind(), Kind::Symbol(symbol) if symbol.is_named(name)),
-    )
+/// EQ (VALUE, Qkey): a symbol with position is its symbol while
+/// symbols-with-pos-enabled.
+fn eq_named(interp: &Interpreter, value: &Value, key: SymbolKey) -> bool {
+    crate::lisp::primitives::lisp_symbol(interp, *value)
+        .is_some_and(|symbol| matches!(symbol.kind(), Kind::Symbol(symbol) if symbol.is(key)))
 }
 
 fn serial_data_bits(value: &Value) -> Result<serialport::DataBits, LispError> {
@@ -5262,8 +5274,8 @@ fn serial_data_bits(value: &Value) -> Result<serialport::DataBits, LispError> {
 fn serial_parity(interp: &Interpreter, value: &Value) -> Result<serialport::Parity, LispError> {
     match crate::lisp::types::eq_dispatch(value).kind() {
         Kind::Nil => Ok(serialport::Parity::None),
-        Kind::Symbol(symbol) if symbol.is_named("even") => Ok(serialport::Parity::Even),
-        Kind::Symbol(symbol) if symbol.is_named("odd") => Ok(serialport::Parity::Odd),
+        Kind::Symbol(symbol) if symbol.is(cached_symbol!("even")) => Ok(serialport::Parity::Even),
+        Kind::Symbol(symbol) if symbol.is(cached_symbol!("odd")) => Ok(serialport::Parity::Odd),
         _ => Err(crate::lisp::primitives::values::doprnt_error(
             interp,
             ":parity must be nil (no parity), `even', or `odd'",
@@ -5288,8 +5300,12 @@ fn serial_flow_control(
 ) -> Result<serialport::FlowControl, LispError> {
     match crate::lisp::types::eq_dispatch(value).kind() {
         Kind::Nil => Ok(serialport::FlowControl::None),
-        Kind::Symbol(symbol) if symbol.is_named("hw") => Ok(serialport::FlowControl::Hardware),
-        Kind::Symbol(symbol) if symbol.is_named("sw") => Ok(serialport::FlowControl::Software),
+        Kind::Symbol(symbol) if symbol.is(cached_symbol!("hw")) => {
+            Ok(serialport::FlowControl::Hardware)
+        }
+        Kind::Symbol(symbol) if symbol.is(cached_symbol!("sw")) => {
+            Ok(serialport::FlowControl::Software)
+        }
         _ => Err(crate::lisp::primitives::values::doprnt_error(
             interp,
             ":flowcontrol must be nil (no flowcontrol), `hw', or `sw'",
@@ -5312,21 +5328,21 @@ fn serial_configuration(
     stored_contact: &Value,
 ) -> Result<(SerialConfiguration, Value), LispError> {
     let mut contact_items = stored_contact.to_vec()?;
-    let setting = |key: &str, default: Value| {
+    let setting = |key: SymbolKey, default: Value| {
         let value = plist_member_value(interp, updates, key)
             .unwrap_or_else(|| contact_plist_get(stored_contact, key));
         if value.is_nil() { default } else { value }
     };
-    let speed_value = plist_member_value(interp, updates, ":speed")
-        .unwrap_or_else(|| contact_plist_get(stored_contact, ":speed"));
+    let speed_value = plist_member_value(interp, updates, cached_symbol!(":speed"))
+        .unwrap_or_else(|| contact_plist_get(stored_contact, cached_symbol!(":speed")));
     let speed = u32::try_from(speed_value.as_integer()?)
         .map_err(|_| LispError::Signal("Unsupported speed".into()))?;
-    let bytesize = setting(":bytesize", Value::Integer(8));
-    let parity = plist_member_value(interp, updates, ":parity")
-        .unwrap_or_else(|| contact_plist_get(stored_contact, ":parity"));
-    let stopbits = setting(":stopbits", Value::Integer(1));
-    let flowcontrol = plist_member_value(interp, updates, ":flowcontrol")
-        .unwrap_or_else(|| contact_plist_get(stored_contact, ":flowcontrol"));
+    let bytesize = setting(cached_symbol!(":bytesize"), Value::Integer(8));
+    let parity = plist_member_value(interp, updates, cached_symbol!(":parity"))
+        .unwrap_or_else(|| contact_plist_get(stored_contact, cached_symbol!(":parity")));
+    let stopbits = setting(cached_symbol!(":stopbits"), Value::Integer(1));
+    let flowcontrol = plist_member_value(interp, updates, cached_symbol!(":flowcontrol"))
+        .unwrap_or_else(|| contact_plist_get(stored_contact, cached_symbol!(":flowcontrol")));
     let config = SerialConfiguration {
         speed,
         data_bits: serial_data_bits(&bytesize)?,
@@ -5334,19 +5350,27 @@ fn serial_configuration(
         stop_bits: serial_stop_bits(&stopbits)?,
         flow_control: serial_flow_control(interp, &flowcontrol)?,
     };
-    plist_items_put(&mut contact_items, ":speed", Value::Integer(speed.into()));
-    plist_items_put(&mut contact_items, ":bytesize", bytesize);
-    plist_items_put(&mut contact_items, ":parity", parity);
-    plist_items_put(&mut contact_items, ":stopbits", stopbits);
-    plist_items_put(&mut contact_items, ":flowcontrol", flowcontrol);
+    plist_items_put(
+        &mut contact_items,
+        cached_symbol!(":speed"),
+        Value::Integer(speed.into()),
+    );
+    plist_items_put(&mut contact_items, cached_symbol!(":bytesize"), bytesize);
+    plist_items_put(&mut contact_items, cached_symbol!(":parity"), parity);
+    plist_items_put(&mut contact_items, cached_symbol!(":stopbits"), stopbits);
+    plist_items_put(
+        &mut contact_items,
+        cached_symbol!(":flowcontrol"),
+        flowcontrol,
+    );
     let parity_summary = match crate::lisp::types::eq_dispatch(parity).kind() {
-        Kind::Symbol(symbol) if symbol.is_named("even") => 'E',
-        Kind::Symbol(symbol) if symbol.is_named("odd") => 'O',
+        Kind::Symbol(symbol) if symbol.is(cached_symbol!("even")) => 'E',
+        Kind::Symbol(symbol) if symbol.is(cached_symbol!("odd")) => 'O',
         _ => 'N',
     };
     plist_items_put(
         &mut contact_items,
-        ":summary",
+        cached_symbol!(":summary"),
         Value::String(
             format!(
                 "{}{parity_summary}{}",
@@ -5502,9 +5526,14 @@ fn serial_process_designator(
     interp: &mut Interpreter,
     args: &[Value],
 ) -> Result<ProcessRef, LispError> {
-    let requested = [":process", ":name", ":buffer", ":port"]
-        .into_iter()
-        .find_map(|key| plist_member_value(interp, args, key).filter(Value::is_truthy));
+    let requested = [
+        cached_symbol!(":process"),
+        cached_symbol!(":name"),
+        cached_symbol!(":buffer"),
+        cached_symbol!(":port"),
+    ]
+    .into_iter()
+    .find_map(|key| plist_member_value(interp, args, key).filter(Value::is_truthy));
     let process = super::dispatch::files_process::get_process(interp, requested.as_ref())?;
     let process_id = interp.resolve_process_id(&process)?;
     if !interp.is_serial_process(process_id) {
@@ -5521,7 +5550,7 @@ pub(crate) fn serial_process_configure(
     let stored_contact = interp
         .process_contact_plist(process_id)
         .unwrap_or(Value::Nil);
-    if contact_plist_get(&stored_contact, ":speed").is_nil() {
+    if contact_plist_get(&stored_contact, cached_symbol!(":speed")).is_nil() {
         return Ok(Value::Nil);
     }
     let (configuration, contact) = serial_configuration(interp, args, &stored_contact)?;
@@ -5539,14 +5568,14 @@ pub(crate) fn make_serial_process(
     if args.is_empty() {
         return Ok(Value::Nil);
     }
-    let port_value = plist_member_value(interp, args, ":port")
+    let port_value = plist_member_value(interp, args, cached_symbol!(":port"))
         .filter(Value::is_truthy)
         .ok_or_else(|| LispError::Signal("No port specified".into()))?;
     // CHECK_STRING (port).
     if !port_value.is_string() {
         return Err(LispError::WrongTypeArgument("stringp".into(), port_value));
     }
-    let Some(speed_value) = plist_member_value(interp, args, ":speed") else {
+    let Some(speed_value) = plist_member_value(interp, args, cached_symbol!(":speed")) else {
         return Err(LispError::Signal(":speed not specified".into()));
     };
     let speed = if speed_value.is_nil() {
@@ -5560,7 +5589,7 @@ pub(crate) fn make_serial_process(
     };
     // name = plist_get (contact, QCname), PORT when nil; CHECK_STRING,
     // before make_process and serial_open.
-    let name = plist_member_value(interp, args, ":name")
+    let name = plist_member_value(interp, args, cached_symbol!(":name"))
         .filter(Value::is_truthy)
         .unwrap_or(port_value);
     if !matches!(name.kind(), Kind::StringObject(_)) {
@@ -5579,19 +5608,22 @@ pub(crate) fn make_serial_process(
     } else {
         contact
     };
-    let buffer = plist_member_value(interp, args, ":buffer")
+    let buffer = plist_member_value(interp, args, cached_symbol!(":buffer"))
         .filter(Value::is_truthy)
         .unwrap_or(name);
     let (buffer_id, buffer_value) = process_buffer_target(interp, env, &buffer)?;
-    let filter = plist_member_value(interp, args, ":filter").filter(Value::is_truthy);
-    let sentinel = plist_member_value(interp, args, ":sentinel").filter(Value::is_truthy);
-    let plist = plist_member_value(interp, args, ":plist").unwrap_or(Value::Nil);
-    let coding = plist_member_value(interp, args, ":coding").unwrap_or(Value::Nil);
+    let filter =
+        plist_member_value(interp, args, cached_symbol!(":filter")).filter(Value::is_truthy);
+    let sentinel =
+        plist_member_value(interp, args, cached_symbol!(":sentinel")).filter(Value::is_truthy);
+    let plist = plist_member_value(interp, args, cached_symbol!(":plist")).unwrap_or(Value::Nil);
+    let coding = plist_member_value(interp, args, cached_symbol!(":coding")).unwrap_or(Value::Nil);
     let (decoding, encoding) =
         connection_coding_systems(interp, env, ConnectionCoding::Serial, coding, buffer_value)?;
-    let noquery =
-        plist_member_value(interp, args, ":noquery").is_some_and(|value| value.is_truthy());
-    let stopped = plist_member_value(interp, args, ":stop").is_some_and(|value| value.is_truthy());
+    let noquery = plist_member_value(interp, args, cached_symbol!(":noquery"))
+        .is_some_and(|value| value.is_truthy());
+    let stopped = plist_member_value(interp, args, cached_symbol!(":stop"))
+        .is_some_and(|value| value.is_truthy());
     let process = interp.create_serial_process(
         name,
         (buffer_id, buffer_value),
@@ -6692,7 +6724,7 @@ fn server_accept_connection(
         .unwrap_or(Value::Nil)
         .to_vec()
         .unwrap_or_default();
-    plist_items_put(&mut contact_items, ":server", Value::Nil);
+    plist_items_put(&mut contact_items, cached_symbol!(":server"), Value::Nil);
     // server_accept_connection's HOST: HOST_FORMAT_IN, or
     // HOST_FORMAT_IN6 over the address's 16-bit words as memory
     // holds them; a unix peer has none (t, "-" in messages).
@@ -6711,27 +6743,35 @@ fn server_accept_connection(
         Some(peer_addr) => {
             plist_items_put(
                 &mut contact_items,
-                ":host",
+                cached_symbol!(":host"),
                 Value::String(host.clone().unwrap_or_default().into()),
             );
             plist_items_put(
                 &mut contact_items,
-                ":service",
+                cached_symbol!(":service"),
                 Value::Integer(peer_addr.port() as i64),
             );
             if let crate::lisp::eval::NetworkRuntime::Stream(stream) = &child_runtime
                 && let Ok(addr) = stream.local_addr()
             {
-                plist_items_put(&mut contact_items, ":local", sockaddr_vector(addr));
+                plist_items_put(
+                    &mut contact_items,
+                    cached_symbol!(":local"),
+                    sockaddr_vector(addr),
+                );
             }
-            plist_items_put(&mut contact_items, ":remote", sockaddr_vector(peer_addr));
+            plist_items_put(
+                &mut contact_items,
+                cached_symbol!(":remote"),
+                sockaddr_vector(peer_addr),
+            );
             peer_addr.to_string()
         }
         None => {
-            plist_items_put(&mut contact_items, ":host", Value::T);
+            plist_items_put(&mut contact_items, cached_symbol!(":host"), Value::T);
             plist_items_put(
                 &mut contact_items,
-                ":remote",
+                cached_symbol!(":remote"),
                 Value::String(String::new().into()),
             );
             String::new()

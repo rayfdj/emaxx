@@ -2757,9 +2757,14 @@ f\", (1 2 3 4)") ("bYc" (1 1 0)) ("str" "sym" "5" "z1.5") (nil nil t) buffer-rea
     let program = r##"(let (hidden) (let ((after-change-functions (list (lambda (&rest _) (setq hidden (current-buffer)))))) (error-message-string '(wrong-type-argument 1))) (kill-buffer hidden) (concat (condition-case e (prin1-to-string 'dead) (error (cadr e))) "|" (condition-case e (error-message-string '(error "x" 1)) (error (cadr e))) "|" (error-message-string '(error "only")) "|" (if (buffer-live-p hidden) "live" "dead")))"##;
     let mut interp = crate::test_support::initialized_upstream_batch_interpreter();
     let mut env = crate::lisp::types::Env::new();
-    let (form, _) =
-        super::print::read_encoded_form_in_env(&mut interp, program.as_bytes(), false, &mut env)
-            .expect("killed prin1 buffer program should read");
+    let program = crate::lisp::reader::LispStringSource {
+        string: crate::lisp::types::StringObjectRef::from_unibyte(program.as_bytes().to_vec()),
+        first: 0,
+        start: 0,
+        limit: None,
+    };
+    let (form, _) = super::print::read_lisp_string_form(&mut interp, program, &mut env)
+        .expect("killed prin1 buffer program should read");
     let result = interp
         .eval(&form, &mut env)
         .expect("killed prin1 buffer program should evaluate");
@@ -7431,7 +7436,7 @@ fn dump_emacs_portable_restores_context_and_reports_native_image_limit() {
     assert!(
         !target_groups
             .iter()
-            .any(|(slot, value)| { *slot == RootSlot::CodingSystems && value.is_nil() })
+            .any(|(slot, value)| { *slot == RootSlot::CodingSystemHashTable && value.is_nil() })
     );
     for (program, expected) in programs.iter().zip(&expected) {
         let form = Reader::new(program)
@@ -14148,13 +14153,15 @@ fn process_sentinel_can_delete_its_own_process_exactly_once() {
 }
 
 #[cfg(unix)]
-fn process_connection_probe(connection_type: Value, name: &str) -> String {
+fn process_connection_probe(connection_type: &str, name: &str) -> String {
     process_connection_probe_with_default(Some(connection_type), Value::T, name)
 }
 
+/// CONNECTION_TYPE is the text of the `:connection-type' value, read in
+/// the probe's editor, whose `pipe' make-process compares with.
 #[cfg(unix)]
 fn process_connection_probe_with_default(
-    connection_type: Option<Value>,
+    connection_type: Option<&str>,
     default_connection_type: Value,
     name: &str,
 ) -> String {
@@ -14186,6 +14193,10 @@ fn process_connection_probe_with_default(
         Value::symbol("ignore"),
     ];
     if let Some(connection_type) = connection_type {
+        let connection_type = Reader::new(connection_type)
+            .read()
+            .expect("connection type parses")
+            .expect("connection type exists");
         process_args.extend([Value::Symbol(":connection-type".into()), connection_type]);
     }
     let process = call(&mut interp, "make-process", &process_args, &mut env)
@@ -14218,25 +14229,10 @@ fn process_connection_probe_with_default(
 #[cfg(unix)]
 #[test]
 fn make_process_honors_split_pipe_and_pty_connection_types() {
-    assert_eq!(
-        process_connection_probe(
-            Value::cons(Value::Nil, Value::Symbol("pipe".into())),
-            "input-pty"
-        ),
-        "xi"
-    );
-    assert_eq!(process_connection_probe(Value::Nil, "all-pty"), "xioe");
-    assert_eq!(
-        process_connection_probe(
-            Value::cons(Value::Symbol("pipe".into()), Value::Nil),
-            "output-pty"
-        ),
-        "xoe"
-    );
-    assert_eq!(
-        process_connection_probe(Value::Symbol("pipe".into()), "all-pipe"),
-        "x"
-    );
+    assert_eq!(process_connection_probe("(nil . pipe)", "input-pty"), "xi");
+    assert_eq!(process_connection_probe("nil", "all-pty"), "xioe");
+    assert_eq!(process_connection_probe("(pipe)", "output-pty"), "xoe");
+    assert_eq!(process_connection_probe("pipe", "all-pipe"), "x");
 }
 
 #[cfg(unix)]
@@ -14247,7 +14243,7 @@ fn make_process_nil_or_omitted_connection_type_uses_the_dynamic_default() {
         "xioe"
     );
     assert_eq!(
-        process_connection_probe_with_default(Some(Value::Nil), Value::Nil, "nil-default-pipe"),
+        process_connection_probe_with_default(Some("nil"), Value::Nil, "nil-default-pipe"),
         "x"
     );
 }
@@ -19430,9 +19426,14 @@ fn assert_interpreter_prints(program: &str, expected: &str, label: &str) {
     // non-ASCII characters escaped, read from that unibyte string (so its
     // symbols are named as read0 names them from one).
     let ascii = crate::test_support::oracle_program_ascii(program);
-    let (form, _) =
-        super::print::read_encoded_form_in_env(&mut interp, ascii.as_bytes(), false, &mut env)
-            .unwrap_or_else(|error| panic!("read {label} program: {error:?}"));
+    let ascii = crate::lisp::reader::LispStringSource {
+        string: crate::lisp::types::StringObjectRef::from_unibyte(ascii.as_bytes().to_vec()),
+        first: 0,
+        start: 0,
+        limit: None,
+    };
+    let (form, _) = super::print::read_lisp_string_form(&mut interp, ascii, &mut env)
+        .unwrap_or_else(|error| panic!("read {label} program: {error:?}"));
     // Compare through the interpreter's own printer, as the oracle side is
     // compared through GNU's: the Rust Display form is not print.c (it
     // renders a shared sublist as circular and does not escape quotes).
@@ -22683,6 +22684,364 @@ fn define_charset_internal_conses_the_attribute_vector_as_charset_c() {
         program,
         "((2 10) (0 10) (1 0) (0 0))",
         "define-charset-internal's cells",
+    );
+}
+
+#[test]
+fn a_coding_system_defined_at_run_time_survives_collections() {
+    // coding.c's Fdefine_coding_system_internal puts each name's spec
+    // vector [ATTRS ALIASES EOL-TYPE] in Vcoding_system_hash_table,
+    // staticpro'd, its subsidiaries' specs sharing ATTRS (the plist among
+    // them), and Fdefine_coding_system_alias makes the alias another key
+    // to the spec: a coding system defined at run time, its alias, its
+    // subsidiaries and the plist `coding-system-put' extended, which only
+    // the attribute vector holds (a weak table keyed by it keeps its
+    // entry), answer through collections as before them (EMAXX_GC_STRESS
+    // collects at every allocation besides).  GNU 30.2's answer.
+    let program = r#"
+(progn
+  (define-coding-system 'r12-gc "R12 gc" :coding-type 'charset
+    :charset-list '(ascii latin-iso8859-1) :mnemonic ?G)
+  (define-coding-system-alias 'r12-gc-al 'r12-gc)
+  (coding-system-put 'r12-gc :r12-kept (list 7))
+  (let ((w (make-hash-table :test 'eq :weakness 'key)))
+    (puthash (coding-system-plist 'r12-gc) t w)
+    (garbage-collect) (garbage-collect)
+    (list (coding-system-p 'r12-gc) (coding-system-p 'r12-gc-al-dos)
+          (coding-system-aliases 'r12-gc) (coding-system-base 'r12-gc-al-mac)
+          (coding-system-eol-type 'r12-gc-al) (coding-system-get 'r12-gc :r12-kept)
+          (eq (coding-system-plist 'r12-gc-al) (coding-system-plist 'r12-gc))
+          (hash-table-count w)
+          (string-to-list (encode-coding-string "a\351\n" 'r12-gc-al-dos))
+          (string-to-list (decode-coding-string "a\351\r\n" 'r12-gc-dos))
+          (check-coding-systems-region "a\351\x100" nil '(r12-gc))
+          (car (memq 'r12-gc-al coding-system-list)))))"#;
+    assert_oracle_contract_matches_interpreter(
+        program,
+        "(t t (r12-gc r12-gc-al) r12-gc [r12-gc-unix r12-gc-dos r12-gc-mac] (7) t 1 \
+         (97 233 13 10) (97 4194281 10) ((r12-gc 1 2)) r12-gc-al)",
+        "a coding system through collections",
+    );
+}
+
+#[test]
+fn the_coding_priority_list_after_set_coding_system_priority_survives_a_collection() {
+    // coding.c's Fset_coding_system_priority: the category of each coding
+    // system given leads coding_priorities in the given order (a later one
+    // of the same category ignored), its coding_categories[] entry set up
+    // for the system when it has one, and its `coding-category-*' variable
+    // the system; Fcoding_system_priority_list answers the base names.  A
+    // coding system defined at run time and the order hold through a
+    // collection.  GNU 30.2's answer.
+    let program = r#"
+(progn
+  (define-coding-system 'r12-pr "R12 priority" :coding-type 'charset
+    :charset-list '(ascii latin-iso8859-1) :mnemonic ?P)
+  (define-coding-system-alias 'r12-pr-al 'r12-pr)
+  (set-coding-system-priority 'r12-pr-al 'iso-latin-1 'utf-8)
+  (garbage-collect)
+  (list (let ((l (coding-system-priority-list))) (list (nth 0 l) (nth 1 l) (nth 2 l)))
+        (coding-system-priority-list t)
+        coding-category-charset coding-category-utf-8
+        (let ((l coding-category-list)) (list (nth 0 l) (nth 1 l) (nth 2 l)))
+        (detect-coding-string "abc\351" t)
+        (let ((l (detect-coding-string "abc\351"))) (list (nth 0 l) (nth 1 l)))))"#;
+    assert_oracle_contract_matches_interpreter(
+        program,
+        "((r12-pr utf-8 iso-2022-7bit) r12-pr r12-pr-al utf-8 \
+         (coding-category-charset coding-category-utf-8 coding-category-iso-7) emacs-mule \
+         (emacs-mule in-is13194-devanagari))",
+        "the coding priority list through a collection",
+    );
+}
+
+#[test]
+fn define_coding_system_internal_conses_coding_c_s_attribute_and_spec_vectors() {
+    // coding.c's Fdefine_coding_system_internal makes the attribute vector
+    // (coding_attr_last_index, thirty slots; a charset coding's 256-slot
+    // CODING_ATTR_CHARSET_VALIDS besides, its lists of ids consed), the
+    // charset list's copy with ids in place, the CODING_ATTR_SAFE_CHARSETS
+    // string, and for each name a three-slot spec vector, its aliases'
+    // list and the cells of `coding-system-list' and
+    // `coding-system-alist'; an undecided eol type makes the subsidiaries'
+    // vector and symbols (make_subsidiaries).  Fdefine_coding_system_alias
+    // makes the alias's subsidiaries the same way.  Each list is the
+    // conses, vector cells, string bytes and strings counted across the
+    // call, less those of an empty call.  GNU 30.2's answer.
+    let program = r#"
+(let (out base)
+  (dolist (thunk (list (lambda () nil)
+                       (lambda ()
+                         (define-coding-system-internal
+                          'r12-cells ?C 'utf-8 '(unicode) t nil nil nil nil nil nil
+                          '(:name r12-cells) nil nil))
+                       (lambda ()
+                         (define-coding-system-internal
+                          'r12-cells-u ?C 'utf-8 '(unicode) t nil nil nil nil nil nil
+                          '(:name r12-cells-u) 'unix nil))
+                       (lambda ()
+                         (define-coding-system-internal
+                          'r12-cells-c ?C 'charset '(ascii latin-iso8859-1) t nil nil nil
+                          nil nil nil '(:name r12-cells-c) 'unix))
+                       (lambda () (define-coding-system-alias 'r12-cells-al 'r12-cells))
+                       (lambda () (coding-system-plist 'r12-cells-al))))
+    (let* ((a (memory-use-counts)) (_ (funcall thunk)) (b (memory-use-counts))
+           (cells (mapcar (lambda (n) (- (nth n b) (nth n a))) '(0 2 4 6))))
+      (if base
+          (push (list (- (nth 0 cells) (nth 0 base)) (- (nth 1 cells) (nth 1 base))
+                      (- (nth 2 cells) (nth 2 base)) (- (nth 3 cells) (nth 3 base)))
+                out)
+        (setq base cells))))
+  (nreverse out))"#;
+    assert_oracle_contract_matches_interpreter(
+        program,
+        "((21 45 43 4) (9 33 3 1) (202 289 6 1) (16 3 49 3) (0 0 0 0))",
+        "define-coding-system-internal's cells",
+    );
+}
+
+#[test]
+fn an_iso_2022_coding_s_safe_charsets_are_those_its_attributes_hold() {
+    // coding.c keeps a coding system's CODING_ATTR_SAFE_CHARSETS in its
+    // attribute vector.  Fdefine_coding_system_internal makes it, register
+    // 0 for each charset of the list, and for a full-support ISO-2022
+    // coding setup_iso_safe_charsets makes it again, with the registers
+    // of the designations, only once CODING_ATTR_CHARSET_LIST is no
+    // longer Viso_2022_charset_list (EQ), which a charset definition
+    // extends in place and `set-charset-priority' conses anew.  Two such
+    // codings defined at run time, then two charsets: the first
+    // conversions find the list EQ and use the definition's safe
+    // charsets (G0 for latin-iso8859-1, the new 96-charset unsafe, so G0
+    // too; the 7-bit one leaves the new charsets' designations
+    // undecoded); after `set-charset-priority' they are made again, the
+    // new charsets among them.  GNU 30.2's answer.
+    let program = r#"
+(progn
+  (define-coding-system 'r12-ss2 "R12 SS2" :coding-type 'iso-2022 :mnemonic ?@
+    :charset-list 'iso-2022 :designation [(ascii 94) nil (nil 96) nil]
+    :flags '(ascii-at-eol ascii-at-cntl designation single-shift composition))
+  (define-coding-system 'r12-7bit "R12 7bit" :coding-type 'iso-2022 :mnemonic ?J
+    :charset-list 'iso-2022 :designation [(ascii t) nil nil nil]
+    :flags '(short ascii-at-eol ascii-at-cntl 7-bit designation composition))
+  (define-charset 'r12-g0 "96" :code-space [32 127] :code-offset #x3E0000
+                  :iso-final-char ?} :dimension 1)
+  (define-charset 'r12-g1 "94x94" :code-space [33 126 33 126] :code-offset #x3E1000
+                  :iso-final-char ?~)
+  (mapcar (lambda (s) (append s nil))
+          (list (encode-coding-string (string #x3E0021 ?\351) 'r12-ss2)
+                (encode-coding-string (string ?a #x3E1000 ?b) 'r12-7bit)
+                (decode-coding-string "\e-}!\e(B" 'r12-7bit)
+                (decode-coding-string "\e$(~!!\e(B" 'r12-7bit)
+                (decode-coding-string "\e.A\216i\e(B" 'r12-ss2)
+                (progn (set-charset-priority 'latin-iso8859-1)
+                       (encode-coding-string (string #x3E0021 ?\351) 'r12-ss2))
+                (decode-coding-string "\e-}!\e(B" 'r12-7bit))))"#;
+    assert_oracle_contract_matches_interpreter(
+        program,
+        "((27 44 125 65 27 44 65 105 27 40 66) (97 27 36 40 126 33 33 27 40 66 98) \
+         (27 45 125 33) (27 36 40 126 33 33) (4194190 105) \
+         (27 46 125 142 193 27 46 65 142 233) (33))",
+        "safe charsets of the attributes",
+    );
+}
+
+#[test]
+fn a_category_s_coding_system_is_the_name_set_coding_system_priority_gave() {
+    // coding.c's Fset_coding_system_priority sets up coding_categories[]
+    // for the coding system as named, its id CODING_SYSTEM_ID of that
+    // symbol (a key of Vcoding_system_hash_table, an alias among them),
+    // and detection answers CODING_ID_NAME of the category's id: the
+    // alias, where coding-system-priority-list answers the base name.
+    // GNU 30.2's answer.
+    let program = r#"
+(progn
+  (define-coding-system-alias 'r12-jis-al 'iso-2022-7bit)
+  (set-coding-system-priority 'r12-jis-al)
+  (list (detect-coding-string "a\e$B$\"\e(Bb" t)
+        (let ((l (detect-coding-string "a\e$B$\"\e(Bb"))) (list (nth 0 l) (nth 1 l)))
+        (coding-system-priority-list t)
+        (with-temp-buffer
+          (insert "a\e$B$\"\e(Bb")
+          (detect-coding-region (point-min) (point-max) t))))"#;
+    assert_oracle_contract_matches_interpreter(
+        program,
+        "(r12-jis-al (r12-jis-al iso-2022-7bit-lock) iso-2022-7bit r12-jis-al)",
+        "a category's coding system by its id",
+    );
+}
+
+#[test]
+fn an_emacs_mule_encoding_sets_the_coding_s_charset_list_to_the_current_one() {
+    // coding.c's encode_coding_emacs_mule stores Vemacs_mule_charset_list in
+    // the coding's CODING_ATTR_CHARSET_LIST when it is another list, and
+    // char_encodable_p (check-coding-systems-region, the find-coding-systems
+    // primitives, unencodable-char-position) reads that attribute: a
+    // charset defined after `set-charset-priority' consed a new list is not
+    // encodable by emacs-mule until an encoding has stored the new list.
+    // GNU 30.2's answer.
+    let program = r#"
+(progn
+  (define-charset 'r12-m1 "m1" :code-space [32 127] :code-offset #x3E2000 :emacs-mule-id 249
+                  :dimension 1)
+  (set-charset-priority 'latin-iso8859-1)
+  (define-charset 'r12-m2 "m2" :code-space [32 127] :code-offset #x3E3000 :emacs-mule-id 248
+                  :dimension 1)
+  (list (check-coding-systems-region (string #x3E3021) nil '(emacs-mule))
+        (append (encode-coding-string (string #x3E3021) 'emacs-mule) nil)
+        (check-coding-systems-region (string #x3E3021) nil '(emacs-mule))
+        (car (memq 'emacs-mule (find-coding-systems-string (string #x3E3021))))
+        (unencodable-char-position 0 1 'emacs-mule nil (string #x3E3021))
+        (append (encode-coding-string (string #x3E2021) 'emacs-mule) nil)
+        (check-coding-systems-region (string #x3E2021) nil '(emacs-mule))))"#;
+    assert_oracle_contract_matches_interpreter(
+        program,
+        "(((emacs-mule 0)) (157 248 193) nil emacs-mule nil (157 249 193) nil)",
+        "emacs-mule's charset list after an encoding",
+    );
+}
+
+#[test]
+fn iso_2022_designations_follow_the_roman_oldjis_and_revision_flags() {
+    // coding.c's ISO-2022 codec under ISO_FLAG_USE_ROMAN and
+    // ISO_FLAG_USE_OLDJIS (japanese-iso-7bit-1978-irv): DECODE_DESIGNATION
+    // takes latin-jisx0201 as ASCII and japanese-jisx0208-1978 as
+    // japanese-jisx0208, ENCODE_ISO_CHARACTER the other way, the initial
+    // designation restored at eol; without the flags (iso-2022-jp) each
+    // charset stays itself.  ENCODE_DESIGNATION writes ESC & of a
+    // charset's revision under ISO_FLAG_REVISION, for a charset and a
+    // coding system defined at run time.  GNU 30.2's answer.
+    let program = r#"
+(progn
+  (define-charset 'r12d-rev "rev" :code-space [33 126] :code-offset #x3E4000
+                  :iso-final-char ?~ :iso-revision-number 2 :dimension 1)
+  (define-coding-system 'r12d-iso "rev" :coding-type 'iso-2022 :mnemonic ?R
+    :designation [ascii nil nil nil] :flags '(7-bit designation revision ascii-at-eol)
+    :charset-list '(ascii r12d-rev latin-jisx0201 japanese-jisx0208))
+  (let ((d (lambda (s c) (let ((x (decode-coding-string s c)))
+                           (list (append x nil) (get-text-property 1 'charset x))))))
+    (list (append (encode-coding-string (string ?a #xa5 ?b #x3042 ?\n ?c)
+                                        'japanese-iso-7bit-1978-irv)
+                  nil)
+          (funcall d "a\e(Jb\\\e$@$\"\e$B$$\e(Bc\n" 'japanese-iso-7bit-1978-irv)
+          (funcall d "\e(J\\\e$@$\"" 'iso-2022-jp)
+          (append (encode-coding-string (string ?a #x3E4021 ?b #x3E4022 ?\n #x3E4023) 'r12d-iso)
+                  nil)
+          (funcall d "a\e&B\e(~!b" 'r12d-iso)
+          (funcall d "a\e(~!\e(B\n\e(~\"" 'r12d-iso))))"#;
+    assert_oracle_contract_matches_interpreter(
+        program,
+        concat!(
+            "((97 92 98 27 36 64 36 34 27 40 74 10 99) ",
+            "((97 98 92 12354 12356 99 10) latin-jisx0201) ",
+            "((165 12354) japanese-jisx0208-1978) ",
+            "(97 27 38 66 27 40 126 66 27 40 66 98 27 38 66 27 40 126 67 27 40 66 10 ",
+            "27 38 66 27 40 126 68 27 40 66) ",
+            "((97 4079616 4079681) r12d-rev) ((97 4079616 10 4079617) r12d-rev))"
+        ),
+        "ISO-2022 designations under use-roman, use-oldjis and revision",
+    );
+}
+
+#[test]
+fn detection_reads_each_category_s_coding_system_as_coding_c() {
+    // coding.c's detect_coding_system: each detect_coding_* reads its
+    // category's coding system (coding_categories[]) for its attributes:
+    // iso-7, iso-7-else (locking shift), iso-8-2 (SS2), iso-8-1, sjis,
+    // emacs-mule, utf-16 with each signature, utf-8 with and without,
+    // big5 and raw-text among the candidates, with dos and mac eols.
+    // GNU 30.2's answer, the same under LANG=C, C.UTF-8 and unset.
+    let program = r#"
+(mapcar (lambda (s) (detect-coding-string s))
+        (list (unibyte-string #x1b #x24 #x29 #x43 #x0e #x21 #x21 #x0f)
+              (unibyte-string #x1b #x24 #x42 #x24 #x22 #x1b #x28 #x42)
+              (unibyte-string #x1b #x2d #x41 #x61 #x1b #x4e #x61)
+              (unibyte-string #x8e #xb1 #xa4 #xa2)
+              (unibyte-string #xa4 #xa4 #xa4 #xa2 #xb0)
+              (unibyte-string #x81 #xa9 #x61 #x92 #xa4 #xa2)
+              (unibyte-string #xfe #xff #x30 #x42)
+              (unibyte-string #xff #xfe #x42 #x30)
+              (unibyte-string #x61 0 #x62 #x0d #x0a)
+              (unibyte-string #xef #xbb #xbf #x61 #xc3 #xa9)
+              (unibyte-string #x82 #xa0 #x82 #xa2)
+              (unibyte-string #x9b #x31 #x6d #xe9)
+              (unibyte-string #xe9 #x0d #x0a #x61)
+              (unibyte-string #x61 #x0d #x62)))"#;
+    assert_oracle_contract_matches_interpreter(
+        program,
+        concat!(
+            "((iso-2022-7bit-lock iso-2022-8bit-ss2) ",
+            "(iso-2022-7bit iso-2022-7bit-lock iso-2022-8bit-ss2 iso-2022-jp) ",
+            "(iso-2022-7bit-lock iso-2022-8bit-ss2) (japanese-shift-jis raw-text) ",
+            "(iso-latin-1 in-is13194-devanagari chinese-iso-8bit japanese-shift-jis ",
+            "iso-2022-8bit-ss2) ",
+            "(emacs-mule japanese-shift-jis raw-text) ",
+            "(iso-latin-1 in-is13194-devanagari chinese-iso-8bit utf-16 ",
+            "utf-16be-with-signature chinese-big5 iso-2022-8bit-ss2) ",
+            "(iso-latin-1 in-is13194-devanagari chinese-iso-8bit utf-16 ",
+            "utf-16le-with-signature chinese-big5 iso-2022-8bit-ss2) ",
+            "(no-conversion) ",
+            "(utf-8 iso-latin-1 emacs-mule in-is13194-devanagari utf-8-auto ",
+            "utf-8-with-signature japanese-shift-jis chinese-big5 iso-2022-8bit-ss2) ",
+            "(emacs-mule japanese-shift-jis raw-text) (raw-text) ",
+            "(iso-latin-1-dos emacs-mule-dos in-is13194-devanagari-dos ",
+            "iso-2022-8bit-ss2-dos) ",
+            "(undecided-mac))"
+        ),
+        "detection of each category",
+    );
+}
+
+#[test]
+fn detection_reads_latin_extra_code_table_as_coding_c() {
+    // coding.c's detect_coding_iso_2022 and detect_coding_charset accept
+    // a code in 0x80..0x9F that AREF (Vlatin_extra_code_table, C) holds
+    // non-nil: with #x81 marked, text holding it detects as iso-latin-1
+    // and the ISO-2022 8-bit categories, without it as Shift-JIS or raw
+    // text.  GNU 30.2's answer, the same under LANG=C, C.UTF-8 and unset.
+    let program = r#"
+(let ((s1 (unibyte-string #x61 #x81 #xe9 #xa0))
+      (s2 (unibyte-string #x1b #x2d #x41 #x61 #x81 #xe9)))
+  (list (detect-coding-string s1)
+        (detect-coding-string s2)
+        (let ((latin-extra-code-table (make-vector 256 nil)))
+          (aset latin-extra-code-table #x81 t)
+          (list (detect-coding-string s1) (detect-coding-string s2)
+                (detect-coding-string s1 t)))))"#;
+    assert_oracle_contract_matches_interpreter(
+        program,
+        concat!(
+            "((japanese-shift-jis raw-text) (emacs-mule japanese-shift-jis raw-text) ",
+            "((iso-latin-1 japanese-shift-jis iso-2022-8bit-ss2) ",
+            "(iso-latin-1 iso-2022-8bit-ss2 japanese-shift-jis) iso-latin-1))"
+        ),
+        "detection with latin-extra-code-table",
+    );
+}
+
+#[test]
+fn set_coding_system_priority_of_a_positioned_symbol_is_coding_c_s() {
+    // coding.c's Fset_coding_system_priority: CHECK_CODING_SYSTEM_GET_SPEC
+    // of a positioned symbol finds no spec while `symbols-with-pos-enabled'
+    // is nil, and Fcheck_coding_system's CHECK_SYMBOL signals; with it t
+    // the hash lookup is of the bare symbol, and the category's system is
+    // the coding system.  GNU 30.2's answer.
+    let program = r#"
+(progn
+  (define-coding-system 'r12-pcs "pcs" :coding-type 'charset :mnemonic ?C
+    :charset-list '(ascii latin-iso8859-2))
+  (define-coding-system-alias 'r12-pal 'r12-pcs)
+  (let ((s (read-positioning-symbols "r12-pal")))
+    (list (condition-case e (progn (set-coding-system-priority s) (coding-system-priority-list t))
+            (error (list (car e) (bare-symbol (nth 2 e)))))
+          (let ((symbols-with-pos-enabled t))
+            (condition-case e
+                (progn (set-coding-system-priority s)
+                       (list (coding-system-priority-list t) (bare-symbol coding-category-charset)))
+              (error (car e)))))))"#;
+    assert_oracle_contract_matches_interpreter(
+        program,
+        "((wrong-type-argument r12-pal) (r12-pcs r12-pal))",
+        "set-coding-system-priority of a positioned symbol",
     );
 }
 

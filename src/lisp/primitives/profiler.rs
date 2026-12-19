@@ -1,20 +1,26 @@
 //! profiler.c: the sampling CPU profiler and the memory profiler.
 //!
-//! GNU's SIGPROF handler and its allocation probes record the current
-//! backtrace on the spot.  Here the handler and the probes, which may run
-//! in the middle of anything (a handler cannot borrow the interpreter), only
-//! count: the CPU ticks the timer delivered, the bytes allocated.  The
-//! interpreter records what they counted at its next backtrace push or pop,
-//! before the frame changes, so a sample is filed under the backtrace that
-//! was current when it was taken, as GNU's are.  The logs themselves are
-//! profiler.c's log_t: a fixed table of SIZE call stacks of DEPTH
-//! functions, the lower half by count evicted when it fills.  They are
-//! the interpreter thread's, as profiler.c's are the process's: the
-//! thread whose CPU clock the timer reads and whose collections mark them.
+//! SIGPROF's handler and the allocation probe record the current backtrace
+//! on the spot, as GNU's do (handle_profiler_signal and malloc_probe, then
+//! add_sample and record_backtrace), into a log made beforehand: profiler.c's
+//! log_t, a fixed table of SIZE call stacks of DEPTH functions, the lower
+//! half by count evicted when it fills.
+//!
+//! S-SIGPROF: the handler runs wherever it interrupts the Lisp thread, and
+//! the probe inside any allocation, while the interrupted code may hold
+//! references into the interpreter.  So neither takes a reference to the
+//! interpreter: they find the logs and the backtrace through statics (GNU's
+//! file-scope `cpu' and `memory' logs and current_thread), read the
+//! backtrace as `eval::BacktraceReader' allows (its storage is made for
+//! this, see `eval::Backtrace'), write only a log no reference of the main
+//! code covers (the main code takes a log out before it exports or frees
+//! it, and raises its `marking' flag while the collector reads its keys),
+//! and allocate nothing and take no lock.  They record only on the OS
+//! thread that runs Lisp, whose backtrace they read.
 
 use super::*;
 use crate::lisp::types::Kind;
-use std::sync::atomic::{AtomicBool, AtomicI64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicPtr, AtomicUsize, Ordering::*};
 
 /// alloc.c's QAutomatic_GC, the function of the frame garbage_collect
 /// records.
@@ -23,40 +29,192 @@ pub(crate) const AUTOMATIC_GC: &str = "Automatic GC";
 /// lisp.h's MOST_POSITIVE_FIXNUM.
 const MOST_POSITIVE_FIXNUM: i64 = (1_i64 << 61) - 1;
 
-/// Something waits to be recorded: CPU ticks or allocated bytes.
-static SAMPLES_PENDING: AtomicBool = AtomicBool::new(false);
-/// The ticks SIGPROF counted since the last record (each signal one, and
-/// one more for each timer overrun).
-static CPU_TICKS: AtomicI64 = AtomicI64::new(0);
 /// profiler_memory_running, as the allocation probe reads it.
 static MEMORY_RUNNING: AtomicBool = AtomicBool::new(false);
-/// The bytes the probe counted since the last record.
-static MEMORY_BYTES: AtomicI64 = AtomicI64::new(0);
+/// profiler.c's `cpu' log: a boxed log, or null (S-SIGPROF: the handler
+/// finds it here).
+static CPU_LOG: AtomicPtr<ProfilerLog> = AtomicPtr::new(std::ptr::null_mut());
+/// profiler.c's `memory' log, as `CPU_LOG' (the probe finds it here).
+static MEMORY_LOG: AtomicPtr<ProfilerLog> = AtomicPtr::new(std::ptr::null_mut());
+/// current_thread's backtrace: the block of the running Lisp thread's, or
+/// null (S-SIGPROF: the handler and the probe find it here).
+static BACKTRACE: AtomicPtr<crate::lisp::eval::BacktraceBlock> =
+    AtomicPtr::new(std::ptr::null_mut());
+/// sysdep.c's main_thread_id: the OS thread that runs Lisp, whose
+/// backtrace BACKTRACE names, or 0 (S-SIGPROF: the handler records there
+/// alone, and another forwards SIGPROF to it).
+static LISP_THREAD: AtomicUsize = AtomicUsize::new(0);
 
-/// Whether a sample waits for `InterpreterState::record_profiler_samples'.
-#[inline(always)]
-pub(crate) fn samples_pending() -> bool {
-    SAMPLES_PENDING.load(Relaxed)
+/// This OS thread, as LISP_THREAD names one.
+fn this_thread() -> usize {
+    #[cfg(unix)]
+    // SAFETY: pthread_self has no preconditions and is async-signal-safe.
+    let thread = unsafe { libc::pthread_self() } as usize;
+    #[cfg(not(unix))]
+    let thread = 1;
+    thread
 }
 
-/// alloc.c's MALLOC_PROBE: an allocation of SIZE bytes, counted while the
-/// memory profiler runs.  Called by the global allocator, so it allocates
-/// nothing and takes no lock.
+/// alloc.c's MALLOC_PROBE: an allocation of SIZE bytes, recorded while the
+/// memory profiler runs.  Called by the global allocator: what it does
+/// allocates nothing and takes no lock, which a gate build asserts here.
 #[inline(always)]
 pub(crate) fn malloc_probe(size: usize) {
+    debug_assert!(!record_underway(), "profiler.c's record allocates nothing");
     if MEMORY_RUNNING.load(Relaxed) {
         malloc_probe_running(size);
     }
 }
 
+/// profiler.c:malloc_probe: add_sample of SIZE (at most
+/// MOST_POSITIVE_FIXNUM) to the memory log, on the thread that runs Lisp.
 #[cold]
 #[inline(never)]
 fn malloc_probe_running(size: usize) {
-    // profiler.c:malloc_probe's min (size, MOST_POSITIVE_FIXNUM).
     let size =
         i64::try_from(size).map_or(MOST_POSITIVE_FIXNUM, |size| size.min(MOST_POSITIVE_FIXNUM));
-    MEMORY_BYTES.fetch_add(size, Relaxed);
-    SAMPLES_PENDING.store(true, Relaxed);
+    if this_thread() == LISP_THREAD.load(Relaxed) {
+        // SAFETY: on the thread that runs Lisp, inside an allocation.
+        unsafe { add_sample(MEMORY_LOG.load(Acquire), size) };
+    }
+}
+
+/// Whether this OS thread is inside a record (a gate build's check that a
+/// record allocates nothing).  Only the thread that runs Lisp records, and
+/// only it frees a log, so another reads no log.
+fn record_underway() -> bool {
+    this_thread() == LISP_THREAD.load(Relaxed)
+        && [&CPU_LOG, &MEMORY_LOG].into_iter().any(|log| {
+            let log = log.load(Acquire);
+            // SAFETY: a published log, which this thread alone frees, after
+            // taking it out.
+            !log.is_null() && unsafe { (*log).recording.load(Relaxed) }
+        })
+}
+
+/// profiler.c:add_sample into the log LOG, null for none, with the backtrace
+/// BACKTRACE names (S-SIGPROF): COUNT to the GC count if the backtrace's
+/// top is garbage_collect's `Automatic GC' record or a collection reads
+/// the log's keys, else record_backtrace.
+///
+/// # Safety
+/// Called on LISP_THREAD by SIGPROF's handler or inside an allocation; LOG
+/// is null or a published log.
+unsafe fn add_sample(log: *mut ProfilerLog, count: i64) {
+    if log.is_null() {
+        return;
+    }
+    // SAFETY: BACKTRACE is null or the live block of the Lisp thread that
+    // runs on this thread (`backtrace_moved', `backtrace_freed').
+    let backtrace = unsafe { crate::lisp::eval::BacktraceReader::new(BACKTRACE.load(Acquire)) };
+    // SAFETY: LOG is published: the main code holds no reference to it
+    // but the collector's shared one, under `marking', which this reads
+    // first; the GC count is atomic.
+    unsafe {
+        if (*log).marking.load(Relaxed)
+            || backtrace.top_function().word() == (*log).automatic_gc.word()
+        {
+            // bug#60237: "the hash-table code is not prepared to be used
+            // while the GC is running".
+            let gc_count = &(*log).gc_count;
+            gc_count.store(saturated_add(gc_count.load(Relaxed), count), Relaxed);
+            return;
+        }
+        let log = &mut *log;
+        log.recording.store(true, Relaxed);
+        backtrace.fill(&mut log.trace);
+        log.record_trace(count);
+        log.recording.store(false, Relaxed);
+    }
+}
+
+/// The running Lisp thread's backtrace moved from the block OLD to NEW (it
+/// grew, or a thread switch brought another's): the handler reads NEW from
+/// now on, if it read OLD.  AcqRel: the Release half keeps NEW's writes
+/// (the frames copied into it) before the exchange, the Acquire half keeps
+/// the caller's later writes, the free of OLD among them, after it; so a
+/// reader that loads OLD runs before the exchange, while OLD is allocated.
+pub(crate) fn backtrace_moved(
+    old: *mut crate::lisp::eval::BacktraceBlock,
+    new: *mut crate::lisp::eval::BacktraceBlock,
+) {
+    let _ = BACKTRACE.compare_exchange(old, new, AcqRel, Acquire);
+}
+
+/// The backtrace block BLOCK goes: the handler reads none from now on, if
+/// it read BLOCK (AcqRel, as `backtrace_moved': the free comes after).
+pub(crate) fn backtrace_freed(block: *mut crate::lisp::eval::BacktraceBlock) {
+    let _ = BACKTRACE.compare_exchange(block, std::ptr::null_mut(), AcqRel, Acquire);
+}
+
+/// Whether the handler reads the backtrace block BLOCK.
+#[cfg(test)]
+pub(crate) fn reads_backtrace(block: *mut crate::lisp::eval::BacktraceBlock) -> bool {
+    BACKTRACE.load(Relaxed) == block
+}
+
+/// The profiler reads the backtrace of INTERP's running Lisp thread on this
+/// OS thread (profiler-cpu-start's and profiler-memory-start's thread,
+/// which holds the runtime).
+fn read_backtrace_of(interp: &Interpreter) {
+    BACKTRACE.store(interp.backtrace_block(), Release);
+    LISP_THREAD.store(this_thread(), Relaxed);
+}
+
+/// What SIGPROF's handler and malloc_probe read, parked with a thread that
+/// lends the runtime to another (`runtime::release_while'), as GNU's
+/// release_global_lock and acquire_global_lock move current_thread: while
+/// it is lent the borrower finds no log or backtrace of the lender's, and
+/// no handler records (S-SIGPROF: two OS threads never touch one log).
+#[cfg(test)]
+pub(crate) struct LentProfiler {
+    cpu_log: *mut ProfilerLog,
+    memory_log: *mut ProfilerLog,
+    backtrace: *mut crate::lisp::eval::BacktraceBlock,
+    lisp_thread: usize,
+    memory_running: bool,
+}
+
+/// The lender's profiler parked, before the runtime goes: the thread first
+/// (from here no handler and no probe records), then the rest.
+#[cfg(test)]
+pub(crate) fn lend() -> LentProfiler {
+    let lisp_thread = LISP_THREAD.swap(0, AcqRel);
+    LentProfiler {
+        memory_running: MEMORY_RUNNING.swap(false, Relaxed),
+        cpu_log: CPU_LOG.swap(std::ptr::null_mut(), AcqRel),
+        memory_log: MEMORY_LOG.swap(std::ptr::null_mut(), AcqRel),
+        backtrace: BACKTRACE.swap(std::ptr::null_mut(), AcqRel),
+        lisp_thread,
+    }
+}
+
+/// The lender's profiler back, once it holds the runtime again: whatever
+/// the borrower left goes (its release took its own, `release_thread_state'),
+/// then LENT's, the thread last.
+#[cfg(test)]
+pub(crate) fn retake(lent: LentProfiler) {
+    drop((take_log(&CPU_LOG), take_log(&MEMORY_LOG)));
+    CPU_LOG.store(lent.cpu_log, Release);
+    MEMORY_LOG.store(lent.memory_log, Release);
+    BACKTRACE.store(lent.backtrace, Release);
+    MEMORY_RUNNING.store(lent.memory_running, Relaxed);
+    LISP_THREAD.store(lent.lisp_thread, Release);
+}
+
+/// The log LOG names taken out of it, so no handler or probe writes it.
+fn take_log(log: &AtomicPtr<ProfilerLog>) -> Option<Box<ProfilerLog>> {
+    let log = log.swap(std::ptr::null_mut(), AcqRel);
+    // SAFETY: a published log is a Box's, and the swap gave it to this
+    // caller alone.
+    (!log.is_null()).then(|| unsafe { Box::from_raw(log) })
+}
+
+/// LOG published where LOG_PLACE names it (make_log's log, ready before any
+/// sample).
+fn publish_log(log_place: &AtomicPtr<ProfilerLog>, log: ProfilerLog) {
+    let old = log_place.swap(Box::into_raw(Box::new(log)), AcqRel);
+    debug_assert!(old.is_null(), "a log is published once");
 }
 
 /// profiler.c:saturated_add.
@@ -72,16 +230,14 @@ fn sxhash_combine(x: u64, y: u64) -> u64 {
 /// A closure's CLOSURE_CODE, which profiler.c compares and hashes in
 /// place of the closure.
 fn closure_code(function: Value) -> Option<Value> {
-    match function.kind() {
-        Kind::Closure(closure) => Some(closure.body()),
-        _ => None,
-    }
+    function.closure_ref().map(|closure| closure.body())
 }
 
-/// profiler.c:Ffunction_equal's test.
-pub(crate) fn function_equal(f1: Value, f2: Value) -> bool {
-    crate::lisp::types::eq(f1, f2)
-        || matches!((closure_code(f1), closure_code(f2)), (Some(c1), Some(c2)) if c1.eq_value(c2))
+/// profiler.c:function_equal as record_backtrace's trace_equal asks it, by
+/// BASE_EQ (S-SIGPROF: EQ's symbols-with-pos flag is the main code's).
+fn trace_function_equal(f1: Value, f2: Value) -> bool {
+    f1.word() == f2.word()
+        || matches!((closure_code(f1), closure_code(f2)), (Some(c1), Some(c2)) if c1.word() == c2.word())
 }
 
 /// profiler.c's log_t: a fully associative cache of SIZE call stacks of
@@ -100,15 +256,23 @@ pub(crate) struct ProfilerLog {
     keys: Vec<Value>,
     counts: Vec<i64>,
     next_free: i32,
-    /// Samples taken during GC.
-    gc_count: i64,
+    /// Samples taken during GC (atomic: a sample counts here while the
+    /// collector reads the log).
+    gc_count: AtomicI64,
     /// Samples evicted during table overflow.
     discarded: i64,
+    /// QAutomatic_GC, the function of garbage_collect's record.
+    automatic_gc: Value,
+    /// mark_profiler reads the keys: a sample counts as GC's.
+    marking: AtomicBool,
+    /// A sample is being recorded (`record_underway').
+    recording: AtomicBool,
 }
 
 impl ProfilerLog {
-    /// profiler.c:make_log, None when the tables cannot be allocated.
-    fn new(size: usize, depth: usize) -> Option<Self> {
+    /// profiler.c:make_log, None when the tables cannot be allocated;
+    /// AUTOMATIC_GC is QAutomatic_GC.
+    fn new(size: usize, depth: usize, automatic_gc: Value) -> Option<Self> {
         // "The index size is arbitrary but for there to be any point it
         // should be bigger than SIZE."
         let index_size = size.checked_mul(2)?.checked_add(1)?;
@@ -134,8 +298,11 @@ impl ProfilerLog {
             // An empty table has no free entry (GNU's make_log writes
             // next[-1] for SIZE 0, and its next sample past the arrays).
             next_free: if size == 0 { -1 } else { 0 },
-            gc_count: 0,
+            gc_count: AtomicI64::new(0),
             discarded: 0,
+            automatic_gc,
+            marking: AtomicBool::new(false),
+            recording: AtomicBool::new(false),
         })
     }
 
@@ -236,7 +403,7 @@ impl ProfilerLog {
                     .trace
                     .iter()
                     .zip(self.key(entry))
-                    .all(|(&f1, &f2)| function_equal(f1, f2))
+                    .all(|(&f1, &f2)| trace_function_equal(f1, f2))
             {
                 // Found existing entry.
                 self.counts[entry] = saturated_add(self.counts[entry], count);
@@ -258,19 +425,8 @@ impl ProfilerLog {
         self.counts[entry] = count;
     }
 
-    /// profiler.c:add_sample: a sample whose backtrace's top is `Automatic
-    /// GC' counts toward the GC; any other is recorded under its trace,
-    /// which FILL writes (eval.c:get_backtrace).
-    fn add_sample(&mut self, count: i64, top_is_gc: bool, fill: impl FnOnce(&mut [Value])) {
-        if top_is_gc {
-            self.gc_count = saturated_add(self.gc_count, count);
-        } else {
-            fill(&mut self.trace);
-            self.record_trace(count);
-        }
-    }
-
-    /// profiler.c:mark_log: the keys of the entries in use.
+    /// profiler.c:mark_log: the keys of the entries in use, read while
+    /// `marking' is raised.
     fn mark(&self, mark: &mut dyn FnMut(&Value)) {
         for (i, &count) in self.counts.iter().enumerate() {
             if count > 0 {
@@ -292,11 +448,9 @@ enum CpuRunning {
     Setitimer,
 }
 
-/// profiler.c's state: the two logs, the CPU profiler's status and
-/// interval, profiler_memory_running.
+/// profiler.c's state but the logs: the CPU profiler's status and interval,
+/// profiler_memory_running.
 struct Profiler {
-    cpu: Option<ProfilerLog>,
-    memory: Option<ProfilerLog>,
     cpu_running: CpuRunning,
     cpu_interval: i64,
     memory_running: bool,
@@ -305,8 +459,6 @@ struct Profiler {
 thread_local! {
     static PROFILER: std::cell::RefCell<Profiler> = const {
         std::cell::RefCell::new(Profiler {
-            cpu: None,
-            memory: None,
             cpu_running: CpuRunning::Not,
             cpu_interval: 0,
             memory_running: false,
@@ -318,41 +470,26 @@ fn with_profiler<R>(body: impl FnOnce(&mut Profiler) -> R) -> R {
     PROFILER.with(|profiler| body(&mut profiler.borrow_mut()))
 }
 
-/// File the pending samples: CPU ticks into the CPU log, allocated bytes
-/// into the memory log, under the backtrace FILL writes (TOP_IS_GC when
-/// its innermost frame is `Automatic GC').  Counts that arrive with no log
-/// to take them go nowhere.
-pub(crate) fn record_pending_samples(top_is_gc: bool, fill: impl Fn(&mut [Value])) {
-    SAMPLES_PENDING.store(false, Relaxed);
-    let ticks = CPU_TICKS.swap(0, Relaxed);
-    let bytes = MEMORY_BYTES.swap(0, Relaxed);
-    PROFILER.with(|profiler| {
-        // A sample due while a log is being exported waits for none.
-        let Ok(mut profiler) = profiler.try_borrow_mut() else {
-            return;
-        };
-        if ticks > 0
-            && let Some(log) = profiler.cpu.as_mut()
-        {
-            log.add_sample(ticks.min(MOST_POSITIVE_FIXNUM), top_is_gc, &fill);
-        }
-        if bytes > 0
-            && let Some(log) = profiler.memory.as_mut()
-        {
-            log.add_sample(bytes.min(MOST_POSITIVE_FIXNUM), top_is_gc, &fill);
-        }
-    });
-}
-
-/// alloc.c's mark_profiler.
+/// alloc.c's mark_profiler: each log's keys, with its `marking' flag
+/// raised while they are read (S-SIGPROF: a sample then writes the GC
+/// count alone).
 pub(crate) fn mark_profiler(mark: &mut dyn FnMut(&Value)) {
-    PROFILER.with(|profiler| {
-        if let Ok(profiler) = profiler.try_borrow() {
-            for log in [&profiler.cpu, &profiler.memory].into_iter().flatten() {
-                log.mark(mark);
-            }
+    for log in [&CPU_LOG, &MEMORY_LOG] {
+        let log = log.load(Acquire);
+        if log.is_null() {
+            continue;
         }
-    });
+        // SAFETY: a published log, which only this thread takes out; the
+        // flag is raised through the log's own pointer before the shared
+        // reference is made, and lowered after its last use.
+        unsafe {
+            (*log).marking.store(true, Relaxed);
+            std::sync::atomic::compiler_fence(SeqCst);
+            (*log).mark(mark);
+            std::sync::atomic::compiler_fence(SeqCst);
+            (*log).marking.store(false, Relaxed);
+        }
+    }
 }
 
 /// alloc.c's gcstat totals as total_bytes_of_live_objects reads them: the
@@ -395,7 +532,8 @@ fn make_profiler_log(interp: &mut Interpreter) -> Result<ProfilerLog, LispError>
     };
     let size = read(interp, "profiler-log-size").clamp(0, i64::from(i32::MAX)) as usize;
     let depth = read(interp, "profiler-max-stack-depth").clamp(0, i64::from(i32::MAX)) as usize;
-    ProfilerLog::new(size, depth).ok_or_else(|| {
+    let automatic_gc = Value::Symbol(cached_symbol!("Automatic GC").symbol());
+    ProfilerLog::new(size, depth, automatic_gc).ok_or_else(|| {
         let bytes = size
             .saturating_mul(depth.saturating_add(4))
             .saturating_mul(8);
@@ -408,7 +546,7 @@ fn make_profiler_log(interp: &mut Interpreter) -> Result<ProfilerLog, LispError>
 /// Samples nil) if they counted; the log is gone afterward.
 fn export_log(
     interp: &mut Interpreter,
-    log: ProfilerLog,
+    log: &ProfilerLog,
     env: &mut Env,
 ) -> Result<Value, LispError> {
     let table = call(
@@ -428,9 +566,10 @@ fn export_log(
             hash_table_put(interp, handle, key, Value::Integer(i64::from(count)), env)?;
         }
     }
-    if log.gc_count != 0 {
+    let gc_count = log.gc_count.load(Relaxed);
+    if gc_count != 0 {
         let key = Value::vector([Value::symbol(AUTOMATIC_GC), Value::Nil]);
-        hash_table_put(interp, handle, key, Value::Integer(log.gc_count), env)?;
+        hash_table_put(interp, handle, key, Value::Integer(gc_count), env)?;
     }
     if log.discarded != 0 {
         let key = Value::vector([Value::symbol("Discarded Samples"), Value::Nil]);
@@ -464,27 +603,43 @@ mod cpu_timer {
         }
     }
 
-    /// profiler.c:handle_profiler_signal: one tick, and one more for each
-    /// expiry the timer could not deliver.
-    extern "C" fn handle_profiler_signal(_signal: libc::c_int) {
-        // SAFETY: errno is this thread's; timer_getoverrun is
-        // async-signal-safe.
-        unsafe {
-            let errno = *errno_location();
-            #[allow(unused_mut)]
-            let mut count: i64 = 1;
-            #[cfg(target_os = "linux")]
-            if PROFILER_TIMER_OK.load(Relaxed) {
-                let timer = PROFILER_TIMER.load(Relaxed) as libc::timer_t;
-                let overruns = libc::timer_getoverrun(timer);
-                if overruns > 0 {
-                    count += i64::from(overruns);
-                }
-            }
-            CPU_TICKS.fetch_add(count, Relaxed);
-            SAMPLES_PENDING.store(true, Relaxed);
-            *errno_location() = errno;
+    /// The expiries the timer could not deliver since its last signal.
+    fn overruns() -> i64 {
+        #[cfg(target_os = "linux")]
+        if PROFILER_TIMER_OK.load(Relaxed) {
+            let timer = PROFILER_TIMER.load(Relaxed) as libc::timer_t;
+            // SAFETY: the timer timer_create made; timer_getoverrun is
+            // async-signal-safe.
+            return i64::from(unsafe { libc::timer_getoverrun(timer) }.max(0));
         }
+        0
+    }
+
+    /// sysdep.c:deliver_process_signal of profiler.c:handle_profiler_signal:
+    /// on the thread that runs Lisp, add_sample of one tick and one more for
+    /// each expiry the timer could not deliver; on another, SIGPROF blocked
+    /// there and forwarded to that thread.
+    extern "C" fn handle_profiler_signal(signal: libc::c_int) {
+        // SAFETY: errno is this thread's.
+        let errno = unsafe { *errno_location() };
+        let lisp_thread = LISP_THREAD.load(Relaxed);
+        if this_thread() == lisp_thread {
+            // SAFETY: on the thread that runs Lisp, interrupting it.
+            unsafe { add_sample(CPU_LOG.load(Acquire), 1 + overruns()) };
+        } else if lisp_thread != 0 {
+            // SAFETY: owned values; pthread_sigmask and pthread_kill are
+            // async-signal-safe, and LISP_THREAD names a thread that runs
+            // until the profiler is released from it.
+            unsafe {
+                let mut blocked: libc::sigset_t = std::mem::zeroed();
+                libc::sigemptyset(&mut blocked);
+                libc::sigaddset(&mut blocked, signal);
+                libc::pthread_sigmask(libc::SIG_BLOCK, &blocked, std::ptr::null_mut());
+                libc::pthread_kill(lisp_thread as libc::pthread_t, signal);
+            }
+        }
+        // SAFETY: errno is this thread's.
+        unsafe { *errno_location() = errno };
     }
 
     /// profiler.c:setup_cpu_timer: SIGPROF's handler, then a timer of
@@ -499,7 +654,7 @@ mod cpu_timer {
             tv_sec: (interval / BILLION) as libc::time_t,
             tv_nsec: (interval % BILLION) as libc::c_long,
         };
-        // SAFETY: the handler only touches atomics and errno.
+        // SAFETY: the handler records as add_sample allows (S-SIGPROF).
         unsafe {
             let mut action: libc::sigaction = std::mem::zeroed();
             libc::sigemptyset(&mut action.sa_mask);
@@ -616,10 +771,11 @@ pub(crate) fn profiler_cpu_start(
             &[],
         ));
     }
-    if with_profiler(|profiler| profiler.cpu.is_none()) {
+    if CPU_LOG.load(Relaxed).is_null() {
         let log = make_profiler_log(interp)?;
-        with_profiler(|profiler| profiler.cpu = Some(log));
+        publish_log(&CPU_LOG, log);
     }
+    read_backtrace_of(interp);
     match cpu_timer::setup(sampling_interval) {
         None => {
             with_profiler(|profiler| profiler.cpu_running = CpuRunning::Not);
@@ -677,8 +833,8 @@ pub(crate) fn profiler_cpu_log(
     if prof_cpu {
         profiler_cpu_stop();
     }
-    let ret = match with_profiler(|profiler| profiler.cpu.take()) {
-        Some(log) => export_log(interp, log, env)?,
+    let ret = match take_log(&CPU_LOG) {
+        Some(log) => export_log(interp, &log, env)?,
         None => Value::Nil,
     };
     if prof_cpu {
@@ -697,10 +853,11 @@ pub(crate) fn profiler_memory_start(interp: &mut Interpreter) -> Result<Value, L
             &[],
         ));
     }
-    if with_profiler(|profiler| profiler.memory.is_none()) {
+    if MEMORY_LOG.load(Relaxed).is_null() {
         let log = make_profiler_log(interp)?;
-        with_profiler(|profiler| profiler.memory = Some(log));
+        publish_log(&MEMORY_LOG, log);
     }
+    read_backtrace_of(interp);
     with_profiler(|profiler| profiler.memory_running = true);
     MEMORY_RUNNING.store(true, Relaxed);
     Ok(Value::T)
@@ -734,8 +891,8 @@ pub(crate) fn profiler_memory_log(
     if prof_mem {
         profiler_memory_stop();
     }
-    let ret = match with_profiler(|profiler| profiler.memory.take()) {
-        Some(log) => export_log(interp, log, env)?,
+    let ret = match take_log(&MEMORY_LOG) {
+        Some(log) => export_log(interp, &log, env)?,
         None => Value::Nil,
     };
     if prof_mem {
@@ -749,21 +906,22 @@ pub(crate) fn profiler_memory_log(
 /// afresh, as a new process does: the CPU profiler's timer is stopped, the
 /// memory profiler stops, and the logs, whose keys are Lisp objects, go.
 pub(crate) fn release_thread_state() {
+    MEMORY_RUNNING.store(false, Relaxed);
     crate::lisp::runtime::release_local(&PROFILER, |profiler| {
         if let Ok(mut profiler) = profiler.try_borrow_mut() {
             if profiler.cpu_running != CpuRunning::Not {
                 cpu_timer::stop(profiler.cpu_running);
             }
             *profiler = Profiler {
-                cpu: None,
-                memory: None,
                 cpu_running: CpuRunning::Not,
                 cpu_interval: 0,
                 memory_running: false,
             };
         }
     });
-    MEMORY_RUNNING.store(false, Relaxed);
+    drop((take_log(&CPU_LOG), take_log(&MEMORY_LOG)));
+    BACKTRACE.store(std::ptr::null_mut(), Release);
+    LISP_THREAD.store(0, Relaxed);
 }
 
 #[cfg(test)]
@@ -778,7 +936,7 @@ mod tests {
 
     #[test]
     fn a_full_log_evicts_its_lower_half() {
-        let mut log = ProfilerLog::new(4, 1).expect("log");
+        let mut log = ProfilerLog::new(4, 1, Value::Nil).expect("log");
         for (name, count) in [(1, 5), (2, 1), (3, 7), (4, 2)] {
             trace_of(&mut log, &[name]);
             log.record_trace(count);
@@ -806,7 +964,7 @@ mod tests {
 
     #[test]
     fn an_empty_log_discards_every_sample() {
-        let mut log = ProfilerLog::new(0, 2).expect("log");
+        let mut log = ProfilerLog::new(0, 2, Value::Nil).expect("log");
         log.record_trace(4);
         assert_eq!(log.discarded, 4);
     }

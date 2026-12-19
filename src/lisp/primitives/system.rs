@@ -2168,7 +2168,10 @@ pub(crate) fn encode_file_name(interp: &Interpreter, name: &str) -> Result<Vec<u
     } else {
         match file_name_coding(interp)? {
             None => internal_multibyte_name_bytes(name),
-            Some(coding) if coding.is_named("utf-8") || coding.is_named("utf-8-unix") => {
+            Some(coding)
+                if coding.is(cached_symbol!("utf-8"))
+                    || coding.is(cached_symbol!("utf-8-unix")) =>
+            {
                 super::encode_internal_multibyte_bytes(name)?
             }
             Some(coding) => super::encode_text_bytes(
@@ -2234,7 +2237,9 @@ pub(crate) fn decode_file_name(interp: &Interpreter, bytes: &[u8]) -> Result<Val
     {
         return Ok(super::bytes_to_unibyte_value(bytes));
     }
-    if coding.is_named("utf-8-unix") || (coding.is_named("utf-8") && !bytes.contains(&b'\r')) {
+    if coding.is(cached_symbol!("utf-8-unix"))
+        || (coding.is(cached_symbol!("utf-8")) && !bytes.contains(&b'\r'))
+    {
         return Ok(make_shared_string_value_with_multibyte(
             super::decode_utf8_bytes(bytes),
             None,
@@ -3286,20 +3291,24 @@ pub(crate) fn default_charset_plist(
     name: &(impl crate::lisp::eval::coding::CharsetRef + ?Sized),
     interp: &Interpreter,
 ) -> Option<Value> {
-    match interp.charset_canonical_name(name)?.host_text() {
-        "ascii" => Some(Value::list([
+    let canonical = interp.charset_canonical_name(name)?;
+    if canonical.is(cached_symbol!("ascii")) {
+        Some(Value::list([
             Value::Symbol(":short-name".into()),
             Value::String("ASCII".into()),
-        ])),
-        "unicode" => Some(Value::list([
+        ]))
+    } else if canonical.is(cached_symbol!("unicode")) {
+        Some(Value::list([
             Value::Symbol(":short-name".into()),
             Value::String("Unicode".into()),
-        ])),
-        "eight-bit" => Some(Value::list([
+        ]))
+    } else if canonical.is(cached_symbol!("eight-bit")) {
+        Some(Value::list([
             Value::Symbol(":short-name".into()),
             Value::String("Eight-bit".into()),
-        ])),
-        _ => None,
+        ]))
+    } else {
+        None
     }
 }
 

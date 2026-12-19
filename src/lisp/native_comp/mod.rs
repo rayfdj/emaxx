@@ -30,6 +30,7 @@ pub(crate) use runtime::{
     garbage_collection_maybe_due, gc_tuning, lower_consing_until_gc, maybe_gc,
     native_calls_are_all, note_lisp_allocation, note_lisp_deallocation,
 };
+pub(crate) use runtime::{NativeHandlerRecord, NativeHandlers};
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub(crate) use runtime::{NativeRuntime, NestedCall};
 pub(crate) use runtime::{

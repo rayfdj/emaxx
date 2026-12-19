@@ -269,7 +269,7 @@ impl Interpreter {
             // GNU wraps each test body in (catch 'ert--pass ...); `ert-pass'
             // terminates the test successfully by throwing to that tag.
             if let Err(LispErrorKind::Throw(tag, _)) = result.as_ref().map_err(LispError::kind)
-                && crate::lisp::types::eq_symbol_named(tag, "ert--pass")
+                && matches!(tag.kind(), Kind::Symbol(tag) if SymbolName::find_initial("ert--pass") == Some(tag))
             {
                 result = Ok(Value::Nil);
             }
@@ -297,7 +297,7 @@ impl Interpreter {
                     let status = match e.kind() {
                         LispErrorKind::SignalValue(condition)
                             if matches!(condition.car().map(|v| v.kind()), Ok(Kind::Symbol(kind))
-                                if kind.is_named("ert-test-skipped")) =>
+                                if SymbolName::find_initial("ert-test-skipped") == Some(kind)) =>
                         {
                             TestStatus::Skipped
                         }

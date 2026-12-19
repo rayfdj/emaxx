@@ -10,6 +10,7 @@ mod units;
 mod decoders;
 mod detect;
 mod iso2022;
+pub(crate) use iso2022::setup_iso_safe_charsets;
 
 pub(crate) use charset_table::{Charset, CharsetBuiltin, charset_info};
 
@@ -195,7 +196,7 @@ pub(crate) fn check_charset(
 
 /// struct charset's ascii_compatible_p: its `:ascii-compatible-p', the
 /// C-defined ascii, iso-8859-1, unicode and emacs ones compatible.
-fn charset_info_ascii_compatible_p(info: &Charset) -> bool {
+pub(crate) fn charset_info_ascii_compatible_p(info: &Charset) -> bool {
     info.ascii_compatible_p.unwrap_or(matches!(
         info.builtin,
         CharsetBuiltin::Ascii
@@ -285,17 +286,6 @@ pub(crate) fn decode_charset_code(
     charset_info(interp, charset)?.decode(interp, code)
 }
 
-/// The charset's `:code-space' as (min, max) byte ranges, least
-/// significant first (charset.c's CODE_POINT_TO_INDEX counts the first
-/// byte fastest: jisx0208's hole 0x222F is index 108, so its non-unified
-/// character is code-offset + 108, not code-offset + 0x222F).
-fn charset_code_space(
-    interp: &Interpreter,
-    charset: &(impl CharsetRef + ?Sized),
-) -> Option<Vec<(u32, u32)>> {
-    charset_info(interp, charset)?.code_space.clone()
-}
-
 pub(crate) fn encode_charset_char(
     interp: &Interpreter,
     charset: &(impl CharsetRef + ?Sized),
@@ -327,25 +317,31 @@ pub(crate) fn coding_attr(
     coding: &(impl CodingRef + ?Sized),
     property: &str,
 ) -> Option<Value> {
-    let attrs = interp.coding_system(coding)?;
+    coding_attr_of(interp.coding_system(coding)?, property)
+}
+
+/// `coding_attr' of the attribute vector ATTRS (CODING_ID_ATTRS of a
+/// coding id the caller has).
+pub(crate) fn coding_attr_of(
+    attrs: crate::lisp::eval::CodingAttrs,
+    property: &str,
+) -> Option<Value> {
+    use crate::lisp::eval::coding::coding_attr;
     Some(match property {
-        ":post-read-conversion" => attrs.post_read,
-        ":pre-write-conversion" => attrs.pre_write,
-        ":decode-translation-table" => attrs.decode_table,
-        ":encode-translation-table" => attrs.encode_table,
-        ":ascii-compatible-p" => attrs.ascii_compatible,
-        ":for-unibyte" => {
-            if attrs.for_unibyte {
-                Value::T
-            } else {
-                Value::Nil
-            }
+        ":post-read-conversion" => attrs.get(coding_attr::POST_READ),
+        ":pre-write-conversion" => attrs.get(coding_attr::PRE_WRITE),
+        ":decode-translation-table" => attrs.get(coding_attr::DECODE_TBL),
+        ":encode-translation-table" => attrs.get(coding_attr::ENCODE_TBL),
+        ":ascii-compatible-p" => attrs.get(coding_attr::ASCII_COMPAT),
+        ":for-unibyte" => attrs.get(coding_attr::FOR_UNIBYTE),
+        ":bom"
+            if attrs.type_is(cached_symbol!("utf-8"))
+                || attrs.type_is(cached_symbol!("utf-16")) =>
+        {
+            attrs.get(coding_attr::UTF_BOM)
         }
-        ":bom" if matches!(attrs.kind.as_str(), "utf-8" | "utf-16") => {
-            attrs.type_args.first().copied().unwrap_or(Value::Nil)
-        }
-        ":endian" if attrs.kind == "utf-16" => {
-            attrs.type_args.get(1).copied().unwrap_or(Value::Nil)
+        ":endian" if attrs.type_is(cached_symbol!("utf-16")) => {
+            attrs.get(coding_attr::UTF_16_ENDIAN)
         }
         _ => return None,
     })
@@ -356,7 +352,7 @@ pub(crate) fn coding_attr(
 fn coding_system_default_char(interp: &Interpreter, coding: &(impl CodingRef + ?Sized)) -> u32 {
     interp
         .coding_system(coding)
-        .map_or(u32::from(b' '), |attrs| attrs.default_char)
+        .map_or(u32::from(b' '), |attrs| attrs.default_char())
 }
 
 fn coding_system_requires_bom(interp: &Interpreter, coding: &(impl CodingRef + ?Sized)) -> bool {
@@ -387,10 +383,8 @@ fn coding_system_utf16_options(
     interp: &Interpreter,
     coding: &(impl CodingRef + ?Sized),
 ) -> (bool, bool, bool) {
-    let big_endian = !matches!(
-        coding_attr(interp, coding, ":endian").map(|v| v.kind()),
-        Some(Kind::Symbol(endian)) if endian.is_named("little")
-    );
+    let big_endian = coding_attr(interp, coding, ":endian")
+        .is_some_and(|endian| endian.is_key(cached_symbol!("big")));
     let bom = coding_attr(interp, coding, ":bom").unwrap_or(Value::Nil);
     (big_endian, !bom.is_nil(), bom.cons_values().is_some())
 }
@@ -405,9 +399,10 @@ pub(crate) fn sjis_primitive_charsets(
     Some((*charsets.first()?, *charsets.get(1)?, *charsets.get(2)?))
 }
 
-/// CODING_ATTR_CHARSET_LIST: the charsets of CODING by canonical name,
-/// Viso_2022_charset_list or Vemacs_mule_charset_list for a system
-/// defined over those lists.
+/// coding.c coding_system_charset_list: the charsets of CODING by name,
+/// Viso_2022_charset_list for a full-support ISO-2022 system and
+/// Vemacs_mule_charset_list for an emacs-mule one, else those of
+/// CODING_ATTR_CHARSET_LIST.
 pub(crate) fn coding_system_charset_names(
     interp: &Interpreter,
     coding: &(impl CodingRef + ?Sized),
@@ -415,17 +410,27 @@ pub(crate) fn coding_system_charset_names(
     let Some(attrs) = interp.coding_system(coding) else {
         return Vec::new();
     };
-    match crate::lisp::types::eq_dispatch(attrs.charset_list).kind() {
-        Kind::Symbol(name) if name.is_named("iso-2022") => interp.iso_2022_charset_list(),
-        Kind::Symbol(name) if name.is_named("emacs-mule") => emacs_mule_charset_list(interp),
-        _ => attrs
-            .charset_list
-            .to_vec()
-            .unwrap_or_default()
-            .into_iter()
-            .filter_map(|value| value.charset_symbol())
-            .collect(),
+    if attrs.type_is(cached_symbol!("iso-2022"))
+        && attrs.iso_flags() & crate::lisp::eval::coding::ISO_FLAG_FULL_SUPPORT != 0
+    {
+        interp.iso_2022_charset_list()
+    } else if attrs.type_is(cached_symbol!("emacs-mule")) {
+        emacs_mule_charset_list(interp)
+    } else {
+        attrs_charset_names(interp, attrs)
     }
+}
+
+/// The names of the charsets CODING_ATTR_CHARSET_LIST (ATTRS) holds.
+fn attrs_charset_names(
+    interp: &Interpreter,
+    attrs: crate::lisp::eval::CodingAttrs,
+) -> Vec<SymbolName> {
+    attrs
+        .charset_ids()
+        .filter_map(|id| interp.charset_table.get(id))
+        .map(|charset| charset.name)
+        .collect()
 }
 
 /// coding.c's work buffer for one conversion, as code_conversion_save
@@ -821,7 +826,7 @@ pub(crate) fn load_coding_system(
             cached_symbol!("coding-system-define-form").symbol(),
             Value::Nil,
         );
-        interp.safe_funcall(Value::symbol("eval"), &[form], env)?;
+        interp.safe_funcall(Value::Symbol(cached_symbol!("eval").symbol()), &[form], env)?;
     }
     Ok(())
 }
@@ -861,11 +866,11 @@ pub(crate) fn raw_text_coding_system(
     interp: &Interpreter,
     coding: &(impl CodingRef + ?Sized),
 ) -> SymbolName {
-    if interp.coding_system_kind_name(coding).as_deref() == Some("raw-text") {
+    if interp.coding_system_type_is(coding, cached_symbol!("raw-text")) {
         return coding.coding_symbol();
     }
     match coding_eol_type(interp, coding) {
-        None => "raw-text".coding_symbol(),
+        None => cached_symbol!("raw-text").symbol(),
         // A subsidiary of Qraw_text, the symbol interned at startup,
         // whatever the obarray holds under its name now.
         Some(eol) => coding_variant_name(interp, &cached_symbol!("raw-text").symbol(), Some(eol)),
@@ -896,7 +901,7 @@ pub(crate) fn coding_variant_name(
     let subsidiary = eol_type
         .and_then(|eol_type| usize::try_from(eol_type).ok().filter(|index| *index < 3))
         .zip(interp.coding_spec(base))
-        .and_then(|(index, spec)| match spec.eol_type.kind() {
+        .and_then(|(index, spec)| match spec.eol_type().kind() {
             Kind::Vector(subsidiaries) => subsidiaries.slots().nth(index),
             _ => None,
         })
@@ -1909,11 +1914,10 @@ pub(crate) fn encode_text_bytes_with_charsets(
     let canonical = interp
         .coding_id(coding)
         .ok_or_else(|| coding_system_error(Value::symbol(coding.coding_text())))?;
-    let kind = interp
-        .coding_system_kind_name(&canonical)
-        .unwrap_or_else(|| canonical.as_str().to_owned());
     // setup_coding_system chooses the encoder by the coding type.
-    let encoder = kind.as_str();
+    let encoder = interp
+        .coding_system(&canonical)
+        .map_or("", crate::lisp::eval::CodingAttrs::type_name);
     let eol_type = (!inhibit_eol_conversion)
         .then(|| interp.coding_system_eol_type_value(&canonical))
         .flatten();
@@ -1943,8 +1947,7 @@ pub(crate) fn encode_text_bytes_with_charsets(
         && !(selective_display && source.text.contains('\r'))
         && !crate::lisp::types::string_data::has_raw_byte_markers(source.text.as_bytes())
     {
-        let bom = (kind == "utf-8-with-signature"
-            || coding_attr(interp, &canonical, ":bom").is_some_and(|bom| !bom.is_nil()))
+        let bom = coding_attr(interp, &canonical, ":bom").is_some_and(|bom| !bom.is_nil())
             && !spec.bom_done;
         spec.bom_done = true;
         let text = source.text.as_bytes();
@@ -1980,8 +1983,7 @@ pub(crate) fn encode_text_bytes_with_charsets(
         // an auto-detecting coding.
         "utf-8" => encode_coding_utf_8(
             &codes,
-            kind == "utf-8-with-signature"
-                || coding_attr(interp, &canonical, ":bom").is_some_and(|bom| !bom.is_nil()),
+            coding_attr(interp, &canonical, ":bom").is_some_and(|bom| !bom.is_nil()),
             spec,
         ),
         "utf-16" => {
@@ -2097,7 +2099,7 @@ pub(crate) fn detect_auto_bom_coding(
     source: &detect::DetectSource,
 ) -> Option<SymbolName> {
     if !coding_system_auto_detects_bom(interp, coding)
-        || interp.coding_system_kind_name(coding).as_deref() == Some("undecided")
+        || interp.coding_system_type_is(coding, cached_symbol!("undecided"))
     {
         return None;
     }
@@ -2660,100 +2662,68 @@ pub(crate) fn char_charset(interp: &Interpreter, ch: u32) -> (SymbolName, u32) {
     )
 }
 
-/// Fdefine_coding_system_internal's `charset_valids' vector for a
-/// charset-type coding: per first byte, the charsets it may start,
+/// CODING_ATTR_CHARSET_VALIDS of a charset-type coding, the vector
+/// Fdefine_coding_system_internal made, read in place as
+/// decode_coding_charset and detect_coding_charset AREF it: per first
+/// byte nil, the id of the one charset it may start, or a list of ids,
 /// smaller dimensions first.
-/// CODING_ATTR_CHARSET_VALIDS: a charset coding's charsets by first
-/// unit, each list by dimension.
-/// The charsets are their ids in charset_table.
-pub(crate) type CharsetValids = std::rc::Rc<Vec<Option<Vec<usize>>>>;
+#[derive(Clone, Copy)]
+pub(crate) struct CharsetValids(Option<crate::lisp::types::VectorRef>);
 
-/// What setup_coding_system and Fdefine_coding_system_internal derive
-/// from a coding system's attributes and charsets, kept with the
-/// attribute vector as GNU keeps CODING_ATTR_CHARSET_VALIDS and the
-/// ISO-2022 attributes there: made when first needed, and again after
-/// `coding-system-put' or, for the ISO-2022 attributes of a full-support
-/// coding, once Viso_2022_charset_list is another list
-/// (setup_iso_safe_charsets).
-#[derive(Clone, Default)]
-pub(crate) struct CodingDerived(std::cell::RefCell<CodingDerivedSlots>);
-
-#[derive(Clone, Default)]
-struct CodingDerivedSlots {
-    valids: Option<CharsetValids>,
-    iso: Option<std::rc::Rc<iso2022::IsoAttributes>>,
-}
-
-impl std::fmt::Debug for CodingDerived {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("CodingDerived")
+impl CharsetValids {
+    /// AREF (valids, BYTE): the charsets BYTE may start, none for nil.
+    #[inline]
+    pub(crate) fn get(self, byte: usize) -> Option<ValidCharsets> {
+        let element = self.0?.get(byte)?;
+        (!element.is_nil()).then_some(ValidCharsets(element))
     }
 }
 
-impl CodingDerived {
-    /// Forget what was derived (`coding-system-put' changed an attribute).
-    pub(crate) fn clear(&self) {
-        *self.0.borrow_mut() = CodingDerivedSlots::default();
-    }
+/// An element of CODING_ATTR_CHARSET_VALIDS: a charset id or a list of
+/// them.
+#[derive(Clone, Copy)]
+pub(crate) struct ValidCharsets(Value);
 
-    /// The ISO-2022 attributes, made by MAKE unless those made are
-    /// CURRENT.
-    pub(crate) fn iso(
-        &self,
-        current: impl FnOnce(&iso2022::IsoAttributes) -> bool,
-        make: impl FnOnce() -> Option<iso2022::IsoAttributes>,
-    ) -> Option<std::rc::Rc<iso2022::IsoAttributes>> {
-        let made = self.0.borrow().iso.clone();
-        if let Some(iso) = made.filter(|iso| current(iso)) {
-            return Some(iso);
-        }
-        let iso = std::rc::Rc::new(make()?);
-        self.0.borrow_mut().iso = Some(iso.clone());
-        Some(iso)
-    }
-
-    /// The Viso_2022_charset_list the ISO-2022 attributes were set up for,
-    /// for the mark phase (GNU's attribute vector holds it).
-    pub(crate) fn iso_charset_list(&self) -> Option<Value> {
-        self.0.borrow().iso.as_ref().map(|iso| iso.list)
+impl ValidCharsets {
+    /// The ids, in order.
+    #[inline]
+    pub(crate) fn ids(self) -> impl Iterator<Item = usize> {
+        let mut single = self.0.integer_value();
+        let mut tail = if single.is_some() { Value::Nil } else { self.0 };
+        std::iter::from_fn(move || {
+            let id = match single.take() {
+                Some(id) => id,
+                None => {
+                    let (id, next) = tail.cons_values()?;
+                    tail = next;
+                    id.integer_value()?
+                }
+            };
+            usize::try_from(id).ok()
+        })
     }
 }
 
+/// CODING_ATTR_CHARSET_VALIDS (CODING_ID_ATTRS (CODING)).
 pub(crate) fn charset_valids(
     interp: &Interpreter,
     coding: &(impl CodingRef + ?Sized),
 ) -> CharsetValids {
-    let attrs = interp.coding_system(coding);
-    if let Some(valids) = attrs.and_then(|attrs| attrs.derived.0.borrow().valids.clone()) {
-        return valids;
-    }
-    let mut valids: Vec<Option<Vec<usize>>> = vec![None; 256];
-    for charset in coding_system_charset_names(interp, coding) {
-        let Some(info) = charset_info(interp, &charset) else {
-            continue;
-        };
-        let dim = info.dimension as usize;
-        let Some(&(min, max)) = info
-            .code_space
-            .as_ref()
-            .and_then(|bounds| bounds.get(dim - 1))
-        else {
-            continue;
-        };
-        for byte in min..=max.min(255) {
-            let entry = valids[byte as usize].get_or_insert_with(Vec::new);
-            let position = entry
-                .iter()
-                .position(|&existing| interp.charset_from_id(existing).dimension as usize > dim)
-                .unwrap_or(entry.len());
-            entry.insert(position, info.id);
+    charset_valids_of(interp.coding_system(coding))
+}
+
+/// CODING_ATTR_CHARSET_VALIDS (ATTRS), the attributes of a coding id the
+/// caller has; none without them.
+pub(crate) fn charset_valids_of(attrs: Option<crate::lisp::eval::CodingAttrs>) -> CharsetValids {
+    CharsetValids(attrs.and_then(|attrs| {
+        match attrs
+            .get(crate::lisp::eval::coding::coding_attr::CHARSET_VALIDS)
+            .kind()
+        {
+            Kind::Vector(vector) => Some(vector),
+            _ => None,
         }
-    }
-    let valids = std::rc::Rc::new(valids);
-    if let Some(attrs) = attrs {
-        attrs.derived.0.borrow_mut().valids = Some(valids.clone());
-    }
-    valids
+    }))
 }
 
 /// coding.c:get_translation_table (ATTRS, false, ...): the table, or
@@ -2896,20 +2866,17 @@ fn decode_bytes_with_coding_block(
     decoders::decode_units(interp, bytes, canonical, block)
 }
 
-/// CODING_ATTR_CHARSET_LIST: the charsets CODING was defined with, the
-/// symbols `iso-2022' and `emacs-mule' standing for those lists.
+/// CODING_ATTR_CHARSET_LIST: the charsets CODING's attribute vector
+/// holds, by name (for a full-support ISO-2022 coding, the
+/// Viso_2022_charset_list setup_iso_safe_charsets last stored there).
 pub(crate) fn coding_attr_charset_list(
     interp: &Interpreter,
     coding: &(impl CodingRef + ?Sized),
 ) -> Vec<SymbolName> {
-    let Some(state) = interp.coding_system(coding) else {
-        return Vec::new();
-    };
-    match crate::lisp::types::eq_dispatch(state.charset_list).kind() {
-        Kind::Symbol(name) if name.is_named("iso-2022") => interp.iso_2022_charset_list(),
-        Kind::Symbol(name) if name.is_named("emacs-mule") => emacs_mule_charset_list(interp),
-        _ => coding_system_charset_names(interp, coding),
-    }
+    interp
+        .coding_system(coding)
+        .map(|attrs| attrs_charset_names(interp, attrs))
+        .unwrap_or_default()
 }
 
 /// The ids of the charsets NAMES (CODING_ATTR_CHARSET_LIST's elements),
@@ -2942,12 +2909,9 @@ pub(crate) fn terminal_char_encodable(
     coding: &(impl CodingRef + ?Sized),
     c: u32,
 ) -> bool {
-    let names = match iso2022::iso_attributes(interp, coding) {
-        Some(attrs) if attrs.flags & crate::lisp::eval::coding::ISO_FLAG_FULL_SUPPORT != 0 => {
-            interp.iso_2022_charset_list()
-        }
-        _ => coding_attr_charset_list(interp, coding),
-    };
+    // coding_charset_list: Viso_2022_charset_list for a full-support
+    // ISO-2022 coding, Vemacs_mule_charset_list for emacs-mule.
+    let names = coding_system_charset_names(interp, coding);
     names.is_empty() || char_encodable_p(interp, c, &charset_ids(interp, &names), &[])
 }
 
@@ -2983,13 +2947,17 @@ pub(crate) fn unencodable_char_position_value(
     let canonical = interp
         .coding_system_canonical_name(&coding)
         .ok_or_else(|| coding_system_error(args[2]))?;
-    let kind = interp
-        .coding_system_kind_name(&canonical)
-        .unwrap_or_default();
-    if kind == "raw-text" {
+    if interp.coding_system_type_is(&canonical, cached_symbol!("raw-text")) {
         return Ok(Value::Nil);
     }
     let ascii_compatible = coding_system_is_ascii_compatible(interp, &canonical);
+    // setup_coding_system: a full-support ISO-2022 coding's attributes
+    // are set up for Viso_2022_charset_list (setup_iso_safe_charsets).
+    if let Some(attrs) = interp.coding_system(&canonical)
+        && attrs.type_is(cached_symbol!("iso-2022"))
+    {
+        iso2022::setup_iso_safe_charsets(interp, attrs);
+    }
     let charsets = charset_ids(interp, &coding_attr_charset_list(interp, &canonical));
     let tables = encode_translation_tables(interp, &canonical, env)?;
     let string = args.get(4).copied().filter(|value| !value.is_nil());
@@ -3098,6 +3066,20 @@ fn encode_coding_emacs_mule(
     codes: &[u32],
     coding: &(impl CodingRef + ?Sized),
 ) -> Vec<u8> {
+    // CODING_GET_INFO, then CODING_ATTR_CHARSET_LIST := the current
+    // Vemacs_mule_charset_list when it holds another list.
+    if let Some(attrs) = interp.coding_system(coding) {
+        let current = interp.emacs_mule_charset_list;
+        if !crate::lisp::types::eq(
+            attrs.get(crate::lisp::eval::coding::coding_attr::CHARSET_LIST),
+            current,
+        ) {
+            attrs.set(
+                crate::lisp::eval::coding::coding_attr::CHARSET_LIST,
+                current,
+            );
+        }
+    }
     let charsets: Vec<(&Charset, u8)> = emacs_mule_charset_list(interp)
         .iter()
         .filter_map(|charset| {
@@ -3337,17 +3319,14 @@ pub(crate) fn find_coding_systems_region_internal_value(
             return Err(wrong_type_argument("symbolp", coding_value));
         };
         let coding = &coding;
-        let Some(state) = interp.coding_system(coding) else {
+        let Some(attrs) = interp.coding_system(coding) else {
             continue;
         };
-        if state.base != *coding {
+        if attrs.base_name() != *coding {
             continue;
         }
-        let charsets = match crate::lisp::types::eq_dispatch(state.charset_list).kind() {
-            Kind::Symbol(name) if name.is_named("iso-2022") => interp.iso_2022_charset_list(),
-            Kind::Symbol(name) if name.is_named("emacs-mule") => emacs_mule_charset_list(interp),
-            _ => coding_system_charset_names(interp, coding),
-        };
+        // char_encodable_p over CODING_ATTR_CHARSET_LIST (attrs).
+        let charsets = attrs_charset_names(interp, attrs);
         let translations = encode_translation_tables(interp, coding, env)?;
         // coding.c:char_encodable_p tests declared charset membership;
         // an encoder's fallback/substitution is not proof of safe encoding.
@@ -3470,8 +3449,8 @@ pub(crate) fn find_operation_coding_system_value(
             &[&operation_name.host_text()],
         ));
     }
-    let insert = operation_name.is_named("insert-file-contents");
-    let network = operation_name.is_named("open-network-stream");
+    let insert = operation_name.is(cached_symbol!("insert-file-contents"));
+    let network = operation_name.is(cached_symbol!("open-network-stream"));
     let mut target = args[index + 1];
     let is_string = |value: &Value| matches!(value.kind(), Kind::StringObject(_));
     let valid = is_string(&target)
@@ -3490,7 +3469,7 @@ pub(crate) fn find_operation_coding_system_value(
     if let Some((file, _)) = target.cons_values() {
         target = file;
     }
-    let alist_name = if insert || operation_name.is_named("write-region") {
+    let alist_name = if insert || operation_name.is(cached_symbol!("write-region")) {
         cached_symbol!("file-coding-system-alist")
     } else if network {
         cached_symbol!("network-coding-system-alist")
@@ -3785,10 +3764,8 @@ pub(crate) fn coding_requires_flushing(
     interp: &Interpreter,
     coding: &(impl CodingRef + ?Sized),
 ) -> bool {
-    matches!(
-        interp.coding_system_kind_name(coding).as_deref(),
-        Some("iso-2022" | "ccl")
-    )
+    interp.coding_system_type_is(coding, cached_symbol!("iso-2022"))
+        || interp.coding_system_type_is(coding, cached_symbol!("ccl"))
 }
 
 /// CODING_REQUIRE_ENCODING of a coding struct set up for CODING (nil
@@ -3809,10 +3786,9 @@ pub(crate) fn coding_requires_encoding(interp: &Interpreter, coding: &Value) -> 
     {
         return true;
     }
-    if !matches!(
-        interp.coding_system_kind_name(&canonical).as_deref(),
-        Some("undecided" | "raw-text")
-    ) {
+    if !(interp.coding_system_type_is(&canonical, cached_symbol!("undecided"))
+        || interp.coding_system_type_is(&canonical, cached_symbol!("raw-text")))
+    {
         return true;
     }
     let inhibit_eol_conversion = interp
@@ -3961,6 +3937,9 @@ pub(crate) struct CodingDecode {
     /// The settled coding's CODING_FOR_UNIBYTE: a string decoded with it
     /// is unibyte.
     pub(crate) for_unibyte: bool,
+    /// coding->id once detect_coding has settled it, whose attributes
+    /// (CODING_ID_ATTRS) the rest of decode_coding_object reads.
+    pub(crate) settled: crate::lisp::eval::coding::CodingId,
 }
 
 /// CODING_ID_EOL_TYPE as a settled type (0 unix, 1 dos, 2 mac), or None
@@ -3969,13 +3948,21 @@ pub(crate) fn coding_eol_type(
     interp: &Interpreter,
     coding: &(impl CodingRef + ?Sized),
 ) -> Option<i64> {
-    let canonical = interp.coding_system_canonical_name(coding)?;
-    if canonical.is_named("no-conversion") || canonical.is_named("binary") {
-        // `binary' and `no-conversion' are unix in GNU; the native
-        // accessor keeps them out of the eol-variant table.
-        return Some(0);
-    }
-    interp.coding_system_eol_type_value(&canonical)
+    // CODING_ID_EOL_TYPE of the coding id (an alias's spec is its
+    // target's), found once.
+    let id = interp.coding_id(coding)?;
+    interp.coding_system_eol_type_value(&id)
+}
+
+/// setup_coding_system's CHECK_CODING_SYSTEM_GET_ID: the coding id of
+/// CODING, found once at a conversion's entry and passed down.
+fn setup_coding_id(
+    interp: &Interpreter,
+    coding: &(impl CodingRef + ?Sized),
+) -> Result<crate::lisp::eval::coding::CodingId, LispError> {
+    interp
+        .coding_id(coding)
+        .ok_or_else(|| coding_system_error(coding.coding_value()))
 }
 
 /// coding.c decode_coding_object without its destination: SOURCE decoded
@@ -3992,7 +3979,16 @@ pub(crate) fn decode_coding_object(
     coding: &(impl CodingRef + ?Sized),
     dst_multibyte: Option<bool>,
 ) -> Result<CodingDecode, LispError> {
-    decode_coding(interp, source, coding, dst_multibyte, false, None)
+    let id = setup_coding_id(interp, coding)?;
+    decode_coding(
+        interp,
+        source,
+        &id,
+        coding.coding_symbol(),
+        dst_multibyte,
+        false,
+        None,
+    )
 }
 
 /// decode_coding_c_string of one block of a stream: BYTES after what
@@ -4006,10 +4002,12 @@ pub(crate) fn decode_coding_block(
     dst_multibyte: Option<bool>,
     decoder: &mut BlockDecoder,
 ) -> Result<CodingDecode, LispError> {
+    let id = setup_coding_id(interp, coding)?;
     decode_coding(
         interp,
         DecodeSource::Bytes(bytes),
-        coding,
+        &id,
+        coding.coding_symbol(),
         dst_multibyte,
         false,
         Some(decoder),
@@ -4025,27 +4023,32 @@ pub(crate) fn decode_coding_gap(
     coding: &(impl CodingRef + ?Sized),
     dst_multibyte: bool,
 ) -> Result<CodingDecode, LispError> {
+    let id = setup_coding_id(interp, coding)?;
     decode_coding(
         interp,
         DecodeSource::Gap(bytes),
-        coding,
+        &id,
+        coding.coding_symbol(),
         Some(dst_multibyte),
         true,
         None,
     )
 }
 
+/// decode_coding_object over the coding struct its caller set up: CODING
+/// is the coding id setup_coding_system found (its name the canonical
+/// one), GIVEN the coding system as the caller named it.
 fn decode_coding(
     interp: &Interpreter,
     source: DecodeSource<'_>,
-    coding: &(impl CodingRef + ?Sized),
+    coding: &crate::lisp::eval::coding::CodingId,
+    given: SymbolName,
     dst_multibyte: Option<bool>,
     gap: bool,
     mut decoder: Option<&mut BlockDecoder>,
 ) -> Result<CodingDecode, LispError> {
-    let canonical = interp
-        .coding_system_canonical_name(coding)
-        .ok_or_else(|| coding_system_error(coding.coding_value()))?;
+    use crate::lisp::eval::coding::coding_attr;
+    let canonical_id = *coding;
     let last_block = decoder.as_ref().is_none_or(|decoder| decoder.last_block);
     // coding->src_multibyte = chars < bytes: a multibyte text of ASCII
     // characters alone is read as its bytes.
@@ -4069,11 +4072,14 @@ fn decode_coding(
         }
         DecodeSource::Text(string) => (std::borrow::Cow::Borrowed(&[][..]), Some(string)),
     };
-    let mut name = coding.coding_symbol();
-    let mut settled = canonical;
+    let mut name = given;
+    let mut settled_id = canonical_id;
     let mut detection = detect::DetectOutcome::default();
-    if interp.coding_system_kind_name(&canonical).as_deref() == Some("undecided")
-        || coding_system_auto_detects_bom(interp, &canonical)
+    // attrs = CODING_ID_ATTRS (coding->id): the attribute vector read
+    // once, each attribute an AREF of it.
+    let attrs = interp.coding_spec_at(canonical_id.spec).attrs();
+    if attrs.type_is(cached_symbol!("undecided"))
+        || coding_attr_of(attrs, ":bom").is_some_and(|value| value.cons_values().is_some())
     {
         let src = match text {
             Some(string) => detect::DetectSource::from_codes(string.character_codes_iter()),
@@ -4085,14 +4091,20 @@ fn decode_coding(
         } else {
             src
         };
-        detection = detect::detect_coding_outcome(interp, &src, &canonical);
+        detection = detect::detect_coding_outcome(interp, &src, &canonical_id);
         if let Some(found) = &detection.found {
-            name = adjust_coding_eol_type(interp, found, coding_eol_type(interp, &canonical));
-            settled = interp.coding_system_canonical_name(&name).unwrap_or(name);
+            name = adjust_coding_eol_type(interp, found, coding_eol_type(interp, &canonical_id));
+            // detect_coding's setup_coding_system of the system found: the
+            // coding id whose attributes are read from here on.
+            settled_id = interp
+                .coding_id(&name)
+                .ok_or_else(|| coding_system_error(Value::Symbol(name)))?;
         }
     }
-    let for_unibyte =
-        coding_attr(interp, &settled, ":for-unibyte").is_some_and(|value| value.is_truthy());
+    let settled = settled_id.name;
+    // CODING_ID_ATTRS of the settled id, read once.
+    let attrs = interp.coding_spec_at(settled_id.spec).attrs();
+    let for_unibyte = attrs.get(coding_attr::FOR_UNIBYTE).is_truthy();
     let inhibit_eol_conversion = interp
         .symbol_value_key(cached_symbol!("inhibit-eol-conversion"))
         .is_some_and(|value| value.is_truthy());
@@ -4104,17 +4116,16 @@ fn decode_coding(
     // detection), else check_ascii's (only LF under
     // `inhibit-eol-conversion' or a settled eol), still name an undecided
     // eol's subsidiary, and a dos or mac eol still converts.
-    let utf_8_whole = detection.utf8_whole
-        && interp.coding_system_kind_name(&settled).as_deref() == Some("utf-8");
+    let utf_8_whole = detection.utf8_whole && attrs.type_is(cached_symbol!("utf-8"));
     if gap
         && text.is_none()
         && (bytes.is_ascii() || utf_8_whole)
         && interp
             .symbol_value_key(cached_symbol!("disable-ascii-optimization"))
             .is_none_or(|value| value.is_nil())
-        && coding_system_is_ascii_compatible(interp, &settled)
-        && coding_attr(interp, &settled, ":post-read-conversion").is_none_or(|value| value.is_nil())
-        && !decode_translation_table_p(interp, &settled)
+        && attrs.get(coding_attr::ASCII_COMPAT).is_truthy()
+        && attrs.get(coding_attr::POST_READ).is_nil()
+        && !decode_translation_table_p(interp, &settled_id)
     {
         let mut decoded = if bytes.is_ascii() {
             let len = bytes.len();
@@ -4126,7 +4137,7 @@ fn decode_coding(
             // their head when the settled coding has one
             // (CODING_UTF_8_BOM not utf_without_bom).
             let bom = bytes.starts_with(&[0xEF, 0xBB, 0xBF])
-                && coding_attr(interp, &settled, ":bom").is_some_and(|value| !value.is_nil());
+                && coding_attr_of(attrs, ":bom").is_some_and(|value| !value.is_nil());
             let skip = if bom { 3 } else { 0 };
             if detection.utf8_standard {
                 let mut bytes = bytes.into_owned();
@@ -4138,7 +4149,7 @@ fn decode_coding(
                 decoders::decode_detected_utf_8(&bytes[skip..])
             }
         };
-        let mut eol_type = coding_eol_type(interp, &settled);
+        let mut eol_type = coding_eol_type(interp, &settled_id);
         if eol_type.is_none() {
             let seen = match detection.eol_seen {
                 Some(seen) => seen,
@@ -4166,6 +4177,7 @@ fn decode_coding(
             decoded,
             coding: name,
             for_unibyte,
+            settled: settled_id,
         });
     }
     // produce_chars copies the source of a raw-text decode (undecided
@@ -4173,17 +4185,15 @@ fn decode_coding(
     // multibyte destination, and from a multibyte source into a unibyte
     // one as the bytes ONE_MORE_BYTE reads.
     let dst_multibyte = dst_multibyte.unwrap_or(!for_unibyte);
-    let eol_dos = !inhibit_eol_conversion && coding_eol_type(interp, &settled) == Some(1);
+    let eol_dos = !inhibit_eol_conversion && coding_eol_type(interp, &settled_id) == Some(1);
     let mut decoded = match text {
         Some(string) => decode_multibyte_source_text(
             interp,
             string,
             &settled,
             !dst_multibyte
-                && matches!(
-                    interp.coding_system_kind_name(&settled).as_deref(),
-                    Some("raw-text" | "undecided")
-                ),
+                && (attrs.type_is(cached_symbol!("raw-text"))
+                    || attrs.type_is(cached_symbol!("undecided"))),
             eol_dos,
         )?,
         None => {
@@ -4207,7 +4217,7 @@ fn decode_coding(
                 spec,
                 consumed: 0,
             };
-            let decoded = decode_bytes_with_coding_block(interp, &bytes, &settled, &mut block)?;
+            let decoded = decode_bytes_with_coding_block(interp, &bytes, &settled_id, &mut block)?;
             let consumed = block.consumed;
             if let Some(decoder) = decoder.as_mut() {
                 // coding->carryover holds at most its 64 bytes.
@@ -4218,7 +4228,7 @@ fn decode_coding(
         }
     };
     if !inhibit_eol_conversion {
-        let eol_type = match coding_eol_type(interp, &settled) {
+        let eol_type = match coding_eol_type(interp, &settled_id) {
             Some(eol_type) => Some(eol_type),
             None => {
                 // Stray CRs among CRLFs are dos; any other mixture is unix.
@@ -4247,6 +4257,7 @@ fn decode_coding(
         decoded,
         coding: name,
         for_unibyte,
+        settled: settled_id,
     })
 }
 
@@ -4357,9 +4368,9 @@ fn decode_coding_parts(
             overrun: None,
         });
     };
-    let canonical = interp
-        .coding_system_canonical_name(&coding)
-        .ok_or_else(|| coding_system_error(coding.coding_value()))?;
+    // code_convert_string's setup_coding_system: the coding id, found
+    // once for the conversion.
+    let canonical = setup_coding_id(interp, &coding)?;
     let inhibit_eol_conversion = interp
         .symbol_value_key(cached_symbol!("inhibit-eol-conversion"))
         .is_some_and(|value| value.is_truthy());
@@ -4399,15 +4410,19 @@ fn decode_coding_parts(
         mut decoded,
         coding: actual_coding,
         for_unibyte,
-    } = decode_coding_object(
+        settled,
+    } = decode_coding(
         interp,
         match (&unibyte, &string) {
             (Some(bytes), _) => DecodeSource::Bytes(bytes),
             (None, Some(string)) => DecodeSource::Text(string),
             (None, None) => unreachable!("a string is unibyte or multibyte"),
         },
-        &coding,
+        &canonical,
+        coding,
         dst_multibyte,
+        false,
+        None,
     )?;
     let overrun = decoded.overrun.take();
     if dst_multibyte.is_none()
@@ -4424,8 +4439,7 @@ fn decode_coding_parts(
     // produce_annotation's `charset' properties of the decoded text.
     let layout = decoded.take_layout();
     let charset_props = decoded_annotation_props(&mut decoded);
-    let post_read =
-        coding_attr(interp, &actual_coding, ":post-read-conversion").unwrap_or(Value::Nil);
+    let post_read = coding_attr(interp, &settled, ":post-read-conversion").unwrap_or(Value::Nil);
     let decoded = StringLike {
         text: decoded.text,
         props: charset_props,

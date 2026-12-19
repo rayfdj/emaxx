@@ -1093,6 +1093,10 @@ impl<T> RootedVec<T> {
     }
 
     /// Enter REGION, the buffer whose spare room is zero, in the registry.
+    /// Inlined into its two callers, `register' and `reserve's first
+    /// buffer: outlined, a call of it cost each registration some 15
+    /// instructions more (window-list).
+    #[inline(always)]
     fn record(&mut self, region: (usize, usize)) {
         self.region = region;
         let mut roots = heap_roots();
@@ -1194,9 +1198,46 @@ impl<T> RootedVec<T> {
         self.refresh();
     }
 
+    /// Push each of VALUES as it is made, room for as many as the
+    /// iterator promises reserved first.  An iterator that runs Lisp,
+    /// which can collect, finds the values it made before in the
+    /// registered buffer, as GNU's C loop that gathers values between
+    /// calls into Lisp keeps them where the collector scans them (its
+    /// stack, or the SAFE_ALLOCA_LISP array it stores into); `Vec's
+    /// own `extend' would grow an unregistered buffer while the
+    /// registry still named the one it freed.
     pub fn extend(&mut self, values: impl IntoIterator<Item = T>) {
-        self.inner.extend(values);
-        self.refresh();
+        let mut values = values.into_iter();
+        let promised = values.size_hint().0;
+        if promised > self.inner.capacity() - self.inner.len() {
+            self.reserve(promised);
+        }
+        loop {
+            // The room the registered buffer has, each value stored and
+            // counted before the next is made.
+            let buffer = self.inner.as_mut_ptr();
+            let room = self.inner.capacity();
+            let mut len = self.inner.len();
+            while len < room {
+                let Some(value) = values.next() else {
+                    return;
+                };
+                // SAFETY: the slot at LEN is within the capacity and holds
+                // no element; `Vec::as_mut_ptr's pointer stays valid across
+                // `set_len', and nothing else moves the buffer meanwhile
+                // (the iterator cannot reach this vector).
+                unsafe {
+                    buffer.add(len).write(value);
+                    self.inner.set_len(len + 1);
+                }
+                len += 1;
+            }
+            // Past the room, `push' grows the buffer and registers it.
+            let Some(value) = values.next() else {
+                return;
+            };
+            self.push(value);
+        }
     }
 
     pub fn pop(&mut self) -> Option<T> {
@@ -1340,9 +1381,13 @@ impl<T> From<Vec<T>> for RootedVec<T> {
     }
 }
 
+/// The values an iterator makes, each in the registered buffer as soon
+/// as it is made (`extend').
 impl<T> FromIterator<T> for RootedVec<T> {
     fn from_iter<I: IntoIterator<Item = T>>(iter: I) -> Self {
-        Self::from_vec(iter.into_iter().collect())
+        let mut rooted = Self::new();
+        rooted.extend(iter);
+        rooted
     }
 }
 
@@ -1568,6 +1613,107 @@ mod root_buffer_tests {
             hidden.iter().all(|&address| !is_live(address)),
             "the buffer was what kept the conses"
         );
+    }
+
+    /// `collect' into a RootedVec and its `extend', from iterators that
+    /// collect midway: GNU's C loop that gathers values while it calls
+    /// Lisp keeps them where the collector scans them (its stack, or the
+    /// SAFE_ALLOCA_LISP array it stores into), so the values made before
+    /// the collection are kept by the vector's buffer, which no other
+    /// word names, and the vector holds every value intact.  One iterator
+    /// knows its length, one (a filter's) does not, so that the buffer
+    /// grows and moves while the values are made.
+    #[test]
+    fn values_an_iterator_makes_before_it_collects_are_kept_by_the_rooted_vec() {
+        use crate::lisp::types::{Env, Kind, Value};
+        const HIDE: usize = 0x5555_5555_5555_5555;
+        const COUNT: i64 = 40;
+
+        #[inline(never)]
+        fn make(
+            index: i64,
+            hidden: &mut Vec<usize>,
+            interpreter: &mut crate::lisp::eval::Interpreter,
+            environment: &Env,
+        ) -> Value {
+            if index == COUNT / 2 {
+                super::clobber_stack();
+                crate::lisp::native_comp::begin_garbage_collection(interpreter, environment);
+            }
+            let value = Value::cons(Value::Integer(index), Value::Nil);
+            hidden.push((value.word() & !7) ^ HIDE);
+            value
+        }
+        #[inline(never)]
+        fn collected(
+            known_length: bool,
+            hidden: &mut Vec<usize>,
+            interpreter: &mut crate::lisp::eval::Interpreter,
+            environment: &Env,
+        ) -> RootedVec<Value> {
+            if known_length {
+                (0..COUNT)
+                    .map(|index| make(index, hidden, interpreter, environment))
+                    .collect()
+            } else {
+                (0..COUNT)
+                    .filter(|_| true)
+                    .map(|index| make(index, hidden, interpreter, environment))
+                    .collect()
+            }
+        }
+        #[inline(never)]
+        fn extended(
+            known_length: bool,
+            hidden: &mut Vec<usize>,
+            interpreter: &mut crate::lisp::eval::Interpreter,
+            environment: &Env,
+        ) -> RootedVec<Value> {
+            let mut roots = RootedVec::with_capacity(2);
+            roots.push(make(0, hidden, interpreter, environment));
+            if known_length {
+                roots.extend((1..COUNT).map(|index| make(index, hidden, interpreter, environment)));
+            } else {
+                roots.extend(
+                    (1..COUNT)
+                        .filter(|_| true)
+                        .map(|index| make(index, hidden, interpreter, environment)),
+                );
+            }
+            roots
+        }
+        #[inline(never)]
+        fn is_live(hidden: usize) -> bool {
+            // SAFETY: an address of the cons blocks, read as the scan reads.
+            matches!(unsafe { super::mem_find(hidden ^ HIDE) },
+                Some(super::Found::Cons(cell)) if cell as usize == hidden ^ HIDE)
+        }
+        #[inline(never)]
+        fn check(roots: &RootedVec<Value>, hidden: &[usize]) {
+            assert_eq!(roots.len(), COUNT as usize);
+            assert!(
+                hidden.iter().all(|&address| is_live(address)),
+                "every value the iterator made is alive"
+            );
+            for (index, value) in roots.iter().enumerate() {
+                let Kind::Cons(cell) = value.kind() else {
+                    panic!("a cons in the buffer")
+                };
+                assert_eq!(cell.car.get(), Value::Integer(index as i64));
+                assert_eq!((value.word() & !7) ^ HIDE, hidden[index]);
+            }
+        }
+        let mut interpreter = crate::lisp::eval::Interpreter::new();
+        let environment = Env::new();
+        for known_length in [true, false] {
+            let mut hidden = Vec::new();
+            let roots = collected(known_length, &mut hidden, &mut interpreter, &environment);
+            check(&roots, &hidden);
+            drop(roots);
+            let mut hidden = Vec::new();
+            let roots = extended(known_length, &mut hidden, &mut interpreter, &environment);
+            check(&roots, &hidden);
+        }
     }
 }
 

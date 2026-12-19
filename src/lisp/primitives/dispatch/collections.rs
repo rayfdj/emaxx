@@ -753,14 +753,16 @@ define_dispatch!(
                 } else {
                     for &[keyword, value] in args[1..].as_chunks::<2>().0 {
                         match crate::lisp::types::eq_dispatch(keyword).kind() {
-                            Kind::Symbol(keyword) if keyword.is_named(":key") => key = Some(value),
-                            Kind::Symbol(keyword) if keyword.is_named(":lessp") => {
+                            Kind::Symbol(keyword) if keyword.is(cached_symbol!(":key")) => {
+                                key = Some(value)
+                            }
+                            Kind::Symbol(keyword) if keyword.is(cached_symbol!(":lessp")) => {
                                 lessp = Some(value)
                             }
-                            Kind::Symbol(keyword) if keyword.is_named(":in-place") => {
+                            Kind::Symbol(keyword) if keyword.is(cached_symbol!(":in-place")) => {
                                 in_place = value.is_truthy();
                             }
-                            Kind::Symbol(keyword) if keyword.is_named(":reverse") => {
+                            Kind::Symbol(keyword) if keyword.is(cached_symbol!(":reverse")) => {
                                 reverse = value.is_truthy();
                             }
                             // eval.c:signal_error splices a proper list.

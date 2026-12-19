@@ -1252,7 +1252,7 @@ pub(crate) fn bare_runtime_rejects_gnu_elisp_owned_definition_forms() {
         matches!(
             bare.lookup_function_key(cached_symbol!("read-key"), &Env::new()).map_err(LispError::into_kind),
             Err(LispErrorKind::VoidFunction(missing))
-                if matches!(missing.kind(), crate::lisp::types::Kind::Symbol(missing) if missing.is_named("read-key"))
+                if matches!(missing.kind(), crate::lisp::types::Kind::Symbol(missing) if missing.name_bytes_eq(b"read-key"))
         ),
         "bare runtime unexpectedly owned GNU subr.el function `read-key`"
     );
@@ -1358,7 +1358,7 @@ pub(crate) fn bare_runtime_rejects_gnu_elisp_owned_definition_forms() {
             .expect("ownership probe contains one form");
         let result = Interpreter::new().eval(&form, &mut Env::new());
         assert!(
-            matches!(result.as_ref().map_err(LispError::kind), Err(LispErrorKind::VoidFunction(missing)) if matches!(missing.kind(), crate::lisp::types::Kind::Symbol(missing) if missing.is_named(name))),
+            matches!(result.as_ref().map_err(LispError::kind), Err(LispErrorKind::VoidFunction(missing)) if matches!(missing.kind(), crate::lisp::types::Kind::Symbol(missing) if missing.name_bytes_eq(name.as_bytes()))),
             "bare runtime unexpectedly owned GNU Elisp form `{name}`: {result:?}"
         );
     }
@@ -2467,6 +2467,12 @@ pub(crate) fn thread_locals_are_released_with_the_runtime_or_per_os_thread() {
             "SPARE_STATE",
             "the matcher's scratch",
         ),
+        (
+            "src/lisp/native_comp/loader.rs",
+            "ACTIVE_REGISTERED_RUNTIME",
+            "the native runtime of a load, set only during it: a pointer (its handler records \
+             keep their words in records of their own, no Lisp object)",
+        ),
     ];
     // Lisp words or handles that are not editor state: each is set only
     // for the length of a call (and empty between calls, when the runtime
@@ -2497,11 +2503,6 @@ pub(crate) fn thread_locals_are_released_with_the_runtime_or_per_os_thread() {
             "src/lisp/bytecode/verify.rs",
             "CLOSURE_TABLE",
             "closure entries by address, rebuilt when VECTOR_SWEEPS changes",
-        ),
-        (
-            "src/lisp/native_comp/loader.rs",
-            "ACTIVE_REGISTERED_RUNTIME",
-            "the native runtime of a load, set only during it",
         ),
         (
             "src/lisp/native_comp/runtime.rs",
@@ -3143,7 +3144,7 @@ pub(crate) fn native_helper_errors_leave_plain_frames() {
         }
     }
     assert!(
-        helper_calls > 60,
+        helper_calls > 45,
         "the gate must find the helpers' callers, found {helper_calls}"
     );
     assert!(

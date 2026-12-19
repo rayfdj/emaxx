@@ -171,6 +171,9 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   symbols interned at startup.
   Round 431: stages S5b and S5c; properties, plists, keywords and the
   display compare with the symbols interned at startup.
+  Round 438: stage S5d; coding systems, processes, loading, keymaps,
+  completion, JSON, SQLite and time compare with the symbols interned
+  at startup; 158 names join the keys, host text's uses 250 to 227.
 - **How a mechanism GNU does not have is judged** (the owner's rule,
   restated 25 November 2026): Emaxx does a thing GNU's way.  A way of
   its own stays only where Rust's soundness forces it, with the
@@ -257,6 +260,9 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   Round 432: stage R11; charsets are charset.c's table of structs and
   its Lisp hash table of attribute vectors, the charset lists Lisp
   lists of ids.  Stage R11 is complete.
+  Round 434: stage R12; coding systems are coding.c's attribute and
+  spec vectors in its Lisp hash table, a conversion carrying its coding
+  id.  Stage R12 is complete.
 - **In progress: A2.5, A4.7, C5.1, C5.3 and D43** (runtime ownership
   and thread access; the plan: docs/plans/runtime-ownership.md, stages
   0 to 9).  Round 388: stages 0 to 2; the runtime lock names its
@@ -323,6 +329,13 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   Round 430: stages A6 and A7, the plan's last; function pointers
   through lisp.h's union and typed exports, and the types Send and
   Sync by their fields, the host obarray's claim narrowed.
+  Round 435: the crashes found after stage A5; Lisp run during a hash
+  table's walk, a string's read or a gather sees the object as it then
+  is, as GNU's code reads it.
+  Round 439: call-interactively's answers and native mapcar's and
+  apply's words are kept where the collector reads them, stored
+  through cells and the pointer; a census lists 287 heap-held sites
+  for the next soundness round.
 - **Done: A3.3** (the audit of 4 December 2026).  The mirrors plan
   closes it after its stages R14 and R15, which landed in round 392.
   The audit: no cons carries a serial (the word is gone from the
@@ -375,6 +388,16 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   Round 411: CONSP as lisp.h's TAGGEDP and a call with no name as
   Ffuncall with nothing on its way in; a `mapc' callback 284.6
   against 288.9.  **D17 done.**
+  Round 433: stage 6; byte code's call of a subr leaves and resumes
+  as Bcall does, 68 instructions to 40 against GNU's 18; byte code to
+  a subr 306.7 against 339.0.
+  Round 436: stage 5; the profiler records the backtrace at its signal
+  and at the allocation as profiler.c does, and an unevaluated frame
+  keeps original_fun; the pending-sample tests, 6 a call, are gone.
+  Round 437: stage 9; native code's catches and condition-cases live on
+  the thread's handler list alone, as handlerlist; native `funcall'
+  394.1 to 388.1, a throw unit 7,845.4 to 7,572.6, a signal unit
+  12,975.9 to 12,477.2, a byte-code signal +26.
 
 ## Where things stand — 15 October 2026
 
@@ -24184,6 +24207,703 @@ setup_process_coding_systems's check now refuses). A 13-form
   struct's conversions of integers to its fields' widths (a value out of
   range is no code), and a dump's read of `obarray' falling back to nil,
   which then signals obarrayp as check_obarray would.
+- **Round 433: byte code's call of a subr leaves and resumes as
+  bytecode.c's Bcall does (M2, A5.3, the call-path plan's stage 6; none
+  closed).**  **GNU**: after funcall_subr returns, Bcall decrements
+  lisp_eval_depth, tests backtrace_debug_on_exit of the record it
+  pushed, pops it (specpdl_ptr--), writes TOP = val and goes to the next
+  op: 18 instructions.  **Before**: the loop reloaded its state and the
+  depth, tested a result that could only be a value, tested the record's
+  bounds before reading its debug-on-exit flag, left through the plain
+  call's exit (the profiler's test, a truncation's compare, a test that
+  the frame owned nothing, the pop and the depth), wrote the value into
+  its slot through the stack's record (its top, its length and an
+  assertion) and resumed: 68 instructions.  **Now**: `call_plain' leaves
+  through `leave_recorded_call', reading the record once, as
+  backtrace_debug_on_exit (count1) after the call; both plain arms, a
+  subr's and a native callee's, write TOP = val through the loop's own
+  stack pointer, which the verifier proves is the call's slot (it
+  requires the call's n+1 operands), the stack's record written only
+  when the call switched frames; each kind of callee has its own exit;
+  the resume compares the count of code changes, so that verified byte
+  code never runs stale, and asserts in the gate's builds that the bytes
+  are current.  40 instructions are left: the count's read and compare
+  (5), the bytes fetched again (2; Emaxx's collector compacts code
+  strings, which GNU pins), the state taken again after the call (2, the
+  aliasing rule), the record's bounds test (3), the flag's read (6), the
+  frame's ownership test (4), the profiler's test (3, stage 5's),
+  register traffic and a jump.  Six other forms were built and dropped,
+  over the recursion guards or gaining at most one instruction.
+  **Counts** (round 432's release build against this round's,
+  instructions): byte code to a subr 333.7 to 306.7 (GNU 339.0),
+  `process-name' 368.7 to 339.7 (371.0), byte code to native code 326.7
+  to 314.7 (337.0); the guards: the call probe's base 99.7 to 97.7,
+  byte-calls 431.4 to 422.8 (468.0), the lexical recursion 340.1 the
+  same (314.9), the dynamic one 618.1 to 619.1 (636.2), a byte-compiled
+  `mapc' callback 283.6 to 282.6 (288.9), a closure called by `mapatoms'
+  400.0 the same (458.6), native code's `funcall' 407.2 to 406.2.
+  **Lisp sees nothing change.**  Four tests run byte code GNU 30.2
+  compiled against GNU's answers (debug-on-exit, a store into the
+  caller's code string, signals and throws, the backtrace's records, the
+  memory profiler, a `handler-bind' handler that sees the record), each
+  part seen to fail under a scratch mutation never committed.  **The
+  independent review** (the one question: does the round cheat or break
+  something) ran byte code GNU compiled: the value's slot after a subr
+  call of 0 to 8 arguments and of subrs that run Lisp (funcall, apply,
+  mapcar, eval, sort, mapconcat), recursion 3,000 deep and
+  `max-lisp-eval-depth' reached in the callee, 3,000 signals and throws
+  past the frame and a quit, collections that compact code strings and
+  `aset' of the running code, thread switches in `thread-yield' and
+  `thread-join', the profiler for time and memory, `backtrace-frame' and
+  `mapbacktrace' inside and after the callee, debug-on-exit set by the
+  debugger's `d', `debug-on-entry', a `handler-bind' handler and
+  `backtrace-debug', and native callees up to seven arguments: GNU's
+  answers, before and after the same; memcheck clean on both builds; gdb
+  counted the new tests through each changed arm.  The two assertions
+  the round removed have equal or stronger ones in their place: the
+  slot's bound is the verifier's operand count, and the top's equality
+  stays a gate-build assertion on the value.  It noted that the subr
+  arm's exit pops the callee's record alone, as GNU's specpdl_ptr--
+  does: a callee returning with records above its own would leave them
+  unpopped, which a gate-build assertion forbids and no program reached.
+  Validation of the round's five commits, landed on round 432 as the
+  reviewed branch made them (gate profile, one test thread a process).
+  The grouped gate 3,845 passed, 1 failed, 2 ignored, the failure the
+  load-sensitive
+  `subprocess_exit_is_event_driven_and_notifies_newest_process_first_once'
+  (with the machine loaded its pipe's sentinel ran before its child's;
+  it passes alone, 5 of 5, and with its group run again, 415 of 415);
+  cli 30, cli_parity 204 (the round's four cases among them), ert_runner
+  3, native_comp_identity 1, native_thread_continuations 17,
+  package_lifecycle 5, runtime_ownership 7 and runtime_forgotten_handle
+  1; the doctests, nine passing and eighteen that must fail to compile;
+  the harness's own tests 59; clippy `-D warnings' and rustfmt clean.
+  The round audit reports no hard finding, 264 changed lines with 4
+  tests and 7 assertions added and two changed or removed:
+  replace_call's bound check, which the verifier's operand count now
+  proves, and the top's equality, now a gate-build assertion on the
+  value.
+- **Round 434: coding systems as coding.c keeps them (M2, A2.3, A3.4 and
+  A4.3, the mirrors plan's stage R12; none closed).**  **GNU**:
+  Fdefine_coding_system_internal makes each coding system's attribute
+  vector (coding_attr_last_index slots: the charset list, the safe
+  charsets as a string by id, a charset coding's 256 valids, the
+  ISO-2022 designations, requests and flags, the plist) and its spec
+  vector [ATTRS ALIASES EOL-TYPE]; Vcoding_system_hash_table, an eq hash
+  table, maps each name and alias to its spec, and a coding id is the
+  entry's index; setup_coding_system finds the id once, and a conversion
+  reads every attribute through CODING_ID_ATTRS (id); ISO-2022's
+  designation state holds charset ids (CODING_ISO_DESIGNATION); the
+  category representatives are ids; encode_coding_emacs_mule stores the
+  current Vemacs_mule_charset_list into the attributes; detection reads
+  each category's attributes and latin-extra-code-table in place;
+  reset_coding_after_pdumper_load sets each category's system up again
+  after a dump is loaded.  **Before**: coding systems were Emaxx records
+  in a table searched through a Rust hash map, beside a cache of derived
+  data (the valids by first byte, the ISO-2022 attributes) and the
+  image's own books; ISO-2022 designations held charset names, the
+  encoder looking each charset up again to designate and invoke it;
+  detection copied latin-extra-code-table at each call; after an image
+  load the ISO-2022 categories kept the attributes made for the dumped
+  charset list; set-coding-system-priority of a positioned symbol
+  aborted the process.  **Now**: `define-coding-system-internal' makes
+  GNU's vectors and conses, the safe charsets and valids among them, and
+  `coding-system-put' stores into the attribute vector; the table is a
+  Lisp eq hash table of spec vectors, marked as a root and carried by
+  the image as itself; the representatives are ids; a conversion
+  (decode, encode, detection, `unencodable-char-position',
+  `check-coding-systems-region' and the rest) resolves its coding id at
+  entry and passes it down, decode_coding reading the attribute vector
+  once for the id it set up and once for the one detection settles;
+  designations hold charset ids; detection reads the categories and
+  latin-extra-code-table in place; the emacs-mule encoder stores the
+  current list; the image's load runs the categories' reset;
+  `set-coding-system-priority' takes a positioned symbol's bare symbol.
+  The records, the hash map, the derived cache and the table's books go.
+  **Counts** (round 433's release build against this round's, under
+  LANG=C.UTF-8, instructions an iteration without the loops' no-ops):
+  `decode-coding-string' of iso-latin-1 32,414.5 to 31,873.9 (GNU
+  32,369.7), iso-2022-7bit's encoding 10,326.1 to 9,619.7 (6,027.9) and
+  decoding 32,879.3 to 31,510.0 (32,540.6), iso-2022-jp's encoding
+  5,600.1 to 5,230.9 (4,575.4) and decoding 41,881.3 to 40,184.5
+  (33,579.3), `detect-coding-string' 7,044.2 to 5,687.8 (2,070.3);
+  `coding-system-get' 791.6 to 789.7 (GNU 743.0; the plan aimed at about
+  700, but the byte-compiled caller and plist-get take most of it, the
+  coding part about 100); encode-char 577.7, char-charset 446.7, the
+  lexical and dynamic recursion 334.1 and 603.1, a byte-compiled `mapc'
+  callback 279.5, an interpreted `ignore' 2,607.0 and the window probe
+  261.9, each the same; cwc 26,388.4 to 26,501.0 (40,705.4); startup
+  123.22M to 122.84M.  The cwc guard's rise is the collector tracing
+  GNU's coding objects, which GNU's collector traces too: 494 spec
+  vectors, 125 attribute vectors, 80 valids vectors of 256 slots with
+  their 636 conses, 123 subsidiary vectors, the safe charsets strings
+  and the aliases lists, counted alike in GNU 30.2 and in this round's
+  build.  The startup's memory-use-counts record about 22,000 vector
+  cells more, the image build consing GNU's vectors as GNU's loadup does
+  (GNU's dump restores the counters, dump_fwd_int).  **Lisp sees**, each
+  GNU's answer: a `define-coding-system' conses GNU's cells; an ISO-2022
+  coding's safe charsets follow its attributes, so a charset defined at
+  run time goes where GNU puts it; a category's coding system is the
+  symbol `set-coding-system-priority' was given, an alias staying the
+  alias; after an image load with LANG unset the categories' ISO-2022
+  systems answer for the loaded charset list;
+  `check-coding-systems-region', `find-coding-systems-string' and
+  `unencodable-char-position' see the emacs-mule list an encoding
+  stored; `set-coding-system-priority' of a positioned symbol signals
+  where it aborted.  Twelve tests, every row GNU's, each seen to fail
+  before or under a scratch mutation never committed (the collector's
+  marking, the priority, the image's table, the use-roman and revision
+  designations, each category's attributes, latin-extra-code-table).
+  **The independent reviews** (the one question: does the round cheat or
+  break something) ran every coding type (utf-8, utf-16, iso-2022,
+  charset, sjis, big5, ccl, emacs-mule, raw-text, undecided) with
+  aliases, subsidiaries, priorities, plists and codings redefined under
+  their names, ISO-2022 over 28 codings with each designation flag,
+  detection over 28 samples after changed priorities and a changed
+  latin-extra-code-table, `call-process', process filters and
+  `insert-file-contents', collections under the verification and stress
+  modes, a dump and load of user codings, aliases and a changed
+  priority, and post-read and pre-write conversions that redefine the
+  coding converted, define a charset or collect: GNU's answers, before
+  and after the same where GNU's answer was the before's.  The first
+  found one break, the emacs-mule list unstored (the encodability test
+  reads the attributes' list), and the abort, which the build before
+  shared; it counted the objects the collector traces for coding systems
+  alike in GNU 30.2, before and after.  Four commits, the tests first,
+  make both GNU's; the conversions' cost then stood above the build
+  before's, a coding read through the Lisp table at each attribute, and
+  seven commits, three of them tests, give the conversions GNU's
+  structure: the id carried down, designations by charset id, detection
+  in place.  The second found nothing of the round's.  The branch was
+  made on round 432; its twenty-one commits applied on round 433 as
+  reviewed.
+  Validation of the round's twenty-one commits, landed on round 433 as
+  the reviewed branch made them (gate profile, one test thread a
+  process).  The grouped gate 3,858 passed, 0 failed, 2 ignored (the
+  round's twelve tests among them); cli 30, cli_parity 204, ert_runner
+  3, native_comp_identity 1, native_thread_continuations 17,
+  package_lifecycle 5, runtime_ownership 7 and runtime_forgotten_handle
+  1; the doctests, nine passing and eighteen that must fail to compile;
+  the harness's own tests 59; clippy `-D warnings' and rustfmt clean.
+  The round audit reports no hard finding, 3,349 changed lines with 12
+  tests and 14 assertions added and none changed or removed; it lists
+  ten lines as dropping a result: reads of an attribute, spec or valids
+  slot defaulting to nil, as GNU's AREF of the vectors it made to their
+  length, the valids lists' setcar and setcdr on conses the code just
+  made, and an unknown coding's charset list read as empty.
+- **Round 435: Lisp run during a hash table's walk, a string's read or a
+  gather sees the object as it then is, as GNU's code reads it (M2,
+  A2.5, the crashes found after the soundness plan's stage A5; none
+  closed).**  **GNU**: minibuf.c's try-completion and all-completions
+  walk a hash table by index, reading HASH_KEY (h, idx) as they come to
+  it and HASH_VALUE (h, idx - 1) at the predicate's call; print.c's
+  print_preprocess pushes a vector's, a table's or a font's contents as
+  one entry (pp_stack_push_values) and pp_stack_pop reads each slot as
+  it pops it; frame.c's make_terminal_frame copies the faces by index;
+  Fprogn, which Bsave_window_excursion's body runs as, reads the rest
+  before a form runs; lread.c's readchar reads a string a character at a
+  time (SREF at read_from_string_index_byte), keeps
+  read_from_string_index as a count and takes the byte index again at an
+  unread (string_char_to_byte), so Lisp a read runs (char-from-name, a
+  hash table literal's test) may store into the string read; a C loop
+  gathering values between calls into Lisp keeps them on its scanned
+  stack or in a SAFE_ALLOCA_LISP array cleared at its allocation.
+  **Before**: the walks copied the entries at their start
+  (try-completion's copy rooted, print's pushed onto its stack, the
+  faces' with no Lisp between), so they saw the table as it was then;
+  save-window-excursion's op ran an unrooted copy of its body, so a form
+  that cut the list, then a collection, ran a freed form as code; the
+  reader held the string's guard for the whole read, so a store into it
+  from char-from-name's Lisp aborted the process; a RootedVec gathered
+  an iterator's values before rooting them.  **Now**: completion, print
+  and the faces' copy walk by index, the value read at its call and an
+  entry gone read as nil; print_preprocess pushes a vectorlike's, a
+  table's and a font's slots as one entry stepped in place; the op walks
+  its body as Fprogn; the reader reads the string where its bytes are,
+  per statement, fetching them again after each call that can run Lisp,
+  keeps read_from_string_index as readchar's count, adding one for an
+  ASCII byte with no test, and unreads where lread.c unreads (the
+  character after `\s', none after `.' or after `#&N''s quote); a
+  RootedVec stores each value as its iterator makes it, its first buffer
+  cleared as SAFE_ALLOCA_LISP's.  **Counts** (round 434's release build
+  against this round's, under LANG=C.UTF-8, instructions a unit without
+  the loops' no-ops): `read-from-string' of a short form 18,045.9 to
+  18,225.0 (GNU 9,865.0) and of one with a `\N{...}' escape 25,078.0 to
+  25,335.1 (19,486.9); `prin1' under print-circle of a vector 4,081.3 to
+  4,080.6 (4,434.0) and of a hash table 3,485.9 to 3,471.1 (4,057.9);
+  `try-completion' over a hash table 291.0 to 249.5 an entry (250.5);
+  `sort' of a list with a byte-compiled predicate 4,914.9 to 4,946.3 an
+  element (5,955.7); `window-list' 11,657.4 to 11,651.3 (17,771.2); the
+  lexical and dynamic recursion 334.1 and 603.1, a byte-compiled `mapc'
+  callback 279.5, an interpreted `ignore' 2,607.0 and the window probe
+  261.9, each the same; startup 122.84M to 122.90M, the cleared first
+  buffers' memset and ld.so's lookups.  The reader's rise is the count
+  kept and the byte index taken again at each unread, GNU's structure
+  (the count's cheaper form took 133 and 403 of it); `sort''s is the
+  cleared first buffer.  **Lisp sees**, each GNU's answer: an
+  `all-completions' predicate that adds keys to the table sees them (44
+  matches where the build before saw 4); a `try-completion' predicate
+  that clears the table ends the walk ("a0" where it gave "a");
+  `print-circle''s numbering follows a table changed during the walk; a
+  save-window-excursion body cut by its own form, then collected, runs
+  no freed form; a `\N{...}' name or a hash table literal's test that
+  stores into the string being read goes on reading the stored text, and
+  `read-from-string''s end index after a store before the position is
+  GNU's, where the build before aborted.  Fifteen tests, every row
+  GNU's, each seen to fail before its change.  **The independent
+  reviews** (the one question: does the round cheat or break something)
+  ran the walks with predicates and hash tests that add, remove and
+  clear entries and collect, print-circle over vectors, tables, records
+  and fonts mutated during the walk, 145 reads storing into the string
+  (narrowing, widening, four-byte and raw-byte stores and collections,
+  at each escape and each `#' syntax, with START and END and unibyte
+  sources) through string, buffer, marker and function streams, and
+  memcheck: GNU's answers where the build before aborted or answered
+  otherwise.  The first found print-circle over vectors 101 instructions
+  dearer (an entry a slot where GNU pushes one), window-list's
+  rooted-vector registration out of line, and the end index recounted
+  where GNU keeps a count; seven commits, three of them tests, make them
+  GNU's.  The second found three unread points that differ from
+  lread.c's and the count's cost; seven commits, three of them tests,
+  follow lread.c.  The branch was made on round 430 and ported onto
+  round 433, where a font is now a PVEC_FONT pushed as any vectorlike;
+  one more commit, found by the port's measure, steps print's entry
+  through its slots in place as pp_stack_pop does.  The third review, of
+  the port, found nothing of the round's.  The twenty-three commits
+  applied on round 434 as reviewed.  Two assertions of the removed
+  retreat helper have equal ones in their place, the lookahead's bound
+  in peek and the whole character in unread_lookahead.
+  Validation of the round's twenty-three commits, landed on round 434 as
+  the reviewed branch made them (gate profile, one test thread a
+  process).  The grouped gate 3,873 passed, 0 failed, 2 ignored (the
+  round's fifteen tests among them); cli 30, cli_parity 204, ert_runner
+  3, native_comp_identity 1, native_thread_continuations 17,
+  package_lifecycle 5, runtime_ownership 7 and runtime_forgotten_handle
+  1; the doctests, nine passing and eighteen that must fail to compile;
+  the harness's own tests 59; clippy `-D warnings' and rustfmt clean.
+  The round audit reports no hard finding, 1,535 changed lines with 15
+  tests and 20 assertions added; it lists the two assertions of the
+  removed retreat helper as changed, each with the equal one named above
+  in its place.
+- **Round 436: the profiler records the backtrace at its signal and at
+  the allocation, as profiler.c does (M2, A5.3, the call-path plan's
+  stage 5; none closed).**  **GNU**: profiler.c's SIGPROF handler
+  (handle_profiler_signal) and the allocator's malloc_probe call
+  add_sample, which reads current_thread's backtrace records
+  (get_backtrace, each frame's function) there and then; a call pushes
+  and pops its record with no test for a sample; the logs are the
+  file-scope `cpu' and `memory', their keys marked by mark_profiler, and
+  a sample during a collection files under `Automatic GC'; sysdep.c's
+  deliver_process_signal forwards SIGPROF to the main thread.
+  **Before**: the handler and the probe only counted (SAMPLES_PENDING,
+  CPU_TICKS, MEMORY_BYTES), and the next frame push or pop tested the
+  flag and recorded: every call that pushes a record tested it twice,
+  three instructions each with the record out of line behind them (the
+  plan's C2 and B2, 6 a call); a sample was filed under the frame the
+  next push or pop found, and allocations on every OS thread counted.
+  **Now**: the backtrace is one block, a push writing the frame's words
+  and then storing the length after a Release fence, the handler loading
+  the length with Acquire and reading only the frames below it, and of
+  each only its function and shape words; the block grows only when
+  full, the profiler's pointer moved to the new block before the old one
+  is freed, and a thread switch moves it to the incoming thread's block.
+  The handler records only on the OS thread that runs Lisp (GNU's
+  main_thread_id) and forwards the signal from any other with
+  pthread_kill, as deliver_process_signal does; the probe records only
+  there.  The logs are statics as profiler.c's `cpu' and `memory', taken
+  out before main code exports or frees one; the record works in the
+  log's preallocated arrays, with no allocation and no lock, which a
+  gate-build assertion in the allocator's probe checks.  The unevaluated
+  frame keeps original_fun and &original_args, as eval_sub's
+  record_in_backtrace does, and set_backtrace_args stores only the
+  arguments and their count, so the handler reads the frame's words and,
+  of a closure, only its code slot, as trace_hash does.  The code names
+  the requirement S-SIGPROF.  The pending-sample tests are gone from
+  every call.  **Counts** (round 435's release build against this
+  round's, under LANG=C.UTF-8, instructions a unit without the loops'
+  no-ops): a byte-compiled `mapc' callback 279.5 to 273.4 (GNU 288.9),
+  byte code calling byte code under `mapc' 279.4 to 273.4 (286.5),
+  `mapatoms' 281.6 to 275.6 (298.9), `maphash' 284.7 to 278.7 (291.1),
+  `mapcar' 571.9 to 565.9 (894.3), a native callback 240.5 to 235.4
+  (179.9), an interpreted one 1,505.5 to 1,494.3 (2,259.9); native
+  code's `funcall' 404.1 to 394.2 (316.0), `apply' 657.1 to 647.1
+  (545.0) and `mapcar' 532.3 to 521.3 (550.5); byte code to a subr 301.7
+  to 294.7 (339.0), `process-name' 331.7 to 324.7 (371.0), byte code to
+  native code 311.7 to 303.7 (337.0), byte-calls 419.2 to 413.8 (468.0),
+  the lexical recursion 334.1 to 328.1 (314.9), the dynamic one 603.1 to
+  593.1 (636.2), a closure under `mapatoms' 393.5 to 387.5 (458.6); an
+  interpreted loop calling native code 1,815.0 to 1,754.0 (1,801.0) and
+  an interpreted `ignore' 2,607.0 to 2,547.1 (2,218.0); the guards: the
+  call probe's base 96.7, native code's subr call 76.1 and its base 51.1
+  to 51.2, the same; a subr under `mapc' 179.5 to 173.4 (178.9); startup
+  122.90M to 122.84M.  Stage 5 alone cost an interpreted `ignore' 7: the
+  block's address is one more pointer live across eval_sub's push than a
+  vector's fields, so its frame grew from 0xa8 to 0xb8 bytes; three
+  other forms (the length read again after the growth, the growth and
+  the push in one cold function, the unevaluated push out of line) cost
+  18 to 55 more and were dropped.  The frame's record as GNU's took 67
+  off it, eval_sub no longer passing the form down its arms.  **Lisp
+  sees** samples filed where GNU files them, at the signal and at the
+  allocation: the same traces in the five cases compared with GNU before
+  and after.  What changes: allocations on OS threads other than Lisp's
+  are no longer counted, as GNU's malloc_probe sees Lisp's alone; a CPU
+  sample's top frame is where the signal lands rather than the frame the
+  next push or pop found; and after a `setcar' or `setcdr' of a form
+  under evaluation the profiler, `backtrace-frame', `mapbacktrace' and
+  the debugger report the call's head and arguments, as GNU's do, where
+  the build before reported the new car.  Ten tests: five compare the
+  CPU profiler's call tree over native, byte-code and interpreted
+  frames, a profile across the backtrace's growth, the memory profiler's
+  traces, a sample during a collection and a Lisp thread's samples with
+  GNU's answers, each seen to fail under a scratch mutation never
+  committed (the trace skipping its innermost frame, the growth leaving
+  the profiler on the freed block, the probe recording off the Lisp
+  thread, no `Automatic GC' test, a thread switch leaving the profiler
+  on the outgoing backtrace); the sixth, that a runtime lent to another
+  thread in tests takes none of the lender's logs, failed before its
+  change; four compare with GNU the profiler's, `backtrace-frame''s,
+  `mapbacktrace''s and the debugger's view of a form whose car and cdr
+  were replaced during its evaluation, and a macro's and a special
+  form's frames, each failing on the build before and under two scratch
+  mutations (the reader naming no head, the arguments read as a list).
+  **The independent review** (the one question: does the round cheat or
+  break something) ran about four million external SIGPROF signals with
+  a 1 ms timer and the memory profiler, four Lisp threads, the
+  backtrace's growth inside threads, throws, collections and exports
+  during the run, with no crash; CPU profiles over interpreted code,
+  throws, quits, recursion, a restart, the report's tree, a reset and
+  threads, the same before and after; memcheck with no invalid read,
+  write or free; gdb counting the record in four tests.  It found that
+  GNU 30.2 itself crashes with the memory profiler during the specpdl's
+  growth (malloc_probe reads the freed specpdl) and on
+  `profiler-cpu-log' with no log.  It found two orderings that held as
+  compiled but not by the language's rules (the pop's length store not
+  ordered before the next push's writes, and the exchange before the old
+  block's free Release only), and that a runtime lent to another thread
+  in tests could let that thread free a log the lender's handler writes;
+  three commits, one of them the test, make them sound: a Release fence
+  opens each push, the exchanges are AcqRel, and the lend parks the
+  profiler's state with the runtime.  A fence after the pop instead cost
+  native code's `apply' 6 instructions and was dropped; with the fixes
+  every probe is within one instruction of the change's.  The closing
+  audit of A2.5, run on the round before it landed, found the handler
+  reading an unevaluated frame's form and taking its car, a word
+  `setcar' may store while the frame lives (also reachable inside
+  set_top_args between its two stores), where GNU's frame holds
+  original_fun; five commits, four of them tests, record the frame as
+  eval_sub does.  The review of the fix ran about sixty programs over
+  the backtrace's readers, the debugger, handler-bind, special forms,
+  macros and forms whose car and cdr are replaced during their
+  evaluation, GNU's eval, backtrace, edebug and thread tests, the
+  profilers at 20 microseconds over such forms under the collector's
+  verification, and memcheck: GNU's answers, and nothing found of the
+  round's.  The assertion the fix changed now expects GNU's answer, the
+  head before the `setcar'.  The assertion the round removed, the push's
+  bound, has a stronger one in its place, that the slot is the length
+  and below the capacity.
+  Validation of the round's fourteen commits, landed on round 435 as the
+  reviewed branches made them (gate profile, one test thread a process).
+  The grouped gate 3,874 passed, 0 failed, 2 ignored (the round's tests
+  among them); cli 30, cli_parity 213 (the round's nine cases among
+  them), ert_runner 3, native_comp_identity 1,
+  native_thread_continuations 17, package_lifecycle 5, runtime_ownership
+  7 and runtime_forgotten_handle 1; the doctests, nine passing and
+  eighteen that must fail to compile; the harness's own tests 59; clippy
+  `-D warnings' and rustfmt clean.  The round audit reports no hard
+  finding, 1,682 changed lines with 10 tests and 24 assertions added; it
+  lists the four statics named above, a frame's detail taken from its
+  pool or made new (moved, not changed), the two exchanges of the
+  profiler's pointer, whose failure needs nothing (the handler's block
+  is already elsewhere), the push's bound changed to the stronger one,
+  and the test assertion that now expects GNU's head.
+- **Round 437: native code's catches and condition-cases live on the
+  thread's handler list alone, as eval.c's handlerlist (M2, A5.3, the
+  call-path plan's stage 9; none closed).**  **GNU**: one list,
+  current_thread->m_handlerlist, of struct handler (CATCHER,
+  CONDITION_CASE, CATCHER_ALL, HANDLER_BIND, SKIP_CONDITIONS), pushed by
+  C, byte code and native code alike (push_handler, Bpushcatch, comp.c's
+  emitted push), popped by `handlerlist = handlerlist->next', native
+  code's inline; records reused through nextfree; Fthrow and
+  signal_or_quit walk that list; mark_one_thread marks each record's
+  tag_or_ch and val.  **Before**: a native record lived on the thread's
+  chain and also as a HandlerEntry in the runtime's vector and a
+  registration in the interpreter's handler list; native code's inline
+  pop left the entry and the registration standing, so every native
+  entry that may signal, allocate or run Lisp brought the three into
+  step first (sync_handlers, handlers_in_sync: 8 instructions in a
+  native `funcall', 5 in `apply', 5 in a native call of a subr, 5 an
+  element in `mapcar', 28 sites in all), and the collector marked a
+  popped entry's tag, a root GNU does not have.  **Now**: a native
+  record holds GNU's fields and two of Emaxx's in its tail (the
+  backtrace's depth, Emaxx's backtrace being its own stack, and its
+  place among the interpreter's registrations), on the chain alone,
+  reused through nextfree; HandlerEntry, top_handler, spare_handlers,
+  the native registrations, sync_handlers and handlers_in_sync are gone.
+  The interpreter's searches walk its own registrations and the running
+  thread's chain in one order, a record of place P between registrations
+  P-1 and P, and a skip counts both; a non-local exit pops exactly the
+  records above its target, unbinding to each one's pdlcount first, as
+  unwind_to_catch does; the collector marks each live record's tag and
+  value, the running thread's and each parked thread's, as
+  mark_one_thread does.  The interpreter's and byte code's own
+  registrations stay their list: they leave through Rust's Result with
+  no jump buffer, and making them records is a rewrite of the
+  interpreter's handler model, not this stage.  **Counts** (round 436's
+  release build against this round's, under LANG=C.UTF-8, instructions a
+  unit without the loops' no-ops): native code's `funcall' 394.1 to
+  388.1 (GNU 316.0), `apply' 647.1 to 642.1 (545.0), `symbol-plist'
+  through the general entry 122.2 to 118.2 (58.0) and `mapcar' 521.3 to
+  515.3 (550.5); a unit of three catches and throws across interpreted,
+  byte-code and native frames 7,845.4 to 7,572.6 (5,487.0), of three
+  condition-cases and signals the same way 12,975.9 to 12,477.2
+  (7,882.9); a byte-code signal caught by its caller's condition-case
+  2,344.3 to 2,370.2 (1,328.3), one caught 20 frames up 10,562.1 to
+  10,589.1 (7,248.3); within 0.4, the same: a native callback under
+  `mapc' 235.4 (179.9), byte code to a subr 294.7 (339.0), byte code to
+  native code 303.7 to 303.6 (337.0), byte-calls 413.5 to 413.9 (468.0),
+  the lexical recursion 328.1 (314.9), the dynamic one 593.1 (636.2), a
+  closure under `mapatoms' 387.5 (458.6), an interpreted loop calling
+  native code 1,754.0 (1,801.0), an interpreted `ignore' 2,547.0
+  (2,218.0), the call probe's base 96.7, native code's subr call 76.1
+  and its base 51.2, a subr under `mapc' 173.5 (178.9); startup 122.84M
+  to 122.69M.  A signal that finds no native record pays 26 more
+  (handler-shallow and handler-deep): the one read of the running
+  thread's chain (8: the active call, its runtime, thread and head), the
+  tests that then walk the registrations alone, and register spills; the
+  change's first form cost 61 and two variants brought it to 26.  It
+  goes when the interpreter's registrations join the one list, as GNU's
+  are.  **Lisp sees nothing change.**  Nine tests compare with GNU a
+  native catch left by its inline pop and then thrown past, a throw to
+  each level of interleaved native, byte-code and interpreted frames,
+  handler-bind around native handlers, the innermost catch of a tag
+  taking the throw, native tags across two collections, each Lisp
+  thread's throws, native ignore-errors and condition-case with
+  :success, and nested handlers in one function, each seen to fail under
+  a scratch mutation never committed (no skip count, searches that see
+  popped records, another thread's list read, no pop); a collector that
+  skipped the records failed no program, the conservative scan of the
+  native stack keeping the tags alive.  **The independent review** (the
+  one question: does the round cheat or break something) ran the nine
+  programs and nine of its own on GNU and on the builds before and after
+  (unwind-protect cleanups that throw, dynamic bindings at each level,
+  ignore-errors, :success and (debug error) in native code, quits, the
+  debugger reading and throwing, max-lisp-eval-depth inside recursive
+  native handlers, throws from a variable watcher, post-gc-hook, a timer
+  and a process filter, threads yielding with live native catches, a
+  handler-bind handler that yields and throws, collections with tags
+  held only by records), all under the collector's verification, two
+  under memcheck: GNU's answers before and after, no invalid access.  It
+  confirmed the 26 and where it lies, checked three of the eight
+  assertions the round changed (each replaced by one at least as strong)
+  and that the gate's inventory floor of native helper callers, 60 to
+  45, follows from the sites the change removed, and found nothing of
+  the round's.  The branch was made on stage 5 before its fix and
+  applied unchanged onto it.
+  Validation of the round's thirteen commits, landed on round 436 as the
+  reviewed branch made them (gate profile, one test thread a process).
+  The grouped gate 3,874 passed, 0 failed, 2 ignored; cli 30, cli_parity
+  222 (the round's nine cases among them), ert_runner 3,
+  native_comp_identity 1, native_thread_continuations 17,
+  package_lifecycle 5, runtime_ownership 7 and runtime_forgotten_handle
+  1; the doctests, 9 passing and 18 that must fail to compile; the
+  harness's own tests 59; clippy `-D warnings' and rustfmt clean.  The
+  round audit reports no hard finding, 2,031 changed lines with 9 tests
+  and 23 assertions added; it lists the eight assertions of the native
+  runtime's tests that named the vector, the sync test or the depth of a
+  kind, each now asking the same of the thread's list (its head, the
+  call's base on it, the popped record reused), and the gate's two
+  inventories (the floor of native helper callers, 60 to 45, following
+  the sites the change removed, and ACTIVE_REGISTERED_RUNTIME moved
+  among the pointers, the runtime holding no Lisp word now).
+- **Round 438: coding systems, processes, loading, keymaps, completion,
+  JSON, SQLite and time compare with the symbols interned at startup
+  (M2, A2.3, the symbols plan's stage S5d; none closed).**  **GNU**:
+  coding.c tests a coding type with EQ against Qcharset, Qutf_8,
+  Qiso_2022 and their kin, an endian with Qbig and an eol type with
+  Qunix, Qdos and Qmac; process.c reads make-process's keywords with
+  Fplist_get on QCname, QCcommand, QCconnection_type and the rest, a
+  connection type with Qpipe and Qpty, a family with Qipv4 and Qipv6;
+  lread.c's readevalloop calls Qread, eval.c tests an autoload head with
+  Qautoload and a lambda list with Qand_rest and Qand_optional;
+  keymap.c, minibuf.c, json.c, sqlite.c, fns.c's sort and secure-hash
+  and timefns.c read their keywords and options by EQ: a symbol interned
+  after an `unintern' of the name is not the type, keyword or option,
+  and the old symbol still is.  **Before**: these sites compared a
+  symbol's host text with a literal, so the new symbol, sharing the old
+  one's text, passed for it and the old one no longer did.  **Now**:
+  each comparison is a key, the symbol GNU interns at startup: coding
+  types (define-coding-system-internal's dispatch and the encoder chosen
+  by the type's key, no string made per encoding), endians, eol types,
+  coding-system-put's keywords, find-operation-coding-system's
+  operations and the five builtin charsets; process-contact,
+  make-process's and the network, pipe and serial processes' keywords
+  and options, GnuTLS's credential types, errors and flags; the autoload
+  head and kind, `read' and `progn' in loading, the evaluator's helpers,
+  the inotify aspects; keymaps' lucid heads, completion's flags,
+  buffer-edit options, sort's, json's, sqlite's, secure-hash's and
+  time's keywords and options; func-arity walks a lambda list as
+  eval.c's lambda_arity does.  A GnuTLS digest, MAC or cipher name is
+  the symbol GNU interns when it builds the list (not a key).  158 names
+  join the keys (1,071 in all), every one interned by GNU -Q at startup;
+  host_text's uses 250 to 227.  **Counts** (round 437's release build
+  against this round's, under LANG=C.UTF-8, instructions a unit without
+  the loops' no-ops): json-parse-string of a small object 7,091.7 to
+  6,899.1 (GNU 8,014.3); encode-coding-string to iso-2022-7bit 9,608.3
+  to 9,542.8 (5,950.6) and to iso-2022-jp 5,219.0 to 5,154.9 (4,573.6);
+  decode-coding-string from iso-latin-1 31,848.7 to 31,832.3 (32,364.9);
+  coding-system-get 769.7, the same (744.0), encode-char 570.6 to 570.7
+  (529.0), char-charset 439.7, the same (502.0); make-symbol 1,274.8 to
+  1,276.5 (1,965.3), a new intern 4,296.3 to 4,297.8 (2,552.5), `read'
+  of "#:x" 3,450.2 to 3,453.2 (4,249.5; +0.9 in a rerun read by
+  function, of which +1.1 is the collector walking the new key slots, as
+  GNU's visits each builtin symbol at every collection); the lexical
+  recursion 328.1 (314.9) and an interpreted `ignore' 2,547.0 (2,218.0),
+  the same; startup 122.69M to 122.98M.  Startup's rise is GNU's own
+  work at startup: interning the 158 new names (about 155k), and glibc's
+  calloc clearing memory in the image loader that it had taken fresh
+  before, the heap's state moved by those names (119k: the loader and
+  the image unchanged).  Rises found and removed before landing: the
+  first form of the coding commit (+5 an ISO-2022 encoding), a
+  name-bytes test in defvar's path (+16 a defvar, +46k at startup).
+  **Lisp sees**, each GNU's answer, after an `unintern' of the name and
+  a new `intern': the new symbol is no coding type, eol type or endian
+  ("Invalid coding system type", "Invalid eol-type", "Invalid endian");
+  make-process and make-pipe-process signal "Missing :name keyword
+  parameter" for the new :name and take the new `pipe' for an unknown
+  connection type; process-contact reads its key by EQ; `load' and
+  `eval-buffer' call the new `read' (void-function); the new `autoload'
+  head is an invalid function; sort, json-parse-string, json-serialize,
+  sqlite-select, secure-hash, decode-time and time-convert refuse their
+  new keywords and options; func-arity's new &rest and &optional are
+  ordinary parameters.  Beyond identity, as GNU: func-arity of (lambda
+  5) or a dotted argument list is invalid-function (was
+  wrong-type-argument), and `&body' is an ordinary parameter ((3 . 3),
+  was (1 . many)).  Six tables of tests, 34 rows each GNU's answer run
+  in the same order, each moving row failing on the build before; one
+  test fixture reads its connection type inside its own editor, as the
+  probe it builds needs.  **The independent review** (the one question:
+  does the round cheat or break something) ran about sixty forms of
+  ordinary use over every changed family (coding types and options, the
+  four kinds of process with each keyword, load, require and eval-buffer
+  with `read', autoload, func-arity, keymaps, completion, json, sqlite,
+  sort, secure-hash, time), plain and under the collector's
+  verification, the same before and after; the 34 rows on GNU (34), the
+  build before (2) and after (34); a made and a private-obarray twin at
+  75 keyed sites, never taken for the key; and the figures: no cheat, no
+  break, every difference moving to GNU's answer, and process-contact
+  with a numeric key or keys carrying positions now found as GNU finds
+  them.  It confirmed startup's two parts, and that all 158 names are
+  interned by GNU at startup.
+  Validation of the round's five commits, landed on round 437 as the
+  reviewed branch made them (gate profile, one test thread a process).
+  The grouped gate 3,880 passed, 0 failed, 2 ignored (the round's six
+  tests among them); cli 30, cli_parity 222, ert_runner 3,
+  native_comp_identity 1, native_thread_continuations 17,
+  package_lifecycle 5, runtime_ownership 7 and runtime_forgotten_handle
+  1; the doctests, 9 passing and 18 that must fail to compile; the
+  harness's own tests 59; clippy `-D warnings' and rustfmt clean.  The
+  round audit reports no hard finding, 1,588 changed lines with 6 tests
+  and 10 assertions added; it lists three reads of an absent optional
+  argument or keyword as nil (process-tty-name's stream,
+  make-serial-process's :plist and :coding), as the code they replace
+  read them and as Fplist_get answers; the four assertions of the
+  connection-type probe, the type now given as text read in the probe's
+  own editor, the same four types and answers; and the gate's two
+  void-function checks, which compare the name's bytes as before through
+  the renamed accessor.
+- **Round 439: call-interactively's answers and native mapcar's and
+  apply's words are kept where the collector reads them (M2, A2.5,
+  soundness round E; none closed).**  **GNU**: callint.c's
+  Fcall_interactively keeps ARGS and VISARGS in one SAFE_NALLOCA array
+  of its own frame, cleared, stores `args[i]' through its pointer as
+  each code letter's reader returns, and calls the command with it; the
+  readers run Lisp that collects meanwhile, and the collector marks the
+  array (on the stack, or the heap part SAFE_NALLOCA records).  fns.c's
+  mapcar1 writes `vals[i]' after each Ffuncall into Fmapcar's
+  SAFE_ALLOCA_LISP array, i below the array's length, and Fapply copies
+  its arguments into its Ffuncall's array; keyboard.c's read_avail_input
+  stores a tty's events into kbd_buffer, which is marked, before
+  Fdelete_terminal runs Lisp.  **Before**: call-interactively gathered
+  its answers in plain vectors no collection saw, so an `X' answer whose
+  evaluation collected could free the strings read before it: copying an
+  answer panicked, or a later prompt's format was given other strings'
+  text (file names) and signalled "Memory exhausted"; native mapcar and
+  apply held a `&mut' slice of their words across each callback while
+  the collector read the same words, which Rust's aliasing model makes
+  undefined; a tty's events waited in a local vector across
+  delete-terminal's Lisp; the image loader's comment said the image is
+  written only through string data after the load.  **Now**:
+  call_interactively_bound keeps the arguments in its own frame, eight
+  stack slots the stack's scan reads and a rooted vector past eight,
+  made only by a longer spec; the readers hold it by a shared reference
+  and store each answer through a cell, as Flet's temporaries are
+  stored, and the stored answers are lent as a slice only to the history
+  entry and to Ffuncall, which store none; native mapcar and apply write
+  each word through the pointer, mapcar's range asserted once as
+  mapcar1's length bounds it and apply's copies checked by range as
+  before, and Flist reads the stored words; a tty's events are queued
+  before the terminal is deleted; the loader's comment says what the
+  load writes and what the slice reads, checked by tracing every read of
+  a startup (none inside a block the load adopts).  A census of the
+  values held in heap storage across calls that run Lisp lists 392
+  sites: 105 rooted by rule, these five fixed, 287 for the next
+  soundness round to read, with the statics and thread-locals.
+  **Counts** (round 438's release build against this round's, under
+  LANG=C.UTF-8, instructions a unit without the loops' no-ops):
+  call-interactively of a seven-code spec read with no input 20,912.3 to
+  20,333.9, its two plain vectors' allocations gone (GNU's not taken);
+  of an `s' and an `X' answer through the minibuffer 1,702,133.1 to
+  1,702,016.2 (GNU 1,629,009.6); native mapcar 515.4 to 514.1 an element
+  (548.7) and native apply 642.2 to 640.1 a call (541.0); native funcall
+  388.1 (315.0), mapcar over byte code 565.6 (891.3), mapc 273.4
+  (287.9), an interpreted `ignore' 2,547.0 (2,208.0), the lexical
+  recursion 328.1 (313.9), the dynamic 593.1 (634.2), a byte-code call
+  96.7 (180.0) and mapc of a subr 173.4 (178.9), the same; startup
+  without no-ops, under a fixed minimal environment, two runs each,
+  122,257,227 to 122,256,732 on average, the binary's own -2,364 and the
+  other objects +1,868 (libc's comparisons under getenv and the
+  obarray's lookups, which move with the environment and the image; the
+  total with no-ops rises 9.7k, alignment).  Rises found and removed
+  before landing: call-interactively's rooted vectors (about 1,000 a
+  call in registrations, then 580 with the arrays moved through three
+  frames, now below the base), a per-index assertion in native apply
+  (+8.9 a call) and in native mapcar (+2.6, then 1.2 an element).
+  **Lisp sees**, each GNU's answer: call-interactively of "sFirst:
+  \nsSecond %s: \nXExpr: \nsFourth: \nXExpr2: " whose `X' answers
+  collect and reallocate returns the four answers typed and the
+  evaluated forms, the second prompt showing the first answer; twelve
+  answers, past the eight slots, the same.  Native mapcar over 10, 32,
+  33 and 40 elements and apply of eleven arguments through callbacks
+  that collect: GNU's answers before and after (the change is the
+  aliasing model's; no difference was seen).  Three tests, GNU's answers
+  beside them; the two of call-interactively fail on the build before
+  (the copy's panic, and "Memory exhausted" with file names for the
+  answers), and each passes under the collector's verification.  **The
+  independent review** (does the round cheat or break something) ran
+  call-interactively over every code letter with answers that collect,
+  plain and under the collector's verification, past the eight slots and
+  with `k' and `K' keys whose unbinding collects, and native mapcar,
+  mapc and mapconcat over lists of 0 to 1,000 elements whose callbacks
+  collect, throw, signal, shorten, extend or change the list, on GNU,
+  the build before and the round: no cheat, no break, every difference
+  moving to GNU's answer.  It found two faults of the round's own, fixed
+  before landing: the readers first filled the arguments through a
+  `&mut' live across their Lisp calls while the collector read the slots
+  (now the cells), and native mapcar's per-element range check cost 1.2
+  instructions an element and 1.1k at startup (now the one assertion).
+  Validation of the round's twelve commits, landed on round 438 as the
+  reviewed branches made them (gate profile, one test thread a process).
+  The grouped gate 3,880 passed, 0 failed, 2 ignored; cli 30, cli_parity
+  224 (the round's two call-interactively tests among them), ert_runner
+  3, native_comp_identity 1, native_thread_continuations 18 (with the
+  native mapcar and apply test), package_lifecycle 5, runtime_ownership
+  7 and runtime_forgotten_handle 1; the doctests, 9 passing and 18 that
+  must fail to compile; the harness's own tests 59; clippy `-D warnings'
+  and rustfmt clean.  The round audit reports no hard finding, 499
+  changed lines with 3 tests and 6 assertions added; it lists two reads
+  of a last answer with nil for none: the `k' code's last event (moved,
+  read as before) and the string answer a later prompt shows, read only
+  after the test that there is one (its `.cloned()' gone with the cell).
 - **Round 367 is unfinished: its draft is packaged in `wip/r367/`, and
   `src/` is round 366's.**  The subject is the finding below that `nil'
   and `t' are symbols to eval_sub.  `wip/r367/impl.patch` is the change
@@ -28352,6 +29072,162 @@ ert-tests as a whole 26,307 ms against 27,211.
   targets (264), the binaries' tests (63) and the doc stage, nine
   doctests passing and eighteen that must fail to compile, none failed.
 
+**On `bebaf1c`** (round 432): the frozen run (run 49027880116) matched
+  all 7,928 outcomes with no unsuccessful execution, on its first
+  attempt; `eglot-test-rust-completion-exit-function' passed on both
+  sides.  Setup 77.5 s against 68.1 s (1.139), test bodies 284.7 s
+  against 272.3 s (1.045), in all 1.064 (GNU's suite took 340 s, a
+  runner as slow as round 431's).  Without process-tests and the eglot
+  file the bodies read 1.055 (round 431: 1.044; round 430's runner, at
+  266 s, 1.017).  The rise is not in the instructions run: three of the
+  widest files counted whole under callgrind take as many instructions
+  or fewer on rounds 431 and 432 as on round 430 (mule-tests 18,905.5M,
+  18,898.8M and 18,897.2M; electric-tests 6,328.0M, 6,316.0M and
+  6,317.2M; files-tests 3,971.3M, 3,965.0M and 3,966.9M).  The median of
+  the per-file body ratios, over the same 36 files, is 1.017 (1.021 in
+  round 431's run).  The widest body gaps are tramp-tests (21.48 s
+  against 18.80 s), comp-tests (17.12 against 15.93), mule-tests (2.91
+  against 2.00), package-tests (6.95 against 6.18) and semantic-utest-ia
+  (3.41 against 2.67).  The Rust gate (run 49027872849) passed: 3,853
+  library tests, the eight integration targets (264), the binaries'
+  tests (63) and the doc stage, nine doctests passing and eighteen that
+  must fail to compile, none failed.
+
+**On `bb5aadc`** (round 433): the frozen run (run 49060225186) matched
+  all 7,928 outcomes with no unsuccessful execution, on its first
+  attempt, and round 394's rule was exercised with the race on Emaxx's
+  side: `eglot-test-rust-completion-exit-function' passed for GNU and
+  failed for Emaxx with GNU's (jsonrpc-error-message . "Timed out")
+  after 11.3 s, the acceptance was reported, and the file's outcomes
+  count as matching.  Setup 73.2 s against 65.0 s (1.125), test bodies
+  291.6 s against 266.5 s (1.094), in all 1.100 (GNU's suite took 332
+  s).  Without process-tests (11.76 s against 1.81 s, as in the runs
+  before) and the eglot file the bodies read 1.050 (round 432: 1.055).
+  The median of the per-file body ratios, over the same 36 files, is
+  1.023 (1.017 in round 432's run).  The widest other body gaps are
+  tramp-tests (21.26 s against 18.56 s), comp-tests (16.31 against
+  14.45), mule-tests (2.83 against 1.99), package-tests (6.87 against
+  6.24) and semantic-utest-ia (3.37 against 2.71).  The Rust gate (run
+  49060219040) passed: 3,853 library tests, the eight integration
+  targets (268; the round's four cases), the binaries' tests (63) and
+  the doc stage, nine doctests passing and eighteen that must fail to
+  compile, none failed.
+
+**On `ca2cabb`** (round 434): the frozen run (run 49083972712) matched
+  all 7,928 outcomes with no unsuccessful execution, on its first
+  attempt, and round 394's rule was exercised with the race on GNU's
+  side: `eglot-test-rust-completion-exit-function' failed for GNU with
+  the timed-out request and passed for Emaxx, the acceptance was
+  reported, and the file's outcomes count as matching.  Setup 52.8 s
+  against 48.0 s (1.101), test bodies 228.7 s against 231.0 s (0.990),
+  in all 1.009 (GNU's suite took 279 s, a faster runner than round 433's
+  332 s).  process-tests took 1.45 s against GNU's 2.55 s, where the
+  runs before took about 11.8 s against 1.8 s.  Without process-tests
+  and the eglot file the bodies read 1.024 (round 433: 1.050).  The
+  median of the per-file body ratios, over the same 36 files, is 1.016
+  (1.023 in round 433's run).  The widest other body gaps are
+  tramp-tests (14.94 s against 13.46 s), comp-tests (12.26 against
+  11.17), epg-tests (2.32 against 1.79), mule-tests (1.83 against 1.38)
+  and package-tests (5.92 against 5.50).  The Rust gate (run
+  49083963159) passed: 3,865 library tests (the round's twelve among
+  them), the eight integration targets (268), the binaries' tests (63)
+  and the doc stage, nine doctests passing and eighteen that must fail
+  to compile, none failed.
+
+**On `f239ce5`** (round 435): the frozen run (run 49092597194) matched
+  all 7,928 outcomes with no unsuccessful execution, on its first
+  attempt; `eglot-test-rust-completion-exit-function' passed on both
+  sides, so round 394's rule was not needed.  Setup 50.9 s against 46.2
+  s (1.101), test bodies 223.6 s against 220.2 s (1.015), in all 1.030
+  (GNU's suite took 266 s).  process-tests took 1.45 s against GNU's
+  1.49 s, as short as in round 434's run.  Without process-tests and the
+  eglot file the bodies read 1.020 (round 434: 1.024).  The median of
+  the per-file body ratios, over the same 36 files, is 1.010 (1.016 in
+  round 434's run).  The widest other body gaps are tramp-tests (14.70 s
+  against 13.20 s), comp-tests (10.85 against 9.72), mule-tests (1.80
+  against 1.37), semantic-utest-ia (2.27 against 1.85) and package-tests
+  (5.87 against 5.49).  The Rust gate (run 49092589914) passed: 3,880
+  library tests (the round's fifteen among them), the eight integration
+  targets (268), the binaries' tests (63) and the doc stage, nine
+  doctests passing and eighteen that must fail to compile, none failed.
+
+**On `72c2c09`** (round 436): the frozen run (run 49114993466) matched
+  all 7,928 outcomes with no unsuccessful execution, on its first
+  attempt; `eglot-test-rust-completion-exit-function' passed on both
+  sides, so round 394's rule was not needed.  Setup 64.8 s against 58.8
+  s (1.102), test bodies 253.1 s against 251.4 s (1.006), in all 1.025
+  (GNU's suite took 310 s, a slower runner than round 435's 266 s).
+  process-tests took 1.67 s against GNU's 1.82 s.  Without process-tests
+  and the eglot file the bodies read 1.014 (round 435: 1.020).  The
+  median of the per-file body ratios, over the same 36 files, is 1.008
+  (1.010 in round 435's run).  The widest other body gaps are
+  tramp-tests (18.23 s against 16.37 s), comp-tests (14.84 against
+  13.93), mule-tests (2.18 against 1.54), package-tests (6.59 against
+  6.04) and semantic-utest-ia (2.89 against 2.55).  The Rust gate (run
+  49114986407) passed: 3,881 library tests, the eight integration
+  targets (277; the round's ten new tests are among the two counts), the
+  binaries' tests (63) and the doc stage, nine doctests passing and
+  eighteen that must fail to compile, none failed.
+
+**On `b46cda6`** (round 437): the frozen run (run 49124652284) matched
+  all 7,928 outcomes with no unsuccessful execution, on its first
+  attempt, and round 394's rule was exercised with the race on GNU's
+  side: `eglot-test-rust-completion-exit-function' failed for GNU with
+  the timed-out request and passed for Emaxx, the acceptance was
+  reported, and the file's outcomes count as matching.  Setup 64.5 s
+  against 58.6 s (1.101), test bodies 251.2 s against 251.3 s (1.000),
+  in all 1.019 (GNU's suite took 310 s, as in round 436's run).
+  process-tests took 1.96 s against GNU's 1.90 s.  Without process-tests
+  and the eglot file the bodies read 1.025 (round 436: 1.014).  The
+  median of the per-file body ratios, over the same 36 files, is 1.012
+  (1.008 in round 436's run).  The widest other body gaps are
+  tramp-tests (18.34 s against 16.23 s), comp-tests (13.65 against
+  12.72), package-tests (6.47 against 5.90), mule-tests (2.12 against
+  1.58) and semantic-utest-ia (2.85 against 2.48).  The Rust gate (run
+  49124645295) passed on its second attempt: the first lost its runner
+  ten minutes into the integration stage ("the runner has received a
+  shutdown signal", exit 143, after every library group and the binaries
+  had passed in their usual times), and the one re-run passed 3,881
+  library tests, the eight integration targets (286, the round's nine
+  cases among them), the binaries' tests (63) and the doc stage, nine
+  doctests passing and eighteen that must fail to compile, none failed.
+
+**On `e47797d`** (round 438): the frozen run (run 49139179731) matched
+  all 7,928 outcomes with no unsuccessful execution, on its first
+  attempt; `eglot-test-rust-completion-exit-function' passed on both
+  sides, so round 394's rule was not needed.  Setup 51.4 s against 46.6
+  s (1.102), test bodies 225.3 s against 222.3 s (1.014), in all 1.029
+  (GNU's suite took 269 s, a faster runner than round 437's 310 s).
+  process-tests took 1.42 s against GNU's 1.48 s.  Without process-tests
+  and the eglot file the bodies read 1.021 (round 437: 1.025).  The
+  median of the per-file body ratios, over the same 36 files, is 1.010
+  (1.012 in round 437's run).  The widest other body gaps are
+  tramp-tests (14.84 s against 13.29 s), comp-tests (11.76 against
+  10.40), mule-tests (1.82 against 1.36), semantic-utest-ia (2.43
+  against 2.03) and package-tests (5.87 against 5.48).  The Rust gate
+  (run 49139172399) passed: 3,887 library tests (the round's six new
+  tests among them), the eight integration targets (286), the binaries'
+  tests (63) and the doc stage, nine doctests passing and eighteen that
+  must fail to compile, none failed.
+
+**On `1894a35`** (round 439): the frozen run (run 49159097649) matched
+  all 7,928 outcomes with no unsuccessful execution, on its first
+  attempt; `eglot-test-rust-completion-exit-function' passed on both
+  sides, so round 394's rule was not needed.  Setup 75.3 s against 68.0
+  s (1.107), test bodies 281.3 s against 273.1 s (1.030), in all 1.045
+  (GNU's suite took 341 s, a slower runner than round 438's 269 s;
+  earlier runs on runners this slow read 1.044 to 1.069 in all).
+  process-tests took 1.67 s on both sides.  Without process-tests and
+  the eglot file the bodies read 1.038 (round 438: 1.021).  The median
+  of the per-file body ratios is 1.015 (1.010 in round 438's run).  The
+  widest other body gaps are tramp-tests (21.06 s against 18.50 s),
+  comp-tests (16.96 against 15.44), mule-tests (2.64 against 1.93),
+  package-tests (6.97 against 6.36) and semantic-utest-ia (3.22 against
+  2.67).  The Rust gate (run 49159089732) passed: 3,887 library tests,
+  the eight integration targets (289, the round's three new tests among
+  them), the binaries' tests (63) and the doc stage, nine doctests
+  passing and eighteen that must fail to compile, none failed.
+
 **The eglot mismatch of rounds 383 to 389 is GNU's own race**, found on
   25 Nov by running the one test alone.
   `eglot-test-rust-completion-exit-function' connects twice
@@ -28378,6 +29254,93 @@ ert-tests as a whole 26,307 ms against 27,211.
   The first acceptance was in round 396's run: GNU's side timed out.
 
 **Findings recorded, not fixed:**
+- **Found after the scope lock (round 439 and its review), outside the
+  round.**  One line each: call-interactively's `X' (and `x', `z', `Z')
+  leaves nil in VISARGS where callint.c stores last_minibuf_string, so a
+  later prompt's %s shows nil where GNU shows the text typed;
+  callint.c's `K' calls key-description before its unbind_to and `k'
+  after, where Emaxx unbinds first for both; GNU 30.2 itself aborts in a
+  natively compiled mapconcat over 33 elements when the callback signals
+  after a collection, where Emaxx signals the error.  In A2.5's class
+  and so taken into the next soundness round rather than left:
+  eval_sub's argument array held as `&mut' across each argument's
+  evaluation while the collector scans it, apply's shared argument slice
+  a protected argument of the native funcall while a non-local exit
+  frees the specpdl, and Fapply's spilled arguments past nine (a heap
+  vector no frame roots) passed to a subr.
+- **Found after the scope lock (round 438 and its review), outside the
+  round.**  One line each: the evaluator's default process filter and
+  sentinel are recognised by name, so a filter that is a new symbol of
+  that name is taken for the default where GNU calls it; C-side names
+  still made by text beside converted sites (coding.rs's and detect.rs's
+  "undecided", "no-conversion" and "raw-text", defvaralias's
+  `variable-documentation', GnuTLS's other plist keywords, the JSON
+  serializer's and the process functions' other constructions), for the
+  plan's stage S8; name readers left by decision for stage S6 (socket
+  options, signal names, key descriptions, treesit language names, the
+  "-unix" suffix, JSON object keys) and dispatch tables for S5e
+  (treesit-node-check and pattern keywords, locale-info's items, the
+  decoders' kind dispatch); find-operation-coding-system's error message
+  prints a twin's host text (S6); a circular argument list makes GNU's
+  func-arity hang, Emaxx's signal invalid-function.
+- **Found after the scope lock (round 437 and its review), outside the
+  round.**  One line each: native `mapcar' tests for a pending error
+  after each element's call (6 instructions an element), which GNU's
+  mapcar1 does not; catching_clause, which only the debugger needs, runs
+  on every signal, where it could be skipped while debug-on-signal,
+  debug-on-error and debug-on-quit are nil; with any native record on
+  the list the interpreter's handler-search memo is off and each frame
+  boundary walks the list again (time only, no probe measures it).
+- **Found after the scope lock (round 436 and its review), outside the
+  round.**  Before the round as after: a form whose car is a lambda list
+  records no unevaluated frame, and its evaluated frame names the
+  closure where GNU's names the lambda list; `mapbacktrace' and
+  `backtrace--frames-from-thread' pass a fresh list for an unevaluated
+  frame's arguments where GNU passes the frame's own; the reader writes
+  back every slot of a closure reached through `#.', the same word
+  included, where lread.c stores only a changed one; Emaxx's
+  malloc_probe sees every Rust allocation where GNU's sees lisp_malloc
+  and xmalloc, so the memory profiler's byte counts and its keys under
+  Rust-only allocations differ from GNU's; GNU's timer is the starting
+  OS thread's CPU clock, so GNU takes no sample while another Lisp
+  thread runs (its thread case answers nil) where Emaxx, every Lisp
+  thread on one OS thread, samples them (t).  New with the round: a
+  collection of a second interpreter on the same OS thread, which only
+  tests make, is not ordered with the handler's reads of a frame
+  function's closure header.
+- **Found after the scope lock (round 435 and its reviews), outside the
+  round.**  Before the round as after: a function used as the reader's
+  stream is not called again to unread at an octal or hex escape's end,
+  at `\s' or in skip_lazy_string, where lread.c unreads; a lazy doc
+  string's error names its file without the directory; in unibyte input
+  a `\240' byte is GNU's no-break-space separator, where Emaxx reads
+  `a\240b' as one symbol, and the error text of `#\351' and the printed
+  name of an `\351' symbol differ from GNU's; a `read-from-string' run
+  inside a reader's Lisp keeps its own index, where GNU's overwrites the
+  global read_from_string_index and the outer read then signals.
+- **Found after the scope lock (round 434 and its reviews), outside the
+  round.**  Before the round as after: `define-coding-system-alias' of a
+  positioned symbol stores the bare symbol in the aliases list where GNU
+  stores the positioned one; GNU 30.2 segfaults in `encode-big5-char'
+  for a character outside the coding's charsets (coding.c:10692), where
+  Emaxx signals; `call-process' of a 42 KB ISO-2022-JP file decoded as
+  undecided gives 15,002 characters where GNU gives 15,000, and a
+  process filter reading it 15,001 with LANG unset; a charset defined
+  with :iso-final-char ?J is GNU's charset_jisx0201_roman, found by its
+  final, where Emaxx finds that charset by name, so
+  japanese-iso-7bit-1978-irv encodes differently.  Left for the coding
+  engine: ISO_CHARSET_TABLE keeps charset names, so each designation
+  escape looks its id up once; the use-roman and use-oldjis charsets'
+  ids are looked up by name per conversion where GNU keeps them
+  (charset_jisx0201_roman and the others); `decode-coding-string' and
+  `encode-coding-string' look their coding up three times where GNU
+  looks twice; `window-point-insertion-type''s reader interns its name
+  at each call.
+- **Found after the scope lock (round 433 and its review), outside the
+  round.**  Before the round as after: `apply' with a one-element list
+  shows its record's arguments in the backtrace as (h-inner (a)) where
+  GNU shows (h-inner a) (Fapply stores the element into the caller's
+  argument slot, eval.c:2719-2722).
 - **Found after the scope lock (round 432 and its reviews), outside the
   round.**  One line each, before the round as after: `(let ((obarray
   nil)) (intern "x"))' interns where GNU signals (wrong-type-argument

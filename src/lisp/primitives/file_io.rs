@@ -1084,10 +1084,7 @@ fn choose_write_coding(
     if !coding.is_nil() && !force_raw {
         load_coding_system(interp, &coding, env)?;
         let name = checked_coding_symbol(interp, &coding)?;
-        force_raw = matches!(
-            interp.coding_system_kind_name(&name).as_deref(),
-            Some("raw-text" | "no-conversion")
-        );
+        force_raw = interp.coding_system_type_is(&name, cached_symbol!("raw-text"));
     }
     let selector = interp
         .symbol_value_key(cached_symbol!("select-safe-coding-system-function"))
@@ -1113,12 +1110,9 @@ fn choose_write_coding(
         }
     }
     if force_raw {
-        let raw = coding.symbol_cell().is_some_and(|name| {
-            matches!(
-                interp.coding_system_kind_name(&name).as_deref(),
-                Some("raw-text" | "no-conversion")
-            )
-        });
+        let raw = coding
+            .symbol_cell()
+            .is_some_and(|name| interp.coding_system_type_is(&name, cached_symbol!("raw-text")));
         if !raw {
             let eol = if coding.is_nil() {
                 None

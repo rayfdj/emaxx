@@ -62,33 +62,33 @@ pub(crate) fn parse_args(
     let mut conf = JsonParseOptions {
         object_type: JsonObjectType::HashTable,
         array_type: JsonArrayType::Vector,
-        null_object: Value::symbol(":null"),
-        false_object: Value::symbol(":false"),
+        null_object: Value::Symbol(cached_symbol!(":null").symbol()),
+        false_object: Value::Symbol(cached_symbol!(":false").symbol()),
     };
-    let is = |value: &Value, name: &str| matches!(value.kind(), Kind::Symbol(symbol) if symbol.is_named(name));
+    let is = |value: &Value, key: crate::lisp::types::symbols::SymbolKey| matches!(value.kind(), Kind::Symbol(symbol) if symbol.is(key));
     for pair in args.as_chunks::<2>().0.iter().rev() {
         let (key, value) = (pair[0], pair[1]);
-        if parse_object_types && is(&key, ":object-type") {
-            conf.object_type = if is(&value, "hash-table") {
+        if parse_object_types && is(&key, cached_symbol!(":object-type")) {
+            conf.object_type = if is(&value, cached_symbol!("hash-table")) {
                 JsonObjectType::HashTable
-            } else if is(&value, "alist") {
+            } else if is(&value, cached_symbol!("alist")) {
                 JsonObjectType::Alist
-            } else if is(&value, "plist") {
+            } else if is(&value, cached_symbol!("plist")) {
                 JsonObjectType::Plist
             } else {
                 return Err(wrong_choice(&["hash-table", "alist", "plist"], value));
             };
-        } else if parse_object_types && is(&key, ":array-type") {
-            conf.array_type = if is(&value, "array") {
+        } else if parse_object_types && is(&key, cached_symbol!(":array-type")) {
+            conf.array_type = if is(&value, cached_symbol!("array")) {
                 JsonArrayType::Vector
-            } else if is(&value, "list") {
+            } else if is(&value, cached_symbol!("list")) {
                 JsonArrayType::List
             } else {
                 return Err(wrong_choice(&["array", "list"], value));
             };
-        } else if is(&key, ":null-object") {
+        } else if is(&key, cached_symbol!(":null-object")) {
             conf.null_object = value;
-        } else if is(&key, ":false-object") {
+        } else if is(&key, cached_symbol!(":false-object")) {
             conf.false_object = value;
         } else if parse_object_types {
             return Err(wrong_choice(

@@ -291,7 +291,9 @@ pub(crate) fn command_loop_2(
             _ => match handlers {
                 CommandLoopHandlers::Error => true,
                 // Not a signal the search passed this handler for.
-                CommandLoopHandlers::MinibufferQuit if error.skipped_by_search(start) => false,
+                CommandLoopHandlers::MinibufferQuit if error.skipped_by_search(interp, start) => {
+                    false
+                }
                 CommandLoopHandlers::MinibufferQuit => error_data_has_condition(
                     interp,
                     &crate::lisp::eval::error_condition_value(&error),

@@ -1,6 +1,7 @@
 use super::*;
 use crate::lisp::eval::ProcessRef;
 use crate::lisp::types::Kind;
+use crate::lisp::types::symbols::SymbolKey;
 
 #[cfg(unix)]
 static ACCOUNT_DATABASE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -178,8 +179,8 @@ impl AddressFamily {
             return Ok(Self::Both);
         };
         match crate::lisp::primitives::lisp_symbol(interp, value).map(|symbol| symbol.kind()) {
-            Some(Kind::Symbol(family)) if family.is_named("ipv4") => Ok(Self::Ipv4),
-            Some(Kind::Symbol(family)) if family.is_named("ipv6") => Ok(Self::Ipv6),
+            Some(Kind::Symbol(family)) if family.is(cached_symbol!("ipv4")) => Ok(Self::Ipv4),
+            Some(Kind::Symbol(family)) if family.is(cached_symbol!("ipv6")) => Ok(Self::Ipv6),
             _ => Err(LispError::Signal(unsupported.into())),
         }
     }
@@ -2407,7 +2408,7 @@ define_dispatch!(
                 if interp.is_connection_process(process_id) {
                     interp.process_contact_plist_put(
                         process_id,
-                        Value::symbol(":filter"),
+                        Value::Symbol(cached_symbol!(":filter").symbol()),
                         filter,
                     )?;
                 }
@@ -2433,7 +2434,7 @@ define_dispatch!(
                 if interp.is_connection_process(process_id) {
                     interp.process_contact_plist_put(
                         process_id,
-                        Value::symbol(":sentinel"),
+                        Value::Symbol(cached_symbol!(":sentinel").symbol()),
                         sentinel,
                     )?;
                 }
@@ -2459,7 +2460,7 @@ define_dispatch!(
                 if interp.is_connection_process(process_id) {
                     interp.process_contact_plist_put(
                         process_id,
-                        Value::symbol(":buffer"),
+                        Value::Symbol(cached_symbol!(":buffer").symbol()),
                         args[1],
                     )?;
                 }
@@ -2609,10 +2610,9 @@ define_dispatch!(
                 need_arg_range(name, args, 1, 2)?;
                 let process_id = interp.resolve_process_id(&args[0])?;
                 if let Some(stream) = args.get(1).filter(|stream| stream.is_truthy())
-                    && !matches!(
-                        stream.as_symbol_host_text(),
-                        Ok("stdin" | "stdout" | "stderr")
-                    )
+                    && !(stream.is_key(cached_symbol!("stdin"))
+                        || stream.is_key(cached_symbol!("stdout"))
+                        || stream.is_key(cached_symbol!("stderr")))
                 {
                     return Err(LispError::SignalValue(Value::list([
                         Value::Symbol("error".into()),
@@ -2670,14 +2670,14 @@ define_dispatch!(
                 // datagram address into the contact.
                 #[cfg(unix)]
                 if (matches!(args.get(1).map(|v| v.kind()), Some(Kind::T))
-                    || matches!(args.get(1).map(|v| v.kind()), Some(Kind::Symbol(key)) if key.is_named(":remote")))
+                    || matches!(args.get(1).map(|v| v.kind()), Some(Kind::Symbol(key)) if key.is(cached_symbol!(":remote"))))
                     && let Some(address) = interp.process_datagram_address(process_id)?
                 {
                     let address =
                         crate::lisp::primitives::processes::conv_sockaddr_to_lisp(&address);
                     interp.process_contact_plist_put(
                         process_id,
-                        Value::symbol(":remote"),
+                        Value::Symbol(cached_symbol!(":remote").symbol()),
                         address,
                     )?;
                 }
@@ -2691,21 +2691,20 @@ define_dispatch!(
                     Some(Kind::T) => Ok(contact),
                     None | Some(Kind::Nil) if interp.is_serial_process(process_id) => {
                         Ok(Value::list([
-                            contact_plist_get(&contact, ":port"),
-                            contact_plist_get(&contact, ":speed"),
+                            contact_plist_get(&contact, cached_symbol!(":port")),
+                            contact_plist_get(&contact, cached_symbol!(":speed")),
                         ]))
                     }
                     // "it is t for a pipe connection".
                     None | Some(Kind::Nil) if interp.is_pipe_process(process_id) => Ok(Value::T),
                     None | Some(Kind::Nil) => Ok(Value::list([
-                        contact_plist_get(&contact, ":host"),
-                        contact_plist_get(&contact, ":service"),
+                        contact_plist_get(&contact, cached_symbol!(":host")),
+                        contact_plist_get(&contact, cached_symbol!(":service")),
                     ])),
-                    Some(key) => Ok(key
-                        .value()
-                        .as_symbol_host_text()
-                        .map(|key| contact_plist_get(&contact, key))
-                        .unwrap_or(Value::Nil)),
+                    Some(key) => Ok(contact_plist_get(
+                        &contact,
+                        crate::lisp::types::PropertyName::new(key.value()),
+                    )),
                 }
             }
             "make-network-process" => make_network_process(interp, args, env),
@@ -2773,7 +2772,7 @@ define_dispatch!(
                     Some(hint) => match crate::lisp::primitives::lisp_symbol(interp, hint)
                         .map(|symbol| symbol.kind())
                     {
-                        Some(Kind::Symbol(hint)) if hint.is_named("numeric") => true,
+                        Some(Kind::Symbol(hint)) if hint.is(cached_symbol!("numeric")) => true,
                         _ => return Err(LispError::Signal("Unsupported hints value".into())),
                     },
                 };
@@ -2819,7 +2818,9 @@ define_dispatch!(
                 need_arg_range(name, args, 0, 1)?;
                 // Fdelete_process: the interactive spec passes `message'
                 // for the current buffer's process, and reports it.
-                let interactive = args.first().and_then(Value::symbol_host_text) == Some("message");
+                let interactive = args
+                    .first()
+                    .is_some_and(|process| process.is_key(cached_symbol!("message")));
                 let designator = if interactive { None } else { args.first() };
                 let process_value = get_process(interp, designator)?;
                 let process_id = interp.resolve_process_id(&process_value)?;
@@ -3781,22 +3782,23 @@ pub(crate) fn send_process(
 /// fns.c:plist_get over the arguments, which Flist (nargs, args) makes a
 /// plist: the value after the first key EQ to KEY at an even position,
 /// nil when there is none, an odd list's last key having no value.
-fn plist_argument(args: &[Value], key: &str) -> Value {
+fn plist_argument(args: &[Value], key: SymbolKey) -> Value {
     args.as_chunks::<2>()
         .0
         .iter()
-        .find(|[k, _]| crate::lisp::types::eq_symbol_named(*k, key))
+        .find(|[k, _]| k.is_key(key))
         .map_or(Value::Nil, |[_, value]| *value)
 }
 
 /// process.c:get_required_string_keyword_param: plist_member's KEY, which
 /// must have a value after it ("Missing %s keyword parameter"), a string
 /// ("%s value not a string").
-fn required_string_argument(args: &[Value], key: &str) -> Result<Value, LispError> {
+fn required_string_argument(args: &[Value], key: SymbolKey) -> Result<Value, LispError> {
     let position = args
         .iter()
         .step_by(2)
-        .position(|candidate| crate::lisp::types::eq_symbol_named(*candidate, key));
+        .position(|candidate| candidate.is_key(key));
+    let key = key.name();
     match position.and_then(|index| args.get(2 * index + 1)) {
         None => Err(LispError::Signal(format!(
             "Missing {key} keyword parameter"
@@ -3850,7 +3852,7 @@ pub(crate) fn make_pipe_process_value(
         return Ok(Value::Nil);
     }
     let contact = Value::list(args.iter().copied());
-    let name = required_string_argument(args, ":name")?;
+    let name = required_string_argument(args, cached_symbol!(":name"))?;
     let process = interp.create_process(false, name)?;
     let process_id = interp.resolve_process_id(&process)?;
     let made = (|| -> Result<(), LispError> {
@@ -3861,7 +3863,7 @@ pub(crate) fn make_pipe_process_value(
             .symbol_value_key(cached_symbol!("process-adaptive-read-buffering"))
             .unwrap_or(Value::Nil);
         interp.set_process_adaptive_read_buffering(process_id, adaptive);
-        let buffer = match plist_argument(args, ":buffer") {
+        let buffer = match plist_argument(args, cached_symbol!(":buffer")) {
             buffer if buffer.is_nil() => name,
             buffer => buffer,
         };
@@ -3871,24 +3873,30 @@ pub(crate) fn make_pipe_process_value(
         let plist = super::call(
             interp,
             "copy-sequence",
-            &[plist_argument(args, ":plist")],
+            &[plist_argument(args, cached_symbol!(":plist"))],
             env,
         )?;
         interp.set_process_plist_value(process_id, plist);
         let present = |value: Value| (!value.is_nil()).then_some(value);
-        interp.set_process_sentinel(process_id, present(plist_argument(args, ":sentinel")));
-        interp.set_process_filter(process_id, present(plist_argument(args, ":filter")))?;
-        if plist_argument(args, ":noquery").is_truthy() {
+        interp.set_process_sentinel(
+            process_id,
+            present(plist_argument(args, cached_symbol!(":sentinel"))),
+        );
+        interp.set_process_filter(
+            process_id,
+            present(plist_argument(args, cached_symbol!(":filter"))),
+        )?;
+        if plist_argument(args, cached_symbol!(":noquery")).is_truthy() {
             interp.set_process_query_on_exit_flag(process_id, false)?;
         }
-        if plist_argument(args, ":stop").is_truthy() {
+        if plist_argument(args, cached_symbol!(":stop")).is_truthy() {
             interp.set_process_traffic_stopped(process_id, true)?;
         }
         let (decoding, encoding) = connection_coding_systems(
             interp,
             env,
             ConnectionCoding::Pipe,
-            plist_argument(args, ":coding"),
+            plist_argument(args, cached_symbol!(":coding")),
             buffer,
         )?;
         setup_process_coding_systems(interp, env, process_id, decoding, encoding)
@@ -3921,7 +3929,7 @@ fn make_process_value(
     if args.is_empty() {
         return Ok(Value::Nil);
     }
-    if plist_argument(args, ":file-handler").is_truthy() {
+    if plist_argument(args, cached_symbol!(":file-handler")).is_truthy() {
         let default_directory = interp
             .symbol_value_key(cached_symbol!("default-directory"))
             .and_then(|value| string_like(&value).map(|string| string.text))
@@ -3938,19 +3946,22 @@ fn make_process_value(
             return interp.call_function_value(handler, None, &handler_args, env);
         }
     }
-    let (buffer_id, buffer) =
-        process_buffer_argument(interp, env, &plist_argument(args, ":buffer"))?;
+    let (buffer_id, buffer) = process_buffer_argument(
+        interp,
+        env,
+        &plist_argument(args, cached_symbol!(":buffer")),
+    )?;
     let current_dir = procs::process_current_directory(interp, env, true)?;
-    let name = required_string_argument(args, ":name")?;
-    let command = plist_argument(args, ":command");
+    let name = required_string_argument(args, cached_symbol!(":name"))?;
+    let command = plist_argument(args, cached_symbol!(":command"));
     let program = command
         .cons_values()
         .map_or(Value::Nil, |(program, _)| program);
     if !program.is_nil() && !matches!(program.kind(), Kind::StringObject(_)) {
         return Err(LispError::WrongTypeArgument("stringp".into(), program));
     }
-    let query_on_exit = plist_argument(args, ":noquery").is_nil();
-    let xstderr = plist_argument(args, ":stderr");
+    let query_on_exit = plist_argument(args, cached_symbol!(":noquery")).is_nil();
+    let xstderr = plist_argument(args, cached_symbol!(":stderr"));
     let stderr_process_id = if let Ok(stderr_id) = interp.resolve_process_id(&xstderr) {
         if !interp.is_pipe_process(stderr_id) {
             return Err(LispError::Signal("Process is not a pipe process".into()));
@@ -3971,11 +3982,11 @@ fn make_process_value(
             interp,
             env,
             &[
-                Value::symbol(":name"),
+                Value::Symbol(cached_symbol!(":name").symbol()),
                 stderr_name,
-                Value::symbol(":buffer"),
+                Value::Symbol(cached_symbol!(":buffer").symbol()),
                 stderr_buffer,
-                Value::symbol(":noquery"),
+                Value::Symbol(cached_symbol!(":noquery").symbol()),
                 if query_on_exit { Value::Nil } else { Value::T },
             ],
         )?;
@@ -3987,20 +3998,26 @@ fn make_process_value(
         // pset_buffer, and update_process_mark's marker at its end.
         interp.set_process_buffer_id(process_id, buffer_id, buffer);
         let present = |value: Value| (!value.is_nil()).then_some(value);
-        interp.set_process_sentinel(process_id, present(plist_argument(args, ":sentinel")));
-        interp.set_process_filter(process_id, present(plist_argument(args, ":filter")))?;
+        interp.set_process_sentinel(
+            process_id,
+            present(plist_argument(args, cached_symbol!(":sentinel"))),
+        );
+        interp.set_process_filter(
+            process_id,
+            present(plist_argument(args, cached_symbol!(":filter"))),
+        )?;
         let command_copy = super::call(interp, "copy-sequence", &[command], env)?;
         interp.set_process_command(process_id, command_copy);
         interp.set_process_query_on_exit_flag(process_id, query_on_exit)?;
         // CHECK_TYPE (NILP (tem), Qnull, tem).
-        let stop = plist_argument(args, ":stop");
+        let stop = plist_argument(args, cached_symbol!(":stop"));
         if !stop.is_nil() {
             return Err(LispError::WrongTypeArgument("null".into(), stop));
         }
         let default_pty = interp
             .symbol_value_key(cached_symbol!("process-connection-type"))
             .is_some_and(|value| value.is_truthy());
-        let connection_type = plist_argument(args, ":connection-type");
+        let connection_type = plist_argument(args, cached_symbol!(":connection-type"));
         let pty_modes = procs::process_connection_pty_modes(
             interp,
             (!connection_type.is_nil()).then_some(&connection_type),
@@ -4010,7 +4027,7 @@ fn make_process_value(
         let (decoding, encoding) = make_process_coding_systems(
             interp,
             env,
-            plist_argument(args, ":coding"),
+            plist_argument(args, cached_symbol!(":coding")),
             name,
             buffer,
             command,

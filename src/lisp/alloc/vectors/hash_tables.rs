@@ -698,66 +698,6 @@ pub(crate) fn take_thawed_bytes() -> usize {
     THAWED_BYTES.swap(0, Ordering::Relaxed)
 }
 
-/// The books of a table GNU keeps as a Lisp hash table and Emaxx in host
-/// maps (coding.c's Vcoding_system_hash_table, charset.c's
-/// Vcharset_hash_table): its size and count as fns.c would have them, and
-/// the bytes it holds of `hash_table_allocated_bytes'.
-#[derive(Clone, Copy, Debug, Default)]
-pub(crate) struct HostTableBooks {
-    size: usize,
-    count: usize,
-    charged: usize,
-}
-
-impl HostTableBooks {
-    /// hash_table_thaw of the dumped table of COUNT keys, in place of
-    /// whatever was made before the dump was loaded.
-    pub(crate) fn thaw(&mut self, count: usize) {
-        LIVE_ARRAY_BYTES.store(
-            live_array_bytes().saturating_sub(self.charged),
-            Ordering::Relaxed,
-        );
-        let dumped = count.saturating_mul(16);
-        self.charged =
-            crate::lisp::eval::gnu_hash_table_storage_bytes(count).saturating_sub(dumped);
-        self.size = count;
-        self.count = count;
-        LIVE_ARRAY_BYTES.fetch_add(self.charged, Ordering::Relaxed);
-        THAWED_BYTES.fetch_add(self.charged, Ordering::Relaxed);
-    }
-
-    /// A table of no size (DEFAULT_HASH_SIZE) given KEYS keys.
-    pub(crate) fn with_keys(keys: usize) -> Self {
-        let mut books = Self::default();
-        for _ in 0..keys {
-            books.insert();
-        }
-        books
-    }
-
-    /// Fputhash of a key the table lacks: maybe_resize_hash_table when it
-    /// is full, which allocates the new arrays and frees the old.
-    pub(crate) fn insert(&mut self) {
-        if self.count == self.size {
-            let base = self.size.max(6);
-            let new = if self.size == 0 {
-                6
-            } else if base <= 64 {
-                base * 4
-            } else {
-                base * 2
-            };
-            let added = crate::lisp::eval::gnu_hash_table_storage_bytes(new)
-                - crate::lisp::eval::gnu_hash_table_storage_bytes(self.size);
-            raise(&LIVE_ARRAY_BYTES, added);
-            crate::lisp::native_comp::note_lisp_allocation(added);
-            self.charged += added;
-            self.size = new;
-        }
-        self.count += 1;
-    }
-}
-
 struct TestNode {
     test: HashTableTest,
     next: Option<&'static TestNode>,

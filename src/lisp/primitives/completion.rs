@@ -19,8 +19,7 @@ pub(crate) fn interaction_allowed(interp: &Interpreter) -> bool {
 }
 
 pub(crate) fn is_window_value(_interp: &Interpreter, value: &Value) -> bool {
-    crate::lisp::types::eq_symbol_named(value, "window")
-        || super::WindowRef::from_value(value).is_some()
+    value.is_key(cached_symbol!("window")) || super::WindowRef::from_value(value).is_some()
 }
 
 #[cfg(test)]
@@ -191,10 +190,15 @@ pub(crate) fn obarray_symbols(
         return Ok(interp
             .standard_obarray_symbols()
             .into_iter()
-            .map(|symbol| match symbol.host_text() {
-                "nil" => Value::Nil,
-                "t" => Value::T,
-                _ => Value::Symbol(symbol),
+            .map(|symbol| {
+                // The cells of the fixed nil and t words.
+                if symbol == crate::lisp::types::symbols::builtin_boolean(false) {
+                    Value::Nil
+                } else if symbol == crate::lisp::types::symbols::builtin_boolean(true) {
+                    Value::T
+                } else {
+                    Value::Symbol(symbol)
+                }
             })
             .collect());
     }
@@ -716,12 +720,13 @@ fn call_completion_table(
 /// elements of a list, the symbols of an obarray, or a hash table's keys
 /// with their values.  What the walk holds is rooted across the
 /// predicate's calls; an obarray's walk is its obarray_iter_t, whose
-/// symbol is a word of this frame, as GNU's `obit' is of its.
+/// symbol is a word of this frame, as GNU's `obit' is of its; a hash
+/// table's is the table and IDX, the slot it reads next, as GNU's.
 struct CompletionElements {
     kind: CompletionElementsKind,
-    /// List: the tail and the tortoise of the cycle check; hash table: its
-    /// keys and values, in pairs.
+    /// List: the tail and the tortoise of the cycle check.
     roots: crate::lisp::alloc::RootedVec<Value>,
+    /// Hash table: minibuf.c's `idx', the slot after the last key read.
     index: usize,
     steps: usize,
     limit: usize,
@@ -730,17 +735,19 @@ struct CompletionElements {
 enum CompletionElementsKind {
     List,
     Obarray(WalkedObarray, obarray::ObarrayIter),
-    Hash,
+    Hash(crate::lisp::types::HashTableRef),
 }
 
 /// One possible completion: the element the predicate is given (an
 /// obarray's symbol, made a Lisp word only when the predicate is called),
-/// the name it offers (a symbol's name object), and a hash table's value.
+/// the name it offers (a symbol's name object), and a hash table's slot
+/// whose value the predicate is given, HASH_VALUE (h, idx - 1) read at
+/// its call.
 struct CompletionElement {
     elt: Value,
     symbol: Option<SymbolName>,
     eltstring: Value,
-    hash_value: Option<Value>,
+    hash_slot: Option<(crate::lisp::types::HashTableRef, usize)>,
 }
 
 impl CompletionElement {
@@ -761,15 +768,9 @@ fn completion_element_name(value: Value) -> Value {
 }
 
 impl CompletionElements {
-    fn new(interp: &Interpreter, collection: &Value) -> Result<Self, LispError> {
-        let (kind, roots) = if let Some((_, entries)) = json::hash_table_entries(interp, collection)
-        {
-            let mut roots = Vec::with_capacity(entries.len() * 2);
-            for (key, value) in entries {
-                roots.push(key);
-                roots.push(value);
-            }
-            (CompletionElementsKind::Hash, roots)
+    fn new(collection: &Value) -> Result<Self, LispError> {
+        let (kind, roots) = if let Kind::HashTable(table) = collection.kind() {
+            (CompletionElementsKind::Hash(table), Vec::new())
         } else if is_vector_value(collection) || is_obarray_like_value(collection) {
             (
                 CompletionElementsKind::Obarray(
@@ -820,7 +821,7 @@ impl CompletionElements {
                     elt,
                     symbol: None,
                     eltstring: completion_element_name(eltstring),
-                    hash_value: None,
+                    hash_slot: None,
                 }))
             }
             CompletionElementsKind::Obarray(walked, it) => {
@@ -835,20 +836,21 @@ impl CompletionElements {
                     elt: Value::Nil,
                     symbol: Some(symbol),
                     eltstring: symbol.lisp_name(),
-                    hash_value: None,
+                    hash_slot: None,
                 }))
             }
-            CompletionElementsKind::Hash => {
-                let Some(&elt) = self.roots.get(self.index) else {
+            CompletionElementsKind::Hash(table) => {
+                // IDX past the unused entries, HASH_TABLE_SIZE read again
+                // at each step; the key at IDX, then IDX past it.
+                let Some((slot, elt, _)) = table.entry_at_or_after(self.index) else {
                     return Ok(None);
                 };
-                let value = self.roots[self.index + 1];
-                self.index += 2;
+                self.index = slot + 1;
                 Ok(Some(CompletionElement {
                     elt,
                     symbol: None,
                     eltstring: completion_element_name(elt),
-                    hash_value: Some(value),
+                    hash_slot: Some((*table, slot)),
                 }))
             }
         }
@@ -909,8 +911,13 @@ fn completion_predicate_accepts(
     env: &mut Env,
 ) -> Result<bool, LispError> {
     let predicate = resolve_callable(interp, predicate, env)?;
-    let accepted = match element.hash_value {
-        Some(value) => invoke_function_value(interp, &predicate, &[element.elt(), value], env)?,
+    let accepted = match element.hash_slot {
+        Some((table, slot)) => {
+            // HASH_VALUE (h, idx - 1) as it is now: nil when the entry
+            // went (remhash stores nil there).
+            let value = table.entry(slot).map_or(Value::Nil, |(_, value)| value);
+            invoke_function_value(interp, &predicate, &[element.elt(), value], env)?
+        }
         None => invoke_function_value(interp, &predicate, &[element.elt()], env)?,
     };
     Ok(accepted.is_truthy())
@@ -931,7 +938,7 @@ pub(crate) fn try_completion(
     let string = args[0];
     let elements = match completion_table_type(interp, &args[1], env) {
         CompletionTable::Function => None,
-        _ => Some(CompletionElements::new(interp, &args[1])?),
+        _ => Some(CompletionElements::new(&args[1])?),
     };
     if !string.is_string() {
         return Err(LispError::WrongTypeArgument("stringp".into(), string));
@@ -1064,7 +1071,7 @@ pub(crate) fn all_completions(
     let string = args[0];
     let elements = match completion_table_type(interp, &args[1], env) {
         CompletionTable::Function => None,
-        _ => Some(CompletionElements::new(interp, &args[1])?),
+        _ => Some(CompletionElements::new(&args[1])?),
     };
     if !string.is_string() {
         return Err(LispError::WrongTypeArgument("stringp".into(), string));
@@ -1147,12 +1154,12 @@ pub(crate) fn test_completion(
             roots.set(0, key);
             roots.set(1, value);
         } else {
+            // DOHASH: each slot's key and value read as the walk comes to
+            // it.
             let mut found = false;
-            for (key, value) in table
-                .entries()
-                .map(|(_, key, value)| (key, value))
-                .collect::<Vec<_>>()
-            {
+            let mut next = 0;
+            while let Some((slot, key, value)) = table.entry_at_or_after(next) {
+                next = slot + 1;
                 let strkey = completion_element_name(key);
                 if !strkey.is_string() {
                     continue;
@@ -1291,10 +1298,10 @@ pub(crate) fn internal_complete_buffer(
                 Ok(Value::list(visible))
             }
         }
-        Kind::Symbol(flag) if flag.is_named("lambda") => {
+        Kind::Symbol(flag) if flag.is(cached_symbol!("lambda")) => {
             test_completion(interp, &[args[0], buffer_alist, args[1]], env)
         }
-        Kind::Symbol(flag) if flag.is_named("metadata") => Ok(Value::list([
+        Kind::Symbol(flag) if flag.is(cached_symbol!("metadata")) => Ok(Value::list([
             Value::Symbol("metadata".into()),
             Value::cons(
                 Value::Symbol("category".into()),
@@ -2148,7 +2155,7 @@ pub(crate) fn interactive_form_items(func: &Value) -> Option<Vec<Value>> {
     // interactive_form handles unevaluated lambda expressions; advice.el's
     // ad-interactive-form probes stored advice bodies this way).
     if let Ok(items) = func.to_vec()
-        && matches!(items.first().map(|v| v.kind()), Some(Kind::Symbol(head)) if head.is_named("lambda"))
+        && matches!(items.first().map(|v| v.kind()), Some(Kind::Symbol(head)) if head.is(cached_symbol!("lambda")))
     {
         return items.get(2..).and_then(interactive_form_in_body);
     }
@@ -2211,7 +2218,7 @@ fn interactive_form_in_body(body: &[Value]) -> Option<Vec<Value>> {
         let Ok(items) = form.to_vec() else {
             break;
         };
-        if matches!(items.first().map(|v| v.kind()), Some(Kind::Symbol(name)) if name.is_named("interactive"))
+        if matches!(items.first().map(|v| v.kind()), Some(Kind::Symbol(name)) if name.is(cached_symbol!("interactive")))
         {
             return Some(items);
         }
@@ -2266,5 +2273,87 @@ mod obarray_walk_tests {
         )
         .expect("walk the obarrays");
         assert_eq!(result.to_string(), "(1 1 1 1)");
+    }
+}
+
+#[cfg(test)]
+mod hash_table_walk_tests {
+    use crate::lisp::types::{Env, Value};
+    use crate::test_support::{eval_lisp, initialized_upstream_batch_interpreter};
+
+    /// FORM evaluated in a batch interpreter's Lisp, which answers t when
+    /// it found what it expects, else what it found.
+    fn walked(form: &str) -> Value {
+        let mut interp = initialized_upstream_batch_interpreter();
+        let mut env = Env::new();
+        eval_lisp(&mut interp, &mut env, form).expect("the walk")
+    }
+
+    // minibuf.c:Ftry_completion and Fall_completions walk a hash table by
+    // index, HASH_TABLE_SIZE and the key at IDX read again at each step,
+    // and give the predicate HASH_VALUE (h, idx - 1) read at its call;
+    // Ftest_completion's walk is DOHASH.  What the predicate does to the
+    // table is seen as GNU sees it.  GNU 30.2's answers, -Q --batch with
+    // the same forms.
+
+    #[test]
+    fn all_completions_reads_the_table_again_after_its_predicate_changes_it() {
+        // At the first key the predicate removes the third, changes the
+        // fourth's value and puts a new key, which takes the freed slot:
+        // the walk visits the new key there and gives the fourth its new
+        // value.
+        let found = walked(
+            r#"(let ((h (make-hash-table :test 'equal)) (seen nil))
+                 (dolist (k '("a1" "a2" "a3" "a4" "a5")) (puthash k (intern k) h))
+                 (let* ((r (all-completions
+                            "a" h
+                            (lambda (k v)
+                              (push (cons k v) seen)
+                              (when (equal k "a1")
+                                (remhash "a3" h)
+                                (puthash "a4" 'changed h)
+                                (puthash "a6" 'new h))
+                              t)))
+                        (got (list r (nreverse seen))))
+                   (if (equal got '(("a1" "a2" "a6" "a4" "a5")
+                                    (("a1" . a1) ("a2" . a2) ("a6" . new)
+                                     ("a4" . changed) ("a5" . a5))))
+                       t got)))"#,
+        );
+        assert_eq!(found, Value::T);
+    }
+
+    #[test]
+    fn try_completion_reads_the_table_again_after_its_predicate_changes_it() {
+        // The predicate at "abc" removes "abd": the one match left is
+        // "abc".  The predicate at "x1" changes "x2"'s value: the call at
+        // "x2" is given the new one (the walk stops there, two matches no
+        // longer than the input).  test-completion's walk ignoring case
+        // finds a key and gives the predicate its value.
+        let found = walked(
+            r#"(let ((got nil))
+                 (let ((h (make-hash-table :test 'equal)))
+                   (puthash "abc" 1 h) (puthash "abd" 2 h)
+                   (push (try-completion "ab" h (lambda (_k _v) (remhash "abd" h) t)) got))
+                 (let ((h (make-hash-table :test 'equal)) (seen nil))
+                   (puthash "x1" 1 h) (puthash "x2" 2 h) (puthash "x3" 3 h)
+                   (push (try-completion "x" h (lambda (k v)
+                                                 (push (cons k v) seen)
+                                                 (puthash "x3" 30 h)
+                                                 (puthash "x2" 20 h)
+                                                 t))
+                         got)
+                   (push (nreverse seen) got))
+                 (let ((h (make-hash-table :test 'equal)) (completion-ignore-case t))
+                   (puthash "Foo" 1 h) (puthash "bar" 2 h)
+                   (push (list (test-completion "FOO" h)
+                               (test-completion "BAR" h (lambda (k v) (list k v)))
+                               (test-completion "baz" h))
+                         got))
+                 (setq got (nreverse got))
+                 (if (equal got '("abc" "x" (("x1" . 1) ("x2" . 20)) (t ("bar" 2) nil)))
+                     t got))"#,
+        );
+        assert_eq!(found, Value::T);
     }
 }

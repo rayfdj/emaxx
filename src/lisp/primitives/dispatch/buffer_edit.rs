@@ -37,7 +37,7 @@ fn restore_buffer_modified_p(
         interp.buffer.borrow_mut().set_unmodified();
     } else {
         interp.buffer.borrow_mut().set_modified();
-        if crate::lisp::types::eq_symbol_named(flag, "autosaved") {
+        if flag.is_key(cached_symbol!("autosaved")) {
             let modiff = interp.current_buffer().modiff();
             if let Some(mut buffer) = interp.get_buffer_by_id_mut(base) {
                 buffer.set_autosave_modiff(modiff);
@@ -1699,14 +1699,16 @@ fn display_spec_width(interp: &mut Interpreter, spec: &Value) -> i64 {
         Kind::Cons(_) => {
             let Ok(items) = spec.to_vec() else { return 0 };
             match items.first().map(|v| v.kind()) {
-                Some(Kind::Symbol(op)) if op.is_named("-") || op.is_named("+") => {
+                Some(Kind::Symbol(op))
+                    if op.is(cached_symbol!("-")) || op.is(cached_symbol!("+")) =>
+                {
                     let mut acc = items
                         .get(1)
                         .map(|item| display_spec_width(interp, item))
                         .unwrap_or(0);
                     for item in items.iter().skip(2) {
                         let value = display_spec_width(interp, item);
-                        if op.is_named("-") {
+                        if op.is(cached_symbol!("-")) {
                             acc -= value;
                         } else {
                             acc += value;
@@ -1729,11 +1731,11 @@ fn prefix_property_width(interp: &mut Interpreter, prop: Option<Value>) -> usize
         return text.text.chars().count();
     }
     if let Ok(items) = prop.to_vec()
-        && matches!(items.first().map(|v| v.kind()), Some(Kind::Symbol(head)) if head.is_named("space"))
+        && matches!(items.first().map(|v| v.kind()), Some(Kind::Symbol(head)) if head.is(cached_symbol!("space")))
     {
         let mut cursor = 1;
         while cursor + 1 < items.len() {
-            if crate::lisp::types::eq_symbol_named(items[cursor], ":width") {
+            if items[cursor].is_key(cached_symbol!(":width")) {
                 return display_spec_width(interp, &items[cursor + 1]).max(0) as usize;
             }
             cursor += 2;
@@ -1895,7 +1897,7 @@ fn auto_hscrolls_current_line(interp: &Interpreter) -> bool {
     interp
         .buffer_local_value(interp.current_buffer_id(), "auto-hscroll-mode")
         .or_else(|| interp.default_value("auto-hscroll-mode"))
-        .is_some_and(|mode| crate::lisp::types::eq_symbol_named(mode, "current-line"))
+        .is_some_and(|mode| mode.is_key(cached_symbol!("current-line")))
 }
 
 /// init_iterator's first_visible_x for WINDOW, which shows the current
@@ -2796,7 +2798,7 @@ fn line_number_display_width_value(
     pixelwise: Option<&Value>,
 ) -> Result<Value, LispError> {
     let none = || {
-        if matches!(pixelwise.map(|v| v.kind()), Some(Kind::Symbol(name)) if name.is_named("columns"))
+        if matches!(pixelwise.map(|v| v.kind()), Some(Kind::Symbol(name)) if name.is(cached_symbol!("columns")))
         {
             Value::float(0.0)
         } else {
@@ -2848,7 +2850,8 @@ fn line_number_display_width_value(
             .min(last_line);
         let displayed_maximum = if matches!(
             mode.kind(),
-            Kind::Symbol(ref name) if matches!(name.host_text(), "relative" | "visual")
+            Kind::Symbol(ref name)
+                if name.is(cached_symbol!("relative")) || name.is(cached_symbol!("visual"))
         ) {
             let point_line = interp
                 .buffer
@@ -2871,7 +2874,9 @@ fn line_number_display_width_value(
         // left/right padding in GNU's headless terminal display.
         let pixels = columns + 2;
         Ok(match pixelwise.map(|v| v.kind()) {
-            Some(Kind::Symbol(name)) if name.is_named("columns") => Value::float(pixels as f64),
+            Some(Kind::Symbol(name)) if name.is(cached_symbol!("columns")) => {
+                Value::float(pixels as f64)
+            }
             Some(value) if value.value().is_truthy() => Value::Integer(pixels),
             _ => Value::Integer(columns),
         })

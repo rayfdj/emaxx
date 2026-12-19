@@ -3,6 +3,79 @@
 
 use super::{INVALID_UNICODE_SENTINEL, encode_raw_byte};
 use crate::lisp::types::{LispError, Value};
+use std::marker::PhantomData;
+use std::ptr::NonNull;
+
+/// The bytes an encoded input reads in place, held as a pointer and a
+/// length: a slice the reader borrows for 'a, or a Lisp string's data,
+/// which lread.c's readchar reads as it reads a string, SREF (string, i)
+/// a character at a time where the string has its bytes now.  No
+/// reference to a string's bytes is held across a call that can run
+/// Lisp, which can store into the string (a store that widens a
+/// character reallocates its data) or collect (a compaction moves it):
+/// a reference to them is made for the statements between two such
+/// calls, and after each the reader fetches the pointer and the length
+/// again (`Reader::refresh_string').
+#[derive(Clone, Copy)]
+pub(super) struct InPlace<'a> {
+    data: NonNull<u8>,
+    len: usize,
+    bytes: PhantomData<&'a [u8]>,
+}
+
+impl<'a> InPlace<'a> {
+    pub(super) fn of_slice(bytes: &'a [u8]) -> Self {
+        Self {
+            data: NonNull::from(bytes).cast(),
+            len: bytes.len(),
+            bytes: PhantomData,
+        }
+    }
+
+    /// The LEN bytes at DATA, a Lisp string's (its SDATA, never null).
+    ///
+    /// # Safety
+    /// They are the string's bytes where it has them now, and they are
+    /// read through this only until the reader next calls into Lisp.
+    pub(super) unsafe fn of_string(data: *const u8, len: usize) -> Self {
+        Self {
+            // SAFETY: SDATA is not null, as the caller's contract.
+            data: unsafe { NonNull::new_unchecked(data.cast_mut()) },
+            len,
+            bytes: PhantomData,
+        }
+    }
+
+    #[inline(always)]
+    pub(super) fn len(self) -> usize {
+        self.len
+    }
+
+    /// The byte at AT, or None past the end.
+    #[inline(always)]
+    pub(super) fn get(self, at: usize) -> Option<u8> {
+        if at < self.len {
+            // SAFETY: AT is below LEN, and the LEN bytes are readable now
+            // (`of_slice', `of_string').
+            Some(unsafe { *self.data.as_ptr().add(at) })
+        } else {
+            None
+        }
+    }
+
+    /// The bytes from FROM up to TO.
+    ///
+    /// # Safety
+    /// The slice is not held across a call that can run Lisp (for a Lisp
+    /// string's bytes; a borrowed slice's live for 'a).
+    #[inline(always)]
+    pub(super) unsafe fn slice(self, from: usize, to: usize) -> &'a [u8] {
+        assert!(from <= to && to <= self.len, "a range within the bytes");
+        // SAFETY: FROM..TO is within the LEN readable bytes; the caller
+        // holds the slice no longer than they stay where they are.
+        unsafe { std::slice::from_raw_parts(self.data.as_ptr().add(from), to - from) }
+    }
+}
 
 /// One exclusive borrow owns calls and symbol interning. A callback may
 /// evaluate Lisp, collect, redefine the stream, or change the active obarray.
@@ -38,8 +111,8 @@ impl Character {
 
 pub(super) struct FunctionInput<'a> {
     pub(super) stream: &'a mut dyn ReaderStream,
-    // The parser looks ahead at most two bytes beyond its current byte.
-    // Four characters also leave room for its one-byte syntax rewind.
+    // The parser looks ahead at most two bytes beyond its current byte;
+    // four characters hold them.
     characters: [Character; 4],
     len: usize,
     first_byte: usize,
@@ -87,15 +160,6 @@ impl FunctionInput<'_> {
         Ok(Some(byte))
     }
 
-    fn retreat_ascii(&mut self, byte: u8) {
-        assert_eq!(self.first_byte, 0);
-        assert!(byte.is_ascii() && self.len < self.characters.len());
-        self.characters.copy_within(0..self.len, 1);
-        self.characters[0] = Character::new(i64::from(byte));
-        self.len += 1;
-        self.position -= 1;
-    }
-
     fn unread_lookahead(&mut self) -> Result<(), LispError> {
         assert_eq!(self.first_byte, 0, "unread only whole characters");
         while self.len > 0 {
@@ -110,10 +174,10 @@ impl FunctionInput<'_> {
 
 pub(super) enum Input<'a> {
     Text(&'a [u8]),
-    /// Borrow the authoritative Lisp string/blob bytes. Their encoding is
-    /// Emacs's full character range, not Rust UTF-8.
+    /// The authoritative Lisp string/blob bytes, read in place. Their
+    /// encoding is Emacs's full character range, not Rust UTF-8.
     Encoded {
-        bytes: &'a [u8],
+        bytes: InPlace<'a>,
         multibyte: bool,
         /// Bytes that need not be well formed, taken as lread.c
         /// readchar's read_multibyte takes a file's: a byte that begins no
@@ -187,9 +251,8 @@ impl<'a> Input<'a> {
 
     pub(super) fn peek(&mut self, position: usize, offset: usize) -> Result<Option<u8>, LispError> {
         match self {
-            Self::Text(bytes) | Self::Encoded { bytes, .. } => {
-                Ok(bytes.get(position + offset).copied())
-            }
+            Self::Text(bytes) => Ok(bytes.get(position + offset).copied()),
+            Self::Encoded { bytes, .. } => Ok(bytes.get(position + offset)),
             Self::Function(input) => input.peek(offset),
             Self::Buffer(input) => Ok(input.byte(position + offset)),
         }
@@ -197,7 +260,8 @@ impl<'a> Input<'a> {
 
     pub(super) fn advance(&mut self, position: usize) -> Result<Option<u8>, LispError> {
         match self {
-            Self::Text(bytes) | Self::Encoded { bytes, .. } => Ok(bytes.get(position).copied()),
+            Self::Text(bytes) => Ok(bytes.get(position).copied()),
+            Self::Encoded { bytes, .. } => Ok(bytes.get(position)),
             Self::Function(input) => input.advance(),
             Self::Buffer(input) => Ok(input.byte(position)),
         }
@@ -208,8 +272,16 @@ impl<'a> Input<'a> {
     /// function stream, read a character at a time.
     pub(super) fn skip_line(&mut self, position: usize) -> Option<usize> {
         match self {
-            Self::Text(bytes) | Self::Encoded { bytes, .. } => {
+            Self::Text(bytes) => {
                 let rest = bytes.get(position..)?;
+                Some(memchr::memchr(b'\n', rest).map_or(bytes.len(), |at| position + at + 1))
+            }
+            Self::Encoded { bytes, .. } => {
+                if position > bytes.len() {
+                    return None;
+                }
+                // SAFETY: searched in this statement, which runs no Lisp.
+                let rest = unsafe { bytes.slice(position, bytes.len()) };
                 Some(memchr::memchr(b'\n', rest).map_or(bytes.len(), |at| position + at + 1))
             }
             Self::Buffer(input) => {
@@ -224,12 +296,6 @@ impl<'a> Input<'a> {
                 Some(position)
             }
             Self::Function(_) => None,
-        }
-    }
-
-    pub(super) fn retreat_ascii(&mut self, byte: u8) {
-        if let Self::Function(input) = self {
-            input.retreat_ascii(byte);
         }
     }
 
@@ -266,13 +332,16 @@ impl<'a> Input<'a> {
         else {
             return Ok(None);
         };
-        let Some(&byte) = bytes.get(position) else {
+        let Some(byte) = bytes.get(position) else {
             return Ok(None);
         };
+        // SAFETY: one character decoded in this statement, which runs no
+        // Lisp.
+        let rest = unsafe { bytes.slice(position, bytes.len()) };
         if *lenient {
-            Ok(Some(read_multibyte(&bytes[position..])))
+            Ok(Some(read_multibyte(rest)))
         } else if *multibyte {
-            crate::lisp::types::string_data::decode_character(&bytes[position..]).map(Some)
+            crate::lisp::types::string_data::decode_character(rest).map(Some)
         } else {
             Ok(Some((u32::from(byte), 1)))
         }

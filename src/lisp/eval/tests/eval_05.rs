@@ -5705,10 +5705,17 @@ fn backtrace_frames_from_current_thread_returns_live_frames() {
 }
 
 #[test]
-fn unevaluated_backtrace_frame_retains_the_live_source_form() {
+fn unevaluated_backtrace_frame_keeps_the_head_and_the_arguments_of_the_call() {
+    // eval.c:eval_sub's record_in_backtrace (original_fun, &original_args,
+    // UNEVALLED): the frame keeps the form's car and cdr as they were at
+    // the call, the cdr's own cells shared with the form.
     let mut interp = Interpreter::new();
     let form = Value::list([Value::Symbol("before".into()), Value::Integer(1)]);
-    interp.push_unevaluated_backtrace_frame(&form);
+    let original_args = form.cdr().expect("source form has a tail");
+    interp.push_unevaluated_backtrace_frame(
+        form.car().expect("source form is a cons"),
+        &original_args,
+    );
 
     form.set_car(Value::Symbol("after".into()))
         .expect("source form is a cons");
@@ -5716,13 +5723,16 @@ fn unevaluated_backtrace_frame_retains_the_live_source_form() {
         .expect("source form has a tail")
         .set_car(Value::Integer(2))
         .expect("source form has an argument cell");
+    form.set_cdr(Value::list([Value::Integer(3)]))
+        .expect("source form is a cons");
 
     let (evald, function, args, _) = interp
         .current_backtrace_frame()
         .expect("unevaluated frame should be visible");
     assert!(!evald);
-    assert_eq!(function, Value::Symbol("after".into()));
+    assert_eq!(function, Value::Symbol("before".into()));
     assert_eq!(args, vec![Value::Integer(2)]);
+    interp.pop_backtrace_frame();
 }
 
 #[test]

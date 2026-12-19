@@ -160,7 +160,7 @@ impl CharTableRef {
     }
 
     #[inline]
-    fn cells(&self) -> &[Cell<Value>] {
+    pub(crate) fn cells(&self) -> &[Cell<Value>] {
         // SAFETY: every public slot is initialized, including fixed extras.
         unsafe { std::slice::from_raw_parts(payload(self.0.as_ptr()).cast(), self.slot_count()) }
     }
@@ -685,7 +685,7 @@ impl SubCharTableRef {
     }
 
     #[inline]
-    fn cells(&self) -> &[Cell<Value>] {
+    pub(crate) fn cells(&self) -> &[Cell<Value>] {
         // SAFETY: exactly SIZES[depth] initialized Lisp cells follow the
         // packed word, which must not be interpreted or marked as Lisp.
         unsafe {

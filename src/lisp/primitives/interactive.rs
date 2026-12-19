@@ -1190,9 +1190,10 @@ pub(crate) fn eval_callable_metadata_form(
 // per-argument `varies': 1 to 4 name the call -- (point), (mark),
 // (region-beginning), (region-end) -- the command history records in
 // place of the value, -1 marks an argument found without I/O, and 0 one
-// read from the terminal.
+// read from the terminal.  The values themselves are in the caller's
+// ARGS (`CallintArgs'), where the collector finds them until Ffuncall
+// calls the command with them.
 pub(crate) struct InteractiveStringArgs {
-    pub(crate) values: Vec<Value>,
     pub(crate) varies: Vec<i8>,
     // `*' in a read-only buffer under RECORD-FLAG, when every later
     // character is r, p, P or a newline: the call is recorded and only
@@ -1200,11 +1201,114 @@ pub(crate) struct InteractiveStringArgs {
     pub(crate) record_then_fail: bool,
 }
 
+/// The most arguments `CallintArgs' keeps on the stack.
+const CALLINT_STACK_ARGS: usize = 8;
+
+/// callint.c's SAFE_NALLOCA array of Lisp words, cleared at its
+/// allocation: its first `CALLINT_STACK_ARGS' slots on the stack, which
+/// the collector's scan of the stack reads as it reads alloca's array,
+/// and a rooted vector past them, as SAFE_ALLOCA's heap array is recorded
+/// for the collector (the stack array of `eval_sub''s and Fapply's
+/// argument vectors).  Fcall_interactively keeps it in its own frame:
+/// `call_interactively_bound' makes it, the readers fill it in place,
+/// and Ffuncall takes the arguments from it there.
+///
+/// The readers hold it by a shared reference and store each answer
+/// through a cell, as callint.c stores `args[i]' through its pointer:
+/// between their stores they run Lisp that can collect, and the
+/// collection reads the slots (the stack's scan, or the rooted vector's
+/// registered buffer), which under Stacked and Tree Borrows is a foreign
+/// read of any `&mut' to them, after which a store through that `&mut'
+/// is undefined (as Flet's `temps', `let_with_values'); shared cells
+/// survive it.
+pub(crate) struct CallintArgs {
+    stack: [std::cell::Cell<Value>; CALLINT_STACK_ARGS],
+    len: std::cell::Cell<usize>,
+    /// The heap array past the stack slots, made only by a spec of more
+    /// arguments, so that the usual one has nothing to release; written
+    /// by RootedVec's own stores, through its buffer's pointer.
+    heap: std::cell::RefCell<Option<crate::lisp::alloc::RootedVec<Value>>>,
+}
+
+impl CallintArgs {
+    #[inline(always)]
+    pub(crate) fn new() -> Self {
+        Self {
+            stack: [const { std::cell::Cell::new(Value::Nil) }; CALLINT_STACK_ARGS],
+            len: std::cell::Cell::new(0),
+            heap: std::cell::RefCell::new(None),
+        }
+    }
+
+    /// `args[i] = VALUE' for the next I.
+    #[inline(always)]
+    pub(crate) fn push(&self, value: Value) {
+        let len = self.len.get();
+        if len < CALLINT_STACK_ARGS {
+            self.stack[len].set(value);
+            self.len.set(len + 1);
+        } else {
+            self.spill(value);
+        }
+    }
+
+    /// `push' past the stack slots: the stack's values copied into the
+    /// heap array made at the first, as SAFE_ALLOCA takes one array for a
+    /// count past MAX_ALLOCA.
+    #[cold]
+    #[inline(never)]
+    fn spill(&self, value: Value) {
+        self.heap
+            .borrow_mut()
+            .get_or_insert_with(|| {
+                let mut heap = crate::lisp::alloc::RootedVec::with_capacity(2 * CALLINT_STACK_ARGS);
+                heap.extend(self.stack.iter().map(std::cell::Cell::get));
+                heap
+            })
+            .push(value);
+        self.len.set(self.len.get() + 1);
+    }
+
+    /// The last argument stored.
+    #[inline(always)]
+    pub(crate) fn last(&self) -> Option<Value> {
+        match self.len.get() {
+            0 => None,
+            len if len <= CALLINT_STACK_ARGS => Some(self.stack[len - 1].get()),
+            _ => self
+                .heap
+                .borrow()
+                .as_ref()
+                .and_then(|heap| heap.last().copied()),
+        }
+    }
+
+    /// BODY given the arguments stored, as Ffuncall is given `args': it
+    /// stores none of them while it runs (a store into the heap part
+    /// would find the vector borrowed and panic).
+    #[inline(always)]
+    pub(crate) fn with_values<R>(&self, body: impl FnOnce(&[Value]) -> R) -> R {
+        let heap = self.heap.borrow();
+        match heap.as_ref() {
+            Some(heap) => body(heap),
+            None => {
+                let cells = &self.stack[..self.len.get()];
+                // SAFETY: `Cell<Value>' has `Value''s layout; no store is
+                // made through the cells while BODY holds the slice (BODY
+                // stores no argument), so its reads, and the collector's,
+                // see each value as it was stored.
+                body(unsafe { &*(std::ptr::from_ref(cells) as *const [Value]) })
+            }
+        }
+    }
+}
+
 pub(crate) fn parse_interactive_string(
     function: &Value,
     spec: &str,
     record_flag: bool,
     keys: &[Value],
+    values: &CallintArgs,
     interp: &mut Interpreter,
     env: &mut Env,
 ) -> Result<InteractiveStringArgs, LispError> {
@@ -1307,7 +1411,17 @@ pub(crate) fn parse_interactive_string(
         }
         Ok(mark)
     };
-    let mut values = Vec::new();
+    // One argument a line; a final newline ends the spec, while an empty
+    // line inside it is a newline control letter.
+    let mut lines: Vec<&str> = rest.split('\n').collect();
+    if lines.last().is_some_and(|line| line.is_empty()) {
+        lines.pop();
+    }
+    // callint.c's SAFE_NALLOCA (args, 3, nargs): ARGS, the answers read
+    // so far (the caller's VALUES), and VISARGS, their visible forms,
+    // where the collector finds them, since every later code letter runs
+    // Lisp that can collect (`X' evaluates what it reads, each prompt is
+    // format-message's).
     let mut varies: Vec<i8> = Vec::new();
     // The up-event a `k' or `K' sequence ending in a down-event left, for
     // a later `U'.
@@ -1315,13 +1429,7 @@ pub(crate) fn parse_interactive_string(
     // GNU formats each prompt with `format-message' against the
     // arguments read so far (callint.c builds callint_message from the
     // visargs); a later prompt's %s shows the earlier answer.
-    let mut visible: Vec<Value> = Vec::new();
-    // One argument a line; a final newline ends the spec, while an empty
-    // line inside it is a newline control letter.
-    let mut lines: Vec<&str> = rest.split('\n').collect();
-    if lines.last().is_some_and(|line| line.is_empty()) {
-        lines.pop();
-    }
+    let visible = CallintArgs::new();
     for line in lines {
         let mut chars = line.chars();
         let Some(code) = chars.next() else {
@@ -1335,10 +1443,10 @@ pub(crate) fn parse_interactive_string(
         // characters per text-quoting-style, exactly as the glass shows.
         let formatted_prompt = |interp: &mut Interpreter,
                                 env: &mut Env,
-                                visible: &[Value]|
+                                visible: &CallintArgs|
          -> Result<Value, LispError> {
             let mut args = vec![Value::String(raw_prompt.clone().into())];
-            args.extend(visible.iter().cloned());
+            visible.with_values(|visible| args.extend(visible.iter().cloned()));
             call1(interp, env, "format-message", &args)
         };
         // Each answer's visible form feeds later prompts' formats; the
@@ -1477,13 +1585,20 @@ pub(crate) fn parse_interactive_string(
                 )?;
                 let events =
                     read_key_sequence_vs(interp, message, false, code == 'K', false, false, env);
-                interp.restore_special_binding_carrying(cursor, &events, env)?;
-                let events = events?;
-                let keys = crate::lisp::primitives::dispatch::event_array(&events, code == 'K');
+                // Fread_key_sequence's array, and its last event, made
+                // before the binding is undone (the unbinding can run a
+                // watcher), as values of this frame.
+                let keys = events.map(|events| {
+                    (
+                        crate::lisp::primitives::dispatch::event_array(&events, code == 'K'),
+                        events.last().copied().unwrap_or(Value::Nil),
+                    )
+                });
+                interp.restore_special_binding_carrying(cursor, &keys, env)?;
+                let (keys, last) = keys?;
                 seen = call1(interp, env, "key-description", &[keys])?;
                 // A sequence ending in a down-event: its up-event follows,
                 // read and kept for `U'.
-                let last = events.last().copied().unwrap_or(Value::Nil);
                 let head = last.car_if_list().unwrap_or(last);
                 if let Kind::Symbol(name) = head.kind()
                     && interp
@@ -1627,13 +1742,12 @@ pub(crate) fn parse_interactive_string(
         if seen.is_nil()
             && let Some(Kind::StringObject(_)) = values.last().map(|v| v.kind())
         {
-            seen = values.last().cloned().unwrap_or(Value::Nil);
+            seen = values.last().unwrap_or(Value::Nil);
         }
         visible.push(seen);
         varies.push(vary);
     }
     Ok(InteractiveStringArgs {
-        values,
         varies,
         record_then_fail,
     })

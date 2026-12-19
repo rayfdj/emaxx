@@ -188,14 +188,13 @@ impl Interpreter {
                 None => self.localized_default_symbol(symbol),
             };
         }
-        let resolved = symbol.host_text();
         let c_slot = symbol.cell().has_c_slot();
         let builtin = || c_slot.then(|| self.builtin_symbol_value(symbol)).flatten();
         if c_slot && self.has_native_text_conversion_style(symbol) {
             let value = self.buffer.borrow().text_conversion_style;
             return (!matches!(value.kind(), Kind::Unbound)).then_some(value);
         }
-        if c_slot && resolved == "buffer-undo-list" {
+        if c_slot && symbol.is(cached_symbol!("buffer-undo-list")) {
             return Some(crate::lisp::primitives::buffer_undo_list_value(
                 &self.buffer.borrow(),
             ));
@@ -299,7 +298,7 @@ impl Interpreter {
     }
 
     fn resolved_dynamic_value(&self, resolved: &SymbolName) -> Option<Value> {
-        if (!resolved.cell().has_c_slot() || resolved.host_text() != "buffer-undo-list")
+        if (!resolved.cell().has_c_slot() || !resolved.is(cached_symbol!("buffer-undo-list")))
             && !self.globals.has_flag(resolved, LOCALIZED)
         {
             return self
