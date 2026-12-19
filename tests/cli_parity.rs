@@ -11946,6 +11946,40 @@ fn lookup_image_map_takes_a_hot_spot_shape_by_its_symbol() {
     assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
 }
 
+#[test]
+fn json_serialize_signals_a_key_s_name_that_is_not_unicode() {
+    // json.c's json_out_object writes SYMBOL_NAME (key) with
+    // json_out_string, whose string_not_unicode signals
+    // (wrong-type-argument json-value-p STR): the key's name string
+    // itself, for a unibyte non-ASCII name, a raw byte or one changed
+    // to a raw byte after the symbol was made.  GNU 30.2 prints
+    // ((wrong-type-argument json-value-p t nil (233) t)
+    // (wrong-type-argument json-value-p t t (4194281) t)
+    // (wrong-type-argument json-value-p t t (4194281 122) t)
+    // "{\"ok\":1}").
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "json-key-not-unicode.el",
+        r##";;; -*- lexical-binding: t -*-
+(defun r443-json (s)
+  (condition-case e (json-serialize (list (cons s 1)))
+    (error (let ((datum (nth 2 e)))
+             (list (car e) (nth 1 e) (stringp datum)
+                   (and (stringp datum) (multibyte-string-p datum))
+                   (and (stringp datum) (append datum nil))
+                   (eq datum (symbol-name s)))))))
+(prin1 (list (r443-json (make-symbol "\351"))
+             (r443-json (make-symbol (string-to-multibyte "\351")))
+             (let* ((name (copy-sequence "zz")) (s (make-symbol name)))
+               (aset name 0 #x3fffe9)
+               (r443-json s))
+             (r443-json (make-symbol "ok"))))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
 #[cfg(unix)]
 #[test]
 fn a_mouse_command_gets_its_event_as_callint_c_gives_it() {
