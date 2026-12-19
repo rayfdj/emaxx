@@ -1,13 +1,33 @@
-# The A2.5 fix (wip/a25fix): moved lines, each the reading of its line on a3b89061
+# The A2.5 fix (wip/a25fix at its last commit): moved lines, each the reading of its line on a3b89061, then the sites the census lists once a shadowing let's initializer counts as a use
 src/lisp/primitives/dispatch/lists.rs:2149 item NO-HEAP a Cell::get() of a Value, a pointer or a function pointer, a word of this frame (the census took `get' for a table lookup) (2147 before the fix)
 src/lisp/primitives/dispatch/lists.rs:2355 elt NO-HEAP a Cell::get() of a Value, a pointer or a function pointer, a word of this frame (the census took `get' for a table lookup) (2353 before the fix)
-src/lisp/primitives/interactive.rs:1449 visible ROOTED CallintArgs: stack slots and a RootedVec (round 439) (1432 before the fix)
-src/lisp/primitives/interactive.rs:1465 args ROOTED format-message's call records the slice, the prompt string its first element (GNU's visargs array) (1448 before the fix)
-src/lisp/primitives/interactive.rs:3231 recorded NO-HEAP a Cell::get() of a Value, a pointer or a function pointer, a word of this frame (the census took `get' for a table lookup) (3210 before the fix)
-src/lisp/primitives/interactive.rs:3512 error ROOTED restore_special_binding_with_error (3491 before the fix)
+src/lisp/primitives/interactive.rs:1457 visible ROOTED CallintArgs: stack slots and a RootedVec (round 439) (1432 before the fix)
+src/lisp/primitives/interactive.rs:1473 args ROOTED format-message's call records the slice, the prompt string its first element (GNU's visargs array) (1448 before the fix)
+src/lisp/primitives/interactive.rs:3249 recorded NO-HEAP a Cell::get() of a Value, a pointer or a function pointer, a word of this frame (the census took `get' for a table lookup) (3210 before the fix)
+src/lisp/primitives/interactive.rs:3530 error ROOTED restore_special_binding_with_error (3491 before the fix)
+src/lisp/primitives/interactive.rs:2410 read FIXED part 3: the read's result, an error on its way out included, a root across the window configuration's restore (GNU's handler value across read_char_help_form_unwind) (2371 before the fix)
 src/lisp/primitives/interactive/key_sequence.rs:853 reader ROOTED keys, raw and roots are RootedVecs; the rest positions and flags (828 before the fix)
-src/lisp/primitives/interactive.rs:1782 TTY_EVENT_READER NO-LISP-VALUE no frontend installs one (only library tests' feeds, Rc<RefCell<Vec<Value>>> of fixnums and test values on their own stacks); called holding nothing since 0fd87198 (1761 before the fix)
-src/lisp/primitives/interactive.rs:1796 TTY_EVENT_POLLER ROOTED a closure holding the keyboard queue (with_keyboard_buffer) and the TtyState Rc; called holding nothing since 0fd87198 (1775 before the fix)
-src/lisp/primitives/interactive.rs:2186 TTY_FRAME_REDRAW ROOTED as TTY_EVENT_POLLER; called holding nothing since e71763ee (2165 before the fix)
-src/lisp/primitives/interactive.rs:3034 PREVIOUS_ECHO_AREA_MESSAGE ROOTED mark_read_char_roots (3013 before the fix)
+src/lisp/primitives/interactive.rs:1800 TTY_EVENT_READER NO-LISP-VALUE no frontend installs one (only library tests' feeds, Rc<RefCell<Vec<Value>>> of fixnums and test values on their own stacks); called holding nothing since 0fd87198 (1761 before the fix)
+src/lisp/primitives/interactive.rs:1814 TTY_EVENT_POLLER ROOTED a closure holding the keyboard queue (with_keyboard_buffer) and the TtyState Rc; called holding nothing since 0fd87198 (1775 before the fix)
+src/lisp/primitives/interactive.rs:2204 TTY_FRAME_REDRAW ROOTED as TTY_EVENT_POLLER; called holding nothing since e71763ee (2165 before the fix)
+src/lisp/primitives/interactive.rs:3052 PREVIOUS_ECHO_AREA_MESSAGE ROOTED mark_read_char_roots (3013 before the fix)
 src/lisp/primitives/interactive/key_sequence.rs:790 read NO-LISP-VALUE held across maybe_quit only for a rejected menu, whose keys are empty and cmd and remapped nil; the array is made and carried before the unbinding (the closing audit's hole, fixed)
+src/lisp/bytecode/vm.rs:3928 _ NO-LISP-VALUE `let _' keeps nothing: the value is dropped at the statement
+src/lisp/bytecode/vm.rs:5037 result ROOTED handed by move to unwind_activation, whose with_lisp_stack_roots holds it across the unbinding
+src/lisp/eval/core.rs:2330 result NOTHING-BETWEEN the match moves RESULT: its Ok value is call_exit_debugger's argument, an error passes through with no call
+src/lisp/native_comp/runtime.rs:4904 result NOTHING-BETWEEN only Cell::get and leave_innermost_funcall (backtrace bookkeeping, no Lisp) before it is handed to settle_call_result
+src/lisp/native_comp/runtime.rs:6340 error NOTHING-BETWEEN handed by move to signal_or_quit; the calls before it are Cell::get
+src/lisp/primitives/file_io.rs:3501 _ NO-LISP-VALUE `let _' keeps nothing
+src/lisp/primitives/hooks_overlays.rs:161 function NO-HEAP a Cell::get of a Value, a word of this frame
+src/lisp/primitives/interactive.rs:1611 keys NO-HEAP the array, a word of this frame, or an error passed through with no call
+src/lisp/primitives/loading.rs:1073 error NO-LISP-VALUE handed to invalid_syntax_in_buffer, which runs Lisp only for a ReadError, whose message is a String
+src/lisp/primitives/loading.rs:1399 host NO-LISP-VALUE a closure over host_file_name (the census reads its type as the call's)
+src/lisp/primitives/menu.rs:1900 activation ROOTED an error is rooted around the unbinding (with_lisp_stack_roots); the Ok is three i32s
+src/lisp/primitives/processes.rs:3661 layout NO-LISP-VALUE DecodeLayout: positions, charset names (charset.c's table holds the symbols) and composition codes
+src/lisp/primitives/processes.rs:3662 props ROOTED its plists are the values with_lisp_stack_roots holds around the insertion
+src/lisp/primitives/processes.rs:3667 plists ROOTED with_lisp_stack_roots around the insertion (the closure's text comes before the rooting call)
+src/lisp/primitives/processes.rs:4558 contact ROOTED a copy of ARGS, the call's arguments, which its caller roots; its one store is nil
+src/lisp/primitives/system.rs:2420 handler NO-HEAP a Cell::get of a Value, a word of this frame
+src/tty.rs:8094 _ NO-LISP-VALUE `let _' keeps nothing
+src/tty.rs:8268 frame NO-LISP-VALUE PaintRow: characters and attributes
+src/tty.rs:15766 read NOT-READ-AFTER the keys are held across unbind_to but only keys.is_empty() and cmd, a word of this frame, are read after it (GNU reads the global read_key_sequence_cmd after unbind_to: recorded, tty only)

@@ -668,7 +668,19 @@ for f in FNS:
         body = text[se:scope_end]
         stop = re.search(r'\blet\s+(?:mut\s+)?' + re.escape(name) + r'\b', body)
         if stop:
-            body = body[:stop.start()]
+            # the shadowing `let''s own initializer is a use of this
+            # binding (`let x = x?;')
+            k, depth = stop.end(), 0
+            while k < len(body):
+                ch = body[k]
+                if ch in '([{':
+                    depth += 1
+                elif ch in ')]}':
+                    depth -= 1
+                elif ch == ';' and depth <= 0:
+                    break
+                k += 1
+            body = body[:k]
         uses = [mm.start() for mm in re.finditer(r'(?<![\w.])' + re.escape(name) + r'\b(?!\s*:(?!:))', body)]
         if not uses:
             continue

@@ -83,3 +83,70 @@ display iterator's specs, the command loop's transient-mark-mode,
 the echo area's mouse-movement, read_key_sequence's switch-frame and
 the quit flag's kill-emacs need a live terminal; the layout cache's
 table changes no answer.
+
+A further test, committed before its fix: where-is-internal without
+menus skips a map reached through a prefix in Vmouse_events
+(keymap.c:2557-2563, Fmemq); after an unintern of `mode-line' GNU
+gives (nil [mode-line 98] ([mode-line 97]) ([mode-line 98])), the base
+(nil nil ...).  keymap.rs's mouse_event_p matched the host text with
+eleven names (found by a wider grep than the brief's three forms:
+`matches!(x.as_symbol_host_text(), Ok(..))').
+
+### The conversions
+
+- `eq_symbol_named' is deleted; each of its 21 callers is
+  `value.is_key(K)' (EQ, following symbols-with-pos as the helper
+  did).  layout_neutral_property (an Emaxx mechanism, the layout
+  count; GNU has no such count) keeps its table as 21 keys and one
+  name GNU's startup does not intern, `cursor-sensor-functions'
+  (checked: intern-soft nil in `emacs -Q --batch'): it is compared as
+  the brief says for a Lisp-level name, the symbol interned in the
+  initial obarray under it (the name's bytes, then the `interned'
+  field, which is find_initial's answer without the lookup; the bytes
+  are compared only when every key has failed).
+- In the same files the remaining `is_named' of the same names became
+  the key: faces.rs's five `unspecified', frames.rs's one, and
+  is_lambda_form's positioned `lambda'.
+- locale-info: four keys, EQ (fns.c:3889-3931); a non-symbol answers
+  nil as before.
+- move_it.rs: handle_single_display_spec's and handle_display_spec's
+  heads as bare keys (the host-text read never took a positioned
+  symbol; nil and t are no spec in either).  The list keeps Emaxx's
+  seven names; GNU's also has space-width and height (a difference of
+  the base, recorded among the findings).
+- coding/detect.rs: detect_coding's EQ (type, Qundecided), then the
+  category, as coding.c:6538-6576.
+- The decoders' kind dispatch (decoders.rs Decoder::new) is
+  setup_coding_system's EQ chain in its order (iso-2022, charset,
+  utf-8, utf-16, ccl, emacs-mule, shift-jis, big5; raw-text and
+  undecided decode as raw text).  It made a String of the type's host
+  text per conversion (coding_system_kind_name, deleted) and matched
+  it; a coding with no attributes fell to its own name's text, which
+  could only name a coding defined at startup (none is ever removed),
+  so it decodes as raw text now.  tty.rs's keyboard decoding used the
+  same String: raw-text and utf-8 are keys now.
+- treesit: Ftreesit_pattern_expand's seven keywords and
+  Ftreesit_node_check's six properties are bare keys (BASE_EQ); the
+  thing settings are found by EQ of the language symbol and of THING
+  (assq_no_quit), so the language travels as its symbol, not a String,
+  through validate_predicate, node_matches and the traversal;
+  require_treesit_language takes the language symbol and finds the
+  override by EQ (treesit_find_override_name).  Its name text is still
+  the host text until Part 2.  Kept as the base had it, and recorded:
+  Emaxx searches every entry of the language in treesit-thing-settings
+  where assq takes the first; the node-check error message is Emaxx's.
+- keymap.rs mouse_event_p: Fmemq of the eleven symbols of
+  Vmouse_events, EQ.
+- The two test assertions of native_comp/runtime.rs compare the name's
+  bytes (they found a face and a parameter interned by text; no key).
+  The audit native_comp_fast_paths_are_audited_against_gnu_c reads
+  only invoke_context_free_subr, invoke_subr and native_subr_address
+  and the named test functions, none touched.
+
+New keys, 35, every one checked with intern-soft on `emacs -Q --batch'
+(scratch/r442/tools/keycheck.sh): codeset, days, font-lock-multiline,
+iv-auto, jit-lock-defer-multiline, local-map, months, mouse-face,
+mouse-movement, only, paper, point-entered, point-left, pointer,
+syntax-multiline, unspecified, value<, :*, :+, :?, :anchor, :equal,
+:match, :pred, extra, has-error, live, missing, named, outdated,
+mouse-1 to mouse-5.  The other names compared were keys already.
