@@ -4154,27 +4154,24 @@ fn run_window_change_functions_1(
     record_frames: &mut bool,
     env: &mut Env,
 ) -> Result<(), LispError> {
-    let functions = match buffer {
-        None => interp
-            .default_value(symbol)
-            .and_then(|value| value.to_vec().ok())
-            .unwrap_or_default(),
-        Some(buffer) => interp
-            .buffer_local_value(buffer, symbol)
-            .and_then(|value| value.to_vec().ok())
-            .unwrap_or_default(),
-    };
-    for function in functions {
+    let mut funs = match buffer {
+        None => interp.default_value(symbol),
+        Some(buffer) => interp.buffer_local_value(buffer, symbol),
+    }
+    .unwrap_or(Value::Nil);
+    // The list is walked in place, each cell's cdr read before its
+    // function runs, as GNU's `next'.
+    while let Some((function, next)) = funs.cons_values() {
         let live = match window_or_frame.kind() {
             Kind::Frame(frame) => interp.frame_is_live(frame),
             _ => WindowRef::from_value(&window_or_frame)
                 .is_some_and(|window| is_live_ordinary_window(interp, window)),
         };
-        if matches!(function.kind(), Kind::T) || !live {
-            continue;
+        if !matches!(function.kind(), Kind::T) && live {
+            *record_frames = true;
+            window_change_safe_call(interp, function, &[window_or_frame], env)?;
         }
-        *record_frames = true;
-        window_change_safe_call(interp, function, &[window_or_frame], env)?;
+        funs = next;
     }
     Ok(())
 }
