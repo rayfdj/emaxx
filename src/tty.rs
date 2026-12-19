@@ -10170,13 +10170,15 @@ fn prepare_menu_bars(interpreter: &mut Interpreter, env: &mut Env) {
     };
     if all_windows {
         let mut hooks_run = false;
-        let frames: Vec<_> = interpreter
+        // FOR_EACH_FRAME across the menu bar's Lisp: the frames are kept
+        // where the collector reads them.
+        let frames: crate::lisp::RootedVec<_> = interpreter
             .frame_states
             .iter()
             .copied()
             .filter(|frame| frame.is_live())
             .collect();
-        for frame in frames {
+        for &frame in frames.iter() {
             let window = frame
                 .borrow()
                 .selected_window

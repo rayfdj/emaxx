@@ -1696,7 +1696,9 @@ impl Interpreter {
     /// do_pending_window_change.
     pub(crate) fn tty_window_change(&mut self, width: i64, height: i64) {
         let terminal = self.selected_terminal_id();
-        let frames: Vec<_> = self
+        // FOR_EACH_FRAME across change_frame_size, which can run Lisp:
+        // the frames are kept where the collector reads them.
+        let frames: crate::lisp::RootedVec<_> = self
             .frame_states
             .iter()
             .copied()
@@ -1707,7 +1709,7 @@ impl Interpreter {
             })
             .collect();
         let mut env = crate::lisp::types::Env::new();
-        for frame in frames {
+        for &frame in frames.iter() {
             let _ =
                 primitives::change_frame_size(self, frame, width, height, false, true, &mut env);
         }

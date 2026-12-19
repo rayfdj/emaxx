@@ -4267,13 +4267,15 @@ fn run_window_change_functions_body(
     let old_selected_frame = interp.old_selected_frame_id;
     let selected_frame_change = selected_frame != old_selected_frame;
     let mut run_window_state_change_hook = false;
-    let frames: Vec<_> = interp
+    // FOR_EACH_FRAME's walk of Vframe_list across the functions' Lisp:
+    // the frames are kept where the collector reads them.
+    let frames: crate::lisp::RootedVec<_> = interp
         .frame_states
         .iter()
         .filter(|frame| frame.is_live())
         .copied()
         .collect();
-    for frame in frames {
+    for &frame in frames.iter() {
         if !frame.is_live() || !frame.borrow().after_make_frame {
             continue;
         }
