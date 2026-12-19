@@ -1904,11 +1904,22 @@ pub(super) fn check_may_be_buffer_local(
     if interp.symbol_redirect(symbol) != crate::lisp::eval::Redirect::KeyboardSlot {
         return Ok(());
     }
-    Err(crate::lisp::primitives::values::doprnt_error(
+    Err(may_not_be_buffer_local(interp, variable))
+}
+
+/// check_may_be_buffer_local's error, out of its caller's line: the
+/// name's copy is made only here.
+#[cold]
+#[inline(never)]
+fn may_not_be_buffer_local(
+    interp: &Interpreter,
+    variable: &crate::lisp::types::SymbolName,
+) -> LispError {
+    crate::lisp::primitives::values::doprnt_error(
         interp,
         "Symbol {} may not be buffer-local",
         &[&variable.name_text()],
-    ))
+    )
 }
 
 /// data.c:buffer_local_value's Fdefault_value of SYMBOL (no alias) for a

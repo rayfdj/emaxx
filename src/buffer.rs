@@ -1371,18 +1371,20 @@ pub(crate) fn layout_neutral_property(name: Value) -> bool {
         cached_symbol!("insert-in-front-hooks"),
         cached_symbol!("insert-behind-hooks"),
     ];
-    NEUTRAL.iter().any(|&neutral| name.is_key(neutral)) || cursor_sensor_functions(name)
+    // EQ to each: the bare symbol, a symbol with position's while
+    // `symbols-with-pos-enabled' is set, compared with the keys' slots.
+    let Some(symbol) = crate::lisp::types::eq_dispatch(name).symbol_cell() else {
+        return false;
+    };
+    SymbolKey::position_in(&NEUTRAL, &symbol).is_some() || cursor_sensor_functions(symbol)
 }
 
-/// EQ to the symbol the initial obarray holds as
-/// `cursor-sensor-functions', a name GNU's startup leaves to the library
-/// that defines it (so no key names it): one so named and interned there.
-fn cursor_sensor_functions(name: Value) -> bool {
-    matches!(
-        crate::lisp::types::eq_dispatch(name).kind(),
-        Kind::Symbol(symbol) if symbol.name_bytes_eq(b"cursor-sensor-functions")
-            && symbol.cell().interned() == crate::lisp::alloc::SymbolInterned::InInitialObarray
-    )
+/// The symbol the initial obarray holds as `cursor-sensor-functions', a
+/// name GNU's startup leaves to the library that defines it (so no key
+/// names it): one so named and interned there.
+fn cursor_sensor_functions(symbol: crate::lisp::types::SymbolName) -> bool {
+    symbol.name_bytes_eq(b"cursor-sensor-functions")
+        && symbol.cell().interned() == crate::lisp::alloc::SymbolInterned::InInitialObarray
 }
 
 impl Buffer {

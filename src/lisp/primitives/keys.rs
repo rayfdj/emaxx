@@ -387,20 +387,24 @@ pub(crate) fn list_event_key_description_text(
     let mut bits = 0;
     for modifier in modifiers {
         // keyboard.c's parse_solitary_modifier reads SYMBOL_NAME's bytes.
-        bits |= match modifier.as_symbol_object()?.name_text().as_str() {
-            "alt" => KEY_DESCRIPTION_ALT_BIT,
-            "control" => KEY_DESCRIPTION_CTRL_BIT,
-            "hyper" => KEY_DESCRIPTION_HYPER_BIT,
-            "meta" => KEY_DESCRIPTION_META_BIT,
-            "shift" => KEY_DESCRIPTION_SHIFT_BIT,
-            "super" => KEY_DESCRIPTION_SUPER_BIT,
-            _ => {
-                return Err(LispError::TypeError(
-                    "event modifier".into(),
-                    modifier.type_name(),
-                ));
-            }
+        let bit = modifier
+            .as_symbol_object()?
+            .with_name_str(|name| match name {
+                "alt" => Some(KEY_DESCRIPTION_ALT_BIT),
+                "control" => Some(KEY_DESCRIPTION_CTRL_BIT),
+                "hyper" => Some(KEY_DESCRIPTION_HYPER_BIT),
+                "meta" => Some(KEY_DESCRIPTION_META_BIT),
+                "shift" => Some(KEY_DESCRIPTION_SHIFT_BIT),
+                "super" => Some(KEY_DESCRIPTION_SUPER_BIT),
+                _ => None,
+            });
+        let Some(bit) = bit else {
+            return Err(LispError::TypeError(
+                "event modifier".into(),
+                modifier.type_name(),
+            ));
         };
+        bits |= bit;
     }
 
     match base.kind() {

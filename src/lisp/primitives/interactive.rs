@@ -788,7 +788,9 @@ fn dribble_event_bytes(event: &Value) -> Vec<u8> {
             .map(|character| character.to_string().into_bytes())
             .unwrap_or_else(|| format!("<{code}>").into_bytes()),
         Kind::StringObject(state) => state.borrow().text().as_bytes().to_vec(),
-        Kind::Symbol(symbol) => format!("<{}>", symbol.name_text()).into_bytes(),
+        Kind::Symbol(symbol) => symbol
+            .with_name_str(|name| format!("<{name}>"))
+            .into_bytes(),
         other => format!("<{other}>").into_bytes(),
     }
 }
