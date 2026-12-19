@@ -6164,18 +6164,21 @@ impl Interpreter {
             .unwrap_or_default()
     }
 
-    /// The buffer's `local_var_alist' alone: its local bindings but the
-    /// always-local slots it was made with (struct buffer's fields).
-    pub(crate) fn buffer_alist_cells(&self, id: u64) -> Vec<(SymbolName, Value)> {
+    /// The symbols of the buffer's `local_var_alist' alone (its local
+    /// bindings but the always-local slots it was made with, struct
+    /// buffer's fields), in first-binding order.
+    pub(crate) fn buffer_alist_symbols(&self, id: u64) -> Vec<SymbolName> {
         self.buffer_locals
             .get(&id)
-            .map(|cells| {
-                cells
-                    .alist_iter()
-                    .map(|(symbol, value)| (*symbol, value))
-                    .collect()
-            })
+            .map(|cells| cells.alist_symbols().copied().collect())
             .unwrap_or_default()
+    }
+
+    /// SYMBOL's binding in the buffer's `local_var_alist' as it stands
+    /// (XCDR of its cell), a void local as `Value::Unbound'; None when
+    /// the alist has none.
+    pub(crate) fn buffer_alist_value(&self, id: u64, symbol: &SymbolName) -> Option<Value> {
+        self.buffer_locals.get(&id)?.alist_value(symbol)
     }
 
     /// BVAR (b, syntax_table) of buffer ID.

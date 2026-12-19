@@ -626,9 +626,40 @@ impl Interpreter {
         }
     }
 
-    pub fn clear_buffer_local_state_for_mode_change(&mut self, buffer_id: u64) {
+    /// reset_buffer_local_variables' splice of BUFFER_ID's local_var_alist
+    /// after its walk: the bindings of KILLED deleted, those of KEPT where
+    /// they stand (`LocalCells::splice').  A current buffer's evaluator
+    /// cells then load what it sees.
+    fn splice_buffer_alist_locals(
+        &mut self,
+        buffer_id: u64,
+        killed: &[SymbolName],
+        kept: &[SymbolName],
+    ) {
+        let refresh =
+            buffer_id == self.current_buffer_id() && self.has_forwarded_eval_local(buffer_id);
+        let state = &mut **self;
+        if let Some(locals) = state.buffer_locals.get_mut(&buffer_id) {
+            locals.splice(killed, kept, &state.loaded_bindings);
+            if locals.is_empty() {
+                self.buffer_locals.remove(&buffer_id);
+            }
+        }
+        if refresh {
+            self.refresh_forwarded_eval_cells();
+        }
+    }
+
+    /// reset_buffer_local_variables after the walk of the local_var_alist,
+    /// whose bindings KILLED are deleted and KEPT stay, and the slots reset.
+    pub fn clear_buffer_local_state_for_mode_change(
+        &mut self,
+        buffer_id: u64,
+        killed: &[SymbolName],
+        kept: &[SymbolName],
+    ) {
         self.reset_buffer_text_conversion_style(buffer_id);
-        self.remove_buffer_alist_locals(buffer_id);
+        self.splice_buffer_alist_locals(buffer_id, killed, kept);
         crate::lisp::primitives::casetab::reset_buffer_case_tables(self, buffer_id);
         // The syntax and category tables' per-buffer indices are not
         // permanent (buffer_permanent_local_flags), so they return to the
