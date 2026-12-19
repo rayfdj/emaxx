@@ -17,7 +17,10 @@ use std::rc::Rc;
 /// address leaves clear (`SymbolName::find_interned'), each in the slot
 /// one multiply picks: the symbol last found for a text there.  A slot
 /// answers only for its key and is checked against the symbol's own name
-/// (its Lisp string's bytes and characters, oblookup's test),
+/// (its Lisp string's bytes; oblookup also compares the characters, which
+/// the same bytes give a found name as they give the text, as
+/// `find_interned' says, and a count of them at each hit cost 500
+/// instructions of a call-interactively by its spec, the callint-p probe),
 /// so a runtime-built text whose storage is reused merely misses; a
 /// table that filled with such texts and was emptied when full (every
 /// name built with `format', every resolved alias) lost the literal names
