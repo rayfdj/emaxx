@@ -1714,6 +1714,50 @@ fn make_process_encodes_the_arguments_its_command_list_still_has() {
 }
 
 #[test]
+fn call_interactively_reads_key_sequences_as_callint_does() {
+    // callint.c's `k' and `K' take the last element of the array read
+    // with Faref (args[i], length - 1), which signals args-out-of-range
+    // for the empty sequence read at a keyboard macro's end; `K' calls
+    // Fkey_description before unbind_to undoes cursor-in-echo-area, `k'
+    // after.  The build before this fix answered the empty sequence and
+    // described both after the unbinding.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "callint-k.el",
+        r##";;; -*- lexical-binding: t -*-
+(defun r-cmd () (interactive)
+  (condition-case err
+      (prin1 (list 'got (call-interactively (lambda (k) (interactive "k") k))))
+    (error (prin1 (list 'err err))))
+  (terpri))
+(global-set-key "a" 'r-cmd)
+(execute-kbd-macro "a")
+(defun r-cmd2 () (interactive)
+  (condition-case err
+      (prin1 (list 'got (call-interactively (lambda (k) (interactive "K") k))))
+    (error (prin1 (list 'err err))))
+  (terpri))
+(global-set-key "b" 'r-cmd2)
+(execute-kbd-macro "b")
+(defvar r-log nil)
+(add-variable-watcher 'cursor-in-echo-area
+  (lambda (_s new op _w) (push (list 'watch op new) r-log)))
+(dolist (code '("k" "K"))
+  (setq r-log nil unread-command-events (list 1.5))
+  (let ((signal-hook-function
+         (lambda (sym _data) (push (list 'signal sym cursor-in-echo-area) r-log))))
+    (condition-case err
+        (push (list 'got (call-interactively (eval `(lambda (k) (interactive ,code) k) t))) r-log)
+      (error (push (list 'err (car err)) r-log))))
+  (prin1 (list code (reverse r-log))) (terpri))
+"##,
+    );
+    let (actual, expected) = both(&corpus, &["--batch", "-Q", "-l", &program]);
+    assert_eq!(actual.0, expected.0, "Emaxx (left) and GNU (right) differ");
+    assert_eq!(actual.2, expected.2, "the exit statuses differ");
+}
+
+#[test]
 fn file_primitives_keep_their_expanded_names_across_handlers() {
     // fileio.c's Fcopy_file, Frename_file, Fadd_name_to_file,
     // Ffile_newer_than_file_p and write_region keep the names they expand
