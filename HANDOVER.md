@@ -336,6 +336,9 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   apply's words are kept where the collector reads them, stored
   through cells and the pointer; a census lists 287 heap-held sites
   for the next soundness round.
+  Round 440: the values held across Lisp are kept as GNU's code keeps
+  them; the census's 293 sites and 39 statics read, 50 sites and 8
+  statics of the tty left for the next soundness round.
 - **Done: A3.3** (the audit of 4 December 2026).  The mirrors plan
   closes it after its stages R14 and R15, which landed in round 392.
   The audit: no cons carries a serial (the word is gone from the
@@ -24904,6 +24907,131 @@ setup_process_coding_systems's check now refuses). A 13-form
   of a last answer with nil for none: the `k' code's last event (moved,
   read as before) and the string answer a later prompt shows, read only
   after the test that there is one (its `.cloned()' gone with the cell).
+- **Round 440: the values held across Lisp are kept as GNU's code keeps
+  them, every site of the census read (M2, A2.5, soundness round E2;
+  none closed).**  **GNU**: a C function that holds a Lisp value across
+  a call that can run Lisp keeps it in a word of its frame, which the
+  stack's scan marks, in a staticpro'd variable, or in an array its
+  frame records (SAFE_ALLOCA_LISP, record_in_backtrace).  buffer.c's
+  reset_buffer_local_variables walks local_var_alist once, reads
+  `permanent-local' with Fget, tells a trapped binding's watchers of its
+  death, and stores a `permanent-local-hook' variable's kept elements
+  into its binding with XSETCDR; report_overlay_modification records the
+  overlays' hooks in last_overlay_modification_hooks (staticpro'd) and
+  runs a copy, and signal_after_change runs a copy of whatever it holds
+  then; treesit.c expands a list or vector with Fmapconcat
+  (Qtreesit_pattern_expand, pattern, " "), each element read as it is
+  reached and expanded through the symbol DEFSYM made.  **Before**:
+  round 439's census left 287 sites unread where Emaxx held a Lisp value
+  in heap storage (a Vec, a SmallVec past its inline part, a Box, a
+  struct field) across a call that runs Lisp.  Among them:
+  kill-all-local-variables rebuilt its binding list per kept hook and
+  read symbols a watcher's collection could free, so a watcher that
+  collected aborted it ("infallible string copy allocation") or brought
+  a killed binding back; an auto-save error made after the bell's Lisp
+  printed "peculiar error" and freed words; eval_sub's argument arrays
+  were a `&mut' live across each argument's evaluation while the
+  collector scanned them; native funcall passed its arguments as a slice
+  across the callee's Lisp; a file primitive's error, a conversion's
+  result, save-window-excursion's error, a load failure's conditions, a
+  help form's answer, a format's texts past four specs and a directory's
+  entries were held unrooted across Lisp; the regexp cache's pattern was
+  a Box another search's lookup could reach.  Also differing from GNU:
+  treesit copied and printed a pattern's elements, so an advice on
+  treesit-pattern-expand never ran; a change ran overlay hooks its
+  buffer had not last recorded.  **Now**: the census tool, rebuilt
+  after the container was lost (kept with the notes, outside the
+  repository), lists 293 sites and 39 statics and thread-locals, every
+  one read: 143 sites rooted, 39 with nothing that runs Lisp between the
+  store and the last read, 47 holding no Lisp value, 14 fixed in GNU's
+  form, and 50 left to the next soundness round, all the tty's: its
+  redisplay (47), its mode line row, and the window configuration's
+  restore it reaches; of the statics, 14 rooted, 17 holding no Lisp
+  value, and 8 left with them (the tty frontend's closures and
+  WALK_LAYOUTS).  kill-all-local-variables is GNU's single walk:
+  `permanent-local' read once, each binding read as the walk reaches it,
+  only a trapped binding's watchers told, a hook's value held in a frame
+  word across its watchers and the kept list stored only into a binding
+  that still stands, the killed bindings spliced out in place; eval_sub's
+  slots are cells set after each evaluation, as Flet's temporaries;
+  native funcall passes an address and a count, Ffuncall's nargs and
+  args; insert-file-contents, write-region, call-process, auto-save, the
+  conversions, gnutls's log, read_char's input method, a load failure,
+  run_help_form, the dump's referrers, process output's charset runs,
+  styled_format and directory-files keep what they hold across Lisp as
+  the C keeps it; a hash-table literal is read through a stack array of
+  eight and Fputhash'ed a pair at a time; vadd_to_log's ten arguments
+  are on the stack; the regexp cache keeps each entry in its cell by
+  address, frees it only when not busy, and marks every cell's syntax
+  table, as staticpro; last_overlay_modification_hooks is an
+  interpreter root, filled by the before-change report and copied for
+  the after-change one, so no change roots a list of its own;
+  treesit-pattern-expand and treesit-query-expand call mapconcat with
+  the symbol a key keeps, as DEFSYM.  **Counts** (round 439's release
+  against this round's, LANG=C.UTF-8 under a minimal environment,
+  instructions a unit): a minibuffer read through call-interactively
+  1,165,476.0 to 1,152,894.0; kill-all-local-variables of twenty locals
+  36,985.9 to 35,042.9; replace-match 31,960.2 to 31,715.6; string-match
+  2,591.6 to 2,577.6; native mapcar 3,252.6 to 3,240.6 an element;
+  call-interactively with "p" 17,324.2 to 17,315.4; startup 121,171,245
+  to 121,141,449; native funcall and apply, an interpreted `ignore', the
+  dynamic recursion, apply of eleven arguments and upcase of a unibyte
+  string within 0.6.  Two read higher, each traced by function in two
+  environments (the minimal one, and one padded by 1,000 bytes): the
+  lexical recursion +2.8 (+2.6 and -26.2, all of it the collector's
+  conservative scan of the stack) and mapcar over byte code +20.6 (-1.2
+  and +0.9, the loader's hash seed and the image's load); no function
+  on either's own path rises.  Rises found and removed before landing:
+  kill-all's per-hook rebuild of the binding list (+8,897 a minibuffer
+  read), a table of lent patterns for the regexp cache (+16 a search),
+  and the per-change rooting of overlay hooks (+3 a replace-match).
+  **Lisp sees**, each GNU's answer, nine tests beside them:
+  kill-all-local-variables with watchers that collect returns ("new-kkk"
+  (e2-kept-fn) (makunbound)) where the build before aborted; with
+  watchers that kill and remake bindings the killed ones stay killed;
+  a hook its own watcher kills during the walk stays killed, the
+  watcher's second call given the kept elements, (nil nil ((makunbound
+  nil t) (makunbound (e2-kept) t))); an auto-save error under a
+  ring-bell-function that collects reads "Error (auto-save):
+  Auto-saving e2-autosave: Opening output file: No such file or
+  directory, ..."; a change runs the overlay hooks its buffer last
+  recorded, ((a nil) (b nil) (b t)) without the earlier (a t); an advice
+  on treesit-pattern-expand sees all eleven elements and its
+  propertized answers are kept; with the name uninterned both treesit
+  functions still expand, ("(a b [c d])" "(a) b").  A hash-table literal
+  whose hash function collects and a search whose
+  syntax-propertize-function replaces the table and collects are guards
+  (the build before gave GNU's answers).  Each test passes under the
+  collector's verification.  **The independent review** (does the round
+  cheat or break something) ran every test's program on GNU, round
+  439's build and the round's, read every changed function against
+  GNU's lines, all fourteen fixed sites and twenty-three others of the
+  census, and measured the five probes of its condition: no cheat, no
+  probe dearer, every difference moving to GNU's answer.  It found one
+  fault of the round's own, fixed before landing (the treesit functions
+  first named the symbol by its text, so with the name uninterned they
+  signalled void-function where GNU and round 439 expand), and two
+  sites of the census misclassed, both without a Lisp value at risk
+  (libgccjit handles counted as rooted; a value taken before the loop's
+  first Lisp counted as holding none).  Validation of the round's
+  twenty-five commits, landed on round 439 as the reviewed branch made
+  them (gate profile, one test thread a process, run as a user other
+  than root, as CI's runner: two library tests assert that a
+  write-protected file and an unwritable directory refuse a write, which
+  root's writes do not).  The grouped gate 3,887 passed, 0 failed, 2
+  ignored; cli 30, cli_parity 233 (the round's treesit tests among
+  them), ert_runner 3, native_comp_identity 1,
+  native_thread_continuations 18, package_lifecycle 5,
+  runtime_ownership 7 and runtime_forgotten_handle 1; the doctests, 9
+  passing and 18 that must fail to compile; the harness's own tests
+  59; clippy `-D warnings' and rustfmt clean.  The round audit reports no hard finding, 2,394
+  changed lines with 9 tests and 10 assertions added; it lists eight
+  dropped results, each as the code before had it or the log gives its
+  reason: save-window-excursion's restore and write-region's unlock and
+  marker (their errors dropped as before, the body's error now a root
+  across them), two re-indented buffer reads, the trapped hook's value
+  read as nil for no binding (the walk has just seen it stand), and the
+  regexp cache's busy-cell release.
 - **Round 367 is unfinished: its draft is packaged in `wip/r367/`, and
   `src/` is round 366's.**  The subject is the finding below that `nil'
   and `t' are symbols to eval_sub.  `wip/r367/impl.patch` is the change
@@ -29254,6 +29382,36 @@ ert-tests as a whole 26,307 ms against 27,211.
   The first acceptance was in round 396's run: GNU's side timed out.
 
 **Findings recorded, not fixed:**
+- **Found after the scope lock (round 440 and its review), outside the
+  round.**  One line each: kill-all-local-variables walks the bindings
+  oldest first where reset_buffer_local_variables walks local_var_alist
+  newest first, so the watchers run in the other order ((e2-a e2-b
+  e2-c) where GNU's gives (e2-c e2-b e2-a)) and a permanent hook keeps
+  `(kf1)' where GNU's keeps `(kf2 kf1)'; a binding a watcher makes
+  during the walk is dropped where GNU's stays, and one the walk has
+  already deleted stays visible to later watchers; its `permanent-local'
+  is read without overriding-plist-environment (GNU (t t (e2-k)),
+  Emaxx (nil nil nil)); a watcher that sets the hook's value and then
+  kills it gets the value from before the watchers, one that kills and
+  remakes the binding gets the kept list stored in the new binding, and
+  GNU's later deletions through the dead cons are not followed; each
+  binding it deletes walks every let record and every thread's binding
+  stack (mark_buffer_local_special_binding_killed), about 3,200
+  instructions of a twenty-binding call, with no counterpart in GNU's.
+  A throw or quit out of a syntax-propertize-function run inside a
+  search is swallowed where GNU's propagates.  The comment before the
+  byte-code machine's pop_handlers_above says it runs unwinds, which it
+  does not.  directory-files sorts in Rust, so an advice on
+  `string-lessp' never runs (GNU calls it 14 times on one directory).
+  treesit compares its pattern keywords by name (stage S5e's, listed in
+  round 438).  open_unit_library's unsafe block, moved unchanged, has no
+  statement of its invariant.  The portable dump's test of the image's
+  coding-system table (iso-2022-7bit's charset list order) fails on
+  this container on round 439's tree as on this round's, and passes on
+  CI.  Also open, to put to the owner: call-process's ISO-2022-JP
+  decode counts 15,002 characters where GNU's counts 15,000.  In A2.5's
+  class and so taken into the next soundness round rather than left:
+  the 50 census sites and 8 statics of the tty named above.
 - **Found after the scope lock (round 439 and its review), outside the
   round.**  One line each: call-interactively's `X' (and `x', `z', `Z')
   leaves nil in VISARGS where callint.c stores last_minibuf_string, so a
