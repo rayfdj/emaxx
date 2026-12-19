@@ -15,15 +15,16 @@ use super::*;
 
 /// t->read_socket_hook: the ready input read and stored; how many events
 /// were read, 0 for none, -2 when the terminal is gone.
-pub(crate) type ReadSocketHook = Box<dyn FnMut(&mut Interpreter, &mut Env) -> i32>;
+pub(crate) type ReadSocketHook = std::rc::Rc<dyn Fn(&mut Interpreter, &mut Env) -> i32>;
 
 /// The terminal's reset_sys_modes, init_sys_modes and stuffing.
-pub(crate) type SysModesHook = Box<dyn FnMut(SysModes)>;
+pub(crate) type SysModesHook = std::rc::Rc<dyn Fn(SysModes)>;
 
 /// The frontend's part of a terminal: t->read_socket_hook
 /// (tty_read_avail_input), which reads what the terminal has ready and
 /// stores each event with kbd_buffer_store_event, and the test of the
-/// keyboard buffer readable_events makes.
+/// keyboard buffer readable_events makes.  The hooks stay in place while
+/// they run, as struct terminal's function pointers do.
 pub(crate) struct KeyboardTerminal {
     /// Read the ready input, storing it; how many events were read, 0 for
     /// none, -2 when the terminal is gone.
@@ -145,14 +146,9 @@ pub(crate) fn tty_input_modes() -> Option<TtyInputModes> {
 }
 
 fn run_sys_modes_hook(op: SysModes) {
-    let hook = SYS_MODES_HOOK.with_borrow_mut(Option::take);
-    if let Some(mut hook) = hook {
+    let hook = SYS_MODES_HOOK.with_borrow(Option::clone);
+    if let Some(hook) = hook {
         hook(op);
-        SYS_MODES_HOOK.with_borrow_mut(|slot| {
-            if slot.is_none() {
-                *slot = Some(hook);
-            }
-        });
     }
 }
 
@@ -662,19 +658,18 @@ pub(crate) fn take_quit_thrown_to_read_char() -> bool {
 /// handle_interrupt's as it is read.  Returns how many events were read.
 pub(crate) fn gobble_input(interp: &mut Interpreter, env: &mut Env) -> i32 {
     let mut nread = 0;
-    if let Some(mut terminal) = KEYBOARD_TERMINAL.with_borrow_mut(Option::take) {
+    let read_socket_hook = KEYBOARD_TERMINAL.with_borrow(|slot| {
+        slot.as_ref()
+            .map(|terminal| std::rc::Rc::clone(&terminal.read_socket_hook))
+    });
+    if let Some(read_socket_hook) = read_socket_hook {
         let nr = loop {
-            let nr = (terminal.read_socket_hook)(interp, env);
+            let nr = read_socket_hook(interp, env);
             if nr <= 0 {
                 break nr;
             }
             nread += nr;
         };
-        KEYBOARD_TERMINAL.with_borrow_mut(|slot| {
-            if slot.is_none() {
-                *slot = Some(terminal);
-            }
-        });
         // -2, a non-transient error: the terminal device terminated, and
         // with it the last terminal, so Emacs ends as for SIGHUP
         // (terminate_due_to_signal (SIGHUP, 10)).
