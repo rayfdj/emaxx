@@ -11417,6 +11417,32 @@ fn treesit_load_name_override_is_found_by_its_symbol() {
 }
 
 #[test]
+fn where_is_internal_skips_the_mouse_prefixes_by_their_symbols() {
+    // keymap.c's where_is_internal skips, without menus, a map reached by
+    // a sequence whose first event's base is in Vmouse_events (Fmemq of
+    // the symbols syms_of_keymap listed): a prefix of the name interned
+    // after an unintern of `mode-line' is an ordinary event.  GNU 30.2
+    // prints (nil [mode-line 98] ([mode-line 97]) ([mode-line 98])).
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "where-is-unintern.el",
+        r##";;; -*- lexical-binding: t -*-
+(let ((map (make-sparse-keymap)) (old 'mode-line))
+  (define-key map (vector old ?a) 'r442-a)
+  (unintern "mode-line" obarray)
+  (let ((new (intern "mode-line")))
+    (define-key map (vector new ?b) 'r442-b)
+    (prin1 (list (where-is-internal 'r442-a (list map) t)
+                 (where-is-internal 'r442-b (list map) t)
+                 (where-is-internal 'r442-a (list map))
+                 (where-is-internal 'r442-b (list map))))))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
 fn locale_info_takes_its_items_by_their_symbols_after_unintern() {
     // fns.c's Flocale_info compares ITEM with EQ against Qcodeset,
     // Qdays, Qmonths and Qpaper: the symbols interned after an unintern
