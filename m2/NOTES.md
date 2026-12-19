@@ -20,3 +20,12 @@ Round recipe: implementer, then one narrow review (callint, callint-p, string-ma
 assemble on the landing branch as Ray (GIT_AUTHOR_*/GIT_COMMITTER_* = Ray, `commit -C c --reset-author');
 diff of diffs 0; tools/round_audit.py --base <prev>; rustfmt; validation (release, clippy, gate, the
 integration targets); probes; the handover entry; push; CI rust and frozen.
+
+## 19 Dec: setup rebuilt
+- GNU 636f166c built in /home/user/emacs ("30.2", native compilation available); Rust 1.100.0; base release of
+  round 439 (5e3b449d) in bin/base439 (not pushed: bin/ is ignored); probes rewritten (env/probes/*.el,
+  env/probes.sh) and checked on GNU and the base; base figures m2/probes/base439.txt.
+- A personal environment "emaxx" (env_01YBFJfGy2YU6GWXUXNg27GS) holds a setup script that builds the same GNU
+  and installs Rust 1.100.0 for future sessions; this session stayed on Default.
+- main e3dc98ac: rounds 433-439 merged (owner allowed pushing to main as Ray, 19 Dec).
+- E3 part 1: wip/e3 e1b6c781, the record's commits 1-14; part 2 running.  E2 running on wip/e2.
