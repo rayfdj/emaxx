@@ -1997,8 +1997,9 @@ fn message_from_the_echo_areas_own_lisp_is_shown_at_once() {
     // it through the same echo_area_display, and the outer display goes
     // on over the text as it now stands.  GNU draws INNERMSG and never
     // OUTERMSG; the build before took the echo area's display out of its
-    // slot for the outer call, so the inner message waited for the next
-    // redisplay, after the outer one had drawn OUTERMSG.
+    // slot for the outer call, so the inner message waited for a
+    // redisplay that never came (the command kills Emacs) and the outer
+    // one drew OUTERMSG.
     let corpus = Corpus::new();
     let probe = corpus.write(
         "inner.el",
@@ -2011,7 +2012,6 @@ fn message_from_the_echo_areas_own_lisp_is_shown_at_once() {
 (global-set-key "\C-ct" (lambda () (interactive)
   (setq e3-armed t)
   (message "%s" (propertize "OUTERMSG" 'face '(:foreground "#123456")))
-  (sit-for 1)
   (kill-emacs 0)))"##,
     );
     let glass = |binary: &Path| {
