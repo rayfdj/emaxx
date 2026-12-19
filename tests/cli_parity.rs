@@ -1575,6 +1575,53 @@ fn frame_or_buffer_changed_p_records_the_state_its_watchers_left() {
 }
 
 #[test]
+fn file_primitives_keep_their_expanded_names_across_handlers() {
+    // fileio.c's Fcopy_file, Frename_file, Fadd_name_to_file,
+    // Ffile_newer_than_file_p and write_region keep the names they expand
+    // in C locals (FILE, NEWNAME, ABSNAME1, VISIT_FILE) while the next
+    // name's Fexpand_file_name or Fdirectory_file_name runs a handler,
+    // and while their own operation's handler runs: each handler here
+    // collects, and the operation's handler gets the expanded names, and
+    // a handled visit records VISIT_FILE.  GNU prints
+    // ((copy-file "/e3:a-x" "/e3:b-x" nil nil nil nil)
+    //  (rename-file "/e3:c-x" "/e3:d-x" nil)
+    //  (add-name-to-file "/e3:e-x" "/e3:f-x" nil)
+    //  (file-newer-than-file-p "/e3:g-x" "/e3:h-x")
+    //  (write-region nil nil "/e3:w-x" nil "/e3:v" "/e3:v-x" nil) "/e3:v-x");
+    // the build before held the expanded names in a heap vector across
+    // the next name's handler, and the collection freed them for that
+    // handler's string: (file-newer-than-file-p "/e3:h-x" "/e3:h-x") and
+    // (write-region nil nil "/e3:v-x" ...).
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "expanded-names.el",
+        r##";;; -*- lexical-binding: t -*-
+(setq gc-cons-threshold 100000 gc-cons-percentage 0.0)
+(defun e3-churn ()
+  (garbage-collect) (dotimes (_ 20000) (make-string 5 ?z)) (garbage-collect))
+(defvar e3-ops nil)
+(defun e3-handler (op &rest args)
+  (pcase op
+    ('expand-file-name (e3-churn) (concat (car args) "-x"))
+    ('directory-file-name (e3-churn) (concat (car args) ""))
+    (_ (e3-churn) (push (cons op args) e3-ops) (list op))))
+(push '("\\`/e3:" . e3-handler) file-name-handler-alist)
+(copy-file "/e3:a" "/e3:b")
+(rename-file "/e3:c" "/e3:d")
+(add-name-to-file "/e3:e" "/e3:f")
+(file-newer-than-file-p "/e3:g" "/e3:h")
+(with-temp-buffer
+  (insert "text")
+  (write-region nil nil "/e3:w" nil "/e3:v")
+  (push buffer-file-name e3-ops))
+(prin1 (reverse e3-ops))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
 fn huge_years_keep_glibcs_daylight_saving_rules() {
     // glibc's tzset.c:compute_change counts the days to a year's January
     // 1st in int; from year 5,881,581 the count wraps, and the daylight
