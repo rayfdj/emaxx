@@ -258,7 +258,7 @@ pub(crate) fn apply_modifiers(
         return Ok(Value::Integer(code | modifiers));
     }
     const CLICK: i64 = 1 << 3;
-    let base_name = base.as_symbol_host_text()?;
+    let base_name = base.as_symbol_object()?.name_text();
     let cache = symbol_get(interp, base, cached_symbol!("modifier-cache"));
     let index = Value::Integer(modifiers & !CLICK);
     let mut tail = cache;
@@ -276,7 +276,7 @@ pub(crate) fn apply_modifiers(
         Some(symbol) => symbol,
         None => {
             let symbol = crate::lisp::primitives::intern_modified_event_symbol(
-                &modified_event_symbol_name(modifiers, base_name),
+                &modified_event_symbol_name(modifiers, &base_name),
             );
             symbol_put(
                 interp,
@@ -1037,7 +1037,8 @@ fn define_as_prefix(
 /// characters, not function keys.
 fn silly_event_symbol_error(interp: &mut Interpreter, c: Value) -> Result<(), LispError> {
     let (base, modifiers) = parse_modifiers(interp, c)?;
-    let keystring = match base.as_symbol_host_text()? {
+    // Fassoc (Fsymbol_name (base), exclude_keys): the name, as text.
+    let keystring = match base.as_symbol_object()?.name_text().as_str() {
         "DEL" => "\\d",
         "TAB" => "\\t",
         "RET" => "\\r",
@@ -1059,7 +1060,7 @@ fn silly_event_symbol_error(interp: &mut Interpreter, c: Value) -> Result<(), Li
         }
     }
     let c = reorder_modifiers(interp, c)?;
-    let name = c.as_symbol_host_text()?;
+    let name = c.as_symbol_object()?.name_text();
     Err(LispError::Signal(format!(
         "To bind the key {name}, use [?{new_mods}{keystring}], not [{name}]"
     )))

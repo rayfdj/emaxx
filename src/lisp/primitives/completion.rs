@@ -213,7 +213,7 @@ pub(crate) fn obarray_symbol_matches(value: &Value, symbol_name: &str) -> bool {
         (Kind::Nil, "nil") | (Kind::T, "t")
     ) || matches!(
         value.kind(),
-        Kind::Symbol(name) if crate::lisp::types::visible_symbol_name(name.host_text()) == symbol_name
+        Kind::Symbol(name) if name.with_name_str(|name| name == symbol_name)
     )
 }
 

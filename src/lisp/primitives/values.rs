@@ -676,19 +676,18 @@ pub(crate) fn is_number_value(value: &Value) -> bool {
     )
 }
 
-pub(crate) fn plain_symbol_name(value: &Value) -> Option<&str> {
-    match value.kind() {
-        Kind::Nil => Some("nil"),
-        Kind::T => Some("t"),
-        Kind::Symbol(_) => value.symbol_name_by_tag(),
-        _ => None,
-    }
+pub(crate) fn plain_symbol_name(value: &Value) -> Option<crate::lisp::types::SymbolName> {
+    value.as_symbol_object().ok()
 }
 
-pub(crate) fn compare_plain_symbol_names(left: &str, right: &str) -> ValueOrder {
-    let left_visible = crate::lisp::types::visible_symbol_name(left);
-    let right_visible = crate::lisp::types::visible_symbol_name(right);
-    match left_visible.cmp(right_visible) {
+/// value_cmp's string_cmp of the two symbols' names, SYMBOL_NAME as it
+/// is now: two symbols of one name are neither less than the other.
+pub(crate) fn compare_plain_symbol_names(
+    left: crate::lisp::types::SymbolName,
+    right: crate::lisp::types::SymbolName,
+) -> ValueOrder {
+    let order = left.with_name_str(|left| right.with_name_str(|right| left.cmp(right)));
+    match order {
         Ordering::Less => ValueOrder::Less,
         Ordering::Greater => ValueOrder::Greater,
         Ordering::Equal => {
@@ -1966,7 +1965,7 @@ pub(crate) fn describe_buffer_bindings(
         }
         for (mode, map) in minor.iter() {
             let mode = match mode.kind() {
-                Kind::Symbol(name) => name.host_text().to_string(),
+                Kind::Symbol(name) => name.name_text(),
                 _ => "t".to_string(),
             };
             insert_keymap_description(
@@ -2394,7 +2393,7 @@ fn describe_vector(
             if let Kind::Symbol(command) = shadowed_by.kind() {
                 super::dispatch::insert_string(
                     interp,
-                    &format!("  (currently shadowed by `{}')", command.host_text()),
+                    &format!("  (currently shadowed by `{}')", command.name_text()),
                     env,
                 )?;
             } else {

@@ -885,9 +885,7 @@ define_dispatch!(
                             "message",
                             &[
                                 Value::string("Making %s buffer-local while locally let-bound!"),
-                                Value::string(crate::lisp::types::visible_symbol_name(
-                                    symbol.host_text(),
-                                )),
+                                Value::string(&symbol.name_text()),
                             ],
                             env,
                         )?;
@@ -1909,9 +1907,7 @@ pub(super) fn check_may_be_buffer_local(
     Err(crate::lisp::primitives::values::doprnt_error(
         interp,
         "Symbol {} may not be buffer-local",
-        &[&crate::lisp::types::visible_symbol_name(
-            variable.host_text(),
-        )],
+        &[&variable.name_text()],
     ))
 }
 

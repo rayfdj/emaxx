@@ -2408,7 +2408,7 @@ fn resolve_tty_face_reference_options(
     let Ok(items) = face.to_vec() else {
         return TtyFaceAttrOptions::default();
     };
-    if !matches!(items.first().map(|v| v.kind()), Some(Kind::Symbol(name)) if name.host_text().starts_with(':'))
+    if !matches!(items.first().map(|v| v.kind()), Some(Kind::Symbol(name)) if name.name_first_byte() == Some(b':'))
     {
         let mut merged = TtyFaceAttrOptions::default();
         for item in items.iter().rev() {

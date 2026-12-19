@@ -14998,10 +14998,7 @@ mod tests {
                 let Kind::Symbol(symbol) = value.kind() else {
                     panic!("retained symbol");
                 };
-                assert_eq!(
-                    crate::lisp::types::visible_symbol_name(symbol.host_text()),
-                    "retained-native-symbol"
-                );
+                assert_eq!(symbol.name_text(), "retained-native-symbol");
             } else {
                 assert!(heap.decode(hidden[2] ^ HIDE).is_err());
             }

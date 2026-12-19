@@ -788,7 +788,7 @@ fn dribble_event_bytes(event: &Value) -> Vec<u8> {
             .map(|character| character.to_string().into_bytes())
             .unwrap_or_else(|| format!("<{code}>").into_bytes()),
         Kind::StringObject(state) => state.borrow().text().as_bytes().to_vec(),
-        Kind::Symbol(symbol) => format!("<{}>", symbol.host_text()).into_bytes(),
+        Kind::Symbol(symbol) => format!("<{}>", symbol.name_text()).into_bytes(),
         other => format!("<{other}>").into_bytes(),
     }
 }
@@ -1550,7 +1550,9 @@ pub(crate) fn parse_interactive_string(
                 let Some(event) = keys.get(next_event).copied() else {
                     return Err(LispError::Signal(format!(
                         "{} must be bound to an event with parameters",
-                        function.symbol_host_text().unwrap_or("command")
+                        function
+                            .as_symbol_object()
+                            .map_or_else(|_| "command".into(), |function| function.name_text())
                     )));
                 };
                 values.push(event);

@@ -4952,9 +4952,10 @@ pub(crate) fn connect_network_socket(
             let Some(symbol) = crate::lisp::primitives::lisp_symbol(interp, key) else {
                 return Err(wrong_type_argument("symbolp", key));
             };
+            // set_socket_option's strcmp of SSDATA (SYMBOL_NAME (opt)).
             let option = symbol
-                .as_symbol_host_text()
-                .map(|raw| crate::lisp::types::visible_symbol_name(raw).to_string())
+                .as_symbol_object()
+                .map(|symbol| symbol.name_text())
                 .unwrap_or_default();
             if crate::lisp::primitives::dispatch::files_process::set_socket_option(
                 interp, fd, &option, &key, &value,

@@ -2734,13 +2734,10 @@ define_dispatch!(
                 // process.c:2881 CHECK_SYMBOL (opt).
                 // process.c:2881 matches by SYMBOL NAME (strcmp), not by eq,
                 // so an uninterned or foreign-obarray symbol works in GNU.
-                // Emaxx stores those with internal markers in the raw name, so
-                // matching the raw name would silently turn a supported option
-                // into "Unknown or unsupported option".
-                let raw = args[1]
-                    .as_symbol_host_text()
-                    .map_err(|_| wrong_type_argument("symbolp", args[1]))?;
-                let option = crate::lisp::types::visible_symbol_name(raw).to_string();
+                let option = args[1]
+                    .as_symbol_object()
+                    .map_err(|_| wrong_type_argument("symbolp", args[1]))?
+                    .name_text();
                 if set_socket_option(interp, fd, &option, &args[1], &args[2])? {
                     // process.c:2990 records the accepted option on the
                     // process's contact plist, which `process-contact' reads.
@@ -4125,8 +4122,8 @@ fn process_signal_code(interp: &Interpreter, value: &Value) -> Result<i32, LispE
     }
     // CHECK_SYMBOL, then SYMBOL_NAME of XSYMBOL.
     let symbol = check_symbol(interp, *value)?;
-    let symbol_name = symbol.as_symbol_host_text()?;
-    abbr_to_signal(symbol_name)
+    let symbol_name = symbol.as_symbol_object()?.name_text();
+    abbr_to_signal(&symbol_name)
         .ok_or_else(|| LispError::Signal(format!("Undefined signal name {symbol_name}")))
 }
 

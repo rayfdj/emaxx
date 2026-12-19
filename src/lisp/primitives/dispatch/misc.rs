@@ -847,7 +847,7 @@ define_dispatch!(
                             intern_soft_in_obarray(
                                 interp,
                                 value,
-                                crate::lisp::types::visible_symbol_name(symbol.host_text()),
+                                &symbol.name_text(),
                                 Some(symbol.lisp_name()),
                             )? == Value::Symbol(symbol)
                         }
@@ -1255,12 +1255,10 @@ define_dispatch!(
                 }
                 let alias = checked_symbol_identity(interp, &args[0], env)?;
                 let base = checked_symbol_identity(interp, &args[1], env)?;
-                let visible =
-                    |symbol: &str| crate::lisp::types::visible_symbol_name(symbol).to_owned();
                 if interp.is_constant_symbol(&alias) {
                     return Err(LispError::Signal(format!(
                         "Cannot make a constant an alias: {}",
-                        visible(alias.host_text())
+                        alias.name_text()
                     )));
                 }
                 interp.check_variable_alias_cycle_symbol(&alias, &base)?;
@@ -1278,20 +1276,20 @@ define_dispatch!(
                     return Err(crate::lisp::primitives::values::doprnt_error(
                         interp,
                         "Don't know how to make a buffer-local variable an alias: {}",
-                        &[&visible(alias.host_text())],
+                        &[&alias.name_text()],
                     ));
                 }
                 if flags & FORWARDED != 0 {
                     return Err(LispError::Signal(format!(
                         "Cannot make a built-in variable an alias: {}",
-                        visible(alias.host_text())
+                        alias.name_text()
                     )));
                 }
                 if flags & LOCALIZED != 0 {
                     return Err(crate::lisp::primitives::values::doprnt_error(
                         interp,
                         "Don't know how to make a buffer-local variable an alias: {}",
-                        &[&visible(alias.host_text())],
+                        &[&alias.name_text()],
                     ));
                 }
                 // https://lists.gnu.org/r/emacs-devel/2008-04/msg00834.html
@@ -1359,7 +1357,7 @@ define_dispatch!(
                     return Err(crate::lisp::primitives::values::doprnt_error(
                         interp,
                         "Don't know how to make a let-bound variable an alias: {}",
-                        &[&visible(alias.host_text())],
+                        &[&alias.name_text()],
                     ));
                 }
                 interp.notify_variable_watchers_symbol(

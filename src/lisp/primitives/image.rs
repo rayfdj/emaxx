@@ -197,12 +197,12 @@ fn parse_image_spec(
             return None;
         }
         let (value, tail) = rest.cons_values()?;
-        let name = match key.kind() {
-            Kind::Nil => "nil",
-            Kind::T => "t",
-            _ => key.symbol_host_text().unwrap_or(""),
-        };
-        if let Some(index) = keywords.iter().position(|(keyword, _, _)| *keyword == name) {
+        // strcmp (keywords[i].name, SSDATA (SYMBOL_NAME (key))).
+        let found = key.as_symbol_object().ok().and_then(|symbol| {
+            symbol
+                .with_name_str(|name| keywords.iter().position(|(keyword, _, _)| *keyword == name))
+        });
+        if let Some(index) = found {
             if values[index].is_some() {
                 return None;
             }

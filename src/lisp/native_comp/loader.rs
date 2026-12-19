@@ -1045,7 +1045,7 @@ pub(super) unsafe fn register_with_state(
         let symbol_name = if matches!(kind, RegistrationKind::Lambda) {
             c_name.clone()
         } else {
-            arguments[0].as_symbol_host_text()?.to_string()
+            arguments[0].as_symbol_object()?.name_text()
         };
         let rest = arguments[5].to_vec()?;
         let function = Value::NativeFunction(NativeFunctionRef::new(NativeFunctionSpec {

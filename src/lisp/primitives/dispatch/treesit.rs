@@ -1300,7 +1300,7 @@ define_dispatch!(
                         Some(result) => Ok(if result { Value::T } else { Value::Nil }),
                         None => Err(LispError::Signal(format!(
                             "invalid Tree-sitter node property: {}",
-                            args[1].as_symbol_host_text()?
+                            args[1].as_symbol_object()?.name_text()
                         ))),
                     })
             }

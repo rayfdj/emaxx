@@ -520,7 +520,8 @@ fn merge_face_ref(
             }
             ok = false;
         }
-    } else if matches!(first.kind(), Kind::Symbol(symbol) if symbol.host_text().starts_with(':')) {
+    } else if matches!(first.kind(), Kind::Symbol(symbol) if symbol.name_first_byte() == Some(b':'))
+    {
         // The property list form.
         let mut plist = face_ref;
         while let Some((keyword, tail)) = plist.cons_values()

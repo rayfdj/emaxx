@@ -3469,7 +3469,7 @@ pub(crate) fn find_operation_coding_system_value(
         return Err(crate::lisp::primitives::values::doprnt_error(
             interp,
             "Too few arguments for operation `{}'",
-            &[&operation_name.host_text()],
+            &[&operation_name.name_text()],
         ));
     }
     let insert = operation_name.is(cached_symbol!("insert-file-contents"));
@@ -3486,7 +3486,7 @@ pub(crate) fn find_operation_coding_system_value(
         return Err(crate::lisp::primitives::values::doprnt_error(
             interp,
             "Invalid argument {} of operation `{}'",
-            &[&(index + 1), &operation_name.host_text()],
+            &[&(index + 1), &operation_name.name_text()],
         ));
     }
     if let Some((file, _)) = target.cons_values() {

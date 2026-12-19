@@ -546,7 +546,8 @@ impl Interpreter {
         &mut self,
         language_symbol: Value,
     ) -> Result<tree_sitter::Language, LispError> {
-        let language = language_symbol.as_symbol_host_text()?.to_owned();
+        // Fsymbol_name (language_symbol), whatever obarray it is in.
+        let language = language_symbol.as_symbol_object()?.name_text();
         let language = language.as_str();
         if let Some(state) = self
             .treesit_languages
@@ -1011,7 +1012,8 @@ impl Interpreter {
                 parser
                     .language_symbol
                     .get()
-                    .symbol_host_text()
+                    .as_symbol_object()
+                    .map(|language| language.name_text())
                     .unwrap_or_default()
             ),
             Kind::TsNode(node) => {
