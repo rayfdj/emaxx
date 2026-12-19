@@ -29603,6 +29603,26 @@ ert-tests as a whole 26,307 ms against 27,211.
   korean-ksc5601 in the restored one); no encode tried tells the two
   orders apart, the release build's output being GNU's byte for byte.
 
+**On `a3b8906`** (round 441): the frozen run (run 50479668187) matched
+  all 7,928 outcomes with no unsuccessful execution, on its first
+  attempt; `eglot-test-rust-completion-exit-function' passed on both
+  sides, so round 394's rule was not needed.  Setup 57.6 s against 53.1
+  s (1.086), test bodies 238.4 s against 225.4 s (1.058), in all 1.063
+  (GNU's suite took 278 s, a faster runner than round 440's 324 s).  Of
+  the bodies' gap of 13.0 s, 10.2 s is process-tests (11.74 s against
+  1.57 s), where `process-tests/multiple-threads-waiting' took 9.77 s
+  against 3 ms, the wait recorded on round 427.  Without process-tests
+  the bodies read 1.013, without it and the eglot file 1.017 (round 440:
+  1.059).  Over the files whose body took GNU more than a second the
+  median of the per-file body ratios is 1.015 (round 440: 1.024).  The
+  widest other body gaps are tramp-tests (15.83 s against 14.36 s),
+  comp-tests (11.73 against 10.33), package-tests (6.05 against 5.56),
+  mule-tests (1.63 against 1.21) and semantic-utest-ia (2.55 against
+  2.23).  The Rust gate (run 50479666231) passed: 3,887 library tests,
+  the eight integration targets (312, the round's fourteen new tests
+  among them), the binaries' tests (63) and the doc stage, nine doctests
+  passing and eighteen that must fail to compile, none failed.
+
 **The eglot mismatch of rounds 383 to 389 is GNU's own race**, found on
   25 Nov by running the one test alone.
   `eglot-test-rust-completion-exit-function' connects twice
