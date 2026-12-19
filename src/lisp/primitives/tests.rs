@@ -43,7 +43,7 @@ fn read_from_string_preserves_gnu_range_error_arguments_and_order() {
 }
 
 #[test]
-fn reader_consumes_internal_character_bytes_without_host_text_loss() {
+fn reader_consumes_internal_character_bytes_without_text_loss() {
     assert_oracle_contract_matches_interpreter(
         include_str!("../../../tests/fixtures/reader-internal-character-codes.el"),
         include_str!("../../../tests/fixtures/reader-internal-character-codes.expected").trim_end(),

@@ -8,181 +8,23 @@
 //! interned symbols are always reached (the obarray is a root); an
 //! uninterned one lives while something names it, as in C.
 //!
-//! Not C: the cell keeps the host-side key text
-//! beside the name (the uninterned symbols' identity by text is the
-//! pre-representation deviation the ledger records). Name, value/alias,
+//! The cell is lisp.h's struct Lisp_Symbol in its order: the word of its
+//! bits, then name, value, function, plist and next.  Name, value/alias,
 //! function, plist and flags are authoritative object fields, and the mark
-//! is lisp.h's gcmarkbit, which the sweep clears. Remaining host name and
-//! localized/forwarded adapters must be removed before this migration is
-//! complete.
+//! is lisp.h's gcmarkbit, which the sweep clears.  Remaining localized and
+//! forwarded adapters must be removed before this migration is complete.
 
-use super::super::types::{SymbolName, Value};
+use super::super::types::{Kind, SymbolName, Value};
 use super::{BlockKind, SYMBOLS_PER_BLOCK, new_block, release_block, sweep_blocks_of};
 use std::cell::Cell;
 use std::ptr::NonNull;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering};
 
-/// The host text a symbol keeps beside its Lisp name, written once and
-/// never changed after: a box the cell owns and frees with it, text of
-/// the permanent image, which lives as long as the process, or none yet
-/// (`pending': a symbol of Fmake_symbol, whose text is built when a
-/// reader first asks for one).  Two words: the text's address, and its
-/// length with the top bit set when the box is the cell's.
-///
-/// A pending text's length word has `PENDING_TEXT' set, which no text's
-/// length has (no text that long fits in the address space), so a
-/// comparison of lengths (`is') finds it equal to no text without a test
-/// of its own; its address word is that of `PENDING_BYTE', the
-/// uninterned marker, so that the read of a first byte (`first_byte')
-/// reads a byte there, the marker, not one of the text it would be
-/// built as.
-///
-/// The words are cells, so the one write of a pending text goes through
-/// a shared reference: symbols are read and written by the OS thread that
-/// holds the runtime, as the obarrays are, and no reference to
-/// a pending text exists (`get' gives none), so no reader sees the words
-/// change.
-#[repr(C)]
-pub(crate) struct SymbolText {
-    text: Cell<*const u8>,
-    len: Cell<usize>,
-}
-
-const OWNED_TEXT: usize = 1 << (usize::BITS - 1);
-const PENDING_TEXT: usize = 1 << (usize::BITS - 2);
-const PENDING_BYTE: &str = "\u{1F}";
-
-impl SymbolText {
-    pub(crate) fn owned(text: String) -> Self {
-        let (text, len) = Self::boxed(text);
-        Self {
-            text: Cell::new(text),
-            len: Cell::new(len),
-        }
-    }
-
-    /// TEXT in a box of its own, and the length word that says so.
-    fn boxed(text: String) -> (*const u8, usize) {
-        let len = text.len();
-        let text = Box::into_raw(text.into_boxed_str());
-        (text.cast::<u8>().cast_const(), len | OWNED_TEXT)
-    }
-
-    /// TEXT of the permanent image.
-    pub(crate) fn image(text: &'static str) -> Self {
-        Self {
-            text: Cell::new(text.as_ptr()),
-            len: Cell::new(text.len()),
-        }
-    }
-
-    /// No text yet: `install' writes it.
-    pub(crate) const fn pending() -> Self {
-        Self {
-            text: Cell::new(PENDING_BYTE.as_ptr()),
-            len: Cell::new(PENDING_TEXT),
-        }
-    }
-
-    /// No text yet, for a symbol of the private obarray OBARRAY, whose
-    /// text the builder makes with the obarray's id: beside
-    /// `PENDING_TEXT', the length word holds the id plus one, zero for no
-    /// obarray.
-    pub(crate) fn pending_private(obarray: u64) -> Self {
-        let len = usize::try_from(obarray)
-            .ok()
-            .and_then(|id| id.checked_add(1))
-            .filter(|len| len & (OWNED_TEXT | PENDING_TEXT) == 0)
-            .expect("an obarray's id");
-        Self {
-            text: Cell::new(PENDING_BYTE.as_ptr()),
-            len: Cell::new(PENDING_TEXT | len),
-        }
-    }
-
-    /// The private obarray a pending text was made for
-    /// (`pending_private'), or None for a written text or an uninterned
-    /// symbol's.
-    pub(crate) fn pending_obarray(&self) -> Option<u64> {
-        let len = self.len.get();
-        (len & PENDING_TEXT != 0 && len != PENDING_TEXT).then(|| (len - PENDING_TEXT - 1) as u64)
-    }
-
-    /// The text, or None while it is pending.
-    #[inline(always)]
-    pub(crate) fn get(&self) -> Option<&str> {
-        let len = self.len.get();
-        if len & PENDING_TEXT != 0 {
-            return None;
-        }
-        // SAFETY: a written text was a `str' and is never written again;
-        // a box is freed only with the cell.
-        Some(unsafe {
-            std::str::from_utf8_unchecked(std::slice::from_raw_parts(
-                self.text.get(),
-                len & !OWNED_TEXT,
-            ))
-        })
-    }
-
-    /// Whether the text is TEXT: never while it is pending.
-    #[inline(always)]
-    pub(crate) fn is(&self, text: &str) -> bool {
-        let len = self.len.get() & !OWNED_TEXT;
-        // SAFETY: equal lengths are a written text's, LEN bytes at its
-        // address (see the type).
-        len == text.len()
-            && unsafe { std::slice::from_raw_parts(self.text.get(), len) } == text.as_bytes()
-    }
-
-    /// The text's first byte, or None for an empty text; for a pending
-    /// text, the uninterned marker (see the type).
-    #[inline(always)]
-    pub(crate) fn first_byte(&self) -> Option<u8> {
-        // SAFETY: a nonempty text, or a pending one, has a byte at its
-        // address (see the type).
-        (self.len.get() & !OWNED_TEXT != 0).then(|| unsafe { *self.text.get() })
-    }
-
-    /// Write TEXT as the text of a pending symbol, once (see the type).
-    pub(crate) fn install(&self, text: String) -> &str {
-        assert!(
-            self.len.get() & PENDING_TEXT != 0,
-            "a symbol's host text written twice"
-        );
-        let (text, len) = Self::boxed(text);
-        self.text.set(text);
-        self.len.set(len);
-        self.get().expect("the text just written")
-    }
-}
-
-impl Drop for SymbolText {
-    fn drop(&mut self) {
-        let len = self.len.get();
-        if len & (OWNED_TEXT | PENDING_TEXT) == OWNED_TEXT {
-            let text =
-                std::ptr::slice_from_raw_parts_mut(self.text.get().cast_mut(), len & !OWNED_TEXT);
-            // SAFETY: the owned text is the box `boxed' made.
-            drop(unsafe { Box::from_raw(text as *mut str) });
-        }
-    }
-}
-
-/// alloc.c's `struct Lisp_Symbol', as this implementation keeps it.
+/// alloc.c's `struct Lisp_Symbol', in lisp.h's order: the word of its
+/// bits (the flags, the bits and the state, and four bytes of padding),
+/// then name, val, function, plist and next, six words.
 #[repr(C)]
 pub struct SymbolCell {
-    /// Immutable host lookup key, released with the symbol.
-    pub(crate) internal: SymbolText,
-    /// `SYMBOL_NAME': the Lisp-visible name object.
-    pub(crate) lisp_name: std::cell::Cell<Value>,
-    /// `Lisp_Symbol.u.s.function' and `.plist': one authoritative word each.
-    pub(crate) function: std::cell::Cell<Value>,
-    pub(crate) plist: std::cell::Cell<Value>,
-    /// Lisp_Symbol.val: a value word or an alias object, selected by state.
-    pub(crate) payload: Cell<SymbolPayload>,
-    /// `Lisp_Symbol.u.s.next': the next symbol of its obarray bucket.
-    pub(crate) next: Cell<Option<SymbolName>>,
     pub(crate) flags: Cell<u8>,
     /// Bit 0 (`GCMARKBIT'): lisp.h's `gcmarkbit', which the mark phase sets
     /// in a cell of the heap and `sweep_symbols' clears.
@@ -192,6 +34,16 @@ pub struct SymbolCell {
     /// 6 a kboard field's offset (`KBOARD_OFFSET_BITS').
     pub(crate) bits: Cell<u8>,
     pub(crate) state: Cell<u16>,
+    /// `SYMBOL_NAME': the Lisp-visible name object.
+    pub(crate) lisp_name: Cell<Value>,
+    /// Lisp_Symbol.val: a value word or an alias object, selected by state.
+    pub(crate) payload: Cell<SymbolPayload>,
+    /// `Lisp_Symbol.u.s.function' and `.plist': one authoritative word each.
+    pub(crate) function: Cell<Value>,
+    pub(crate) plist: Cell<Value>,
+    /// `Lisp_Symbol.u.s.next': the next symbol of its obarray bucket; in a
+    /// free cell, the free list's link (`symbol_free_list->u.s.next').
+    pub(crate) next: Cell<Option<SymbolName>>,
 }
 
 // VALUE_PRESENT retains the existing distinction between an absent binding
@@ -540,12 +392,12 @@ impl SymbolCell {
     }
 
     /// The flags, the bits and the state as one word, lowest first (the
-    /// fields are at offsets 56, 57 and 58: see the layout's assertions),
+    /// fields are at offsets 0, 1 and 2: see the layout's assertions),
     /// for the tests of the reads that answer in line.
     #[inline(always)]
     fn header(&self) -> u32 {
         // SAFETY: the reference covers the whole cell, and the word at
-        // offset 56 is its flags, bits and state, four bytes of Cells
+        // offset 0 is its flags, bits and state, four bytes of Cells
         // aligned to four, which nothing writes while this one thread
         // reads them.
         u32::from_le(unsafe {
@@ -941,20 +793,27 @@ impl SymbolCell {
     }
 
     pub(crate) fn set_c_slot(&self, present: bool) {
-        // A pending text, an uninterned symbol's, names none of the C
-        // variables the tables list.
-        let name = self.internal.get().unwrap_or("");
-        let effect = if STORE_EFFECT_VARIABLES.contains(&name) {
+        // The tables list the C variables by name, which the symbol's
+        // SYMBOL_NAME is read against (the buffers plan's).
+        let listed = |names: &[&str]| {
+            let Kind::StringObject(name) = self.lisp_name.get().kind() else {
+                return false;
+            };
+            // The bytes are compared here and now: nothing stores into
+            // the name or collects while they are read.
+            name.with_bytes(|bytes| names.iter().any(|listed| listed.as_bytes() == bytes))
+        };
+        let effect = if listed(&STORE_EFFECT_VARIABLES) {
             STORE_EFFECT
         } else {
             0
         };
-        let buffer_slot = if BUFFER_SLOT_VARIABLES.contains(&name) {
+        let buffer_slot = if listed(&BUFFER_SLOT_VARIABLES) {
             BUFFER_SLOT
         } else {
             0
         };
-        let converts = if STORE_CONVERTING_VARIABLES.contains(&name) {
+        let converts = if listed(&STORE_CONVERTING_VARIABLES) {
             STORE_CONVERTS
         } else {
             0
@@ -1054,46 +913,36 @@ impl SymbolCell {
     }
 }
 
-// The cell's layout, which an image's symbol blocks hold (`image_cell_words').
+// The cell's layout, lisp.h's, which an image's symbol blocks hold
+// (`image_cell_words'): the flags, bits and state are one 32-bit word
+// (`SymbolCell::header') and four bytes of padding.
 const _: () = {
     use std::mem::offset_of;
-    assert!(offset_of!(SymbolCell, internal) == 0);
-    assert!(offset_of!(SymbolText, text) == 0 && offset_of!(SymbolText, len) == 8);
-    assert!(offset_of!(SymbolCell, lisp_name) == 16);
+    assert!(offset_of!(SymbolCell, flags) == 0);
+    assert!(offset_of!(SymbolCell, bits) == 1);
+    assert!(offset_of!(SymbolCell, state) == 2);
+    assert!(offset_of!(SymbolCell, lisp_name) == 8);
+    assert!(offset_of!(SymbolCell, payload) == 16);
     assert!(offset_of!(SymbolCell, function) == 24);
     assert!(offset_of!(SymbolCell, plist) == 32);
-    assert!(offset_of!(SymbolCell, payload) == 40);
-    assert!(offset_of!(SymbolCell, next) == 48);
-    assert!(offset_of!(SymbolCell, flags) == 56);
-    assert!(offset_of!(SymbolCell, bits) == 57);
-    assert!(offset_of!(SymbolCell, state) == 58);
-    // The flags, bits and state are the cell's last fields, one 32-bit
-    // word (`SymbolCell::header'); the four bytes after them are padding.
-    assert!(offset_of!(SymbolCell, state) + 2 == std::mem::size_of::<SymbolCell>() - 4);
+    assert!(offset_of!(SymbolCell, next) == 40);
+    assert!(std::mem::size_of::<SymbolCell>() == 48);
 };
 
-/// The words of a symbol cell an image maps: the key text's offset in the
-/// image and its length, the name, function, plist and value words, no
-/// next symbol (the loader files the symbol, which sets its `interned'),
-/// and the flags, the bits with the mapped flag alone (no sweep reads a
-/// mapped cell, and its mark is the dump's, never its gcmarkbit) and
-/// STATE.  The offsets and the Lisp words are the image's, made the
-/// process's by relocations.
-pub(crate) fn image_cell_words(
-    key: (u64, usize),
-    lisp: [u64; 4],
-    flags: u8,
-    state: u16,
-) -> [u64; 8] {
+/// The words of a symbol cell an image maps: the flags, the bits with
+/// the mapped flag alone (no sweep reads a mapped cell, and its mark is
+/// the dump's, never its gcmarkbit) and STATE; then LISP, the name, value,
+/// function and plist words; no next symbol (the loader files the
+/// symbol, which sets its `interned').  The Lisp words are the image's,
+/// made the process's by relocations.
+pub(crate) fn image_cell_words(lisp: [u64; 4], flags: u8, state: u16) -> [u64; 6] {
     [
-        key.0,
-        key.1 as u64,
+        u64::from(flags) | u64::from(DUMPED_CELL) << 8 | u64::from(state) << 16,
         lisp[0],
         lisp[1],
         lisp[2],
         lisp[3],
         0,
-        u64::from(flags) | u64::from(DUMPED_CELL) << 8 | u64::from(state) << 16,
     ]
 }
 
@@ -1109,7 +958,8 @@ pub(crate) const fn image_symbol_bytes(count: usize) -> usize {
     count.div_ceil(SYMBOLS_PER_BLOCK) * SYMBOLS_PER_BLOCK * SYMBOL_CELL_SIZE
 }
 
-const _: () = assert!((SYMBOLS_PER_BLOCK * SYMBOL_CELL_SIZE).is_multiple_of(64));
+// A block's cells keep the alignment of the words and the header word.
+const _: () = assert!((SYMBOLS_PER_BLOCK * SYMBOL_CELL_SIZE).is_multiple_of(16));
 
 /// pdumper's mapped symbols: the image's symbol blocks made the heap's
 /// image blocks where they lie, their COUNT cells as the image holds them
@@ -1140,7 +990,7 @@ pub(crate) unsafe fn adopt_image_symbol_blocks(start: *mut u8, count: usize) {
 }
 
 pub(super) const SYMBOL_CELL_SIZE: usize = std::mem::size_of::<SymbolCell>();
-const _: () = assert!(SYMBOL_CELL_SIZE == 64);
+const _: () = assert!(SYMBOL_CELL_SIZE == 48);
 
 thread_local! {
     /// alloc.c's `symbol_free_list', and `symbol_block' with
@@ -1183,10 +1033,6 @@ impl Frontier {
 /// gcstat's `total_symbols' and `total_free_symbols'.
 static LIVE_SYMBOLS: AtomicUsize = AtomicUsize::new(0);
 static FREE_SYMBOLS: AtomicUsize = AtomicUsize::new(0);
-
-struct FreeSymbol {
-    next: *mut SymbolCell,
-}
 
 /// `Lisp_Object' for a symbol: the cell's address.
 #[repr(transparent)]
@@ -1261,9 +1107,8 @@ pub(crate) fn allocate_symbol(cell: SymbolCell) -> SymbolRef {
     let slot = if head.is_null() {
         bump_symbol()
     } else {
-        // SAFETY: a free cell's first word is the free-list link.
-        let next = unsafe { (*head.cast::<FreeSymbol>()).next };
-        SYMBOL_FREE_LIST.set(next);
+        // SAFETY: a free cell's `next' is the free list's link.
+        SYMBOL_FREE_LIST.set(unsafe { free_link(head) });
         head
     };
     LIVE_SYMBOLS.store(LIVE_SYMBOLS.load(Ordering::Relaxed) + 1, Ordering::Relaxed);
@@ -1343,6 +1188,20 @@ unsafe fn set_free(cell: *mut SymbolCell) {
     unsafe {
         std::ptr::addr_of_mut!((*cell).function).write(Cell::new(Value::dead_object()));
         std::ptr::addr_of_mut!((*cell).bits).write(Cell::new(0));
+    }
+}
+
+/// A free cell's link, `symbol_free_list->u.s.next'.
+///
+/// # Safety
+/// CELL is a free cell of the free list.
+#[inline(always)]
+unsafe fn free_link(cell: *mut SymbolCell) -> *mut SymbolCell {
+    // SAFETY: the caller's contract; the link is a raw word in `next'.
+    unsafe {
+        std::ptr::addr_of!((*cell).next)
+            .cast::<*mut SymbolCell>()
+            .read()
     }
 }
 
@@ -1429,15 +1288,11 @@ pub(crate) fn sweep_symbols(mut cleanup: impl FnMut(&SymbolCell)) -> usize {
             if !unsafe { (*cell).function.get() }.deadp() {
                 // SAFETY: an allocated, unmarked cell: nothing reaches it,
                 // so its registries let it go and the slot becomes free.
+                // The cell owns nothing else.
                 unsafe {
                     cleanup(&*cell);
-                    std::ptr::drop_in_place(cell);
                     if cfg!(debug_assertions) {
-                        std::ptr::write_bytes(
-                            cell.cast::<u8>().add(std::mem::size_of::<FreeSymbol>()),
-                            0xA5,
-                            SYMBOL_CELL_SIZE - std::mem::size_of::<FreeSymbol>(),
-                        );
+                        std::ptr::write_bytes(cell.cast::<u8>(), 0xA5, SYMBOL_CELL_SIZE);
                     }
                     set_free(cell);
                 }
@@ -1446,8 +1301,13 @@ pub(crate) fn sweep_symbols(mut cleanup: impl FnMut(&SymbolCell)) -> usize {
             if image_block {
                 continue;
             }
-            // SAFETY: a free cell's first word is the free-list link.
-            unsafe { (*cell.cast::<FreeSymbol>()).next = free_list };
+            // SAFETY: a free cell: its `next' is the free list's link
+            // (`sym->u.s.next = symbol_free_list').
+            unsafe {
+                std::ptr::addr_of_mut!((*cell).next)
+                    .cast::<*mut SymbolCell>()
+                    .write(free_list)
+            };
             free_list = cell;
         }
         if image_block {
@@ -1600,11 +1460,6 @@ mod tests {
     }
 
     #[inline(never)]
-    fn frontier_ends_at(complement: usize) -> bool {
-        SYMBOL_BUMP_END.get() == !complement
-    }
-
-    #[inline(never)]
     fn witnesses_after_collection(interpreter: &mut Interpreter, table: &Value) -> usize {
         crate::lisp::alloc::clobber_stack();
         let Kind::HashTable(id) = table.kind() else {
@@ -1617,10 +1472,10 @@ mod tests {
     #[test]
     fn a_dead_symbol_at_the_frontier_s_block_end_dies_in_its_first_collection() {
         // garbage_collect_reports_the_live_census's case.  Blocks are carved
-        // in address order and reused last released first, and a sweep
-        // releases them in address order, so the block the frontier takes
-        // can end where a block already holding symbols begins: the
-        // frontier's block end then names that block's first symbol.  GNU
+        // in address order, each aligned to a cache line, so the end of
+        // the block the frontier takes, 21 cells of 48 bytes in, is the
+        // padding before the next block, as alloc.c's symbol_block ends
+        // in its `next' link: that word names no symbol of any block.  GNU
         // frees a dead symbol at the first collection after its last
         // reference goes (symbol_block is no root), and so must a thread
         // whose stack is the OS's to scan, as this test's own (no Lisp
@@ -1632,29 +1487,24 @@ mod tests {
         };
         id.set_weakness(1);
         interpreter.set_global_binding("frontier-end-witnesses", table);
-        // Blocks of dead symbols for the collection to release.
-        abandon_allocation_frontier();
-        make_symbols(&mut interpreter, 8 * SYMBOLS_PER_BLOCK);
-        witnesses_after_collection(&mut interpreter, &table);
-        let mut arranged = false;
-        for _ in 0..4096 {
-            primitives::call(&mut interpreter, "clrhash", &[table], &mut Env::new())
-                .expect("forget the last try");
+        for _ in 0..64 {
+            // The first symbol of a block, then the rest of it.
             abandon_allocation_frontier();
-            let first = witnessed_symbol(&mut interpreter, &table);
-            // The rest of its block, then the first symbol of the next.
-            make_symbols(&mut interpreter, SYMBOLS_PER_BLOCK);
-            if frontier_ends_at(first) {
-                arranged = true;
-                break;
-            }
+            witnessed_symbol(&mut interpreter, &table);
+            make_symbols(&mut interpreter, SYMBOLS_PER_BLOCK - 1);
+            let end = SYMBOL_BUMP_END.get();
+            // SAFETY: mem_find reads only the registered blocks.
+            let found = unsafe { crate::lisp::alloc::mem_find(end) };
+            assert!(
+                !matches!(found, Some(crate::lisp::alloc::Found::Symbol(_))),
+                "the frontier's block end {end:#x} names no symbol"
+            );
         }
-        assert!(arranged, "no block was taken just below a symbol's");
         crate::lisp::alloc::clobber_stack();
         assert_eq!(
             witnesses_after_collection(&mut interpreter, &table),
             0,
-            "the dead symbol at the frontier's block end is freed"
+            "the dead symbols at the frontier's block ends are freed"
         );
     }
 

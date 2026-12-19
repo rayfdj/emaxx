@@ -2290,7 +2290,7 @@ pub(crate) fn gnutls_verify_boot(
             "gnutls-boot: invalid :verify_error parameter (not a list)".into(),
         );
     }
-    let Some(host_text) = string_like(&hostname_value).map(|string| string.text) else {
+    let Some(hostname_text) = string_like(&hostname_value).map(|string| string.text) else {
         return boot_error(
             interp,
             process_id,
@@ -2298,7 +2298,11 @@ pub(crate) fn gnutls_verify_boot(
         );
     };
     // c_hostname, SSDATA as C reads it: up to its first NUL.
-    let host_text = host_text.split('\0').next().unwrap_or_default().to_string();
+    let hostname_text = hostname_text
+        .split('\0')
+        .next()
+        .unwrap_or_default()
+        .to_string();
     let hostname = c_bytes(&crate::lisp::primitives::font::string_sdata(
         &hostname_value,
     )?);
@@ -2331,7 +2335,7 @@ pub(crate) fn gnutls_verify_boot(
                 interp,
                 process_id,
                 format!(
-                    "Certificate validation failed {host_text}, verification code {peer_verification:x}"
+                    "Certificate validation failed {hostname_text}, verification code {peer_verification:x}"
                 ),
             );
         }
@@ -2405,7 +2409,7 @@ pub(crate) fn gnutls_verify_boot(
                     return boot_error(
                         interp,
                         process_id,
-                        format!("The x509 certificate does not match \"{host_text}\""),
+                        format!("The x509 certificate does not match \"{hostname_text}\""),
                     );
                 }
                 gnutls_log2(

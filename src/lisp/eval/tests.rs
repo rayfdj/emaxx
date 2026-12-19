@@ -303,9 +303,9 @@ fn make_dead_record_of_pending_type(interp: &mut Interpreter) {
 fn the_sweep_of_a_dead_record_reads_no_name_string() {
     // alloc.c's sweep of a dead vector reads nothing of the objects it
     // names (cleanup_vector does nothing for a PVEC_RECORD): the sweep of
-    // a record whose type is a symbol never builds the symbol's key from
-    // its name, a string, which gc_sweep's order (sweep_strings first)
-    // may already have freed.
+    // a record whose type is a symbol never reads the symbol's name, a
+    // string, which gc_sweep's order (sweep_strings first) may already
+    // have freed.
     let _runtime = crate::Runtime::lock();
     let mut interp = Interpreter::new();
     let mut env = Env::new();
@@ -319,20 +319,19 @@ fn the_sweep_of_a_dead_record_reads_no_name_string() {
     let Kind::Symbol(name) = symbol.kind() else {
         unreachable!("constructed symbol");
     };
-    assert!(name.host_text_if_built().is_none(), "the key is pending");
     interp.set_symbol_value_cell("zz-pending-type", symbol);
     make_dead_record_of_pending_type(&mut interp);
     crate::lisp::alloc::clobber_stack();
     crate::test_support::eval_lisp(&mut interp, &mut env, "(garbage-collect)")
         .expect("a collection");
-    assert!(
-        name.host_text_if_built().is_none(),
-        "the sweep built the type symbol's key from its name"
+    assert_eq!(
+        name.name_text(),
+        "zz-pending",
+        "the type symbol, which a variable holds, keeps its name"
     );
 }
 
-// A record nothing holds, of a type that is a symbol nothing else holds,
-// its key not yet built: made in a frame of its own so that no word of
+// A record nothing holds, of a type that is a symbol nothing else holds: made in a frame of its own so that no word of
 // the test's names any of the three.  The weak table of `zz-dying-witness'
 // has the symbol and its name, a string, for keys.
 #[inline(never)]
@@ -347,7 +346,6 @@ fn make_dead_record_of_dying_type(interp: &mut Interpreter, env: &mut Env) {
     let Kind::Symbol(name) = symbol.kind() else {
         unreachable!("constructed symbol");
     };
-    assert!(name.host_text_if_built().is_none(), "the key is pending");
     let table = interp
         .symbol_value_cell("zz-dying-witness")
         .expect("the witness table");

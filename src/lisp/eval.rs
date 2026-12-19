@@ -4755,10 +4755,10 @@ impl ImageGraphCopier {
             // A private obarray's symbol: the copied obarray's buckets
             // hold the copy.
             crate::lisp::alloc::SymbolInterned::Interned => {
-                SymbolName::make_private_pending(Value::string(""), 0)
+                SymbolName::make_private(Value::string(""))
             }
             crate::lisp::alloc::SymbolInterned::InInitialObarray => {
-                SymbolName::intern(symbol.name_text())
+                SymbolName::intern_str(&symbol.name_text())
             }
         };
         // Record the object before following its name: a name's properties
@@ -5740,8 +5740,7 @@ impl LispReachability {
                 self.enqueue(&object.symbol());
             }
             Kind::Symbol(symbol) => {
-                // alloc.c:mark_objects traces SYMBOL_NAME and its intervals;
-                // the host-side key text is the symbol's too.
+                // alloc.c:mark_objects traces SYMBOL_NAME and its intervals.
                 self.enqueue(&symbol.lisp_name());
                 if let Some(root) = symbol.cell().value_or_alias_root() {
                     self.enqueue(&root);

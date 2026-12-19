@@ -970,11 +970,7 @@ fn image_round_trips_sharing_cycles_and_every_supported_object_kind() {
         true,
         Vec::new(),
     );
-    let uninterned = Value::Symbol(SymbolName::make_uninterned(
-        Value::string("gensym"),
-        "gensym",
-        crate::lisp::primitives::next_make_symbol_id(),
-    ));
+    let uninterned = Value::Symbol(SymbolName::make_symbol(Value::string("gensym")));
     let bignum = Value::big_integer(
         "123456789012345678901234567890123456789"
             .parse::<num_bigint::BigInt>()

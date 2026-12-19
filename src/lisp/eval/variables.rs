@@ -5419,11 +5419,7 @@ mod forwarded_eval_cell_tests {
         for key in FORWARDED_EVAL_CELLS {
             assert!(key.with(is_forwarded_eval_cell), "{}", key.name());
         }
-        let twin = SymbolName::make_uninterned(
-            crate::lisp::types::Value::string("quit-flag"),
-            "quit-flag",
-            u64::MAX,
-        );
+        let twin = SymbolName::make_symbol(crate::lisp::types::Value::string("quit-flag"));
         assert!(!is_forwarded_eval_cell(&twin));
         assert!(!is_forwarded_eval_cell(&SymbolName::intern_str(
             "deactivate-mark"

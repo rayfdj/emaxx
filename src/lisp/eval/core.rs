@@ -3289,7 +3289,7 @@ mod eval_value_buffer_tests {
             interpreter: &mut Interpreter,
         ) -> (crate::lisp::types::Env, crate::lisp::types::HashTableRef) {
             let lisp_name = Value::string("binding");
-            let name = SymbolName::make_uninterned(lisp_name, "binding", 1);
+            let name = SymbolName::make_symbol(lisp_name);
             let key = Value::Symbol(name);
             let env = crate::lisp::types::Env::from_vec(vec![EnvFrame::bindings(
                 [(name, Value::Integer(7))],

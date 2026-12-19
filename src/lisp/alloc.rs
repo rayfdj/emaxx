@@ -53,7 +53,7 @@ pub(crate) use symbols::allocated_uninterned_symbols;
 #[cfg(test)]
 pub(crate) use symbols::mapped_symbol_cells;
 pub(crate) use symbols::{
-    LispFwd, SymbolInterned, SymbolText, adopt_image_symbol_blocks, allocate_symbol, free_symbols,
+    LispFwd, SymbolInterned, adopt_image_symbol_blocks, allocate_symbol, free_symbols,
     image_cell_words, image_symbol_bytes, image_symbol_offset, live_symbols, sweep_symbols,
 };
 pub use vectors::{ClosureRef, VectorHeader, VectorRef, VectorTag, VectorlikeRef};

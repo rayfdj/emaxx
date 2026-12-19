@@ -7557,16 +7557,14 @@ mod tests {
     fn positioned_symbol_native_roots_keep_only_reachable_objects_and_names() {
         #[inline(never)]
         fn make_roots(runtime: &mut NativeRuntime) -> (Box<[NativeWord; 1]>, [usize; 4]) {
-            let name = |text, id| {
-                Value::Symbol(crate::lisp::types::SymbolName::make_uninterned(
-                    Value::string(text),
+            let name = |text| {
+                Value::Symbol(crate::lisp::types::SymbolName::make_symbol(Value::string(
                     text,
-                    id,
-                ))
+                )))
             };
-            let live_symbol = name("positioned-live-root", 101);
+            let live_symbol = name("positioned-live-root");
             let live = Value::positioned_symbol(live_symbol, Value::Integer(37));
-            let dead_symbol = name("positioned-dead-control", 103);
+            let dead_symbol = name("positioned-dead-control");
             let dead = Value::positioned_symbol(dead_symbol, Value::Integer(71));
             symbol_with_position_pointer(&live).expect("expose live native fields");
             symbol_with_position_pointer(&dead).expect("expose unreachable native fields");
@@ -11593,8 +11591,8 @@ mod tests {
         let mut interpreter = Interpreter::new();
         let mut environment = Env::new();
         let mut runtime = NativeRuntime::default();
-        let first = SymbolName::make_uninterned(Value::string("temporary"), "temporary", 1);
-        let second = SymbolName::make_uninterned(Value::string("temporary"), "temporary", 2);
+        let first = SymbolName::make_symbol(Value::string("temporary"));
+        let second = SymbolName::make_symbol(Value::string("temporary"));
         let symbols_before = crate::lisp::types::census_live_uninterned_symbols();
         // Flet's environment: the closure's slot two is this alist itself.
         let public = *crate::lisp::types::EnvFrame::bindings(
@@ -11635,7 +11633,7 @@ mod tests {
             // Adversarial control: a different `make-symbol' of the same
             // visible name is a different object, and native assq must not
             // find it by comparing visible names.
-            let other = SymbolName::make_uninterned(Value::string("temporary"), "temporary", 3);
+            let other = SymbolName::make_symbol(Value::string("temporary"));
             assert_ne!(symbol.identity_ptr(), other.identity_ptr());
             assert_eq!(other.lisp_name(), symbol.lisp_name());
             let wrong_alist =
@@ -14491,8 +14489,8 @@ mod tests {
                 [0, 48, 96]
             );
             for text in ["nil", "t", "integer", "another-uninterned-name"] {
-                let a = Value::Symbol(SymbolName::make_uninterned(Value::string(text), text, 731));
-                let b = Value::Symbol(SymbolName::make_uninterned(Value::string(text), text, 732));
+                let a = Value::Symbol(SymbolName::make_symbol(Value::string(text)));
+                let b = Value::Symbol(SymbolName::make_symbol(Value::string(text)));
                 let word = first.encode(&a).expect("uninterned symbol");
                 assert_eq!(word, a.word());
                 assert_eq!(second.encode(&a).expect("same symbol"), word);
@@ -14518,16 +14516,12 @@ mod tests {
     fn native_gc_traces_canonical_symbols_and_reclaims_unreachable_symbols() {
         #[inline(never)]
         fn make_graph(heap: &mut NativeHeap) -> (NativeWord, usize, usize) {
-            let live = Value::Symbol(SymbolName::make_uninterned(
-                Value::string("canonical-live-symbol"),
+            let live = Value::Symbol(SymbolName::make_symbol(Value::string(
                 "canonical-live-symbol",
-                741,
-            ));
-            let dead = Value::Symbol(SymbolName::make_uninterned(
-                Value::string("canonical-dead-symbol"),
+            )));
+            let dead = Value::Symbol(SymbolName::make_symbol(Value::string(
                 "canonical-dead-symbol",
-                742,
-            ));
+            )));
             let word = heap.encode(&live).expect("native symbol word");
             // The native cons is the sole graph edge to the live symbol.
             (heap.cons(word, 0), word ^ HIDE, dead.word() ^ HIDE)
@@ -14968,16 +14962,12 @@ mod tests {
     fn native_gc_uninterned_symbols_are_weak_across_collectors() {
         #[inline(never)]
         fn make_values(heap: &mut NativeHeap, interpreter: &mut Interpreter) -> [usize; 4] {
-            let live = Value::Symbol(SymbolName::make_uninterned(
-                Value::string("retained-native-symbol"),
+            let live = Value::Symbol(SymbolName::make_symbol(Value::string(
                 "retained-native-symbol",
-                731,
-            ));
-            let dead = Value::Symbol(SymbolName::make_uninterned(
-                Value::string("unreachable-native-symbol"),
+            )));
+            let dead = Value::Symbol(SymbolName::make_symbol(Value::string(
                 "unreachable-native-symbol",
-                947,
-            ));
+            )));
             let live_word = heap.encode(&live).expect("live symbol word");
             let dead_word = heap.encode(&dead).expect("unreachable symbol word");
             interpreter.set_global_binding("foreign-collection-live-symbol", live);

@@ -103,7 +103,8 @@ impl SymbolCells {
         self.symbols.restore_dumped_order(bits, order);
     }
 
-    /// oblookup in this owner's initial obarray; None for a marked key.
+    /// oblookup in this owner's initial obarray of NAME's bytes and
+    /// characters.
     pub(crate) fn find_initial_name(&self, name: &str) -> Option<SymbolName> {
         self.symbols.find_initial(name)
     }
@@ -423,16 +424,8 @@ mod tests {
             cells: &mut SymbolCells,
             symbol: SymbolName,
         ) -> (crate::lisp::types::Env, Witnesses) {
-            let first = SymbolName::make_uninterned(
-                Value::string("redirect-union-first"),
-                "redirect-union-first",
-                1,
-            );
-            let second = SymbolName::make_uninterned(
-                Value::string("redirect-union-second"),
-                "redirect-union-second",
-                2,
-            );
+            let first = SymbolName::make_symbol(Value::string("redirect-union-first"));
+            let second = SymbolName::make_symbol(Value::string("redirect-union-second"));
             let old_value = Value::vector([Value::Integer(19)]);
             let function = Value::vector([Value::Integer(23)]);
             let plist = Value::list([Value::symbol("payload"), Value::Integer(29)]);
@@ -540,9 +533,9 @@ mod tests {
     #[test]
     fn compact_fields_preserve_nil_values_void_defaults_and_image_replacement() {
         // No per-symbol side metadata remains. The owner/Qsymbol handle is
-        // per interpreter; the allocated header still includes its host-name adapter.
+        // per interpreter; the allocated cell is lisp.h's six words.
         assert_eq!(std::mem::size_of::<SymbolCells>(), 16);
-        assert_eq!(std::mem::size_of::<crate::lisp::alloc::SymbolCell>(), 64);
+        assert_eq!(std::mem::size_of::<crate::lisp::alloc::SymbolCell>(), 48);
         let mut cells = fresh_cells();
         let symbol = SymbolName::intern_str("compact-field-symbol");
         let target = SymbolName::intern_str("compact-field-target");
@@ -717,8 +710,8 @@ mod tests {
     #[test]
     fn two_uninterned_symbols_of_one_name_are_two_variables() {
         let mut cells = fresh_cells();
-        let first = SymbolName::make_uninterned(Value::string("cell"), "cell", 41);
-        let second = SymbolName::make_uninterned(Value::string("cell"), "cell", 42);
+        let first = SymbolName::make_symbol(Value::string("cell"));
+        let second = SymbolName::make_symbol(Value::string("cell"));
         cells.insert(&first, Value::Integer(1));
         assert_eq!(cells.value(&first), Some(Value::Integer(1)));
         assert!(cells.value(&second).is_none());

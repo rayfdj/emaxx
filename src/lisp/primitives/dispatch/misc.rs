@@ -793,10 +793,7 @@ define_dispatch!(
                 } else {
                     if !interp.standard_obarray_contains_symbol(&symbol_name) {
                         let lisp_name = make_name(interp)?;
-                        crate::lisp::types::SymbolName::intern_with_lisp_name(
-                            symbol_name.clone(),
-                            Some(lisp_name),
-                        );
+                        crate::lisp::types::SymbolName::intern_name(lisp_name);
                     }
                     interp.intern_symbol_name(&symbol_name);
                     Ok(crate::lisp::types::interned_symbol_value(symbol_name))

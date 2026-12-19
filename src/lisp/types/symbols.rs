@@ -13,10 +13,11 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::rc::Rc;
 
-/// Host text's address with its length in the high bits a user-space
+/// A Rust text's address with its length in the high bits a user-space
 /// address leaves clear (`SymbolName::find_interned'), each in the slot
 /// one multiply picks: the symbol last found for a text there.  A slot
-/// answers only for its key and is checked against the symbol's own name,
+/// answers only for its key and is checked against the symbol's own name
+/// (its Lisp string's bytes and characters, oblookup's test),
 /// so a runtime-built text whose storage is reused merely misses; a
 /// table that filled with such texts and was emptied when full (every
 /// name built with `format', every resolved alias) lost the literal names
@@ -171,39 +172,6 @@ impl std::hash::Hasher for ObarrayHasher {
 }
 
 pub(crate) type ObarrayBuildHasher = std::hash::BuildHasherDefault<ObarrayHasher>;
-
-/// Lookup compares immutable host text; Lisp symbol equality compares the
-/// allocated object. Keep the lookup key's equality separate so two editor
-/// objects with identical names cannot compare equal as Lisp values.
-#[derive(Clone, Copy)]
-pub(super) struct NameEntry(pub(super) SymbolName);
-
-impl std::borrow::Borrow<str> for NameEntry {
-    fn borrow(&self) -> &str {
-        self.0.host_text()
-    }
-}
-
-impl std::ops::Deref for NameEntry {
-    type Target = SymbolName;
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
-impl PartialEq for NameEntry {
-    fn eq(&self, other: &Self) -> bool {
-        self.0.host_text() == other.0.host_text()
-    }
-}
-
-impl Eq for NameEntry {}
-
-impl std::hash::Hash for NameEntry {
-    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        std::hash::Hash::hash(self.0.host_text(), state);
-    }
-}
 
 const KEY_NAMES: &[&str] = &[
     "keymap",
@@ -1592,25 +1560,16 @@ impl SymbolOwner {
         self.find(name).is_some()
     }
 
-    /// The symbol host text NAME names: oblookup in the initial obarray.
-    /// A marked text (a private obarray's or an uninterned symbol's) names
-    /// none of its symbols.
+    /// The symbol interned under NAME: oblookup in the initial obarray of
+    /// its bytes and characters.
     pub(crate) fn find(&self, name: &str) -> Option<SymbolName> {
-        if super::obarray::plain_ascii(name.as_bytes()) || super::is_visible_symbol_name(name) {
-            let (bytes, chars) = text_key(name);
-            self.0.names.borrow().lookup(bytes, chars).ok()
-        } else {
-            None
-        }
-    }
-
-    /// oblookup in the initial obarray; None for a marked key.
-    pub(crate) fn find_initial(&self, name: &str) -> Option<SymbolName> {
-        if !super::obarray::plain_ascii(name.as_bytes()) && !super::is_visible_symbol_name(name) {
-            return None;
-        }
         let (bytes, chars) = text_key(name);
         self.0.names.borrow().lookup(bytes, chars).ok()
+    }
+
+    /// oblookup in the initial obarray of NAME's bytes and characters.
+    pub(crate) fn find_initial(&self, name: &str) -> Option<SymbolName> {
+        self.find(name)
     }
 
     /// lread.c:Funintern of the symbol the Lisp string NAME names, when it
@@ -2050,11 +2009,7 @@ mod tests {
         let _outer = EditorSymbolScope::enter();
         let outer = SymbolName::intern_str("last-command");
         assert!(crate::lisp::eval::Interpreter::is_keyboard_variable(&outer));
-        let private = SymbolName::make_uninterned(
-            super::Value::string("last-command"),
-            "last-command",
-            91873,
-        );
+        let private = SymbolName::make_symbol(super::Value::string("last-command"));
         assert!(!crate::lisp::eval::Interpreter::is_keyboard_variable(
             &private
         ));
@@ -2122,28 +2077,17 @@ mod tests {
     fn intern_sym_reads_the_name_of_the_symbol_it_files() {
         // lread.c:intern_sym makes a keyword of the initial obarray by the
         // first byte of SYMBOL_NAME, and the first symbols named nil and t
-        // are Qnil and Qt: the bytes read are the Lisp name's, whatever
-        // text the caller interned it by.
+        // are Qnil and Qt: the bytes read are the Lisp name's.
         let _editor = EditorSymbolScope::enter();
-        let nil = SymbolName::intern_with_lisp_name(
-            "zz-s5a-nil".into(),
-            Some(super::Value::string("nil")),
-        );
+        let nil = SymbolName::intern_name(super::Value::string("nil"));
         assert_eq!(super::builtin_boolean(false), nil);
         assert!(nil.cell().is_constant());
-        let t =
-            SymbolName::intern_with_lisp_name("zz-s5a-t".into(), Some(super::Value::string("t")));
+        let t = SymbolName::intern_name(super::Value::string("t"));
         assert_eq!(super::builtin_boolean(true), t);
-        let keyword = SymbolName::intern_with_lisp_name(
-            "zz-s5a-key".into(),
-            Some(super::Value::string(":zz-s5a-key")),
-        );
+        let keyword = SymbolName::intern_name(super::Value::string(":zz-s5a-key"));
         assert!(keyword.cell().is_constant());
         assert_eq!(keyword.cell().value(), Some(super::Value::Symbol(keyword)));
-        let plain = SymbolName::intern_with_lisp_name(
-            ":zz-s5a-plain".into(),
-            Some(super::Value::string("zz-s5a-plain")),
-        );
+        let plain = SymbolName::intern_name(super::Value::string("zz-s5a-plain"));
         assert!(!plain.cell().is_constant());
         assert_eq!(plain.cell().value(), None);
     }

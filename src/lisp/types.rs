@@ -16,14 +16,6 @@ use std::{
     ptr::NonNull,
 };
 
-const UNINTERNED_SYMBOL_MARKER: &str = "\u{1F}";
-/// The marker as a character: `str::contains' with a one-character pattern
-/// scans with memchr, where the string pattern walked the bytes one by one
-/// on every name-to-id resolution (a tenth of a tight interpreted loop).
-const UNINTERNED_SYMBOL_MARKER_CHAR: char = '\u{1F}';
-const OBARRAY_SYMBOL_MARKER: &str = "\u{1E}";
-const OBARRAY_SYMBOL_MARKER_CHAR: char = '\u{1E}';
-
 /// Hashes an object address or identity word for the bridge's index maps.
 ///
 /// The key is already unique, but hashbrown takes its bucket from the low
@@ -228,63 +220,20 @@ pub(crate) fn sweep_symbol_cells() {
 }
 
 impl SymbolName {
-    pub fn intern(text: String) -> Self {
-        Self::intern_with_lisp_name(text, None)
-    }
-
-    /// The runtime lookup key is not SYMBOL_NAME. GNU init_symbol retains
-    /// the supplied Lisp string; internal C-string callers create that name
-    /// only when the symbol is first allocated.
-    pub(crate) fn intern_with_lisp_name(text: String, lisp_name: Option<Value>) -> Self {
+    /// lread.c:Fintern of the Lisp string NAME in the initial obarray:
+    /// oblookup by its bytes and characters, then on a miss intern_driver,
+    /// which files a new symbol named by NAME itself (init_symbol keeps
+    /// the string it is given).
+    pub(crate) fn intern_name(name: Value) -> Self {
         use obarray::Buckets;
-        // One scan for both markers (a symbol name is short, so a plain
-        // loop beats memchr's setup); a name without them, nearly every
-        // one, is read for neither again.
-        let marked = text.as_bytes().iter().any(|&byte| {
-            byte == OBARRAY_SYMBOL_MARKER_CHAR as u8 || byte == UNINTERNED_SYMBOL_MARKER_CHAR as u8
-        });
-        if marked && text.contains(UNINTERNED_SYMBOL_MARKER_CHAR) {
-            // An uninterned symbol is reached only through the objects that
-            // hold it, as GNU's is; its marked text names no symbol.
-            debug_assert!(
-                false,
-                "an uninterned symbol's marked text {text:?} interned"
-            );
-            let visible = visible_symbol_name(&text).to_owned();
-            return Self::new_uninterned(
-                lisp_name.unwrap_or_else(|| Value::String(SharedText::from(visible))),
-                text,
-            );
-        }
-        if marked && text.contains(OBARRAY_SYMBOL_MARKER) {
-            // A private obarray's symbol is reached through its obarray's
-            // buckets (`make_private'), as GNU's is; no table maps its
-            // marked text back to it.
-            debug_assert!(false, "a private obarray's marked text {text:?} interned");
-            let lisp_name = lisp_name
-                .unwrap_or_else(|| Value::String(SharedText::from(visible_symbol_name(&text))));
-            return Self::make_private(text, lisp_name);
-        }
-        let lisp_name = lisp_name.filter(|name| matches!(name.kind(), Kind::StringObject(_)));
         INTERNED_SYMBOL_NAMES.with_borrow_mut(|names| {
-            // oblookup by the bytes and characters of the Lisp name, or of
-            // the text a C caller interns (intern_1, intern_c_multibyte).
-            let found = match lisp_name {
-                Some(name) => names.lookup_name(name).expect("a string name"),
-                None => {
-                    let (bytes, chars) = obarray::text_key(&text);
-                    names.lookup(bytes, chars)
-                }
-            };
-            let index = match found {
-                Ok(name) => return name,
+            let index = match names.lookup_name(name).expect("a string name") {
+                Ok(symbol) => return symbol,
                 Err(index) => index,
             };
-            let lisp_name =
-                lisp_name.unwrap_or_else(|| Value::String(SharedText::from(text.as_str())));
-            let name = Self::allocate(text, lisp_name);
-            Self::file_initial(names, name, index);
-            name
+            let symbol = Self::allocate(name);
+            Self::file_initial(names, symbol, index);
+            symbol
         })
     }
 
@@ -342,71 +291,33 @@ impl SymbolName {
         })
     }
 
-    /// The image loader's intern in the initial obarray: the symbol the
-    /// Lisp string NAME names there, or a new one keeping KEY, text of the
-    /// permanent image, as its host text.
-    pub(crate) fn intern_image(name: Value, key: &'static str) -> Self {
-        use obarray::Buckets;
-        INTERNED_SYMBOL_NAMES.with_borrow_mut(|names| {
-            let index = match names.lookup_name(name).expect("a string name") {
-                Ok(symbol) => return symbol,
-                Err(index) => index,
-            };
-            let symbol = Self::allocate_with_text(crate::lisp::alloc::SymbolText::image(key), name);
-            Self::file_initial(names, symbol, index);
-            symbol
-        })
-    }
-
-    /// lread.c:intern_driver's new symbol for a private obarray, named
-    /// LISP_NAME under the marked TEXT: an ordinary heap object, which the
-    /// obarray's buckets hold (and the collector frees with them), never
-    /// found again by its text, SYMBOL_INTERNED as intern_sym leaves it.
-    pub(crate) fn make_private(text: String, lisp_name: Value) -> Self {
-        let symbol = Self::allocate(text, lisp_name);
+    /// lread.c:intern_driver's new symbol for a private obarray, named by
+    /// the Lisp string NAME: an ordinary heap object, which the obarray's
+    /// buckets hold (and the collector frees with them), SYMBOL_INTERNED
+    /// as intern_sym leaves it.
+    pub(crate) fn make_private(name: Value) -> Self {
+        let symbol = Self::allocate(name);
         symbol
             .cell()
             .set_interned(crate::lisp::alloc::SymbolInterned::Interned);
         symbol
     }
 
-    /// `make_private' for a new symbol of the private obarray OBARRAY,
-    /// with no host text: `host_text' builds the marked one if a reader asks
-    /// (`make_fresh_obarray_symbol_name').
-    pub(crate) fn make_private_pending(lisp_name: Value, obarray: u64) -> Self {
-        let symbol = Self::allocate_with_text(
-            crate::lisp::alloc::SymbolText::pending_private(obarray),
-            lisp_name,
-        );
-        symbol
-            .cell()
-            .set_interned(crate::lisp::alloc::SymbolInterned::Interned);
-        symbol
-    }
-
-    /// alloc.c's Fmake_symbol's allocation: a cell with no value, function
-    /// or properties, keeping TEXT beside its LISP_NAME.
-    fn allocate(text: String, lisp_name: Value) -> Self {
-        Self::allocate_with_text(crate::lisp::alloc::SymbolText::owned(text), lisp_name)
-    }
-
-    pub(crate) fn allocate_with_text(
-        text: crate::lisp::alloc::SymbolText,
-        lisp_name: Value,
-    ) -> Self {
+    /// alloc.c's Fmake_symbol's allocation and init_symbol: a cell named
+    /// NAME with no value, function or properties.
+    fn allocate(name: Value) -> Self {
         crate::lisp::native_comp::note_lisp_allocation(crate::lisp::eval::SYMBOL_SIZE);
         Self(crate::lisp::alloc::allocate_symbol(
             crate::lisp::alloc::SymbolCell {
-                internal: text,
-                lisp_name: Cell::new(lisp_name),
-                function: Cell::new(Value::Nil),
-                plist: Cell::new(Value::Nil),
-                payload: Cell::new(Default::default()),
-                next: Cell::new(None),
                 flags: Cell::new(0),
                 // init_symbol's SYMBOL_UNINTERNED and its gcmarkbit of 0.
                 bits: Cell::new(0),
                 state: Cell::new(0),
+                lisp_name: Cell::new(name),
+                payload: Cell::new(Default::default()),
+                function: Cell::new(Value::Nil),
+                plist: Cell::new(Value::Nil),
+                next: Cell::new(None),
             },
         ))
     }
@@ -423,92 +334,65 @@ impl SymbolName {
         self.0.is_marked()
     }
 
-    /// The interned symbol host TEXT names: oblookup in the initial
-    /// obarray, or a private obarray's marked key among the private names;
-    /// None for an uninterned key.
+    /// The symbol interned under TEXT: oblookup in the initial obarray of
+    /// the text's bytes and characters.
     #[inline]
     fn find_interned(text: &str) -> Option<Self> {
         use obarray::Buckets;
         // A primitive naming a symbol by its literal text presents the same
         // address on every call: the text is hashed once, not each time.
-        // The slot's symbol answers while it is in the initial obarray:
-        // Funintern leaves the slot (see `AddressNames').
+        // The slot's symbol answers while it is in the initial obarray
+        // (Funintern leaves the slot: see `AddressNames') and its name is
+        // still the text (oblookup's test of each symbol of a bucket).
         let key = (text.as_ptr() as usize) ^ (text.len() << 48);
+        let (bytes, chars) = obarray::text_key(text);
         if let Some(symbol) = symbols::with_address_names(|cache| cache.get(key))
             && symbol.cell().interned() == crate::lisp::alloc::SymbolInterned::InInitialObarray
-            && symbol.host_text() == text
+            && obarray::name_is(symbol, bytes, chars)
         {
             return Some(symbol);
         }
-        let bytes = text.as_bytes();
-        let chars = if obarray::plain_ascii(bytes) {
-            bytes.len()
-        } else if !is_visible_symbol_name(text) {
-            return None;
-        } else {
-            text.chars().count()
-        };
         let symbol = INTERNED_SYMBOL_NAMES.with_borrow(|names| names.lookup(bytes, chars).ok())?;
         symbols::with_address_names_mut(|cache| cache.insert(key, symbol));
         Some(symbol)
     }
 
-    /// oblookup in the initial obarray of host TEXT; None for a marked key.
+    /// oblookup in the initial obarray of TEXT's bytes and characters.
     #[inline]
     pub(crate) fn find_initial(text: &str) -> Option<Self> {
         use obarray::Buckets;
-        let bytes = text.as_bytes();
-        let chars = if obarray::plain_ascii(bytes) {
-            bytes.len()
-        } else if !is_visible_symbol_name(text) {
-            return None;
-        } else {
-            text.chars().count()
-        };
+        let (bytes, chars) = obarray::text_key(text);
         INTERNED_SYMBOL_NAMES.with_borrow(|names| names.lookup(bytes, chars).ok())
     }
 
-    /// The interned state for TEXT, without allocating when it exists.
+    /// C's intern of TEXT in the initial obarray (intern_1): the symbol
+    /// found by its bytes and characters, without allocating, or a new
+    /// one named by a string made of TEXT on a miss only.
     pub(crate) fn intern_str(text: &str) -> Self {
         if let Some(name) = Self::find_interned(text) {
             return name;
         }
-        Self::intern(text.to_owned())
+        Self::intern_initial_with(text, || Value::String(SharedText::from(text)))
     }
 
-    /// The existing object, without allocating: an initial-obarray
-    /// symbol's.  A marked text names none: an uninterned or private
-    /// obarray's symbol is reached through the objects that hold it, so a
-    /// caller with such a text has lost its symbol on the way.
+    /// The existing object, without allocating: the initial obarray's
+    /// symbol of that name, as C's intern_soft of a text.
     pub(crate) fn find(text: &str) -> Option<Self> {
-        debug_assert!(
-            !text.contains(UNINTERNED_SYMBOL_MARKER_CHAR) && !text.contains(OBARRAY_SYMBOL_MARKER),
-            "a marked text {text:?} looked up"
-        );
         Self::find_interned(text)
     }
 
-    /// Fintern in the initial obarray of host TEXT: oblookup, then on a
-    /// miss intern_driver, which files a new symbol named by the string
-    /// MAKE_NAME makes in the bucket the lookup ended at.  A marked key
-    /// (a private obarray's or an uninterned symbol's) takes the general
-    /// path.
+    /// Fintern in the initial obarray of TEXT: oblookup, then on a miss
+    /// intern_driver, which files a new symbol named by the string
+    /// MAKE_NAME makes in the bucket the lookup ended at.
     pub(crate) fn intern_initial_with(text: &str, make_name: impl FnOnce() -> Value) -> Self {
         use obarray::Buckets;
-        let bytes = text.as_bytes();
-        let chars = if obarray::plain_ascii(bytes) {
-            bytes.len()
-        } else if !is_visible_symbol_name(text) {
-            return Self::intern_with_lisp_name(text.to_owned(), Some(make_name()));
-        } else {
-            text.chars().count()
-        };
+        let (bytes, chars) = obarray::text_key(text);
         INTERNED_SYMBOL_NAMES.with_borrow_mut(|names| {
             let index = match names.lookup(bytes, chars) {
                 Ok(symbol) => return symbol,
                 Err(index) => index,
             };
-            let symbol = Self::allocate(text.to_owned(), make_name());
+            let symbol = Self::allocate(make_name());
             Self::file_initial(names, symbol, index);
             symbol
         })
@@ -521,59 +405,12 @@ impl SymbolName {
         INTERNED_SYMBOL_NAMES.with_borrow(|names| names.lookup_name(name))
     }
 
-    pub(crate) fn make_uninterned(name: Value, visible: &str, id: u64) -> Self {
-        Self::new_uninterned(name, make_uninterned_symbol_name(visible, id))
-    }
-
-    fn new_uninterned(lisp_name: Value, internal: String) -> Self {
-        let name = Self::allocate(internal, lisp_name);
-        name.cell().mark_uninterned();
-        name
-    }
-
     /// alloc.c:Fmake_symbol after its CHECK_STRING: a new uninterned
-    /// symbol whose name is the string NAME itself (init_symbol).  No host
-    /// text is made for it: `host_text' builds one if a reader asks.
+    /// symbol whose name is the string NAME itself (init_symbol).
     pub(crate) fn make_symbol(name: Value) -> Self {
-        let symbol = Self::allocate_with_text(crate::lisp::alloc::SymbolText::pending(), name);
+        let symbol = Self::allocate(name);
         symbol.cell().mark_uninterned();
         symbol
-    }
-
-    /// The host text; its lifetime is the symbol's, which the collector
-    /// keeps while the symbol is reachable (an interned one, always).  A
-    /// symbol of `make_symbol' gets its text at the first request.
-    #[inline]
-    pub fn host_text(&self) -> &str {
-        host_text(self.cell())
-    }
-
-    /// The host text if the symbol has one yet: None for a symbol of
-    /// `make_symbol' whose text no reader has asked for (the tests' view of
-    /// the pending state).
-    #[cfg(test)]
-    pub(crate) fn host_text_if_built(&self) -> Option<&str> {
-        self.0.internal.get()
-    }
-
-    /// EQ to the symbol named TEXT in the initial obarray, as C compares a
-    /// symbol with its DEFSYM: the name alone does not make an uninterned
-    /// symbol or a private obarray's one that symbol.  (Their host text
-    /// carries a marker, so it never equals a plain name; a pending text,
-    /// which would be built with the marker, is not built to say so.)
-    #[inline]
-    pub fn is_named(&self, text: &str) -> bool {
-        self.0.internal.is(text)
-    }
-
-    /// Whether the host text starts with BYTE, a byte no marker is.  A
-    /// pending text is not built for this and answers false, so the test
-    /// is for a caller that goes on to compare the symbol with one a
-    /// symbol of `make_symbol' never is (the walks' `&rest' and
-    /// `&optional').
-    #[inline(always)]
-    pub(crate) fn host_text_starts_with(&self, byte: u8) -> bool {
-        self.0.internal.first_byte() == Some(byte)
     }
 
     pub(crate) fn identity_ptr(&self) -> usize {
@@ -726,7 +563,7 @@ impl fmt::Debug for SymbolName {
 
 impl From<String> for SymbolName {
     fn from(text: String) -> Self {
-        Self::intern(text)
+        Self::intern_str(&text)
     }
 }
 
@@ -745,7 +582,7 @@ impl From<&String> for SymbolName {
 
 impl From<SharedText> for SymbolName {
     fn from(text: SharedText) -> Self {
-        Self::intern(text.into_string())
+        Self::intern_str(&text.into_string())
     }
 }
 
@@ -1551,12 +1388,6 @@ impl PropertyName {
     pub fn value(self) -> Value {
         self.name
     }
-
-    /// The name's symbol name, for a symbol (internal markers and all).
-    #[inline]
-    pub fn symbol_host_text(&self) -> Option<&str> {
-        self.name.symbol_host_text()
-    }
 }
 
 impl PartialEq for PropertyName {
@@ -2253,24 +2084,6 @@ impl Value {
         }
     }
 
-    /// The symbol a word names when its tag is the symbol tag, read from
-    /// the word alone: no memory of the object is touched, so the sweep
-    /// may ask it of a dead object's field (whose target, a vectorlike,
-    /// might already be freed, and whose header `kind' would read).
-    #[inline]
-    pub(crate) fn symbol_name_by_tag(&self) -> Option<&str> {
-        if self.0 & TAG_MASK == TAG_SYMBOL && !matches!(self.0, 0 | 48 | 96) {
-            // SAFETY: a symbol-tagged word names a symbol cell. Its host
-            // key, once written, is immutable and the borrow cannot
-            // outlive this handle.  A pending key is built from the name,
-            // a string: not for a sweep.
-            let cell = unsafe { &*(self.0 as *const crate::lisp::alloc::SymbolCell) };
-            Some(host_text(cell))
-        } else {
-            None
-        }
-    }
-
     /// lisp.h's `dead_object': `make_lisp_ptr (NULL, Lisp_String)', the
     /// word of no object, which alloc.c stores in a free symbol's function.
     #[inline(always)]
@@ -2626,122 +2439,6 @@ fn memq_environment(
         }
         tail = next;
     }
-}
-
-pub(crate) fn make_uninterned_symbol_name(base: &str, id: u64) -> String {
-    marked_symbol_name(base, UNINTERNED_SYMBOL_MARKER, id)
-}
-
-/// CELL's host text, built first if it is pending.
-#[inline(always)]
-fn host_text(cell: &crate::lisp::alloc::SymbolCell) -> &str {
-    match cell.internal.get() {
-        Some(text) => text,
-        None => build_host_text(cell),
-    }
-}
-
-/// The host text of a pending symbol: its name as the string holds it
-/// now, then for one of `make_symbol' the uninterned marker and the next
-/// of `make-symbol''s ids (`make_uninterned_symbol_name'), for one of
-/// `make_private_pending' the private marker, its obarray's id and a
-/// serial (`make_fresh_obarray_symbol_name').
-#[cold]
-#[inline(never)]
-fn build_host_text(cell: &crate::lisp::alloc::SymbolCell) -> &str {
-    let visible = match cell.lisp_name.get().kind() {
-        Kind::StringObject(name) => {
-            // The bytes are read and decoded here and now, a read like
-            // oblookup's: nothing stores into the name or collects while
-            // they are in use.
-            name.with_state(|state| string_data::decode_bytes(state.bytes(), state.is_multibyte()))
-                .expect("stored string bytes have the internal encoding")
-                .0
-        }
-        _ => String::new(),
-    };
-    cell.internal
-        .install(match cell.internal.pending_obarray() {
-            Some(obarray) => make_fresh_obarray_symbol_name(&visible, obarray),
-            None => make_uninterned_symbol_name(
-                &visible,
-                crate::lisp::primitives::next_make_symbol_id(),
-            ),
-        })
-}
-
-pub(crate) fn make_obarray_symbol_name(base: &str, obarray_id: u64) -> String {
-    marked_symbol_name(base, OBARRAY_SYMBOL_MARKER, obarray_id)
-}
-
-/// BASE, MARKER and ID in decimal, each pushed in turn: through `format!'
-/// the text cost most of a `make-symbol'.
-fn marked_symbol_name(base: &str, marker: &str, id: u64) -> String {
-    let mut digits = [0_u8; 20];
-    let mut start = digits.len();
-    let mut rest = id;
-    loop {
-        start -= 1;
-        digits[start] = b'0' + (rest % 10) as u8;
-        rest /= 10;
-        if rest == 0 {
-            break;
-        }
-    }
-    let digits = &digits[start..];
-    let mut name = String::with_capacity(base.len() + marker.len() + digits.len());
-    name.push_str(base);
-    name.push_str(marker);
-    // The digits are ASCII.
-    name.extend(digits.iter().map(|&digit| char::from(digit)));
-    name
-}
-
-static FRESH_OBARRAY_SYMBOL_SERIAL: std::sync::atomic::AtomicU64 =
-    std::sync::atomic::AtomicU64::new(1);
-
-/// lread.c:intern_driver allocates a new symbol object on every obarray
-/// miss.  A private obarray's symbol is keyed by its name here, so a name
-/// uninterned and interned again must not resolve to the old object with
-/// its old value, function and plist: each miss gets a fresh serial.
-pub(crate) fn make_fresh_obarray_symbol_name(base: &str, obarray_id: u64) -> String {
-    let serial = FRESH_OBARRAY_SYMBOL_SERIAL.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    format!("{base}{OBARRAY_SYMBOL_MARKER}{obarray_id}.{serial}")
-}
-
-pub(crate) fn is_uninterned_symbol(symbol: &str) -> bool {
-    symbol.contains(UNINTERNED_SYMBOL_MARKER_CHAR)
-}
-
-/// A symbol interned in a private obarray: its own object, whose Lisp
-/// name can equal an initial-obarray symbol's.  The marker is one byte of
-/// the text, a control character, so the byte scan of
-/// `is_visible_symbol_name' finds it: a `&str' pattern ran the general
-/// substring searcher over the name, on every `keywordp' of a symbol.
-pub(crate) fn is_private_obarray_symbol(symbol: &str) -> bool {
-    memchr::memchr(OBARRAY_SYMBOL_MARKER_CHAR as u8, symbol.as_bytes()).is_some()
-}
-
-/// Whether NAME carries neither marker: `visible_symbol_name' returns it
-/// unchanged.  A byte scan, where the split cost every symbol of an
-/// obarray walk.
-pub(crate) fn is_visible_symbol_name(name: &str) -> bool {
-    memchr::memchr2(
-        UNINTERNED_SYMBOL_MARKER_CHAR as u8,
-        OBARRAY_SYMBOL_MARKER_CHAR as u8,
-        name.as_bytes(),
-    )
-    .is_none()
-}
-
-pub(crate) fn visible_symbol_name(symbol: &str) -> &str {
-    // Character patterns: a one-character `&str' pattern runs the general
-    // substring searcher on every name `mapatoms' visits.
-    symbol
-        .split_once(UNINTERNED_SYMBOL_MARKER_CHAR)
-        .or_else(|| symbol.split_once(OBARRAY_SYMBOL_MARKER_CHAR))
-        .map(|(visible, _)| visible)
-        .unwrap_or(symbol)
 }
 
 /// An error datum's symbol as the message prints it: its name escaped as
@@ -3257,27 +2954,6 @@ impl Value {
     #[inline]
     pub(crate) fn is_key(&self, key: symbols::SymbolKey) -> bool {
         PropertyKey::is(key, *self)
-    }
-
-    /// `as_symbol_host_text' for a caller that only asks: None for a value
-    /// that is no symbol, with no error built.
-    #[inline]
-    pub fn symbol_host_text(&self) -> Option<&str> {
-        match self.kind() {
-            Kind::Nil => Some("nil"),
-            Kind::T => Some("t"),
-            Kind::Symbol(_) => Some(self.symbol_name_by_tag().expect("symbol tag")),
-            _ => None,
-        }
-    }
-
-    pub fn as_symbol_host_text(&self) -> Result<&str, LispError> {
-        match self.kind() {
-            Kind::Nil => Ok("nil"),
-            Kind::T => Ok("t"),
-            Kind::Symbol(_) => Ok(self.symbol_name_by_tag().expect("symbol tag")),
-            _ => Err(LispError::WrongTypeArgument("symbolp".into(), *self)),
-        }
     }
 
     /// CHECK_SYMBOL, then XSYMBOL: the symbol a bare symbol is, nil and t
@@ -4822,9 +4498,8 @@ pub(crate) mod tests {
         // and the frames below are clobbered before the collection.
         #[inline(never)]
         fn make(count: u64) {
-            for id in 0..count {
-                let symbol =
-                    SymbolName::make_uninterned(Value::string("temporary"), "temporary", id);
+            for _ in 0..count {
+                let symbol = SymbolName::make_symbol(Value::string("temporary"));
                 assert!(symbol.cell().is_uninterned());
             }
         }
@@ -4847,39 +4522,28 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn make_symbol_builds_no_host_text_until_a_reader_asks_for_one() {
-        // alloc.c:Fmake_symbol: the symbol is named by the string itself,
-        // and its host text is built only when a reader asks for it.
+    fn make_symbol_names_the_symbol_by_the_string_itself() {
+        // alloc.c:Fmake_symbol and init_symbol: the symbol is named by the
+        // string itself, SYMBOL_UNINTERNED, and each call makes a symbol
+        // of its own, which no obarray holds whatever its name.
         let name = Value::string("pending");
         let first = SymbolName::make_symbol(name);
         let second = SymbolName::make_symbol(Value::string("pending"));
         assert!(first.cell().is_uninterned());
-        assert!(first.host_text_if_built().is_none());
+        assert!(second.cell().is_uninterned());
         assert!(first.lisp_name().eq_value(name), "(eq (symbol-name s) str)");
-        // The pending text is no literal's: none is built to say so.
-        assert!(!first.is_named("pending"));
-        assert!(first.host_text_if_built().is_none());
-        // The text read from the word alone is built as `host_text' builds it.
-        let text = Value::Symbol(first)
-            .symbol_host_text()
-            .expect("a symbol's text")
-            .to_owned();
-        assert!(second.host_text_if_built().is_none());
-        // Built, each text is its own symbol's, and stays as it was built.
-        assert_eq!(first.host_text_if_built(), Some(text.as_str()));
-        assert_eq!(super::visible_symbol_name(&text), "pending");
-        assert_eq!(super::visible_symbol_name(second.host_text()), "pending");
-        assert_ne!(first.host_text(), second.host_text());
+        assert!(!second.lisp_name().eq_value(name));
         assert_ne!(first, second);
-        assert!(!first.is_named("pending") && !second.is_named("pending"));
-        assert_eq!(first.host_text(), text);
+        assert_eq!(first.name_text(), "pending");
+        assert_eq!(second.name_text(), "pending");
+        assert!(!first.is_interned_as("pending") && !second.is_interned_as("pending"));
+        assert_eq!(format!("{first:?}"), "#:\"pending\"");
     }
 
     #[test]
-    fn a_pending_host_text_is_built_from_the_name_as_it_is_then() {
-        // GNU's symbol has the name its string has now: a text built after
-        // an `aset' of the name reads the new name, one built before keeps
-        // the old (until the host text goes).
+    fn a_symbol_s_name_is_its_string_as_it_is_now() {
+        // GNU's symbol has the name its string has now: an `aset' of the
+        // name string is the name read after it, for either symbol.
         crate::lisp::runtime::with_runtime(|| {
             let mut interp = crate::lisp::eval::Interpreter::new();
             let mut env = super::Env::new();
@@ -4895,16 +4559,16 @@ pub(crate) mod tests {
                 panic!("make-symbol makes symbols")
             };
             assert!(before.lisp_name().eq_value(renamed));
-            assert!(before.host_text_if_built().is_none());
-            assert_eq!(super::visible_symbol_name(after.host_text()), "abc");
+            assert!(after.lisp_name().eq_value(built));
+            assert_eq!(after.name_text(), "abc");
             for string in [renamed, built] {
                 call(
                     "aset",
                     &[string, Value::Integer(0), Value::Integer('z' as i64)],
                 );
             }
-            assert_eq!(super::visible_symbol_name(before.host_text()), "zbc");
-            assert_eq!(super::visible_symbol_name(after.host_text()), "abc");
+            assert_eq!(before.name_text(), "zbc");
+            assert_eq!(after.name_text(), "zbc");
             // CHECK_STRING, as before.
             let error = crate::lisp::primitives::call(
                 &mut interp,
@@ -4922,17 +4586,17 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn pending_uninterned_symbols_remain_reclaimable() {
+    fn named_uninterned_symbols_remain_reclaimable() {
         // As `uninterned_symbols_remain_reclaimable', for symbols of
-        // `make_symbol': those whose text was built, and those whose text
-        // never was (the sweep frees no text for them).
+        // `make_symbol' whose names were read: the sweep frees the cell,
+        // which owns nothing else.
         #[inline(never)]
         fn make(count: usize) {
             for index in 0..count {
                 let symbol = SymbolName::make_symbol(Value::string("temporary"));
                 assert!(symbol.cell().is_uninterned());
                 if index % 2 == 0 {
-                    assert_eq!(super::visible_symbol_name(symbol.host_text()), "temporary");
+                    assert_eq!(symbol.name_text(), "temporary");
                 }
             }
         }
@@ -4991,18 +4655,14 @@ pub(crate) mod tests {
             assert_eq!(field(4), (SymbolInterned::Uninterned, false));
             assert_eq!(field(5), (SymbolInterned::InInitialObarray, true));
             assert_eq!(field(6), (SymbolInterned::Interned, false));
-            // A private symbol's host text is built when it is first asked
-            // for, with the marker its obarray's symbols carry.
+            // A private symbol is named by its string, and is not the
+            // initial obarray's symbol of that name.
             let Kind::Symbol(fresh) = slots.get(6).expect("a slot").kind() else {
                 panic!("a symbol")
             };
-            assert!(fresh.host_text_if_built().is_none());
-            assert!(super::is_private_obarray_symbol(fresh.host_text()));
-            assert_eq!(
-                super::visible_symbol_name(fresh.host_text()),
-                "zz-field-removed"
-            );
-            assert!(!fresh.is_named("zz-field-removed"));
+            assert_eq!(fresh.name_text(), "zz-field-removed");
+            assert!(!fresh.is_interned_as("zz-field-removed"));
+            assert_eq!(format!("{fresh:?}"), "#:\"zz-field-removed\"");
         });
     }
 
@@ -5059,14 +4719,13 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn is_keyword_finds_the_private_obarray_marker_as_the_substring_search_did() {
-        // The private-obarray test as it was written, with the `&str'
-        // pattern, and Fkeywordp of a symbol as `is_keyword' made it with
-        // that test: the interned state first, then the name's first
-        // byte read under a guard.
-        let searched = |text: &str| text.contains(super::OBARRAY_SYMBOL_MARKER);
+    fn is_keyword_reads_the_name_and_the_interned_field() {
+        // data.c:Fkeywordp of a symbol: the first byte of its name a colon
+        // (SREF (SYMBOL_NAME (object), 0)), then
+        // SYMBOL_INTERNED_IN_INITIAL_OBARRAY_P, the `interned' field;
+        // a name holding U+001E or U+001F is a name like any other.
         let reference = |symbol: &SymbolName| {
-            if symbol.cell().is_uninterned() || searched(symbol.host_text()) {
+            if symbol.cell().interned() != crate::lisp::alloc::SymbolInterned::InInitialObarray {
                 return false;
             }
             let Kind::StringObject(name) = symbol.lisp_name().kind() else {
@@ -5074,42 +4733,7 @@ pub(crate) mod tests {
             };
             name.borrow().bytes().first() == Some(&b':')
         };
-
-        // The scan and the search of a text with the marker at each place
-        // in it, with the uninterned symbols' marker there instead, and
-        // with neither: names shorter and longer than a machine word or
-        // two, and ones with characters of several bytes.
-        let bases = [
-            "",
-            ":",
-            "a",
-            ":key",
-            "\u{e9}",
-            ":\u{e9}\u{4e2d}",
-            ":fifteen-bytes!",
-            ":sixteen-bytes!!",
-            ":seventeen-bytes!",
-            ":a-name-of-more-than-thirty-two-bytes-in-all",
-        ];
-        for base in bases {
-            assert!(!super::is_private_obarray_symbol(base), "{base:?}");
-            assert!(!searched(base), "{base:?}");
-            for (place, _) in base.char_indices().chain([(base.len(), ' ')]) {
-                for (marker, private) in [
-                    (super::OBARRAY_SYMBOL_MARKER, true),
-                    (super::UNINTERNED_SYMBOL_MARKER, false),
-                ] {
-                    let text = format!("{}{marker}{}", &base[..place], &base[place..]);
-                    assert_eq!(super::is_private_obarray_symbol(&text), private, "{text:?}");
-                    assert_eq!(searched(&text), private, "{text:?}");
-                }
-            }
-        }
-
-        // Fkeywordp of each kind of symbol: what it is, and that the
-        // search answered the same.
-        let private =
-            |visible: &str, text: String| SymbolName::make_private(text, Value::string(visible));
+        let private = |name: &str| SymbolName::make_private(Value::string(name));
         let symbols = [
             (SymbolName::from(":emaxx-keyword-scan"), true),
             (SymbolName::from("emaxx-keyword-scan"), false),
@@ -5120,34 +4744,18 @@ pub(crate) mod tests {
                 true,
             ),
             (SymbolName::from(":\u{e9}maxx-keyword-scan"), true),
-            (
-                SymbolName::make_uninterned(Value::string(":k"), ":k", 1),
-                false,
-            ),
-            (
-                SymbolName::make_uninterned(Value::string("k"), "k", 2),
-                false,
-            ),
-            (
-                private(":x", super::make_obarray_symbol_name(":x", 7)),
-                false,
-            ),
-            (
-                private(":x", super::make_fresh_obarray_symbol_name(":x", 7)),
-                false,
-            ),
-            (private("y", super::make_obarray_symbol_name("y", 7)), false),
-            (
-                private(
-                    ":\u{e9}-private-name-of-many-bytes",
-                    super::make_obarray_symbol_name(":\u{e9}-private-name-of-many-bytes", 8),
-                ),
-                false,
-            ),
+            (SymbolName::from(":emaxx-\u{1e}7.1"), true),
+            (SymbolName::from(":emaxx-\u{1f}3"), true),
+            (SymbolName::from("emaxx-\u{1e}7.1"), false),
+            (SymbolName::make_symbol(Value::string(":k")), false),
+            (SymbolName::make_symbol(Value::string("k")), false),
+            (private(":x"), false),
+            (private("y"), false),
+            (private(":\u{e9}-private-name-of-many-bytes"), false),
         ];
         for (symbol, keyword) in &symbols {
-            assert_eq!(symbol.is_keyword(), *keyword, "{:?}", symbol.host_text());
-            assert_eq!(reference(symbol), *keyword, "{:?}", symbol.host_text());
+            assert_eq!(symbol.is_keyword(), *keyword, "{symbol:?}");
+            assert_eq!(reference(symbol), *keyword, "{symbol:?}");
             // The symbol a symbol with position holds is that symbol.
             let positioned = Value::positioned_symbol(Value::Symbol(*symbol), Value::Integer(3));
             let Kind::SymbolWithPos(positioned) = positioned.kind() else {
@@ -5156,7 +4764,7 @@ pub(crate) mod tests {
             let Kind::Symbol(held) = positioned.symbol().kind() else {
                 unreachable!("the symbol it was given")
             };
-            assert_eq!(held.is_keyword(), *keyword, "{:?}", symbol.host_text());
+            assert_eq!(held.is_keyword(), *keyword, "{symbol:?}");
         }
     }
 
@@ -5166,7 +4774,7 @@ pub(crate) mod tests {
         let Kind::StringObject(expected) = name.kind() else {
             unreachable!("constructed string")
         };
-        let symbol = SymbolName::make_uninterned(name, "temporary", 1);
+        let symbol = SymbolName::make_symbol(name);
         let Kind::StringObject(actual) = symbol.lisp_name().kind() else {
             unreachable!("immutable supplied name")
         };
