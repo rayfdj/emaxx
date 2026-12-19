@@ -174,6 +174,9 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   Round 438: stage S5d; coding systems, processes, loading, keymaps,
   completion, JSON, SQLite and time compare with the symbols interned
   at startup; 158 names join the keys, host text's uses 250 to 227.
+  Round 443: stages S5e and S6; the rest of the comparisons are keys,
+  names are read from the Lisp name, the values the C code stores are
+  its symbols; 47 names join the keys, host text's uses 227 to 156.
 - **How a mechanism GNU does not have is judged** (the owner's rule,
   restated 25 November 2026): Emaxx does a thing GNU's way.  A way of
   its own stays only where Rust's soundness forces it, with the
@@ -25250,6 +25253,73 @@ setup_process_coding_systems's check now refuses). A 13-form
   121,092,845 and, with a thousand bytes more of environment,
   121,095,628 against 121,102,212 (one binary's runs differ by about
   3,000, the host hash tables' random seeds).
+- **Round 443: the rest of the comparisons with literals are symbols,
+  the names read are the symbols' Lisp names, and the values the C code
+  stores are its symbols (M2, A3.6 and A2.3, the symbols plan's stages
+  S5e and S6; none closed).**  **GNU**: the C code compares a symbol
+  with EQ against its Qfoo (sort.c's value< and identity, syntax.c's
+  syntax-table, fns.c's iv-auto and locale-info's items, xfaces.c's
+  UNSPECIFIEDP, keyboard.c's identity, only, mouse-movement,
+  switch-frame and kill-emacs, coding.c's coding types, treesit.c's
+  pattern keywords, node properties and load-name override, keymap.c's
+  mouse events, image.c's image types, xdisp.c's display specs and hot
+  spot shapes), stores the same Qfoo where it makes such a value (a
+  face's unspecified attributes, transient-mark-mode's identity, the
+  quit flag's kill-emacs, void-variable's signal), and reads a name as
+  SYMBOL_NAME, the symbol's Lisp string, wherever it prints, signals,
+  describes or looks up by name: a symbol interned after an `unintern'
+  is not the C code's, and a name string changed after creation is the
+  name read.  **Before**: these sites compared or read the host text,
+  the copy of the name made at interning, so a re-interned name passed
+  for the C code's symbol, the old one no longer did, and a changed or
+  uninterned name was read from the copy (signal-process's "0^_5",
+  find-operation-coding-system's and json-serialize's names). **Now**:
+  every remaining `match' of host text and `as_symbol_host_text'
+  dispatch is a key (eq_symbol_named deleted, its 21 callers keys);
+  with_name_str and name_first_byte read the Lisp name in place, and the
+  readers of signal and socket option names, key descriptions and
+  modifiers, treesit language names, JSON object keys, the "-unix"
+  suffix, value<'s and string-collate-lessp's symbol names, messages,
+  `Display', `Debug' (`#:' before a symbol not in the initial obarray)
+  and the error renderer read it; the mapatoms filter reads the
+  `interned' field.  The review found that a compare made a key while
+  Emaxx's own code still made the value by its text turned
+  transient-mark-mode `only' into a mode that never ends, and a face
+  made after an unintern of `unspecified' into one whose every attribute
+  was set: the census of the round's 85 names found 92 such
+  constructions, of which 91 store the key (big5's, GNU's
+  Vbig5_coding_system, stays by name), and 14 helpers and tables more.
+  Hot spots' rect, circle and poly are keys as xdisp.c's EQ, and a JSON
+  key that is not Unicode signals with its name string.  47 names join
+  the keys (1,120 in all), each interned by GNU -Q at startup;
+  cursor-sensor-functions, which is not, is found by its name and the
+  `interned' field; host_text's uses 227 to 156.  Validation of the
+  round's twenty commits (the plan's ten, a merge of round 442, the
+  review's eight; twenty-one tests, each before its fix, thirteen of the
+  first fifteen failing on the base and two guards), gate profile, one
+  test thread a process, run as a user other than root.  The grouped
+  gate 3,887 passed, 0 failed, 2 ignored; cli 30, cli_parity 271 (the
+  round's twenty-one tests among them), ert_runner 3,
+  native_comp_identity 1, native_thread_continuations 18,
+  package_lifecycle 5, runtime_ownership 7 and runtime_forgotten_handle
+  1; the doctests, 9 passing and 18 that must fail to compile; the
+  harness's own tests 59; clippy `-D warnings' and rustfmt clean.  The
+  round audit reports no hard finding, 2,049 changed lines with 21 tests
+  and 23 assertions added; two assertions changed, each reading the Lisp
+  name where it read the host text, one comment naming the oracle's
+  answer, and three results defaulted as GNU's: locale-info's codeset
+  nil, treesit-language-abi-version's optional language nil, and a name
+  that is no string read as "", which GNU never has.  Instructions a
+  unit against round 442's release: call-interactively's minibuffer read
+  6,238.8 lower and kill-all 248.8 lower, startup about 115,000 lower in
+  directories of one name length; four read higher, each traced by
+  function in two environments: the lexical recursion +14.3 (-65.7 and
+  +45.9, all of it the collector's conservative scan of the stack),
+  mapcar over byte code +4.2 (the host hash tables' seeds and the
+  image's load), call-interactively with "p" +5.2 (all of it memcmp in
+  the address cache's hit check) and string-match +4.0 (+0.1 in
+  directories of one name length); no function on any probe's own path
+  rises.
 - **Round 367 is unfinished: its draft is packaged in `wip/r367/`, and
   `src/` is round 366's.**  The subject is the finding below that `nil'
   and `t' are symbols to eval_sub.  `wip/r367/impl.patch` is the change
@@ -29649,6 +29719,23 @@ ert-tests as a whole 26,307 ms against 27,211.
   The first acceptance was in round 396's run: GNU's side timed out.
 
 **Findings recorded, not fixed:**
+- **Found after the scope lock (round 443 and its review), outside the
+  round.**  One line each: treesit-node-check checks PROPERTY before
+  NODE and `live' before treesit_check_node, so (treesit-node-check 1 2)
+  signals (wrong-type-argument symbolp 2) where GNU's signals
+  (wrong-type-argument treesit-node-p 1); value< on strings compares
+  decoded text where GNU's string_cmp compares the internal bytes, so a
+  raw byte against U+10FFFF answers t where GNU's answers nil; move_it's
+  list of display specs lacks space-width and height; the thing settings
+  search every entry of a language where GNU's assq takes the first;
+  treesit's failure candidate lists differ from GNU's; the treesit
+  language cache is keyed by name; func-arity takes a special form's
+  arity by its symbol's name; 177 constructions by text of 60 names that
+  the stages before S5e compare as keys (error 42, file-error 11,
+  default 11, display 7, ...) answer as GNU's only while the C-side name
+  is not uninterned, the plan's S8; kill-emacs is called by its name at
+  eight sites where GNU's code calls Fkill_emacs; the census's list is
+  m2/r443-earlier-text.txt on the notes branch.
 - **Found after the scope lock (round 442, its audit and review),
   outside the round.**  One line each: read_menu_command (the tty's
   menu bar) returns the command its own read found, where GNU's reads
