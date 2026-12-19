@@ -1575,6 +1575,40 @@ fn frame_or_buffer_changed_p_records_the_state_its_watchers_left() {
 }
 
 #[test]
+fn frame_or_buffer_changed_p_answers_t_when_its_watchers_outgrow_the_vector() {
+    // dispnew.c:Fframe_or_buffer_changed_p sizes the new vector for the
+    // frames and buffers it counted, with 20 to spare, and records them
+    // after Fset's watchers have run.  A watcher that makes fifteen
+    // buffers leaves it 25 words short: GNU's ASET checks the index only
+    // by eassert, so its loops write past the vector's end and the call
+    // answers t, and GNU 30.2 then dies of the corruption.  The call's
+    // answer and the vector's length are compared, the first line both
+    // print; the build before this fix signalled args-out-of-range.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "fbc-outgrown.el",
+        r##";;; -*- lexical-binding: t -*-
+(defvar e3-state nil)
+(add-variable-watcher
+ 'e3-state
+ (lambda (_s _n op _w)
+   (when (eq op 'set)
+     (dotimes (i 15) (get-buffer-create (format "e3b%d" i))))))
+(prin1 (list (condition-case e (frame-or-buffer-changed-p 'e3-state) (error e))
+             (length e3-state)))
+(terpri)
+"##,
+    );
+    let (actual, expected) = both(&corpus, &["--batch", "-Q", "-l", &program]);
+    assert_eq!(
+        actual.0.lines().next(),
+        expected.0.lines().next(),
+        "Emaxx (left) and GNU (right) differ"
+    );
+    assert_eq!(actual.2, Some(0), "Emaxx writes nothing past the vector");
+}
+
+#[test]
 fn file_primitives_keep_their_expanded_names_across_handlers() {
     // fileio.c's Fcopy_file, Frename_file, Fadd_name_to_file,
     // Ffile_newer_than_file_p and write_region keep the names they expand
