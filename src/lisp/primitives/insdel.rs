@@ -173,43 +173,36 @@ pub(crate) fn prepare_to_modify_buffer(
         preserve_start.then_some(&mut preserved),
         env,
     )?;
-    // The overlays' hooks recorded for after the change (GNU's
-    // last_overlay_modification_hooks, staticpro'd) are roots across the
-    // watchers of `deactivate-mark' (out of line: most changes have none).
-    if overlay_calls.is_empty() {
-        set_internal_symbol(
-            interp,
-            &cached_symbol!("deactivate-mark").with(Clone::clone),
-            Value::T,
-            env,
-        )?;
-    } else {
-        deactivate_mark_keeping(interp, &overlay_calls, env)?;
-    }
+    // signal_before_change made the Fset of `deactivate-mark' that follows
+    // it here.
     Ok(PreparedChange {
         start: preserved,
         overlay_calls,
     })
 }
 
-/// prepare_to_modify_buffer's Fset (Qdeactivate_mark, Qt) with CALLS, the
-/// overlays' hooks recorded for after the change, a root across its
-/// watchers.
-#[cold]
+/// prepare_to_modify_buffer's Fset (Qdeactivate_mark, Qt), made at the
+/// end of signal_before_change, which it follows.
+#[inline(always)]
+fn set_deactivate_mark(interp: &mut Interpreter, env: &mut Env) -> Result<(), LispError> {
+    set_internal_symbol(
+        interp,
+        &cached_symbol!("deactivate-mark").with(Clone::clone),
+        Value::T,
+        env,
+    )
+}
+
+/// `set_deactivate_mark' after hooks ran, CALLS, the overlays' hooks
+/// recorded for after the change (GNU's last_overlay_modification_hooks,
+/// staticpro'd), a root across its watchers.
 #[inline(never)]
 fn deactivate_mark_keeping(
     interp: &mut Interpreter,
     calls: &OverlayHookCalls,
     env: &mut Env,
 ) -> Result<(), LispError> {
-    with_overlay_hook_roots(interp, calls, |interp| {
-        set_internal_symbol(
-            interp,
-            &cached_symbol!("deactivate-mark").with(Clone::clone),
-            Value::T,
-            env,
-        )
-    })
+    with_overlay_hook_roots(interp, calls, |interp| set_deactivate_mark(interp, env))
 }
 
 /// buffer.c:Fbarf_if_buffer_read_only at POS.
@@ -374,7 +367,9 @@ impl crate::lisp::eval::roots::TraceLispRoots for BeforeChangeMarkers {
 /// `inhibit-modification-hooks' bound: `first-change-hook' when the
 /// buffer is unmodified, `before-change-functions', then the overlays'
 /// hooks, the bounds following the earlier hooks' changes.  The overlays'
-/// hooks to run after the change.
+/// hooks to run after the change.  prepare_to_modify_buffer's Fset of
+/// `deactivate-mark', which follows it, is made here, where the recorded
+/// hooks are known to be none or are rooted across its watchers.
 fn signal_before_change(
     interp: &mut Interpreter,
     start: usize,
@@ -390,6 +385,7 @@ fn signal_before_change(
     let before_change = has_change_functions(interp, ChangeHook::Before);
     let overlays = !interp.buffer.borrow().overlays.is_empty();
     if !first_change && !before_change && !overlays {
+        set_deactivate_mark(interp, env)?;
         return Ok(OverlayHookCalls::none());
     }
     // PRESERVE_START_END before either hook, PRESERVE_VALUE before any.
@@ -449,6 +445,7 @@ fn signal_before_change(
     let restore_result = interp.restore_special_binding_carrying(restore, &result, env);
     let calls = result?;
     restore_result?;
+    deactivate_mark_keeping(interp, &calls, env)?;
     Ok(calls)
 }
 
