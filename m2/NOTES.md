@@ -85,3 +85,9 @@ integration targets); probes; the handover entry; push; CI rust and frozen.
   +2.8 (fn.py: +2.6 PAD min / -26.2 PAD 1000, all the conservative stack scan) and mapcar-bc +20.6
   (-1.2 / +0.9): layout.
 - Entry drafts: scratch/r440-entry.md, scratch/r440-found.md (not pushed: scratch/ is ignored).
+
+## Round 440 landed (19 Dec)
+- runtime-performance 3652d483 (fast-forward 5e3b449d..7788dcd8, then the HANDOVER entry). 26 commits, Ray/Ray, grep 0.
+- Non-root gate at 7788dcd8: GROUPED GATE PASSED, 3,887 passed, 0 failed, 2 ignored; cli 30, cli_parity 233, ert_runner 3, native_comp_identity 1, native_thread_continuations 18, package_lifecycle 5, runtime_ownership 7, runtime_forgotten_handle 1; doctests 9 + 18; harness 59.
+- dump_emacs_portable_restores_context_and_reports_native_image_limit passes in the non-root LANG=C gate; the root run without LANG=C failed on the coding-system hash table (locale), so it is the container, not the round.
+- CI dispatched on 3652d483: runs 50465783938 and 50465785595 (rust, frozen).
