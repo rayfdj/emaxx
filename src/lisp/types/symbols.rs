@@ -1330,6 +1330,26 @@ const KEY_NAMES: &[&str] = &[
     "syntax-multiline",
     "unspecified",
     "value<",
+    // treesit.c's pattern keywords and node properties.
+    ":*",
+    ":+",
+    ":?",
+    ":anchor",
+    ":equal",
+    ":match",
+    ":pred",
+    "extra",
+    "has-error",
+    "live",
+    "missing",
+    "named",
+    "outdated",
+    // keymap.c's Vmouse_events.
+    "mouse-1",
+    "mouse-2",
+    "mouse-3",
+    "mouse-4",
+    "mouse-5",
 ];
 
 struct Symbols {

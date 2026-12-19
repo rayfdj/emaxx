@@ -1243,15 +1243,6 @@ impl Interpreter {
             .is_some_and(|attrs| attrs.type_is(key))
     }
 
-    /// The name of CODING_ATTR_TYPE.
-    pub(crate) fn coding_system_kind_name(
-        &self,
-        coding: &(impl CodingRef + ?Sized),
-    ) -> Option<String> {
-        self.coding_system(coding)
-            .map(|attrs| attrs.coding_type().host_text().to_owned())
-    }
-
     /// The eol type of CODING's spec as Fcoding_system_eol_type numbers
     /// it, None when it is the vector of subsidiaries.
     pub(crate) fn coding_system_eol_type_value(

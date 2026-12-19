@@ -1171,25 +1171,24 @@ fn keyboard_decoding(interpreter: &Interpreter) -> Option<KeyboardDecoding> {
     let coding = interpreter
         .terminal_state(interpreter.selected_terminal_id())
         .and_then(|terminal| terminal.keyboard_coding)?;
-    let kind = interpreter.coding_system_kind_name(&coding)?;
-    match kind.as_str() {
+    let coding_type = interpreter.coding_system(&coding)?.coding_type();
+    if coding_type.is(cached_symbol!("raw-text")) {
         // setup_coding_system: raw-text (no-conversion among them) needs
         // decoding only for an eol type other than unix.
-        "raw-text" => {
-            let unix = interpreter
-                .coding_spec_index_symbol(&coding)
-                .is_some_and(|spec| {
-                    interpreter
-                        .coding_spec_at(spec)
-                        .eol_type()
-                        .is_key(cached_symbol!("unix"))
-                });
-            (!unix).then_some(KeyboardDecoding::RawText)
-        }
-        _ => Some(KeyboardDecoding::Coding {
-            utf8: kind == "utf-8",
+        let unix = interpreter
+            .coding_spec_index_symbol(&coding)
+            .is_some_and(|spec| {
+                interpreter
+                    .coding_spec_at(spec)
+                    .eol_type()
+                    .is_key(cached_symbol!("unix"))
+            });
+        (!unix).then_some(KeyboardDecoding::RawText)
+    } else {
+        Some(KeyboardDecoding::Coding {
+            utf8: coding_type.is(cached_symbol!("utf-8")),
             coding,
-        }),
+        })
     }
 }
 

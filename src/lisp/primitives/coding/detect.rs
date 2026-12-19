@@ -1696,8 +1696,9 @@ pub(crate) fn detect_coding_outcome(
     let detector = Detector::new(interp);
     let categories = &detector.categories;
     let coding_type = state.coding_type();
-    match coding_type.host_text() {
-        "undecided" => {}
+    // EQ (CODING_ATTR_TYPE (attrs), Qundecided), then the category.
+    match coding_type {
+        _ if coding_type.is(cached_symbol!("undecided")) => {}
         _ if state.category() == CODING_CATEGORY_UTF_8_AUTO => {
             // An auto-BOM utf-8: the BOM decides between the pair, after
             // check_ascii (whose eol bits the gap's fast path uses).

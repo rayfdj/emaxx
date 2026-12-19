@@ -1433,22 +1433,24 @@ pub(crate) fn shadow_lookup(
     Ok(value)
 }
 
-/// keymap.c's Vmouse_events.
+/// Fmemq (SYMBOL, Vmouse_events): keymap.c's list of the symbols
+/// syms_of_keymap made, compared with EQ.
 fn mouse_event_p(symbol: Value) -> bool {
-    matches!(
-        symbol.as_symbol_host_text(),
-        Ok("menu-bar"
-            | "tab-bar"
-            | "tool-bar"
-            | "tab-line"
-            | "header-line"
-            | "mode-line"
-            | "mouse-1"
-            | "mouse-2"
-            | "mouse-3"
-            | "mouse-4"
-            | "mouse-5")
-    )
+    [
+        cached_symbol!("menu-bar"),
+        cached_symbol!("tab-bar"),
+        cached_symbol!("tool-bar"),
+        cached_symbol!("tab-line"),
+        cached_symbol!("header-line"),
+        cached_symbol!("mode-line"),
+        cached_symbol!("mouse-1"),
+        cached_symbol!("mouse-2"),
+        cached_symbol!("mouse-3"),
+        cached_symbol!("mouse-4"),
+        cached_symbol!("mouse-5"),
+    ]
+    .into_iter()
+    .any(|key| symbol.is_key(key))
 }
 
 /// keymap.c:where_is_internal: the sequences in KEYMAPS bound to DEFINITION,
