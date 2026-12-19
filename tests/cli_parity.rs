@@ -1942,6 +1942,52 @@ fn upcase_of_a_unibyte_string_keeps_the_copied_plists() {
     assert_same(&corpus, &["--batch", "-Q", "-l", &probe]);
 }
 
+#[cfg(unix)]
+#[test]
+fn mode_line_string_reads_the_invisibility_spec_at_its_check() {
+    // display_mode_element displays each element as it comes, and the
+    // iterator's handle_invisible_prop tests a string's `invisible'
+    // property against `buffer-invisibility-spec' as it stands when it
+    // reaches the string: an :eval before the string that sets the spec
+    // hides it, though an :eval after it clears the spec again.  GNU
+    // draws E3LEFT::E3RIGHT; the build before read the spec once before
+    // the mode line's Lisp and drew E3LEFT:HIDDEN:E3RIGHT.
+    let corpus = Corpus::new();
+    let probe = corpus.write(
+        "ml.el",
+        r#"(setq-default mode-line-format
+              (list "E3LEFT:"
+                    '(:eval (progn (setq buffer-invisibility-spec (list 'e3h)) ""))
+                    (propertize "HIDDEN" 'invisible 'e3h)
+                    '(:eval (progn (setq buffer-invisibility-spec nil) ""))
+                    ":E3RIGHT"))
+(setq buffer-invisibility-spec nil)
+(run-at-time 2 nil #'kill-emacs 0)"#,
+    );
+    let glass = |binary: &Path| {
+        let (screen, status) = corpus.run_pty_typing(
+            binary,
+            &["-nw", "-Q", "-l", &probe],
+            Some("xterm"),
+            24,
+            80,
+            &[],
+        );
+        (
+            screen.contains("E3LEFT::E3RIGHT"),
+            screen.contains("HIDDEN"),
+            status,
+        )
+    };
+    let expected = glass(&oracle());
+    assert_eq!(expected, (true, false, Some(0)), "GNU's session");
+    assert_eq!(
+        glass(emaxx()),
+        expected,
+        "Emaxx (left) and GNU (right) differ"
+    );
+}
+
 #[test]
 fn huge_years_keep_glibcs_daylight_saving_rules() {
     // glibc's tzset.c:compute_change counts the days to a year's January
