@@ -1365,7 +1365,12 @@ fn frame_or_buffer_changed(
         }
     };
     let slots = vector_items(&state)?.len();
-    for (index, value) in current.iter().enumerate() {
+    // GNU's ASET checks the index only by eassert: when VARIABLE's
+    // watchers made more frames or buffers than the vector has room for,
+    // its loops write past the vector's end and the call answers t.  What
+    // fits is recorded; the vector then ends with no lambda, so the next
+    // call finds the data changed and records it again, as GNU's would.
+    for (index, value) in current.iter().take(slots).enumerate() {
         aset_vector_value(&state, index, *value)?;
     }
     for index in current.len()..slots {
