@@ -1535,6 +1535,46 @@ fn a_macros_and_a_special_forms_frames_keep_the_head_and_the_arguments_of_the_ca
 }
 
 #[test]
+fn frame_or_buffer_changed_p_records_the_state_its_watchers_left() {
+    // dispnew.c:Fframe_or_buffer_changed_p makes a new state vector and
+    // Fset's VARIABLE to it, which runs its watchers, and only then walks
+    // the frames and buffers to record them: a watcher that gives a
+    // buffer a new `buffer-read-only' and marks it modified, then
+    // collects, is recorded, and the next call finds nothing changed.
+    // GNU prints (t ((new "nnn") t) nil); the build before recorded the
+    // state it had gathered before the watcher, the old read-only value
+    // freed by the collection and its cell reused, and found the buffer
+    // changed again: (t ((lambda lambda lambda lambda lambda) nil) t).
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "fbc-watcher.el",
+        r##";;; -*- lexical-binding: t -*-
+(setq gc-cons-threshold 100000 gc-cons-percentage 0.0)
+(defvar e3-state nil)
+(defvar e3-buffer (get-buffer-create "e3-watched"))
+(with-current-buffer e3-buffer
+  (setq buffer-read-only (list 'old (make-string 3 ?o))))
+(add-variable-watcher
+ 'e3-state
+ (lambda (_s _n op _w)
+   (when (eq op 'set)
+     (with-current-buffer e3-buffer
+       (setq buffer-read-only (list 'new (make-string 3 ?n)))
+       (set-buffer-modified-p t))
+     (garbage-collect)
+     (dotimes (_ 20000) (list 'churn (make-string 3 ?c)))
+     (garbage-collect))))
+(prin1 (list (frame-or-buffer-changed-p 'e3-state)
+             (let ((tail (memq e3-buffer (append e3-state nil))))
+               (list (nth 1 tail) (nth 2 tail)))
+             (frame-or-buffer-changed-p 'e3-state)))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
 fn huge_years_keep_glibcs_daylight_saving_rules() {
     // glibc's tzset.c:compute_change counts the days to a year's January
     // 1st in int; from year 5,881,581 the count wraps, and the daylight
