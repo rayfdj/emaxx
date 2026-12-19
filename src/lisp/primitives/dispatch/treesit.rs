@@ -217,7 +217,7 @@ fn query_expand(
         interp,
         "mapconcat",
         &[
-            Value::symbol("treesit-pattern-expand"),
+            Value::Symbol(cached_symbol!("treesit-pattern-expand").symbol()),
             *query,
             Value::string(" "),
         ],

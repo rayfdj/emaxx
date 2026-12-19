@@ -416,6 +416,7 @@ const KEY_NAMES: &[&str] = &[
     "buffer-display-table",
     "permanent-local",
     "permanent-local-hook",
+    "treesit-pattern-expand",
     "frame-windows-min-size",
     "mode-line-format",
     "header-line-format",
