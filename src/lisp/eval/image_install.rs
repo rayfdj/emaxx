@@ -138,6 +138,15 @@ impl Interpreter {
         for (slot, value) in &image.roots {
             self.install_root_slot(*slot, value);
         }
+        // init_kboard, which allocate_kboard runs at the load: the local
+        // function key map's parent is the loaded `function-key-map'.
+        if let (Some(local), Some(parent)) = (
+            self.symbol_value_key(cached_symbol!("local-function-key-map")),
+            self.symbol_value_key(cached_symbol!("function-key-map")),
+        ) {
+            primitives::set_keymap_parent(self, local, parent, &mut crate::lisp::types::Env::new())
+                .map_err(|error| format!("local-function-key-map: {error:?}"))?;
+        }
         // The loader interned the symbols in the order it read their
         // cells; the buckets are filed again as the dumped obarray held
         // them, so `mapatoms' walks them in the same order.
@@ -326,10 +335,18 @@ impl Interpreter {
             name.cell().release_forward();
             self.forget_undumped_c_variable(&name);
         }
+        // A kboard variable's value is this process's kboard's, which
+        // keyboard.c:syms_of_keyboard_for_pdumper makes anew at the load
+        // (allocate_kboard): the image holds none.
+        let value = if name.cell().is_kboard_forwarded() {
+            name.cell().value()
+        } else {
+            symbol.value
+        };
         self.globals.install_cell(
             &name,
             SymbolCellSnapshot {
-                value: symbol.value,
+                value,
                 alias: symbol.alias,
                 flags,
             },
@@ -337,7 +354,7 @@ impl Interpreter {
         name.cell().set_constant(symbol.flags & FLAG_CONSTANT != 0);
         name.cell()
             .set_c_slot(redirect == SYMBOL_FORWARDED || symbol.flags & FLAG_C_SLOT != 0);
-        if let Some(value) = &symbol.value
+        if let Some(value) = &value
             && name.cell().has_c_slot()
         {
             self.note_installed_value(&name, value);

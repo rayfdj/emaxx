@@ -1581,8 +1581,12 @@ impl DumpContext {
             0,
         ];
         self.field_lv(start, &mut words, 1, &symbol.lisp_name(), WEIGHT_STRONG);
+        // dump_fwd_kboard_obj writes a Lisp_Kboard_Objfwd's offset alone:
+        // the kboard's fields are not dumped (the load makes the initial
+        // kboard anew).
         let val = match &cell.alias {
             Some(target) => Value::Symbol(*target),
+            None if symbol.cell().is_kboard_forwarded() => Value::Unbound,
             None => cell.value.unwrap_or(Value::Unbound),
         };
         self.field_lv(start, &mut words, 2, &val, WEIGHT_NORMAL);
