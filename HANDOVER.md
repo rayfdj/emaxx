@@ -277,6 +277,9 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   image's symbols and R17a is restaged as R17a1 to R17a8; a kboard
   variable after a load is init_kboard's.  None of R17a's eight stages
   is done; R17a1 is next.
+  Round 447: stage R17a1 is complete: an image loads only into a process
+  made for one, and what the syms_of_* steps make is mapped (1,818
+  records, none made at the load).  R17a2 is next.
 - **In progress: A4.7, C5.1, C5.3 and D43** (runtime ownership
   and thread access; the plan: docs/plans/runtime-ownership.md, stages
   0 to 9).  Round 388: stages 0 to 2; the runtime lock names its
@@ -25573,6 +25576,91 @@ setup_process_coding_systems's check now refuses). A 13-form
   whose loop functions rises in either environment (PAD min and 1000);
   startup 119,945,293 against 119,948,766.  The load's figures are the
   census's: the round changes no symbol's form.
+- **Round 447: an image loads only into a process made for one, and what
+  the syms_of_* steps make is mapped (M2, A4.1, the mirrors plan's stage
+  R17a1; none closed).**  **GNU**: a dump loads only into a fresh
+  process (pdumper.c 5650's `eassert (!initialized)'), and init_*_once
+  and every syms_of_* run in temacs alone (emacs.c 1967's and 2313's `if
+  (!initialized)'), so a DEFSUBR's name (intern_c_string), a DEFSYM
+  outside lispsym (process.c 8813's `comm') and a name a C variable's
+  value interns (font.c 5946's slant table, `reverse-oblique') are heap
+  symbols the dump maps (dump_symbol 2449); only lispsym's entries are
+  copied in (RELOC_EMACS_COPY_FROM_DUMP), and Fdump_emacs_portable dumps
+  every static root and the obarray, so GNU has no image of a part of a
+  process.  **Before**: 64 load sites, 60 of them library tests, loaded
+  an image into a process made by Interpreter::new, among them
+  `--fingerprint' (which tools/build-image.sh asks whether an image
+  loads) and `--version'; 24 of those tests dumped a graph of explicit
+  roots and then evaluated Lisp in the loading process, and two loops
+  ran their body once in each kind of process.  Interpreter::new defined
+  the C primitives, the DEFSYMs and the C variables printed from the
+  oracle's defaults before the builtin mark, so of the image's 18,001
+  symbols 3,834 were records, 2,016 of which the loader made by name.
+  **Now**: every load takes a process made by for_image.  The 24 tests
+  and the two loops hold their graph in a variable of a process made by
+  `new', dump that process whole and load it into one made for it,
+  inside an image region from the load through the install as
+  pdumper_load's; each restated expectation is the whole image's (at
+  least five cons blocks, the graph's five conses mapped; the process's
+  own large vectors plus the graph's one; the initial obarray listing
+  the record's type; the tables thawed beyond those of the image without
+  them; `car' mapped and not a record), and none is dropped (assert! 140
+  to 142 in the file, the others equal; these are the round audit's
+  eleven changed assertions).  The syms_of_* steps (the oracle's printed
+  defaults, define_static_symbols and the unmarking of GNU's non-special
+  startup globals) run in temacs alone, after the mark, so the dumper
+  maps what they make: 1,818 records (1,647 BUILTIN, every one found by
+  name at the load and none made; 167 of private obarrays; 4 uninterned)
+  and 16,183 symbols mapped.  pdumper_load 86.31M to 84.79M
+  (install_symbol 1.31M to 0.68M; file_image, which R17a8 deletes, 2.40M
+  to 2.74M; relocate_symbols 1.23M to 1.49M).  **The collector's cost.**
+  A mapped symbol's mark is a bitset's (DumpPrivate::mark, GNU's
+  pdumper_marked_p), about 14 instructions against a heap symbol's 2,
+  and about 24,300 references a collection reach the 2,016 symbols now
+  mapped: +237,781 instructions a collection, the price GNU pays for a
+  dumped symbol.  It is offset in GNU's form: the collector marks an
+  obarray by its buckets, each bucket's first symbol a root and the rest
+  reached by the symbol's `next' (alloc.c 7330-7335 and 7440-7443),
+  where mark_names marked each of the 18,004 interned symbols as a root
+  of its own; the same objects are marked, with 8,128 fewer marks of a
+  symbol already marked, -387,586 a collection.  A mark tested before it
+  is set (alloc.c 7394-7397's order) was tried and reverted: the
+  compiler built the mask before the test, +1,216,812 a collection;
+  GNU's own set is unconditional (pdumper.c 5094-5105), and Emaxx's mark
+  returns the old bit its callers test.  The revert's message gives
+  lex-rec +606.9 a unit for the tried form; the measurement is +607.3.
+  Net, -149,805 a collection against round 446's release.  The review
+  found two header assertions the conversion kept that any whole image
+  meets (the strings test's string blocks, the vectors test's vector
+  blocks), so each test now checks that the graph's objects are cells of
+  the mapped image, as the conses test does.  It also found that temacs
+  now runs the syms_of_* steps after construct's init steps, where GNU
+  runs them before init_editfns (emacs.c 2313 and 2539) and binds each
+  font style table before make_symbol_constant (font.c 5933-5954): Emaxx
+  makes the tables constant before it binds them, which works only
+  because set_global_binding ignores the constant bit, and R17a4's text
+  now restores GNU's order.  Validation of the round's ten commits (the
+  guard, on which GNU and the base agree; the load sites; the tests'
+  conversions; the obarray's mark; the tried mark and its revert; the
+  maps test, which the base fails; the construction; the review's fix of
+  the two tests; R17a4's note), gate profile, one test thread a process,
+  run as a user other than root.  The grouped gate 3,900 passed, 0
+  failed, 2 ignored; cli 30, cli_parity 284, ert_runner 3,
+  native_comp_identity 1, native_thread_continuations 18,
+  package_lifecycle 5, runtime_ownership 7 and runtime_forgotten_handle
+  1; the doctests, 9 passing and 18 that must fail to compile; the
+  harness's own tests 59.  The round audit reports no hard finding,
+  1,156 changed lines with 2 tests and 25 assertions added and the 11
+  restated above; clippy `-D warnings' and rustfmt clean.  Instructions
+  a unit against round 446's release: none dearer by more than 2 (the
+  most, mapcar over byte code, +0.5); lex-rec -10.8 and callint -153.8
+  (by function -76.6 and -844.2 at PAD min, -77.0 and -671.7 at 1000);
+  startup 118,414,912 against 119,932,589.  The first form's figures
+  (lex-rec +192.3, callint +1,867.9, the construction alone) were read
+  against a base run that reads low: the base's own runs differ by up to
+  75 on lex-rec and 450 on callint, and the collections a unit (0.0005
+  on lex-rec, 0.005 on callint, the same in every binary) times each
+  collection's change account for the collector functions' figures.
 - **Round 367 is unfinished: its draft is packaged in `wip/r367/`, and
   `src/` is round 366's.**  The subject is the finding below that `nil'
   and `t' are symbols to eval_sub.  `wip/r367/impl.patch` is the change
@@ -30072,6 +30160,14 @@ ert-tests as a whole 26,307 ms against 27,211.
   The first acceptance was in round 396's run: GNU's side timed out.
 
 **Findings recorded, not fixed:**
+- **Found after the scope lock (round 447), outside the round.**  One
+  line each: LocalCells::binding_cell costs 208.0 instructions a unit
+  more on callint in both pads, its map keyed by the symbols that now
+  have mapped addresses (data layout; callint is lower overall);
+  mark_names costs 26,170 more a collection, its loop over every bucket
+  index now its whole cost; trace_pending spends about 28 instructions a
+  reference over about 935,000 references a collection (26.7M under `-Q
+  --batch').
 - **Found after the scope lock (round 446), outside the round.**  One
   line each: Emaxx's makunbound of a kboard variable keeps it forwarded
   with its value-present bit cleared (SymbolCell::take_value), where
