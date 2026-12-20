@@ -153,3 +153,52 @@ fn a_cons_block_holds_its_metadata_and_2016_conses() {
         CONS_BITMAP_WORDS - 1
     );
 }
+
+#[test]
+fn a_symbol_named_only_by_a_stack_word_survives_a_collection() {
+    // alloc.c:mark_memory: a stack word is tried as a pointer
+    // (mark_maybe_pointer), and again with lispsym added, for the symbol
+    // only, since a symbol's Lisp_Object is its cell's offset from lispsym
+    // (lisp.h's make_lisp_symbol).  An uninterned symbol whose word only a
+    // stack slot holds is kept by a collection, and a word that is a
+    // pointer to its cell names it as well.
+    const HIDE: usize = 0x5555_5555_5555_5555;
+    #[inline(never)]
+    fn make() -> (usize, usize) {
+        let symbol = crate::lisp::types::SymbolName::make_symbol(Value::string("r445-stack-only"));
+        (Value::Symbol(symbol).word(), symbol.identity_ptr() ^ HIDE)
+    }
+    #[inline(never)]
+    fn kept(hidden: usize) -> bool {
+        let address = hidden ^ HIDE;
+        // SAFETY: mem_find reads nothing it does not find in a block.
+        matches!(
+            unsafe { mem_find(address) },
+            Some(Found::Symbol(cell))
+                if cell as usize == address
+                    && unsafe { &*cell }.lisp_name.get().as_string().ok().as_deref()
+                        == Some("r445-stack-only")
+        )
+    }
+    crate::lisp::runtime::with_runtime(|| {
+        let mut interp = crate::lisp::eval::Interpreter::new();
+        let (word, hidden) = make();
+        let slot = [word];
+        std::hint::black_box(&slot);
+        assert_eq!(conservative_value(word).map(Value::word), Some(word));
+        assert_eq!(
+            conservative_value(hidden ^ HIDE).map(Value::word),
+            Some(word)
+        );
+        clobber_stack();
+        crate::lisp::primitives::call(
+            &mut interp,
+            "garbage-collect",
+            &[],
+            &mut crate::lisp::types::Env::new(),
+        )
+        .expect("garbage-collect");
+        assert!(kept(hidden), "the symbol a stack word names is kept");
+        std::hint::black_box(&slot);
+    });
+}
