@@ -168,16 +168,22 @@ impl DumpPrivate {
         (word, 1 << (bit % usize::BITS as usize))
     }
 
-    /// pdumper_set_marked of the mapped object at ADDRESS: true when it was
-    /// not yet marked in this collection.
+    /// pdumper_marked_p, then pdumper_set_marked of the mapped object at
+    /// ADDRESS, as mark_object tests a mark before it sets it (alloc.c
+    /// 7395-7396, symbol_marked_p and set_symbol_marked): true when it was
+    /// not yet marked in this collection, and a marked object's word is not
+    /// written again.
     #[inline(always)]
     pub(crate) fn mark(&self, address: usize) -> bool {
         if let Some(offset) = self.only_offset(address) {
             // SAFETY: an offset `only_offset' returned.
             let (word, mask) = unsafe { self.only_bit(offset) };
             let old = word.get();
+            if old & mask != 0 {
+                return false;
+            }
             word.set(old | mask);
-            return old & mask == 0;
+            return true;
         }
         self.mark_in_regions(address)
     }
@@ -192,8 +198,11 @@ impl DumpPrivate {
         );
         let cell = &region.words(false)[word];
         let old = cell.get();
+        if old & mask != 0 {
+            return false;
+        }
         cell.set(old | mask);
-        old & mask == 0
+        true
     }
 
     /// pdumper_marked_p of the mapped object at ADDRESS.
