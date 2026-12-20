@@ -1052,30 +1052,39 @@ impl Interpreter {
         symbol: &SymbolName,
         property: &SymbolName,
     ) -> Option<Value> {
+        let plist = self.globals.plist(symbol);
+        // An empty plist answers before PROPERTY's word is made.
+        if !plist.is_cons() {
+            return None;
+        }
+        self.plist_get(plist, Value::Symbol(*property))
+    }
+
+    /// fns.c:plist_get: the value after the first key of PLIST that is
+    /// EQ to PROP, a symbol's word (nil and t among them), as Fget calls it
+    /// with the word it was given.
+    #[inline(always)]
+    pub(crate) fn plist_get(&self, plist: Value, prop: Value) -> Option<Value> {
         // fns.c:plist_get: the walk reads each cell in place -- no Lisp
         // object is copied per pair (a clone of every car and cdr made the
         // walk three refcount round trips a pair) -- with
         // FOR_EACH_TAIL_SAFE's Brent cycle check on the cell identities.
-        let mut cell = match self.globals.plist(symbol).kind() {
+        let mut cell = match plist.kind() {
             Kind::Cons(cell) => cell,
             _ => return None,
         };
         let mut tortoise = crate::lisp::types::ConsCell::identity(&cell);
         let (mut power, mut steps) = (2usize, 0usize);
-        // EQ: a key that is a symbol with position stands for its symbol
-        // while `symbols-with-pos-enabled' is set.
+        // EQ (XCAR (tail), prop): the words, or, while
+        // `symbols-with-pos-enabled' is set, a key that is a symbol with
+        // position standing for its symbol.
         let with_pos = self.symbols_with_positions_enabled();
-        let is_property = |key: Value| match key.kind() {
-            Kind::Symbol(key) => key == *property,
-            // EQ (Qnil or Qt, PROPERTY): the word nil or t of the symbol.
-            Kind::Nil | Kind::T => Value::Symbol(*property).word() == key.word(),
-            _ => false,
-        };
+        let prop = prop.word();
         loop {
             let key = cell.car.get();
-            let matches = is_property(key)
+            let matches = key.word() == prop
                 || (with_pos
-                    && matches!(key.kind(), Kind::SymbolWithPos(positioned) if is_property(positioned.symbol())));
+                    && matches!(key.kind(), Kind::SymbolWithPos(positioned) if positioned.symbol().word() == prop));
             let next = {
                 let rest = cell.cdr.get();
                 let Kind::Cons(value_cell) = (rest).kind() else {

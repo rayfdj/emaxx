@@ -2452,14 +2452,14 @@ pub(in crate::lisp::primitives) fn direct_get(
     let name = "get";
     need_args(name, args, 2)?;
     // fns.c:Fget on two bare symbols with no overriding plist
-    // environment: plist_get on the symbol's plist, nothing
-    // else read (the general path below resolves positioned
-    // symbols and the overriding alist first).
-    if let (Kind::Symbol(symbol), Kind::Symbol(property)) = (args[0].kind(), args[1].kind())
+    // environment: plist_get on the symbol's plist with the property's
+    // word, nothing else read (the general path below resolves
+    // positioned symbols and the overriding alist first).
+    if let (Some(symbol), true) = (args[0].symbol_cell(), args[1].is_symbol())
         && interp.overriding_plist_environment_is_nil()
     {
         return Ok(interp
-            .get_symbol_property_of(&symbol, &property)
+            .plist_get(symbol.cell().plist.get(), args[1])
             .unwrap_or(Value::Nil));
     }
     // GNU 30.2 fns.c:Fget applies CHECK_SYMBOL to SYMBOL and
