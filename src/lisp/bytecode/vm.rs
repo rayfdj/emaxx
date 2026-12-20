@@ -5125,10 +5125,8 @@ fn bind_dynamic_arguments(
         let next = cell.car.get();
         let symbol = match next.symbol_cell() {
             Some(symbol) => symbol,
-            None if next.is_nil() => crate::lisp::types::symbols::builtin_boolean(false),
-            None if next.word() == Value::T.word() => {
-                crate::lisp::types::symbols::builtin_boolean(true)
-            }
+            None if next.is_nil() => crate::lisp::types::SymbolName::nil(),
+            None if next.word() == Value::T.word() => crate::lisp::types::SymbolName::t(),
             None => interp
                 .callable_symbol_name(&next, env)
                 .ok_or_else(invalid)?,

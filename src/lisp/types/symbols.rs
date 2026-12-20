@@ -1726,16 +1726,6 @@ impl Drop for EditorSymbolScope {
 
 pub(super) struct InternedNames;
 
-/// lispsym's t (TRUTH) or nil.
-#[inline(always)]
-pub(crate) fn builtin_boolean(truth: bool) -> SymbolName {
-    if truth {
-        SymbolName::t()
-    } else {
-        SymbolName::nil()
-    }
-}
-
 impl InternedNames {
     pub(super) fn with_borrow<R>(&self, body: impl FnOnce(&StandardBuckets) -> R) -> R {
         with_current(|symbols| body(&symbols.names.borrow()))
@@ -2093,10 +2083,10 @@ mod tests {
         // are Qnil and Qt: the bytes read are the Lisp name's.
         let _editor = EditorSymbolScope::enter();
         let nil = SymbolName::intern_name(super::Value::string("nil"));
-        assert_eq!(super::builtin_boolean(false), nil);
+        assert_eq!(SymbolName::nil(), nil);
         assert!(nil.cell().is_constant());
         let t = SymbolName::intern_name(super::Value::string("t"));
-        assert_eq!(super::builtin_boolean(true), t);
+        assert_eq!(SymbolName::t(), t);
         let keyword = SymbolName::intern_name(super::Value::string(":zz-s5a-key"));
         assert!(keyword.cell().is_constant());
         assert_eq!(keyword.cell().value(), Some(super::Value::Symbol(keyword)));

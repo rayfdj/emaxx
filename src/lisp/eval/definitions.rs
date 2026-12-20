@@ -25,10 +25,8 @@ impl Interpreter {
             let bare = crate::lisp::types::maybe_remove_pos(sym);
             let symbol = match bare.symbol_cell() {
                 Some(symbol) => symbol,
-                None if bare.is_nil() => crate::lisp::types::symbols::builtin_boolean(false),
-                None if bare.word() == Value::T.word() => {
-                    crate::lisp::types::symbols::builtin_boolean(true)
-                }
+                None if bare.is_nil() => crate::lisp::types::SymbolName::nil(),
+                None if bare.word() == Value::T.word() => crate::lisp::types::SymbolName::t(),
                 None => {
                     self.eval(&value_form, env)?;
                     return Err(LispError::WrongTypeArgument("symbolp".into(), sym));

@@ -1126,8 +1126,8 @@ impl Interpreter {
     ) -> Option<Value> {
         let symbol = match symbol.kind() {
             Kind::Symbol(symbol) => symbol,
-            Kind::Nil => crate::lisp::types::symbols::builtin_boolean(false),
-            Kind::T => crate::lisp::types::symbols::builtin_boolean(true),
+            Kind::Nil => crate::lisp::types::SymbolName::nil(),
+            Kind::T => crate::lisp::types::SymbolName::t(),
             _ => return None,
         };
         self.plist_find(self.globals.plist(&symbol), |key| property.is(key))
@@ -3863,8 +3863,8 @@ impl Interpreter {
         };
         let mut push = |item: Value| match item.kind() {
             Kind::Symbol(name) => names.push(name),
-            Kind::Nil => names.push(crate::lisp::types::symbols::builtin_boolean(false)),
-            Kind::T => names.push(crate::lisp::types::symbols::builtin_boolean(true)),
+            Kind::Nil => names.push(crate::lisp::types::SymbolName::nil()),
+            Kind::T => names.push(crate::lisp::types::SymbolName::t()),
             _ => {}
         };
         if matches!(value.kind(), Kind::Vector(_)) {
@@ -3892,9 +3892,7 @@ impl Interpreter {
         let element_matches = |element: Value| match element.kind() {
             Kind::T => true,
             Kind::Symbol(symbol) => condition_list.contains(&symbol),
-            Kind::Nil => {
-                condition_list.contains(&crate::lisp::types::symbols::builtin_boolean(false))
-            }
+            Kind::Nil => condition_list.contains(&crate::lisp::types::SymbolName::nil()),
             _ => false,
         };
         let mut tail = *head;

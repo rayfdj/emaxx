@@ -181,9 +181,9 @@ pub(crate) fn obarray_symbols(
             .into_iter()
             .map(|symbol| {
                 // The cells of the fixed nil and t words.
-                if symbol == crate::lisp::types::symbols::builtin_boolean(false) {
+                if symbol == crate::lisp::types::SymbolName::nil() {
                     Value::Nil
-                } else if symbol == crate::lisp::types::symbols::builtin_boolean(true) {
+                } else if symbol == crate::lisp::types::SymbolName::t() {
                     Value::T
                 } else {
                     Value::Symbol(symbol)
@@ -740,8 +740,8 @@ impl CompletionElement {
 /// Fsymbol_name for an element: the symbol's own name object.
 fn completion_element_name(value: Value) -> Value {
     match value.kind() {
-        Kind::Nil => crate::lisp::types::symbols::builtin_boolean(false).lisp_name(),
-        Kind::T => crate::lisp::types::symbols::builtin_boolean(true).lisp_name(),
+        Kind::Nil => crate::lisp::types::SymbolName::nil().lisp_name(),
+        Kind::T => crate::lisp::types::SymbolName::t().lisp_name(),
         Kind::Symbol(symbol) => symbol.lisp_name(),
         _ => value,
     }

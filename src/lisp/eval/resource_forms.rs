@@ -159,7 +159,7 @@ impl Interpreter {
         // eval.c:internal_lisp_condition_case.  VAR is a bare symbol once
         // maybe_remove_pos_from_symbol has looked at it; nil binds nothing.
         let var = crate::lisp::primitives::checked_symbol_identity(self, &list_car(args), env)?;
-        let var = (var != crate::lisp::types::symbols::builtin_boolean(false)).then_some(var);
+        let var = (var != crate::lisp::types::SymbolName::nil()).then_some(var);
         let bodyform = list_nth(args, 1);
         let handlers = list_cdr(&list_cdr(args));
         let success = cached_symbol!(":success").with(|symbol| Value::Symbol(*symbol));

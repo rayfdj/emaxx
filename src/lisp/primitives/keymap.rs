@@ -239,8 +239,8 @@ pub(crate) fn symbol_put(
 ) {
     let cell = match symbol.kind() {
         Kind::Symbol(cell) => cell,
-        Kind::Nil => crate::lisp::types::symbols::builtin_boolean(false),
-        Kind::T => crate::lisp::types::symbols::builtin_boolean(true),
+        Kind::Nil => crate::lisp::types::SymbolName::nil(),
+        Kind::T => crate::lisp::types::SymbolName::t(),
         _ => return,
     };
     interp.put_symbol_property_on(&cell, property.symbol(), value);

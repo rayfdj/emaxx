@@ -833,7 +833,7 @@ pub(crate) fn load_coding_system(
 ) -> Result<(), LispError> {
     let symbol = match value.kind() {
         Kind::Symbol(symbol) => symbol,
-        Kind::T => crate::lisp::types::symbols::builtin_boolean(true),
+        Kind::T => crate::lisp::types::SymbolName::t(),
         _ => return Ok(()),
     };
     if interp.has_coding_system_symbol(&symbol) {
@@ -2776,11 +2776,9 @@ pub(crate) fn decode_translation_table(
     let property = cached_symbol!("translation-table").symbol();
     let resolve = |value: Value| match value.kind() {
         Kind::Symbol(symbol) => dispatch::misc::bare_symbol_get(interp, &symbol, &property),
-        Kind::T => dispatch::misc::bare_symbol_get(
-            interp,
-            &crate::lisp::types::symbols::builtin_boolean(true),
-            &property,
-        ),
+        Kind::T => {
+            dispatch::misc::bare_symbol_get(interp, &crate::lisp::types::SymbolName::t(), &property)
+        }
         _ => value,
     };
     let table = if table.cons_values().is_some() {

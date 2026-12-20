@@ -957,7 +957,7 @@ pub(crate) fn command_p(
     // `t' is a symbol whose function cell `fset' may fill.
     let chain_symbol = |value: Value| match value.kind() {
         Kind::Symbol(symbol) => Some(symbol),
-        Kind::T => Some(crate::lisp::types::symbols::builtin_boolean(true)),
+        Kind::T => Some(crate::lisp::types::SymbolName::t()),
         _ => None,
     };
     // data.c:indirect_function: a void cell ends the chain at nil.

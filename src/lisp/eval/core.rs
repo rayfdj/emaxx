@@ -603,7 +603,7 @@ impl Interpreter {
             None => head_symbol,
             // eval_sub reads `t''s function cell like any symbol's.
             Some(value) if matches!(value.kind(), Kind::T) => {
-                Some(crate::lisp::types::symbols::builtin_boolean(true))
+                Some(crate::lisp::types::SymbolName::t())
             }
             Some(value) => self.callable_symbol_name(value, env),
         };
@@ -2438,7 +2438,7 @@ impl Interpreter {
         // void unless `fset' gave it one.
         let symbol = match func.kind() {
             Kind::Symbol(name) => Some(name),
-            Kind::T => Some(crate::lisp::types::symbols::builtin_boolean(true)),
+            Kind::T => Some(crate::lisp::types::SymbolName::t()),
             _ => None,
         };
         let func = match symbol {
@@ -2623,10 +2623,8 @@ impl Interpreter {
                 let value = cell.car.get();
                 let parameter = match value.symbol_cell() {
                     Some(name) => name,
-                    None if value.is_nil() => crate::lisp::types::symbols::builtin_boolean(false),
-                    None if value.word() == Value::T.word() => {
-                        crate::lisp::types::symbols::builtin_boolean(true)
-                    }
+                    None if value.is_nil() => crate::lisp::types::SymbolName::nil(),
+                    None if value.word() == Value::T.word() => crate::lisp::types::SymbolName::t(),
                     None => self
                         .callable_symbol_name(&value, env)
                         .ok_or_else(|| invalid_function(function))?,

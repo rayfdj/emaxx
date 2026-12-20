@@ -2993,8 +2993,8 @@ impl Value {
     /// included (their cells, whose names Fsymbol_name gives).
     pub(crate) fn as_symbol_object(&self) -> Result<SymbolName, LispError> {
         match self.kind() {
-            Kind::Nil => Ok(symbols::builtin_boolean(false)),
-            Kind::T => Ok(symbols::builtin_boolean(true)),
+            Kind::Nil => Ok(SymbolName::nil()),
+            Kind::T => Ok(SymbolName::t()),
             Kind::Symbol(symbol) => Ok(symbol),
             _ => Err(LispError::WrongTypeArgument("symbolp".into(), *self)),
         }

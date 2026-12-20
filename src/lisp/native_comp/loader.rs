@@ -1432,8 +1432,8 @@ unsafe fn invoke_dynamic_function(
             // funcall_lambda's specbind of the lambda list's symbol.
             let symbol = match parameter.kind() {
                 Kind::Symbol(symbol) => symbol,
-                Kind::Nil => crate::lisp::types::symbols::builtin_boolean(false),
-                Kind::T => crate::lisp::types::symbols::builtin_boolean(true),
+                Kind::Nil => crate::lisp::types::SymbolName::nil(),
+                Kind::T => crate::lisp::types::SymbolName::t(),
                 _ => return Err(invalid_function(Value::NativeFunction(native))),
             };
             // funcall_lambda's EQ (next, Qand_rest) and EQ (next,

@@ -221,8 +221,8 @@ pub(super) fn bare_symbol_identity(
 ) -> Option<crate::lisp::types::SymbolName> {
     match value.kind() {
         Kind::Symbol(symbol) => return Some(symbol),
-        Kind::Nil => return Some(crate::lisp::types::symbols::builtin_boolean(false)),
-        Kind::T => return Some(crate::lisp::types::symbols::builtin_boolean(true)),
+        Kind::Nil => return Some(crate::lisp::types::SymbolName::nil()),
+        Kind::T => return Some(crate::lisp::types::SymbolName::t()),
         _ => {}
     }
     if symbols_with_pos_enabled(interp, env)
@@ -230,8 +230,8 @@ pub(super) fn bare_symbol_identity(
     {
         return match bare.kind() {
             Kind::Symbol(symbol) => Some(symbol),
-            Kind::Nil => Some(crate::lisp::types::symbols::builtin_boolean(false)),
-            Kind::T => Some(crate::lisp::types::symbols::builtin_boolean(true)),
+            Kind::Nil => Some(crate::lisp::types::SymbolName::nil()),
+            Kind::T => Some(crate::lisp::types::SymbolName::t()),
             _ => None,
         };
     }
@@ -1028,8 +1028,8 @@ define_dispatch!(
                 loop {
                     let symbol = match probe.kind() {
                         Kind::Symbol(symbol) => symbol,
-                        Kind::Nil => crate::lisp::types::symbols::builtin_boolean(false),
-                        Kind::T => crate::lisp::types::symbols::builtin_boolean(true),
+                        Kind::Nil => crate::lisp::types::SymbolName::nil(),
+                        Kind::T => crate::lisp::types::SymbolName::t(),
                         _ => break,
                     };
                     if let Some(form) = cached_symbol!("interactive-form")

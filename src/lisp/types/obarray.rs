@@ -427,8 +427,8 @@ impl Buckets for StandardBuckets {
 fn bucket_symbol(value: &Value) -> Option<SymbolName> {
     match value.kind() {
         Kind::Symbol(symbol) => Some(symbol),
-        Kind::Nil => Some(super::symbols::builtin_boolean(false)),
-        Kind::T => Some(super::symbols::builtin_boolean(true)),
+        Kind::Nil => Some(super::SymbolName::nil()),
+        Kind::T => Some(super::SymbolName::t()),
         _ => None,
     }
 }
