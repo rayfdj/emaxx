@@ -138,6 +138,7 @@ impl Interpreter {
         for (slot, value) in &image.roots {
             self.install_root_slot(*slot, value);
         }
+        self.init_kboard_after_load()?;
         // The loader interned the symbols in the order it read their
         // cells; the buckets are filed again as the dumped obarray held
         // them, so `mapatoms' walks them in the same order.
@@ -283,6 +284,45 @@ impl Interpreter {
         {
             let end = buffer.point_max();
             let _ = buffer.delete_region(1, end);
+        }
+        Ok(())
+    }
+
+    /// keyboard.c:syms_of_keyboard_for_pdumper's allocate_kboard (Qt) at
+    /// the load: the kboard variables are init_kboard's, not the dump's.
+    /// This process's kboard was made as init_kboard makes it, and the
+    /// image's records of the variables still forwarded to it hold no
+    /// value (dump_fwd_kboard_obj writes the offset alone), so each is
+    /// bound again to its field; init_kboard's one step that reads the
+    /// dump is done now: the local function key map's parent is the
+    /// loaded `function-key-map'.
+    #[inline(never)]
+    fn init_kboard_after_load(&mut self) -> Result<(), String> {
+        use crate::lisp::types::symbols::{KEYBOARD_VARIABLES, SymbolKey};
+        const KEYS: [SymbolKey; KEYBOARD_VARIABLES.len()] = {
+            let mut keys = [cached_symbol!("last-command"); KEYBOARD_VARIABLES.len()];
+            let mut index = 0;
+            while index < keys.len() {
+                keys[index] = SymbolKey::new(KEYBOARD_VARIABLES[index]);
+                index += 1;
+            }
+            keys
+        };
+        for key in KEYS {
+            let symbol = key.symbol();
+            if let Some(offset) = symbol.cell().kboard_offset()
+                && symbol.cell().value().is_none()
+            {
+                let value = self.c_variables.current_kboard().get(offset);
+                self.globals.insert(&symbol, value);
+            }
+        }
+        if let (Some(local), Some(parent)) = (
+            self.symbol_value_key(cached_symbol!("local-function-key-map")),
+            self.symbol_value_key(cached_symbol!("function-key-map")),
+        ) {
+            primitives::set_keymap_parent(self, local, parent, &mut crate::lisp::types::Env::new())
+                .map_err(|error| format!("local-function-key-map: {error:?}"))?;
         }
         Ok(())
     }

@@ -931,24 +931,245 @@ terminals (3088-3090), and keeps only the main thread (3104)).
   **Lisp-visible:** none.
 - **Closes:** A2, A4.1's marking, A4.2 (image sweeps).
 
-### R17. What the loader still rebuilds (two commits, about 550 lines each)
+### R17. What the loader still rebuilds (R17a in eight rounds; R17b done)
 
-- **R17a, symbols:** after R1, R2 and R13 a forward is a relocatable word
-  and nil/t are `LISPSYM` entries, so `mapped_symbol_state`
-  (context.rs:134) and `image_state` (alloc/symbols.rs:707) admit
-  forwarded and built-in symbols; the 3,825 symbol records shrink to the
-  uninterned and private ones; `install_symbol`'s per-field install and
-  the SipHash set go for mapped symbols; the obarray's buckets are dumped
-  and mapped (no `file_image` per symbol).
-- **R17b, hash tables, native subrs, floats:** hash tables mapped and
-  thawed in place (`hash_table_thaw`), native subrs mapped as Lisp_Subr
-  objects with RELOC_NATIVE_SUBR fixups, floats mapped in a float block,
-  `check_character_count` at load dropped for strings the dumper wrote.
-- **Expected** (from the startup profile): `Loader::load` 63.6M → about
-  40M, the SipHash set's 5.2M gone; GNU's non-native load is about 29M.
-  **Lisp-visible:** none.
-- **Closes:** A4.1 ("image symbols and other records are still rebuilt"),
-  C9 for the converted groups.
+**Census at round 446** (17684a13; the release image of 18,001
+symbols; a tally in the dumper's dump_symbol and the loader's object
+kinds, scratch only; startup by callgrind of `-Q --batch --eval nil`).
+14,167 symbols are mapped and 3,834 written as records.  Every record
+but 167 private-obarray and 4 uninterned symbols is refused for BUILTIN
+(alloc/symbols.rs's `image_state`, called by context.rs's
+`mapped_symbol_state`); no symbol that is not BUILTIN is refused for a
+C variable's bits or a watcher.  By bits: 2,651 BUILTIN alone, 243
+BUILTIN keywords, 658 C variables whose value is the cell (C_SLOT), 60
+DEFVAR_PER_BUFFER, 16 watched C variables, 14 KBOARD_FORWARD, 19
+FORWARD (7 counters, 6 Obj, 4 Bool, 1 Int, 1 StaticBool), 2
+STORE_EFFECT or STORE_CONVERTS alone.  Of the 3,663 BUILTIN records,
+**2,016 do not exist before the load**: BUILTIN only because the
+dumping process (`Interpreter::new`) runs define_static_symbols, which
+`Interpreter::for_image` skips, so the loader makes each from its
+record; **1,647 exist before the load**, made by for_image's
+construction (the cached keys and every name of
+gnu_c_forwarded_variables among them) and held by its host state.
+Other objects the loader rebuilds: 24 obarrays, 87 native compilation
+units, 4 buffers, 12 markers, 4 overlays, 19 interval trees, 51 root
+groups.  The load: pdumper_load 86.31M (GNU's 53.29M), 20.76M of it
+native code's; the symbols' part beyond the relocation GNU also does
+is about 11.6M: file_image 2.40M (14,167 calls), restore_dumped_order
+6.80M (a SipHash set 5.24M), symbol_of_record 0.92M and install_symbol
+1.31M (3,834 each).  `Interpreter::construct` for an image costs
+6.53M, at least 3.3M of it making symbols and state the image then
+overrides.
+
+**The decision (option A, GNU's structure).**  A dumped Emacs makes
+nothing the dump provides: emacs.c's `if (!initialized)` blocks
+(1967-2019, the *_once; 2033; 2181; 2313-2530, every syms_of_*) are
+skipped, pdumper_load asserts `!initialized` (pdumper.c:5650), every
+symbol and its forward come from the dump, lispsym's entries are
+copied in (RELOC_EMACS_COPY_FROM_DUMP), and the process resources are
+made after the load by the init_* functions (emacs.c:2025-2031,
+2218-2238, 2534-2567) and the hooks pdumper_load runs
+(pdumper_do_now_and_after_load: eval.c:217, frame.c:6294,
+fringe.c:1799, keyboard.c:13897, minibuf.c:2274, search.c:3522,
+timefns.c:2084, coding.c:12301; after the late load window.c:8507).
+So images load into a process made by `Interpreter::for_image` only,
+as GNU loads only into a fresh process; for_image makes, before the
+load, nothing the image provides; the records shrink to lispsym's nil
+and t.  The keys stay per-editor slots (SymbolKey), filled at first
+use from the loaded obarray; making them lispsym cells (§2.2's "can")
+is not done.  Construct (eval.rs 8214-9984) is split as emacs.c is:
+the parts GNU runs under `if (!initialized)` run in `new` only, and
+what GNU's hooks and init_* make after the load is made after it in
+image mode.  Each stage lands green on its own; its tests come first.
+
+- **R17a1. One kind of loading process; BUILTIN is what exists before
+  the load** (about 350 hand lines and a mechanical commit).  Scope:
+  the library's image loads (74 load sites in src, most in
+  pdumper/tests.rs) whose target is `Interpreter::new()` load into
+  `for_image()` (mechanical commit); no displacement rule is added.
+  Construct ends with its common part, then the builtin mark, then
+  `if !image` the parts the image provides that `new` alone runs:
+  define_static_symbols (now 9950) and the oracle's printed defaults
+  (now 9106), with gnu_non_special_startup_globals' unmarking, which
+  must follow define_static_symbols' marking, moved after it.  BUILTIN
+  in the dumping process is then exactly what for_image makes.  GNU:
+  emacs.c:1967, 2313; pdumper.c:5650.  Tests first (guards): a dump by
+  `new` loaded into for_image answers as GNU's for a DEFSUBR symbol
+  (`car`: its subr, a plist put before the dump, eq with a dumped
+  list's), a DEFSYM-only name (`comm`), and a name the printed
+  defaults intern; the image maps `car` (DUMP.contains).  Saving:
+  about 0.8M (symbol_of_record and install_symbol of 2,016 records,
+  less their file_image).  Criterion: the dumper's tally on the
+  release image shows 1,818 records (1,647 + 167 + 4) and no record's
+  symbol is made at the load (symbol_of_record's intern_name finds
+  each); no load site targets `Interpreter::new()`.
+- **R17a2. Uninterned, private-obarray and watched symbols mapped**
+  (about 350).  Scope: `image_state` admits an uninterned symbol and
+  TRAPPED_WRITE (a header bit; the watchers are in the plist);
+  `mapped_symbol_state` tests the initial obarray's membership only for
+  SYMBOL_INTERNED_IN_INITIAL_OBARRAY; the mapped header carries
+  `interned`; a private symbol's `next` is dumped as a raw pointer and
+  relocated; adopt_symbol_blocks files only the initial obarray's
+  cells; a private obarray's buckets are dumped (dump_obarray_buckets)
+  and taken where they lie, never freed (a grown obarray allocates new
+  buckets).  No construct change.  GNU: dump_symbol (pdumper.c 2449,
+  `interned` and `next`), dump_obarray 2775, dump_obarray_buckets
+  2752.  Tests first (guards): a private obarray with several symbols
+  in one bucket (intern-soft, unintern from it, mapatoms) after a load;
+  an uninterned symbol's value, function, plist, alias and watcher;
+  a watched ordinary symbol.  The library tests that count an
+  uninterned symbol among the records or sweep a rebuilt uninterned
+  symbol (pdumper/tests.rs 1052, 3953-4040 at round 446) are converted,
+  their assertions kept in the new representation.  Saving about 0.1M
+  and 23 obarrays not rebuilt.  Criterion: 1,647 records, all of
+  SYMBOL_INTERNED_IN_INITIAL_OBARRAY; the loader's census of rebuilt
+  obarrays 24 -> 1.
+- **R17a3. Native compilation units mapped** (about 250).  Scope: a
+  unit is one of the image's vectors, its fields relocated in place,
+  and RELOC_NATIVE_COMP_UNIT updates it where it lies (its file, handle
+  and lambda_gc_guard_h), where the loader makes a NativeUnitRef and
+  sets its fields.  No construct change.  GNU: dump_native_comp_unit,
+  dump_do_dump_relocation's RELOC_NATIVE_COMP_UNIT (pdumper.c 5394).
+  Tests first (guards): the native unit tests of the image
+  (native_comp_identity, a dumped unit's subrs and its file after a
+  load and a second dump).  Saving small (87 units); structural.
+  Criterion: the loader's census shows no Record objects rebuilt (87
+  -> 0); `NativeUnitRef::new` is not called by the loader.
+- **R17a4. The syms_of_* variables are not made in image mode** (about
+  450 and a mechanical move).  Scope: the construct parts GNU runs
+  under `if (!initialized)` that define variables and tables move into
+  the `new`-only part: the startup globals of SymbolCells::from_bindings
+  (now 8306-8600), the C charsets and coding systems (8613-8660,
+  init_charset_once, init_coding_once, syms_of_coding; the image
+  provides their tables as root groups), builtin_symbol_properties and
+  the special marks (8692-8711), syms_of_alloc's watchers (8713-8724),
+  the define_special_variable series, keymaps and char tables made for
+  variables (8725-9100, 9125-9890), not mark_forwarded_variables
+  (R17a5).  What the load itself reads before the image's values are
+  in (the `obarray` and `main-thread` variables, the standard syntax
+  table's objects) is listed and kept, each with its reason.  GNU:
+  emacs.c:1967-2019, 2313-2530.  Tests first: the r446 dump tests
+  (symbols of every kind, interning) and guards for a DEFVAR_LISP's,
+  a keymap variable's and a char-table variable's value and identity
+  after a load (eq with a dumped list's).  Saving: the construction's
+  variable parts (define_special_variable alone 0.92M) and the records
+  of the names only they make.  Criterion: the records are the keys,
+  the names of gnu_c_forwarded_variables and the names the process
+  resources intern (the tally lists each record's origin; none is
+  another); construct for an image under 3.5M at startup.
+- **R17a5. Forwards as relocated words; the C variables not made in
+  image mode** (about 500).  Scope: the dumper writes a FORWARD
+  symbol's payload as a relocated word, GNU's dump_field_emacs_ptr
+  (RELOC_DUMP_TO_EMACS_PTR_RAW): an Obj, Int or Bool forward as its
+  field's offset in the editor's CVariableCells, relocated against the
+  loading editor's block; a Counter or StaticBool as an offset from
+  lispsym (the process's statics, GNU's emacs_basis); a KBOARD_FORWARD
+  the editor's current_kboard cell, its offset in the header bits as
+  now.  The variables' values come by emacs relocations
+  (dump_fwd_int, dump_fwd_bool, dump_fwd_obj: RELOC_EMACS_IMMEDIATE,
+  RELOC_EMACS_DUMP_LV), and the root slots that carry them today
+  (QuitFlag to InhibitChangingMatchData) are retired.  `image_state`
+  admits C_SLOT, NATIVE_BUFFER_SLOT, BUFFER_SLOT, STORE_EFFECT,
+  STORE_CONVERTS, FORWARD and KBOARD_FORWARD; mark_forwarded_variables,
+  connect_forwarded_eval_cells (variables.rs 1665) and
+  connect_kboard_variables (terminal.rs 1342) run in `new` only.  GNU:
+  defvar_int, defvar_bool, defvar_lisp (lread.c 5496-5533), dump_fwd
+  (pdumper.c 2276-2382), dump_do_emacs_relocation 5536.  Tests first:
+  a C variable of each forward kind set before a dump and read by C
+  after the load (the r446 test), max-lisp-eval-depth's limit,
+  quit-flag, a counter (cons-cells-consed) and a variable made local
+  in a buffer; a variable detached by makunbound before the dump
+  (round 385's fix).  Saving: about 0.5M of records (769 C variables)
+  and mark_forwarded_variables' interning and set_c_slot (0.13M).
+  Criterion: the records are the keys and the names the process
+  resources intern; the root slot list holds no C variable's value.
+- **R17a6. The process resources made after the load** (about 550).
+  Scope: in image mode construct makes the editor's state without the
+  initial terminal, frame, windows and kboard (now 8227-8296 and
+  9892-9943), and the load's after-hooks make them as GNU's do: the
+  initial frame, its terminal and windows by make_initial_frame
+  (window.c 8510-8545, a late-load hook), the kboard by allocate_kboard
+  (keyboard.c 13910-13937, which replaces round 446's
+  init_kboard_after_load), the minibuffer list and frame list reset
+  (minibuf.c 2280, frame.c 6298), the first buffers' directories
+  (init_buffer, buffer.c 4886, now in init_after_pdump_load).  The
+  fields set after the load enter T2's lists in the same commit.
+  Tests first: the frame's parameters (`minibuffer`), its windows and
+  their buffers, terminal-local variables on the initial terminal,
+  local-function-key-map's parent, window-system, after a load against
+  GNU.  Saving: none at the load (the same work moves); it removes
+  the last host holders of symbols made before the load.  Criterion:
+  the records are the keys alone; for_image's construction makes no
+  frame, terminal or kboard (a test asserts the editor has none before
+  the load).
+- **R17a7. The keys filled at first use; records only nil and t**
+  (about 400).  Scope: intern_all_keys and the builtin mark run in
+  `new` only, no key is used before the load in image mode (the
+  remaining uses in construct's common part move after the load), the
+  key slots fill at first use from the loaded obarray; the BUILTIN
+  state bit, symbol_of_record's intern and install_symbol are deleted
+  (a record is nil's or t's copied cells, as now).  GNU: lispsym's
+  copy (pdumper.c 1510, 5544); every other symbol mapped.  Tests first:
+  a key's symbol after a load is the dumped one (eq with a dumped list's
+  `car`, `lambda`, a keyword), a key the dump uninterned stays
+  uninterned with its slot naming the dumped cell, two editors in one
+  process each with their own keys.  Saving: the keys' interning at
+  construction (0.58M), the records' lookups and installs of 1,647
+  symbols (about 1M), the builtin mark's walk (0.87M).  Criterion:
+  the image's symbol records are nil's and t's two copied cells and
+  nothing else; `git grep -n mark_builtin src` finds nothing; the
+  obarray of a for_image editor holds only nil and t at the load.
+- **R17a8. The initial obarray dumped and mapped; A4.1's symbols**
+  (about 450).  Scope: the initial obarray is an ordinary
+  PVEC_OBARRAY whose 2^15 bucket words are dumped
+  (dump_obarray_buckets) and lie in the image, the cells' `next` words
+  relocated raw pointers, nil and t ending their chains as now; the
+  load takes the buckets, files no symbol, and grow_obarray allocates
+  new buckets (dumped ones are never freed); StandardBuckets' copy of
+  the buckets, file_image and restore_dumped_order are deleted.  GNU:
+  dump_obarray 2775, dump_obarray_buckets 2752, lread.c's
+  init_obarray_once (not run after a load).  Tests first: the r446
+  interning test, mapatoms order after a load equal to the dumped
+  session's, intern of a new name after a load growing the obarray,
+  unintern of a dumped name.  Saving: about 8M (file_image 2.40M and
+  restore_dumped_order 6.80M, less about 31,000 bucket and `next`
+  relocations).  Criterion, A4.1 for symbols: records only for lispsym
+  (nil, t); `git grep -n `file_image\|restore_dumped_order' src'
+  finds nothing; the initial obarray's object in the image holds its
+  bucket words; for_image makes no symbol the image provides.  The
+  other records A4.1 names close with their own plans: the buffers,
+  markers and overlays with d13 (S6-S11), the interval trees with R18's
+  decision, the 51 root groups with C9's conversions of their host
+  tables.
+
+- **Risks.**  Host tables that hold a symbol by identity, made before
+  the load today, each to be made after it or from the image: the key
+  slots (SymbolKey), the forwards into CVariableCells, the kboard and
+  the counters, the initial frame's parameter alist, the first
+  buffers' local bindings (LocalCells), the coding system names
+  (record_coding_system_name), the fontset table, the native face
+  variables (initialize_native_face_variables), lface_id_to_name,
+  detached_forwarded_variables, SymbolCells' edebug_entered, the
+  where-is cache.  Several editors in one process (T6): an editor made
+  beside a loaded one, and the image template's clones
+  (deep_clone_image), must keep their own keys and forwards.  The
+  anti-cheat field lists (T2): every field set after the load in image
+  mode enters ROOTS_RESET_AFTER_LOAD, TRANSIENT_ROOTS or
+  FIELDS_NOT_CARRIED, and every retired root slot (R17a5) leaves them,
+  in the same commit; the dump format changes in each stage (T3).
+- **R17b, hash tables, native subrs, floats: done (round 410).** Hash
+  tables mapped and thawed in place (`hash_table_thaw`), native subrs
+  mapped as Lisp_Subr objects with RELOC_NATIVE_SUBR fixups, floats in
+  the cold section's float blocks, an image string's count kept as
+  dumped; Loader::load 62.27M -> 53.45M.
+- **Lisp-visible:** none, but where a stage's tests find the base
+  differing from GNU (round 446: a kboard variable after a load).
+- **Found, not staged:** Emaxx's makunbound of a kboard variable keeps
+  it forwarded where data.c's set_internal makes it SYMBOL_PLAINVAL
+  (1785); after -Q, function-key-map's printed entries differ from
+  GNU's in order or contents.
+- **Closes:** A4.1 ("image symbols and other records are still
+  rebuilt") with d13's buffers, R18 and C9 for the converted groups.
 
 ### R18. Intervals as GNU's INTERVAL objects (decision; several rounds)
 
@@ -984,7 +1205,8 @@ terminals (3088-3090), and keeps only the main thread (3104)).
 | R14 | 300 + tests | conses −1..−3, 16 MB on 2M conses | none | A3.3 |
 | R15 | 250 | — | free counts | A3.3, A4.3 |
 | R16 | 450 | dirty −2.3 MB, explicit-gc −1.6% | none | A4.1, A4.2 |
-| R17a/b | 2 × 550 | Loader::load 63.6M → ~40M | none | A4.1 |
+| R17a1-a8 | 350 + mech, 350, 250, 450 + mech, 500, 550, 400, 450 | pdumper_load 86.3M → about 75.5M, construct for an image 6.5M → about 2M | none (a kboard variable after a load: GNU's since round 446) | A4.1 |
+| R17b | done (round 410) | Loader::load 62.3M → 53.5M | a dumped float in a weak table | A4.1 |
 | R18 | decision | — | — | B19, A3.6 |
 
 **When the items close** (with the other plans): A2.3 after R1-R13 with

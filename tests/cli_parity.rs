@@ -18097,6 +18097,166 @@ fn a_dumped_variable_alias_points_at_its_target_after_the_load() {
     );
 }
 
+/// Dump the session DUMP (Lisp, with `{image}' where the image's file
+/// name goes) with BINARY, load the image and run PROBE in it.
+fn dump_and_probe(
+    corpus: &Corpus,
+    binary: &Path,
+    name: &str,
+    dump: &str,
+    probe: &str,
+) -> (String, String, Option<i32>) {
+    let image = corpus
+        .directory
+        .join(format!("{name}.pdmp"))
+        .display()
+        .to_string();
+    let dump = corpus.write(
+        &format!("{name}-dump.el"),
+        &format!(
+            "{}\n(let ((load--bin-dest-dir (file-truename invocation-directory))
+      (load--eln-dest-dir (file-truename source-directory)))
+  (dump-emacs-portable \"{image}\"))\n",
+            dump
+        ),
+    );
+    let dumped = corpus.run(binary, &["--batch", "-Q", "-l", &dump]);
+    assert_eq!(dumped.2, Some(0), "{name} did not dump: {dumped:?}");
+    let probe = corpus.write(&format!("{name}-probe.el"), probe);
+    corpus.run(
+        binary,
+        &["--dump-file", &image, "--batch", "-Q", "-l", &probe],
+    )
+}
+
+/// The dumped session of the two tests below: an ordinary symbol, an
+/// alias, a watched variable, an uninterned and a private obarray's
+/// symbol, a C-defined function's plist, and a C variable of each
+/// forward kind set from Lisp.
+const SYMBOL_KINDS_DUMP: &str = r#"(setq zz-ord 42)
+(fset 'zz-ord (lambda () 7))
+(put 'zz-ord 'zz-p 1)
+(defvaralias 'zz-alias 'zz-ord)
+(defvar zz-watched 1)
+(setq zz-watch-log nil)
+(add-variable-watcher 'zz-watched (lambda (s n o w) (push (list s n o w) zz-watch-log)))
+(setq zz-unint (make-symbol "zz-u"))
+(set zz-unint 5)
+(fset zz-unint (lambda () 8))
+(put zz-unint 'zz-p 2)
+(setq zz-ob (obarray-make))
+(setq zz-priv (intern "zz-p" zz-ob))
+(set zz-priv 6)
+(put zz-priv 'zz-p 3)
+(intern "zz-q" zz-ob)
+(put 'car 'zz-p 4)
+(defvar-local zz-local 'dflt)
+(setq overriding-plist-environment '((zz-k zz-p 9)))
+(setq print-quoted nil)
+(setq max-lisp-eval-depth 1234)
+(setq undo-inhibit-record-point t)
+(setq-default fill-column 33)
+(setq-default case-fold-search nil)
+(setq last-command 'zz-cmd)
+(setq zz-syms (list 'zz-ord 'car 'fill-column 'last-command 'max-lisp-eval-depth
+                    'case-fold-search zz-unint zz-priv 'zz-watched))"#;
+
+#[test]
+fn symbols_of_every_kind_answer_as_gnu_s_after_a_dump_and_a_load() {
+    // pdumper.c maps every dumped symbol where it lies, its words
+    // relocated (dump_symbol, dump_do_dump_relocation), a forwarded one's
+    // val.fwd pointing at its dumped Lisp_Objfwd, Lisp_Intfwd,
+    // Lisp_Boolfwd, Lisp_Buffer_Objfwd or Lisp_Kboard_Objfwd (dump_fwd),
+    // whose variable's value the emacs relocations set; lispsym's
+    // entries are copied in.  After the load each kind answers as it
+    // did, and C reads the variables Lisp sets.
+    let corpus = Corpus::new();
+    let probe = r#"(garbage-collect)
+(defun zz-deep (n) (if (= n 0) 0 (1+ (zz-deep (1- n)))))
+(let* ((a (get-buffer-create "zz-a")) (b (get-buffer-create "zz-b"))
+       (dumped (list print-quoted max-lisp-eval-depth undo-inhibit-record-point
+                     (default-value 'fill-column) (default-value 'case-fold-search)
+                     last-command (get 'zz-k 'zz-p) (format "%S" ''x)))
+       (result
+        (list
+         dumped
+         (list zz-ord (zz-ord) (get 'zz-ord 'zz-p) zz-alias (indirect-variable 'zz-alias)
+               (progn (setq zz-alias 43) zz-ord))
+         (list (symbol-value zz-unint) (funcall zz-unint) (get zz-unint 'zz-p)
+               (symbol-name zz-unint) (intern-soft "zz-u"))
+         (list (symbol-value zz-priv) (get zz-priv 'zz-p) (symbol-name zz-priv)
+               (eq (intern-soft "zz-p" zz-ob) zz-priv) (intern-soft "zz-p"))
+         (list (get 'car 'zz-p) (subrp (symbol-function 'car)) (funcall 'car '(1 2)))
+         (progn (setq zz-watched 2) zz-watch-log)
+         (mapcar #'special-variable-p
+                 (list 'zz-ord 'zz-watched 'fill-column 'case-fold-search 'last-command
+                       'max-lisp-eval-depth 'print-quoted 'overriding-plist-environment
+                       'zz-local zz-unint zz-priv))
+         (mapcar #'local-variable-if-set-p
+                 (list 'zz-ord 'zz-local 'fill-column 'case-fold-search 'last-command
+                       'print-quoted))
+         (progn
+           (with-current-buffer a (setq fill-column 11 zz-local 'a case-fold-search t))
+           (with-current-buffer b (setq fill-column 22))
+           (list (buffer-local-value 'fill-column a) (buffer-local-value 'fill-column b)
+                 (buffer-local-value 'zz-local a) (buffer-local-value 'zz-local b)
+                 (buffer-local-value 'case-fold-search a)
+                 (buffer-local-value 'case-fold-search b)
+                 (default-value 'fill-column) (local-variable-p 'fill-column a)
+                 (local-variable-p 'zz-local b)))
+         (list (with-current-buffer a (erase-buffer) (insert "ABC") (goto-char 1)
+                                    (search-forward "abc" nil t))
+               (with-current-buffer b (erase-buffer) (insert "ABC") (goto-char 1)
+                                    (search-forward "abc" nil t))
+               (progn (setq print-quoted t) (format "%S" ''x))
+               (progn (setq overriding-plist-environment '((zz-k zz-p 10)))
+                      (get 'zz-k 'zz-p))
+               (progn (setq max-lisp-eval-depth 100)
+                      (condition-case err (zz-deep 500) (error (car err))))
+               (progn (setq last-command 'zz-after) last-command)))))
+  (let ((print-length nil) (print-quoted t))
+    (princ (format "%S\n" result))))
+"#;
+    let expected = dump_and_probe(&corpus, &oracle(), "gnu-kinds", SYMBOL_KINDS_DUMP, probe);
+    assert_eq!(expected.2, Some(0), "GNU's probe failed: {expected:?}");
+    assert_eq!(
+        dump_and_probe(&corpus, emaxx(), "emaxx-kinds", SYMBOL_KINDS_DUMP, probe),
+        expected,
+        "Emaxx (left) and GNU (right) differ for the symbols after a dump"
+    );
+}
+
+#[test]
+fn interning_and_mapatoms_find_each_dumped_symbol_once_after_a_load() {
+    // The dumped obarray is the loaded one (dump_obarray and its bucket
+    // words): intern of a dumped name finds the dumped symbol, an
+    // uninterned one stays out, a private obarray holds its own, and
+    // mapatoms visits each symbol once.
+    let corpus = Corpus::new();
+    let probe = r#"(garbage-collect)
+(let ((seen (make-hash-table :test 'eq)) (count 0) (private nil))
+  (mapatoms (lambda (s) (setq count (1+ count)) (puthash s t seen)))
+  (mapatoms (lambda (s) (push (symbol-name s) private)) zz-ob)
+  (princ (format "%S\n"
+                 (list (mapcar (lambda (s) (eq (intern (symbol-name s)) s)) zz-syms)
+                       (mapcar (lambda (s) (eq (intern-soft (symbol-name s)) s)) zz-syms)
+                       (= count (hash-table-count seen))
+                       (mapcar (lambda (s) (gethash s seen)) zz-syms)
+                       (sort private #'string<)
+                       (eq (intern "zz-p" zz-ob) zz-priv)
+                       (eq (intern "zz-alias") (indirect-variable 'zz-alias))
+                       (progn (unintern "zz-ord" obarray) (intern-soft "zz-ord"))
+                       (eq (intern "zz-ord") (car zz-syms))))))
+"#;
+    let expected = dump_and_probe(&corpus, &oracle(), "gnu-intern", SYMBOL_KINDS_DUMP, probe);
+    assert_eq!(expected.2, Some(0), "GNU's probe failed: {expected:?}");
+    assert_eq!(
+        dump_and_probe(&corpus, emaxx(), "emaxx-intern", SYMBOL_KINDS_DUMP, probe),
+        expected,
+        "Emaxx (left) and GNU (right) differ for interning after a dump"
+    );
+}
+
 #[test]
 fn native_code_passes_and_returns_nil_and_t_as_the_cells_they_are() {
     // comp.c emits nil as the immediate 0 (emit_NILP compares with it)

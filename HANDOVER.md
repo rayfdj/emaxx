@@ -273,6 +273,10 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   its cell's offset from lispsym, and lispsym's contents follow the
   active editor.  Stage R13 is complete; `(get nil 'foo)''s planned
   figure waits on D128 (M3's).
+  Round 446: stage R17a's census; GNU's structure is taken for the
+  image's symbols and R17a is restaged as R17a1 to R17a8; a kboard
+  variable after a load is init_kboard's.  None of R17a's eight stages
+  is done; R17a1 is next.
 - **In progress: A4.7, C5.1, C5.3 and D43** (runtime ownership
   and thread access; the plan: docs/plans/runtime-ownership.md, stages
   0 to 9).  Round 388: stages 0 to 2; the runtime lock names its
@@ -25480,6 +25484,95 @@ setup_process_coding_systems's check now refuses). A 13-form
   332.7 (GNU 336.0), get of another symbol 174.7 against 210.7 (GNU
   328.0), a miss, intern and unintern in the initial obarray 3,728.8
   against 3,778.9, and in a private obarray 3,178.8 against 3,248.3.
+- **Round 446: the image's symbols counted, R17a restaged as GNU's
+  structure; a kboard variable after a load is init_kboard's (M2, A4.1,
+  the mirrors plan's stage R17a; none closed).**  **GNU**: a dumped
+  Emacs runs no syms_of_* and no init_*_once (emacs.c 1966's `if
+  (!initialized)' block and the syms_of_* calls after it), so every
+  symbol, its forward and the obarray come from the dump: an ordinary
+  symbol is mapped and relocated in place, already in its bucket's chain
+  (dump_symbol 2449, dump_obarray_buckets 2752); a forward is a
+  relocated pointer to a dumped forward object whose C variable's value
+  comes in by an emacs relocation (dump_fwd_obj 2304); a kboard
+  variable's forward is an offset alone (dump_fwd_kboard_obj 2337) and
+  the load makes the initial kboard anew (syms_of_keyboard_for_pdumper's
+  allocate_kboard (Qt)), so each kboard variable is init_kboard's after
+  a load; only lispsym's entries are copied in
+  (RELOC_EMACS_COPY_FROM_DUMP).  **Before**: of the image's 18,001
+  symbols 14,167 were mapped and 3,834 written as records, which the
+  loader finds or makes by name and installs field by field; every
+  record is refused for BUILTIN but 167 of private obarrays and 4
+  uninterned.  Of the 3,663 BUILTIN records the loader makes 2,016
+  (BUILTIN only because the dumping process also runs
+  define_static_symbols), and 1,647 exist before the load, made by
+  Interpreter::for_image's construction (the cached keys and every C
+  variable's name) and held by identity in its host tables.  The loader
+  also rebuilds 24 obarrays, filing the initial one again (file_image,
+  2.40M instructions at startup) and laying it out in the dumped order
+  (6.80M); pdumper_load costs 86.31M against GNU's 53.29M (20.76M of it
+  native code), about 11.6M of it the symbols' work beyond the
+  relocation GNU also does, and the construction 6.53M, which GNU does
+  not spend.  A kboard variable was dumped with its value and installed
+  into the loading kboard: `last-command' set before a dump read the
+  dumped value after the load, where GNU's reads nil, and a voided one
+  came back bound.  **Now**: the dumper writes a kboard variable's
+  forward without its value, and a void one plain, as data.c's
+  set_internal leaves a voided forwarded symbol (1785); after the
+  records the loader binds each kboard variable still forwarded to the
+  loading kboard's field and sets local-function-key-map's parent to the
+  loaded function-key-map, init_kboard's one step that reads the dump
+  (keyboard.c 12600).  **The stage's decision.**  R17a assumed the
+  built-in symbols could be mapped once forwards are relocatable; the
+  census shows they cannot while for_image's construction makes 1,647 of
+  them before the load and its host tables hold them by identity.  Of
+  the three forms the round set out, GNU's is taken, by the owner's
+  rule: for_image makes nothing the image provides, and the process's
+  resources are made after the load as GNU's init_* functions and
+  *_for_pdumper hooks make them; an image loads only into a process made
+  for one, as GNU loads only into a fresh process, so the library's
+  tests that load into Interpreter::new convert.  Not taken: copying the
+  1,647 in by name, which GNU does not do, and the keys as lispsym
+  entries (§2.2 says they can be; A4.1 does not need it, and each switch
+  of the active editor would copy 1,133 cells where it copies 3).  The
+  plan's R17a is restaged in its commit as eight rounds, R17a1 to R17a8,
+  each landing green on its own with a closing check anyone can run on
+  the dumper's tally: images load only into a process made for one and
+  BUILTIN means what exists before the load (1,818 records); uninterned,
+  private and watched symbols mapped, the private obarrays' buckets
+  dumped (1,647 records, one obarray rebuilt); native compilation units
+  updated in place (none rebuilt); the parts of construction GNU runs
+  under `if (!initialized)' run in temacs only; forwards as relocated
+  words, the C variables' root slots retired; the process's resources
+  made after the load (records the keys alone); the keys filled at first
+  use from the loaded obarray, the BUILTIN bit and install_symbol
+  deleted (records nil's and t's alone); the initial obarray's buckets
+  dumped and mapped, file_image and restore_dumped_order deleted, A4.1's
+  text met for the symbols.  Expected: pdumper_load from 86.3M to about
+  75.5M, the construction for an image from 6.5M to about 2M.  A4.1's
+  other records close with the buffers plan (S6 to S11), R18's decision
+  (the owner's) and C9's conversions.  Validation of the round's four
+  commits (two tests, an interning and mapatoms guard on which GNU and
+  the base agree, and one of every symbol kind committed before the fix
+  it shows, which the base fails in one place; the two commits of the
+  fix; the plan's revision), gate profile, one test thread a process,
+  run as a user other than root.  The grouped gate 3,898 passed, 0
+  failed, 2 ignored; cli 30, cli_parity 284 (the round's two tests among
+  them), ert_runner 3, native_comp_identity 1,
+  native_thread_continuations 18, package_lifecycle 5, runtime_ownership
+  7 and runtime_forgotten_handle 1; the doctests, 9 passing and 18 that
+  must fail to compile; the harness's own tests 59; clippy `-D warnings'
+  and rustfmt clean.  The round audit reports no hard finding, 229
+  changed lines (the plan's text aside) with 2 tests and 5 assertions
+  added and none removed.  The fix's first form tested every record for
+  a kboard forward and cost startup about 48,800 instructions; the
+  second binds the fourteen variables once after the records.
+  Instructions a unit against round 445's release, measured again in the
+  same session: none dearer by more than 2 but string-match (2,570.7
+  against 2,566.6) and mapcar over byte code (33,593.8 against 33,583.9;
+  the base itself read 33,602.1 in round 445's session), neither of
+  whose loop functions rises in either environment (PAD min and 1000);
+  startup 119,945,293 against 119,948,766.  The load's figures are the
+  census's: the round changes no symbol's form.
 - **Round 367 is unfinished: its draft is packaged in `wip/r367/`, and
   `src/` is round 366's.**  The subject is the finding below that `nil'
   and `t' are symbols to eval_sub.  `wip/r367/impl.patch` is the change
@@ -29931,6 +30024,28 @@ ert-tests as a whole 26,307 ms against 27,211.
   tramp-tests (17.37 against 15.97), comp-tests (13.70 against 12.73),
   package-tests (6.29 against 6.01) and mule-tests (2.13 against 1.56).
 
+**On `17684a1`** (round 445): the Rust gate (run 50628194406) passed:
+  3,898 library tests, the eight integration targets (347, the round's
+  seven new tests among them), the binaries' tests (63) and the doc
+  stage, nine doctests passing and eighteen that must fail to compile,
+  none failed.  The frozen run (run 50628196427) matched all 7,928
+  outcomes with no unsuccessful execution,
+  `eglot-test-rust-completion-exit-function' passing on GNU's side and
+  timing out on Emaxx's, the accepted pair.  Setup 71.8 s against 63.5 s
+  (1.130), test bodies 290.7 s against 264.0 s (1.101), in all 1.107
+  (GNU's suite took 327 s, against 301 s on round 444's runner);
+  process-tests' bodies took 11.77 s against 1.87 s,
+  `process-tests/multiple-threads-waiting' 9.68 s of them, the wait
+  recorded on round 427 and seen again on round 443's second attempt;
+  without process-tests the bodies read 1.064, without it and the eglot
+  file 1.059 (round 444: 1.012; round 440's run read 1.059 too), and
+  over the 39 files whose body took GNU more than a second the median of
+  the per-file body ratios is 1.023 (round 444: 1.019).  The widest body
+  gaps are eglot-tests (37.92 s against 34.45 s), tramp-tests (21.19
+  against 18.37), comp-tests (15.84 against 14.15), mule-tests (2.78
+  against 1.99), semantic-utest-ia (3.29 against 2.56) and package-tests
+  (6.78 against 6.19).
+
 **The eglot mismatch of rounds 383 to 389 is GNU's own race**, found on
   25 Nov by running the one test alone.
   `eglot-test-rust-completion-exit-function' connects twice
@@ -29957,6 +30072,15 @@ ert-tests as a whole 26,307 ms against 27,211.
   The first acceptance was in round 396's run: GNU's side timed out.
 
 **Findings recorded, not fixed:**
+- **Found after the scope lock (round 446), outside the round.**  One
+  line each: Emaxx's makunbound of a kboard variable keeps it forwarded
+  with its value-present bit cleared (SymbolCell::take_value), where
+  data.c's set_internal makes a voided forwarded symbol SYMBOL_PLAINVAL
+  (1785), so the dumper now writes such a variable plain; after -Q,
+  function-key-map's first entries print in another order or with other
+  contents than GNU's (right-fringe and left-fringe where GNU's has
+  vertical-line and the tab-line touchscreen entries), seen beside the
+  round's hand check and not examined.
 - **Found after the scope lock (round 445 and its review), outside the
   round.**  One line each: GNU -Q's nil plist holds
   event-symbol-element-mask, event-symbol-elements and modifier-cache
