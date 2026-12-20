@@ -18249,3 +18249,51 @@ fn a_form_s_head_and_setq_s_variable_are_taken_as_their_words() {
     );
     assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
 }
+
+#[test]
+fn setq_of_a_lexically_bound_nil_or_t_sets_its_binding_as_fsetq_does() {
+    // eval.c:Fsetq looks the symbol up in the lexical environment first
+    // (Fassq, EQ of the words) and sets a binding it finds, nil's and
+    // t's included; funcall_lambda binds them lexically in a closure.
+    // Only where none is found does Fset's set_internal signal
+    // setting-constant: setq and set of nil and t in dynamic code, and
+    // let and let* of them, which bind dynamically (both are special).
+    // The answer is GNU's.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "setq-lexical-nil.el",
+        r##";;; -*- lexical-binding: t -*-
+(defmacro r445-r (form) `(condition-case err (list 'ok ,form) (error (list 'err err))))
+(let ((internal-make-interpreted-closure-function nil))
+  (dolist (f (list (make-interpreted-closure '(nil) '((setq nil 5) (list 1)) '(t))
+                   (make-interpreted-closure '(t) '((setq t 6) (list 2)) '(t))
+                   (make-interpreted-closure '(nil) '((list (setq nil 7) (function (lambda () 0)))) '(t))
+                   (make-interpreted-closure '(t) '((list (setq t 8) (symbol-value 't) (function (lambda () 0)))) '(t))
+                   (make-interpreted-closure '(nil) '((set 'nil 5) (list 3)) '(t))
+                   (make-interpreted-closure '(t) '((set 't 5) (list 4)) '(t))
+                   (make-interpreted-closure '(nil) '((setq nil 7) (let ((nil 1)) 0)) '(t))
+                   (make-interpreted-closure '(t) '((setq t 7) (let* ((t 1)) 0)) '(t))
+                   (make-interpreted-closure '(nil) '((list (setq nil 7) (function (lambda () (setq nil 9))))) '(t))))
+    (prin1 (r445-r (funcall f :k))) (terpri))
+  (prin1 (r445-r (funcall (make-interpreted-closure '(nil t) '((list (setq nil 1 t 2) (function (lambda () 0)))) '(t)) :a :b)))
+  (terpri)
+  (let ((g (car (cdr (funcall (make-interpreted-closure '(nil) '((list (setq nil 7) (function (lambda () (setq nil 9) (list 9))))) '(t)) :k)))))
+    (prin1 (list (r445-r (funcall g)) g)) (terpri)))
+(dolist (form '((let ((nil 1)) (setq nil 2))
+                (let ((t 1)) (setq t 2))
+                (let* ((nil 1)) 0)
+                (let* ((t 1)) 0)
+                (setq nil 3)
+                (setq t 3)
+                (set 'nil 3)
+                (set 't 3)
+                (setq nil nil)
+                (setq t t)
+                (funcall (lambda (&optional nil) (setq nil 9)))
+                (funcall (lambda (t) (setq t 9)) 1)))
+  (prin1 (list (r445-r (eval form t)) (r445-r (eval form nil)))) (terpri))
+(prin1 (list nil t (symbol-value 'nil) (symbol-value 't))) (terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
