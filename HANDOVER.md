@@ -29900,6 +29900,37 @@ ert-tests as a whole 26,307 ms against 27,211.
   binaries' tests (63) and the doc stage, nine doctests passing and
   eighteen that must fail to compile, none failed.
 
+**On `7eb44d0`** (round 444): the Rust gate (run 50562782846) passed:
+  3,892 library tests, the eight integration targets (340, the round's
+  four new tests among them), the binaries' tests (63) and the doc
+  stage, nine doctests passing and eighteen that must fail to compile,
+  none failed.  The frozen run (run 50562784592) stopped before its
+  comparison, at the anti-cheat gate's check of the oracle's hash: the
+  GNU build's cache key hashes the generated subr table, which round 444
+  extended by Sbacktrace_eval's index, so CI rebuilt GNU at 636f166c
+  with the same configuration, and the runner's GCC is now Ubuntu
+  13.3.0-6ubuntu2~24.04.2 where the pinned build had ~24.04.1; the
+  executable hashes `ae900e6f' against the pinned `5e172173'.  The two
+  executables are the same size and differ in 254 bytes, none of them in
+  `.text': the compiler's `.comment' string, the build id, the debug
+  sections and pdumper's 32-byte fingerprint, which hashes those bytes;
+  config.h, the Makefile, `emacs-version', the repository version, the
+  configure options and the features are the same, and the run's two
+  rebuilds (the rust and the frozen validation) hash alike.  With the
+  owner's leave the Linux lock was repinned to the rebuilt executable
+  (`9630d4b'), and the frozen run on it (run 50576589720) matched all
+  7,928 outcomes with no unsuccessful execution,
+  `eglot-test-rust-completion-exit-function' passing on GNU's side and
+  timing out on Emaxx's, the accepted pair.  Setup 60.4 s against 56.1 s
+  (1.077), test bodies 252.6 s against 244.8 s (1.032), in all 1.041
+  (GNU's suite took 301 s); process-tests' bodies took 1.97 s against
+  1.81 s; without process-tests the bodies read 1.032, without it and
+  the eglot file 1.012, and over the 38 files whose body took GNU more
+  than a second the median of the per-file body ratios is 1.019.  The
+  widest body gaps are eglot-tests (36.45 s against 31.31 s),
+  tramp-tests (17.37 against 15.97), comp-tests (13.70 against 12.73),
+  package-tests (6.29 against 6.01) and mule-tests (2.13 against 1.56).
+
 **The eglot mismatch of rounds 383 to 389 is GNU's own race**, found on
   25 Nov by running the one test alone.
   `eglot-test-rust-completion-exit-function' connects twice
