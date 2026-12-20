@@ -433,3 +433,223 @@ Left, in order:
    is needed; `dump_emacs_portable_restores_context_and_reports_native_image_limit`
    fails here on the base as well (root, this container).
 3. The handover entry.
+
+## Round 444 fix
+
+Brief: briefs/r444-fix.txt (mapcar-bc's +396.9 and the per-call
+backtrace-eval test).  From 892ee170.  Scratch:
+/home/user/emaxx-work/scratch/r444f/.
+
+### The cause of mapcar-bc's +396.9 (asm)
+
+Per-instruction counts (callgrind --dump-instr=yes, mapcar-bc at 300
+units, bin/r443 against bin/r444, run_verified's address range;
+scratch/r444f/tools/instr.py): the closure's path through run_verified
+(prologue, entry, the frame's set-up, the dispatch head, Badd1,
+Breturn, epilogue) is the same instructions in both builds, one for
+one, but for four executed no-ops in r444: `nopl 0x0(%rax,%rax,1)'
+before Badd1's `cmp $0x2,%ecx; jne', `xchg %ax,%ax' before its
+`cmp %rcx,%rax; jge', `nopl 0x0(%rax)' before its dispatch `jmp
+*...(,%rsi,8)', and `nop' before Breturn's `cmp 0xd8(%rsp),%rcx;
+jbe'.  Each call of the closure runs them once: 4 x 100 a unit = the
++400 by function (run_verified'2).  They are the assembler's padding for
+.cargo/config.toml's `-x86-branches-within-32B-boundaries' (a jump may
+not cross or end on a 32-byte boundary): Badd1's arm starts at 0 mod 32
+in r443 (0x808d60) and at 16 mod 32 in r444 (0x806d10), so its three
+jumps needed padding the instructions before them could not all take as
+prefixes.  The frame's 16 bytes (`sub $0x1e8' against `$0x1d8') and the
+moved spill offsets cost nothing here: the prologue, the epilogue and the
+loop's reloads are the same count.
+
+What moved the arms: of the brief's three candidates, two are not in
+run_verified at all in either build -- bind_dynamic_arguments and
+bytecode_call (the general Bcall's capture test) are out of line (nm),
+plain_dynamic_bindings is inlined into enter_dynamic_frame (out of line),
+and Bvarbind's general path is op_in_place's (out of line).  What
+changed inside run_verified is the plain Bcall's backtrace-eval test
+(inlined through call_plain and enter_closure_frame): r443 has 15
+compares of a host text's length with 14 (`cmp $0xe,%rax', the test in
+plain_bcall_entry at every plain Bcall), r444 has 4 (`cmpq
+$0xe,0x60(%r9)', the subr's name length in plain_bcall_callee).  The
+function is 595 bytes shorter (0x9002 against 0x9255) and its arms sit
+at other offsets mod 32.
+
+### The fix: the subr by identity (eval.c's Sbacktrace_eval)
+
+GNU asks nothing per call (Fbacktrace_eval reads the specpdl); Emaxx
+keeps the round's test of the callee (the subr, not the calling
+symbol's name) and makes it the subr's identity, as GNU names a DEFUN's
+object: `EQ (fun, XSETSUBR (&Sbacktrace_eval))'.  Emaxx's subr objects
+are the generated table's entries (native_comp/generated_native_subrs_*,
+lisp.h's Lisp_Subr layout), so:
+- tools/generate_native_subrs.rs emits `SBACKTRACE_EVAL', the index of
+  backtrace-eval's entry, after the table (896 on x86_64 Linux, 888 on
+  aarch64 Darwin); both tables re-emitted with `--reemit' and rustfmt
+  (the unchanged generator reproduces both files byte for byte; the new
+  one adds the three lines only, and re-emitting its output is stable).
+- abi.rs `backtrace_eval_subr()': `BuiltinRef(&NATIVE_SUBRS[SBACKTRACE_EVAL])',
+  an address the link fixes; core.rs `is_backtrace_eval (function)':
+  one compare of the word with the subr's tagged address.
+- The sites: eval_sub's two subr paths and the general call's subr
+  branch (`subr == backtrace_eval_subr()'), call_function_value_named
+  and bytecode_call (`is_backtrace_eval' of the function, bytecode_call
+  through `callee_function', the same one-level cell read), the plain
+  Bcall's callee (plain_bcall_callee) and the native runtime's plain
+  builtin funcall.  `is_backtrace_eval_name' stays only for
+  capture_current_backtrace_context's NAME (its production callers pass
+  None).  No static, cache or table is added: the index is a constant of
+  the generated table.
+- Per call: the name test was a load of the name's length and a compare
+  (`cmpq $0xe,0x60(%r9)'); the identity is one compare with an
+  immediate (`cmp $0xf1deb0,%r12' in r444f1, 32 such compares in the
+  binary), on every path; the general Bcall's reads FUNC's cell and
+  compares, where it tested the cell for a subr, then its name.
+
+Behaviour: the round's (an alias of backtrace-eval captures, a Lisp
+function fset to the symbol does not), unchanged.
+
+The release build of this (bin/r444f1, uncommitted tree): run_verified's
+frame is still `sub $0x1e8,%rsp'; the closure's path has no executed
+no-op but the loop head's (`data16 ... cs nopw', as r443's `nopl
+(%rax)'), 125 instructions where r443 runs 127 (one spill and its reload
+fewer); mapcar-bc 33,694.7 a unit (r443 33,896.3, -201.6).  The arms'
+offsets mod 32 are the build's: any later change to run_verified's
+inlined code can move them again, which only a per-instruction count
+shows (tools/hotnops.sh in the scratch directory).
+
+### The test
+
+7efe7197 Test: backtrace-eval through an alias evaluates in its caller's
+frame (cli_parity
+`backtrace_eval_through_an_alias_evaluates_in_its_caller_s_frame'):
+defalias of a new symbol to backtrace-eval and of another to that one,
+a frame with a lexical variable, the expression reading it (and setting
+it), by a direct call, funcall, apply, mapcar's lambda, byte code and
+nested in its own evaluation.  GNU 30.2: (42 42 (7) 8 9 (10 11) 12
+(13 14) (error void-variable)).  It does not fail on the base: bin/r443
+and bin/r444 print the same.  Without a captured context
+backtrace_frame_context takes the environment the innermost frame below
+installed (install_frame_environment, the let's or the lambda's
+specbind of internal-interpreter-environment), which is the one the
+capture would hold in every case tried (about 40: condition-case,
+catch, unwind-protect, letrec, named-let, pcase, dolist, sort's
+predicate, Feval with an alist, byte-code callers, nested calls).  So
+it is committed as a guard, before the fix, which does not change its
+answer; passing plain and under EMAXX_GC_VERIFY=1.
+
+### Commits of the fix (wip/r444, pushed)
+
+- 7efe7197 Test: backtrace-eval through an alias evaluates in its
+  caller's frame (a guard, above)
+- 599a0f53 eval.c: a call asks for backtrace-eval by the subr,
+  Sbacktrace_eval (with the lib test
+  `the_generated_sbacktrace_eval_is_backtrace_eval_s_entry': the index
+  names backtrace-eval's entry, find_builtin's, the word compare takes it
+  and not eval's subr)
+
+Probes on bin/r444f (599a0f53) against bin/r443, all lower: mapcar-bc
+33,693.4 (-202.9), native-funcall 423.1 (-4.0), native-apply 423.2
+(-4.0), native-mapcar 3,223.7, interp-ignore 3,042.7, lex-rec 46,471.6,
+dyn-rec 29,642.5, apply-11 1,260.6, callint 1,138,370.8, callint-p
+17,238.2, string-match 2,566.6, killall 34,064.8, replace-match
+31,677.7, upcase-unibyte 7,986.3, startup 120,323,507 (-652,673).
+
+### The reviewer's items (coordinator's added scope)
+
+1 and 2, regressions of a8f03597 (m2/r444-review.md §3):
+default_value_symbol read buffer_defaults_value by SYMBOL_NAME, and
+buffer-local-value on a killed buffer matched killed_buffer_local_slots
+by SYMBOL_NAME, so a symbol of a slot's name from make-symbol, a private
+obarray or a new intern answered with the slot.  The guard: the cell's
+NATIVE_BUFFER_SLOT mark (`is_native_buffer_slot'), which construction
+sets on the symbols of GNU_NATIVE_PER_BUFFER_VARIABLES (eval.rs, the
+DEFVAR_PER_BUFFER list); all nineteen names of buffer_defaults_value and
+every always-local slot killed_buffer_local_slots lists are in it, and
+the mark is never cleared, so the forwarded symbols answer as on the
+base.  (has_c_slot, builtin_symbol_value's guard, is cleared by a
+makunbound's detach; the base's host-text match was not, so the buffer
+mark keeps the forwarded symbols' answers exactly.)
+- b5299ac6 Test: buffer slot defaults answer for the forwarded symbol
+  only (cli_parity
+  `buffer_slot_defaults_answer_for_the_forwarded_symbol_only'): the
+  reviewer's rows (default-value, default-boundp of a make-symbol
+  `mode-name', default-toplevel-value of a private `buffer-read-only',
+  buffer-local-value on live and killed buffers of make-symbol
+  `mode-name', `major-mode', `buffer-file-name'), the forwarded
+  symbols' own answers, and `mode-name' uninterned and interned again.
+  GNU 30.2: ((error void-variable) nil (error void-variable) (error
+  void-variable) (error void-variable) (error void-variable) (error
+  void-variable) fundamental-mode nil fundamental-mode t ((error
+  void-variable) nil (error void-variable))).  892ee170: (nil t nil nil
+  fundamental-mode fundamental-mode nil fundamental-mode nil
+  fundamental-mode t (nil t nil)) -- fails.  Base bin/r443: GNU's but
+  the last row, (nil t nil) (its host text of a re-interned name was the
+  plain name; toward GNU now).
+- 3255e3d5 buffer.c: a slot's default is its forwarded symbol's, not its
+  name's.  The test passes after, plain and under EMAXX_GC_VERIFY=1; lib
+  default_value/buffer_local/killed/per_buffer/kill_all/default_toplevel/
+  buffer_defaults/forwarded (63) pass; cli_parity buffer/local/default
+  (30) pass.
+
+3, the address cache's characters: tried `name_is_text' (obarray.rs:
+same_bytes and `(SCHARS == SBYTES) == text.is_ascii()', exactly
+SCHARS == the text's count given equal bytes, no count of the text).
+Release build bin/r444g against bin/r444f: callint-p 17,758.6 against
+17,238.2 (+512.4 by fn.py PAD min: find_interned +663.0, memcmp
+-151.1), startup 120,465,115 (+141,608), interp-ignore 3,042.7 (0).
+Measurable, so reverted, and the doc corrected instead:
+- 7b2b122c Symbols: the address cache's doc says its hit compares the
+  bytes.
+The reviewer's theoretical gap stays: a slot's symbol whose name string
+was stored into to the bytes of another text later presented at the same
+address and length (GNU's names are pure; such an aset crashes there).
+
+4, comments that still described the key texts:
+- 8c3a745c pdumper.c: the loader's comments name the symbol words it
+  relocates (load.rs's PermanentImage::bytes, adopt_symbol_blocks and its
+  SAFETY note; context.rs's symbol_cells).
+
+### Final table: bin/r444f2 (7b2b122c) against bin/r443
+
+| probe | r443 | r444f2 | diff |
+|---|---|---|---|
+| native-funcall | 427.1 | 423.2 | -3.9 |
+| native-apply | 427.2 | 423.2 | -4.0 |
+| native-mapcar | 3,240.6 | 3,223.7 | -16.9 |
+| mapcar-bc | 33,896.3 | 33,691.8 | -204.5 |
+| interp-ignore | 3,055.4 | 3,042.7 | -12.7 |
+| lex-rec | 46,499.2 | 46,435.6 | -63.6 |
+| dyn-rec | 29,795.2 | 29,643.3 | -151.9 |
+| apply-11 | 1,271.7 | 1,260.7 | -11.0 |
+| callint | 1,146,838.2 | 1,139,289.4 | -7,548.8 |
+| callint-p | 17,326.1 | 17,182.5 | -143.6 |
+| string-match | 2,581.6 | 2,566.6 | -15.0 |
+| killall | 34,794.1 | 34,064.8 | -729.3 |
+| replace-match | 31,698.8 | 31,677.4 | -21.4 |
+| upcase-unibyte | 7,990.8 | 7,986.4 | -4.4 |
+| startup | 120,976,180 | 120,328,847 | -647,333 |
+
+Symbol probes (unit.py 20000 60000, both binaries measured now):
+make-symbol 1,200.0 against 1,194.2 (-5.8), intern-new 4,353.9 against
+3,768.8 (-585.1), priv-intern 3,265.9 against 3,248.2 (-17.7).  (The
+round's earlier make-symbol figures, 1,299.2 and 1,285.4, came from
+other run counts.)
+
+Checks: cargo fmt --check clean; clippy --all-targets --all-features
+-D warnings clean on the final tree; the new cli_parity tests plain and
+under EMAXX_GC_VERIFY=1; lib tests native_comp::abi, bytecode::vm,
+backtrace, edebug, alias, capture_, plain_bcall, funcall, subr (219) and
+under GC verify native_comp::abi, backtrace, edebug (30); the by-name
+fix's lib and cli_parity subsets above; cli_parity's backtrace-eval
+tests (4).
+
+## Status at the fix's hand-back
+
+Done: mapcar-bc (the cause: four padding no-ops; the subr by identity,
+no probe above the base); the backtrace-eval test by Sbacktrace_eval;
+the alias test (a guard: the base passes it); the reviewer's items 1, 2
+(fixed, with their test), 3 (doc corrected; the compare cost 512 on
+callint-p), 4 (comments).  Left: the full gate and the handover entry
+(landing).  run_verified's arms' offsets mod 32 remain the build's:
+a later change to its inlined code can bring the padding back, which
+only a per-instruction count of mapcar-bc shows.
