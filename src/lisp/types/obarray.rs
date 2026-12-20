@@ -289,6 +289,18 @@ pub(crate) trait Buckets {
         (index..self.size()).find_map(|index| self.head(index).map(|symbol| (index, symbol)))
     }
 
+    /// alloc.c:mark_object's PVEC_OBARRAY (7330): BODY of each bucket's
+    /// first symbol, as mark_stack_push_values pushes the bucket words; the
+    /// mark of a symbol follows its `next' to the rest of the chain (7440).
+    /// A lispsym cell ends its chain (`insert', `grow').
+    fn for_each_head(&self, mut body: impl FnMut(SymbolName)) {
+        for index in 0..self.size() {
+            if let Some(head) = self.head(index) {
+                body(head);
+            }
+        }
+    }
+
     /// DOOBARRAY's walk: BODY of each symbol, bucket by bucket, each chain
     /// in order.
     fn for_each(&self, mut body: impl FnMut(SymbolName)) {
