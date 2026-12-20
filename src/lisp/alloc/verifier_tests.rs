@@ -185,7 +185,14 @@ fn a_symbol_named_only_by_a_stack_word_survives_a_collection() {
         let (word, hidden) = make();
         let slot = [word];
         std::hint::black_box(&slot);
-        assert_eq!(conservative_value(word).map(Value::word), Some(word));
+        // Both tries are made of every word: the first may find another
+        // object at the offset taken for an address.
+        assert!(
+            crate::lisp::alloc::conservative_values([word])
+                .iter()
+                .any(|value| value.word() == word),
+            "the symbol's word names the symbol"
+        );
         assert_eq!(
             conservative_value(hidden ^ HIDE).map(Value::word),
             Some(word)

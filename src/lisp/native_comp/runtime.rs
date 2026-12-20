@@ -14963,7 +14963,10 @@ mod tests {
             let live_word = heap.encode(&live).expect("live symbol word");
             let dead_word = heap.encode(&dead).expect("unreachable symbol word");
             interpreter.set_global_binding("foreign-collection-live-symbol", live);
-            [live.word(), dead.word(), live_word, dead_word].map(|word| word ^ HIDE)
+            // The cells' addresses (a symbol's word is its offset from
+            // lispsym) and the native words.
+            let cell = |value: &Value| value.symbol_cell().expect("a symbol").identity_ptr();
+            [cell(&live), cell(&dead), live_word, dead_word].map(|word| word ^ HIDE)
         }
 
         #[inline(never)]
@@ -14982,7 +14985,10 @@ mod tests {
         fn check_words(heap: &mut NativeHeap, hidden: [usize; 4], keep_live: bool) {
             if keep_live {
                 let value = heap.decode(hidden[2] ^ HIDE).expect("reachable symbol");
-                assert_eq!(value.word(), hidden[0] ^ HIDE);
+                assert_eq!(
+                    value.symbol_cell().expect("a symbol").identity_ptr(),
+                    hidden[0] ^ HIDE
+                );
                 let Kind::Symbol(symbol) = value.kind() else {
                     panic!("retained symbol");
                 };

@@ -3180,19 +3180,14 @@ const TAG_BITS: usize = 7;
 /// alloc.c:mark_maybe_pointer. Validate a tagged word or interior pointer
 /// against the shared allocator before forming a Lisp value. Both native
 /// roots and conservative stack scans enter the same ordinary graph walk.
-/// The value WORD names as a pointer, else the symbol it names as a
-/// symbol's word (`maybe_values' finds both).
+/// The first of mark_memory's tries alone, mark_maybe_pointer (WORD,
+/// false): the value WORD names as a tagged word or an interior pointer.
+/// The second, WORD plus lispsym for a symbol, can find another object
+/// for the same word; `conservative_values' makes both.
 #[cfg(test)]
 pub(crate) fn conservative_value(word: usize) -> Option<Value> {
-    let mut found = None;
-    maybe_values(
-        word,
-        &|address| unsafe { mem_find(address) },
-        &mut |value| {
-            found.get_or_insert(value);
-        },
-    );
-    found
+    // SAFETY: mem_find validates the allocation before any payload is read.
+    value_of_found(word, unsafe { mem_find(word & !TAG_BITS) }?)
 }
 
 /// alloc.c:mark_memory's two tries of a word: mark_maybe_pointer (WORD),
@@ -3212,8 +3207,8 @@ fn maybe_values(word: usize, find: &impl Fn(usize) -> Option<Found>, mark: &mut 
     }
 }
 
-/// `conservative_value' of each of WORDS, both of its tries, the registry
-/// locked once for them all (a stack scan's thousands of words).
+/// mark_memory's two tries of each of WORDS (`maybe_values'), the
+/// registry locked once for them all (a stack scan's thousands of words).
 pub(crate) fn conservative_values(words: impl IntoIterator<Item = usize>) -> Vec<Value> {
     let blocks = BLOCKS
         .lock()
