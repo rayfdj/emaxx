@@ -438,6 +438,11 @@ pub(crate) enum RelocType {
     DumpToEmacsMainThread = 10,
     /// Of Lisp_Float: a cell of the float blocks.
     DumpToDumpFloat = 11,
+    /// RELOC_DUMP_TO_EMACS_PTR_RAW: the word is the offset from lispsym
+    /// of the entry the field points at.
+    DumpToEmacsPtrRaw = 12,
+    /// A raw pointer to an object the loader makes, the word its number.
+    DumpToDumpObjectPtrRaw = 13,
 }
 
 impl RelocType {
@@ -455,6 +460,8 @@ impl RelocType {
             9 => Self::DumpToEmacsSubr,
             10 => Self::DumpToEmacsMainThread,
             11 => Self::DumpToDumpFloat,
+            12 => Self::DumpToEmacsPtrRaw,
+            13 => Self::DumpToDumpObjectPtrRaw,
             _ => return None,
         })
     }
@@ -823,6 +830,8 @@ mod tests {
             RelocType::DumpToDumpObject,
             RelocType::DumpToEmacsMainThread,
             RelocType::DumpToDumpFloat,
+            RelocType::DumpToEmacsPtrRaw,
+            RelocType::DumpToDumpObjectPtrRaw,
         ] {
             let entry = dump_reloc(8 * 12_345, kind);
             assert_eq!(RelocType::from_u32(dump_reloc_type(entry)), Some(kind));
@@ -830,9 +839,14 @@ mod tests {
         }
         let last = DUMP_RELOC_OFFSET_LIMIT - 8;
         assert_eq!(dump_reloc_offset(dump_reloc(last, RelocType::Bignum)), last);
-        // Code 11 names a float of the image's float blocks; past it none.
+        // Code 11 names a float of the image's float blocks, 12 and 13 a
+        // symbol a raw pointer points at; past them none.
         assert_eq!(RelocType::from_u32(11), Some(RelocType::DumpToDumpFloat));
-        assert_eq!(RelocType::from_u32(12), None);
+        assert_eq!(
+            RelocType::from_u32(13),
+            Some(RelocType::DumpToDumpObjectPtrRaw)
+        );
+        assert_eq!(RelocType::from_u32(14), None);
         for kind in [
             EmacsRelocKind::Immediate,
             EmacsRelocKind::DumpLv(DumpType::Obarray),

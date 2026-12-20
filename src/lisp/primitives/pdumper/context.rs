@@ -197,15 +197,30 @@ pub(crate) struct DumpFlags {
 }
 
 enum Fixup {
-    LispObject { offset: u32, value: Value },
-    PtrDumpRaw { offset: u32, target: u32 },
-    BignumData { offset: u32, value: Value },
+    LispObject {
+        offset: u32,
+        value: Value,
+    },
+    /// DUMP_FIXUP_LISP_OBJECT_RAW: a raw pointer to a symbol's cell.
+    LispObjectRaw {
+        offset: u32,
+        value: Value,
+    },
+    PtrDumpRaw {
+        offset: u32,
+        target: u32,
+    },
+    BignumData {
+        offset: u32,
+        value: Value,
+    },
 }
 
 impl Fixup {
     fn offset(&self) -> u32 {
         match self {
             Fixup::LispObject { offset, .. }
+            | Fixup::LispObjectRaw { offset, .. }
             | Fixup::PtrDumpRaw { offset, .. }
             | Fixup::BignumData { offset, .. } => *offset,
         }
@@ -952,6 +967,29 @@ impl DumpContext {
         self.enqueue_object(value, weight);
     }
 
+    /// dump_field_lv_rawptr of a field that points at the cell of the
+    /// symbol VALUE: never a self-representing word, since a raw pointer
+    /// to one of lispsym's cells is an address in the executable, which a
+    /// relocation names (`do_fixups').
+    fn field_lv_rawptr_symbol(
+        &mut self,
+        start: u32,
+        words: &mut [u64],
+        index: usize,
+        value: &Value,
+        weight: LinkWeight,
+    ) {
+        assert!(self.obj_offset > 0);
+        words[index] = FIXUP_PLACEHOLDER;
+        if self.flags.dump_object_contents {
+            self.fixups.push(Fixup::LispObjectRaw {
+                offset: start + (index * 8) as u32,
+                value: *value,
+            });
+        }
+        self.enqueue_object(value, weight);
+    }
+
     // ----- Roots -----
 
     /// dump_roots: the interpreter's root slots and the obarray.
@@ -1395,7 +1433,9 @@ impl DumpContext {
         }
         for fixup in &mut self.fixups {
             match fixup {
-                Fixup::LispObject { offset, .. } | Fixup::BignumData { offset, .. } => {
+                Fixup::LispObject { offset, .. }
+                | Fixup::LispObjectRaw { offset, .. }
+                | Fixup::BignumData { offset, .. } => {
                     *offset = placed(*offset);
                 }
                 Fixup::PtrDumpRaw { offset, target } => {
@@ -1586,15 +1626,28 @@ impl DumpContext {
             .raw_function_binding_symbol(symbol, &crate::lisp::types::Env::new())
             .unwrap_or(Value::Nil);
         let plist = interp.symbol_plist_symbol(symbol);
-        let val = match &cell.alias {
-            Some(target) => Value::Symbol(*target),
-            None => cell.value.unwrap_or(Value::Unbound),
-        };
         // lisp.h's order: name, val, function, plist after the header.
         let mut words = [0_u64; 6];
         self.obj_offset = start;
         self.field_lv(start, &mut words, 1, &symbol.lisp_name(), WEIGHT_STRONG);
-        self.field_lv(start, &mut words, 2, &val, WEIGHT_NORMAL);
+        // dump_symbol: val.alias, a struct Lisp_Symbol *, by
+        // dump_field_lv_rawptr; val.value by dump_field_lv.
+        match &cell.alias {
+            Some(target) => self.field_lv_rawptr_symbol(
+                start,
+                &mut words,
+                2,
+                &Value::Symbol(*target),
+                WEIGHT_NORMAL,
+            ),
+            None => self.field_lv(
+                start,
+                &mut words,
+                2,
+                &cell.value.unwrap_or(Value::Unbound),
+                WEIGHT_NORMAL,
+            ),
+        }
         self.field_lv(start, &mut words, 3, &function, WEIGHT_NORMAL);
         self.field_lv(start, &mut words, 4, &plist, WEIGHT_NORMAL);
         self.obj_offset = 0;
@@ -2590,6 +2643,41 @@ impl DumpContext {
                             other => panic!("{other:?} at {target} is not a cell of the blocks"),
                         };
                         (target, reloc)
+                    };
+                    self.write_word(u64::from(word))?;
+                    self.push_dump_reloc(offset, reloc);
+                }
+                Fixup::LispObjectRaw { value, .. } => {
+                    // dump_do_fixup of DUMP_FIXUP_LISP_OBJECT_RAW: a
+                    // lispsym entry by its offset from lispsym
+                    // (RELOC_DUMP_TO_EMACS_PTR_RAW), a cell of the blocks
+                    // by its offset (RELOC_DUMP_TO_DUMP_PTR_RAW), and a
+                    // symbol the loader makes by its number.
+                    let lispsym = match value.kind() {
+                        Kind::Nil => Some(0),
+                        Kind::T => Some(1),
+                        Kind::Unbound => Some(2),
+                        _ => None,
+                    };
+                    let (word, reloc) = if let Some(index) = lispsym {
+                        (
+                            (index * crate::lisp::alloc::SYMBOL_CELL_BYTES) as u32,
+                            RelocType::DumpToEmacsPtrRaw,
+                        )
+                    } else {
+                        let Some(ObjectState::Dumped(target)) = self.recall_object(&value) else {
+                            panic!("fixup target was dumped");
+                        };
+                        match self
+                            .object_starts
+                            .binary_search_by_key(&target, |(start, _)| *start)
+                        {
+                            Ok(number) => (
+                                u32::try_from(number).expect("object count fits a word"),
+                                RelocType::DumpToDumpObjectPtrRaw,
+                            ),
+                            Err(_) => (target, RelocType::DumpToDumpPtrRaw),
+                        }
                     };
                     self.write_word(u64::from(word))?;
                     self.push_dump_reloc(offset, reloc);
