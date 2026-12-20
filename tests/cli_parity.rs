@@ -18040,6 +18040,64 @@ fn nil_and_t_s_plists_and_t_s_function_survive_a_dump_and_a_load() {
 }
 
 #[test]
+fn a_dumped_variable_alias_points_at_its_target_after_the_load() {
+    // lisp.h's val.alias is a raw pointer to the target's struct
+    // Lisp_Symbol, which pdumper.c's dump_symbol writes with
+    // dump_field_lv_rawptr: RELOC_DUMP_TO_DUMP_PTR_RAW for a dumped
+    // target and RELOC_DUMP_TO_EMACS_PTR_RAW for one of lispsym's (nil
+    // and t, which defvaralias takes for a base variable), never the
+    // target's Lisp_Object.
+    let corpus = Corpus::new();
+    let probe = corpus.write(
+        "dumped-alias-probe.el",
+        r#"(garbage-collect)
+(princ (format "%S\n"
+               (list zz-alias-base zz-alias-nil zz-alias-t
+                     (indirect-variable 'zz-alias-base) (indirect-variable 'zz-alias-nil)
+                     (indirect-variable 'zz-alias-t)
+                     (eq (indirect-variable 'zz-alias-builtin) 'case-fold-search)
+                     (eq zz-alias-builtin case-fold-search)
+                     (progn (setq zz-alias-base 9) zz-base)
+                     (condition-case err (setq zz-alias-t 1) (error err)))))
+"#,
+    );
+    let run = |binary: &Path, name: &str| {
+        let image = corpus
+            .directory
+            .join(format!("{name}-dumped-alias.pdmp"))
+            .display()
+            .to_string();
+        let dump = corpus.write(
+            &format!("{name}-dump-alias.el"),
+            &format!(
+                r#"(defvar zz-base 5)
+(defvaralias 'zz-alias-base 'zz-base)
+(defvaralias 'zz-alias-nil nil)
+(defvaralias 'zz-alias-t t)
+(defvaralias 'zz-alias-builtin 'case-fold-search)
+(let ((load--bin-dest-dir (file-truename invocation-directory))
+      (load--eln-dest-dir (file-truename source-directory)))
+  (dump-emacs-portable "{image}"))
+"#
+            ),
+        );
+        let dumped = corpus.run(binary, &["--batch", "-Q", "-l", &dump]);
+        assert_eq!(dumped.2, Some(0), "{name} did not dump: {dumped:?}");
+        corpus.run(
+            binary,
+            &["--dump-file", &image, "--batch", "-Q", "-l", &probe],
+        )
+    };
+    let expected = run(&oracle(), "gnu");
+    assert_eq!(expected.2, Some(0), "GNU's probe failed: {expected:?}");
+    assert_eq!(
+        run(emaxx(), "emaxx"),
+        expected,
+        "Emaxx (left) and GNU (right) differ for an alias after a dump"
+    );
+}
+
+#[test]
 fn native_code_passes_and_returns_nil_and_t_as_the_cells_they_are() {
     // comp.c emits nil as the immediate 0 (emit_NILP compares with it)
     // and every other symbol, t among them, through d_reloc, which the
