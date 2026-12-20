@@ -18193,3 +18193,59 @@ fn an_interpreted_lambda_list_binds_and_signals_as_funcall_lambda() {
     );
     assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
 }
+
+#[test]
+fn a_form_s_head_and_setq_s_variable_are_taken_as_their_words() {
+    // eval.c:eval_sub keeps the form's head as its word: a symbol (a
+    // symbol with position while `symbols-with-pos-enabled' is set) has
+    // its function read through XSYMBOL, and the frame records the head
+    // as written; any other head is quoted with Ffunction (nil's is
+    // void-function).  Fsetq evaluates the value, looks the symbol as
+    // written up in the lexical environment (Fassq, EQ) and calls Fset,
+    // whose CHECK_SYMBOL and set_internal signal for the rest.  The
+    // answer is GNU's.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "head-and-setq.el",
+        r##";;; -*- lexical-binding: t -*-
+(defmacro r445-r (form) `(condition-case err (list 'ok ,form) (error (list 'err err))))
+(defun r445-frames ()
+  (let (fr)
+    (mapbacktrace (lambda (ev fn ar _fl)
+                    (when (memq (if (and (symbolp fn) (symbol-with-pos-p fn)) 'pos fn) '(r445-f pos t))
+                      (push (list ev (symbol-with-pos-p fn) (bare-symbol fn) ar) fr))))
+    (nreverse fr)))
+(defun r445-f (&rest a) (list 'f a (r445-frames)))
+(defmacro r445-m (x) `(list 'm ',x))
+(defvar r445-dyn 1)
+(let* ((pf (position-symbol 'r445-f 3))
+       (pm (position-symbol 'r445-m 5))
+       (pd (position-symbol 'r445-dyn 7))
+       (pl (position-symbol 'r445-lex 9)))
+  (fset t (lambda (&rest a) (list 't a (r445-frames))))
+  (dolist (flag '(nil t))
+    (prin1
+     (list flag
+           (r445-r (let ((symbols-with-pos-enabled flag)) (eval (list pf 1 '(+ 1 1)) t)))
+           (r445-r (let ((symbols-with-pos-enabled flag)) (eval (list pm '(a b)) t)))
+           (r445-r (let ((symbols-with-pos-enabled flag)) (eval (list t 1 2) t)))
+           (r445-r (let ((symbols-with-pos-enabled flag)) (eval (list nil 1) t)))
+           (r445-r (let ((symbols-with-pos-enabled flag)) (eval (list (list 'lambda '(x) '(* x 2)) 4) t)))
+           (r445-r (let ((symbols-with-pos-enabled flag)) (eval (list 1 2) t)))
+           (r445-r (let ((symbols-with-pos-enabled flag))
+                     (eval (list 'let '((r445-lex 1)) (list 'setq pl 5 pd 6) '(list r445-lex r445-dyn)) t)))
+           (r445-r (let ((symbols-with-pos-enabled flag)) (eval (list 'setq pd 8) nil)))
+           (r445-r (eval '(setq nil 1) t))
+           (r445-r (eval '(setq t t) t))
+           (r445-r (eval '(setq :k :k) t))
+           (r445-r (eval '(setq :k 1) t))
+           (r445-r (eval '(let ((x 0)) (setq 1 (setq x 2)) x) t))
+           (r445-r (eval '(let ((x 0)) (list (condition-case e (setq "s" (setq x 3)) (error e)) x)) t))
+           (r445-r (eval '(let ((x 0)) (setq x 1 x) x) t))
+           r445-dyn))
+    (terpri))
+  (fset t nil))
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
