@@ -177,6 +177,9 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   Round 443: stages S5e and S6; the rest of the comparisons are keys,
   names are read from the Lisp name, the values the C code stores are
   its symbols; 47 names join the keys, host text's uses 227 to 156.
+  Round 444: stage S7; the host text deleted, a symbol is lisp.h's six
+  words with its Lisp string its only name; ten names join the keys,
+  host text's uses 155 to 0.
 - **How a mechanism GNU does not have is judged** (the owner's rule,
   restated 25 November 2026): Emaxx does a thing GNU's way.  A way of
   its own stays only where Rust's soundness forces it, with the
@@ -25320,6 +25323,73 @@ setup_process_coding_systems's check now refuses). A 13-form
   the address cache's hit check) and string-match +4.0 (+0.1 in
   directories of one name length); no function on any probe's own path
   rises.
+- **Round 444: a symbol is lisp.h's six words and its Lisp string its
+  only name (M2, A3.6 and A2.3, the symbols plan's stage S7; none
+  closed).**  **GNU**: struct Lisp_Symbol is six words (lisp.h: the
+  header with gcmarkbit, redirect, trapped_write, interned,
+  declared_special and pinned, then name, val, function, plist and
+  next), its only name the Lisp string SYMBOL_NAME, which oblookup
+  compares by its characters and bytes; alloc.c links a free symbol
+  through u.s.next, and pdumper writes the cells as they are.
+  **Before**: each cell also carried the host text, a copy of the name
+  made at interning, marked with U+001E or U+001F for make-symbol's and
+  private obarrays' symbols so that those never matched an interned
+  name; the cell was 64 bytes, the image wrote a key section, 155 lines
+  still read the copy, and a name holding U+001E or U+001F could not be
+  interned (the gate build aborted on a debug assertion).  **Now**: no
+  reader of the host text is left (`git grep -c host_text src' 155 to
+  0): each reads what GNU's code reads at that point, an EQ with a key,
+  SYMBOL_NAME or the symbol itself; SymbolText, the markers and their
+  helpers, two counters, NameEntry and the lookups' marker logic are
+  deleted; the cell is 48 bytes in lisp.h's order with free cells linked
+  through `next'; the image's cells are six words with no key section
+  and the loader goes by the name and the `interned' field; intern_name
+  and intern_str make the Lisp string on a miss only; the address
+  cache's hit compares the Lisp name's bytes and `interned' (a check of
+  the characters too cost 512 instructions on call-interactively with
+  "p" and 141,608 at startup, so its doc now says bytes).  Ten names
+  join the keys (1,130 in all), each interned by GNU -Q at startup.  Two
+  changes outside the plan, both toward GNU: interactive-form takes the
+  spec by Fassq of the body, as data.c does, found when `declare''s test
+  became a key; and the calls that keep their caller's lexical context
+  for backtrace-eval ask for the callee subr by identity, eval.c's
+  Sbacktrace_eval, whose index in the subr table the generator now emits
+  (an alias of backtrace-eval captures, a Lisp function fset to the
+  symbol does not), where they compared the calling symbol's text.  The
+  review found two lookups by name that the markers had kept from
+  matching other symbols: default-value and its siblings answered nil
+  for an uninterned `mode-name', and buffer-local-value in a killed
+  buffer answered for an uninterned `major-mode'; both answer for the
+  forwarded symbol only now, as GNU's, which also corrects a re-interned
+  name the base answered for.  The first head's mapcar over byte code
+  read 396.9 higher: four padding no-ops of the 32-byte branch alignment
+  in the byte-code loop's Badd1 and Breturn arms, which the inlined
+  backtrace-eval test had moved; the identity's single compare moved
+  them out, and only a count by instruction shows such padding.
+  Validation of the round's fourteen commits (eight of the plan's, six
+  of the fix; nine tests: six that fail on the base, each committed
+  before its fix, two guards, and one of the generated subr index), gate
+  profile, one test thread a process, run as a user other than root.
+  The grouped gate 3,892 passed, 0 failed, 2 ignored; cli 30, cli_parity
+  275 (the round's four tests among them), ert_runner 3,
+  native_comp_identity 1, native_thread_continuations 18,
+  package_lifecycle 5, runtime_ownership 7 and runtime_forgotten_handle
+  1; the doctests, 9 passing and 18 that must fail to compile; the
+  harness's own tests 59; clippy `-D warnings' and rustfmt clean; the
+  generator reproduces the x86_64 subr table byte for byte from GNU's
+  source.  The round audit reports no hard finding, 2,851 changed lines
+  with 9 tests and 71 assertions added; 61 assertions removed or
+  changed, each testing the deleted mechanism or now reading the Lisp
+  name (the review read them, none weaker), and one R2 line, gnutls.rs's
+  existing unwrap_or_default on a line whose variable was renamed.
+  Instructions a unit against round 443's release, none higher: mapcar
+  over byte code 204.5 lower, call-interactively's minibuffer read
+  7,548.8, kill-all 729.3, the dynamic recursion 151.9,
+  call-interactively with "p" 143.6 and the lexical recursion 63.6
+  lower, startup about 647,000 lower; make-symbol 1,194.2 against
+  1,200.0, a miss, intern and unintern in the initial obarray 3,768.8
+  against 4,353.9 (the host text's allocation and the markers' scan),
+  and in a private obarray 3,248.2 against 3,265.9.
 - **Round 367 is unfinished: its draft is packaged in `wip/r367/`, and
   `src/` is round 366's.**  The subject is the finding below that `nil'
   and `t' are symbols to eval_sub.  `wip/r367/impl.patch` is the change
@@ -29737,6 +29807,24 @@ ert-tests as a whole 26,307 ms against 27,211.
   The first acceptance was in round 396's run: GNU's side timed out.
 
 **Findings recorded, not fixed:**
+- **Found after the scope lock (round 444 and its review), outside the
+  round.**  One line each: the lookups by name of C-side state that GNU
+  reaches through the symbol (builtin_default_value,
+  buffer_defaults_value, per_buffer_predicate, set_c_slot's placement of
+  a C variable, is_forwarded_eval_cell's prefilter by the name's bytes)
+  read SYMBOL_NAME now and are guarded by the forwarded symbol's marks
+  where a lookup answers Lisp; they are the buffers plan's (stages S6 to
+  S11) and the mirrors plan's forwarded variables; keys are not marked
+  builtin outside an interpreter's construction, so a unit test of the
+  keys with no interpreter cannot use that mark; print.c's override keys
+  (`level', `quoted' and the rest), which GNU interns at the first
+  print_bind_overrides, are found as the interned symbol of each name
+  and compared, GNU's EQ unless the name was uninterned in between; the
+  address cache, a GNU-absent identity cache, compares the name's bytes
+  and not its characters (S8 deletes it); the arms of the byte-code loop
+  sit at offsets modulo 32 that each build decides, so a later change to
+  its inlined code can bring padding no-ops back (only a count by
+  instruction shows them).
 - **Found after the scope lock (round 443 and its review), outside the
   round.**  One line each: treesit-node-check checks PROPERTY before
   NODE and `live' before treesit_check_node, so (treesit-node-check 1 2)
