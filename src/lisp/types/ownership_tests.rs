@@ -115,3 +115,53 @@ fn host_symbols_move_with_the_runtime() {
     );
     finder.join().expect("the finder exits");
 }
+
+#[test]
+fn nil_and_t_s_cells_outlive_the_editor_that_filled_them() {
+    // globals.h's lispsym is the process's, and every collection visits
+    // its cells as roots (alloc.c's visit_static_gc_roots): what one
+    // editor puts on nil's and t's plists and in t's function cell is
+    // there for the next editor of the process, which collects and reads
+    // it back, as one GNU process keeps it from one command to the next.
+    // The cells are left as they were found.
+    fn eval(interp: &mut crate::lisp::eval::Interpreter, source: &str) -> String {
+        interp.select_symbol_owner();
+        let mut env = Env::new();
+        let form = crate::lisp::read_next_load_form(interp, source, &mut 0, &mut env)
+            .expect("read")
+            .expect("a form");
+        let value = interp.eval(&form, &mut env).expect("eval");
+        crate::lisp::primitives::call(interp, "prin1-to-string", &[value], &mut Env::new())
+            .expect("prin1-to-string")
+            .as_string()
+            .expect("a string")
+    }
+    with_runtime(|| {
+        let mut first = crate::lisp::eval::Interpreter::new();
+        eval(
+            &mut first,
+            "(progn (setq r445-saved (list (symbol-plist nil) (symbol-plist t) (symbol-function t)))
+                    (put nil 'r445-seq (list (make-string 3 ?x) (make-symbol \"r445-u\") 1.5))
+                    (put t 'r445-seq (vector (cons 'r445-a \"b\") (make-vector 2 (quote r445-v))))
+                    (fset t (list 'lambda '(x) (list '* 'x 3)))
+                    (garbage-collect))",
+        );
+        let saved = eval(&mut first, "r445-saved");
+        drop(first);
+        crate::lisp::alloc::clobber_stack();
+        let mut second = crate::lisp::eval::Interpreter::new();
+        let answer = eval(
+            &mut second,
+            "(progn (garbage-collect) (make-list 1000 (make-string 3 ?y)) (garbage-collect)
+                    (list (get nil 'r445-seq) (get t 'r445-seq) (funcall t 4)))",
+        );
+        eval(
+            &mut second,
+            "(progn (put nil 'r445-seq nil) (put t 'r445-seq nil) (fset t nil))",
+        );
+        assert_eq!(
+            answer, r#"(("xxx" r445-u 1.5) [(r445-a . "b") [r445-v r445-v]] 12)"#,
+            "nil's and t's cells before the first editor's drop: {saved}"
+        );
+    });
+}
