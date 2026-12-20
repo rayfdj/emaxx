@@ -522,7 +522,7 @@ pub(crate) fn render_prin1(
     value: &Value,
     env: &mut crate::lisp::types::Env,
 ) -> Result<String, LispError> {
-    render_prin1_output(interp, value, env).map(|output| output.host_text())
+    render_prin1_output(interp, value, env).map(|output| output.decoded_text())
 }
 
 /// keyboard.c:cmd_error: `print-level' and `print-length' are 10 while
@@ -637,7 +637,7 @@ pub(crate) fn deliver(
         }
         PrintSink::Stdout => {
             if !interp.message_capture_stack.is_empty() {
-                interp.append_message_capture(&output.host_text(), false);
+                interp.append_message_capture(&output.decoded_text(), false);
             }
             if standard_display_table_p(interp) {
                 return deliver_through_display_table(interp, env, output);
@@ -660,7 +660,7 @@ pub(crate) fn deliver(
             Ok(())
         }
         PrintSink::Echo => {
-            let text = output.host_text();
+            let text = output.decoded_text();
             interp.append_message_capture(&text, false);
             if !output.has_octets() {
                 crate::lisp::primitives::echo_area_print_logged(interp, &text, env);
@@ -673,14 +673,14 @@ pub(crate) fn deliver(
                 match piece {
                     Piece::Octets(block) => {
                         let octets = raw_octets(block);
-                        let logged = PrintOutput::from_memory(&octets, true).host_text();
+                        let logged = PrintOutput::from_memory(&octets, true).decoded_text();
                         let shown: String = octets.iter().map(|&byte| char::from(byte)).collect();
                         crate::lisp::primitives::echo_area_print_logged_as(
                             interp, &logged, &shown, env,
                         );
                     }
                     Piece::Chars(block) | Piece::Strout(block) => {
-                        let text = PrintOutput::from_memory(block, true).host_text();
+                        let text = PrintOutput::from_memory(block, true).decoded_text();
                         crate::lisp::primitives::echo_area_print_logged(interp, &text, env);
                     }
                 }
@@ -964,7 +964,7 @@ pub(crate) fn is_end_of_file_error(error: &LispError) -> bool {
     match error.kind() {
         LispErrorKind::EndOfInput => true,
         LispErrorKind::SignalValue(data) => {
-            matches!(data.car().map(|head| head.kind()), Ok(Kind::Symbol(name)) if name.is_named("end-of-file"))
+            matches!(data.car().map(|head| head.kind()), Ok(Kind::Symbol(name)) if name.is(cached_symbol!("end-of-file")))
         }
         _ => false,
     }
@@ -1337,8 +1337,12 @@ impl CallableReader<'_> {
                 .call_function_value(self.source, None, args, self.env);
         }
         let callable = resolve_callable(self.interp, &self.source, self.env)?;
-        self.interp
-            .call_function_value(callable, self.source.symbol_host_text(), args, self.env)
+        self.interp.call_function_value_named_by(
+            callable,
+            self.source.as_symbol_object().ok(),
+            args,
+            self.env,
+        )
     }
 }
 
@@ -1956,7 +1960,7 @@ mod tests {
         }
         let printed = render_printer_output(&mut interp, &object, &mut env, true)
             .expect("print a deep object")
-            .host_text();
+            .decoded_text();
         let expected = format!("{}a{}", "([#s(r ".repeat(levels), ")])".repeat(levels));
         assert!(printed == expected, "deep object printed as GNU prints it");
     }

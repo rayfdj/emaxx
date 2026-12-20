@@ -7152,7 +7152,7 @@ fn read_key_call_caches_restore_the_real_gnu_subr_definition() {
     assert!(
         !matches!(
             interp
-                .logical_function_binding("read-key", &env)
+                .raw_function_binding("read-key", &env)
                 .map(|v| v.kind()),
             Some(Kind::BuiltinFunc(_))
         ),

@@ -694,10 +694,15 @@ define_dispatch!(
                 };
                 let undo_list = cached_symbol!("buffer-undo-list").with(|undo| symbol == *undo);
                 if interp.live_buffer_id(buffer).is_none() {
-                    let killed = interp
-                        .killed_buffer_local_slots(&buffer.borrow())
+                    // Only the symbol buffer.c's DEFVAR_PER_BUFFER forwarded
+                    // reaches a slot of the killed buffer.
+                    let killed = symbol
+                        .cell()
+                        .is_native_buffer_slot()
+                        .then(|| interp.killed_buffer_local_slots(&buffer.borrow()))
                         .into_iter()
-                        .find(|(name, _)| *name == symbol.host_text())
+                        .flatten()
+                        .find(|(name, _)| symbol.name_bytes_eq(name.as_bytes()))
                         .map(|(_, value)| value);
                     let value = if undo_list {
                         Some(crate::lisp::primitives::buffer_undo_list_value(
@@ -1503,7 +1508,10 @@ define_dispatch!(
                         default
                             if matches!(default.kind(), Kind::Symbol(_) | Kind::Nil | Kind::T) =>
                         {
-                            default.symbol_host_text().map_or(default, Value::string)
+                            // SYMBOL_NAME (default_coding_system) itself.
+                            default
+                                .as_symbol_object()
+                                .map_or(default, |symbol| symbol.lisp_name())
                         }
                         default => default,
                     }

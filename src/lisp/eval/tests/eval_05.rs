@@ -5791,7 +5791,7 @@ fn cached_source_dispatch_analysis_observes_head_mutation() {
     assert!(matches!(
         interp.eval(&literal, &mut env).map_err(LispError::into_kind),
         Err(LispErrorKind::VoidFunction(name))
-            if matches!(name.kind(), Kind::Symbol(name) if name.is_named("vector-literal"))
+            if matches!(name.kind(), Kind::Symbol(name) if name.is_interned_as("vector-literal"))
     ));
     literal
         .set_car(Value::symbol("quote"))

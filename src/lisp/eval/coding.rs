@@ -133,8 +133,6 @@ pub(crate) trait CodingRef {
     fn coding_spec_index_in(&self, interp: &Interpreter) -> Option<usize>;
     /// The coding id this names (`Interpreter::coding_id').
     fn coding_id_in(&self, interp: &Interpreter) -> Option<CodingId>;
-    /// The name this is, as text: a coding id's canonical name.
-    fn coding_text(&self) -> &str;
     /// The coding system's symbol, as an error's data or a variable's
     /// value holds it: a symbol itself, a name's interned symbol (C's
     /// `intern ("...")').
@@ -153,11 +151,6 @@ impl CodingRef for str {
 
     fn coding_id_in(&self, interp: &Interpreter) -> Option<CodingId> {
         interp.coding_id_symbol(&SymbolName::find(self)?)
-    }
-
-    #[inline]
-    fn coding_text(&self) -> &str {
-        self
     }
 
     fn coding_symbol(&self) -> SymbolName {
@@ -180,11 +173,6 @@ impl CodingRef for SymbolName {
     }
 
     #[inline]
-    fn coding_text(&self) -> &str {
-        self.host_text()
-    }
-
-    #[inline]
     fn coding_symbol(&self) -> SymbolName {
         *self
     }
@@ -200,13 +188,6 @@ pub(crate) struct CodingId {
     pub(crate) name: SymbolName,
 }
 
-impl CodingId {
-    /// The canonical name's text.
-    pub(crate) fn as_str(&self) -> &str {
-        self.name.host_text()
-    }
-}
-
 impl CodingRef for CodingId {
     #[inline]
     fn coding_spec_index_in(&self, _interp: &Interpreter) -> Option<usize> {
@@ -219,11 +200,6 @@ impl CodingRef for CodingId {
     }
 
     #[inline]
-    fn coding_text(&self) -> &str {
-        self.as_str()
-    }
-
-    #[inline]
     fn coding_symbol(&self) -> SymbolName {
         self.name
     }
@@ -231,7 +207,7 @@ impl CodingRef for CodingId {
 
 impl std::fmt::Display for CodingId {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(self.as_str())
+        self.name.with_name_str(|name| f.write_str(name))
     }
 }
 

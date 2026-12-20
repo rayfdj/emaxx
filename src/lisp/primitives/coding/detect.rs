@@ -756,8 +756,10 @@ fn detect_charset(
     // valid for it, and the text is not ASCII-compatible.
     let valids = charset_valids_of(attrs);
     // SYMBOL_NAME of the coding system, as detect_coding_charset reads it.
-    let name = representative.as_ref().map_or("", CodingRef::coding_text);
-    let check_latin_extra = name.starts_with("iso-8859-") || name.starts_with("iso-latin-");
+    let check_latin_extra = representative.is_some_and(|representative| {
+        representative
+            .with_name_str(|name| name.starts_with("iso-8859-") || name.starts_with("iso-latin-"))
+    });
     let units = &src.units;
     let end = units.len();
     let mut p = if attrs.is_some_and(|attrs| attrs.get(coding_attr::ASCII_COMPAT).is_truthy()) {

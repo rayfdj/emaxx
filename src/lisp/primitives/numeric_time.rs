@@ -360,17 +360,18 @@ pub(crate) fn function_arity_value(
         if symbol.is_nil() {
             return Err(LispError::VoidFunction(Value::Nil));
         }
-        let name = symbol
-            .as_symbol_host_text()
+        let symbol = symbol
+            .as_symbol_object()
             .expect("SYMBOLP established a symbol");
-        if let Some(arity) = special_form_arity_value(name) {
+        // A special form's symbol is one interned when the editor was made,
+        // as defsubr's symbol of the subr is.
+        if symbol.cell().is_builtin()
+            && let Some(arity) = symbol.with_name_str(special_form_arity_value)
+        {
             return Ok(arity);
         }
         // indirect_function of the symbol itself.
-        let resolved = match symbol.symbol_cell() {
-            Some(cell) => interp.lookup_function_symbol(&cell, env)?,
-            None => interp.lookup_function(name, env)?,
-        };
+        let resolved = interp.lookup_function_symbol(&symbol, env)?;
         return function_arity_value(interp, &resolved, original, env);
     }
 

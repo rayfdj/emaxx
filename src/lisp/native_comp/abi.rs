@@ -410,12 +410,6 @@ impl From<String> for BuiltinRef {
     }
 }
 
-impl From<crate::lisp::types::SymbolName> for BuiltinRef {
-    fn from(name: crate::lisp::types::SymbolName) -> Self {
-        Self::from(name.host_text())
-    }
-}
-
 /// The subr named NAME: the first of that name in the table, through an
 /// index built on first use (the table is in defsubr order), or one of
 /// alloc.c's own watchers.
@@ -461,6 +455,14 @@ pub(crate) fn builtin_at_address(address: usize) -> Option<BuiltinRef> {
 
 pub(crate) fn native_subrs() -> &'static [NativeSubr] {
     &super::generated_native_subrs::NATIVE_SUBRS
+}
+
+/// eval.c's Sbacktrace_eval, the subr object `backtrace-eval' holds: its
+/// entry in the table, whose address is known when the program is linked.
+#[inline(always)]
+pub(crate) fn backtrace_eval_subr() -> BuiltinRef {
+    use super::generated_native_subrs::{NATIVE_SUBRS, SBACKTRACE_EVAL};
+    BuiltinRef(&NATIVE_SUBRS[SBACKTRACE_EVAL])
 }
 
 /// alloc.c's watchers of `gc-cons-threshold' and `gc-cons-percentage':
@@ -613,6 +615,24 @@ mod tests {
 
         let unique = subrs.iter().map(|subr| subr.name).collect::<HashSet<_>>();
         assert_eq!(unique.len(), subrs.len());
+    }
+
+    // The generator's index of eval.c's Sbacktrace_eval names that subr's
+    // entry: the object the name finds, the one the evaluator's word
+    // compare takes for it and no other subr.
+    #[test]
+    fn the_generated_sbacktrace_eval_is_backtrace_eval_s_entry() {
+        let subr = backtrace_eval_subr();
+        assert_eq!(subr.as_str(), "backtrace-eval");
+        assert!(find_builtin("backtrace-eval") == Some(subr));
+        assert!(crate::lisp::eval::is_backtrace_eval(
+            crate::lisp::types::Value::BuiltinFunc(subr)
+        ));
+        let eval = find_builtin("eval").expect("eval.c registers eval");
+        assert!(eval != subr);
+        assert!(!crate::lisp::eval::is_backtrace_eval(
+            crate::lisp::types::Value::BuiltinFunc(eval)
+        ));
     }
 
     /// The subroutines one generated table lists, from its text: each

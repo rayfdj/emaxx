@@ -53,7 +53,7 @@ pub(crate) use symbols::allocated_uninterned_symbols;
 #[cfg(test)]
 pub(crate) use symbols::mapped_symbol_cells;
 pub(crate) use symbols::{
-    LispFwd, SymbolInterned, SymbolText, adopt_image_symbol_blocks, allocate_symbol, free_symbols,
+    LispFwd, SymbolInterned, adopt_image_symbol_blocks, allocate_symbol, free_symbols,
     image_cell_words, image_symbol_bytes, image_symbol_offset, live_symbols, sweep_symbols,
 };
 pub use vectors::{ClosureRef, VectorHeader, VectorRef, VectorTag, VectorlikeRef};
@@ -2859,7 +2859,7 @@ pub(crate) use dump::DUMP;
 /// integer, a cons's address.
 fn describe(value: &super::types::Value) -> String {
     match value.kind() {
-        Kind::Symbol(symbol) => format!("symbol {}", symbol.host_text()),
+        Kind::Symbol(symbol) => format!("symbol {}", symbol.name_text()),
         Kind::Integer(n) => format!("integer {n}"),
         Kind::Cons(cell) => format!("cons {:#x}", cell.as_ptr() as usize),
         // A report made between the mark phase and the strings' sweep

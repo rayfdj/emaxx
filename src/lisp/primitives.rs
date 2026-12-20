@@ -276,13 +276,6 @@ pub(crate) const STANDARD_FRINGE_BITMAPS: &[&str] = &[
 
 const RAW_BYTE_REGEX_BASE: u32 = 0xE000;
 static TEMP_NAME_COUNTER: AtomicU64 = AtomicU64::new(0);
-static MAKE_SYMBOL_COUNTER: AtomicU64 = AtomicU64::new(0);
-
-/// The next id `make-symbol' would give an uninterned symbol.
-#[cfg_attr(not(test), allow(dead_code))]
-pub(crate) fn next_make_symbol_id() -> u64 {
-    MAKE_SYMBOL_COUNTER.fetch_add(1, AtomicOrdering::Relaxed)
-}
 static FILE_NOTIFY_DESCRIPTOR_COUNTER: AtomicU64 = AtomicU64::new(1);
 
 fn signal_condition(condition: &str) -> LispError {

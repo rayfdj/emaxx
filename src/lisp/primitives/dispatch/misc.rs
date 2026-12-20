@@ -793,10 +793,7 @@ define_dispatch!(
                 } else {
                     if !interp.standard_obarray_contains_symbol(&symbol_name) {
                         let lisp_name = make_name(interp)?;
-                        crate::lisp::types::SymbolName::intern_with_lisp_name(
-                            symbol_name.clone(),
-                            Some(lisp_name),
-                        );
+                        crate::lisp::types::SymbolName::intern_name(lisp_name);
                     }
                     interp.intern_symbol_name(&symbol_name);
                     Ok(crate::lisp::types::interned_symbol_value(symbol_name))
@@ -1136,7 +1133,8 @@ define_dispatch!(
                 // returns the original symbol argument.
                 let checked = checked_symbol_identity(interp, &args[0], env)?;
                 if interp.is_constant_symbol(&checked)
-                    || (checked.cell().has_c_slot() && checked.is_named("initial-window-system"))
+                    || (checked.cell().has_c_slot()
+                        && checked.is(cached_symbol!("initial-window-system")))
                 {
                     return Err(LispError::SignalValue(Value::list([
                         Value::Symbol("setting-constant".into()),
@@ -1185,8 +1183,8 @@ define_dispatch!(
                     // binding is forwarded to a C variable: `blv->fwd.fwdptr
                     // = NULL', and the C variable keeps the value it holds.
                     if symbol.cell().has_c_slot()
-                        && interp
-                            .forwarded_eval_cell_value(symbol.host_text())
+                        && symbol
+                            .with_name_str(|name| interp.forwarded_eval_cell_value(name))
                             .is_some()
                     {
                         interp.detach_forwarded_variable_symbol(&symbol, Value::Nil);
@@ -1227,8 +1225,8 @@ define_dispatch!(
                             }
                         }
                         interp.native_text_conversion_style_default()
-                    } else if interp
-                        .forwarded_eval_cell_value(symbol.host_text())
+                    } else if symbol
+                        .with_name_str(|name| interp.forwarded_eval_cell_value(name))
                         .is_some()
                     {
                         Value::Nil
@@ -1274,7 +1272,7 @@ define_dispatch!(
                 use crate::lisp::eval::symbol_cell_flags::{FORWARDED, LOCALIZED, PER_BUFFER};
                 if (flags & LOCALIZED != 0 && flags & PER_BUFFER == 0)
                     || (alias.cell().has_c_slot()
-                        && interp.is_localized_at_startup_in_gnu(alias.host_text()))
+                        && alias.with_name_str(|name| interp.is_localized_at_startup_in_gnu(name)))
                 {
                     return Err(crate::lisp::primitives::values::doprnt_error(
                         interp,
@@ -2272,7 +2270,7 @@ fn documentation(
     let function = resolve_callable(interp, &args[0], env)?;
     // doc.c Fdocumentation: a macro's documentation lives on the function
     // inside its (macro . FUNCTION) cons, unwrapped before the dispatch.
-    let function = if matches!(function.car().map(|v| v.kind()), Ok(Kind::Symbol(ref name)) if name.is_named("macro"))
+    let function = if matches!(function.car().map(|v| v.kind()), Ok(Kind::Symbol(ref name)) if name.is(cached_symbol!("macro")))
     {
         function.cdr()?
     } else {
@@ -2314,7 +2312,7 @@ fn documentation(
     if doc.is_nil()
         && let Kind::Symbol(symbol) = args[0].kind()
     {
-        doc = fallback_function_documentation(interp, symbol.host_text())
+        doc = fallback_function_documentation(interp, &symbol.name_text())
             .map(|value| Value::String(value.into()))
             .unwrap_or(Value::Nil);
     }

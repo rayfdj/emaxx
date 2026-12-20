@@ -255,20 +255,20 @@ impl PermanentImage {
         // SAFETY: the bytes are never released.  The load writes them,
         // through pointers made from `at' or the image's address: the
         // relocated words of the cons, vector and symbol blocks it adopts
-        // where they lie, the symbol cells' keys and names, the hash
-        // tables it thaws in place and the Cell fields of objects of those
-        // blocks; after the load Lisp's stores and the collector write
-        // those blocks, and `aset' and its kin a string's data.  This
-        // slice, and each slice made from it (the loader's `Reader', the
-        // start and relocation tables, the native subrs' names, the
-        // symbols' key texts), reads only the object records the start
-        // table names, the tables, the names and the key texts, which the
-        // dumper lays out apart from the blocks and the strings' data and
-        // which nothing writes: no byte written is read through it again,
-        // as Stacked and Tree Borrows require of a shared slice whose
-        // bytes are written through its parent.  (Traced over a load: each
-        // of its 53,779 reads outside every adopted block and unchanged
-        // since the image was mapped, no key text in a string's data.)
+        // where they lie, the symbol cells' names, the hash tables it
+        // thaws in place and the Cell fields of objects of those blocks;
+        // after the load Lisp's stores and the collector write those
+        // blocks, and `aset' and its kin a string's data.  This slice, and
+        // each slice made from it (the loader's `Reader', the start and
+        // relocation tables, the native subrs' names), reads only the
+        // object records the start table names, the tables and the names,
+        // which the dumper lays out apart from the blocks and the strings'
+        // data and which nothing writes: no byte written is read through
+        // it again, as Stacked and Tree Borrows require of a shared slice
+        // whose bytes are written through its parent.  (Traced over a load
+        // of the earlier image, whose symbol cells also had key texts read
+        // through it: each of its 53,779 reads outside every adopted block
+        // and unchanged since the image was mapped.)
         unsafe { std::slice::from_raw_parts(self.address.as_ptr(), self.len) }
     }
 
@@ -724,12 +724,11 @@ struct ImageSymbols {
     end: usize,
 }
 
-/// The offsets in a mapped symbol cell of its words a relocation names:
-/// the key text, the name, then the function, plist and value words.
-const SYMBOL_CELL_KEY: usize = 0;
-const SYMBOL_CELL_NAME: usize = 16;
-const SYMBOL_CELL_FUNCTION: usize = 24;
-const SYMBOL_CELL_VALUE: usize = 40;
+/// The offsets in a mapped symbol cell of its words a relocation names,
+/// lisp.h's: the name, then the value, function and plist words.
+const SYMBOL_CELL_NAME: usize = 8;
+const SYMBOL_CELL_VALUE: usize = 16;
+const SYMBOL_CELL_PLIST: usize = 32;
 
 impl ImageSymbols {
     /// True when OFFSET is the start of one of the cells.
@@ -773,7 +772,7 @@ impl ImageSymbols {
     fn field(&self, offset: u32) -> Result<(*mut u64, usize), LoadError> {
         let at = (offset as usize).wrapping_sub(self.start);
         let word = at % crate::lisp::alloc::SYMBOL_CELL_BYTES;
-        if at >= self.end || !matches!(word, 0 | 16 | 24 | 32 | 40) {
+        if at >= self.end || !matches!(word, 8 | 16 | 24 | 32) {
             return Err(LoadError::Error(format!(
                 "relocation at {offset} is not a word of a symbol"
             )));
@@ -992,7 +991,7 @@ impl Loader<'_> {
                     let name = self.value_at(offset + 8)?;
                     let symbol = match self.object(number).and_then(|value| value.symbol_cell()) {
                         Some(symbol) => symbol,
-                        None => self.symbol_of_record(offset, flags, name)?,
+                        None => self.symbol_of_record(flags, name)?,
                     };
                     self.objects[number] = Value::Symbol(symbol);
                     symbol_records.push((offset, symbol, flags));
@@ -1929,11 +1928,9 @@ impl Loader<'_> {
     /// heap's image blocks where the image holds them once their place in
     /// the hot section is checked, and each of their symbols filed in the
     /// initial obarray, as pdumper.c's dumped obarray holds its symbols:
-    /// each cell's key text (the image's address and the word's offset,
-    /// RELOC_DUMP_TO_DUMP_PTR_RAW, checked to lie in the image and be
-    /// UTF-8) and its name (a string of the string blocks) are relocated
-    /// first, its other words once every object they can name exists
-    /// (`relocate_symbols').  The obarray is the dumped one: a builtin
+    /// each cell's name (its word at 8, a string of the string blocks) is
+    /// relocated first, its other words once every object they can name
+    /// exists (`relocate_symbols').  The obarray is the dumped one: a builtin
     /// symbol another is filed under the name of was not in the dumping
     /// process's obarray (Funintern leaves a lispsym symbol where it is),
     /// and is uninterned; a name another symbol already has is an image
@@ -1963,36 +1960,15 @@ impl Loader<'_> {
         let (first_field, last_field) = (start as u32, (start + self.symbols.end) as u32);
         let first = self.relocs.rank_from(0, first_field);
         let last = self.relocs.rank_from(first, last_field);
-        let (mut keys, mut names) = (0, 0);
+        let mut names = 0;
         for index in first..last {
             let entry = &self.relocs.entries[index];
             let (slot, word) = self.symbols.field(entry_offset(entry))?;
             let code = entry_code(entry);
             // SAFETY: a word of a cell of the blocks, inside the image.
             let value = unsafe { slot.read() };
-            match word {
-                SYMBOL_CELL_KEY => {
-                    // SAFETY: the next word of the same cell.
-                    let len = unsafe { slot.add(1).read() } as usize;
-                    let text = usize::try_from(value)
-                        .ok()
-                        .filter(|_| code == PTR_RAW)
-                        .and_then(|at| self.image.bytes().get(at..at.checked_add(len)?))
-                        .filter(|text| {
-                            crate::lisp::types::obarray::plain_ascii(text)
-                                || std::str::from_utf8(text).is_ok()
-                        })
-                        .ok_or_else(|| {
-                            LoadError::Error(format!(
-                                "invalid symbol key at {}",
-                                entry_offset(entry)
-                            ))
-                        })?;
-                    // SAFETY: as above; the cell's key is the image's text.
-                    unsafe { slot.write(text.as_ptr() as u64) };
-                    keys += 1;
-                }
-                SYMBOL_CELL_NAME => {
+            if word == SYMBOL_CELL_NAME {
+                {
                     let name = match code {
                         STRING_LV => self.strings.string_at(value as u32)?,
                         _ => {
@@ -2006,18 +1982,15 @@ impl Loader<'_> {
                     unsafe { slot.write(name.word() as u64) };
                     names += 1;
                 }
-                _ => {}
             }
         }
-        if keys != count || names != count {
-            return Err(LoadError::Error(
-                "a mapped symbol lacks its key or name".into(),
-            ));
+        if names != count {
+            return Err(LoadError::Error("a mapped symbol lacks its name".into()));
         }
         // SAFETY: the blocks are inside the image by the check above, the
         // image is aligned to a block and stays for the life of the
-        // process; the dumper wrote the cells' layout and their keys and
-        // names are relocated.
+        // process; the dumper wrote the cells' layout and their names are
+        // relocated.
         unsafe {
             crate::lisp::alloc::adopt_image_symbol_blocks(self.image.at(start).as_ptr(), count)
         };
@@ -2036,7 +2009,7 @@ impl Loader<'_> {
             if let Err(existing) = filed {
                 return Err(LoadError::Error(format!(
                     "image symbol `{}' is already a symbol of this process",
-                    existing.host_text()
+                    existing.name_text()
                 )));
             }
         }
@@ -2060,7 +2033,7 @@ impl Loader<'_> {
         for entry in &entries[first..last] {
             let field = entry_offset(entry);
             let (slot, word) = self.symbols.field(field)?;
-            if !(SYMBOL_CELL_FUNCTION..=SYMBOL_CELL_VALUE).contains(&word) {
+            if !(SYMBOL_CELL_VALUE..=SYMBOL_CELL_PLIST).contains(&word) {
                 continue;
             }
             // SAFETY: a word of an adopted cell, read where it is.
@@ -2272,67 +2245,23 @@ impl Loader<'_> {
         }
     }
 
-    /// The symbol a record stands for.  A symbol `unintern' removed from
-    /// the obarray keeps its ordinary name; a symbol made uninterned gets
-    /// a fresh identity; one interned in another obarray (SYMBOL_INTERNED)
-    /// is re-created under the internal name the record ends with, so its
-    /// obarray's lookups find the same object.
-    /// The symbol of a dumped record.  NAME is the record's name string,
-    /// itself an object of the image: as pdumper.c's symbol points at
-    /// that string, so does the interned state (no second copy of the
-    /// text is accounted as a Lisp string).
-    fn symbol_of_record(
-        &mut self,
-        offset: u32,
-        flags: u64,
-        name: Value,
-    ) -> Result<SymbolName, LoadError> {
+    /// The symbol of a dumped record, by its name and its `interned'
+    /// field.  NAME is the record's name string, itself an object of the
+    /// image, which the symbol keeps, as pdumper.c's symbol points at that
+    /// string: an uninterned symbol is Fmake_symbol's of it, a private
+    /// obarray's (SYMBOL_INTERNED) a new one its obarray's buckets, loaded
+    /// with the record, hold, and an initial obarray's the symbol Fintern
+    /// of the name finds or files.
+    fn symbol_of_record(&mut self, flags: u64, name: Value) -> Result<SymbolName, LoadError> {
         let interned = (flags >> SYMBOL_INTERNED_SHIFT) & 3;
         if !matches!(name.kind(), Kind::StringObject(_)) {
             return Err(LoadError::Error("symbol name is not a string".into()));
         }
-        let key = self.symbol_key(offset)?;
-        if interned == SYMBOL_UNINTERNED {
-            // Fmake_symbol of the record's name, its key text built only
-            // if a reader asks for it.
-            return Ok(SymbolName::make_symbol(name));
-        }
-        if interned == SYMBOL_INTERNED {
-            if !crate::lisp::types::is_private_obarray_symbol(key) {
-                return Err(LoadError::Error(format!(
-                    "symbol {key:?}: not an other-obarray name"
-                )));
-            }
-            // A private obarray's own symbol: its obarray's buckets, loaded
-            // with the record, hold it.
-            return Ok(SymbolName::make_private(key.to_owned(), name));
-        }
-        if !crate::lisp::types::obarray::plain_ascii(key.as_bytes())
-            && !crate::lisp::types::is_visible_symbol_name(key)
-        {
-            return Err(LoadError::Error(format!(
-                "symbol {key:?}: an initial-obarray symbol with a marked key"
-            )));
-        }
-        Ok(SymbolName::intern_image(name, key))
-    }
-
-    /// The host key a symbol record ends with: text of the permanent image.
-    fn symbol_key(&self, offset: u32) -> Result<&'static str, LoadError> {
-        let invalid = || LoadError::Error(format!("invalid symbol key at {offset}"));
-        let at = offset + SYMBOL_KEY;
-        let len = self.reader.word(at)? as usize;
-        let start = at as usize + 8;
-        let bytes = self
-            .image
-            .bytes()
-            .get(start..start.checked_add(len).ok_or_else(invalid)?)
-            .ok_or_else(invalid)?;
-        if crate::lisp::types::obarray::plain_ascii(bytes) {
-            // SAFETY: ASCII is UTF-8.
-            return Ok(unsafe { std::str::from_utf8_unchecked(bytes) });
-        }
-        std::str::from_utf8(bytes).map_err(|_| invalid())
+        Ok(match interned {
+            SYMBOL_UNINTERNED => SymbolName::make_symbol(name),
+            SYMBOL_INTERNED => SymbolName::make_private(name),
+            _ => SymbolName::intern_name(name),
+        })
     }
 
     /// One of the singleton empty strings: the process's own, as each
@@ -2679,9 +2608,8 @@ impl Loader<'_> {
 }
 
 /// A symbol record's fields: the flags, name, value, function and plist,
-/// then these.
+/// then this.
 const SYMBOL_NEXT: u32 = 40;
-const SYMBOL_KEY: u32 = 48;
 
 /// A symbol-valued field: `nil' and `t' arrive as their immediate words.
 fn symbol_of(value: Value, what: &str) -> Result<SymbolName, LoadError> {

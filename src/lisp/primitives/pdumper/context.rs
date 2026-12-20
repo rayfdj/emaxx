@@ -83,7 +83,7 @@ pub(crate) fn object_key(value: &Value) -> Option<ObjectKey> {
         Kind::Cons(cell) => ObjectKey::Cons(ConsCell::identity(&cell)),
         Kind::StringObject(state) => ObjectKey::String(state.identity()),
         Kind::Symbol(name) => {
-            if name.is_named("nil") || name.is_named("t") {
+            if name.cell().is_builtin_boolean() {
                 return None;
             }
             ObjectKey::Symbol(name.identity_ptr())
@@ -140,8 +140,10 @@ pub(crate) fn self_representing_word(value: &Value) -> Option<u64> {
         Kind::Nil => Some(WORD_NIL),
         Kind::T => Some(WORD_T),
         Kind::Unbound => Some(WORD_UNBOUND),
-        Kind::Symbol(name) if name.is_named("nil") => Some(WORD_NIL),
-        Kind::Symbol(name) if name.is_named("t") => Some(WORD_T),
+        Kind::Symbol(name) => name
+            .cell()
+            .builtin_boolean()
+            .map(|truth| if truth.is_nil() { WORD_NIL } else { WORD_T }),
         Kind::Integer(integer) => fixnum_word(integer),
         _ => None,
     }
@@ -531,11 +533,11 @@ pub(crate) struct DumpContext {
     vector_cells: crate::lisp::alloc::vectors::ImageVectorWriter,
     /// The first vector block's offset, once the vectors are written.
     vector_blocks: Option<u32>,
-    /// The words and key text of each symbol the image maps in place, in
-    /// the order they were dumped: written as the image's symbol blocks
+    /// The six words of each symbol the image maps in place, in the order
+    /// they were dumped: written as the image's symbol blocks
     /// with the other blocks, each until then at its offset there plus
     /// `SYMBOL_PROVISIONAL'.
-    symbol_cells: Vec<([u64; 8], String)>,
+    symbol_cells: Vec<[u64; 6]>,
     /// The first symbol block's offset, once the symbols are written.
     symbol_blocks: Option<u32>,
 }
@@ -1348,27 +1350,20 @@ impl DumpContext {
             nr_entries: u32::try_from(large_count).expect("vector count fits a word"),
         };
 
-        // The mapped symbols' cells, then their key texts, each cell's
-        // first word the offset of its key (a raw pointer once relocated).
+        // The mapped symbols' cells, lisp.h's six words each.
         let cells = std::mem::take(&mut self.symbol_cells);
         let count = cells.len();
         self.align_output(64)?;
         let symbols = self.offset;
         let blocks_bytes = crate::lisp::alloc::image_symbol_bytes(count);
         let mut blocks = vec![0_u8; blocks_bytes];
-        let mut keys = Vec::new();
-        for (index, (mut words, key)) in cells.into_iter().enumerate() {
+        for (index, words) in cells.into_iter().enumerate() {
             let at = crate::lisp::alloc::image_symbol_offset(index);
-            let key_offset = symbols as usize + blocks_bytes + keys.len();
-            words[0] = key_offset as u64;
-            keys.extend_from_slice(key.as_bytes());
             for (word, value) in words.iter().enumerate() {
                 blocks[at + 8 * word..at + 8 * (word + 1)].copy_from_slice(&value.to_le_bytes());
             }
-            self.push_dump_reloc(symbols + at as u32, RelocType::DumpToDumpPtrRaw);
         }
         self.write(&blocks)?;
-        self.write(&keys)?;
         self.symbol_blocks = Some(symbols);
         self.header.symbol_blocks = TableLocator {
             offset: symbols,
@@ -1512,8 +1507,8 @@ impl DumpContext {
         Ok(offset)
     }
 
-    /// dump_symbol: the flags, name, value cell, function, plist, the next
-    /// symbol of its bucket and the watcher list, then the host key.
+    /// dump_symbol: the flags, name, value cell, function, plist and the
+    /// next symbol of its bucket.
     /// `next' is a private obarray's chain (its buckets are its record's
     /// slots); the initial obarray's buckets are filled again as the
     /// loader files its symbols, and an uninterned symbol chains none.
@@ -1558,33 +1553,15 @@ impl DumpContext {
             _ => Value::Integer(0),
         };
         self.field_lv(start, &mut words, 5, &next, WEIGHT_NORMAL);
-        // Not GNU: the host key the symbol keeps beside its name, its length
-        // and its bytes, which the loaded symbol keeps where the image
-        // holds them: an uninterned symbol's visible name (it gets a fresh
-        // identity), or the name a private obarray's symbol is keyed by
-        // (the Lisp name, the obarray's id and a serial).
-        let key = if symbol.cell().is_uninterned() {
-            crate::lisp::types::visible_symbol_name(symbol.host_text())
-        } else {
-            symbol.host_text()
-        };
-        words.push(key.len() as u64);
-        let at = words.len();
-        words.resize(at + key.len().div_ceil(8), 0);
-        for (index, chunk) in key.as_bytes().chunks(8).enumerate() {
-            let mut word = [0; 8];
-            word[..chunk.len()].copy_from_slice(chunk);
-            words[at + index] = u64::from_le_bytes(word);
-        }
         self.object_finish(&words)
     }
 
     /// A symbol the image maps in place (`mapped_symbol_state'): the next
     /// cell of the image's symbol blocks, its name, function, plist and
     /// value or alias words as `alloc::image_cell_words' lays them out,
-    /// waiting in `symbol_cells' with its key text until the blocks are
-    /// written after the other hot objects; until then its offset is
-    /// provisional (see `SYMBOL_PROVISIONAL').
+    /// waiting in `symbol_cells' until the blocks are written after the
+    /// other hot objects; until then its offset is provisional (see
+    /// `SYMBOL_PROVISIONAL').
     fn dump_symbol_cell(
         &mut self,
         interp: &Interpreter,
@@ -1612,26 +1589,25 @@ impl DumpContext {
             Some(target) => Value::Symbol(*target),
             None => cell.value.unwrap_or(Value::Unbound),
         };
-        let mut words = [0_u64; 8];
+        // lisp.h's order: name, val, function, plist after the header.
+        let mut words = [0_u64; 6];
         self.obj_offset = start;
-        self.field_lv(start, &mut words, 2, &symbol.lisp_name(), WEIGHT_STRONG);
+        self.field_lv(start, &mut words, 1, &symbol.lisp_name(), WEIGHT_STRONG);
+        self.field_lv(start, &mut words, 2, &val, WEIGHT_NORMAL);
         self.field_lv(start, &mut words, 3, &function, WEIGHT_NORMAL);
         self.field_lv(start, &mut words, 4, &plist, WEIGHT_NORMAL);
-        self.field_lv(start, &mut words, 5, &val, WEIGHT_NORMAL);
         self.obj_offset = 0;
         if self.flags.dump_object_contents {
             let lisp = std::array::from_fn(|index| {
-                let word = words[2 + index];
+                let word = words[1 + index];
                 if word == FIXUP_PLACEHOLDER {
                     word
                 } else {
                     runtime_word(word)
                 }
             });
-            let key = symbol.host_text();
-            self.symbol_cells.push((
-                crate::lisp::alloc::image_cell_words((0, key.len()), lisp, cell.flags, state),
-                key.to_owned(),
+            self.symbol_cells.push(crate::lisp::alloc::image_cell_words(
+                lisp, cell.flags, state,
             ));
         }
         Ok(start)

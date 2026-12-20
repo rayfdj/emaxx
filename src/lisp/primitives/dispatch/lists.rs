@@ -1221,7 +1221,7 @@ define_dispatch!(
                 let valid = matches!(
                     event.as_slice().iter().map(|v| v.kind()).collect::<Vec<_>>().as_slice(),
                     [Kind::Symbol(kind), Kind::Frame(frame), ..]
-                        if kind.is_named("focus-in") && interp.frame_is_live(*frame)
+                        if kind.is(cached_symbol!("focus-in")) && interp.frame_is_live(*frame)
                 );
                 if !valid {
                     return Err(LispError::Signal("invalid focus-in event".into()));

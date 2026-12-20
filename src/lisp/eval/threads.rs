@@ -4537,10 +4537,20 @@ impl Interpreter {
             FileNotifyWatch {
                 descriptor,
                 path: Some(path),
-                // The aspects the mask accepted, each a known symbol.
+                // The aspects the mask accepted, each a known symbol: the
+                // name of each that is the symbol interned under it, as
+                // inotify.c's Qfoo are.
                 flags: flags
                     .iter()
-                    .filter_map(|flag| flag.symbol_host_text().map(str::to_owned))
+                    .filter_map(|flag| {
+                        flag.as_symbol_object()
+                            .ok()
+                            .filter(|flag| {
+                                flag.cell().interned()
+                                    == crate::lisp::alloc::SymbolInterned::InInitialObarray
+                            })
+                            .map(|flag| flag.name_text())
+                    })
                     .collect(),
                 callback,
                 active: true,

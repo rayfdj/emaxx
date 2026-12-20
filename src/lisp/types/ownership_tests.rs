@@ -26,13 +26,10 @@ fn a_symbol_sweep_on_another_host_thread_frees_the_creators_uninterned_symbols()
         fn make(base: &str) -> Vec<(usize, String)> {
             (0..64)
                 .map(|id| {
-                    let symbol = SymbolName::make_uninterned(
-                        Value::string("host-entry-reclamation"),
-                        base,
-                        id,
-                    );
+                    let name = format!("{base}-{id}");
+                    let symbol = SymbolName::make_symbol(Value::string(&name));
                     // The address hidden from the stack scans.
-                    (symbol.identity_ptr() ^ HIDE, symbol.host_text().to_owned())
+                    (symbol.identity_ptr() ^ HIDE, name)
                 })
                 .collect()
         }
@@ -55,12 +52,13 @@ fn a_symbol_sweep_on_another_host_thread_frees_the_creators_uninterned_symbols()
                 .map(|(hidden, name)| (hidden ^ HIDE, name))
                 .filter(|(address, name)| {
                     // SAFETY: mem_find reads nothing it does not find in a
-                    // block; a live cell's text lives with it.
+                    // block; a live cell's name string lives with it.
                     matches!(
                         unsafe { crate::lisp::alloc::mem_find(*address) },
                         Some(crate::lisp::alloc::Found::Symbol(cell))
                             if cell as usize == *address
-                                && unsafe { &*cell }.internal.get() == Some(name.as_str())
+                                && unsafe { &*cell }.lisp_name.get().as_string().ok().as_ref()
+                                    == Some(name)
                     )
                 })
                 .map(|(address, _)| address)

@@ -761,6 +761,7 @@ impl Compiler {
         blocks.insert("entry".to_string(), entry);
         for (name, _) in &block_entries {
             let name = lisp_symbol(name)?;
+            let name = name.as_str();
             if name != "entry" {
                 let block = self.context.new_block(function, &c_string(name));
                 if blocks.insert(name.to_string(), block).is_some() {
@@ -983,6 +984,7 @@ impl Compiler {
 
     fn block(&self, name: &Value) -> Result<*mut BlockOpaque, LispError> {
         let name = lisp_symbol(name)?;
+        let name = name.as_str();
         self.current_function()
             .map_err(|error| super::lisp::native_ice(&error))?
             .blocks
@@ -1001,10 +1003,7 @@ impl Compiler {
         mvar: &Value,
     ) -> Result<*mut LValueOpaque, LispError> {
         let slot = call_lisp_one(interp, env, "comp-mvar-slot", *mvar)?;
-        if slot
-            .as_symbol_host_text()
-            .is_ok_and(|name| name == "scratch")
-        {
+        if slot.is_key(cached_symbol!("scratch")) {
             let existing = self
                 .current_function()
                 .map_err(|error| super::lisp::native_ice(&error))?
@@ -1255,6 +1254,7 @@ impl Compiler {
             return Ok(self.context.call(function, arguments));
         }
         let name = lisp_symbol(callee)?;
+        let name = name.as_str();
         self.runtime_call(name, arguments)
             .map_err(|error| super::lisp::native_ice(&error))
     }
@@ -1424,6 +1424,7 @@ impl Compiler {
             .first()
             .ok_or_else(|| super::lisp::native_ice("LIMPLE call has no callee"))?;
         let name = lisp_symbol(callee)?;
+        let name = name.as_str();
         match name {
             "set_internal" => {
                 if fields.len() != 3 {
@@ -1557,7 +1558,7 @@ impl Compiler {
                 "push-handler received an unexpected arity",
             ));
         }
-        let handler_kind = match lisp_symbol(&arguments[0])? {
+        let handler_kind = match lisp_symbol(&arguments[0])?.as_str() {
             "catcher" => 0,
             "condition-case" => 1,
             _ => {
@@ -1657,6 +1658,7 @@ impl Compiler {
             .split_first()
             .ok_or_else(|| super::lisp::native_ice("empty LIMPLE instruction"))?;
         let operation = lisp_symbol(operation)?;
+        let operation = operation.as_str();
         let argument = |index: usize| {
             arguments
                 .get(index)
@@ -1744,17 +1746,14 @@ impl Compiler {
                     "cl-type-of",
                     std::slice::from_ref(expression),
                 )?;
-                let value = if expression_type
-                    .as_symbol_host_text()
-                    .is_ok_and(|name| name == "comp-mvar")
-                {
+                let value = if expression_type.is_key(cached_symbol!("comp-mvar")) {
                     self.mvar_rvalue(interp, env, unit, expression)?
                 } else {
                     let expression = expression.to_vec()?;
                     let (kind, fields) = expression
                         .split_first()
                         .ok_or_else(|| super::lisp::native_ice("empty LIMPLE set expression"))?;
-                    match lisp_symbol(kind)? {
+                    match lisp_symbol(kind)?.as_str() {
                         "call" => self.limple_call(interp, env, unit, fields)?,
                         "callref" => self.call_ref(interp, env, unit, fields, false)?,
                         "direct-call" => self.simple_call(interp, env, unit, fields, true)?,
@@ -2728,8 +2727,10 @@ fn lisp_string(value: Value) -> Result<String, LispError> {
         .ok_or_else(|| LispError::WrongTypeArgument("stringp".into(), value))
 }
 
-fn lisp_symbol(value: &Value) -> Result<&str, LispError> {
-    value.as_symbol_host_text()
+/// SYMBOL_NAME of a LIMPLE symbol (a block's, an operation's, a
+/// callee's), as comp.c reads one with SSDATA.
+fn lisp_symbol(value: &Value) -> Result<String, LispError> {
+    value.as_symbol_object().map(|symbol| symbol.name_text())
 }
 
 #[cfg(test)]

@@ -30,27 +30,28 @@ const FORWARDED_EVAL_CELLS: [crate::lisp::types::symbols::SymbolKey; 13] = [
 /// Whether SYMBOL is one of the variables whose C variables the evaluator
 /// reads, which hold the current buffer's binding.
 pub(super) fn is_forwarded_eval_cell(symbol: &SymbolName) -> bool {
-    // The names first, by length and text: a symbol named like none of
-    // them is none of them, and the editor's key table is read only for
-    // one that is.
-    matches!(
-        symbol.host_text(),
-        "quit-flag"
-            | "inhibit-quit"
-            | "throw-on-input"
-            | "overriding-plist-environment"
-            | "load-path"
-            | "max-lisp-eval-depth"
-            | "debug-on-next-call"
-            | "symbols-with-pos-enabled"
-            | "undo-inhibit-record-point"
-            | "attempt-orderly-shutdown-on-fatal-signal"
-            | "case-fold-search"
-            | "parse-sexp-lookup-properties"
-            | "inhibit-changing-match-data"
-    ) && FORWARDED_EVAL_CELLS
-        .iter()
-        .any(|key| key.name() == symbol.host_text() && key.with(|cell| cell == symbol))
+    // The names first, by the length and bytes of SYMBOL_NAME: a symbol
+    // named like none of them is none of them, and the editor's key table
+    // is read only for one that is.
+    symbol.with_name_bytes(|name| {
+        matches!(
+            name,
+            b"quit-flag"
+                | b"inhibit-quit"
+                | b"throw-on-input"
+                | b"overriding-plist-environment"
+                | b"load-path"
+                | b"max-lisp-eval-depth"
+                | b"debug-on-next-call"
+                | b"symbols-with-pos-enabled"
+                | b"undo-inhibit-record-point"
+                | b"attempt-orderly-shutdown-on-fatal-signal"
+                | b"case-fold-search"
+                | b"parse-sexp-lookup-properties"
+                | b"inhibit-changing-match-data"
+        )
+    }) && crate::lisp::types::symbols::SymbolKey::position_in(&FORWARDED_EVAL_CELLS, symbol)
+        .is_some()
 }
 
 /// Whether SYMBOL's bindings may be loaded (`LoadedBindings'): a
@@ -60,10 +61,8 @@ pub(super) fn is_forwarded_eval_cell(symbol: &SymbolName) -> bool {
 pub(super) fn loadable(symbol: &SymbolName) -> bool {
     symbol.cell().has_local_value_cells()
         && !is_forwarded_eval_cell(symbol)
-        && !matches!(
-            symbol.host_text(),
-            "text-conversion-style" | "buffer-undo-list"
-        )
+        && !symbol.is(cached_symbol!("text-conversion-style"))
+        && !symbol.is(cached_symbol!("buffer-undo-list"))
 }
 
 impl BacktraceFrame {
@@ -330,7 +329,7 @@ impl Interpreter {
             symbols
                 .iter()
                 .zip(FIXED_SLOT_NAMES)
-                .all(|(symbol, name)| symbol.host_text() == name)
+                .all(|(symbol, name)| symbol.name_bytes_eq(name.as_bytes()))
         );
         let values = [
             directory,
@@ -744,7 +743,7 @@ impl Interpreter {
         let mut values = self
             .buffer_alist_local_variables(buffer_id)
             .into_iter()
-            .map(|(symbol, value)| (symbol.host_text().to_owned(), value))
+            .map(|(symbol, value)| (symbol.name_text(), value))
             .collect::<Vec<_>>();
         if let Some(style) = self.text_conversion_style_slot(buffer_id) {
             values.insert(0, ("text-conversion-style".into(), style));
@@ -1389,34 +1388,17 @@ impl Interpreter {
         Ok(())
     }
 
-    /// data.c:notify_variable_watchers: the variable NAME is an alias of
-    /// (or NAME itself) tells its watchers, as the variable it is, of the
-    /// store of VALUE by ACTION in the buffer BUFFER_ID.
-    pub(super) fn direct_variable_alias(&self, name: &str) -> Option<String> {
-        self.globals
-            .alias_by_name(name)
-            .map(|target| target.host_text().to_owned())
-    }
-
     pub fn resolve_variable_name(&self, name: &str) -> Result<String, LispError> {
-        // Overwhelmingly common: not an alias — skip the cycle
-        // bookkeeping (this runs on every global variable reference).
-        let Some(first) = self.direct_variable_alias(name) else {
+        // The symbol interned under NAME, its alias chain followed by
+        // symbol (`resolve_variable_symbol'); no symbol of that name is
+        // no alias.
+        let Some(symbol) = SymbolName::find(name) else {
             return Ok(name.to_string());
         };
-        let mut seen = vec![name.to_string(), first.clone()];
-        let mut current = first;
-        while let Some(target) = self.direct_variable_alias(&current) {
-            if seen.iter().any(|existing| existing == &target) {
-                return Err(LispError::SignalValue(Value::list([
-                    Value::Symbol("cyclic-variable-indirection".into()),
-                    Value::Symbol(name.to_string().into()),
-                ])));
-            }
-            seen.push(target.clone());
-            current = target;
+        if symbol.cell().alias().is_none() {
+            return Ok(name.to_string());
         }
-        Ok(current)
+        Ok(self.resolve_variable_symbol(&symbol)?.name_text())
     }
 
     /// `resolve_variable_name' for a symbol in hand: the alias chain is
@@ -1592,7 +1574,16 @@ impl Interpreter {
         let resolved = self.resolve_variable_symbol(symbol)?;
         Ok(self
             .global_binding_value_symbol(&resolved)
-            .or_else(|| buffer_defaults_value(resolved.host_text()))
+            .or_else(|| {
+                // buffer_defaults' slot is reached through the symbol
+                // buffer.c's DEFVAR_PER_BUFFER forwarded, never through
+                // another of its name.
+                resolved
+                    .cell()
+                    .is_native_buffer_slot()
+                    .then(|| resolved.with_name_str(buffer_defaults_value))
+                    .flatten()
+            })
             .or_else(|| self.builtin_symbol_value(&resolved)))
     }
 
@@ -2075,20 +2066,6 @@ impl Interpreter {
             .map(|restore| restore.previous())
     }
 
-    pub(super) fn active_buffer_local_toplevel_value(
-        &self,
-        buffer_id: u64,
-        name: &str,
-    ) -> Option<Option<Value>> {
-        self.let_records()
-            .find(|restore| {
-                !restore.local_binding_killed()
-                    && restore.name.is_named(name)
-                    && matches!(restore.scope(), SpecialBindingScope::BufferLocal(id) if id == buffer_id)
-            })
-            .map(|restore| restore.previous())
-    }
-
     pub fn default_toplevel_value(&self, name: &str) -> Option<Value> {
         self.default_toplevel_value_symbol(&SymbolName::intern_str(name))
             .ok()
@@ -2128,13 +2105,7 @@ impl Interpreter {
     }
 
     pub fn buffer_local_toplevel_value(&self, buffer_id: u64, name: &str) -> Option<Value> {
-        let resolved = self
-            .resolve_variable_name(name)
-            .unwrap_or_else(|_| name.to_string());
-        if let Some(previous) = self.active_buffer_local_toplevel_value(buffer_id, &resolved) {
-            return previous;
-        }
-        self.buffer_local_value(buffer_id, &resolved)
+        self.buffer_local_toplevel_value_symbol(buffer_id, &SymbolName::intern_str(name))
     }
 
     /// `buffer_local_toplevel_value' of the symbol in hand: its alias
@@ -2287,7 +2258,7 @@ impl Interpreter {
         if value.is_nil() || !symbol.cell().has_c_slot() {
             return Ok(());
         }
-        let Some(predicate) = per_buffer_predicate(symbol.host_text()) else {
+        let Some(predicate) = symbol.with_name_str(per_buffer_predicate) else {
             return Ok(());
         };
         // Fget of the predicate's `choice' and `range' properties, read
@@ -3272,8 +3243,9 @@ impl Interpreter {
     }
 
     /// `capture_current_backtrace_context' of a call, whose function is
-    /// `backtrace-eval' when BACKTRACE_EVAL answers so: it is asked only
-    /// when Edebug is not entered, and reads the function's name in place.
+    /// eval.c's backtrace-eval when BACKTRACE_EVAL answers so: it is asked
+    /// only when Edebug is not entered, and compares the function in place
+    /// with the subr.
     #[inline(always)]
     pub(crate) fn capture_call_backtrace_context(
         &mut self,
@@ -3950,8 +3922,7 @@ impl Interpreter {
         ) {
             return true;
         }
-        let error_type = error.condition_type();
-        let condition_list = self.error_condition_names(&error_type);
+        let condition_list = self.error_condition_names_of(&error.condition_symbol());
         let mut walk = HandlerWalk::new(
             self.active_handlers.len(),
             crate::lisp::native_comp::NativeHandlers::of(self),
@@ -5477,11 +5448,7 @@ mod forwarded_eval_cell_tests {
         for key in FORWARDED_EVAL_CELLS {
             assert!(key.with(is_forwarded_eval_cell), "{}", key.name());
         }
-        let twin = SymbolName::make_uninterned(
-            crate::lisp::types::Value::string("quit-flag"),
-            "quit-flag",
-            u64::MAX,
-        );
+        let twin = SymbolName::make_symbol(crate::lisp::types::Value::string("quit-flag"));
         assert!(!is_forwarded_eval_cell(&twin));
         assert!(!is_forwarded_eval_cell(&SymbolName::intern_str(
             "deactivate-mark"

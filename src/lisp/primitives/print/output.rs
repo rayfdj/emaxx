@@ -335,9 +335,10 @@ impl PrintOutput {
         decode_bytes(self.bytes(), true).expect("canonical printer output")
     }
 
-    /// Legacy host-text consumers remain separate from Lisp printer results.
-    /// Their migration is not certified by the canonical stream repair.
-    pub(crate) fn host_text(&self) -> String {
+    /// The output decoded as Rust text, for the consumers that take text
+    /// rather than the printer's Lisp result.  Their migration is not
+    /// certified by the canonical stream repair.
+    pub(crate) fn decoded_text(&self) -> String {
         self.text_parts().0
     }
 

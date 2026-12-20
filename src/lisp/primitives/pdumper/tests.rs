@@ -486,7 +486,7 @@ fn text_conversion_buffer_fields_preserve_flags_sharing_and_cycles_in_images() {
             source
                 .buffer_local_cells(id)
                 .iter()
-                .all(|(name, _)| !name.is_named("text-conversion-style")),
+                .all(|(name, _)| !name.is_interned_as("text-conversion-style")),
             "the native field has no duplicate local payload; unrelated locals remain"
         );
     }
@@ -853,7 +853,7 @@ fn graph_matches(
         }
         (Kind::Symbol(x), Kind::Symbol(y)) => {
             let name = |symbol: &SymbolName| string_like(&symbol.lisp_name()).map(|s| s.text);
-            if x.host_text() != y.host_text() && name(&x) != name(&y) {
+            if name(&x) != name(&y) {
                 return Err(format!("symbol differs: {x:?} vs {y:?}"));
             }
             if x.cell().is_uninterned() != y.cell().is_uninterned() {
@@ -970,11 +970,7 @@ fn image_round_trips_sharing_cycles_and_every_supported_object_kind() {
         true,
         Vec::new(),
     );
-    let uninterned = Value::Symbol(SymbolName::make_uninterned(
-        Value::string("gensym"),
-        "gensym",
-        crate::lisp::primitives::next_make_symbol_id(),
-    ));
+    let uninterned = Value::Symbol(SymbolName::make_symbol(Value::string("gensym")));
     let bignum = Value::big_integer(
         "123456789012345678901234567890123456789"
             .parse::<num_bigint::BigInt>()
@@ -1056,14 +1052,18 @@ fn image_round_trips_sharing_cycles_and_every_supported_object_kind() {
     let gensyms = image
         .symbols
         .iter()
-        .filter(|symbol| symbol.symbol.host_text().starts_with("gensym"))
+        .filter(|symbol| {
+            symbol
+                .symbol
+                .with_name_str(|name| name.starts_with("gensym"))
+        })
         .count();
     assert_eq!(gensyms, 1);
     assert!(
         image
             .symbols
             .iter()
-            .any(|symbol| symbol.symbol.is_named("car"))
+            .any(|symbol| symbol.symbol.is_interned_as("car"))
     );
 }
 
@@ -1106,7 +1106,7 @@ fn image_records_symbol_cells_from_the_interpreter() {
         image
             .symbols
             .iter()
-            .find(|symbol| symbol.symbol.is_named(name))
+            .find(|symbol| symbol.symbol.is_interned_as(name))
             .unwrap_or_else(|| panic!("no record for {name}"))
             .clone()
     };
@@ -1124,7 +1124,7 @@ fn image_records_symbol_cells_from_the_interpreter() {
             image
                 .symbols
                 .iter()
-                .all(|symbol| !symbol.symbol.is_named(name)),
+                .all(|symbol| !symbol.symbol.is_interned_as(name)),
             "{name} is mapped, not a record"
         );
         assert_eq!(loaded[index], Value::symbol(name), "{name} is interned");
@@ -1830,8 +1830,8 @@ fn image_round_trips_closures_char_tables_records_and_bool_vectors() {
     assert_eq!(slots[4], target.main_thread().value());
     assert!(image.obarray.is_empty());
     assert_eq!(image.builtin_cells.len(), 2);
-    assert_eq!(image.builtin_cells[0].symbol.host_text(), "nil");
-    assert_eq!(image.builtin_cells[1].symbol.host_text(), "t");
+    assert_eq!(image.builtin_cells[0].symbol.name_text(), "nil");
+    assert_eq!(image.builtin_cells[1].symbol.name_text(), "t");
 }
 
 #[test]
@@ -2368,18 +2368,19 @@ fn image_round_trips_buffers_markers_finalizers_and_nilled_frames() {
     assert!(
         locals
             .iter()
-            .any(|(symbol, value)| symbol.is_named("mode-name")
+            .any(|(symbol, value)| symbol.is_interned_as("mode-name")
                 && printed(&mut target, value) == "\"Fundamental\"")
     );
     assert!(
         locals
             .iter()
-            .any(|(symbol, value)| symbol.is_named("deactivate-mark") && *value == Value::T)
+            .any(|(symbol, value)| symbol.is_interned_as("deactivate-mark") && *value == Value::T)
     );
     assert!(
         locals
             .iter()
-            .any(|(symbol, value)| symbol.is_named("zz-dump-local") && *value == Value::Integer(42))
+            .any(|(symbol, value)| symbol.is_interned_as("zz-dump-local")
+                && *value == Value::Integer(42))
     );
     let loaded_syntax_table = target
         .buffer_syntax_table_id(source_id)
@@ -2412,13 +2413,13 @@ fn image_round_trips_buffers_markers_finalizers_and_nilled_frames() {
     assert!(
         !locals
             .iter()
-            .any(|(symbol, _)| symbol.is_named("category-table"))
+            .any(|(symbol, _)| symbol.is_interned_as("category-table"))
     );
     // BVAR (b, keymap) likewise.
     assert!(
         !locals
             .iter()
-            .any(|(symbol, _)| symbol.is_named("current-local-map"))
+            .any(|(symbol, _)| symbol.is_interned_as("current-local-map"))
     );
     let loaded_keymap = target
         .buffer_object(source_id)
@@ -4998,4 +4999,118 @@ fn a_dumped_float_is_never_collected_as_a_dumped_one_is_not() {
         lisp_step(&mut third, "(prin1-to-string zz-floats)").to_string(),
         Value::string("(-0.0 1.0e+INF 0.0e+NaN 2.5)").to_string()
     );
+}
+
+/// Dump the value of SETUP's form as a root, load the image into a new
+/// interpreter as `zz-v', and give PROBE's value there as printed.
+fn image_probe(setup: &str, probe: &str) -> String {
+    let mut interp = Interpreter::new();
+    let form = crate::lisp::reader::Reader::new(setup)
+        .read()
+        .expect("setup parses")
+        .expect("setup has a form");
+    let graph = interp
+        .eval(&form, &mut crate::lisp::types::Env::new())
+        .expect("setup evaluates");
+    let bytes = dump(&mut interp, vec![(RootSlot::LoadPath, graph)]);
+    let mut target = Interpreter::new();
+    let image = load_image(&bytes, &mut target).unwrap_or_else(|error| panic!("load: {error:?}"));
+    let root = loaded_root(&image, RootSlot::LoadPath);
+    target
+        .install_image(
+            &image,
+            crate::lisp::eval::PdumperLoadRecord {
+                filename: "zz-probe.pdmp".into(),
+                load_time: std::time::Duration::ZERO,
+                dump_size: bytes.len() as u64,
+            },
+        )
+        .expect("install");
+    target.set_global_binding("zz-v", root);
+    let form = crate::lisp::reader::Reader::new(probe)
+        .read()
+        .expect("probe parses")
+        .expect("probe has a form");
+    let value = target
+        .eval(&form, &mut crate::lisp::types::Env::new())
+        .unwrap_or_else(|error| panic!("probe: {error:?}"));
+    let printed = crate::lisp::primitives::call(
+        &mut target,
+        "prin1-to-string",
+        &[value],
+        &mut crate::lisp::types::Env::new(),
+    )
+    .expect("print");
+    string_like(&printed).expect("printed").text
+}
+
+#[test]
+fn image_symbols_keep_their_name_strings_and_identities() {
+    // pdumper.c's dump_symbol writes the name, the value, the function,
+    // the plist, the next symbol and the `interned' field, and the
+    // loaded symbol is that object: an uninterned symbol, a private
+    // obarray's, a keyword and a name uninterned and interned again
+    // come back as themselves, each with its own name string (`eq' to
+    // the string the root holds beside it), the keyword its own constant
+    // value, the interned name the obarray's and the uninterned one not.
+    let setup = r#"
+        (let* ((ob (obarray-make))
+               (un-name (copy-sequence "zz-image-un"))
+               (un (make-symbol un-name))
+               (private (intern "zz-image-private" ob))
+               (key (intern ":zz-image-key"))
+               (old (intern "zz-image-again")))
+          (put un 'zz-prop 1)
+          (set private 2)
+          (unintern old obarray)
+          (let ((new (intern "zz-image-again")))
+            (put new 'zz-prop 3)
+            (vector un un-name private (symbol-name private) key (symbol-name key)
+                    old new (symbol-name new) ob)))"#;
+    let probe = r#"
+        (let ((v zz-v))
+          (list (eq (symbol-name (aref v 0)) (aref v 1))
+                (get (aref v 0) 'zz-prop)
+                (intern-soft "zz-image-un")
+                (eq (symbol-name (aref v 2)) (aref v 3))
+                (eq (intern-soft "zz-image-private" (aref v 9)) (aref v 2))
+                (symbol-value (aref v 2))
+                (intern-soft "zz-image-private")
+                (eq (symbol-name (aref v 4)) (aref v 5))
+                (keywordp (aref v 4))
+                (eq (symbol-value (aref v 4)) (aref v 4))
+                (eq (intern ":zz-image-key") (aref v 4))
+                (eq (aref v 6) (aref v 7))
+                (eq (intern-soft "zz-image-again") (aref v 7))
+                (eq (symbol-name (aref v 7)) (aref v 8))
+                (get (aref v 7) 'zz-prop)
+                (get (aref v 6) 'zz-prop)
+                (symbol-name (aref v 6))))"#;
+    assert_eq!(
+        image_probe(setup, probe),
+        "(t 1 nil t t 2 nil t t t t nil t t 3 nil \"zz-image-again\")"
+    );
+}
+
+#[test]
+fn image_symbols_named_with_control_characters_are_interned_as_any_other() {
+    // A name holding U+001F or U+001E is a name like any other to
+    // lread.c's intern_driver and to pdumper.c, which dumps the symbol's
+    // name and `interned' field: loaded, the initial obarray's symbol is
+    // the one `intern-soft' finds, the private obarray's its obarray's,
+    // and the uninterned one of the same name neither.
+    let setup = r#"
+        (let ((ob (obarray-make)))
+          (vector (intern (string ?z ?z #x1f ?9))
+                  (intern (string ?z ?z #x1e ?9) ob)
+                  ob
+                  (make-symbol (string ?z ?z #x1f ?9))))"#;
+    let probe = r#"
+        (let ((v zz-v))
+          (list (eq (intern-soft (string ?z ?z #x1f ?9)) (aref v 0))
+                (eq (intern-soft (string ?z ?z #x1e ?9) (aref v 2)) (aref v 1))
+                (intern-soft (string ?z ?z #x1e ?9))
+                (eq (aref v 3) (aref v 0))
+                (equal (symbol-name (aref v 3)) (symbol-name (aref v 0)))))"#;
+    assert_eq!(image_probe(setup, probe), "(t t nil nil t)");
 }

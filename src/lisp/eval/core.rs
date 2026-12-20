@@ -1,5 +1,5 @@
 use super::*;
-use crate::lisp::native_comp::abi::NativeMaxArgs;
+use crate::lisp::native_comp::abi::{NativeMaxArgs, backtrace_eval_subr};
 use crate::lisp::types::Kind;
 use crate::lisp::types::LispErrorKind;
 use crate::lisp::types::SharedCons;
@@ -74,19 +74,11 @@ enum CallName<'a> {
 }
 
 impl<'a> CallName<'a> {
-    fn as_str(self) -> &'a str {
+    /// The name, for the profile's table: a symbol's SYMBOL_NAME.
+    fn name_text(self) -> String {
         match self {
-            Self::Symbol(name) => name.host_text(),
-            Self::Text(name) => name,
-        }
-    }
-
-    /// Whether the callee is `backtrace-eval' (`is_backtrace_eval_name'),
-    /// a symbol's text read with no text built for it.
-    fn is_backtrace_eval(self) -> bool {
-        match self {
-            Self::Symbol(name) => name.is_named(BACKTRACE_EVAL),
-            Self::Text(name) => is_backtrace_eval_name(name),
+            Self::Symbol(name) => name.name_text(),
+            Self::Text(name) => name.to_owned(),
         }
     }
 
@@ -114,7 +106,7 @@ fn profile_enter() {
     PROFILE_CHILD_STACK.with(|stack| stack.borrow_mut().push(std::time::Duration::ZERO));
 }
 
-fn profile_leave(name: Option<&str>, elapsed: std::time::Duration, path: &str) {
+fn profile_leave(name: Option<String>, elapsed: std::time::Duration, path: &str) {
     let child_time = PROFILE_CHILD_STACK
         .with(|stack| stack.borrow_mut().pop())
         .unwrap_or_default();
@@ -123,7 +115,7 @@ fn profile_leave(name: Option<&str>, elapsed: std::time::Duration, path: &str) {
             *parent += elapsed;
         }
     });
-    let name = name.unwrap_or("<anonymous>");
+    let name = name.as_deref().unwrap_or("<anonymous>");
     PROFILE_TABLE.with(|table| {
         let mut table = table.borrow_mut();
         let entry = table.entry(name.to_string()).or_insert(ProfileEntry {
@@ -297,9 +289,9 @@ impl Interpreter {
         }
         if crate::lisp::primitives::symbols_with_pos_enabled(self, env)
             && let Some((symbol, _)) = crate::lisp::primitives::symbol_with_pos_parts(self, value)
-            && let Ok(name) = symbol.as_symbol_host_text()
+            && let Ok(name) = symbol.as_symbol_object()
         {
-            return Some(name.into());
+            return Some(name);
         }
         None
     }
@@ -550,7 +542,7 @@ impl Interpreter {
         {
             match subr.descriptor().max_args_word() {
                 maximum @ 0..=8 => {
-                    return self.eval_fixed_subr(head, name, subr, maximum as usize, tail, env);
+                    return self.eval_fixed_subr(head, subr, maximum as usize, tail, env);
                 }
                 -1 => {
                     if let Some(native_form) = subr.facts().native_form {
@@ -591,7 +583,7 @@ impl Interpreter {
         {
             if native.register_counts() != 0 {
                 let tail = args_cell.map_or(Value::Nil, Value::Cons);
-                return self.eval_fixed_native(head, name, native, tail, env);
+                return self.eval_fixed_native(head, native, tail, env);
             }
             // eval_sub reads the function cell after do_debug_on_call, so
             // that the definition the debugger left is the one called: a
@@ -631,7 +623,6 @@ impl Interpreter {
     fn eval_fixed_subr(
         &mut self,
         original_function: Value,
-        name: SymbolName,
         subr: crate::lisp::types::BuiltinRef,
         maximum: usize,
         original_args: Value,
@@ -689,7 +680,7 @@ impl Interpreter {
         let argvals: &[Value] =
             unsafe { std::slice::from_raw_parts(argvals.as_ptr().cast::<Value>(), maximum) };
         self.set_backtrace_args(&argvals[..nargs]);
-        self.capture_call_backtrace_context(|| name.is_named(BACKTRACE_EVAL), env);
+        self.capture_call_backtrace_context(|| subr == backtrace_eval_subr(), env);
         let args = argvals;
         let result = match subr.descriptor().direct_entry() {
             Some(direct) => direct(self, args, env),
@@ -717,7 +708,6 @@ impl Interpreter {
     fn eval_fixed_native(
         &mut self,
         original_function: Value,
-        name: SymbolName,
         native: crate::lisp::types::NativeFunctionRef,
         original_args: Value,
         env: &mut Env,
@@ -773,7 +763,8 @@ impl Interpreter {
         let argvals: &[Value] =
             unsafe { std::slice::from_raw_parts(argvals.as_ptr().cast::<Value>(), maximum) };
         self.set_backtrace_args(&argvals[..nargs]);
-        self.capture_call_backtrace_context(|| name.is_named(BACKTRACE_EVAL), env);
+        // The callee is compiled Lisp, never eval.c's backtrace-eval.
+        self.capture_call_backtrace_context(|| false, env);
         let result = crate::lisp::native_comp::call_function_inline(self, env, native, argvals);
         let result = self.settle_call_result(depth, result, env);
         self.truncate_backtrace_frames(depth);
@@ -843,7 +834,7 @@ impl Interpreter {
         let args: &[Value] =
             unsafe { std::slice::from_raw_parts(argvals.as_ptr().cast::<Value>(), argnum) };
         self.set_backtrace_args(args);
-        self.capture_call_backtrace_context(|| name.is_named(BACKTRACE_EVAL), env);
+        self.capture_call_backtrace_context(|| subr == backtrace_eval_subr(), env);
         let result = match subr.descriptor().direct_entry() {
             Some(direct) => direct(self, args, env),
             None => primitives::call_with_facts_arity_checked(
@@ -924,7 +915,8 @@ impl Interpreter {
         // SAFETY: the loop wrote the first ARGNUM slots.
         let args: &[Value] = unsafe { std::slice::from_raw_parts(vals, argnum) };
         self.set_backtrace_args(args);
-        self.capture_call_backtrace_context(|| name.is_named(BACKTRACE_EVAL), env);
+        // The callee is compiled Lisp, never eval.c's backtrace-eval.
+        self.capture_call_backtrace_context(|| false, env);
         // SAFETY: VALS is this frame's array, its first ARGNUM slots
         // written, and ARGS is not used again; the backtrace frame keeps
         // the array's address, as GNU's does, and reads through it only.
@@ -1297,13 +1289,13 @@ impl Interpreter {
     fn eval_call_compiled(
         &mut self,
         depth: usize,
-        name: &SymbolName,
         func: Value,
         args: &[Value],
         env: &mut Env,
     ) -> Result<Value, LispError> {
         self.set_backtrace_args(args);
-        self.capture_call_backtrace_context(|| name.is_named(BACKTRACE_EVAL), env);
+        // The callee is compiled Lisp, never eval.c's backtrace-eval.
+        self.capture_call_backtrace_context(|| false, env);
         // A native callee is tested first: the closure's test is not made
         // for it, and its usual call is made here.
         let result = if let Some(native) = func.native_function_ref() {
@@ -1439,9 +1431,6 @@ impl Interpreter {
             },
         };
         if let Some((subr, facts, arity_checked)) = builtin {
-            let original_name = callable_name
-                .as_ref()
-                .map_or(subr.as_str(), SymbolName::host_text);
             if callable_name.is_some() {
                 self.set_backtrace_args(&args[..backtrace_argc]);
             } else {
@@ -1450,13 +1439,13 @@ impl Interpreter {
                     &args[..backtrace_argc],
                 );
             }
-            self.capture_current_backtrace_context(Some(original_name), env, None);
+            self.capture_call_backtrace_context(|| subr == backtrace_eval_subr(), env);
             let result = if arity_checked {
                 primitives::call_with_facts_arity_checked(self, subr.as_str(), facts, args, env)
             } else {
                 primitives::call_with_facts(self, subr.as_str(), facts, args, env)
             }
-            .map_err(|error| Self::builtin_call_error(original_name, backtrace_argc, false, error));
+            .map_err(|error| Self::builtin_call_error(subr.as_str(), backtrace_argc, false, error));
             let result = self.settle_call_result(depth, result, env);
             self.truncate_backtrace_frames(depth);
             return result;
@@ -1465,15 +1454,15 @@ impl Interpreter {
             // eval_sub's apply_lambda for an interpreted closure: the frame
             // recorded for the call takes the evaluated arguments, and
             // funcall_lambda runs under it.
-            (Some(name), FunctionResolution::Resolved(func))
+            (Some(_), FunctionResolution::Resolved(func))
                 if matches!(func.kind(), Kind::Closure(closure) if !closure.is_bytecode())
                     && self.pending_termination().is_none()
                     && !profiling() =>
             {
                 self.set_backtrace_args(args);
-                self.capture_call_backtrace_context(|| name.is_named(BACKTRACE_EVAL), env);
-                let result =
-                    self.funcall_interpreted_lambda(func, Some(CallName::Symbol(name)), args, env);
+                // An interpreted closure is never eval.c's backtrace-eval.
+                self.capture_call_backtrace_context(|| false, env);
+                let result = self.funcall_interpreted_lambda(func, args, env);
                 let result = self.settle_call_result(depth, result, env);
                 self.truncate_backtrace_frames(depth);
                 result
@@ -1482,7 +1471,7 @@ impl Interpreter {
             // or, through apply_lambda, of a byte-code function: the frame
             // recorded for the call takes the evaluated arguments, as for
             // a subr or an interpreted closure above.
-            (Some(name), FunctionResolution::Resolved(func))
+            (Some(_), FunctionResolution::Resolved(func))
                 if (func.native_function_ref().is_some()
                     || func
                         .closure_ref()
@@ -1490,7 +1479,7 @@ impl Interpreter {
                     && self.pending_termination().is_none()
                     && !profiling() =>
             {
-                self.eval_call_compiled(depth, name, func, args, env)
+                self.eval_call_compiled(depth, func, args, env)
             }
             (Some(name), FunctionResolution::Resolved(func)) => {
                 // The call's own frame takes the place of eval_sub's, and
@@ -1554,7 +1543,7 @@ impl Interpreter {
             None => func,
         };
         if let Some(closure) = function.closure_ref() {
-            if !closure.is_bytecode() || !self.plain_bcall_entry(name) {
+            if !closure.is_bytecode() || !self.plain_bcall_entry() {
                 return self.call_function_value_general(func, None, args, env);
             }
             if let Some(entry) = crate::lisp::bytecode::verify::cached_entry_program(closure)
@@ -1570,7 +1559,7 @@ impl Interpreter {
                     depth,
                 );
             }
-        } else if let Some(callee) = self.plain_bcall_callee(func, function) {
+        } else if let Some(callee) = self.plain_bcall_callee(function) {
             if let Some(depth) = self.enter_fitting_funcall(func, args) {
                 let result = match callee {
                     super::PlainCallee::Native(native) => {
@@ -1654,7 +1643,7 @@ impl Interpreter {
         };
         if let Some(closure) = function.closure_ref() {
             if !closure.is_bytecode()
-                || !self.plain_bcall_entry(name)
+                || !self.plain_bcall_entry()
                 || !crate::lisp::native_comp::collection_cannot_be_due(self)
             {
                 return None;
@@ -1665,7 +1654,7 @@ impl Interpreter {
                 self, closure, args, env, depth,
             ));
         }
-        let callee = self.plain_bcall_callee(func, function)?;
+        let callee = self.plain_bcall_callee(function)?;
         if !crate::lisp::native_comp::collection_cannot_be_due(self) {
             return None;
         }
@@ -1706,7 +1695,7 @@ impl Interpreter {
             .and_then(|()| self.debug_on_call_entry(true, depth, env));
         let result = match entry {
             Err(error) => Err(error),
-            Ok(()) => match self.call_subr_directly(&func, None, args, env, true) {
+            Ok(()) => match self.call_subr_directly(&func, args, env, true) {
                 Some(result) => result,
                 None => self.call_function_body(func, None, args, env, true),
             },
@@ -1719,6 +1708,21 @@ impl Interpreter {
     /// `call_function_value' with the call's name as a symbol in hand: the
     /// frame records that symbol, where a text name was interned again
     /// for every call (each macro expansion of interpreted code).
+    /// `call_function_value' of FUNC named by the symbol NAME when there
+    /// is one (Ffuncall's ORIGINAL_FUN), as `call_function_value_as'.
+    pub(crate) fn call_function_value_named_by(
+        &mut self,
+        func: Value,
+        name: Option<SymbolName>,
+        args: &[Value],
+        env: &mut Env,
+    ) -> Result<Value, LispError> {
+        match name {
+            Some(name) => self.call_function_value_as(func, &name, args, env),
+            None => self.call_function_value(func, None, args, env),
+        }
+    }
+
     pub(crate) fn call_function_value_as(
         &mut self,
         func: Value,
@@ -2056,10 +2060,7 @@ impl Interpreter {
         // The frame is written and popped in place, as eval_sub's is.
         let depth = self.backtrace_frames.len();
         self.push_backtrace_frame_borrowed(backtrace_function, args);
-        self.capture_call_backtrace_context(
-            || original_name.is_some_and(CallName::is_backtrace_eval),
-            env,
-        );
+        self.capture_call_backtrace_context(|| is_backtrace_eval(func), env);
         if marked {
             self.set_frame_debug_on_exit(depth, true);
         }
@@ -2075,7 +2076,7 @@ impl Interpreter {
         };
         let result = match entry {
             Err(error) => Err(error),
-            Ok(()) => match self.call_subr_directly(&func, original_name, args, env, funcall) {
+            Ok(()) => match self.call_subr_directly(&func, args, env, funcall) {
                 Some(result) => result,
                 None => self.call_function_body(func, original_name, args, env, funcall),
             },
@@ -2095,7 +2096,6 @@ impl Interpreter {
     fn call_subr_directly(
         &mut self,
         func: &Value,
-        original_name: Option<CallName<'_>>,
         args: &[Value],
         env: &mut Env,
         funcall: bool,
@@ -2113,7 +2113,7 @@ impl Interpreter {
                 Some(closure) if closure.is_bytecode() => {
                     Some(self.funcall_bytecode_closure(closure, args, env))
                 }
-                Some(_) => Some(self.funcall_interpreted_lambda(*func, original_name, args, env)),
+                Some(_) => Some(self.funcall_interpreted_lambda(*func, args, env)),
                 None => match func.builtin_ref() {
                     Some(subr)
                         if subr.descriptor().max_args()
@@ -2143,15 +2143,7 @@ impl Interpreter {
             Some(closure) if closure.is_bytecode() => {
                 Some(self.funcall_bytecode_closure(closure, args, env))
             }
-            Some(_) => {
-                let name = CallName::Symbol(&name);
-                Some(self.funcall_interpreted_lambda(
-                    function,
-                    original_name.or(Some(name)),
-                    args,
-                    env,
-                ))
-            }
+            Some(_) => Some(self.funcall_interpreted_lambda(function, args, env)),
             None => None,
         }
     }
@@ -2237,7 +2229,11 @@ impl Interpreter {
         let started = std::time::Instant::now();
         profile_enter();
         let result = self.call_function_value_inner(func, original_name, args, env, funcall);
-        profile_leave(original_name.map(CallName::as_str), started.elapsed(), path);
+        profile_leave(
+            original_name.map(CallName::name_text),
+            started.elapsed(),
+            path,
+        );
         result
     }
 
@@ -2418,7 +2414,7 @@ impl Interpreter {
             if closure.is_bytecode() {
                 return self.execute_bytecode_funcall_body(closure, args, env);
             }
-            return self.funcall_interpreted_lambda(func, original_name, args, env);
+            return self.funcall_interpreted_lambda(func, args, env);
         }
         // eval.c/bytecode.c use XBARE_SYMBOL for a positioned callee while
         // the byte compiler's symbol-position mode is active.  This covers
@@ -2492,7 +2488,7 @@ impl Interpreter {
         if let Some(closure) = func.closure_ref()
             && !closure.is_bytecode()
         {
-            return self.funcall_interpreted_lambda(func, original_name, args, env);
+            return self.funcall_interpreted_lambda(func, args, env);
         }
         let func = match func.kind() {
             Kind::Cons(_) => {
@@ -2531,7 +2527,7 @@ impl Interpreter {
                         // Fautoload_do_load; anything else would make a
                         // broken .el invisible for every native-armed name.
                         Err(error) => {
-                            if error.condition_type() == "file-missing"
+                            if error.condition_symbol().is(cached_symbol!("file-missing"))
                                 && let Some(name) = call_name.subr_name()
                                 && crate::lisp::primitives::is_builtin(&name)
                             {
@@ -2573,9 +2569,9 @@ impl Interpreter {
             Kind::Closure(closure) if closure.is_bytecode() => {
                 self.execute_bytecode_funcall_body(closure, args, env)
             }
-            Kind::Closure(_) => self.funcall_interpreted_lambda(func, original_name, args, env),
+            Kind::Closure(_) => self.funcall_interpreted_lambda(func, args, env),
             Kind::Cons(_) if is_lambda_form(self, &func, env) => {
-                self.funcall_interpreted_lambda(func, original_name, args, env)
+                self.funcall_interpreted_lambda(func, args, env)
             }
             Kind::Nil => Err(LispError::SignalValue(Value::list([
                 Value::Symbol("void-function".into()),
@@ -2596,7 +2592,6 @@ impl Interpreter {
     fn funcall_interpreted_lambda(
         &mut self,
         function: Value,
-        original_name: Option<CallName<'_>>,
         args: &[Value],
         env: &mut Env,
     ) -> Result<Value, LispError> {
@@ -2636,10 +2631,9 @@ impl Interpreter {
                         .callable_symbol_name(&value, env)
                         .ok_or_else(|| invalid_function(function))?,
                 };
-                // Only a name that starts with `&' can be either keyword,
-                // and neither is a symbol of `make-symbol' no text was
-                // built for (as the byte-code walks test).
-                let keyword = parameter.host_text_starts_with(b'&');
+                // Only a symbol whose name starts with `&' can be either
+                // keyword: the keys are read for those alone.
+                let keyword = parameter.name_first_byte() == Some(b'&');
                 if keyword && parameter.is(cached_symbol!("&rest")) {
                     if rest || previous_rest {
                         return Err(invalid_function(function));
@@ -2697,10 +2691,8 @@ impl Interpreter {
                 env.push(EnvFrame::from_alist(lexical_environment));
                 self.install_frame_environment(lexical_environment);
             }
-            self.capture_call_backtrace_context(
-                || original_name.is_some_and(CallName::is_backtrace_eval),
-                env,
-            );
+            // An interpreted lambda is never eval.c's backtrace-eval.
+            self.capture_call_backtrace_context(|| false, env);
             let body = match function.kind() {
                 Kind::Closure(lambda) => lambda.body(),
                 _ => function.cdr()?.cdr()?,
@@ -2738,27 +2730,24 @@ impl InterpreterState {
 
     /// Bcall's way to a native-compiled function or a subr that evaluates
     /// its arguments when nothing else happens on the way in
-    /// (`plain_bcall_entry'): FUNCTION, the function in FUNC's live cell
-    /// (or FUNC itself), which the caller has read.
+    /// (`plain_bcall_entry'): FUNCTION, the function in the called
+    /// symbol's live cell (or the function called), which the caller has
+    /// read.  eval.c's backtrace-eval is not called this way.
     #[inline(always)]
-    pub(crate) fn plain_bcall_callee(
-        &self,
-        func: Value,
-        function: Value,
-    ) -> Option<super::PlainCallee> {
-        let name = func.symbol_cell();
+    pub(crate) fn plain_bcall_callee(&self, function: Value) -> Option<super::PlainCallee> {
         let callee = if let Some(native) = function.native_function_ref() {
             super::PlainCallee::Native(native)
         } else {
             let subr = function.builtin_ref()?;
             if subr.descriptor().max_args()
                 == crate::lisp::native_comp::abi::NativeMaxArgs::Unevalled
+                || subr == backtrace_eval_subr()
             {
                 return None;
             }
             super::PlainCallee::Subr(subr)
         };
-        self.plain_bcall_entry(name).then_some(callee)
+        self.plain_bcall_entry().then_some(callee)
     }
 
     /// The entry tests of a Bcall when nothing else happens on the way
@@ -2766,19 +2755,18 @@ impl InterpreterState {
     /// left pending (an atimer's, a fatal one's), the depth stays within
     /// max-lisp-eval-depth, no termination is pending, the debugger is not
     /// to be entered at this call (debug_on_next_call), no debugger context
-    /// is captured (Edebug is not entered and the callee is not
-    /// `backtrace-eval'), and calls are not being profiled. NAME is the
-    /// callee's symbol, if it is one. Reads only: the full Call arm takes
-    /// every other case from the same state.
+    /// is captured (Edebug is not entered; a caller whose callee may be a
+    /// subr tests that it is not eval.c's `backtrace-eval'), and calls are
+    /// not being profiled. Reads only: the full Call arm takes every other
+    /// case from the same state.
     #[inline(always)]
-    pub(crate) fn plain_bcall_entry(&self, name: Option<SymbolName>) -> bool {
+    pub(crate) fn plain_bcall_entry(&self) -> bool {
         // The depth counts frames on this stack, far below i64::MAX (as
         // eval_sub's compare); the gate holds the quit, termination,
         // debug-on-next-call and profiler tests.
         (self.lisp_eval_depth as i64) < self.call_depth_gate
             && !primitives::atimer::signals_pending()
             && !self.edebug_may_be_entered()
-            && name.is_none_or(|name| !name.is_named(BACKTRACE_EVAL))
     }
 
     /// alloc.c:maybe_gc's test as Ffuncall from Rust reads it on its way
@@ -2934,14 +2922,19 @@ fn function_head(funcar: Value) -> FunctionHead {
     }
 }
 
-/// The function whose calls keep their lexical context for Edebug.
-pub(crate) const BACKTRACE_EVAL: &str = "backtrace-eval";
-
 /// Whether NAME is `backtrace-eval': its fourteen bytes compared as an
 /// array of known size, two loads rather than a call to memcmp.
 #[inline(always)]
 pub(crate) fn is_backtrace_eval_name(name: &str) -> bool {
     <&[u8; 14]>::try_from(name.as_bytes()).is_ok_and(|bytes| bytes == b"backtrace-eval")
+}
+
+/// Whether FUNCTION is eval.c's backtrace-eval, the subr object itself
+/// (`Sbacktrace_eval'): one compare of its word with the subr's tagged
+/// address, which the link fixes.
+#[inline(always)]
+pub(crate) fn is_backtrace_eval(function: Value) -> bool {
+    function.word() == Value::BuiltinFunc(backtrace_eval_subr()).word()
 }
 
 #[cfg(test)]
@@ -3266,7 +3259,7 @@ mod eval_value_buffer_tests {
             interpreter: &mut Interpreter,
         ) -> (crate::lisp::types::Env, crate::lisp::types::HashTableRef) {
             let lisp_name = Value::string("binding");
-            let name = SymbolName::make_uninterned(lisp_name, "binding", 1);
+            let name = SymbolName::make_symbol(lisp_name);
             let key = Value::Symbol(name);
             let env = crate::lisp::types::Env::from_vec(vec![EnvFrame::bindings(
                 [(name, Value::Integer(7))],

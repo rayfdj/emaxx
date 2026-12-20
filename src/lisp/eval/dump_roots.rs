@@ -464,7 +464,8 @@ impl Interpreter {
         // lread.c:defvar_lisp static-protects each C slot: the value a
         // forwarded variable's C slot holds after the symbol let go of it.
         let mut detached = self.detached_forwarded_variables.iter().collect::<Vec<_>>();
-        detached.sort_by(|a, b| a.0.host_text().cmp(b.0.host_text()));
+        // By the names' bytes (`Ord for SymbolName').
+        detached.sort_by(|a, b| a.0.cmp(b.0));
         groups.push((
             RootSlot::DetachedForwardedVariables,
             Value::list(
@@ -733,8 +734,8 @@ mod install {
 
     fn expect_symbol(value: &Value, what: &str) -> Result<String, String> {
         value
-            .as_symbol_host_text()
-            .map(str::to_owned)
+            .as_symbol_object()
+            .map(|symbol| symbol.name_text())
             .map_err(|_| format!("{what}: not a symbol: {value:?}"))
     }
 

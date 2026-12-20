@@ -877,7 +877,7 @@ pub(crate) fn hash_table_entries(
         return None;
     };
     Some((
-        table.test_name().symbol_host_text()?.to_owned(),
+        table.test_name().as_symbol_object().ok()?.name_text(),
         table
             .entries()
             .map(|(_, key, value)| (key, value))
@@ -1348,11 +1348,9 @@ mod tests {
     #[test]
     fn serializer_uses_the_visible_name_of_uninterned_object_keys() {
         let mut interp = Interpreter::new();
-        let uninterned = Value::Symbol(crate::lisp::types::SymbolName::make_uninterned(
-            Value::string("key"),
+        let uninterned = Value::Symbol(crate::lisp::types::SymbolName::make_symbol(Value::string(
             "key",
-            123,
-        ));
+        )));
         let serialized = serialize(
             &mut interp,
             &Value::list([Value::cons(uninterned, Value::Integer(1))]),

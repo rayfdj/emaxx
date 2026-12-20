@@ -17764,3 +17764,150 @@ fn mode_line_constructs_are_their_symbols_not_their_names() {
     assert!(expected.is_some(), "GNU's session wrote nothing");
     assert_eq!(actual, expected, "Emaxx (left) and GNU (right) differ");
 }
+
+#[test]
+fn names_with_control_characters_intern_as_any_other_name() {
+    // lread.c's intern_driver files a symbol under any name, its bytes
+    // and characters compared by oblookup: a name holding U+001F or
+    // U+001E is interned like any other, found again by `intern' and
+    // `intern-soft', seen by `mapatoms' and printed with its character
+    // escaped, and `unintern' takes it out; a keyword of such a name is
+    // its own value.  GNU 30.2 prints
+    // ((t t t "a\^_5" t nil nil) (t t t "a\^^5" t nil nil) (t t) (t t)
+    // ("c\^_1" nil)), the control characters raw.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "marked-names.el",
+        r##";;; -*- lexical-binding: t -*-
+(defmacro r444-try (form) `(condition-case e ,form (error (list 'error (car e)))))
+(defun r444-marked (code)
+  (let* ((name (string ?a code ?5))
+         (s (intern name))
+         (seen nil))
+    (mapatoms (lambda (x) (when (eq x s) (setq seen t))))
+    (list (eq s (intern name))
+          (eq (intern-soft name) s)
+          (eq (symbol-name s) name)
+          (format "%S" s)
+          seen
+          (progn (unintern s obarray) (intern-soft name))
+          (eq (intern name) s))))
+(prin1 (list (r444-try (r444-marked #x1f))
+             (r444-try (r444-marked #x1e))
+             (r444-try (let ((ob (obarray-make)))
+                         (list (eq (intern (string ?b #x1f) ob) (intern (string ?b #x1f) ob))
+                               (eq (intern (string ?b #x1e) ob)
+                                   (intern-soft (string ?b #x1e) ob)))))
+             (r444-try (let ((k (intern (string ?: ?k #x1f))))
+                         (list (keywordp k) (eq (symbol-value k) k))))
+             (r444-try (let ((s (make-symbol (string ?c #x1f ?1))))
+                         (list (format "%S" s) (intern-soft (symbol-name s)))))))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn interactive_form_takes_the_spec_from_anywhere_in_a_lambda_s_body() {
+    // data.c's Finteractive_form of a lambda list is `Fassq
+    // (Qinteractive, Fcdr (XCDR (fun)))': the first element of the body
+    // that is a cons whose car is `interactive', whatever comes before
+    // it -- a form, a number, a doc string, a `declare' of any symbol.
+    // GNU 30.2 prints ((interactive "p") t (interactive "P")
+    // (interactive "s") (interactive "i") nil).
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "interactive-assq.el",
+        r##";;; -*- lexical-binding: t -*-
+(prin1 (list (interactive-form '(lambda () (message "x") (interactive "p")))
+             (commandp '(lambda () (ignore) (interactive)))
+             (interactive-form '(lambda () "doc" (declare (indent 1)) (interactive "P")))
+             (interactive-form (list 'lambda nil (list (make-symbol "declare")) '(interactive "s")))
+             (interactive-form '(lambda () 3 (interactive "i")))
+             (commandp '(lambda () (foo)))))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn backtrace_eval_through_an_alias_evaluates_in_its_caller_s_frame() {
+    // eval.c's Fbacktrace_eval reads the specpdl whichever way it was
+    // reached: called through an alias (defalias of a new symbol to
+    // backtrace-eval, or of another to that one), by funcall, apply,
+    // from byte code or nested in its own evaluation, frame 0 is its own
+    // call and EXP is eval_sub under the environment of the frame with
+    // the lexical variable, an assignment made there included.  GNU 30.2
+    // prints (42 42 (7) 8 9 (10 11) 12 (13 14) (error void-variable)).
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "backtrace-eval-alias.el",
+        r##";;; -*- lexical-binding: t -*-
+(defmacro r444-try (form) `(condition-case e ,form (error (list 'error (car e)))))
+(defalias 'r444-bt #'backtrace-eval)
+(defalias 'r444-bt2 'r444-bt)
+(defun r444-f (n) (let ((r444-x n)) (r444-bt 'r444-x 0)))
+(defun r444-g (n) (let ((r444-x n)) (r444-bt '(setq r444-x (* 2 r444-x)) 0) r444-x))
+(defalias 'r444-b (byte-compile (lambda (f) (funcall f 'r444-x 0))))
+(prin1 (list (r444-try (r444-f 42))
+             (r444-try (r444-g 21))
+             (r444-try (let ((r444-x 7)) (funcall #'r444-bt '(list r444-x) 0)))
+             (r444-try (let ((r444-x 8)) (apply #'r444-bt '(r444-x 0))))
+             (r444-try (let ((r444-x 9)) (r444-bt2 'r444-x 0)))
+             (r444-try (mapcar (lambda (r444-x) (r444-bt 'r444-x 0)) '(10 11)))
+             (r444-try (let ((r444-x 12)) (r444-b 'r444-bt)))
+             (r444-try (let ((r444-x 13))
+                         (r444-bt '(let ((r444-z 14)) (r444-bt '(list r444-x r444-z) 0)) 0)))
+             (r444-try (let ((r444-x 15))
+                         (r444-bt '(funcall (lambda (r444-z) (r444-bt '(list r444-x r444-z) 1)) 16)
+                                  0)))))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn buffer_slot_defaults_answer_for_the_forwarded_symbol_only() {
+    // buffer.c's DEFVAR_PER_BUFFER forwards the symbol it interned, and
+    // data.c's default_value, buffer_local_value and default-boundp
+    // reach the slot through that symbol's redirect alone: a symbol of
+    // the same name made by make-symbol, interned in another obarray or
+    // interned again after the forwarded one was uninterned is a plain
+    // void variable, on a live buffer as on a killed one.  GNU 30.2
+    // prints ((error void-variable) nil (error void-variable)
+    // (error void-variable) (error void-variable) (error void-variable)
+    // (error void-variable) fundamental-mode nil fundamental-mode t
+    // ((error void-variable) nil (error void-variable))).
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "buffer-slot-names.el",
+        r##";;; -*- lexical-binding: t -*-
+(defmacro r444-try (form) `(condition-case e ,form (error (list 'error (car e)))))
+(let ((s (make-symbol "mode-name"))
+      (p (intern "buffer-read-only" (obarray-make)))
+      (b (generate-new-buffer "r444-killed")))
+  (kill-buffer b)
+  (prin1 (list (r444-try (default-value s))
+               (default-boundp s)
+               (r444-try (default-toplevel-value p))
+               (r444-try (buffer-local-value s (current-buffer)))
+               (r444-try (default-value (make-symbol "major-mode")))
+               (r444-try (buffer-local-value (make-symbol "major-mode") b))
+               (r444-try (buffer-local-value (make-symbol "buffer-file-name") b))
+               (r444-try (buffer-local-value 'major-mode b))
+               (r444-try (default-value 'mode-name))
+               (r444-try (default-value 'major-mode))
+               (default-boundp 'buffer-read-only)
+               (progn (unintern "mode-name" obarray)
+                      (let ((new (intern "mode-name")))
+                        (list (r444-try (default-value new))
+                              (default-boundp new)
+                              (r444-try (buffer-local-value new b))))))))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}

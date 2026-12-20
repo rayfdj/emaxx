@@ -982,22 +982,17 @@ pub(super) unsafe fn register_with_state(
             "gethash",
             &[arguments[0], table, Value::Nil],
         )?;
-        let symbol = arguments[0]
-            .as_symbol_host_text()
-            .map(str::to_owned)
-            .or_else(|_| {
-                crate::lisp::primitives::symbols_with_pos_enabled(interpreter, environment)
-                    .then(|| {
-                        crate::lisp::primitives::symbol_with_pos_parts(interpreter, &arguments[0])
-                    })
-                    .flatten()
-                    .and_then(|(symbol, _)| symbol.symbol_host_text().map(str::to_owned))
-                    .ok_or_else(|| {
-                        crate::lisp::primitives::wrong_type_argument("symbolp", arguments[0])
-                    })
-            })?;
+        let symbol = arguments[0].as_symbol_object().or_else(|_| {
+            crate::lisp::primitives::symbols_with_pos_enabled(interpreter, environment)
+                .then(|| crate::lisp::primitives::symbol_with_pos_parts(interpreter, &arguments[0]))
+                .flatten()
+                .and_then(|(symbol, _)| symbol.as_symbol_object().ok())
+                .ok_or_else(|| {
+                    crate::lisp::primitives::wrong_type_argument("symbolp", arguments[0])
+                })
+        })?;
         let current = interpreter
-            .logical_function_binding(&symbol, &Env::new())
+            .raw_function_binding_symbol(&symbol, &Env::new())
             .unwrap_or(Value::Nil);
         if !values_equal(interpreter, &current, &pending)? {
             super::lisp::call_c_primitive(

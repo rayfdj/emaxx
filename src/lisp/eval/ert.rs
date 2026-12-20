@@ -9,7 +9,7 @@ fn unquote(value: &Value) -> Value {
         Kind::Cons(_) => {
             if let Ok(items) = value.to_vec()
                 && items.len() == 2
-                && matches!(items.first().map(|v| v.kind()), Some(Kind::Symbol(name)) if name.is_named("quote"))
+                && matches!(items.first().map(|v| v.kind()), Some(Kind::Symbol(name)) if name.is(cached_symbol!("quote")))
             {
                 return items[1];
             }
@@ -45,17 +45,18 @@ impl Interpreter {
             // tags and file-name follow.
             let expected_result = record
                 .get(5)
-                .and_then(|value| value.symbol_host_text().map(str::to_string))
-                .unwrap_or_else(|| ":passed".to_string());
+                .and_then(|value| value.as_symbol_object().ok())
+                .map_or_else(|| ":passed".to_string(), |symbol| symbol.name_text());
             let tags = record
                 .get(6)
                 .and_then(|value| value.to_vec().ok())
                 .unwrap_or_default()
                 .into_iter()
-                .filter_map(|tag| tag.symbol_host_text().map(str::to_string))
+                .filter_map(|tag| tag.as_symbol_object().ok())
+                .map(|tag| tag.name_text())
                 .collect::<Vec<_>>();
             tests.push(ErtTestDefinition {
-                name: symbol.host_text().to_string(),
+                name: symbol.name_text(),
                 #[cfg(test)]
                 body: record.get(3).unwrap_or(Value::Nil),
                 #[cfg(test)]
@@ -344,7 +345,7 @@ impl Interpreter {
 #[cfg(test)]
 fn selector_atom(value: &Value) -> String {
     match unquote(value).kind() {
-        Kind::Symbol(name) => name.host_text().to_string(),
+        Kind::Symbol(name) => name.name_text(),
         Kind::StringObject(value) => value.borrow().text(),
         other => other.to_string(),
     }
@@ -355,9 +356,9 @@ fn selector_matches(selector: &Value, test: &ErtTestDefinition) -> bool {
     match crate::lisp::types::eq_dispatch(unquote(selector)).kind() {
         Kind::Nil => false,
         Kind::T => true,
-        Kind::Symbol(name) if name.is_named("t") => true,
-        Kind::Symbol(name) if name.is_named("nil") => false,
-        Kind::Symbol(name) => name.is_named(&test.name),
+        Kind::Symbol(name) if name.name_bytes_eq(b"t") => true,
+        Kind::Symbol(name) if name.name_bytes_eq(b"nil") => false,
+        Kind::Symbol(name) => name.name_bytes_eq(test.name.as_bytes()),
         Kind::StringObject(pattern) => Regex::new(&pattern.borrow().text())
             .map(|regex| regex.is_match(&test.name))
             .unwrap_or(false),
