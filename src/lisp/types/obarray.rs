@@ -536,6 +536,14 @@ impl LispObarray {
         unsafe { std::slice::from_raw_parts(buckets.as_ptr(), 1_usize << self.size_bits.get()) }
     }
 
+    /// The address of the buckets, 0 for the initial obarray's.
+    #[cfg(test)]
+    pub(crate) fn buckets_address(&self) -> usize {
+        self.buckets
+            .get()
+            .map_or(0, |buckets| buckets.as_ptr() as usize)
+    }
+
     /// Each bucket's word, as mark_object's PVEC_OBARRAY pushes them.
     pub(crate) fn each_bucket(&self, mut body: impl FnMut(&Value)) {
         for bucket in self.bucket_cells() {

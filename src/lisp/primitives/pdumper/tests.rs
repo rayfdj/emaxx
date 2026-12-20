@@ -5207,3 +5207,68 @@ fn the_image_maps_the_symbols_only_the_dumping_process_makes() {
         );
     }
 }
+
+#[test]
+fn uninterned_private_and_watched_symbols_are_cells_of_the_image() {
+    // pdumper.c's dump_symbol writes every symbol that is not lispsym's
+    // where it lies, its header's `interned' and `trapped_write' copied
+    // (DUMP_FIELD_COPY) and its `next' a raw pointer (dump_field_lv_rawptr),
+    // and dump_obarray writes a private obarray as a pseudovector whose
+    // buckets dump_obarray_buckets writes in the dump; the load relocates
+    // them where they lie.  So an uninterned symbol, two symbols of one
+    // bucket of a private obarray and a watched symbol are cells of the
+    // image, each with its `interned', the second of the bucket's `next'
+    // the first, the watched one's trapped write kept, and the obarray
+    // and its buckets are the image's.
+    use crate::lisp::alloc::SymbolInterned;
+    let mut source = Interpreter::new();
+    let graph = lisp_step(
+        &mut source,
+        r#"(let ((ob (obarray-make)))
+             (defvar zz-watched 1)
+             (add-variable-watcher 'zz-watched #'ignore)
+             (vector (make-symbol "zz-unint") (intern "zz-s1" ob) (intern "zz-s4" ob)
+                     'zz-watched ob))"#,
+    );
+    let (target, _, loaded) = load_graph_image(&mut source, "zz-v", graph);
+    target.select_symbol_owner();
+    let Kind::Vector(slots) = loaded.kind() else {
+        panic!("the graph is a vector")
+    };
+    let slot = |index: usize| slots.get(index).expect("a slot");
+    let symbol = |index: usize| {
+        let Kind::Symbol(symbol) = slot(index).kind() else {
+            panic!("slot {index} is a symbol")
+        };
+        symbol
+    };
+    for (index, interned) in [
+        (0, SymbolInterned::Uninterned),
+        (1, SymbolInterned::Interned),
+        (2, SymbolInterned::Interned),
+        (3, SymbolInterned::InInitialObarray),
+    ] {
+        assert!(
+            crate::lisp::alloc::DUMP.contains(std::ptr::from_ref(symbol(index).cell()) as usize),
+            "slot {index} is a cell of the image"
+        );
+        assert_eq!(symbol(index).cell().interned(), interned, "slot {index}");
+    }
+    assert_eq!(
+        symbol(2).cell().next.get(),
+        Some(symbol(1)),
+        "zz-s4 chains zz-s1, the first of its bucket"
+    );
+    assert!(
+        symbol(3).cell().is_trapped_write(),
+        "the watched symbol keeps its trapped write"
+    );
+    let Kind::Obarray(obarray) = slot(4).kind() else {
+        panic!("slot 4 is the obarray")
+    };
+    assert!(mapped_object(slot(4)), "the private obarray is the image's");
+    assert!(
+        crate::lisp::alloc::DUMP.contains(obarray.buckets_address()),
+        "its buckets are the image's"
+    );
+}
