@@ -1567,19 +1567,18 @@ impl DumpContext {
         let plist = interp.symbol_plist_symbol(&symbol);
         let start = self.object_start()?;
         let uninterned_from_obarray = false; // Object state now owns membership.
-        let mut words = vec![
-            symbol_flags_word(
-                &symbol,
-                &cell,
-                symbol.cell().is_trapped_write(),
-                uninterned_from_obarray,
-            ),
-            0,
-            0,
-            0,
-            0,
-            0,
-        ];
+        let mut flags = symbol_flags_word(
+            &symbol,
+            &cell,
+            symbol.cell().is_trapped_write(),
+            uninterned_from_obarray,
+        );
+        // data.c:set_internal makes a forwarded symbol it voids
+        // SYMBOL_PLAINVAL: a void kboard variable is dumped plain.
+        if symbol.cell().is_kboard_forwarded() && cell.value.is_none() && cell.alias.is_none() {
+            flags = flags & !SYMBOL_REDIRECT_MASK | SYMBOL_PLAINVAL;
+        }
+        let mut words = vec![flags, 0, 0, 0, 0, 0];
         self.field_lv(start, &mut words, 1, &symbol.lisp_name(), WEIGHT_STRONG);
         // dump_fwd_kboard_obj writes a Lisp_Kboard_Objfwd's offset alone:
         // the kboard's fields are not dumped (the load makes the initial

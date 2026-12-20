@@ -138,15 +138,7 @@ impl Interpreter {
         for (slot, value) in &image.roots {
             self.install_root_slot(*slot, value);
         }
-        // init_kboard, which allocate_kboard runs at the load: the local
-        // function key map's parent is the loaded `function-key-map'.
-        if let (Some(local), Some(parent)) = (
-            self.symbol_value_key(cached_symbol!("local-function-key-map")),
-            self.symbol_value_key(cached_symbol!("function-key-map")),
-        ) {
-            primitives::set_keymap_parent(self, local, parent, &mut crate::lisp::types::Env::new())
-                .map_err(|error| format!("local-function-key-map: {error:?}"))?;
-        }
+        self.init_kboard_after_load()?;
         // The loader interned the symbols in the order it read their
         // cells; the buckets are filed again as the dumped obarray held
         // them, so `mapatoms' walks them in the same order.
@@ -296,6 +288,45 @@ impl Interpreter {
         Ok(())
     }
 
+    /// keyboard.c:syms_of_keyboard_for_pdumper's allocate_kboard (Qt) at
+    /// the load: the kboard variables are init_kboard's, not the dump's.
+    /// This process's kboard was made as init_kboard makes it, and the
+    /// image's records of the variables still forwarded to it hold no
+    /// value (dump_fwd_kboard_obj writes the offset alone), so each is
+    /// bound again to its field; init_kboard's one step that reads the
+    /// dump is done now: the local function key map's parent is the
+    /// loaded `function-key-map'.
+    #[inline(never)]
+    fn init_kboard_after_load(&mut self) -> Result<(), String> {
+        use crate::lisp::types::symbols::{KEYBOARD_VARIABLES, SymbolKey};
+        const KEYS: [SymbolKey; KEYBOARD_VARIABLES.len()] = {
+            let mut keys = [cached_symbol!("last-command"); KEYBOARD_VARIABLES.len()];
+            let mut index = 0;
+            while index < keys.len() {
+                keys[index] = SymbolKey::new(KEYBOARD_VARIABLES[index]);
+                index += 1;
+            }
+            keys
+        };
+        for key in KEYS {
+            let symbol = key.symbol();
+            if let Some(offset) = symbol.cell().kboard_offset()
+                && symbol.cell().value().is_none()
+            {
+                let value = self.c_variables.current_kboard().get(offset);
+                self.globals.insert(&symbol, value);
+            }
+        }
+        if let (Some(local), Some(parent)) = (
+            self.symbol_value_key(cached_symbol!("local-function-key-map")),
+            self.symbol_value_key(cached_symbol!("function-key-map")),
+        ) {
+            primitives::set_keymap_parent(self, local, parent, &mut crate::lisp::types::Env::new())
+                .map_err(|error| format!("local-function-key-map: {error:?}"))?;
+        }
+        Ok(())
+    }
+
     /// One symbol record: the value cell with its redirect and flags, the
     /// function cell, the plist (the variable's watchers among it).
     fn install_symbol(&mut self, symbol: &LoadedSymbol) {
@@ -335,18 +366,10 @@ impl Interpreter {
             name.cell().release_forward();
             self.forget_undumped_c_variable(&name);
         }
-        // A kboard variable's value is this process's kboard's, which
-        // keyboard.c:syms_of_keyboard_for_pdumper makes anew at the load
-        // (allocate_kboard): the image holds none.
-        let value = if name.cell().is_kboard_forwarded() {
-            name.cell().value()
-        } else {
-            symbol.value
-        };
         self.globals.install_cell(
             &name,
             SymbolCellSnapshot {
-                value,
+                value: symbol.value,
                 alias: symbol.alias,
                 flags,
             },
@@ -354,7 +377,7 @@ impl Interpreter {
         name.cell().set_constant(symbol.flags & FLAG_CONSTANT != 0);
         name.cell()
             .set_c_slot(redirect == SYMBOL_FORWARDED || symbol.flags & FLAG_C_SLOT != 0);
-        if let Some(value) = &value
+        if let Some(value) = &symbol.value
             && name.cell().has_c_slot()
         {
             self.note_installed_value(&name, value);
