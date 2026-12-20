@@ -18129,3 +18129,67 @@ fn native_code_passes_and_returns_nil_and_t_as_the_cells_they_are() {
     );
     assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
 }
+
+#[test]
+fn an_interpreted_lambda_list_binds_and_signals_as_funcall_lambda() {
+    // eval.c:funcall_lambda takes each parameter as its word
+    // (maybe_remove_pos_from_symbol: a symbol with position stands for
+    // its symbol only while `symbols-with-pos-enabled' is set), signals
+    // invalid-function for one that is no bare symbol, compares it with
+    // Qand_rest and Qand_optional by BASE_EQ (a misplaced or repeated
+    // keyword, or &rest last, signals invalid-function, a missing
+    // argument first), and binds the bare symbol: lexically in the
+    // closure's environment, nil, t and keywords included, or by
+    // specbind, which signals setting-constant for nil and t.  The
+    // answer is GNU's.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "lambda-list.el",
+        r##";;; -*- lexical-binding: t -*-
+(defmacro r445-r (form) `(condition-case err (list 'ok ,form) (error (list 'err err))))
+(defvar r445-dv 'top)
+(dolist (args '((&rest) (a &rest) (&rest &rest a) (&rest &optional a) (&optional &optional a)
+                (&optional &rest a) (&rest a b) (a &optional) (&optional) (a . b) (1) ("a")
+                (a &rest b . c)))
+  (prin1 (list args
+               (r445-r (funcall (make-interpreted-closure args '((list 1)) '(t)) 1 2))
+               (r445-r (funcall (list 'lambda args '(list 1)) 1 2))
+               (r445-r (funcall (list 'lambda args '(list 1))))))
+  (terpri))
+(dolist (args '((nil) (t) (&optional nil) (&rest t) (:k) (a nil)))
+  (prin1 (list args
+               (r445-r (let ((internal-make-interpreted-closure-function nil))
+                         (aref (funcall (make-interpreted-closure args '((function (lambda () 0))) '(t))
+                                        :k)
+                               2)))
+               (r445-r (funcall (list 'lambda args '(list 1 (symbol-value 'nil) (symbol-value 't)))
+                                :k))
+               (r445-r (funcall (list 'lambda args '(list 1)) 2))))
+  (terpri))
+(let ((x (position-symbol 'r445-px 5))
+      (rest (position-symbol '&rest 7))
+      (opt (position-symbol '&optional 9))
+      (dv (position-symbol 'r445-dv 11)))
+  (dolist (args (list (list x) (list opt x) (list rest x) (list dv)))
+    (dolist (flag '(nil t))
+      (prin1
+       (list flag
+             (r445-r (let ((symbols-with-pos-enabled flag))
+                       (funcall (make-interpreted-closure args '((list r445-dv)) '(t)) 1)))
+             (r445-r (let ((symbols-with-pos-enabled flag))
+                       (funcall (list 'lambda args '(list (boundp 'r445-px) r445-dv)) 2)))
+             (r445-r (let ((symbols-with-pos-enabled flag)
+                           (internal-make-interpreted-closure-function nil))
+                       (mapcar (lambda (b)
+                                 (if (consp b)
+                                     (list (symbol-with-pos-p (car b)) (bare-symbol (car b)) (cdr b))
+                                   b))
+                               (aref (funcall (make-interpreted-closure
+                                               args '((function (lambda () 0))) '(t))
+                                              3)
+                                     2))))))
+      (terpri))))
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
