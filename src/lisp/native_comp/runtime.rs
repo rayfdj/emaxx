@@ -13908,7 +13908,7 @@ mod tests {
             RootSource::Explicit(vec![(RootSlot::LoadPath, value)]),
         )
         .unwrap_or_else(|_| panic!("dump native-written graph"));
-        let mut target = crate::lisp::eval::Interpreter::new();
+        let mut target = crate::lisp::eval::Interpreter::for_image();
         let loaded = load_image(context.buffer(), &mut target).expect("load graph");
         let root = &loaded
             .roots

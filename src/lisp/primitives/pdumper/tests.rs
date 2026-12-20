@@ -161,7 +161,7 @@ fn symbol_constant_state_survives_image_copy_and_restore() {
 
     source.select_symbol_owner();
     let bytes = dump(&mut source, vec![(RootSlot::LoadPath, graph)]);
-    let mut restored = Interpreter::new();
+    let mut restored = Interpreter::for_image();
     let image = load_image(&bytes, &mut restored).expect("constant image loads");
     let loaded_graph = image
         .roots
@@ -259,7 +259,7 @@ fn standard_unintern_images_keep_both_same_named_objects() {
 
     source.select_symbol_owner();
     let bytes = dump(&mut source, vec![(RootSlot::LoadPath, graph)]);
-    let mut restored = Interpreter::new();
+    let mut restored = Interpreter::for_image();
     let image = load_image(&bytes, &mut restored).expect("symbol image loads");
     let loaded = image
         .roots
@@ -322,7 +322,7 @@ fn string_images_preserve_empty_roots_distinct_headers_and_restored_mutability()
         );
     }
     let bytes = dump(&mut source, vec![(RootSlot::LoadPath, graph)]);
-    let mut target = Interpreter::new();
+    let mut target = Interpreter::for_image();
     let image = load_image(&bytes, &mut target).expect("restore string graph");
     let loaded = image
         .roots
@@ -400,7 +400,7 @@ fn captured_menu_case_table_is_an_independent_image_root() {
     );
     let bytes = dump(&mut source, roots);
     restore_unicode_menu_case_table(&mut source, Value::Nil).expect("clear before load");
-    let mut target = Interpreter::new();
+    let mut target = Interpreter::for_image();
     assert!(target.unicode_menu_case_table.is_nil());
     let image = load_image(&bytes, &mut target).expect("restore captured table");
     let loaded = image
@@ -501,7 +501,7 @@ fn text_conversion_buffer_fields_preserve_flags_sharing_and_cycles_in_images() {
         &mut source,
         vec![(RootSlot::LoadPath, Value::vector([first, second]))],
     );
-    let mut target = Interpreter::new();
+    let mut target = Interpreter::for_image();
     let image = load_image(&bytes, &mut target).expect("restore native buffer fields");
     let restored = image
         .roots
@@ -607,7 +607,7 @@ fn thread_objects_but_the_main_thread_are_rejected_as_in_dump_vectorlike() {
         &mut interpreter,
         vec![(RootSlot::LoadPath, Value::vector([main]))],
     );
-    let mut target = Interpreter::new();
+    let mut target = Interpreter::for_image();
     let image = load_image(&bytes, &mut target).expect("load the main thread");
     let loaded = image
         .roots
@@ -1022,7 +1022,7 @@ fn image_round_trips_sharing_cycles_and_every_supported_object_kind() {
     ];
     let bytes = dump(&mut interp, roots);
 
-    let mut target = Interpreter::new();
+    let mut target = Interpreter::for_image();
     let image = load_image(&bytes, &mut target).unwrap_or_else(|error| panic!("load: {error:?}"));
     assert_eq!(image.header.magic, DUMP_MAGIC);
     assert_eq!(image.header.cold_start % (64 * 1024), 0);
@@ -1100,7 +1100,7 @@ fn image_records_symbol_cells_from_the_interpreter() {
         ]),
     )];
     let bytes = dump(&mut interp, roots);
-    let mut target = Interpreter::new();
+    let mut target = Interpreter::for_image();
     let image = load_image(&bytes, &mut target).unwrap_or_else(|error| panic!("load: {error:?}"));
     let record = |name: &str| {
         image
@@ -1220,14 +1220,15 @@ fn an_image_naming_a_removed_root_slot_is_refused() {
         .expect("the quit-flag root's relocation");
     let mut renamed = bytes.clone();
     renamed[at + 4..at + 8].copy_from_slice(&50_u32.to_le_bytes());
-    match load_image(&renamed, &mut Interpreter::new()) {
+    match load_image(&renamed, &mut Interpreter::for_image()) {
         Err(LoadError::Error(message)) => {
             assert!(message.starts_with("unknown root slot"), "{message}");
         }
         Err(other) => panic!("refused for another reason: {other:?}"),
         Ok(image) => panic!("an unknown root slot was read: {:?}", image.roots),
     }
-    let image = load_image(&bytes, &mut Interpreter::new()).expect("the image as written loads");
+    let image =
+        load_image(&bytes, &mut Interpreter::for_image()).expect("the image as written loads");
     assert_eq!(image.roots, vec![(RootSlot::QuitFlag, Value::T)]);
 }
 
@@ -1240,7 +1241,7 @@ fn supported_image_starts_in_a_fresh_process_with_new_process_values() {
     // location and OS process, without disabling native loading anywhere.
     const CHILD: &str = "EMAXX_PDUMPER_PROCESS_TEST_CHILD";
     if let Some(parent_pid) = std::env::var_os(CHILD) {
-        let mut interpreter = Interpreter::new();
+        let mut interpreter = Interpreter::for_image();
         let record = super::load_pdump_at_startup(&mut interpreter, None)
             .expect("the copied executable discovers its actual sibling image");
         assert_eq!(
@@ -1369,7 +1370,7 @@ fn queue_order_writes_referents_after_their_referrer_and_each_object_once() {
     let inner = Value::list([Value::string("a"), Value::string("b")]);
     let outer = Value::vector([inner, inner, Value::string("c")]);
     let bytes = dump(&mut interp, vec![(RootSlot::LoadPath, outer)]);
-    let mut target = Interpreter::new();
+    let mut target = Interpreter::for_image();
     let image = load_image(&bytes, &mut target).unwrap_or_else(|error| panic!("load: {error:?}"));
     // Object starts are unique and ascending.
     let header = &image.header;
@@ -1871,7 +1872,7 @@ fn image_freezes_and_thaws_hash_tables_as_pdumper_c_does() {
         .expect("setup has a form");
     let graph = interp.eval(&form, &mut env).expect("setup evaluates");
     let bytes = dump(&mut interp, vec![(RootSlot::LoadPath, graph)]);
-    let mut target = Interpreter::new();
+    let mut target = Interpreter::for_image();
     let image = load_image(&bytes, &mut target).unwrap_or_else(|error| panic!("load: {error:?}"));
     assert_ne!(image.header.hash_list, 0, "the hash list is written");
     let loaded = image
@@ -2297,7 +2298,7 @@ fn image_round_trips_buffers_markers_finalizers_and_nilled_frames() {
     let roots = vec![(RootSlot::LoadPath, graph), (RootSlot::QuitFlag, terminal)];
     let bytes = dump(&mut interp, roots);
 
-    let mut target = Interpreter::new();
+    let mut target = Interpreter::for_image();
     let image = load_image(&bytes, &mut target).unwrap_or_else(|error| panic!("load: {error:?}"));
     let root = |slot: RootSlot| {
         image
@@ -2662,7 +2663,7 @@ fn image_carries_the_root_groups_as_pdumper_c_dumps_the_static_roots() {
             .iter()
             .any(|(slot, text)| *slot == RootSlot::BufferAlist && text.contains("zz-second"))
     );
-    let mut target = Interpreter::new();
+    let mut target = Interpreter::for_image();
     let image = load_image(&bytes, &mut target).unwrap_or_else(|error| panic!("load: {error:?}"));
     for (slot, _) in &source_groups {
         assert!(
@@ -2894,7 +2895,7 @@ fn image_nilled_frames_preserve_address_identity_and_shared_references() {
         &mut source,
         vec![(RootSlot::LoadPath, Value::vector([first, second, first]))],
     );
-    let mut target = Interpreter::new();
+    let mut target = Interpreter::for_image();
     let image = load_image(&bytes, &mut target).expect("load nilled frames");
     let graph = image
         .roots
@@ -2949,7 +2950,7 @@ fn inline_record_type_and_data_cycles_survive_clone_and_dump() {
         .expect("clone preserves every record field and identity relation");
     assert_ne!(root.word(), cloned.word());
     let bytes = dump(&mut source, vec![(RootSlot::LoadPath, root)]);
-    let mut target = Interpreter::new();
+    let mut target = Interpreter::for_image();
     let image = load_image(&bytes, &mut target).expect("record graph loads");
     let restored = image
         .roots
@@ -4043,7 +4044,7 @@ fn the_unused_cells_of_the_image_s_last_symbol_block_are_free() {
         (0..5).map(|index| Value::symbol(format!("zz-mapped-symbol-{index}").as_str())),
     );
     let bytes = dump(&mut interp, vec![(RootSlot::LoadPath, graph)]);
-    let mut target = Interpreter::new();
+    let mut target = Interpreter::for_image();
     let [held_before, free_before] = crate::lisp::alloc::mapped_symbol_cells();
     let image = load_image(&bytes, &mut target).expect("the graph loads");
     let count = image.header.symbol_blocks.nr_entries as usize;
@@ -4190,7 +4191,7 @@ fn the_unused_cells_of_the_image_s_last_string_block_are_free() {
         assert_eq!(bytes[data..data + 8], [0; 8], "the dumper left it zero");
         bytes[data..data + 8].copy_from_slice(&0x1000_u64.to_le_bytes());
     }
-    let mut target = Interpreter::new();
+    let mut target = Interpreter::for_image();
     let [held_before, free_before] = crate::lisp::alloc::mapped_string_cells();
     let image = load_image(&bytes, &mut target).expect("the graph loads");
     assert_eq!(image.header.string_blocks.nr_entries as usize, count);
@@ -4337,7 +4338,7 @@ fn an_image_whose_native_subr_has_no_very_late_relocation_is_refused() {
     // The locator's count: dump_relocs[VERY_LATE_RELOCS].nr_entries.
     let at = 48 + 8 * VERY_LATE_RELOCS + 4;
     bytes[at..at + 4].copy_from_slice(&0_u32.to_le_bytes());
-    match load_image(&bytes, &mut Interpreter::new()) {
+    match load_image(&bytes, &mut Interpreter::for_image()) {
         Err(LoadError::Error(message)) => {
             assert!(message.contains("native subr"), "{message}");
         }
@@ -4368,14 +4369,14 @@ fn an_image_naming_the_former_native_subr_record_is_refused() {
     let mut renamed = bytes.clone();
     renamed[entry + 4..entry + 8].copy_from_slice(&(DumpType::Record as u32).to_le_bytes());
     renamed[kind..kind + 8].copy_from_slice(&15_u64.to_le_bytes());
-    match load_image(&renamed, &mut Interpreter::new()) {
+    match load_image(&renamed, &mut Interpreter::for_image()) {
         Err(LoadError::Error(message)) => {
             assert!(message.starts_with("unknown record kind 15"), "{message}");
         }
         Err(other) => panic!("refused for another reason: {other:?}"),
         Ok(_) => panic!("a record of code 15 was loaded"),
     }
-    load_image(&bytes, &mut Interpreter::new()).expect("the image as written loads");
+    load_image(&bytes, &mut Interpreter::for_image()).expect("the image as written loads");
 }
 
 /// What Lisp sees of the hash tables `zz-tables' holds: their counts,
@@ -4518,7 +4519,7 @@ fn an_image_naming_a_frozen_hash_table_record_is_refused() {
         .expect("the obarray's object start");
     let mut renamed = bytes.clone();
     renamed[entry + 4..entry + 8].copy_from_slice(&(DumpType::HashTable as u32).to_le_bytes());
-    match load_image(&renamed, &mut Interpreter::new()) {
+    match load_image(&renamed, &mut Interpreter::for_image()) {
         Err(LoadError::Error(message)) => {
             assert!(
                 message.ends_with("is a vector outside the vector blocks"),
@@ -4528,7 +4529,7 @@ fn an_image_naming_a_frozen_hash_table_record_is_refused() {
         Err(other) => panic!("refused for another reason: {other:?}"),
         Ok(_) => panic!("an object start of type 21 was loaded"),
     }
-    load_image(&bytes, &mut Interpreter::new()).expect("the image as written loads");
+    load_image(&bytes, &mut Interpreter::for_image()).expect("the image as written loads");
 }
 
 /// An image of the multibyte string SOURCE, and the offsets in it of its
@@ -4550,14 +4551,14 @@ fn multibyte_string_image(source: &str) -> (Vec<u8>, usize, usize) {
         .expect("the multibyte string's cell");
     let data = word(cell + 24) as usize;
     assert_eq!(&bytes[data..data + source.len()], source.as_bytes());
-    load_image(&bytes, &mut Interpreter::new()).expect("the image as written loads");
+    load_image(&bytes, &mut Interpreter::for_image()).expect("the image as written loads");
     (bytes, cell, data)
 }
 
 /// Whether BYTES, an image, is refused at load because a string's count
 /// is not its bytes'.
 fn refused_for_a_string_count(bytes: &[u8]) -> bool {
-    match load_image(bytes, &mut Interpreter::new()) {
+    match load_image(bytes, &mut Interpreter::for_image()) {
         Err(LoadError::Error(message)) => {
             assert!(message.contains("character count"), "{message}");
             true
@@ -4662,7 +4663,7 @@ fn the_initial_obarray_is_the_image_s_obarray_root() {
         &mut interp,
         vec![(RootSlot::Obarray, initial), (RootSlot::LoadPath, held)],
     );
-    let mut target = Interpreter::new();
+    let mut target = Interpreter::for_image();
     let image = load_image(&bytes, &mut target).expect("the image loads");
     let loaded = loaded_root(&image, RootSlot::LoadPath);
     let loaded_obarray = loaded.car().expect("the held obarray");
@@ -4734,7 +4735,7 @@ fn a_charset_defined_at_run_time_is_carried_by_the_image() {
         Err(super::context::DumpError::Lisp(error)) => panic!("dump failed: {error:?}"),
     }
     let bytes = ctx.buffer().to_vec();
-    let mut target = Interpreter::new();
+    let mut target = Interpreter::for_image();
     let image = load_image(&bytes, &mut target).unwrap_or_else(|error| panic!("load: {error:?}"));
     target
         .install_image(
@@ -4821,7 +4822,7 @@ fn a_coding_system_defined_at_run_time_is_carried_by_the_image() {
         Err(super::context::DumpError::Lisp(error)) => panic!("dump failed: {error:?}"),
     }
     let bytes = ctx.buffer().to_vec();
-    let mut target = Interpreter::new();
+    let mut target = Interpreter::for_image();
     let image = load_image(&bytes, &mut target).unwrap_or_else(|error| panic!("load: {error:?}"));
     target
         .install_image(
@@ -4908,7 +4909,7 @@ fn the_categories_coding_systems_are_set_up_again_after_a_load() {
         Err(super::context::DumpError::Lisp(error)) => panic!("dump failed: {error:?}"),
     }
     let bytes = ctx.buffer().to_vec();
-    let mut target = Interpreter::new();
+    let mut target = Interpreter::for_image();
     let image = load_image(&bytes, &mut target).unwrap_or_else(|error| panic!("load: {error:?}"));
     target
         .install_image(
