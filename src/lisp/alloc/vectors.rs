@@ -298,20 +298,15 @@ impl VectorMark<'_> {
     pub(crate) fn mark(&self) -> bool {
         match self.0 {
             VectorMarkStorage::Block(block, index) => {
-                // vector_marked_p before set_vector_marked: a marked
-                // vector's word, an image block's among them, is not
-                // written again.
                 let word = &block.words[index / usize::BITS as usize];
                 let mask = 1 << (index % usize::BITS as usize);
                 let old = word.get();
-                if old & mask != 0 {
-                    return false;
-                }
                 word.set(old | mask);
-                if block.image {
+                let marked = old & mask == 0;
+                if marked && block.image {
                     super::DUMP.vectors.note_marked();
                 }
-                true
+                marked
             }
             VectorMarkStorage::Header(header) => {
                 let size = header.size.get();
