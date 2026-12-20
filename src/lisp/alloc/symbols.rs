@@ -1052,19 +1052,42 @@ const fn lispsym_cell(value: Value, flags: u8, state: u16) -> SymbolCell {
     }
 }
 
-pub(crate) static LISPSYM: LispSym = LispSym([
-    lispsym_cell(
-        Value::Nil,
-        crate::lisp::eval::symbol_cell_flags::SPECIAL,
-        CONSTANT | VALUE_PRESENT,
-    ),
-    lispsym_cell(
-        Value::T,
-        crate::lisp::eval::symbol_cell_flags::SPECIAL,
-        CONSTANT | VALUE_PRESENT,
-    ),
-    lispsym_cell(Value::Unbound, 0, 0),
-]);
+const fn lispsym_cells() -> [SymbolCell; LISPSYM_SIZE] {
+    [
+        lispsym_cell(
+            Value::Nil,
+            crate::lisp::eval::symbol_cell_flags::SPECIAL,
+            CONSTANT | VALUE_PRESENT,
+        ),
+        lispsym_cell(
+            Value::T,
+            crate::lisp::eval::symbol_cell_flags::SPECIAL,
+            CONSTANT | VALUE_PRESENT,
+        ),
+        lispsym_cell(Value::Unbound, 0, 0),
+    ]
+}
+
+pub(crate) static LISPSYM: LispSym = LispSym(lispsym_cells());
+
+/// A process without an image starts lispsym's cells as temacs does,
+/// with init_symbol's and init_obarray_once's stores: plists and
+/// functions nil, nil and t constant, special and their own values, the
+/// unbound marker void.  An editor starts so (`Interpreter::construct'),
+/// whatever an editor before it in the process left there, which is then
+/// garbage; an image's load then installs what it dumped of them.  The
+/// names the first initial obarray made and the cells' obarray fields
+/// (`interned', `next') are kept.
+pub(crate) fn init_lispsym() {
+    crate::lisp::runtime::ensure_held();
+    for (cell, initial) in LISPSYM.0.iter().zip(lispsym_cells()) {
+        cell.flags.set(initial.flags.get());
+        cell.state.set(initial.state.get());
+        cell.payload.set(initial.payload.get());
+        cell.function.set(initial.function.get());
+        cell.plist.set(initial.plist.get());
+    }
+}
 
 /// The address every symbol's word is an offset from: a link-time
 /// constant, which an executable that is not position-independent folds

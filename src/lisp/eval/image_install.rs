@@ -21,7 +21,42 @@ pub(crate) struct PdumperLoadRecord {
     pub(crate) dump_size: u64,
 }
 
+/// One of lispsym's nil and t as an image carries it, pdumper's copied
+/// record of the entry (dump_drain_copied_objects): its function, its
+/// plist and its trapped_write; its name and value are lispsym's own.
+#[derive(Clone, Copy)]
+pub(crate) struct LispsymCells {
+    pub(crate) symbol: SymbolName,
+    pub(crate) function: Value,
+    pub(crate) plist: Value,
+    pub(crate) trapped_write: bool,
+}
+
 impl Interpreter {
+    /// RELOC_EMACS_COPY_FROM_DUMP of a lispsym entry: what an image
+    /// carries of nil or t, installed in the process's cell.
+    pub(crate) fn install_lispsym_cells(&mut self, cells: &LispsymCells) {
+        self.install_function_cell(&cells.symbol, &cells.function);
+        self.install_plist(&cells.symbol, &cells.plist);
+        cells.symbol.cell().set_trapped_write(cells.trapped_write);
+    }
+
+    /// The test harness's image template keeps nil's and t's cells as it
+    /// was made, as a dump keeps them, for each of its clones to install
+    /// (`deep_clone_image'): the cells are the process's, and an editor
+    /// before a clone may have left anything in them.
+    #[cfg(test)]
+    pub(crate) fn keep_lispsym_cells(&mut self) {
+        self.kept_lispsym = Some(
+            [SymbolName::nil(), SymbolName::t()].map(|symbol| LispsymCells {
+                symbol,
+                function: symbol.cell().function.get(),
+                plist: symbol.cell().plist.get(),
+                trapped_write: symbol.cell().is_trapped_write(),
+            }),
+        );
+    }
+
     /// charset.c:init_charset's `charset-map-path': the "charsets"
     /// directory under `data-directory'.
     pub(crate) fn charset_map_path(&mut self) -> Result<Value, LispError> {
@@ -91,12 +126,12 @@ impl Interpreter {
             self.install_symbol(symbol);
         }
         for cells in &image.builtin_cells {
-            self.install_function_cell(&cells.symbol, &cells.function);
-            self.install_plist(&cells.symbol, &cells.plist);
-            cells
-                .symbol
-                .cell()
-                .set_trapped_write(cells.flags & FLAG_TRAPPED_WRITE != 0);
+            self.install_lispsym_cells(&LispsymCells {
+                symbol: cells.symbol,
+                function: cells.function,
+                plist: cells.plist,
+                trapped_write: cells.flags & FLAG_TRAPPED_WRITE != 0,
+            });
         }
         for (slot, value) in &image.roots {
             self.install_root_slot(*slot, value);

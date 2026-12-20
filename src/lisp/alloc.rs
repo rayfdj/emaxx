@@ -54,8 +54,8 @@ pub(crate) use symbols::allocated_uninterned_symbols;
 pub(crate) use symbols::mapped_symbol_cells;
 pub(crate) use symbols::{
     LispFwd, SymbolInterned, adopt_image_symbol_blocks, allocate_symbol, builtin_lisp_symbol,
-    free_symbols, image_cell_words, image_symbol_bytes, image_symbol_offset, lispsym_base,
-    live_symbols, mark_lispsym_roots, sweep_symbols,
+    free_symbols, image_cell_words, image_symbol_bytes, image_symbol_offset, init_lispsym,
+    lispsym_base, live_symbols, mark_lispsym_roots, sweep_symbols,
 };
 pub use vectors::{ClosureRef, VectorHeader, VectorRef, VectorTag, VectorlikeRef};
 pub(crate) use vectors::{live_record_census, live_vector_census, sweep_vectors};

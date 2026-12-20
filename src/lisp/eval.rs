@@ -6535,6 +6535,14 @@ impl Interpreter {
             marked.mark(self, value);
         };
         self.globals.mark_symbol_roots(&mut mark);
+        // The test image template's copy of nil's and t's cells.
+        #[cfg(test)]
+        if let Some(kept) = &self.kept_lispsym {
+            for cells in kept {
+                mark(&cells.function);
+                mark(&cells.plist);
+            }
+        }
         crate::lisp::primitives::profiler::mark_profiler(&mut mark);
         crate::lisp::primitives::atimer::mark_atimers(&mut mark);
         // The obarray's entries are the process's interned symbols, a root
@@ -7284,6 +7292,19 @@ impl Interpreter {
                 }
             }
             clone.process_alist = c.copy(&clone.process_alist);
+            // The template's nil and t as it kept them, copies of what they
+            // held installed in lispsym's cells, as a load installs what
+            // an image carries of them.
+            clone.kept_lispsym = None;
+            if let Some(kept) = self.kept_lispsym {
+                for cells in kept {
+                    clone.install_lispsym_cells(&image_install::LispsymCells {
+                        function: c.copy(&cells.function),
+                        plist: c.copy(&cells.plist),
+                        ..cells
+                    });
+                }
+            }
         }
 
         // Identity-keyed caches: the copied cells have fresh identities, so
@@ -7574,6 +7595,11 @@ pub struct InterpreterState {
     /// counter that keeps template use single-threaded.
     #[allow(dead_code)]
     pub(crate) image_template_token: Option<std::sync::Arc<ImageTemplateToken>>,
+    /// The test image template's nil and t as it was made, which each of
+    /// its clones installs in lispsym's cells (`keep_lispsym_cells'), as
+    /// a load installs an image's (pdumper's RELOC_EMACS_COPY_FROM_DUMP).
+    #[cfg(test)]
+    pub(crate) kept_lispsym: Option<[image_install::LispsymCells; 2]>,
     /// The symbols' value cells, alias redirects and `declared_special' /
     /// `SYMBOL_LOCALIZED' flags, indexed by symbol id (data.c's
     /// `Lisp_Symbol' fields, per interpreter).  Bound values enumerate in
@@ -8190,6 +8216,9 @@ impl Interpreter {
         // that does not takes it here and keeps it until it exits, as
         // run_thread takes global_lock before its thread's first Lisp.
         crate::lisp::runtime::ensure_held();
+        // lispsym's nil and t are the process's, started as temacs starts
+        // them (an image's load installs its own over them).
+        crate::lisp::alloc::init_lispsym();
         // Each editor owns the symbols whose fields it will initialize.
         // Select once before constructing any Lisp object; the public entry
         // scope restores its caller on exit. Lisp thread state transfers do
@@ -8268,6 +8297,8 @@ impl Interpreter {
         initial_terminal.borrow_mut().top_frame = Some(initial_frame);
         let state = InterpreterState {
             image_template_token: None,
+            #[cfg(test)]
+            kept_lispsym: None,
             detached_forwarded_variables: HashMap::default(),
             pending_thread_events: Vec::new(),
             pending_funcalls: Vec::new(),

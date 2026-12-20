@@ -132,13 +132,14 @@ fn printed(interp: &mut crate::lisp::eval::Interpreter, value: Value) -> String 
         .expect("a string")
 }
 
-/// An editor that puts objects naming two symbols of its own on nil's
-/// and t's plists and a function in t's cell, and witnesses the symbols
-/// in a weak table, which it returns; it is dropped on return, in a frame
-/// of its own, so that no word of the caller's names its symbols.
+/// An editor MAKE makes that puts objects naming two symbols of its own
+/// on nil's and t's plists and a function in t's cell, and witnesses the
+/// symbols in a weak table, which it returns; it is dropped on return,
+/// in a frame of its own, so that no word of the caller's names its
+/// symbols.
 #[inline(never)]
-fn first_editor_fills_nil_and_t() -> Value {
-    let mut first = crate::lisp::eval::Interpreter::new();
+fn first_editor_fills_nil_and_t(make: impl FnOnce() -> crate::lisp::eval::Interpreter) -> Value {
+    let mut first = make();
     let answer = eval_in(
         &mut first,
         "(let ((u (make-symbol \"r445-u\")) (a (intern \"r445-a\")))
@@ -171,7 +172,7 @@ fn an_editor_after_another_finds_nil_and_t_as_a_new_process_does() {
     // first put there is garbage, its symbols freed by the second's
     // collection, as the first's weak table witnesses.
     with_runtime(|| {
-        let witnesses = first_editor_fills_nil_and_t();
+        let witnesses = first_editor_fills_nil_and_t(crate::lisp::eval::Interpreter::new);
         crate::lisp::alloc::clobber_stack();
         let mut second = crate::lisp::eval::Interpreter::new();
         second.set_global_binding("r445-witnesses", witnesses);
@@ -190,6 +191,43 @@ fn an_editor_after_another_finds_nil_and_t_as_a_new_process_does() {
         assert_eq!(
             answer, "(nil nil nil nil 0)",
             "a new process's nil and t, and the first editor's symbols freed"
+        );
+    });
+}
+
+#[test]
+fn a_clone_of_the_image_template_finds_nil_and_t_as_the_template_kept_them() {
+    // The test harness's image template is the process's image: each
+    // clone starts nil's and t's cells as the template kept them when it
+    // was made (`keep_lispsym_cells'), as a load installs a dump's
+    // (pdumper.c's RELOC_EMACS_COPY_FROM_DUMP), never as the clone before
+    // it left them; what that clone put there is then garbage.
+    with_runtime(|| {
+        let mut template = crate::lisp::eval::Interpreter::new();
+        eval_in(
+            &mut template,
+            "(progn (put nil t (list 'r445-kept (make-string 2 ?k))) (fset t 'car))",
+        );
+        template.keep_lispsym_cells();
+        let witnesses = first_editor_fills_nil_and_t(|| template.deep_clone_image());
+        crate::lisp::alloc::clobber_stack();
+        let mut second = template.deep_clone_image();
+        second.set_global_binding("r445-witnesses", witnesses);
+        let answer = eval_in(
+            &mut second,
+            "(progn (garbage-collect) (make-list 1000 (make-string 3 ?y)) (garbage-collect)
+                    (list (get nil t) (get t t) (symbol-function t)
+                          (hash-table-count r445-witnesses)))",
+        );
+        let answer = printed(&mut second, answer);
+        drop(second);
+        eval_in(
+            &mut template,
+            "(progn (put nil t nil) (put t t nil) (fset t nil))",
+        );
+        assert_eq!(
+            answer, r#"((r445-kept "kk") nil car 0)"#,
+            "the template's nil and t, and the first clone's symbols freed"
         );
     });
 }
