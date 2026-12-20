@@ -29781,6 +29781,35 @@ ert-tests as a whole 26,307 ms against 27,211.
   tests (63) and the doc stage, nine doctests passing and eighteen that
   must fail to compile, none failed.
 
+**On `517bcab`** (round 443): the frozen run (run 50530785361) matched
+  all 7,928 outcomes on both attempts, and both were red with one
+  unsuccessful execution: `eglot-test-rust-completion-exit-function'
+  failed on GNU's side and on Emaxx's alike, each with the
+  `jsonrpc-error' "Timed out" after 10.9 s and two connections to its
+  project in the log, the rust-analyzer race recorded below, which the
+  accepted pair (one side passing, the other timing out) does not
+  cover.  It was re-run once, as in round 421, and not again; the runner
+  image (ubuntu-24.04 20261129.29.1) and the pinned rust-analyzer
+  (1.75.0) are those of round 442's green run.  The first attempt: setup
+  51.8 s against 47.1 s (1.100), test bodies 230.4 s against 227.7 s
+  (1.012), in all 1.027 (GNU's suite took 275 s); without process-tests
+  and the eglot file the bodies read 1.019, and over the 35 files whose
+  body took GNU more than a second the median of the per-file body
+  ratios is 1.011.  The second: setup 59.1 s against 46.9 s (1.261),
+  test bodies 244.4 s against 226.8 s (1.078), in all 1.109 (GNU's
+  suite 274 s); process-tests' bodies took 11.28 s against 1.49 s,
+  `process-tests/multiple-threads-waiting' 9.76 s of them, the wait
+  recorded on round 427; without process-tests the bodies read 1.035,
+  without it and the eglot file 1.046, and the median is 1.023.  The
+  widest other body gaps of the second attempt are comp-tests (12.75 s
+  against 9.92 s), tramp-tests (15.04 against 13.55), simple-tests (3.39
+  against 2.31), epg-tests (2.30 against 1.79), semantic-utest-ia (2.41
+  against 1.98) and mule-tests (1.81 against 1.37).  The Rust gate (run
+  50530783753) passed: 3,887 library tests, the eight integration
+  targets (336, the round's twenty-one new tests among them), the
+  binaries' tests (63) and the doc stage, nine doctests passing and
+  eighteen that must fail to compile, none failed.
+
 **The eglot mismatch of rounds 383 to 389 is GNU's own race**, found on
   25 Nov by running the one test alone.
   `eglot-test-rust-completion-exit-function' connects twice
