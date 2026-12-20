@@ -22,6 +22,10 @@ use crate::lisp::types::Kind;
 #[cfg_attr(not(test), allow(dead_code))]
 pub(crate) const ROOTS_RESET_AFTER_LOAD: &[(&str, &str)] = &[
     (
+        "kept_lispsym",
+        "the test image template's copy of nil's and t's cells, which its clones install; a process that loads an image installs the image's (pdumper.c's RELOC_EMACS_COPY_FROM_DUMP)",
+    ),
+    (
         "require_nesting",
         "fns.c's staticpro'd require_nesting_list holds the features of the running `require' loads, none once the dump's own load ends; a session starts with none",
     ),

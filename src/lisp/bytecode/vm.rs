@@ -3525,10 +3525,11 @@ fn goto_char_fixnum(interp: &mut Interpreter, position: i64) {
 }
 
 /// Bget of two bare symbols with no overriding plist environment: fns.c:
-/// Fget's plist_get on the symbol's plist (`direct_get's first case).
+/// Fget's plist_get on the symbol's plist (`direct_get's first case),
+/// PROPERTY's word compared with each key's.
 #[inline(never)]
 fn get_plain(interp: &Interpreter, symbol: Value, property: Value) -> Option<Value> {
-    let (Kind::Symbol(symbol), Kind::Symbol(property)) = (symbol.kind(), property.kind()) else {
+    let (Some(symbol), true) = (symbol.symbol_cell(), property.is_symbol()) else {
         return None;
     };
     if !interp.overriding_plist_environment_is_nil() {
@@ -3536,7 +3537,7 @@ fn get_plain(interp: &Interpreter, symbol: Value, property: Value) -> Option<Val
     }
     Some(
         interp
-            .get_symbol_property_of(&symbol, &property)
+            .plist_get(symbol.cell().plist.get(), property)
             .unwrap_or(Value::Nil),
     )
 }
@@ -5125,10 +5126,8 @@ fn bind_dynamic_arguments(
         let next = cell.car.get();
         let symbol = match next.symbol_cell() {
             Some(symbol) => symbol,
-            None if next.is_nil() => crate::lisp::types::symbols::builtin_boolean(false),
-            None if next.word() == Value::T.word() => {
-                crate::lisp::types::symbols::builtin_boolean(true)
-            }
+            None if next.is_nil() => crate::lisp::types::SymbolName::nil(),
+            None if next.word() == Value::T.word() => crate::lisp::types::SymbolName::t(),
             None => interp
                 .callable_symbol_name(&next, env)
                 .ok_or_else(invalid)?,

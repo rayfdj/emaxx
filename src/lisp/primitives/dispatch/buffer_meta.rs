@@ -1243,7 +1243,7 @@ define_dispatch!(
                 // CHECK_CODING_SYSTEM_GET_ID: Fcheck_coding_system's
                 // CHECK_SYMBOL first.
                 let symbol = match restriction.kind() {
-                    Kind::T => crate::lisp::types::symbols::builtin_boolean(true),
+                    Kind::T => crate::lisp::types::SymbolName::t(),
                     Kind::Symbol(name) => name,
                     _ => return Err(LispError::WrongTypeArgument("symbolp".into(), *restriction)),
                 };
@@ -1827,7 +1827,7 @@ define_dispatch!(
                     // The symbol CHECK_CODING_SYSTEM_GET_SPEC found the spec
                     // of: a positioned symbol's bare one while enabled.
                     codings.push(match coding.kind() {
-                        Kind::T => crate::lisp::types::symbols::builtin_boolean(true),
+                        Kind::T => crate::lisp::types::SymbolName::t(),
                         _ => lisp_symbol_identity(interp, *coding).ok_or_else(|| {
                             LispError::WrongTypeArgument("symbolp".into(), *coding)
                         })?,

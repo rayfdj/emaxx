@@ -1612,17 +1612,17 @@ pub(super) fn direct_symbol_name(
     // GNU 30.2 data.c:Fsymbol_name uses CHECK_SYMBOL/XSYMBOL.
     let symbol_name = match args[0].kind() {
         Kind::Nil => {
-            return Ok(crate::lisp::types::symbols::builtin_boolean(false).lisp_name());
+            return Ok(crate::lisp::types::SymbolName::nil().lisp_name());
         }
-        Kind::T => return Ok(crate::lisp::types::symbols::builtin_boolean(true).lisp_name()),
+        Kind::T => return Ok(crate::lisp::types::SymbolName::t().lisp_name()),
         Kind::Symbol(symbol) => symbol,
         _ if symbols_with_pos_enabled(interp, env) => {
             match symbol_with_pos_parts(interp, &args[0]).map(|(a0, a1)| (a0.kind(), a1)) {
                 Some((Kind::Nil, _)) => {
-                    return Ok(crate::lisp::types::symbols::builtin_boolean(false).lisp_name());
+                    return Ok(crate::lisp::types::SymbolName::nil().lisp_name());
                 }
                 Some((Kind::T, _)) => {
-                    return Ok(crate::lisp::types::symbols::builtin_boolean(true).lisp_name());
+                    return Ok(crate::lisp::types::SymbolName::t().lisp_name());
                 }
                 Some((Kind::Symbol(symbol), _)) => symbol,
                 _ => return Err(wrong_type_argument("symbolp", args[0])),

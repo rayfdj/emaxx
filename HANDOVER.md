@@ -269,6 +269,10 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   Round 434: stage R12; coding systems are coding.c's attribute and
   spec vectors in its Lisp hash table, a conversion carrying its coding
   id.  Stage R12 is complete.
+  Round 445: stage R13; nil and t are lispsym's cells, a symbol's word
+  its cell's offset from lispsym, and lispsym's contents follow the
+  active editor.  Stage R13 is complete; `(get nil 'foo)''s planned
+  figure waits on D128 (M3's).
 - **In progress: A4.7, C5.1, C5.3 and D43** (runtime ownership
   and thread access; the plan: docs/plans/runtime-ownership.md, stages
   0 to 9).  Round 388: stages 0 to 2; the runtime lock names its
@@ -25390,6 +25394,92 @@ setup_process_coding_systems's check now refuses). A 13-form
   1,200.0, a miss, intern and unintern in the initial obarray 3,768.8
   against 4,353.9 (the host text's allocation and the markers' scan),
   and in a private obarray 3,248.2 against 3,265.9.
+- **Round 445: nil and t are lispsym's cells, a symbol's word its cell's
+  offset (M2, A2.3 and A3.6, the mirrors plan's stage R13; none
+  closed).**  **GNU**: nil and t are entries of globals.h's lispsym, the
+  array of the C-defined symbols in the process's data; a symbol's
+  Lisp_Object is its cell's offset from lispsym (lisp.h's
+  make_lisp_symbol and XBARE_SYMBOL), so nil is 0; mark_memory tries
+  each stack word as an address and, for a symbol, as an offset (alloc.c
+  5313-5318); pdumper copies nil's and t's dumped contents into lispsym
+  at the load (RELOC_EMACS_COPY_FROM_DUMP) and writes a variable alias
+  as a raw pointer (dump_field_lv_rawptr).  **Before**: nil and t were
+  two things each, the words 0 and 48 and an ordinary cell of each
+  editor's symbol table (and of the runtime's host table) marked
+  BUILTIN_NIL or BUILTIN_T, which the table's `builtins' slots mapped
+  them to through builtin_boolean (73 lines in 25 files), Value::Symbol
+  testing the marks at every construction; the image carried their
+  flags, function and plist as two root slots; every other symbol's word
+  was its cell's address; `(get nil 'foo)' cost 497.7 instructions
+  against GNU's 375.0.  **Now**: LISPSYM is lispsym, nil, t and the
+  unbound marker, started as init_obarray_once starts them; every
+  symbol's word is its cell's offset from it, and the readers add it
+  back; the marks, the slots, builtin_boolean, NilCells and TCells are
+  deleted; nil's and t's dumped contents come into lispsym by a copy
+  relocation; the conservative scan tries each word both ways, always,
+  as GNU's does; nil and t end every chain of the obarrays they are
+  filed in, since each editor's initial obarray files them and a cell
+  has one `next'; an editor starts nil and t as temacs does, or as its
+  image dumped them.  The comparisons that took a symbol's cell where
+  GNU's compare words now compare words: plist_get in Fget, eval_sub's
+  lexical lookup and its call (original_fun), funcall_lambda's &optional
+  and &rest tests and its bindings, and Fsetq; specbind takes the word.
+  Two changes outside the plan, both GNU's: a mapped symbol's alias is
+  dumped as a raw pointer, GNU's DUMP_FIXUP_LISP_OBJECT_RAW, where the
+  dumper wrote the target's Lisp_Object, which was its address only
+  while a symbol's word was (the base already crashed loading an image
+  of `(defvaralias 'x nil)'); and setq of a lexically bound nil or t
+  sets the binding, as Fsetq does, where the base signalled
+  setting-constant (the plan said nothing Lisp-visible changes; the
+  round's test of it fails on the base in six lines).  Three census
+  tests counted one mutex, condition variable or module pointer too few
+  against GNU's 100: a stale word of the object in eval_many_native's
+  argument array, which the base's own release build also leaves (it
+  answers the old mutex program 99 too); the programs now hold what they
+  make, and the expected figures are unchanged.  The review found two
+  failures with two editors alive in one process (tests, the image
+  template): an editor dropped beside another left a native function in
+  t's cell whose code its drop had closed, so the other's `(funcall t
+  2)' jumped into it (SIGSEGV), and an editor made beside a loaded one
+  reset the loaded one's t plist.  GNU has one editor a process; its
+  thread.c, at a switch of the running thread, takes the old thread's
+  state out of the process's symbols and puts the new one's in
+  (unbind_for_thread_switch and rebind_for_thread_switch).  lispsym's
+  contents now follow the active editor so: lispsym records whose they
+  are, and where the active editor changes to another, the holder's
+  contents are saved into its own state and the new editor's installed,
+  or temacs's when it has none; an editor that dies holding them leaves
+  temacs's, and saved contents are their editor's roots.  A process with
+  one editor switches only while its first obarrays are made: a batch
+  start switches twice, 49 instructions each, and resets once; a
+  collection's test of each table for saved contents costs the lexical
+  recursion 1.7 instructions a unit.  Validation of the round's
+  twenty-two commits (thirteen tests: four guards, on which GNU and the
+  base agree, seven committed before the change they test, one with it
+  (a clone of the image template, which calls the keeping its commit
+  adds), and one of the setq change, which the base fails), gate
+  profile, one test thread a process, run as a user other than root.
+  The grouped gate 3,898 passed, 0 failed, 2 ignored (the round's six
+  library tests among them); cli 30, cli_parity 282 (the round's seven
+  tests among them), ert_runner 3, native_comp_identity 1,
+  native_thread_continuations 18, package_lifecycle 5, runtime_ownership
+  7 and runtime_forgotten_handle 1; the doctests, 9 passing and 18 that
+  must fail to compile; the harness's own tests 59; clippy `-D warnings'
+  and rustfmt clean.  The round audit reports no hard finding, 2,265
+  changed lines with 13 tests and 47 assertions added; 15 assertions
+  removed or changed, each testing the deleted mechanism and equivalent
+  in the new representation (the review read them); one R4 line,
+  LISPSYM, GNU's lispsym; and two R6 files, the oracle lock's repin,
+  merged from runtime-performance.  Instructions a unit against round
+  444's release, none higher: call-interactively's minibuffer read
+  18,944.6 lower, replace-match 717.5, the lexical recursion 428.5,
+  kill-all 243.2, mapcar over byte code 89.7 and call-interactively with
+  "p" 58.9 lower, startup about 383,600 lower; `(get nil 'foo)' 431.6
+  against 497.7 (GNU 375.0; the plan's figure of about 225 waits on Bget
+  taking nil's word, D128, M3's), `(symbol-plist nil)' 299.7 against
+  332.7 (GNU 336.0), get of another symbol 174.7 against 210.7 (GNU
+  328.0), a miss, intern and unintern in the initial obarray 3,728.8
+  against 3,778.9, and in a private obarray 3,178.8 against 3,248.3.
 - **Round 367 is unfinished: its draft is packaged in `wip/r367/`, and
   `src/` is round 366's.**  The subject is the finding below that `nil'
   and `t' are symbols to eval_sub.  `wip/r367/impl.patch` is the change
@@ -29810,6 +29900,37 @@ ert-tests as a whole 26,307 ms against 27,211.
   binaries' tests (63) and the doc stage, nine doctests passing and
   eighteen that must fail to compile, none failed.
 
+**On `7eb44d0`** (round 444): the Rust gate (run 50562782846) passed:
+  3,892 library tests, the eight integration targets (340, the round's
+  four new tests among them), the binaries' tests (63) and the doc
+  stage, nine doctests passing and eighteen that must fail to compile,
+  none failed.  The frozen run (run 50562784592) stopped before its
+  comparison, at the anti-cheat gate's check of the oracle's hash: the
+  GNU build's cache key hashes the generated subr table, which round 444
+  extended by Sbacktrace_eval's index, so CI rebuilt GNU at 636f166c
+  with the same configuration, and the runner's GCC is now Ubuntu
+  13.3.0-6ubuntu2~24.04.2 where the pinned build had ~24.04.1; the
+  executable hashes `ae900e6f' against the pinned `5e172173'.  The two
+  executables are the same size and differ in 254 bytes, none of them in
+  `.text': the compiler's `.comment' string, the build id, the debug
+  sections and pdumper's 32-byte fingerprint, which hashes those bytes;
+  config.h, the Makefile, `emacs-version', the repository version, the
+  configure options and the features are the same, and the run's two
+  rebuilds (the rust and the frozen validation) hash alike.  With the
+  owner's leave the Linux lock was repinned to the rebuilt executable
+  (`9630d4b'), and the frozen run on it (run 50576589720) matched all
+  7,928 outcomes with no unsuccessful execution,
+  `eglot-test-rust-completion-exit-function' passing on GNU's side and
+  timing out on Emaxx's, the accepted pair.  Setup 60.4 s against 56.1 s
+  (1.077), test bodies 252.6 s against 244.8 s (1.032), in all 1.041
+  (GNU's suite took 301 s); process-tests' bodies took 1.97 s against
+  1.81 s; without process-tests the bodies read 1.032, without it and
+  the eglot file 1.012, and over the 38 files whose body took GNU more
+  than a second the median of the per-file body ratios is 1.019.  The
+  widest body gaps are eglot-tests (36.45 s against 31.31 s),
+  tramp-tests (17.37 against 15.97), comp-tests (13.70 against 12.73),
+  package-tests (6.29 against 6.01) and mule-tests (2.13 against 1.56).
+
 **The eglot mismatch of rounds 383 to 389 is GNU's own race**, found on
   25 Nov by running the one test alone.
   `eglot-test-rust-completion-exit-function' connects twice
@@ -29836,6 +29957,25 @@ ert-tests as a whole 26,307 ms against 27,211.
   The first acceptance was in round 396's run: GNU's side timed out.
 
 **Findings recorded, not fixed:**
+- **Found after the scope lock (round 445 and its review), outside the
+  round.**  One line each: GNU -Q's nil plist holds
+  event-symbol-element-mask, event-symbol-elements and modifier-cache
+  after startup and Emaxx's is empty (round 444's release too); Bget's
+  fast path takes a symbol's cell and nil's word is not a symbol's kind,
+  so (get nil 'foo) takes the general call where GNU's Fget takes any
+  symbol, and the plan's 225 for it waits on D128 (M3's); GNU's eval_sub
+  looks nil and t up in the lexical environment like any symbol, so a
+  lexical lambda with nil as a parameter reads its argument there, and
+  Emaxx answers nil (round 444's release too); the byte-code VM's
+  dynamic lambda-list walks (vm.rs:1234 and :5137) still read a
+  parameter's first byte for `&', the shortcut funcall_lambda lost; a
+  library run in one process grows past 12 GB; two commit messages quote
+  a figure the committed code does not give (567dde0b says 55 calls of
+  builtin_boolean where there were 54; 25850a24 says interp-ignore
+  3,044.8 where the commit measures 3,044.9); LispSym's Sync claim rests
+  on a symbol's word not being Send, which does not cover the constants
+  Value::Nil and Value::T: any thread can name them and reach nil's cell
+  with no check of the runtime (the review found no path that does).
 - **Found after the scope lock (round 444 and its review), outside the
   round.**  One line each: the lookups by name of C-side state that GNU
   reaches through the symbol (builtin_default_value,

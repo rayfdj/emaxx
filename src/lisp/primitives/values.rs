@@ -1401,9 +1401,7 @@ pub(crate) fn resolve_callable(
     match callable.kind() {
         Kind::Symbol(name) => interp.lookup_function_symbol(&name, env),
         // `t' is a symbol whose function cell `fset' may fill.
-        Kind::T => {
-            interp.lookup_function_symbol(&crate::lisp::types::symbols::builtin_boolean(true), env)
-        }
+        Kind::T => interp.lookup_function_symbol(&crate::lisp::types::SymbolName::t(), env),
         _ => Ok(callable),
     }
 }
@@ -1441,8 +1439,7 @@ pub(crate) fn function_value_p(interp: &Interpreter, value: &Value, env: &Env) -
         // symbol, and for a chain that ends in one.
         object = match symbol.kind() {
             Kind::Symbol(name) => interp.lookup_function_symbol(&name, env),
-            Kind::T => interp
-                .lookup_function_symbol(&crate::lisp::types::symbols::builtin_boolean(true), env),
+            Kind::T => interp.lookup_function_symbol(&crate::lisp::types::SymbolName::t(), env),
             _ => Ok(Value::Nil),
         }
         .unwrap_or(Value::Nil);

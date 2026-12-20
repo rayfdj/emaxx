@@ -152,8 +152,8 @@ pub(crate) fn event_convert_list_value(
 
     // Let the symbol A refer to the character A.
     let name = match base.kind() {
-        Kind::Nil => Some(crate::lisp::types::symbols::builtin_boolean(false).lisp_name()),
-        Kind::T => Some(crate::lisp::types::symbols::builtin_boolean(true).lisp_name()),
+        Kind::Nil => Some(crate::lisp::types::SymbolName::nil().lisp_name()),
+        Kind::T => Some(crate::lisp::types::SymbolName::t().lisp_name()),
         Kind::Symbol(symbol) => Some(symbol.lisp_name()),
         _ => None,
     };

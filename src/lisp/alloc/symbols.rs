@@ -59,10 +59,6 @@ const C_SLOT: u16 = 8;
 // the variables buffer.c defines, as opposed to the ones Lisp or other C
 // files make local per buffer.
 const NATIVE_BUFFER_SLOT: u16 = 16;
-// The fixed ABI words designate these actual objects, not any later symbol
-// whose name happens to be nil or t after the original is uninterned.
-const BUILTIN_NIL: u16 = 64;
-const BUILTIN_T: u16 = 128;
 // lisp.h: trapped_write == SYMBOL_NOWRITE. This remains on the object
 // after uninterning and is copied/restored with its other header state.
 const CONSTANT: u16 = 256;
@@ -226,27 +222,11 @@ impl Default for SymbolPayload {
 }
 
 impl SymbolCell {
-    pub(crate) fn mark_builtin_boolean(&self, truth: bool) {
-        self.state
-            .set(self.state.get() | if truth { BUILTIN_T } else { BUILTIN_NIL });
-    }
-
-    /// Whether this is the built-in nil or t, whose words are not their
-    /// cell's (`builtin_boolean').
+    /// lisp.h's c_symbol_p: whether this is one of lispsym's cells.
     #[inline(always)]
-    pub(crate) fn is_builtin_boolean(&self) -> bool {
-        // Both flags are in the state's low byte, which one test reads.
-        const FLAGS: u8 = (BUILTIN_NIL | BUILTIN_T) as u8;
-        const _: () = assert!(FLAGS as u16 == BUILTIN_NIL | BUILTIN_T);
-        self.state.get() as u8 & FLAGS != 0
-    }
-
-    pub(crate) fn builtin_boolean(&self) -> Option<Value> {
-        match self.state.get() & (BUILTIN_NIL | BUILTIN_T) {
-            BUILTIN_NIL => Some(Value::Nil),
-            BUILTIN_T => Some(Value::T),
-            _ => None,
-        }
+    pub(crate) fn is_c_symbol(&self) -> bool {
+        (std::ptr::from_ref(self) as usize).wrapping_sub(lispsym_base())
+            < std::mem::size_of::<[SymbolCell; LISPSYM_SIZE]>()
     }
 
     /// Lisp_Symbol.interned.
@@ -889,8 +869,8 @@ impl SymbolCell {
     }
 
     /// The state an image keeps for a symbol it maps in place, or None for
-    /// a symbol whose state is more than its cell's: a builtin one, one of
-    /// `nil' and `t', an uninterned one, a C variable (its slot, counter,
+    /// a symbol whose state is more than its cell's: a builtin one (`nil'
+    /// and `t' among them), an uninterned one, a C variable (its slot, counter,
     /// terminal or buffer field is this process's) or a watched one (its
     /// watchers are the interpreter's).  A learned plain store is learned
     /// again.
@@ -898,8 +878,6 @@ impl SymbolCell {
         let state = self.state.get();
         (state
             & (BUILTIN
-                | BUILTIN_NIL
-                | BUILTIN_T
                 | C_SLOT
                 | FORWARD
                 | KBOARD_FORWARD
@@ -1027,6 +1005,212 @@ impl Frontier {
         SYMBOL_FREE_LIST.set(free as *mut SymbolCell);
         SYMBOL_BUMP_NEXT.set(next);
         SYMBOL_BUMP_END.set(end);
+    }
+}
+
+/// globals.h's `lispsym': the symbols whose storage is the executable's,
+/// nil, t and the unbound marker, in that order (lread.c's
+/// init_obarray_once makes Qnil, Qt and Qunbound first), so that nil's
+/// word is 0, t's 48 and the unbound marker's 96.  Every symbol's word is
+/// its cell's offset from here (lisp.h's make_lisp_symbol), and reading a
+/// cell adds it back (XBARE_SYMBOL).  The cells are the process's: an
+/// editor's initial obarray files nil and t (`define_lispsym'), an
+/// image's load installs what it dumped of them, and every collection
+/// marks them (`mark_lispsym_roots').
+///
+/// What the cells hold (each cell's flags, state, value, function and
+/// plist) is one editor's: GNU has one editor a process, and an Emaxx
+/// process can hold several at once (tests, the image template,
+/// embedding), each with its native code bound to it.  So the contents
+/// follow the active editor, as thread.c's rebind_for_thread_switch and
+/// unbind_for_thread_switch swap a thread's state in and out of the
+/// process's symbols: `owner' says whose they are, and an editor that
+/// becomes active while another's are installed saves those into the
+/// other's state and installs its own (`types::symbols'
+/// follow_active_editor).
+#[repr(C, align(64))]
+pub(crate) struct LispSym {
+    cells: [SymbolCell; LISPSYM_SIZE],
+    /// The editor whose contents the cells hold, as the address of its
+    /// obarray owner (`types::symbols::Symbols'), which clears it when it
+    /// is dropped; null for temacs's (`init_lispsym').
+    owner: Cell<*const ()>,
+}
+
+/// ARRAYELTS (lispsym).
+pub(crate) const LISPSYM_SIZE: usize = 3;
+
+// SAFETY: the runtime lock's claim, which the type cannot carry, as
+// `types::symbols::HostSymbols' states it: the cells' Cells are read and
+// written only by the OS thread that holds the runtime (thread.c's
+// global_lock), which a test's thread holds from its first Lisp until it
+// exits.  A cell is reached through a symbol's word or `SymbolName', which
+// are not Send and so stay on that thread, or through
+// `builtin_lisp_symbol', which asserts the hold in builds with debug
+// assertions; the lock's handover orders one holder's accesses before the
+// next one's.  The owner is read and written by the same holder, where
+// the active editor changes (`types::symbols') and where its editor's
+// obarray owner is dropped.
+unsafe impl Sync for LispSym {}
+
+/// lread.c's init_symbol, then init_obarray_once's stores: nil and t
+/// their own values (SET_SYMBOL_VAL), constant (make_symbol_constant) and
+/// special (declared_special); the unbound marker void, as init_symbol
+/// leaves it.  Uninterned until an initial obarray files nil and t
+/// (define_symbol leaves Qunbound uninterned), and unnamed until then.
+const fn lispsym_cell(value: Value, flags: u8, state: u16) -> SymbolCell {
+    SymbolCell {
+        flags: Cell::new(flags),
+        bits: Cell::new(0),
+        state: Cell::new(state),
+        lisp_name: Cell::new(Value::Nil),
+        payload: Cell::new(SymbolPayload { value }),
+        function: Cell::new(Value::Nil),
+        plist: Cell::new(Value::Nil),
+        next: Cell::new(None),
+    }
+}
+
+const fn lispsym_cells() -> [SymbolCell; LISPSYM_SIZE] {
+    [
+        lispsym_cell(
+            Value::Nil,
+            crate::lisp::eval::symbol_cell_flags::SPECIAL,
+            CONSTANT | VALUE_PRESENT,
+        ),
+        lispsym_cell(
+            Value::T,
+            crate::lisp::eval::symbol_cell_flags::SPECIAL,
+            CONSTANT | VALUE_PRESENT,
+        ),
+        lispsym_cell(Value::Unbound, 0, 0),
+    ]
+}
+
+pub(crate) static LISPSYM: LispSym = LispSym {
+    cells: lispsym_cells(),
+    owner: Cell::new(std::ptr::null()),
+};
+
+/// What an editor's contents of a lispsym cell are: its flags, state,
+/// value (or alias or forward), function and plist, what `init_lispsym'
+/// starts and an image's load installs.  The name and the obarray fields
+/// (`interned', `next') are the process's and stay in the cell.
+fn copy_lispsym_contents(from: &SymbolCell, to: &SymbolCell) {
+    to.flags.set(from.flags.get());
+    to.state.set(from.state.get());
+    to.payload.set(from.payload.get());
+    to.function.set(from.function.get());
+    to.plist.set(from.plist.get());
+}
+
+/// A process without an image starts lispsym's cells as temacs does,
+/// with init_symbol's and init_obarray_once's stores: plists and
+/// functions nil, nil and t constant, special and their own values, the
+/// unbound marker void.  An editor starts so when it is first active
+/// (`types::symbols' follow_active_editor), whatever another editor
+/// left in the cells, whose contents were saved into that editor's own
+/// state first; an image's load then installs what it dumped of them.
+/// The cells then hold no editor's contents until one is installed.
+/// The names the first initial obarray made and the cells' obarray
+/// fields (`interned', `next') are kept.  The holder of the runtime calls
+/// it, also while it gives the runtime up (`runtime::let_go' releases the
+/// thread's selected editor, which can be the cells' owner, after its
+/// last hold is counted out), so it takes no hold.
+pub(crate) fn init_lispsym() {
+    for (cell, initial) in LISPSYM.cells.iter().zip(&lispsym_cells()) {
+        copy_lispsym_contents(initial, cell);
+    }
+    LISPSYM.owner.set(std::ptr::null());
+}
+
+/// The editor whose contents lispsym's cells hold (`LispSym::owner'),
+/// null for none.
+#[inline(always)]
+pub(crate) fn lispsym_owner() -> *const () {
+    LISPSYM.owner.get()
+}
+
+/// One editor's contents of lispsym's cells (`copy_lispsym_contents'),
+/// kept in its own state while another editor's are installed.  Its
+/// objects are that editor's roots, marked with its other roots
+/// (`mark').
+pub(crate) struct LispsymContents([SymbolCell; LISPSYM_SIZE]);
+
+impl LispsymContents {
+    /// What the cells hold now, their owner's, saved before another
+    /// editor's are installed.
+    pub(crate) fn save() -> Self {
+        let saved = lispsym_cells();
+        for (cell, saved) in LISPSYM.cells.iter().zip(&saved) {
+            copy_lispsym_contents(cell, saved);
+        }
+        Self(saved)
+    }
+
+    /// Install these as OWNER's contents, the cells' from now on.
+    pub(crate) fn install(&self, owner: *const ()) {
+        crate::lisp::runtime::ensure_held();
+        for (cell, saved) in LISPSYM.cells.iter().zip(&self.0) {
+            copy_lispsym_contents(saved, cell);
+        }
+        LISPSYM.owner.set(owner);
+    }
+
+    /// The objects the saved cells hold, as `mark_lispsym_roots' marks
+    /// the installed ones (the names are the cells').
+    pub(crate) fn mark(&self, mark: &mut dyn FnMut(&Value)) {
+        for cell in &self.0 {
+            if let Some(root) = cell.value_or_alias_root() {
+                mark(&root);
+            }
+            mark(&cell.function.get());
+            mark(&cell.plist.get());
+        }
+    }
+}
+
+/// OWNER's contents are the temacs ones `init_lispsym' just made: an
+/// editor that has none saved, when it is first active.
+pub(crate) fn start_lispsym_contents(owner: *const ()) {
+    crate::lisp::runtime::ensure_held();
+    init_lispsym();
+    LISPSYM.owner.set(owner);
+}
+
+/// The address every symbol's word is an offset from: a link-time
+/// constant, which an executable that is not position-independent folds
+/// into the displacement of a load from a cell.
+#[inline(always)]
+pub(crate) fn lispsym_base() -> usize {
+    std::ptr::addr_of!(LISPSYM) as usize
+}
+
+/// lisp.h's builtin_lisp_symbol: lispsym's INDEXth cell (0 nil, 1 t, 2
+/// the unbound marker).
+#[inline(always)]
+pub(crate) fn builtin_lisp_symbol(index: usize) -> SymbolRef {
+    debug_assert!(
+        crate::lisp::runtime::held(),
+        "lispsym's cells are read by the thread that holds the runtime"
+    );
+    SymbolRef(NonNull::from(&LISPSYM.cells[index]))
+}
+
+/// alloc.c's visit_static_gc_roots of the lispsym entries, at every
+/// collection: what each cell holds, its name, value, function and plist.
+/// The words naming the cells are immediates to the mark, which never sets
+/// their gcmarkbit.  A lispsym cell ends every chain of the obarrays it is
+/// filed in (`Buckets::insert'), so it names no next symbol.
+pub(crate) fn mark_lispsym_roots(mark: &mut dyn FnMut(&Value)) {
+    for cell in &LISPSYM.cells {
+        debug_assert!(cell.next.get().is_none(), "a lispsym cell ends its chain");
+        mark(&cell.lisp_name.get());
+        if let Some(root) = cell.value_or_alias_root() {
+            mark(&root);
+        }
+        mark(&cell.function.get());
+        mark(&cell.plist.get());
     }
 }
 
@@ -1247,13 +1431,14 @@ pub(super) unsafe fn live_symbol_holding(start: usize, address: usize) -> Option
 /// back once more than a block's worth of free cells is at hand.  Every
 /// block outside the image's mapped ones is read at every collection, the
 /// ones an image's load allocated among them, as alloc.c sweeps all that
-/// is not its dump.  Returns gcstat's `total_symbols'.
+/// is not its dump.  lispsym's cells are counted used, as alloc.c's are.
+/// Returns gcstat's `total_symbols'.
 pub(crate) fn sweep_symbols(mut cleanup: impl FnMut(&SymbolCell)) -> usize {
     let bump_next = SYMBOL_BUMP_NEXT.get();
     let bump_end = SYMBOL_BUMP_END.get();
     let mut free_list: *mut SymbolCell = std::ptr::null_mut();
     let mut num_free = 0usize;
-    let mut num_used = 0usize;
+    let mut num_used = LISPSYM_SIZE;
     let mut released = Vec::new();
     for (start, image_block) in sweep_blocks_of(BlockKind::Symbol) {
         let lim = if bump_end == start + SYMBOLS_PER_BLOCK * SYMBOL_CELL_SIZE {
@@ -1456,7 +1641,8 @@ mod tests {
             &mut Env::new(),
         )
         .expect("witness the symbol");
-        !symbol.word()
+        // The cell's address (its word is its offset from lispsym).
+        !symbol.symbol_cell().expect("a symbol").identity_ptr()
     }
 
     #[inline(never)]
@@ -1608,6 +1794,10 @@ mod tests {
             "Fmake_symbol's function is nil"
         );
         assert!(scan_finds(symbol), "the live cell is found");
+        // The scan's frames named the cell's address, and a slot of the
+        // collection's caller's frame that it never writes may still
+        // hold it, which mark_memory takes for a root as GNU's does.
+        crate::lisp::alloc::clobber_stack();
         assert_eq!(
             witnesses_after_collection(&mut interpreter, &table),
             0,

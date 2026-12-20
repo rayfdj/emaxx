@@ -53,8 +53,10 @@ pub(crate) use symbols::allocated_uninterned_symbols;
 #[cfg(test)]
 pub(crate) use symbols::mapped_symbol_cells;
 pub(crate) use symbols::{
-    LispFwd, SymbolInterned, adopt_image_symbol_blocks, allocate_symbol, free_symbols,
-    image_cell_words, image_symbol_bytes, image_symbol_offset, live_symbols, sweep_symbols,
+    LispFwd, LispsymContents, SymbolInterned, adopt_image_symbol_blocks, allocate_symbol,
+    builtin_lisp_symbol, free_symbols, image_cell_words, image_symbol_bytes, image_symbol_offset,
+    init_lispsym, lispsym_base, lispsym_owner, live_symbols, mark_lispsym_roots,
+    start_lispsym_contents, sweep_symbols,
 };
 pub use vectors::{ClosureRef, VectorHeader, VectorRef, VectorTag, VectorlikeRef};
 pub(crate) use vectors::{live_record_census, live_vector_census, sweep_vectors};
@@ -3179,13 +3181,35 @@ const TAG_BITS: usize = 7;
 /// alloc.c:mark_maybe_pointer. Validate a tagged word or interior pointer
 /// against the shared allocator before forming a Lisp value. Both native
 /// roots and conservative stack scans enter the same ordinary graph walk.
+/// The first of mark_memory's tries alone, mark_maybe_pointer (WORD,
+/// false): the value WORD names as a tagged word or an interior pointer.
+/// The second, WORD plus lispsym for a symbol, can find another object
+/// for the same word; `conservative_values' makes both.
+#[cfg(test)]
 pub(crate) fn conservative_value(word: usize) -> Option<Value> {
     // SAFETY: mem_find validates the allocation before any payload is read.
     value_of_found(word, unsafe { mem_find(word & !TAG_BITS) }?)
 }
 
-/// `conservative_value' of each of WORDS, the registry locked once for
-/// them all (a stack scan's thousands of words).
+/// alloc.c:mark_memory's two tries of a word: mark_maybe_pointer (WORD),
+/// then mark_maybe_pointer (WORD + lispsym, true), for a symbol only,
+/// since a symbol's Lisp_Object is its cell's offset from lispsym
+/// (make_lisp_symbol).  FIND is `mem_find', its registry locked or not.
+#[inline(always)]
+fn maybe_values(word: usize, find: &impl Fn(usize) -> Option<Found>, mark: &mut impl FnMut(Value)) {
+    if let Some(value) = find(word & !TAG_BITS).and_then(|found| value_of_found(word, found)) {
+        mark(value);
+    }
+    if let Some(Found::Symbol(cell)) = find(word.wrapping_add(lispsym_base())) {
+        // SAFETY: mem_find found the allocated cell.
+        mark(Value::Symbol(super::types::SymbolName::from_ref(unsafe {
+            SymbolRef::from_raw(cell)
+        })));
+    }
+}
+
+/// mark_memory's two tries of each of WORDS (`maybe_values'), the
+/// registry locked once for them all (a stack scan's thousands of words).
 pub(crate) fn conservative_values(words: impl IntoIterator<Item = usize>) -> Vec<Value> {
     let blocks = BLOCKS
         .lock()
@@ -3197,15 +3221,14 @@ pub(crate) fn conservative_values(words: impl IntoIterator<Item = usize>) -> Vec
             .next_back()
             .map(|(&start, &kind)| (start, kind))
     };
-    words
-        .into_iter()
-        .filter_map(|word| {
-            // SAFETY: as in `conservative_value'; nothing below takes the
-            // registry's lock.
-            let found = unsafe { mem_find_with(word & !TAG_BITS, lookup) }?;
-            value_of_found(word, found)
-        })
-        .collect()
+    // SAFETY: as in `conservative_value'; nothing below takes the
+    // registry's lock.
+    let find = |address: usize| unsafe { mem_find_with(address, lookup) };
+    let mut values = Vec::new();
+    for word in words {
+        maybe_values(word, &find, &mut |value| values.push(value));
+    }
+    values
 }
 
 /// The value WORD names, given the allocation `mem_find' found for it.
@@ -3242,9 +3265,7 @@ pub(crate) unsafe fn scan_words(low: usize, high: usize, mark: &mut impl FnMut(V
         // SAFETY: the caller's contract.
         let word = unsafe { std::ptr::read_volatile(address as *const usize) };
         address += std::mem::size_of::<usize>();
-        if let Some(value) = conservative_value(word) {
-            mark(value);
-        }
+        maybe_values(word, &|address| unsafe { mem_find(address) }, mark);
     }
 }
 

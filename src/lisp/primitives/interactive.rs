@@ -1057,8 +1057,8 @@ pub(crate) fn lisp_symbol_identity(
 ) -> Option<crate::lisp::types::SymbolName> {
     match lisp_symbol(interp, value)?.kind() {
         Kind::Symbol(symbol) => Some(symbol),
-        Kind::Nil => Some(crate::lisp::types::symbols::builtin_boolean(false)),
-        Kind::T => Some(crate::lisp::types::symbols::builtin_boolean(true)),
+        Kind::Nil => Some(crate::lisp::types::SymbolName::nil()),
+        Kind::T => Some(crate::lisp::types::SymbolName::t()),
         _ => None,
     }
 }
@@ -1102,18 +1102,18 @@ pub(crate) fn checked_symbol_identity(
         return Ok(symbol);
     }
     if value.is_nil() {
-        return Ok(crate::lisp::types::symbols::builtin_boolean(false));
+        return Ok(crate::lisp::types::SymbolName::nil());
     }
     if value.word() == Value::T.word() {
-        return Ok(crate::lisp::types::symbols::builtin_boolean(true));
+        return Ok(crate::lisp::types::SymbolName::t());
     }
     if symbols_with_pos_enabled(interp, env)
         && let Some((symbol, _)) = symbol_with_pos_parts(interp, value)
     {
         match symbol.kind() {
             Kind::Symbol(symbol) => return Ok(symbol),
-            Kind::Nil => return Ok(crate::lisp::types::symbols::builtin_boolean(false)),
-            Kind::T => return Ok(crate::lisp::types::symbols::builtin_boolean(true)),
+            Kind::Nil => return Ok(crate::lisp::types::SymbolName::nil()),
+            Kind::T => return Ok(crate::lisp::types::SymbolName::t()),
             _ => {}
         }
     }

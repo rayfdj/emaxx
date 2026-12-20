@@ -115,3 +115,274 @@ fn host_symbols_move_with_the_runtime() {
     );
     finder.join().expect("the finder exits");
 }
+
+fn eval_in(interp: &mut crate::lisp::eval::Interpreter, source: &str) -> Value {
+    interp.select_symbol_owner();
+    let mut env = Env::new();
+    let form = crate::lisp::read_next_load_form(interp, source, &mut 0, &mut env)
+        .expect("read")
+        .expect("a form");
+    interp.eval(&form, &mut env).expect("eval")
+}
+
+fn printed(interp: &mut crate::lisp::eval::Interpreter, value: Value) -> String {
+    crate::lisp::primitives::call(interp, "prin1-to-string", &[value], &mut Env::new())
+        .expect("prin1-to-string")
+        .as_string()
+        .expect("a string")
+}
+
+/// An editor MAKE makes that puts objects naming two symbols of its own
+/// on nil's and t's plists and a function in t's cell, and witnesses the
+/// symbols in a weak table, which it returns; it is dropped on return,
+/// in a frame of its own, so that no word of the caller's names its
+/// symbols.
+#[inline(never)]
+fn first_editor_fills_nil_and_t(make: impl FnOnce() -> crate::lisp::eval::Interpreter) -> Value {
+    let mut first = make();
+    let answer = eval_in(
+        &mut first,
+        "(let ((u (make-symbol \"r445-u\")) (a (intern \"r445-a\")))
+           (setq r445-witnesses (make-hash-table :test 'eq :weakness 'key))
+           (puthash u t r445-witnesses) (puthash a t r445-witnesses)
+           (put nil t (list (make-string 3 ?x) u 1.5))
+           (put t t (vector (cons a \"b\") (make-vector 2 a)))
+           (fset t (list 'lambda '(x) (list '* 'x 3)))
+           (garbage-collect)
+           (list (hash-table-count r445-witnesses) (get nil t) (get t t) (symbol-function t)))",
+    );
+    // GNU's answer to the same forms.
+    assert_eq!(
+        printed(&mut first, answer),
+        r#"(2 ("xxx" r445-u 1.5) [(r445-a . "b") [r445-a r445-a]] (lambda (x) (* x 3)))"#,
+        "the first editor reads what it put"
+    );
+    eval_in(&mut first, "r445-witnesses")
+}
+
+#[test]
+fn an_editor_after_another_finds_nil_and_t_as_a_new_process_does() {
+    // globals.h's lispsym is the process's and every collection visits
+    // its cells as roots (alloc.c's visit_static_gc_roots).  A process
+    // starts them as temacs does (lread.c's init_symbol and
+    // init_obarray_once: plist and function nil) or from its image
+    // (pdumper's RELOC_EMACS_COPY_FROM_DUMP), never from what an editor
+    // before it left: a second editor of a test process reads them as
+    // GNU -Q answers in a new process, (nil nil nil nil), and what the
+    // first put there is garbage, its symbols freed by the second's
+    // collection, as the first's weak table witnesses.
+    with_runtime(|| {
+        let witnesses = first_editor_fills_nil_and_t(crate::lisp::eval::Interpreter::new);
+        crate::lisp::alloc::clobber_stack();
+        let mut second = crate::lisp::eval::Interpreter::new();
+        second.set_global_binding("r445-witnesses", witnesses);
+        let answer = eval_in(
+            &mut second,
+            "(progn (garbage-collect) (make-list 1000 (make-string 3 ?y)) (garbage-collect)
+                    (list (get nil t) (get t t) (symbol-function t) (symbol-function nil)
+                          (hash-table-count r445-witnesses)))",
+        );
+        let answer = printed(&mut second, answer);
+        // What the first editor left is not left for the editors after.
+        eval_in(
+            &mut second,
+            "(progn (put nil t nil) (put t t nil) (fset t nil))",
+        );
+        assert_eq!(
+            answer, "(nil nil nil nil 0)",
+            "a new process's nil and t, and the first editor's symbols freed"
+        );
+    });
+}
+
+#[test]
+fn a_clone_of_the_image_template_finds_nil_and_t_as_the_template_kept_them() {
+    // The test harness's image template is the process's image: each
+    // clone starts nil's and t's cells as the template kept them when it
+    // was made (`keep_lispsym_cells'), as a load installs a dump's
+    // (pdumper.c's RELOC_EMACS_COPY_FROM_DUMP), never as the clone before
+    // it left them; what that clone put there is then garbage.
+    with_runtime(|| {
+        let mut template = crate::lisp::eval::Interpreter::new();
+        eval_in(
+            &mut template,
+            "(progn (put nil t (list 'r445-kept (make-string 2 ?k))) (fset t 'car))",
+        );
+        template.keep_lispsym_cells();
+        let witnesses = first_editor_fills_nil_and_t(|| template.deep_clone_image());
+        crate::lisp::alloc::clobber_stack();
+        let mut second = template.deep_clone_image();
+        second.set_global_binding("r445-witnesses", witnesses);
+        let answer = eval_in(
+            &mut second,
+            "(progn (garbage-collect) (make-list 1000 (make-string 3 ?y)) (garbage-collect)
+                    (list (get nil t) (get t t) (symbol-function t)
+                          (hash-table-count r445-witnesses)))",
+        );
+        let answer = printed(&mut second, answer);
+        drop(second);
+        eval_in(
+            &mut template,
+            "(progn (put nil t nil) (put t t nil) (fset t nil))",
+        );
+        assert_eq!(
+            answer, r#"((r445-kept "kk") nil car 0)"#,
+            "the template's nil and t, and the first clone's symbols freed"
+        );
+    });
+}
+
+/// A second editor, made while the caller's lives, that fills nil's and
+/// t's plists and t's function with objects of its own, collects while
+/// they are there, reads them back and is dropped on return, in a frame
+/// of its own.
+#[inline(never)]
+fn an_editor_beside_fills_nil_and_t_and_is_dropped() {
+    let mut beside = crate::lisp::eval::Interpreter::new();
+    let answer = eval_in(
+        &mut beside,
+        "(progn (put nil t (list (make-string 3 ?x) (make-symbol \"r445-u\") 1.5
+                                 (vector (make-string 2 ?v) (cons 1 2))))
+                (put t t (cons (make-string 4 ?z) (list (make-symbol \"r445-w\"))))
+                (fset t (list 'lambda '(x) (list '* 'x 3)))
+                (garbage-collect) (make-list 3000 (make-string 3 ?y)) (garbage-collect)
+                (list (get nil t) (get t t) (symbol-function t) (funcall t 2)))",
+    );
+    // GNU's answer to the same forms.
+    assert_eq!(
+        printed(&mut beside, answer),
+        r#"(("xxx" r445-u 1.5 ["vv" (1 . 2)]) ("zzzz" r445-w) (lambda (x) (* x 3)) 6)"#,
+        "the editor beside reads what it put"
+    );
+}
+
+#[test]
+fn an_editor_dropped_beside_another_leaves_the_other_s_nil_and_t_as_it_left_them() {
+    // Each editor of a process is a process of GNU's: what one puts in
+    // nil's and t's cells is its own, and an editor made, filled, run
+    // and dropped beside it changes nothing the first reads.  The first
+    // editor's objects stay alive while the other's collections run.
+    // The answers are GNU's to the same forms, each editor alone.
+    with_runtime(|| {
+        let mut first = crate::lisp::eval::Interpreter::new();
+        let read = "(list (get nil t) (get t t) (symbol-function t)
+                          (condition-case err (funcall t 1) (error err)))";
+        let before = eval_in(
+            &mut first,
+            &format!(
+                "(progn (put nil t (list (make-string 2 ?a) (make-symbol \"r445-own\")))
+                        (put t t (vector 2.5 (make-string 2 ?b)))
+                        (fset t (list 'lambda '(x) (list '+ 'x 1)))
+                        {read})"
+            ),
+        );
+        let before = printed(&mut first, before);
+        assert_eq!(
+            before,
+            r#"(("aa" r445-own) [2.5 "bb"] (lambda (x) (+ x 1)) 2)"#
+        );
+        an_editor_beside_fills_nil_and_t_and_is_dropped();
+        crate::lisp::alloc::clobber_stack();
+        let after = eval_in(
+            &mut first,
+            &format!(
+                "(progn (garbage-collect) (make-list 3000 (make-string 3 ?q)) (garbage-collect)
+                        {read})"
+            ),
+        );
+        assert_eq!(
+            printed(&mut first, after),
+            before,
+            "the first editor's nil and t, as it left them"
+        );
+    });
+}
+
+/// A loaded editor, made while the caller's lives, that native-compiles
+/// a function into t's cell, calls it and is dropped on return, which
+/// closes its native units.
+#[inline(never)]
+fn a_loaded_editor_beside_puts_native_code_in_t_and_is_dropped() {
+    let mut beside = crate::test_support::initialized_upstream_batch_interpreter();
+    let answer = eval_in(
+        &mut beside,
+        "(progn (require 'comp)
+           (let ((comp-no-spawn nil) (comp-running-batch-compilation t)
+                 (native-comp-jit-compilation nil))
+             (fset t (native-compile '(lambda (x) (list 'tf x)))))
+           (list (subr-native-elisp-p (symbol-function t)) (funcall t 1)))",
+    );
+    assert_eq!(printed(&mut beside, answer), "(t (tf 1))");
+}
+
+#[test]
+fn an_editor_never_calls_the_native_code_an_editor_dropped_beside_it_put_in_t() {
+    // An editor's native code is bound to the editor (its thread cell and
+    // link table) and its units close when it is dropped; what it put in
+    // t's function cell is its own.  An editor that outlives it calls t
+    // as it would alone, in a process of its own: GNU's (void-function
+    // t).  Where the closed code is reachable the call jumps into it, so
+    // the sequence runs in a child process, this test again with the
+    // variable set, and a crash is the child's status.
+    use std::os::unix::process::ExitStatusExt;
+    const CHILD: &str = "EMAXX_TEST_NATIVE_T_BESIDE";
+    if std::env::var_os(CHILD).is_some() {
+        with_runtime(|| {
+            let mut first = crate::lisp::eval::Interpreter::new();
+            a_loaded_editor_beside_puts_native_code_in_t_and_is_dropped();
+            crate::lisp::alloc::clobber_stack();
+            let answer = eval_in(
+                &mut first,
+                "(list (condition-case err (funcall t 2) (error err)) (symbol-function t))",
+            );
+            assert_eq!(printed(&mut first, answer), "((void-function t) nil)");
+        });
+        return;
+    }
+    let child = std::process::Command::new(std::env::current_exe().expect("test binary"))
+        .args([
+            concat!(
+                module_path!(),
+                "::an_editor_never_calls_the_native_code_an_editor_dropped_beside_it_put_in_t"
+            )
+            .strip_prefix("emaxx::")
+            .expect("the crate's module path"),
+            "--exact",
+            "--test-threads=1",
+            "--nocapture",
+        ])
+        .env(CHILD, "1")
+        .output()
+        .expect("run the sequence in a child process");
+    let stdout = String::from_utf8_lossy(&child.stdout);
+    let stderr = String::from_utf8_lossy(&child.stderr);
+    assert!(
+        child.status.success(),
+        "the child: {:?} (signal {:?})\n{stdout}\n{stderr}",
+        child.status,
+        child.status.signal()
+    );
+    assert!(
+        stdout.contains("test result: ok. 1 passed"),
+        "the child ran the sequence\n{stdout}"
+    );
+}
+
+#[test]
+fn an_editor_made_beside_a_loaded_one_leaves_the_loaded_one_s_t_plist() {
+    // A loaded editor's t carries what its image gave it (cl--class among
+    // them); an editor made while it lives starts its own nil and t as
+    // temacs does, and the loaded editor still reads its own: GNU -Q's
+    // (built-in-class 8).
+    with_runtime(|| {
+        let mut first = crate::test_support::initialized_upstream_batch_interpreter();
+        let read = "(list (type-of (get t 'cl--class)) (length (symbol-plist t)))";
+        let before = eval_in(&mut first, read);
+        assert_eq!(printed(&mut first, before), "(built-in-class 8)");
+        let second = crate::lisp::eval::Interpreter::new();
+        let after = eval_in(&mut first, read);
+        let after = printed(&mut first, after);
+        drop(second);
+        assert_eq!(after, "(built-in-class 8)", "the loaded editor's t");
+    });
+}

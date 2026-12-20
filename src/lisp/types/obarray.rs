@@ -217,8 +217,16 @@ pub(crate) trait Buckets {
     }
 
     /// intern_sym's filing: SYMBOL first in bucket INDEX, and the buckets
-    /// doubled once there are more symbols than buckets.
+    /// doubled once there are more symbols than buckets.  lispsym's nil
+    /// and t are filed in an empty bucket (`symbols::define_lispsym'), and
+    /// `grow' and the image's order file them first again, so each ends
+    /// its chain in every initial obarray of the process, of which an
+    /// editor has one each: its `next' is the same, none, in all of them.
     fn insert(&mut self, symbol: SymbolName, index: usize) {
+        debug_assert!(
+            !symbol.cell().is_c_symbol() || self.head(index).is_none(),
+            "a lispsym cell ends its chain"
+        );
         symbol.cell().next.set(self.head(index));
         self.set_head(index, Some(symbol));
         let count = self.count() + 1;
@@ -229,11 +237,13 @@ pub(crate) trait Buckets {
     }
 
     /// grow_obarray: twice the buckets, every symbol filed again by its
-    /// current name, in bucket and chain order.
+    /// current name, in bucket and chain order; lispsym's cells first, so
+    /// that each ends its chain still (`insert').
     fn grow(&mut self) {
         let bits = self.size_bits() + 1;
         assert!(bits <= MAX_BITS, "Obarray too big");
-        let symbols = self.symbols();
+        let mut symbols = self.symbols();
+        symbols.sort_by_key(|symbol| !symbol.cell().is_c_symbol());
         self.reset(bits);
         for symbol in symbols {
             let index = name_bucket(symbol, bits);
@@ -417,8 +427,8 @@ impl Buckets for StandardBuckets {
 fn bucket_symbol(value: &Value) -> Option<SymbolName> {
     match value.kind() {
         Kind::Symbol(symbol) => Some(symbol),
-        Kind::Nil => Some(super::symbols::builtin_boolean(false)),
-        Kind::T => Some(super::symbols::builtin_boolean(true)),
+        Kind::Nil => Some(super::SymbolName::nil()),
+        Kind::T => Some(super::SymbolName::t()),
         _ => None,
     }
 }

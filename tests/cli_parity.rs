@@ -17911,3 +17911,389 @@ fn buffer_slot_defaults_answer_for_the_forwarded_symbol_only() {
     );
     assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
 }
+
+#[test]
+fn nil_and_t_have_one_cell_each_whatever_reads_them() {
+    // globals.h's lispsym holds nil and t: every word naming them is
+    // lisp.h's make_lisp_symbol of those cells, so get, put,
+    // symbol-plist and setplist reach the same plist whether nil and t
+    // come from the reader, intern, a list, a byte-compiled function's
+    // constants, a hash table, symbol-function or a symbol's value; and
+    // a symbol named "nil" that make-symbol or a private obarray made is
+    // another symbol.  The answer is GNU's.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "nil-and-t-cells.el",
+        r##";;; -*- lexical-binding: t -*-
+(defun r445-get (s p) (get s p))
+(defun r445-plist (s) (symbol-plist s))
+(defun r445-put (s p v) (put s p v))
+(defun r445-consts () (list nil t 'nil 't))
+(byte-compile 'r445-get)
+(byte-compile 'r445-plist)
+(byte-compile 'r445-put)
+(byte-compile 'r445-consts)
+(defvar r445-holder (list (read "nil") (intern "t")))
+(let* ((h (make-hash-table :test 'eq))
+       (sources (list nil t (read "nil") (read "t") (intern "nil") (intern "t")
+                      (caar (read-from-string "(nil . t)")) (cdar (read-from-string "(nil . t)"))
+                      (nth 0 (r445-consts)) (nth 1 (r445-consts))
+                      (nth 0 r445-holder) (nth 1 r445-holder)
+                      (intern-soft "nil") (intern-soft "t")
+                      (aref (vector nil t) 0) (aref (vector nil t) 1))))
+  (puthash nil 'n h)
+  (puthash t 'tt h)
+  (put nil 'r445-a 1)
+  (r445-put t 'r445-a 2)
+  (put (read "nil") 'r445-b 3)
+  (r445-put (intern "t") 'r445-b 4)
+  (prin1 (list (mapcar #'symbolp sources)
+               (mapcar (lambda (s) (if (eq s nil) 'n (if (eq s t) 'tt s))) sources)
+               (mapcar #'symbol-name sources)
+               (mapcar (lambda (s) (gethash s h)) sources)
+               (mapcar (lambda (s) (list (get s 'r445-a) (r445-get s 'r445-b))) sources)
+               (equal (symbol-plist nil) (r445-plist (read "nil")))
+               (eq (symbol-plist t) (r445-plist (intern "t")))
+               (plist-get (symbol-plist nil) 'r445-b)
+               (plist-get (r445-plist t) 'r445-a)
+               (let ((m (make-symbol "nil")) (p (intern "t" (obarray-make))))
+                 (put m 'r445-a 'other)
+                 (setplist p '(r445-a private))
+                 (list (eq m nil) (eq p t) (symbolp m) (symbol-name p)
+                       (get m 'r445-a) (get p 'r445-a) (get nil 'r445-a) (get t 'r445-a)))
+               (let ((old-nil (symbol-plist nil)) (old-t (symbol-plist t)))
+                 (setplist nil '(r445-c 5))
+                 (setplist (read "t") (list 'r445-c 6))
+                 (prog1 (list (get (intern "nil") 'r445-c) (r445-get t 'r445-c)
+                              (symbol-plist (intern-soft "nil")) (r445-plist 't)
+                              (get nil 'r445-a) (get t 'r445-a))
+                   (setplist nil old-nil)
+                   (setplist t old-t)))
+               (list (get nil 'r445-a) (get t 'r445-b))
+               (progn (garbage-collect) (list (get nil 'r445-a) (get t 'r445-b)
+                                              (plist-get (r445-plist nil) 'r445-b)))
+               (list (symbolp nil) (symbolp t) (eq nil 'nil) (eq t 't)
+                     (eq (intern "nil") (read "nil")) (eq (intern "t") (read "t"))))))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn nil_and_t_s_plists_and_t_s_function_survive_a_dump_and_a_load() {
+    // pdumper.c dumps lispsym's entries as copied objects
+    // (dump_object_emacs_ptr, dump_drain_copied_objects) and the load
+    // copies them into lispsym (RELOC_EMACS_COPY_FROM_DUMP): nil's and
+    // t's plists and t's function cell are the dumped session's, and
+    // every reference to nil and t in the dump is the same cell.
+    let corpus = Corpus::new();
+    let probe = corpus.write(
+        "dumped-nil-and-t-probe.el",
+        r#"(garbage-collect)
+(princ (format "%S\n"
+               (list (get nil 'zz-dumped) (get t 'zz-dumped) (get (read "nil") 'zz-dumped)
+                     (plist-get (symbol-plist nil) 'zz-list)
+                     (eq (car (plist-get (symbol-plist nil) 'zz-list)) t)
+                     (eq (cadr (plist-get (symbol-plist nil) 'zz-list)) nil)
+                     (fboundp t) (funcall t 20) (eq (car zz-dumped-pair) nil)
+                     (eq (cdr zz-dumped-pair) t) (symbolp (car zz-dumped-pair))
+                     (symbol-name (cdr zz-dumped-pair))
+                     (eq (intern "nil") (car zz-dumped-pair))
+                     (progn (put nil 'zz-after 1) (garbage-collect) (get (car zz-dumped-pair) 'zz-after)))))
+"#,
+    );
+    let run = |binary: &Path, name: &str| {
+        let image = corpus
+            .directory
+            .join(format!("{name}-dumped-nil-t.pdmp"))
+            .display()
+            .to_string();
+        let dump = corpus.write(
+            &format!("{name}-dump-nil-t.el"),
+            &format!(
+                r#"(put nil 'zz-dumped "nil's")
+(put t 'zz-dumped (list 1 2))
+(put nil 'zz-list (list t nil 'zz-sym))
+(fset t (lambda (x) (* x 2)))
+(setq zz-dumped-pair (cons nil t))
+(let ((load--bin-dest-dir (file-truename invocation-directory))
+      (load--eln-dest-dir (file-truename source-directory)))
+  (dump-emacs-portable "{image}"))
+"#
+            ),
+        );
+        let dumped = corpus.run(binary, &["--batch", "-Q", "-l", &dump]);
+        assert_eq!(dumped.2, Some(0), "{name} did not dump: {dumped:?}");
+        corpus.run(
+            binary,
+            &["--dump-file", &image, "--batch", "-Q", "-l", &probe],
+        )
+    };
+    let expected = run(&oracle(), "gnu");
+    assert_eq!(expected.2, Some(0), "GNU's probe failed: {expected:?}");
+    assert_eq!(
+        run(emaxx(), "emaxx"),
+        expected,
+        "Emaxx (left) and GNU (right) differ for nil and t after a dump"
+    );
+}
+
+#[test]
+fn a_dumped_variable_alias_points_at_its_target_after_the_load() {
+    // lisp.h's val.alias is a raw pointer to the target's struct
+    // Lisp_Symbol, which pdumper.c's dump_symbol writes with
+    // dump_field_lv_rawptr: RELOC_DUMP_TO_DUMP_PTR_RAW for a dumped
+    // target and RELOC_DUMP_TO_EMACS_PTR_RAW for one of lispsym's (nil
+    // and t, which defvaralias takes for a base variable), never the
+    // target's Lisp_Object.
+    let corpus = Corpus::new();
+    let probe = corpus.write(
+        "dumped-alias-probe.el",
+        r#"(garbage-collect)
+(princ (format "%S\n"
+               (list zz-alias-base zz-alias-nil zz-alias-t
+                     (indirect-variable 'zz-alias-base) (indirect-variable 'zz-alias-nil)
+                     (indirect-variable 'zz-alias-t)
+                     (eq (indirect-variable 'zz-alias-builtin) 'case-fold-search)
+                     (eq zz-alias-builtin case-fold-search)
+                     (progn (setq zz-alias-base 9) zz-base)
+                     (condition-case err (setq zz-alias-t 1) (error err)))))
+"#,
+    );
+    let run = |binary: &Path, name: &str| {
+        let image = corpus
+            .directory
+            .join(format!("{name}-dumped-alias.pdmp"))
+            .display()
+            .to_string();
+        let dump = corpus.write(
+            &format!("{name}-dump-alias.el"),
+            &format!(
+                r#"(defvar zz-base 5)
+(defvaralias 'zz-alias-base 'zz-base)
+(defvaralias 'zz-alias-nil nil)
+(defvaralias 'zz-alias-t t)
+(defvaralias 'zz-alias-builtin 'case-fold-search)
+(let ((load--bin-dest-dir (file-truename invocation-directory))
+      (load--eln-dest-dir (file-truename source-directory)))
+  (dump-emacs-portable "{image}"))
+"#
+            ),
+        );
+        let dumped = corpus.run(binary, &["--batch", "-Q", "-l", &dump]);
+        assert_eq!(dumped.2, Some(0), "{name} did not dump: {dumped:?}");
+        corpus.run(
+            binary,
+            &["--dump-file", &image, "--batch", "-Q", "-l", &probe],
+        )
+    };
+    let expected = run(&oracle(), "gnu");
+    assert_eq!(expected.2, Some(0), "GNU's probe failed: {expected:?}");
+    assert_eq!(
+        run(emaxx(), "emaxx"),
+        expected,
+        "Emaxx (left) and GNU (right) differ for an alias after a dump"
+    );
+}
+
+#[test]
+fn native_code_passes_and_returns_nil_and_t_as_the_cells_they_are() {
+    // comp.c emits nil as the immediate 0 (emit_NILP compares with it)
+    // and every other symbol, t among them, through d_reloc, which the
+    // load fills with each symbol's word: native code given nil and t
+    // tests, returns and stores them as the same objects the
+    // interpreter's nil and t are, reads their plists, and calls t's
+    // function cell.  The answer is GNU's.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "native-nil-and-t.el",
+        r##";;; -*- lexical-binding: t -*-
+(defun zz-nt (a b)
+  (list (if a 'yes 'no) (null a) (eq b t) (symbolp a) (symbolp b)
+        (get a 'zz-p) (get b 'zz-p) (symbol-name a) (symbol-name b)
+        (cons a b) (eq (car (list a)) nil) t nil 'zz-sym
+        (and b (not a)) (memq t (list a b)) (if (eq b t) (funcall b 5) b)))
+(native-compile 'zz-nt)
+(put nil 'zz-p 'nil-prop)
+(put t 'zz-p 't-prop)
+(fset t (lambda (x) (+ x 1)))
+(let ((r (zz-nt nil t)))
+  (prin1 (list (subr-native-elisp-p (symbol-function 'zz-nt)) r
+               (eq (nth 11 r) t) (eq (nth 12 r) nil) (eq (car (nth 9 r)) nil)
+               (eq (cdr (nth 9 r)) t) (eq (nth 13 r) 'zz-sym)
+               (zz-nt t nil) (zz-nt (intern "nil") (read "t")))))
+(fset t nil)
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn an_interpreted_lambda_list_binds_and_signals_as_funcall_lambda() {
+    // eval.c:funcall_lambda takes each parameter as its word
+    // (maybe_remove_pos_from_symbol: a symbol with position stands for
+    // its symbol only while `symbols-with-pos-enabled' is set), signals
+    // invalid-function for one that is no bare symbol, compares it with
+    // Qand_rest and Qand_optional by BASE_EQ (a misplaced or repeated
+    // keyword, or &rest last, signals invalid-function, a missing
+    // argument first), and binds the bare symbol: lexically in the
+    // closure's environment, nil, t and keywords included, or by
+    // specbind, which signals setting-constant for nil and t.  The
+    // answer is GNU's.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "lambda-list.el",
+        r##";;; -*- lexical-binding: t -*-
+(defmacro r445-r (form) `(condition-case err (list 'ok ,form) (error (list 'err err))))
+(defvar r445-dv 'top)
+(dolist (args '((&rest) (a &rest) (&rest &rest a) (&rest &optional a) (&optional &optional a)
+                (&optional &rest a) (&rest a b) (a &optional) (&optional) (a . b) (1) ("a")
+                (a &rest b . c)))
+  (prin1 (list args
+               (r445-r (funcall (make-interpreted-closure args '((list 1)) '(t)) 1 2))
+               (r445-r (funcall (list 'lambda args '(list 1)) 1 2))
+               (r445-r (funcall (list 'lambda args '(list 1))))))
+  (terpri))
+(dolist (args '((nil) (t) (&optional nil) (&rest t) (:k) (a nil)))
+  (prin1 (list args
+               (r445-r (let ((internal-make-interpreted-closure-function nil))
+                         (aref (funcall (make-interpreted-closure args '((function (lambda () 0))) '(t))
+                                        :k)
+                               2)))
+               (r445-r (funcall (list 'lambda args '(list 1 (symbol-value 'nil) (symbol-value 't)))
+                                :k))
+               (r445-r (funcall (list 'lambda args '(list 1)) 2))))
+  (terpri))
+(let ((x (position-symbol 'r445-px 5))
+      (rest (position-symbol '&rest 7))
+      (opt (position-symbol '&optional 9))
+      (dv (position-symbol 'r445-dv 11)))
+  (dolist (args (list (list x) (list opt x) (list rest x) (list dv)))
+    (dolist (flag '(nil t))
+      (prin1
+       (list flag
+             (r445-r (let ((symbols-with-pos-enabled flag))
+                       (funcall (make-interpreted-closure args '((list r445-dv)) '(t)) 1)))
+             (r445-r (let ((symbols-with-pos-enabled flag))
+                       (funcall (list 'lambda args '(list (boundp 'r445-px) r445-dv)) 2)))
+             (r445-r (let ((symbols-with-pos-enabled flag)
+                           (internal-make-interpreted-closure-function nil))
+                       (mapcar (lambda (b)
+                                 (if (consp b)
+                                     (list (symbol-with-pos-p (car b)) (bare-symbol (car b)) (cdr b))
+                                   b))
+                               (aref (funcall (make-interpreted-closure
+                                               args '((function (lambda () 0))) '(t))
+                                              3)
+                                     2))))))
+      (terpri))))
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn a_form_s_head_and_setq_s_variable_are_taken_as_their_words() {
+    // eval.c:eval_sub keeps the form's head as its word: a symbol (a
+    // symbol with position while `symbols-with-pos-enabled' is set) has
+    // its function read through XSYMBOL, and the frame records the head
+    // as written; any other head is quoted with Ffunction (nil's is
+    // void-function).  Fsetq evaluates the value, looks the symbol as
+    // written up in the lexical environment (Fassq, EQ) and calls Fset,
+    // whose CHECK_SYMBOL and set_internal signal for the rest.  The
+    // answer is GNU's.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "head-and-setq.el",
+        r##";;; -*- lexical-binding: t -*-
+(defmacro r445-r (form) `(condition-case err (list 'ok ,form) (error (list 'err err))))
+(defun r445-frames ()
+  (let (fr)
+    (mapbacktrace (lambda (ev fn ar _fl)
+                    (when (memq (if (and (symbolp fn) (symbol-with-pos-p fn)) 'pos fn) '(r445-f pos t))
+                      (push (list ev (symbol-with-pos-p fn) (bare-symbol fn) ar) fr))))
+    (nreverse fr)))
+(defun r445-f (&rest a) (list 'f a (r445-frames)))
+(defmacro r445-m (x) `(list 'm ',x))
+(defvar r445-dyn 1)
+(let* ((pf (position-symbol 'r445-f 3))
+       (pm (position-symbol 'r445-m 5))
+       (pd (position-symbol 'r445-dyn 7))
+       (pl (position-symbol 'r445-lex 9)))
+  (fset t (lambda (&rest a) (list 't a (r445-frames))))
+  (dolist (flag '(nil t))
+    (prin1
+     (list flag
+           (r445-r (let ((symbols-with-pos-enabled flag)) (eval (list pf 1 '(+ 1 1)) t)))
+           (r445-r (let ((symbols-with-pos-enabled flag)) (eval (list pm '(a b)) t)))
+           (r445-r (let ((symbols-with-pos-enabled flag)) (eval (list t 1 2) t)))
+           (r445-r (let ((symbols-with-pos-enabled flag)) (eval (list nil 1) t)))
+           (r445-r (let ((symbols-with-pos-enabled flag)) (eval (list (list 'lambda '(x) '(* x 2)) 4) t)))
+           (r445-r (let ((symbols-with-pos-enabled flag)) (eval (list 1 2) t)))
+           (r445-r (let ((symbols-with-pos-enabled flag))
+                     (eval (list 'let '((r445-lex 1)) (list 'setq pl 5 pd 6) '(list r445-lex r445-dyn)) t)))
+           (r445-r (let ((symbols-with-pos-enabled flag)) (eval (list 'setq pd 8) nil)))
+           (r445-r (eval '(setq nil 1) t))
+           (r445-r (eval '(setq t t) t))
+           (r445-r (eval '(setq :k :k) t))
+           (r445-r (eval '(setq :k 1) t))
+           (r445-r (eval '(let ((x 0)) (setq 1 (setq x 2)) x) t))
+           (r445-r (eval '(let ((x 0)) (list (condition-case e (setq "s" (setq x 3)) (error e)) x)) t))
+           (r445-r (eval '(let ((x 0)) (setq x 1 x) x) t))
+           r445-dyn))
+    (terpri))
+  (fset t nil))
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn setq_of_a_lexically_bound_nil_or_t_sets_its_binding_as_fsetq_does() {
+    // eval.c:Fsetq looks the symbol up in the lexical environment first
+    // (Fassq, EQ of the words) and sets a binding it finds, nil's and
+    // t's included; funcall_lambda binds them lexically in a closure.
+    // Only where none is found does Fset's set_internal signal
+    // setting-constant: setq and set of nil and t in dynamic code, and
+    // let and let* of them, which bind dynamically (both are special).
+    // The answer is GNU's.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "setq-lexical-nil.el",
+        r##";;; -*- lexical-binding: t -*-
+(defmacro r445-r (form) `(condition-case err (list 'ok ,form) (error (list 'err err))))
+(let ((internal-make-interpreted-closure-function nil))
+  (dolist (f (list (make-interpreted-closure '(nil) '((setq nil 5) (list 1)) '(t))
+                   (make-interpreted-closure '(t) '((setq t 6) (list 2)) '(t))
+                   (make-interpreted-closure '(nil) '((list (setq nil 7) (function (lambda () 0)))) '(t))
+                   (make-interpreted-closure '(t) '((list (setq t 8) (symbol-value 't) (function (lambda () 0)))) '(t))
+                   (make-interpreted-closure '(nil) '((set 'nil 5) (list 3)) '(t))
+                   (make-interpreted-closure '(t) '((set 't 5) (list 4)) '(t))
+                   (make-interpreted-closure '(nil) '((setq nil 7) (let ((nil 1)) 0)) '(t))
+                   (make-interpreted-closure '(t) '((setq t 7) (let* ((t 1)) 0)) '(t))
+                   (make-interpreted-closure '(nil) '((list (setq nil 7) (function (lambda () (setq nil 9))))) '(t))))
+    (prin1 (r445-r (funcall f :k))) (terpri))
+  (prin1 (r445-r (funcall (make-interpreted-closure '(nil t) '((list (setq nil 1 t 2) (function (lambda () 0)))) '(t)) :a :b)))
+  (terpri)
+  (let ((g (car (cdr (funcall (make-interpreted-closure '(nil) '((list (setq nil 7) (function (lambda () (setq nil 9) (list 9))))) '(t)) :k)))))
+    (prin1 (list (r445-r (funcall g)) g)) (terpri)))
+(dolist (form '((let ((nil 1)) (setq nil 2))
+                (let ((t 1)) (setq t 2))
+                (let* ((nil 1)) 0)
+                (let* ((t 1)) 0)
+                (setq nil 3)
+                (setq t 3)
+                (set 'nil 3)
+                (set 't 3)
+                (setq nil nil)
+                (setq t t)
+                (funcall (lambda (&optional nil) (setq nil 9)))
+                (funcall (lambda (t) (setq t 9)) 1)))
+  (prin1 (list (r445-r (eval form t)) (r445-r (eval form nil)))) (terpri))
+(prin1 (list nil t (symbol-value 'nil) (symbol-value 't))) (terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}

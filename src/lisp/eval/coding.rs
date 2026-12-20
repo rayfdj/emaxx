@@ -1134,7 +1134,7 @@ impl Interpreter {
     /// it is (t among them); None for nil or any other object.
     pub(crate) fn coding_system_canonical_name_value(&self, value: &Value) -> Option<SymbolName> {
         let symbol = match value.kind() {
-            Kind::T => crate::lisp::types::symbols::builtin_boolean(true),
+            Kind::T => crate::lisp::types::SymbolName::t(),
             _ => value.symbol_cell()?,
         };
         self.coding_system_canonical_name_symbol(&symbol)

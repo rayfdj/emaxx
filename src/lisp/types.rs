@@ -206,6 +206,34 @@ impl SymbolName {
     pub(crate) fn from_ref(cell: crate::lisp::alloc::SymbolRef) -> Self {
         Self(cell)
     }
+
+    /// lisp.h's XBARE_SYMBOL: the cell a symbol's WORD is the offset of
+    /// from lispsym.
+    ///
+    /// # Safety
+    /// WORD is the word of a symbol, nil, t or the unbound marker.
+    #[inline(always)]
+    pub(crate) unsafe fn of_word(word: usize) -> Self {
+        // SAFETY: the caller's contract.
+        Self(unsafe {
+            crate::lisp::alloc::SymbolRef::from_raw(
+                word.wrapping_add(crate::lisp::alloc::lispsym_base())
+                    as *mut crate::lisp::alloc::SymbolCell,
+            )
+        })
+    }
+
+    /// lispsym's nil (`builtin_lisp_symbol (0)').
+    #[inline(always)]
+    pub(crate) fn nil() -> Self {
+        Self(crate::lisp::alloc::builtin_lisp_symbol(0))
+    }
+
+    /// lispsym's t (`builtin_lisp_symbol (1)').
+    #[inline(always)]
+    pub(crate) fn t() -> Self {
+        Self(crate::lisp::alloc::builtin_lisp_symbol(1))
+    }
 }
 
 /// The canonical table selected by the current editor entry. The table and
@@ -242,19 +270,8 @@ impl SymbolName {
         use obarray::Buckets;
         name.cell()
             .set_interned(crate::lisp::alloc::SymbolInterned::InInitialObarray);
-        // The name's bytes, read once: SREF (SYMBOL_NAME (sym), 0), and
-        // whether this is the first symbol named nil or t.
-        let (keyword, boolean) = name.with_name_bytes(|bytes| {
-            let boolean = match bytes {
-                b"nil" => Some(false),
-                b"t" => Some(true),
-                _ => None,
-            };
-            (bytes.first() == Some(&b':'), boolean)
-        });
-        if let Some(truth) = boolean {
-            symbols::note_builtin_boolean(name, truth);
-        }
+        // SREF (SYMBOL_NAME (sym), 0).
+        let keyword = name.with_name_bytes(|bytes| bytes.first() == Some(&b':'));
         // lread.c:intern_sym initializes only keywords in the initial
         // obarray. Their value is this actual object, including after
         // it is removed and another symbol takes the same spelling.
@@ -1727,9 +1744,9 @@ impl Value {
         Self(word, std::marker::PhantomData)
     }
 
-    /// GNU's builtin symbol words: globals.h indices 0, 1 and 2 with the
-    /// supported 64-bit Lisp_Symbol size of 48 bytes. All execution modes
-    /// use these words; no native boolean anchor or unbound handle exists.
+    /// GNU's builtin symbol words: the offsets of globals.h's lispsym
+    /// entries 0, 1 and 2 (`alloc::LISPSYM'), with the supported 64-bit
+    /// Lisp_Symbol size of 48 bytes. All execution modes use these words.
     pub const Nil: Value = Value::from_bits(0);
     pub const T: Value = Value::from_bits(48);
     pub const Unbound: Value = Value::from_bits(96);
@@ -1772,19 +1789,20 @@ impl Value {
     pub fn StringObject(state: StringObjectRef) -> Value {
         Value::from_bits(state.identity() | TAG_STRING)
     }
-    #[inline]
+    /// lisp.h's make_lisp_symbol: the cell's offset from lispsym, whose
+    /// tag is the symbol's (0); nil's, t's and the unbound marker's are 0,
+    /// 48 and 96.
+    #[inline(always)]
     pub fn Symbol(name: SymbolName) -> Value {
-        name.cell()
-            .builtin_boolean()
-            .unwrap_or_else(|| Value::from_bits(name.identity_ptr() | TAG_SYMBOL))
+        Value::from_bits(
+            name.identity_ptr()
+                .wrapping_sub(crate::lisp::alloc::lispsym_base()),
+        )
     }
-    /// `Symbol' for a name `symbol_cell' answered, or any symbol other
-    /// than the built-in nil and t, whose words are not their cells':
-    /// the cell's address with the symbol tag, without the test.
+    /// `Symbol': the name of a word `symbol_cell' read.
     #[inline(always)]
     pub(crate) fn symbol_of_cell(name: SymbolName) -> Value {
-        debug_assert!(name.cell().builtin_boolean().is_none());
-        Value::from_bits(name.identity_ptr() | TAG_SYMBOL)
+        Value::Symbol(name)
     }
     #[inline]
     pub fn Cons(cell: SharedCons) -> Value {
@@ -1956,12 +1974,9 @@ impl Value {
                     96 => return Kind::Unbound,
                     _ => {}
                 }
-                // SAFETY: as above, a symbol cell.
-                Kind::Symbol(SymbolName::from_ref(unsafe {
-                    crate::lisp::alloc::SymbolRef::from_raw(
-                        word as *mut crate::lisp::alloc::SymbolCell,
-                    )
-                }))
+                // SAFETY: as above, a symbol cell, lispsym's offset from it
+                // added back (XBARE_SYMBOL).
+                Kind::Symbol(unsafe { SymbolName::of_word(word) })
             }
             TAG_STRING => {
                 // SAFETY: every string word names its direct string header.
@@ -2293,10 +2308,10 @@ pub(crate) fn assq_binding(
     symbol: &SymbolName,
 ) -> Result<Option<SharedCons>, LispError> {
     // Fassq's EQ: the binding's car is the symbol's own word (its cell's
-    // address with the symbol tag), or, while `symbols-with-pos-enabled'
-    // is set, a symbol with position of it. nil and t, whose words are 0
-    // and 48, are never bound, and their cells' addresses match no word.
+    // offset from lispsym), or, while `symbols-with-pos-enabled' is set, a
+    // symbol with position of it. nil and t are never bound.
     // The flag is read once: no Lisp runs in the walk.
+    let symbol = Value::Symbol(*symbol);
     if symbols::symbols_with_pos_enabled() {
         return assq_binding_with_pos(environment, symbol);
     }
@@ -2304,25 +2319,26 @@ pub(crate) fn assq_binding(
 }
 
 /// `assq_binding' while `symbols-with-pos-enabled' is nil, when EQ is
-/// BASE_EQ: the binding whose car is the symbol's own word.
+/// BASE_EQ: the binding whose car is SYMBOL, the word of the symbol (its
+/// cell's offset from lispsym), as Fassq is given it.
 #[inline(always)]
 pub(crate) fn assq_binding_bare(
     environment: &Value,
-    symbol: &SymbolName,
+    symbol: Value,
 ) -> Result<Option<SharedCons>, LispError> {
-    let target = symbol.identity_ptr() | TAG_SYMBOL;
+    let target = symbol.word();
     assq_environment(environment, |bound| bound.word() == target)
 }
 
 /// `assq_binding' while `symbols-with-pos-enabled' is set: a binding's car
-/// may also be a symbol with position of the symbol whose word is TARGET.
+/// may also be a symbol with position of SYMBOL, a symbol's word.
 #[cold]
 #[inline(never)]
 pub(crate) fn assq_binding_with_pos(
     environment: &Value,
-    symbol: &SymbolName,
+    symbol: Value,
 ) -> Result<Option<SharedCons>, LispError> {
-    let target = symbol.identity_ptr() | TAG_SYMBOL;
+    let target = symbol.word();
     assq_environment(environment, |bound| {
         bound.word() == target || (bound.is_vectorlike() && symbol_with_pos_is(bound, target))
     })
@@ -2406,7 +2422,7 @@ pub(crate) fn environment_declares_special_with(
     symbol: &SymbolName,
     with_pos: bool,
 ) -> Result<bool, LispError> {
-    let target = symbol.identity_ptr() | TAG_SYMBOL;
+    let target = Value::Symbol(*symbol).word();
     if with_pos {
         return memq_environment(environment, |element| {
             element.word() == target
@@ -2700,14 +2716,20 @@ impl Value {
         if self.0 & TAG_MASK == TAG_SYMBOL && self.0 >= 0x80 {
             // SAFETY: a symbol-tagged word other than nil, t and unbound
             // names an allocated symbol cell, as in `kind'.
-            Some(SymbolName::from_ref(unsafe {
-                crate::lisp::alloc::SymbolRef::from_raw(
-                    self.0 as *mut crate::lisp::alloc::SymbolCell,
-                )
-            }))
+            Some(unsafe { SymbolName::of_word(self.0) })
         } else {
             None
         }
+    }
+
+    /// lisp.h's XBARE_SYMBOL of a word BARE_SYMBOL_P takes: the symbol,
+    /// nil and t as their lispsym cells; None for any other word and the
+    /// unbound marker, which `is_symbol' leaves out.
+    #[inline(always)]
+    pub(crate) fn bare_symbol(self) -> Option<SymbolName> {
+        // SAFETY: a symbol's word names its cell, lispsym's for nil and t.
+        self.is_symbol()
+            .then(|| unsafe { SymbolName::of_word(self.0) })
     }
 
     /// nil, t or a fixnum: the immediates `eval' returns as they are.
@@ -2973,8 +2995,8 @@ impl Value {
     /// included (their cells, whose names Fsymbol_name gives).
     pub(crate) fn as_symbol_object(&self) -> Result<SymbolName, LispError> {
         match self.kind() {
-            Kind::Nil => Ok(symbols::builtin_boolean(false)),
-            Kind::T => Ok(symbols::builtin_boolean(true)),
+            Kind::Nil => Ok(SymbolName::nil()),
+            Kind::T => Ok(SymbolName::t()),
             Kind::Symbol(symbol) => Ok(symbol),
             _ => Err(LispError::WrongTypeArgument("symbolp".into(), *self)),
         }
@@ -4844,6 +4866,10 @@ pub(crate) mod tests {
     fn nil_and_t_count_as_symbols() {
         assert!(Value::Nil.is_symbol());
         assert!(Value::T.is_symbol());
+        // lispsym's cells, named by the initial obarray that files them
+        // (init_obarray_once), by the thread that holds the runtime.
+        crate::lisp::runtime::ensure_held();
+        let _obarray = crate::lisp::types::symbols::EditorSymbolScope::enter();
         assert_eq!(
             Value::Nil
                 .as_symbol_object()

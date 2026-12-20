@@ -1052,30 +1052,39 @@ impl Interpreter {
         symbol: &SymbolName,
         property: &SymbolName,
     ) -> Option<Value> {
+        let plist = self.globals.plist(symbol);
+        // An empty plist answers before PROPERTY's word is made.
+        if !plist.is_cons() {
+            return None;
+        }
+        self.plist_get(plist, Value::Symbol(*property))
+    }
+
+    /// fns.c:plist_get: the value after the first key of PLIST that is
+    /// EQ to PROP, a symbol's word (nil and t among them), as Fget calls it
+    /// with the word it was given.
+    #[inline(always)]
+    pub(crate) fn plist_get(&self, plist: Value, prop: Value) -> Option<Value> {
         // fns.c:plist_get: the walk reads each cell in place -- no Lisp
         // object is copied per pair (a clone of every car and cdr made the
         // walk three refcount round trips a pair) -- with
         // FOR_EACH_TAIL_SAFE's Brent cycle check on the cell identities.
-        let mut cell = match self.globals.plist(symbol).kind() {
+        let mut cell = match plist.kind() {
             Kind::Cons(cell) => cell,
             _ => return None,
         };
         let mut tortoise = crate::lisp::types::ConsCell::identity(&cell);
         let (mut power, mut steps) = (2usize, 0usize);
-        // EQ: a key that is a symbol with position stands for its symbol
-        // while `symbols-with-pos-enabled' is set.
+        // EQ (XCAR (tail), prop): the words, or, while
+        // `symbols-with-pos-enabled' is set, a key that is a symbol with
+        // position standing for its symbol.
         let with_pos = self.symbols_with_positions_enabled();
-        let is_property = |key: Value| match key.kind() {
-            Kind::Symbol(key) => key == *property,
-            // EQ (Qnil or Qt, PROPERTY): the word nil or t of the symbol.
-            Kind::Nil | Kind::T => Value::Symbol(*property).word() == key.word(),
-            _ => false,
-        };
+        let prop = prop.word();
         loop {
             let key = cell.car.get();
-            let matches = is_property(key)
+            let matches = key.word() == prop
                 || (with_pos
-                    && matches!(key.kind(), Kind::SymbolWithPos(positioned) if is_property(positioned.symbol())));
+                    && matches!(key.kind(), Kind::SymbolWithPos(positioned) if positioned.symbol().word() == prop));
             let next = {
                 let rest = cell.cdr.get();
                 let Kind::Cons(value_cell) = (rest).kind() else {
@@ -1126,8 +1135,8 @@ impl Interpreter {
     ) -> Option<Value> {
         let symbol = match symbol.kind() {
             Kind::Symbol(symbol) => symbol,
-            Kind::Nil => crate::lisp::types::symbols::builtin_boolean(false),
-            Kind::T => crate::lisp::types::symbols::builtin_boolean(true),
+            Kind::Nil => crate::lisp::types::SymbolName::nil(),
+            Kind::T => crate::lisp::types::SymbolName::t(),
             _ => return None,
         };
         self.plist_find(self.globals.plist(&symbol), |key| property.is(key))
@@ -2499,7 +2508,8 @@ impl Interpreter {
         value: Value,
         env: &mut Env,
     ) -> Result<(), LispError> {
-        self.specbind_symbol_record(symbol, value, env).map(|_| ())
+        // SAFETY: a symbol's word.
+        unsafe { self.specbind(Value::Symbol(*symbol), value, env) }
     }
 
     /// eval.c's unbind_to: every entry above COUNT popped and undone,
@@ -2632,7 +2642,8 @@ impl Interpreter {
         env: &mut Env,
     ) -> Result<SpecpdlRef, LispError> {
         let count = SpecpdlRef(self.specpdl_index());
-        self.specbind_symbol_record(symbol, value, env)?;
+        // SAFETY: a symbol's word.
+        unsafe { self.specbind(Value::Symbol(*symbol), value, env) }?;
         Ok(count)
     }
 
@@ -2659,14 +2670,14 @@ impl Interpreter {
     /// its value (the value as its slot stores it): the cell saved in the
     /// binding stack's record, the value stored, nothing notified or run.
     /// None, with nothing done, for any other symbol, which
-    /// `specbind_symbol_record' binds.
+    /// `specbind' binds.
     #[inline(always)]
     pub(crate) fn specbind_plain(&mut self, symbol: &SymbolName, value: Value) -> bool {
         let value = if self.globals.plain_store(symbol) {
             value
         } else {
             // eval.c:specbind's let of a KBOARD variable records its
-            // kboard (`specbind_symbol_record').
+            // kboard (`specbind').
             if symbol.cell().is_kboard_forwarded() {
                 return false;
             }
@@ -2699,16 +2710,24 @@ impl Interpreter {
             )));
     }
 
-    /// eval.c:specbind for the symbol in hand: the alias chain, the
-    /// forwarding flags, the buffer-local cell and the global cell are
-    /// read and written by id; the record, holding the symbol, is pushed
-    /// on the specpdl.
-    fn specbind_symbol_record(
+    /// eval.c:specbind (SYMBOL, VALUE) of a bare symbol's word, whose
+    /// XSYMBOL forms the cell where the symbol is read: the alias chain,
+    /// the forwarding flags, the buffer-local cell and the global cell
+    /// are read and written by id; the record, holding the symbol, is
+    /// pushed on the specpdl.
+    ///
+    /// # Safety
+    /// SYMBOL is a bare symbol (BARE_SYMBOL_P): nil's, t's or a symbol
+    /// cell's word.
+    pub(crate) unsafe fn specbind(
         &mut self,
-        symbol: &SymbolName,
+        symbol: Value,
         value: Value,
         env: &mut Env,
     ) -> Result<(), LispError> {
+        debug_assert!(symbol.is_symbol(), "specbind of a bare symbol");
+        // SAFETY: the caller's contract.
+        let symbol = &unsafe { SymbolName::of_word(symbol.word()) };
         if self.specbind_plain(symbol, value) {
             return Ok(());
         }
@@ -3863,8 +3882,8 @@ impl Interpreter {
         };
         let mut push = |item: Value| match item.kind() {
             Kind::Symbol(name) => names.push(name),
-            Kind::Nil => names.push(crate::lisp::types::symbols::builtin_boolean(false)),
-            Kind::T => names.push(crate::lisp::types::symbols::builtin_boolean(true)),
+            Kind::Nil => names.push(crate::lisp::types::SymbolName::nil()),
+            Kind::T => names.push(crate::lisp::types::SymbolName::t()),
             _ => {}
         };
         if matches!(value.kind(), Kind::Vector(_)) {
@@ -3892,9 +3911,7 @@ impl Interpreter {
         let element_matches = |element: Value| match element.kind() {
             Kind::T => true,
             Kind::Symbol(symbol) => condition_list.contains(&symbol),
-            Kind::Nil => {
-                condition_list.contains(&crate::lisp::types::symbols::builtin_boolean(false))
-            }
+            Kind::Nil => condition_list.contains(&crate::lisp::types::SymbolName::nil()),
             _ => false,
         };
         let mut tail = *head;

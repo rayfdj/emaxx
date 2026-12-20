@@ -438,6 +438,11 @@ pub(crate) enum RelocType {
     DumpToEmacsMainThread = 10,
     /// Of Lisp_Float: a cell of the float blocks.
     DumpToDumpFloat = 11,
+    /// RELOC_DUMP_TO_EMACS_PTR_RAW: the word is the offset from lispsym
+    /// of the entry the field points at.
+    DumpToEmacsPtrRaw = 12,
+    /// A raw pointer to an object the loader makes, the word its number.
+    DumpToDumpObjectPtrRaw = 13,
 }
 
 impl RelocType {
@@ -455,6 +460,8 @@ impl RelocType {
             9 => Self::DumpToEmacsSubr,
             10 => Self::DumpToEmacsMainThread,
             11 => Self::DumpToDumpFloat,
+            12 => Self::DumpToEmacsPtrRaw,
+            13 => Self::DumpToDumpObjectPtrRaw,
             _ => return None,
         })
     }
@@ -507,12 +514,17 @@ pub(crate) enum EmacsRelocKind {
     /// The slot holds an object of the Emacs image (through its copied
     /// record at the dump offset).
     EmacsLv(DumpType),
+    /// RELOC_EMACS_COPY_FROM_DUMP: the copied record at the dump offset
+    /// goes into the lispsym entry at the offset the slot field holds
+    /// (nil's and t's cells, dump_drain_copied_objects).
+    CopyFromDump,
 }
 
 impl EmacsRelocKind {
     pub(crate) fn to_u32(self) -> u32 {
         match self {
             Self::Immediate => 1,
+            Self::CopyFromDump => 2,
             Self::DumpLv(kind) => 0x100 | kind as u32,
             Self::EmacsLv(kind) => 0x200 | kind as u32,
         }
@@ -522,6 +534,7 @@ impl EmacsRelocKind {
     pub(crate) fn from_u32(value: u32) -> Option<Self> {
         Some(match value {
             1 => Self::Immediate,
+            2 => Self::CopyFromDump,
             0x100..=0x1FF => Self::DumpLv(DumpType::from_u32(value & 0xFF)?),
             0x200..=0x2FF => Self::EmacsLv(DumpType::from_u32(value & 0xFF)?),
             _ => return None,
@@ -551,10 +564,8 @@ pub(crate) enum RootSlot {
     LocalTimeZoneRule = 8,
     FrameAndBufferState = 9,
     CurrentGlobalMap = 10,
-    /// The value cells of the built-in symbol `nil' (GNU: the copied
-    /// lispsym entry).
-    NilCells = 11,
-    TCells = 12,
+    // Former nil and t cells root codes 11 and 12 are unsupported: their
+    // cells are copied into lispsym (`EmacsRelocKind::CopyFromDump').
     /// alloc.c's `finalizers' list head: its `prev' (the last finalizer)
     /// and `next' (the first) pointers, as dump_finalizer_list_head_ptr
     /// writes them.
@@ -645,8 +656,6 @@ impl RootSlot {
             8 => Self::LocalTimeZoneRule,
             9 => Self::FrameAndBufferState,
             10 => Self::CurrentGlobalMap,
-            11 => Self::NilCells,
-            12 => Self::TCells,
             13 => Self::FinalizersPrev,
             14 => Self::FinalizersNext,
             15 => Self::DoomedFinalizersPrev,
@@ -821,6 +830,8 @@ mod tests {
             RelocType::DumpToDumpObject,
             RelocType::DumpToEmacsMainThread,
             RelocType::DumpToDumpFloat,
+            RelocType::DumpToEmacsPtrRaw,
+            RelocType::DumpToDumpObjectPtrRaw,
         ] {
             let entry = dump_reloc(8 * 12_345, kind);
             assert_eq!(RelocType::from_u32(dump_reloc_type(entry)), Some(kind));
@@ -828,9 +839,14 @@ mod tests {
         }
         let last = DUMP_RELOC_OFFSET_LIMIT - 8;
         assert_eq!(dump_reloc_offset(dump_reloc(last, RelocType::Bignum)), last);
-        // Code 11 names a float of the image's float blocks; past it none.
+        // Code 11 names a float of the image's float blocks, 12 and 13 a
+        // symbol a raw pointer points at; past them none.
         assert_eq!(RelocType::from_u32(11), Some(RelocType::DumpToDumpFloat));
-        assert_eq!(RelocType::from_u32(12), None);
+        assert_eq!(
+            RelocType::from_u32(13),
+            Some(RelocType::DumpToDumpObjectPtrRaw)
+        );
+        assert_eq!(RelocType::from_u32(14), None);
         for kind in [
             EmacsRelocKind::Immediate,
             EmacsRelocKind::DumpLv(DumpType::Obarray),

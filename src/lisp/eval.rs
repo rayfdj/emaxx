@@ -4744,6 +4744,11 @@ impl ImageGraphCopier {
     }
 
     fn copy_symbol(&mut self, symbol: SymbolName) -> SymbolName {
+        // lispsym's nil and t are the process's, which the copy's obarray
+        // files as its own (`symbols::define_lispsym').
+        if symbol.cell().is_c_symbol() {
+            return symbol;
+        }
         if let Some(copied) = self.symbols.get(&symbol.identity_ptr()) {
             return *copied;
         }
@@ -6530,6 +6535,14 @@ impl Interpreter {
             marked.mark(self, value);
         };
         self.globals.mark_symbol_roots(&mut mark);
+        // The test image template's copy of nil's and t's cells.
+        #[cfg(test)]
+        if let Some(kept) = &self.kept_lispsym {
+            for cells in kept {
+                mark(&cells.function);
+                mark(&cells.plist);
+            }
+        }
         crate::lisp::primitives::profiler::mark_profiler(&mut mark);
         crate::lisp::primitives::atimer::mark_atimers(&mut mark);
         // The obarray's entries are the process's interned symbols, a root
@@ -6959,8 +6972,7 @@ impl Interpreter {
         let mut copier = ImageGraphCopier::new();
         {
             let c = &mut copier;
-            // Include canonical symbols without fields, and the allocated
-            // name cells behind the fixed nil/t ABI words.
+            // Include canonical symbols without fields.
             for symbol in self.globals.symbol_owner().names() {
                 c.copy_symbol(symbol);
             }
@@ -7280,6 +7292,19 @@ impl Interpreter {
                 }
             }
             clone.process_alist = c.copy(&clone.process_alist);
+            // The template's nil and t as it kept them, copies of what they
+            // held installed in lispsym's cells, as a load installs what
+            // an image carries of them.
+            clone.kept_lispsym = None;
+            if let Some(kept) = self.kept_lispsym {
+                for cells in kept {
+                    clone.install_lispsym_cells(&image_install::LispsymCells {
+                        function: c.copy(&cells.function),
+                        plist: c.copy(&cells.plist),
+                        ..cells
+                    });
+                }
+            }
         }
 
         // Identity-keyed caches: the copied cells have fresh identities, so
@@ -7570,6 +7595,11 @@ pub struct InterpreterState {
     /// counter that keeps template use single-threaded.
     #[allow(dead_code)]
     pub(crate) image_template_token: Option<std::sync::Arc<ImageTemplateToken>>,
+    /// The test image template's nil and t as it was made, which each of
+    /// its clones installs in lispsym's cells (`keep_lispsym_cells'), as
+    /// a load installs an image's (pdumper's RELOC_EMACS_COPY_FROM_DUMP).
+    #[cfg(test)]
+    pub(crate) kept_lispsym: Option<[image_install::LispsymCells; 2]>,
     /// The symbols' value cells, alias redirects and `declared_special' /
     /// `SYMBOL_LOCALIZED' flags, indexed by symbol id (data.c's
     /// `Lisp_Symbol' fields, per interpreter).  Bound values enumerate in
@@ -8189,7 +8219,10 @@ impl Interpreter {
         // Each editor owns the symbols whose fields it will initialize.
         // Select once before constructing any Lisp object; the public entry
         // scope restores its caller on exit. Lisp thread state transfers do
-        // not construct a new editor or change this owner.
+        // not construct a new editor or change this owner.  The selection
+        // saves the editor active before, whose contents lispsym's nil and
+        // t hold, into its own state, and starts this one's as temacs
+        // starts them (an image's load installs its own over them).
         crate::lisp::types::symbols::SymbolOwner::fresh().select();
         primitives::install_user_signal_handlers();
         let initial_terminal =
@@ -8264,6 +8297,8 @@ impl Interpreter {
         initial_terminal.borrow_mut().top_frame = Some(initial_frame);
         let state = InterpreterState {
             image_template_token: None,
+            #[cfg(test)]
+            kept_lispsym: None,
             detached_forwarded_variables: HashMap::default(),
             pending_thread_events: Vec::new(),
             pending_funcalls: Vec::new(),

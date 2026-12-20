@@ -120,21 +120,10 @@ impl WalkedObarray {
     }
 }
 
-/// A symbol of an obarray as Lisp sees it: the built-in `nil' and `t'
-/// are Qnil and Qt (the Value constructor's test of the cell), and every
-/// other symbol is itself, a private obarray's `nil' among them.
+/// A symbol of an obarray as Lisp sees it: make_lisp_symbol of its cell,
+/// lispsym's for `nil' and `t'.
 #[inline(always)]
 pub(crate) fn obarray_symbol_value(symbol: SymbolName) -> Value {
-    if symbol.cell().is_builtin_boolean() {
-        return builtin_symbol_value(symbol);
-    }
-    Value::symbol_of_cell(symbol)
-}
-
-/// `obarray_symbol_value' of the built-in nil or t, two symbols of a walk.
-#[cold]
-#[inline(never)]
-fn builtin_symbol_value(symbol: SymbolName) -> Value {
     Value::Symbol(symbol)
 }
 
@@ -192,9 +181,9 @@ pub(crate) fn obarray_symbols(
             .into_iter()
             .map(|symbol| {
                 // The cells of the fixed nil and t words.
-                if symbol == crate::lisp::types::symbols::builtin_boolean(false) {
+                if symbol == crate::lisp::types::SymbolName::nil() {
                     Value::Nil
-                } else if symbol == crate::lisp::types::symbols::builtin_boolean(true) {
+                } else if symbol == crate::lisp::types::SymbolName::t() {
                     Value::T
                 } else {
                     Value::Symbol(symbol)
@@ -751,8 +740,8 @@ impl CompletionElement {
 /// Fsymbol_name for an element: the symbol's own name object.
 fn completion_element_name(value: Value) -> Value {
     match value.kind() {
-        Kind::Nil => crate::lisp::types::symbols::builtin_boolean(false).lisp_name(),
-        Kind::T => crate::lisp::types::symbols::builtin_boolean(true).lisp_name(),
+        Kind::Nil => crate::lisp::types::SymbolName::nil().lisp_name(),
+        Kind::T => crate::lisp::types::SymbolName::t().lisp_name(),
         Kind::Symbol(symbol) => symbol.lisp_name(),
         _ => value,
     }
