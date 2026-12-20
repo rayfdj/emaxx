@@ -1514,7 +1514,7 @@ fn image_strings_are_cells_of_the_image_where_it_is_mapped() {
         .expect("setup parses")
         .expect("setup has a form");
     let graph = interp.eval(&form, &mut env).expect("setup evaluates");
-    let (mut target, image, _) = load_graph_image(&mut interp, "zz-image-strings", graph);
+    let (mut target, image, loaded) = load_graph_image(&mut interp, "zz-image-strings", graph);
     // The 205 strings, the empty singleton aside, and the property
     // names', over three blocks, among the whole process's.
     assert!(image.header.string_blocks.nr_entries >= 205);
@@ -1529,6 +1529,24 @@ fn image_strings_are_cells_of_the_image_where_it_is_mapped() {
             )
             <= image.header.discardable_start as usize
     );
+    // The graph's strings are the image's: the vector, each of its
+    // strings and each of the 200 in its list, and the list's conses, are
+    // cells of the mapped image (the empty singleton aside).
+    assert!(mapped_object(loaded));
+    let Kind::Vector(slots) = loaded.kind() else {
+        panic!("the loaded graph is a vector")
+    };
+    let slots = slots.slots().collect::<Vec<_>>();
+    assert!(slots[..6].iter().all(|string| mapped_object(*string)));
+    let mut many = slots[6];
+    let mut strings = 0;
+    while let Kind::Cons(_) = many.kind() {
+        assert!(mapped_object(many));
+        assert!(mapped_object(many.car().expect("a string")));
+        strings += 1;
+        many = many.cdr().expect("a list");
+    }
+    assert_eq!(strings, 200);
     let eval = |target: &mut Interpreter, source: &str| {
         crate::test_support::eval_lisp(target, &mut crate::lisp::types::Env::new(), source)
             .unwrap_or_else(|error| panic!("{source}: {error:?}"))
@@ -1623,6 +1641,24 @@ fn image_vectors_are_the_image_where_it_is_mapped() {
     assert!(header.large_vectors.offset < header.discardable_start);
     let mut seen = HashMap::new();
     graph_matches(&graph, &loaded, &mut seen).unwrap_or_else(|error| panic!("{error}"));
+    // The graph's vectorlikes are the image's: the vector, the shared
+    // vector, the cycle, the large vector, the closure, the record and the
+    // char table, and each of the 600 small vectors in the list, are
+    // objects of the mapped image (the empty vector aside).
+    assert!(mapped_object(loaded));
+    let Kind::Vector(slots) = loaded.kind() else {
+        panic!("the loaded graph is a vector")
+    };
+    let slots = slots.slots().collect::<Vec<_>>();
+    assert!(slots[..7].iter().all(|object| mapped_object(*object)));
+    let mut many = slots[8];
+    let mut vectors = 0;
+    while let Kind::Cons(_) = many.kind() {
+        assert!(mapped_object(many.car().expect("a vector")));
+        vectors += 1;
+        many = many.cdr().expect("a list");
+    }
+    assert_eq!(vectors, 600);
     let eval = |target: &mut Interpreter, source: &str| {
         crate::test_support::eval_lisp(target, &mut crate::lisp::types::Env::new(), source)
             .unwrap_or_else(|error| panic!("{source}: {error:?}"))
