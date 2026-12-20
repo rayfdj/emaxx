@@ -1054,11 +1054,28 @@ fn image_round_trips_sharing_cycles_and_every_supported_object_kind() {
         })
         .count();
     assert_eq!(gensyms, 1);
+    // `car' is a symbol only the dumping process makes (lread.c:defsubr,
+    // a syms_of_* step, after its builtin mark): the image writes no
+    // record of it and maps its cell, as pdumper.c:dump_symbol does.
     assert!(
-        image
+        !image
             .symbols
             .iter()
             .any(|symbol| symbol.symbol.is_interned_as("car"))
+    );
+    let Kind::Vector(slots) = loaded.kind() else {
+        panic!("the loaded graph is a vector")
+    };
+    let car = slots
+        .slots()
+        .find_map(|slot| match slot.kind() {
+            Kind::Symbol(symbol) if symbol.is_interned_as("car") => Some(symbol),
+            _ => None,
+        })
+        .expect("the graph's `car'");
+    assert!(
+        crate::lisp::alloc::DUMP.contains(std::ptr::from_ref(car.cell()) as usize),
+        "`car' is a cell of the image"
     );
 }
 
