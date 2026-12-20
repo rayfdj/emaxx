@@ -27,6 +27,12 @@ Linux's oracle lock now records pristine GNU revision `636f166c`, matching
 the already committed native ABI configuration, instead of the older Ubuntu
 source repack `6ee5c136`. The reviewed executable hash is
 `5e1721732427d69d8af63211f1e3833ec21e40f97f4b7f6cd4cb224b72cebfcf`.
+On 20 December 2026 it became
+`ae900e6f588b508ed8e338fd5dc6f0f233ed98b030f6f957fc55757254c9edbe`: the
+same revision and configuration rebuilt by the runner's updated GCC
+(Ubuntu 13.3.0-6ubuntu2~24.04.2, where the first had ~24.04.1); the two
+executables differ in no byte of `.text', only in the compiler's
+`.comment', the build id, the debug sections and pdumper's fingerprint.
 The original and proposed pins and build metadata are retained in that CI
 artifact. Final frozen runs validate this pin and the entire inventory;
 the module extension is not a claim that those final runs have passed.
