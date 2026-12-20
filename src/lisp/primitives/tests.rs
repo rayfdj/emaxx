@@ -27848,12 +27848,18 @@ fn make_mutex_condvar_and_thread_cons_thread_h_s_structs() {
     // garbage-collect's census counts each object's words with its
     // header (10, 9 and 10, 65) for a hundred kept alive.  GNU 30.2
     // --batch answers so; a condition variable keeps its mutex.
+    // Every object the program makes stays held to its end (`held'):
+    // the stack's scan is conservative (alloc.c:mark_memory), and a word
+    // a call left in a slot a later frame does not write (the object
+    // `cells' made, in funcall's frame of the first census) would
+    // otherwise count an object at one census and not at the other.
     assert_oracle_contract_matches_interpreter(
-        r#"(let* ((cells (lambda (f)
+        r#"(let* ((held nil)
+                 (cells (lambda (f)
                           (garbage-collect)
                           (let* ((a (memory-use-counts)) (x (funcall f))
                                  (b (memory-use-counts)))
-                            (ignore x)
+                            (push x held)
                             (- (nth 2 b) (nth 2 a)))))
                  (base (funcall cells (lambda () nil)))
                  (census (lambda ()
@@ -27865,6 +27871,7 @@ fn make_mutex_condvar_and_thread_cons_thread_h_s_structs() {
                          (let* ((keep nil) (before (funcall census)))
                            (dotimes (_ 100) (push (funcall f) keep))
                            (let ((after (funcall census)))
+                             (push keep held)
                              (list (length keep) (- (car after) (car before))
                                    (- (cadr after) (cadr before))))))))
             (mapcar (lambda (f) (cons (- (funcall cells f) base) (funcall kept f)))
@@ -27925,16 +27932,22 @@ fn module_user_pointers_and_functions_cons_their_gnu_structs() {
     // and garbage-collect's census counts each object's words with its
     // header (3 and 9) for a hundred kept alive.  GNU 30.2 --batch, with
     // the module fixture loaded, answers so.
+    // Every object the program makes stays held to its end (`held'):
+    // the stack's scan is conservative (alloc.c:mark_memory), and a word
+    // a call left in a slot a later frame does not write (the object
+    // `cells' made, in funcall's frame of the first census) would
+    // otherwise count an object at one census and not at the other.
     let fixture = crate::test_support::ModuleFixture::build();
     assert_oracle_contract_matches_interpreter(
         &format!(
             r#"(progn
           {}
-          (let* ((cells (lambda (f)
+          (let* ((held nil)
+                 (cells (lambda (f)
                           (garbage-collect)
                           (let* ((a (memory-use-counts)) (x (funcall f))
                                  (b (memory-use-counts)))
-                            (ignore x)
+                            (push x held)
                             (- (nth 2 b) (nth 2 a)))))
                  (base (funcall cells (lambda () nil)))
                  (census (lambda ()
@@ -27946,6 +27959,7 @@ fn module_user_pointers_and_functions_cons_their_gnu_structs() {
                          (let* ((keep nil) (before (funcall census)))
                            (dotimes (_ 100) (push (funcall f) keep))
                            (let ((after (funcall census)))
+                             (push keep held)
                              (list (length keep) (- (car after) (car before))
                                    (- (cadr after) (cadr before))))))))
             (mapcar (lambda (f) (cons (- (funcall cells f) base) (funcall kept f)))
@@ -28086,12 +28100,18 @@ fn fonts_sqlite_and_treesit_objects_cons_their_gnu_structs() {
     // (14, 6, 6, 16, 7 and 5) for a hundred kept alive.  GNU 30.2 --batch,
     // with tree-sitter-json's grammar on `treesit-extra-load-path',
     // answers so.
+    // Every object the program makes stays held to its end (`held'):
+    // the stack's scan is conservative (alloc.c:mark_memory), and a word
+    // a call left in a slot a later frame does not write (the object
+    // `cells' made, in funcall's frame of the first census) would
+    // otherwise count an object at one census and not at the other.
     let grammar = crate::test_support::TreesitGrammarFixture::build();
     assert_oracle_contract_matches_interpreter(
         &format!(
             r#"(progn
           {}
-          (let* ((buffer (get-buffer-create " r9b-counts"))
+          (let* ((held nil)
+                 (buffer (get-buffer-create " r9b-counts"))
                  (parser (with-current-buffer buffer
                            (insert "[1, {{\"a\": 2}}]")
                            (treesit-parser-create 'json)))
@@ -28100,7 +28120,7 @@ fn fonts_sqlite_and_treesit_objects_cons_their_gnu_structs() {
                           (garbage-collect)
                           (let* ((a (memory-use-counts)) (x (funcall f))
                                  (b (memory-use-counts)))
-                            (ignore x)
+                            (push x held)
                             (- (nth 2 b) (nth 2 a)))))
                  (base (funcall cells (lambda () nil)))
                  (census (lambda ()
@@ -28112,6 +28132,7 @@ fn fonts_sqlite_and_treesit_objects_cons_their_gnu_structs() {
                          (let* ((keep nil) (before (funcall census)))
                            (dotimes (_ 100) (push (funcall f) keep))
                            (let ((after (funcall census)))
+                             (push keep held)
                              (list (length keep) (- (car after) (car before))
                                    (- (cadr after) (cadr before))))))))
             (sqlite-execute db "create table t (a)")
