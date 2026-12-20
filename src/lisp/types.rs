@@ -2311,6 +2311,7 @@ pub(crate) fn assq_binding(
     // offset from lispsym), or, while `symbols-with-pos-enabled' is set, a
     // symbol with position of it. nil and t are never bound.
     // The flag is read once: no Lisp runs in the walk.
+    let symbol = Value::Symbol(*symbol);
     if symbols::symbols_with_pos_enabled() {
         return assq_binding_with_pos(environment, symbol);
     }
@@ -2318,25 +2319,26 @@ pub(crate) fn assq_binding(
 }
 
 /// `assq_binding' while `symbols-with-pos-enabled' is nil, when EQ is
-/// BASE_EQ: the binding whose car is the symbol's own word.
+/// BASE_EQ: the binding whose car is SYMBOL, the word of the symbol (its
+/// cell's offset from lispsym), as Fassq is given it.
 #[inline(always)]
 pub(crate) fn assq_binding_bare(
     environment: &Value,
-    symbol: &SymbolName,
+    symbol: Value,
 ) -> Result<Option<SharedCons>, LispError> {
-    let target = Value::Symbol(*symbol).word();
+    let target = symbol.word();
     assq_environment(environment, |bound| bound.word() == target)
 }
 
 /// `assq_binding' while `symbols-with-pos-enabled' is set: a binding's car
-/// may also be a symbol with position of the symbol whose word is TARGET.
+/// may also be a symbol with position of SYMBOL, a symbol's word.
 #[cold]
 #[inline(never)]
 pub(crate) fn assq_binding_with_pos(
     environment: &Value,
-    symbol: &SymbolName,
+    symbol: Value,
 ) -> Result<Option<SharedCons>, LispError> {
-    let target = Value::Symbol(*symbol).word();
+    let target = symbol.word();
     assq_environment(environment, |bound| {
         bound.word() == target || (bound.is_vectorlike() && symbol_with_pos_is(bound, target))
     })

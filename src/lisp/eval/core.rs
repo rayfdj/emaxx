@@ -317,7 +317,8 @@ impl Interpreter {
         let state: &InterpreterState = self;
         if !expr.is_cons() && state.pending_termination.is_none() {
             if let Some(name) = expr.symbol_cell() {
-                if let Some(result) = state.lookup_symbol_plain(&name, env) {
+                // SAFETY: `symbol_cell' answered for EXPR.
+                if let Some(result) = unsafe { state.lookup_symbol_plain(*expr, env) } {
                     return result;
                 }
                 return self.lookup_symbol_global(&name);
@@ -525,7 +526,6 @@ impl Interpreter {
         // when it is something else), XCDR (form) held by its
         // cell, CHECK_LIST (original_args).
         let head = cell.car.get();
-        let head_symbol = head.symbol_cell();
         let tail = cell.cdr.get();
         let args_cell: Option<SharedCons> = if tail.is_nil() {
             None
@@ -536,8 +536,10 @@ impl Interpreter {
         };
         // eval_sub's SUBRP branch, for a head whose function cell holds a
         // C primitive itself: no resolution loop and no classification of
-        // the cell beyond the subr's own arity.
-        if let Some(name) = head_symbol
+        // the cell beyond the subr's own arity.  The head is tested for a
+        // symbol after CHECK_LIST, and its cell formed where its function
+        // is read (`XSYMBOL (fun)->u.s.function').
+        if let Some(name) = head.symbol_cell()
             && let Some(subr) = self.globals.function(&name).and_then(Value::builtin_ref)
         {
             match subr.descriptor().max_args_word() {

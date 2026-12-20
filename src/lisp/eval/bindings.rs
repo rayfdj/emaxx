@@ -50,19 +50,24 @@ impl InterpreterState {
     /// caller holds: a lexical binding (Fassq over the interpreter
     /// environment), or a plain untrapped symbol's value cell
     /// (SYMBOL_PLAINVAL). None for every other symbol, which no lexical
-    /// binding names and `lookup_symbol_global' resolves.
+    /// binding names and `lookup_symbol_global' resolves.  FORM is the
+    /// symbol's word, as eval_sub gives `Fassq (form, ...)' and
+    /// Fsymbol_value; the cell is formed where it is read (XSYMBOL).
+    ///
+    /// # Safety
+    /// FORM is a symbol other than nil and t (`symbol_cell' answers it).
     #[inline(never)]
-    pub(crate) fn lookup_symbol_plain(
+    pub(crate) unsafe fn lookup_symbol_plain(
         &self,
-        name: &SymbolName,
+        form: Value,
         env: &Env,
     ) -> Option<Result<Value, LispError>> {
         if let Some(environment) = current_environment(env) {
             // Fassq's EQ, with this editor's flag read once.
             let found = if self.symbols_with_positions_enabled() {
-                crate::lisp::types::assq_binding_with_pos(environment, name)
+                crate::lisp::types::assq_binding_with_pos(environment, form)
             } else {
-                crate::lisp::types::assq_binding_bare(environment, name)
+                crate::lisp::types::assq_binding_bare(environment, form)
             };
             match found {
                 Ok(Some(binding)) => return Some(Ok(binding.cdr.get())),
@@ -70,7 +75,12 @@ impl InterpreterState {
                 Err(error) => return Some(Err(error)),
             }
         }
-        name.cell().plain_value().map(Ok)
+        debug_assert!(form.symbol_cell().is_some());
+        // SAFETY: the caller's contract: FORM names a symbol cell.
+        unsafe { SymbolName::of_word(form.word()) }
+            .cell()
+            .plain_value()
+            .map(Ok)
     }
 }
 
@@ -1060,6 +1070,7 @@ impl Interpreter {
             return Ok(false);
         };
         // Fsetq's Fassq, with this editor's flag read once.
+        let symbol = Value::Symbol(*symbol);
         let found = if self.symbols_with_positions_enabled() {
             crate::lisp::types::assq_binding_with_pos(environment, symbol)?
         } else {
