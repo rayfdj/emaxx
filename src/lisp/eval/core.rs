@@ -2622,25 +2622,22 @@ impl Interpreter {
             let mut previous_rest = false;
             while let Some(cell) = parameters.cons_ref() {
                 self.maybe_quit(env)?;
-                let value = cell.car.get();
-                let parameter = match value.symbol_cell() {
-                    Some(name) => name,
-                    None if value.is_nil() => crate::lisp::types::SymbolName::nil(),
-                    None if value.word() == Value::T.word() => crate::lisp::types::SymbolName::t(),
-                    None => self
-                        .callable_symbol_name(&value, env)
-                        .ok_or_else(|| invalid_function(function))?,
+                // `next = maybe_remove_pos_from_symbol (XCAR (syms_left))',
+                // then BARE_SYMBOL_P: the parameter's word, a symbol with
+                // position's symbol while the flag is set.
+                let Some(next) = crate::lisp::primitives::lisp_symbol(self, cell.car.get()) else {
+                    return Err(invalid_function(function));
                 };
-                // Only a symbol whose name starts with `&' can be either
-                // keyword: the keys are read for those alone.
-                let keyword = parameter.name_first_byte() == Some(b'&');
-                if keyword && parameter.is(cached_symbol!("&rest")) {
+                // BASE_EQ (next, Qand_rest) and (next, Qand_optional).
+                if cached_symbol!("&rest").with(|key| Value::Symbol(*key).word() == next.word()) {
                     if rest || previous_rest {
                         return Err(invalid_function(function));
                     }
                     rest = true;
                     previous_rest = true;
-                } else if keyword && parameter.is(cached_symbol!("&optional")) {
+                } else if cached_symbol!("&optional")
+                    .with(|key| Value::Symbol(*key).word() == next.word())
+                {
                     if optional || rest || previous_rest {
                         return Err(invalid_function(function));
                     }
@@ -2664,12 +2661,15 @@ impl Interpreter {
                     };
                     // Dynamic specbind can run variable watchers. Bind
                     // immediately, retaining GNU's order and the live
-                    // parameter cell until its cdr is read below.
+                    // parameter cell until its cdr is read below:
+                    // `Fcons (Fcons (next, arg), lexenv)' or `specbind
+                    // (next, arg)', which forms the cell where it reads it.
                     if lexical {
                         lexical_environment =
-                            Self::cons_binding(parameter, argument, lexical_environment);
+                            Value::cons(Value::cons(next, argument), lexical_environment);
                     } else {
-                        self.specbind_symbol(&parameter, argument, env)?;
+                        // SAFETY: NEXT is a bare symbol (`lisp_symbol').
+                        unsafe { self.specbind(next, argument, env) }?;
                     }
                     previous_rest = false;
                 }

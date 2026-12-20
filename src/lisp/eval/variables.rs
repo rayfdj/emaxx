@@ -2508,7 +2508,8 @@ impl Interpreter {
         value: Value,
         env: &mut Env,
     ) -> Result<(), LispError> {
-        self.specbind_symbol_record(symbol, value, env).map(|_| ())
+        // SAFETY: a symbol's word.
+        unsafe { self.specbind(Value::Symbol(*symbol), value, env) }
     }
 
     /// eval.c's unbind_to: every entry above COUNT popped and undone,
@@ -2641,7 +2642,8 @@ impl Interpreter {
         env: &mut Env,
     ) -> Result<SpecpdlRef, LispError> {
         let count = SpecpdlRef(self.specpdl_index());
-        self.specbind_symbol_record(symbol, value, env)?;
+        // SAFETY: a symbol's word.
+        unsafe { self.specbind(Value::Symbol(*symbol), value, env) }?;
         Ok(count)
     }
 
@@ -2668,14 +2670,14 @@ impl Interpreter {
     /// its value (the value as its slot stores it): the cell saved in the
     /// binding stack's record, the value stored, nothing notified or run.
     /// None, with nothing done, for any other symbol, which
-    /// `specbind_symbol_record' binds.
+    /// `specbind' binds.
     #[inline(always)]
     pub(crate) fn specbind_plain(&mut self, symbol: &SymbolName, value: Value) -> bool {
         let value = if self.globals.plain_store(symbol) {
             value
         } else {
             // eval.c:specbind's let of a KBOARD variable records its
-            // kboard (`specbind_symbol_record').
+            // kboard (`specbind').
             if symbol.cell().is_kboard_forwarded() {
                 return false;
             }
@@ -2708,16 +2710,24 @@ impl Interpreter {
             )));
     }
 
-    /// eval.c:specbind for the symbol in hand: the alias chain, the
-    /// forwarding flags, the buffer-local cell and the global cell are
-    /// read and written by id; the record, holding the symbol, is pushed
-    /// on the specpdl.
-    fn specbind_symbol_record(
+    /// eval.c:specbind (SYMBOL, VALUE) of a bare symbol's word, whose
+    /// XSYMBOL forms the cell where the symbol is read: the alias chain,
+    /// the forwarding flags, the buffer-local cell and the global cell
+    /// are read and written by id; the record, holding the symbol, is
+    /// pushed on the specpdl.
+    ///
+    /// # Safety
+    /// SYMBOL is a bare symbol (BARE_SYMBOL_P): nil's, t's or a symbol
+    /// cell's word.
+    pub(crate) unsafe fn specbind(
         &mut self,
-        symbol: &SymbolName,
+        symbol: Value,
         value: Value,
         env: &mut Env,
     ) -> Result<(), LispError> {
+        debug_assert!(symbol.is_symbol(), "specbind of a bare symbol");
+        // SAFETY: the caller's contract.
+        let symbol = &unsafe { SymbolName::of_word(symbol.word()) };
         if self.specbind_plain(symbol, value) {
             return Ok(());
         }
