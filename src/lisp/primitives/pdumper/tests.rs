@@ -5114,3 +5114,76 @@ fn image_symbols_named_with_control_characters_are_interned_as_any_other() {
                 (equal (symbol-name (aref v 3)) (symbol-name (aref v 0)))))"#;
     assert_eq!(image_probe(setup, probe), "(t t nil nil t)");
 }
+
+/// The process an image of SOURCE, the whole of it as Fdump_emacs_portable
+/// dumps it, loads into: one made for an image (`for_image'), the image
+/// installed and the process initialized after the load, as emacs.c:main
+/// starts a dumped Emacs.
+fn load_whole_image(source: &Interpreter, filename: &str) -> Interpreter {
+    let mut ctx = DumpContext::new(false, source.main_thread());
+    if let Err(error) = write_image(&mut ctx, source, RootSource::Interpreter) {
+        match error {
+            super::context::DumpError::Unsupported(unsupported) => {
+                panic!("unsupported: {}", unsupported.message)
+            }
+            super::context::DumpError::Lisp(error) => panic!("dump: {error:?}"),
+        }
+    }
+    let bytes = ctx.buffer().to_vec();
+    let mut target = Interpreter::for_image();
+    let image = load_image(&bytes, &mut target).unwrap_or_else(|error| panic!("load: {error:?}"));
+    target
+        .install_image(
+            &image,
+            crate::lisp::eval::PdumperLoadRecord {
+                filename: filename.into(),
+                load_time: std::time::Duration::ZERO,
+                dump_size: bytes.len() as u64,
+            },
+        )
+        .expect("install the image's symbols");
+    target
+        .init_after_pdump_load()
+        .expect("initialize the loaded process");
+    target
+}
+
+#[test]
+fn the_dumping_process_s_subrs_defsyms_and_c_values_come_from_its_image() {
+    // emacs.c:main runs the syms_of_* functions in temacs alone (`if
+    // (!initialized)', 2313), and a dumped Emacs answers from the dump for
+    // what they made: a DEFSUBR (lread.c:defsubr, `car' and its subr), a
+    // name only a DEFSYM makes (process.c's `comm'), and a name a C
+    // variable's value interns (font.c's BUILD_STYLE_TABLE,
+    // `reverse-oblique' in `font-slant-table').  The subr is the one a
+    // dumped list holds, the plist put before the dump is car's, and each
+    // name is the list's.  GNU's batch session, dumped and loaded,
+    // answers (t t zz-v t t t t 1 nil "comm").
+    let mut source = Interpreter::new();
+    lisp_step(
+        &mut source,
+        "(progn
+           (put 'car 'zz-p 'zz-v)
+           (setq zz-names (list 'car 'comm 'reverse-oblique (symbol-function 'car)))
+           nil)",
+    );
+    let mut target = load_whole_image(&source, "zz-syms-of.pdmp");
+    let answer = lisp_step(
+        &mut target,
+        r#"(prin1-to-string
+             (list (subrp (symbol-function 'car))
+                   (eq (symbol-function 'car) (nth 3 zz-names))
+                   (get 'car 'zz-p)
+                   (eq (car zz-names) 'car)
+                   (eq (intern-soft "comm") (nth 1 zz-names))
+                   (eq (intern-soft "reverse-oblique") (nth 2 zz-names))
+                   (eq (aref (aref font-slant-table 0) 1) (nth 2 zz-names))
+                   (funcall (nth 3 zz-names) '(1 2))
+                   (symbol-plist 'comm)
+                   (symbol-name (nth 1 zz-names))))"#,
+    );
+    assert_eq!(
+        string_like(&answer).expect("printed").text,
+        "(t t zz-v t t t t 1 nil \"comm\")"
+    );
+}
