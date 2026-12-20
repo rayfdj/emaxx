@@ -552,7 +552,7 @@ impl Interpreter {
                     }
                 }
                 -2 => {
-                    return self.eval_many_subr(head, name, subr, tail, args_cell, env);
+                    return self.eval_many_subr(head, subr, tail, args_cell, env);
                 }
                 _ => {}
             }
@@ -592,25 +592,20 @@ impl Interpreter {
             // call the debugger is to be entered at takes the general
             // call below, which resolves the cell there.
             if !self.debug_on_next_call() {
-                return self.eval_many_native(head, name, native, args_cell, env);
+                return self.eval_many_native(head, native, args_cell, env);
             }
         }
-        // The head as a value of its own when it is no symbol.
-        let head_value = if head_symbol.is_some() {
-            None
-        } else {
+        // eval_sub's `SYMBOLP (fun)': the head's word when it is a symbol
+        // (nil excepted, which the call below quotes), a symbol with
+        // position's symbol while the flag is set; the cell is formed
+        // where the function cell is read (`XSYMBOL (fun)').
+        let callable = if head_symbol.is_some() || head.word() == Value::T.word() {
             Some(head)
-        };
-        let callable_name = match head_value.as_ref() {
-            None => head_symbol,
-            // eval_sub reads `t''s function cell like any symbol's.
-            Some(value) if matches!(value.kind(), Kind::T) => {
-                Some(crate::lisp::types::SymbolName::t())
-            }
-            Some(value) => self.callable_symbol_name(value, env),
+        } else {
+            self.callable_symbol_name(&head, env).map(Value::Symbol)
         };
         // Regular function call
-        self.eval_call(head, head_value.as_ref(), callable_name, args_cell, env)
+        self.eval_call(head, callable, args_cell, env)
     }
 
     /// `eval_call' for a form whose head NAME holds SUBR, a C primitive of
@@ -785,7 +780,6 @@ impl Interpreter {
     fn eval_many_subr(
         &mut self,
         original_function: Value,
-        name: SymbolName,
         subr: crate::lisp::types::BuiltinRef,
         original_args: Value,
         args_list: Option<SharedCons>,
@@ -811,7 +805,14 @@ impl Interpreter {
         }
         if nargs > 8 {
             let prepared = FunctionResolution::DirectBuiltin(subr);
-            return self.eval_call_rooted(depth, Some(name), prepared, args_list, nargs, env);
+            return self.eval_call_rooted(
+                depth,
+                Some(original_function),
+                prepared,
+                args_list,
+                nargs,
+                env,
+            );
         }
         // As `eval_fixed_subr's: only the slots evaluated are read.
         let mut argvals = [std::mem::MaybeUninit::<Value>::uninit(); 8];
@@ -866,7 +867,6 @@ impl Interpreter {
     fn eval_many_native(
         &mut self,
         original_function: Value,
-        name: SymbolName,
         native: crate::lisp::types::NativeFunctionRef,
         args_list: Option<SharedCons>,
         env: &mut Env,
@@ -889,7 +889,14 @@ impl Interpreter {
         }
         if nargs > 8 {
             let prepared = FunctionResolution::Resolved(Value::NativeFunction(native));
-            return self.eval_call_rooted(depth, Some(name), prepared, args_list, nargs, env);
+            return self.eval_call_rooted(
+                depth,
+                Some(original_function),
+                prepared,
+                args_list,
+                nargs,
+                env,
+            );
         }
         // As `eval_fixed_subr's: only the slots evaluated are read.
         let mut argvals = [std::mem::MaybeUninit::<Value>::uninit(); 8];
@@ -1048,12 +1055,14 @@ impl Interpreter {
         }
     }
 
+    /// eval_sub's general call of the form whose head is
+    /// ORIGINAL_FUNCTION: CALLABLE is the bare symbol's word when the
+    /// head is SYMBOLP (nil aside), None for a head Ffunction quotes.
     #[inline(always)]
     pub(super) fn eval_call(
         &mut self,
         original_function: Value,
-        head: Option<&Value>,
-        callable_name: Option<SymbolName>,
+        callable: Option<Value>,
         args_list: Option<SharedCons>,
         env: &mut Env,
     ) -> Result<Value, LispError> {
@@ -1067,7 +1076,7 @@ impl Interpreter {
         // evaluate: a void function or an error inside an argument reaches
         // `handler-bind' handlers and backtraces with this frame innermost.
         let depth = self.backtrace_frames.len();
-        let unevald_frame = callable_name.is_some();
+        let unevald_frame = callable.is_some();
         let original_args = args_list.map_or(Value::Nil, Value::Cons);
         if unevald_frame {
             self.push_unevaluated_backtrace_frame(original_function, &original_args);
@@ -1076,14 +1085,15 @@ impl Interpreter {
             }
         }
         let prepared = loop {
-            let resolution = if let Some(name) = callable_name.as_ref() {
-                self.resolve_symbol_call(name, env)
+            let resolution = if let Some(symbol) = callable {
+                // SAFETY: CALLABLE is a bare symbol's word.
+                let name = unsafe { SymbolName::of_word(symbol.word()) };
+                self.resolve_symbol_call(&name, env)
             } else {
                 // eval_sub quotes a non-symbol function with Ffunction;
                 // evaluating an arbitrary form here would execute code in
                 // function position that GNU never executes.
-                let head = head.expect("a callee that is no symbol is held as a value");
-                self.sf_function(&Value::list([*head]), env)
+                self.sf_function(&Value::list([original_function]), env)
                     .map(FunctionResolution::Resolved)
             };
             let resolution = match resolution {
@@ -1235,7 +1245,7 @@ impl Interpreter {
             _ => None,
         });
         if nargs > 8 {
-            return self.eval_call_rooted(depth, callable_name, prepared, args_list, nargs, env);
+            return self.eval_call_rooted(depth, callable, prepared, args_list, nargs, env);
         }
         // eval_sub has eight stack slots for fixed subrs; apply_lambda and
         // MANY subrs are bounded by the count taken before evaluation.  All
@@ -1276,7 +1286,7 @@ impl Interpreter {
         let backtrace_argc = if fixed_max.is_some() { nargs } else { argnum };
         self.finish_eval_call(
             depth,
-            callable_name,
+            callable,
             prepared,
             &argvals[..argnum],
             backtrace_argc,
@@ -1350,13 +1360,13 @@ impl Interpreter {
     fn eval_call_rooted(
         &mut self,
         depth: usize,
-        callable_name: Option<SymbolName>,
+        callable: Option<Value>,
         prepared: FunctionResolution,
         args_list: Option<SharedCons>,
         nargs: usize,
         env: &mut Env,
     ) -> Result<Value, LispError> {
-        let unevald_frame = callable_name.is_some();
+        let unevald_frame = callable.is_some();
         // eval_sub's vector of evaluated arguments (a subr that is MANY or
         // takes more than eight) stops where the list ends; a
         // native-compiled function with lexical binding is such a subr
@@ -1392,7 +1402,7 @@ impl Interpreter {
                 }
             }
         }
-        self.finish_eval_call(depth, callable_name, prepared, &args, args.len(), env)
+        self.finish_eval_call(depth, callable, prepared, &args, args.len(), env)
     }
 
     /// An argument's evaluation signaled: the frame recorded before the
@@ -1417,7 +1427,7 @@ impl Interpreter {
     fn finish_eval_call(
         &mut self,
         depth: usize,
-        callable_name: Option<SymbolName>,
+        callable: Option<Value>,
         prepared: FunctionResolution,
         args: &[Value],
         backtrace_argc: usize,
@@ -1433,7 +1443,7 @@ impl Interpreter {
             },
         };
         if let Some((subr, facts, arity_checked)) = builtin {
-            if callable_name.is_some() {
+            if callable.is_some() {
                 self.set_backtrace_args(&args[..backtrace_argc]);
             } else {
                 self.push_backtrace_frame_borrowed(
@@ -1452,7 +1462,7 @@ impl Interpreter {
             self.truncate_backtrace_frames(depth);
             return result;
         }
-        match (callable_name.as_ref(), prepared) {
+        match (callable, prepared) {
             // eval_sub's apply_lambda for an interpreted closure: the frame
             // recorded for the call takes the evaluated arguments, and
             // funcall_lambda runs under it.
@@ -1483,12 +1493,14 @@ impl Interpreter {
             {
                 self.eval_call_compiled(depth, func, args, env)
             }
-            (Some(name), FunctionResolution::Resolved(func)) => {
+            (Some(symbol), FunctionResolution::Resolved(func)) => {
                 // The call's own frame takes the place of eval_sub's, and
                 // the debug-on-exit mark do_debug_on_call left on it.
                 let marked = self.frame_debug_on_exit(depth);
                 self.pop_backtrace_frame();
-                let name = Some(CallName::Symbol(name));
+                // SAFETY: CALLABLE is a bare symbol's word.
+                let name = unsafe { SymbolName::of_word(symbol.word()) };
+                let name = Some(CallName::Symbol(&name));
                 self.call_function_value_named(func, name, args, env, false, marked)
             }
             (None, FunctionResolution::Resolved(func)) => {
