@@ -8216,13 +8216,13 @@ impl Interpreter {
         // that does not takes it here and keeps it until it exits, as
         // run_thread takes global_lock before its thread's first Lisp.
         crate::lisp::runtime::ensure_held();
-        // lispsym's nil and t are the process's, started as temacs starts
-        // them (an image's load installs its own over them).
-        crate::lisp::alloc::init_lispsym();
         // Each editor owns the symbols whose fields it will initialize.
         // Select once before constructing any Lisp object; the public entry
         // scope restores its caller on exit. Lisp thread state transfers do
-        // not construct a new editor or change this owner.
+        // not construct a new editor or change this owner.  The selection
+        // saves the editor active before, whose contents lispsym's nil and
+        // t hold, into its own state, and starts this one's as temacs
+        // starts them (an image's load installs its own over them).
         crate::lisp::types::symbols::SymbolOwner::fresh().select();
         primitives::install_user_signal_handlers();
         let initial_terminal =

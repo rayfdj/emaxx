@@ -309,6 +309,7 @@ pub(crate) fn release_while<R>(wait: impl FnOnce() -> R) -> R {
         fn drop(&mut self) {
             RUNTIME.acquire(PATIENCE, &mut report_wait);
             ENTERED.set(self.0);
+            crate::lisp::types::symbols::follow_active_editor_after_lending();
             if let Some(lent) = self.1.take() {
                 crate::lisp::primitives::profiler::retake(lent);
             }

@@ -1363,6 +1363,10 @@ struct Symbols {
     /// is given its address (comp.c's relocation), as its symbol's forward
     /// is (Lisp_Boolfwd).
     symbols_with_pos_enabled: Cell<bool>,
+    /// This editor's contents of lispsym's cells while another editor's
+    /// are installed there (`follow_active_editor'); none while its own
+    /// are, or before it was first active.
+    lispsym: RefCell<Option<crate::lisp::alloc::LispsymContents>>,
 }
 
 impl Default for Symbols {
@@ -1377,6 +1381,7 @@ impl Default for Symbols {
             keys: std::array::from_fn(|_| Cell::new(None)),
             hash_tests: RefCell::new(DescriptorPool::default()),
             symbols_with_pos_enabled: Cell::new(false),
+            lispsym: RefCell::new(None),
         }
     }
 }
@@ -1462,7 +1467,8 @@ thread_local! {
     static ACTIVE_POS_FLAG: Cell<*const Cell<bool>> = const { Cell::new(std::ptr::null()) };
 }
 
-/// Record ACTIVE's key slots and C flag after a store into ACTIVE.
+/// Record ACTIVE's key slots and C flag after a store into ACTIVE, and
+/// install its editor's contents of lispsym's cells.
 fn set_active_keys(active: &Option<Rc<Symbols>>) {
     ACTIVE_KEYS.set(
         active
@@ -1472,6 +1478,70 @@ fn set_active_keys(active: &Option<Rc<Symbols>>) {
     ACTIVE_POS_FLAG.set(active.as_ref().map_or(std::ptr::null(), |symbols| {
         &symbols.symbols_with_pos_enabled
     }));
+    follow_active_editor(active);
+}
+
+/// lispsym's cells hold the active editor's contents: nil's, t's and
+/// the unbound marker's flags, state, value, function and plist
+/// (`alloc::LispSym').  thread.c's unbind_for_thread_switch and
+/// rebind_for_thread_switch, at a switch of the running thread, take
+/// the old thread's state out of the process's symbols and put the new
+/// one's in; here, where the active editor changes to one whose
+/// contents the cells do not hold, the holder's are saved into its own
+/// state (`Symbols::lispsym'), when it lives, and the new editor's
+/// saved ones installed, or temacs's when it has none yet
+/// (`init_lispsym').  No editor sees what another put there, and
+/// nothing an editor put there outlives it (a dying holder resets the
+/// cells: `Drop for Symbols').
+///
+/// The constraint: GNU has one editor a process, so the cells are its
+/// own; an Emaxx process can hold several at once (tests, the image
+/// template, embedding), and each editor's native code is bound to the
+/// editor (its NativeSharedState: thread cell and link table) and its
+/// units are closed when it is dropped, so a native function one editor
+/// put in t's cell must not be reachable from another, and an editor
+/// made beside another must not destroy the other's contents.  The
+/// cost: one comparison at each store into ACTIVE (an editor's
+/// construction, a public entry, a test's fixture boundary), none on
+/// any Lisp path; a process with one editor installs temacs's contents
+/// when its first obarray is active and switches no more.
+#[inline]
+fn follow_active_editor(active: &Option<Rc<Symbols>>) {
+    if let Some(symbols) = active
+        && crate::lisp::alloc::lispsym_owner() != Rc::as_ptr(symbols).cast()
+    {
+        switch_lispsym_contents(symbols);
+    }
+}
+
+/// `follow_active_editor''s switch from the cells' holder to SYMBOLS.
+#[cold]
+#[inline(never)]
+fn switch_lispsym_contents(symbols: &Symbols) {
+    let holder = crate::lisp::alloc::lispsym_owner().cast::<Symbols>();
+    if !holder.is_null() {
+        // SAFETY: a table being dropped clears the owner first (`Drop for
+        // Symbols'), so a non-null one names a live table, which another
+        // holder of the runtime may have selected (a lender's), reached
+        // under the runtime lock as HostSymbols is; its saved contents
+        // are borrowed only here and by a collection's marking.
+        let holder = unsafe { &*holder };
+        *holder.lispsym.borrow_mut() = Some(crate::lisp::alloc::LispsymContents::save());
+    }
+    let owner = std::ptr::from_ref(symbols).cast();
+    match symbols.lispsym.borrow_mut().take() {
+        Some(contents) => contents.install(owner),
+        None => crate::lisp::alloc::start_lispsym_contents(owner),
+    }
+}
+
+/// The runtime is this OS thread's again after it lent it
+/// (`runtime::release_while'): thread.c's post_acquire_global_lock,
+/// which rebinds the thread's state when another ran meanwhile, whose
+/// editor may have installed its contents of lispsym's cells.
+#[cfg(test)]
+pub(crate) fn follow_active_editor_after_lending() {
+    ACTIVE.with_borrow(follow_active_editor);
 }
 
 /// The running editor's symbols_with_pos_enabled, as lisp.h's EQ reads
@@ -1496,6 +1566,12 @@ fn host_symbols_with_pos_enabled() -> bool {
 
 impl Drop for Symbols {
     fn drop(&mut self) {
+        // An editor that dies while lispsym's cells hold its contents
+        // leaves them as temacs starts them: nothing it put there, nor its
+        // closed native code, is left for another.
+        if crate::lisp::alloc::lispsym_owner() == std::ptr::from_ref::<Symbols>(self).cast() {
+            crate::lisp::alloc::init_lispsym();
+        }
         let keys: *const KeySlots = &self.keys;
         if ACTIVE_KEYS.get() == keys {
             ACTIVE_KEYS.set(std::ptr::null());
@@ -1971,6 +2047,11 @@ fn mark_names(symbols: &Symbols, mark: &mut dyn FnMut(&Value)) {
         mark(&Value::Symbol(name));
     }
     symbols.hash_tests.borrow().mark_roots(mark);
+    // The editor's contents of lispsym's cells while another's are
+    // installed (`follow_active_editor').
+    if let Some(contents) = &*symbols.lispsym.borrow() {
+        contents.mark(mark);
+    }
     symbols.by_address.borrow_mut().release_uninterned();
 }
 

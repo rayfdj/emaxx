@@ -47,6 +47,8 @@ impl Interpreter {
     /// before a clone may have left anything in them.
     #[cfg(test)]
     pub(crate) fn keep_lispsym_cells(&mut self) {
+        // The cells hold this editor's contents while it is active.
+        self.select_symbol_owner();
         self.kept_lispsym = Some(
             [SymbolName::nil(), SymbolName::t()].map(|symbol| LispsymCells {
                 symbol,
