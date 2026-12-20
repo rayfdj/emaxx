@@ -116,54 +116,80 @@ fn host_symbols_move_with_the_runtime() {
     finder.join().expect("the finder exits");
 }
 
+fn eval_in(interp: &mut crate::lisp::eval::Interpreter, source: &str) -> Value {
+    interp.select_symbol_owner();
+    let mut env = Env::new();
+    let form = crate::lisp::read_next_load_form(interp, source, &mut 0, &mut env)
+        .expect("read")
+        .expect("a form");
+    interp.eval(&form, &mut env).expect("eval")
+}
+
+fn printed(interp: &mut crate::lisp::eval::Interpreter, value: Value) -> String {
+    crate::lisp::primitives::call(interp, "prin1-to-string", &[value], &mut Env::new())
+        .expect("prin1-to-string")
+        .as_string()
+        .expect("a string")
+}
+
+/// An editor that puts objects naming two symbols of its own on nil's
+/// and t's plists and a function in t's cell, and witnesses the symbols
+/// in a weak table, which it returns; it is dropped on return, in a frame
+/// of its own, so that no word of the caller's names its symbols.
+#[inline(never)]
+fn first_editor_fills_nil_and_t() -> Value {
+    let mut first = crate::lisp::eval::Interpreter::new();
+    let answer = eval_in(
+        &mut first,
+        "(let ((u (make-symbol \"r445-u\")) (a (intern \"r445-a\")))
+           (setq r445-witnesses (make-hash-table :test 'eq :weakness 'key))
+           (puthash u t r445-witnesses) (puthash a t r445-witnesses)
+           (put nil t (list (make-string 3 ?x) u 1.5))
+           (put t t (vector (cons a \"b\") (make-vector 2 a)))
+           (fset t (list 'lambda '(x) (list '* 'x 3)))
+           (garbage-collect)
+           (list (hash-table-count r445-witnesses) (get nil t) (get t t) (symbol-function t)))",
+    );
+    // GNU's answer to the same forms.
+    assert_eq!(
+        printed(&mut first, answer),
+        r#"(2 ("xxx" r445-u 1.5) [(r445-a . "b") [r445-a r445-a]] (lambda (x) (* x 3)))"#,
+        "the first editor reads what it put"
+    );
+    eval_in(&mut first, "r445-witnesses")
+}
+
 #[test]
-fn nil_and_t_s_cells_outlive_the_editor_that_filled_them() {
-    // globals.h's lispsym is the process's, and every collection visits
-    // its cells as roots (alloc.c's visit_static_gc_roots): what one
-    // editor puts on nil's and t's plists and in t's function cell is
-    // there for the next editor of the process, which collects and reads
-    // it back, as one GNU process keeps it from one command to the next.
-    // The keys are nil and t, the one symbol each that both editors name
-    // (their obarrays' other symbols are their own).  The cells are left as
-    // they were found.
-    fn eval(interp: &mut crate::lisp::eval::Interpreter, source: &str) -> String {
-        interp.select_symbol_owner();
-        let mut env = Env::new();
-        let form = crate::lisp::read_next_load_form(interp, source, &mut 0, &mut env)
-            .expect("read")
-            .expect("a form");
-        let value = interp.eval(&form, &mut env).expect("eval");
-        crate::lisp::primitives::call(interp, "prin1-to-string", &[value], &mut Env::new())
-            .expect("prin1-to-string")
-            .as_string()
-            .expect("a string")
-    }
+fn an_editor_after_another_finds_nil_and_t_as_a_new_process_does() {
+    // globals.h's lispsym is the process's and every collection visits
+    // its cells as roots (alloc.c's visit_static_gc_roots).  A process
+    // starts them as temacs does (lread.c's init_symbol and
+    // init_obarray_once: plist and function nil) or from its image
+    // (pdumper's RELOC_EMACS_COPY_FROM_DUMP), never from what an editor
+    // before it left: a second editor of a test process reads them as
+    // GNU -Q answers in a new process, (nil nil nil nil), and what the
+    // first put there is garbage, its symbols freed by the second's
+    // collection, as the first's weak table witnesses.
     with_runtime(|| {
-        let mut first = crate::lisp::eval::Interpreter::new();
-        eval(
-            &mut first,
-            "(progn (setq r445-saved (list (symbol-plist nil) (symbol-plist t) (symbol-function t)))
-                    (put nil t (list (make-string 3 ?x) (make-symbol \"r445-u\") 1.5))
-                    (put t t (vector (cons 'r445-a \"b\") (make-vector 2 (quote r445-v))))
-                    (fset t (list 'lambda '(x) (list '* 'x 3)))
-                    (garbage-collect))",
-        );
-        let saved = eval(&mut first, "r445-saved");
-        drop(first);
+        let witnesses = first_editor_fills_nil_and_t();
         crate::lisp::alloc::clobber_stack();
         let mut second = crate::lisp::eval::Interpreter::new();
-        let answer = eval(
+        second.set_global_binding("r445-witnesses", witnesses);
+        let answer = eval_in(
             &mut second,
             "(progn (garbage-collect) (make-list 1000 (make-string 3 ?y)) (garbage-collect)
-                    (list (get nil t) (get t t) (symbol-function t)))",
+                    (list (get nil t) (get t t) (symbol-function t) (symbol-function nil)
+                          (hash-table-count r445-witnesses)))",
         );
-        eval(
+        let answer = printed(&mut second, answer);
+        // What the first editor left is not left for the editors after.
+        eval_in(
             &mut second,
             "(progn (put nil t nil) (put t t nil) (fset t nil))",
         );
         assert_eq!(
-            answer, r#"(("xxx" r445-u 1.5) [(r445-a . "b") [r445-v r445-v]] (lambda (x) (* x 3)))"#,
-            "nil's and t's cells before the first editor's drop: {saved}"
+            answer, "(nil nil nil nil 0)",
+            "a new process's nil and t, and the first editor's symbols freed"
         );
     });
 }
