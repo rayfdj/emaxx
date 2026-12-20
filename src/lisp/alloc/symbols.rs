@@ -1682,6 +1682,10 @@ mod tests {
             "Fmake_symbol's function is nil"
         );
         assert!(scan_finds(symbol), "the live cell is found");
+        // The scan's frames named the cell's address, and a slot of the
+        // collection's caller's frame that it never writes may still
+        // hold it, which mark_memory takes for a root as GNU's does.
+        crate::lisp::alloc::clobber_stack();
         assert_eq!(
             witnesses_after_collection(&mut interpreter, &table),
             0,
