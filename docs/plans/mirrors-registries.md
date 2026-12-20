@@ -1036,27 +1036,32 @@ image mode.  Each stage lands green on its own; its tests come first.
   Criterion: the loader's census shows no Record objects rebuilt (87
   -> 0); `NativeUnitRef::new` is not called by the loader.
 - **R17a4. The syms_of_* variables are not made in image mode** (about
-  450 and a mechanical move).  Scope: the construct parts GNU runs
-  under `if (!initialized)` that define variables and tables move into
-  the `new`-only part: the startup globals of SymbolCells::from_bindings
+  450 and a mechanical move).  Scope: the construct parts GNU runs under
+  `if (!initialized)` that define variables and tables move into the
+  `new`-only part: the startup globals of SymbolCells::from_bindings
   (now 8306-8600), the C charsets and coding systems (8613-8660,
   init_charset_once, init_coding_once, syms_of_coding; the image
   provides their tables as root groups), builtin_symbol_properties and
   the special marks (8692-8711), syms_of_alloc's watchers (8713-8724),
   the define_special_variable series, keymaps and char tables made for
   variables (8725-9100, 9125-9890), not mark_forwarded_variables
-  (R17a5).  What the load itself reads before the image's values are
-  in (the `obarray` and `main-thread` variables, the standard syntax
-  table's objects) is listed and kept, each with its reason.  GNU:
-  emacs.c:1967-2019, 2313-2530.  Tests first: the r446 dump tests
-  (symbols of every kind, interning) and guards for a DEFVAR_LISP's,
-  a keymap variable's and a char-table variable's value and identity
-  after a load (eq with a dumped list's).  Saving: the construction's
-  variable parts (define_special_variable alone 0.92M) and the records
-  of the names only they make.  Criterion: the records are the keys,
-  the names of gnu_c_forwarded_variables and the names the process
-  resources intern (the tally lists each record's origin; none is
-  another); construct for an image under 3.5M at startup.
+  (R17a5).  What the load itself reads before the image's values are in
+  (the `obarray` and `main-thread` variables, the standard syntax
+  table's objects) is listed and kept, each with its reason.  Since
+  R17a1, temacs runs the syms_of_* steps after construct's init steps
+  (init_editfns, the constants' set_constant, native_comp's runtime),
+  where GNU runs the emacs.c:2313 block before init_editfns (2539) and
+  font.c:5933-5954 binds each table before make_symbol_constant; the
+  stage restores GNU's order, each table bound before it is made
+  constant.  GNU: emacs.c:1967-2019, 2313-2530.  Tests first: the r446
+  dump tests (symbols of every kind, interning) and guards for a
+  DEFVAR_LISP's, a keymap variable's and a char-table variable's value
+  and identity after a load (eq with a dumped list's).  Saving: the
+  construction's variable parts (define_special_variable alone 0.92M)
+  and the records of the names only they make.  Criterion: the records
+  are the keys, the names of gnu_c_forwarded_variables and the names the
+  process resources intern (the tally lists each record's origin; none
+  is another); construct for an image under 3.5M at startup.
 - **R17a5. Forwards as relocated words; the C variables not made in
   image mode** (about 500).  Scope: the dumper writes a FORWARD
   symbol's payload as a relocated word, GNU's dump_field_emacs_ptr

@@ -9098,29 +9098,6 @@ impl Interpreter {
                 interp.define_special_variable(name, value);
             }
         }
-        // The DEFVAR_* slots of the contracted oracle build whose C owners
-        // have no Emaxx counterpart (X11, Cairo, font tables, text
-        // conversion): bind each as the oracle binds it at `-Q --batch',
-        // read back from the oracle's own printed value.  An image's
-        // symbols hold the values these were given.
-        if !image {
-            for (name, printed) in crate::lisp::primitives::gnu_c_forwarded_defaults() {
-                if interp.default_value(name).is_some() {
-                    continue;
-                }
-                let read = crate::lisp::primitives::call(
-                    &mut interp,
-                    "read-from-string",
-                    &[Value::string(printed)],
-                    &mut crate::lisp::types::Env::new(),
-                );
-                let value = match read.map(|v| v.kind()) {
-                    Ok(Kind::Cons(cell)) => cell.car.get(),
-                    _ => panic!("the oracle's printed default for `{name}' does not read back"),
-                };
-                interp.define_special_variable(name, value);
-            }
-        }
         interp.mark_forwarded_variables();
         // minibuf.c's history controls, read by subr.el's `add-to-history'.
         interp.define_special_variable("history-length", Value::Integer(100));
@@ -9941,18 +9918,6 @@ impl Interpreter {
         interp.set_minibuf_window(Some(minibuffer_window));
         // The two windows show their buffers from the start.
         interp.recount_buffer_windows();
-        // Interpreter::new also constructs several dumped values after the
-        // base struct exists (keymaps, tables, and window objects).  Reconcile
-        // the completed image through the same registry before exposing it;
-        // later user `setq' calls are intentionally outside this boundary.
-        // syms_of_*: the DEFVARs, DEFSUBRs and DEFSYMs, which a loaded
-        // image's symbols carry (`for_image').
-        if !image {
-            interp.define_static_symbols();
-        }
-        for name in gnu_non_special_startup_globals() {
-            interp.unmark_special_variable(name);
-        }
         // editfns.c:init_editfns: emacs.c:main computes the user names
         // once in every process.
         interp.init_editfns();
@@ -9979,7 +9944,41 @@ impl Interpreter {
         for symbol in interp.globals.names() {
             symbol.cell().mark_builtin();
         }
+        // emacs.c:main's `if (!initialized)' blocks (1967, 2313): what the
+        // syms_of_* functions make, which a dumped Emacs takes from its
+        // dump, is made in the dumping process alone, after the mark, so
+        // that an image maps it.
+        if !image {
+            interp.define_oracle_printed_defaults();
+            interp.define_static_symbols();
+            for name in gnu_non_special_startup_globals() {
+                interp.unmark_special_variable(name);
+            }
+        }
         interp
+    }
+
+    /// The DEFVAR_* slots of the contracted oracle build whose C owners
+    /// have no Emaxx counterpart (X11, Cairo, font tables, text
+    /// conversion): each bound as the oracle binds it at `-Q --batch',
+    /// read back from the oracle's own printed value.
+    fn define_oracle_printed_defaults(&mut self) {
+        for (name, printed) in crate::lisp::primitives::gnu_c_forwarded_defaults() {
+            if self.default_value(name).is_some() {
+                continue;
+            }
+            let read = crate::lisp::primitives::call(
+                self,
+                "read-from-string",
+                &[Value::string(printed)],
+                &mut crate::lisp::types::Env::new(),
+            );
+            let value = match read.map(|v| v.kind()) {
+                Ok(Kind::Cons(cell)) => cell.car.get(),
+                _ => panic!("the oracle's printed default for `{name}' does not read back"),
+            };
+            self.define_special_variable(name, value);
+        }
     }
 
     /// The syms_of_* definitions an image's symbols carry: every global

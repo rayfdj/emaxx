@@ -161,7 +161,7 @@ fn symbol_constant_state_survives_image_copy_and_restore() {
 
     source.select_symbol_owner();
     let bytes = dump(&mut source, vec![(RootSlot::LoadPath, graph)]);
-    let mut restored = Interpreter::new();
+    let mut restored = Interpreter::for_image();
     let image = load_image(&bytes, &mut restored).expect("constant image loads");
     let loaded_graph = image
         .roots
@@ -259,7 +259,7 @@ fn standard_unintern_images_keep_both_same_named_objects() {
 
     source.select_symbol_owner();
     let bytes = dump(&mut source, vec![(RootSlot::LoadPath, graph)]);
-    let mut restored = Interpreter::new();
+    let mut restored = Interpreter::for_image();
     let image = load_image(&bytes, &mut restored).expect("symbol image loads");
     let loaded = image
         .roots
@@ -322,7 +322,7 @@ fn string_images_preserve_empty_roots_distinct_headers_and_restored_mutability()
         );
     }
     let bytes = dump(&mut source, vec![(RootSlot::LoadPath, graph)]);
-    let mut target = Interpreter::new();
+    let mut target = Interpreter::for_image();
     let image = load_image(&bytes, &mut target).expect("restore string graph");
     let loaded = image
         .roots
@@ -400,7 +400,7 @@ fn captured_menu_case_table_is_an_independent_image_root() {
     );
     let bytes = dump(&mut source, roots);
     restore_unicode_menu_case_table(&mut source, Value::Nil).expect("clear before load");
-    let mut target = Interpreter::new();
+    let mut target = Interpreter::for_image();
     assert!(target.unicode_menu_case_table.is_nil());
     let image = load_image(&bytes, &mut target).expect("restore captured table");
     let loaded = image
@@ -501,7 +501,7 @@ fn text_conversion_buffer_fields_preserve_flags_sharing_and_cycles_in_images() {
         &mut source,
         vec![(RootSlot::LoadPath, Value::vector([first, second]))],
     );
-    let mut target = Interpreter::new();
+    let mut target = Interpreter::for_image();
     let image = load_image(&bytes, &mut target).expect("restore native buffer fields");
     let restored = image
         .roots
@@ -607,7 +607,7 @@ fn thread_objects_but_the_main_thread_are_rejected_as_in_dump_vectorlike() {
         &mut interpreter,
         vec![(RootSlot::LoadPath, Value::vector([main]))],
     );
-    let mut target = Interpreter::new();
+    let mut target = Interpreter::for_image();
     let image = load_image(&bytes, &mut target).expect("load the main thread");
     let loaded = image
         .roots
@@ -680,13 +680,9 @@ fn a_font_spec_is_dumped_and_sqlite_and_treesit_objects_refused_as_in_dump_vecto
         &mut source,
         "(font-spec :family \"r9b\" :size 12 :weight 'bold)",
     );
-    let bytes = dump(
-        &mut source,
-        vec![(RootSlot::LoadPath, Value::vector([font, font]))],
-    );
-    let mut target = Interpreter::new();
-    let image = load_image(&bytes, &mut target).expect("load a font-spec");
-    let Kind::Vector(slots) = loaded_root(&image, RootSlot::LoadPath).kind() else {
+    let (mut target, _, loaded) =
+        load_graph_image(&mut source, "zz-fonts", Value::vector([font, font]));
+    let Kind::Vector(slots) = loaded.kind() else {
         panic!("root vector")
     };
     let restored = slots.slots().collect::<Vec<_>>();
@@ -755,13 +751,12 @@ fn a_process_is_dumped_nilled_as_dump_vectorlike_does() {
         &mut source,
         "(make-pipe-process :name \"r7b-dumped\" :noquery t)",
     );
-    let bytes = dump(
+    let (mut target, _, loaded) = load_graph_image(
         &mut source,
-        vec![(RootSlot::LoadPath, Value::vector([process, process]))],
+        "zz-processes",
+        Value::vector([process, process]),
     );
-    let mut target = Interpreter::new();
-    let image = load_image(&bytes, &mut target).expect("load a nilled process");
-    let Kind::Vector(slots) = loaded_root(&image, RootSlot::LoadPath).kind() else {
+    let Kind::Vector(slots) = loaded.kind() else {
         panic!("root vector")
     };
     let restored = slots.slots().collect::<Vec<_>>();
@@ -1022,7 +1017,7 @@ fn image_round_trips_sharing_cycles_and_every_supported_object_kind() {
     ];
     let bytes = dump(&mut interp, roots);
 
-    let mut target = Interpreter::new();
+    let mut target = Interpreter::for_image();
     let image = load_image(&bytes, &mut target).unwrap_or_else(|error| panic!("load: {error:?}"));
     assert_eq!(image.header.magic, DUMP_MAGIC);
     assert_eq!(image.header.cold_start % (64 * 1024), 0);
@@ -1059,11 +1054,28 @@ fn image_round_trips_sharing_cycles_and_every_supported_object_kind() {
         })
         .count();
     assert_eq!(gensyms, 1);
+    // `car' is a symbol only the dumping process makes (lread.c:defsubr,
+    // a syms_of_* step, after its builtin mark): the image writes no
+    // record of it and maps its cell, as pdumper.c:dump_symbol does.
     assert!(
-        image
+        !image
             .symbols
             .iter()
             .any(|symbol| symbol.symbol.is_interned_as("car"))
+    );
+    let Kind::Vector(slots) = loaded.kind() else {
+        panic!("the loaded graph is a vector")
+    };
+    let car = slots
+        .slots()
+        .find_map(|slot| match slot.kind() {
+            Kind::Symbol(symbol) if symbol.is_interned_as("car") => Some(symbol),
+            _ => None,
+        })
+        .expect("the graph's `car'");
+    assert!(
+        crate::lisp::alloc::DUMP.contains(std::ptr::from_ref(car.cell()) as usize),
+        "`car' is a cell of the image"
     );
 }
 
@@ -1100,7 +1112,7 @@ fn image_records_symbol_cells_from_the_interpreter() {
         ]),
     )];
     let bytes = dump(&mut interp, roots);
-    let mut target = Interpreter::new();
+    let mut target = Interpreter::for_image();
     let image = load_image(&bytes, &mut target).unwrap_or_else(|error| panic!("load: {error:?}"));
     let record = |name: &str| {
         image
@@ -1220,14 +1232,15 @@ fn an_image_naming_a_removed_root_slot_is_refused() {
         .expect("the quit-flag root's relocation");
     let mut renamed = bytes.clone();
     renamed[at + 4..at + 8].copy_from_slice(&50_u32.to_le_bytes());
-    match load_image(&renamed, &mut Interpreter::new()) {
+    match load_image(&renamed, &mut Interpreter::for_image()) {
         Err(LoadError::Error(message)) => {
             assert!(message.starts_with("unknown root slot"), "{message}");
         }
         Err(other) => panic!("refused for another reason: {other:?}"),
         Ok(image) => panic!("an unknown root slot was read: {:?}", image.roots),
     }
-    let image = load_image(&bytes, &mut Interpreter::new()).expect("the image as written loads");
+    let image =
+        load_image(&bytes, &mut Interpreter::for_image()).expect("the image as written loads");
     assert_eq!(image.roots, vec![(RootSlot::QuitFlag, Value::T)]);
 }
 
@@ -1240,7 +1253,7 @@ fn supported_image_starts_in_a_fresh_process_with_new_process_values() {
     // location and OS process, without disabling native loading anywhere.
     const CHILD: &str = "EMAXX_PDUMPER_PROCESS_TEST_CHILD";
     if let Some(parent_pid) = std::env::var_os(CHILD) {
-        let mut interpreter = Interpreter::new();
+        let mut interpreter = Interpreter::for_image();
         let record = super::load_pdump_at_startup(&mut interpreter, None)
             .expect("the copied executable discovers its actual sibling image");
         assert_eq!(
@@ -1369,7 +1382,7 @@ fn queue_order_writes_referents_after_their_referrer_and_each_object_once() {
     let inner = Value::list([Value::string("a"), Value::string("b")]);
     let outer = Value::vector([inner, inner, Value::string("c")]);
     let bytes = dump(&mut interp, vec![(RootSlot::LoadPath, outer)]);
-    let mut target = Interpreter::new();
+    let mut target = Interpreter::for_image();
     let image = load_image(&bytes, &mut target).unwrap_or_else(|error| panic!("load: {error:?}"));
     // Object starts are unique and ascending.
     let header = &image.header;
@@ -1408,21 +1421,15 @@ fn image_conses_are_cells_of_the_image_where_it_is_mapped() {
     let mut interp = Interpreter::new();
     let tail = Value::list([Value::Integer(-7), Value::T, Value::string("x")]);
     let root = Value::cons(tail, Value::cons(tail, Value::Nil));
-    let bytes = dump(&mut interp, vec![(RootSlot::LoadPath, root)]);
-    let mut target = Interpreter::new();
-    let image = load_image(&bytes, &mut target).expect("the cons graph loads");
-    assert_eq!(image.header.cons_blocks.nr_entries, 5);
+    let (mut target, image, loaded) = load_graph_image(&mut interp, "zz-image-conses", root);
+    // The whole process's image: its cons blocks hold the graph's five
+    // conses among the process's, each a cell of the mapped image.
+    assert!(image.header.cons_blocks.nr_entries >= 5);
     assert!(
         (image.header.cons_blocks.offset as usize)
             .is_multiple_of(crate::lisp::alloc::CONS_BLOCK_BYTES)
     );
     assert!(image.header.cons_blocks.offset < image.header.discardable_start);
-    let loaded = image
-        .roots
-        .iter()
-        .find(|(slot, _)| *slot == RootSlot::LoadPath)
-        .map(|(_, value)| *value)
-        .expect("the root was installed");
     let first = loaded.car().expect("a cons");
     let second = loaded
         .cdr()
@@ -1430,9 +1437,16 @@ fn image_conses_are_cells_of_the_image_where_it_is_mapped() {
         .expect("a second element");
     assert_eq!(first.word(), second.word(), "the shared tail is one cons");
     assert_eq!(first.to_string(), "(-7 t \"x\")");
+    let mut cells = vec![loaded, loaded.cdr().expect("the spine")];
+    let mut tail = first;
+    while let Kind::Cons(_) = tail.kind() {
+        cells.push(tail);
+        tail = tail.cdr().expect("a list");
+    }
+    assert_eq!(cells.len(), 5);
+    assert!(cells.iter().all(|cell| mapped_object(*cell)));
     // Reached from a variable, the cells survive collections where they
     // are, the image's storage.
-    target.set_symbol_value_cell("zz-image-conses", loaded);
     let answer = crate::test_support::eval_lisp(
         &mut target,
         &mut crate::lisp::types::Env::new(),
@@ -1457,18 +1471,9 @@ fn a_collection_clears_the_marks_of_the_image_blocks() {
         Value::vector([Value::Integer(1), Value::string("v")]),
         Value::cons(Value::Integer(2), Value::Nil),
     ]);
-    let bytes = dump(&mut interp, vec![(RootSlot::LoadPath, graph)]);
-    let mut target = Interpreter::new();
-    let image = load_image(&bytes, &mut target).expect("the graph loads");
+    let (mut target, image, _) = load_graph_image(&mut interp, "zz-image-marks", graph);
     assert!(image.header.cons_blocks.nr_entries > 0);
     assert!(image.header.vector_blocks.nr_entries > 0);
-    let loaded = image
-        .roots
-        .iter()
-        .find(|(slot, _)| *slot == RootSlot::LoadPath)
-        .map(|(_, value)| *value)
-        .expect("the root was installed");
-    target.set_symbol_value_cell("zz-image-marks", loaded);
     for _ in 0..3 {
         crate::test_support::eval_lisp(
             &mut target,
@@ -1509,11 +1514,9 @@ fn image_strings_are_cells_of_the_image_where_it_is_mapped() {
         .expect("setup parses")
         .expect("setup has a form");
     let graph = interp.eval(&form, &mut env).expect("setup evaluates");
-    let bytes = dump(&mut interp, vec![(RootSlot::LoadPath, graph)]);
-    let mut target = Interpreter::new();
-    let image = load_image(&bytes, &mut target).expect("the strings load");
+    let (mut target, image, loaded) = load_graph_image(&mut interp, "zz-image-strings", graph);
     // The 205 strings, the empty singleton aside, and the property
-    // names', over three blocks.
+    // names', over three blocks, among the whole process's.
     assert!(image.header.string_blocks.nr_entries >= 205);
     assert!(
         (image.header.string_blocks.offset as usize)
@@ -1526,13 +1529,24 @@ fn image_strings_are_cells_of_the_image_where_it_is_mapped() {
             )
             <= image.header.discardable_start as usize
     );
-    let loaded = image
-        .roots
-        .iter()
-        .find(|(slot, _)| *slot == RootSlot::LoadPath)
-        .map(|(_, value)| *value)
-        .expect("the root was installed");
-    target.set_symbol_value_cell("zz-image-strings", loaded);
+    // The graph's strings are the image's: the vector, each of its
+    // strings and each of the 200 in its list, and the list's conses, are
+    // cells of the mapped image (the empty singleton aside).
+    assert!(mapped_object(loaded));
+    let Kind::Vector(slots) = loaded.kind() else {
+        panic!("the loaded graph is a vector")
+    };
+    let slots = slots.slots().collect::<Vec<_>>();
+    assert!(slots[..6].iter().all(|string| mapped_object(*string)));
+    let mut many = slots[6];
+    let mut strings = 0;
+    while let Kind::Cons(_) = many.kind() {
+        assert!(mapped_object(many));
+        assert!(mapped_object(many.car().expect("a string")));
+        strings += 1;
+        many = many.cdr().expect("a list");
+    }
+    assert_eq!(strings, 200);
     let eval = |target: &mut Interpreter, source: &str| {
         crate::test_support::eval_lisp(target, &mut crate::lisp::types::Env::new(), source)
             .unwrap_or_else(|error| panic!("{source}: {error:?}"))
@@ -1602,14 +1616,18 @@ fn image_vectors_are_the_image_where_it_is_mapped() {
         .expect("setup parses")
         .expect("setup has a form");
     let graph = interp.eval(&form, &mut env).expect("setup evaluates");
-    let bytes = dump(&mut interp, vec![(RootSlot::LoadPath, graph)]);
-    let mut target = Interpreter::new();
-    let image = load_image(&bytes, &mut target).expect("the vectors load");
+    // The image of the same process without the graph.
+    let before = whole_image_header(&interp);
+    let (mut target, image, loaded) = load_graph_image(&mut interp, "zz-image-vectors", graph);
     let header = &image.header;
     // The 600 small vectors take more than one block; the 300-slot one is
-    // large.
+    // large: the whole process's image holds one large vector more than
+    // the same process's without the graph.
     assert!(header.vector_blocks.nr_entries >= 3);
-    assert_eq!(header.large_vectors.nr_entries, 1);
+    assert_eq!(
+        header.large_vectors.nr_entries,
+        before.large_vectors.nr_entries + 1
+    );
     assert!(
         (header.vector_blocks.offset as usize)
             .is_multiple_of(crate::lisp::alloc::vectors::IMAGE_VECTOR_BLOCK_BYTES)
@@ -1621,15 +1639,26 @@ fn image_vectors_are_the_image_where_it_is_mapped() {
                 * crate::lisp::alloc::vectors::IMAGE_VECTOR_BLOCK_BYTES as u32
     );
     assert!(header.large_vectors.offset < header.discardable_start);
-    let loaded = image
-        .roots
-        .iter()
-        .find(|(slot, _)| *slot == RootSlot::LoadPath)
-        .map(|(_, value)| *value)
-        .expect("the root was installed");
     let mut seen = HashMap::new();
     graph_matches(&graph, &loaded, &mut seen).unwrap_or_else(|error| panic!("{error}"));
-    target.set_symbol_value_cell("zz-image-vectors", loaded);
+    // The graph's vectorlikes are the image's: the vector, the shared
+    // vector, the cycle, the large vector, the closure, the record and the
+    // char table, and each of the 600 small vectors in the list, are
+    // objects of the mapped image (the empty vector aside).
+    assert!(mapped_object(loaded));
+    let Kind::Vector(slots) = loaded.kind() else {
+        panic!("the loaded graph is a vector")
+    };
+    let slots = slots.slots().collect::<Vec<_>>();
+    assert!(slots[..7].iter().all(|object| mapped_object(*object)));
+    let mut many = slots[8];
+    let mut vectors = 0;
+    while let Kind::Cons(_) = many.kind() {
+        assert!(mapped_object(many.car().expect("a vector")));
+        vectors += 1;
+        many = many.cdr().expect("a list");
+    }
+    assert_eq!(vectors, 600);
     let eval = |target: &mut Interpreter, source: &str| {
         crate::test_support::eval_lisp(target, &mut crate::lisp::types::Env::new(), source)
             .unwrap_or_else(|error| panic!("{source}: {error:?}"))
@@ -1717,15 +1746,7 @@ fn image_round_trips_closures_char_tables_records_and_bool_vectors() {
         .expect("setup parses")
         .expect("setup has a form");
     let graph = interp.eval(&form, &mut env).expect("setup evaluates");
-    let bytes = dump(&mut interp, vec![(RootSlot::LoadPath, graph)]);
-    let mut target = Interpreter::new();
-    let image = load_image(&bytes, &mut target).unwrap_or_else(|error| panic!("load: {error:?}"));
-    let loaded = image
-        .roots
-        .iter()
-        .find(|(slot, _)| *slot == RootSlot::LoadPath)
-        .map(|(_, value)| *value)
-        .expect("root");
+    let (mut target, image, loaded) = load_graph_image(&mut interp, "zz-image-closures", graph);
     let mut seen = HashMap::new();
     graph_matches(&graph, &loaded, &mut seen).unwrap_or_else(|error| panic!("{error}"));
     let Kind::Vector(vector) = loaded.kind() else {
@@ -1828,7 +1849,14 @@ fn image_round_trips_closures_char_tables_records_and_bool_vectors() {
     // obarray reaches every symbol's value, hash tables included: it joins
     // the controls with D10.)
     assert_eq!(slots[4], target.main_thread().value());
-    assert!(image.obarray.is_empty());
+    // The image's initial obarray record lists the process's interned
+    // symbols (dump_obarray), the record's type among them.
+    assert!(
+        image
+            .obarray
+            .iter()
+            .any(|symbol| symbol.name_text() == "zz-rec")
+    );
     assert_eq!(image.builtin_cells.len(), 2);
     assert_eq!(image.builtin_cells[0].symbol.name_text(), "nil");
     assert_eq!(image.builtin_cells[1].symbol.name_text(), "t");
@@ -1871,7 +1899,7 @@ fn image_freezes_and_thaws_hash_tables_as_pdumper_c_does() {
         .expect("setup has a form");
     let graph = interp.eval(&form, &mut env).expect("setup evaluates");
     let bytes = dump(&mut interp, vec![(RootSlot::LoadPath, graph)]);
-    let mut target = Interpreter::new();
+    let mut target = Interpreter::for_image();
     let image = load_image(&bytes, &mut target).unwrap_or_else(|error| panic!("load: {error:?}"));
     assert_ne!(image.header.hash_list, 0, "the hash list is written");
     let loaded = image
@@ -2070,27 +2098,7 @@ fn image_keeps_a_private_obarray_symbol_apart_from_its_namesake() {
         .expect("setup parses")
         .expect("setup has a form");
     let graph = interp.eval(&form, &mut env).expect("setup evaluates");
-    let bytes = dump(&mut interp, vec![(RootSlot::LoadPath, graph)]);
-
-    let mut target = Interpreter::new();
-    let image = load_image(&bytes, &mut target).unwrap_or_else(|error| panic!("load: {error:?}"));
-    let vector = image
-        .roots
-        .iter()
-        .find(|(slot, _)| *slot == RootSlot::LoadPath)
-        .map(|(_, value)| *value)
-        .expect("the root vector");
-    target
-        .install_image(
-            &image,
-            crate::lisp::eval::PdumperLoadRecord {
-                filename: "zz.pdmp".into(),
-                load_time: std::time::Duration::ZERO,
-                dump_size: bytes.len() as u64,
-            },
-        )
-        .expect("install");
-    target.set_global_binding("zz-v", vector);
+    let (mut target, _, _) = load_graph_image(&mut interp, "zz-v", graph);
     let probe = r#"
         (let ((ob (aref zz-v 0)) (sym (aref zz-v 1)) (only (aref zz-v 2)))
           (list (symbol-value sym) (symbol-function sym) (symbol-plist sym)
@@ -2143,26 +2151,7 @@ fn image_keeps_each_symbols_interned_field() {
         .expect("setup parses")
         .expect("setup has a form");
     let graph = interp.eval(&form, &mut env).expect("setup evaluates");
-    let bytes = dump(&mut interp, vec![(RootSlot::LoadPath, graph)]);
-
-    let mut target = Interpreter::new();
-    let image = load_image(&bytes, &mut target).unwrap_or_else(|error| panic!("load: {error:?}"));
-    let vector = image
-        .roots
-        .iter()
-        .find(|(slot, _)| *slot == RootSlot::LoadPath)
-        .map(|(_, value)| *value)
-        .expect("the root vector");
-    target
-        .install_image(
-            &image,
-            crate::lisp::eval::PdumperLoadRecord {
-                filename: "zz-interned.pdmp".into(),
-                load_time: std::time::Duration::ZERO,
-                dump_size: bytes.len() as u64,
-            },
-        )
-        .expect("install");
+    let (mut target, _, vector) = load_graph_image(&mut interp, "zz-v", graph);
     let Kind::Vector(slots) = vector.kind() else {
         panic!("the root is a vector")
     };
@@ -2181,7 +2170,6 @@ fn image_keeps_each_symbols_interned_field() {
         };
         assert_eq!(symbol.cell().interned(), interned, "slot {index}");
     }
-    target.set_global_binding("zz-v", vector);
     let probe = r#"
         (let ((v zz-v) (print-gensym t))
           (list (keywordp (aref v 0)) (keywordp (aref v 1)) (keywordp (aref v 3))
@@ -2297,7 +2285,7 @@ fn image_round_trips_buffers_markers_finalizers_and_nilled_frames() {
     let roots = vec![(RootSlot::LoadPath, graph), (RootSlot::QuitFlag, terminal)];
     let bytes = dump(&mut interp, roots);
 
-    let mut target = Interpreter::new();
+    let mut target = Interpreter::for_image();
     let image = load_image(&bytes, &mut target).unwrap_or_else(|error| panic!("load: {error:?}"));
     let root = |slot: RootSlot| {
         image
@@ -2662,7 +2650,7 @@ fn image_carries_the_root_groups_as_pdumper_c_dumps_the_static_roots() {
             .iter()
             .any(|(slot, text)| *slot == RootSlot::BufferAlist && text.contains("zz-second"))
     );
-    let mut target = Interpreter::new();
+    let mut target = Interpreter::for_image();
     let image = load_image(&bytes, &mut target).unwrap_or_else(|error| panic!("load: {error:?}"));
     for (slot, _) in &source_groups {
         assert!(
@@ -2797,15 +2785,7 @@ fn closure_slot_graphs_survive_interpreter_cloning_and_dump_restoration() {
         .expect("cloned graph root");
     graph_matches(&root, &cloned, &mut HashMap::new())
         .expect("clone preserves slot sharing and cycles");
-    let image = dump(&mut source, vec![(RootSlot::LoadPath, root)]);
-    let mut target = Interpreter::new();
-    let loaded = load_image(&image, &mut target).expect("restore closure graph");
-    let restored = loaded
-        .roots
-        .iter()
-        .find(|(slot, _)| *slot == RootSlot::LoadPath)
-        .expect("restored explicit graph root")
-        .1;
+    let (mut target, _, restored) = load_graph_image(&mut source, "closure-slot-graph", root);
     graph_matches(&root, &restored, &mut HashMap::new())
         .expect("dump preserves slot sharing and cycles");
     let Kind::Vector(vector) = restored.kind() else {
@@ -2853,33 +2833,24 @@ fn voided_builtin_cells_and_saved_subrs_survive_image_cloning_and_restoration() 
         .expect("defsubr installs identity");
     source.set_function_binding("identity", None);
     source.set_function_binding("if", None);
+    // The whole process's image is written before the clone is made:
+    // written after, it reaches a thread object the clone left (pseudovector
+    // type 22).
+    let graph = Value::vector([Value::symbol("identity"), Value::symbol("if"), saved]);
+    source.set_symbol_value_cell("zz-void-cells", graph);
+    let bytes = whole_image_bytes(&source);
     check(&mut source.deep_clone_image(), saved);
 
-    let graph = Value::vector([Value::symbol("identity"), Value::symbol("if"), saved]);
-    let bytes = dump(&mut source, vec![(RootSlot::LoadPath, graph)]);
-    let mut target = Interpreter::new();
-    let image = load_image(&bytes, &mut target).expect("load the symbol and subr graph");
-    let restored = image
-        .roots
-        .iter()
-        .find(|(slot, _)| *slot == RootSlot::LoadPath)
-        .map(|(_, value)| *value)
-        .expect("saved subr root");
+    let mut target = Interpreter::for_image();
+    load_image_bytes_into(&bytes, &mut target, "zz-void-cells.pdmp");
+    let restored = target
+        .symbol_value("zz-void-cells")
+        .expect("the image binds zz-void-cells");
     let Kind::Vector(restored) = restored.kind() else {
         panic!("the root remains a vector")
     };
     let restored_subr = restored.slots().nth(2).expect("saved subr slot");
     assert_eq!(restored_subr.word(), saved.word());
-    target
-        .install_image(
-            &image,
-            crate::lisp::eval::PdumperLoadRecord {
-                filename: "void-function-cells.pdmp".into(),
-                load_time: std::time::Duration::ZERO,
-                dump_size: bytes.len() as u64,
-            },
-        )
-        .expect("install the actual dumped function cells");
     check(&mut target, restored_subr);
 }
 
@@ -2894,7 +2865,7 @@ fn image_nilled_frames_preserve_address_identity_and_shared_references() {
         &mut source,
         vec![(RootSlot::LoadPath, Value::vector([first, second, first]))],
     );
-    let mut target = Interpreter::new();
+    let mut target = Interpreter::for_image();
     let image = load_image(&bytes, &mut target).expect("load nilled frames");
     let graph = image
         .roots
@@ -2949,7 +2920,7 @@ fn inline_record_type_and_data_cycles_survive_clone_and_dump() {
         .expect("clone preserves every record field and identity relation");
     assert_ne!(root.word(), cloned.word());
     let bytes = dump(&mut source, vec![(RootSlot::LoadPath, root)]);
-    let mut target = Interpreter::new();
+    let mut target = Interpreter::for_image();
     let image = load_image(&bytes, &mut target).expect("record graph loads");
     let restored = image
         .roots
@@ -3022,15 +2993,13 @@ fn image_nilled_windows_are_dead_windows_of_their_own_in_the_new_process() {
     // The dumped selected window has a sequence number and a use time.
     let dumped = crate::lisp::primitives::WindowRef::from_value(&selected).expect("a window");
     assert!(dumped.sequence_number() > 0 && dumped.use_time() > 0);
-    let bytes = dump(
-        &mut source,
-        vec![(
-            RootSlot::LoadPath,
-            Value::vector([selected, minibuffer, selected]),
-        )],
+    source.set_symbol_value_cell(
+        "zz-windows",
+        Value::vector([selected, minibuffer, selected]),
     );
+    let bytes = whole_image_bytes(&source);
 
-    let mut target = Interpreter::new();
+    let mut target = Interpreter::for_image();
     // The loading process's own windows, numbered as the dumped ones.
     let live_selected = target.selected_window_value();
     let live_minibuffer = target.minibuffer_window_value();
@@ -3044,13 +3013,10 @@ fn image_nilled_windows_are_dead_windows_of_their_own_in_the_new_process() {
     let windows_before = frame_windows(&target);
     assert_eq!(windows_before, vec![live_selected, live_minibuffer]);
 
-    let image = load_image(&bytes, &mut target).expect("load nilled windows");
-    let graph = image
-        .roots
-        .iter()
-        .find(|(slot, _)| *slot == RootSlot::LoadPath)
-        .expect("root")
-        .1;
+    load_image_bytes_into(&bytes, &mut target, "zz-windows.pdmp");
+    let graph = target
+        .symbol_value("zz-windows")
+        .expect("the image binds zz-windows");
     let Kind::Vector(slots) = graph.kind() else {
         panic!("window vector")
     };
@@ -3157,8 +3123,8 @@ fn image_buffers_take_the_places_of_the_loading_process_buffers_of_their_ids() {
     // nothing of the session names, select nothing.  The first window
     // holds its buffer by id from before the load (make_leaf_window), so
     // it shows the image's *scratch*.  A buffer made after the load is a
-    // new object.  Both constructors are checked: the one a process that
-    // loads an image starts from, and the one the tests load into.
+    // new object.  The process is the one an image loads into, made for
+    // one (pdumper.c:5650: a dump loads into a fresh process only).
     fn eval(interp: &mut Interpreter, source: &str) -> Value {
         let form = crate::lisp::reader::Reader::new(source)
             .read()
@@ -3206,163 +3172,154 @@ fn image_buffers_take_the_places_of_the_loading_process_buffers_of_their_ids() {
         (kill-buffer kind)
         (save-current-buffer (set-buffer scratch) (insert "image scratch"))
         (vector scratch messages base ind killed kind))"#;
-    for image_process in [true, false] {
-        let mut source = Interpreter::new();
-        let graph = eval(&mut source, setup);
-        source.set_global_binding("t5-image", graph);
-        let mut ctx = DumpContext::new(false, source.main_thread());
-        if let Err(error) = write_image(&mut ctx, &source, RootSource::Interpreter) {
-            match error {
-                super::context::DumpError::Unsupported(unsupported) => {
-                    panic!("unsupported: {}", unsupported.message)
-                }
-                super::context::DumpError::Lisp(error) => panic!("dump: {error:?}"),
+    let mut source = Interpreter::new();
+    let graph = eval(&mut source, setup);
+    source.set_global_binding("t5-image", graph);
+    let mut ctx = DumpContext::new(false, source.main_thread());
+    if let Err(error) = write_image(&mut ctx, &source, RootSource::Interpreter) {
+        match error {
+            super::context::DumpError::Unsupported(unsupported) => {
+                panic!("unsupported: {}", unsupported.message)
             }
+            super::context::DumpError::Lisp(error) => panic!("dump: {error:?}"),
         }
-        let bytes = ctx.buffer().to_vec();
+    }
+    let bytes = ctx.buffer().to_vec();
 
-        let mut target = if image_process {
-            Interpreter::for_image()
-        } else {
-            Interpreter::new()
-        };
-        // The loading process's own first buffers, with the ids of the
-        // image's *scratch* and *Messages*.
-        let own_scratch = target
-            .buffer_object(target.current_buffer_id())
-            .expect("the process's *scratch*");
-        let own_messages = target
-            .buffer_object(target.find_buffer_id("*Messages*").expect("*Messages*"))
-            .expect("the process's *Messages*");
-        let image =
-            load_image(&bytes, &mut target).unwrap_or_else(|error| panic!("load: {error:?}"));
-        target
-            .install_image(
-                &image,
-                crate::lisp::eval::PdumperLoadRecord {
-                    filename: "t5.pdmp".into(),
-                    load_time: std::time::Duration::ZERO,
-                    dump_size: bytes.len() as u64,
-                },
-            )
-            .expect("install the image's symbols");
-        if image_process {
-            target
-                .init_after_pdump_load()
-                .expect("initialize the loaded process");
-        }
-        let Some(Kind::Vector(loaded)) = target.symbol_value("t5-image").map(|value| value.kind())
-        else {
-            panic!("the image's vector")
-        };
-        let loaded = loaded.slots().collect::<Vec<_>>();
-        for (index, own) in [own_scratch, own_messages].into_iter().enumerate() {
-            assert_ne!(
-                loaded[index],
-                Value::Buffer(own),
-                "the image's buffer is its own"
-            );
-        }
-        target.set_global_binding("t5-own-scratch", Value::Buffer(own_scratch));
-        target.set_global_binding("t5-own-messages", Value::Buffer(own_messages));
-        let probe = r#"
-          (let ((scratch (aref t5-image 0)) (messages (aref t5-image 1))
-                (base (aref t5-image 2)) (ind (aref t5-image 3))
-                (killed (aref t5-image 4)) (kind (aref t5-image 5))
-                (live (function (lambda (b) (and (memq b (buffer-list)) t))))
-                (selects (function (lambda (b)
-                                     (condition-case err
-                                         (save-current-buffer (set-buffer b) (buffer-string))
-                                       (error err))))))
-            (list
-             (list (eq scratch (current-buffer)) (eq scratch (window-buffer (selected-window)))
-                   (eq scratch (get-buffer "*scratch*")) (eq messages (get-buffer "*Messages*"))
-                   (funcall live scratch) (buffer-live-p scratch) (funcall selects scratch))
-             (list (buffer-name base) (funcall selects base) (funcall live base)
-                   (save-current-buffer
-                     (set-buffer base)
-                     (list case-fold-search (local-variable-p 'case-fold-search)
-                           (char-syntax ?_) (downcase ?X) (downcase ?Y))))
-             (list (buffer-name ind) (eq (buffer-base-buffer ind) base) (funcall live ind)
-                   (funcall selects ind)
-                   (save-current-buffer
-                     (set-buffer ind)
-                     (list case-fold-search (char-syntax ?_) (downcase ?X))))
-             (mapcar (function (lambda (b) (list (bufferp b) (buffer-name b) (funcall live b)
-                                                (funcall selects b))))
-                     (list killed kind t5-own-scratch t5-own-messages))
-             (list (eq t5-own-scratch (current-buffer))
-                   (eq t5-own-scratch (window-buffer (selected-window))))))"#;
-        let expected = |text: &str| {
-            [
-                "((t t t t t t \"image scratch\")".to_string(),
-                format!(" (\"t5-base\" \"{text}\" t (nil t 119 121 121))"),
-                format!(" (\"t5-ind\" t t \"{text}\" (t 95 120))"),
-                " ((t nil nil (error \"Selecting deleted buffer\"))".to_string(),
-                " (t nil nil (error \"Selecting deleted buffer\"))".to_string(),
-                " (t nil nil (error \"Selecting deleted buffer\"))".to_string(),
-                " (t nil nil (error \"Selecting deleted buffer\")))".to_string(),
-                " (nil nil))".to_string(),
-            ]
-            .concat()
-        };
-        let answer = eval(&mut target, probe);
-        assert_eq!(
-            printed(&mut target, &answer),
-            expected("Base TEXT"),
-            "image process {image_process}"
-        );
-        // The loaded indirect buffer's text is its base object's
-        // own_text, as the loader's share_text_of points it, and the
-        // byte positions of each are its text's.
-        let (Kind::Buffer(base), Kind::Buffer(ind)) = (loaded[2].kind(), loaded[3].kind()) else {
-            panic!("the image's base and indirect buffers")
-        };
-        // The base's point stands after its insertion, the indirect
-        // buffer's where it was made.
-        for (buffer, bytes) in [(base, (10, 1, 10)), (ind, (1, 1, 10))] {
-            assert!(
-                buffer
-                    .borrow()
-                    .text_owner()
-                    .is_some_and(|owner| owner.ptr_eq(&base)),
-                "image process {image_process}: the base's own_text"
-            );
-            assert_eq!(
-                buffer.borrow().position_bytes_stored(),
-                bytes,
-                "image process {image_process}"
-            );
-        }
-        // An edit through the indirect buffer is the base's, and every
-        // answer is the same after a collection; a buffer made after the
-        // load is none of the image's or the process's.
-        eval(
-            &mut target,
-            "(save-current-buffer (set-buffer (aref t5-image 3)) (goto-char (point-max)) (insert \"!\"))",
-        );
-        eval(&mut target, "(garbage-collect)");
-        let answer = eval(&mut target, probe);
-        assert_eq!(
-            printed(&mut target, &answer),
-            expected("Base TEXT!"),
-            "image process {image_process}, after a collection"
-        );
-        let fresh = eval(
-            &mut target,
-            r#"(let ((fresh (get-buffer-create "t5-fresh")))
-                 (save-current-buffer (set-buffer fresh) (insert "fresh"))
-                 (list (buffer-name fresh) (buffer-live-p fresh)
-                       (let ((same nil) (tail (append t5-image (list t5-own-scratch t5-own-messages))))
-                         (while tail (if (eq (car tail) fresh) (setq same t)) (setq tail (cdr tail)))
-                         same)
-                       (save-current-buffer (set-buffer (aref t5-image 0)) (buffer-string))))"#,
-        );
-        assert_eq!(
-            printed(&mut target, &fresh),
-            "(\"t5-fresh\" t nil \"image scratch\")"
+    let mut target = Interpreter::for_image();
+    // The loading process's own first buffers, with the ids of the
+    // image's *scratch* and *Messages*.
+    let own_scratch = target
+        .buffer_object(target.current_buffer_id())
+        .expect("the process's *scratch*");
+    let own_messages = target
+        .buffer_object(target.find_buffer_id("*Messages*").expect("*Messages*"))
+        .expect("the process's *Messages*");
+    let image = load_image(&bytes, &mut target).unwrap_or_else(|error| panic!("load: {error:?}"));
+    target
+        .install_image(
+            &image,
+            crate::lisp::eval::PdumperLoadRecord {
+                filename: "t5.pdmp".into(),
+                load_time: std::time::Duration::ZERO,
+                dump_size: bytes.len() as u64,
+            },
+        )
+        .expect("install the image's symbols");
+    target
+        .init_after_pdump_load()
+        .expect("initialize the loaded process");
+    let Some(Kind::Vector(loaded)) = target.symbol_value("t5-image").map(|value| value.kind())
+    else {
+        panic!("the image's vector")
+    };
+    let loaded = loaded.slots().collect::<Vec<_>>();
+    for (index, own) in [own_scratch, own_messages].into_iter().enumerate() {
+        assert_ne!(
+            loaded[index],
+            Value::Buffer(own),
+            "the image's buffer is its own"
         );
     }
+    target.set_global_binding("t5-own-scratch", Value::Buffer(own_scratch));
+    target.set_global_binding("t5-own-messages", Value::Buffer(own_messages));
+    let probe = r#"
+      (let ((scratch (aref t5-image 0)) (messages (aref t5-image 1))
+            (base (aref t5-image 2)) (ind (aref t5-image 3))
+            (killed (aref t5-image 4)) (kind (aref t5-image 5))
+            (live (function (lambda (b) (and (memq b (buffer-list)) t))))
+            (selects (function (lambda (b)
+                                 (condition-case err
+                                     (save-current-buffer (set-buffer b) (buffer-string))
+                                   (error err))))))
+        (list
+         (list (eq scratch (current-buffer)) (eq scratch (window-buffer (selected-window)))
+               (eq scratch (get-buffer "*scratch*")) (eq messages (get-buffer "*Messages*"))
+               (funcall live scratch) (buffer-live-p scratch) (funcall selects scratch))
+         (list (buffer-name base) (funcall selects base) (funcall live base)
+               (save-current-buffer
+                 (set-buffer base)
+                 (list case-fold-search (local-variable-p 'case-fold-search)
+                       (char-syntax ?_) (downcase ?X) (downcase ?Y))))
+         (list (buffer-name ind) (eq (buffer-base-buffer ind) base) (funcall live ind)
+               (funcall selects ind)
+               (save-current-buffer
+                 (set-buffer ind)
+                 (list case-fold-search (char-syntax ?_) (downcase ?X))))
+         (mapcar (function (lambda (b) (list (bufferp b) (buffer-name b) (funcall live b)
+                                            (funcall selects b))))
+                 (list killed kind t5-own-scratch t5-own-messages))
+         (list (eq t5-own-scratch (current-buffer))
+               (eq t5-own-scratch (window-buffer (selected-window))))))"#;
+    let expected = |text: &str| {
+        [
+            "((t t t t t t \"image scratch\")".to_string(),
+            format!(" (\"t5-base\" \"{text}\" t (nil t 119 121 121))"),
+            format!(" (\"t5-ind\" t t \"{text}\" (t 95 120))"),
+            " ((t nil nil (error \"Selecting deleted buffer\"))".to_string(),
+            " (t nil nil (error \"Selecting deleted buffer\"))".to_string(),
+            " (t nil nil (error \"Selecting deleted buffer\"))".to_string(),
+            " (t nil nil (error \"Selecting deleted buffer\")))".to_string(),
+            " (nil nil))".to_string(),
+        ]
+        .concat()
+    };
+    let answer = eval(&mut target, probe);
+    assert_eq!(
+        printed(&mut target, &answer),
+        expected("Base TEXT"),
+        "the image process"
+    );
+    // The loaded indirect buffer's text is its base object's
+    // own_text, as the loader's share_text_of points it, and the
+    // byte positions of each are its text's.
+    let (Kind::Buffer(base), Kind::Buffer(ind)) = (loaded[2].kind(), loaded[3].kind()) else {
+        panic!("the image's base and indirect buffers")
+    };
+    // The base's point stands after its insertion, the indirect
+    // buffer's where it was made.
+    for (buffer, bytes) in [(base, (10, 1, 10)), (ind, (1, 1, 10))] {
+        assert!(
+            buffer
+                .borrow()
+                .text_owner()
+                .is_some_and(|owner| owner.ptr_eq(&base)),
+            "the base's own_text"
+        );
+        assert_eq!(
+            buffer.borrow().position_bytes_stored(),
+            bytes,
+            "the image process"
+        );
+    }
+    // An edit through the indirect buffer is the base's, and every
+    // answer is the same after a collection; a buffer made after the
+    // load is none of the image's or the process's.
+    eval(
+        &mut target,
+        "(save-current-buffer (set-buffer (aref t5-image 3)) (goto-char (point-max)) (insert \"!\"))",
+    );
+    eval(&mut target, "(garbage-collect)");
+    let answer = eval(&mut target, probe);
+    assert_eq!(
+        printed(&mut target, &answer),
+        expected("Base TEXT!"),
+        "after a collection"
+    );
+    let fresh = eval(
+        &mut target,
+        r#"(let ((fresh (get-buffer-create "t5-fresh")))
+             (save-current-buffer (set-buffer fresh) (insert "fresh"))
+             (list (buffer-name fresh) (buffer-live-p fresh)
+                   (let ((same nil) (tail (append t5-image (list t5-own-scratch t5-own-messages))))
+                     (while tail (if (eq (car tail) fresh) (setq same t)) (setq tail (cdr tail)))
+                     same)
+                   (save-current-buffer (set-buffer (aref t5-image 0)) (buffer-string))))"#,
+    );
+    assert_eq!(
+        printed(&mut target, &fresh),
+        "(\"t5-fresh\" t nil \"image scratch\")"
+    );
 }
 
 #[test]
@@ -3413,57 +3370,44 @@ fn image_killed_buffers_and_the_buffers_image_buffers_replace_are_not_live() {
         }
     }
     let bytes = ctx.buffer().to_vec();
-    for image_process in [true, false] {
-        let mut target = if image_process {
-            Interpreter::for_image()
-        } else {
-            Interpreter::new()
-        };
-        let own_scratch = target
-            .buffer_object(target.current_buffer_id())
-            .expect("the process's *scratch*");
-        let image =
-            load_image(&bytes, &mut target).unwrap_or_else(|error| panic!("load: {error:?}"));
-        target
-            .install_image(
-                &image,
-                crate::lisp::eval::PdumperLoadRecord {
-                    filename: "t5-killed.pdmp".into(),
-                    load_time: std::time::Duration::ZERO,
-                    dump_size: bytes.len() as u64,
-                },
-            )
-            .expect("install the image's symbols");
-        if image_process {
-            target
-                .init_after_pdump_load()
-                .expect("initialize the loaded process");
-        }
-        target.set_global_binding("t5-own-scratch", Value::Buffer(own_scratch));
-        let probe = r#"
-          (cons (list (buffer-live-p (aref t5-image 0)) (eq (aref t5-image 0) (current-buffer)))
-                (mapcar (function (lambda (b)
-                                    (list (bufferp b) (buffer-live-p b) (buffer-name b)
-                                          (condition-case err (set-buffer b) (error err))
-                                          (condition-case err
-                                              (save-current-buffer (set-buffer b) (buffer-string))
-                                            (error err)))))
-                        (list (aref t5-image 1) (aref t5-image 2) t5-own-scratch)))"#;
-        let killed = "(t nil nil (error \"Selecting deleted buffer\") \
-                      (error \"Selecting deleted buffer\"))";
-        let expected = format!("((t t) {killed} {killed} {killed})");
-        for step in ["before", "after a collection"] {
-            let answer = eval(&mut target, probe);
-            assert_eq!(
-                printed(&mut target, &answer),
-                expected,
-                "image process {image_process}, {step}"
-            );
-            eval(&mut target, "(garbage-collect)");
-        }
-        assert!(!own_scratch.is_live());
-        assert!(target.current_buffer().is_live());
+    let mut target = Interpreter::for_image();
+    let own_scratch = target
+        .buffer_object(target.current_buffer_id())
+        .expect("the process's *scratch*");
+    let image = load_image(&bytes, &mut target).unwrap_or_else(|error| panic!("load: {error:?}"));
+    target
+        .install_image(
+            &image,
+            crate::lisp::eval::PdumperLoadRecord {
+                filename: "t5-killed.pdmp".into(),
+                load_time: std::time::Duration::ZERO,
+                dump_size: bytes.len() as u64,
+            },
+        )
+        .expect("install the image's symbols");
+    target
+        .init_after_pdump_load()
+        .expect("initialize the loaded process");
+    target.set_global_binding("t5-own-scratch", Value::Buffer(own_scratch));
+    let probe = r#"
+      (cons (list (buffer-live-p (aref t5-image 0)) (eq (aref t5-image 0) (current-buffer)))
+            (mapcar (function (lambda (b)
+                                (list (bufferp b) (buffer-live-p b) (buffer-name b)
+                                      (condition-case err (set-buffer b) (error err))
+                                      (condition-case err
+                                          (save-current-buffer (set-buffer b) (buffer-string))
+                                        (error err)))))
+                    (list (aref t5-image 1) (aref t5-image 2) t5-own-scratch)))"#;
+    let killed = "(t nil nil (error \"Selecting deleted buffer\") \
+                  (error \"Selecting deleted buffer\"))";
+    let expected = format!("((t t) {killed} {killed} {killed})");
+    for step in ["before", "after a collection"] {
+        let answer = eval(&mut target, probe);
+        assert_eq!(printed(&mut target, &answer), expected, "{step}");
+        eval(&mut target, "(garbage-collect)");
     }
+    assert!(!own_scratch.is_live());
+    assert!(target.current_buffer().is_live());
 }
 
 #[test]
@@ -3727,16 +3671,19 @@ fn lisp_step(interp: &mut Interpreter, source: &str) -> Value {
 }
 
 /// The load of a_mapped_cons_nothing_reaches_stays_as_a_dumped_one_does's
-/// image, in a frame of its own: the inner list goes to a variable, and
-/// its address comes back complemented, a word the conservative scan
-/// does not take for a reference.
+/// image, a whole process's whose variable holds the graph, in a frame of
+/// its own: the inner list goes to the variable, and its address comes
+/// back complemented, a word the conservative scan does not take for a
+/// reference.
 #[inline(never)]
-fn load_inner_list(target: &mut Interpreter) -> usize {
+fn load_inner_list() -> (Interpreter, usize) {
     let mut interp = Interpreter::new();
     let graph = Value::list([Value::Integer(1), Value::list([Value::Integer(2)])]);
-    let bytes = dump(&mut interp, vec![(RootSlot::LoadPath, graph)]);
-    let image = load_image(&bytes, target).expect("the graph loads");
-    let inner = loaded_root(&image, RootSlot::LoadPath)
+    interp.set_symbol_value_cell("zz-dump-inner", graph);
+    let (mut target, _) = load_whole_image_with_header(&interp, "zz-inner.pdmp");
+    let inner = target
+        .symbol_value("zz-dump-inner")
+        .expect("the image binds zz-dump-inner")
         .cdr()
         .and_then(|rest| rest.car())
         .expect("the inner list");
@@ -3746,7 +3693,8 @@ fn load_inner_list(target: &mut Interpreter) -> usize {
     );
     target.select_symbol_owner();
     target.set_symbol_value_cell("zz-dump-inner", inner);
-    !cons_address(inner)
+    let complement = !cons_address(inner);
+    (target, complement)
 }
 
 #[test]
@@ -3758,8 +3706,7 @@ fn a_mapped_cons_nothing_reaches_stays_as_a_dumped_one_does() {
     // an object a word can name (it was not marked last); a heap cons only
     // that cell holds is collected without the verifier taking the dead
     // cell's field for a live one's.
-    let mut target = Interpreter::new();
-    let complement = load_inner_list(&mut target);
+    let (mut target, complement) = load_inner_list();
     crate::lisp::alloc::clobber_stack();
     lisp_step(
         &mut target,
@@ -3798,15 +3745,11 @@ fn a_mapped_cons_keeps_the_heap_object_it_holds() {
     // traced, so a heap object stored into it lives through collections.
     let mut interp = Interpreter::new();
     let graph = Value::list([Value::Integer(1), Value::Integer(2)]);
-    let bytes = dump(&mut interp, vec![(RootSlot::LoadPath, graph)]);
-    let mut target = Interpreter::new();
-    let image = load_image(&bytes, &mut target).expect("the graph loads");
-    let list = loaded_root(&image, RootSlot::LoadPath);
+    let (mut target, image, list) = load_graph_image(&mut interp, "zz-dump-list", graph);
     assert!(
         crate::lisp::alloc::cons_is_mapped(cons_address(list)),
         "the list is the image's"
     );
-    target.set_symbol_value_cell("zz-dump-list", list);
     drop(image);
     lisp_step(
         &mut target,
@@ -3856,8 +3799,7 @@ fn a_stale_word_does_not_bring_back_a_dead_mapped_cons() {
     // by a stack word: taken for an object, it would be marked, and its car
     // traced into the freed cell (a checked build's "marking a free cons",
     // or a fault when the cell's block has been given back).
-    let mut target = Interpreter::new();
-    let complement = load_inner_list(&mut target);
+    let (mut target, complement) = load_inner_list();
     crate::lisp::alloc::clobber_stack();
     lisp_step(
         &mut target,
@@ -3892,21 +3834,17 @@ fn a_stale_word_does_not_bring_back_a_dead_mapped_cons() {
     );
 }
 
-/// An image of one list, (TAG 1 2), loaded into a fresh interpreter whose
-/// variable `zz-dump-list' holds it.
+/// The image of a process whose variable `zz-dump-list' holds one list,
+/// (TAG 1 2), loaded into a process made for one.
 fn interpreter_with_mapped_list(tag: i64) -> Interpreter {
     let mut interp = Interpreter::new();
     let graph = Value::list([Value::Integer(tag), Value::Integer(1), Value::Integer(2)]);
-    let bytes = dump(&mut interp, vec![(RootSlot::LoadPath, graph)]);
-    let mut target = Interpreter::new();
-    let image = load_image(&bytes, &mut target).expect("the list loads");
-    let list = loaded_root(&image, RootSlot::LoadPath);
+    let (target, _, list) = load_graph_image(&mut interp, "zz-dump-list", graph);
     assert!(
         crate::lisp::alloc::cons_is_mapped(cons_address(list)),
         "the list is the image's"
     );
     target.select_symbol_owner();
-    target.set_symbol_value_cell("zz-dump-list", list);
     target
 }
 
@@ -3950,7 +3888,7 @@ fn each_mapped_image_has_its_own_marks_in_sequence_and_at_once() {
 /// of its own: the loaded symbol, which the load rebuilds in one of its
 /// own blocks, goes to a variable of TARGET.
 #[inline(never)]
-fn load_uninterned_symbol(target: &mut Interpreter) {
+fn load_uninterned_symbol() -> Interpreter {
     let mut interp = Interpreter::new();
     let symbol = crate::lisp::primitives::call(
         &mut interp,
@@ -3960,13 +3898,13 @@ fn load_uninterned_symbol(target: &mut Interpreter) {
     )
     .expect("make a symbol");
     let graph = Value::list([symbol]);
-    let bytes = dump(&mut interp, vec![(RootSlot::LoadPath, graph)]);
+    interp.set_symbol_value_cell("zz-rebuilt-symbol", graph);
     // pdumper_load's region: what the load allocates is the image's, in
     // blocks of its own.
-    let region = crate::lisp::alloc::ImageRegion::open();
-    let image = load_image(&bytes, target).expect("the graph loads");
-    drop(region);
-    let loaded = loaded_root(&image, RootSlot::LoadPath)
+    let (mut target, _) = load_whole_image_with_header(&interp, "zz-rebuilt.pdmp");
+    let loaded = target
+        .symbol_value("zz-rebuilt-symbol")
+        .expect("the image binds zz-rebuilt-symbol")
         .car()
         .expect("the symbol");
     let Kind::Symbol(name) = loaded.kind() else {
@@ -3979,6 +3917,7 @@ fn load_uninterned_symbol(target: &mut Interpreter) {
     assert!(!name.is_marked(), "a rebuilt symbol is made unmarked");
     target.select_symbol_owner();
     target.set_symbol_value_cell("zz-rebuilt-symbol", loaded);
+    target
 }
 
 #[test]
@@ -3990,8 +3929,7 @@ fn a_rebuilt_symbol_s_block_is_swept_at_every_collection() {
     // holds it through several collections, and freed by the first one
     // after nothing does.
     let _runtime = crate::Runtime::lock();
-    let mut target = Interpreter::new();
-    load_uninterned_symbol(&mut target);
+    let mut target = load_uninterned_symbol();
     crate::lisp::alloc::clobber_stack();
     lisp_step(
         &mut target,
@@ -4043,7 +3981,7 @@ fn the_unused_cells_of_the_image_s_last_symbol_block_are_free() {
         (0..5).map(|index| Value::symbol(format!("zz-mapped-symbol-{index}").as_str())),
     );
     let bytes = dump(&mut interp, vec![(RootSlot::LoadPath, graph)]);
-    let mut target = Interpreter::new();
+    let mut target = Interpreter::for_image();
     let [held_before, free_before] = crate::lisp::alloc::mapped_symbol_cells();
     let image = load_image(&bytes, &mut target).expect("the graph loads");
     let count = image.header.symbol_blocks.nr_entries as usize;
@@ -4071,24 +4009,32 @@ fn the_unused_cells_of_the_image_s_last_symbol_block_are_free() {
 /// as a symbol the load rebuilds (`load_uninterned_symbol').  It goes to a
 /// variable of TARGET.
 #[inline(never)]
-fn make_string_in_image_region(target: &mut Interpreter) {
+fn make_string_in_image_region() -> Interpreter {
     let mut interp = Interpreter::new();
     let graph = Value::list([Value::string("zz-mapped-beside-the-rebuilt")]);
-    let bytes = dump(&mut interp, vec![(RootSlot::LoadPath, graph)]);
+    interp.set_symbol_value_cell("zz-rebuilt-string", graph);
+    let bytes = whole_image_bytes(&interp);
+    let mut target = Interpreter::for_image();
     // pdumper_load's region: the image's own strings are mapped, and a
     // string allocated before the region closes is in a block of the
     // load's.
     let region = crate::lisp::alloc::ImageRegion::open();
-    let image = load_image(&bytes, target).expect("the graph loads");
+    let image = load_image(&bytes, &mut target).expect("the image loads");
     let string = crate::lisp::primitives::call(
-        target,
+        &mut target,
         "make-string",
         &[Value::Integer(7), Value::Integer(114)],
         &mut crate::lisp::types::Env::new(),
     )
     .expect("make a string");
+    install_whole_image(&mut target, &image, bytes.len(), "zz-rebuilt-string.pdmp");
     drop(region);
-    let mapped = loaded_root(&image, RootSlot::LoadPath)
+    target
+        .init_after_pdump_load()
+        .expect("initialize the loaded process");
+    let mapped = target
+        .symbol_value("zz-rebuilt-string")
+        .expect("the image binds zz-rebuilt-string")
         .car()
         .expect("the mapped string");
     for (value, rebuilt) in [(string, true), (mapped, false)] {
@@ -4104,6 +4050,7 @@ fn make_string_in_image_region(target: &mut Interpreter) {
     }
     target.select_symbol_owner();
     target.set_symbol_value_cell("zz-rebuilt-string", string);
+    target
 }
 
 #[test]
@@ -4115,8 +4062,7 @@ fn a_rebuilt_string_s_block_is_swept_at_every_collection() {
     // unmarked again, while a variable holds it through several
     // collections, and freed by the first one after nothing does.
     let _runtime = crate::Runtime::lock();
-    let mut target = Interpreter::new();
-    make_string_in_image_region(&mut target);
+    let mut target = make_string_in_image_region();
     crate::lisp::alloc::clobber_stack();
     lisp_step(
         &mut target,
@@ -4190,7 +4136,7 @@ fn the_unused_cells_of_the_image_s_last_string_block_are_free() {
         assert_eq!(bytes[data..data + 8], [0; 8], "the dumper left it zero");
         bytes[data..data + 8].copy_from_slice(&0x1000_u64.to_le_bytes());
     }
-    let mut target = Interpreter::new();
+    let mut target = Interpreter::for_image();
     let [held_before, free_before] = crate::lisp::alloc::mapped_string_cells();
     let image = load_image(&bytes, &mut target).expect("the graph loads");
     assert_eq!(image.header.string_blocks.nr_entries as usize, count);
@@ -4276,10 +4222,7 @@ fn a_native_subr_is_mapped_where_the_image_holds_it() {
     let subr = Value::NativeFunction(unresolved_native_subr());
     let root = Value::list([subr, subr]);
     let (expected, _) = native_subr_answers(&mut interp, root);
-    let bytes = dump(&mut interp, vec![(RootSlot::LoadPath, root)]);
-    let mut target = Interpreter::new();
-    let image = load_image(&bytes, &mut target).expect("the image loads");
-    let loaded = loaded_root(&image, RootSlot::LoadPath);
+    let (mut target, image, loaded) = load_graph_image(&mut interp, "zz-native-subr", root);
     let (answers, function) = native_subr_answers(&mut target, loaded);
     assert_eq!(
         answers, expected,
@@ -4312,11 +4255,9 @@ fn a_native_subr_is_mapped_where_the_image_holds_it() {
         collected, expected,
         "collections leave the mapped subr whole"
     );
-    let again = dump(&mut target, vec![(RootSlot::LoadPath, loaded)]);
-    let mut third = Interpreter::new();
-    let image = load_image(&again, &mut third).expect("the second image loads");
-    let (reloaded, function) =
-        native_subr_answers(&mut third, loaded_root(&image, RootSlot::LoadPath));
+    // The whole loaded process dumped again, its variable holding the list.
+    let (mut third, _, reloaded) = load_graph_image(&mut target, "zz-native-subr", loaded);
+    let (reloaded, function) = native_subr_answers(&mut third, reloaded);
     assert_eq!(
         reloaded, expected,
         "an image of the loaded process holds the same subr"
@@ -4337,7 +4278,7 @@ fn an_image_whose_native_subr_has_no_very_late_relocation_is_refused() {
     // The locator's count: dump_relocs[VERY_LATE_RELOCS].nr_entries.
     let at = 48 + 8 * VERY_LATE_RELOCS + 4;
     bytes[at..at + 4].copy_from_slice(&0_u32.to_le_bytes());
-    match load_image(&bytes, &mut Interpreter::new()) {
+    match load_image(&bytes, &mut Interpreter::for_image()) {
         Err(LoadError::Error(message)) => {
             assert!(message.contains("native subr"), "{message}");
         }
@@ -4368,14 +4309,14 @@ fn an_image_naming_the_former_native_subr_record_is_refused() {
     let mut renamed = bytes.clone();
     renamed[entry + 4..entry + 8].copy_from_slice(&(DumpType::Record as u32).to_le_bytes());
     renamed[kind..kind + 8].copy_from_slice(&15_u64.to_le_bytes());
-    match load_image(&renamed, &mut Interpreter::new()) {
+    match load_image(&renamed, &mut Interpreter::for_image()) {
         Err(LoadError::Error(message)) => {
             assert!(message.starts_with("unknown record kind 15"), "{message}");
         }
         Err(other) => panic!("refused for another reason: {other:?}"),
         Ok(_) => panic!("a record of code 15 was loaded"),
     }
-    load_image(&bytes, &mut Interpreter::new()).expect("the image as written loads");
+    load_image(&bytes, &mut Interpreter::for_image()).expect("the image as written loads");
 }
 
 /// What Lisp sees of the hash tables `zz-tables' holds: their counts,
@@ -4436,13 +4377,31 @@ fn a_hash_table_is_mapped_and_thawed_where_the_image_holds_it() {
              (puthash 'a 'weak-a weak)
              (list eq-table equal-table weak empty))"#,
     );
+    // What the load of the same process's image without the tables thaws:
+    // the process's own tables.
+    let thawed_without = {
+        let bytes = whole_image_bytes(&interp);
+        let mut bare = Interpreter::for_image();
+        let books = crate::lisp::alloc::vectors::hash_tables::live_array_bytes();
+        load_image(&bytes, &mut bare).expect("the image loads");
+        crate::lisp::alloc::vectors::hash_tables::live_array_bytes() - books
+    };
+    // `zz-tables' holds them from here on.
     let expected = hash_table_answers(&mut interp, tables);
-    let bytes = dump(&mut interp, vec![(RootSlot::LoadPath, tables)]);
-    let mut target = Interpreter::new();
+    let bytes = whole_image_bytes(&interp);
+    let mut target = Interpreter::for_image();
+    let region = crate::lisp::alloc::ImageRegion::open();
     let books = crate::lisp::alloc::vectors::hash_tables::live_array_bytes();
     let image = load_image(&bytes, &mut target).expect("the image loads");
     let thawed = crate::lisp::alloc::vectors::hash_tables::live_array_bytes() - books;
-    let loaded = loaded_root(&image, RootSlot::LoadPath);
+    install_whole_image(&mut target, &image, bytes.len(), "zz-tables.pdmp");
+    drop(region);
+    target
+        .init_after_pdump_load()
+        .expect("initialize the loaded process");
+    let loaded = target
+        .symbol_value("zz-tables")
+        .expect("the image binds zz-tables");
     drop(image);
     assert_eq!(hash_table_answers(&mut target, loaded), expected);
     let mut allocated = 0;
@@ -4470,7 +4429,8 @@ fn a_hash_table_is_mapped_and_thawed_where_the_image_holds_it() {
         table_list = table_list.cdr().expect("a list");
     }
     assert_eq!(
-        thawed, allocated,
+        thawed - thawed_without,
+        allocated,
         "hash_table_allocated_bytes counts the hash, next and index arrays thaw made"
     );
     // Each table grows past its thawed size, frees the arrays it had, and
@@ -4490,11 +4450,10 @@ fn a_hash_table_is_mapped_and_thawed_where_the_image_holds_it() {
         "(progn (garbage-collect) (garbage-collect) nil)",
     );
     let grown = hash_table_answers(&mut target, loaded);
-    let again = dump(&mut target, vec![(RootSlot::LoadPath, loaded)]);
-    let mut third = Interpreter::new();
-    let image = load_image(&again, &mut third).expect("the second image loads");
+    // The whole loaded process dumped again, `zz-tables' holding them.
+    let (mut third, _, reloaded) = load_graph_image(&mut target, "zz-tables", loaded);
     assert_eq!(
-        hash_table_answers(&mut third, loaded_root(&image, RootSlot::LoadPath)),
+        hash_table_answers(&mut third, reloaded),
         grown,
         "an image of the loaded process holds the same tables"
     );
@@ -4518,7 +4477,7 @@ fn an_image_naming_a_frozen_hash_table_record_is_refused() {
         .expect("the obarray's object start");
     let mut renamed = bytes.clone();
     renamed[entry + 4..entry + 8].copy_from_slice(&(DumpType::HashTable as u32).to_le_bytes());
-    match load_image(&renamed, &mut Interpreter::new()) {
+    match load_image(&renamed, &mut Interpreter::for_image()) {
         Err(LoadError::Error(message)) => {
             assert!(
                 message.ends_with("is a vector outside the vector blocks"),
@@ -4528,7 +4487,7 @@ fn an_image_naming_a_frozen_hash_table_record_is_refused() {
         Err(other) => panic!("refused for another reason: {other:?}"),
         Ok(_) => panic!("an object start of type 21 was loaded"),
     }
-    load_image(&bytes, &mut Interpreter::new()).expect("the image as written loads");
+    load_image(&bytes, &mut Interpreter::for_image()).expect("the image as written loads");
 }
 
 /// An image of the multibyte string SOURCE, and the offsets in it of its
@@ -4550,14 +4509,14 @@ fn multibyte_string_image(source: &str) -> (Vec<u8>, usize, usize) {
         .expect("the multibyte string's cell");
     let data = word(cell + 24) as usize;
     assert_eq!(&bytes[data..data + source.len()], source.as_bytes());
-    load_image(&bytes, &mut Interpreter::new()).expect("the image as written loads");
+    load_image(&bytes, &mut Interpreter::for_image()).expect("the image as written loads");
     (bytes, cell, data)
 }
 
 /// Whether BYTES, an image, is refused at load because a string's count
 /// is not its bytes'.
 fn refused_for_a_string_count(bytes: &[u8]) -> bool {
-    match load_image(bytes, &mut Interpreter::new()) {
+    match load_image(bytes, &mut Interpreter::for_image()) {
         Err(LoadError::Error(message)) => {
             assert!(message.contains("character count"), "{message}");
             true
@@ -4614,24 +4573,10 @@ fn a_private_obarray_is_dumped_with_its_symbols() {
         &mut interp,
         "(let ((ob (obarray-make))) (put (intern \"a\" ob) 'v 7) (intern \"b\" ob) ob)",
     );
-    let bytes = dump(&mut interp, vec![(RootSlot::LoadPath, obarray)]);
-    let mut target = Interpreter::new();
-    let image = load_image(&bytes, &mut target).expect("the image loads");
-    let loaded = loaded_root(&image, RootSlot::LoadPath);
     // The symbols' cells and plists are installed with the image.
-    target
-        .install_image(
-            &image,
-            crate::lisp::eval::PdumperLoadRecord {
-                filename: "private-obarray.pdmp".into(),
-                load_time: std::time::Duration::ZERO,
-                dump_size: bytes.len() as u64,
-            },
-        )
-        .expect("the image installs");
+    let (mut target, image, _) = load_graph_image(&mut interp, "zz-ob", obarray);
     drop(image);
     target.select_symbol_owner();
-    target.set_symbol_value_cell("zz-ob", loaded);
     let answer = "(format \"%S %S %S %S\" zz-ob (get (intern-soft \"a\" zz-ob) 'v) \
                   (intern-soft \"b\" zz-ob) (intern-soft \"c\" zz-ob))";
     assert_eq!(
@@ -4662,7 +4607,7 @@ fn the_initial_obarray_is_the_image_s_obarray_root() {
         &mut interp,
         vec![(RootSlot::Obarray, initial), (RootSlot::LoadPath, held)],
     );
-    let mut target = Interpreter::new();
+    let mut target = Interpreter::for_image();
     let image = load_image(&bytes, &mut target).expect("the image loads");
     let loaded = loaded_root(&image, RootSlot::LoadPath);
     let loaded_obarray = loaded.car().expect("the held obarray");
@@ -4734,7 +4679,7 @@ fn a_charset_defined_at_run_time_is_carried_by_the_image() {
         Err(super::context::DumpError::Lisp(error)) => panic!("dump failed: {error:?}"),
     }
     let bytes = ctx.buffer().to_vec();
-    let mut target = Interpreter::new();
+    let mut target = Interpreter::for_image();
     let image = load_image(&bytes, &mut target).unwrap_or_else(|error| panic!("load: {error:?}"));
     target
         .install_image(
@@ -4821,7 +4766,7 @@ fn a_coding_system_defined_at_run_time_is_carried_by_the_image() {
         Err(super::context::DumpError::Lisp(error)) => panic!("dump failed: {error:?}"),
     }
     let bytes = ctx.buffer().to_vec();
-    let mut target = Interpreter::new();
+    let mut target = Interpreter::for_image();
     let image = load_image(&bytes, &mut target).unwrap_or_else(|error| panic!("load: {error:?}"));
     target
         .install_image(
@@ -4908,7 +4853,7 @@ fn the_categories_coding_systems_are_set_up_again_after_a_load() {
         Err(super::context::DumpError::Lisp(error)) => panic!("dump failed: {error:?}"),
     }
     let bytes = ctx.buffer().to_vec();
-    let mut target = Interpreter::new();
+    let mut target = Interpreter::for_image();
     let image = load_image(&bytes, &mut target).unwrap_or_else(|error| panic!("load: {error:?}"));
     target
         .install_image(
@@ -4955,13 +4900,9 @@ fn a_dumped_float_is_never_collected_as_a_dumped_one_is_not() {
     // holds the same floats.
     let mut interp = Interpreter::new();
     let floats = lisp_step(&mut interp, "(list 1.5 -0.0 1.0e+INF 0.0e+NaN 2.5)");
-    let bytes = dump(&mut interp, vec![(RootSlot::LoadPath, floats)]);
-    let mut target = Interpreter::new();
-    let image = load_image(&bytes, &mut target).expect("the image loads");
-    let loaded = loaded_root(&image, RootSlot::LoadPath);
+    let (mut target, image, _) = load_graph_image(&mut interp, "zz-floats", floats);
     drop(image);
     target.select_symbol_owner();
-    target.set_symbol_value_cell("zz-floats", loaded);
     let printed = "(1.5 -0.0 1.0e+INF 0.0e+NaN 2.5)";
     assert_eq!(
         lisp_step(&mut target, "(prin1-to-string zz-floats)").to_string(),
@@ -4990,11 +4931,9 @@ fn a_dumped_float_is_never_collected_as_a_dumped_one_is_not() {
         "the dumped float stays, the made one goes"
     );
     let rest = lisp_step(&mut target, "zz-floats");
-    let again = dump(&mut target, vec![(RootSlot::LoadPath, rest)]);
-    let mut third = Interpreter::new();
-    let image = load_image(&again, &mut third).expect("the second image loads");
+    // The whole loaded process dumped again, `zz-floats' holding the rest.
+    let (mut third, _, _) = load_graph_image(&mut target, "zz-floats", rest);
     third.select_symbol_owner();
-    third.set_symbol_value_cell("zz-floats", loaded_root(&image, RootSlot::LoadPath));
     assert_eq!(
         lisp_step(&mut third, "(prin1-to-string zz-floats)").to_string(),
         Value::string("(-0.0 1.0e+INF 0.0e+NaN 2.5)").to_string()
@@ -5012,21 +4951,7 @@ fn image_probe(setup: &str, probe: &str) -> String {
     let graph = interp
         .eval(&form, &mut crate::lisp::types::Env::new())
         .expect("setup evaluates");
-    let bytes = dump(&mut interp, vec![(RootSlot::LoadPath, graph)]);
-    let mut target = Interpreter::new();
-    let image = load_image(&bytes, &mut target).unwrap_or_else(|error| panic!("load: {error:?}"));
-    let root = loaded_root(&image, RootSlot::LoadPath);
-    target
-        .install_image(
-            &image,
-            crate::lisp::eval::PdumperLoadRecord {
-                filename: "zz-probe.pdmp".into(),
-                load_time: std::time::Duration::ZERO,
-                dump_size: bytes.len() as u64,
-            },
-        )
-        .expect("install");
-    target.set_global_binding("zz-v", root);
+    let (mut target, _, _) = load_graph_image(&mut interp, "zz-v", graph);
     let form = crate::lisp::reader::Reader::new(probe)
         .read()
         .expect("probe parses")
@@ -5113,4 +5038,172 @@ fn image_symbols_named_with_control_characters_are_interned_as_any_other() {
                 (eq (aref v 3) (aref v 0))
                 (equal (symbol-name (aref v 3)) (symbol-name (aref v 0)))))"#;
     assert_eq!(image_probe(setup, probe), "(t t nil nil t)");
+}
+
+/// The process an image of SOURCE, the whole of it as Fdump_emacs_portable
+/// dumps it, loads into: one made for an image (`for_image'), the image
+/// installed and the process initialized after the load, as emacs.c:main
+/// starts a dumped Emacs.
+fn load_whole_image(source: &Interpreter, filename: &str) -> Interpreter {
+    load_whole_image_with_header(source, filename).0
+}
+
+/// Whether VALUE's object (a cons, string or vectorlike) is a cell of a
+/// mapped image (pdumper_object_p).
+fn mapped_object(value: Value) -> bool {
+    crate::lisp::alloc::DUMP.contains(value.word() & !7)
+}
+
+/// A graph held by the variable VAR of SOURCE, a process made by
+/// Interpreter::new: the process dumped whole, as Fdump_emacs_portable
+/// dumps every static root and the obarray (GNU has no image of a part
+/// of a process), and loaded into a process made for one, installed and
+/// initialized (pdumper.c:5650: a dump loads into a fresh process
+/// only).  The loaded process, its image, and VAR's value there.
+fn load_graph_image(
+    source: &mut Interpreter,
+    var: &str,
+    graph: Value,
+) -> (Interpreter, super::load::LoadedImage, Value) {
+    source.set_symbol_value_cell(var, graph);
+    let (target, image) = load_whole_image_with_header(source, "zz-graph.pdmp");
+    let loaded = target
+        .symbol_value(var)
+        .unwrap_or_else(|| panic!("the image binds `{var}'"));
+    (target, image, loaded)
+}
+
+/// The image of the whole process SOURCE (RootSource::Interpreter).
+fn whole_image_bytes(source: &Interpreter) -> Vec<u8> {
+    let mut ctx = DumpContext::new(false, source.main_thread());
+    if let Err(error) = write_image(&mut ctx, source, RootSource::Interpreter) {
+        match error {
+            super::context::DumpError::Unsupported(unsupported) => {
+                panic!("unsupported: {}", unsupported.message)
+            }
+            super::context::DumpError::Lisp(error) => panic!("dump: {error:?}"),
+        }
+    }
+    ctx.buffer().to_vec()
+}
+
+/// The header of the whole process SOURCE's image.
+fn whole_image_header(source: &Interpreter) -> DumpHeader {
+    validate_header(&whole_image_bytes(source)).expect("a valid header")
+}
+
+/// `load_whole_image', with the loaded image's header, roots and records.
+fn load_whole_image_with_header(
+    source: &Interpreter,
+    filename: &str,
+) -> (Interpreter, super::load::LoadedImage) {
+    // The image is written before the loading process is made: written
+    // after, it reaches that process's main thread, a thread object,
+    // which dump_vectorlike refuses (pseudovector type 22).
+    let bytes = whole_image_bytes(source);
+    let mut target = Interpreter::for_image();
+    let image = load_image_bytes_into(&bytes, &mut target, filename);
+    (target, image)
+}
+
+/// A whole image's BYTES loaded into TARGET, a process made for one
+/// (Interpreter::for_image), installed and initialized.  What the load
+/// and the install allocate is the image's, in blocks of their own, as in
+/// pdumper_load.
+fn load_image_bytes_into(
+    bytes: &[u8],
+    target: &mut Interpreter,
+    filename: &str,
+) -> super::load::LoadedImage {
+    let region = crate::lisp::alloc::ImageRegion::open();
+    let image = load_image(bytes, target).unwrap_or_else(|error| panic!("load: {error:?}"));
+    install_whole_image(target, &image, bytes.len(), filename);
+    drop(region);
+    target
+        .init_after_pdump_load()
+        .expect("initialize the loaded process");
+    image
+}
+
+/// pdumper_load's install of a loaded image's symbols and roots.
+fn install_whole_image(
+    target: &mut Interpreter,
+    image: &super::load::LoadedImage,
+    len: usize,
+    filename: &str,
+) {
+    target
+        .install_image(
+            image,
+            crate::lisp::eval::PdumperLoadRecord {
+                filename: filename.into(),
+                load_time: std::time::Duration::ZERO,
+                dump_size: len as u64,
+            },
+        )
+        .expect("install the image's symbols");
+}
+
+#[test]
+fn the_dumping_process_s_subrs_defsyms_and_c_values_come_from_its_image() {
+    // emacs.c:main runs the syms_of_* functions in temacs alone (`if
+    // (!initialized)', 2313), and a dumped Emacs answers from the dump for
+    // what they made: a DEFSUBR (lread.c:defsubr, `car' and its subr), a
+    // name only a DEFSYM makes (process.c's `comm'), and a name a C
+    // variable's value interns (font.c's BUILD_STYLE_TABLE,
+    // `reverse-oblique' in `font-slant-table').  The subr is the one a
+    // dumped list holds, the plist put before the dump is car's, and each
+    // name is the list's.  GNU's batch session, dumped and loaded,
+    // answers (t t zz-v t t t t 1 nil "comm").
+    let mut source = Interpreter::new();
+    lisp_step(
+        &mut source,
+        "(progn
+           (put 'car 'zz-p 'zz-v)
+           (setq zz-names (list 'car 'comm 'reverse-oblique (symbol-function 'car)))
+           nil)",
+    );
+    let mut target = load_whole_image(&source, "zz-syms-of.pdmp");
+    let answer = lisp_step(
+        &mut target,
+        r#"(prin1-to-string
+             (list (subrp (symbol-function 'car))
+                   (eq (symbol-function 'car) (nth 3 zz-names))
+                   (get 'car 'zz-p)
+                   (eq (car zz-names) 'car)
+                   (eq (intern-soft "comm") (nth 1 zz-names))
+                   (eq (intern-soft "reverse-oblique") (nth 2 zz-names))
+                   (eq (aref (aref font-slant-table 0) 1) (nth 2 zz-names))
+                   (funcall (nth 3 zz-names) '(1 2))
+                   (symbol-plist 'comm)
+                   (symbol-name (nth 1 zz-names))))"#,
+    );
+    assert_eq!(
+        string_like(&answer).expect("printed").text,
+        "(t t zz-v t t t t 1 nil \"comm\")"
+    );
+}
+
+#[test]
+fn the_image_maps_the_symbols_only_the_dumping_process_makes() {
+    // pdumper.c:dump_symbol writes a heap symbol where it lies, and the
+    // load maps it there: a DEFSUBR's name interned by intern_c_string
+    // (lread.c:defsubr) and a name a C variable's value interns are such
+    // symbols.  The syms_of_* functions run in temacs alone (emacs.c
+    // 2313's `if (!initialized)'), so what they make is the image's:
+    // GNU copies only lispsym's entries in (RELOC_EMACS_COPY_FROM_DUMP),
+    // and this lispsym holds nil and t alone, so in the loaded process
+    // `car', `comm' and `reverse-oblique' are cells of the image.
+    let mut source = Interpreter::new();
+    lisp_step(&mut source, "(progn (put 'car 'zz-p 'zz-v) nil)");
+    let target = load_whole_image(&source, "zz-mapped-syms-of.pdmp");
+    target.select_symbol_owner();
+    for name in ["car", "comm", "reverse-oblique"] {
+        let symbol = SymbolName::find(name).expect("the loaded process has the name");
+        assert!(
+            crate::lisp::alloc::DUMP
+                .contains(symbol.cell() as *const crate::lisp::alloc::SymbolCell as usize),
+            "`{name}' is the image's cell"
+        );
+    }
 }

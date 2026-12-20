@@ -7364,7 +7364,7 @@ fn dump_emacs_portable_restores_context_and_reports_native_image_limit() {
     let writer_loaded_a_dump = interp.dump_loaded_p();
     drop(interp);
 
-    let mut target = crate::lisp::eval::Interpreter::new();
+    let mut target = crate::lisp::eval::Interpreter::for_image();
     let image = load_image(&bytes, &mut target).unwrap_or_else(|error| panic!("load: {error:?}"));
     assert_eq!(image.obarray.len(), dumped_symbol_count);
     assert!(
@@ -7389,7 +7389,7 @@ fn dump_emacs_portable_restores_context_and_reports_native_image_limit() {
     let loaded_path =
         std::env::temp_dir().join(format!("emaxx-d12-load-{}.pdmp", std::process::id()));
     std::fs::write(&loaded_path, &bytes).expect("write the image for the loader");
-    let mut restored = crate::lisp::eval::Interpreter::new();
+    let mut restored = crate::lisp::eval::Interpreter::for_image();
     let record = pdumper_load(&loaded_path, &mut restored)
         .unwrap_or_else(|error| panic!("pdumper_load: {error:?}"));
     assert_eq!(record.dump_size, bytes.len() as u64);
@@ -7501,7 +7501,7 @@ fn dump_emacs_portable_restores_context_and_reports_native_image_limit() {
     drop(restored);
     // The error contract: a missing file and a truncated one (the foreign
     // fingerprint and the incomplete marker are the loader's own controls).
-    let mut fresh = crate::lisp::eval::Interpreter::new();
+    let mut fresh = crate::lisp::eval::Interpreter::for_image();
     assert_eq!(
         pdumper_load(
             std::path::Path::new("/nonexistent-dir/none.pdmp"),
@@ -7783,7 +7783,7 @@ fn native_units_and_functions_round_trip_through_the_image() {
     // GNU never loads a dump into the process that wrote it.
     drop(interp);
 
-    let mut restored = crate::lisp::eval::Interpreter::new();
+    let mut restored = crate::lisp::eval::Interpreter::for_image();
     pdumper_load(&path, &mut restored).unwrap_or_else(|error| panic!("pdumper_load: {error:?}"));
     let mut restored_env = crate::lisp::types::Env::new();
     let answers = eval(
@@ -7822,7 +7822,7 @@ fn native_units_and_functions_round_trip_through_the_image() {
     // dynamic loader's message as the error.
     let moved = unit_file.with_extension("eln.moved");
     std::fs::rename(&unit_file, &moved).expect("move the unit away");
-    let mut fresh = crate::lisp::eval::Interpreter::new();
+    let mut fresh = crate::lisp::eval::Interpreter::for_image();
     let failed = pdumper_load(&path, &mut fresh);
     std::fs::rename(&moved, &unit_file).expect("move the unit back");
     let _ = std::fs::remove_file(&path);

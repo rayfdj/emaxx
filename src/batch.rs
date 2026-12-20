@@ -467,7 +467,7 @@ pub(crate) fn initialize_interactive_interpreter(
 pub fn startup_image_loads(_runtime: &crate::Runtime, dump_file: Option<&Path>) -> bool {
     lisp::runtime::with_runtime(|| {
         let _symbols = crate::lisp::types::symbols::EditorSymbolScope::enter();
-        let mut interpreter = Interpreter::new();
+        let mut interpreter = Interpreter::for_image();
         crate::lisp::primitives::pdumper::load_pdump_at_startup(&mut interpreter, dump_file)
             .is_some()
     })
@@ -496,7 +496,7 @@ pub fn version_banner(
 
 fn version_banner_owned(dump_file: Option<&Path>) -> Result<String, String> {
     let _symbols = crate::lisp::types::symbols::EditorSymbolScope::enter();
-    let mut interpreter = Interpreter::new();
+    let mut interpreter = Interpreter::for_image();
     let initialized =
         crate::lisp::primitives::pdumper::load_pdump_at_startup(&mut interpreter, dump_file)
             .is_some();

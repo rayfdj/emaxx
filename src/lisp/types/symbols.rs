@@ -2035,14 +2035,16 @@ pub(crate) const KEYBOARD_VARIABLES: [&str; 14] = [
 ];
 
 fn mark_names(symbols: &Symbols, mark: &mut dyn FnMut(&Value)) {
-    // lispsym's nil and t, whose words are immediates to the mark, are
-    // marked as the roots they are (`mark_scope_roots').
+    // Vobarray, staticpro'd, marked as mark_object marks an obarray: its
+    // bucket words, each symbol's mark following its chain.  lispsym's nil
+    // and t, whose words are immediates to the mark, end their chains and
+    // are marked as the roots they are (`mark_scope_roots').
     symbols
         .names
         .borrow()
-        .for_each(|name| mark(&Value::Symbol(name)));
+        .for_each_head(|name| mark(&Value::Symbol(name)));
     // GNU's static Qsymbol references remain roots after unintern.  One the
-    // walk of the names reached is marked already, and marking it again
+    // obarray's mark reached is marked already, and marking it again
     // would do nothing.
     for name in symbols
         .keys
