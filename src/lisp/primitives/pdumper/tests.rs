@@ -5130,3 +5130,27 @@ fn the_dumping_process_s_subrs_defsyms_and_c_values_come_from_its_image() {
         "(t t zz-v t t t t 1 nil \"comm\")"
     );
 }
+
+#[test]
+fn the_image_maps_the_symbols_only_the_dumping_process_makes() {
+    // pdumper.c:dump_symbol writes a heap symbol where it lies, and the
+    // load maps it there: a DEFSUBR's name interned by intern_c_string
+    // (lread.c:defsubr) and a name a C variable's value interns are such
+    // symbols.  The syms_of_* functions run in temacs alone (emacs.c
+    // 2313's `if (!initialized)'), so what they make is the image's:
+    // GNU copies only lispsym's entries in (RELOC_EMACS_COPY_FROM_DUMP),
+    // and this lispsym holds nil and t alone, so in the loaded process
+    // `car', `comm' and `reverse-oblique' are cells of the image.
+    let mut source = Interpreter::new();
+    lisp_step(&mut source, "(progn (put 'car 'zz-p 'zz-v) nil)");
+    let target = load_whole_image(&source, "zz-mapped-syms-of.pdmp");
+    target.select_symbol_owner();
+    for name in ["car", "comm", "reverse-oblique"] {
+        let symbol = SymbolName::find(name).expect("the loaded process has the name");
+        assert!(
+            crate::lisp::alloc::DUMP
+                .contains(symbol.cell() as *const crate::lisp::alloc::SymbolCell as usize),
+            "`{name}' is the image's cell"
+        );
+    }
+}
