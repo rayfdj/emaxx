@@ -1044,7 +1044,7 @@ impl Interpreter {
     /// into the alias chain's end, in the buffer-local or the global cell.
     /// C never stores into a lexical binding, so no interpreter
     /// environment is searched; Fsetq's `XSETCDR (lex_binding, val)' is
-    /// `set_lexical_variable_checked_symbol'.
+    /// `set_lexical_variable_checked'.
     pub(crate) fn set_symbol_value_key(
         &mut self,
         key: crate::lisp::types::symbols::SymbolKey,
@@ -1057,20 +1057,21 @@ impl Interpreter {
         self.set_symbol_value_cell_resolved(&resolved, value);
     }
 
-    /// Fsetq's `XSETCDR (lex_binding, val)' for the symbol in hand: the
-    /// current environment's binding of SYMBOL assigned in place, false
-    /// when there is none.  Fassq compares symbols by identity.
-    pub(super) fn set_lexical_variable_checked_symbol(
+    /// Fsetq's `XSETCDR (lex_binding, val)' for the symbol in hand, whose
+    /// word SYMBOL is: the current environment's binding of SYMBOL
+    /// assigned in place, false when there is none.  Fassq compares
+    /// symbols by identity.
+    pub(super) fn set_lexical_variable_checked(
         &mut self,
-        symbol: &SymbolName,
+        symbol: Value,
         value: Value,
         env: &mut Env,
     ) -> Result<bool, LispError> {
         let Some(environment) = current_environment(env) else {
             return Ok(false);
         };
-        // Fsetq's Fassq, with this editor's flag read once.
-        let symbol = Value::Symbol(*symbol);
+        // Fsetq's Fassq of the symbol's word, with this editor's flag
+        // read once.
         let found = if self.symbols_with_positions_enabled() {
             crate::lisp::types::assq_binding_with_pos(environment, symbol)?
         } else {

@@ -23,15 +23,14 @@ impl Interpreter {
             // `symbols-with-pos-enabled' is set.  Anything else is
             // Fset's CHECK_SYMBOL, after eval_sub of the value.
             let bare = crate::lisp::types::maybe_remove_pos(sym);
-            let symbol = match bare.symbol_cell() {
-                Some(symbol) => symbol,
-                None if bare.is_nil() => crate::lisp::types::SymbolName::nil(),
-                None if bare.word() == Value::T.word() => crate::lisp::types::SymbolName::t(),
-                None => {
-                    self.eval(&value_form, env)?;
-                    return Err(LispError::WrongTypeArgument("symbolp".into(), sym));
-                }
-            };
+            if !bare.is_symbol() {
+                self.eval(&value_form, env)?;
+                return Err(LispError::WrongTypeArgument("symbolp".into(), sym));
+            }
+            // The word is kept, as Fsetq keeps SYM; the cell is formed
+            // where it is read (XSYMBOL).
+            // SAFETY: BARE is a bare symbol (nil and t included).
+            let symbol = unsafe { crate::lisp::types::SymbolName::of_word(bare.word()) };
             // Fsetq: the value, then the lexical alist, then Fset -- for
             // a plain untrapped symbol (no alias, no constant: a constant
             // never learns the plain store) set_internal's store is the
@@ -39,7 +38,7 @@ impl Interpreter {
             if self.globals.plain_store(&symbol) {
                 let val = self.eval(&value_form, env)?;
                 result = val;
-                if self.set_lexical_variable_checked_symbol(&symbol, val, env)? {
+                if self.set_lexical_variable_checked(bare, val, env)? {
                     continue;
                 }
                 if self.globals.replace_bound_value(&symbol, val) {
@@ -49,7 +48,7 @@ impl Interpreter {
                 continue;
             }
             let evaluated = self.eval(&value_form, env)?;
-            if self.set_lexical_variable_checked_symbol(&symbol, evaluated, env)? {
+            if self.set_lexical_variable_checked(bare, evaluated, env)? {
                 result = evaluated;
                 continue;
             }
