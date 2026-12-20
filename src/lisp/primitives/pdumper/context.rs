@@ -82,12 +82,7 @@ pub(crate) fn object_key(value: &Value) -> Option<ObjectKey> {
     Some(match value.kind() {
         Kind::Cons(cell) => ObjectKey::Cons(ConsCell::identity(&cell)),
         Kind::StringObject(state) => ObjectKey::String(state.identity()),
-        Kind::Symbol(name) => {
-            if name.cell().is_builtin_boolean() {
-                return None;
-            }
-            ObjectKey::Symbol(name.identity_ptr())
-        }
+        Kind::Symbol(name) => ObjectKey::Symbol(name.identity_ptr()),
         Kind::Vector(vector) => ObjectKey::Vector(vector.identity()),
         Kind::SymbolWithPos(object) => ObjectKey::SymbolWithPos(object.identity()),
         Kind::Float(float) => ObjectKey::Float(float.identity_ptr()),
@@ -133,17 +128,12 @@ pub(crate) fn object_key(value: &Value) -> Option<ObjectKey> {
     })
 }
 
-/// dump_object_self_representing_p: fixnums and the built-in symbols
-/// Emaxx represents specially.
+/// dump_object_self_representing_p: fixnums and lispsym's symbols.
 pub(crate) fn self_representing_word(value: &Value) -> Option<u64> {
     match crate::lisp::types::eq_dispatch(value).kind() {
         Kind::Nil => Some(WORD_NIL),
         Kind::T => Some(WORD_T),
         Kind::Unbound => Some(WORD_UNBOUND),
-        Kind::Symbol(name) => name
-            .cell()
-            .builtin_boolean()
-            .map(|truth| if truth.is_nil() { WORD_NIL } else { WORD_T }),
         Kind::Integer(integer) => fixnum_word(integer),
         _ => None,
     }
@@ -241,13 +231,21 @@ enum ColdOp {
 enum EmacsRelocPayload {
     Immediate(u64),
     Object(Value),
-    /// A record dumped outside the object queue (the built-in symbols'
-    /// cells), by offset.
-    Offset(u32, DumpType),
+    /// RELOC_EMACS_COPY_FROM_DUMP of a copied record dumped outside the
+    /// object queue (a lispsym entry's cells), by offset.
+    Copy(u32),
+}
+
+/// What an Emacs relocation sets: a root slot, or the lispsym entry at an
+/// offset from lispsym (the emacs_offset of a copy).
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum EmacsTarget {
+    Lispsym(u32),
+    Root(u32),
 }
 
 struct EmacsReloc {
-    slot: RootSlot,
+    target: EmacsTarget,
     payload: EmacsRelocPayload,
 }
 
@@ -917,7 +915,7 @@ impl DumpContext {
         if let Some(word) = self_representing_word(value) {
             if self.flags.dump_object_contents {
                 self.emacs_relocs.push(EmacsReloc {
-                    slot,
+                    target: EmacsTarget::Root(slot as u32),
                     payload: EmacsRelocPayload::Immediate(word),
                 });
             }
@@ -925,7 +923,7 @@ impl DumpContext {
         }
         if self.flags.dump_object_contents {
             self.emacs_relocs.push(EmacsReloc {
-                slot,
+                target: EmacsTarget::Root(slot as u32),
                 payload: EmacsRelocPayload::Object(*value),
             });
         }
@@ -1058,20 +1056,23 @@ impl DumpContext {
         Ok(())
     }
 
-    /// dump_hot_parts_of_discardable_objects: the cells of `nil' and `t'
-    /// (dump_pre_dump_symbol for the copied lispsym entries), written once
-    /// everything they refer to has been dumped; their references are
+    /// dump_drain_copied_objects: the cells of `nil' and `t', lispsym's
+    /// entries 0 and 1, written once everything they refer to has been
+    /// dumped, each with the copy relocation that puts it in its entry
+    /// (dump_emacs_reloc_copy_from_dump); references to them are
     /// self-representing words.
     pub(crate) fn dump_builtin_symbol_roots(
         &mut self,
         interp: &Interpreter,
     ) -> Result<(), DumpError> {
-        for (slot, name) in [(RootSlot::NilCells, "nil"), (RootSlot::TCells, "t")] {
+        for (index, name) in ["nil", "t"].into_iter().enumerate() {
             let offset = self.dump_builtin_symbol_cells(interp, name)?;
             if self.flags.dump_object_contents {
                 self.emacs_relocs.push(EmacsReloc {
-                    slot,
-                    payload: EmacsRelocPayload::Offset(offset, DumpType::BuiltinSymbolCells),
+                    target: EmacsTarget::Lispsym(
+                        (index * crate::lisp::alloc::SYMBOL_CELL_BYTES) as u32,
+                    ),
+                    payload: EmacsRelocPayload::Copy(offset),
                 });
             }
         }
@@ -1409,7 +1410,7 @@ impl DumpContext {
             }
         }
         for reloc in &mut self.emacs_relocs {
-            if let EmacsRelocPayload::Offset(offset, _) = &mut reloc.payload {
+            if let EmacsRelocPayload::Copy(offset) = &mut reloc.payload {
                 *offset = placed(*offset);
             }
         }
@@ -2663,7 +2664,7 @@ impl DumpContext {
     /// drain_reloc_list for the Emacs relocations, by root slot.
     pub(crate) fn emit_emacs_relocs(&mut self) -> Result<(), DumpError> {
         let mut relocs = std::mem::take(&mut self.emacs_relocs);
-        relocs.sort_by_key(|reloc| reloc.slot as u32);
+        relocs.sort_by_key(|reloc| reloc.target);
         self.align_output(8)?;
         let locator_offset = self.offset;
         for reloc in &relocs {
@@ -2681,12 +2682,13 @@ impl DumpContext {
                     };
                     (kind, u64::from(target))
                 }
-                EmacsRelocPayload::Offset(offset, kind) => {
-                    (EmacsRelocKind::DumpLv(*kind), u64::from(*offset))
+                EmacsRelocPayload::Copy(offset) => {
+                    (EmacsRelocKind::CopyFromDump, u64::from(*offset))
                 }
             };
+            let (EmacsTarget::Lispsym(target) | EmacsTarget::Root(target)) = reloc.target;
             self.write(&kind.to_u32().to_le_bytes())?;
-            self.write(&(reloc.slot as u32).to_le_bytes())?;
+            self.write(&target.to_le_bytes())?;
             self.write_word(payload)?;
         }
         self.header.emacs_relocs = TableLocator {

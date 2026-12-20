@@ -387,6 +387,10 @@ impl<'a> IntoIterator for &'a SymbolCells {
 mod tests {
     use super::*;
 
+    /// nil and t, lispsym's, which every initial obarray holds, bound to
+    /// themselves (lread.c's init_obarray_once), and these cells count.
+    const NIL_AND_T: usize = 2;
+
     fn fresh_cells() -> SymbolCells {
         crate::lisp::types::symbols::SymbolOwner::fresh().select();
         SymbolCells::default()
@@ -441,7 +445,7 @@ mod tests {
             assert!(!symbol.cell().has_c_slot());
             assert!(cells.snapshot(&symbol).value.is_none());
             assert_eq!(cells.snapshot(&symbol).alias, Some(first));
-            assert_eq!(cells.bound_len(), 0);
+            assert_eq!(cells.bound_len(), NIL_AND_T);
             assert_eq!(cells.aliases_len(), 1);
             // The second target is held by the environment until it
             // becomes the alias.
@@ -542,7 +546,7 @@ mod tests {
         assert!(cells.value(&symbol).is_none());
         cells.insert(&symbol, Value::Nil);
         assert_eq!(cells.value(&symbol), Some(Value::Nil));
-        assert_eq!(cells.bound_len(), 1);
+        assert_eq!(cells.bound_len(), NIL_AND_T + 1);
         cells.set_function(&symbol, Some(Value::T));
         assert_eq!(cells.function(&symbol), Some(Value::T));
         cells.set_function(&symbol, Some(Value::Nil));
@@ -557,7 +561,7 @@ mod tests {
         let mut restored = SymbolCells::default();
         restored.install_cell(&symbol, snapshot);
         assert_eq!(restored.value(&symbol), Some(Value::Unbound));
-        assert_eq!(restored.bound_len(), 1);
+        assert_eq!(restored.bound_len(), NIL_AND_T + 1);
         restored.install_cell(
             &symbol,
             SymbolCellSnapshot {
@@ -567,7 +571,7 @@ mod tests {
             },
         );
         assert!(restored.value(&symbol).is_none());
-        assert_eq!(restored.bound_len(), 0);
+        assert_eq!(restored.bound_len(), NIL_AND_T);
         assert_eq!(restored.alias(&symbol), Some(target));
         assert_eq!(restored.aliases_len(), 1);
         restored.install_cell(
@@ -579,7 +583,7 @@ mod tests {
             },
         );
         assert_eq!(restored.value(&symbol), Some(Value::Integer(71)));
-        assert_eq!(restored.bound_len(), 1);
+        assert_eq!(restored.bound_len(), NIL_AND_T + 1);
         assert_eq!(restored.aliases_len(), 0);
         assert_eq!(restored.aliases().count(), 0);
         assert!(!restored.has_flag(&symbol, SPECIAL));
@@ -737,7 +741,7 @@ mod tests {
         cells.insert_by_name("symbol-cells-order-a", Value::T);
         assert_eq!(names(&cells), before);
         cells.remove_by_name("symbol-cells-order-b");
-        assert_eq!(cells.bound_len(), 2);
+        assert_eq!(cells.bound_len(), NIL_AND_T + 2);
         cells.insert_by_name("symbol-cells-order-b", Value::T);
         assert_eq!(names(&cells), before);
         for index in 0..3000 {
@@ -751,10 +755,12 @@ mod tests {
         assert_eq!(
             members,
             [
+                "nil",
                 "symbol-cells-order-a",
                 "symbol-cells-order-b",
                 "symbol-cells-order-c",
                 "symbol-cells-order-d",
+                "t",
             ]
         );
         assert_eq!(cells.value_by_name("symbol-cells-order-a"), Some(Value::T));
@@ -767,7 +773,7 @@ mod tests {
             cells.value_by_name("symbol-cells-order-d"),
             Some(Value::Nil)
         );
-        assert_eq!(cells.bound_len(), 4);
+        assert_eq!(cells.bound_len(), NIL_AND_T + 4);
     }
 
     #[test]
@@ -796,7 +802,7 @@ mod tests {
         cells.set_alias(&symbol, target);
         assert_eq!(cells.alias(&symbol), Some(target));
         assert!(cells.value(&symbol).is_none());
-        assert_eq!(cells.bound_len(), 0);
+        assert_eq!(cells.bound_len(), NIL_AND_T);
         cells.clear_alias_by_name("symbol-cells-word");
         assert!(cells.alias(&symbol).is_none());
         // GNU's SET_SYMBOL_ALIAS overwrites the previous value. The test-only

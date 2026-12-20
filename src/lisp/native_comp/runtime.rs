@@ -5762,13 +5762,7 @@ fn invoke_native_symbol_value(active: &ActiveCall, word: NativeWord) -> Option<N
     if word & TAG_MASK != TAG_SYMBOL {
         return None;
     }
-    let symbol = if word == 0 {
-        crate::lisp::types::symbols::builtin_boolean(false)
-    } else if word == native_boolean(true) {
-        crate::lisp::types::symbols::builtin_boolean(true)
-    } else {
-        unsafe { (&*active.runtime).heap.bare_symbol_value_state(word) }?
-    };
+    let symbol = unsafe { (&*active.runtime).heap.bare_symbol_value_state(word) }?;
     if let Some(value) =
         unsafe { &*active.interpreter.get() }.plain_global_binding_value_symbol(&symbol)
     {
@@ -6088,12 +6082,6 @@ fn native_get_symbol_name(
     active: &ActiveCall,
     symbol: NativeWord,
 ) -> Result<SymbolName, LispError> {
-    if symbol == 0 {
-        return Ok(crate::lisp::types::symbols::builtin_boolean(false));
-    }
-    if symbol == native_boolean(true) {
-        return Ok(crate::lisp::types::symbols::builtin_boolean(true));
-    }
     if symbol & TAG_MASK == TAG_SYMBOL
         && let Some(name) = unsafe { (&*active.runtime).heap.bare_symbol_value_state(symbol) }
     {
@@ -7254,21 +7242,17 @@ impl NativeHeap {
         Ok(value.word())
     }
 
-    /// Read the symbol object reached directly by `lisp.h:XSYMBOL`.
+    /// Read the symbol object reached directly by `lisp.h:XSYMBOL`: the
+    /// cell lispsym's offset WORD is, nil's and t's lispsym's own; None for
+    /// any other word and the unbound marker.
     ///
     /// # Safety
     ///
     /// `word` must name an object kept live by the active generated stack
     /// or an explicit root, as for `decode_live`.
     unsafe fn bare_symbol_value_state(&self, word: NativeWord) -> Option<SymbolName> {
-        if word & TAG_MASK != TAG_SYMBOL {
-            return None;
-        }
         // SAFETY: the caller protects the canonical symbol word.
-        match unsafe { Value::from_word(word) }.kind() {
-            Kind::Symbol(name) => Some(name),
-            _ => None,
-        }
+        unsafe { Value::from_word(word) }.bare_symbol()
     }
 
     #[inline(always)]
@@ -7333,6 +7317,8 @@ impl NativeHeap {
         let tag = word & TAG_MASK;
         let address = word.wrapping_sub(tag);
         if tag == TAG_SYMBOL {
+            // XBARE_SYMBOL: the cell is lispsym's offset WORD from it.
+            let address = word.wrapping_add(crate::lisp::alloc::lispsym_base());
             if !live_word
                 && !matches!(
                     unsafe { crate::lisp::alloc::mem_find(address) },
@@ -14579,12 +14565,17 @@ mod tests {
         }
         #[inline(never)]
         fn check_names(hidden: [(usize, usize); 2]) {
-            for (text, (cell, name_word)) in ["nil", "t"].into_iter().zip(hidden) {
+            for (index, (text, (cell, name_word))) in
+                ["nil", "t"].into_iter().zip(hidden).enumerate()
+            {
                 let address = cell ^ HIDE;
-                assert!(matches!(
-                    unsafe { crate::lisp::alloc::mem_find(address) },
-                    Some(crate::lisp::alloc::Found::Symbol(cell)) if cell as usize == address
-                ));
+                // globals.h's lispsym entries 0 and 1, which no block holds.
+                assert_eq!(
+                    address,
+                    crate::lisp::alloc::lispsym_base()
+                        + index * crate::lisp::alloc::SYMBOL_CELL_BYTES
+                );
+                assert!(unsafe { crate::lisp::alloc::mem_find(address) }.is_none());
                 let name = SymbolName::from(text);
                 assert_eq!(name.identity_ptr(), address);
                 assert_eq!(name.lisp_name().word() ^ HIDE, name_word);

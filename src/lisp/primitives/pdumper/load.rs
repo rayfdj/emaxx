@@ -1290,27 +1290,21 @@ impl Loader<'_> {
             let at = header.emacs_relocs.offset + index * EMACS_RELOC_LEN as u32;
             let kind = EmacsRelocKind::from_u32(self.reader.u32(at)?)
                 .ok_or_else(|| LoadError::Error(format!("unknown Emacs relocation at {at}")))?;
-            let slot = RootSlot::from_u32(self.reader.u32(at + 4)?)
-                .ok_or_else(|| LoadError::Error(format!("unknown root slot at {at}")))?;
             let payload = self.reader.word(at + 8)?;
-            if matches!(slot, RootSlot::NilCells | RootSlot::TCells)
-                && matches!(kind, EmacsRelocKind::DumpLv(_))
-            {
-                let name = if slot == RootSlot::NilCells {
-                    "nil"
-                } else {
-                    "t"
-                };
-                builtin_cells.push(self.load_builtin_cells(payload as u32, name)?);
-                continue;
-            }
             let value = match kind {
+                EmacsRelocKind::CopyFromDump => {
+                    let entry = self.reader.u32(at + 4)?;
+                    builtin_cells.push(self.load_builtin_cells(payload as u32, entry)?);
+                    continue;
+                }
                 EmacsRelocKind::Immediate => immediate_value(payload)?,
                 EmacsRelocKind::DumpLv(_) => self.object_at(payload as u32).ok_or_else(|| {
                     LoadError::Error(format!("root points at no object: {payload}"))
                 })?,
                 EmacsRelocKind::EmacsLv(kind) => self.emacs_image_object(payload as u32, kind)?,
             };
+            let slot = RootSlot::from_u32(self.reader.u32(at + 4)?)
+                .ok_or_else(|| LoadError::Error(format!("unknown root slot at {at}")))?;
             roots.push((slot, value));
         }
         let mut chain = Vec::new();
@@ -2591,13 +2585,24 @@ impl Loader<'_> {
         }
     }
 
-    /// The cells record of `nil' or `t': flags, function, plist.
-    fn load_builtin_cells(&mut self, offset: u32, name: &str) -> Result<LoadedSymbol, LoadError> {
+    /// The copied cells record of lispsym's entry at ENTRY bytes from it,
+    /// nil's or t's: flags, function, plist (RELOC_EMACS_COPY_FROM_DUMP;
+    /// the entry's name and value are lispsym's own).
+    fn load_builtin_cells(&mut self, offset: u32, entry: u32) -> Result<LoadedSymbol, LoadError> {
+        let symbol = match entry as usize {
+            0 => SymbolName::nil(),
+            entry if entry == crate::lisp::alloc::SYMBOL_CELL_BYTES => SymbolName::t(),
+            _ => {
+                return Err(LoadError::Error(format!(
+                    "no lispsym entry of the image at {entry}"
+                )));
+            }
+        };
         let flags = self.reader.word(offset)?;
         let function = self.value_at(offset + 8)?;
         let plist = self.value_at(offset + 16)?;
         Ok(LoadedSymbol {
-            symbol: SymbolName::intern_str(name),
+            symbol,
             flags,
             value: None,
             alias: None,
@@ -2611,16 +2616,12 @@ impl Loader<'_> {
 /// then this.
 const SYMBOL_NEXT: u32 = 40;
 
-/// A symbol-valued field: `nil' and `t' arrive as their immediate words.
+/// A symbol-valued field: `nil' and `t' arrive as their immediate words,
+/// lispsym's cells.
 fn symbol_of(value: Value, what: &str) -> Result<SymbolName, LoadError> {
-    match value.kind() {
-        Kind::Symbol(symbol) => Ok(symbol),
-        Kind::Nil => Ok(SymbolName::intern_str("nil")),
-        Kind::T => Ok(SymbolName::intern_str("t")),
-        other => Err(LoadError::Error(format!(
-            "{what} is not a symbol: {other:?}"
-        ))),
-    }
+    value
+        .bare_symbol()
+        .ok_or_else(|| LoadError::Error(format!("{what} is not a symbol: {:?}", value.kind())))
 }
 
 /// A word without a relocation is self-representing.

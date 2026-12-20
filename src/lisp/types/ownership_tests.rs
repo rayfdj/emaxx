@@ -123,7 +123,9 @@ fn nil_and_t_s_cells_outlive_the_editor_that_filled_them() {
     // editor puts on nil's and t's plists and in t's function cell is
     // there for the next editor of the process, which collects and reads
     // it back, as one GNU process keeps it from one command to the next.
-    // The cells are left as they were found.
+    // The keys are nil and t, the one symbol each that both editors name
+    // (their obarrays' other symbols are their own).  The cells are left as
+    // they were found.
     fn eval(interp: &mut crate::lisp::eval::Interpreter, source: &str) -> String {
         interp.select_symbol_owner();
         let mut env = Env::new();
@@ -141,8 +143,8 @@ fn nil_and_t_s_cells_outlive_the_editor_that_filled_them() {
         eval(
             &mut first,
             "(progn (setq r445-saved (list (symbol-plist nil) (symbol-plist t) (symbol-function t)))
-                    (put nil 'r445-seq (list (make-string 3 ?x) (make-symbol \"r445-u\") 1.5))
-                    (put t 'r445-seq (vector (cons 'r445-a \"b\") (make-vector 2 (quote r445-v))))
+                    (put nil t (list (make-string 3 ?x) (make-symbol \"r445-u\") 1.5))
+                    (put t t (vector (cons 'r445-a \"b\") (make-vector 2 (quote r445-v))))
                     (fset t (list 'lambda '(x) (list '* 'x 3)))
                     (garbage-collect))",
         );
@@ -153,14 +155,14 @@ fn nil_and_t_s_cells_outlive_the_editor_that_filled_them() {
         let answer = eval(
             &mut second,
             "(progn (garbage-collect) (make-list 1000 (make-string 3 ?y)) (garbage-collect)
-                    (list (get nil 'r445-seq) (get t 'r445-seq) (funcall t 4)))",
+                    (list (get nil t) (get t t) (symbol-function t)))",
         );
         eval(
             &mut second,
-            "(progn (put nil 'r445-seq nil) (put t 'r445-seq nil) (fset t nil))",
+            "(progn (put nil t nil) (put t t nil) (fset t nil))",
         );
         assert_eq!(
-            answer, r#"(("xxx" r445-u 1.5) [(r445-a . "b") [r445-v r445-v]] 12)"#,
+            answer, r#"(("xxx" r445-u 1.5) [(r445-a . "b") [r445-v r445-v]] (lambda (x) (* x 3)))"#,
             "nil's and t's cells before the first editor's drop: {saved}"
         );
     });

@@ -57,7 +57,7 @@ impl Interpreter {
         for (index, symbol) in image.symbols.iter().enumerate() {
             records.insert(symbol.symbol, index);
         }
-        let builtin = |symbol: &SymbolName| symbol.cell().is_builtin_boolean();
+        let builtin = |symbol: &SymbolName| symbol.cell().is_c_symbol();
         // Restore membership in the actual owner. Mutable fields do not
         // determine which symbols the obarray enumerates; the loader
         // interned each of them as it read its record.

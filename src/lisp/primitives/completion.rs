@@ -120,21 +120,10 @@ impl WalkedObarray {
     }
 }
 
-/// A symbol of an obarray as Lisp sees it: the built-in `nil' and `t'
-/// are Qnil and Qt (the Value constructor's test of the cell), and every
-/// other symbol is itself, a private obarray's `nil' among them.
+/// A symbol of an obarray as Lisp sees it: make_lisp_symbol of its cell,
+/// lispsym's for `nil' and `t'.
 #[inline(always)]
 pub(crate) fn obarray_symbol_value(symbol: SymbolName) -> Value {
-    if symbol.cell().is_builtin_boolean() {
-        return builtin_symbol_value(symbol);
-    }
-    Value::symbol_of_cell(symbol)
-}
-
-/// `obarray_symbol_value' of the built-in nil or t, two symbols of a walk.
-#[cold]
-#[inline(never)]
-fn builtin_symbol_value(symbol: SymbolName) -> Value {
     Value::Symbol(symbol)
 }
 

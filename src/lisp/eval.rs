@@ -4744,6 +4744,11 @@ impl ImageGraphCopier {
     }
 
     fn copy_symbol(&mut self, symbol: SymbolName) -> SymbolName {
+        // lispsym's nil and t are the process's, which the copy's obarray
+        // files as its own (`symbols::define_lispsym').
+        if symbol.cell().is_c_symbol() {
+            return symbol;
+        }
         if let Some(copied) = self.symbols.get(&symbol.identity_ptr()) {
             return *copied;
         }
@@ -6959,8 +6964,7 @@ impl Interpreter {
         let mut copier = ImageGraphCopier::new();
         {
             let c = &mut copier;
-            // Include canonical symbols without fields, and the allocated
-            // name cells behind the fixed nil/t ABI words.
+            // Include canonical symbols without fields.
             for symbol in self.globals.symbol_owner().names() {
                 c.copy_symbol(symbol);
             }
