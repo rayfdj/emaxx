@@ -724,11 +724,12 @@ struct ImageSymbols {
     end: usize,
 }
 
-/// The offsets in a mapped symbol cell of words a relocation names,
-/// lisp.h's: the name, the value (the function and plist follow it), and
+/// The offsets in a mapped symbol cell of its words a relocation names,
+/// lisp.h's: the name, then the value, function and plist words, and
 /// next.
 const SYMBOL_CELL_NAME: usize = 8;
 const SYMBOL_CELL_VALUE: usize = 16;
+const SYMBOL_CELL_PLIST: usize = 32;
 const SYMBOL_CELL_NEXT: usize = 40;
 
 impl ImageSymbols {
@@ -844,7 +845,9 @@ struct ImageVectors {
     starts: Vec<u64>,
     /// Each vector's Lisp words, from its first to past its last, as
     /// offsets from START, in order: the words a relocation may name (a
-    /// native subr's from its header, the kind saying which).
+    /// native subr's, a hash table's and an obarray's from its header, the
+    /// kind saying which; Normal for a vector whose every word a
+    /// relocation names is a Lisp object).
     words: Vec<(u32, u32, VectorTag)>,
     /// The closures' offsets from START, for the check of their code
     /// once their words are relocated.
@@ -1583,14 +1586,26 @@ impl Loader<'_> {
                 limit,
                 |vector| {
                     starts[vector.start / 512] |= 1 << (vector.start / 8 % 64);
-                    words.push((vector.lisp as u32, vector.end as u32, vector.tag));
+                    // The kind of a vector a relocation names a word
+                    // other than a Lisp object's of; Normal for the rest.
+                    let mut kind = VectorTag::Normal;
                     match vector.tag {
                         VectorTag::Closure => closures.push(vector.start as u32),
-                        VectorTag::Subr => subrs.push(vector.start as u32),
-                        VectorTag::HashTable => tables.push(vector.start as u32),
-                        VectorTag::Obarray => obarrays.push(vector.start as u32),
+                        VectorTag::Subr => {
+                            subrs.push(vector.start as u32);
+                            kind = VectorTag::Subr;
+                        }
+                        VectorTag::HashTable => {
+                            tables.push(vector.start as u32);
+                            kind = VectorTag::HashTable;
+                        }
+                        VectorTag::Obarray => {
+                            obarrays.push(vector.start as u32);
+                            kind = VectorTag::Obarray;
+                        }
                         _ => {}
                     }
+                    words.push((vector.lisp as u32, vector.end as u32, kind));
                 },
             )
         }
@@ -1674,17 +1689,15 @@ impl Loader<'_> {
             let slot = (base + field as usize) as *mut u64;
             // SAFETY: a word of an adopted vector, read where it is.
             let word = unsafe { slot.read() };
-            let word = match tag {
-                VectorTag::Subr => {
-                    self.subr_word(field, (at - lisp) as usize / 8, entry_code(entry), word)?
+            let word = if tag == VectorTag::Normal {
+                self.reloc_value(field, entry_code(entry), word)?.word() as u64
+            } else {
+                let (index, code) = ((at - lisp) as usize / 8, entry_code(entry));
+                match tag {
+                    VectorTag::Subr => self.subr_word(field, index, code, word)?,
+                    VectorTag::HashTable => self.hash_table_word(field, index, code, word)?,
+                    _ => self.obarray_word(field, index, code, word)?,
                 }
-                VectorTag::HashTable => {
-                    self.hash_table_word(field, (at - lisp) as usize / 8, entry_code(entry), word)?
-                }
-                VectorTag::Obarray => {
-                    self.obarray_word(field, (at - lisp) as usize / 8, entry_code(entry), word)?
-                }
-                _ => self.reloc_value(field, entry_code(entry), word)?.word() as u64,
             };
             // SAFETY: a word of an adopted vector a relocation names, which
             // nothing has seen.
@@ -2096,21 +2109,21 @@ impl Loader<'_> {
         for entry in &entries[first..last] {
             let field = entry_offset(entry);
             let (slot, word) = self.symbols.field(field)?;
-            if word == SYMBOL_CELL_NAME {
+            if !(SYMBOL_CELL_VALUE..=SYMBOL_CELL_PLIST).contains(&word) {
+                if word == SYMBOL_CELL_NEXT {
+                    self.relocate_next_symbol(field, entry_code(entry), slot)?;
+                }
                 continue;
             }
             // SAFETY: a word of an adopted cell, read where it is.
             let value = unsafe { slot.read() };
             let code = entry_code(entry);
-            let raw = matches!(code, PTR_RAW | EMACS_PTR_RAW | OBJECT_PTR_RAW);
-            let relocated = if raw && matches!(word, SYMBOL_CELL_VALUE | SYMBOL_CELL_NEXT) {
-                // val.alias and next, which dump_symbol writes with
+            let relocated = if matches!(code, PTR_RAW | EMACS_PTR_RAW | OBJECT_PTR_RAW)
+                && word == SYMBOL_CELL_VALUE
+            {
+                // val.alias, which dump_symbol writes with
                 // dump_field_lv_rawptr: the target's cell.
                 self.symbol_ptr_target(field, code, value)?.identity_ptr() as u64
-            } else if word == SYMBOL_CELL_NEXT {
-                return Err(LoadError::Error(format!(
-                    "the next symbol at {field} is not a raw pointer"
-                )));
             } else {
                 self.reloc_value(field, code, value)?.word() as u64
             };
@@ -2118,6 +2131,29 @@ impl Loader<'_> {
             unsafe { slot.write(relocated) };
         }
         self.reloc_last = u32::MAX;
+        Ok(())
+    }
+
+    /// A mapped symbol's next word, at FIELD in SLOT, which a relocation
+    /// of type CODE names: a private obarray's chain, which dump_symbol
+    /// writes with dump_field_lv_rawptr, made the next symbol's cell.
+    #[cold]
+    fn relocate_next_symbol(
+        &mut self,
+        field: u32,
+        code: u32,
+        slot: *mut u64,
+    ) -> Result<(), LoadError> {
+        if !matches!(code, PTR_RAW | EMACS_PTR_RAW | OBJECT_PTR_RAW) {
+            return Err(LoadError::Error(format!(
+                "the next symbol at {field} is not a raw pointer"
+            )));
+        }
+        // SAFETY: a word of an adopted cell, read where it is.
+        let value = unsafe { slot.read() };
+        let next = self.symbol_ptr_target(field, code, value)?;
+        // SAFETY: as above; nothing has read it.
+        unsafe { slot.write(next.identity_ptr() as u64) };
         Ok(())
     }
 
