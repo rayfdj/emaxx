@@ -3074,6 +3074,10 @@ fn image_nilled_windows_are_dead_windows_of_their_own_in_the_new_process() {
     assert_ne!(restored[0], restored[1]);
     assert_eq!(restored[0], restored[2], "one object for one window");
 
+    // The late hook made them after the image region closed, as the
+    // heap's objects: a collection keeps them, held by the frame list
+    // and selected_frame.
+    eval(&mut target, "(garbage-collect)");
     // The live windows are the selected and the minibuffer window, with
     // the dumped ones' numbers, and the frame's windows still; the
     // selected one prints as the dumped one did.
