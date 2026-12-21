@@ -294,6 +294,14 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   (construct for an image 6.53M to 3.03M instructions), in GNU's order;
   its records criterion is not met by 19 C_SLOT Lisp variables, which
   R17a5's admission of C_SLOT maps.  R17a5 is next.
+  Round 451: stage R17a5's scope is complete: a forward is a relocated
+  word, a C variable's value an emacs relocation, and no C variable's
+  symbol is made for a load (records 1,454 to 1,132: the keys,
+  `us-ascii' and `main-thread'; construct for an image 3.03M to 1.96M
+  instructions); its criterion holds but for one root slot,
+  DetachedForwardedVariables, which holds detached C_SLOT variables'
+  values (§2.1's recorded deviation; empty in the -Q image).  R17a6 is
+  next.
 - **In progress: A4.7, C5.1, C5.3 and D43** (runtime ownership
   and thread access; the plan: docs/plans/runtime-ownership.md, stages
   0 to 9).  Round 388: stages 0 to 2; the runtime lock names its
@@ -25987,6 +25995,139 @@ setup_process_coding_systems's check now refuses). A 13-form
   Also in the landing: cli_parity's profiler test of a Lisp thread now
   has the thread stop the profiler as its last act, so that GNU 30.2 is
   not killed by its own race (round 449's CI below).
+- **Round 451: forwards as relocated words; no C variable made for a
+  load (M2, A4.1, the mirrors plan's stage R17a5; none closed).**
+  **GNU**: lread.c's defvar_int, defvar_bool, defvar_lisp and
+  defvar_kboard (5496-5540) give the symbol a forward that names the C
+  variable by address, and defvar_lisp staticpro's the variable;
+  pdumper.c's dump_fwd (2351) writes the forward's pointer as an offset
+  from emacs_basis (dump_field_emacs_ptr, 1940,
+  RELOC_DUMP_TO_EMACS_PTR_RAW), dump_fwd_int and dump_fwd_bool (2276,
+  2290) the variable's value as an emacs relocation
+  (dump_emacs_reloc_immediate, 1539), dump_fwd_obj (2304) a Lisp
+  variable's unless staticpro'd, which dump_roots writes
+  (dump_emacs_reloc_to_lv, 1594); the loader stores each at emacs_basis
+  plus its offset (dump_do_emacs_relocation, 5536; 5377 for the
+  pointers), and a dumped Emacs runs no syms_of_* step, so no symbol of
+  a C variable is made for a load.  **Before**: a process that loads an
+  image ran mark_forwarded_variables, connect_forwarded_eval_cells and
+  connect_kboard_variables, interning and forwarding each C variable;
+  the image carried a C variable's symbol as a record found or made by
+  name (304 that are no cached key, and round 450's 19 Lisp variables
+  bound with C_SLOT, which image_state refused), and the evaluator's
+  seven Lisp-valued C variables (quit-flag, inhibit-quit,
+  throw-on-input, overriding-plist-environment, load-path,
+  case-fold-search, inhibit-changing-match-data) in root slots of their
+  own.  **Now**: a C variable is named in the image by an offset from a
+  basis, GNU's emacs_offset (eval::emacs_word): the process's statics
+  from lispsym (alloc.c's counters, the fault handler's bool), an
+  editor's CVariableCells from its storage, and the editor's
+  symbols_with_pos_enabled; the dumper writes the seven Lisp values as
+  emacs relocations of their words (dump_roots), a forwarded int's or
+  bool's value as dump_fwd_int and dump_fwd_bool do, and a FORWARD or
+  KBOARD_FORWARD symbol's value word as its forward's relocated word;
+  image_state admits every C variable state bit, so the C variables'
+  symbols are mapped with their bits; the loader resolves each word
+  against the loading process's fields (offset_of!, typed, refusing a
+  word that names no variable or a kind that does not fit) and checks it
+  against the cell's forward kind, in relocate_symbols' raw-pointer
+  branch only.  mark_forwarded_variables and the two connect steps run
+  in `new' alone, after the builtin mark, and a process made for an
+  image starts its C variables as static storage does (nil, false,
+  zero), which the relocations fill; forget_undumped_c_variable and
+  release_forward are gone (a detached int or bool is not relocated, as
+  in GNU).  The per-buffer slots (round 450's fault) now come from the
+  image's state bits, and the slot test still passes.  Root slots 2 to
+  6, 65 and 66 (the seven variables) are retired, and 24 (named for
+  charset-list, which held nil and installed nothing); every other slot
+  is kept, each with its reason in the round's log.  **The criterion.**
+  The image's symbol records fall 1,454 to 1,132 (16,869 symbols
+  mapped): the 1,130 cached keys and two names the process resources
+  intern, `us-ascii' (the terminal's safe_terminal_coding) and
+  `main-thread' (thread.c's DEFVAR_LISP, which construct binds in both
+  kinds of process to the process's own thread, round 450 counted it
+  among the C variables); the load finds all 1,132 by name and makes
+  none; round 450's 19 are mapped.  The root slots hold no C variable's
+  own value; the one exception is DetachedForwardedVariables, which
+  holds the values of C_SLOT variables whose symbol makunbound detached,
+  which have no storage but that table (the plan's recorded deviation of
+  §2.1, gone when each DEFVAR has a field), and which is empty in the -Q
+  image.  construct for an image is 1,962,400 instructions (round 450's
+  3,032,318), startup 112,352,069 against 113,693,276.  **Tests.**  A
+  cli_parity guard, on which GNU and the base agree: a session sets
+  throw-on-input, parse-sexp-lookup-properties by default,
+  attempt-orderly-shutdown-on-fatal-signal, strings-consed,
+  overriding-terminal-local-map, last-prefix-arg, print-escape-newlines,
+  word-wrap by default and in a buffer, a watched
+  display-fill-column-indicator-column, display-buffer-alist and
+  font-lock-mode, and makes print-escape-control-characters and
+  print-circle unbound, and is dumped and loaded by each binary; after
+  the load the evaluator's variables, the counters, the kboard's, C's
+  read of a print variable, the per-buffer default and the buffer's
+  value, the watcher, the Lisp variables, the detached symbols' values,
+  special-variable-p of ten, a quit held by inhibit-quit, the nesting
+  limit and a syntax-table property.  Two library tests the base fails:
+  the image's root slots hold no evaluator C variable and its values
+  come back by relocation; a process made for an image makes no C
+  variable before the load, and after it the counters and the non-key
+  variables are mapped and the keys forward into the loading process.
+  The explicit-root tests that used a retired slot use others, every
+  assertion kept; a test of the loading process's words before the load
+  now asserts static storage's nil and false.  Two test commits name a C
+  variable that is no cached key (history-delete-duplicates for
+  print-escape-newlines) and ask whether a mapped symbol is in the image
+  by its cell's address.  The round's review, against GNU's source and
+  programs run on GNU, the base and the head (the 750 C variables GNU
+  forwards and round 450's 19, each bound, special, local-if-set,
+  watched, valued, defaulted and with its plist, in the -Q image, after
+  a user's dump and after a second dump of the loaded session; C's reads
+  before and after a setq at the load: the nesting limit, a quit held by
+  inhibit-quit, prin1 under print-escape-newlines, print-length and
+  float-output-format, format under binary-as-unsigned, string-match
+  under case-fold-search, current-column under tab-width, the counters,
+  the kboard's variables, the constants and the watchers; variables made
+  local, detached, aliased, uninterned and let-bound at the dump), found
+  no cheating, no forwarding to GNU, nothing moved across the C/Lisp
+  boundary, no crash, hang or data loss, and one thing the round
+  weakened: the head answers as the base everywhere, and as GNU but
+  where the base already differed (36 rows in the -Q image, 52 after a
+  dump, the same as the base's); each forward resolves against the
+  loading editor's own fields alone, and a second dump writes the same
+  forwards and values; nothing uses a retired slot.  What the round
+  weakened: the converted test of the C variables a loaded process
+  refills dumped case-fold-search nil, which a process made for an image
+  now starts with, so its check held whether or not the load set it; the
+  dumped default is now t and the test buffer's local nil (fe3fc7b0),
+  each answer differing from the starting word.  The review's evidence
+  on the records is the implementer's census, a scratch build of the
+  tree before its last commit, which the review could not rebuild; on
+  the head the -Q image's symbols are the base's 17,833.  Validation of
+  the round's five commits (the guard and the two library tests; the C
+  variables' values as emacs relocations; the tests' non-key C variable;
+  the mapped symbol asked for by its cell's address; the forwards as
+  relocated words), gate profile, one test thread a process, run as a
+  user other than root, on cfb98250 (fe3fc7b0, after it, changes the one
+  library test, which passes plain and under EMAXX_GC_VERIFY=1).  The
+  grouped gate 3,905 passed, 0 failed, 2 ignored; cli 30, cli_parity 290
+  (the round's guard among them), ert_runner 3, native_comp_identity 1,
+  native_thread_continuations 18, package_lifecycle 5, runtime_ownership
+  7 and runtime_forgotten_handle 1; the doctests, 9 passing and 18 that
+  must fail to compile; the harness's own tests 59.  The round audit
+  reports no hard finding, 1,308 changed lines with 3 tests and 20
+  assertions added, and 4 assertions changed, the converted root-slot
+  tests above; clippy `-D warnings' and rustfmt clean on the head (the
+  two test commits in the middle each carry one line that rustfmt wraps,
+  which the last commit wraps).  Instructions a unit against round 450's
+  release, measured again in the same session: callint -1,880.3,
+  upcase-unibyte -818.7, replace-match -19.0, lex-rec -12.4, callint-p
+  -10.7, every other probe within 4 either way; of the symbol extras,
+  make-symbol, intern-new and priv-intern read about 779 dearer at their
+  20000/60000 window, one collection more falling just inside its end
+  (the collections counted at each N; the consing a unit is equal), and
+  over 20000/100000, where both binaries collect the same, fn.py puts
+  them within +1.8 at PAD min and 1000 (make-symbol +1.8 and -0.7,
+  intern-new +1.1 and +1.8, priv-intern +0.5 and +1.2), no function of
+  the symbol path rising.
 - **Round 367 is unfinished: its draft is packaged in `wip/r367/`, and
   `src/` is round 366's.**  The subject is the finding below that `nil'
   and `t' are symbols to eval_sub.  `wip/r367/impl.patch` is the change
@@ -30581,6 +30722,23 @@ ert-tests as a whole 26,307 ms against 27,211.
   The first acceptance was in round 396's run: GNU's side timed out.
 
 **Findings recorded, not fixed:**
+- **Found after the scope lock (round 451), outside the round.**  One
+  line each: a C_SLOT C variable whose symbol makunbound detached
+  (print-circle, print-escape-control-characters) is not what C reads
+  afterwards as GNU's is (GNU prints #1= labels after print-circle t and
+  makunbound), with or without a dump, since the variable has no storage
+  but the symbol's cell (§2.1); primitives'
+  dump_emacs_portable_restores_context test fails when run as root, on
+  the base too (iso-2022-7bit's charset list order after the load), and
+  passes in the gate, which runs as another user;
+  print-escape-control-characters set to t, made unbound, dumped and
+  loaded still escapes for C in the base and head (prin1-to-string of
+  "a\nb" gives \12), where GNU's loading process reads static storage's
+  false; inhibit-quit set, made unbound, dumped and loaded is bound in
+  the base and head and not in GNU; 36 C variables of the -Q image and
+  52 after a dump answer otherwise than GNU's (function-key-map's
+  bindings, comp-no-native-file-h, frame-internal-parameters among
+  them), the same in the base.
 - **Found after the scope lock (round 450), outside the round.**  One
   line each: the define_special_variable series gives C_SLOT to 19
   variables that GNU defines with defvar or defcustom in its Lisp files
