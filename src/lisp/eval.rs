@@ -5575,8 +5575,9 @@ pub(crate) type WeakHashTableReachability = (crate::lisp::types::HashTableRef, V
 impl LispReachability {
     fn contains(&self, value: &Value) -> bool {
         match value.kind() {
-            Kind::Nil | Kind::T | Kind::Integer(_) | Kind::BuiltinFunc(_) | Kind::Unbound => true,
-            Kind::BigInteger(_)
+            Kind::Nil | Kind::T | Kind::Integer(_) | Kind::Unbound => true,
+            Kind::BuiltinFunc(_)
+            | Kind::BigInteger(_)
             | Kind::Vector(_)
             | Kind::Closure(_)
             | Kind::NativeFunction(_)
@@ -5607,9 +5608,9 @@ impl LispReachability {
             | Kind::LispRecord(_)
             | Kind::BoolVector(_)
             | Kind::Finalizer(_) => {
-                // alloc.c:survives_gc_p's vector_marked_p, by the header
-                // alone whatever the pseudovector's type.
-                // SAFETY: a vectorlike of the heap or the image.
+                // alloc.c:survives_gc_p's vector_marked_p, whatever the
+                // pseudovector's type, and a static subr live.
+                // SAFETY: a vectorlike of the heap, the image or the binary.
                 unsafe { value.vectorlike_mark() }.is_marked()
             }
             Kind::Float(value) => value.mark_bit().is_marked(),
@@ -5677,8 +5678,9 @@ impl LispReachability {
     #[inline(always)]
     fn mark_object(&mut self, value: &Value) -> bool {
         match value.kind() {
-            Kind::Nil | Kind::T | Kind::Integer(_) | Kind::BuiltinFunc(_) | Kind::Unbound => false,
-            Kind::BigInteger(_)
+            Kind::Nil | Kind::T | Kind::Integer(_) | Kind::Unbound => false,
+            Kind::BuiltinFunc(_)
+            | Kind::BigInteger(_)
             | Kind::Vector(_)
             | Kind::Closure(_)
             | Kind::NativeFunction(_)
@@ -5709,10 +5711,13 @@ impl LispReachability {
             | Kind::LispRecord(_)
             | Kind::BoolVector(_)
             | Kind::Finalizer(_) => {
-                // alloc.c:mark_object tests vector_marked_p and sets the
-                // mark by the header alone, before it looks at the
-                // pseudovector's type.
-                // SAFETY: a vectorlike of the heap or the image.
+                // alloc.c:process_mark_stack tests vector_marked_p and sets
+                // the mark before it reads the pseudovector's type, and
+                // vector_marked_p asks pdumper_object_p first: a mapped
+                // vector already marked is passed without a read of its
+                // header.  A static subr is never marked (mark_object's
+                // PVEC_SUBR marks a native one alone).
+                // SAFETY: a vectorlike of the heap, the image or the binary.
                 unsafe { value.vectorlike_mark() }.mark()
             }
             Kind::Float(value) => value.mark_bit().mark(),

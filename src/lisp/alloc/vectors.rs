@@ -270,7 +270,9 @@ enum VectorMarkStorage<'a> {
     Dump(usize),
     /// The empty vector, which alloc.c makes pure (`make_pure_vector (0)'):
     /// mark_object leaves a pure object as it is, and survives_gc_p
-    /// answers for one without a mark.
+    /// answers for one without a mark.  A static DEFUN subr likewise:
+    /// mark_object's PVEC_SUBR marks a native subr alone, and
+    /// survives_gc_p counts a static one live.
     Pure,
 }
 
@@ -349,37 +351,58 @@ pub(super) fn every_mark_bit_clear() -> bool {
 }
 
 impl VectorHeader {
-    /// The collector derives metadata from the allocated object's address
-    /// and size. This method is never needed to read or mutate a Lisp slot.
+    /// alloc.c's `vector_marked_p' and `set_vector_marked': a mapped
+    /// vector's mark is the dump's, whatever its kind and size, and
+    /// pdumper_object_p is asked first, by the address alone (the size
+    /// word is not read for it); the empty vector and a static DEFUN subr
+    /// are never marked; any other vector's mark is the heap's.  The
+    /// collector derives metadata from the allocated object's address and
+    /// size. This method is never needed to read or mutate a Lisp slot.
     #[inline(always)]
     fn mark_bit(&self) -> VectorMark<'_> {
-        debug_assert_ne!(self.tag(), VectorTag::Free);
         let address = std::ptr::from_ref(self) as usize;
-        if self.size.get() == 0 {
-            // The only zero-length vector is the permanent `zero_vector'.
+        if super::DUMP.contains(address) {
+            return VectorMark(VectorMarkStorage::Dump(address));
+        }
+        let size = self.size.get();
+        // The only zero-length vector is the permanent `zero_vector'; a
+        // static subr has no Lisp or rest words (`subr_is_allocated').
+        if size == 0
+            || (VectorTag::Subr.typep(size) && size & ((1 << PSEUDOVECTOR_AREA_BITS) - 1) == 0)
+        {
             return VectorMark(VectorMarkStorage::Pure);
         }
+        self.heap_mark_bit()
+    }
+
+    /// The mark of a vector of the heap's blocks or a large vector of the
+    /// heap (alloc.c's XVECTOR_MARKED_P and XMARK_VECTOR, which
+    /// sweep_vectors reads), never a mapped one.
+    #[inline(always)]
+    fn heap_mark_bit(&self) -> VectorMark<'_> {
+        debug_assert_ne!(self.tag(), VectorTag::Free);
+        let address = std::ptr::from_ref(self) as usize;
         // The footprint is the same with the flag or without it, so a
         // large vector already marked is found as it was when unmarked.
         let nbytes = self.nbytes();
         if nbytes > VBLOCK_BYTES_MAX {
-            if super::DUMP.contains(address) {
-                return VectorMark(VectorMarkStorage::Dump(address));
-            }
             return VectorMark(VectorMarkStorage::Header(self));
         }
         let base = address & !(VECTOR_BLOCK_SIZE - 1);
         let index = (address - base) / VBLOCK_BYTES_MIN;
         // SAFETY: small vector blocks are aligned to VECTOR_BLOCK_SIZE.
         let block = unsafe { block_marks(base) };
-        if block.dumped {
-            return VectorMark(VectorMarkStorage::Dump(address));
-        }
+        debug_assert!(
+            !block.dumped,
+            "a mapped vector block outside the dump's regions at {base:#x}"
+        );
         VectorMark(VectorMarkStorage::Block(block, index))
     }
 
+    /// sweep_vectors' XVECTOR_MARKED_P: the sweep reads only the heap's
+    /// blocks and large vectors.
     fn is_marked(&self) -> bool {
-        self.tag() != VectorTag::Free && self.mark_bit().is_marked()
+        self.tag() != VectorTag::Free && self.heap_mark_bit().is_marked()
     }
 
     #[inline(always)]
