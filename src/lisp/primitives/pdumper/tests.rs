@@ -5103,6 +5103,92 @@ fn a_loaded_process_s_per_buffer_c_variables_are_slots_of_its_buffers() {
     drop(target);
 }
 
+#[test]
+fn a_loaded_process_s_c_variables_take_the_image_s_values_by_emacs_relocations() {
+    // pdumper.c dumps a C variable's value as an emacs relocation of its
+    // address (a DEFVAR_LISP's by its staticpro, dump_roots; a forwarded
+    // int's or bool's by dump_fwd_int and dump_fwd_bool), never as a root
+    // of its own: the image's root slots are the staticpro'd C objects
+    // that are no variable.  After the load each variable holds the
+    // dumped value, the evaluator's C variables included.
+    let mut interp = Interpreter::new();
+    interp.set_global_binding("throw-on-input", Value::Integer(17));
+    interp.set_global_binding("max-lisp-eval-depth", Value::Integer(1234));
+    interp.set_global_binding("undo-inhibit-record-point", Value::T);
+    let (target, image, _loaded) = load_graph_image(&mut interp, "zz-cvars", Value::Nil);
+    // RootSlot's former codes of the evaluator's DEFVAR_LISPs: quit-flag,
+    // inhibit-quit, throw-on-input, overriding-plist-environment,
+    // load-path, case-fold-search and inhibit-changing-match-data.
+    let variables = [2, 3, 4, 5, 6, 65, 66];
+    assert!(
+        image
+            .roots
+            .iter()
+            .all(|(slot, _)| !variables.contains(&(*slot as u32))),
+        "the image's root slots hold no C variable's value"
+    );
+    assert_eq!(target.c_variables.throw_on_input.get(), Value::Integer(17));
+    assert_eq!(target.c_variables.max_lisp_eval_depth.get(), 1234);
+    assert!(target.c_variables.undo_inhibit_record_point.get());
+    assert_eq!(
+        target.symbol_value("max-lisp-eval-depth"),
+        Some(Value::Integer(1234))
+    );
+    drop(target);
+}
+
+#[test]
+fn a_loaded_process_s_c_variables_are_the_image_s_symbols_and_forwards() {
+    // A dumped Emacs runs no syms_of_* (emacs.c 2313's `if
+    // (!initialized)'): the process made for an image makes no C
+    // variable, and every C variable's symbol is the image's, mapped in
+    // place, its forward written as the variable's address relative to
+    // the executable (dump_field_emacs_ptr, RELOC_DUMP_TO_EMACS_PTR_RAW)
+    // and relocated against the loading process's; a kboard variable's
+    // is its offset (dump_fwd_kboard_obj).  The cached keys are still
+    // records, each with its forward.
+    let fresh = Interpreter::for_image();
+    fresh.select_symbol_owner();
+    for name in ["print-escape-newlines", "cons-cells-consed", "word-wrap"] {
+        assert!(
+            crate::lisp::types::SymbolName::find(name).is_none(),
+            "a process made for an image has no `{name}' before the load"
+        );
+    }
+    drop(fresh);
+    let mut interp = Interpreter::new();
+    interp.set_global_binding("throw-on-input", Value::Integer(17));
+    let (target, _image, _loaded) = load_graph_image(&mut interp, "zz-fwds", Value::Nil);
+    target.select_symbol_owner();
+    let symbol = |name: &str| {
+        crate::lisp::types::SymbolName::find(name)
+            .unwrap_or_else(|| panic!("`{name}' is interned after the load"))
+    };
+    let consed = symbol("cons-cells-consed");
+    assert!(
+        mapped_object(Value::Symbol(consed)),
+        "a counter's symbol is mapped"
+    );
+    assert!(
+        matches!(consed.cell().forward(), Some(crate::lisp::alloc::LispFwd::Counter(counter))
+            if std::ptr::eq(counter, &crate::lisp::alloc::counters::CONS_CELLS_CONSED)),
+        "cons-cells-consed forwards to alloc.c's counter"
+    );
+    let escape = symbol("print-escape-newlines");
+    assert!(mapped_object(Value::Symbol(escape)) && escape.cell().has_c_slot());
+    let wrap = symbol("word-wrap");
+    assert!(mapped_object(Value::Symbol(wrap)) && wrap.cell().is_native_buffer_slot());
+    let throw = symbol("throw-on-input");
+    assert!(
+        matches!(throw.cell().forward(), Some(crate::lisp::alloc::LispFwd::Obj(variable))
+            if target.c_variables.holds(variable.as_ptr() as usize)),
+        "throw-on-input forwards to the loading process's C variable"
+    );
+    assert_eq!(throw.cell().value(), Some(Value::Integer(17)));
+    assert!(symbol("last-command").cell().kboard_offset().is_some());
+    drop(target);
+}
+
 /// A graph held by the variable VAR of SOURCE, a process made by
 /// Interpreter::new: the process dumped whole, as Fdump_emacs_portable
 /// dumps every static root and the obarray (GNU has no image of a part
