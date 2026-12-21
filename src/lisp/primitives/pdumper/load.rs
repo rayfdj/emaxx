@@ -857,12 +857,18 @@ impl ImageVectors {
     #[inline(always)]
     fn vector_checked(&self, offset: u32) -> Option<Value> {
         let at = (offset as usize).wrapping_sub(self.start);
-        (at < self.end && at.is_multiple_of(8) && self.starts[at / 512] & (1 << (at / 8 % 64)) != 0)
-            .then(|| {
-                // SAFETY: an adopted vector, by the check, whose header is
-                // a vectorlike's (lisp.h's Lisp_Vectorlike tag).
-                unsafe { Value::from_word((self.base + offset as usize) | 5) }
-            })
+        // The bitmap covers the vectors and has a bit only at each start:
+        // an offset past them finds no word or no bit.
+        (at.is_multiple_of(8)
+            && self
+                .starts
+                .get(at / 512)
+                .is_some_and(|word| word & (1 << (at / 8 % 64)) != 0))
+        .then(|| {
+            // SAFETY: an adopted vector, by the check, whose header is
+            // a vectorlike's (lisp.h's Lisp_Vectorlike tag).
+            unsafe { Value::from_word((self.base + offset as usize) | 5) }
+        })
     }
 
     /// The vector whose header is at OFFSET, which must start one of the
