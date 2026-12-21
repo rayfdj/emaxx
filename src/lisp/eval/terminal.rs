@@ -1031,7 +1031,7 @@ impl Interpreter {
     }
 
     pub(crate) fn selected_terminal_id(&self) -> u64 {
-        self.selected_frame_id
+        self.selected_frame()
             .borrow()
             .terminal
             .map_or(0, |terminal| terminal.id)
@@ -1039,7 +1039,7 @@ impl Interpreter {
 
     pub(crate) fn decode_terminal(&self, value: &Value) -> Option<TerminalRef> {
         let terminal = match value.kind() {
-            Kind::Nil => self.selected_frame_id.borrow().terminal?,
+            Kind::Nil => self.selected_frame().borrow().terminal?,
             Kind::Terminal(terminal) => terminal,
             Kind::Frame(id) => id.borrow().terminal?,
             _ => return None,
@@ -1229,7 +1229,7 @@ impl Interpreter {
         let mut env = crate::lisp::types::Env::new();
         p::set_window_buffer(self, root, buffer_id, false, false, &mut env)?;
         p::set_window_buffer(self, mini, mini_buffer_id, false, false, &mut env)?;
-        self.copy_frame_faces(self.selected_frame_id, frame);
+        self.copy_frame_faces(self.selected_frame(), frame);
         object.borrow_mut().top_frame = Some(frame);
         if object.id == 0 && TTY_ROUTE_ACTIVE.get() {
             PRIMARY_TOP_FRAME.set(Some(frame));
@@ -1239,8 +1239,8 @@ impl Interpreter {
 
     pub(crate) fn note_selected_frame(&mut self, id: crate::lisp::types::FrameRef) {
         // old_selected_frame is window_change_record's alone.
-        if id != self.selected_frame_id {
-            self.selected_frame_id = id;
+        if self.selected_frame != Some(id) {
+            self.selected_frame = Some(id);
             // do_switch_frame's move_minibuffers_onto_frame:
             // `minibuf_window = f->minibuffer_window'.
             self.minibuf_window = id.borrow().minibuffer_window;
@@ -1320,7 +1320,7 @@ impl Interpreter {
     /// kboard, the initial terminal's while that terminal is not live.
     pub(crate) fn select_current_kboard(&mut self) {
         let terminal = self
-            .selected_frame_id
+            .selected_frame()
             .borrow()
             .terminal
             .filter(|terminal| terminal.borrow().live)

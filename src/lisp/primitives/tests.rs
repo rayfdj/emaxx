@@ -40593,7 +40593,7 @@ fn the_frames_windows_are_found_as_window_c_walks_the_frames() {
     let row = run(&mut interp, "(window-parent wt-a)").expect("a parent");
     let mini = run(&mut interp, "(minibuffer-window)").expect("a minibuffer window");
     // The tree: a column of a row (wt-a beside wt-c) above wt-b.
-    assert_eq!(interp.selected_frame_id.borrow().root_window, Some(column));
+    assert_eq!(interp.selected_frame().borrow().root_window, Some(column));
     assert_eq!(column.first_child(), Some(row));
     assert_eq!(row.first_child(), Some(a));
     let listed = |windows: crate::lisp::primitives::WindowList| windows.to_vec();
@@ -40603,7 +40603,7 @@ fn the_frames_windows_are_found_as_window_c_walks_the_frames() {
     );
     assert_eq!(
         listed(crate::lisp::primitives::frame_windows_for_deletion(
-            interp.selected_frame_id
+            interp.selected_frame()
         )),
         vec![mini, b, c, a, row, column]
     );
@@ -41612,7 +41612,7 @@ fn a_window_configuration_holds_its_current_window() {
     assert!(current.eq_value(second.value()));
     assert_eq!(
         WindowRef::from_value(&root),
-        interp.selected_frame_id.borrow().root_window
+        interp.selected_frame().borrow().root_window
     );
     // It compares equal to another taken now, and not to one taken with
     // the other window current.
@@ -41637,7 +41637,7 @@ fn a_window_configuration_holds_its_current_window() {
     run(&mut interp, "(set-window-configuration wc-saved)");
     assert_eq!(interp.selected_window(), Some(second));
     assert_eq!(
-        interp.selected_frame_id.borrow().selected_window,
+        interp.selected_frame().borrow().selected_window,
         Some(second)
     );
     // The window deleted and nothing else naming it, the configuration
@@ -41692,10 +41692,7 @@ fn a_copied_image_holds_its_own_windows() {
         ),
         (copied, copied_mini)
     );
-    assert_eq!(
-        copy.selected_frame_id.borrow().selected_window,
-        Some(copied)
-    );
+    assert_eq!(copy.selected_frame().borrow().selected_window, Some(copied));
     assert_eq!(copy.old_selected_window, Some(copied));
     assert_eq!(copy.minibuffer_selected_window(), Some(copied));
     assert_eq!(
@@ -42358,7 +42355,8 @@ fn a_frame_s_root_window_and_minibuffer_window_are_siblings() {
     // minibuffer window's checked as the fields hold them.
     let linked_root = |interp: &Interpreter, step: &str| {
         let (root, mini) = {
-            let frame = interp.selected_frame_id.borrow();
+            let selected = interp.selected_frame();
+            let frame = selected.borrow();
             (
                 frame.root_window.expect("a root window"),
                 frame.minibuffer_window.expect("a minibuffer window"),

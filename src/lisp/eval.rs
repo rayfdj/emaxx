@@ -6768,8 +6768,9 @@ impl Interpreter {
         for frame in &self.frame_states {
             mark(&Value::Frame(*frame));
         }
-        mark(&Value::Frame(self.selected_frame_id));
-        mark(&Value::Frame(self.old_selected_frame_id));
+        for frame in self.selected_frame.iter().chain(&self.old_selected_frame) {
+            mark(&Value::Frame(*frame));
+        }
         // coding.c: Vcoding_system_hash_table, staticpro'd.
         mark(&Value::HashTable(self.coding_system_hash_table));
         mark(&self.alternative_font_family_alist);
@@ -7185,9 +7186,12 @@ impl Interpreter {
             }
             let clone_state = &mut *clone;
             for frame in [
-                &mut clone_state.selected_frame_id,
-                &mut clone_state.old_selected_frame_id,
-            ] {
+                &mut clone_state.selected_frame,
+                &mut clone_state.old_selected_frame,
+            ]
+            .into_iter()
+            .flatten()
+            {
                 let Kind::Frame(copied) = c.copy(&Value::Frame(*frame)).kind() else {
                     unreachable!()
                 };
@@ -7863,8 +7867,10 @@ pub struct InterpreterState {
     /// frame.c's tty_frame_count: the number in the F<num> name of the
     /// last terminal frame named, the initial frame's 1 to start.
     pub(crate) tty_frame_count: i64,
-    pub(crate) selected_frame_id: crate::lisp::types::FrameRef,
-    pub(crate) old_selected_frame_id: crate::lisp::types::FrameRef,
+    /// frame.c's selected_frame and old_selected_frame, nil until
+    /// make_initial_frame makes the first frame.
+    pub(crate) selected_frame: Option<crate::lisp::types::FrameRef>,
+    pub(crate) old_selected_frame: Option<crate::lisp::types::FrameRef>,
     /// dispnew.c's internal frame/buffer menu state vector.
     frame_and_buffer_state: Value,
     pub(crate) terminals: Vec<crate::lisp::types::TerminalRef>,
@@ -8461,8 +8467,8 @@ impl Interpreter {
             frame_states: vec![initial_frame],
             next_frame_id: 2,
             tty_frame_count: 1,
-            selected_frame_id: initial_frame,
-            old_selected_frame_id: initial_frame,
+            selected_frame: Some(initial_frame),
+            old_selected_frame: Some(initial_frame),
             frame_and_buffer_state: Value::Nil,
             terminals: vec![initial_terminal],
             next_terminal_id: 1,
@@ -9193,7 +9199,7 @@ impl Interpreter {
         }
         // frame.c exposes the initial stdout frame itself, not a copied
         // description or a nil placeholder.
-        interp.define_special_variable("terminal-frame", Value::Frame(interp.selected_frame_id));
+        interp.define_special_variable("terminal-frame", Value::Frame(interp.selected_frame()));
         // xdisp.c creates both diagnostic counters as ordinary default-test
         // hash tables.  They are live Lisp objects and therefore participate
         // in the same GC graph as every other C-owned table.

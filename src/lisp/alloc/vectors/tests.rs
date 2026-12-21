@@ -880,7 +880,7 @@ fn window_has_every_field_from_make_window_on() {
     let last = interpreter.window_sequence_number;
     let window = interpreter.make_window();
     assert_eq!(window.sequence_number(), last + 1);
-    assert_eq!(window.frame(), Some(interpreter.selected_frame_id));
+    assert_eq!(window.frame(), Some(interpreter.selected_frame()));
     assert_eq!(window.normal_size(false), Value::float(1.0));
     assert_eq!(window.normal_size(true), Value::float(1.0));
     assert_eq!(
@@ -1194,9 +1194,9 @@ fn the_interpreters_window_holders_keep_their_windows() {
         // A window nothing else holds in each holder: the frame keeps
         // the window it had selected.
         let windows: [_; HOLDERS] = std::array::from_fn(|_| interpreter.make_window());
-        let frame_selected = interpreter.selected_frame_id.borrow().selected_window;
+        let frame_selected = interpreter.selected_frame().borrow().selected_window;
         interpreter.set_selected_window(Some(windows[0]));
-        interpreter.selected_frame_id.borrow_mut().selected_window = frame_selected;
+        interpreter.selected_frame().borrow_mut().selected_window = frame_selected;
         interpreter.old_selected_window = Some(windows[1]);
         interpreter.replace_minibuffer_selected_window(Some(windows[2]));
         let buffer = interpreter.current_buffer_id();
@@ -1245,7 +1245,7 @@ fn the_interpreters_window_holders_keep_their_windows() {
     fn release(interpreter: &mut crate::lisp::eval::Interpreter, index: usize) {
         match index {
             0 => {
-                let frame_selected = interpreter.selected_frame_id.borrow().selected_window;
+                let frame_selected = interpreter.selected_frame().borrow().selected_window;
                 interpreter.set_selected_window(frame_selected);
             }
             1 => interpreter.old_selected_window = interpreter.selected_window(),

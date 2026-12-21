@@ -682,7 +682,7 @@ fn run_owned(
     crate::lisp::primitives::init_all_sys_modes(&mut interpreter, interrupt_input);
     // dispnew.c:init_display's SIGWINCH handler.
     crate::lisp::primitives::install_window_change_handler();
-    interpreter.note_selected_frame(interpreter.selected_frame_id);
+    interpreter.note_selected_frame(interpreter.selected_frame());
     let state = std::rc::Rc::new(std::cell::RefCell::new(TtyState::new()));
     crate::lisp::primitives::set_tty_event_poller(Some(make_event_poller(
         queue.clone(),
@@ -1449,7 +1449,7 @@ fn draw_echo_row_composed(
         // redisplay_internal that pending input does not interrupt
         // (`redisplay-dont-pause' bound to t), in place of the echo
         // area's own update_frame.
-        let frame = interpreter.selected_frame_id;
+        let frame = interpreter.selected_frame();
         interpreter.fset_redisplay(frame);
         let count = interpreter.specpdl_index();
         if interpreter
@@ -7943,7 +7943,7 @@ fn resize_mini_window(
     rows: usize,
     exact_echo: bool,
 ) -> MiniWindowEcho {
-    let menu_lines = crate::lisp::primitives::frame_top_margin(interpreter.selected_frame_id)
+    let menu_lines = crate::lisp::primitives::frame_top_margin(interpreter.selected_frame())
         .clamp(0, (rows as i64 - 2).max(0)) as usize;
     let old_rows = state.borrow().echo_rows;
     // The mini window's height comes first: a tall message shrinks the
@@ -7954,7 +7954,7 @@ fn resize_mini_window(
         interpreter,
         env,
         cols * max_mini.max(1),
-        interpreter.selected_frame_id,
+        interpreter.selected_frame(),
     );
     let echo_paint = wrap_echo_paint(&echo_long, cols, max_mini.max(1));
     let minibuffer_activation_id = interpreter.active_minibuffer_activation_id();
@@ -8041,7 +8041,7 @@ fn resize_mini_window(
         },
     );
     if state.borrow().echo_rows != old_rows {
-        let frame = interpreter.selected_frame_id;
+        let frame = interpreter.selected_frame();
         interpreter.fset_redisplay(frame);
     }
     MiniWindowEcho {
@@ -8103,13 +8103,13 @@ fn redraw_with_echo_policy(
         interpreter.windows_or_buffers_changed = 47;
     }
     if crate::lisp::primitives::frame_garbaged() || state.borrow().painted_size != (cols, rows) {
-        let frame = interpreter.selected_frame_id;
+        let frame = interpreter.selected_frame();
         interpreter.fset_redisplay(frame);
     }
     prepare_menu_bars(interpreter, env);
     selected_window_mode_line_checks(interpreter, env, state);
     // Rows above the window tree belong to the frame's menu and tab bars.
-    let menu_lines = crate::lisp::primitives::frame_top_margin(interpreter.selected_frame_id)
+    let menu_lines = crate::lisp::primitives::frame_top_margin(interpreter.selected_frame())
         .clamp(0, (rows as i64 - 2).max(0)) as usize;
     let MiniWindowEcho {
         echo_long,
@@ -8169,7 +8169,7 @@ fn redraw_with_echo_policy(
     // init_iterator frees the realized faces after a face change (every
     // frame's for face_change, the frame's for its own); the faces cached
     // here are the displayed frame's, as GNU realizes faces per frame.
-    let displayed_frame = interpreter.selected_frame_id;
+    let displayed_frame = interpreter.selected_frame();
     interpreter.init_iterator_faces(displayed_frame);
     let face_epoch = {
         let frame = displayed_frame.borrow();
@@ -8289,7 +8289,7 @@ fn redraw_with_echo_policy(
             .map(|info| (info.window, info.left, info.top, info.width, info.height))
             .collect();
         if signature != state.borrow().last_layout && !consider_all_windows {
-            let frame = interpreter.selected_frame_id;
+            let frame = interpreter.selected_frame();
             interpreter.fset_redisplay(frame);
             consider_all_windows = true;
         }
@@ -10015,7 +10015,7 @@ fn redraw_with_echo_policy(
         row.attrs = vec![menu_attrs; cols];
         let items = crate::lisp::primitives::menu::display_menu_bar_items(
             interpreter,
-            interpreter.selected_frame_id,
+            interpreter.selected_frame(),
         );
         for (string, column) in items {
             let Some(text) = crate::lisp::primitives::string_like(&string) else {
@@ -10253,7 +10253,7 @@ fn prepare_menu_bars(interpreter: &mut Interpreter, env: &mut Env) {
             }
         }
     } else {
-        let frame = interpreter.selected_frame_id;
+        let frame = interpreter.selected_frame();
         let changed = wants_update(interpreter, frame);
         if let Err(error) = crate::lisp::primitives::menu::update_menu_bar(
             interpreter,
@@ -11801,7 +11801,7 @@ mod tests {
           (aset standard-display-table ?x [65 66])
           (aset standard-display-table ?y []))",
         );
-        let frame = interpreter.selected_frame_id;
+        let frame = interpreter.selected_frame();
         crate::lisp::primitives::set_echo_area_message(Some("yyyxZ".into()));
         let (row, mini, cursor) = compose_echo_row(&mut interpreter, &mut env, 3, frame);
         assert!(!mini);
@@ -13502,7 +13502,7 @@ mod tests {
         .expect("minibuffer activates");
         crate::lisp::primitives::set_echo_area_message(Some("\"inner\"".into()));
 
-        let frame = interpreter.selected_frame_id;
+        let frame = interpreter.selected_frame();
 
         let (row, from_minibuffer, cursor) =
             compose_echo_row(&mut interpreter, &mut env, 80, frame);
@@ -13538,7 +13538,7 @@ mod tests {
         interpreter
             .eval(&form, &mut env)
             .expect("status overlay is installed");
-        let frame = interpreter.selected_frame_id;
+        let frame = interpreter.selected_frame();
         let (row, from_minibuffer, _) = compose_echo_row(&mut interpreter, &mut env, 80, frame);
         crate::lisp::primitives::unwind_active_minibuffer(&mut interpreter, active, &mut env)
             .expect("unwind the read");
@@ -15141,7 +15141,7 @@ fn make_menu_activate(
             };
             let (cols, rows) = (usize::from(cols.max(1)), usize::from(rows.max(1)));
             let total_lines = interpreter.frame_height().max(1);
-            let sf = interpreter.selected_frame_id;
+            let sf = interpreter.selected_frame();
             // Don't allow non-positive x0 and y0, lest the menu will wrap
             // around the display.
             let x0 = x0.max(1);
@@ -15464,7 +15464,7 @@ fn make_menu_activate(
                             // feet, exit the menu, since the menu faces
                             // are no longer valid, and the menu is no
                             // longer relevant anyway.
-                            || interpreter.selected_frame_id != sf
+                            || interpreter.selected_frame() != sf
                         {
                             st = MiResult::QuitMenu;
                             usable_input = false;
@@ -15774,7 +15774,7 @@ fn read_menu_command(interpreter: &mut Interpreter, env: &mut Env) -> Result<Val
     };
     unbound?;
     let read = read?;
-    if !interpreter.frame_is_live(interpreter.selected_frame_id) {
+    if !interpreter.frame_is_live(interpreter.selected_frame()) {
         crate::lisp::primitives::call(interpreter, "kill-emacs", &[], env)?;
     }
     if read.menu_rejected || read.keys.is_empty() {
@@ -16000,7 +16000,7 @@ fn mark_redisplay_done(
         {
             redisplay_flags::mark_window_display_accurate(interpreter, mini);
         }
-        let frame = interpreter.selected_frame_id;
+        let frame = interpreter.selected_frame();
         frame.borrow_mut().redisplay = false;
     } else {
         let window = interpreter.selected_window_ref();

@@ -7380,7 +7380,7 @@ fn c_owned_defaults_are_not_replaced_with_later_dumped_values() {
     );
     assert_eq!(
         interp.symbol_value_key(cached_symbol!("terminal-frame")),
-        Some(Value::Frame(interp.selected_frame_id))
+        Some(Value::Frame(interp.selected_frame()))
     );
     for name in [
         "redisplay--all-windows-cause",
@@ -10931,7 +10931,7 @@ fn menu_bar_menu_at_x_y_maps_columns_to_bar_items() {
     // which its menu-bar-menu-at-x-y does not check for).
     assert_string_value(eval_str_with(&mut interp, query), "(nil nil nil nil nil)");
     let mut env = Env::new();
-    let frame = interp.selected_frame_id;
+    let frame = interp.selected_frame();
     frame.borrow_mut().menu_bar_lines = 1;
     crate::lisp::primitives::menu::update_menu_bar(&mut interp, frame, true, false, true, &mut env)
         .expect("update_menu_bar");

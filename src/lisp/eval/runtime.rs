@@ -709,7 +709,8 @@ impl Interpreter {
             let entry = self.buffer_list.remove(index);
             self.buffer_list.insert(0, entry);
         }
-        let mut frame = self.selected_frame_id.borrow_mut();
+        let selected = self.selected_frame();
+        let mut frame = selected.borrow_mut();
         frame.buffer_list.retain(|buffer| *buffer != id);
         frame.buffer_list.insert(0, id);
         frame.buried_buffer_list.retain(|buffer| *buffer != id);
@@ -718,7 +719,8 @@ impl Interpreter {
     /// Fbury_buffer_internal's update of the selected frame's lists: the
     /// buffer leaves the frame's buffers for the front of its buried ones.
     pub(crate) fn bury_buffer_in_selected_frame(&mut self, id: u64) {
-        let mut frame = self.selected_frame_id.borrow_mut();
+        let selected = self.selected_frame();
+        let mut frame = selected.borrow_mut();
         frame.buffer_list.retain(|buffer| *buffer != id);
         frame.buried_buffer_list.retain(|buffer| *buffer != id);
         frame.buried_buffer_list.insert(0, id);
@@ -789,11 +791,11 @@ impl Interpreter {
     /// FRAME_SELECTED_WINDOW with it.
     pub(crate) fn set_selected_window(&mut self, window: Option<primitives::WindowRef>) {
         self.selected_window = window;
-        self.selected_frame_id.borrow_mut().selected_window = window;
+        self.selected_frame().borrow_mut().selected_window = window;
     }
 
     pub(crate) fn root_window_value(&self) -> Value {
-        self.selected_frame_id
+        self.selected_frame()
             .borrow()
             .root_window
             .map(primitives::WindowRef::value)
@@ -802,16 +804,16 @@ impl Interpreter {
 
     /// `fset_root_window (selected frame, WINDOW)'.
     pub(crate) fn set_root_window(&mut self, window: Option<primitives::WindowRef>) {
-        self.selected_frame_id.borrow_mut().root_window = window;
+        self.selected_frame().borrow_mut().root_window = window;
     }
 
     /// FRAME_MINIBUF_WINDOW of the selected frame.
     pub(crate) fn minibuffer_window(&self) -> Option<primitives::WindowRef> {
-        self.selected_frame_id.borrow().minibuffer_window
+        self.selected_frame().borrow().minibuffer_window
     }
 
     pub(crate) fn minibuffer_window_value(&self) -> Value {
-        self.selected_frame_id
+        self.selected_frame()
             .borrow()
             .minibuffer_window
             .map(primitives::WindowRef::value)
@@ -820,7 +822,7 @@ impl Interpreter {
 
     /// `fset_minibuffer_window (selected frame, WINDOW)'.
     pub(crate) fn set_minibuffer_window(&mut self, window: Option<primitives::WindowRef>) {
-        self.selected_frame_id.borrow_mut().minibuffer_window = window;
+        self.selected_frame().borrow_mut().minibuffer_window = window;
     }
 
     /// window.c's minibuf_window.
@@ -1501,21 +1503,30 @@ impl Interpreter {
         }
     }
 
+    /// frame.h's SELECTED_FRAME (): the selected frame, which a process
+    /// has from make_initial_frame on (emacs_abort before it, as there).
+    #[inline]
+    pub(crate) fn selected_frame(&self) -> crate::lisp::types::FrameRef {
+        self.selected_frame
+            .expect("SELECTED_FRAME before make_initial_frame")
+    }
+
+    /// selected_frame, nil before make_initial_frame.
     pub(crate) fn selected_frame_value(&self) -> Value {
-        Value::Frame(self.selected_frame_id)
+        self.selected_frame.map_or(Value::Nil, Value::Frame)
     }
     pub(crate) fn old_selected_frame_value(&self) -> Value {
-        Value::Frame(self.old_selected_frame_id)
+        self.old_selected_frame.map_or(Value::Nil, Value::Frame)
     }
     pub(crate) fn frame_is_live(&self, frame: crate::lisp::types::FrameRef) -> bool {
         frame.is_live()
     }
     pub fn frame_width(&self) -> i64 {
-        self.selected_frame_id.borrow().width.max(1)
+        self.selected_frame().borrow().width.max(1)
     }
 
     pub fn frame_height(&self) -> i64 {
-        self.selected_frame_id.borrow().height.max(1)
+        self.selected_frame().borrow().height.max(1)
     }
 
     /// init_tty's color support for the session's terminal (its entry's
@@ -1578,7 +1589,7 @@ impl Interpreter {
     /// set up (set_tty_color_mode), and becomes the terminal's
     /// previous_frame.
     pub(crate) fn note_tty_frame_displayed(&mut self, env: &mut Env) {
-        let frame = self.selected_frame_id;
+        let frame = self.selected_frame();
         let Some(terminal) = frame.borrow().terminal else {
             return;
         };
@@ -1687,7 +1698,7 @@ impl Interpreter {
     /// once (the bars of make_initial_frame above its windows).  Only the
     /// terminal frontend calls this; batch frames keep their dumb 80x25.
     pub fn set_tty_frame_size(&mut self, width: i64, height: i64) {
-        let frame = self.selected_frame_id;
+        let frame = self.selected_frame();
         frame.borrow_mut().tty_sized = true;
         let mut env = crate::lisp::types::Env::new();
         let _ = primitives::change_frame_size(self, frame, width, height, false, false, &mut env);
@@ -1724,7 +1735,7 @@ impl Interpreter {
         &self,
         wanted: crate::lisp::types::symbols::SymbolKey,
     ) -> Option<Value> {
-        let mut tail = self.selected_frame_id.borrow().param_alist;
+        let mut tail = self.selected_frame().borrow().param_alist;
         while let Some((entry, rest)) = tail.cons_values() {
             if let Some((key, value)) = entry.cons_values()
                 && matches!(key.kind(), crate::lisp::types::Kind::Symbol(symbol)
@@ -1748,7 +1759,7 @@ impl Interpreter {
     /// window.c:Fcurrent_window_configuration (Qnil): the selected
     /// frame's.
     pub(crate) fn current_window_configuration(&mut self) -> Value {
-        self.window_configuration_value(self.selected_frame_id)
+        self.window_configuration_value(self.selected_frame())
     }
 
     /// window.c:Fcurrent_window_configuration of FRAME_ID: a struct
@@ -1790,7 +1801,7 @@ impl Interpreter {
         let int = |size: i64| i32::try_from(size).unwrap_or(i32::MAX);
         let frame = frame_id.borrow();
         Value::WindowConfiguration(SaveWindowData::allocate(SaveWindowData {
-            selected_frame: Cell::new(Value::Frame(self.selected_frame_id)),
+            selected_frame: Cell::new(Value::Frame(self.selected_frame())),
             current_window: window(frame.selected_window),
             f_current_buffer: Cell::new(Value::Buffer(self.current_buffer())),
             minibuf_scroll_window: Cell::new(minibuf_scroll_window),
@@ -2472,7 +2483,7 @@ impl Interpreter {
             && self.frame_is_live(selected_frame)
         {
             self.note_selected_frame(selected_frame);
-            let selected_window = self.selected_frame_id.borrow().selected_window;
+            let selected_window = self.selected_frame().borrow().selected_window;
             self.set_selected_window(selected_window);
         }
         if let Some(buffer) = new_current_buffer {

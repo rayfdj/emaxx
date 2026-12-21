@@ -2503,8 +2503,8 @@ fn image_round_trips_buffers_markers_finalizers_and_nilled_frames() {
     let state = frame.borrow();
     assert!(state.terminal.is_none());
     assert_eq!(frame.name.get(), Value::Nil);
-    assert!(target.selected_frame_id.is_live());
-    assert_ne!(frame, target.selected_frame_id);
+    assert!(target.selected_frame().is_live());
+    assert_ne!(frame, target.selected_frame());
     let Kind::Terminal(dead_terminal) = root(RootSlot::LocalTimeZoneRule).kind() else {
         panic!("terminal")
     };
@@ -2919,7 +2919,7 @@ fn image_nilled_frames_preserve_address_identity_and_shared_references() {
         };
         assert!(!frame.is_live());
         assert!(frame.name.get().is_nil());
-        assert_ne!(frame, target.selected_frame_id);
+        assert_ne!(frame, target.selected_frame());
     }
     assert_eq!(
         target.frame_states.len(),

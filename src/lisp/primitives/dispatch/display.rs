@@ -1844,7 +1844,7 @@ fn is_live_ordinary_window(interp: &Interpreter, window: WindowRef) -> bool {
 pub(crate) type WindowList = crate::lisp::alloc::RootedVec<WindowRef>;
 
 fn window_tree_leaves(interp: &Interpreter) -> WindowList {
-    frame_window_tree_leaves(interp.selected_frame_id)
+    frame_window_tree_leaves(interp.selected_frame())
 }
 
 fn frame_window_tree_leaves(frame: crate::lisp::types::FrameRef) -> WindowList {
@@ -1934,7 +1934,7 @@ pub(crate) fn frame_windows_for_deletion(frame: crate::lisp::types::FrameRef) ->
 /// the live windows of every frame, the minibuffer windows included, in
 /// the cyclic order from the selected window.
 pub(crate) fn all_frames_window_cycle(interp: &Interpreter) -> WindowList {
-    let frames = window_list_frames(interp, interp.selected_frame_id, &Value::T);
+    let frames = window_list_frames(interp, interp.selected_frame(), &Value::T);
     window_list_windows(interp, Some(&Value::T), None, &frames)
 }
 
@@ -3104,7 +3104,7 @@ pub(crate) fn apply_staged_root_window_height(
     interp: &mut Interpreter,
     grow: i64,
 ) -> Result<bool, LispError> {
-    let frame = interp.selected_frame_id;
+    let frame = interp.selected_frame();
     let root = frame_root_window(frame);
     if grow == 0 || !window_resize_check(root, false) {
         return Ok(false);
@@ -3342,7 +3342,7 @@ fn run_window_configuration_change_hook(
     if switch_buffer {
         interp.set_current_buffer_id(selected_buffer)?;
     }
-    let saved_frame = interp.selected_frame_id;
+    let saved_frame = interp.selected_frame();
     let switch_frame = saved_frame != frame;
     let mut result = if switch_frame {
         super::frames::select_frame(interp, frame, true, env)
@@ -3446,7 +3446,7 @@ fn select_window_for_frame(
     window: WindowRef,
     norecord: bool,
 ) -> Result<(), LispError> {
-    if frame == interp.selected_frame_id {
+    if frame == interp.selected_frame() {
         select_window_value(interp, &window.value(), norecord)?;
     } else {
         frame.borrow_mut().selected_window = Some(window);
@@ -4214,7 +4214,7 @@ fn window_change_record(interp: &mut Interpreter, record_frames: bool) {
         }
     }
     interp.old_selected_window = interp.selected_window();
-    interp.old_selected_frame_id = interp.selected_frame_id;
+    interp.old_selected_frame = interp.selected_frame;
 }
 
 /// FRAME_WINDOW_CHANGE: window.c raises it whenever a window of FRAME is
@@ -4265,9 +4265,9 @@ fn run_window_change_functions_body(
     record_frames: &mut bool,
     env: &mut Env,
 ) -> Result<(), LispError> {
-    let selected_frame = interp.selected_frame_id;
-    let old_selected_frame = interp.old_selected_frame_id;
-    let selected_frame_change = selected_frame != old_selected_frame;
+    let selected_frame = interp.selected_frame();
+    let old_selected_frame = interp.old_selected_frame;
+    let selected_frame_change = Some(selected_frame) != old_selected_frame;
     let mut run_window_state_change_hook = false;
     // FOR_EACH_FRAME's walk of Vframe_list across the functions' Lisp:
     // the frames are kept where the collector reads them.
@@ -4294,7 +4294,7 @@ fn run_window_change_functions_body(
         let windows = frame_window_tree_leaves(frame);
         let window_change = frame_window_change(interp, &windows, number_of_windows, stamp);
         let frame_selected_change =
-            selected_frame_change && (frame == old_selected_frame || frame == selected_frame);
+            selected_frame_change && (Some(frame) == old_selected_frame || frame == selected_frame);
         let frame_selected_window_change = old_selected != selected;
         if !(window_change || frame_selected_change || frame_selected_window_change || state_change)
         {
@@ -4810,7 +4810,7 @@ pub(crate) fn buffer_window(
     buffer_id: u64,
     all_frames: &Value,
 ) -> Result<Option<Value>, LispError> {
-    let selected_frame = interp.selected_frame_id;
+    let selected_frame = interp.selected_frame();
     let frame = match all_frames.kind() {
         Kind::Frame(frame) if frame.is_live() => frame,
         _ => selected_frame,
@@ -7496,7 +7496,7 @@ define_dispatch!(
                         &[],
                     ));
                 }
-                if frame == interp.selected_frame_id {
+                if frame == interp.selected_frame() {
                     let norecord = args.get(2).is_some_and(Value::is_truthy);
                     let mark = !norecord || norecord_marks_for_redisplay(args.get(2));
                     let selected = select_window_marking(interp, &args[1], norecord, mark)?;
@@ -7530,7 +7530,7 @@ define_dispatch!(
             }
             "set-window-configuration" => {
                 need_arg_range(name, args, 1, 3)?;
-                let selected = interp.selected_frame_id;
+                let selected = interp.selected_frame();
                 let restored = interp.apply_window_configuration_value(
                     &args[0],
                     args.get(2).is_some_and(Value::is_truthy),
@@ -7596,7 +7596,7 @@ define_dispatch!(
                     return Ok(Value::Nil);
                 };
                 let visible = Value::Symbol(cached_symbol!("visible").symbol());
-                let selected_frame = interp.selected_frame_id;
+                let selected_frame = interp.selected_frame();
                 let start = frame_selected_window(selected_frame).value();
                 let frames = window_list_frames(interp, selected_frame, &visible);
                 let showing: WindowList =

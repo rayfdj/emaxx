@@ -70,12 +70,12 @@ pub(crate) const ROOTS_RESET_AFTER_LOAD: &[(&str, &str)] = &[
         "frame.c:init_frame_once_for_pdumper resets Vframe_list and selected_frame; frames are nilled in the image, their windows and face hash tables with them (window.c:init_window_once_for_pdumper)",
     ),
     (
-        "selected_frame_id",
+        "selected_frame",
         "an actual FrameRef root; frame.c:init_frame_once_for_pdumper resets selected_frame, and the new process creates its initial live frame",
     ),
     (
-        "old_selected_frame_id",
-        "an actual FrameRef root, re-created with selected_frame_id after the old frame objects are nilled",
+        "old_selected_frame",
+        "an actual FrameRef root, re-created with selected_frame after the old frame objects are nilled",
     ),
     (
         "terminals",

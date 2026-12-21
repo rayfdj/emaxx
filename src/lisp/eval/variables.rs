@@ -5270,7 +5270,7 @@ mod forwarded_eval_cell_tests {
             crate::lisp::eval::terminal::TerminalState::initial(),
         );
         interp.terminals.push(terminal);
-        let mut state = interp.selected_frame_id.borrow().clone();
+        let mut state = interp.selected_frame().borrow().clone();
         state.terminal = Some(terminal);
         let frame = crate::lisp::types::FrameRef::new(Value::string("F-r2"), state);
         (terminal, frame)
@@ -5323,7 +5323,7 @@ mod forwarded_eval_cell_tests {
             interp.symbol_value("last-command"),
             Some(Value::symbol("r2-c"))
         );
-        let first = interp.selected_frame_id;
+        let first = interp.selected_frame();
         let (second, frame) = second_terminal(&mut interp);
         interp.note_selected_frame(frame);
         assert!(
@@ -5392,7 +5392,7 @@ mod forwarded_eval_cell_tests {
             )
             .expect("a weak entry");
         }
-        let first = interp.selected_frame_id;
+        let first = interp.selected_frame();
         let (_, frame) = second_terminal(interp);
         interp.note_selected_frame(frame);
         primitives::call(interp, "set", &[Value::symbol("prefix-arg"), held], env)

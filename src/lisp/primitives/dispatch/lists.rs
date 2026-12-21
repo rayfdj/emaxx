@@ -1315,7 +1315,7 @@ define_dispatch!(
                     if let Some((width, height)) = size
                         && size != old_size
                     {
-                        let frame = interp.selected_frame_id;
+                        let frame = interp.selected_frame();
                         crate::lisp::primitives::change_frame_size(
                             interp, frame, width, height, false, false, env,
                         )?;

@@ -222,7 +222,7 @@ impl Interpreter {
         // this process made is Vterminal_frame.
         self.set_global_binding_key(
             cached_symbol!("terminal-frame"),
-            Value::Frame(self.selected_frame_id),
+            Value::Frame(self.selected_frame()),
         );
         // editfns.c:init_editfns, which emacs.c:main runs in every process
         // after load_pdump: the user names are this process's.

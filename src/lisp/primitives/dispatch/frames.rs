@@ -15,7 +15,7 @@ fn decode_frame(
 ) -> Result<crate::lisp::types::FrameRef, LispError> {
     let value = value.unwrap_or(&Value::Nil);
     let id = match value.kind() {
-        Kind::Nil if nil_defaults_to_selected => interp.selected_frame_id,
+        Kind::Nil if nil_defaults_to_selected => interp.selected_frame(),
         Kind::Frame(id) => id,
         _ => {
             return Err(wrong_type_argument(
@@ -1384,7 +1384,7 @@ pub(super) fn select_frame(
     norecord: bool,
     env: &mut Env,
 ) -> Result<(), LispError> {
-    if id == interp.selected_frame_id {
+    if id == interp.selected_frame() {
         return Ok(());
     }
     let window = super::display::frame_selected_window(id);
@@ -1456,7 +1456,7 @@ pub(super) fn delete_frame(
     }
     check(interp)?;
     let terminal = id.borrow().terminal.expect("live frame terminal");
-    if id == interp.selected_frame_id {
+    if id == interp.selected_frame() {
         let replacement = interp
             .frame_states
             .iter()
