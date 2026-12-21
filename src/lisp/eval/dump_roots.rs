@@ -86,6 +86,10 @@ pub(crate) const ROOTS_RESET_AFTER_LOAD: &[(&str, &str)] = &[
         "keyboard.c:syms_of_keyboard_for_pdumper resets pending_funcalls to nil",
     ),
     (
+        "minibuffer_list",
+        "minibuf.c:init_minibuf_once_for_pdumper resets Vminibuffer_list to nil after a load (minibuf.c 2287, one of pdumper_load's dump hooks)",
+    ),
+    (
         "selected_window",
         "window.c:init_window_once_for_pdumper resets selected_window",
     ),
@@ -449,10 +453,6 @@ impl Interpreter {
             self.prin1_to_string_buffer
                 .and_then(|id| self.buffer_value(id))
                 .unwrap_or(Value::Nil),
-        ));
-        groups.push((
-            RootSlot::MinibufferList,
-            Value::list(self.minibuffer_list.iter().copied()),
         ));
         groups.push((
             RootSlot::BufferAlist,
@@ -1084,9 +1084,6 @@ mod install {
                 }
                 RootSlot::LastThreadError => {
                     self.last_thread_error = opt_of(value, |v| Ok(*v))?;
-                }
-                RootSlot::MinibufferList => {
-                    self.minibuffer_list = expect_list(value, "minibuffer list")?;
                 }
                 RootSlot::Prin1ToStringBuffer => {
                     // The buffer alist's reinstall keeps only listed

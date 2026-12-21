@@ -187,8 +187,9 @@ impl Interpreter {
 
     /// minibuf.c:init_minibuf_once_for_pdumper (2280): "pdumper doesn't
     /// try to preserve frames, windows, and so on, so reset everything
-    /// related here": Vminibuffer_list, which the image carries (its
-    /// staticpro); the levels and the command loop's list are no image's
+    /// related here": Vminibuffer_list, which the image does not carry,
+    /// as no root GNU resets after a load (ROOTS_RESET_AFTER_LOAD); the
+    /// levels and the command loop's list are no image's
     /// (`minibuffer_runtime', FIELDS_NOT_CARRIED).
     fn init_minibuf_once_for_pdumper(&mut self) {
         self.minibuffer_list.clear();
