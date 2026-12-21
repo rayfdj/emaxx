@@ -30525,6 +30525,36 @@ ert-tests as a whole 26,307 ms against 27,211.
   semantic-utest-ia (2.47 against 2.04) and electric-tests (0.68 against
   0.44).
 
+**On `21e73fa`** (round 449): the Rust gate (run 50771566643) failed its
+  first attempt in cli_parity and passed its second: 3,902 library
+  tests, the eight integration targets (353, the round's guard among
+  them), the binaries' tests (63) and the doc stage, nine doctests
+  passing and eighteen that must fail to compile, none failed.  The
+  first attempt's failing test,
+  `the_cpu_profiler_files_a_lisp_threads_samples_under_its_own_backtrace',
+  found GNU's output empty: GNU 30.2 had died of a segmentation fault,
+  its own race.  thread.c's run_thread sets current_thread to NULL
+  before the main thread takes the global lock back, and a SIGPROF in
+  that gap makes the handler read through the NULL (backtrace_top,
+  eval.c:174, under gdb); alone, GNU did so in 3 of 686 runs of the
+  test's program here.  Round 450 has the made thread stop the profiler
+  as its last act, which sets SIGPROF to SIG_IGN (no crash in 600 runs,
+  Emaxx's answers unchanged).  The frozen run (run 50771570907) matched
+  all 7,928 outcomes with no unsuccessful execution and one accepted
+  pair, `eglot-test-rust-completion-exit-function', which failed on
+  Emaxx's side (11.35 s) and passed on GNU's (7.48 s), GNU's own race.
+  Setup 73.6 s against 66.4 s (1.108), test bodies 293.6 s against
+  269.3 s (1.090), in all 1.094, on a slower runner (GNU's suite took
+  336 s, round 448's 294 s); process-tests' bodies took 11.83 s against
+  1.95 s, `process-tests/multiple-threads-waiting' 9.66 s of them, round
+  427's wait; without process-tests the bodies read 1.054, without it
+  and the eglot file 1.051 (the eglot file's bodies took 37.98 s against
+  35.41 s), and over the 40 files whose body took GNU more than a second
+  the median of the per-file body ratios is 1.026.  The widest other
+  body gaps are tramp-tests (22.04 s against 18.88 s), comp-tests (15.64
+  against 14.41), semantic-utest-ia (3.60 against 2.86), mule-tests
+  (2.74 against 2.02) and package-tests (6.81 against 6.24).
+
 **The eglot mismatch of rounds 383 to 389 is GNU's own race**, found on
   25 Nov by running the one test alone.
   `eglot-test-rust-completion-exit-function' connects twice
