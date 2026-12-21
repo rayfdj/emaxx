@@ -138,6 +138,18 @@ impl Interpreter {
         for (slot, value) in &image.roots {
             self.install_root_slot(*slot, value);
         }
+        // dump_do_emacs_relocation of the editor's C variables; the
+        // process's are stored when its counters stop for the load
+        // (`pdumper::load_image_file').
+        for (place, value) in &image.variables {
+            if !place.is_static() {
+                place.store(*value);
+            }
+        }
+        // What the stores reach beyond the variables: Ffuncall's depth
+        // gate, and the buffers' copies of undo-inhibit-record-point.
+        self.refresh_call_depth_gate();
+        self.set_undo_inhibit_record_point(self.c_variables.undo_inhibit_record_point.get());
         self.init_kboard_after_load()?;
         // The loader interned the symbols in the order it read their
         // cells; the buckets are filed again as the dumped obarray held
@@ -291,32 +303,12 @@ impl Interpreter {
     /// keyboard.c:syms_of_keyboard_for_pdumper's allocate_kboard (Qt) at
     /// the load: the kboard variables are init_kboard's, not the dump's.
     /// This process's kboard was made as init_kboard makes it, and the
-    /// image's records of the variables still forwarded to it hold no
-    /// value (dump_fwd_kboard_obj writes the offset alone), so each is
-    /// bound again to its field; init_kboard's one step that reads the
-    /// dump is done now: the local function key map's parent is the
-    /// loaded `function-key-map'.
+    /// image's kboard variables forward to it (dump_fwd_kboard_obj writes
+    /// the offset alone); init_kboard's one step that reads the dump is
+    /// done now: the local function key map's parent is the loaded
+    /// `function-key-map'.
     #[inline(never)]
     fn init_kboard_after_load(&mut self) -> Result<(), String> {
-        use crate::lisp::types::symbols::{KEYBOARD_VARIABLES, SymbolKey};
-        const KEYS: [SymbolKey; KEYBOARD_VARIABLES.len()] = {
-            let mut keys = [cached_symbol!("last-command"); KEYBOARD_VARIABLES.len()];
-            let mut index = 0;
-            while index < keys.len() {
-                keys[index] = SymbolKey::new(KEYBOARD_VARIABLES[index]);
-                index += 1;
-            }
-            keys
-        };
-        for key in KEYS {
-            let symbol = key.symbol();
-            if let Some(offset) = symbol.cell().kboard_offset()
-                && symbol.cell().value().is_none()
-            {
-                let value = self.c_variables.current_kboard().get(offset);
-                self.globals.insert(&symbol, value);
-            }
-        }
         if let (Some(local), Some(parent)) = (
             self.symbol_value_key(cached_symbol!("local-function-key-map")),
             self.symbol_value_key(cached_symbol!("function-key-map")),
@@ -331,9 +323,9 @@ impl Interpreter {
     /// function cell, the plist (the variable's watchers among it).
     fn install_symbol(&mut self, symbol: &LoadedSymbol) {
         use crate::lisp::primitives::pdumper::context::{
-            FLAG_ALWAYS_LOCAL, FLAG_C_SLOT, FLAG_CONSTANT, FLAG_DECLARED_SPECIAL, FLAG_FWD_BOOL,
-            FLAG_FWD_INT, FLAG_LOCAL_IF_SET, FLAG_LOCALIZED_BESIDE_FORWARDED, FLAG_PER_BUFFER,
-            SYMBOL_FORWARDED, SYMBOL_LOCALIZED, SYMBOL_REDIRECT_MASK,
+            FLAG_ALWAYS_LOCAL, FLAG_CONSTANT, FLAG_DECLARED_SPECIAL, FLAG_FWD_BOOL, FLAG_FWD_INT,
+            FLAG_LOCAL_IF_SET, FLAG_LOCALIZED_BESIDE_FORWARDED, FLAG_PER_BUFFER,
+            RECORD_HEADER_SHIFT, SYMBOL_FORWARDED, SYMBOL_LOCALIZED, SYMBOL_REDIRECT_MASK,
         };
         let name = symbol.symbol;
         let redirect = symbol.flags & SYMBOL_REDIRECT_MASK;
@@ -356,16 +348,6 @@ impl Interpreter {
                 flags |= flag;
             }
         }
-        // pdumper.c dumps the symbol's redirect as it is: a record that is
-        // not SYMBOL_FORWARDED (`makunbound' detached the symbol from its C
-        // variable) installs a plain symbol, which this process forwarded
-        // when it defined its C variables, and leaves the C variable alone
-        // (a DEFVAR_LISP's has its dumped value from its root; an int's or
-        // bool's is not dumped).
-        if redirect != SYMBOL_FORWARDED && name.cell().has_c_slot() {
-            name.cell().release_forward();
-            self.forget_undumped_c_variable(&name);
-        }
         self.globals.install_cell(
             &name,
             SymbolCellSnapshot {
@@ -375,8 +357,21 @@ impl Interpreter {
             },
         );
         name.cell().set_constant(symbol.flags & FLAG_CONSTANT != 0);
-        name.cell()
-            .set_c_slot(redirect == SYMBOL_FORWARDED || symbol.flags & FLAG_C_SLOT != 0);
+        // pdumper.c dumps the symbol's redirect as it is, its forward
+        // relocated (dump_fwd): the C variable's slot and store bits and
+        // its forward, as the record carries them, are the symbol's here,
+        // which this process made as a cached key and no C variable (one
+        // `makunbound' detached is a plain record, its C variable left as
+        // the image's relocations set it).
+        let header = (symbol.flags >> RECORD_HEADER_SHIFT) as u32;
+        name.cell().install_c_variable_header(header);
+        match symbol.forward {
+            Some(crate::lisp::eval::CPlace::Variable(fwd)) => name.cell().forward_to(fwd),
+            Some(crate::lisp::eval::CPlace::CurrentKboard(current)) => name
+                .cell()
+                .forward_to_kboard(current, crate::lisp::alloc::header_kboard_offset(header)),
+            None => {}
+        }
         if let Some(value) = &symbol.value
             && name.cell().has_c_slot()
         {
@@ -413,20 +408,6 @@ impl Interpreter {
     /// are installed elsewhere.
     fn install_root_slot(&mut self, slot: RootSlot, value: &Value) {
         match slot {
-            RootSlot::QuitFlag => {
-                self.c_variables.quit_flag.set(*value);
-                self.refresh_call_depth_gate();
-            }
-            RootSlot::InhibitQuit => self.c_variables.inhibit_quit.set(*value),
-            RootSlot::ThrowOnInput => self.c_variables.throw_on_input.set(*value),
-            RootSlot::OverridingPlistEnvironment => {
-                self.c_variables.overriding_plist_environment.set(*value);
-            }
-            RootSlot::LoadPath => self.c_variables.load_path.set(*value),
-            RootSlot::CaseFoldSearch => self.c_variables.case_fold_search.set(*value),
-            RootSlot::InhibitChangingMatchData => {
-                self.c_variables.inhibit_changing_match_data.set(*value);
-            }
             RootSlot::LoadsInProgress => self.loads_in_progress = *value,
             RootSlot::LocalTimeZoneRule => self.local_time_zone_rule = *value,
             RootSlot::FrameAndBufferState => self.frame_and_buffer_state = *value,

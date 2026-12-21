@@ -18263,6 +18263,90 @@ fn interning_and_mapatoms_find_each_dumped_symbol_once_after_a_load() {
 }
 
 #[test]
+fn the_c_variables_answer_as_gnu_s_after_a_dump_and_a_load() {
+    // pdumper.c writes a forwarded symbol's forward with the variable's
+    // address relative to the executable (dump_field_emacs_ptr) and the
+    // variable's value as an emacs relocation (dump_fwd_int,
+    // dump_fwd_bool; a DEFVAR_LISP's by its staticpro), a kboard
+    // variable's forward as its offset alone (dump_fwd_kboard_obj), and
+    // any other C variable's symbol as it is.  After the load: the
+    // evaluator's variables and C's reads of them (a pending quit, the
+    // nesting limit, a syntax-table property), a counter the session set
+    // and one it did not, the kboard's variables (init_kboard's), C
+    // variables set from Lisp (a cached key's and two others'), a
+    // per-buffer one's default and a buffer's value, a watched one, two
+    // Lisp variables the C code binds, and C variables' symbols
+    // makunbound detached.
+    let corpus = Corpus::new();
+    let dump = r#"(setq throw-on-input 'zz-throw)
+(setq-default parse-sexp-lookup-properties t)
+(setq attempt-orderly-shutdown-on-fatal-signal nil)
+(setq strings-consed 1000000000)
+(setq zz-conses cons-cells-consed)
+(setq overriding-terminal-local-map (make-sparse-keymap))
+(setq last-prefix-arg '(4))
+(setq print-escape-newlines t)
+(setq history-delete-duplicates t)
+(setq-default word-wrap t)
+(setq zz-w (get-buffer-create "zz-w"))
+(with-current-buffer zz-w (setq word-wrap nil) (setq-local zz-l 1))
+(setq display-fill-column-indicator-column 55)
+(setq display-buffer-alist '(("zz" zz-display)))
+(setq font-lock-mode 'zz-flm)
+(setq print-escape-control-characters t)
+(makunbound 'print-escape-control-characters)
+(setq print-escape-control-characters 'zz-plain)
+(setq print-circle t)
+(makunbound 'print-circle)"#;
+    let probe = r#"(garbage-collect)
+(defun zz-deep (n) (if (= n 0) 0 (1+ (zz-deep (1- n)))))
+(let ((result
+       (list
+        (list quit-flag inhibit-quit throw-on-input inhibit-changing-match-data
+              (default-value 'parse-sexp-lookup-properties)
+              attempt-orderly-shutdown-on-fatal-signal debug-on-next-call
+              symbols-with-pos-enabled max-lisp-eval-depth)
+        (list (>= strings-consed 1000000000) (< strings-consed 1001000000)
+              (>= cons-cells-consed zz-conses) (integerp floats-consed)
+              (progn (setq symbols-consed 7) (< symbols-consed 100)))
+        (list overriding-terminal-local-map last-prefix-arg last-command
+              (boundp 'overriding-terminal-local-map))
+        (list print-escape-newlines (prin1-to-string "a\nb") history-delete-duplicates
+              (default-value 'word-wrap) (buffer-local-value 'word-wrap zz-w)
+              (local-variable-p 'word-wrap zz-w) (buffer-local-value 'zz-l zz-w)
+              display-fill-column-indicator-column
+              (get-variable-watchers 'display-fill-column-indicator-column)
+              display-buffer-alist font-lock-mode)
+        (list (boundp 'print-escape-control-characters)
+              (symbol-value 'print-escape-control-characters)
+              (boundp 'print-circle))
+        (mapcar #'special-variable-p
+                '(quit-flag throw-on-input max-lisp-eval-depth strings-consed
+                  overriding-terminal-local-map word-wrap print-escape-newlines
+                  history-delete-duplicates display-buffer-alist font-lock-mode
+                  print-escape-control-characters))
+        (list (condition-case nil
+                  (let ((inhibit-quit t)) (setq quit-flag t) (prog1 'held (setq quit-flag nil)))
+                (quit 'quit))
+              (progn (setq max-lisp-eval-depth 100)
+                     (condition-case err (zz-deep 500) (error (car err))))
+              (with-temp-buffer
+                (insert "(ab)")
+                (put-text-property 1 2 'syntax-table (string-to-syntax "."))
+                (scan-sexps 1 1))))))
+  (let ((print-length nil) (print-escape-newlines nil))
+    (princ (format "%S\n" result))))
+"#;
+    let expected = dump_and_probe(&corpus, &oracle(), "gnu-cvars", dump, probe);
+    assert_eq!(expected.2, Some(0), "GNU's probe failed: {expected:?}");
+    assert_eq!(
+        dump_and_probe(&corpus, emaxx(), "emaxx-cvars", dump, probe),
+        expected,
+        "Emaxx (left) and GNU (right) differ for the C variables after a dump"
+    );
+}
+
+#[test]
 fn a_private_obarray_s_chains_answer_as_gnu_s_after_a_dump_and_a_load() {
     // pdumper.c's dump_obarray writes a private obarray with its buckets
     // (dump_obarray_buckets), and dump_symbol each symbol's `next', its

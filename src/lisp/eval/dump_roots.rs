@@ -421,6 +421,14 @@ fn pair(car: Value, cdr: Value) -> Value {
 }
 
 impl Interpreter {
+    /// lread.c's defvar_lisp staticpro's each DEFVAR_LISP's C variable,
+    /// which pdumper.c's dump_roots writes as an emacs relocation of its
+    /// address, not as a root: the editor's, each with its offset in
+    /// their storage (`DumpContext::dump_roots').
+    pub(crate) fn dump_lisp_variables(&self) -> [(usize, Value); 7] {
+        self.c_variables.lisp_variables()
+    }
+
     /// The static roots beyond `dump_root_values''s single slots, the
     /// obarray and the finalizer heads: each group as the Lisp value GNU
     /// keeps for it.
@@ -495,9 +503,6 @@ impl Interpreter {
             })),
         ));
         groups.push((RootSlot::CharsetOrderedList, self.charset_ordered_list));
-        // charset.c's Vcharset_list is the variable `charset-list', dumped
-        // with the other variables.
-        groups.push((RootSlot::CharsetList, Value::Nil));
         groups.push((RootSlot::Iso2022CharsetList, self.iso_2022_charset_list));
         groups.push((RootSlot::EmacsMuleCharsetList, self.emacs_mule_charset_list));
         groups.push((
@@ -886,7 +891,6 @@ mod install {
                     }
                     self.charset_ordered_list = *value;
                 }
-                RootSlot::CharsetList => {}
                 RootSlot::Iso2022CharsetList => {
                     // The Lisp list of charset ids itself.
                     for id in expect_list(value, "iso-2022 charset list")? {

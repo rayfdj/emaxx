@@ -470,15 +470,17 @@ pub(crate) fn pdumper_load(
     // pdumper.c:dump_fwd_int restores each DEFVAR_INT word from the dump,
     // and the dump's objects are mapped, not consed: the allocation counters
     // stand where the image recorded them, whatever this loader allocated
-    // while rebuilding those objects.
-    for symbol in &image.symbols {
-        // The counter the symbol's name names (its Lisp_Intfwd).
-        if let Some((_, counter)) = crate::lisp::alloc::counters::FORWARDED_COUNTERS
-            .iter()
-            .find(|(counter_name, _)| symbol.symbol.name_bytes_eq(counter_name.as_bytes()))
-            && let Some(Ok(recorded)) = symbol.value.map(|value| value.as_integer())
-        {
-            counter.store(recorded, std::sync::atomic::Ordering::Relaxed);
+    // while rebuilding those objects.  So the process's C variables (the
+    // counters and the fault handler's bool) take their emacs relocations
+    // here, the editor's took theirs as the image was installed.  The
+    // bool starts as static storage does, which a symbol makunbound
+    // detached before the dump leaves it (dump_fwd_bool is reached only
+    // through a forwarded symbol).
+    crate::lisp::primitives::attempt_orderly_shutdown_variable()
+        .store(false, std::sync::atomic::Ordering::Relaxed);
+    for (place, value) in &image.variables {
+        if place.is_static() {
+            place.store(*value);
         }
     }
     // Objects made after this are the heap's own.
