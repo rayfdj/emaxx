@@ -80,6 +80,18 @@ impl CVariables {
         }))
     }
 
+    /// The variables as static storage starts them, every one zero (nil,
+    /// 0, false), in a process that loads an image: its emacs relocations
+    /// set those the image carries (pdumper.c's dump_do_emacs_relocation),
+    /// and one whose symbol makunbound detached before the dump is not
+    /// dumped (dump_fwd is reached only through a forwarded symbol).
+    pub(crate) fn static_storage(kboard: Rc<Kboard>) -> Self {
+        let variables = Self::new(kboard);
+        variables.max_lisp_eval_depth.set(0);
+        variables.case_fold_search.set(Value::Nil);
+        variables
+    }
+
     /// current_kboard = KBOARD.
     pub(crate) fn set_current_kboard(&self, kboard: Rc<Kboard>) {
         self.current_kboard.set(NonNull::from(&*kboard));
@@ -176,6 +188,31 @@ impl CVariables {
             (
                 offset_of!(CVariableCells, inhibit_changing_match_data),
                 self.inhibit_changing_match_data.get(),
+            ),
+        ]
+    }
+
+    /// The int and bool variables with their offsets in this storage and
+    /// their words, as dump_fwd_int and dump_fwd_bool write them.
+    #[cfg(test)]
+    pub(crate) fn scalar_variables(&self) -> [(usize, u64); 4] {
+        use std::mem::offset_of;
+        [
+            (
+                offset_of!(CVariableCells, max_lisp_eval_depth),
+                self.max_lisp_eval_depth.get() as u64,
+            ),
+            (
+                offset_of!(CVariableCells, debug_on_next_call),
+                u64::from(self.debug_on_next_call.get()),
+            ),
+            (
+                offset_of!(CVariableCells, undo_inhibit_record_point),
+                u64::from(self.undo_inhibit_record_point.get()),
+            ),
+            (
+                offset_of!(CVariableCells, parse_sexp_lookup_properties),
+                u64::from(self.parse_sexp_lookup_properties.get()),
             ),
         ]
     }

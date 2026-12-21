@@ -37,6 +37,9 @@ pub(crate) struct LoadedSymbol {
     pub(crate) alias: Option<SymbolName>,
     pub(crate) function: Value,
     pub(crate) plist: Value,
+    /// The variable or kboard word a forwarded symbol's val.fwd names in
+    /// this process (dump_fwd's forward, relocated).
+    pub(crate) forward: Option<crate::lisp::eval::CPlace>,
 }
 
 pub(crate) struct LoadedImage {
@@ -1197,7 +1200,20 @@ impl Loader<'_> {
         // Phase 5: the symbol records.
         let mut symbols = Vec::with_capacity(symbol_records.len());
         for (offset, symbol, flags) in symbol_records {
-            let [val, function, plist] = self.field_array(offset + 16)?;
+            // A forwarded symbol's val.fwd is its forward's word, which a
+            // RELOC_DUMP_TO_EMACS_PTR_RAW names (dump_field_emacs_ptr).
+            let header = (flags >> RECORD_HEADER_SHIFT) as u32;
+            let forward = match crate::lisp::alloc::header_forwards(header) {
+                (false, false) => None,
+                _ => Some(self.forward_at(offset + 16)?),
+            };
+            let [val, function, plist] = match forward {
+                Some(_) => {
+                    let [function, plist] = self.field_array(offset + 24)?;
+                    [Value::Unbound, function, plist]
+                }
+                None => self.field_array(offset + 16)?,
+            };
             // A private obarray's chain; the initial obarray's was filled as
             // its symbols were filed.
             if (flags >> SYMBOL_INTERNED_SHIFT) & 3 == SYMBOL_INTERNED {
@@ -1219,6 +1235,7 @@ impl Loader<'_> {
                 alias,
                 function,
                 plist,
+                forward,
             });
         }
 
@@ -1301,6 +1318,17 @@ impl Loader<'_> {
             native_units,
             native_functions,
         })
+    }
+
+    /// The place of this process the forward word at FIELD names: its
+    /// relocation is a RELOC_DUMP_TO_EMACS_PTR_RAW whose word is a C
+    /// variable's or current_kboard's image word (`eval::emacs_word').
+    fn forward_at(&mut self, field: u32) -> Result<crate::lisp::eval::CPlace, LoadError> {
+        let word = self.reader.word(field)?;
+        let code = self.reloc_entry(field).map(|index| self.relocs.code(index));
+        code.filter(|code| *code == EMACS_PTR_RAW)
+            .and_then(|_| self.interp.c_place_at(word))
+            .ok_or_else(|| LoadError::Error(format!("the forward at {field} names no C variable")))
     }
 
     /// dump_do_emacs_relocation of the C variable the image word WORD
@@ -2166,9 +2194,15 @@ impl Loader<'_> {
             let relocated = if matches!(code, PTR_RAW | EMACS_PTR_RAW | OBJECT_PTR_RAW)
                 && word == SYMBOL_CELL_VALUE
             {
-                // val.alias, which dump_symbol writes with
-                // dump_field_lv_rawptr: the target's cell.
-                self.symbol_ptr_target(field, code, value)?.identity_ptr() as u64
+                // SAFETY: the cell's header word, before its value word.
+                let header = unsafe { slot.sub(SYMBOL_CELL_VALUE / 8).read() };
+                if code == EMACS_PTR_RAW && crate::lisp::alloc::image_header_forwards(header) {
+                    self.mapped_forward(field, header, value)?
+                } else {
+                    // val.alias, which dump_symbol writes with
+                    // dump_field_lv_rawptr: the target's cell.
+                    self.symbol_ptr_target(field, code, value)?.identity_ptr() as u64
+                }
             } else {
                 self.reloc_value(field, code, value)?.word() as u64
             };
@@ -2177,6 +2211,35 @@ impl Loader<'_> {
         }
         self.reloc_last = u32::MAX;
         Ok(())
+    }
+
+    /// A mapped symbol's val.fwd, at FIELD of the cell whose header word is
+    /// HEADER: the place of this process its image word WORD names, which
+    /// the header's forward kind must fit (a variable of its kind, or
+    /// current_kboard for a kboard variable), as a pointer.
+    #[cold]
+    fn mapped_forward(&self, field: u32, header: u64, word: u64) -> Result<u64, LoadError> {
+        use crate::lisp::eval::CPlace;
+        let fits = |place: &CPlace| match place {
+            CPlace::Variable(fwd) => {
+                crate::lisp::alloc::image_header_forwards_to(header, Some(*fwd))
+            }
+            CPlace::CurrentKboard(_) => crate::lisp::alloc::image_header_forwards_to(header, None),
+        };
+        let place = self.interp.c_place_at(word).filter(fits).ok_or_else(|| {
+            LoadError::Error(format!(
+                "the forward at {field} names no C variable of its kind"
+            ))
+        })?;
+        use crate::lisp::alloc::LispFwd;
+        Ok(match place {
+            CPlace::Variable(LispFwd::Counter(counter)) => std::ptr::from_ref(counter) as u64,
+            CPlace::Variable(LispFwd::StaticBool(flag)) => std::ptr::from_ref(flag) as u64,
+            CPlace::Variable(LispFwd::Int(cell)) => cell.as_ptr() as u64,
+            CPlace::Variable(LispFwd::Obj(cell)) => cell.as_ptr() as u64,
+            CPlace::Variable(LispFwd::Bool(cell)) => cell.as_ptr() as u64,
+            CPlace::CurrentKboard(cell) => cell.as_ptr() as u64,
+        })
     }
 
     /// A mapped symbol's next word, at FIELD in SLOT, which a relocation
@@ -2798,6 +2861,7 @@ impl Loader<'_> {
             alias: None,
             function,
             plist,
+            forward: None,
         })
     }
 }

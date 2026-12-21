@@ -3645,8 +3645,9 @@ fn image_refills_the_buffer_local_c_variables_from_the_current_buffer() {
     }
     let bytes = ctx.buffer().to_vec();
     let mut target = Interpreter::for_image();
-    // The loading process's own words hold the C initial values.
-    assert!(target.case_fold_search_active() && !target.parse_sexp_lookup_properties());
+    // The loading process's own words are as static storage starts them
+    // (its syms_of_* steps do not run): nil and false.
+    assert!(!target.case_fold_search_active() && !target.parse_sexp_lookup_properties());
     let image = load_image(&bytes, &mut target).unwrap_or_else(|error| panic!("load: {error:?}"));
     target
         .install_image(
@@ -5188,7 +5189,11 @@ fn a_loaded_process_s_c_variables_are_the_image_s_symbols_and_forwards() {
     // records, each with its forward.
     let fresh = Interpreter::for_image();
     fresh.select_symbol_owner();
-    for name in ["history-delete-duplicates", "cons-cells-consed", "word-wrap"] {
+    for name in [
+        "history-delete-duplicates",
+        "cons-cells-consed",
+        "word-wrap",
+    ] {
         assert!(
             crate::lisp::types::SymbolName::find(name).is_none(),
             "a process made for an image has no `{name}' before the load"
@@ -5204,10 +5209,7 @@ fn a_loaded_process_s_c_variables_are_the_image_s_symbols_and_forwards() {
             .unwrap_or_else(|| panic!("`{name}' is interned after the load"))
     };
     let consed = symbol("cons-cells-consed");
-    assert!(
-        mapped_symbol(consed),
-        "a counter's symbol is mapped"
-    );
+    assert!(mapped_symbol(consed), "a counter's symbol is mapped");
     assert!(
         matches!(consed.cell().forward(), Some(crate::lisp::alloc::LispFwd::Counter(counter))
             if std::ptr::eq(counter, &crate::lisp::alloc::counters::CONS_CELLS_CONSED)),

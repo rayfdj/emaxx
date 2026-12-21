@@ -95,6 +95,62 @@ const STORE_CONVERTS: u16 = 16384;
 // others where it holds them.
 const BUILTIN: u16 = 32768;
 
+/// The state bits of a C variable, which an image's record of a builtin
+/// symbol carries (`SymbolCell::c_variable_header').
+const C_VARIABLE_STATE: u16 = C_SLOT
+    | NATIVE_BUFFER_SLOT
+    | FORWARD
+    | KBOARD_FORWARD
+    | STORE_EFFECT
+    | BUFFER_SLOT
+    | STORE_CONVERTS;
+
+/// Whether a `c_variable_header' says the symbol forwards to a C
+/// variable, and whether to a kboard's field.
+pub(crate) fn header_forwards(header: u32) -> (bool, bool) {
+    (
+        header as u16 & FORWARD != 0,
+        header as u16 & KBOARD_FORWARD != 0,
+    )
+}
+
+/// A `c_variable_header' without its forward: a void kboard variable's,
+/// which an image writes plain (data.c's set_internal).
+pub(crate) fn header_unforwarded(header: u32) -> u32 {
+    header & !(u32::from(FORWARD | KBOARD_FORWARD) | u32::from(KBOARD_OFFSET_BITS) << 16)
+}
+
+/// The kboard offset a `c_variable_header' holds.
+pub(crate) fn header_kboard_offset(header: u32) -> usize {
+    usize::from(((header >> 16) as u8 & KBOARD_OFFSET_BITS) >> FWD_KIND_SHIFT)
+}
+
+/// Whether an image cell's HEADER word (`image_cell_words') says its
+/// symbol forwards, to a C variable or a kboard's field.
+pub(crate) fn image_header_forwards(header: u64) -> bool {
+    (header >> 16) as u16 & (FORWARD | KBOARD_FORWARD) != 0
+}
+
+/// Whether an image cell's HEADER word (`image_cell_words') forwards: to
+/// a C variable of FWD's kind, or with KBOARD to a kboard's field.
+pub(crate) fn image_header_forwards_to(header: u64, fwd: Option<LispFwd>) -> bool {
+    let state = (header >> 16) as u16;
+    let bits = (header >> 8) as u8;
+    match fwd {
+        None => state & KBOARD_FORWARD != 0 && state & FORWARD == 0,
+        Some(fwd) => {
+            let kind = match fwd {
+                LispFwd::Counter(_) => KIND_COUNTER,
+                LispFwd::Int(_) => KIND_INT,
+                LispFwd::Obj(_) => KIND_OBJ,
+                LispFwd::Bool(_) => KIND_BOOL,
+                LispFwd::StaticBool(_) => KIND_STATIC_BOOL,
+            };
+            state & (FORWARD | KBOARD_FORWARD) == FORWARD && bits & FWD_KIND_BITS == kind
+        }
+    }
+}
+
 /// `buffer-undo-list' (the buffer's history) and `text-conversion-style'
 /// (its field): C variables whose value the current buffer holds.
 pub(crate) const BUFFER_SLOT_VARIABLES: [&str; 2] = ["buffer-undo-list", "text-conversion-style"];
@@ -604,21 +660,6 @@ impl SymbolCell {
         self.bits.set(self.bits.get() & !KBOARD_OFFSET_BITS);
     }
 
-    /// The symbol made void and plain, whatever it forwarded to, the C
-    /// variable left as it is: pdumper.c dumps a symbol's redirect as it
-    /// is, so an image's SYMBOL_PLAINVAL record of a C variable's symbol
-    /// (`makunbound' detached it) installs a plain symbol, which the
-    /// loading process forwarded when it defined its C variables.
-    pub(crate) fn release_forward(&self) {
-        if self.state.get() & (FORWARD | KBOARD_FORWARD) == 0 {
-            return;
-        }
-        self.payload.set(SymbolPayload::unbound());
-        self.state
-            .set(self.state.get() & !(VALUE_PRESENT | FORWARD | KBOARD_FORWARD));
-        self.clear_forward_bits();
-    }
-
     /// The symbol's value made its cell's own, as the C variable holds it,
     /// and the forward gone: data.c:make_blv's default cell for a variable
     /// made local in a buffer (`localize_forward'), or a symbol whose C
@@ -869,25 +910,43 @@ impl SymbolCell {
     }
 
     /// The state an image keeps for a symbol it maps in place, or None for
-    /// a symbol whose state is more than its cell's: a builtin one (`nil'
-    /// and `t' among them) or a C variable (its slot, counter, terminal or
-    /// buffer field is this process's).  A watched symbol's TRAPPED_WRITE
-    /// is a header bit, as pdumper.c's dump_symbol copies trapped_write,
-    /// and its watchers are its `watchers' property; an uninterned
-    /// symbol's `interned' is its header's too.  A learned plain store is
-    /// learned again.
+    /// a builtin one (`nil' and `t' among them), which exists before the
+    /// image loads.  A watched symbol's TRAPPED_WRITE is a header bit, as
+    /// pdumper.c's dump_symbol copies trapped_write, and its watchers are
+    /// its `watchers' property; an uninterned symbol's `interned' is its
+    /// header's too; a C variable's slot, store and forward bits are its
+    /// header's, its forward's kind or kboard offset its bits', and its
+    /// forward the word the image relocates (dump_field_emacs_ptr).  A
+    /// learned plain store is learned again.
     pub(crate) fn image_state(&self) -> Option<u16> {
         let state = self.state.get();
-        (state
-            & (BUILTIN
-                | C_SLOT
-                | FORWARD
-                | KBOARD_FORWARD
-                | STORE_EFFECT
-                | BUFFER_SLOT
-                | STORE_CONVERTS)
-            == 0)
-            .then_some(state & !PLAIN_STORE)
+        (state & BUILTIN == 0).then_some(state & !PLAIN_STORE)
+    }
+
+    /// The forward's kind or kboard offset among the bits, as an image's
+    /// cell carries them (`image_cell_words').
+    pub(crate) fn forward_bits(&self) -> u8 {
+        self.bits.get() & KBOARD_OFFSET_BITS
+    }
+
+    /// A C variable's part of the state and bits, which an image's record
+    /// of a builtin symbol carries (a mapped cell's header holds the
+    /// whole): its slot and store bits and whether it forwards, in the low
+    /// half, and its forward's kind or kboard offset above them.
+    pub(crate) fn c_variable_header(&self) -> u32 {
+        u32::from(self.state.get() & C_VARIABLE_STATE) | u32::from(self.forward_bits()) << 16
+    }
+
+    /// A record's `c_variable_header' given to this builtin symbol: its
+    /// slot and store bits; the forward is made after (`forward_to',
+    /// `forward_to_kboard' at `header_kboard_offset').
+    pub(crate) fn install_c_variable_header(&self, header: u32) {
+        let slots = C_VARIABLE_STATE & !(FORWARD | KBOARD_FORWARD);
+        let mut state = (self.state.get() & !slots) | (header as u16 & slots);
+        if state & C_SLOT != 0 {
+            state &= !PLAIN_STORE;
+        }
+        self.state.set(state);
     }
 }
 
@@ -909,8 +968,10 @@ const _: () = {
 
 /// The words of a symbol cell an image maps: the flags, the bits with
 /// the mapped flag (no sweep reads a mapped cell, and its mark is the
-/// dump's, never its gcmarkbit) and INTERNED, as pdumper.c's dump_symbol
-/// copies `interned', and STATE; then WORDS, the name, value, function,
+/// dump's, never its gcmarkbit), INTERNED, as pdumper.c's dump_symbol
+/// copies `interned', and FORWARD_BITS (`SymbolCell::forward_bits'),
+/// and STATE; then WORDS, the name, value (a forward's word for a C
+/// variable, which the image relocates), function,
 /// plist and next words (the next symbol a private obarray's chain, 0
 /// for the others: the loader files a symbol of the initial obarray, and
 /// an uninterned one chains none).  The words are the image's, made the
@@ -919,9 +980,11 @@ pub(crate) fn image_cell_words(
     words: [u64; 5],
     flags: u8,
     interned: SymbolInterned,
+    forward_bits: u8,
     state: u16,
 ) -> [u64; 6] {
-    let bits = DUMPED_CELL | (interned as u8) << INTERNED_SHIFT;
+    let bits =
+        DUMPED_CELL | (interned as u8) << INTERNED_SHIFT | (forward_bits & KBOARD_OFFSET_BITS);
     [
         u64::from(flags) | u64::from(bits) << 8 | u64::from(state) << 16,
         words[0],

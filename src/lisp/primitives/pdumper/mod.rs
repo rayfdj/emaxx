@@ -472,7 +472,12 @@ pub(crate) fn pdumper_load(
     // stand where the image recorded them, whatever this loader allocated
     // while rebuilding those objects.  So the process's C variables (the
     // counters and the fault handler's bool) take their emacs relocations
-    // here, the editor's took theirs as the image was installed.
+    // here, the editor's took theirs as the image was installed.  The
+    // bool starts as static storage does, which a symbol makunbound
+    // detached before the dump leaves it (dump_fwd_bool is reached only
+    // through a forwarded symbol).
+    crate::lisp::primitives::attempt_orderly_shutdown_variable()
+        .store(false, std::sync::atomic::Ordering::Relaxed);
     for (place, value) in &image.variables {
         if place.is_static() {
             place.store(*value);

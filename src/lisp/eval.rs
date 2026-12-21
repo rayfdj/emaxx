@@ -8410,9 +8410,16 @@ impl Interpreter {
                 ("main-thread".into(), main_thread.value()),
                 ("obarray".into(), Value::Obarray(standard_obarray)),
             ]),
-            c_variables: c_variables::CVariables::new(std::rc::Rc::clone(
-                &initial_terminal.borrow().kboard,
-            )),
+            // The C variables as static storage starts them in a process
+            // that loads an image, whose relocations set them; with the
+            // syms_of_* steps' values in one that dumps.
+            c_variables: if image {
+                c_variables::CVariables::static_storage(std::rc::Rc::clone(
+                    &initial_terminal.borrow().kboard,
+                ))
+            } else {
+                c_variables::CVariables::new(std::rc::Rc::clone(&initial_terminal.borrow().kboard))
+            },
             hooks_cleared: false,
             inhibit_sentinels: false,
             fd_thread_locks: std::collections::HashMap::new(),
@@ -8613,24 +8620,19 @@ impl Interpreter {
         interp.put_symbol_property("case-table", "char-table-extra-slots", Value::Integer(3));
         interp.register_state_as_root();
         interp.initialize_initial_frame_faces();
-        interp.mark_forwarded_variables();
-        // buffer.c's DEFVAR_PER_BUFFER: each variable's forward to its
-        // field of the buffer (BUFFER_OBJFWD), made with the C variables'
-        // other forwards; an image's record carries the variable's value
-        // and flags, not its slot.
-        for variable in GNU_NATIVE_PER_BUFFER_VARIABLES {
-            SymbolName::intern_str(variable.name)
-                .cell()
-                .mark_native_buffer_slot();
-        }
-        let input_decode_map = primitives::make_runtime_keymap(&mut interp, Value::Nil);
-        interp.set_global_binding_key(cached_symbol!("input-decode-map"), input_decode_map);
-        // keyboard.c:init_kboard makes the first keyboard's maps; the
+        // keyboard.c:init_kboard makes the first keyboard's maps, its
+        // fields (kset_input_decode_map, kset_local_function_key_map); the
         // local function key map's parent is function-key-map, which
         // syms_of_keyboard makes in a process that dumps, and which a
         // load sets after the image is in (init_kboard_after_load).
-        let local_function_key_map = primitives::make_runtime_keymap(&mut interp, Value::Nil);
-        interp.define_special_variable("local-function-key-map", local_function_key_map);
+        for name in ["input-decode-map", "local-function-key-map"] {
+            let map = primitives::make_runtime_keymap(&mut interp, Value::Nil);
+            let offset = crate::lisp::types::symbols::KEYBOARD_VARIABLES
+                .iter()
+                .position(|variable| *variable == name)
+                .expect("a kboard field");
+            interp.c_variables.current_kboard().set(offset, map);
+        }
         // lisp.h's lispsym: every symbol interned before the syms_of_*
         // steps, the cached keys' among them, is builtin. An image refers
         // to such a symbol by name, which a process that loads it has made
@@ -8716,6 +8718,18 @@ impl Interpreter {
     /// systems, the standard tables, the symbols' properties and the
     /// watchers.  A dumped Emacs takes all of it from its dump.
     fn init_once_and_syms_of(interp: &mut Self) {
+        // lread.c's defvar_* of every C variable, as the syms_of_* steps
+        // define them: each symbol's redirect kind, its forward to its
+        // variable (the evaluator's, the counters, the kboard's fields).
+        interp.mark_forwarded_variables();
+        // buffer.c's DEFVAR_PER_BUFFER: each variable's forward to its
+        // field of the buffer (BUFFER_OBJFWD), made with the C variables'
+        // other forwards.
+        for variable in GNU_NATIVE_PER_BUFFER_VARIABLES {
+            SymbolName::intern_str(variable.name)
+                .cell()
+                .mark_native_buffer_slot();
+        }
         for (name, value) in startup_global_bindings() {
             interp.globals.insert(&SymbolName::intern_str(&name), value);
         }
