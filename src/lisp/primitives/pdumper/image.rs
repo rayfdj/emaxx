@@ -318,8 +318,9 @@ pub(crate) enum DumpType {
     /// A font-spec (PVEC_FONT) of the image's vector blocks, its Lisp
     /// words as dump_vectorlike_generic writes them.
     Font = 15,
-    /// A native compilation unit as its fields (`NATIVE_UNIT_CODE').
-    Record = 17,
+    /// A native compilation unit, a Lisp_Native_Comp_Unit of the image's
+    /// vector blocks.
+    NativeCompUnit = 17,
     /// A bool-vector: bits in the cold section.
     BoolVector = 18,
     /// The value cells of `nil' and `t', whose references are
@@ -384,7 +385,7 @@ impl DumpType {
             28 => Self::SubCharTable,
             29 => Self::LispRecord,
             15 => Self::Font,
-            17 => Self::Record,
+            17 => Self::NativeCompUnit,
             18 => Self::BoolVector,
             19 => Self::BuiltinSymbolCells,
             20 => Self::MainThread,

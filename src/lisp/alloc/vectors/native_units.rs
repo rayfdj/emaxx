@@ -34,6 +34,19 @@ impl Vectorlike for NativeUnitState {
     const LISP_SLOTS: usize = 7;
 }
 
+/// The payload's words: the seven Lisp words, then the three comp.h does
+/// not dump (data_imp_relocs, the two flags, the handle).
+pub(crate) const PAYLOAD_WORDS: usize = size_of::<NativeUnitState>() / size_of::<u64>();
+
+/// Those three words, counted from the header's, which
+/// dump_native_comp_unit writes zero (START_DUMP_PVEC's, and `handle =
+/// NULL').
+pub(crate) const UNDUMPED_WORDS: [usize; 3] = [
+    1 + std::mem::offset_of!(NativeUnitState, impure_relocations) / size_of::<u64>(),
+    1 + std::mem::offset_of!(NativeUnitState, loaded_once) / size_of::<u64>(),
+    1 + std::mem::offset_of!(NativeUnitState, handle) / size_of::<u64>(),
+];
+
 impl NativeUnitRef {
     pub(crate) fn new() -> Self {
         crate::lisp::native_comp::note_lisp_allocation(88);
@@ -57,6 +70,7 @@ impl NativeUnitState {
     pub(crate) fn fields(&self) -> [Value; 7] {
         std::array::from_fn(|index| self.field(index))
     }
+    #[cfg(test)]
     pub(crate) fn set_fields(&self, fields: [Value; 7]) {
         for (slot, value) in self.fields.iter().zip(fields) {
             slot.set(value);
@@ -65,6 +79,7 @@ impl NativeUnitState {
     pub(crate) fn is_loaded(&self) -> bool {
         !self.handle.get().is_null()
     }
+
     pub(crate) fn install_library(&self, library: Library, impure_relocations: *mut usize) {
         assert!(!self.is_loaded(), "one owned dlopen handle per native unit");
         self.impure_relocations.set(impure_relocations);

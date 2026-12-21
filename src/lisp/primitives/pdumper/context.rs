@@ -174,8 +174,6 @@ fn mapped_symbol_state(
     .then_some(state)
 }
 
-pub(crate) const NATIVE_UNIT_CODE: u32 = 14;
-
 /// pdumper.c's DUMP_OBJECT_* states for an object `objects_dumped' knows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ObjectState {
@@ -651,7 +649,7 @@ impl DumpContext {
             Kind::BigInteger(_) | Kind::Integer(_) => DumpType::Bignum,
             Kind::BuiltinFunc(_) => DumpType::Subr,
             Kind::NativeFunction(_) => DumpType::NativeSubr,
-            Kind::NativeCompUnit(_) => DumpType::Record,
+            Kind::NativeCompUnit(_) => DumpType::NativeCompUnit,
             Kind::Closure(_) => DumpType::Closure,
             Kind::CharTable(_) => DumpType::CharTable,
             Kind::HashTable(_) => DumpType::HashTable,
@@ -1186,8 +1184,7 @@ impl DumpContext {
             Kind::BigInteger(_) | Kind::Integer(_) => (self.dump_bignum(object)?, DumpType::Bignum),
             Kind::BuiltinFunc(name) => (self.dump_subr(&name)?, DumpType::Subr),
             Kind::NativeCompUnit(unit) => {
-                let offset = self.dump_native_comp_unit(unit)?;
-                (offset, DumpType::Record)
+                (self.dump_native_comp_unit(unit)?, DumpType::NativeCompUnit)
             }
             Kind::NativeFunction(function) => (
                 self.dump_native_function(function, object)?,
@@ -1862,14 +1859,19 @@ impl DumpContext {
         self.object_finish(&words)
     }
 
-    /// dump_native_comp_unit: the unit's Lisp fields with the file as the
+    /// dump_native_comp_unit: the unit as the heap holds it, one of the
+    /// image's vectors (see `dump_vector_cell'), its Lisp words
+    /// dump_pseudovector_lisp_fields's of WEIGHT_STRONG with the file the
     /// pair `load--fixup-all-elns' made of it (a string is refused as GNU
-    /// refuses it), the documentation vector nil so it is loaded lazily,
-    /// the handle left to the late relocation that reopens the unit.
+    /// refuses it) and the documentation vector nil, so it is loaded
+    /// lazily; the words comp.h does not dump zero (START_DUMP_PVEC's,
+    /// and `handle = NULL'); and its RELOC_NATIVE_COMP_UNIT among the
+    /// late relocations, which reopens the unit where it lies.
     fn dump_native_comp_unit(
         &mut self,
         unit: crate::lisp::types::NativeUnitRef,
     ) -> Result<u32, DumpError> {
+        use crate::lisp::alloc::vectors::native_units::PAYLOAD_WORDS;
         if !matches!(unit.field(0).kind(), Kind::Cons(_)) {
             return Err(DumpError::Lisp(LispError::Signal(
                 "trying to dump non fixed-up eln file".into(),
@@ -1877,22 +1879,13 @@ impl DumpContext {
         }
         let mut slots = unit.fields();
         slots[4] = Value::Nil;
-        // Legacy codec 14 carries seven Lisp fields. No runtime record/id
-        // is reconstructed; object offsets retain sharing and cycles.
-        let start = self.object_start()?;
-        let mut words = vec![0, u64::from(NATIVE_UNIT_CODE), 0, slots.len() as u64];
-        words.resize(slots.len() + 4, WORD_NIL);
-        self.field_lv(
-            start,
-            &mut words,
-            2,
-            &Value::symbol("native-comp-unit"),
+        let fields = (1..).zip(slots).collect::<Vec<_>>();
+        let offset = self.dump_vectorlike_cell(
+            unit.identity(),
+            &[0; PAYLOAD_WORDS],
+            &fields,
             WEIGHT_STRONG,
-        );
-        for (index, field) in slots.iter().enumerate() {
-            self.field_lv(start, &mut words, index + 4, field, WEIGHT_STRONG);
-        }
-        let offset = self.object_finish(&words)?;
+        )?;
         if self.flags.dump_object_contents {
             self.dump_relocs[LATE_RELOCS].push((offset, RelocType::NativeCompUnit));
         }
@@ -2667,6 +2660,7 @@ impl DumpContext {
                             | DumpType::SubCharTable
                             | DumpType::BoolVector
                             | DumpType::NativeSubr
+                            | DumpType::NativeCompUnit
                             | DumpType::HashTable
                             | DumpType::Obarray => RelocType::DumpToDumpVectorlike,
                             DumpType::Float => RelocType::DumpToDumpFloat,

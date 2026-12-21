@@ -882,7 +882,9 @@ pub(crate) unsafe fn header_and_footprint(identity: usize) -> (usize, usize) {
 /// for a native subr, whose Lisp words lie among its others, a hash
 /// table, whose one word to relocate points at its key/value array, and
 /// an obarray, whose one word to relocate points at its buckets) and past
-/// its last, and its kind.
+/// its last (a pseudovector's PSEUDOVECTOR_SIZE_MASK words, as
+/// mark_vectorlike marks them: a native compilation unit's C words
+/// follow), and its kind.
 pub(crate) struct ImageVector {
     pub(crate) start: usize,
     pub(crate) lisp: usize,
@@ -890,8 +892,9 @@ pub(crate) struct ImageVector {
     pub(crate) tag: VectorTag,
 }
 
-/// The kind, footprint and offset of the first Lisp word of the image
-/// vector at HEADER, which has ROOM bytes from its header on: one of the
+/// The kind, footprint, and offsets of the first Lisp word and past the
+/// last of the image vector at HEADER, which has ROOM bytes from its
+/// header on: one of the
 /// kinds the image holds as vectors (`IMAGE_VECTOR_BLOCK_BYTES') with the
 /// size word the allocator gives it, or a free vector.
 ///
@@ -900,7 +903,7 @@ pub(crate) struct ImageVector {
 unsafe fn image_vector_shape(
     header: *const VectorHeader,
     room: usize,
-) -> Result<(VectorTag, usize, usize), String> {
+) -> Result<(VectorTag, usize, usize, usize), String> {
     use char_tables::{CHAR_TABLE_MAX_CHAR, CHAR_TABLE_MAX_SLOTS, CHAR_TABLE_STANDARD_SLOTS};
     const CANONICAL: usize = PSEUDOVECTOR_FLAG | (0x3f << PSEUDOVECTOR_AREA_BITS) | 0xff_ffff;
     let invalid = || {
@@ -918,11 +921,8 @@ unsafe fn image_vector_shape(
         if size == 0 || size > (room - HEADER_SIZE) / WORD_SIZE {
             return invalid();
         }
-        return Ok((
-            VectorTag::Normal,
-            HEADER_SIZE + size * WORD_SIZE,
-            HEADER_SIZE,
-        ));
+        let nbytes = HEADER_SIZE + size * WORD_SIZE;
+        return Ok((VectorTag::Normal, nbytes, HEADER_SIZE, nbytes));
     }
     let tag = match (size >> PSEUDOVECTOR_AREA_BITS) & 0x3f {
         _ if size & !CANONICAL != 0 => return invalid(),
@@ -931,6 +931,7 @@ unsafe fn image_vector_shape(
         14 => VectorTag::HashTable,
         15 => VectorTag::Obarray,
         18 => VectorTag::Subr,
+        26 => VectorTag::NativeCompUnit,
         31 => VectorTag::Closure,
         32 => VectorTag::CharTable,
         33 => VectorTag::SubCharTable,
@@ -958,6 +959,12 @@ unsafe fn image_vector_shape(
         // A private obarray, as dump_obarray writes it: no Lisp word but
         // its buckets'.
         VectorTag::Obarray => traced == 0 && rest == crate::lisp::types::obarray::PAYLOAD_WORDS,
+        // A native compilation unit, as dump_native_comp_unit writes it:
+        // comp.h's seven Lisp words, then the words it does not dump.
+        VectorTag::NativeCompUnit => {
+            traced == native_units::NativeUnitState::LISP_SLOTS
+                && traced + rest == native_units::PAYLOAD_WORDS
+        }
         VectorTag::Closure => rest == 0 && traced >= 3,
         VectorTag::Record => rest == 0 && traced >= 1,
         // A font-spec or a font-entity, which dump_vectorlike writes as
@@ -989,13 +996,16 @@ unsafe fn image_vector_shape(
     if !valid {
         return invalid();
     }
-    let lisp = match tag {
-        VectorTag::BoolVector => nbytes,
+    let (lisp, end) = match tag {
+        VectorTag::BoolVector => (nbytes, nbytes),
         // Its words from the header's on: which hold Lisp its kind says.
-        VectorTag::Subr | VectorTag::HashTable | VectorTag::Obarray => 0,
-        _ => HEADER_SIZE + usize::from(tag == VectorTag::SubCharTable) * WORD_SIZE,
+        VectorTag::Subr | VectorTag::HashTable | VectorTag::Obarray => (0, nbytes),
+        _ => (
+            HEADER_SIZE + usize::from(tag == VectorTag::SubCharTable) * WORD_SIZE,
+            HEADER_SIZE + traced * WORD_SIZE,
+        ),
     };
-    Ok((tag, nbytes, lisp))
+    Ok((tag, nbytes, lisp, end))
 }
 
 /// pdumper's mapped vectors: the BLOCKS vector blocks at START and the
@@ -1035,7 +1045,7 @@ pub(crate) unsafe fn adopt_image_vectors(
         while at <= VECTOR_BLOCK_BYTES - VBLOCK_BYTES_MIN {
             // SAFETY: an aligned word of the block, whose usable bytes
             // past it are the room.
-            let (tag, nbytes, lisp) = unsafe {
+            let (tag, nbytes, lisp, end) = unsafe {
                 image_vector_shape((base + at) as *const VectorHeader, VECTOR_BLOCK_BYTES - at)?
             };
             if tag == VectorTag::Free {
@@ -1051,7 +1061,7 @@ pub(crate) unsafe fn adopt_image_vectors(
             vector(ImageVector {
                 start: first,
                 lisp: first + lisp,
-                end: first + nbytes,
+                end: first + end,
                 tag,
             });
             at += nbytes;
@@ -1069,7 +1079,7 @@ pub(crate) unsafe fn adopt_image_vectors(
     for _ in 0..large {
         // SAFETY: an aligned word inside the LIMIT bytes, the rest of them
         // the room.
-        let (tag, nbytes, lisp) =
+        let (tag, nbytes, lisp, end) =
             unsafe { image_vector_shape((start + at) as *const VectorHeader, limit - at)? };
         if tag == VectorTag::Free || nbytes <= VBLOCK_BYTES_MAX {
             return Err(format!("invalid large image vector at {:#x}", start + at));
@@ -1078,7 +1088,7 @@ pub(crate) unsafe fn adopt_image_vectors(
         vector(ImageVector {
             start: at,
             lisp: at + lisp,
-            end: at + nbytes,
+            end: at + end,
             tag,
         });
         large_vectors.push((start + at, nbytes));

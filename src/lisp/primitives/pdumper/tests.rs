@@ -4299,12 +4299,16 @@ fn an_image_whose_native_subr_has_no_very_late_relocation_is_refused() {
 #[test]
 fn an_image_naming_the_former_native_subr_record_is_refused() {
     // Record code 15 was a native subr written as a record of its fields,
-    // which the loader made a subr of; a native subr is now the image's
-    // Lisp_Subr, mapped.  Another build's image is refused by its
-    // fingerprint first; one that names the code anyway (here the initial
-    // obarray's object start named a record, its second word 15) is
-    // refused as a record of no kind, not made a subr.  (A private
-    // obarray is one of the image's vectors, no object start.)
+    // which the loader made a subr of, and code 14 a native compilation
+    // unit, which the loader made a unit of; a native subr is now the
+    // image's Lisp_Subr and a unit its Lisp_Native_Comp_Unit, both
+    // mapped, and the object type the records had (17) is the unit's,
+    // whose objects are vectors of the image, never object starts.
+    // Another build's image is refused by its fingerprint first; one
+    // that names the type anyway (here the initial obarray's object
+    // start named it, its second word 15 or 14) is refused as a vector
+    // outside the vector blocks, made neither a subr nor a unit.  (A
+    // private obarray is one of the image's vectors, no object start.)
     let mut interp = Interpreter::new();
     let obarray = interp.standard_obarray_value();
     let bytes = dump(&mut interp, vec![(RootSlot::Obarray, obarray)]);
@@ -4316,15 +4320,21 @@ fn an_image_naming_the_former_native_subr_record_is_refused() {
         .expect("the obarray's object start");
     let start = u32::from_le_bytes(bytes[entry..entry + 4].try_into().expect("four bytes"));
     let kind = start as usize + 8;
-    let mut renamed = bytes.clone();
-    renamed[entry + 4..entry + 8].copy_from_slice(&(DumpType::Record as u32).to_le_bytes());
-    renamed[kind..kind + 8].copy_from_slice(&15_u64.to_le_bytes());
-    match load_image(&renamed, &mut Interpreter::for_image()) {
-        Err(LoadError::Error(message)) => {
-            assert!(message.starts_with("unknown record kind 15"), "{message}");
+    for code in [15_u64, 14] {
+        let mut renamed = bytes.clone();
+        renamed[entry + 4..entry + 8]
+            .copy_from_slice(&(DumpType::NativeCompUnit as u32).to_le_bytes());
+        renamed[kind..kind + 8].copy_from_slice(&code.to_le_bytes());
+        match load_image(&renamed, &mut Interpreter::for_image()) {
+            Err(LoadError::Error(message)) => {
+                assert!(
+                    message.ends_with("is a vector outside the vector blocks"),
+                    "{message}"
+                );
+            }
+            Err(other) => panic!("refused for another reason: {other:?}"),
+            Ok(_) => panic!("a record of code {code} was loaded"),
         }
-        Err(other) => panic!("refused for another reason: {other:?}"),
-        Ok(_) => panic!("a record of code 15 was loaded"),
     }
     load_image(&bytes, &mut Interpreter::for_image()).expect("the image as written loads");
 }
