@@ -13905,7 +13905,7 @@ mod tests {
         write_image(
             &mut context,
             &interpreter,
-            RootSource::Explicit(vec![(RootSlot::LoadPath, value)]),
+            RootSource::Explicit(vec![(RootSlot::LoadsInProgress, value)]),
         )
         .unwrap_or_else(|_| panic!("dump native-written graph"));
         let mut target = crate::lisp::eval::Interpreter::for_image();
@@ -13913,7 +13913,7 @@ mod tests {
         let root = &loaded
             .roots
             .iter()
-            .find(|(slot, _)| *slot == RootSlot::LoadPath)
+            .find(|(slot, _)| *slot == RootSlot::LoadsInProgress)
             .expect("loaded root")
             .1;
         assert_eq!(root.car().expect("loaded car"), Value::Integer(9));

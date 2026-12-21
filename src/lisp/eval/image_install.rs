@@ -138,6 +138,18 @@ impl Interpreter {
         for (slot, value) in &image.roots {
             self.install_root_slot(*slot, value);
         }
+        // dump_do_emacs_relocation of the editor's C variables; the
+        // process's are stored when its counters stop for the load
+        // (`pdumper::load_image_file').
+        for (place, value) in &image.variables {
+            if !place.is_static() {
+                place.store(*value);
+            }
+        }
+        // What the stores reach beyond the variables: Ffuncall's depth
+        // gate, and the buffers' copies of undo-inhibit-record-point.
+        self.refresh_call_depth_gate();
+        self.set_undo_inhibit_record_point(self.c_variables.undo_inhibit_record_point.get());
         self.init_kboard_after_load()?;
         // The loader interned the symbols in the order it read their
         // cells; the buckets are filed again as the dumped obarray held
@@ -413,20 +425,6 @@ impl Interpreter {
     /// are installed elsewhere.
     fn install_root_slot(&mut self, slot: RootSlot, value: &Value) {
         match slot {
-            RootSlot::QuitFlag => {
-                self.c_variables.quit_flag.set(*value);
-                self.refresh_call_depth_gate();
-            }
-            RootSlot::InhibitQuit => self.c_variables.inhibit_quit.set(*value),
-            RootSlot::ThrowOnInput => self.c_variables.throw_on_input.set(*value),
-            RootSlot::OverridingPlistEnvironment => {
-                self.c_variables.overriding_plist_environment.set(*value);
-            }
-            RootSlot::LoadPath => self.c_variables.load_path.set(*value),
-            RootSlot::CaseFoldSearch => self.c_variables.case_fold_search.set(*value),
-            RootSlot::InhibitChangingMatchData => {
-                self.c_variables.inhibit_changing_match_data.set(*value);
-            }
             RootSlot::LoadsInProgress => self.loads_in_progress = *value,
             RootSlot::LocalTimeZoneRule => self.local_time_zone_rule = *value,
             RootSlot::FrameAndBufferState => self.frame_and_buffer_state = *value,

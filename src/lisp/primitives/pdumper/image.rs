@@ -543,6 +543,12 @@ impl EmacsRelocKind {
     }
 }
 
+/// The bits of an Emacs relocation's kind word above its kind: zero for
+/// a root slot or a lispsym entry, else one more than the basis of the C
+/// variable it stores into (`eval::EmacsBasis'), whose offset from the
+/// basis the target holds (GNU's emacs_offset).
+pub(crate) const EMACS_RELOC_BASIS_SHIFT: u32 = 16;
+
 /// An Emacs relocation on disk: kind, root slot, payload (16 bytes, as
 /// GNU's `struct emacs_reloc').
 #[cfg_attr(not(test), allow(dead_code))]
@@ -556,11 +562,10 @@ pub(crate) const EMACS_RELOC_LEN: usize = 16;
 pub(crate) enum RootSlot {
     /// The initial obarray (Vobarray).
     Obarray = 1,
-    QuitFlag = 2,
-    InhibitQuit = 3,
-    ThrowOnInput = 4,
-    OverridingPlistEnvironment = 5,
-    LoadPath = 6,
+    // Former root codes 2 to 6 (quit-flag, inhibit-quit, throw-on-input,
+    // overriding-plist-environment, load-path) are unsupported: a C
+    // variable's value is an emacs relocation of its address.
+    /// lread.c's staticpro'd Vloads_in_progress.
     LoadsInProgress = 7,
     LocalTimeZoneRule = 8,
     FrameAndBufferState = 9,
@@ -584,7 +589,8 @@ pub(crate) enum RootSlot {
     DetachedForwardedVariables = 21,
     Charsets = 22,
     CharsetOrderedList = 23,
-    CharsetList = 24,
+    // Former root code 24 is unsupported: `charset-list' is a C variable,
+    // its value its symbol's.
     Iso2022CharsetList = 25,
     CharsetHashTable = 26,
     IsoCharsetTable = 27,
@@ -635,12 +641,8 @@ pub(crate) enum RootSlot {
     Prin1ToStringBuffer = 63,
     /// minibuf.c's staticpro'd Vminibuffer_list.
     MinibufferList = 64,
-    /// buffer.c's staticpro'd Vcase_fold_search (DEFVAR_LISP), the C
-    /// variable's own value, which a symbol `makunbound' detached keeps.
-    CaseFoldSearch = 65,
-    /// search.c's staticpro'd Vinhibit_changing_match_data (DEFVAR_LISP),
-    /// as `CaseFoldSearch'.
-    InhibitChangingMatchData = 66,
+    // Former root codes 65 and 66 (case-fold-search and
+    // inhibit-changing-match-data) are unsupported, as codes 2 to 6.
 }
 
 impl RootSlot {
@@ -648,11 +650,6 @@ impl RootSlot {
     pub(crate) fn from_u32(value: u32) -> Option<Self> {
         Some(match value {
             1 => Self::Obarray,
-            2 => Self::QuitFlag,
-            3 => Self::InhibitQuit,
-            4 => Self::ThrowOnInput,
-            5 => Self::OverridingPlistEnvironment,
-            6 => Self::LoadPath,
             7 => Self::LoadsInProgress,
             8 => Self::LocalTimeZoneRule,
             9 => Self::FrameAndBufferState,
@@ -668,7 +665,6 @@ impl RootSlot {
             21 => Self::DetachedForwardedVariables,
             22 => Self::Charsets,
             23 => Self::CharsetOrderedList,
-            24 => Self::CharsetList,
             25 => Self::Iso2022CharsetList,
             26 => Self::CharsetHashTable,
             27 => Self::IsoCharsetTable,
@@ -700,8 +696,6 @@ impl RootSlot {
             62 => Self::EmacsMuleCharsetList,
             63 => Self::Prin1ToStringBuffer,
             64 => Self::MinibufferList,
-            65 => Self::CaseFoldSearch,
-            66 => Self::InhibitChangingMatchData,
             _ => return None,
         })
     }

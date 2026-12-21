@@ -51,6 +51,9 @@ pub(crate) struct LoadedImage {
     pub(crate) obarray_size_bits: u32,
     /// The cells of `nil' and `t'.
     pub(crate) builtin_cells: Vec<LoadedSymbol>,
+    /// The emacs relocations of the C variables: each variable of this
+    /// process its image word names, and the value it takes.
+    pub(crate) variables: Vec<(crate::lisp::eval::CPlace, Value)>,
     /// RELOC_NATIVE_COMP_UNIT: the native compilation units, mapped, in
     /// image order, for the late phase that reopens each where it lies.
     pub(crate) native_units: Vec<crate::lisp::types::NativeUnitRef>,
@@ -1222,11 +1225,20 @@ impl Loader<'_> {
         // Phase 6: the Emacs relocations, the root slots.
         let mut roots = Vec::new();
         let mut builtin_cells = Vec::new();
+        let mut variables = Vec::new();
         for index in 0..header.emacs_relocs.nr_entries {
             let at = header.emacs_relocs.offset + index * EMACS_RELOC_LEN as u32;
-            let kind = EmacsRelocKind::from_u32(self.reader.u32(at)?)
-                .ok_or_else(|| LoadError::Error(format!("unknown Emacs relocation at {at}")))?;
+            let kind_word = self.reader.u32(at)?;
+            let kind =
+                EmacsRelocKind::from_u32(kind_word & ((1 << EMACS_RELOC_BASIS_SHIFT) - 1))
+                    .ok_or_else(|| LoadError::Error(format!("unknown Emacs relocation at {at}")))?;
             let payload = self.reader.word(at + 8)?;
+            if kind_word >> EMACS_RELOC_BASIS_SHIFT != 0 {
+                let basis = u64::from((kind_word >> EMACS_RELOC_BASIS_SHIFT) - 1);
+                let word = basis << 32 | u64::from(self.reader.u32(at + 4)?);
+                variables.push(self.c_variable_reloc(at, word, kind, payload)?);
+                continue;
+            }
             let value = match kind {
                 EmacsRelocKind::CopyFromDump => {
                     let entry = self.reader.u32(at + 4)?;
@@ -1285,9 +1297,50 @@ impl Loader<'_> {
             obarray,
             obarray_size_bits,
             builtin_cells,
+            variables,
             native_units,
             native_functions,
         })
+    }
+
+    /// dump_do_emacs_relocation of the C variable the image word WORD
+    /// names, by the relocation at AT of KIND and PAYLOAD: the variable of
+    /// this process and its value, an immediate word as the variable's
+    /// kind takes it (dump_fwd_int's, dump_fwd_bool's, a Lisp object's)
+    /// or a dumped object.
+    fn c_variable_reloc(
+        &mut self,
+        at: u32,
+        word: u64,
+        kind: EmacsRelocKind,
+        payload: u64,
+    ) -> Result<(crate::lisp::eval::CPlace, Value), LoadError> {
+        let place = self
+            .interp
+            .c_place_at(word)
+            .filter(|place| !matches!(place, crate::lisp::eval::CPlace::CurrentKboard(_)))
+            .ok_or_else(|| {
+                LoadError::Error(format!("the Emacs relocation at {at} names no C variable"))
+            })?;
+        let value = match kind {
+            EmacsRelocKind::Immediate if place.is_object() => immediate_value(payload)?,
+            EmacsRelocKind::Immediate if place.is_bool() => Value::from_bool(payload != 0),
+            EmacsRelocKind::Immediate => Value::Integer(payload as i64),
+            EmacsRelocKind::DumpLv(_) if place.is_object() => {
+                self.object_at(payload as u32).ok_or_else(|| {
+                    LoadError::Error(format!("C variable points at no object: {payload}"))
+                })?
+            }
+            EmacsRelocKind::EmacsLv(dump_type) if place.is_object() => {
+                self.emacs_image_object(payload as u32, dump_type)?
+            }
+            _ => {
+                return Err(LoadError::Error(format!(
+                    "the Emacs relocation at {at} does not fit its C variable"
+                )));
+            }
+        };
+        Ok((place, value))
     }
 
     /// The hash tables of the vector at `header.hash_list', in order.

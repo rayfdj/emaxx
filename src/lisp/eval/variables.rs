@@ -1842,7 +1842,7 @@ impl Interpreter {
     /// whichever buffer it records: every buffer holds the C variable's
     /// value, the current one again at each switch (a buffer made since
     /// the last store learns it there).
-    fn set_undo_inhibit_record_point(&mut self, inhibit: bool) {
+    pub(super) fn set_undo_inhibit_record_point(&mut self, inhibit: bool) {
         self.c_variables.undo_inhibit_record_point.set(inhibit);
         for buffer in std::iter::once(self.buffer)
             .chain(self.inactive_buffers.iter().map(|(_, buffer)| *buffer))

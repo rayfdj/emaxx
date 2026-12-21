@@ -252,12 +252,14 @@ enum EmacsRelocPayload {
     Copy(u32),
 }
 
-/// What an Emacs relocation sets: a root slot, or the lispsym entry at an
-/// offset from lispsym (the emacs_offset of a copy).
+/// What an Emacs relocation sets: a root slot, the lispsym entry at an
+/// offset from lispsym (the emacs_offset of a copy), or a C variable,
+/// by its image word (`eval::emacs_word', its emacs_offset).
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum EmacsTarget {
     Lispsym(u32),
     Root(u32),
+    Variable(u64),
 }
 
 struct EmacsReloc {
@@ -926,12 +928,13 @@ impl DumpContext {
         self.note_reachable(value);
     }
 
-    /// dump_emacs_reloc_to_lv: a root slot of the process gets VALUE.
-    fn emacs_reloc_to_lv(&mut self, slot: RootSlot, value: &Value) {
+    /// dump_emacs_reloc_to_lv: a root slot of the process, or a C
+    /// variable, gets VALUE.
+    fn emacs_reloc_to_lv(&mut self, target: EmacsTarget, value: &Value) {
         if let Some(word) = self_representing_word(value) {
             if self.flags.dump_object_contents {
                 self.emacs_relocs.push(EmacsReloc {
-                    target: EmacsTarget::Root(slot as u32),
+                    target,
                     payload: EmacsRelocPayload::Immediate(word),
                 });
             }
@@ -939,11 +942,43 @@ impl DumpContext {
         }
         if self.flags.dump_object_contents {
             self.emacs_relocs.push(EmacsReloc {
-                target: EmacsTarget::Root(slot as u32),
+                target,
                 payload: EmacsRelocPayload::Object(*value),
             });
         }
         self.enqueue_object(value, WEIGHT_NONE);
+    }
+
+    /// dump_fwd_int and dump_fwd_bool: the value of the int or bool C
+    /// variable SYMBOL forwards to, an immediate emacs relocation of the
+    /// variable's address.  A DEFVAR_LISP's is staticpro'd, which
+    /// dump_roots writes (dump_fwd_obj writes none for it).
+    fn dump_fwd_value(&mut self, interp: &Interpreter, symbol: &crate::lisp::types::SymbolName) {
+        use crate::lisp::alloc::LispFwd;
+        use std::sync::atomic::Ordering;
+        let Some(fwd) = symbol.cell().forward() else {
+            return;
+        };
+        if !self.flags.dump_object_contents {
+            return;
+        }
+        // SAFETY: a forward names a live variable (`LispFwd').
+        let word = unsafe {
+            match fwd {
+                LispFwd::Obj(_) => return,
+                LispFwd::Int(cell) => cell.as_ref().get() as u64,
+                LispFwd::Counter(counter) => counter.load(Ordering::Relaxed) as u64,
+                LispFwd::Bool(cell) => u64::from(cell.as_ref().get()),
+                LispFwd::StaticBool(flag) => u64::from(flag.load(Ordering::Relaxed)),
+            }
+        };
+        let target = interp
+            .emacs_word_of(crate::lisp::eval::CPlace::Variable(fwd))
+            .expect("a forward names a C variable of the process or its editor");
+        self.emacs_relocs.push(EmacsReloc {
+            target: EmacsTarget::Variable(target),
+            payload: EmacsRelocPayload::Immediate(word),
+        });
     }
 
     /// dump_field_lv: word INDEX of the record starting at START names
@@ -1005,10 +1040,21 @@ impl DumpContext {
             return Err(self.unsupported(value, "module global reference"));
         }
         for (slot, value) in interp.dump_root_values() {
-            self.emacs_reloc_to_lv(slot, &value);
+            self.emacs_reloc_to_lv(EmacsTarget::Root(slot as u32), &value);
+        }
+        // lread.c's defvar_lisp staticpro's each DEFVAR_LISP's variable,
+        // which dump_roots writes as an emacs relocation of its address.
+        for (offset, value) in interp.dump_lisp_variables() {
+            let offset = i32::try_from(offset).expect("a C variable's offset");
+            let word =
+                crate::lisp::eval::emacs_word(crate::lisp::eval::EmacsBasis::Variables, offset);
+            self.emacs_reloc_to_lv(EmacsTarget::Variable(word), &value);
         }
         self.set_referrer(Value::string("built-in symbol list"));
-        self.emacs_reloc_to_lv(RootSlot::Obarray, &interp.standard_obarray_value());
+        self.emacs_reloc_to_lv(
+            EmacsTarget::Root(RootSlot::Obarray as u32),
+            &interp.standard_obarray_value(),
+        );
         self.scan_builtin_symbol_cells(interp)?;
         self.clear_referrer();
         self.dump_finalizer_list_heads(interp)
@@ -1028,10 +1074,16 @@ impl DumpContext {
         let objects = interp.finalizer_objects();
         self.set_referrer(Value::string("emacs root"));
         if let Some(last) = objects.last() {
-            self.emacs_reloc_to_lv(RootSlot::FinalizersPrev, &Value::Finalizer(*last));
+            self.emacs_reloc_to_lv(
+                EmacsTarget::Root(RootSlot::FinalizersPrev as u32),
+                &Value::Finalizer(*last),
+            );
         }
         if let Some(first) = objects.first() {
-            self.emacs_reloc_to_lv(RootSlot::FinalizersNext, &Value::Finalizer(*first));
+            self.emacs_reloc_to_lv(
+                EmacsTarget::Root(RootSlot::FinalizersNext as u32),
+                &Value::Finalizer(*first),
+            );
         }
         self.clear_referrer();
         Ok(())
@@ -1075,7 +1127,7 @@ impl DumpContext {
     ) -> Result<(), DumpError> {
         self.set_referrer(Value::string("emacs root"));
         for (slot, value) in roots {
-            self.emacs_reloc_to_lv(*slot, value);
+            self.emacs_reloc_to_lv(EmacsTarget::Root(*slot as u32), value);
         }
         self.scan_builtin_symbol_cells(interp)?;
         self.clear_referrer();
@@ -1557,6 +1609,7 @@ impl DumpContext {
         let Kind::Symbol(symbol) = object.kind() else {
             unreachable!()
         };
+        self.dump_fwd_value(interp, &symbol);
         if let Some(state) = mapped_symbol_state(interp, &symbol) {
             return self.dump_symbol_cell(interp, &symbol, state);
         }
@@ -2798,8 +2851,20 @@ impl DumpContext {
                     (EmacsRelocKind::CopyFromDump, u64::from(*offset))
                 }
             };
-            let (EmacsTarget::Lispsym(target) | EmacsTarget::Root(target)) = reloc.target;
-            self.write(&kind.to_u32().to_le_bytes())?;
+            // A C variable's relocation names its basis in the kind word
+            // and its offset as the target.
+            let (kind, target) = match reloc.target {
+                EmacsTarget::Lispsym(target) | EmacsTarget::Root(target) => (kind.to_u32(), target),
+                EmacsTarget::Variable(word) => {
+                    let (basis, offset) = crate::lisp::eval::emacs_word_parts(word)
+                        .expect("a C variable's image word");
+                    (
+                        kind.to_u32() | (basis as u32 + 1) << EMACS_RELOC_BASIS_SHIFT,
+                        offset as u32,
+                    )
+                }
+            };
+            self.write(&kind.to_le_bytes())?;
             self.write(&target.to_le_bytes())?;
             self.write_word(payload)?;
         }

@@ -43,6 +43,7 @@ mod specpdl;
 pub(crate) use specpdl::{LispArray, SpecpdlEntry, SpecpdlRef, UnwindAction};
 pub(crate) mod terminal;
 mod thread_context;
+pub(crate) use c_variables::{CPlace, EmacsBasis, emacs_word, emacs_word_parts};
 pub(crate) use dump_roots::{FIELDS_NOT_CARRIED, ROOTS_RESET_AFTER_LOAD, TRANSIENT_ROOTS};
 pub(crate) use image_install::PdumperLoadRecord;
 pub(crate) use local_cells::{FIXED_SLOTS, LoadedBindings, LocalCells};
@@ -6200,26 +6201,9 @@ impl Interpreter {
         &self,
     ) -> Vec<(crate::lisp::primitives::pdumper::image::RootSlot, Value)> {
         use crate::lisp::primitives::pdumper::image::RootSlot;
+        // The C variables' values are emacs relocations of their
+        // addresses (`DumpContext::dump_roots', dump_fwd_value).
         let mut roots = vec![
-            (RootSlot::QuitFlag, self.c_variables.quit_flag.get()),
-            (RootSlot::InhibitQuit, self.c_variables.inhibit_quit.get()),
-            (
-                RootSlot::ThrowOnInput,
-                self.c_variables.throw_on_input.get(),
-            ),
-            (
-                RootSlot::OverridingPlistEnvironment,
-                self.c_variables.overriding_plist_environment.get(),
-            ),
-            (RootSlot::LoadPath, self.c_variables.load_path.get()),
-            (
-                RootSlot::CaseFoldSearch,
-                self.c_variables.case_fold_search.get(),
-            ),
-            (
-                RootSlot::InhibitChangingMatchData,
-                self.c_variables.inhibit_changing_match_data.get(),
-            ),
             (RootSlot::LoadsInProgress, self.loads_in_progress),
             (RootSlot::LocalTimeZoneRule, self.local_time_zone_rule),
             (RootSlot::FrameAndBufferState, self.frame_and_buffer_state),
