@@ -270,7 +270,9 @@ enum VectorMarkStorage<'a> {
     Dump(usize),
     /// The empty vector, which alloc.c makes pure (`make_pure_vector (0)'):
     /// mark_object leaves a pure object as it is, and survives_gc_p
-    /// answers for one without a mark.
+    /// answers for one without a mark.  A static DEFUN subr likewise:
+    /// mark_object's PVEC_SUBR marks a native subr alone, and
+    /// survives_gc_p counts a static one live.
     Pure,
 }
 
@@ -349,37 +351,58 @@ pub(super) fn every_mark_bit_clear() -> bool {
 }
 
 impl VectorHeader {
-    /// The collector derives metadata from the allocated object's address
-    /// and size. This method is never needed to read or mutate a Lisp slot.
+    /// alloc.c's `vector_marked_p' and `set_vector_marked': a mapped
+    /// vector's mark is the dump's, whatever its kind and size, and
+    /// pdumper_object_p is asked first, by the address alone (the size
+    /// word is not read for it); the empty vector and a static DEFUN subr
+    /// are never marked; any other vector's mark is the heap's.  The
+    /// collector derives metadata from the allocated object's address and
+    /// size. This method is never needed to read or mutate a Lisp slot.
     #[inline(always)]
     fn mark_bit(&self) -> VectorMark<'_> {
-        debug_assert_ne!(self.tag(), VectorTag::Free);
         let address = std::ptr::from_ref(self) as usize;
-        if self.size.get() == 0 {
-            // The only zero-length vector is the permanent `zero_vector'.
+        if super::DUMP.contains(address) {
+            return VectorMark(VectorMarkStorage::Dump(address));
+        }
+        let size = self.size.get();
+        // The only zero-length vector is the permanent `zero_vector'; a
+        // static subr has no Lisp or rest words (`subr_is_allocated').
+        if size == 0
+            || (VectorTag::Subr.typep(size) && size & ((1 << PSEUDOVECTOR_AREA_BITS) - 1) == 0)
+        {
             return VectorMark(VectorMarkStorage::Pure);
         }
+        self.heap_mark_bit()
+    }
+
+    /// The mark of a vector of the heap's blocks or a large vector of the
+    /// heap (alloc.c's XVECTOR_MARKED_P and XMARK_VECTOR, which
+    /// sweep_vectors reads), never a mapped one.
+    #[inline(always)]
+    fn heap_mark_bit(&self) -> VectorMark<'_> {
+        debug_assert_ne!(self.tag(), VectorTag::Free);
+        let address = std::ptr::from_ref(self) as usize;
         // The footprint is the same with the flag or without it, so a
         // large vector already marked is found as it was when unmarked.
         let nbytes = self.nbytes();
         if nbytes > VBLOCK_BYTES_MAX {
-            if super::DUMP.contains(address) {
-                return VectorMark(VectorMarkStorage::Dump(address));
-            }
             return VectorMark(VectorMarkStorage::Header(self));
         }
         let base = address & !(VECTOR_BLOCK_SIZE - 1);
         let index = (address - base) / VBLOCK_BYTES_MIN;
         // SAFETY: small vector blocks are aligned to VECTOR_BLOCK_SIZE.
         let block = unsafe { block_marks(base) };
-        if block.dumped {
-            return VectorMark(VectorMarkStorage::Dump(address));
-        }
+        debug_assert!(
+            !block.dumped,
+            "a mapped vector block outside the dump's regions at {base:#x}"
+        );
         VectorMark(VectorMarkStorage::Block(block, index))
     }
 
+    /// sweep_vectors' XVECTOR_MARKED_P: the sweep reads only the heap's
+    /// blocks and large vectors.
     fn is_marked(&self) -> bool {
-        self.tag() != VectorTag::Free && self.mark_bit().is_marked()
+        self.tag() != VectorTag::Free && self.heap_mark_bit().is_marked()
     }
 
     #[inline(always)]
@@ -882,7 +905,9 @@ pub(crate) unsafe fn header_and_footprint(identity: usize) -> (usize, usize) {
 /// for a native subr, whose Lisp words lie among its others, a hash
 /// table, whose one word to relocate points at its key/value array, and
 /// an obarray, whose one word to relocate points at its buckets) and past
-/// its last, and its kind.
+/// its last (a pseudovector's PSEUDOVECTOR_SIZE_MASK words, as
+/// mark_vectorlike marks them: a native compilation unit's C words
+/// follow), and its kind.
 pub(crate) struct ImageVector {
     pub(crate) start: usize,
     pub(crate) lisp: usize,
@@ -890,8 +915,9 @@ pub(crate) struct ImageVector {
     pub(crate) tag: VectorTag,
 }
 
-/// The kind, footprint and offset of the first Lisp word of the image
-/// vector at HEADER, which has ROOM bytes from its header on: one of the
+/// The kind, footprint, and offsets of the first Lisp word and past the
+/// last of the image vector at HEADER, which has ROOM bytes from its
+/// header on: one of the
 /// kinds the image holds as vectors (`IMAGE_VECTOR_BLOCK_BYTES') with the
 /// size word the allocator gives it, or a free vector.
 ///
@@ -900,7 +926,7 @@ pub(crate) struct ImageVector {
 unsafe fn image_vector_shape(
     header: *const VectorHeader,
     room: usize,
-) -> Result<(VectorTag, usize, usize), String> {
+) -> Result<(VectorTag, usize, usize, usize), String> {
     use char_tables::{CHAR_TABLE_MAX_CHAR, CHAR_TABLE_MAX_SLOTS, CHAR_TABLE_STANDARD_SLOTS};
     const CANONICAL: usize = PSEUDOVECTOR_FLAG | (0x3f << PSEUDOVECTOR_AREA_BITS) | 0xff_ffff;
     let invalid = || {
@@ -918,11 +944,8 @@ unsafe fn image_vector_shape(
         if size == 0 || size > (room - HEADER_SIZE) / WORD_SIZE {
             return invalid();
         }
-        return Ok((
-            VectorTag::Normal,
-            HEADER_SIZE + size * WORD_SIZE,
-            HEADER_SIZE,
-        ));
+        let nbytes = HEADER_SIZE + size * WORD_SIZE;
+        return Ok((VectorTag::Normal, nbytes, HEADER_SIZE, nbytes));
     }
     let tag = match (size >> PSEUDOVECTOR_AREA_BITS) & 0x3f {
         _ if size & !CANONICAL != 0 => return invalid(),
@@ -931,6 +954,7 @@ unsafe fn image_vector_shape(
         14 => VectorTag::HashTable,
         15 => VectorTag::Obarray,
         18 => VectorTag::Subr,
+        26 => VectorTag::NativeCompUnit,
         31 => VectorTag::Closure,
         32 => VectorTag::CharTable,
         33 => VectorTag::SubCharTable,
@@ -958,6 +982,12 @@ unsafe fn image_vector_shape(
         // A private obarray, as dump_obarray writes it: no Lisp word but
         // its buckets'.
         VectorTag::Obarray => traced == 0 && rest == crate::lisp::types::obarray::PAYLOAD_WORDS,
+        // A native compilation unit, as dump_native_comp_unit writes it:
+        // comp.h's seven Lisp words, then the words it does not dump.
+        VectorTag::NativeCompUnit => {
+            traced == native_units::NativeUnitState::LISP_SLOTS
+                && traced + rest == native_units::PAYLOAD_WORDS
+        }
         VectorTag::Closure => rest == 0 && traced >= 3,
         VectorTag::Record => rest == 0 && traced >= 1,
         // A font-spec or a font-entity, which dump_vectorlike writes as
@@ -989,13 +1019,16 @@ unsafe fn image_vector_shape(
     if !valid {
         return invalid();
     }
-    let lisp = match tag {
-        VectorTag::BoolVector => nbytes,
+    let (lisp, end) = match tag {
+        VectorTag::BoolVector => (nbytes, nbytes),
         // Its words from the header's on: which hold Lisp its kind says.
-        VectorTag::Subr | VectorTag::HashTable | VectorTag::Obarray => 0,
-        _ => HEADER_SIZE + usize::from(tag == VectorTag::SubCharTable) * WORD_SIZE,
+        VectorTag::Subr | VectorTag::HashTable | VectorTag::Obarray => (0, nbytes),
+        _ => (
+            HEADER_SIZE + usize::from(tag == VectorTag::SubCharTable) * WORD_SIZE,
+            HEADER_SIZE + traced * WORD_SIZE,
+        ),
     };
-    Ok((tag, nbytes, lisp))
+    Ok((tag, nbytes, lisp, end))
 }
 
 /// pdumper's mapped vectors: the BLOCKS vector blocks at START and the
@@ -1035,7 +1068,7 @@ pub(crate) unsafe fn adopt_image_vectors(
         while at <= VECTOR_BLOCK_BYTES - VBLOCK_BYTES_MIN {
             // SAFETY: an aligned word of the block, whose usable bytes
             // past it are the room.
-            let (tag, nbytes, lisp) = unsafe {
+            let (tag, nbytes, lisp, end) = unsafe {
                 image_vector_shape((base + at) as *const VectorHeader, VECTOR_BLOCK_BYTES - at)?
             };
             if tag == VectorTag::Free {
@@ -1051,7 +1084,7 @@ pub(crate) unsafe fn adopt_image_vectors(
             vector(ImageVector {
                 start: first,
                 lisp: first + lisp,
-                end: first + nbytes,
+                end: first + end,
                 tag,
             });
             at += nbytes;
@@ -1069,7 +1102,7 @@ pub(crate) unsafe fn adopt_image_vectors(
     for _ in 0..large {
         // SAFETY: an aligned word inside the LIMIT bytes, the rest of them
         // the room.
-        let (tag, nbytes, lisp) =
+        let (tag, nbytes, lisp, end) =
             unsafe { image_vector_shape((start + at) as *const VectorHeader, limit - at)? };
         if tag == VectorTag::Free || nbytes <= VBLOCK_BYTES_MAX {
             return Err(format!("invalid large image vector at {:#x}", start + at));
@@ -1078,7 +1111,7 @@ pub(crate) unsafe fn adopt_image_vectors(
         vector(ImageVector {
             start: at,
             lisp: at + lisp,
-            end: at + nbytes,
+            end: at + end,
             tag,
         });
         large_vectors.push((start + at, nbytes));
@@ -2151,8 +2184,9 @@ pub(super) fn live_large_vector_holding(start: usize, address: usize) -> Option<
 /// `vector_marked_p' and `set_vector_marked' read the header alone.
 ///
 /// # Safety
-/// HEADER is an allocated vector of the heap or the image (no static
-/// subr), kept while the mark is used.
+/// HEADER is an allocated vector of the heap or the image, or a static
+/// subr of the binary (never marked and counted live), kept while the
+/// mark is used.
 #[inline(always)]
 pub(crate) unsafe fn header_mark<'a>(header: *mut VectorHeader) -> VectorMark<'a> {
     // SAFETY: the caller's contract.

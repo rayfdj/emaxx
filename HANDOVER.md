@@ -284,6 +284,11 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   watched symbols are mapped, and a private obarray's dumped buckets are
   taken where they lie (1,647 records, all of the initial obarray;
   obarrays rebuilt at the load 24 to 1).  R17a3 is next.
+  Round 449: stage R17a3 is complete: the image's native compilation
+  units are mapped and updated where they lie (records rebuilt at the
+  load 87 to 0), and the collector marks a mapped vector and walks the
+  weak tables as alloc.c and fns.c do (a collection 8.8% cheaper).
+  R17a4 is next.
 - **In progress: A4.7, C5.1, C5.3 and D43** (runtime ownership
   and thread access; the plan: docs/plans/runtime-ownership.md, stages
   0 to 9).  Round 388: stages 0 to 2; the runtime lock names its
@@ -25758,6 +25763,117 @@ setup_process_coding_systems's check now refuses). A 13-form
   and +108.3, only mem_find and the conservative scan's closure moving,
   both ways: layout); callint -10.6; replace-match -64.0; startup
   117,806,998 against 118,412,254.
+- **Round 449: native compilation units mapped, and the collector's
+  marks as alloc.c's (M2, A4.1, the mirrors plan's stage R17a3; none
+  closed).**  **GNU**: dump_native_comp_unit (pdumper.c 3007) dumps a
+  unit as a pseudovector of the hot section like any other, its seven
+  Lisp words strong, data_fdoc_v nil, the three words comp.h does not
+  dump zero, and pushes a RELOC_NATIVE_COMP_UNIT on the late
+  relocations; dump_do_dump_relocation (5394) takes the unit where the
+  dump holds it (dump_ptr), gives it a new lambda_gc_guard_h, its file
+  and its handle, and load_comp_unit runs on it; no object is made for a
+  unit at the load, and sweep_vectors walks only vector_blocks and
+  large_vectors, so a dumped unit is never swept nor unloaded.
+  **Before**: each of the image's 87 units was a record
+  (DumpType::Record, record code 14) rebuilt at each load by
+  NativeUnitRef::new in an image-region block, its fields set by the
+  loader, and swept like a heap vector when nothing held it.  **Now**:
+  the dumper writes a unit with dump_vectorlike_cell, one of the image's
+  vectors, with its RELOC_NATIVE_COMP_UNIT on the late relocations, and
+  a reference to it is a vectorlike dump-to-dump relocation; the loader
+  admits PVEC_NATIVE_COMP_UNIT among the image's vectors (seven traced
+  words, ten in all, a relocation past its Lisp words refused), walks
+  the late relocations as dump_do_dump_relocation does, each naming a
+  mapped unit whose undumped words are zero, and the late phase sets the
+  unit's table, file and handle where it lies; the record's arm, the
+  field loop and record code 14 are gone, and an object start of the
+  former type is refused as a vector outside the vector blocks.  The
+  loader's census (round 446's tally, on a scratch build, reverted)
+  reads no Record object (round 448: 87), 87 units mapped by 87 late
+  relocations, and NativeUnitRef::new called only by the .eln loader;
+  the census of symbols is round 448's.  **The load's cost.**  The first
+  form was 437,554 above round 448 at startup: the 5,901 references of
+  native subrs to their units now checked as vectorlike relocations, and
+  relocate_conses inlined into the loader with one instruction more on
+  most of its iterations.  relocate_conses is now #[inline(never)], as
+  seek_reloc is, and a relocated vector's start is tested by the starts
+  bitmap alone (the same images refused), every vectorlike relocation
+  four instructions cheaper.  **The collector.**  Mapping the units made
+  a collection 21,157 instructions dearer (their references marked in
+  the dump's bitset), which put lex-rec (+8.8) and callint (+1,155.3)
+  over the cost condition.  Against alloc.c's process_mark_stack and
+  fns.c's sweep_weak_table, the marker did two things GNU's does not,
+  and both are removed: it stored a flag on each new mark (255,733 a
+  collection) for the weak tables' fixed point to ask whether anything
+  was marked, where sweep_weak_table asks survives_gc_p of a kept
+  entry's key and value and marks those not known to survive (fns.c
+  5309-5319), as the fixed point now does; and a vector's mark read the
+  header, the size and the block's dumped flag before the dump's mark,
+  42 instructions for each of about 131,700 references to mapped vectors
+  a collection (100,700 of them the standard category table's bool
+  vectors), where vector_marked_p asks pdumper_object_p first and
+  process_mark_stack tests it before the type (alloc.c 4260-4285,
+  7268-7273), as the mark now does, a static DEFUN subr unmarked and
+  live as mark_object's PVEC_SUBR and survives_gc_p take it, and the
+  sweep reading the heap's marks alone, as sweep_vectors reads
+  XVECTOR_MARKED_P.  A collection after startup, 30,584,232 instructions
+  on round 448's release, is 27,888,254 (-8.8%; trace_pending 26.78M to
+  24.04M).  **Tests.**  A cli_parity guard, on which GNU and the base
+  agree: a session compiles its own .eln (a named subr with a docstring
+  and an anonymous native lambda), loads it, holds the subrs, the unit
+  and a preloaded subr, and is dumped and loaded by each editor's
+  binary, then dumped again and loaded; after a collection each time:
+  the subrs called, their arity and errors, each one's unit and eq-ness,
+  the unit's file by truename and its entry in comp-loaded-comp-units-h,
+  the documentation (data_fdoc_v nilled by the dump and read back), a
+  preloaded subr's unit and file, and the file replaced by
+  native-comp-unit-set-file and collected.  A library test the base
+  fails: a heap unit with its seven fields in a whole image, loaded, is
+  a vector of the image with the fields as dumped, no handle, flag or
+  relocation, the same after a second image, and a collection with
+  nothing holding it leaves it a unit with its file and data.
+  Converted, each assertion able to fail: the refusal test that named
+  the former native subr record names the former unit type and is
+  refused as a vector outside the vector blocks, for record codes 15 and
+  14.  The weak tables' fixed-point test (an earlier table revisited
+  after a later one finds a live key) guards the first collector change;
+  the second decides the mark the same way for every vector, and the gc,
+  alloc, pdumper, obarray, vectors, weak and native_unit tests pass
+  under EMAXX_GC_VERIFY=1.  The round's review, against GNU's source and
+  programs run on GNU, the base and the head (42 kinds of object each
+  held only by a weak table, kept and dead, each run ended and the
+  head's answers the base's, plain and under EMAXX_GC_VERIFY=1; a -Q
+  image dumped, probed, dumped again and probed; an .eln loaded after
+  startup, collected and loaded twice more; the census read from both
+  images' object starts), found no cheating, no forwarding to GNU,
+  nothing moved across the C/Lisp boundary, no crash, hang or data loss:
+  `contains' and the mark read and set the same mark for every kind, so
+  the fixed point ends; no mapped vector reaches a sweep; the
+  static-subr test is subr_is_allocated's.  Its one finding in the
+  round, vectorlike_mark's and header_mark's safety notes still
+  excluding the static subr the mark now takes, is fixed (0bde9d0d,
+  comments alone).  Validation of the round's eight commits (the guard;
+  the units' test, which the base fails; the units mapped; the conses'
+  relocation out of the loader's body; the starts bitmap alone; the weak
+  entries; the vector mark; the safety notes), gate profile, one test
+  thread a process, run as a user other than root, on 2d0a1cfe
+  (0bde9d0d, after it, changes comments alone).  The grouped gate 3,902
+  passed, 0 failed, 2 ignored; cli 30, cli_parity 288 (the round's guard
+  among them), ert_runner 3, native_comp_identity 1,
+  native_thread_continuations 18, package_lifecycle 5, runtime_ownership
+  7 and runtime_forgotten_handle 1; the doctests, 9 passing and 18 that
+  must fail to compile; the harness's own tests 59.  The round audit
+  reports no hard finding, 656 changed lines with 2 tests and 18
+  assertions added, the 2 restated above (the refusal message, and a
+  vector's free-tag assertion moved to the heap's mark); clippy `-D
+  warnings' and rustfmt clean.  Instructions a unit against round 448's
+  release, measured again in the same session: none dearer by more than
+  2 but mapcar over byte code (+11.8), which fn.py shows is not dearer
+  by function (-4.5 at PAD min, -8.3 at 1000, no function above +2.9);
+  lex-rec -1,394.4; callint -13,856.9; callint-p -706.9; replace-match
+  -685.1; upcase-unibyte -253.1; native-mapcar -74.7; interp-ignore
+  -67.2; the symbol probes -69.2 to +0.1; startup 117,129,414 against
+  117,805,208.
 - **Round 367 is unfinished: its draft is packaged in `wip/r367/`, and
   `src/` is round 366's.**  The subject is the finding below that `nil'
   and `t' are symbols to eval_sub.  `wip/r367/impl.patch` is the change
@@ -30274,6 +30390,28 @@ ert-tests as a whole 26,307 ms against 27,211.
   package-tests (5.72 against 5.42) and comp-tests (10.55 against
   10.03).
 
+**On `5cf03b3`** (round 448): the Rust gate (run 50725133684) passed:
+  3,901 library tests, the eight integration targets (352, the round's
+  three guards among them), the binaries' tests (63) and the doc stage,
+  nine doctests passing and eighteen that must fail to compile, none
+  failed.  The frozen run (run 50725136123) matched all 7,928 outcomes
+  with no unsuccessful execution and one accepted pair,
+  `eglot-test-rust-completion-exit-function', which failed on Emaxx's
+  side (11.19 s) and passed on GNU's (5.83 s), GNU's own race, here on
+  the other side from round 447's.  Setup 57.4 s against 53.0 s (1.082),
+  test bodies 257.5 s against 240.7 s (1.070), in all 1.072 (GNU's suite
+  took 294 s); process-tests' bodies took 11.65 s against 1.80 s,
+  `process-tests/multiple-threads-waiting' 9.74 s of them, round 427's
+  wait, which round 447's run did not show; without process-tests the
+  bodies read 1.029, without it and the eglot file 1.012 (the eglot
+  file's bodies took 36.18 s against 31.81 s, the timed-out request
+  among them), and over the 36 files whose body took GNU more than a
+  second the median of the per-file body ratios is 1.014.  The widest
+  other body gaps are tramp-tests (17.08 s against 15.19 s), comp-tests
+  (13.28 against 12.22), mule-tests (2.10 against 1.54),
+  semantic-utest-ia (2.47 against 2.04) and electric-tests (0.68 against
+  0.44).
+
 **The eglot mismatch of rounds 383 to 389 is GNU's own race**, found on
   25 Nov by running the one test alone.
   `eglot-test-rust-completion-exit-function' connects twice
@@ -30300,6 +30438,27 @@ ert-tests as a whole 26,307 ms against 27,211.
   The first acceptance was in round 396's run: GNU's side timed out.
 
 **Findings recorded, not fixed:**
+- **Found after the scope lock (round 449), outside the round.**  One
+  line each, all present in round 448's release: GNU's
+  dump_native_comp_unit sets the dumping session's own unit's
+  data_fdoc_v to nil, where Emaxx nils only the dumped word; after -Q,
+  comp-loaded-comp-units-h holds 184 entries in GNU and 174 in Emaxx;
+  GNU dumps bool vectors and floats cold (pdumper.c 3166) and
+  vector_marked_p answers true for a cold object, where Emaxx maps them
+  in the hot vector blocks and marks them, so a dumped bool vector
+  nothing else holds survives a weak table in GNU and not here;
+  AddressNames (4,096 slots keyed by a name text's address, which GNU's
+  intern does not have) and dispatch's name_facts make callint's
+  interning and op_in_place's costs move with the binary's layout and
+  the environment (callint's lookups entered 10.51 times a unit on round
+  448's release and 20.00 on the first form, with the same steps a
+  lookup); the dump_emacs_portable test fails at tests.rs 7403 when the
+  pdumper tests run before it in the same process, as on the base; an
+  uninterned DEFSYM symbol (gnutls-symmetric-cipher, selection-symbol
+  and others) held only by a weak table survives in GNU, which marks all
+  of lispsym (alloc.c 6381), and is removed in Emaxx (GNU keeps 31 such
+  entries, Emaxx 28); mapatoms visits the initial obarray in another
+  order than GNU's.
 - **Found after the scope lock (round 448), outside the round.**  One
   line each, all present in round 447's release: an uninterned symbol's
   stale `next' is dumped as 0 where dump_symbol keeps it a strong link,

@@ -4299,12 +4299,16 @@ fn an_image_whose_native_subr_has_no_very_late_relocation_is_refused() {
 #[test]
 fn an_image_naming_the_former_native_subr_record_is_refused() {
     // Record code 15 was a native subr written as a record of its fields,
-    // which the loader made a subr of; a native subr is now the image's
-    // Lisp_Subr, mapped.  Another build's image is refused by its
-    // fingerprint first; one that names the code anyway (here the initial
-    // obarray's object start named a record, its second word 15) is
-    // refused as a record of no kind, not made a subr.  (A private
-    // obarray is one of the image's vectors, no object start.)
+    // which the loader made a subr of, and code 14 a native compilation
+    // unit, which the loader made a unit of; a native subr is now the
+    // image's Lisp_Subr and a unit its Lisp_Native_Comp_Unit, both
+    // mapped, and the object type the records had (17) is the unit's,
+    // whose objects are vectors of the image, never object starts.
+    // Another build's image is refused by its fingerprint first; one
+    // that names the type anyway (here the initial obarray's object
+    // start named it, its second word 15 or 14) is refused as a vector
+    // outside the vector blocks, made neither a subr nor a unit.  (A
+    // private obarray is one of the image's vectors, no object start.)
     let mut interp = Interpreter::new();
     let obarray = interp.standard_obarray_value();
     let bytes = dump(&mut interp, vec![(RootSlot::Obarray, obarray)]);
@@ -4316,15 +4320,21 @@ fn an_image_naming_the_former_native_subr_record_is_refused() {
         .expect("the obarray's object start");
     let start = u32::from_le_bytes(bytes[entry..entry + 4].try_into().expect("four bytes"));
     let kind = start as usize + 8;
-    let mut renamed = bytes.clone();
-    renamed[entry + 4..entry + 8].copy_from_slice(&(DumpType::Record as u32).to_le_bytes());
-    renamed[kind..kind + 8].copy_from_slice(&15_u64.to_le_bytes());
-    match load_image(&renamed, &mut Interpreter::for_image()) {
-        Err(LoadError::Error(message)) => {
-            assert!(message.starts_with("unknown record kind 15"), "{message}");
+    for code in [15_u64, 14] {
+        let mut renamed = bytes.clone();
+        renamed[entry + 4..entry + 8]
+            .copy_from_slice(&(DumpType::NativeCompUnit as u32).to_le_bytes());
+        renamed[kind..kind + 8].copy_from_slice(&code.to_le_bytes());
+        match load_image(&renamed, &mut Interpreter::for_image()) {
+            Err(LoadError::Error(message)) => {
+                assert!(
+                    message.ends_with("is a vector outside the vector blocks"),
+                    "{message}"
+                );
+            }
+            Err(other) => panic!("refused for another reason: {other:?}"),
+            Ok(_) => panic!("a record of code {code} was loaded"),
         }
-        Err(other) => panic!("refused for another reason: {other:?}"),
-        Ok(_) => panic!("a record of code 15 was loaded"),
     }
     load_image(&bytes, &mut Interpreter::for_image()).expect("the image as written loads");
 }
@@ -5282,4 +5292,102 @@ fn uninterned_private_and_watched_symbols_are_cells_of_the_image() {
         crate::lisp::alloc::DUMP.contains(obarray.buckets_address()),
         "its buckets are the image's"
     );
+}
+
+#[test]
+fn a_native_compilation_unit_is_one_of_the_image_s_vectors() {
+    // pdumper.c's dump_native_comp_unit writes a unit as a pseudovector of
+    // the dump (START_DUMP_PVEC, its seven Lisp words by
+    // dump_pseudovector_lisp_fields, data_fdoc_v nil, data_imp_relocs,
+    // the two flags and the handle zero) and names it by a
+    // RELOC_NATIVE_COMP_UNIT of the late relocations, which reopens it
+    // where it lies (dump_do_dump_relocation's dump_ptr (dump_base,
+    // reloc_offset)).  So after a whole image is loaded, the unit is one
+    // of its vectors, its Lisp words relocated in place (its file the
+    // pair load--fixup-all-elns made, a vector another object holds the
+    // same object, its documentation vector nil), its other words as
+    // dumped, and the late phase's unit; and an image of the loaded
+    // process maps it again.
+    let mut source = Interpreter::new();
+    let fields = lisp_step(
+        &mut source,
+        r#"(list (cons "zz-installed.eln" "zz-local.eln") '((comp-speed . 2))
+                 (make-hash-table :test 'eq) (make-hash-table :test 'equal)
+                 (vector "zz-doc") (vector "zz-data" 'zz-sym) (vector (list 1 2)))"#,
+    );
+    let mut slots = [Value::Nil; 7];
+    let mut rest = fields;
+    for slot in &mut slots {
+        *slot = rest.car().expect("a field");
+        rest = rest.cdr().expect("the fields' list");
+    }
+    let printed = slots.map(|field| field.to_string());
+    let unit = crate::lisp::types::NativeUnitRef::new();
+    unit.set_fields(slots);
+    let graph = Value::vector([Value::NativeCompUnit(unit), slots[5]]);
+    let check = |image: &super::load::LoadedImage, loaded: Value, which: &str| {
+        let Kind::Vector(graph) = loaded.kind() else {
+            panic!("the graph is a vector")
+        };
+        let held = graph.get(0).expect("the unit's slot");
+        let Kind::NativeCompUnit(unit) = held.kind() else {
+            panic!("{which}: slot 0 is a native compilation unit")
+        };
+        assert!(mapped_object(held), "{which}: the unit is the image's");
+        assert!(
+            image.native_units.len() == 1 && image.native_units[0].ptr_eq(&unit),
+            "{which}: the late relocation names the unit where it lies"
+        );
+        for index in [0, 1, 6] {
+            assert_eq!(
+                unit.field(index).to_string(),
+                printed[index],
+                "{which}: field {index}"
+            );
+        }
+        assert!(
+            unit.field(5)
+                .eq_value(graph.get(1).expect("the data vector's slot")),
+            "{which}: the data vector is the one the graph holds"
+        );
+        assert_eq!(unit.field(5).to_string(), printed[5], "{which}: field 5");
+        assert!(unit.field(4).is_nil(), "{which}: data_fdoc_v is nil");
+        for index in [2, 3] {
+            assert!(
+                matches!(unit.field(index).kind(), Kind::HashTable(_))
+                    && mapped_object(unit.field(index)),
+                "{which}: field {index} is a hash table of the image"
+            );
+        }
+        assert!(
+            !unit.is_loaded()
+                && !unit.loaded_once.get()
+                && !unit.load_ongoing.get()
+                && unit.impure_relocations().is_null(),
+            "{which}: no handle, flag or relocations until the late phase"
+        );
+    };
+    let (target, image, loaded) = load_graph_image(&mut source, "zz-v", graph);
+    check(&image, loaded, "the first image");
+    let bytes = whole_image_bytes(&target);
+    let mut again = Interpreter::for_image();
+    let image = load_image_bytes_into(&bytes, &mut again, "zz-unit-2.pdmp");
+    let loaded = again
+        .symbol_value("zz-v")
+        .expect("the second image binds `zz-v'");
+    check(&image, loaded, "the second image");
+    // A dumped object is never swept (sweep_vectors walks the heap's
+    // blocks alone, so cleanup_vector's unload_comp_unit never sees a
+    // dumped unit): with nothing holding the unit, a collection leaves it
+    // where it lies, as it was.
+    let unit = image.native_units[0];
+    drop(image);
+    lisp_step(&mut again, "(progn (setq zz-v nil) (garbage-collect) nil)");
+    assert!(
+        matches!(Value::NativeCompUnit(unit).kind(), Kind::NativeCompUnit(_))
+            && unit.field(0).to_string() == printed[0]
+            && unit.field(5).to_string() == printed[5],
+        "a collection leaves the unreachable unit as it was"
+    );
+    drop(target);
 }

@@ -5535,8 +5535,6 @@ pub(crate) struct LispReachability {
     /// alloc.c's `mark_stk': the objects marked and not yet traced, copied
     /// as words (an object that holds nothing to trace is marked alone).
     pending: Vec<Value>,
-    /// Whether an object was marked since `trace_pending' last answered.
-    reached: bool,
     weak_tables: Vec<crate::lisp::types::HashTableRef>,
     /// The retention pass after the live sets are taken: every slot of
     /// every record is traced, a weak table's actual entries included, so
@@ -5554,7 +5552,6 @@ impl LispReachability {
     pub(crate) fn in_collection() -> Self {
         Self {
             pending: Vec::new(),
-            reached: false,
             weak_tables: Vec::new(),
             retaining: false,
         }
@@ -5578,8 +5575,9 @@ pub(crate) type WeakHashTableReachability = (crate::lisp::types::HashTableRef, V
 impl LispReachability {
     fn contains(&self, value: &Value) -> bool {
         match value.kind() {
-            Kind::Nil | Kind::T | Kind::Integer(_) | Kind::BuiltinFunc(_) | Kind::Unbound => true,
-            Kind::BigInteger(_)
+            Kind::Nil | Kind::T | Kind::Integer(_) | Kind::Unbound => true,
+            Kind::BuiltinFunc(_)
+            | Kind::BigInteger(_)
             | Kind::Vector(_)
             | Kind::Closure(_)
             | Kind::NativeFunction(_)
@@ -5610,9 +5608,9 @@ impl LispReachability {
             | Kind::LispRecord(_)
             | Kind::BoolVector(_)
             | Kind::Finalizer(_) => {
-                // alloc.c:survives_gc_p's vector_marked_p, by the header
-                // alone whatever the pseudovector's type.
-                // SAFETY: a vectorlike of the heap or the image.
+                // alloc.c:survives_gc_p's vector_marked_p, whatever the
+                // pseudovector's type, and a static subr live.
+                // SAFETY: a vectorlike of the heap, the image or the binary.
                 unsafe { value.vectorlike_mark() }.is_marked()
             }
             Kind::Float(value) => value.mark_bit().is_marked(),
@@ -5624,12 +5622,11 @@ impl LispReachability {
         }
     }
 
-    /// Mark ENV's frames' graphs; true when something not yet marked was
-    /// reached.  The interpreter is not read: the trace follows the
-    /// objects alone, as alloc.c's mark_object does.
-    fn mark_env(&mut self, _interp: &Interpreter, env: &Env) -> bool {
+    /// Mark ENV's frames' graphs.  The interpreter is not read: the
+    /// trace follows the objects alone, as alloc.c's mark_object does.
+    fn mark_env(&mut self, _interp: &Interpreter, env: &Env) {
         self.enqueue_env(env);
-        self.trace_pending()
+        self.trace_pending();
     }
 
     /// The interpreter environments on the stack: each frame's alist (the
@@ -5640,22 +5637,21 @@ impl LispReachability {
         }
     }
 
-    /// Mark VALUE's graph; true when something not yet marked was reached.
-    /// The interpreter is not read: the trace follows the objects alone,
-    /// as alloc.c's mark_object does.
-    pub(crate) fn mark(&mut self, _interp: &Interpreter, value: &Value) -> bool {
+    /// Mark VALUE's graph.  The interpreter is not read: the trace
+    /// follows the objects alone, as alloc.c's mark_object does.
+    pub(crate) fn mark(&mut self, _interp: &Interpreter, value: &Value) {
         self.enqueue(value);
-        self.trace_pending()
+        self.trace_pending();
     }
 
-    /// alloc.c:process_mark_stack: pop an object and push what it holds;
-    /// true when something not yet marked was reached since the last
-    /// answer (by this drain or by the enqueues before it).
-    fn trace_pending(&mut self) -> bool {
+    /// alloc.c:process_mark_stack: pop an object and push what it holds.
+    /// Nothing records whether an object was marked: the weak tables'
+    /// fixed point asks survives_gc_p before it marks, as fns.c's
+    /// sweep_weak_table does.
+    fn trace_pending(&mut self) {
         while let Some(value) = self.pending.pop() {
             self.trace_fields(&value);
         }
-        std::mem::take(&mut self.reached)
     }
 
     /// Mark VALUE's object, and queue it to be traced when it holds
@@ -5667,7 +5663,6 @@ impl LispReachability {
         if !self.mark_object(value) {
             return;
         }
-        self.reached = true;
         let holds_nothing = match value.kind() {
             Kind::BigInteger(_) | Kind::Float(_) | Kind::Marker(_) => true,
             Kind::StringObject(string) => !string.has_properties_unguarded(),
@@ -5683,8 +5678,9 @@ impl LispReachability {
     #[inline(always)]
     fn mark_object(&mut self, value: &Value) -> bool {
         match value.kind() {
-            Kind::Nil | Kind::T | Kind::Integer(_) | Kind::BuiltinFunc(_) | Kind::Unbound => false,
-            Kind::BigInteger(_)
+            Kind::Nil | Kind::T | Kind::Integer(_) | Kind::Unbound => false,
+            Kind::BuiltinFunc(_)
+            | Kind::BigInteger(_)
             | Kind::Vector(_)
             | Kind::Closure(_)
             | Kind::NativeFunction(_)
@@ -5715,10 +5711,13 @@ impl LispReachability {
             | Kind::LispRecord(_)
             | Kind::BoolVector(_)
             | Kind::Finalizer(_) => {
-                // alloc.c:mark_object tests vector_marked_p and sets the
-                // mark by the header alone, before it looks at the
-                // pseudovector's type.
-                // SAFETY: a vectorlike of the heap or the image.
+                // alloc.c:process_mark_stack tests vector_marked_p and sets
+                // the mark before it reads the pseudovector's type, and
+                // vector_marked_p asks pdumper_object_p first: a mapped
+                // vector already marked is passed without a read of its
+                // header.  A static subr is never marked (mark_object's
+                // PVEC_SUBR marks a native one alone).
+                // SAFETY: a vectorlike of the heap, the image or the binary.
                 unsafe { value.vectorlike_mark() }.mark()
             }
             Kind::Float(value) => value.mark_bit().mark(),
@@ -6471,9 +6470,18 @@ impl Interpreter {
                         4 => strong_key && strong_value,
                         _ => true,
                     };
+                    // fns.c's sweep_weak_table: a kept entry's key and value
+                    // each marked if it was not known to survive, and the
+                    // tables walked again (mark_and_sweep_weak_table_contents).
                     if keep {
-                        changed |= marked.mark(self, &key);
-                        changed |= marked.mark(self, &value);
+                        if !strong_key {
+                            marked.mark(self, &key);
+                            changed = true;
+                        }
+                        if !strong_value {
+                            marked.mark(self, &value);
+                            changed = true;
+                        }
                     }
                 }
                 index += 1;

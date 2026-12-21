@@ -194,8 +194,9 @@ impl NativeCompilerState {
         functions: &[loader::DumpedNativeFunction],
     ) -> Result<(), LispError> {
         // During late restoration anonymous functions may not yet be in a
-        // unit's GC guard. Keep the actual constructed objects live until all
-        // relocation phases finish, matching the mapped image's live storage.
+        // unit's GC guard, nor a unit in comp-loaded-comp-units-h. Keep the
+        // image's units and subrs roots until all relocation phases finish,
+        // so that what the phases store in them (a file, a guard) is marked.
         let mut roots = crate::lisp::alloc::RootedVec::new();
         roots.extend(
             units

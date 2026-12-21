@@ -2813,8 +2813,9 @@ impl Value {
     /// pseudovector type.
     ///
     /// # Safety
-    /// The word names an allocated vectorlike object that is no static
-    /// subr (`builtin_ref'), kept while the mark is used.
+    /// The word names an allocated vectorlike object of the heap or the
+    /// image, or a static subr of the binary (never marked and counted
+    /// live), kept while the mark is used.
     #[inline(always)]
     pub(crate) unsafe fn vectorlike_mark<'a>(self) -> crate::lisp::alloc::vectors::VectorMark<'a> {
         debug_assert!(self.is_vectorlike());

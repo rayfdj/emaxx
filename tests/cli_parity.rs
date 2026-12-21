@@ -18425,6 +18425,149 @@ fn a_watched_symbol_answers_as_gnu_s_after_a_dump_and_a_load() {
 }
 
 #[test]
+fn a_dumped_native_compilation_unit_answers_as_gnu_s_after_a_load_and_a_second_dump() {
+    // pdumper.c's dump_native_comp_unit writes a unit as one of the
+    // dump's pseudovectors, its file the pair load--fixup-all-elns made
+    // and its handle NULL, and RELOC_NATIVE_COMP_UNIT reopens it where it
+    // lies (dump_do_dump_relocation): its file resolved from the
+    // executable's directory, a new lambda guard, load_comp_unit; then
+    // RELOC_NATIVE_SUBR resolves each of its subrs.  A unit the dumping
+    // session compiled and loaded answers after the load as before it,
+    // and again after a second dump by the loaded session (which read
+    // the documentation back and gave the unit a fresh file string): its
+    // named and anonymous subrs called, each one's unit, the unit's file
+    // and its entry in comp-loaded-comp-units-h, a fresh file string kept
+    // across a collection, and a preloaded unit likewise.  Each editor
+    // compiles its own .eln (under its own name), and each names a unit's
+    // file from its own executable's directory (emacs_execdir), so the
+    // file is compared by its truename with the one the session compiled;
+    // the preloaded units are GNU's .eln files in both, compared by name.
+    // The eln destination is empty: dump_do_dump_relocation decides once,
+    // by the first unit, whether the image is installed, so every unit,
+    // the session's own included, resolves by its path from the
+    // executable's directory.
+    let corpus = Corpus::new();
+    corpus.write(
+        "zz-unit.el",
+        r#";;; -*- lexical-binding: t -*-
+(defun zz-add (a b) "Add A and B." (+ a b))
+(defun zz-make () (lambda (x) (* x 3)))
+(defvar zz-times3 (zz-make))
+"#,
+    );
+    std::fs::create_dir_all(corpus.directory.join("eln-dest")).unwrap();
+    let dump_to = |image: &str| {
+        format!(
+            r#"(let ((load--bin-dest-dir (file-truename invocation-directory))
+      (load--eln-dest-dir (file-truename "eln-dest/")))
+  (dump-emacs-portable (expand-file-name (concat invocation-name "{image}"))))
+"#
+        )
+    };
+    let dump = corpus.write(
+        "unit-dump.el",
+        &format!(
+            r#"(require 'comp)
+(setq zz-eln (expand-file-name (concat invocation-name "-eln/zz-unit.eln")))
+(make-directory (file-name-directory zz-eln) t)
+(load (native-compile (expand-file-name "zz-unit.el") zz-eln) nil t)
+(setq zz-held (list (symbol-function 'zz-add) zz-times3
+                    (subr-native-comp-unit (symbol-function 'zz-add))
+                    (symbol-function 'file-name-sans-extension)))
+{}"#,
+            dump_to("-unit-1.pdmp")
+        ),
+    );
+    let probe = corpus.write(
+        "unit-probe.el",
+        r#"(garbage-collect)
+(let* ((named (symbol-function 'zz-add))
+       (unit (subr-native-comp-unit named))
+       (file (native-comp-unit-file unit))
+       (pre (symbol-function 'file-name-sans-extension))
+       (pre-unit (subr-native-comp-unit pre))
+       (pre-file (native-comp-unit-file pre-unit))
+       (result
+        (list
+         (list (zz-add 1 2) (funcall zz-times3 5) (funcall (zz-make) 6)
+               (subr-native-elisp-p named) (subr-native-elisp-p zz-times3)
+               (native-comp-function-p named) (subr-arity named) (func-arity zz-times3)
+               (condition-case err (zz-add 1) (error (car err))))
+         (list (eq unit (subr-native-comp-unit zz-times3))
+               (eq unit (subr-native-comp-unit (zz-make))) (eq (zz-make) zz-times3)
+               (eq named (car zz-held)) (eq zz-times3 (nth 1 zz-held))
+               (eq unit (nth 2 zz-held)))
+         (list (stringp file) (file-exists-p file)
+               (equal (file-truename file) (file-truename zz-eln))
+               (eq unit (gethash file comp-loaded-comp-units-h))
+               (documentation 'zz-add))
+         (list (subr-native-elisp-p pre) (eq pre (nth 3 zz-held))
+               (stringp pre-file) (file-exists-p pre-file)
+               (file-name-nondirectory pre-file)
+               (eq pre-unit (gethash pre-file comp-loaded-comp-units-h))
+               (file-name-sans-extension "a/b.el"))
+         (progn (native-comp-unit-set-file unit (copy-sequence file))
+                (garbage-collect)
+                (list (equal (native-comp-unit-file unit) file)
+                      (eq (native-comp-unit-file unit) file)
+                      (zz-add 2 3) (funcall zz-times3 7))))))
+  (let ((print-length nil))
+    (princ (format "%S\n" result))))
+"#,
+    );
+    let redump = corpus.write(
+        "unit-redump.el",
+        &format!("(load {:?} nil t)\n{}", probe, dump_to("-unit-2.pdmp")),
+    );
+    let run = |binary: &Path| {
+        let name = binary.file_name().unwrap().to_str().unwrap();
+        let image = |number: u32| {
+            corpus
+                .directory
+                .join(format!("{name}-unit-{number}.pdmp"))
+                .display()
+                .to_string()
+        };
+        let dumped = corpus.run(binary, &["--batch", "-Q", "-l", &dump]);
+        assert_eq!(dumped.2, Some(0), "{name} did not dump: {dumped:?}");
+        let first = corpus.run(
+            binary,
+            &["--dump-file", &image(1), "--batch", "-Q", "-l", &probe],
+        );
+        let redumped = corpus.run(
+            binary,
+            &["--dump-file", &image(1), "--batch", "-Q", "-l", &redump],
+        );
+        assert_eq!(
+            redumped.2,
+            Some(0),
+            "{name} did not dump again: {redumped:?}"
+        );
+        let second = corpus.run(
+            binary,
+            &["--dump-file", &image(2), "--batch", "-Q", "-l", &probe],
+        );
+        (first, second)
+    };
+    let expected = run(&oracle());
+    assert_eq!(expected.0.2, Some(0), "GNU's probe failed: {expected:?}");
+    assert_eq!(
+        expected.1.2,
+        Some(0),
+        "GNU's second probe failed: {expected:?}"
+    );
+    assert_eq!(
+        expected.0, expected.1,
+        "GNU answers the same after the second dump"
+    );
+    assert_eq!(
+        run(emaxx()),
+        expected,
+        "Emaxx (left) and GNU (right) differ for a native compilation unit after a dump"
+    );
+}
+
+#[test]
 fn native_code_passes_and_returns_nil_and_t_as_the_cells_they_are() {
     // comp.c emits nil as the immediate 0 (emit_NILP compares with it)
     // and every other symbol, t among them, through d_reloc, which the

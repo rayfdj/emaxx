@@ -51,8 +51,8 @@ pub(crate) struct LoadedImage {
     pub(crate) obarray_size_bits: u32,
     /// The cells of `nil' and `t'.
     pub(crate) builtin_cells: Vec<LoadedSymbol>,
-    /// RELOC_NATIVE_COMP_UNIT: the native compilation unit records, in
-    /// image order, for the late phase that reopens each unit.
+    /// RELOC_NATIVE_COMP_UNIT: the native compilation units, mapped, in
+    /// image order, for the late phase that reopens each where it lies.
     pub(crate) native_units: Vec<crate::lisp::types::NativeUnitRef>,
     /// RELOC_NATIVE_SUBR: the image's native subrs, mapped, in image
     /// order, for the very late phase that resolves each in its unit.
@@ -479,16 +479,6 @@ impl<'a, const LEN: usize> ImageTable<'a, LEN> {
         entry_code(&self.entries[index])
     }
 
-    /// The relocation at OFFSET, for a pass that asks in ascending order:
-    /// the search starts at HINT, where the pass's last answer left it.
-    fn reloc_at_from(&self, hint: &mut usize, offset: u32) -> Option<RelocType> {
-        let index = self.rank_from(*hint, offset);
-        *hint = index;
-        (self.offset_or_end(index) == offset)
-            .then(|| RelocType::from_u32(self.code(index)))
-            .flatten()
-    }
-
     /// The number of entries before OFFSET, searched outward from entry
     /// HINT in steps that double, then within the last step.
     fn rank_from(&self, hint: usize, offset: u32) -> usize {
@@ -867,12 +857,18 @@ impl ImageVectors {
     #[inline(always)]
     fn vector_checked(&self, offset: u32) -> Option<Value> {
         let at = (offset as usize).wrapping_sub(self.start);
-        (at < self.end && at.is_multiple_of(8) && self.starts[at / 512] & (1 << (at / 8 % 64)) != 0)
-            .then(|| {
-                // SAFETY: an adopted vector, by the check, whose header is
-                // a vectorlike's (lisp.h's Lisp_Vectorlike tag).
-                unsafe { Value::from_word((self.base + offset as usize) | 5) }
-            })
+        // The bitmap covers the vectors and has a bit only at each start:
+        // an offset past them finds no word or no bit.
+        (at.is_multiple_of(8)
+            && self
+                .starts
+                .get(at / 512)
+                .is_some_and(|word| word & (1 << (at / 8 % 64)) != 0))
+        .then(|| {
+            // SAFETY: an adopted vector, by the check, whose header is
+            // a vectorlike's (lisp.h's Lisp_Vectorlike tag).
+            unsafe { Value::from_word((self.base + offset as usize) | 5) }
+        })
     }
 
     /// The vector whose header is at OFFSET, which must start one of the
@@ -942,6 +938,7 @@ impl Loader<'_> {
                 | DumpType::SubCharTable
                 | DumpType::BoolVector
                 | DumpType::NativeSubr
+                | DumpType::NativeCompUnit
                 | DumpType::HashTable => {
                     return Err(LoadError::Error(format!(
                         "object {number} is a vector outside the vector blocks"
@@ -988,9 +985,6 @@ impl Loader<'_> {
         let mut markers = Vec::new();
         let mut overlays = Vec::new();
         let mut finalizers = Vec::new();
-        let mut native_units = Vec::new();
-        // The native units' relocations, found in object order.
-        let mut native_unit_hint = 0;
         for &number in &other_objects {
             let number = number as usize;
             let kind = kinds[number];
@@ -1005,30 +999,6 @@ impl Loader<'_> {
                     };
                     self.objects[number] = Value::Symbol(symbol);
                     symbol_records.push((offset, symbol, flags));
-                }
-                // A native compilation unit, the one record kind of the
-                // image.
-                DumpType::Record => {
-                    let kind_code = self.reader.word(offset + 8)? as u32;
-                    let nslots = self.reader.word(offset + 24)? as usize;
-                    if kind_code != super::context::NATIVE_UNIT_CODE {
-                        return Err(LoadError::Error(format!(
-                            "unknown record kind {kind_code} at {offset}"
-                        )));
-                    }
-                    if nslots != 7
-                        || self
-                            .late_relocs
-                            .reloc_at_from(&mut native_unit_hint, offset)
-                            != Some(RelocType::NativeCompUnit)
-                    {
-                        return Err(LoadError::Error(
-                            "invalid native compilation unit image record".into(),
-                        ));
-                    }
-                    let unit = crate::lisp::types::NativeUnitRef::new();
-                    self.objects[number] = Value::NativeCompUnit(unit);
-                    native_units.push(unit);
                 }
                 // dump_obarray's: lread.c's initial_obarray is the loading
                 // process's own, whose buckets the image's symbols are
@@ -1124,24 +1094,7 @@ impl Loader<'_> {
         self.relocate_vectors()?;
         self.relocate_symbols()?;
         self.relocate_obarrays(&header)?;
-        for &number in &other_objects {
-            let number = number as usize;
-            if kinds[number] != DumpType::Record {
-                continue;
-            }
-            let offset = self.starts.offset(number);
-            let nslots = self.reader.word(offset + 24)? as usize;
-            let mut slots = vec![Value::Nil; nslots];
-            self.fields(offset + 32, &mut slots)?;
-            let Kind::NativeCompUnit(unit) = self.objects[number].kind() else {
-                unreachable!("the image's records are native compilation units")
-            };
-            unit.set_fields(
-                slots
-                    .try_into()
-                    .map_err(|_| LoadError::Error("invalid unit field count".into()))?,
-            );
-        }
+        let native_units = self.native_units()?;
         let native_functions = self.native_subrs(&header)?;
         for offset in obarray_records {
             obarray_size_bits = u32::try_from(self.reader.word(offset + 8)?)
@@ -1938,6 +1891,45 @@ impl Loader<'_> {
         Ok(())
     }
 
+    /// pdumper.c's RELOC_NATIVE_COMP_UNIT relocations (LATE_RELOCS), once
+    /// the units' words are relocated: each names one of the image's
+    /// native compilation units, mapped where the image holds it, which
+    /// the late phase reopens there (dump_do_dump_relocation's `comp_u =
+    /// dump_ptr (dump_base, reloc_offset)'), the words comp.h does not
+    /// dump zero as dump_native_comp_unit wrote them.  A unit no
+    /// relocation names keeps its NULL handle, which RELOC_NATIVE_SUBR
+    /// refuses for each of its subrs.
+    fn native_units(&self) -> Result<Vec<crate::lisp::types::NativeUnitRef>, LoadError> {
+        use crate::lisp::alloc::vectors::native_units::UNDUMPED_WORDS;
+        let relocs = &self.late_relocs;
+        let mut units = Vec::with_capacity(relocs.len());
+        for index in 0..relocs.len() {
+            let offset = relocs.offset(index);
+            let unit = self
+                .vectors
+                .vector_checked(offset)
+                .filter(|_| relocs.code(index) == RelocType::NativeCompUnit as u32)
+                .and_then(|value| match value.kind() {
+                    Kind::NativeCompUnit(unit) => Some(unit),
+                    _ => None,
+                })
+                .filter(|unit| {
+                    let header = unit.identity() as *const u64;
+                    // SAFETY: the words of an adopted unit, inside it.
+                    UNDUMPED_WORDS
+                        .into_iter()
+                        .all(|word| unsafe { header.add(word).read() } == 0)
+                })
+                .ok_or_else(|| {
+                    LoadError::Error(format!(
+                        "invalid native compilation unit at late relocation {offset}"
+                    ))
+                })?;
+            units.push(unit);
+        }
+        Ok(units)
+    }
+
     /// pdumper.c's RELOC_NATIVE_SUBR relocations (VERY_LATE_RELOCS), once
     /// the subrs' words are relocated: each names one of the image's
     /// native subrs, mapped where the image holds them, and every subr is
@@ -2191,7 +2183,9 @@ impl Loader<'_> {
     /// Phase 3 for the conses: pdumper.c's relocation of the dump where it
     /// is mapped, each relocation in the cons blocks applied to the word it
     /// names, in order; the other words are the heap's as the dumper wrote
-    /// them.
+    /// them.  Out of line: inlined into `load', its loop took an
+    /// instruction more on each of about 270,000 relocations.
+    #[inline(never)]
     fn relocate_conses(&mut self) -> Result<(), LoadError> {
         if self.conses.count == 0 {
             return Ok(());
@@ -2214,14 +2208,9 @@ impl Loader<'_> {
         Ok(())
     }
 
-    /// The values of the consecutive fields from START into OUT: the
-    /// relocations walked alongside the words, as pdumper.c applies its
-    /// sorted relocations in order.
-    fn fields(&mut self, start: u32, out: &mut [Value]) -> Result<(), LoadError> {
-        self.read_fields(start, out)
-    }
-
-    /// `fields' of N fields, the count known where it is read.
+    /// The values of the N consecutive fields from START: the relocations
+    /// walked alongside the words, as pdumper.c applies its sorted
+    /// relocations in order.
     #[inline(always)]
     fn field_array<const N: usize>(&mut self, start: u32) -> Result<[Value; N], LoadError> {
         let mut out = [Value::Nil; N];
