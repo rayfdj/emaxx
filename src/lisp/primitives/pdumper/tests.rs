@@ -5108,6 +5108,12 @@ fn mapped_object(value: Value) -> bool {
     crate::lisp::alloc::DUMP.contains(value.word() & !7)
 }
 
+/// Whether SYMBOL's cell is one of the image's mapped cells (a symbol's
+/// word is its cell's offset from lispsym, not its address).
+fn mapped_symbol(symbol: crate::lisp::types::SymbolName) -> bool {
+    crate::lisp::alloc::DUMP.contains(std::ptr::from_ref(symbol.cell()) as usize)
+}
+
 #[test]
 fn a_loaded_process_s_per_buffer_c_variables_are_slots_of_its_buffers() {
     // buffer.c's DEFVAR_PER_BUFFER forwards each variable to its field of
@@ -5199,7 +5205,7 @@ fn a_loaded_process_s_c_variables_are_the_image_s_symbols_and_forwards() {
     };
     let consed = symbol("cons-cells-consed");
     assert!(
-        mapped_object(Value::Symbol(consed)),
+        mapped_symbol(consed),
         "a counter's symbol is mapped"
     );
     assert!(
@@ -5208,9 +5214,9 @@ fn a_loaded_process_s_c_variables_are_the_image_s_symbols_and_forwards() {
         "cons-cells-consed forwards to alloc.c's counter"
     );
     let history = symbol("history-delete-duplicates");
-    assert!(mapped_object(Value::Symbol(history)) && history.cell().has_c_slot());
+    assert!(mapped_symbol(history) && history.cell().has_c_slot());
     let wrap = symbol("word-wrap");
-    assert!(mapped_object(Value::Symbol(wrap)) && wrap.cell().is_native_buffer_slot());
+    assert!(mapped_symbol(wrap) && wrap.cell().is_native_buffer_slot());
     let throw = symbol("throw-on-input");
     assert!(
         matches!(throw.cell().forward(), Some(crate::lisp::alloc::LispFwd::Obj(variable))
