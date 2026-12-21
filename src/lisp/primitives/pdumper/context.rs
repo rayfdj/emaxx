@@ -152,10 +152,13 @@ fn runtime_word(word: u64) -> u64 {
 }
 
 /// The state of a symbol the image maps in place, or None for one it
-/// writes as a record: a symbol of the initial obarray under its name, not
-/// builtin (an image names those, which exist before it loads), whose name
-/// is a string of the string blocks and whose state is its cell's
-/// (`SymbolCell::image_state').
+/// writes as a record: a symbol not builtin (an image names those, which
+/// exist before it loads), whose name is a string of the string blocks,
+/// whose state is its cell's (`SymbolCell::image_state') and which, if
+/// its header says SYMBOL_INTERNED_IN_INITIAL_OBARRAY, the initial
+/// obarray holds under its name (the loader files it there).  An
+/// uninterned symbol and a private obarray's are mapped as pdumper.c's
+/// dump_symbol writes them, their `interned' in the header.
 fn mapped_symbol_state(
     interp: &Interpreter,
     symbol: &crate::lisp::types::SymbolName,
@@ -166,8 +169,8 @@ fn mapped_symbol_state(
         return None;
     };
     (!string.is_empty_singleton()
-        && interp.standard_obarray_contains_object(symbol)
-        && !symbol.cell().is_trapped_write())
+        && (symbol.cell().interned() != crate::lisp::alloc::SymbolInterned::InInitialObarray
+            || interp.standard_obarray_contains_object(symbol)))
     .then_some(state)
 }
 
@@ -1601,8 +1604,8 @@ impl DumpContext {
     }
 
     /// A symbol the image maps in place (`mapped_symbol_state'): the next
-    /// cell of the image's symbol blocks, its name, function, plist and
-    /// value or alias words as `alloc::image_cell_words' lays them out,
+    /// cell of the image's symbol blocks, its name, function, plist, value
+    /// or alias and next words as `alloc::image_cell_words' lays them out,
     /// waiting in `symbol_cells' until the blocks are written after the
     /// other hot objects; until then its offset is provisional (see
     /// `SYMBOL_PROVISIONAL').
@@ -1653,6 +1656,15 @@ impl DumpContext {
         }
         self.field_lv(start, &mut words, 3, &function, WEIGHT_NORMAL);
         self.field_lv(start, &mut words, 4, &plist, WEIGHT_NORMAL);
+        // dump_symbol's `next', by dump_field_lv_rawptr: a private
+        // obarray's chain.  The loader files a symbol of the initial
+        // obarray in its bucket, and an uninterned one chains none.
+        let interned = symbol.cell().interned();
+        if interned == crate::lisp::alloc::SymbolInterned::Interned
+            && let Some(next) = symbol.cell().next.get()
+        {
+            self.field_lv_rawptr_symbol(start, &mut words, 5, &Value::Symbol(next), WEIGHT_STRONG);
+        }
         self.obj_offset = 0;
         if self.flags.dump_object_contents {
             let lisp = std::array::from_fn(|index| {
@@ -1664,7 +1676,7 @@ impl DumpContext {
                 }
             });
             self.symbol_cells.push(crate::lisp::alloc::image_cell_words(
-                lisp, cell.flags, state,
+                lisp, cell.flags, interned, state,
             ));
         }
         Ok(start)

@@ -1042,8 +1042,10 @@ fn image_round_trips_sharing_cycles_and_every_supported_object_kind() {
     // The loaded graph is a different allocation.
     assert_ne!(object_key(&graph), object_key(&loaded));
 
-    // The symbol records carry the interned/uninterned distinction and
-    // the symbols themselves come back once each.
+    // The uninterned symbol is mapped where the image holds it, as
+    // pdumper.c's dump_symbol writes any heap symbol, its header's
+    // `interned' copied: no record of it, and the graph's two references
+    // come back as one cell of the image, uninterned.
     let gensyms = image
         .symbols
         .iter()
@@ -1053,7 +1055,7 @@ fn image_round_trips_sharing_cycles_and_every_supported_object_kind() {
                 .with_name_str(|name| name.starts_with("gensym"))
         })
         .count();
-    assert_eq!(gensyms, 1);
+    assert_eq!(gensyms, 0);
     // `car' is a symbol only the dumping process makes (lread.c:defsubr,
     // a syms_of_* step, after its builtin mark): the image writes no
     // record of it and maps its cell, as pdumper.c:dump_symbol does.
@@ -1066,6 +1068,20 @@ fn image_round_trips_sharing_cycles_and_every_supported_object_kind() {
     let Kind::Vector(slots) = loaded.kind() else {
         panic!("the loaded graph is a vector")
     };
+    let gensym = slots.get(24).expect("the graph's uninterned symbol");
+    assert_eq!(
+        gensym.word(),
+        slots.get(25).expect("its second reference").word(),
+        "the uninterned symbol comes back once"
+    );
+    let Kind::Symbol(gensym) = gensym.kind() else {
+        panic!("the graph's uninterned symbol is a symbol")
+    };
+    assert!(
+        gensym.cell().is_uninterned()
+            && crate::lisp::alloc::DUMP.contains(std::ptr::from_ref(gensym.cell()) as usize),
+        "the uninterned symbol is an uninterned cell of the image"
+    );
     let car = slots
         .slots()
         .find_map(|slot| match slot.kind() {
@@ -1114,17 +1130,10 @@ fn image_records_symbol_cells_from_the_interpreter() {
     let bytes = dump(&mut interp, roots);
     let mut target = Interpreter::for_image();
     let image = load_image(&bytes, &mut target).unwrap_or_else(|error| panic!("load: {error:?}"));
-    let record = |name: &str| {
-        image
-            .symbols
-            .iter()
-            .find(|symbol| symbol.symbol.is_interned_as(name))
-            .unwrap_or_else(|| panic!("no record for {name}"))
-            .clone()
-    };
-    // The symbols but the watched one are mapped where the image holds
-    // them, each the initial obarray's symbol of its name once the image
-    // loads.
+    // The symbols are mapped where the image holds them, each the initial
+    // obarray's symbol of its name once the image loads; the watched
+    // one's trapped_write is its header's, as pdumper.c's dump_symbol
+    // copies it, and its watchers are in its plist.
     let loaded = image
         .roots
         .iter()
@@ -1160,15 +1169,12 @@ fn image_records_symbol_cells_from_the_interpreter() {
     );
     let alias = mapped(1, "zz-dump-alias");
     assert_eq!(alias.cell().alias(), Some(special));
-    let plain = record("zz-dump-plain");
-    assert_eq!(plain.value, Some(Value::Integer(7)));
-    assert_eq!(
-        plain.flags & super::context::FLAG_TRAPPED_WRITE,
-        super::context::FLAG_TRAPPED_WRITE
-    );
+    let plain = mapped(2, "zz-dump-plain");
+    assert_eq!(plain.cell().value(), Some(Value::Integer(7)));
+    assert!(plain.cell().is_trapped_write(), "zz-dump-plain is watched");
     // data.c keeps the watchers in the `watchers' property.
     assert_eq!(
-        plain.plist.to_vec().ok(),
+        plain.cell().plist.get().to_vec().ok(),
         Some(vec![
             Value::symbol("zz-prop"),
             Value::string("value"),
@@ -3886,14 +3892,17 @@ fn each_mapped_image_has_its_own_marks_in_sequence_and_at_once() {
 
 /// The load of an image whose root lists an uninterned symbol, in a frame
 /// of its own: the loaded symbol, which the load rebuilds in one of its
-/// own blocks, goes to a variable of TARGET.
+/// own blocks, goes to a variable of TARGET.  The symbol's name is the
+/// empty string, the process's own (alloc.c's empty_multibyte_string),
+/// not a string of the image's blocks, so the image writes the symbol
+/// as a record, as it maps every other uninterned symbol.
 #[inline(never)]
 fn load_uninterned_symbol() -> Interpreter {
     let mut interp = Interpreter::new();
     let symbol = crate::lisp::primitives::call(
         &mut interp,
         "make-symbol",
-        &[Value::String("rebuilt".into())],
+        &[Value::string("")],
         &mut crate::lisp::types::Env::new(),
     )
     .expect("make a symbol");
@@ -3955,7 +3964,7 @@ fn a_rebuilt_symbol_s_block_is_swept_at_every_collection() {
     }
     assert_eq!(
         lisp_step(&mut target, "(symbol-name zz-rebuilt-symbol)").to_string(),
-        "\"rebuilt\""
+        "\"\""
     );
     lisp_step(&mut target, "(progn (setq zz-rebuilt-symbol nil) nil)");
     assert_eq!(

@@ -724,11 +724,12 @@ struct ImageSymbols {
     end: usize,
 }
 
-/// The offsets in a mapped symbol cell of its words a relocation names,
-/// lisp.h's: the name, then the value, function and plist words.
+/// The offsets in a mapped symbol cell of words a relocation names,
+/// lisp.h's: the name, the value (the function and plist follow it), and
+/// next.
 const SYMBOL_CELL_NAME: usize = 8;
 const SYMBOL_CELL_VALUE: usize = 16;
-const SYMBOL_CELL_PLIST: usize = 32;
+const SYMBOL_CELL_NEXT: usize = 40;
 
 impl ImageSymbols {
     /// True when OFFSET is the start of one of the cells.
@@ -772,7 +773,7 @@ impl ImageSymbols {
     fn field(&self, offset: u32) -> Result<(*mut u64, usize), LoadError> {
         let at = (offset as usize).wrapping_sub(self.start);
         let word = at % crate::lisp::alloc::SYMBOL_CELL_BYTES;
-        if at >= self.end || !matches!(word, 8 | 16 | 24 | 32) {
+        if at >= self.end || !matches!(word, 8 | 16 | 24 | 32 | 40) {
             return Err(LoadError::Error(format!(
                 "relocation at {offset} is not a word of a symbol"
             )));
@@ -1924,11 +1925,14 @@ impl Loader<'_> {
 
     /// The image's symbol blocks (`DumpHeader::symbol_blocks'), made the
     /// heap's image blocks where the image holds them once their place in
-    /// the hot section is checked, and each of their symbols filed in the
-    /// initial obarray, as pdumper.c's dumped obarray holds its symbols:
-    /// each cell's name (its word at 8, a string of the string blocks) is
-    /// relocated first, its other words once every object they can name
-    /// exists (`relocate_symbols').  The obarray is the dumped one: a builtin
+    /// the hot section is checked, and each of their symbols whose header
+    /// says SYMBOL_INTERNED_IN_INITIAL_OBARRAY filed in the initial
+    /// obarray, as pdumper.c's dumped obarray holds its symbols (an
+    /// uninterned symbol is in no obarray, and a private obarray's chains
+    /// run through its symbols' `next' words): each cell's name (its word
+    /// at 8, a string of the string blocks) is relocated first, its other
+    /// words once every object they can name exists (`relocate_symbols').
+    /// The obarray is the dumped one: a builtin
     /// symbol another is filed under the name of was not in the dumping
     /// process's obarray (Funintern leaves a lispsym symbol where it is),
     /// and is uninterned; a name another symbol already has is an image
@@ -1996,6 +2000,9 @@ impl Loader<'_> {
             let symbol = self
                 .symbols
                 .symbol(start + crate::lisp::alloc::image_symbol_offset(index));
+            if symbol.cell().interned() != crate::lisp::alloc::SymbolInterned::InInitialObarray {
+                continue;
+            }
             let filed = SymbolName::file_image(symbol).or_else(|existing| {
                 if !existing.cell().is_builtin() {
                     return Err(existing);
@@ -2015,10 +2022,10 @@ impl Loader<'_> {
         Ok(())
     }
 
-    /// The mapped symbols' function, plist and value words: pdumper.c's
-    /// relocation of the dump where it is mapped, each relocation in the
-    /// symbol blocks that `adopt_symbol_blocks' left applied to the word it
-    /// names, in order.
+    /// The mapped symbols' function, plist, value and next words:
+    /// pdumper.c's relocation of the dump where it is mapped, each
+    /// relocation in the symbol blocks that `adopt_symbol_blocks' left
+    /// applied to the word it names, in order.
     fn relocate_symbols(&mut self) -> Result<(), LoadError> {
         if self.symbols.count == 0 {
             return Ok(());
@@ -2031,18 +2038,21 @@ impl Loader<'_> {
         for entry in &entries[first..last] {
             let field = entry_offset(entry);
             let (slot, word) = self.symbols.field(field)?;
-            if !(SYMBOL_CELL_VALUE..=SYMBOL_CELL_PLIST).contains(&word) {
+            if word == SYMBOL_CELL_NAME {
                 continue;
             }
             // SAFETY: a word of an adopted cell, read where it is.
             let value = unsafe { slot.read() };
             let code = entry_code(entry);
-            let relocated = if matches!(code, PTR_RAW | EMACS_PTR_RAW | OBJECT_PTR_RAW)
-                && word == SYMBOL_CELL_VALUE
-            {
-                // val.alias, which dump_symbol writes with
+            let raw = matches!(code, PTR_RAW | EMACS_PTR_RAW | OBJECT_PTR_RAW);
+            let relocated = if raw && matches!(word, SYMBOL_CELL_VALUE | SYMBOL_CELL_NEXT) {
+                // val.alias and next, which dump_symbol writes with
                 // dump_field_lv_rawptr: the target's cell.
-                self.alias_target(field, code, value)?.identity_ptr() as u64
+                self.symbol_ptr_target(field, code, value)?.identity_ptr() as u64
+            } else if word == SYMBOL_CELL_NEXT {
+                return Err(LoadError::Error(format!(
+                    "the next symbol at {field} is not a raw pointer"
+                )));
             } else {
                 self.reloc_value(field, code, value)?.word() as u64
             };
@@ -2057,7 +2067,12 @@ impl Loader<'_> {
     /// relocation CODE and WORD: a lispsym entry by its offset from
     /// lispsym, a cell of the symbol blocks by its offset, or a symbol
     /// the loader made by its number.
-    fn alias_target(&mut self, field: u32, code: u32, word: u64) -> Result<SymbolName, LoadError> {
+    fn symbol_ptr_target(
+        &mut self,
+        field: u32,
+        code: u32,
+        word: u64,
+    ) -> Result<SymbolName, LoadError> {
         let entry = crate::lisp::alloc::SYMBOL_CELL_BYTES as u64;
         let value = match code {
             EMACS_PTR_RAW if word == 0 => Value::Nil,
@@ -2074,7 +2089,7 @@ impl Loader<'_> {
             Kind::Nil => Ok(SymbolName::nil()),
             Kind::T => Ok(SymbolName::t()),
             _ => Err(LoadError::Error(format!(
-                "the alias at {field} points at no symbol ({code}, {word})"
+                "the symbol pointer at {field} points at no symbol ({code}, {word})"
             ))),
         }
     }
