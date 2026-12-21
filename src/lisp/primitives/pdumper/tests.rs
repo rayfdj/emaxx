@@ -4301,12 +4301,13 @@ fn an_image_naming_the_former_native_subr_record_is_refused() {
     // Record code 15 was a native subr written as a record of its fields,
     // which the loader made a subr of; a native subr is now the image's
     // Lisp_Subr, mapped.  Another build's image is refused by its
-    // fingerprint first; one that names the code anyway (here an
+    // fingerprint first; one that names the code anyway (here the initial
     // obarray's object start named a record, its second word 15) is
-    // refused as a record of no kind, not made a subr.
+    // refused as a record of no kind, not made a subr.  (A private
+    // obarray is one of the image's vectors, no object start.)
     let mut interp = Interpreter::new();
-    let obarray = lisp_step(&mut interp, "(obarray-make)");
-    let bytes = dump(&mut interp, vec![(RootSlot::LoadPath, obarray)]);
+    let obarray = interp.standard_obarray_value();
+    let bytes = dump(&mut interp, vec![(RootSlot::Obarray, obarray)]);
     let header = validate_header(&bytes).expect("a valid header");
     let obarray_code = (DumpType::Obarray as u32).to_le_bytes();
     let entry = (0..header.object_starts.nr_entries)
@@ -4474,10 +4475,11 @@ fn an_image_naming_a_frozen_hash_table_record_is_refused() {
     // fields, which the loader made a table of; a hash table is now the
     // image's Lisp_Hash_Table, one of its vectors, thawed in place.
     // Another build's image is refused by its fingerprint first; one that
-    // names the type anyway is refused, not made a table.
+    // names the type anyway (here the initial obarray's object start) is
+    // refused, not made a table.
     let mut interp = Interpreter::new();
-    let obarray = lisp_step(&mut interp, "(obarray-make)");
-    let bytes = dump(&mut interp, vec![(RootSlot::LoadPath, obarray)]);
+    let obarray = interp.standard_obarray_value();
+    let bytes = dump(&mut interp, vec![(RootSlot::Obarray, obarray)]);
     let header = validate_header(&bytes).expect("a valid header");
     let obarray_code = (DumpType::Obarray as u32).to_le_bytes();
     let entry = (0..header.object_starts.nr_entries)

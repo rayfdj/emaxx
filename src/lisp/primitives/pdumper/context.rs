@@ -1930,40 +1930,54 @@ impl DumpContext {
         Ok(offset)
     }
 
-    /// pdumper.c's dump_obarray: the obarray's size bits, its count and
-    /// its words.  A private obarray's words are its buckets, each a
-    /// symbol or the fixnum 0, whose chains run through the symbols' own
-    /// records.  The initial obarray's buckets are its editor's
-    /// (`LispObarray::is_initial'): its words are its symbols in
-    /// DOOBARRAY's order, its count theirs, and its first word, 1, says
-    /// so (a private obarray's is 0).
+    /// pdumper.c's dump_obarray.  A private obarray is one of the image's
+    /// vectors, its size_bits and count as they are and its buckets word
+    /// pointing at its buckets (dump_obarray_buckets): 2^size_bits Lisp
+    /// words after the objects dumped before it in the hot section, each
+    /// a symbol or the fixnum 0, whose chains run through the symbols'
+    /// `next' words.  The initial obarray's buckets are its editor's
+    /// (`LispObarray::is_initial'): it is an object the loader makes, its
+    /// first word 1, then its size bits, its count and its words, its
+    /// symbols in DOOBARRAY's order.
     fn dump_obarray(
         &mut self,
         interp: &Interpreter,
         obarray: crate::lisp::types::obarray::ObarrayRef,
     ) -> Result<u32, DumpError> {
-        use crate::lisp::types::obarray::Buckets;
-        let (initial, bits, count, fields) = if obarray.is_initial() {
-            let symbols = interp
-                .known_symbol_names()
-                .iter()
-                .map(|name| Value::Symbol(SymbolName::intern_str(name)))
-                .collect::<Vec<_>>();
-            (
-                1,
-                interp.standard_obarray_size_bits(),
-                symbols.len(),
-                symbols,
-            )
-        } else {
-            let buckets: &crate::lisp::types::obarray::LispObarray = &obarray;
-            let mut words = Vec::new();
-            obarray.each_bucket(|bucket| words.push(*bucket));
-            (0, buckets.size_bits(), buckets.count() as usize, words)
-        };
+        use crate::lisp::types::obarray::BUCKETS_WORD;
+        if !obarray.is_initial() {
+            let payload = obarray.image_words();
+            let offset =
+                self.dump_vectorlike_cell(obarray.identity(), &payload, &[], WEIGHT_STRONG)?;
+            let mut buckets = Vec::new();
+            obarray.each_bucket(|bucket| buckets.push(*bucket));
+            // dump_align_output (ctx, DUMP_ALIGNMENT), then the words.
+            let start = self.object_start()?;
+            let mut words = vec![0_u64; buckets.len()];
+            for (index, bucket) in buckets.iter().enumerate() {
+                self.field_lv(start, &mut words, index, bucket, WEIGHT_STRONG);
+            }
+            for word in &mut words {
+                if *word != FIXUP_PLACEHOLDER {
+                    *word = runtime_word(*word);
+                }
+            }
+            self.object_finish(&words)?;
+            self.remember_fixup_ptr_raw(offset + 8 * BUCKETS_WORD as u32, start);
+            return Ok(offset);
+        }
+        let symbols = interp
+            .known_symbol_names()
+            .iter()
+            .map(|name| Value::Symbol(SymbolName::intern_str(name)))
+            .collect::<Vec<_>>();
         let start = self.object_start()?;
-        let mut words = vec![initial, u64::from(bits), count as u64];
-        for field in &fields {
+        let mut words = vec![
+            1,
+            u64::from(interp.standard_obarray_size_bits()),
+            symbols.len() as u64,
+        ];
+        for field in &symbols {
             let index = words.len();
             words.push(0);
             self.field_lv(start, &mut words, index, field, WEIGHT_STRONG);
@@ -2653,7 +2667,8 @@ impl DumpContext {
                             | DumpType::SubCharTable
                             | DumpType::BoolVector
                             | DumpType::NativeSubr
-                            | DumpType::HashTable => RelocType::DumpToDumpVectorlike,
+                            | DumpType::HashTable
+                            | DumpType::Obarray => RelocType::DumpToDumpVectorlike,
                             DumpType::Float => RelocType::DumpToDumpFloat,
                             other => panic!("{other:?} at {target} is not a cell of the blocks"),
                         };

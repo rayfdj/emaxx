@@ -854,6 +854,8 @@ struct ImageVectors {
     subrs: Vec<u32>,
     /// The hash tables' offsets from START, for their thaw.
     tables: Vec<u32>,
+    /// The private obarrays' offsets from START, for their buckets.
+    obarrays: Vec<u32>,
 }
 
 impl ImageVectors {
@@ -1027,16 +1029,16 @@ impl Loader<'_> {
                 }
                 // dump_obarray's: lread.c's initial_obarray is the loading
                 // process's own, whose buckets the image's symbols are
-                // filed in once they are made; a private obarray's
-                // buckets are filled then too.
+                // filed in once they are made.  A private obarray is one
+                // of the image's vectors.
                 DumpType::Obarray => {
-                    if self.reader.word(offset)? != 0 {
-                        self.objects[number] = self.interp.standard_obarray_value();
-                        obarray_records.push(offset);
-                    } else {
-                        self.objects[number] =
-                            Value::Obarray(crate::lisp::types::obarray::LispObarray::make(0));
+                    if self.reader.word(offset)? == 0 {
+                        return Err(LoadError::Error(format!(
+                            "object {number} is a private obarray outside the vector blocks"
+                        )));
                     }
+                    self.objects[number] = self.interp.standard_obarray_value();
+                    obarray_records.push(offset);
                 }
                 DumpType::Buffer => {
                     let id = self.reader.word(offset)?;
@@ -1118,51 +1120,24 @@ impl Loader<'_> {
         self.relocate_conses()?;
         self.relocate_vectors()?;
         self.relocate_symbols()?;
+        self.relocate_obarrays(&header)?;
         for &number in &other_objects {
             let number = number as usize;
-            let kind = kinds[number];
-            let offset = self.starts.offset(number);
-            match kind {
-                DumpType::Record => {
-                    let nslots = self.reader.word(offset + 24)? as usize;
-                    let mut slots = vec![Value::Nil; nslots];
-                    self.fields(offset + 32, &mut slots)?;
-                    let Kind::NativeCompUnit(unit) = self.objects[number].kind() else {
-                        unreachable!("the image's records are native compilation units")
-                    };
-                    unit.set_fields(
-                        slots
-                            .try_into()
-                            .map_err(|_| LoadError::Error("invalid unit field count".into()))?,
-                    );
-                }
-                DumpType::Obarray => {
-                    let Kind::Obarray(private) = self.objects[number].kind() else {
-                        unreachable!("an obarray of the image is made one")
-                    };
-                    if private.is_initial() {
-                        // Its symbols are read below.
-                        continue;
-                    }
-                    // dump_obarray's size bits, count and buckets.
-                    let bits = self.reader.word(offset + 8)?;
-                    let count = self.reader.word(offset + 16)?;
-                    let restored = match (u32::try_from(bits), u32::try_from(count)) {
-                        (Ok(bits), Ok(count)) if bits <= crate::lisp::types::obarray::MAX_BITS => {
-                            let mut buckets = vec![Value::Nil; 1_usize << bits];
-                            self.fields(offset + 24, &mut buckets)?;
-                            private.restore(bits, count, &buckets)
-                        }
-                        _ => false,
-                    };
-                    if !restored {
-                        return Err(LoadError::Error(format!(
-                            "invalid private obarray at {offset}"
-                        )));
-                    }
-                }
-                _ => {}
+            if kinds[number] != DumpType::Record {
+                continue;
             }
+            let offset = self.starts.offset(number);
+            let nslots = self.reader.word(offset + 24)? as usize;
+            let mut slots = vec![Value::Nil; nslots];
+            self.fields(offset + 32, &mut slots)?;
+            let Kind::NativeCompUnit(unit) = self.objects[number].kind() else {
+                unreachable!("the image's records are native compilation units")
+            };
+            unit.set_fields(
+                slots
+                    .try_into()
+                    .map_err(|_| LoadError::Error("invalid unit field count".into()))?,
+            );
         }
         let native_functions = self.native_subrs(&header)?;
         for offset in obarray_records {
@@ -1595,6 +1570,7 @@ impl Loader<'_> {
         let mut closures = Vec::new();
         let mut subrs = Vec::new();
         let mut tables = Vec::new();
+        let mut obarrays = Vec::new();
         // SAFETY: the image is aligned to a block (`IMAGE_ALIGNMENT'), so
         // the blocks from START are, and the LIMIT bytes from it, inside the
         // image by the check above, stay for the life of the process, and
@@ -1612,6 +1588,7 @@ impl Loader<'_> {
                         VectorTag::Closure => closures.push(vector.start as u32),
                         VectorTag::Subr => subrs.push(vector.start as u32),
                         VectorTag::HashTable => tables.push(vector.start as u32),
+                        VectorTag::Obarray => obarrays.push(vector.start as u32),
                         _ => {}
                     }
                 },
@@ -1627,6 +1604,7 @@ impl Loader<'_> {
             closures,
             subrs,
             tables,
+            obarrays,
         };
         Ok(())
     }
@@ -1703,6 +1681,9 @@ impl Loader<'_> {
                 VectorTag::HashTable => {
                     self.hash_table_word(field, (at - lisp) as usize / 8, entry_code(entry), word)?
                 }
+                VectorTag::Obarray => {
+                    self.obarray_word(field, (at - lisp) as usize / 8, entry_code(entry), word)?
+                }
                 _ => self.reloc_value(field, entry_code(entry), word)?.word() as u64,
             };
             // SAFETY: a word of an adopted vector a relocation names, which
@@ -1769,6 +1750,83 @@ impl Loader<'_> {
         Err(LoadError::Error(format!(
             "relocation at {field} is not a hash table's key/value array"
         )))
+    }
+
+    /// The relocated word INDEX of a private obarray, counted from its
+    /// header, which a relocation of type CODE names at FIELD: its
+    /// buckets, which hold the offset of its bucket words
+    /// (RELOC_DUMP_TO_DUMP_PTR_RAW; `relocate_obarrays' checks they are in
+    /// the hot section, before the blocks).
+    fn obarray_word(
+        &self,
+        field: u32,
+        index: usize,
+        code: u32,
+        word: u64,
+    ) -> Result<u64, LoadError> {
+        use crate::lisp::types::obarray::BUCKETS_WORD;
+        if index == BUCKETS_WORD && code == PTR_RAW && word < self.image.len as u64 {
+            return Ok(self.image.address.as_ptr() as u64 + word);
+        }
+        Err(LoadError::Error(format!(
+            "relocation at {field} is not a private obarray's buckets"
+        )))
+    }
+
+    /// pdumper.c's relocation of each private obarray's buckets, the
+    /// words dump_obarray_buckets wrote in the hot section before the
+    /// blocks, which its buckets word points at: relocated where they
+    /// lie, once every symbol a bucket can name exists, and kept by the
+    /// obarray (it allocates new buckets when it grows or is cleared, and
+    /// these are never freed, as xfree leaves a block of the dump).
+    fn relocate_obarrays(&mut self, header: &DumpHeader) -> Result<(), LoadError> {
+        use crate::lisp::types::obarray::Buckets;
+        let obarrays = std::mem::take(&mut self.vectors.obarrays);
+        for offset in obarrays {
+            let Kind::Obarray(obarray) = self
+                .vectors
+                .vector_at(self.vectors.start as u32 + offset)?
+                .kind()
+            else {
+                unreachable!("an adopted obarray")
+            };
+            let at = obarray.identity() - self.vectors.base;
+            let invalid = || LoadError::Error(format!("invalid private obarray at {at}"));
+            let buckets: &crate::lisp::types::obarray::LispObarray = &obarray;
+            let start = obarray
+                .buckets_address()
+                .wrapping_sub(self.image.address.as_ptr() as usize);
+            let Some(end) = Some(buckets.size_bits())
+                .filter(|&bits| bits <= crate::lisp::types::obarray::MAX_BITS)
+                .and_then(|bits| start.checked_add(8 << bits))
+                .filter(|&end| {
+                    start.is_multiple_of(8)
+                        && start >= HEADER_LEN
+                        && end <= header.cons_blocks.offset as usize
+                })
+            else {
+                return Err(invalid());
+            };
+            let (start, end) = (start as u32, end as u32);
+            let first = self.relocs.rank_from(0, start);
+            let last = self.relocs.rank_from(first, end);
+            let entries = self.relocs.entries;
+            for entry in &entries[first..last] {
+                let field = entry_offset(entry);
+                let slot = self.image.at(field as usize).as_ptr().cast::<u64>();
+                // SAFETY: a word of the obarray's buckets, inside the image
+                // by the check above, read where it is.
+                let word = unsafe { slot.read() };
+                let value = self.reloc_value(field, entry_code(entry), word)?;
+                // SAFETY: as above; nothing has read the buckets.
+                unsafe { slot.write(value.word() as u64) };
+            }
+            self.reloc_last = u32::MAX;
+            if !obarray.mapped_buckets_are_valid() {
+                return Err(invalid());
+            }
+        }
+        Ok(())
     }
 
     /// thaw_hash_tables: each table on the dump's list (`hash_list'),

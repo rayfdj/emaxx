@@ -879,9 +879,10 @@ pub(crate) unsafe fn header_and_footprint(identity: usize) -> (usize, usize) {
 
 /// One of the image's vectors as its adoption found it: the offsets, from
 /// the first block, of its header, of its first Lisp word (of its header,
-/// for a native subr, whose Lisp words lie among its others, and a hash
-/// table, whose one word to relocate points at its key/value array) and
-/// past its last, and its kind.
+/// for a native subr, whose Lisp words lie among its others, a hash
+/// table, whose one word to relocate points at its key/value array, and
+/// an obarray, whose one word to relocate points at its buckets) and past
+/// its last, and its kind.
 pub(crate) struct ImageVector {
     pub(crate) start: usize,
     pub(crate) lisp: usize,
@@ -928,6 +929,7 @@ unsafe fn image_vector_shape(
         1 => VectorTag::Free,
         12 => VectorTag::BoolVector,
         14 => VectorTag::HashTable,
+        15 => VectorTag::Obarray,
         18 => VectorTag::Subr,
         31 => VectorTag::Closure,
         32 => VectorTag::CharTable,
@@ -953,6 +955,9 @@ unsafe fn image_vector_shape(
         // A hash table, as hash_table_freeze left it: no Lisp word but its
         // key/value array's.
         VectorTag::HashTable => traced == 0 && rest == hash_tables::PAYLOAD_WORDS,
+        // A private obarray, as dump_obarray writes it: no Lisp word but
+        // its buckets'.
+        VectorTag::Obarray => traced == 0 && rest == crate::lisp::types::obarray::PAYLOAD_WORDS,
         VectorTag::Closure => rest == 0 && traced >= 3,
         VectorTag::Record => rest == 0 && traced >= 1,
         // A font-spec or a font-entity, which dump_vectorlike writes as
@@ -987,7 +992,7 @@ unsafe fn image_vector_shape(
     let lisp = match tag {
         VectorTag::BoolVector => nbytes,
         // Its words from the header's on: which hold Lisp its kind says.
-        VectorTag::Subr | VectorTag::HashTable => 0,
+        VectorTag::Subr | VectorTag::HashTable | VectorTag::Obarray => 0,
         _ => HEADER_SIZE + usize::from(tag == VectorTag::SubCharTable) * WORD_SIZE,
     };
     Ok((tag, nbytes, lisp))
