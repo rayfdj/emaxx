@@ -1327,7 +1327,12 @@ fn the_cpu_profiler_files_a_lisp_threads_samples_under_its_own_backtrace() {
     // runs: its last line is nil.  Emaxx runs every Lisp thread on the one
     // OS thread, whose clock goes on: its samples of the made thread are
     // filed under that thread's backtrace alone, the thread's function at
-    // its bottom.
+    // its bottom.  The made thread stops the profiler as its last act:
+    // thread.c's run_thread sets current_thread to NULL before the main
+    // thread takes the global lock back, and a SIGPROF in that gap
+    // crashes GNU 30.2 in backtrace_top (eval.c:174), in 3 of 686 runs
+    // here; profiler-cpu-stop sets SIGPROF to SIG_IGN, which closes the
+    // gap.
     let corpus = Corpus::new();
     let program = corpus.write(
         "profiler-lisp-thread.el",
@@ -1335,7 +1340,7 @@ fn the_cpu_profiler_files_a_lisp_threads_samples_under_its_own_backtrace() {
 (defun zz-t-leaf (i) (* i 2))
 (defun zz-t-work (n) (let ((i 0)) (while (< i n) (zz-t-leaf i) (setq i (1+ i)))))
 (defun zz-t-main (n) (zz-t-work n))
-(defun zz-t-body () (zz-t-work 2000000) 'done)
+(defun zz-t-body () (zz-t-work 2000000) (profiler-cpu-stop) 'done)
 (byte-compile 'zz-t-leaf) (byte-compile 'zz-t-work) (byte-compile 'zz-t-main) (byte-compile 'zz-t-body)
 (profiler-cpu-start 500000)
 (let* ((th (make-thread #'zz-t-body "zz")))
