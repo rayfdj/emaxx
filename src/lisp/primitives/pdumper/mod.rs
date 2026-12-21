@@ -451,6 +451,21 @@ pub(crate) fn pdumper_load(
     interp
         .install_image(&image, record.clone())
         .map_err(PdumperLoadError::Error)?;
+    // dump_hooks (pdumper.c 5784): the minibuffer list reset, the first
+    // kboard, the coding categories, the frame list reset.
+    let lisp_error =
+        |error: crate::lisp::types::LispError| PdumperLoadError::Error(format!("{error:?}"));
+    interp.run_dump_hooks().map_err(lisp_error)?;
+    // pdumper_set_emacs_execdir, then LATE_RELOCS (the native compilation
+    // units) and VERY_LATE_RELOCS (the native functions), after the Emacs
+    // relocations gave the process its variables (`comp-abi-hash',
+    // `native-comp-eln-load-path', `comp-loaded-comp-units-h').
+    crate::lisp::native_comp::load_dumped_code(
+        interp,
+        &image.native_units,
+        &image.native_functions,
+    )
+    .map_err(|error| PdumperLoadError::Error(error.to_string()))?;
     // emacs.c:main calls init_alloc after the dump is loaded: `gcs_done'
     // and `Vgc_elapsed' start from zero in every process, whatever the
     // image recorded.  (The float is the loader's allocation, before the
@@ -473,25 +488,10 @@ pub(crate) fn pdumper_load(
             place.store(*value);
         }
     }
-    // Objects made after this are the heap's own, as what pdumper_load's
-    // hooks and late relocations make is in GNU.
+    // Objects made after this are the heap's own.
     drop(image_region);
-    // dump_hooks (pdumper.c 5784): the minibuffer list reset, the first
-    // kboard, the coding categories, the frame list reset.
-    let lisp_error =
-        |error: crate::lisp::types::LispError| PdumperLoadError::Error(format!("{error:?}"));
-    interp.run_dump_hooks().map_err(lisp_error)?;
-    // pdumper_set_emacs_execdir, then LATE_RELOCS (the native compilation
-    // units) and VERY_LATE_RELOCS (the native functions), after the Emacs
-    // relocations gave the process its variables (`comp-abi-hash',
-    // `native-comp-eln-load-path', `comp-loaded-comp-units-h').
-    crate::lisp::native_comp::load_dumped_code(
-        interp,
-        &image.native_units,
-        &image.native_functions,
-    )
-    .map_err(|error| PdumperLoadError::Error(error.to_string()))?;
-    // dump_late_hooks (5798): the initial terminal, frame and windows.
+    // dump_late_hooks (5798): the initial terminal, frame and windows,
+    // the heap's objects as the process's own resources are.
     interp.run_late_dump_hooks().map_err(lisp_error)?;
     // alloc.c: `consing_until_gc' and `gc_threshold' are plain globals
     // the image does not carry, zero in a process that starts from a
