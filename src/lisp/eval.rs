@@ -8630,6 +8630,15 @@ impl Interpreter {
         interp.register_state_as_root();
         interp.initialize_initial_frame_faces();
         interp.mark_forwarded_variables();
+        // buffer.c's DEFVAR_PER_BUFFER: each variable's forward to its
+        // field of the buffer (BUFFER_OBJFWD), made with the C variables'
+        // other forwards; an image's record carries the variable's value
+        // and flags, not its slot.
+        for variable in GNU_NATIVE_PER_BUFFER_VARIABLES {
+            SymbolName::intern_str(variable.name)
+                .cell()
+                .mark_native_buffer_slot();
+        }
         let input_decode_map = primitives::make_runtime_keymap(&mut interp, Value::Nil);
         interp.set_global_binding_key(cached_symbol!("input-decode-map"), input_decode_map);
         // keyboard.c:init_kboard makes the first keyboard's maps; the
@@ -9262,9 +9271,6 @@ impl Interpreter {
             } else {
                 interp.mark_per_buffer_special(variable.name);
             }
-            SymbolName::intern_str(variable.name)
-                .cell()
-                .mark_native_buffer_slot();
             if variable.permanent {
                 interp.put_symbol_property(variable.name, "permanent-local", Value::T);
             }
