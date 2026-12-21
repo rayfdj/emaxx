@@ -3627,13 +3627,13 @@ fn image_refills_the_buffer_local_c_variables_from_the_current_buffer() {
     eval(
         &mut source,
         r#"(progn
-             (set-default 'case-fold-search nil)
+             (set-default 'case-fold-search t)
              (set (make-local-variable 'parse-sexp-lookup-properties) t)
              (save-current-buffer
                (set-buffer (get-buffer-create "cv-folding"))
-               (set (make-local-variable 'case-fold-search) t)))"#,
+               (set (make-local-variable 'case-fold-search) nil)))"#,
     );
-    assert!(!source.case_fold_search_active() && source.parse_sexp_lookup_properties());
+    assert!(source.case_fold_search_active() && source.parse_sexp_lookup_properties());
     let mut ctx = DumpContext::new(false, source.main_thread());
     if let Err(error) = write_image(&mut ctx, &source, RootSource::Interpreter) {
         match error {
@@ -3646,7 +3646,8 @@ fn image_refills_the_buffer_local_c_variables_from_the_current_buffer() {
     let bytes = ctx.buffer().to_vec();
     let mut target = Interpreter::for_image();
     // The loading process's own words are as static storage starts them
-    // (its syms_of_* steps do not run): nil and false.
+    // (its syms_of_* steps do not run): nil and false, so each value
+    // below is one the load set.
     assert!(!target.case_fold_search_active() && !target.parse_sexp_lookup_properties());
     let image = load_image(&bytes, &mut target).unwrap_or_else(|error| panic!("load: {error:?}"));
     target
@@ -3662,7 +3663,7 @@ fn image_refills_the_buffer_local_c_variables_from_the_current_buffer() {
     target
         .init_after_pdump_load()
         .expect("initialize the loaded process");
-    assert!(!target.case_fold_search_active());
+    assert!(target.case_fold_search_active());
     assert!(target.parse_sexp_lookup_properties());
     let answer = eval(
         &mut target,
@@ -3672,7 +3673,7 @@ fn image_refills_the_buffer_local_c_variables_from_the_current_buffer() {
     );
     assert_eq!(
         answer,
-        Value::list([Value::Nil, Value::Integer(0), Value::Nil])
+        Value::list([Value::Integer(0), Value::Nil, Value::Integer(0)])
     );
     assert!(target.parse_sexp_lookup_properties());
 }
