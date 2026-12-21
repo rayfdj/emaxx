@@ -280,6 +280,10 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   Round 447: stage R17a1 is complete: an image loads only into a process
   made for one, and what the syms_of_* steps make is mapped (1,818
   records, none made at the load).  R17a2 is next.
+  Round 448: stage R17a2 is complete: uninterned, private-obarray and
+  watched symbols are mapped, and a private obarray's dumped buckets are
+  taken where they lie (1,647 records, all of the initial obarray;
+  obarrays rebuilt at the load 24 to 1).  R17a3 is next.
 - **In progress: A4.7, C5.1, C5.3 and D43** (runtime ownership
   and thread access; the plan: docs/plans/runtime-ownership.md, stages
   0 to 9).  Round 388: stages 0 to 2; the runtime lock names its
@@ -25661,6 +25665,99 @@ setup_process_coding_systems's check now refuses). A 13-form
   75 on lex-rec and 450 on callint, and the collections a unit (0.0005
   on lex-rec, 0.005 on callint, the same in every binary) times each
   collection's change account for the collector functions' figures.
+- **Round 448: uninterned, private-obarray and watched symbols mapped
+  (M2, A4.1, the mirrors plan's stage R17a2; none closed).**  **GNU**:
+  dump_symbol (pdumper.c 2449) dumps every symbol the same way, its
+  header bits (trapped_write and interned among them) copied, its `next'
+  a raw pointer (dump_field_lv_rawptr) for every symbol; a variable
+  watcher is the header's trapped_write and the `watchers' property
+  (data.c Fadd_variable_watcher); a private obarray is a vector whose
+  buckets are dumped after it, 2^size_bits Lisp words (dump_obarray
+  2775, dump_obarray_buckets 2752), and xfree leaves a dumped block
+  alone (alloc.c 824's pdumper_object_p), so growing or clearing a
+  dumped obarray allocates new buckets and never frees the dumped ones.
+  **Before**: of the image's 1,818 symbol records after round 447, 167
+  were the symbols of private obarrays and 4 uninterned ones, rebuilt at
+  each load with the 23 private obarrays that held them; a watched
+  symbol that was not a C variable was refused the mapped form.
+  **Now**: image_state admits an uninterned symbol and TRAPPED_WRITE;
+  the mapped header carries `interned'; mapped_symbol_state asks the
+  initial obarray only of a symbol whose header says
+  SYMBOL_INTERNED_IN_INITIAL_OBARRAY; a private symbol's `next' is
+  dumped as a raw pointer and relocated; adopt_symbol_blocks files only
+  the initial obarray's cells; a private obarray is dumped as a vector
+  with its buckets after it, its buckets word a raw pointer fixed up to
+  them, and the loader takes them where they lie (free_buckets tests
+  DUMP.contains, as xfree tests pdumper_object_p).  The dumper's tally
+  (round 446's, on a scratch build, reverted) reads 1,647 records, every
+  one BUILTIN and of the initial obarray, and 16,354 symbols mapped
+  (round 447: 16,183); the load's object starts are Symbol 1,647, all
+  found by name and none made, and Obarray 1 (round 447: 24).  A symbol
+  named by the process's empty string is still a record (that string is
+  not one of the image's).  **The load's cost.**  The first form added
+  an obarray arm to the loader's match on a relocated vector's kind,
+  three instructions more on each of about 172,000 relocations, startup
+  468,558 above round 447's; GNU's dump_do_dump_relocation dispatches on
+  the relocation's type alone, and Emaxx asks the kind only to check the
+  raw words of a native subr, a hash table and now an obarray, so the
+  adoption keeps the kind for those three and Normal for every other
+  vector, and a Lisp word's relocation tests once (relocate_vectors
+  12.73M to 12.20M).  pdumper_load 84.79M to 84.18M: the stage's own
+  part about -86,000 (the records and obarrays no longer made, about
+  -190,000, less relocate_symbols +34,268, relocate_obarrays +12,204 and
+  install_image's map of records, whose misses on the 17,832 names R17a8
+  deletes cost +59,000), and the single test -528,000.  **The
+  collector's cost**: +1,320 a collection (trace_pending +1,917 for the
+  171 symbols now marked in the dump's bitset); a mapped private obarray
+  keeps mark_object's PVEC_OBARRAY path, its mark the dump's bitset and
+  each bucket word pushed.  **Tests.**  Three cli_parity guards, each a
+  session dumped and loaded by GNU's binary and by Emaxx's, on which GNU
+  and the base agree: a private obarray whose bucket chains four symbols
+  and another a symbol and the empty name (intern-soft, unintern from
+  the middle and the head of a chain, mapatoms, growth to 16 buckets,
+  obarray-clear, a collection between); an uninterned symbol's value,
+  function, plist, an uninterned and an interned alias of it, and a
+  watched uninterned symbol; a watched defvar'd symbol and a watched
+  private one (set, let, makunbound, defvaralias, a watcher removed and
+  one added after the load).  A library test the base fails: an
+  uninterned symbol, two symbols of one bucket of a private obarray, a
+  watched symbol and the obarray's buckets are cells of the loaded
+  image, with `interned', the chain's `next' and TRAPPED_WRITE as
+  dumped.  Converted, each assertion kept and able to fail: the
+  sharing-cycles test's gensym records 1 to 0, with the two references
+  one word and that word an uninterned cell of the image; the watched
+  symbol's value, flag and plist read from its mapped cell; the
+  rebuilt-symbol sweep now on `(make-symbol "")', the uninterned symbol
+  the load still rebuilds; the two refusal tests that renamed a private
+  obarray's object start rename the initial obarray's.  The round's
+  review, against GNU's source and probes on both after a dump and a
+  load (a mapped obarray grown to 2,020 symbols, unintern from each
+  place in a chain and within mapatoms, obarray-clear before and after
+  growth, chains mixing records and mapped cells, plists reached only
+  through `next' across collections, under EMAXX_GC_VERIFY=1 as well, a
+  loaded session dumped again, the standard image's abbrev tables),
+  found no cheating, no forwarding to GNU, nothing moved across the
+  C/Lisp boundary and no finding in the round; the dumped buckets are
+  never freed nor written past, and the single test only narrows a check
+  Emaxx already had.  Validation of the round's five commits (the three
+  guards; the maps test, which the base fails; the symbols mapped; the
+  private obarrays mapped; the relocation's single test), gate profile,
+  one test thread a process, run as a user other than root.  The grouped
+  gate 3,901 passed, 0 failed, 2 ignored; cli 30, cli_parity 287 (the
+  round's three guards among them), ert_runner 3, native_comp_identity
+  1, native_thread_continuations 18, package_lifecycle 5,
+  runtime_ownership 7 and runtime_forgotten_handle 1; the doctests, 9
+  passing and 18 that must fail to compile; the harness's own tests 59.
+  The round audit reports no hard finding, 842 changed lines with 4
+  tests and 22 assertions added and the 3 restated above; clippy `-D
+  warnings' and rustfmt clean.  Instructions a unit against round 447's
+  release, measured again in the same session: none dearer by more than
+  2 but mapcar over byte code (+2.8) and lex-rec (+8.0), which fn.py
+  shows are not dearer by function (mapcar-bc -2.6 at PAD min and -5.5
+  at 1000; lex-rec -2.6 at min, and at 500, 1000 and 2000 -108.5, +33.2
+  and +108.3, only mem_find and the conservative scan's closure moving,
+  both ways: layout); callint -10.6; replace-match -64.0; startup
+  117,806,998 against 118,412,254.
 - **Round 367 is unfinished: its draft is packaged in `wip/r367/`, and
   `src/` is round 366's.**  The subject is the finding below that `nil'
   and `t' are symbols to eval_sub.  `wip/r367/impl.patch` is the change
@@ -30155,6 +30252,28 @@ ert-tests as a whole 26,307 ms against 27,211.
   against 2.02), package-tests (6.85 against 6.22) and electric-tests
   (0.97 against 0.60).
 
+**On `268c72c`** (round 447): the Rust gate (run 50694403245) passed:
+  3,900 library tests, the eight integration targets (349), the
+  binaries' tests (63) and the doc stage, nine doctests passing and
+  eighteen that must fail to compile, none failed.  The frozen run (run
+  50694404879) matched all 7,928 outcomes with no unsuccessful execution
+  and one accepted pair, `eglot-test-rust-completion-exit-function',
+  which passed on Emaxx's side (5.44 s) and failed on GNU's (10.89 s),
+  GNU's own race.  Setup 49.3 s against 46.3 s (1.065), test bodies
+  222.1 s against 226.3 s (0.981), in all 0.995 (GNU's suite took 273 s,
+  a faster runner than round 446's 335 s, so the ratios are not to be
+  read against round 446's); process-tests' bodies took 1.42 s against
+  1.83 s, `process-tests/multiple-threads-waiting' 0.002 s on each side
+  (round 427's wait did not occur in this run); without process-tests
+  the bodies read 0.983, without it and the eglot file 1.014 (the eglot
+  file's bodies took 29.79 s against 36.27 s), and over the 33 files
+  whose body took GNU more than a second the median of the per-file body
+  ratios is 1.009.  The widest body gaps are tramp-tests (15.02 s
+  against 13.43 s), mule-tests (1.74 against 1.29), semantic-utest-ia
+  (2.28 against 1.88), autorevert-tests (2.08 against 1.76),
+  package-tests (5.72 against 5.42) and comp-tests (10.55 against
+  10.03).
+
 **The eglot mismatch of rounds 383 to 389 is GNU's own race**, found on
   25 Nov by running the one test alone.
   `eglot-test-rust-completion-exit-function' connects twice
@@ -30181,6 +30300,22 @@ ert-tests as a whole 26,307 ms against 27,211.
   The first acceptance was in round 396's run: GNU's side timed out.
 
 **Findings recorded, not fixed:**
+- **Found after the scope lock (round 448), outside the round.**  One
+  line each, all present in round 447's release: an uninterned symbol's
+  stale `next' is dumped as 0 where dump_symbol keeps it a strong link,
+  so a weak table keyed by the symbol it named drops that entry after a
+  load (GNU `(("zz-s1" tail) ("zz-s4" stale))', Emaxx `(("zz-s1"
+  tail))'); add-variable-watcher marks an uninterned alias
+  trapped-write, where GNU marks only the aliases map_obarray finds in
+  the initial obarray (no dump needed); the loader accepts a relocation
+  at word 40 of any mapped cell without asking that the symbol be a
+  private one, which only a malformed image would hold; install_image
+  looks up each of the 17,832 names of the initial obarray's list in its
+  map of records, about 59,000 instructions more at startup with fewer
+  records (R17a8 deletes the list); a symbol named by the process's
+  empty string is still a record, where GNU dumps empty_multibyte_string
+  (R17a7 needs it mapped); the conservative stack scan moves lex-rec by
+  about 110 a unit either way with the environment's size alone.
 - **Found after the scope lock (round 447), outside the round.**  One
   line each: LocalCells::binding_cell costs 208.0 instructions a unit
   more on callint in both pads, its map keyed by the symbols that now

@@ -456,11 +456,34 @@ fn bucket_symbol(value: &Value) -> Option<SymbolName> {
 /// are cells apart from the words 0 and 48 a Lisp_Object holds for them
 /// until those are lispsym's (the plan's R13), so they cannot be bucket
 /// words.  Its size_bits and count are those buckets', not these fields.
+///
+/// A private obarray of an image is mapped where the image holds it, its
+/// buckets the words pdumper.c's dump_obarray_buckets wrote in the image,
+/// which it keeps until it grows or is cleared and which are never freed
+/// (alloc.c's xfree leaves a block of the dump).
+#[repr(C)]
 pub struct LispObarray {
     buckets: Cell<Option<NonNull<Cell<Value>>>>,
     size_bits: Cell<u32>,
     count: Cell<u32>,
 }
+
+/// The words of a LispObarray after its header.
+pub(crate) const PAYLOAD_WORDS: usize = std::mem::size_of::<LispObarray>() / 8;
+
+/// The word, counted from the header's, of an obarray's buckets, which
+/// the dump's obarray points at its buckets with (dump_obarray's
+/// dump_remember_fixup_ptr_raw).
+pub(crate) const BUCKETS_WORD: usize = 1 + std::mem::offset_of!(LispObarray, buckets) / 8;
+
+// lisp.h's layout: the buckets, then size_bits and count, 24 bytes with
+// the header.
+const _: () = {
+    assert!(std::mem::offset_of!(LispObarray, buckets) == 0);
+    assert!(std::mem::offset_of!(LispObarray, size_bits) == 8);
+    assert!(std::mem::offset_of!(LispObarray, count) == 12);
+    assert!(PAYLOAD_WORDS == 2);
+};
 
 impl std::fmt::Debug for LispObarray {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -478,6 +501,20 @@ pub type ObarrayRef = crate::lisp::alloc::VectorlikeRef<LispObarray>;
 fn bucket_layout(bits: u32) -> std::alloc::Layout {
     std::alloc::Layout::array::<Cell<Value>>(1_usize << bits)
         .expect("obarray_max_bits bounds the buckets")
+}
+
+/// alloc.c's xfree of BUCKETS, made with LAYOUT: buckets of an image
+/// (pdumper_object_p) are not freed, and stay where the image holds them.
+///
+/// # Safety
+/// BUCKETS are an image's or the buckets `allocate_buckets' made with
+/// LAYOUT, which nothing uses after.
+unsafe fn free_buckets(buckets: NonNull<Cell<Value>>, layout: std::alloc::Layout) {
+    if crate::lisp::alloc::DUMP.contains(buckets.as_ptr() as usize) {
+        return;
+    }
+    // SAFETY: the caller's contract.
+    unsafe { std::alloc::dealloc(buckets.as_ptr().cast(), layout) };
 }
 
 /// 2^BITS buckets, each the fixnum 0, whose bytes the caller tallies.
@@ -536,6 +573,13 @@ impl LispObarray {
         unsafe { std::slice::from_raw_parts(buckets.as_ptr(), 1_usize << self.size_bits.get()) }
     }
 
+    /// The address of the buckets, 0 for the initial obarray's.
+    pub(crate) fn buckets_address(&self) -> usize {
+        self.buckets
+            .get()
+            .map_or(0, |buckets| buckets.as_ptr() as usize)
+    }
+
     /// Each bucket's word, as mark_object's PVEC_OBARRAY pushes them.
     pub(crate) fn each_bucket(&self, mut body: impl FnMut(&Value)) {
         for bucket in self.bucket_cells() {
@@ -543,15 +587,11 @@ impl LispObarray {
         }
     }
 
-    /// The dump's obarray as the loader rebuilds it: 2^BITS buckets
+    /// An obarray as the image's test copier copies it: 2^BITS buckets
     /// filled from WORDS, each a symbol or the fixnum 0, and COUNT.
+    #[cfg(test)]
     pub(crate) fn restore(&self, bits: u32, count: u32, words: &[Value]) -> bool {
-        if bits > MAX_BITS
-            || words.len() != 1_usize << bits
-            || !words.iter().all(|word| {
-                bucket_symbol(word).is_some() || matches!(word.kind(), Kind::Integer(0))
-            })
-        {
+        if bits > MAX_BITS || words.len() != 1_usize << bits || !words.iter().all(is_bucket_word) {
             return false;
         }
         let mut buckets = self;
@@ -562,6 +602,53 @@ impl LispObarray {
         self.count.set(count);
         true
     }
+
+    /// pdumper.c's dump_obarray of a private obarray, the words after its
+    /// header: its buckets zero, for the dumper to point at the words
+    /// dump_obarray_buckets writes, its count and size_bits as they are
+    /// (DUMP_FIELD_COPY).
+    pub(crate) fn image_words(&self) -> [u64; PAYLOAD_WORDS] {
+        use std::mem::offset_of;
+        debug_assert!(
+            !self.is_initial(),
+            "the initial obarray's buckets are its editor's"
+        );
+        let mut bytes = [0_u8; PAYLOAD_WORDS * 8];
+        let mut put = |at: usize, value: &[u8]| {
+            bytes[at..at + value.len()].copy_from_slice(value);
+        };
+        put(
+            offset_of!(LispObarray, size_bits),
+            &self.size_bits.get().to_ne_bytes(),
+        );
+        put(
+            offset_of!(LispObarray, count),
+            &self.count.get().to_ne_bytes(),
+        );
+        std::array::from_fn(|index| {
+            u64::from_ne_bytes(
+                bytes[index * 8..index * 8 + 8]
+                    .try_into()
+                    .expect("a word's bytes"),
+            )
+        })
+    }
+
+    /// A mapped obarray's check, once the load has relocated its buckets
+    /// where they lie: at most obarray_max_bits, and each bucket a symbol
+    /// or the fixnum 0.
+    pub(crate) fn mapped_buckets_are_valid(&self) -> bool {
+        self.size_bits.get() <= MAX_BITS
+            && self
+                .bucket_cells()
+                .iter()
+                .all(|bucket| is_bucket_word(&bucket.get()))
+    }
+}
+
+/// Whether WORD can be a bucket's: a symbol or the fixnum 0.
+fn is_bucket_word(word: &Value) -> bool {
+    bucket_symbol(word).is_some() || matches!(word.kind(), Kind::Integer(0))
 }
 
 impl Drop for LispObarray {
@@ -573,8 +660,9 @@ impl Drop for LispObarray {
         };
         let layout = bucket_layout(self.size_bits.get());
         crate::lisp::alloc::vectors::hash_tables::hash_table_free_bytes(layout.size());
-        // SAFETY: the buckets `allocate_buckets' made with this layout.
-        unsafe { std::alloc::dealloc(buckets.as_ptr().cast(), layout) };
+        // SAFETY: the buckets this obarray held, an image's or made with
+        // this layout.
+        unsafe { free_buckets(buckets, layout) };
     }
 }
 
@@ -618,8 +706,10 @@ impl Buckets for &LispObarray {
         } else {
             crate::lisp::alloc::vectors::hash_tables::hash_table_free_bytes(layout.size() - made);
         }
-        // SAFETY: the buckets this obarray held, made with that layout.
-        unsafe { std::alloc::dealloc(old.as_ptr().cast(), layout) };
+        // SAFETY: the buckets this obarray held, an image's or made with
+        // that layout; grow_obarray and Fobarray_clear leave a dumped
+        // obarray's where they lie.
+        unsafe { free_buckets(old, layout) };
     }
 }
 

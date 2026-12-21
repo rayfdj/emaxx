@@ -18258,6 +18258,173 @@ fn interning_and_mapatoms_find_each_dumped_symbol_once_after_a_load() {
 }
 
 #[test]
+fn a_private_obarray_s_chains_answer_as_gnu_s_after_a_dump_and_a_load() {
+    // pdumper.c's dump_obarray writes a private obarray with its buckets
+    // (dump_obarray_buckets), and dump_symbol each symbol's `next', its
+    // bucket's chain, as a raw pointer (dump_field_lv_rawptr).  The
+    // loaded obarray has the dumped chains: four symbols in one bucket
+    // and one with an empty name in another, found by intern-soft,
+    // unlinked by unintern from the middle and the head of a chain,
+    // visited by mapatoms, and filed again when the obarray grows and
+    // when it is cleared.
+    let corpus = Corpus::new();
+    let dump = r#"(setq zz-ob8 (obarray-make))
+(dolist (n '("zz-s1" "zz-s0" "zz-s4" "" "zz-s5" "zz-s15" "zz-s18"))
+  (put (intern n zz-ob8) 'zz-n n))
+(setq zz-held (intern-soft "zz-s4" zz-ob8))"#;
+    let probe = r#"(garbage-collect)
+(let* ((names '("zz-s1" "zz-s0" "zz-s4" "" "zz-s5" "zz-s15" "zz-s18"))
+       (found (lambda () (mapcar (lambda (n) (get (intern-soft n zz-ob8) 'zz-n)) names)))
+       (atoms (lambda () (let (all) (mapatoms (lambda (s) (push (symbol-name s) all)) zz-ob8)
+                               (sort all #'string<))))
+       (result
+        (list
+         (format "%S" zz-ob8)
+         (internal--obarray-buckets zz-ob8)
+         (funcall found)
+         (eq (intern-soft "zz-s4" zz-ob8) zz-held)
+         (eq (intern "zz-s15" zz-ob8) (intern-soft "zz-s15" zz-ob8))
+         (funcall atoms)
+         (unintern "zz-s4" zz-ob8)
+         (intern-soft "zz-s4" zz-ob8)
+         (get zz-held 'zz-n)
+         (internal--obarray-buckets zz-ob8)
+         (funcall found)
+         (unintern "zz-s18" zz-ob8)
+         (internal--obarray-buckets zz-ob8)
+         (funcall atoms)
+         (progn (garbage-collect) (funcall found))
+         (progn (dolist (n '("zz-t0" "zz-t1" "zz-t2" "zz-t3" "zz-t4" "zz-t5"))
+                  (put (intern n zz-ob8) 'zz-n n))
+                (format "%S" zz-ob8))
+         (internal--obarray-buckets zz-ob8)
+         (progn (garbage-collect) (funcall found))
+         (eq (intern "zz-s4" zz-ob8) zz-held)
+         (funcall atoms)
+         (progn (obarray-clear zz-ob8)
+                (list (format "%S" zz-ob8) (intern-soft "zz-s1" zz-ob8) (funcall atoms)))
+         (progn (intern "zz-new" zz-ob8) (garbage-collect) (funcall atoms)))))
+  (let ((print-length nil))
+    (princ (format "%S\n" result))))
+"#;
+    let expected = dump_and_probe(&corpus, &oracle(), "gnu-chains", dump, probe);
+    assert_eq!(expected.2, Some(0), "GNU's probe failed: {expected:?}");
+    assert_eq!(
+        dump_and_probe(&corpus, emaxx(), "emaxx-chains", dump, probe),
+        expected,
+        "Emaxx (left) and GNU (right) differ for a private obarray after a dump"
+    );
+}
+
+#[test]
+fn an_uninterned_symbol_answers_as_gnu_s_after_a_dump_and_a_load() {
+    // pdumper.c's dump_symbol writes an uninterned symbol as any other,
+    // its header's `interned' and `trapped_write' copied, its value or
+    // alias (dump_field_lv_rawptr), function and plist relocated: its
+    // value, function and plist, an uninterned and an interned alias of
+    // it, and a watcher (the `watchers' property) answer after the load
+    // as before it, and none of the names is interned.
+    let corpus = Corpus::new();
+    let dump = r#"(setq zz-log nil)
+(defun zz-watch (s n o w) (push (list (symbol-name s) n o w) zz-log))
+(setq zz-hold-u (make-symbol "zz-u"))
+(set zz-hold-u 10)
+(fset zz-hold-u (lambda () 11))
+(put zz-hold-u 'zz-p 12)
+(setq zz-hold-ua (make-symbol "zz-ua"))
+(defvaralias zz-hold-ua zz-hold-u)
+(defvaralias 'zz-ia zz-hold-u)
+(setq zz-hold-uw (make-symbol "zz-uw"))
+(set zz-hold-uw 20)
+(add-variable-watcher zz-hold-uw #'zz-watch)
+(setq zz-log nil)"#;
+    let probe = r#"(garbage-collect)
+(let* ((u zz-hold-u) (ua zz-hold-ua) (uw zz-hold-uw)
+       (result
+        (list
+         (list (symbol-value u) (funcall u) (get u 'zz-p) (symbol-name u)
+               (intern-soft "zz-u") (copy-sequence (symbol-plist u)))
+         (list (symbol-value ua) (eq (indirect-variable ua) u) zz-ia
+               (eq (indirect-variable 'zz-ia) u) (intern-soft "zz-ua")
+               (progn (set ua 13) (symbol-value u))
+               (progn (setq zz-ia 14) (symbol-value ua)))
+         (list (get-variable-watchers uw) (copy-sequence (symbol-plist uw))
+               (progn (set uw 21) (makunbound uw) (reverse zz-log)))
+         (progn (setq zz-log nil)
+                (remove-variable-watcher uw #'zz-watch)
+                (set uw 22)
+                (list zz-log (get-variable-watchers uw) (symbol-value uw)))
+         (progn (add-variable-watcher u #'zz-watch)
+                (setq zz-ia 15)
+                (set u 16)
+                (garbage-collect)
+                (list (reverse zz-log) (symbol-value ua) (get-variable-watchers u)
+                      (copy-sequence (symbol-plist u)))))))
+  (let ((print-length nil))
+    (princ (format "%S\n" result))))
+"#;
+    let expected = dump_and_probe(&corpus, &oracle(), "gnu-uninterned", dump, probe);
+    assert_eq!(expected.2, Some(0), "GNU's probe failed: {expected:?}");
+    assert_eq!(
+        dump_and_probe(&corpus, emaxx(), "emaxx-uninterned", dump, probe),
+        expected,
+        "Emaxx (left) and GNU (right) differ for an uninterned symbol after a dump"
+    );
+}
+
+#[test]
+fn a_watched_symbol_answers_as_gnu_s_after_a_dump_and_a_load() {
+    // pdumper.c's dump_symbol copies trapped_write, and data.c keeps the
+    // watchers in the symbol's `watchers' property, which the dump
+    // relocates with the plist: a watched ordinary symbol and a watched
+    // symbol of a private obarray notify their watcher of each set, let,
+    // makunbound and set through an alias after the load, stop when it
+    // is removed, and notify again when one is added.
+    let corpus = Corpus::new();
+    let dump = r#"(defvar zz-w 1)
+(setq zz-log nil)
+(defun zz-watch (s n o w) (push (list (symbol-name s) n o w) zz-log))
+(add-variable-watcher 'zz-w #'zz-watch)
+(put 'zz-w 'zz-p 2)
+(setq zz-obw (obarray-make))
+(setq zz-pw (intern "zz-pw" zz-obw))
+(set zz-pw 30)
+(add-variable-watcher zz-pw #'zz-watch)
+(setq zz-log nil)"#;
+    let probe = r#"(garbage-collect)
+(let ((result
+       (list
+        (list (get-variable-watchers 'zz-w) (copy-sequence (symbol-plist 'zz-w))
+              (special-variable-p 'zz-w) zz-w
+              (get-variable-watchers zz-pw) (symbol-value zz-pw)
+              (eq (intern-soft "zz-pw" zz-obw) zz-pw))
+        (progn (setq zz-w 2) (let ((zz-w 3)) nil) (set zz-pw 31) (makunbound 'zz-w)
+               (defvaralias 'zz-w-alias 'zz-w)
+               (setq zz-w-alias 4)
+               (reverse zz-log))
+        (progn (setq zz-log nil)
+               (remove-variable-watcher 'zz-w #'zz-watch)
+               (remove-variable-watcher zz-pw #'zz-watch)
+               (setq zz-w 5) (set zz-pw 32)
+               (list zz-log (get-variable-watchers 'zz-w) (get-variable-watchers zz-pw)
+                     zz-w (symbol-value zz-pw) (copy-sequence (symbol-plist 'zz-w))))
+        (progn (add-variable-watcher 'zz-w #'zz-watch)
+               (garbage-collect)
+               (setq zz-w 6)
+               (reverse zz-log)))))
+  (let ((print-length nil))
+    (princ (format "%S\n" result))))
+"#;
+    let expected = dump_and_probe(&corpus, &oracle(), "gnu-watched", dump, probe);
+    assert_eq!(expected.2, Some(0), "GNU's probe failed: {expected:?}");
+    assert_eq!(
+        dump_and_probe(&corpus, emaxx(), "emaxx-watched", dump, probe),
+        expected,
+        "Emaxx (left) and GNU (right) differ for a watched symbol after a dump"
+    );
+}
+
+#[test]
 fn native_code_passes_and_returns_nil_and_t_as_the_cells_they_are() {
     // comp.c emits nil as the immediate 0 (emit_NILP compares with it)
     // and every other symbol, t among them, through d_reloc, which the

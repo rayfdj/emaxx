@@ -725,10 +725,12 @@ struct ImageSymbols {
 }
 
 /// The offsets in a mapped symbol cell of its words a relocation names,
-/// lisp.h's: the name, then the value, function and plist words.
+/// lisp.h's: the name, then the value, function and plist words, and
+/// next.
 const SYMBOL_CELL_NAME: usize = 8;
 const SYMBOL_CELL_VALUE: usize = 16;
 const SYMBOL_CELL_PLIST: usize = 32;
+const SYMBOL_CELL_NEXT: usize = 40;
 
 impl ImageSymbols {
     /// True when OFFSET is the start of one of the cells.
@@ -772,7 +774,7 @@ impl ImageSymbols {
     fn field(&self, offset: u32) -> Result<(*mut u64, usize), LoadError> {
         let at = (offset as usize).wrapping_sub(self.start);
         let word = at % crate::lisp::alloc::SYMBOL_CELL_BYTES;
-        if at >= self.end || !matches!(word, 8 | 16 | 24 | 32) {
+        if at >= self.end || !matches!(word, 8 | 16 | 24 | 32 | 40) {
             return Err(LoadError::Error(format!(
                 "relocation at {offset} is not a word of a symbol"
             )));
@@ -843,7 +845,9 @@ struct ImageVectors {
     starts: Vec<u64>,
     /// Each vector's Lisp words, from its first to past its last, as
     /// offsets from START, in order: the words a relocation may name (a
-    /// native subr's from its header, the kind saying which).
+    /// native subr's, a hash table's and an obarray's from its header, the
+    /// kind saying which; Normal for a vector whose every word a
+    /// relocation names is a Lisp object).
     words: Vec<(u32, u32, VectorTag)>,
     /// The closures' offsets from START, for the check of their code
     /// once their words are relocated.
@@ -853,6 +857,8 @@ struct ImageVectors {
     subrs: Vec<u32>,
     /// The hash tables' offsets from START, for their thaw.
     tables: Vec<u32>,
+    /// The private obarrays' offsets from START, for their buckets.
+    obarrays: Vec<u32>,
 }
 
 impl ImageVectors {
@@ -1026,16 +1032,16 @@ impl Loader<'_> {
                 }
                 // dump_obarray's: lread.c's initial_obarray is the loading
                 // process's own, whose buckets the image's symbols are
-                // filed in once they are made; a private obarray's
-                // buckets are filled then too.
+                // filed in once they are made.  A private obarray is one
+                // of the image's vectors.
                 DumpType::Obarray => {
-                    if self.reader.word(offset)? != 0 {
-                        self.objects[number] = self.interp.standard_obarray_value();
-                        obarray_records.push(offset);
-                    } else {
-                        self.objects[number] =
-                            Value::Obarray(crate::lisp::types::obarray::LispObarray::make(0));
+                    if self.reader.word(offset)? == 0 {
+                        return Err(LoadError::Error(format!(
+                            "object {number} is a private obarray outside the vector blocks"
+                        )));
                     }
+                    self.objects[number] = self.interp.standard_obarray_value();
+                    obarray_records.push(offset);
                 }
                 DumpType::Buffer => {
                     let id = self.reader.word(offset)?;
@@ -1117,51 +1123,24 @@ impl Loader<'_> {
         self.relocate_conses()?;
         self.relocate_vectors()?;
         self.relocate_symbols()?;
+        self.relocate_obarrays(&header)?;
         for &number in &other_objects {
             let number = number as usize;
-            let kind = kinds[number];
-            let offset = self.starts.offset(number);
-            match kind {
-                DumpType::Record => {
-                    let nslots = self.reader.word(offset + 24)? as usize;
-                    let mut slots = vec![Value::Nil; nslots];
-                    self.fields(offset + 32, &mut slots)?;
-                    let Kind::NativeCompUnit(unit) = self.objects[number].kind() else {
-                        unreachable!("the image's records are native compilation units")
-                    };
-                    unit.set_fields(
-                        slots
-                            .try_into()
-                            .map_err(|_| LoadError::Error("invalid unit field count".into()))?,
-                    );
-                }
-                DumpType::Obarray => {
-                    let Kind::Obarray(private) = self.objects[number].kind() else {
-                        unreachable!("an obarray of the image is made one")
-                    };
-                    if private.is_initial() {
-                        // Its symbols are read below.
-                        continue;
-                    }
-                    // dump_obarray's size bits, count and buckets.
-                    let bits = self.reader.word(offset + 8)?;
-                    let count = self.reader.word(offset + 16)?;
-                    let restored = match (u32::try_from(bits), u32::try_from(count)) {
-                        (Ok(bits), Ok(count)) if bits <= crate::lisp::types::obarray::MAX_BITS => {
-                            let mut buckets = vec![Value::Nil; 1_usize << bits];
-                            self.fields(offset + 24, &mut buckets)?;
-                            private.restore(bits, count, &buckets)
-                        }
-                        _ => false,
-                    };
-                    if !restored {
-                        return Err(LoadError::Error(format!(
-                            "invalid private obarray at {offset}"
-                        )));
-                    }
-                }
-                _ => {}
+            if kinds[number] != DumpType::Record {
+                continue;
             }
+            let offset = self.starts.offset(number);
+            let nslots = self.reader.word(offset + 24)? as usize;
+            let mut slots = vec![Value::Nil; nslots];
+            self.fields(offset + 32, &mut slots)?;
+            let Kind::NativeCompUnit(unit) = self.objects[number].kind() else {
+                unreachable!("the image's records are native compilation units")
+            };
+            unit.set_fields(
+                slots
+                    .try_into()
+                    .map_err(|_| LoadError::Error("invalid unit field count".into()))?,
+            );
         }
         let native_functions = self.native_subrs(&header)?;
         for offset in obarray_records {
@@ -1594,6 +1573,7 @@ impl Loader<'_> {
         let mut closures = Vec::new();
         let mut subrs = Vec::new();
         let mut tables = Vec::new();
+        let mut obarrays = Vec::new();
         // SAFETY: the image is aligned to a block (`IMAGE_ALIGNMENT'), so
         // the blocks from START are, and the LIMIT bytes from it, inside the
         // image by the check above, stay for the life of the process, and
@@ -1606,13 +1586,26 @@ impl Loader<'_> {
                 limit,
                 |vector| {
                     starts[vector.start / 512] |= 1 << (vector.start / 8 % 64);
-                    words.push((vector.lisp as u32, vector.end as u32, vector.tag));
+                    // The kind of a vector a relocation names a word
+                    // other than a Lisp object's of; Normal for the rest.
+                    let mut kind = VectorTag::Normal;
                     match vector.tag {
                         VectorTag::Closure => closures.push(vector.start as u32),
-                        VectorTag::Subr => subrs.push(vector.start as u32),
-                        VectorTag::HashTable => tables.push(vector.start as u32),
+                        VectorTag::Subr => {
+                            subrs.push(vector.start as u32);
+                            kind = VectorTag::Subr;
+                        }
+                        VectorTag::HashTable => {
+                            tables.push(vector.start as u32);
+                            kind = VectorTag::HashTable;
+                        }
+                        VectorTag::Obarray => {
+                            obarrays.push(vector.start as u32);
+                            kind = VectorTag::Obarray;
+                        }
                         _ => {}
                     }
+                    words.push((vector.lisp as u32, vector.end as u32, kind));
                 },
             )
         }
@@ -1626,6 +1619,7 @@ impl Loader<'_> {
             closures,
             subrs,
             tables,
+            obarrays,
         };
         Ok(())
     }
@@ -1695,14 +1689,15 @@ impl Loader<'_> {
             let slot = (base + field as usize) as *mut u64;
             // SAFETY: a word of an adopted vector, read where it is.
             let word = unsafe { slot.read() };
-            let word = match tag {
-                VectorTag::Subr => {
-                    self.subr_word(field, (at - lisp) as usize / 8, entry_code(entry), word)?
+            let word = if tag == VectorTag::Normal {
+                self.reloc_value(field, entry_code(entry), word)?.word() as u64
+            } else {
+                let (index, code) = ((at - lisp) as usize / 8, entry_code(entry));
+                match tag {
+                    VectorTag::Subr => self.subr_word(field, index, code, word)?,
+                    VectorTag::HashTable => self.hash_table_word(field, index, code, word)?,
+                    _ => self.obarray_word(field, index, code, word)?,
                 }
-                VectorTag::HashTable => {
-                    self.hash_table_word(field, (at - lisp) as usize / 8, entry_code(entry), word)?
-                }
-                _ => self.reloc_value(field, entry_code(entry), word)?.word() as u64,
             };
             // SAFETY: a word of an adopted vector a relocation names, which
             // nothing has seen.
@@ -1768,6 +1763,83 @@ impl Loader<'_> {
         Err(LoadError::Error(format!(
             "relocation at {field} is not a hash table's key/value array"
         )))
+    }
+
+    /// The relocated word INDEX of a private obarray, counted from its
+    /// header, which a relocation of type CODE names at FIELD: its
+    /// buckets, which hold the offset of its bucket words
+    /// (RELOC_DUMP_TO_DUMP_PTR_RAW; `relocate_obarrays' checks they are in
+    /// the hot section, before the blocks).
+    fn obarray_word(
+        &self,
+        field: u32,
+        index: usize,
+        code: u32,
+        word: u64,
+    ) -> Result<u64, LoadError> {
+        use crate::lisp::types::obarray::BUCKETS_WORD;
+        if index == BUCKETS_WORD && code == PTR_RAW && word < self.image.len as u64 {
+            return Ok(self.image.address.as_ptr() as u64 + word);
+        }
+        Err(LoadError::Error(format!(
+            "relocation at {field} is not a private obarray's buckets"
+        )))
+    }
+
+    /// pdumper.c's relocation of each private obarray's buckets, the
+    /// words dump_obarray_buckets wrote in the hot section before the
+    /// blocks, which its buckets word points at: relocated where they
+    /// lie, once every symbol a bucket can name exists, and kept by the
+    /// obarray (it allocates new buckets when it grows or is cleared, and
+    /// these are never freed, as xfree leaves a block of the dump).
+    fn relocate_obarrays(&mut self, header: &DumpHeader) -> Result<(), LoadError> {
+        use crate::lisp::types::obarray::Buckets;
+        let obarrays = std::mem::take(&mut self.vectors.obarrays);
+        for offset in obarrays {
+            let Kind::Obarray(obarray) = self
+                .vectors
+                .vector_at(self.vectors.start as u32 + offset)?
+                .kind()
+            else {
+                unreachable!("an adopted obarray")
+            };
+            let at = obarray.identity() - self.vectors.base;
+            let invalid = || LoadError::Error(format!("invalid private obarray at {at}"));
+            let buckets: &crate::lisp::types::obarray::LispObarray = &obarray;
+            let start = obarray
+                .buckets_address()
+                .wrapping_sub(self.image.address.as_ptr() as usize);
+            let Some(end) = Some(buckets.size_bits())
+                .filter(|&bits| bits <= crate::lisp::types::obarray::MAX_BITS)
+                .and_then(|bits| start.checked_add(8 << bits))
+                .filter(|&end| {
+                    start.is_multiple_of(8)
+                        && start >= HEADER_LEN
+                        && end <= header.cons_blocks.offset as usize
+                })
+            else {
+                return Err(invalid());
+            };
+            let (start, end) = (start as u32, end as u32);
+            let first = self.relocs.rank_from(0, start);
+            let last = self.relocs.rank_from(first, end);
+            let entries = self.relocs.entries;
+            for entry in &entries[first..last] {
+                let field = entry_offset(entry);
+                let slot = self.image.at(field as usize).as_ptr().cast::<u64>();
+                // SAFETY: a word of the obarray's buckets, inside the image
+                // by the check above, read where it is.
+                let word = unsafe { slot.read() };
+                let value = self.reloc_value(field, entry_code(entry), word)?;
+                // SAFETY: as above; nothing has read the buckets.
+                unsafe { slot.write(value.word() as u64) };
+            }
+            self.reloc_last = u32::MAX;
+            if !obarray.mapped_buckets_are_valid() {
+                return Err(invalid());
+            }
+        }
+        Ok(())
     }
 
     /// thaw_hash_tables: each table on the dump's list (`hash_list'),
@@ -1924,11 +1996,14 @@ impl Loader<'_> {
 
     /// The image's symbol blocks (`DumpHeader::symbol_blocks'), made the
     /// heap's image blocks where the image holds them once their place in
-    /// the hot section is checked, and each of their symbols filed in the
-    /// initial obarray, as pdumper.c's dumped obarray holds its symbols:
-    /// each cell's name (its word at 8, a string of the string blocks) is
-    /// relocated first, its other words once every object they can name
-    /// exists (`relocate_symbols').  The obarray is the dumped one: a builtin
+    /// the hot section is checked, and each of their symbols whose header
+    /// says SYMBOL_INTERNED_IN_INITIAL_OBARRAY filed in the initial
+    /// obarray, as pdumper.c's dumped obarray holds its symbols (an
+    /// uninterned symbol is in no obarray, and a private obarray's chains
+    /// run through its symbols' `next' words): each cell's name (its word
+    /// at 8, a string of the string blocks) is relocated first, its other
+    /// words once every object they can name exists (`relocate_symbols').
+    /// The obarray is the dumped one: a builtin
     /// symbol another is filed under the name of was not in the dumping
     /// process's obarray (Funintern leaves a lispsym symbol where it is),
     /// and is uninterned; a name another symbol already has is an image
@@ -1996,6 +2071,9 @@ impl Loader<'_> {
             let symbol = self
                 .symbols
                 .symbol(start + crate::lisp::alloc::image_symbol_offset(index));
+            if symbol.cell().interned() != crate::lisp::alloc::SymbolInterned::InInitialObarray {
+                continue;
+            }
             let filed = SymbolName::file_image(symbol).or_else(|existing| {
                 if !existing.cell().is_builtin() {
                     return Err(existing);
@@ -2015,10 +2093,10 @@ impl Loader<'_> {
         Ok(())
     }
 
-    /// The mapped symbols' function, plist and value words: pdumper.c's
-    /// relocation of the dump where it is mapped, each relocation in the
-    /// symbol blocks that `adopt_symbol_blocks' left applied to the word it
-    /// names, in order.
+    /// The mapped symbols' function, plist, value and next words:
+    /// pdumper.c's relocation of the dump where it is mapped, each
+    /// relocation in the symbol blocks that `adopt_symbol_blocks' left
+    /// applied to the word it names, in order.
     fn relocate_symbols(&mut self) -> Result<(), LoadError> {
         if self.symbols.count == 0 {
             return Ok(());
@@ -2032,6 +2110,9 @@ impl Loader<'_> {
             let field = entry_offset(entry);
             let (slot, word) = self.symbols.field(field)?;
             if !(SYMBOL_CELL_VALUE..=SYMBOL_CELL_PLIST).contains(&word) {
+                if word == SYMBOL_CELL_NEXT {
+                    self.relocate_next_symbol(field, entry_code(entry), slot)?;
+                }
                 continue;
             }
             // SAFETY: a word of an adopted cell, read where it is.
@@ -2042,7 +2123,7 @@ impl Loader<'_> {
             {
                 // val.alias, which dump_symbol writes with
                 // dump_field_lv_rawptr: the target's cell.
-                self.alias_target(field, code, value)?.identity_ptr() as u64
+                self.symbol_ptr_target(field, code, value)?.identity_ptr() as u64
             } else {
                 self.reloc_value(field, code, value)?.word() as u64
             };
@@ -2053,11 +2134,39 @@ impl Loader<'_> {
         Ok(())
     }
 
+    /// A mapped symbol's next word, at FIELD in SLOT, which a relocation
+    /// of type CODE names: a private obarray's chain, which dump_symbol
+    /// writes with dump_field_lv_rawptr, made the next symbol's cell.
+    #[cold]
+    fn relocate_next_symbol(
+        &mut self,
+        field: u32,
+        code: u32,
+        slot: *mut u64,
+    ) -> Result<(), LoadError> {
+        if !matches!(code, PTR_RAW | EMACS_PTR_RAW | OBJECT_PTR_RAW) {
+            return Err(LoadError::Error(format!(
+                "the next symbol at {field} is not a raw pointer"
+            )));
+        }
+        // SAFETY: a word of an adopted cell, read where it is.
+        let value = unsafe { slot.read() };
+        let next = self.symbol_ptr_target(field, code, value)?;
+        // SAFETY: as above; nothing has read it.
+        unsafe { slot.write(next.identity_ptr() as u64) };
+        Ok(())
+    }
+
     /// The symbol a raw pointer of the dump at FIELD points at, by its
     /// relocation CODE and WORD: a lispsym entry by its offset from
     /// lispsym, a cell of the symbol blocks by its offset, or a symbol
     /// the loader made by its number.
-    fn alias_target(&mut self, field: u32, code: u32, word: u64) -> Result<SymbolName, LoadError> {
+    fn symbol_ptr_target(
+        &mut self,
+        field: u32,
+        code: u32,
+        word: u64,
+    ) -> Result<SymbolName, LoadError> {
         let entry = crate::lisp::alloc::SYMBOL_CELL_BYTES as u64;
         let value = match code {
             EMACS_PTR_RAW if word == 0 => Value::Nil,
@@ -2074,7 +2183,7 @@ impl Loader<'_> {
             Kind::Nil => Ok(SymbolName::nil()),
             Kind::T => Ok(SymbolName::t()),
             _ => Err(LoadError::Error(format!(
-                "the alias at {field} points at no symbol ({code}, {word})"
+                "the symbol pointer at {field} points at no symbol ({code}, {word})"
             ))),
         }
     }

@@ -870,10 +870,12 @@ impl SymbolCell {
 
     /// The state an image keeps for a symbol it maps in place, or None for
     /// a symbol whose state is more than its cell's: a builtin one (`nil'
-    /// and `t' among them), an uninterned one, a C variable (its slot, counter,
-    /// terminal or buffer field is this process's) or a watched one (its
-    /// watchers are the interpreter's).  A learned plain store is learned
-    /// again.
+    /// and `t' among them) or a C variable (its slot, counter, terminal or
+    /// buffer field is this process's).  A watched symbol's TRAPPED_WRITE
+    /// is a header bit, as pdumper.c's dump_symbol copies trapped_write,
+    /// and its watchers are its `watchers' property; an uninterned
+    /// symbol's `interned' is its header's too.  A learned plain store is
+    /// learned again.
     pub(crate) fn image_state(&self) -> Option<u16> {
         let state = self.state.get();
         (state
@@ -883,11 +885,9 @@ impl SymbolCell {
                 | KBOARD_FORWARD
                 | STORE_EFFECT
                 | BUFFER_SLOT
-                | STORE_CONVERTS
-                | TRAPPED_WRITE)
-            == 0
-            && !self.is_uninterned())
-        .then_some(state & !PLAIN_STORE)
+                | STORE_CONVERTS)
+            == 0)
+            .then_some(state & !PLAIN_STORE)
     }
 }
 
@@ -908,19 +908,27 @@ const _: () = {
 };
 
 /// The words of a symbol cell an image maps: the flags, the bits with
-/// the mapped flag alone (no sweep reads a mapped cell, and its mark is
-/// the dump's, never its gcmarkbit) and STATE; then LISP, the name, value,
-/// function and plist words; no next symbol (the loader files the
-/// symbol, which sets its `interned').  The Lisp words are the image's,
-/// made the process's by relocations.
-pub(crate) fn image_cell_words(lisp: [u64; 4], flags: u8, state: u16) -> [u64; 6] {
+/// the mapped flag (no sweep reads a mapped cell, and its mark is the
+/// dump's, never its gcmarkbit) and INTERNED, as pdumper.c's dump_symbol
+/// copies `interned', and STATE; then WORDS, the name, value, function,
+/// plist and next words (the next symbol a private obarray's chain, 0
+/// for the others: the loader files a symbol of the initial obarray, and
+/// an uninterned one chains none).  The words are the image's, made the
+/// process's by relocations.
+pub(crate) fn image_cell_words(
+    words: [u64; 5],
+    flags: u8,
+    interned: SymbolInterned,
+    state: u16,
+) -> [u64; 6] {
+    let bits = DUMPED_CELL | (interned as u8) << INTERNED_SHIFT;
     [
-        u64::from(flags) | u64::from(DUMPED_CELL) << 8 | u64::from(state) << 16,
-        lisp[0],
-        lisp[1],
-        lisp[2],
-        lisp[3],
-        0,
+        u64::from(flags) | u64::from(bits) << 8 | u64::from(state) << 16,
+        words[0],
+        words[1],
+        words[2],
+        words[3],
+        words[4],
     ]
 }
 
