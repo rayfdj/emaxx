@@ -5231,6 +5231,84 @@ fn a_loaded_process_s_c_variables_are_the_image_s_symbols_and_forwards() {
     drop(target);
 }
 
+#[test]
+fn a_process_made_for_an_image_makes_its_frame_terminal_and_kboard_after_the_load() {
+    // A dumped Emacs makes no terminal, frame, window or kboard before its
+    // dump is read: init_window_once and syms_of_keyboard run in temacs
+    // alone (emacs.c 1967's `if (!initialized)'), and pdumper_load's
+    // hooks make them after the load: the kboard by
+    // syms_of_keyboard_for_pdumper's allocate_kboard (keyboard.c 13937),
+    // the terminal, the frame and its windows by make_initial_frame
+    // (window.c's init_window_once_for_pdumper, a late hook), the
+    // minibuffer window showing the image's " *Minibuf-0*".  Neither
+    // `main-thread' (thread.c's DEFVAR_LISP, syms_of_threads) nor
+    // `us-ascii' (coding.c's reset_coding_after_pdumper_load) is made
+    // before the load: each is the image's symbol.
+    let fresh = Interpreter::for_image();
+    fresh.select_symbol_owner();
+    assert!(
+        fresh.frame_states.is_empty(),
+        "a process made for an image has no frame before the load"
+    );
+    assert!(
+        fresh.terminals.is_empty(),
+        "a process made for an image has no terminal before the load"
+    );
+    assert!(
+        fresh.minibuffer_window().is_none() && fresh.selected_window().is_none(),
+        "a process made for an image has no window before the load"
+    );
+    for name in ["main-thread", "us-ascii", " *Minibuf-0*"] {
+        assert!(
+            crate::lisp::types::SymbolName::find(name).is_none()
+                && fresh.find_buffer_id(name).is_none(),
+            "a process made for an image has no `{name}' before the load"
+        );
+    }
+    drop(fresh);
+    let mut interp = Interpreter::new();
+    let (mut target, _image, _loaded) = load_graph_image(&mut interp, "zz-frames", Value::Nil);
+    target.select_symbol_owner();
+    for name in ["main-thread", "us-ascii"] {
+        let symbol = crate::lisp::types::SymbolName::find(name)
+            .unwrap_or_else(|| panic!("`{name}' is interned after the load"));
+        assert!(mapped_symbol(symbol), "`{name}' is the image's symbol");
+    }
+    assert_eq!(
+        target.safe_terminal_coding,
+        crate::lisp::types::SymbolName::find("us-ascii")
+    );
+    assert_eq!(
+        lisp_step(
+            &mut target,
+            "(list (eq main-thread (current-thread))
+                   (length (frame-list)) (length (terminal-list))
+                   (terminal-name (frame-terminal))
+                   (frame-parameter nil 'minibuffer) (frame-parameter nil 'name)
+                   (eq terminal-frame (selected-frame))
+                   (buffer-name (window-buffer (frame-root-window)))
+                   (buffer-name (window-buffer (minibuffer-window)))
+                   (minibufferp (window-buffer (minibuffer-window)))
+                   (eq (keymap-parent local-function-key-map) function-key-map)
+                   input-decode-map window-system last-command)"
+        ),
+        lisp_step(
+            &mut target,
+            "'(t 1 1 \"initial_terminal\" t \"F1\" t \"*scratch*\" \" *Minibuf-0*\" t t
+               (keymap) nil nil)"
+        )
+    );
+    let minibuffer = target
+        .find_buffer_id(" *Minibuf-0*")
+        .and_then(|id| target.buffer_object(id))
+        .expect("the image's minibuffer buffer");
+    assert!(
+        crate::lisp::alloc::DUMP.contains(minibuffer.identity()),
+        "the minibuffer window shows the image's buffer"
+    );
+    drop(target);
+}
+
 /// A graph held by the variable VAR of SOURCE, a process made by
 /// Interpreter::new: the process dumped whole, as Fdump_emacs_portable
 /// dumps every static root and the obarray (GNU has no image of a part
