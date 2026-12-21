@@ -18430,6 +18430,45 @@ fn the_initial_frame_terminal_and_kboard_answer_as_gnu_s_after_a_load() {
 }
 
 #[test]
+fn the_first_buffers_display_count_and_time_are_the_loading_process_s() {
+    // pdumper.c's dump_buffer writes each buffer's display_count as 0
+    // (2813), and the dumped Emacs's make_initial_frame shows the current
+    // buffer in its root window (set_window_buffer: the count plus one,
+    // the time now); init_buffer's get_minibuffer resets the minibuffer
+    // (reset_buffer: count 0, time nil).  A session that showed *scratch*
+    // twice more and set its display time to 1 second past the epoch,
+    // dumped and loaded, and the -Q image.
+    let corpus = Corpus::new();
+    let dump = r#"(set-window-buffer (selected-window) (current-buffer))
+(set-window-buffer (selected-window) (current-buffer))
+(setq buffer-display-time (list 0 1 0 0))
+(setq zz-dc (list buffer-display-count buffer-display-time))"#;
+    let probe = r#"(princ (format "%S\n" (list (if (boundp 'zz-dc) zz-dc 'none) buffer-display-count
+                             (time-less-p (list 0 1 0 0) buffer-display-time)
+                             (time-less-p (time-subtract nil 600) buffer-display-time)
+                             (with-current-buffer " *Minibuf-0*"
+                               (list buffer-display-count buffer-display-time))
+                             (with-current-buffer "*Messages*"
+                               (list buffer-display-count buffer-display-time)))))
+"#;
+    let expected = dump_and_probe(&corpus, &oracle(), "gnu-display", dump, probe);
+    assert_eq!(expected.2, Some(0), "GNU's probe failed: {expected:?}");
+    assert_eq!(
+        dump_and_probe(&corpus, emaxx(), "emaxx-display", dump, probe),
+        expected,
+        "Emaxx (left) and GNU (right) differ for the buffers' display after a dump"
+    );
+    let probe = corpus.write("display-q-probe.el", probe);
+    let expected = corpus.run(&oracle(), &["--batch", "-Q", "-l", &probe]);
+    assert_eq!(expected.2, Some(0), "GNU's -Q probe failed: {expected:?}");
+    assert_eq!(
+        corpus.run(emaxx(), &["--batch", "-Q", "-l", &probe]),
+        expected,
+        "Emaxx (left) and GNU (right) differ for the buffers' display in the -Q image"
+    );
+}
+
+#[test]
 fn a_private_obarray_s_chains_answer_as_gnu_s_after_a_dump_and_a_load() {
     // pdumper.c's dump_obarray writes a private obarray with its buckets
     // (dump_obarray_buckets), and dump_symbol each symbol's `next', its
