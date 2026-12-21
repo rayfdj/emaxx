@@ -2184,8 +2184,9 @@ pub(super) fn live_large_vector_holding(start: usize, address: usize) -> Option<
 /// `vector_marked_p' and `set_vector_marked' read the header alone.
 ///
 /// # Safety
-/// HEADER is an allocated vector of the heap or the image (no static
-/// subr), kept while the mark is used.
+/// HEADER is an allocated vector of the heap or the image, or a static
+/// subr of the binary (never marked and counted live), kept while the
+/// mark is used.
 #[inline(always)]
 pub(crate) unsafe fn header_mark<'a>(header: *mut VectorHeader) -> VectorMark<'a> {
     // SAFETY: the caller's contract.
