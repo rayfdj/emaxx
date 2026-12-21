@@ -289,6 +289,11 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   load 87 to 0), and the collector marks a mapped vector and walks the
   weak tables as alloc.c and fns.c do (a collection 8.8% cheaper).
   R17a4 is next.
+  Round 450: stage R17a4's scope is complete: the syms_of_* variables,
+  tables and coding systems are made only in a process that dumps
+  (construct for an image 6.53M to 3.03M instructions), in GNU's order;
+  its records criterion is not met by 19 C_SLOT Lisp variables, which
+  R17a5's admission of C_SLOT maps.  R17a5 is next.
 - **In progress: A4.7, C5.1, C5.3 and D43** (runtime ownership
   and thread access; the plan: docs/plans/runtime-ownership.md, stages
   0 to 9).  Round 388: stages 0 to 2; the runtime lock names its
@@ -25874,6 +25879,114 @@ setup_process_coding_systems's check now refuses). A 13-form
   -685.1; upcase-unibyte -253.1; native-mapcar -74.7; interp-ignore
   -67.2; the symbol probes -69.2 to +0.1; startup 117,129,414 against
   117,805,208.
+- **Round 450: the syms_of_* variables made only in a process that dumps
+  (M2, A4.1, the mirrors plan's stage R17a4; none closed).**  **GNU**:
+  emacs.c's main runs the init_*_once steps and the first syms_of_*
+  steps (1967-2019) and every other syms_of_* step (2313-2530) only `if
+  (!initialized)', in temacs; a dumped Emacs finds those variables,
+  tables, keymaps, charsets and coding systems in its image, then runs
+  init_charset (2534), init_editfns (2539) and the rest in every
+  process, after the syms_of_* block; font.c binds each style table
+  before make_symbol_constant (5933-5954).  **Before**: construct ran
+  the whole variable-defining body in both kinds of process (the startup
+  globals, init_charset_once's and init_coding_once's lists,
+  builtin_symbol_properties and the special marks, syms_of_alloc's
+  watchers, the define_special_variable series, the keymaps and
+  char-tables made for variables), 6,529,364 instructions in a process
+  that loads an image, whose values the load then replaced; and since
+  R17a1 init_editfns, the constants' make_symbol_constant and native
+  compilation's runtime ran before the syms_of_* steps.  **Now**: that
+  body is init_once_and_syms_of, run only by `new', after the builtin
+  mark, in its former order, then syms_of_comp (emacs.c 2033's `if
+  (!initialized)'), the printed defaults with font.c's tables bound, the
+  six constants and define_static_symbols; a process that loads an image
+  starts from init_charset_once's empty tables and syms_of_coding's nil
+  coding systems, which the image's root groups fill.  Both kinds of
+  process still make what the load reads before the image's values are
+  in, each with its reason in the round's log: `obarray' and
+  `main-thread' (the loader resolves the image's obarray and main thread
+  to the process's), the standard syntax table's objects (the buffers
+  made before the load point at it), `case-table''s extra slots (the
+  minibuffer buffer made before the load needs the standard case table,
+  until R17a6), the first kboard's input-decode-map and
+  local-function-key-map (init_kboard, the parent set after the load),
+  the initial frame's default face, mark_forwarded_variables (R17a5) and
+  the per-buffer C variables' buffer slots; then the initial frame's
+  windows and the minibuffer buffer, and init_editfns, after the
+  syms_of_* steps in both, GNU's order.  construct for an image is
+  3,030,400 instructions (the criterion: under 3.5M), startup
+  113,691,768 against 117,124,219.  **The records.**  The image's symbol
+  records fall 1,647 to 1,454 (16,547 symbols mapped): 1,130 cached
+  keys, 304 C variables, `us-ascii' (the terminal's
+  safe_terminal_coding, a process resource), and 19 Lisp variables that
+  the define_special_variable series binds with C_SLOT (font-lock-mode,
+  display-buffer-alist, the uniquify-* variables and others, defvars and
+  defcustoms of the Lisp files in GNU); image_state refuses C_SLOT, so
+  the load makes those 19 by name.  The stage's criterion asked for no
+  origin but the first three, so it is not met by those 19; R17a5's
+  scope admits C_SLOT in image_state, which maps them, and its criterion
+  (the records are the keys and the process resources' names) covers
+  them.  **A fault found on the way.**  The per-buffer C variables'
+  buffer slots (NATIVE_BUFFER_SLOT, which a record does not carry) were
+  set only beside the per-buffer series, so after a load fill-column and
+  the others were no slots of the buffers and kill-all-local-variables
+  took the ordinary buffer-local path for each, with every Lisp-visible
+  answer of -Q unchanged; the slots are now marked after
+  mark_forwarded_variables in both kinds of process.  **Tests.**  A
+  cli_parity guard, on which GNU and the base agree: a session binds a
+  key in minibuffer-local-map, stores entries in auto-fill-chars and
+  latin-extra-code-table, defines a charset and a coding system, adds a
+  watcher to overlay-arrow-string and holds ten variables' values, and
+  is dumped and loaded by each binary; after a collection, each value eq
+  with the dumped list's, the key, the entries, the charset and the
+  coding system decoding and encoding, the C charsets' ids and coding
+  systems, the watcher's log and syms_of_alloc's watchers.  A library
+  test the round's first form fails: after a load, each per-buffer C
+  variable is a slot of the buffers.  `new''s state (every symbol's
+  bits, value, function and plist, the buffers' local variables, the
+  windows, the frame's parameters, the charset lists,
+  local-function-key-map's parent) was compared on a scratch build with
+  the base's: the same.  The round's review, against GNU's source and
+  programs run on GNU, the base and the head (every symbol's value,
+  plist, watchers and special flag, and the eq-ness of every value,
+  plist value, function cell and keymap parent, base against head; a
+  sample of each moved group, the constants, buffers, windows, a dump
+  and load of a session, native compilation of a function and a file and
+  the .eln loaded in a new process, against GNU; the 60 per-buffer
+  variables' setq-default, make-local-variable,
+  kill-all-local-variables, buffer-local-value, permanent-local, let and
+  watchers; the census's load run again), found no cheating, no
+  forwarding to GNU, nothing moved across the C/Lisp boundary, no crash,
+  hang or data loss, and nothing the round broke: the head and the base
+  answer the same everywhere, and GNU the same but where both already
+  differed; the per-buffer slots are buffer.c's 60 DEFVAR_PER_BUFFER
+  variables, marked by one loop in both kinds of process; the 19 records
+  are exactly the log's, with the base's values, properties and
+  identities.  Validation of the round's five commits (the guard; the
+  syms_of_* variables made only in a process that dumps; the per-buffer
+  slots' test, which the second commit fails; the slots marked in every
+  process; the profiled thread's stop of the profiler), gate profile,
+  one test thread a process, run as a user other than root, on d2976ab8.
+  The grouped gate 3,903 passed, 0 failed, 2 ignored; cli 30, cli_parity
+  289 (the round's guard among them), ert_runner 3, native_comp_identity
+  1, native_thread_continuations 18, package_lifecycle 5,
+  runtime_ownership 7 and runtime_forgotten_handle 1; the doctests, 9
+  passing and 18 that must fail to compile; the harness's own tests 59.
+  The round audit reports no hard finding, 645 changed lines with 2
+  tests and 3 assertions added, and a moved comment's `fallback'; clippy
+  `-D warnings' and rustfmt clean.  Instructions a unit against round
+  449's release, measured again in the same session: none dearer by
+  function (fn.py at PAD min and 1000); at the probes' own windows
+  callint reads 1,178,822.9 against 1,106,079.7 and native-mapcar
+  3,304.1 against 3,126.3, one collection more inside each window
+  because the head's startup conses less (callint by function -554.2 and
+  -798.5, native-mapcar -0.4 and -0.1); lex-rec +53.9 at its window and
+  -53.5 and -52.5 by function; mapcar over byte code +14.8 (-0.6 and
+  -2.4 by function), string-match +4.0 (memcmp, layout); callint-p
+  -56.8; upcase-unibyte -24.0; every other probe within +0.1 or lower.
+  Also in the landing: cli_parity's profiler test of a Lisp thread now
+  has the thread stop the profiler as its last act, so that GNU 30.2 is
+  not killed by its own race (round 449's CI below).
 - **Round 367 is unfinished: its draft is packaged in `wip/r367/`, and
   `src/` is round 366's.**  The subject is the finding below that `nil'
   and `t' are symbols to eval_sub.  `wip/r367/impl.patch` is the change
@@ -30438,6 +30551,19 @@ ert-tests as a whole 26,307 ms against 27,211.
   The first acceptance was in round 396's run: GNU's side timed out.
 
 **Findings recorded, not fixed:**
+- **Found after the scope lock (round 450), outside the round.**  One
+  line each: the define_special_variable series gives C_SLOT to 19
+  variables that GNU defines with defvar or defcustom in its Lisp files
+  (font-lock-mode, display-buffer-alist, uniquify-*, save-abbrevs and
+  others), plain-value symbols in GNU, and makunbound of font-lock-mode
+  or local-write-file-hooks in a buffer voids its default (GNU keeps
+  it); tab-width made unbound before a dump leaves its default void
+  after a buffer's setq in the loaded process, where GNU's is set;
+  special-event-map lacks GNU's x-preedit-text, drag-n-drop and
+  config-changed entries; *Messages*' buffer-local-variables lacks GNU's
+  always-local entries; the probes' N1 and N2 windows are not whole
+  collection periods, so a change in startup's consing can move a
+  probe's figure a unit by one collection.
 - **Found after the scope lock (round 449), outside the round.**  One
   line each, all present in round 448's release: GNU's
   dump_native_comp_unit sets the dumping session's own unit's
