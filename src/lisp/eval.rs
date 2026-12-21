@@ -5535,8 +5535,6 @@ pub(crate) struct LispReachability {
     /// alloc.c's `mark_stk': the objects marked and not yet traced, copied
     /// as words (an object that holds nothing to trace is marked alone).
     pending: Vec<Value>,
-    /// Whether an object was marked since `trace_pending' last answered.
-    reached: bool,
     weak_tables: Vec<crate::lisp::types::HashTableRef>,
     /// The retention pass after the live sets are taken: every slot of
     /// every record is traced, a weak table's actual entries included, so
@@ -5554,7 +5552,6 @@ impl LispReachability {
     pub(crate) fn in_collection() -> Self {
         Self {
             pending: Vec::new(),
-            reached: false,
             weak_tables: Vec::new(),
             retaining: false,
         }
@@ -5624,12 +5621,11 @@ impl LispReachability {
         }
     }
 
-    /// Mark ENV's frames' graphs; true when something not yet marked was
-    /// reached.  The interpreter is not read: the trace follows the
-    /// objects alone, as alloc.c's mark_object does.
-    fn mark_env(&mut self, _interp: &Interpreter, env: &Env) -> bool {
+    /// Mark ENV's frames' graphs.  The interpreter is not read: the
+    /// trace follows the objects alone, as alloc.c's mark_object does.
+    fn mark_env(&mut self, _interp: &Interpreter, env: &Env) {
         self.enqueue_env(env);
-        self.trace_pending()
+        self.trace_pending();
     }
 
     /// The interpreter environments on the stack: each frame's alist (the
@@ -5640,22 +5636,21 @@ impl LispReachability {
         }
     }
 
-    /// Mark VALUE's graph; true when something not yet marked was reached.
-    /// The interpreter is not read: the trace follows the objects alone,
-    /// as alloc.c's mark_object does.
-    pub(crate) fn mark(&mut self, _interp: &Interpreter, value: &Value) -> bool {
+    /// Mark VALUE's graph.  The interpreter is not read: the trace
+    /// follows the objects alone, as alloc.c's mark_object does.
+    pub(crate) fn mark(&mut self, _interp: &Interpreter, value: &Value) {
         self.enqueue(value);
-        self.trace_pending()
+        self.trace_pending();
     }
 
-    /// alloc.c:process_mark_stack: pop an object and push what it holds;
-    /// true when something not yet marked was reached since the last
-    /// answer (by this drain or by the enqueues before it).
-    fn trace_pending(&mut self) -> bool {
+    /// alloc.c:process_mark_stack: pop an object and push what it holds.
+    /// Nothing records whether an object was marked: the weak tables'
+    /// fixed point asks survives_gc_p before it marks, as fns.c's
+    /// sweep_weak_table does.
+    fn trace_pending(&mut self) {
         while let Some(value) = self.pending.pop() {
             self.trace_fields(&value);
         }
-        std::mem::take(&mut self.reached)
     }
 
     /// Mark VALUE's object, and queue it to be traced when it holds
@@ -5667,7 +5662,6 @@ impl LispReachability {
         if !self.mark_object(value) {
             return;
         }
-        self.reached = true;
         let holds_nothing = match value.kind() {
             Kind::BigInteger(_) | Kind::Float(_) | Kind::Marker(_) => true,
             Kind::StringObject(string) => !string.has_properties_unguarded(),
@@ -6471,9 +6465,18 @@ impl Interpreter {
                         4 => strong_key && strong_value,
                         _ => true,
                     };
+                    // fns.c's sweep_weak_table: a kept entry's key and value
+                    // each marked if it was not known to survive, and the
+                    // tables walked again (mark_and_sweep_weak_table_contents).
                     if keep {
-                        changed |= marked.mark(self, &key);
-                        changed |= marked.mark(self, &value);
+                        if !strong_key {
+                            marked.mark(self, &key);
+                            changed = true;
+                        }
+                        if !strong_value {
+                            marked.mark(self, &value);
+                            changed = true;
+                        }
                     }
                 }
                 index += 1;
