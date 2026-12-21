@@ -2177,7 +2177,9 @@ impl Loader<'_> {
     /// Phase 3 for the conses: pdumper.c's relocation of the dump where it
     /// is mapped, each relocation in the cons blocks applied to the word it
     /// names, in order; the other words are the heap's as the dumper wrote
-    /// them.
+    /// them.  Out of line: inlined into `load', its loop took an
+    /// instruction more on each of about 270,000 relocations.
+    #[inline(never)]
     fn relocate_conses(&mut self) -> Result<(), LoadError> {
         if self.conses.count == 0 {
             return Ok(());
