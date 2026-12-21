@@ -5075,6 +5075,34 @@ fn mapped_object(value: Value) -> bool {
     crate::lisp::alloc::DUMP.contains(value.word() & !7)
 }
 
+#[test]
+fn a_loaded_process_s_per_buffer_c_variables_are_slots_of_its_buffers() {
+    // buffer.c's DEFVAR_PER_BUFFER forwards each variable to its field of
+    // the buffer (a Lisp_Buffer_Objfwd, which pdumper.c's dump_fwd writes
+    // as the field's offset); the image's record of such a variable
+    // carries its value and flags, not the slot, which the process that
+    // loads it has made with its other C variables' forwards.  After the
+    // load each is still a slot of the buffers.
+    let mut interp = Interpreter::new();
+    let (target, _image, _loaded) = load_graph_image(&mut interp, "zz-slots", Value::Nil);
+    for name in [
+        "fill-column",
+        "buffer-file-name",
+        "default-directory",
+        "major-mode",
+        "mode-line-format",
+        "buffer-display-count",
+    ] {
+        let symbol = crate::lisp::types::SymbolName::find(name)
+            .unwrap_or_else(|| panic!("`{name}' is interned after the load"));
+        assert!(
+            symbol.cell().is_native_buffer_slot(),
+            "`{name}' is a slot of the buffers after the load"
+        );
+    }
+    drop(target);
+}
+
 /// A graph held by the variable VAR of SOURCE, a process made by
 /// Interpreter::new: the process dumped whole, as Fdump_emacs_portable
 /// dumps every static root and the obarray (GNU has no image of a part
