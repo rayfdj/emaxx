@@ -5182,7 +5182,7 @@ fn a_loaded_process_s_c_variables_are_the_image_s_symbols_and_forwards() {
     // records, each with its forward.
     let fresh = Interpreter::for_image();
     fresh.select_symbol_owner();
-    for name in ["print-escape-newlines", "cons-cells-consed", "word-wrap"] {
+    for name in ["history-delete-duplicates", "cons-cells-consed", "word-wrap"] {
         assert!(
             crate::lisp::types::SymbolName::find(name).is_none(),
             "a process made for an image has no `{name}' before the load"
@@ -5207,8 +5207,8 @@ fn a_loaded_process_s_c_variables_are_the_image_s_symbols_and_forwards() {
             if std::ptr::eq(counter, &crate::lisp::alloc::counters::CONS_CELLS_CONSED)),
         "cons-cells-consed forwards to alloc.c's counter"
     );
-    let escape = symbol("print-escape-newlines");
-    assert!(mapped_object(Value::Symbol(escape)) && escape.cell().has_c_slot());
+    let history = symbol("history-delete-duplicates");
+    assert!(mapped_object(Value::Symbol(history)) && history.cell().has_c_slot());
     let wrap = symbol("word-wrap");
     assert!(mapped_object(Value::Symbol(wrap)) && wrap.cell().is_native_buffer_slot());
     let throw = symbol("throw-on-input");

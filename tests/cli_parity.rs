@@ -18272,10 +18272,11 @@ fn the_c_variables_answer_as_gnu_s_after_a_dump_and_a_load() {
     // any other C variable's symbol as it is.  After the load: the
     // evaluator's variables and C's reads of them (a pending quit, the
     // nesting limit, a syntax-table property), a counter the session set
-    // and one it did not, the kboard's variables (init_kboard's), a C
-    // variable set from Lisp, a per-buffer one's default and a buffer's
-    // value, a watched one, two Lisp variables the C code binds, and a
-    // C variable's symbol makunbound detached.
+    // and one it did not, the kboard's variables (init_kboard's), C
+    // variables set from Lisp (a cached key's and two others'), a
+    // per-buffer one's default and a buffer's value, a watched one, two
+    // Lisp variables the C code binds, and C variables' symbols
+    // makunbound detached.
     let corpus = Corpus::new();
     let dump = r#"(setq throw-on-input 'zz-throw)
 (setq-default parse-sexp-lookup-properties t)
@@ -18285,6 +18286,7 @@ fn the_c_variables_answer_as_gnu_s_after_a_dump_and_a_load() {
 (setq overriding-terminal-local-map (make-sparse-keymap))
 (setq last-prefix-arg '(4))
 (setq print-escape-newlines t)
+(setq history-delete-duplicates t)
 (setq-default word-wrap t)
 (setq zz-w (get-buffer-create "zz-w"))
 (with-current-buffer zz-w (setq word-wrap nil) (setq-local zz-l 1))
@@ -18309,7 +18311,7 @@ fn the_c_variables_answer_as_gnu_s_after_a_dump_and_a_load() {
               (progn (setq symbols-consed 7) (< symbols-consed 100)))
         (list overriding-terminal-local-map last-prefix-arg last-command
               (boundp 'overriding-terminal-local-map))
-        (list print-escape-newlines (prin1-to-string "a\nb")
+        (list print-escape-newlines (prin1-to-string "a\nb") history-delete-duplicates
               (default-value 'word-wrap) (buffer-local-value 'word-wrap zz-w)
               (local-variable-p 'word-wrap zz-w) (buffer-local-value 'zz-l zz-w)
               display-fill-column-indicator-column
@@ -18321,7 +18323,8 @@ fn the_c_variables_answer_as_gnu_s_after_a_dump_and_a_load() {
         (mapcar #'special-variable-p
                 '(quit-flag throw-on-input max-lisp-eval-depth strings-consed
                   overriding-terminal-local-map word-wrap print-escape-newlines
-                  display-buffer-alist font-lock-mode print-escape-control-characters))
+                  history-delete-duplicates display-buffer-alist font-lock-mode
+                  print-escape-control-characters))
         (list (condition-case nil
                   (let ((inhibit-quit t)) (setq quit-flag t) (prog1 'held (setq quit-flag nil)))
                 (quit 'quit))
