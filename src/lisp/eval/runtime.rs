@@ -2510,29 +2510,6 @@ impl Interpreter {
         Ok(())
     }
 
-    /// The start and point markers of each window, moved at their
-    /// positions to the buffer object that now has the window's buffer id:
-    /// the windows made before an image's buffers were installed, which
-    /// make_frame would have set in those buffers.
-    pub(crate) fn rebind_window_markers(&mut self) {
-        self.recount_buffer_windows();
-        for window in primitives::foreach_frame_window(self) {
-            let Some(buffer_id) = window.contents_buffer_id() else {
-                continue;
-            };
-            let Some(buffer) = self.buffer_object(buffer_id) else {
-                continue;
-            };
-            for which in primitives::WindowMarker::ALL {
-                if let Some(marker) = primitives::window_marker(window, which)
-                    && marker.buffer().is_some_and(|owner| !owner.ptr_eq(&buffer))
-                {
-                    let _ = self.set_marker(marker, Some(marker.last_position()), Some(buffer_id));
-                }
-            }
-        }
-    }
-
     /// window.c:delete_all_child_windows over the tree from WINDOW, the
     /// siblings after it first and children before their parents: each
     /// leaf's buffer unshown and its markers unchained, its buffer kept in

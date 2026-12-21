@@ -89,6 +89,12 @@ pub(crate) struct TerminalState {
 
 impl TerminalState {
     pub fn initial() -> Self {
+        Self::with_kboard(Rc::new(Kboard::new()))
+    }
+
+    /// terminal.c:init_initial_terminal's terminal, whose kboard is
+    /// KBOARD (`initial_terminal->kboard = initial_kboard').
+    pub(crate) fn with_kboard(kboard: Rc<Kboard>) -> Self {
         Self {
             live: true,
             name: "initial_terminal".into(),
@@ -100,7 +106,7 @@ impl TerminalState {
             terminal_coding: None,
             charset_list_coding: None,
             keyboard_coding: Some(SymbolName::intern_str("no-conversion")),
-            kboard: Rc::new(Kboard::new()),
+            kboard,
             pending_input: Vec::new(),
             top_frame: None,
             device: None,
@@ -1048,6 +1054,201 @@ impl Interpreter {
     }
 }
 
+/// The process's first kboard, terminal, frame and windows, which a
+/// process that dumps makes in its construction and a process that loads
+/// an image makes after the load, as pdumper_load's hooks make them.
+impl Interpreter {
+    /// keyboard.c:allocate_kboard (12608): a kboard init_kboard (12576)
+    /// fills.
+    fn allocate_kboard(&mut self, window_system: Value) -> Result<Rc<Kboard>, LispError> {
+        let kboard = Rc::new(Kboard::new());
+        self.init_kboard(&kboard, window_system)?;
+        Ok(kboard)
+    }
+
+    /// keyboard.c:init_kboard: every field nil but window-system, TYPE,
+    /// and two fresh keymaps, input-decode-map and local-function-key-map,
+    /// the latter inheriting function-key-map (Fset_keymap_parent, 12600:
+    /// after a load the image's; in the dumping process none yet until
+    /// syms_of_keyboard has made it).
+    fn init_kboard(&mut self, kboard: &Kboard, window_system: Value) -> Result<(), LispError> {
+        for offset in 0..KEYBOARD_VARIABLES.len() {
+            kboard.set(offset, Value::Nil);
+        }
+        kboard.set(Kboard::offset("window-system"), window_system);
+        let decode = crate::lisp::primitives::make_runtime_keymap(self, Value::Nil);
+        kboard.set(Kboard::offset("input-decode-map"), decode);
+        let local = crate::lisp::primitives::make_runtime_keymap(self, Value::Nil);
+        kboard.set(Kboard::offset("local-function-key-map"), local);
+        if let Some(parent) = self.symbol_value_key(cached_symbol!("function-key-map")) {
+            crate::lisp::primitives::set_keymap_parent(
+                self,
+                local,
+                parent,
+                &mut crate::lisp::types::Env::new(),
+            )?;
+        }
+        Ok(())
+    }
+
+    /// keyboard.c:syms_of_keyboard_for_pdumper (13910), a hook syms_of_keyboard
+    /// runs at once and pdumper_load after each load: `initial_kboard =
+    /// allocate_kboard (Qt)', no kboard current yet (init_keyboard).
+    pub(crate) fn syms_of_keyboard_for_pdumper(&mut self) -> Result<(), LispError> {
+        debug_assert!(self.initial_kboard.is_none(), "initial_kboard == NULL");
+        self.initial_kboard = Some(self.allocate_kboard(Value::T)?);
+        Ok(())
+    }
+
+    /// keyboard.c:init_keyboard's kboard (12698-12703), which emacs.c:main
+    /// runs in every process after its syms_of_* steps or its load:
+    /// `current_kboard = initial_kboard', made again by init_kboard with
+    /// window-system nil, "for the initial terminal since there is no
+    /// window system there".
+    pub(crate) fn init_keyboard(&mut self) -> Result<(), LispError> {
+        let kboard = Rc::clone(self.initial_kboard.as_ref().expect("initial_kboard"));
+        self.c_variables.set_current_kboard(Rc::clone(&kboard));
+        self.init_kboard(&kboard, Value::Nil)
+    }
+
+    /// terminal.c:init_initial_terminal (626): the initial terminal, whose
+    /// kboard is initial_kboard.
+    fn init_initial_terminal(&mut self) -> TerminalRef {
+        let kboard = Rc::clone(self.initial_kboard.as_ref().expect("initial_kboard"));
+        let terminal = TerminalRef::new(0, TerminalState::with_kboard(kboard));
+        self.terminals.insert(0, terminal);
+        terminal
+    }
+
+    /// window.c:init_window_once_for_pdumper (8510), a late hook
+    /// init_window_once runs at once and pdumper_load after each load's
+    /// late relocations: the window statics reset, then make_initial_frame,
+    /// whose frame is selected_frame, old_selected_frame and
+    /// Vterminal_frame, its minibuffer window minibuf_window, and its
+    /// selected window selected_window and old_selected_window.
+    pub(crate) fn init_window_once_for_pdumper(&mut self) -> Result<(), LispError> {
+        self.minibuf_window = None;
+        self.selected_window = None;
+        self.minibuffer_selected_window = None;
+        let frame = self.make_initial_frame()?;
+        self.selected_frame = Some(frame);
+        self.old_selected_frame = Some(frame);
+        self.set_global_binding_key(cached_symbol!("terminal-frame"), Value::Frame(frame));
+        let state = frame.borrow();
+        self.minibuf_window = state.minibuffer_window;
+        self.selected_window = state.selected_window;
+        self.old_selected_window = state.selected_window;
+        Ok(())
+    }
+
+    /// frame.c:make_initial_frame (1193): the initial terminal, then
+    /// make_frame (true)'s frame on it, its root window showing the
+    /// current buffer (another when that one is hidden) and its
+    /// minibuffer window get_minibuffer (0)'s buffer, on Vframe_list,
+    /// "F1", with the menu bar's line; the frame's default face
+    /// (`initialize_initial_frame_faces').
+    fn make_initial_frame(&mut self) -> Result<crate::lisp::types::FrameRef, LispError> {
+        use crate::lisp::primitives as p;
+        let terminal = self.init_initial_terminal();
+        let mut buffer_id = self.current_buffer_id;
+        if self
+            .get_buffer_by_id(buffer_id)
+            .is_some_and(|buffer| p::string_starts_with_byte(&buffer.name(), b' '))
+        {
+            buffer_id = self.other_buffer_safely(buffer_id)?;
+        }
+        let id = self.next_frame_id;
+        self.next_frame_id += 1;
+        let frame = crate::lisp::types::FrameRef::new(
+            p::make_shared_string_value_with_multibyte("F1".into(), None, true),
+            super::FrameState {
+                terminal: Some(terminal),
+                face_hash_table: None,
+                root_window: None,
+                selected_window: None,
+                minibuffer_window: None,
+                old_selected_window: None,
+                tty_sized: false,
+                id,
+                // frame.c:make_frame's 80x25, then make_initial_frame's
+                // set_menu_bar_lines (f, 1): the menu bar's line, its
+                // change_frame_size delayed until do_pending_window_change.
+                width: 80,
+                height: 25,
+                text_height: 25,
+                menu_bar_lines: 1,
+                tab_bar_lines: 0,
+                new_width: 80,
+                new_height: 25,
+                new_size_p: true,
+                // make_frame's store_frame_param (f, Qminibuffer, Qt).
+                param_alist: Value::list([Value::cons(Value::symbol("minibuffer"), Value::T)]),
+                focus_frame_id: None,
+                left: 0,
+                top: 0,
+                window_state_change: false,
+                change_stamp: 0,
+                number_of_windows: 0,
+                after_make_frame: true,
+                pointer_invisible: false,
+                was_invisible: false,
+                // make_frame: `list1 (buf)', the buffer its root window
+                // shows.
+                buffer_list: vec![buffer_id],
+                buried_buffer_list: Vec::new(),
+                menu_bar_items: Value::Nil,
+                // make_frame: `f->redisplay = true'.
+                redisplay: true,
+                face_change: false,
+                realized_faces_epoch: 0,
+                face_cache: std::collections::HashMap::new(),
+            },
+        );
+        terminal.borrow_mut().top_frame = Some(frame);
+        // `Vframe_list = Fcons (frame, Vframe_list)', `tty_frame_count = 1'.
+        self.frame_states.insert(0, frame);
+        self.tty_frame_count = 1;
+        // make_window gives each window the selected frame, this one.
+        self.selected_frame = Some(frame);
+        let start = self
+            .get_buffer_by_id(buffer_id)
+            .map_or(1, |buffer| buffer.point_min());
+        let (width, height) = (self.frame_width(), self.frame_height());
+        let root = p::make_leaf_window(
+            self,
+            buffer_id,
+            start,
+            false,
+            (width, height.saturating_sub(1).max(1), 0, 0),
+        );
+        self.set_selected_window(Some(root));
+        self.set_root_window(Some(root));
+        root.set_use_time(1);
+        // make_frame shows the buffer in the root window through
+        // set_window_buffer, and the minibuffer in the minibuffer window.
+        self.stamp_buffer_display(buffer_id);
+        let minibuffer_id = p::get_minibuffer(self, 0);
+        self.stamp_buffer_display(minibuffer_id);
+        // make_frame: `mw->mini = 1'.
+        let mini = p::make_leaf_window(
+            self,
+            minibuffer_id,
+            1,
+            true,
+            (width, 1, 0, height.saturating_sub(1).max(1)),
+        );
+        // make_frame: `wset_next (rw, mini_window); wset_prev (mw,
+        // root_window)'.
+        root.set_next_sibling(Some(mini));
+        mini.set_prev_sibling(Some(root));
+        self.set_minibuffer_window(Some(mini));
+        // The two windows show their buffers from the start.
+        self.recount_buffer_windows();
+        self.initialize_initial_frame_faces();
+        Ok(frame)
+    }
+}
+
 impl Interpreter {
     pub(crate) fn open_tty_terminal(
         &mut self,
@@ -1320,9 +1521,8 @@ impl Interpreter {
     /// kboard, the initial terminal's while that terminal is not live.
     pub(crate) fn select_current_kboard(&mut self) {
         let terminal = self
-            .selected_frame()
-            .borrow()
-            .terminal
+            .selected_frame
+            .and_then(|frame| frame.borrow().terminal)
             .filter(|terminal| terminal.borrow().live)
             .or_else(|| {
                 self.terminals

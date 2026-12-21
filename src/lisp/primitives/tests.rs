@@ -7410,6 +7410,9 @@ fn dump_emacs_portable_restores_context_and_reports_native_image_limit() {
         pdumper_load(&loaded_path, &mut restored),
         Err(PdumperLoadError::Error("a dump is already loaded".into()))
     );
+    // keyboard.c:init_keyboard, the init step of emacs.c:main that makes
+    // the kboard pdumper_load's hook allocated current before any Lisp.
+    restored.init_keyboard().expect("init_keyboard");
     let mut env_restored = crate::lisp::types::Env::new();
     let target_groups = restored.dump_root_groups();
     assert_eq!(source_groups.len(), target_groups.len());

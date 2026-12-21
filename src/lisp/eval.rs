@@ -43,7 +43,7 @@ mod specpdl;
 pub(crate) use specpdl::{LispArray, SpecpdlEntry, SpecpdlRef, UnwindAction};
 pub(crate) mod terminal;
 mod thread_context;
-pub(crate) use c_variables::{CPlace, EmacsBasis, emacs_word, emacs_word_parts};
+pub(crate) use c_variables::{CPlace, CurrentKboard, EmacsBasis, emacs_word, emacs_word_parts};
 pub(crate) use dump_roots::{FIELDS_NOT_CARRIED, ROOTS_RESET_AFTER_LOAD, TRANSIENT_ROOTS};
 pub(crate) use image_install::PdumperLoadRecord;
 pub(crate) use local_cells::{FIXED_SLOTS, LoadedBindings, LocalCells};
@@ -6666,10 +6666,18 @@ impl Interpreter {
         for value in self.c_variables.objects() {
             mark(&value);
         }
-        // keyboard.c's mark_kboards: current_kboard's, which its terminal
-        // holds as well.
-        for value in self.c_variables.current_kboard().values() {
-            mark(&value);
+        // keyboard.c's mark_kboards: current_kboard's and initial_kboard's,
+        // which their terminals hold as well (none before the first is
+        // made).
+        for kboard in self
+            .c_variables
+            .current_kboard_if_any()
+            .into_iter()
+            .chain(self.initial_kboard.as_deref())
+        {
+            for value in kboard.values() {
+                mark(&value);
+            }
         }
         mark(&self.loads_in_progress);
         for feature in &self.require_nesting {
@@ -7447,7 +7455,13 @@ impl Interpreter {
         // windows show the copies.
         clone.recount_buffer_windows();
         // The copy's symbols forward to its own C variables and to the
-        // kboard of its selected frame's terminal.
+        // kboard of its selected frame's terminal; its initial_kboard is
+        // its initial terminal's.
+        clone.initial_kboard = clone
+            .terminals
+            .iter()
+            .find(|terminal| terminal.id == 0)
+            .map(|terminal| std::rc::Rc::clone(&terminal.borrow().kboard));
         clone.select_current_kboard();
         clone.connect_forwarded_eval_cells();
         clone.connect_kboard_variables();
@@ -7718,6 +7732,10 @@ pub struct InterpreterState {
     /// The image carries them as root slots (the DEFVAR_LISPs) and through
     /// their symbols' values (the rest), which install_image stores back.
     pub(crate) c_variables: c_variables::CVariables,
+    /// keyboard.c's initial_kboard, which syms_of_keyboard_for_pdumper
+    /// allocates, the initial terminal holds and init_keyboard makes
+    /// current; none before.
+    pub(crate) initial_kboard: Option<std::rc::Rc<terminal::Kboard>>,
     /// eval.c's Vrun_hooks cleared: shut_down_emacs has begun, and no hook
     /// runs from then on.
     pub(crate) hooks_cleared: bool,
@@ -8334,8 +8352,6 @@ impl Interpreter {
         // starts them (an image's load installs its own over them).
         crate::lisp::types::symbols::SymbolOwner::fresh().select();
         primitives::install_user_signal_handlers();
-        let initial_terminal =
-            crate::lisp::types::TerminalRef::new(0, terminal::TerminalState::initial());
         // thread.c's main_thread, a struct thread_state of its own.
         let main_thread = ThreadRef::allocate(threads::ThreadState::new(Value::Nil, Value::Nil, 0));
         // lread.c:init_obarray_once's initial_obarray.
@@ -8346,8 +8362,6 @@ impl Interpreter {
         let local_time_zone_rule = std::env::var("TZ")
             .map(|value| Value::String(value.into()))
             .unwrap_or_else(|_| Value::Symbol("wall".into()));
-        let frame_name =
-            primitives::make_shared_string_value_with_multibyte("F1".into(), None, true);
         let fringe_bitmap_states = primitives::STANDARD_FRINGE_BITMAPS
             .iter()
             .enumerate()
@@ -8358,52 +8372,6 @@ impl Interpreter {
                 face: Value::Nil,
             })
             .collect();
-        let initial_frame = crate::lisp::types::FrameRef::new(
-            frame_name,
-            FrameState {
-                terminal: Some(initial_terminal),
-                face_hash_table: None,
-                root_window: None,
-                selected_window: None,
-                minibuffer_window: None,
-                old_selected_window: None,
-                tty_sized: false,
-                id: 1,
-                // frame.c:make_frame's 80x25, then make_initial_frame's
-                // set_menu_bar_lines (f, 1): the menu bar's line, its
-                // change_frame_size delayed until do_pending_window_change.
-                width: 80,
-                height: 25,
-                text_height: 25,
-                menu_bar_lines: 1,
-                tab_bar_lines: 0,
-                new_width: 80,
-                new_height: 25,
-                new_size_p: true,
-                // make_frame's store_frame_param (f, Qminibuffer, Qt).
-                param_alist: Value::list([Value::cons(Value::symbol("minibuffer"), Value::T)]),
-                focus_frame_id: None,
-                left: 0,
-                top: 0,
-                window_state_change: false,
-                change_stamp: 0,
-                number_of_windows: 0,
-                after_make_frame: true,
-                pointer_invisible: false,
-                was_invisible: false,
-                // frame.c:make_frame: `list1 (buf)', the buffer its root
-                // window shows (*scratch*, buffer 0).
-                buffer_list: vec![0],
-                buried_buffer_list: Vec::new(),
-                menu_bar_items: Value::Nil,
-                // make_frame: `f->redisplay = true'.
-                redisplay: true,
-                face_change: false,
-                realized_faces_epoch: 0,
-                face_cache: std::collections::HashMap::new(),
-            },
-        );
-        initial_terminal.borrow_mut().top_frame = Some(initial_frame);
         let state = InterpreterState {
             image_template_token: None,
             #[cfg(test)]
@@ -8412,20 +8380,19 @@ impl Interpreter {
             pending_thread_events: Vec::new(),
             pending_funcalls: Vec::new(),
             timer_check_delay: None,
-            globals: SymbolCells::from_bindings(vec![
-                ("main-thread".into(), main_thread.value()),
-                ("obarray".into(), Value::Obarray(standard_obarray)),
-            ]),
+            globals: SymbolCells::from_bindings(vec![(
+                "obarray".into(),
+                Value::Obarray(standard_obarray),
+            )]),
             // The C variables as static storage starts them in a process
             // that loads an image, whose relocations set them; with the
             // syms_of_* steps' values in one that dumps.
             c_variables: if image {
-                c_variables::CVariables::static_storage(std::rc::Rc::clone(
-                    &initial_terminal.borrow().kboard,
-                ))
+                c_variables::CVariables::static_storage()
             } else {
-                c_variables::CVariables::new(std::rc::Rc::clone(&initial_terminal.borrow().kboard))
+                c_variables::CVariables::new()
             },
+            initial_kboard: None,
             hooks_cleared: false,
             inhibit_sentinels: false,
             fd_thread_locks: std::collections::HashMap::new(),
@@ -8464,13 +8431,15 @@ impl Interpreter {
             windows_or_buffers_changed: 1,
             update_mode_lines: 0,
             face_change: false,
-            frame_states: vec![initial_frame],
-            next_frame_id: 2,
-            tty_frame_count: 1,
-            selected_frame: Some(initial_frame),
-            old_selected_frame: Some(initial_frame),
+            // Vframe_list, selected_frame and the terminals, none until
+            // make_initial_frame.
+            frame_states: Vec::new(),
+            next_frame_id: 1,
+            tty_frame_count: 0,
+            selected_frame: None,
+            old_selected_frame: None,
             frame_and_buffer_state: Value::Nil,
-            terminals: vec![initial_terminal],
+            terminals: Vec::new(),
             next_terminal_id: 1,
             inactive_buffers: vec![(
                 1,
@@ -8515,7 +8484,10 @@ impl Interpreter {
             ccl_statics: Default::default(),
             coding_category_representatives: vec![None; coding::CODING_CATEGORY_COUNT],
             coding_category_priorities: (0..coding::CODING_CATEGORY_COUNT).collect(),
-            safe_terminal_coding: Some(SymbolName::intern_str("us-ascii")),
+            // coding.c's safe_terminal_coding, zero until the dumping
+            // process's syms_of_* steps or the load's
+            // reset_coding_after_pdumper_load set it up.
+            safe_terminal_coding: None,
             input_interrupt_mode: true,
             standard_category_table_id: None,
             standard_case_tables: None,
@@ -8620,25 +8592,7 @@ impl Interpreter {
         // is the buffer's own name.
         let scratch_name = interp.current_buffer().name();
         interp.buffer_list.push((0, scratch_name));
-        // casetab.c:init_casetab_once's Fput of `char-table-extra-slots':
-        // the standard case table has three extra slots.  create_buffer
-        // makes it for the first buffer it makes, the minibuffer below.
-        interp.put_symbol_property("case-table", "char-table-extra-slots", Value::Integer(3));
         interp.register_state_as_root();
-        interp.initialize_initial_frame_faces();
-        // keyboard.c:init_kboard makes the first keyboard's maps, its
-        // fields (kset_input_decode_map, kset_local_function_key_map); the
-        // local function key map's parent is function-key-map, which
-        // syms_of_keyboard makes in a process that dumps, and which a
-        // load sets after the image is in (init_kboard_after_load).
-        for name in ["input-decode-map", "local-function-key-map"] {
-            let map = primitives::make_runtime_keymap(&mut interp, Value::Nil);
-            let offset = crate::lisp::types::symbols::KEYBOARD_VARIABLES
-                .iter()
-                .position(|variable| *variable == name)
-                .expect("a kboard field");
-            interp.c_variables.current_kboard().set(offset, map);
-        }
         // lisp.h's lispsym: every symbol interned before the syms_of_*
         // steps, the cached keys' among them, is builtin. An image refers
         // to such a symbol by name, which a process that loads it has made
@@ -8651,69 +8605,46 @@ impl Interpreter {
         // emacs.c:main's `if (!initialized)' blocks (1967-2019, 2033,
         // 2313-2530): what the init_*_once and syms_of_* functions make,
         // which a dumped Emacs takes from its dump, is made in the dumping
-        // process alone, after the mark, so that an image maps it.
+        // process alone, after the mark, so that an image maps it; and
+        // what pdumper_load's hooks make after a load (the kboard, the
+        // initial terminal, frame and windows) the hooks make here as
+        // pdumper_do_now_and_after_load runs them at once, and the init_*
+        // steps of every process follow (a process that loads an image
+        // runs them after its load: pdumper_load, init_after_pdump_load).
         if !image {
+            // syms_of_keyboard's hook (emacs.c 1993): the first kboard.
+            // The syms_of_* steps below store the kboard variables'
+            // values through their forwards, which DEFVAR_KBOARD does not
+            // do, so this process names it current_kboard now, as
+            // init_keyboard names it again after them.
+            interp
+                .syms_of_keyboard_for_pdumper()
+                .expect("the first kboard");
+            let kboard =
+                std::rc::Rc::clone(interp.initial_kboard.as_ref().expect("initial_kboard"));
+            interp.c_variables.set_current_kboard(kboard);
             Self::init_once_and_syms_of(&mut interp);
+            // init_window_once's late hook (emacs.c 2015): the initial
+            // terminal, frame and windows, made after the syms_of_* steps
+            // as a dumped Emacs makes them after its load; make_frame
+            // makes a frame with its windows, whose minibuffer buffer
+            // takes its directory and mode from the buffer defaults the
+            // syms_of_* steps make.
+            interp
+                .init_window_once_for_pdumper()
+                .expect("the initial frame");
+            // GNU's batch `buffer-list' is (*scratch* " *Minibuf-0*"
+            // *Messages*): *Messages* joins the list once the minibuffer
+            // buffer exists.
+            let messages_name = interp
+                .buffer_object(1)
+                .map_or(Value::Nil, |buffer| buffer.borrow().name());
+            interp.buffer_list.push((1, messages_name));
+            // editfns.c:init_editfns and keyboard.c:init_keyboard, which
+            // emacs.c:main runs in every process (2539, 2555).
+            interp.init_editfns();
+            interp.init_keyboard().expect("the first kboard");
         }
-        // The initial frame's windows, made after the syms_of_* steps as a
-        // dumped Emacs makes them after its load (window.c's
-        // init_window_once_for_pdumper): the current buffer in the root
-        // window, the minibuffer made for the minibuffer window.
-        let buffer_start = interp.current_buffer().begv();
-        let selected_window_geometry = (
-            interp.frame_width(),
-            interp.frame_height().saturating_sub(1).max(1),
-            0,
-            0,
-        );
-        let selected_window_buffer = interp.current_buffer_id;
-        let selected_window = primitives::make_leaf_window(
-            &mut interp,
-            selected_window_buffer,
-            buffer_start,
-            false,
-            selected_window_geometry,
-        );
-        interp.set_selected_window(Some(selected_window));
-        interp.set_root_window(Some(selected_window));
-        interp.old_selected_window = Some(selected_window);
-        selected_window.set_use_time(1);
-        // frame.c:make_frame shows the current buffer in the root window
-        // through set_window_buffer, and the minibuffer in the minibuffer
-        // window.
-        interp.stamp_buffer_display(interp.current_buffer_id);
-        let minibuffer_buffer_id = primitives::get_minibuffer(&mut interp, 0);
-        interp.stamp_buffer_display(minibuffer_buffer_id);
-        let messages_name = interp
-            .buffer_object(1)
-            .map_or(Value::Nil, |buffer| buffer.borrow().name());
-        interp.buffer_list.push((1, messages_name));
-        let minibuffer_window_geometry = (
-            interp.frame_width(),
-            1,
-            0,
-            interp.frame_height().saturating_sub(1).max(1),
-        );
-        // make_frame: `mw->mini = 1'.
-        let minibuffer_window = primitives::make_leaf_window(
-            &mut interp,
-            minibuffer_buffer_id,
-            1,
-            true,
-            minibuffer_window_geometry,
-        );
-        // make_frame: `wset_next (rw, mini_window); wset_prev (mw,
-        // root_window)'.
-        selected_window.set_next_sibling(Some(minibuffer_window));
-        minibuffer_window.set_prev_sibling(Some(selected_window));
-        interp.set_minibuffer_window(Some(minibuffer_window));
-        // init_window: `minibuf_window = f->minibuffer_window'.
-        interp.set_minibuf_window(Some(minibuffer_window));
-        // The two windows show their buffers from the start.
-        interp.recount_buffer_windows();
-        // editfns.c:init_editfns: emacs.c:main computes the user names
-        // once in every process.
-        interp.init_editfns();
         interp
     }
 
@@ -8739,6 +8670,13 @@ impl Interpreter {
         for (name, value) in startup_global_bindings() {
             interp.globals.insert(&SymbolName::intern_str(&name), value);
         }
+        // thread.c's syms_of_threads: DEFVAR_LISP ("main-thread",
+        // Vmain_thread), the main thread, which a dumped Emacs takes from
+        // its dump as the running process's own (pdumper.c 940, 3105).
+        let main_thread = interp.main_thread().value();
+        interp
+            .globals
+            .insert(&SymbolName::intern_str("main-thread"), main_thread);
         // charset.c's C-level definitions, in definition order: the
         // ordered list keeps non-supplementary charsets first (`emacs' and
         // `eight-bit' are supplementary), and `charset-list' holds
@@ -8802,6 +8740,9 @@ impl Interpreter {
                 interp.coding_category_representatives[spec.attrs().category()] = Some(id);
             }
         }
+        // coding.c's safe_terminal_coding, which mule-conf.el leaves
+        // us-ascii in the dumping process (12326-12330).
+        interp.safe_terminal_coding = Some(SymbolName::intern_str("us-ascii"));
         for (purpose, extras) in [
             ("category-table", 2),
             ("char-code-property-table", 5),
@@ -9197,9 +9138,9 @@ impl Interpreter {
         ] {
             interp.define_special_variable(name, value);
         }
-        // frame.c exposes the initial stdout frame itself, not a copied
-        // description or a nil placeholder.
-        interp.define_special_variable("terminal-frame", Value::Frame(interp.selected_frame()));
+        // frame.c's Vterminal_frame, which init_window_once_for_pdumper
+        // sets to the initial frame (made after these steps here).
+        interp.define_special_variable("terminal-frame", Value::Nil);
         // xdisp.c creates both diagnostic counters as ordinary default-test
         // hash tables.  They are live Lisp objects and therefore participate
         // in the same GC graph as every other C-owned table.
@@ -9313,22 +9254,6 @@ impl Interpreter {
             let keymap = primitives::make_runtime_keymap(interp, Value::Nil);
             interp.define_special_variable(name, keymap);
         }
-        // init_kboard's Fset_keymap_parent (keyboard.c 12600): the first
-        // keyboard's local-function-key-map inherits function-key-map,
-        // which syms_of_keyboard makes (13637).
-        let function_key_map = interp
-            .symbol_value_key(cached_symbol!("function-key-map"))
-            .expect("initial function-key-map");
-        let local_function_key_map = interp
-            .symbol_value_key(cached_symbol!("local-function-key-map"))
-            .expect("the first keyboard's local-function-key-map");
-        primitives::set_keymap_parent(
-            interp,
-            local_function_key_map,
-            function_key_map,
-            &mut crate::lisp::types::Env::new(),
-        )
-        .expect("fresh local-function-key-map parent");
         // keyboard.c keys_of_keyboard's initial_define_lispy_key entries, in
         // its order: no D-Bus (HAVE_DBUS) or w32 events, threads and inotify
         // file notification as in this build, and no `select-window' (GNU
