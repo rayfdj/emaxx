@@ -1327,7 +1327,12 @@ fn the_cpu_profiler_files_a_lisp_threads_samples_under_its_own_backtrace() {
     // runs: its last line is nil.  Emaxx runs every Lisp thread on the one
     // OS thread, whose clock goes on: its samples of the made thread are
     // filed under that thread's backtrace alone, the thread's function at
-    // its bottom.
+    // its bottom.  The made thread stops the profiler as its last act:
+    // thread.c's run_thread sets current_thread to NULL before the main
+    // thread takes the global lock back, and a SIGPROF in that gap
+    // crashes GNU 30.2 in backtrace_top (eval.c:174), in 3 of 686 runs
+    // here; profiler-cpu-stop sets SIGPROF to SIG_IGN, which closes the
+    // gap.
     let corpus = Corpus::new();
     let program = corpus.write(
         "profiler-lisp-thread.el",
@@ -1335,7 +1340,7 @@ fn the_cpu_profiler_files_a_lisp_threads_samples_under_its_own_backtrace() {
 (defun zz-t-leaf (i) (* i 2))
 (defun zz-t-work (n) (let ((i 0)) (while (< i n) (zz-t-leaf i) (setq i (1+ i)))))
 (defun zz-t-main (n) (zz-t-work n))
-(defun zz-t-body () (zz-t-work 2000000) 'done)
+(defun zz-t-body () (zz-t-work 2000000) (profiler-cpu-stop) 'done)
 (byte-compile 'zz-t-leaf) (byte-compile 'zz-t-work) (byte-compile 'zz-t-main) (byte-compile 'zz-t-body)
 (profiler-cpu-start 500000)
 (let* ((th (make-thread #'zz-t-body "zz")))
@@ -18567,6 +18572,94 @@ fn a_dumped_native_compilation_unit_answers_as_gnu_s_after_a_load_and_a_second_d
     );
 }
 
+/// The dumped session of the test below: a C variable's keymap with a
+/// key defined in it, a char-table variable and a vector variable with
+/// an entry stored, a charset and a coding system defined, a watcher
+/// added to a C variable, and a list that holds the variables' values.
+const SYMS_OF_VARIABLES_DUMP: &str = r#"(define-key minibuffer-local-map (kbd "C-c z") 'zz-cmd)
+(aset auto-fill-chars ?z 'zz)
+(aset latin-extra-code-table 200 t)
+(define-charset 'zz-charset "ZZ test charset" :short-name "ZZ"
+  :code-space [33 126] :code-offset #xF0000)
+(define-coding-system 'zz-coding "ZZ test coding" :coding-type 'charset
+  :mnemonic ?Z :charset-list '(iso-8859-1))
+(setq zz-wlog nil)
+(add-variable-watcher 'overlay-arrow-string
+                      (lambda (s n o w) (push (list s n w) zz-wlog)))
+(setq zz-held (list latin-extra-code-table minibuffer-local-map auto-fill-chars
+                    special-event-map char-width-table overlay-arrow-variable-list
+                    face--new-frame-defaults char-script-table
+                    redisplay--all-windows-cause features))"#;
+
+#[test]
+fn the_syms_of_variables_and_tables_answer_as_gnu_s_after_a_dump_and_a_load() {
+    // A dumped Emacs runs no syms_of_* and no init_*_once (emacs.c 1967's
+    // and 2313's `if (!initialized)'): each DEFVAR's value, the keymaps
+    // and char-tables the C code made for its variables, the charsets'
+    // and coding systems' tables and syms_of_alloc's watchers are the
+    // dump's.  After the load each value is the one a dumped list holds,
+    // with the key, the entries, the charset, the coding system and the
+    // watcher defined before the dump.
+    let corpus = Corpus::new();
+    let probe = r#"(garbage-collect)
+(let ((print-length nil) (print-escape-nonascii t))
+  (princ
+   (format "%S\n"
+    (list
+     (list (eq (nth 0 zz-held) latin-extra-code-table) (aref latin-extra-code-table 200)
+           (length latin-extra-code-table) (special-variable-p 'latin-extra-code-table)
+           (eq (nth 5 zz-held) overlay-arrow-variable-list) overlay-arrow-variable-list
+           (eq (nth 6 zz-held) face--new-frame-defaults)
+           (eq (nth 8 zz-held) redisplay--all-windows-cause)
+           (eq (nth 9 zz-held) features))
+     (list (eq (nth 1 zz-held) minibuffer-local-map)
+           (lookup-key minibuffer-local-map (kbd "C-c z")) (keymapp minibuffer-local-map)
+           (eq (nth 3 zz-held) special-event-map)
+           (lookup-key special-event-map [sigusr1]))
+     (list (eq (nth 2 zz-held) auto-fill-chars) (aref auto-fill-chars ?z)
+           (aref auto-fill-chars ?\s) (aref auto-fill-chars ?a)
+           (char-table-subtype auto-fill-chars)
+           (eq (nth 4 zz-held) char-width-table) (char-width ?\x80) (char-width ?a)
+           (eq (nth 7 zz-held) char-script-table) (aref char-script-table ?a))
+     (list (charsetp 'zz-charset) (decode-char 'zz-charset 65)
+           (encode-char (decode-char 'zz-charset 65) 'zz-charset)
+           (charset-description 'zz-charset) (and (memq 'zz-charset charset-list) t)
+           (charset-dimension 'zz-charset))
+     (list (coding-system-p 'zz-coding) (encode-coding-string (string ?a #xe9) 'zz-coding)
+           (decode-coding-string "a\351" 'zz-coding) (coding-system-get 'zz-coding :mnemonic)
+           (coding-system-eol-type 'zz-coding) (coding-system-type 'zz-coding))
+     (list (charset-id-internal 'ascii) (charset-id-internal 'eight-bit)
+           (charset-id-internal 'unicode) (charset-dimension 'emacs)
+           (encode-char #x3fff80 'eight-bit) (decode-char 'eight-bit #x80)
+           (coding-system-type 'no-conversion) (coding-system-type 'undecided)
+           (coding-system-eol-type 'undecided)
+           (encode-coding-string (string ?a #x3fff80) 'no-conversion)
+           (decode-coding-string "a\200" 'undecided))
+     (list (progn (setq overlay-arrow-string "->") zz-wlog)
+           (length (get-variable-watchers 'overlay-arrow-string))
+           (length (get-variable-watchers 'gc-cons-threshold))
+           (length (get-variable-watchers 'gc-cons-percentage)))))))
+"#;
+    let expected = dump_and_probe(
+        &corpus,
+        &oracle(),
+        "gnu-syms-of",
+        SYMS_OF_VARIABLES_DUMP,
+        probe,
+    );
+    assert_eq!(expected.2, Some(0), "GNU's probe failed: {expected:?}");
+    assert_eq!(
+        dump_and_probe(
+            &corpus,
+            emaxx(),
+            "emaxx-syms-of",
+            SYMS_OF_VARIABLES_DUMP,
+            probe
+        ),
+        expected,
+        "Emaxx (left) and GNU (right) differ for the syms_of_* variables after a dump"
+    );
+}
 #[test]
 fn native_code_passes_and_returns_nil_and_t_as_the_cells_they_are() {
     // comp.c emits nil as the immediate 0 (emit_NILP compares with it)
