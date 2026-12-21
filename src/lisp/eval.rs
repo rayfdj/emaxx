@@ -143,6 +143,117 @@ const GNU_EMACS_LOCALE_SPECIAL_VARIABLES: &[&str] =
 const GNU_TREESIT_SPECIAL_VARIABLES: &[&str] =
     &["treesit-extra-load-path", "treesit-load-name-override-list"];
 
+/// The startup globals the syms_of_* functions bind before the others:
+/// the C variables' and the dumped Lisp variables' first values.
+fn startup_global_bindings() -> Vec<(String, Value)> {
+    vec![
+        // GNU frame.c defines this native variable before frame.el
+        // and any dumped/preloaded Lisp run.
+        ("default-frame-alist".into(), Value::Nil),
+        (
+            "command-line-args".into(),
+            primitives::command_line_args_value(),
+        ),
+        // emacs.c set_initial_environment builds BOTH lists once
+        // from environ at startup; process-environment is an
+        // ordinary Lisp list afterwards, so a let-binding plus
+        // setenv-internal's delq splice one shared cons chain
+        // exactly as GNU's do.  (A fresh list synthesized on every
+        // lookup broke that sharing: python-tests' unset-inside-let
+        // reverted on unwind where GNU's stays spliced out.)
+        ("initial-environment".into(), initial_environment_list()),
+        ("process-environment".into(), initial_environment_list()),
+        ("cpp-font-lock-keywords".into(), Value::Nil),
+        ("current-load-list".into(), Value::Nil),
+        ("load-history".into(), Value::Nil),
+        // doc.c publishes the object-file inventory used to map
+        // native definitions back to their C sources.  The concrete
+        // value is populated from the standard DOC file during the
+        // reconstructed dump/startup phase.
+        ("build-files".into(), Value::Nil),
+        // xdisp.c publishes the complete overlay-arrow value-cell
+        // cluster before loadup.el begins.  simple.el extends the
+        // variable list while it is preloaded, so the list and its
+        // member variables must share this native startup owner.
+        ("overlay-arrow-position".into(), Value::Nil),
+        ("overlay-arrow-string".into(), Value::String("=>".into())),
+        (
+            "overlay-arrow-variable-list".into(),
+            Value::list([Value::symbol("overlay-arrow-position")]),
+        ),
+        ("defining-kbd-macro".into(), Value::Nil),
+        ("delay-mode-hooks".into(), Value::Nil),
+        ("delayed-after-hook-functions".into(), Value::Nil),
+        ("delayed-mode-hooks".into(), Value::Nil),
+        ("executing-kbd-macro".into(), Value::Nil),
+        ("executing-kbd-macro-index".into(), Value::Integer(0)),
+        ("exec-path".into(), Value::Nil),
+        ("kbd-macro-termination-hook".into(), Value::Nil),
+        ("last-kbd-macro".into(), Value::Nil),
+        ("file-name-handler-alist".into(), Value::Nil),
+        // fileio.c owns this DEFVAR_LISP cell.  The native
+        // `insert-file-contents' tail reads it after either the host
+        // reader or a file-name handler returns, so a lexical
+        // caller's `let' must remain dynamically visible there.
+        ("after-insert-file-functions".into(), Value::Nil),
+        // File-less embeddings need a compact mode-selection
+        // fallback.  Keep it as removable provisional state so GNU
+        // files.el can replace it atomically during batch startup.
+        ("inhibit-file-name-handlers".into(), Value::Nil),
+        ("inhibit-file-name-operation".into(), Value::Nil),
+        ("inhibit-read-only".into(), Value::Nil),
+        ("kill-emacs-hook".into(), Value::Nil),
+        ("delete-terminal-functions".into(), Value::Nil),
+        ("null-device".into(), Value::String("/dev/null".into())),
+        // coding.c syms_of_coding leaves this nil; mule-cmds.el's
+        // `set-default-coding-systems' fills it in at startup.
+        ("default-process-coding-system".into(), Value::Nil),
+        ("process-coding-system-alist".into(), Value::Nil),
+        ("network-coding-system-alist".into(), Value::Nil),
+        ("delete-exited-processes".into(), Value::T),
+        ("fast-read-process-output".into(), Value::T),
+        ("internal--daemon-sockname".into(), Value::Nil),
+        (
+            "interrupt-process-functions".into(),
+            Value::list([Value::symbol("internal-default-interrupt-process")]),
+        ),
+        ("process-adaptive-read-buffering".into(), Value::T),
+        ("process-connection-type".into(), Value::T),
+        ("process-error-pause-time".into(), Value::Integer(1)),
+        ("inherit-process-coding-system".into(), Value::Nil),
+        ("process-prioritize-lower-fds".into(), Value::Nil),
+        ("read-process-output-max".into(), Value::Integer(65_536)),
+        ("selection-converter-alist".into(), Value::Nil),
+        (
+            "signal-process-functions".into(),
+            Value::list([Value::symbol("internal-default-signal-process")]),
+        ),
+        ("system-uses-terminfo".into(), Value::T),
+        ("lread--unescaped-character-literals".into(), Value::Nil),
+        (
+            "standard-output".into(),
+            Value::Symbol("external-debugging-output".into()),
+        ),
+        (
+            "code-conversion-map-vector".into(),
+            Value::vector(std::iter::repeat_n(Value::Nil, 16)),
+        ),
+        ("translation-hash-table-vector".into(), Value::Nil),
+        ("font-ccl-encoder-alist".into(), Value::Nil),
+        ("charset-revision-table".into(), Value::Nil),
+        ("enable-character-translation".into(), Value::T),
+        ("last-code-conversion-error".into(), Value::Nil),
+        (
+            "latin-extra-code-table".into(),
+            Value::vector(std::iter::repeat_n(Value::Nil, 256)),
+        ),
+        ("select-safe-coding-system-function".into(), Value::Nil),
+        ("standard-translation-table-for-decode".into(), Value::Nil),
+        ("standard-translation-table-for-encode".into(), Value::Nil),
+        ("translation-table-for-input".into(), Value::Nil),
+    ]
+}
+
 /// The variables C makes special at startup beside its DEFVARs (their
 /// `declared_special' bits), in declaration order.
 const INITIAL_SPECIAL_VARIABLES: &[&str] = &[
@@ -8208,13 +8319,13 @@ impl Interpreter {
     }
 
     /// The state a process that loads an image starts from: emacs.c:main
-    /// runs the syms_of_* functions only `if (!initialized)', since the
-    /// dump's symbols carry the subrs, DEFSYMs and DEFVAR values they make.
-    /// The image's symbols are installed whole (value, flags, function cell
-    /// and plist), so the definitions only an image overwrites are left
-    /// out; everything else -- this process's environment, terminal, frame
-    /// and the Rust-side tables -- is made as `new' makes it.  A process
-    /// whose image does not load starts again from `new'.
+    /// runs init_*_once and the syms_of_* functions only `if
+    /// (!initialized)', since the dump carries the subrs, DEFSYMs, DEFVAR
+    /// values, tables and properties they make, so none of it is made
+    /// here (`init_once_and_syms_of'); this process's terminal, frame,
+    /// windows, buffers and kboard, the C variables' forwards and the
+    /// cached keys are made as `new' makes them.  A process whose image
+    /// does not load starts again from `new'.
     pub(crate) fn for_image() -> Self {
         Self::construct(true)
     }
@@ -8314,110 +8425,6 @@ impl Interpreter {
             globals: SymbolCells::from_bindings(vec![
                 ("main-thread".into(), main_thread.value()),
                 ("obarray".into(), Value::Obarray(standard_obarray)),
-                // GNU frame.c defines this native variable before frame.el
-                // and any dumped/preloaded Lisp run.
-                ("default-frame-alist".into(), Value::Nil),
-                (
-                    "command-line-args".into(),
-                    primitives::command_line_args_value(),
-                ),
-                // emacs.c set_initial_environment builds BOTH lists once
-                // from environ at startup; process-environment is an
-                // ordinary Lisp list afterwards, so a let-binding plus
-                // setenv-internal's delq splice one shared cons chain
-                // exactly as GNU's do.  (A fresh list synthesized on every
-                // lookup broke that sharing: python-tests' unset-inside-let
-                // reverted on unwind where GNU's stays spliced out.)
-                ("initial-environment".into(), initial_environment_list()),
-                ("process-environment".into(), initial_environment_list()),
-                ("cpp-font-lock-keywords".into(), Value::Nil),
-                ("current-load-list".into(), Value::Nil),
-                ("load-history".into(), Value::Nil),
-                // doc.c publishes the object-file inventory used to map
-                // native definitions back to their C sources.  The concrete
-                // value is populated from the standard DOC file during the
-                // reconstructed dump/startup phase.
-                ("build-files".into(), Value::Nil),
-                // xdisp.c publishes the complete overlay-arrow value-cell
-                // cluster before loadup.el begins.  simple.el extends the
-                // variable list while it is preloaded, so the list and its
-                // member variables must share this native startup owner.
-                ("overlay-arrow-position".into(), Value::Nil),
-                ("overlay-arrow-string".into(), Value::String("=>".into())),
-                (
-                    "overlay-arrow-variable-list".into(),
-                    Value::list([Value::symbol("overlay-arrow-position")]),
-                ),
-                ("defining-kbd-macro".into(), Value::Nil),
-                ("delay-mode-hooks".into(), Value::Nil),
-                ("delayed-after-hook-functions".into(), Value::Nil),
-                ("delayed-mode-hooks".into(), Value::Nil),
-                ("executing-kbd-macro".into(), Value::Nil),
-                ("executing-kbd-macro-index".into(), Value::Integer(0)),
-                ("exec-path".into(), Value::Nil),
-                ("kbd-macro-termination-hook".into(), Value::Nil),
-                ("last-kbd-macro".into(), Value::Nil),
-                ("file-name-handler-alist".into(), Value::Nil),
-                // fileio.c owns this DEFVAR_LISP cell.  The native
-                // `insert-file-contents' tail reads it after either the host
-                // reader or a file-name handler returns, so a lexical
-                // caller's `let' must remain dynamically visible there.
-                ("after-insert-file-functions".into(), Value::Nil),
-                // File-less embeddings need a compact mode-selection
-                // fallback.  Keep it as removable provisional state so GNU
-                // files.el can replace it atomically during batch startup.
-                ("inhibit-file-name-handlers".into(), Value::Nil),
-                ("inhibit-file-name-operation".into(), Value::Nil),
-                ("inhibit-read-only".into(), Value::Nil),
-                ("kill-emacs-hook".into(), Value::Nil),
-                ("delete-terminal-functions".into(), Value::Nil),
-                ("null-device".into(), Value::String("/dev/null".into())),
-                // coding.c syms_of_coding leaves this nil; mule-cmds.el's
-                // `set-default-coding-systems' fills it in at startup.
-                ("default-process-coding-system".into(), Value::Nil),
-                ("process-coding-system-alist".into(), Value::Nil),
-                ("network-coding-system-alist".into(), Value::Nil),
-                ("delete-exited-processes".into(), Value::T),
-                ("fast-read-process-output".into(), Value::T),
-                ("internal--daemon-sockname".into(), Value::Nil),
-                (
-                    "interrupt-process-functions".into(),
-                    Value::list([Value::symbol("internal-default-interrupt-process")]),
-                ),
-                ("process-adaptive-read-buffering".into(), Value::T),
-                ("process-connection-type".into(), Value::T),
-                ("process-error-pause-time".into(), Value::Integer(1)),
-                ("inherit-process-coding-system".into(), Value::Nil),
-                ("process-prioritize-lower-fds".into(), Value::Nil),
-                ("read-process-output-max".into(), Value::Integer(65_536)),
-                ("selection-converter-alist".into(), Value::Nil),
-                (
-                    "signal-process-functions".into(),
-                    Value::list([Value::symbol("internal-default-signal-process")]),
-                ),
-                ("system-uses-terminfo".into(), Value::T),
-                ("lread--unescaped-character-literals".into(), Value::Nil),
-                (
-                    "standard-output".into(),
-                    Value::Symbol("external-debugging-output".into()),
-                ),
-                (
-                    "code-conversion-map-vector".into(),
-                    Value::vector(std::iter::repeat_n(Value::Nil, 16)),
-                ),
-                ("translation-hash-table-vector".into(), Value::Nil),
-                ("font-ccl-encoder-alist".into(), Value::Nil),
-                ("charset-revision-table".into(), Value::Nil),
-                ("enable-character-translation".into(), Value::T),
-                ("last-code-conversion-error".into(), Value::Nil),
-                (
-                    "latin-extra-code-table".into(),
-                    Value::vector(std::iter::repeat_n(Value::Nil, 256)),
-                ),
-                ("select-safe-coding-system-function".into(), Value::Nil),
-                ("standard-translation-table-for-decode".into(), Value::Nil),
-                ("standard-translation-table-for-encode".into(), Value::Nil),
-                ("translation-table-for-input".into(), Value::Nil),
             ]),
             c_variables: c_variables::CVariables::new(std::rc::Rc::clone(
                 &initial_terminal.borrow().kboard,
@@ -8486,20 +8493,17 @@ impl Interpreter {
                 0,
                 0,
             ),
-            // charset.c's C-level definitions, in definition order: the
-            // ordered list keeps non-supplementary charsets first (`emacs'
-            // and `eight-bit' are supplementary), and `charset-list' holds
-            // newest-first.
-            charset_ordered_list: Value::list(C_CHARSETS.map(|(_, id)| Value::Integer(id))),
+            // The lists and names syms_of_charset and syms_of_coding make
+            // (init_once_and_syms_of), which a dumped Emacs takes from its
+            // dump (their root groups): init_charset_once's empty tables
+            // and syms_of_coding's nil coding systems until then.
+            charset_ordered_list: Value::Nil,
             charset_table: Vec::new(),
-            sjis_coding_system: SymbolName::intern_str("sjis"),
-            big5_coding_system: SymbolName::intern_str("big5"),
-            iso_charsets: vec![(1, 94, 'B' as u32, SymbolName::intern_str("ascii"))],
-            // syms_of_charset's define_charset_internal of ascii, whose
-            // final byte is `B': nconc2 (Qnil, list1i (charset_ascii)).
-            iso_2022_charset_list: Value::list([Value::Integer(0)]),
-            // ascii's emacs-mule id is 0.
-            emacs_mule_charset_list: Value::list([Value::Integer(0)]),
+            sjis_coding_system: SymbolName::nil(),
+            big5_coding_system: SymbolName::nil(),
+            iso_charsets: Vec::new(),
+            iso_2022_charset_list: Value::Nil,
+            emacs_mule_charset_list: Value::Nil,
             charset_non_preferred_head: Value::Nil,
             // syms_of_coding: CALLN (Fmake_hash_table, QCtest, Qeq), filled
             // with the two C coding systems below, once the state is.
@@ -8615,6 +8619,126 @@ impl Interpreter {
         let mut interp = Interpreter {
             state: Some(InterpreterStateOwner::new(state)),
         };
+        // init_buffer_once's Vbuffer_alist entry for *scratch*, whose car
+        // is the buffer's own name.
+        let scratch_name = interp.current_buffer().name();
+        interp.buffer_list.push((0, scratch_name));
+        // casetab.c:init_casetab_once's Fput of `char-table-extra-slots':
+        // the standard case table has three extra slots.  create_buffer
+        // makes it for the first buffer it makes, the minibuffer below.
+        interp.put_symbol_property("case-table", "char-table-extra-slots", Value::Integer(3));
+        interp.register_state_as_root();
+        interp.initialize_initial_frame_faces();
+        interp.mark_forwarded_variables();
+        let input_decode_map = primitives::make_runtime_keymap(&mut interp, Value::Nil);
+        interp.set_global_binding_key(cached_symbol!("input-decode-map"), input_decode_map);
+        // keyboard.c:init_kboard makes the first keyboard's maps; the
+        // local function key map's parent is function-key-map, which
+        // syms_of_keyboard makes in a process that dumps, and which a
+        // load sets after the image is in (init_kboard_after_load).
+        let local_function_key_map = primitives::make_runtime_keymap(&mut interp, Value::Nil);
+        interp.define_special_variable("local-function-key-map", local_function_key_map);
+        // lisp.h's lispsym: every symbol interned before the syms_of_*
+        // steps, the cached keys' among them, is builtin. An image refers
+        // to such a symbol by name, which a process that loads it has made
+        // by now (`for_image' makes what `new' makes up to here); it maps
+        // the others where it holds them.
+        crate::lisp::types::symbols::intern_all_keys();
+        for symbol in interp.globals.names() {
+            symbol.cell().mark_builtin();
+        }
+        // emacs.c:main's `if (!initialized)' blocks (1967-2019, 2033,
+        // 2313-2530): what the init_*_once and syms_of_* functions make,
+        // which a dumped Emacs takes from its dump, is made in the dumping
+        // process alone, after the mark, so that an image maps it.
+        if !image {
+            Self::init_once_and_syms_of(&mut interp);
+        }
+        // The initial frame's windows, made after the syms_of_* steps as a
+        // dumped Emacs makes them after its load (window.c's
+        // init_window_once_for_pdumper): the current buffer in the root
+        // window, the minibuffer made for the minibuffer window.
+        let buffer_start = interp.current_buffer().begv();
+        let selected_window_geometry = (
+            interp.frame_width(),
+            interp.frame_height().saturating_sub(1).max(1),
+            0,
+            0,
+        );
+        let selected_window_buffer = interp.current_buffer_id;
+        let selected_window = primitives::make_leaf_window(
+            &mut interp,
+            selected_window_buffer,
+            buffer_start,
+            false,
+            selected_window_geometry,
+        );
+        interp.set_selected_window(Some(selected_window));
+        interp.set_root_window(Some(selected_window));
+        interp.old_selected_window = Some(selected_window);
+        selected_window.set_use_time(1);
+        // frame.c:make_frame shows the current buffer in the root window
+        // through set_window_buffer, and the minibuffer in the minibuffer
+        // window.
+        interp.stamp_buffer_display(interp.current_buffer_id);
+        let minibuffer_buffer_id = primitives::get_minibuffer(&mut interp, 0);
+        interp.stamp_buffer_display(minibuffer_buffer_id);
+        let messages_name = interp
+            .buffer_object(1)
+            .map_or(Value::Nil, |buffer| buffer.borrow().name());
+        interp.buffer_list.push((1, messages_name));
+        let minibuffer_window_geometry = (
+            interp.frame_width(),
+            1,
+            0,
+            interp.frame_height().saturating_sub(1).max(1),
+        );
+        // make_frame: `mw->mini = 1'.
+        let minibuffer_window = primitives::make_leaf_window(
+            &mut interp,
+            minibuffer_buffer_id,
+            1,
+            true,
+            minibuffer_window_geometry,
+        );
+        // make_frame: `wset_next (rw, mini_window); wset_prev (mw,
+        // root_window)'.
+        selected_window.set_next_sibling(Some(minibuffer_window));
+        minibuffer_window.set_prev_sibling(Some(selected_window));
+        interp.set_minibuffer_window(Some(minibuffer_window));
+        // init_window: `minibuf_window = f->minibuffer_window'.
+        interp.set_minibuf_window(Some(minibuffer_window));
+        // The two windows show their buffers from the start.
+        interp.recount_buffer_windows();
+        // editfns.c:init_editfns: emacs.c:main computes the user names
+        // once in every process.
+        interp.init_editfns();
+        interp
+    }
+
+    /// The init_*_once and syms_of_* steps of a process that dumps
+    /// (emacs.c 1967-2019's and 2313-2530's `if (!initialized)' blocks,
+    /// and syms_of_comp at 2033): the variables and their values, the
+    /// keymaps and char-tables made for them, the C charsets and coding
+    /// systems, the standard tables, the symbols' properties and the
+    /// watchers.  A dumped Emacs takes all of it from its dump.
+    fn init_once_and_syms_of(interp: &mut Self) {
+        for (name, value) in startup_global_bindings() {
+            interp.globals.insert(&SymbolName::intern_str(&name), value);
+        }
+        // charset.c's C-level definitions, in definition order: the
+        // ordered list keeps non-supplementary charsets first (`emacs' and
+        // `eight-bit' are supplementary), and `charset-list' holds
+        // newest-first.
+        interp.charset_ordered_list = Value::list(C_CHARSETS.map(|(_, id)| Value::Integer(id)));
+        interp.sjis_coding_system = SymbolName::intern_str("sjis");
+        interp.big5_coding_system = SymbolName::intern_str("big5");
+        interp.iso_charsets = vec![(1, 94, 'B' as u32, SymbolName::intern_str("ascii"))];
+        // syms_of_charset's define_charset_internal of ascii, whose final
+        // byte is `B': nconc2 (Qnil, list1i (charset_ascii)).
+        interp.iso_2022_charset_list = Value::list([Value::Integer(0)]);
+        // ascii's emacs-mule id is 0.
+        interp.emacs_mule_charset_list = Value::list([Value::Integer(0)]);
         // syms_of_charset's define_charset_internal calls: each charset's
         // attribute vector under its name in Vcharset_hash_table and its
         // struct charset at its id.
@@ -8665,12 +8789,7 @@ impl Interpreter {
                 interp.coding_category_representatives[spec.attrs().category()] = Some(id);
             }
         }
-        // init_buffer_once's Vbuffer_alist entry for *scratch*, whose car
-        // is the buffer's own name.
-        let scratch_name = interp.current_buffer().name();
-        interp.buffer_list.push((0, scratch_name));
         for (purpose, extras) in [
-            ("case-table", 3),
             ("category-table", 2),
             ("char-code-property-table", 5),
             ("char-script-table", 1),
@@ -8685,7 +8804,7 @@ impl Interpreter {
         }
         // fontset.c:syms_of_fontset: Vfontset_table with the default
         // fontset at id 0.
-        interp.fontset_table = crate::lisp::primitives::fontset::make_fontset_table(&mut interp);
+        interp.fontset_table = crate::lisp::primitives::fontset::make_fontset_table(interp);
         // buffer.c:init_buffer_once, after init_syntax_once and
         // init_casetab_once: the first buffers' char-tables are the
         // standard ones (reset_buffer_local_variables).
@@ -8696,7 +8815,6 @@ impl Interpreter {
             interp.reset_buffer_char_tables(id);
         }
 
-        interp.register_state_as_root();
         for (name, plist) in builtin_symbol_properties() {
             interp
                 .globals
@@ -9076,7 +9194,7 @@ impl Interpreter {
             "redisplay--all-windows-cause",
             "redisplay--mode-lines-cause",
         ] {
-            let table = crate::lisp::json::make_hash_table(&mut interp, "eql", Vec::new());
+            let table = crate::lisp::json::make_hash_table(interp, "eql", Vec::new());
             interp.define_special_variable(name, table);
         }
         // coding.c syms_of_coding: every `coding-category-XXX' symbol starts
@@ -9106,7 +9224,6 @@ impl Interpreter {
                 interp.define_special_variable(name, value);
             }
         }
-        interp.mark_forwarded_variables();
         // minibuf.c's history controls, read by subr.el's `add-to-history'.
         interp.define_special_variable("history-length", Value::Integer(100));
         interp.define_special_variable("history-delete-duplicates", Value::Nil);
@@ -9172,10 +9289,8 @@ impl Interpreter {
         // native objects, silently dropping dumped bindings like
         // `C-x b' -> `switch-to-buffer' from the reconstructed image.
         // keymap.c's own DEFVAR_LISP map is the one exception.
-        let minibuffer_local_map = primitives::make_runtime_keymap(&mut interp, Value::Nil);
+        let minibuffer_local_map = primitives::make_runtime_keymap(interp, Value::Nil);
         interp.define_special_variable("minibuffer-local-map", minibuffer_local_map);
-        let input_decode_map = primitives::make_runtime_keymap(&mut interp, Value::Nil);
-        interp.set_global_binding_key(cached_symbol!("input-decode-map"), input_decode_map);
         // keyboard.c creates these identity-bearing translation/event maps
         // before bindings.el is dumped.  Keep the native map family together
         // so loading the owning Lisp bindings never depends on ad-hoc nil
@@ -9185,24 +9300,25 @@ impl Interpreter {
             "function-key-map",
             "key-translation-map",
         ] {
-            let keymap = primitives::make_runtime_keymap(&mut interp, Value::Nil);
+            let keymap = primitives::make_runtime_keymap(interp, Value::Nil);
             interp.define_special_variable(name, keymap);
         }
-        // keyboard.c:init_kboard also initializes the first keyboard,
-        // before bindings.el populates its shared function-key-map parent.
-        // A fresh fallback map on each lookup loses identity and inheritance.
-        let local_function_key_map = primitives::make_runtime_keymap(&mut interp, Value::Nil);
+        // init_kboard's Fset_keymap_parent (keyboard.c 12600): the first
+        // keyboard's local-function-key-map inherits function-key-map,
+        // which syms_of_keyboard makes (13637).
         let function_key_map = interp
             .symbol_value_key(cached_symbol!("function-key-map"))
             .expect("initial function-key-map");
+        let local_function_key_map = interp
+            .symbol_value_key(cached_symbol!("local-function-key-map"))
+            .expect("the first keyboard's local-function-key-map");
         primitives::set_keymap_parent(
-            &mut interp,
+            interp,
             local_function_key_map,
             function_key_map,
             &mut crate::lisp::types::Env::new(),
         )
         .expect("fresh local-function-key-map parent");
-        interp.define_special_variable("local-function-key-map", local_function_key_map);
         // keyboard.c keys_of_keyboard's initial_define_lispy_key entries, in
         // its order: no D-Bus (HAVE_DBUS) or w32 events, threads and inotify
         // file notification as in this build, and no `select-window' (GNU
@@ -9226,7 +9342,7 @@ impl Interpreter {
             ] {
                 // initial_define_lispy_key: store_in_keymap of the event.
                 let _ = primitives::store_in_keymap(
-                    &mut interp,
+                    interp,
                     special_event_map,
                     Value::symbol(event),
                     Value::symbol(command),
@@ -9562,8 +9678,7 @@ impl Interpreter {
                     .into(),
             ),
         );
-        crate::startup::initialize_exec_path(&mut interp)
-            .expect("callproc.c:init_callproc's exec-path");
+        crate::startup::initialize_exec_path(interp).expect("callproc.c:init_callproc's exec-path");
         // callint.c DEFVAR_KBOARD/DEFVAR_LISP variables.  Command helpers
         // dynamically bind these around calls into separately defined
         // functions, so lexical code must still observe the active prefix.
@@ -9874,64 +9989,13 @@ impl Interpreter {
         ] {
             interp.define_special_variable(name, value);
         }
-        let buffer_start = interp.current_buffer().begv();
-        let selected_window_geometry = (
-            interp.frame_width(),
-            interp.frame_height().saturating_sub(1).max(1),
-            0,
-            0,
-        );
-        let selected_window_buffer = interp.current_buffer_id;
-        let selected_window = primitives::make_leaf_window(
-            &mut interp,
-            selected_window_buffer,
-            buffer_start,
-            false,
-            selected_window_geometry,
-        );
-        interp.set_selected_window(Some(selected_window));
-        interp.set_root_window(Some(selected_window));
-        interp.old_selected_window = Some(selected_window);
-        selected_window.set_use_time(1);
-        // frame.c:make_frame shows the current buffer in the root window
-        // through set_window_buffer, and the minibuffer in the minibuffer
-        // window.
-        interp.stamp_buffer_display(interp.current_buffer_id);
-        let minibuffer_buffer_id = primitives::get_minibuffer(&mut interp, 0);
-        interp.stamp_buffer_display(minibuffer_buffer_id);
-        let messages_name = interp
-            .buffer_object(1)
-            .map_or(Value::Nil, |buffer| buffer.borrow().name());
-        interp.buffer_list.push((1, messages_name));
-        let minibuffer_window_geometry = (
-            interp.frame_width(),
-            1,
-            0,
-            interp.frame_height().saturating_sub(1).max(1),
-        );
-        // make_frame: `mw->mini = 1'.
-        let minibuffer_window = primitives::make_leaf_window(
-            &mut interp,
-            minibuffer_buffer_id,
-            1,
-            true,
-            minibuffer_window_geometry,
-        );
-        // make_frame: `wset_next (rw, mini_window); wset_prev (mw,
-        // root_window)'.
-        selected_window.set_next_sibling(Some(minibuffer_window));
-        minibuffer_window.set_prev_sibling(Some(selected_window));
-        interp.set_minibuffer_window(Some(minibuffer_window));
-        // init_window: `minibuf_window = f->minibuffer_window'.
-        interp.set_minibuf_window(Some(minibuffer_window));
-        // The two windows show their buffers from the start.
-        interp.recount_buffer_windows();
-        // editfns.c:init_editfns: emacs.c:main computes the user names
-        // once in every process.
-        interp.init_editfns();
+        crate::lisp::native_comp::initialize_runtime(interp);
+        interp.define_oracle_printed_defaults();
         // data.c, buffer.c and font.c call make_symbol_constant on these
-        // actual C-created objects. Reusing their names does not recreate
-        // either the constant bit or the dedicated C slot.
+        // actual C-created objects once each is bound (font.c 5933-5954
+        // binds each style table, then makes it constant). Reusing their
+        // names does not recreate either the constant bit or the
+        // dedicated C slot.
         for name in [
             "most-positive-fixnum",
             "most-negative-fixnum",
@@ -9942,28 +10006,10 @@ impl Interpreter {
         ] {
             SymbolName::intern_str(name).cell().set_constant(true);
         }
-        crate::lisp::native_comp::initialize_runtime(&mut interp);
-        // lisp.h's lispsym: every symbol interned when construction ends,
-        // the cached keys' among them, is builtin. An image refers to such
-        // a symbol by name, which a process that loads it has made by now
-        // (`for_image' makes a part of what `new' makes); it maps the
-        // others where it holds them.
-        crate::lisp::types::symbols::intern_all_keys();
-        for symbol in interp.globals.names() {
-            symbol.cell().mark_builtin();
+        interp.define_static_symbols();
+        for name in gnu_non_special_startup_globals() {
+            interp.unmark_special_variable(name);
         }
-        // emacs.c:main's `if (!initialized)' blocks (1967, 2313): what the
-        // syms_of_* functions make, which a dumped Emacs takes from its
-        // dump, is made in the dumping process alone, after the mark, so
-        // that an image maps it.
-        if !image {
-            interp.define_oracle_printed_defaults();
-            interp.define_static_symbols();
-            for name in gnu_non_special_startup_globals() {
-                interp.unmark_special_variable(name);
-            }
-        }
-        interp
     }
 
     /// The DEFVAR_* slots of the contracted oracle build whose C owners

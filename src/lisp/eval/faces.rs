@@ -15,9 +15,8 @@ impl Interpreter {
     ///
     /// syms_of_xfaces makes Vface_new_frame_defaults, the face definitions
     /// for new frames: an `eq' table of each face's symbol to its id and
-    /// global lface vector.  The default face is face 0 from the start,
-    /// and the selected frame's own definition of it is the one
-    /// realize_default_face gives a tty frame.
+    /// global lface vector.  The default face is face 0 from the start.
+    /// A dumped Emacs takes them from its dump.
     pub(crate) fn initialize_native_face_variables(&mut self) {
         let default = Value::symbol("default");
         let defaults = crate::lisp::json::make_hash_table(
@@ -35,12 +34,6 @@ impl Interpreter {
         // symbol's `face' property.  The precreated default face must
         // enter through the same lifecycle as later faces.
         self.put_symbol_property("default", "face", Value::Integer(0));
-        let frame_faces = crate::lisp::json::make_hash_table(
-            self,
-            "eq",
-            vec![(default, tty_default_lisp_face_vector())],
-        );
-        self.selected_frame_id.borrow_mut().face_hash_table = Some(frame_faces);
         self.define_special_variable("face-filters-always-match", Value::Nil);
         self.define_special_variable("face-default-stipple", Value::String("gray3".into()));
         self.define_special_variable("scalable-fonts-allowed", Value::Nil);
@@ -49,6 +42,18 @@ impl Interpreter {
         self.define_special_variable("face-font-rescale-alist", Value::Nil);
         self.define_special_variable("face-near-same-color-threshold", Value::Integer(30_000));
         self.define_special_variable("face-font-lax-matched-attributes", Value::T);
+    }
+
+    /// The initial frame's own definition of the default face, the one
+    /// realize_default_face gives a tty frame: the frame is this
+    /// process's, made whether or not a dump is loaded.
+    pub(crate) fn initialize_initial_frame_faces(&mut self) {
+        let frame_faces = crate::lisp::json::make_hash_table(
+            self,
+            "eq",
+            vec![(Value::symbol("default"), tty_default_lisp_face_vector())],
+        );
+        self.selected_frame_id.borrow_mut().face_hash_table = Some(frame_faces);
     }
 
     /// xfaces.c:init_xfaces after a dump loads: lface_id_to_name from
