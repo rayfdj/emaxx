@@ -154,6 +154,9 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   `member' and the five variable subrs have entries of their own (`+'
   86.1 against GNU's 151.0, `member' 175.1 against 160.0, `boundp' 135.1
   against 73.0, its body what is left over GNU's).  S6 is next.
+  Round 455: stage S6; every general fixed wrapper calls its subr itself
+  (`delq' 200.1 against GNU's 151.0, `symbol-name' 91.2 against 58.0,
+  about 17 fewer a call).  S7 is next.
 - **Done: D9** (round 376).  A one-argument recursion of dynamic-binding
   byte code costs 634.0 instructions a level against GNU's 636.2 (693.0
   before); the lexical one 360.1 against 314.9, and the suite's
@@ -26385,6 +26388,99 @@ setup_process_coding_systems's check now refuses). A 13-form
   in both binaries; round 448 recorded the stack scan moving lex-rec by
   about 110 a unit either way with the environment's size alone: layout.
   D4's stages S6 to S10 are left.
+- **Round 455: a general fixed-arity subr's entry calls the subr in the
+  wrapper (M2, D4, the plan's stage S6; not closed).**  **GNU**: a
+  native function calls a subr through the C function's own address,
+  stored in comp.c's freloc slot (865, freloc_check_fill:
+  `subr->function.a0'); emit_call (1044) calls through the slot, so no
+  instruction stands between the call and Fdelq's body.  **Before**:
+  each of the 1,291 general fixed wrappers of the Linux table (1,281 of
+  the Darwin one) passed its index and a slice to `invoke_subr', which
+  tested the index against the table, computed the subr's address, read
+  its full-arity word, compared the slice's length with the arity, then
+  made the call: 37 instructions from the wrapper's entry to the subr's
+  Rust entry and back (36 for one argument), measured first, before any
+  code, by disassembly and callgrind, against GNU's none.  **The
+  stage**: the wrapper calls `call_fixed_subr::<N>(INDEX, [arguments])',
+  inlined, which reads the same full-arity word through
+  `whole_arity_entry' (the word alone, the count being the arity by
+  construction, with a debug assertion that it is) and runs
+  `invoke_direct_subr''s body; a word not yet recorded is
+  `invoke_subr''s, out of line, as every call was before.  With the
+  index and the count constants the bound, the address and the arity
+  comparison fold, and the call into `invoke_subr' with its frame goes:
+  19 instructions for one argument and 22 for two, where the build's
+  branch alignment puts two no-ops.  No new static, cache or table; the
+  word is the one `invoke_subr''s first branch reads; the helper lies in
+  the span anti_cheat.rs scans and matches none of its patterns, and the
+  generator's selections are unchanged; the two tables differ from round
+  454's in the general fixed wrappers' bodies alone, the Linux one
+  regenerated from GNU's build by CI's recipe and both re-emitting to
+  the same bytes.  Two test helpers (`#[cfg(test)]') read and clear the
+  word so that a test makes a subr's first call again.  **Tests**,
+  committed before the stage, guards that pass on the base: a cli_parity
+  test of fifteen subrs of arities 1 to 4, natively compiled on both
+  sides, 80 rows of answers and wrong-type, range and invalid-regexp
+  signals caught in native condition-cases, GNU, the base and the head
+  agreeing in every row; and `fixed_entries_answer_as_invoke_subr',
+  forty-one calls of thirty-six subrs of every arity from 0 to 8 through
+  the link table against `primitives::call', from a forgotten word, with
+  bodies that run Lisp and that collect, and a native catch taking
+  throws from Fthrow and from `mapc''s function as GNU prints them.
+  **Counts** (instructions an iteration of the probes' loops; base,
+  head, GNU): `symbol-name' 108.1, 91.2, 58.0; `symbol-plist' 120.2,
+  103.2, 58.0; `delq' 215.2, 200.1, 151.0; `assoc' 268.2, 253.1, 167.0;
+  `funcall' of `symbol-plist' 286.2, 269.2, 209.0; three window
+  accessors 333.2, 282.1, 144.0; the entries of rounds 374, 377 and 454
+  and the guards within 0.5.  The plan's expectations are met (about 17
+  fewer a call: 17 for one argument, 15 for two).  What separates the
+  call from GNU's after S6 is the wrapper's: the array (N + 2), the
+  entry word (3; S8's constant entry), the active call (5) and the
+  Result (3).  The release binary's text grows from 9,985,320 to
+  10,088,904 bytes (103.6 KB, about 80 bytes a wrapper; the plan said
+  under 100 KB).  The independent review (does the round cheat or break
+  something) ran eight natively compiled programs on GNU, the base and
+  the head, with the same bytes and exit status on all three: arities 0
+  to 8 with absent optional arguments, wrong-type and range signals and
+  bodies that run Lisp; a subr's first call in a fresh process
+  signalling and throwing; throws to a native catch from Fthrow, `mapc',
+  `mapconcat' and `assoc''s test function, with the specpdl, the
+  handlers and the frame depth intact after; a pending quit taken at the
+  same call as GNU's; collections inside callees, also under
+  EMAXX_GC_VERIFY=1; `funcall', advice and subrs with no direct entry.
+  It counted under gdb that `symbol-name' reaches `invoke_subr' three
+  times in a process whether it is called 100 or 1,000 times (the base
+  4,125 for 100) and that subrs with no direct entry still reach it
+  every call; checked that only subrs of the general kind record the
+  word, so no MANY, UNEVALLED or entry-owning subr takes the new branch,
+  and that the debug assertion holds for every wrapper of both tables;
+  and regenerated the Linux table byte for byte by CI's recipe and
+  re-emitted both tables to the committed bytes.  It found no cheating,
+  no forwarding to GNU and nothing broken; its one note, that the word's
+  comment said nothing but `set' writes it where a test helper now
+  clears it, is corrected (9707f408).  Validation of the round's two
+  commits, gate profile, one test thread a process, run as a user other
+  than root, on 702629c6: the grouped gate 3,907 passed, 0 failed, 2
+  ignored (the round's library test among them); cli 30, cli_parity 295
+  (the round's one among them), ert_runner 3, native_comp_identity 1,
+  native_thread_continuations 18, package_lifecycle 5, runtime_ownership
+  7 and runtime_forgotten_handle 1; the doctests, 9 passing and 18 that
+  must fail to compile; the harness's own tests 59.  The comment's
+  commit 9707f408 changes a comment alone; rustfmt and clippy `-D
+  warnings' are clean on it.  The round audit reports no hard finding,
+  5,527 changed lines (all but about 300 the regenerated tables) with 2
+  tests and 8 assertions added and none removed.  **Cost.**
+  Instructions a unit against round 454's release, both measured in one
+  session at install paths of one length: callint -3,080.2, lex-rec
+  -61.6, startup 71,192 lower, native-mapcar -136.2, every other probe
+  within 2 but replace-match, +10.2, +8.6 and +8.1 over three runs of
+  each binary (of 30,263 a unit).  By function (fn.py) it is -0.2 at PAD
+  min and +1.1 at 1000, and +7.9 in a work directory as long as
+  probes.sh's, where glibc's malloc_consolidate rises 7.2 and the
+  collector's conservative scan the rest, with no function of the
+  mutator moving, the scan's machine code identical in both binaries and
+  no native code on the probe's path: placement, as round 454's lex-rec.
+  D4's stages S7 to S10 are left.
 - **Round 367 is unfinished: its draft is packaged in `wip/r367/`, and
   `src/` is round 366's.**  The subject is the finding below that `nil'
   and `t' are symbols to eval_sub.  `wip/r367/impl.patch` is the change
