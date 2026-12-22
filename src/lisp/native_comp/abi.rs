@@ -51,7 +51,8 @@ pub(crate) struct NativeSubr {
 /// One word caching a direct entry: 0 until it is known, 1 when there is
 /// none, else the address of the DirectPrimitive.  It is written by
 /// `set', from a DirectPrimitive or None, and by nothing else but a test's
-/// return of the word to 0 (`NativeSubr::forget_full_arity_entry');
+/// return of the word to 0 (`NativeSubr::forget_full_arity_entry' and
+/// `forget_direct_entry');
 /// neither marker is a function's address, so a word past 1 read from it
 /// is a DirectPrimitive by construction: the one place its word becomes
 /// the function again.
@@ -234,6 +235,20 @@ impl NativeSubr {
             .store(0, std::sync::atomic::Ordering::Relaxed);
     }
 
+    /// Whether the direct entry is resolved yet (`direct_entry').
+    #[cfg(test)]
+    pub(crate) fn direct_entry_known(&self) -> bool {
+        self.direct.get().is_some()
+    }
+
+    /// The direct entry forgotten, the word as it is before the subr's
+    /// first call, so that a test makes that call again: the next call
+    /// through `call' resolves it anew.
+    #[cfg(test)]
+    pub(crate) fn forget_direct_entry(&self) {
+        self.direct.0.store(0, std::sync::atomic::Ordering::Relaxed);
+    }
+
     /// Remember DIRECT, the direct entry admitting COUNT arguments, as the
     /// full-arity entry when COUNT is this subr's whole fixed arity.
     #[inline]
@@ -279,8 +294,9 @@ impl NativeSubr {
     }
 
     /// eval.c:funcall_subr for ARGS: the direct entry when their count lies
-    /// in the subr's range, read from its own arity words; any other case
-    /// through the name's facts.
+    /// in the subr's range, read from its own arity words; a count outside
+    /// it funcall_subr's error, and any other case through the name's facts
+    /// (`call_by_facts').
     #[inline(always)]
     pub(crate) fn call(
         &'static self,
@@ -320,9 +336,30 @@ impl NativeSubr {
         })
     }
 
+    /// `resolved_direct_admitting' of a call of a subr of any number of
+    /// arguments whose count is at least MINIMUM, the subr's minimum, as a
+    /// generated entry of the MANY ABI tests it: the word alone, the count
+    /// having no maximum.
+    #[inline(always)]
+    pub(crate) fn resolved_many_entry(
+        &self,
+        minimum: i16,
+    ) -> Option<crate::lisp::primitives::DirectPrimitive> {
+        debug_assert!(
+            self.max_args_word == -2 && i32::from(self.min_args) == i32::from(minimum),
+            "{} takes {} to {} arguments, not {minimum} or more",
+            self.name,
+            self.min_args,
+            self.max_args_word
+        );
+        self.direct.get().flatten()
+    }
+
     /// `call' of a subr with no direct entry, or of ARGS outside its range:
-    /// through the name's facts, out of line so that the direct call's
-    /// callers keep their registers.
+    /// a count outside the range of a subr that evaluates its arguments is
+    /// funcall_subr's error, which names the subr itself and the count;
+    /// any other call goes through the name's facts.  Out of line so that
+    /// the direct call's callers keep their registers.
     #[inline(never)]
     fn call_by_facts(
         &'static self,
@@ -330,6 +367,24 @@ impl NativeSubr {
         args: &[crate::lisp::types::Value],
         env: &mut crate::lisp::types::Env,
     ) -> Result<crate::lisp::types::Value, crate::lisp::types::LispError> {
+        let count = args.len();
+        let maximum = self.max_args_word;
+        if maximum != -1
+            && (count < usize::from(self.min_args)
+                || usize::try_from(maximum).is_ok_and(|maximum| count > maximum))
+        {
+            // eval.c:funcall_subr: xsignal2 (Qwrong_number_of_arguments,
+            // fun, make_fixnum (numargs)), FUN the subr.
+            return Err(crate::lisp::types::LispError::SignalValue(
+                crate::lisp::types::Value::list([
+                    crate::lisp::types::Value::symbol("wrong-number-of-arguments"),
+                    crate::lisp::types::Value::BuiltinFunc(BuiltinRef::from_subr(self)),
+                    crate::lisp::types::Value::Integer(
+                        i64::try_from(count).expect("a count fits a fixnum"),
+                    ),
+                ]),
+            ));
+        }
         crate::lisp::primitives::call_with_facts(interp, self.name, self.facts(), args, env)
     }
 

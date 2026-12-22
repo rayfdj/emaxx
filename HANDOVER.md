@@ -157,6 +157,8 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   Round 455: stage S6; every general fixed wrapper calls its subr itself
   (`delq' 200.1 against GNU's 151.0, `symbol-name' 91.2 against 58.0,
   about 17 fewer a call).  S7 is next.
+  Round 456: stage S7; every general MANY wrapper calls its subr itself
+  (`logand' 156.2 against GNU's 147.0, 37 fewer a call).  S8 is next.
 - **Done: D9** (round 376).  A one-argument recursion of dynamic-binding
   byte code costs 634.0 instructions a level against GNU's 636.2 (693.0
   before); the lexical one 360.1 against 314.9, and the suite's
@@ -26481,6 +26483,89 @@ setup_process_coding_systems's check now refuses). A 13-form
   mutator moving, the scan's machine code identical in both binaries and
   no native code on the probe's path: placement, as round 454's lex-rec.
   D4's stages S7 to S10 are left.
+- **Round 456: a general MANY subr's entry calls the subr in the wrapper
+  (M2, D4, the plan's stage S7; not closed).**  **GNU**: native code
+  calls a subr of MANY arguments through the C function's address in
+  comp.c's freloc slot, emit_call_ref (1098) passing the count as a
+  constant and the address of the first argument's frame slot, so the
+  native function calls Flogand (nargs, args) itself, with no count test
+  (comp.el makes a `callref' of any MANY subr whatever the count).
+  **Before**: each of the 53 general MANY wrappers called
+  `invoke_subr_many', which made a slice and called `invoke_subr', which
+  read the full-arity word (never recorded for a MANY subr), the kind
+  byte (the general kind for all 53) and then `invoke_other_subr''s
+  `direct' word: 65 instructions from the wrapper's entry to the subr's
+  Rust entry and back, measured first, before any code, by disassembly
+  and callgrind, against GNU's none.  **The stage**: the wrapper calls
+  `call_many_subr(INDEX, MIN, nargs, args)', inlined beside round 455's
+  `call_fixed_subr': a count of at least MIN, a vector that is not null,
+  the subr's `direct' word (the word `invoke_other_subr' read; no new
+  state), then `invoke_direct_subr''s body with the caller's vector as
+  the slice; every other case, a null vector and a negative count
+  included, is `invoke_subr_many''s, out of line, as before.  Its
+  wrapper runs 28 instructions, two of them the build's alignment
+  no-ops.  No new static, cache or table; the scanned literals are the
+  same set; the two tables differ from round 455's in the 53 MANY
+  wrappers' bodies alone, the Linux one regenerated from GNU's build by
+  CI's recipe and both re-emitting to the same bytes.  **The fault**:
+  the library test showed that an entry called with fewer arguments than
+  its minimum signalled with the subr's symbol,
+  `(wrong-number-of-arguments format 0)', where eval.c's funcall_subr
+  (3186-3190) names the subr itself, as Emaxx's native `funcall' and
+  `apply' of a subr already did; `NativeSubr::call_by_facts' now signals
+  funcall_subr's condition for a count outside the range of a subr that
+  is not UNEVALLED (5332717a), on the path out of line.  GNU's native
+  code makes no such check (its native `(format)' with no arguments dies
+  of a segmentation fault), so funcall_subr's is the nearest GNU answer.
+  **Tests**, committed first: `many_entries_answer_as_invoke_subr',
+  thirty-nine calls of eighteen MANY subrs of minimums 0, 1 and 2
+  through the link table against `primitives::call', at the minimum,
+  above it, zero with a vector and with a null one, below the minimum, a
+  negative count, wrong-type and range arguments and bodies that run
+  Lisp and that collect, from a forgotten word (its commit message says
+  twenty subrs; it is eighteen), which failed on the base at the first
+  row below a minimum; and a cli_parity guard of twenty MANY subrs, 71
+  rows natively compiled on both sides, GNU, the base and the head
+  agreeing.  **Counts** (instructions an iteration of the probes' loops;
+  base, head, GNU): `logand' 193.1, 156.2, 147.0; `/' 275.1, 238.2,
+  158.0 (new probe); `concat' 977.8, 940.8, 1,079.9 (new probe); the
+  entries of rounds 374, 377, 454 and 455 and the guards within 0.7.
+  The plan's 27 fewer was read at round 371, before rounds 437 and 454
+  changed `invoke_subr'; the stage saves 37.  The release binary's text
+  grows by 5,408 bytes.  The independent review (does the round cheat or
+  break something) ran natively compiled programs on GNU (each under a
+  memory and a time limit), the base and the head: 63 callers of MANY
+  subrs, each called twice, 107 rows the same on all three (also under
+  EMAXX_GC_VERIFY=1 on both builds), covering minimums 0, 1, 2 and 4,
+  counts of zero, at and above the minimum, wrong-type, range, arith and
+  format errors, hooks, `sort', wrappers and widgets that run Lisp and
+  collect, `handler-bind-1', `funcall-interactively', throws to a native
+  catch, `quit' signalled and through `quit-flag', and `apply' and
+  `funcall' of the same subrs; a fresh process's first and second calls;
+  eval depth and excessive nesting at the same depth; handlers and
+  catches popped before a call that signals; and objects held only in
+  the native vector across a collection.  It checked that only subrs of
+  the general kind take the new branch, that a null vector and a
+  negative count still take the old path, that the condition of 5332717a
+  is reached only from the native entries and never for a count in
+  range, regenerated the Linux table byte for byte by CI's recipe and
+  re-emitted the Darwin one, and ran both new tests plain and under GC
+  verification.  It found no cheating, no forwarding to GNU and nothing
+  broken.  Validation of the round's three commits, gate profile, one
+  test thread a process, run as a user other than root, on 206024e9: the
+  grouped gate 3,908 passed, 0 failed, 2 ignored (the round's library
+  test among them); cli 30, cli_parity 296 (the round's one among them),
+  ert_runner 3, native_comp_identity 1, native_thread_continuations 18,
+  package_lifecycle 5, runtime_ownership 7 and runtime_forgotten_handle
+  1; the doctests, 9 passing and 18 that must fail to compile; the
+  harness's own tests 59.  The round audit reports no hard finding, 784
+  changed lines (212 of them the regenerated tables) with 2 tests and 10
+  assertions added and none removed; clippy `-D warnings' and rustfmt
+  clean.  **Cost.**  Instructions a unit against round 455's release,
+  both measured in one session at install paths of one length: callint
+  -1,251.2, mapcar-bc -13.3, startup 11,392 lower, every other probe
+  within 2 (killall +0.8 the only rise).  D4's stages S8 to S10 are
+  left.
 - **Round 367 is unfinished: its draft is packaged in `wip/r367/`, and
   `src/` is round 366's.**  The subject is the finding below that `nil'
   and `t' are symbols to eval_sub.  `wip/r367/impl.patch` is the change
@@ -31129,6 +31214,38 @@ ert-tests as a whole 26,307 ms against 27,211.
   (2.43 against 1.97), mule-tests (1.62 against 1.17), package-tests
   (6.06 against 5.64) and comp-tests (11.76 against 11.46).
 
+**On `272ea87`** (round 455): the Rust gate (run 51086165373) failed its
+  first attempt in cli_parity and passed its second: 3,907 library
+  tests, the round's library test among them, the eight integration
+  targets (360, the round's cli_parity test among them), the binaries'
+  tests (63) and the doc stage, nine doctests passing and eighteen that
+  must fail to compile, none failed.  The first attempt's failing test,
+  `a_cpu_profile_of_a_recursion_past_the_backtraces_growth_files_its_frames',
+  found GNU's output empty and no exit status: GNU 30.2 had died on the
+  test's program, its own race.  grow_specpdl_allocation (eval.c 2466)
+  frees the old backtrace in xpalloc before `specpdl' points at the new
+  one, and a SIGPROF in that gap makes the profiler read the freed
+  frames; alone, GNU did not finish 10 of 1,000 runs of the program here
+  (each grown past 11 GB and killed), and under a 3 GB limit one died of
+  a segmentation fault, one of memory exhausted and one hung in
+  cmd_error's specbind.  The test samples that growth on purpose; Emaxx
+  answered `(t t t)', GNU's answer when it finishes.  The frozen run
+  (run 51086171275) matched all 7,928 outcomes with no unsuccessful
+  execution and no accepted pair,
+  `eglot-test-rust-completion-exit-function' passing on both sides.
+  Setup 50.9 s against 47.2 s (1.078), test bodies 233.5 s against 221.2
+  s (1.056), in all 1.060 (GNU's suite took 268 s, round 454's 273 s);
+  process-tests' bodies took 11.35 s against 1.47 s,
+  `process-tests/multiple-threads-waiting' 9.75 s of them against 0.003
+  s, round 427's wait; without process-tests the bodies read 1.011,
+  without it and the eglot file 1.015 (the eglot file's bodies took
+  29.95 s against 30.39 s), and over the 35 files whose body took GNU
+  more than a second the median of the per-file body ratios is 1.018.
+  The widest body gaps are tramp-tests (15.40 s against 13.74 s),
+  comp-tests (10.96 against 10.06), mule-tests (1.76 against 1.42),
+  package-tests (5.80 against 5.51), autorevert-tests (2.03 against
+  1.79) and semantic-utest-ia (2.24 against 2.02).
+
 **The eglot mismatch of rounds 383 to 389 is GNU's own race**, found on
   25 Nov by running the one test alone.
   `eglot-test-rust-completion-exit-function' connects twice
@@ -31155,6 +31272,18 @@ ert-tests as a whole 26,307 ms against 27,211.
   The first acceptance was in round 396's run: GNU's side timed out.
 
 **Findings recorded, not fixed:**
+- **Found after the scope lock (round 456), outside the round.**  One
+  line each: native `(<)' with no arguments answers t on GNU
+  (arithcompare_driver of none), where Emaxx signals
+  wrong-number-of-arguments, and `(file-name-concat)' with none is
+  probably the same case (fileio.c 844, read only); the cli_parity test
+  of a CPU profile of a recursion past the backtrace's growth fails when
+  GNU 30.2 itself dies on its program, about one run in a hundred here
+  (grown past 11 GB and killed, a segmentation fault, memory exhausted,
+  or hung in cmd_error's specbind), GNU's own race:
+  grow_specpdl_allocation (eval.c 2466) frees the old backtrace before
+  `specpdl' points at the new one, and the profiler's SIGPROF can read
+  it in between, which is the growth the test means to sample.
 - **Found after the scope lock (round 452), outside the round.**  One
   line each: GNU's dump_buffer also clears local_minor_modes, last_name,
   last_selected_window, point_before_scroll, clip_changed and

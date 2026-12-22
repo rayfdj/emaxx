@@ -328,9 +328,15 @@ fn emit(table: &Table) -> String {
             continue;
         }
         match primitive.max_args {
-            -2 => generated.push_str(&format!(
-                "unsafe extern \"C\" fn native_subr_{index:04}(nargs: isize, args: *const super::runtime::NativeWord) -> super::runtime::NativeWord {{\n    unsafe {{ super::runtime::invoke_subr_many({index}, nargs, args) }}\n}}\n\n"
-            )),
+            // Any number of arguments: the subr's direct entry called in
+            // the wrapper itself with the caller's vector, the index and
+            // the minimum its constants.
+            -2 => {
+                let minimum = primitive.min_args;
+                generated.push_str(&format!(
+                    "unsafe extern \"C\" fn native_subr_{index:04}(nargs: isize, args: *const super::runtime::NativeWord) -> super::runtime::NativeWord {{\n    unsafe {{ super::runtime::call_many_subr({index}, {minimum}, nargs, args) }}\n}}\n\n"
+                ));
+            }
             -1 => generated.push_str(&format!(
                 "extern \"C\" fn native_subr_{index:04}(args: super::runtime::NativeWord) -> super::runtime::NativeWord {{\n    super::runtime::invoke_subr({index}, &[args])\n}}\n\n"
             )),

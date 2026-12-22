@@ -3318,6 +3318,41 @@ pub(crate) fn call_fixed_subr<const N: usize>(
     }
 }
 
+/// The generated entry of a subr of any number of arguments with no entry
+/// of its own, INDEX its place in the table and MINIMUM its least count
+/// (lisp.h's min_args): as native code's call through comp.c's freloc slot
+/// (emit_call_ref) reaches the subr's C function with the count and the
+/// vector at once, its direct entry called with the caller's ARGUMENT_COUNT
+/// words at ARGUMENTS (`invoke_direct_subr'), the index and the minimum
+/// being constants of the entry.  A count below the minimum (a negative one
+/// among them), a null vector, and a subr whose entry no call has resolved
+/// yet or that has none, are `invoke_subr_many''s, out of line.
+///
+/// # Safety
+/// As `invoke_subr_many''s: generated code's MANY count and vector.
+#[inline(always)]
+pub(crate) unsafe fn call_many_subr(
+    index: usize,
+    minimum: i16,
+    argument_count: isize,
+    arguments: *const NativeWord,
+) -> NativeWord {
+    if argument_count >= isize::from(minimum)
+        && !arguments.is_null()
+        && let Some(direct) = super::abi::native_subrs()
+            .get(index)
+            .and_then(|subroutine| subroutine.resolved_many_entry(minimum))
+    {
+        // SAFETY: generated code's count, not negative since the minimum
+        // is not, and its vector of live words.
+        return invoke_direct_subr(direct, unsafe {
+            std::slice::from_raw_parts(arguments, argument_count.cast_unsigned())
+        });
+    }
+    // SAFETY: the caller's.
+    unsafe { invoke_subr_many(index, argument_count, arguments) }
+}
+
 /// `invoke_other_subr' when the subr has no direct entry for this many
 /// arguments.
 #[cold]
@@ -10924,6 +10959,329 @@ mod tests {
             "(t (thrown (from b) (caught (wrong-type-argument symbolp 5))) \
              (thrown (from b) (caught (wrong-type-argument symbolp 5))))"
         );
+    }
+
+    /// General MANY subrs of minimum 0, 1 and 2, each with the arguments
+    /// of a native call as a Lisp list: counts at the minimum, above it
+    /// and below it, answers, wrong-type and range arguments, bodies that
+    /// run Lisp (the hooks, `sort''s predicate, `widget-apply''s function)
+    /// and bodies that collect (the predicate, the hook's function and
+    /// `run-hook-wrapped''s wrapper call `garbage-collect' while the
+    /// entry's vector is live).
+    const MANY_ENTRY_CALLS: &[(&str, &str)] = &[
+        ("concat", "(list)"),
+        ("concat", "(list \"ab\" (list ?c) [?d])"),
+        ("concat", "(list \"a\" 5)"),
+        ("vector", "(list)"),
+        ("vector", "(list 1 'a \"b\")"),
+        ("vconcat", "(list (list 1 2) \"ab\" [c])"),
+        ("append", "(list (list 1) [2] \"c\" 'd)"),
+        ("append", "(list 5 nil)"),
+        ("string", "(list ?a ?\\x100)"),
+        ("string", "(list 'x)"),
+        ("logand", "(list)"),
+        ("logand", "(list 7 12)"),
+        ("logand", "(list 7 'x)"),
+        ("logior", "(list 1 2 4)"),
+        ("*", "(list most-positive-fixnum 4)"),
+        ("*", "(list 2 1.5)"),
+        ("run-hooks", "(list)"),
+        ("run-hooks", "(list 'zz-many-hook 'zz-many-hook)"),
+        ("format", "(list)"),
+        ("format", "(list \"x\")"),
+        ("format", "(list \"%s-%d\" 'a 5)"),
+        ("format", "(list 5)"),
+        ("/", "(list)"),
+        ("/", "(list 8)"),
+        ("/", "(list 7 2 2)"),
+        ("/", "(list 7 0)"),
+        ("record", "(list)"),
+        ("record", "(list 'zz-record 1 2)"),
+        ("propertize", "(list \"ab\" 'face 'bold)"),
+        ("propertize", "(list \"ab\" 'face)"),
+        ("file-name-concat", "(list \"a\" \"b/\" \"c\")"),
+        (
+            "run-hook-with-args-until-success",
+            "(list 'zz-many-hook 1 2)",
+        ),
+        (
+            "sort",
+            "(list (list 3 1 2) (lambda (a b) (garbage-collect) (< a b)))",
+        ),
+        ("sort", "(list 5 #'<)"),
+        ("run-hook-wrapped", "(list 'zz-many-hook)"),
+        (
+            "run-hook-wrapped",
+            "(list 'zz-many-hook (lambda (f &rest a) (garbage-collect) (list f a)) 3)",
+        ),
+        ("widget-apply", "(list nil)"),
+        (
+            "widget-apply",
+            "(list (list 'zz-widget :zz-fn #'list) :zz-fn 1 2)",
+        ),
+        ("widget-apply", "(list 5 :zz-fn)"),
+    ];
+
+    /// How `many_entry_answer' calls a MANY subr.
+    #[derive(Clone, Copy)]
+    enum ManyCall {
+        /// `primitives::call', as eval.c:funcall_subr's caller.
+        Primitive,
+        /// The subr's link-table entry, as a native function calls it:
+        /// its count, and the vector or a null one.
+        Entry { count: isize, null: bool },
+        /// `invoke_subr_many' itself, called with the same.
+        OutOfLine { count: isize, null: bool },
+    }
+
+    /// What NAME answers of the arguments FORM's list evaluates to, called
+    /// as CALL says.  A signal answers its condition.
+    fn many_entry_answer(
+        interpreter: &mut Interpreter,
+        runtime: &mut NativeRuntime,
+        environment: &mut Env,
+        name: &str,
+        form: &str,
+        call: ManyCall,
+    ) -> Result<Value, Value> {
+        let mut arguments = crate::lisp::alloc::RootedVec::new();
+        let list = eval_form(interpreter, environment, form);
+        for argument in list.to_vec().expect("an argument list") {
+            arguments.push(argument);
+        }
+        let index = super::super::abi::native_subrs()
+            .iter()
+            .position(|subroutine| subroutine.name == name)
+            .unwrap_or_else(|| panic!("{name} belongs to the native ABI"));
+        let (count, null, out_of_line) = match call {
+            ManyCall::Primitive => {
+                return crate::lisp::primitives::call(interpreter, name, &arguments, environment)
+                    .map_err(|error| crate::lisp::eval::error_condition_value(&error));
+            }
+            ManyCall::Entry { count, null } => (count, null, false),
+            ManyCall::OutOfLine { count, null } => (count, null, true),
+        };
+        let index = Value::Integer(i64::try_from(index).expect("an index"));
+        let count = Value::Integer(i64::try_from(count).expect("a count"));
+        runtime
+            .invoke(
+                interpreter,
+                environment,
+                call_many_entry as *const c_void,
+                NativeCallingConvention::Fixed,
+                &[
+                    index,
+                    count,
+                    list,
+                    Value::from_bool(null),
+                    Value::from_bool(out_of_line),
+                ],
+            )
+            .map_err(|error| crate::lisp::eval::error_condition_value(&error))
+    }
+
+    /// The MANY subr at INDEX called with COUNT and a vector in this frame
+    /// of the words of the list ARGUMENTS, or a null vector when NULL is
+    /// not nil: through its link-table entry, as a native function calls
+    /// it, or through `invoke_subr_many' when OUT_OF_LINE is not nil.
+    extern "C" fn call_many_entry(
+        index: NativeWord,
+        count: NativeWord,
+        arguments: NativeWord,
+        null: NativeWord,
+        out_of_line: NativeWord,
+    ) -> NativeWord {
+        let index =
+            usize::try_from(decode_fixnum(index).expect("a fixnum index")).expect("an index");
+        let count =
+            isize::try_from(decode_fixnum(count).expect("a fixnum count")).expect("a count");
+        let mut words: [NativeWord; 8] = [0; 8];
+        let mut length = 0;
+        let mut tail = arguments;
+        while native_consp(tail) {
+            // SAFETY: TAIL is a cons of a live list.
+            words[length] = unsafe { native_car(tail) };
+            tail = unsafe { native_cdr(tail) };
+            length += 1;
+        }
+        let vector = if null == 0 {
+            words.as_ptr()
+        } else {
+            std::ptr::null()
+        };
+        if out_of_line != 0 {
+            // SAFETY: a MANY count and vector, as generated code passes them.
+            return unsafe { invoke_subr_many(index, count, vector) };
+        }
+        // SAFETY: INDEX names a MANY subr, whose entry takes a count and a
+        // vector.
+        let entry = unsafe {
+            std::mem::transmute::<
+                *mut c_void,
+                unsafe extern "C" fn(isize, *const NativeWord) -> NativeWord,
+            >(native_subr_address(index))
+        };
+        // SAFETY: as above.
+        unsafe { entry(count, vector) }
+    }
+
+    /// Each general MANY subr's link-table entry answers as the primitive
+    /// does, the same value (`equal', for a new object) or the same
+    /// condition, from its first call, whose subr's direct entry is
+    /// forgotten first, on: at its minimum count and above it, with no
+    /// arguments and a null vector, and below its minimum, where the
+    /// condition is funcall_subr's (eval.c), wrong-number-of-arguments with
+    /// the subr and the count.  A negative count answers as
+    /// `invoke_subr_many' does.
+    #[test]
+    fn many_entries_answer_as_invoke_subr() {
+        let mut interpreter = crate::test_support::initialized_upstream_batch_interpreter();
+        let mut environment = Env::new();
+        let mut runtime = NativeRuntime::default();
+        eval_form(
+            &mut interpreter,
+            &mut environment,
+            "(progn (defvar zz-many-hook nil)
+                    (setq zz-many-hook (list (lambda (&rest a) (garbage-collect) a))))",
+        );
+        let equal = |interpreter: &mut Interpreter, left: Value, right: Value| {
+            crate::lisp::primitives::call(interpreter, "equal", &[left, right], &mut Env::new())
+                .expect("equal")
+                .is_truthy()
+        };
+        let mut minimums = std::collections::BTreeSet::new();
+        let mut names = std::collections::BTreeSet::new();
+        for (name, form) in MANY_ENTRY_CALLS {
+            let subroutine = super::super::abi::native_subrs()
+                .iter()
+                .find(|subroutine| subroutine.name == *name)
+                .unwrap_or_else(|| panic!("{name} belongs to the native ABI"));
+            assert_eq!(
+                subroutine.max_args(),
+                super::super::abi::NativeMaxArgs::Many,
+                "{name} takes any number of arguments"
+            );
+            assert!(
+                matches!(DirectSubr::of_name(name), DirectSubr::Other),
+                "{name} has no path of its own"
+            );
+            minimums.insert(subroutine.min_args);
+            if names.insert(*name) {
+                subroutine.forget_direct_entry();
+                assert!(!subroutine.direct_entry_known(), "{name}");
+            }
+            let count = isize::try_from(
+                eval_form(&mut interpreter, &mut environment, form)
+                    .to_vec()
+                    .expect("an argument list")
+                    .len(),
+            )
+            .expect("a count");
+            // Below its minimum the answer is funcall_subr's condition
+            // (eval.c), the subr and the count, as Ffuncall's of the subr
+            // is; else the primitive's.
+            let below = count < isize::try_from(subroutine.min_args).expect("a minimum");
+            for call in 0..3 {
+                let first = !subroutine.direct_entry_known();
+                let native = many_entry_answer(
+                    &mut interpreter,
+                    &mut runtime,
+                    &mut environment,
+                    name,
+                    form,
+                    ManyCall::Entry { count, null: false },
+                );
+                if first {
+                    assert!(
+                        subroutine.direct_entry_known(),
+                        "{name}: its first call resolves its entry"
+                    );
+                }
+                let mut natives = vec![native];
+                if count == 0 {
+                    natives.push(many_entry_answer(
+                        &mut interpreter,
+                        &mut runtime,
+                        &mut environment,
+                        name,
+                        form,
+                        ManyCall::Entry { count, null: true },
+                    ));
+                }
+                let expected = if below {
+                    Err(eval_form(
+                        &mut interpreter,
+                        &mut environment,
+                        &format!(
+                            "(list 'wrong-number-of-arguments (symbol-function '{name}) {count})"
+                        ),
+                    ))
+                } else {
+                    many_entry_answer(
+                        &mut interpreter,
+                        &mut runtime,
+                        &mut environment,
+                        name,
+                        form,
+                        ManyCall::Primitive,
+                    )
+                };
+                for native in natives {
+                    match (&expected, native) {
+                        (Ok(left), Ok(right)) | (Err(left), Err(right)) => assert!(
+                            equal(&mut interpreter, *left, right),
+                            "{name} of {form}, call {call}: expected {left:?}, its entry answers {right:?}"
+                        ),
+                        (expected, native) => panic!(
+                            "{name} of {form}, call {call}: expected {expected:?}, its entry answers {native:?}"
+                        ),
+                    }
+                }
+            }
+            // A negative count is invoke_subr_many's, the vector given or
+            // null.
+            for null in [false, true] {
+                let native = many_entry_answer(
+                    &mut interpreter,
+                    &mut runtime,
+                    &mut environment,
+                    name,
+                    form,
+                    ManyCall::Entry { count: -1, null },
+                );
+                let out_of_line = many_entry_answer(
+                    &mut interpreter,
+                    &mut runtime,
+                    &mut environment,
+                    name,
+                    form,
+                    ManyCall::OutOfLine { count: -1, null },
+                );
+                match (native, out_of_line) {
+                    (Err(left), Err(right)) => assert!(
+                        equal(&mut interpreter, left, right),
+                        "{name} of -1 arguments: its entry signals {left:?}, invoke_subr_many {right:?}"
+                    ),
+                    (native, out_of_line) => panic!(
+                        "{name} of -1 arguments: its entry answers {native:?}, invoke_subr_many {out_of_line:?}"
+                    ),
+                }
+            }
+        }
+        assert_eq!(
+            minimums,
+            std::collections::BTreeSet::from([0, 1, 2]),
+            "minimums 0, 1 and 2"
+        );
+        // Each has a direct entry, so that its calls after the first are
+        // the entry's own.
+        for name in names {
+            let subroutine = super::super::abi::native_subrs()
+                .iter()
+                .find(|subroutine| subroutine.name == name)
+                .expect("a subr of the table");
+            assert!(subroutine.direct_entry().is_some(), "{name}");
+        }
     }
 
     /// The subr's link-table entry, the function native code calls (comp.c's
