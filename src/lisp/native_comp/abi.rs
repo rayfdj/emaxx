@@ -43,8 +43,8 @@ pub(crate) struct NativeSubr {
     /// The direct entry of an ordinary subr (no word-level path) that
     /// takes its full arity, as the generated entry passes it: 0 until its
     /// first such call through `invoke_subr'.  The usual call from native
-    /// code reads this one word where it read the kind, the entry and the
-    /// arity.
+    /// code, a general fixed entry's (`runtime::call_fixed_subr'), reads
+    /// this one word of the subr and nothing else.
     full_arity_entry: DirectPrimitiveWord,
 }
 
@@ -197,6 +197,23 @@ impl NativeSubr {
             .get()
             .flatten()
             .filter(|_| count as isize == isize::from(self.max_args_word))
+    }
+
+    /// `full_arity_entry' of a call that passes the subr's whole fixed
+    /// arity, COUNT, as a generated entry of that many parameters does: the
+    /// word alone, the count being the arity by construction.
+    #[inline(always)]
+    pub(crate) fn whole_arity_entry(
+        &self,
+        count: usize,
+    ) -> Option<crate::lisp::primitives::DirectPrimitive> {
+        debug_assert!(
+            count as isize == isize::from(self.max_args_word),
+            "{} takes {} arguments, not {count}",
+            self.name,
+            self.max_args_word
+        );
+        self.full_arity_entry.get().flatten()
     }
 
     /// Whether the full-arity entry is recorded yet.

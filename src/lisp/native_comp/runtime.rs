@@ -3298,6 +3298,26 @@ fn invoke_direct_subr(
     }
 }
 
+/// The generated entry of a subr of N fixed arguments with no entry of its
+/// own, INDEX its place in the table: as native code's call through
+/// comp.c's freloc slot reaches the subr's C function, its full-arity
+/// entry called with ARGUMENTS (`invoke_direct_subr'), the index and the
+/// count being constants of the entry.  A subr whose entry no call has
+/// recorded yet, or that has none, is `invoke_subr''s, out of line.
+#[inline(always)]
+pub(crate) fn call_fixed_subr<const N: usize>(
+    index: usize,
+    arguments: [NativeWord; N],
+) -> NativeWord {
+    match super::abi::native_subrs()
+        .get(index)
+        .and_then(|subroutine| subroutine.whole_arity_entry(N))
+    {
+        Some(direct) => invoke_direct_subr(direct, &arguments),
+        None => invoke_subr(index, &arguments),
+    }
+}
+
 /// `invoke_other_subr' when the subr has no direct entry for this many
 /// arguments.
 #[cold]
