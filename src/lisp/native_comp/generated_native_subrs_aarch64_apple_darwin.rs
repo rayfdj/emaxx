@@ -16670,7 +16670,7 @@ extern "C" fn native_subr_1150(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    super::runtime::invoke_subr(1150, &[arg_0, arg_1])
+    super::runtime::direct_native_mapcar(1150, arg_0, arg_1)
 }
 
 extern "C" fn native_subr_1152(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
@@ -16788,7 +16788,7 @@ extern "C" fn native_subr_1173(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    super::runtime::invoke_subr(1173, &[arg_0, arg_1])
+    super::runtime::direct_native_member(1173, arg_0, arg_1)
 }
 
 extern "C" fn native_subr_1174(
@@ -17034,7 +17034,7 @@ extern "C" fn native_subr_1215(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    super::runtime::invoke_subr(1215, &[arg_0, arg_1])
+    super::runtime::direct_native_maphash(1215, arg_0, arg_1)
 }
 
 extern "C" fn native_subr_1216(
@@ -17270,14 +17270,28 @@ unsafe extern "C" fn native_subr_1262(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    unsafe { super::runtime::invoke_subr_many(1262, nargs, args) }
+    unsafe {
+        super::runtime::invoke_fixnum_arithmetic(
+            1262,
+            super::runtime::FixnumArithmetic::Min,
+            nargs,
+            args,
+        )
+    }
 }
 
 unsafe extern "C" fn native_subr_1263(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    unsafe { super::runtime::invoke_subr_many(1263, nargs, args) }
+    unsafe {
+        super::runtime::invoke_fixnum_arithmetic(
+            1263,
+            super::runtime::FixnumArithmetic::Max,
+            nargs,
+            args,
+        )
+    }
 }
 
 extern "C" fn native_subr_1264(
@@ -17312,14 +17326,28 @@ unsafe extern "C" fn native_subr_1268(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    unsafe { super::runtime::invoke_subr_many(1268, nargs, args) }
+    unsafe {
+        super::runtime::invoke_fixnum_arithmetic(
+            1268,
+            super::runtime::FixnumArithmetic::Minus,
+            nargs,
+            args,
+        )
+    }
 }
 
 unsafe extern "C" fn native_subr_1269(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    unsafe { super::runtime::invoke_subr_many(1269, nargs, args) }
+    unsafe {
+        super::runtime::invoke_fixnum_arithmetic(
+            1269,
+            super::runtime::FixnumArithmetic::Plus,
+            nargs,
+            args,
+        )
+    }
 }
 
 extern "C" fn native_subr_1270(
@@ -17425,7 +17453,7 @@ extern "C" fn native_subr_1282(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    super::runtime::invoke_subr(1282, &[arg_0, arg_1])
+    super::runtime::direct_native_local_variable_p(1282, arg_0, arg_1)
 }
 
 extern "C" fn native_subr_1283(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
@@ -17444,15 +17472,15 @@ extern "C" fn native_subr_1286(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    super::runtime::invoke_subr(1286, &[arg_0, arg_1])
+    super::runtime::direct_native_set_default(1286, arg_0, arg_1)
 }
 
 extern "C" fn native_subr_1287(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    super::runtime::invoke_subr(1287, &[arg_0])
+    super::runtime::direct_native_default_value(1287, arg_0)
 }
 
 extern "C" fn native_subr_1288(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    super::runtime::invoke_subr(1288, &[arg_0])
+    super::runtime::direct_native_default_boundp(1288, arg_0)
 }
 
 extern "C" fn native_subr_1289(
@@ -17485,7 +17513,7 @@ extern "C" fn native_subr_1293(
 }
 
 extern "C" fn native_subr_1295(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    super::runtime::invoke_subr(1295, &[arg_0])
+    super::runtime::direct_native_boundp(1295, arg_0)
 }
 
 extern "C" fn native_subr_1296(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {

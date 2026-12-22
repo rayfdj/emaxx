@@ -308,28 +308,22 @@ fn emit(table: &Table) -> String {
             ));
             continue;
         }
-        if primitive.name == "cons" {
-            assert_eq!(primitive.max_args, 2, "alloc.c:Fcons has fixed arity two");
+        if let Some((target, arity)) = wrapped_native_target(&primitive.name) {
+            assert_entry_arity(primitive, arity);
+            assert!(
+                arity >= 0,
+                "an entry that wraps a runtime function of its arguments takes a fixed number of them"
+            );
+            let (parameters, arguments) = fixed_parameters(arity);
             generated.push_str(&format!(
-                "extern \"C\" fn native_subr_{index:04}(arg_0: super::runtime::NativeWord, arg_1: super::runtime::NativeWord) -> super::runtime::NativeWord {{\n    super::runtime::invoke_cons(arg_0, arg_1)\n}}\n\n"
+                "extern \"C\" fn native_subr_{index:04}({parameters}) -> super::runtime::NativeWord {{\n    super::runtime::{target}({arguments})\n}}\n\n"
             ));
             continue;
         }
-        let comparison = match primitive.name.as_str() {
-            "<" => Some("Less"),
-            ">" => Some("Greater"),
-            "<=" => Some("LessOrEqual"),
-            ">=" => Some("GreaterOrEqual"),
-            "=" => Some("Equal"),
-            _ => None,
-        };
-        if let Some(comparison) = comparison {
-            assert_eq!(
-                primitive.max_args, -2,
-                "data.c numeric comparisons use the MANY ABI"
-            );
+        if let Some((driver, operation, arity)) = driver_native_target(&primitive.name) {
+            assert_entry_arity(primitive, arity);
             generated.push_str(&format!(
-                "unsafe extern \"C\" fn native_subr_{index:04}(nargs: isize, args: *const super::runtime::NativeWord) -> super::runtime::NativeWord {{\n    unsafe {{ super::runtime::invoke_numeric_comparison({index}, super::runtime::FixnumComparison::{comparison}, nargs, args) }}\n}}\n\n"
+                "unsafe extern \"C\" fn native_subr_{index:04}(nargs: isize, args: *const super::runtime::NativeWord) -> super::runtime::NativeWord {{\n    unsafe {{ super::runtime::{driver}({index}, super::runtime::{operation}, nargs, args) }}\n}}\n\n"
             ));
             continue;
         }
@@ -469,6 +463,55 @@ fn indexed_native_target(name: &str) -> Option<(&'static str, i32)> {
         "symbol-with-pos-pos" => ("direct_native_symbol_with_pos_pos", 1),
         "nth" => ("direct_native_nth", 2),
         "purecopy" => ("direct_native_purecopy", 1),
+        "mapcar" => ("direct_native_mapcar", 2),
+        "maphash" => ("direct_native_maphash", 2),
+        "member" => ("direct_native_member", 2),
+        "boundp" => ("direct_native_boundp", 1),
+        "default-boundp" => ("direct_native_default_boundp", 1),
+        "default-value" => ("direct_native_default_value", 1),
+        "local-variable-p" => ("direct_native_local_variable_p", 2),
+        "set-default" => ("direct_native_set_default", 2),
+        _ => return None,
+    })
+}
+
+// A subr of data.c whose DEFUN calls a driver with an operation, as Flss
+// calls arithcompare_driver with ARITH_LESS, Fplus arith_driver with Aadd
+// and Fmax minmax_driver with ARITH_GRTR: its generated entry passes its
+// index and the operation, then MANY's count and vector, to the runtime's
+// driver, which answers two fixnums from their words and makes the subr's
+// own call of any other arguments.  Each name comes with
+// the driver, the operation and the arity of its entry, as above.
+fn driver_native_target(name: &str) -> Option<(&'static str, &'static str, i32)> {
+    Some(match name {
+        "<" => ("invoke_numeric_comparison", "FixnumComparison::Less", -2),
+        ">" => ("invoke_numeric_comparison", "FixnumComparison::Greater", -2),
+        "<=" => (
+            "invoke_numeric_comparison",
+            "FixnumComparison::LessOrEqual",
+            -2,
+        ),
+        ">=" => (
+            "invoke_numeric_comparison",
+            "FixnumComparison::GreaterOrEqual",
+            -2,
+        ),
+        "=" => ("invoke_numeric_comparison", "FixnumComparison::Equal", -2),
+        "+" => ("invoke_fixnum_arithmetic", "FixnumArithmetic::Plus", -2),
+        "-" => ("invoke_fixnum_arithmetic", "FixnumArithmetic::Minus", -2),
+        "max" => ("invoke_fixnum_arithmetic", "FixnumArithmetic::Max", -2),
+        "min" => ("invoke_fixnum_arithmetic", "FixnumArithmetic::Min", -2),
+        _ => return None,
+    })
+}
+
+// A subr whose generated entry calls a runtime function of its own
+// arguments and nothing else: alloc.c's Fcons, a two-word allocation
+// that cannot inspect its operands.  Each name comes with its entry's
+// arity, as above.
+fn wrapped_native_target(name: &str) -> Option<(&'static str, i32)> {
+    Some(match name {
+        "cons" => ("invoke_cons", 2),
         _ => return None,
     })
 }
