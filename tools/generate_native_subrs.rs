@@ -334,10 +334,12 @@ fn emit(table: &Table) -> String {
             -1 => generated.push_str(&format!(
                 "extern \"C\" fn native_subr_{index:04}(args: super::runtime::NativeWord) -> super::runtime::NativeWord {{\n    super::runtime::invoke_subr({index}, &[args])\n}}\n\n"
             )),
+            // Fixed arity: the subr's full-arity entry called in the
+            // wrapper itself, the index and the count its constants.
             count => {
                 let (parameters, arguments) = fixed_parameters(count);
                 generated.push_str(&format!(
-                    "extern \"C\" fn native_subr_{index:04}({parameters}) -> super::runtime::NativeWord {{\n    super::runtime::invoke_subr({index}, &[{arguments}])\n}}\n\n"
+                    "extern \"C\" fn native_subr_{index:04}({parameters}) -> super::runtime::NativeWord {{\n    super::runtime::call_fixed_subr({index}, [{arguments}])\n}}\n\n"
                 ));
             }
         }

@@ -3398,6 +3398,91 @@ fn native_mapping_member_and_variable_subrs_signal_as_their_defuns() {
 }
 
 #[test]
+fn native_fixed_arity_subrs_answer_and_signal_as_their_defuns() {
+    // comp.c's freloc slot (865) holds each subr's C function, and native
+    // code calls a subr of fixed arity through it with all of its
+    // parameters, an absent optional one as nil (comp.el's
+    // comp--call-optim-form-call, fill-args): data.c's Fsymbol_name (818)
+    // and Fsymbol_plist (810); fns.c's Fcopy_sequence (761), Fsafe_length
+    // (163), Fdelq (2075), Fnthcdr (1755), Felt (1856), Fstring_equal
+    // (340), Frassq (2043), Fassoc (2000), Fsubstring (1585), Fplist_get
+    // (2578), Fstring_search (6557) and Fplist_put (2636); search.c's
+    // Fstring_match (442).  Each row is a natively compiled function's
+    // answer, or the condition (a wrong-type argument, a range, an
+    // invalid regexp) its own condition-case caught from inside the subr.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "native-fixed-arity-entries.el",
+        r##";;; -*- lexical-binding: t -*-
+(defun zz-symbol-name (x) (condition-case e (symbol-name x) (wrong-type-argument (list 'wta e))))
+(defun zz-symbol-plist (x) (condition-case e (symbol-plist x) (wrong-type-argument (list 'wta e))))
+(defun zz-copy-sequence (x) (condition-case e (copy-sequence x) (wrong-type-argument (list 'wta e))))
+(defun zz-safe-length (x) (condition-case e (safe-length x) (wrong-type-argument (list 'wta e))))
+(defun zz-delq (x l) (condition-case e (delq x l) (wrong-type-argument (list 'wta e))))
+(defun zz-nthcdr (n l) (condition-case e (nthcdr n l) (wrong-type-argument (list 'wta e))))
+(defun zz-elt (s n) (condition-case e (elt s n) (wrong-type-argument (list 'wta e)) (args-out-of-range (list 'range e))))
+(defun zz-string-equal (a b) (condition-case e (string-equal a b) (wrong-type-argument (list 'wta e))))
+(defun zz-rassq (k l) (condition-case e (rassq k l) (wrong-type-argument (list 'wta e))))
+(defun zz-assoc (k l) (condition-case e (assoc k l) (wrong-type-argument (list 'wta e))))
+(defun zz-assoc-fn (k l f) (condition-case e (assoc k l f) (wrong-type-argument (list 'wta e)) (invalid-function (list 'inv e))))
+(defun zz-substring (s a b) (condition-case e (substring s a b) (wrong-type-argument (list 'wta e)) (args-out-of-range (list 'range e))))
+(defun zz-plist-get (p k f) (condition-case e (plist-get p k f) (wrong-type-argument (list 'wta e))))
+(defun zz-string-search (n h s) (condition-case e (string-search n h s) (wrong-type-argument (list 'wta e)) (args-out-of-range (list 'range e))))
+(defun zz-string-match (r s a i) (condition-case e (list (string-match r s a i) (match-data)) (wrong-type-argument (list 'wta e)) (invalid-regexp (list 'regexp e)) (args-out-of-range (list 'range e))))
+(defun zz-plist-put (p k v f) (condition-case e (plist-put p k v f) (wrong-type-argument (list 'wta e))))
+(dolist (f '(zz-symbol-name zz-symbol-plist zz-copy-sequence zz-safe-length zz-delq zz-nthcdr
+             zz-elt zz-string-equal zz-rassq zz-assoc zz-assoc-fn zz-substring zz-plist-get
+             zz-string-search zz-string-match zz-plist-put))
+  (native-compile f)
+  (unless (native-comp-function-p (symbol-function f)) (error "%s is not native" f)))
+(put 'zz-planted 'zz-prop 'zz-val)
+(let ((circ (list 1 2 3))
+      (print-circle t)
+      (print-escape-newlines t))
+  (setcdr (cddr circ) circ)
+  (dolist (row
+           (list
+            (zz-symbol-name 'foo) (zz-symbol-name nil) (zz-symbol-name :kw) (zz-symbol-name 5)
+            (zz-symbol-name "foo") (zz-symbol-name (make-symbol "un"))
+            (zz-symbol-plist 'zz-planted) (zz-symbol-plist 'zz-no-plist) (zz-symbol-plist 5)
+            (zz-copy-sequence (list 1 2 3)) (zz-copy-sequence [a b]) (zz-copy-sequence "ab")
+            (zz-copy-sequence nil) (zz-copy-sequence 5) (zz-copy-sequence '(1 . 2))
+            (zz-safe-length (list 1 2 3)) (zz-safe-length '(1 2 . 3)) (zz-safe-length 5)
+            (zz-safe-length circ)
+            (zz-delq 'a (list 'a 'b 'a 'c)) (zz-delq 1 (list 1 2)) (zz-delq 'a nil)
+            (zz-delq 'a 5) (zz-delq 'z (cons 'a (cons 'b 'c)))
+            (zz-nthcdr 1 (list 1 2 3)) (zz-nthcdr 0 5) (zz-nthcdr 2 5) (zz-nthcdr -1 (list 1))
+            (zz-nthcdr 'x (list 1)) (zz-nthcdr 5 (list 1 2))
+            (zz-elt (list 1 2 3) 1) (zz-elt [a b c] 2) (zz-elt "abc" 0) (zz-elt [a] 5)
+            (zz-elt 5 0) (zz-elt (list 1) 'x)
+            (zz-string-equal "a" "a") (zz-string-equal 'a "a") (zz-string-equal "a" "b")
+            (zz-string-equal 5 "a") (zz-string-equal "a" 5)
+            (zz-rassq 2 '((a . 1) (b . 2))) (zz-rassq 'z '((a . 1))) (zz-rassq 1 5)
+            (zz-rassq 1 '((a . 2) . 5))
+            (zz-assoc 'b '((a . 1) (b . 2))) (zz-assoc "b" '(("a" . 1) ("b" . 2)))
+            (zz-assoc 'z '((a . 1))) (zz-assoc 'a 5) (zz-assoc 'a '(x (a . 1)))
+            (zz-assoc-fn 3 '((1 . a) (4 . b)) #'<) (zz-assoc-fn 'a 5 #'eq)
+            (zz-substring "hello" 1 3) (zz-substring "hello" -3 nil) (zz-substring [a b c] 1 nil)
+            (zz-substring "hello" 2 9) (zz-substring 5 0 1) (zz-substring "hello" 'x nil)
+            (zz-plist-get '(a 1 b 2) 'b nil) (zz-plist-get '("a" 1) "a" #'equal)
+            (zz-plist-get '(a 1) 'z nil) (zz-plist-get 5 'a nil) (zz-plist-get '(a 1 . 5) 'z nil)
+            (zz-string-search "lo" "hello" nil) (zz-string-search "lo" "hello lo" 4)
+            (zz-string-search "z" "hello" nil) (zz-string-search 5 "hello" nil)
+            (zz-string-search "a" "hello" 9)
+            (zz-string-match "l+" "hello" nil nil) (zz-string-match "\\(l\\)o" "hello" 1 t)
+            (zz-string-match "z" "hello" nil nil) (zz-string-match 5 "hello" nil nil)
+            (zz-string-match "l" 5 nil nil) (zz-string-match "\\(" "hello" nil nil)
+            (zz-string-match "l" "hello" 9 nil)
+            (zz-plist-put (list 'a 1) 'b 2 nil) (zz-plist-put (list 'a 1) 'a 3 nil)
+            (zz-plist-put (list "a" 1) "a" 2 #'equal) (zz-plist-put 5 'a 1 nil)
+            (zz-plist-put (list 'a 1 'b) 'z 1 nil)))
+    (prin1 row) (terpri)))
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
 fn each_level_of_interleaved_native_byte_code_and_interpreted_frames_takes_its_throw() {
     // eval.c:Fthrow walks handlerlist from the innermost entry for the catch
     // of its tag, whatever pushed it (internal_catch, Bpushcatch, comp.c's

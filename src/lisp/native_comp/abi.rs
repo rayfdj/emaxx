@@ -43,16 +43,18 @@ pub(crate) struct NativeSubr {
     /// The direct entry of an ordinary subr (no word-level path) that
     /// takes its full arity, as the generated entry passes it: 0 until its
     /// first such call through `invoke_subr'.  The usual call from native
-    /// code reads this one word where it read the kind, the entry and the
-    /// arity.
+    /// code, a general fixed entry's (`runtime::call_fixed_subr'), reads
+    /// this one word of the subr and nothing else.
     full_arity_entry: DirectPrimitiveWord,
 }
 
 /// One word caching a direct entry: 0 until it is known, 1 when there is
-/// none, else the address of the DirectPrimitive.  It is written only by
-/// `set', from a DirectPrimitive or None, and neither marker is a
-/// function's address, so a word past 1 read from it is a DirectPrimitive
-/// by construction: the one place its word becomes the function again.
+/// none, else the address of the DirectPrimitive.  It is written by
+/// `set', from a DirectPrimitive or None, and by nothing else but a test's
+/// return of the word to 0 (`NativeSubr::forget_full_arity_entry');
+/// neither marker is a function's address, so a word past 1 read from it
+/// is a DirectPrimitive by construction: the one place its word becomes
+/// the function again.
 pub(crate) struct DirectPrimitiveWord(std::sync::atomic::AtomicUsize);
 
 impl DirectPrimitiveWord {
@@ -197,6 +199,39 @@ impl NativeSubr {
             .get()
             .flatten()
             .filter(|_| count as isize == isize::from(self.max_args_word))
+    }
+
+    /// `full_arity_entry' of a call that passes the subr's whole fixed
+    /// arity, COUNT, as a generated entry of that many parameters does: the
+    /// word alone, the count being the arity by construction.
+    #[inline(always)]
+    pub(crate) fn whole_arity_entry(
+        &self,
+        count: usize,
+    ) -> Option<crate::lisp::primitives::DirectPrimitive> {
+        debug_assert!(
+            count as isize == isize::from(self.max_args_word),
+            "{} takes {} arguments, not {count}",
+            self.name,
+            self.max_args_word
+        );
+        self.full_arity_entry.get().flatten()
+    }
+
+    /// Whether the full-arity entry is recorded yet.
+    #[cfg(test)]
+    pub(crate) fn full_arity_entry_known(&self) -> bool {
+        self.full_arity_entry.get().is_some()
+    }
+
+    /// The full-arity entry forgotten, the word as it is before the
+    /// subr's first call, so that a test makes that call again: the calls
+    /// after it record the entry anew.
+    #[cfg(test)]
+    pub(crate) fn forget_full_arity_entry(&self) {
+        self.full_arity_entry
+            .0
+            .store(0, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// Remember DIRECT, the direct entry admitting COUNT arguments, as the
