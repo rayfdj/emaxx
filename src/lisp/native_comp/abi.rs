@@ -49,10 +49,12 @@ pub(crate) struct NativeSubr {
 }
 
 /// One word caching a direct entry: 0 until it is known, 1 when there is
-/// none, else the address of the DirectPrimitive.  It is written only by
-/// `set', from a DirectPrimitive or None, and neither marker is a
-/// function's address, so a word past 1 read from it is a DirectPrimitive
-/// by construction: the one place its word becomes the function again.
+/// none, else the address of the DirectPrimitive.  It is written by
+/// `set', from a DirectPrimitive or None, and by nothing else but a test's
+/// return of the word to 0 (`NativeSubr::forget_full_arity_entry');
+/// neither marker is a function's address, so a word past 1 read from it
+/// is a DirectPrimitive by construction: the one place its word becomes
+/// the function again.
 pub(crate) struct DirectPrimitiveWord(std::sync::atomic::AtomicUsize);
 
 impl DirectPrimitiveWord {
