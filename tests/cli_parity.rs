@@ -3695,6 +3695,67 @@ fn native_calls_of_general_subrs_reach_their_defuns_bodies() {
 }
 
 #[test]
+fn an_interactively_called_command_sees_its_funcall_interactively_frame() {
+    // callint.c's Fcall_interactively ends with Ffuncall (nargs, args),
+    // args[0] funcall-interactively and args[1] the command (788), and
+    // eval.c's Ffuncall records the frame record_in_backtrace (args[0],
+    // &args[1], nargs - 1) (3086).  From inside interactively called
+    // commands, interpreted and byte-compiled: `called-interactively-p',
+    // `mapbacktrace' and `backtrace-frame' relative to the command, after
+    // a collection inside it; the frame seen from a throw, an error and the
+    // debugger entered by `debug-on-signal' out of the command, and the
+    // backtrace's depth after each.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "interactive-frames.el",
+        r##";;; -*- lexical-binding: t -*-
+(defvar zz-log nil)
+(defun zz-fi-frame ()
+  (let (found)
+    (mapbacktrace (lambda (evald fn args _flags)
+                    (when (and (eq fn 'funcall-interactively) (not found))
+                      (setq found (list evald fn args)))))
+    found))
+(defun zz-depth () (let ((n 0)) (mapbacktrace (lambda (&rest _) (setq n (1+ n)))) n))
+(defun zz-cmd (a b c)
+  (interactive (list 1 (concat "tw" "o") (list 'three (make-string 3 ?x))))
+  (garbage-collect)
+  (list (called-interactively-p 'any) (called-interactively-p 'interactive)
+        (zz-fi-frame) (backtrace-frame 0 'zz-cmd) (backtrace-frame 1 'zz-cmd) a b c))
+(defun zz-cmd-p (n) (interactive "p") (list n (called-interactively-p 'any) (zz-fi-frame)))
+(defun zz-throw () (interactive) (throw 'zz-tag (list 'thrown (zz-fi-frame))))
+(defun zz-err () (interactive) (error "boom %S" (zz-fi-frame)))
+(byte-compile 'zz-cmd-p)
+(let ((print-escape-newlines t))
+  (dolist (row
+           (list
+            (call-interactively 'zz-cmd)
+            (call-interactively 'zz-cmd-p)
+            (let ((current-prefix-arg 4)) (call-interactively 'zz-cmd-p))
+            (take 4 (zz-cmd 1 2 3))
+            (let* ((before (zz-depth))
+                   (caught (catch 'zz-tag (call-interactively 'zz-throw)))
+                   (after (zz-depth)))
+              (list caught (= before after)))
+            (let* ((before (zz-depth))
+                   (caught (condition-case e (call-interactively 'zz-err) (error e)))
+                   (after (zz-depth)))
+              (list caught (= before after)))
+            (let* ((before (zz-depth))
+                   (caught (let ((debug-on-error t) (debug-on-signal t)
+                                 (debugger (lambda (&rest args)
+                                             (push (list (car args) (zz-fi-frame)) zz-log) nil)))
+                             (condition-case e (call-interactively 'zz-err)
+                               (error (list 'caught (car e))))))
+                   (after (zz-depth)))
+              (list caught zz-log (= before after)))))
+    (prin1 row) (terpri)))
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
 fn each_level_of_interleaved_native_byte_code_and_interpreted_frames_takes_its_throw() {
     // eval.c:Fthrow walks handlerlist from the innermost entry for the catch
     // of its tag, whatever pushed it (internal_catch, Bpushcatch, comp.c's
