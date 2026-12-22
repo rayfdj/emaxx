@@ -3261,6 +3261,143 @@ fn a_native_catch_left_by_its_inline_pop_is_no_catch_of_a_later_throw() {
 }
 
 #[test]
+fn native_arithmetic_answers_as_data_c_arith_driver_and_minmax_driver() {
+    // comp.c's freloc table (864-865) holds Fplus, Fminus, Fmax and Fmin
+    // themselves, and native code calls them with the two words of each
+    // byte-plus, byte-diff, byte-max and byte-min (comp.el 1386-1391), and
+    // Fminus with one word from the `negate' it emits for byte-negate
+    // (comp.c 3827-3880) when the word is no fixnum or is
+    // most-negative-fixnum.  data.c's arith_driver (3215) keeps two
+    // fixnums in its intmax_t accumulator and make_int's result is a
+    // bignum past the fixnum range; a float operand takes
+    // float_arith_driver, a marker its position (check_number_coerce_marker,
+    // 2682), anything else signals; minmax_driver (3426) returns the
+    // winning argument itself, a marker as its position, a NaN after
+    // the first argument as soon as it meets it, and a first NaN, which
+    // no comparison replaces, at the end.  Each row is a native function's
+    // answer over fixnums at both extremes, bignums, floats with -0.0,
+    // NaN and infinity, a marker, nil and a string, with two arguments
+    // and with three, and the one-argument `-'.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "native-arithmetic-entries.el",
+        r##";;; -*- lexical-binding: t -*-
+(defun zz-plus (a b) (+ a b))
+(defun zz-minus (a b) (- a b))
+(defun zz-negate (a) (- a))
+(defun zz-max (a b) (max a b))
+(defun zz-min (a b) (min a b))
+(defun zz-plus3 (a b c) (+ a b c))
+(defun zz-minus3 (a b c) (- a b c))
+(defun zz-max3 (a b c) (max a b c))
+(defun zz-min3 (a b c) (min a b c))
+(dolist (f '(zz-plus zz-minus zz-negate zz-max zz-min zz-plus3 zz-minus3 zz-max3 zz-min3))
+  (native-compile f)
+  (unless (native-comp-function-p (symbol-function f)) (error "%s is not native" f)))
+(defun zz-row (f &rest args)
+  (let ((r (condition-case e (apply f args) (error (list 'error e)))))
+    (list f args r
+          (if (numberp r)
+              (list (fixnump r) (bignump r) (floatp r)
+                    (and (memq r args) t) (and (floatp r) (isnan r)))
+            'signalled))))
+(with-temp-buffer
+  (insert "abcdefgh")
+  (let* ((m (copy-marker 3))
+         (hi most-positive-fixnum) (lo most-negative-fixnum)
+         (nan (/ 0.0 0.0))
+         (operands (list 0 1 -7 hi lo (1+ hi) (1- lo) 1.5 -0.0 nan 1.0e+INF m nil "s"))
+         rows)
+    (dolist (f '(zz-plus zz-minus zz-max zz-min))
+      (dolist (a operands)
+        (dolist (b (list 3 hi lo 1.5 nan m nil))
+          (push (zz-row f a b) rows))))
+    (dolist (a operands)
+      (push (zz-row 'zz-negate a) rows))
+    (dolist (f '(zz-plus3 zz-minus3 zz-max3 zz-min3))
+      (dolist (args (list (list 1 2 3) (list hi 1 1) (list lo 1 1) (list 1 1.5 m)
+                          (list 3 nan 1) (list nan 3 1) (list 1 2 nil) (list hi hi hi)))
+        (push (apply #'zz-row f args) rows)))
+    (let ((print-escape-newlines t))
+      (dolist (row (nreverse rows)) (prin1 row) (terpri)))))
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn native_mapping_member_and_variable_subrs_signal_as_their_defuns() {
+    // fns.c's Fmapcar (3460), Fmaphash (5967) and Fmember (1899), and
+    // data.c's Fboundp (714), Fdefault_boundp (1973), Fdefault_value
+    // (1986), Fset_default (2097) and Flocal_variable_p (2383), called
+    // from native code through comp.c's freloc table: their answers, a
+    // wrong-type argument each, and a signal from inside the subr (the
+    // function `mapcar' and `maphash' call, `member''s FOR_EACH_TAIL on a
+    // circular list, a variable watcher `set-default' runs, a void
+    // `default-value', a constant) caught by the native function's own
+    // condition-case.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "native-mapping-and-variable-entries.el",
+        r##";;; -*- lexical-binding: t -*-
+(define-error 'zz-err "zz")
+(defvar zz-bound 1)
+(defvar zz-void)
+(makunbound 'zz-void)
+(defvar-local zz-local 'default)
+(defvar zz-watched 0)
+(add-variable-watcher 'zz-watched (lambda (_s v _o _w) (when (eq v 'boom) (signal 'zz-err (list v)))))
+(defvaralias 'zz-alias 'zz-bound)
+(defun zz-mapcar (f s) (condition-case e (mapcar f s) (zz-err (list 'caught e)) (wrong-type-argument (list 'wta e)) (error (list 'err e))))
+(defun zz-maphash (f h) (condition-case e (maphash f h) (zz-err (list 'caught e)) (wrong-type-argument (list 'wta e)) (error (list 'err e))))
+(defun zz-member (x l) (condition-case e (member x l) (circular-list (list 'circ (car e))) (wrong-type-argument (list 'wta e)) (error (list 'err e))))
+(defun zz-boundp (s) (condition-case e (boundp s) (wrong-type-argument (list 'wta e)) (error (list 'err e))))
+(defun zz-default-boundp (s) (condition-case e (default-boundp s) (wrong-type-argument (list 'wta e)) (error (list 'err e))))
+(defun zz-default-value (s) (condition-case e (default-value s) (void-variable (list 'void e)) (wrong-type-argument (list 'wta e)) (error (list 'err e))))
+(defun zz-local-variable-p (s b) (condition-case e (local-variable-p s b) (wrong-type-argument (list 'wta e)) (error (list 'err e))))
+(defun zz-local-variable-p1 (s) (condition-case e (local-variable-p s) (wrong-type-argument (list 'wta e)) (error (list 'err e))))
+(defun zz-set-default (s v) (condition-case e (set-default s v) (zz-err (list 'caught e)) (setting-constant (list 'const e)) (wrong-type-argument (list 'wta e)) (error (list 'err e))))
+(dolist (f '(zz-mapcar zz-maphash zz-member zz-boundp zz-default-boundp zz-default-value
+             zz-local-variable-p zz-local-variable-p1 zz-set-default))
+  (native-compile f)
+  (unless (native-comp-function-p (symbol-function f)) (error "%s is not native" f)))
+(let* ((h (make-hash-table))
+       (circ (list 'a 'b 'c))
+       (sig (lambda (&rest x) (signal 'zz-err x))))
+  (puthash 'k 'v h)
+  (setcdr (cddr circ) circ)
+  (dolist (row
+           (list
+            (zz-mapcar #'1+ '(1 2 3)) (zz-mapcar #'identity [a b]) (zz-mapcar #'identity "ab")
+            (zz-mapcar #'identity 5) (zz-mapcar #'identity '(1 . 2)) (zz-mapcar sig '(1 2))
+            (zz-mapcar sig [x]) (zz-mapcar #'car '(1))
+            (let (r) (list (zz-maphash (lambda (k v) (push (list k v) r)) h) r))
+            (zz-maphash #'ignore 5) (zz-maphash sig h) (zz-maphash #'car h)
+            (zz-member 'b '(a b c)) (zz-member 2 '(1 2 3)) (zz-member "b" '("a" "b"))
+            (zz-member 1.0 '(1 1.0)) (zz-member 'a 5) (zz-member "x" '("a" . 5))
+            (zz-member 'z circ) (zz-member "z" circ) (zz-member 3 '(1 2 . 3))
+            (zz-boundp 'zz-bound) (zz-boundp 'zz-void) (zz-boundp 'zz-local) (zz-boundp 'zz-alias)
+            (zz-boundp 'fill-column) (zz-boundp nil) (zz-boundp 5) (zz-boundp "s")
+            (zz-default-boundp 'zz-bound) (zz-default-boundp 'zz-void) (zz-default-boundp 'fill-column)
+            (zz-default-boundp 5)
+            (zz-default-value 'zz-bound) (zz-default-value 'zz-void) (zz-default-value 'zz-local)
+            (zz-default-value 'fill-column) (zz-default-value 'zz-alias) (zz-default-value 5)
+            (zz-local-variable-p 'zz-local nil) (zz-local-variable-p 'zz-bound nil)
+            (zz-local-variable-p 'fill-column nil) (zz-local-variable-p 'zz-local (current-buffer))
+            (zz-local-variable-p 5 nil) (zz-local-variable-p 'zz-local 5) (zz-local-variable-p1 'zz-bound)
+            (with-temp-buffer (setq zz-local 'here) (list (zz-local-variable-p1 'zz-local) (zz-default-value 'zz-local)))
+            (zz-set-default 'zz-bound 2) zz-bound (zz-set-default 'zz-alias 3) zz-bound
+            (zz-set-default 'zz-local 'new) (default-value 'zz-local)
+            (zz-set-default 'zz-watched 1) zz-watched (zz-set-default 'zz-watched 'boom) zz-watched
+            (zz-set-default nil 1) (zz-set-default :k 1) (zz-set-default 5 1)
+            (zz-set-default 'zz-void 'now) zz-void))
+    (prin1 row) (terpri)))
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
 fn each_level_of_interleaved_native_byte_code_and_interpreted_frames_takes_its_throw() {
     // eval.c:Fthrow walks handlerlist from the innermost entry for the catch
     // of its tag, whatever pushed it (internal_catch, Bpushcatch, comp.c's
