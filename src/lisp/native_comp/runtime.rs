@@ -10683,6 +10683,229 @@ mod tests {
         invoke_subr(index, &[first, second, third])
     }
 
+    /// General fixed-arity subrs of every arity from 0 to 8, each with the
+    /// arguments a native call passes (all of them, an absent optional one
+    /// nil) as a Lisp list: answers, wrong-type arguments, bodies that run
+    /// Lisp, and bodies that collect (`mapc''s and `mapconcat''s function
+    /// calls `garbage-collect' while the entry's arguments are live).
+    const FIXED_ENTRY_CALLS: &[(&str, &str)] = &[
+        ("point-min-marker", "(list)"),
+        ("buffer-string", "(list)"),
+        ("byteorder", "(list)"),
+        ("recursion-depth", "(list)"),
+        ("symbol-name", "(list 'foo)"),
+        ("symbol-name", "(list 5)"),
+        ("symbol-plist", "(list 'car)"),
+        ("copy-sequence", "(list (list 1 2 3))"),
+        ("safe-length", "(list (cons 1 (cons 2 3)))"),
+        ("1+", "(list most-positive-fixnum)"),
+        ("abs", "(list -5)"),
+        ("char-to-string", "(list ?\\x100)"),
+        ("upcase", "(list \"abc\")"),
+        ("proper-list-p", "(list (cons 1 2))"),
+        ("float", "(list 3)"),
+        ("logcount", "(list 'x)"),
+        ("delq", "(list 'a (list 'a 'b 'a 'c))"),
+        ("delq", "(list 'a 5)"),
+        ("nthcdr", "(list 2 (list 1 2 3))"),
+        ("elt", "(list (vector 'a 'b) 5)"),
+        ("string-equal", "(list \"a\" 'a)"),
+        ("rassq", "(list 2 (list (cons 'a 1) (cons 'b 2)))"),
+        ("memql", "(list 1.0 (list 1 1.0 2))"),
+        ("ash", "(list 1 70)"),
+        ("make-list", "(list 3 'x)"),
+        (
+            "mapc",
+            "(list (lambda (x) (garbage-collect) x) (list (list 1) (list 2)))",
+        ),
+        (
+            "assoc",
+            "(list \"b\" (list (cons \"a\" 1) (cons \"b\" 2)) nil)",
+        ),
+        ("assoc", "(list 3 (list (cons 1 'a) (cons 4 'b)) #'<)"),
+        ("substring", "(list \"hello\" 1 9)"),
+        ("plist-get", "(list (list 'a 1 'b 2) 'b nil)"),
+        (
+            "mapconcat",
+            "(list (lambda (x) (garbage-collect) (number-to-string x)) (list 1 2 3) \"-\")",
+        ),
+        ("string-search", "(list \"lo\" \"hello\" nil)"),
+        ("string-match", "(list \"l+\" \"hello\" nil nil)"),
+        ("string-match", "(list 5 \"hello\" nil nil)"),
+        ("plist-put", "(list (list 'a 1) 'b 2 nil)"),
+        ("md5", "(list \"abc\" nil nil nil nil)"),
+        (
+            "text-property-any",
+            "(list 0 3 'face 'bold (propertize \"abc\" 'face 'bold))",
+        ),
+        ("compare-buffer-substrings", "(list nil 1 3 nil 2 4)"),
+        (
+            "compare-strings",
+            "(list \"abc\" nil nil \"abd\" nil nil nil)",
+        ),
+        ("compare-strings", "(list 'a nil nil \"b\" nil nil nil)"),
+        (
+            "completing-read",
+            "(list \"p\" (list \"a\") nil nil \"i\" nil \"d\" nil)",
+        ),
+    ];
+
+    /// What NAME answers of the arguments FORM's list evaluates to: through
+    /// `primitives::call' (ORDINARY) or through its link-table entry, as a
+    /// native function calls it.  A signal answers its condition.
+    fn fixed_entry_answer(
+        interpreter: &mut Interpreter,
+        runtime: &mut NativeRuntime,
+        environment: &mut Env,
+        name: &str,
+        form: &str,
+        ordinary: bool,
+    ) -> Result<Value, Value> {
+        let mut arguments = crate::lisp::alloc::RootedVec::new();
+        let list = eval_form(interpreter, environment, form);
+        for argument in list.to_vec().expect("an argument list") {
+            arguments.push(argument);
+        }
+        let subroutine = super::super::abi::native_subrs()
+            .iter()
+            .find(|subroutine| subroutine.name == name)
+            .unwrap_or_else(|| panic!("{name} belongs to the native ABI"));
+        assert_eq!(
+            subroutine.max_args(),
+            super::super::abi::NativeMaxArgs::Fixed(
+                u16::try_from(arguments.len()).expect("a count")
+            ),
+            "{name} is given its whole arity",
+        );
+        let answer = if ordinary {
+            crate::lisp::primitives::call(interpreter, name, &arguments, environment)
+        } else {
+            runtime.invoke(
+                interpreter,
+                environment,
+                link_table_entry(name).cast_const(),
+                NativeCallingConvention::Fixed,
+                &arguments,
+            )
+        };
+        answer.map_err(|error| crate::lisp::eval::error_condition_value(&error))
+    }
+
+    /// Each general fixed-arity subr's link-table entry answers as the
+    /// primitive does: the same value (`equal', for a new object), or the
+    /// same condition.  Its full-arity entry is forgotten first, so that
+    /// the first call finds the word empty and the later ones the entry
+    /// those calls recorded; a throw from inside such a subr is caught by
+    /// a native function's own catch.
+    #[test]
+    fn fixed_entries_answer_as_invoke_subr() {
+        let mut interpreter = crate::test_support::initialized_upstream_batch_interpreter();
+        let mut environment = Env::new();
+        let mut runtime = NativeRuntime::default();
+        eval_form(
+            &mut interpreter,
+            &mut environment,
+            "(insert \"hello world\")",
+        );
+        // Fcompleting_read calls the value of `completing-read-function'
+        // with its eight arguments: `list' answers them.
+        let depth = interpreter.specpdl_index();
+        let reader = Value::symbol("completing-read-function")
+            .symbol_cell()
+            .expect("a symbol");
+        interpreter
+            .specbind_symbol(&reader, Value::symbol("list"), &mut environment)
+            .expect("bind completing-read-function");
+        let mut arities = std::collections::BTreeSet::new();
+        for (name, form) in FIXED_ENTRY_CALLS {
+            let subroutine = super::super::abi::native_subrs()
+                .iter()
+                .find(|subroutine| subroutine.name == *name)
+                .unwrap_or_else(|| panic!("{name} belongs to the native ABI"));
+            arities.insert(subroutine.max_args_word());
+            subroutine.forget_full_arity_entry();
+            assert!(!subroutine.full_arity_entry_known(), "{name}");
+            for call in 0..3 {
+                let ordinary = fixed_entry_answer(
+                    &mut interpreter,
+                    &mut runtime,
+                    &mut environment,
+                    name,
+                    form,
+                    true,
+                );
+                let native = fixed_entry_answer(
+                    &mut interpreter,
+                    &mut runtime,
+                    &mut environment,
+                    name,
+                    form,
+                    false,
+                );
+                let equal = |interpreter: &mut Interpreter, left: Value, right: Value| {
+                    crate::lisp::primitives::call(
+                        interpreter,
+                        "equal",
+                        &[left, right],
+                        &mut Env::new(),
+                    )
+                    .expect("equal")
+                    .is_truthy()
+                };
+                match (ordinary, native) {
+                    (Ok(left), Ok(right)) | (Err(left), Err(right)) => assert!(
+                        equal(&mut interpreter, left, right),
+                        "{name} of {form}, call {call}: the primitive answers {left:?}, its entry {right:?}"
+                    ),
+                    (ordinary, native) => panic!(
+                        "{name} of {form}, call {call}: the primitive answers {ordinary:?}, its entry {native:?}"
+                    ),
+                }
+            }
+            // The calls recorded the entry, where the subr has one.
+            assert_eq!(
+                subroutine.full_arity_entry_known(),
+                subroutine.direct_entry().is_some(),
+                "{name}"
+            );
+        }
+        assert_eq!(
+            arities,
+            (0..=8).collect::<std::collections::BTreeSet<i16>>(),
+            "every fixed arity"
+        );
+        interpreter
+            .unbind_to(depth, &mut environment)
+            .expect("unbind completing-read-function");
+        // A throw from inside a general fixed subr (Fthrow itself, and
+        // Fmapc's function) to a native function's catch, and a signal from
+        // one to its condition-case: the answers of the same function
+        // interpreted, which are GNU's.
+        let answers = eval_form(
+            &mut interpreter,
+            &mut environment,
+            "(progn
+               (require 'comp)
+               (let* ((comp-no-spawn nil) (comp-running-batch-compilation t)
+                      (native-comp-jit-compilation nil)
+                      (source '(lambda (tag f l x)
+                                 (list (catch tag (throw tag 'thrown))
+                                       (catch tag (mapc f l) 'completed)
+                                       (condition-case e (symbol-name x)
+                                         (wrong-type-argument (list 'caught e))))))
+                      (native (native-compile source))
+                      (f (lambda (x) (if (eq x 'b) (throw 'zz-tag (list 'from x)) x))))
+                 (list (native-comp-function-p native)
+                       (funcall native 'zz-tag f (list 'a 'b 'c) 5)
+                       (funcall (eval source t) 'zz-tag f (list 'a 'b 'c) 5))))",
+        );
+        assert_eq!(
+            printed(&mut interpreter, &mut environment, answers),
+            "(t (thrown (from b) (caught (wrong-type-argument symbolp 5))) \
+             (thrown (from b) (caught (wrong-type-argument symbolp 5))))"
+        );
+    }
+
     /// The subr's link-table entry, the function native code calls (comp.c's
     /// freloc slot), as the generated table declares it.
     fn link_table_entry(name: &str) -> *mut c_void {

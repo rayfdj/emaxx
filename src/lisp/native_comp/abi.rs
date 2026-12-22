@@ -199,6 +199,22 @@ impl NativeSubr {
             .filter(|_| count as isize == isize::from(self.max_args_word))
     }
 
+    /// Whether the full-arity entry is recorded yet.
+    #[cfg(test)]
+    pub(crate) fn full_arity_entry_known(&self) -> bool {
+        self.full_arity_entry.get().is_some()
+    }
+
+    /// The full-arity entry forgotten, the word as it is before the
+    /// subr's first call, so that a test makes that call again: the calls
+    /// after it record the entry anew.
+    #[cfg(test)]
+    pub(crate) fn forget_full_arity_entry(&self) {
+        self.full_arity_entry
+            .0
+            .store(0, std::sync::atomic::Ordering::Relaxed);
+    }
+
     /// Remember DIRECT, the direct entry admitting COUNT arguments, as the
     /// full-arity entry when COUNT is this subr's whole fixed arity.
     #[inline]
