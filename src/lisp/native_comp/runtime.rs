@@ -3318,6 +3318,41 @@ pub(crate) fn call_fixed_subr<const N: usize>(
     }
 }
 
+/// The generated entry of a subr of any number of arguments with no entry
+/// of its own, INDEX its place in the table and MINIMUM its least count
+/// (lisp.h's min_args): as native code's call through comp.c's freloc slot
+/// (emit_call_ref) reaches the subr's C function with the count and the
+/// vector at once, its direct entry called with the caller's ARGUMENT_COUNT
+/// words at ARGUMENTS (`invoke_direct_subr'), the index and the minimum
+/// being constants of the entry.  A count below the minimum (a negative one
+/// among them), a null vector, and a subr whose entry no call has resolved
+/// yet or that has none, are `invoke_subr_many''s, out of line.
+///
+/// # Safety
+/// As `invoke_subr_many''s: generated code's MANY count and vector.
+#[inline(always)]
+pub(crate) unsafe fn call_many_subr(
+    index: usize,
+    minimum: i16,
+    argument_count: isize,
+    arguments: *const NativeWord,
+) -> NativeWord {
+    if argument_count >= isize::from(minimum)
+        && !arguments.is_null()
+        && let Some(direct) = super::abi::native_subrs()
+            .get(index)
+            .and_then(|subroutine| subroutine.resolved_many_entry(minimum))
+    {
+        // SAFETY: generated code's count, not negative since the minimum
+        // is not, and its vector of live words.
+        return invoke_direct_subr(direct, unsafe {
+            std::slice::from_raw_parts(arguments, argument_count.cast_unsigned())
+        });
+    }
+    // SAFETY: the caller's.
+    unsafe { invoke_subr_many(index, argument_count, arguments) }
+}
+
 /// `invoke_other_subr' when the subr has no direct entry for this many
 /// arguments.
 #[cold]

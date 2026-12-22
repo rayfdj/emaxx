@@ -10211,28 +10211,28 @@ unsafe extern "C" fn native_subr_0000(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    unsafe { super::runtime::invoke_subr_many(0, nargs, args) }
+    unsafe { super::runtime::call_many_subr(0, 0, nargs, args) }
 }
 
 unsafe extern "C" fn native_subr_0001(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    unsafe { super::runtime::invoke_subr_many(1, nargs, args) }
+    unsafe { super::runtime::call_many_subr(1, 1, nargs, args) }
 }
 
 unsafe extern "C" fn native_subr_0002(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    unsafe { super::runtime::invoke_subr_many(2, nargs, args) }
+    unsafe { super::runtime::call_many_subr(2, 1, nargs, args) }
 }
 
 unsafe extern "C" fn native_subr_0003(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    unsafe { super::runtime::invoke_subr_many(3, nargs, args) }
+    unsafe { super::runtime::call_many_subr(3, 1, nargs, args) }
 }
 
 extern "C" fn native_subr_0004() -> super::runtime::NativeWord {
@@ -11237,7 +11237,7 @@ unsafe extern "C" fn native_subr_0173(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    unsafe { super::runtime::invoke_subr_many(173, nargs, args) }
+    unsafe { super::runtime::call_many_subr(173, 0, nargs, args) }
 }
 
 extern "C" fn native_subr_0174(
@@ -13132,7 +13132,7 @@ unsafe extern "C" fn native_subr_0507(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    unsafe { super::runtime::invoke_subr_many(507, nargs, args) }
+    unsafe { super::runtime::call_many_subr(507, 1, nargs, args) }
 }
 
 extern "C" fn native_subr_0508(
@@ -13529,7 +13529,7 @@ unsafe extern "C" fn native_subr_0569(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    unsafe { super::runtime::invoke_subr_many(569, nargs, args) }
+    unsafe { super::runtime::call_many_subr(569, 0, nargs, args) }
 }
 
 extern "C" fn native_subr_0570(
@@ -13545,28 +13545,28 @@ unsafe extern "C" fn native_subr_0571(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    unsafe { super::runtime::invoke_subr_many(571, nargs, args) }
+    unsafe { super::runtime::call_many_subr(571, 0, nargs, args) }
 }
 
 unsafe extern "C" fn native_subr_0572(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    unsafe { super::runtime::invoke_subr_many(572, nargs, args) }
+    unsafe { super::runtime::call_many_subr(572, 0, nargs, args) }
 }
 
 unsafe extern "C" fn native_subr_0573(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    unsafe { super::runtime::invoke_subr_many(573, nargs, args) }
+    unsafe { super::runtime::call_many_subr(573, 0, nargs, args) }
 }
 
 unsafe extern "C" fn native_subr_0574(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    unsafe { super::runtime::invoke_subr_many(574, nargs, args) }
+    unsafe { super::runtime::call_many_subr(574, 0, nargs, args) }
 }
 
 extern "C" fn native_subr_0575() -> super::runtime::NativeWord {
@@ -14122,14 +14122,14 @@ unsafe extern "C" fn native_subr_0667(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    unsafe { super::runtime::invoke_subr_many(667, nargs, args) }
+    unsafe { super::runtime::call_many_subr(667, 1, nargs, args) }
 }
 
 unsafe extern "C" fn native_subr_0668(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    unsafe { super::runtime::invoke_subr_many(668, nargs, args) }
+    unsafe { super::runtime::call_many_subr(668, 1, nargs, args) }
 }
 
 extern "C" fn native_subr_0669() -> super::runtime::NativeWord {
@@ -14140,21 +14140,21 @@ unsafe extern "C" fn native_subr_0670(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    unsafe { super::runtime::invoke_subr_many(670, nargs, args) }
+    unsafe { super::runtime::call_many_subr(670, 1, nargs, args) }
 }
 
 unsafe extern "C" fn native_subr_0671(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    unsafe { super::runtime::invoke_subr_many(671, nargs, args) }
+    unsafe { super::runtime::call_many_subr(671, 1, nargs, args) }
 }
 
 unsafe extern "C" fn native_subr_0672(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    unsafe { super::runtime::invoke_subr_many(672, nargs, args) }
+    unsafe { super::runtime::call_many_subr(672, 1, nargs, args) }
 }
 
 extern "C" fn native_subr_0673() -> super::runtime::NativeWord {
@@ -14225,28 +14225,28 @@ unsafe extern "C" fn native_subr_0686(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    unsafe { super::runtime::invoke_subr_many(686, nargs, args) }
+    unsafe { super::runtime::call_many_subr(686, 0, nargs, args) }
 }
 
 unsafe extern "C" fn native_subr_0687(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    unsafe { super::runtime::invoke_subr_many(687, nargs, args) }
+    unsafe { super::runtime::call_many_subr(687, 0, nargs, args) }
 }
 
 unsafe extern "C" fn native_subr_0688(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    unsafe { super::runtime::invoke_subr_many(688, nargs, args) }
+    unsafe { super::runtime::call_many_subr(688, 0, nargs, args) }
 }
 
 unsafe extern "C" fn native_subr_0689(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    unsafe { super::runtime::invoke_subr_many(689, nargs, args) }
+    unsafe { super::runtime::call_many_subr(689, 0, nargs, args) }
 }
 
 extern "C" fn native_subr_0690(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
@@ -14416,7 +14416,7 @@ unsafe extern "C" fn native_subr_0733(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    unsafe { super::runtime::invoke_subr_many(733, nargs, args) }
+    unsafe { super::runtime::call_many_subr(733, 1, nargs, args) }
 }
 
 extern "C" fn native_subr_0734() -> super::runtime::NativeWord {
@@ -14613,14 +14613,14 @@ unsafe extern "C" fn native_subr_0768(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    unsafe { super::runtime::invoke_subr_many(768, nargs, args) }
+    unsafe { super::runtime::call_many_subr(768, 0, nargs, args) }
 }
 
 unsafe extern "C" fn native_subr_0769(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    unsafe { super::runtime::invoke_subr_many(769, nargs, args) }
+    unsafe { super::runtime::call_many_subr(769, 0, nargs, args) }
 }
 
 extern "C" fn native_subr_0770(
@@ -14841,7 +14841,7 @@ unsafe extern "C" fn native_subr_0811(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    unsafe { super::runtime::invoke_subr_many(811, nargs, args) }
+    unsafe { super::runtime::call_many_subr(811, 1, nargs, args) }
 }
 
 extern "C" fn native_subr_0812(
@@ -15300,35 +15300,35 @@ unsafe extern "C" fn native_subr_0901(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    unsafe { super::runtime::invoke_subr_many(901, nargs, args) }
+    unsafe { super::runtime::call_many_subr(901, 2, nargs, args) }
 }
 
 unsafe extern "C" fn native_subr_0902(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    unsafe { super::runtime::invoke_subr_many(902, nargs, args) }
+    unsafe { super::runtime::call_many_subr(902, 1, nargs, args) }
 }
 
 unsafe extern "C" fn native_subr_0903(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    unsafe { super::runtime::invoke_subr_many(903, nargs, args) }
+    unsafe { super::runtime::call_many_subr(903, 1, nargs, args) }
 }
 
 unsafe extern "C" fn native_subr_0904(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    unsafe { super::runtime::invoke_subr_many(904, nargs, args) }
+    unsafe { super::runtime::call_many_subr(904, 1, nargs, args) }
 }
 
 unsafe extern "C" fn native_subr_0905(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    unsafe { super::runtime::invoke_subr_many(905, nargs, args) }
+    unsafe { super::runtime::call_many_subr(905, 0, nargs, args) }
 }
 
 extern "C" fn native_subr_0906(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
@@ -15377,7 +15377,7 @@ unsafe extern "C" fn native_subr_0914(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    unsafe { super::runtime::invoke_subr_many(914, nargs, args) }
+    unsafe { super::runtime::call_many_subr(914, 1, nargs, args) }
 }
 
 extern "C" fn native_subr_0915(args: super::runtime::NativeWord) -> super::runtime::NativeWord {
@@ -15805,7 +15805,7 @@ unsafe extern "C" fn native_subr_0986(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    unsafe { super::runtime::invoke_subr_many(986, nargs, args) }
+    unsafe { super::runtime::call_many_subr(986, 3, nargs, args) }
 }
 
 extern "C" fn native_subr_0987(
@@ -15819,7 +15819,7 @@ unsafe extern "C" fn native_subr_0988(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    unsafe { super::runtime::invoke_subr_many(988, nargs, args) }
+    unsafe { super::runtime::call_many_subr(988, 1, nargs, args) }
 }
 
 extern "C" fn native_subr_0989() -> super::runtime::NativeWord {
@@ -15961,21 +15961,21 @@ unsafe extern "C" fn native_subr_1012(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    unsafe { super::runtime::invoke_subr_many(1012, nargs, args) }
+    unsafe { super::runtime::call_many_subr(1012, 13, nargs, args) }
 }
 
 unsafe extern "C" fn native_subr_1013(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    unsafe { super::runtime::invoke_subr_many(1013, nargs, args) }
+    unsafe { super::runtime::call_many_subr(1013, 0, nargs, args) }
 }
 
 unsafe extern "C" fn native_subr_1014(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    unsafe { super::runtime::invoke_subr_many(1014, nargs, args) }
+    unsafe { super::runtime::call_many_subr(1014, 1, nargs, args) }
 }
 
 extern "C" fn native_subr_1015(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
@@ -16128,7 +16128,7 @@ unsafe extern "C" fn native_subr_1039(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    unsafe { super::runtime::invoke_subr_many(1039, nargs, args) }
+    unsafe { super::runtime::call_many_subr(1039, 1, nargs, args) }
 }
 
 extern "C" fn native_subr_1040(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
@@ -16247,7 +16247,7 @@ unsafe extern "C" fn native_subr_1057(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    unsafe { super::runtime::invoke_subr_many(1057, nargs, args) }
+    unsafe { super::runtime::call_many_subr(1057, 17, nargs, args) }
 }
 
 extern "C" fn native_subr_1058(
@@ -16349,28 +16349,28 @@ unsafe extern "C" fn native_subr_1077(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    unsafe { super::runtime::invoke_subr_many(1077, nargs, args) }
+    unsafe { super::runtime::call_many_subr(1077, 4, nargs, args) }
 }
 
 unsafe extern "C" fn native_subr_1078(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    unsafe { super::runtime::invoke_subr_many(1078, nargs, args) }
+    unsafe { super::runtime::call_many_subr(1078, 0, nargs, args) }
 }
 
 unsafe extern "C" fn native_subr_1079(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    unsafe { super::runtime::invoke_subr_many(1079, nargs, args) }
+    unsafe { super::runtime::call_many_subr(1079, 1, nargs, args) }
 }
 
 unsafe extern "C" fn native_subr_1080(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    unsafe { super::runtime::invoke_subr_many(1080, nargs, args) }
+    unsafe { super::runtime::call_many_subr(1080, 0, nargs, args) }
 }
 
 extern "C" fn native_subr_1082(
@@ -16628,7 +16628,7 @@ unsafe extern "C" fn native_subr_1127(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    unsafe { super::runtime::invoke_subr_many(1127, nargs, args) }
+    unsafe { super::runtime::call_many_subr(1127, 1, nargs, args) }
 }
 
 extern "C" fn native_subr_1128(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
@@ -16762,7 +16762,7 @@ unsafe extern "C" fn native_subr_1149(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    unsafe { super::runtime::invoke_subr_many(1149, nargs, args) }
+    unsafe { super::runtime::call_many_subr(1149, 2, nargs, args) }
 }
 
 extern "C" fn native_subr_1150(
@@ -16900,7 +16900,7 @@ unsafe extern "C" fn native_subr_1173(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    unsafe { super::runtime::invoke_subr_many(1173, nargs, args) }
+    unsafe { super::runtime::call_many_subr(1173, 1, nargs, args) }
 }
 
 extern "C" fn native_subr_1174(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
@@ -17044,21 +17044,21 @@ unsafe extern "C" fn native_subr_1200(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    unsafe { super::runtime::invoke_subr_many(1200, nargs, args) }
+    unsafe { super::runtime::call_many_subr(1200, 0, nargs, args) }
 }
 
 unsafe extern "C" fn native_subr_1201(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    unsafe { super::runtime::invoke_subr_many(1201, nargs, args) }
+    unsafe { super::runtime::call_many_subr(1201, 0, nargs, args) }
 }
 
 unsafe extern "C" fn native_subr_1202(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    unsafe { super::runtime::invoke_subr_many(1202, nargs, args) }
+    unsafe { super::runtime::call_many_subr(1202, 0, nargs, args) }
 }
 
 extern "C" fn native_subr_1203(
@@ -17250,7 +17250,7 @@ unsafe extern "C" fn native_subr_1239(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    unsafe { super::runtime::invoke_subr_many(1239, nargs, args) }
+    unsafe { super::runtime::call_many_subr(1239, 0, nargs, args) }
 }
 
 extern "C" fn native_subr_1240(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
@@ -17415,21 +17415,21 @@ unsafe extern "C" fn native_subr_1270(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    unsafe { super::runtime::invoke_subr_many(1270, nargs, args) }
+    unsafe { super::runtime::call_many_subr(1270, 0, nargs, args) }
 }
 
 unsafe extern "C" fn native_subr_1271(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    unsafe { super::runtime::invoke_subr_many(1271, nargs, args) }
+    unsafe { super::runtime::call_many_subr(1271, 0, nargs, args) }
 }
 
 unsafe extern "C" fn native_subr_1272(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    unsafe { super::runtime::invoke_subr_many(1272, nargs, args) }
+    unsafe { super::runtime::call_many_subr(1272, 0, nargs, args) }
 }
 
 unsafe extern "C" fn native_subr_1273(
@@ -17478,14 +17478,14 @@ unsafe extern "C" fn native_subr_1277(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    unsafe { super::runtime::invoke_subr_many(1277, nargs, args) }
+    unsafe { super::runtime::call_many_subr(1277, 1, nargs, args) }
 }
 
 unsafe extern "C" fn native_subr_1278(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    unsafe { super::runtime::invoke_subr_many(1278, nargs, args) }
+    unsafe { super::runtime::call_many_subr(1278, 0, nargs, args) }
 }
 
 unsafe extern "C" fn native_subr_1279(

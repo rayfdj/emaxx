@@ -336,6 +336,25 @@ impl NativeSubr {
         })
     }
 
+    /// `resolved_direct_admitting' of a call of a subr of any number of
+    /// arguments whose count is at least MINIMUM, the subr's minimum, as a
+    /// generated entry of the MANY ABI tests it: the word alone, the count
+    /// having no maximum.
+    #[inline(always)]
+    pub(crate) fn resolved_many_entry(
+        &self,
+        minimum: i16,
+    ) -> Option<crate::lisp::primitives::DirectPrimitive> {
+        debug_assert!(
+            self.max_args_word == -2 && i32::from(self.min_args) == i32::from(minimum),
+            "{} takes {} to {} arguments, not {minimum} or more",
+            self.name,
+            self.min_args,
+            self.max_args_word
+        );
+        self.direct.get().flatten()
+    }
+
     /// `call' of a subr with no direct entry, or of ARGS outside its range:
     /// a count outside the range of a subr that evaluates its arguments is
     /// funcall_subr's error, which names the subr itself and the count;
