@@ -10683,20 +10683,33 @@ mod tests {
         invoke_subr(index, &[first, second, third])
     }
 
+    /// The subr's link-table entry, the function native code calls (comp.c's
+    /// freloc slot), as the generated table declares it.
+    fn link_table_entry(name: &str) -> *mut c_void {
+        native_subr_address(
+            super::super::abi::native_subrs()
+                .iter()
+                .position(|subroutine| subroutine.name == name)
+                .expect("the subr belongs to the native ABI"),
+        )
+    }
+
+    fn fixed_entry_1(name: &str) -> extern "C" fn(NativeWord) -> NativeWord {
+        // SAFETY: the callers name subrs of one fixed argument.
+        unsafe { std::mem::transmute(link_table_entry(name)) }
+    }
+
+    fn fixed_entry_2(name: &str) -> extern "C" fn(NativeWord, NativeWord) -> NativeWord {
+        // SAFETY: the callers name subrs whose most arguments are two.
+        unsafe { std::mem::transmute(link_table_entry(name)) }
+    }
+
     extern "C" fn call_maphash(function: NativeWord, table: NativeWord) -> NativeWord {
-        let index = super::super::abi::native_subrs()
-            .iter()
-            .position(|subroutine| subroutine.name == "maphash")
-            .expect("maphash belongs to the native ABI");
-        invoke_subr(index, &[function, table])
+        fixed_entry_2("maphash")(function, table)
     }
 
     extern "C" fn call_mapcar(function: NativeWord, sequence: NativeWord) -> NativeWord {
-        let index = super::super::abi::native_subrs()
-            .iter()
-            .position(|subroutine| subroutine.name == "mapcar")
-            .expect("mapcar belongs to the native ABI");
-        invoke_subr(index, &[function, sequence])
+        fixed_entry_2("mapcar")(function, sequence)
     }
 
     extern "C" fn call_nreverse(sequence: NativeWord) -> NativeWord {
@@ -10719,36 +10732,29 @@ mod tests {
         direct_native_symbol_value(symbol)
     }
 
-    fn call_named_subr(name: &str, arguments: &[NativeWord]) -> NativeWord {
-        let index = super::super::abi::native_subrs()
-            .iter()
-            .position(|subroutine| subroutine.name == name)
-            .expect("the subr belongs to the native ABI");
-        invoke_subr(index, arguments)
-    }
-
     extern "C" fn call_boundp(symbol: NativeWord) -> NativeWord {
-        call_named_subr("boundp", &[symbol])
+        fixed_entry_1("boundp")(symbol)
     }
 
     extern "C" fn call_default_boundp(symbol: NativeWord) -> NativeWord {
-        call_named_subr("default-boundp", &[symbol])
+        fixed_entry_1("default-boundp")(symbol)
     }
 
     extern "C" fn call_default_value(symbol: NativeWord) -> NativeWord {
-        call_named_subr("default-value", &[symbol])
+        fixed_entry_1("default-value")(symbol)
     }
 
     extern "C" fn call_local_variable_p(symbol: NativeWord) -> NativeWord {
-        call_named_subr("local-variable-p", &[symbol])
+        // Native code passes nil for an omitted optional argument.
+        fixed_entry_2("local-variable-p")(symbol, Value::Nil.word())
     }
 
     extern "C" fn call_set_default(symbol: NativeWord, value: NativeWord) -> NativeWord {
-        call_named_subr("set-default", &[symbol, value])
+        fixed_entry_2("set-default")(symbol, value)
     }
 
     extern "C" fn call_member(element: NativeWord, list: NativeWord) -> NativeWord {
-        call_named_subr("member", &[element, list])
+        fixed_entry_2("member")(element, list)
     }
 
     extern "C" fn call_symbol_value_by_subr(symbol: NativeWord) -> NativeWord {
@@ -12240,6 +12246,41 @@ mod tests {
         assert_eq!(
             interpreter.buffer_local_binding(buffer, "native-variable-plain"),
             Some(Some(Value::symbol("here")))
+        );
+        // A variable bound only in the current buffer: Fboundp reads the
+        // buffer's binding, Fdefault_boundp and Fdefault_value the void
+        // default (GNU 30.2: t, nil, t and (void-variable SYMBOL)).
+        let local_only = Value::symbol("native-variable-local-only");
+        interpreter.set_buffer_local_value(buffer, "native-variable-local-only", Value::Integer(5));
+        let mut call = |function: *const c_void, arguments: &[Value]| {
+            runtime.invoke(
+                &mut interpreter,
+                &mut environment,
+                function,
+                NativeCallingConvention::Fixed,
+                arguments,
+            )
+        };
+        assert_eq!(
+            call(call_boundp as *const c_void, &[local_only]).expect("bound here"),
+            Value::T
+        );
+        assert_eq!(
+            call(call_default_boundp as *const c_void, &[local_only]).expect("void default"),
+            Value::Nil
+        );
+        assert_eq!(
+            call(call_local_variable_p as *const c_void, &[local_only]).expect("local"),
+            Value::T
+        );
+        let error = call(call_default_value as *const c_void, &[local_only])
+            .expect_err("Fdefault_value signals for a void default");
+        let LispErrorKind::SignalValue(data) = error.kind() else {
+            panic!("default-value returned the wrong error: {error:?}");
+        };
+        assert_eq!(
+            *data,
+            Value::list([Value::symbol("void-variable"), local_only])
         );
     }
 
@@ -17757,14 +17798,24 @@ mod tests {
         }
         unsafe extern "C" fn probe(ascii: NativeWord, multibyte: NativeWord) -> NativeWord {
             let fixnum = |value: i64| Value::Integer(value).word();
-            let (min, max) = (subr("min"), subr("max"));
+            // The link-table entries native code calls, at the MANY ABI.
+            let entry =
+                |name: &str| -> unsafe extern "C" fn(isize, *const NativeWord) -> NativeWord {
+                    // SAFETY: `min' and `max' are MANY subrs.
+                    unsafe { std::mem::transmute(native_subr_address(subr(name))) }
+                };
+            let (min, max) = (entry("min"), entry("max"));
+            let call = |entry: unsafe extern "C" fn(isize, *const NativeWord) -> NativeWord,
+                        arguments: [NativeWord; 2]| unsafe {
+                entry(2, arguments.as_ptr())
+            };
             let results = [
                 direct_native_length(ascii),
                 direct_native_length(multibyte),
-                invoke_subr(min, &[fixnum(3), fixnum(2)]),
-                invoke_subr(max, &[fixnum(3), fixnum(2)]),
-                invoke_subr(max, &[fixnum(-1), fixnum(-4)]),
-                invoke_subr(min, &[fixnum(2), Value::float(2.5).word()]),
+                call(min, [fixnum(3), fixnum(2)]),
+                call(max, [fixnum(3), fixnum(2)]),
+                call(max, [fixnum(-1), fixnum(-4)]),
+                call(min, [fixnum(2), Value::float(2.5).word()]),
             ];
             invoke_subr(subr("list"), &results)
         }

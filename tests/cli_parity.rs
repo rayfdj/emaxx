@@ -3330,7 +3330,7 @@ fn native_mapping_member_and_variable_subrs_signal_as_their_defuns() {
     // fns.c's Fmapcar (3460), Fmaphash (5967) and Fmember (1899), and
     // data.c's Fboundp (714), Fdefault_boundp (1973), Fdefault_value
     // (1986), Fset_default (2097) and Flocal_variable_p (2383), called
-    // from native code through comp.c's freloc table: their answers, a
+    // from natively compiled functions: their answers, a
     // wrong-type argument each, and a signal from inside the subr (the
     // function `mapcar' and `maphash' call, `member''s FOR_EACH_TAIL on a
     // circular list, a variable watcher `set-default' runs, a void
