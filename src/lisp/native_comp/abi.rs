@@ -294,8 +294,9 @@ impl NativeSubr {
     }
 
     /// eval.c:funcall_subr for ARGS: the direct entry when their count lies
-    /// in the subr's range, read from its own arity words; any other case
-    /// through the name's facts.
+    /// in the subr's range, read from its own arity words; a count outside
+    /// it funcall_subr's error, and any other case through the name's facts
+    /// (`call_by_facts').
     #[inline(always)]
     pub(crate) fn call(
         &'static self,
@@ -336,8 +337,10 @@ impl NativeSubr {
     }
 
     /// `call' of a subr with no direct entry, or of ARGS outside its range:
-    /// through the name's facts, out of line so that the direct call's
-    /// callers keep their registers.
+    /// a count outside the range of a subr that evaluates its arguments is
+    /// funcall_subr's error, which names the subr itself and the count;
+    /// any other call goes through the name's facts.  Out of line so that
+    /// the direct call's callers keep their registers.
     #[inline(never)]
     fn call_by_facts(
         &'static self,
@@ -345,6 +348,24 @@ impl NativeSubr {
         args: &[crate::lisp::types::Value],
         env: &mut crate::lisp::types::Env,
     ) -> Result<crate::lisp::types::Value, crate::lisp::types::LispError> {
+        let count = args.len();
+        let maximum = self.max_args_word;
+        if maximum != -1
+            && (count < usize::from(self.min_args)
+                || usize::try_from(maximum).is_ok_and(|maximum| count > maximum))
+        {
+            // eval.c:funcall_subr: xsignal2 (Qwrong_number_of_arguments,
+            // fun, make_fixnum (numargs)), FUN the subr.
+            return Err(crate::lisp::types::LispError::SignalValue(
+                crate::lisp::types::Value::list([
+                    crate::lisp::types::Value::symbol("wrong-number-of-arguments"),
+                    crate::lisp::types::Value::BuiltinFunc(BuiltinRef::from_subr(self)),
+                    crate::lisp::types::Value::Integer(
+                        i64::try_from(count).expect("a count fits a fixnum"),
+                    ),
+                ]),
+            ));
+        }
         crate::lisp::primitives::call_with_facts(interp, self.name, self.facts(), args, env)
     }
 
