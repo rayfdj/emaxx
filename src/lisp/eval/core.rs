@@ -84,12 +84,13 @@ impl<'a> CallName<'a> {
 
     /// The name of the subr a call by this name stands for when its
     /// autoload finds no file: a native caller's, or the name of the
-    /// symbol called if it is one interned when the editor was made, as
-    /// defsubr's symbol of a subr is (`unintern' leaves it that symbol,
-    /// and no symbol interned since is one).
+    /// symbol called if it is a cached key's symbol, lisp.h's Qfoo
+    /// (`unintern' leaves the key that symbol, and a symbol interned
+    /// under the name since is another).
     fn subr_name(self) -> Option<String> {
         match self {
-            Self::Symbol(name) => name.cell().is_builtin().then(|| name.name_text()),
+            Self::Symbol(name) => crate::lisp::types::symbols::SymbolKey::is_key_symbol(name)
+                .then(|| name.name_text()),
             Self::Text(name) => Some(name.to_owned()),
         }
     }

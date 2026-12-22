@@ -88,6 +88,23 @@ impl SymbolCells {
         self.symbols.symbols_with_pos_enabled()
     }
 
+    /// The emacs_offset of ADDRESS, a word of this editor's symbol table
+    /// (its symbols_with_pos_enabled or a key's slot), from the table.
+    pub(crate) fn symbols_emacs_offset(&self, address: usize) -> i32 {
+        self.symbols.emacs_offset(address)
+    }
+
+    /// The key slot at OFFSET from this editor's symbol table.
+    pub(crate) fn key_slot_at(&self, offset: i32) -> Option<&std::cell::Cell<Option<SymbolName>>> {
+        self.symbols.key_slot_at(offset)
+    }
+
+    /// The keys whose slots an image writes, each slot's emacs_offset
+    /// with its symbol (`SymbolOwner::keys_apart_from_the_obarray').
+    pub(crate) fn keys_apart_from_the_obarray(&self) -> Vec<(i32, SymbolName)> {
+        self.symbols.keys_apart_from_the_obarray()
+    }
+
     /// The initial obarray's size_bits.
     pub(crate) fn initial_size_bits(&self) -> u32 {
         self.symbols.size_bits()
@@ -107,6 +124,11 @@ impl SymbolCells {
     /// characters.
     pub(crate) fn find_initial_name(&self, name: &str) -> Option<SymbolName> {
         self.symbols.find_initial(name)
+    }
+
+    /// Whether this owner's initial obarray holds SYMBOL under its name.
+    pub(crate) fn holds_initial(&self, symbol: SymbolName) -> bool {
+        self.symbols.holds(symbol)
     }
 
     pub(crate) fn unintern_name(
@@ -260,6 +282,7 @@ impl SymbolCells {
         SymbolName::find(name).is_some_and(|symbol| self.clear_alias(&symbol))
     }
 
+    #[cfg(test)]
     fn clear_alias(&mut self, symbol: &SymbolName) -> bool {
         symbol.cell().clear_alias()
     }
@@ -285,6 +308,7 @@ impl SymbolCells {
     }
 
     /// Restore the allocated payload and redirect, independent of enumeration.
+    #[cfg(test)]
     pub(crate) fn install_cell(&mut self, symbol: &SymbolName, snapshot: SymbolCellSnapshot) {
         self.clear_alias(symbol);
         // A variable localized in the image holds its default in its cell.

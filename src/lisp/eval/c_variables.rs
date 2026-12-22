@@ -251,8 +251,9 @@ impl CVariables {
 /// basis: the process's statics, relative to lispsym as GNU's are to
 /// emacs_basis (alloc.c's counters, the fault handler's bool, lispsym's
 /// entries); an editor's `CVariableCells', relative to its storage; and
-/// the editor's symbols_with_pos_enabled, which lisp.h's EQ reads in its
-/// symbol table.
+/// the editor's symbol table, relative to it: its
+/// symbols_with_pos_enabled, which lisp.h's EQ reads, and its keys'
+/// slots (lisp.h's Qfoo, lispsym's entries in GNU).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum EmacsBasis {
     Statics = 0,
@@ -283,12 +284,15 @@ fn statics_offset(address: usize) -> Option<i32> {
 }
 
 /// What an image word names in a process (`emacs_word'): a C variable,
-/// which a symbol forwards to and an emacs relocation stores into, or the
-/// word holding current_kboard, which a KBOARD variable's forward names.
+/// which a symbol forwards to and an emacs relocation stores into, the
+/// word holding current_kboard, which a KBOARD variable's forward names,
+/// or a key's slot, lisp.h's Qfoo, into which an emacs relocation copies
+/// the dumped symbol (RELOC_EMACS_COPY_FROM_DUMP of lispsym's entry).
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum CPlace {
     Variable(LispFwd),
     CurrentKboard(NonNull<CurrentKboard>),
+    Key(NonNull<std::cell::Cell<Option<crate::lisp::types::SymbolName>>>),
 }
 
 impl CPlace {
@@ -322,13 +326,15 @@ impl CPlace {
                     flag.store(!value.is_nil(), Ordering::Relaxed);
                 }
                 CPlace::CurrentKboard(_) => {}
+                CPlace::Key(slot) => slot.as_ref().set(value.bare_symbol()),
             }
         }
     }
 
-    /// Whether the variable holds a Lisp object (a DEFVAR_LISP's).
+    /// Whether the variable holds a Lisp object (a DEFVAR_LISP's, or a
+    /// key's slot).
     pub(crate) fn is_object(&self) -> bool {
-        matches!(self, CPlace::Variable(LispFwd::Obj(_)))
+        matches!(self, CPlace::Variable(LispFwd::Obj(_)) | CPlace::Key(_))
     }
 
     /// Whether the variable is a bool (a DEFVAR_BOOL's).
@@ -357,13 +363,33 @@ impl super::Interpreter {
             CPlace::Variable(LispFwd::Int(cell)) => cell.as_ptr() as usize,
             CPlace::Variable(LispFwd::Bool(cell)) => cell.as_ptr() as usize,
             CPlace::CurrentKboard(cell) => cell.as_ptr() as usize,
+            CPlace::Key(slot) => {
+                return Some(emacs_word(
+                    EmacsBasis::Symbols,
+                    self.globals.symbols_emacs_offset(slot.as_ptr() as usize),
+                ));
+            }
         };
         if self.c_variables.holds(address) {
             let offset = address - Rc::as_ptr(&self.c_variables.0) as usize;
             return Some(emacs_word(EmacsBasis::Variables, offset as i32));
         }
-        (address == self.globals.symbols_with_pos_enabled().as_ptr() as usize)
-            .then(|| emacs_word(EmacsBasis::Symbols, 0))
+        (address == self.globals.symbols_with_pos_enabled().as_ptr() as usize).then(|| {
+            emacs_word(
+                EmacsBasis::Symbols,
+                self.globals.symbols_emacs_offset(address),
+            )
+        })
+    }
+
+    /// The keys an image writes (`keys_apart_from_the_obarray'): each
+    /// slot's image word with the symbol it names.
+    pub(crate) fn dumped_key_slots(&self) -> Vec<(u64, crate::lisp::types::SymbolName)> {
+        self.globals
+            .keys_apart_from_the_obarray()
+            .into_iter()
+            .map(|(offset, symbol)| (emacs_word(EmacsBasis::Symbols, offset), symbol))
+            .collect()
     }
 
     /// The place of this process an image word names (`emacs_word_of'),
@@ -384,11 +410,15 @@ impl super::Interpreter {
                     .map(|(_, counter)| CPlace::Variable(LispFwd::Counter(counter)))
             }
             EmacsBasis::Variables => self.c_variables.place_at(usize::try_from(offset).ok()?),
-            EmacsBasis::Symbols => (offset == 0).then(|| {
-                CPlace::Variable(LispFwd::Bool(NonNull::from(
-                    self.globals.symbols_with_pos_enabled(),
-                )))
-            }),
+            EmacsBasis::Symbols => {
+                let flag = self.globals.symbols_with_pos_enabled();
+                if offset == self.globals.symbols_emacs_offset(flag.as_ptr() as usize) {
+                    return Some(CPlace::Variable(LispFwd::Bool(NonNull::from(flag))));
+                }
+                self.globals
+                    .key_slot_at(offset)
+                    .map(|slot| CPlace::Key(NonNull::from(slot)))
+            }
         }
     }
 }

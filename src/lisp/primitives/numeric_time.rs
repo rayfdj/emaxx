@@ -363,14 +363,8 @@ pub(crate) fn function_arity_value(
         let symbol = symbol
             .as_symbol_object()
             .expect("SYMBOLP established a symbol");
-        // A special form's symbol is one interned when the editor was made,
-        // as defsubr's symbol of the subr is.
-        if symbol.cell().is_builtin()
-            && let Some(arity) = symbol.with_name_str(special_form_arity_value)
-        {
-            return Ok(arity);
-        }
-        // indirect_function of the symbol itself.
+        // indirect_function of the symbol itself: a special form's subr is
+        // its symbol's function (defsubr).
         let resolved = interp.lookup_function_symbol(&symbol, env)?;
         return function_arity_value(interp, &resolved, original, env);
     }

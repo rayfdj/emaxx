@@ -4902,9 +4902,6 @@ impl ImageGraphCopier {
             .set_trapped_write(symbol.cell().is_trapped_write());
         copied.cell().set_c_slot(symbol.cell().has_c_slot());
         copied.cell().set_plain_store(symbol.cell().plain_store());
-        if symbol.cell().is_builtin() {
-            copied.cell().mark_builtin();
-        }
         copied
             .cell()
             .function
@@ -8634,15 +8631,11 @@ impl Interpreter {
         // steps of every process follow (a process that loads an image
         // runs them after its load: pdumper_load, init_after_pdump_load).
         if !image {
-            // lisp.h's lispsym: every symbol interned before the syms_of_*
-            // steps, the cached keys' among them, is builtin. An image refers
-            // to such a symbol by name, which a process that loads it has made
-            // by now (`for_image' makes what `new' makes up to here); it maps
-            // the others where it holds them.
+            // lread.c:init_obarray_once (emacs.c 1971): lispsym's symbols,
+            // the cached keys, interned in a process that dumps; one that
+            // loads an image fills each key from the image's obarray at its
+            // first use.
             crate::lisp::types::symbols::intern_all_keys();
-            for symbol in interp.globals.names() {
-                symbol.cell().mark_builtin();
-            }
             // syms_of_keyboard's hook (emacs.c 1993): the first kboard.
             // The syms_of_* steps below store the kboard variables'
             // values through their forwards, which DEFVAR_KBOARD does not

@@ -308,6 +308,22 @@ impl SymbolName {
         })
     }
 
+    /// `file_image' undone, for a load that fails after filing its
+    /// symbols (GNU's pdumper_load failing ends the process): SYMBOL out
+    /// of the initial obarray and uninterned, so that the process made
+    /// for the image holds none of its cells, whose other words the load
+    /// did not relocate.
+    pub(crate) fn unfile_image(symbol: Self) {
+        use obarray::Buckets;
+        INTERNED_SYMBOL_NAMES.with_borrow_mut(|names| {
+            if names.lookup_name(symbol.lisp_name()) == Some(Ok(symbol)) {
+                let index = obarray::name_bucket(symbol, names.size_bits());
+                names.remove(symbol, index);
+                symbol.cell().mark_uninterned();
+            }
+        });
+    }
+
     /// lread.c:intern_driver's new symbol for a private obarray, named by
     /// the Lisp string NAME: an ordinary heap object, which the obarray's
     /// buckets hold (and the collector frees with them), SYMBOL_INTERNED

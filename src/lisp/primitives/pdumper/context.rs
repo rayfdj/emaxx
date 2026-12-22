@@ -151,29 +151,6 @@ fn runtime_word(word: u64) -> u64 {
     value.word() as u64
 }
 
-/// The state of a symbol the image maps in place, or None for one it
-/// writes as a record: a symbol not builtin (an image names those, which
-/// exist before it loads), whose name is a string of the string blocks,
-/// whose state is its cell's (`SymbolCell::image_state') and which, if
-/// its header says SYMBOL_INTERNED_IN_INITIAL_OBARRAY, the initial
-/// obarray holds under its name (the loader files it there).  An
-/// uninterned symbol and a private obarray's are mapped as pdumper.c's
-/// dump_symbol writes them, their `interned' in the header.
-fn mapped_symbol_state(
-    interp: &Interpreter,
-    symbol: &crate::lisp::types::SymbolName,
-) -> Option<u16> {
-    let state = symbol.cell().image_state()?;
-    let name = symbol.lisp_name();
-    let Kind::StringObject(string) = name.kind() else {
-        return None;
-    };
-    (!string.is_empty_singleton()
-        && (symbol.cell().interned() != crate::lisp::alloc::SymbolInterned::InInitialObarray
-            || interp.standard_obarray_contains_object(symbol)))
-    .then_some(state)
-}
-
 /// pdumper.c's DUMP_OBJECT_* states for an object `objects_dumped' knows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ObjectState {
@@ -1084,9 +1061,24 @@ impl DumpContext {
             EmacsTarget::Root(RootSlot::Obarray as u32),
             &interp.standard_obarray_value(),
         );
+        self.dump_key_slots(interp);
         self.scan_builtin_symbol_cells(interp)?;
         self.clear_referrer();
         self.dump_finalizer_list_heads(interp)
+    }
+
+    /// dump_root_visitor's GC_ROOT_C_SYMBOL: every lispsym entry is
+    /// enqueued, and the load copies each dumped cell into its entry
+    /// (RELOC_EMACS_COPY_FROM_DUMP), so Qfoo after a load is the dumped
+    /// symbol, uninterned if Funintern left it so.  A key the initial
+    /// obarray finds under its name is that symbol in the loading process
+    /// too, its slot filled at its first use; a key whose slot names
+    /// another symbol has its slot written, as a staticpro'd variable is
+    /// (dump_emacs_reloc_to_lv).
+    fn dump_key_slots(&mut self, interp: &Interpreter) {
+        for (word, symbol) in interp.dumped_key_slots() {
+            self.emacs_reloc_to_lv(EmacsTarget::Variable(word), &Value::Symbol(symbol));
+        }
     }
 
     /// dump_finalizer_list_head_ptr for `finalizers.prev', `.next' and
@@ -1163,6 +1155,7 @@ impl DumpContext {
         // and the evaluator's ints and bools, as dump_fwd writes them
         // through their symbols, which these roots need not reach.
         self.dump_lisp_variables(interp);
+        self.dump_key_slots(interp);
         if self.flags.dump_object_contents {
             for (offset, word) in interp.c_variables.scalar_variables() {
                 let offset = i32::try_from(offset).expect("a C variable's offset");
@@ -1645,80 +1638,18 @@ impl DumpContext {
         Ok(offset)
     }
 
-    /// dump_symbol: the flags, name, value cell, function, plist and the
-    /// next symbol of its bucket.
-    /// `next' is a private obarray's chain (its buckets are its record's
-    /// slots); the initial obarray's buckets are filled again as the
-    /// loader files its symbols, and an uninterned symbol chains none.
+    /// dump_symbol: every symbol but lispsym's nil and t, which are
+    /// self-representing (their cells copied: `dump_builtin_symbol_cells'),
+    /// is a cell of the image's symbol blocks, mapped in place.
     fn dump_symbol(&mut self, interp: &Interpreter, object: &Value) -> Result<u32, DumpError> {
         let Kind::Symbol(symbol) = object.kind() else {
             unreachable!()
         };
         self.dump_fwd_value(interp, &symbol);
-        if let Some(state) = mapped_symbol_state(interp, &symbol) {
-            return self.dump_symbol_cell(interp, &symbol, state);
-        }
-        let cell = interp.dump_symbol_cell(&symbol);
-        let function = interp
-            .raw_function_binding_symbol(&symbol, &crate::lisp::types::Env::new())
-            .unwrap_or(Value::Nil);
-        let plist = interp.symbol_plist_symbol(&symbol);
-        let start = self.object_start()?;
-        let uninterned_from_obarray = false; // Object state now owns membership.
-        let mut flags = symbol_flags_word(
-            &symbol,
-            &cell,
-            symbol.cell().is_trapped_write(),
-            uninterned_from_obarray,
-        );
-        let mut header = symbol.cell().c_variable_header();
-        // data.c:set_internal makes a forwarded symbol it voids
-        // SYMBOL_PLAINVAL: a void kboard variable is dumped plain.
-        if symbol.cell().is_kboard_forwarded() && cell.value.is_none() && cell.alias.is_none() {
-            flags = flags & !SYMBOL_REDIRECT_MASK | SYMBOL_PLAINVAL;
-            header = crate::lisp::alloc::header_unforwarded(header);
-        }
-        // The cell's C variable state above GNU's flags, as its mapped
-        // header holds it.
-        let mut words = vec![
-            flags | u64::from(header) << RECORD_HEADER_SHIFT,
-            0,
-            0,
-            0,
-            0,
-            0,
-        ];
-        self.field_lv(start, &mut words, 1, &symbol.lisp_name(), WEIGHT_STRONG);
-        // A forwarded symbol's val.fwd: dump_fwd's forward, the variable's
-        // address as an image word (dump_field_emacs_ptr); a kboard
-        // variable's names current_kboard, its offset in the header
-        // (dump_fwd_kboard_obj: the kboard's fields are not dumped, the load
-        // makes the initial kboard anew).
-        match self.forward_word(interp, &symbol, header) {
-            Some(word) => {
-                words[2] = word;
-                self.push_dump_reloc(start + 16, RelocType::DumpToEmacsPtrRaw);
-            }
-            None => {
-                let val = match &cell.alias {
-                    Some(target) => Value::Symbol(*target),
-                    None => cell.value.unwrap_or(Value::Unbound),
-                };
-                self.field_lv(start, &mut words, 2, &val, WEIGHT_NORMAL);
-            }
-        }
-        self.field_lv(start, &mut words, 3, &function, WEIGHT_NORMAL);
-        self.field_lv(start, &mut words, 4, &plist, WEIGHT_NORMAL);
-        let private = symbol.cell().interned() == crate::lisp::alloc::SymbolInterned::Interned;
-        let next = match symbol.cell().next.get() {
-            Some(next) if private => Value::Symbol(next),
-            _ => Value::Integer(0),
-        };
-        self.field_lv(start, &mut words, 5, &next, WEIGHT_NORMAL);
-        self.object_finish(&words)
+        self.dump_symbol_cell(interp, &symbol, symbol.cell().image_state())
     }
 
-    /// A symbol the image maps in place (`mapped_symbol_state'): the next
+    /// A symbol the image maps in place (`dump_symbol'): the next
     /// cell of the image's symbol blocks, its name, function, plist, value
     /// or alias and next words as `alloc::image_cell_words' lays them out,
     /// waiting in `symbol_cells' until the blocks are written after the
@@ -1778,7 +1709,17 @@ impl DumpContext {
         // dump_symbol's `next', by dump_field_lv_rawptr: a private
         // obarray's chain.  The loader files a symbol of the initial
         // obarray in its bucket, and an uninterned one chains none.
-        let interned = symbol.cell().interned();
+        // Its `interned', as the dumping process's obarrays hold it: a
+        // symbol of another editor's initial obarray is in none of this
+        // one's.
+        let interned = match symbol.cell().interned() {
+            crate::lisp::alloc::SymbolInterned::InInitialObarray
+                if !interp.standard_obarray_contains_object(symbol) =>
+            {
+                crate::lisp::alloc::SymbolInterned::Uninterned
+            }
+            interned => interned,
+        };
         if interned == crate::lisp::alloc::SymbolInterned::Interned
             && let Some(next) = symbol.cell().next.get()
         {
@@ -3220,14 +3161,10 @@ pub(crate) const SYMBOL_PLAINVAL: u64 = 0;
 pub(crate) const SYMBOL_VARALIAS: u64 = 1;
 pub(crate) const SYMBOL_LOCALIZED: u64 = 2;
 pub(crate) const SYMBOL_FORWARDED: u64 = 3;
-#[cfg_attr(not(test), allow(dead_code))]
-pub(crate) const SYMBOL_REDIRECT_MASK: u64 = 7;
 // lisp.h:symbol_interned, in bits 4-5.
 pub(crate) const SYMBOL_UNINTERNED: u64 = 0;
 pub(crate) const SYMBOL_INTERNED: u64 = 1;
 pub(crate) const SYMBOL_INTERNED_IN_INITIAL_OBARRAY: u64 = 2;
-#[cfg_attr(not(test), allow(dead_code))]
-pub(crate) const SYMBOL_INTERNED_SHIFT: u32 = 4;
 pub(crate) const FLAG_DECLARED_SPECIAL: u64 = 1 << 3;
 pub(crate) const FLAG_TRAPPED_WRITE: u64 = 1 << 6;
 /// lisp.h: SYMBOL_NOWRITE is the second trapped_write state.
@@ -3244,8 +3181,3 @@ pub(crate) const FLAG_UNINTERNED_FROM_OBARRAY: u64 = 1 << 13;
 /// LOCALIZED; GNU's redirect field holds one kind, so this bit keeps the
 /// second.
 pub(crate) const FLAG_LOCALIZED_BESIDE_FORWARDED: u64 = 1 << 14;
-/// Emaxx: a record's bits from this shift up are its cell's C variable
-/// state (`SymbolCell::c_variable_header'), which a mapped cell's header
-/// holds: its slot, store and forward bits, its forward's kind or kboard
-/// offset.  Bit 15 was the slot bit alone.
-pub(crate) const RECORD_HEADER_SHIFT: u32 = 16;

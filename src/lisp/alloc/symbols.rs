@@ -89,23 +89,9 @@ const BUFFER_SLOT: u16 = 8192;
 // Set with C_SLOT on the C variables whose store converts the value beyond
 // its slot kind's conversion (`STORE_CONVERTING_VARIABLES').
 const STORE_CONVERTS: u16 = 16384;
-// lisp.h's builtin_lisp_symbol_p: the symbol was interned when the
-// interpreter's construction ended, as GNU's lispsym symbols exist before
-// its dump loads. An image refers to such a symbol by name; it maps the
-// others where it holds them.
-const BUILTIN: u16 = 32768;
 
-/// The state bits of a C variable, which an image's record of a builtin
-/// symbol carries (`SymbolCell::c_variable_header').
-const C_VARIABLE_STATE: u16 = C_SLOT
-    | NATIVE_BUFFER_SLOT
-    | FORWARD
-    | KBOARD_FORWARD
-    | STORE_EFFECT
-    | BUFFER_SLOT
-    | STORE_CONVERTS;
-
-/// Whether a `c_variable_header' says the symbol forwards to a C
+/// Whether a symbol's state HEADER (its C variable bits, and its forward's
+/// kind or kboard offset above them) says the symbol forwards to a C
 /// variable, and whether to a kboard's field.
 pub(crate) fn header_forwards(header: u32) -> (bool, bool) {
     (
@@ -114,15 +100,10 @@ pub(crate) fn header_forwards(header: u32) -> (bool, bool) {
     )
 }
 
-/// A `c_variable_header' without its forward: a void kboard variable's,
+/// A state HEADER (`header_forwards') without its forward: a void kboard variable's,
 /// which an image writes plain (data.c's set_internal).
 pub(crate) fn header_unforwarded(header: u32) -> u32 {
     header & !(u32::from(FORWARD | KBOARD_FORWARD) | u32::from(KBOARD_OFFSET_BITS) << 16)
-}
-
-/// The kboard offset a `c_variable_header' holds.
-pub(crate) fn header_kboard_offset(header: u32) -> usize {
-    usize::from(((header >> 16) as u8 & KBOARD_OFFSET_BITS) >> FWD_KIND_SHIFT)
 }
 
 /// Whether an image cell's HEADER word (`image_cell_words') says its
@@ -781,6 +762,7 @@ impl SymbolCell {
         );
     }
 
+    #[cfg(test)]
     pub(crate) fn clear_alias(&self) -> bool {
         if self.state.get() & ALIAS == 0 {
             return false;
@@ -905,54 +887,23 @@ impl SymbolCell {
         });
     }
 
-    /// Note that the symbol was interned when its interpreter's
-    /// construction ended (`image_state' leaves it out).
-    pub(crate) fn mark_builtin(&self) {
-        self.state.set(self.state.get() | BUILTIN);
-    }
-
-    pub(crate) fn is_builtin(&self) -> bool {
-        self.state.get() & BUILTIN != 0
-    }
-
-    /// The state an image keeps for a symbol it maps in place, or None for
-    /// a builtin one (`nil' and `t' among them), which exists before the
-    /// image loads.  A watched symbol's TRAPPED_WRITE is a header bit, as
+    /// The state an image keeps for a symbol it maps in place: every
+    /// symbol but lispsym's nil and t, whose cells the image copies.  A
+    /// watched symbol's TRAPPED_WRITE is a header bit, as
     /// pdumper.c's dump_symbol copies trapped_write, and its watchers are
     /// its `watchers' property; an uninterned symbol's `interned' is its
     /// header's too; a C variable's slot, store and forward bits are its
     /// header's, its forward's kind or kboard offset its bits', and its
     /// forward the word the image relocates (dump_field_emacs_ptr).  A
     /// learned plain store is learned again.
-    pub(crate) fn image_state(&self) -> Option<u16> {
-        let state = self.state.get();
-        (state & BUILTIN == 0).then_some(state & !PLAIN_STORE)
+    pub(crate) fn image_state(&self) -> u16 {
+        self.state.get() & !PLAIN_STORE
     }
 
     /// The forward's kind or kboard offset among the bits, as an image's
     /// cell carries them (`image_cell_words').
     pub(crate) fn forward_bits(&self) -> u8 {
         self.bits.get() & KBOARD_OFFSET_BITS
-    }
-
-    /// A C variable's part of the state and bits, which an image's record
-    /// of a builtin symbol carries (a mapped cell's header holds the
-    /// whole): its slot and store bits and whether it forwards, in the low
-    /// half, and its forward's kind or kboard offset above them.
-    pub(crate) fn c_variable_header(&self) -> u32 {
-        u32::from(self.state.get() & C_VARIABLE_STATE) | u32::from(self.forward_bits()) << 16
-    }
-
-    /// A record's `c_variable_header' given to this builtin symbol: its
-    /// slot and store bits; the forward is made after (`forward_to',
-    /// `forward_to_kboard' at `header_kboard_offset').
-    pub(crate) fn install_c_variable_header(&self, header: u32) {
-        let slots = C_VARIABLE_STATE & !(FORWARD | KBOARD_FORWARD);
-        let mut state = (self.state.get() & !slots) | (header as u16 & slots);
-        if state & C_SLOT != 0 {
-            state &= !PLAIN_STORE;
-        }
-        self.state.set(state);
     }
 }
 

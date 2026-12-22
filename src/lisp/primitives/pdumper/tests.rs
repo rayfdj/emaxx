@@ -1076,27 +1076,22 @@ fn image_round_trips_sharing_cycles_and_every_supported_object_kind() {
 
     // The uninterned symbol is mapped where the image holds it, as
     // pdumper.c's dump_symbol writes any heap symbol, its header's
-    // `interned' copied: no record of it, and the graph's two references
+    // `interned' copied: the image's only symbol records are lispsym's
+    // nil and t (their copied cells), and the graph's two references
     // come back as one cell of the image, uninterned.
-    let gensyms = image
-        .symbols
-        .iter()
-        .filter(|symbol| {
-            symbol
-                .symbol
-                .with_name_str(|name| name.starts_with("gensym"))
-        })
-        .count();
-    assert_eq!(gensyms, 0);
-    // `car' is a symbol only the dumping process makes (lread.c:defsubr,
-    // a syms_of_* step, after its builtin mark): the image writes no
-    // record of it and maps its cell, as pdumper.c:dump_symbol does.
-    assert!(
-        !image
-            .symbols
+    assert_eq!(
+        image
+            .builtin_cells
             .iter()
-            .any(|symbol| symbol.symbol.is_interned_as("car"))
+            .map(|cells| cells.symbol.name_text())
+            .collect::<Vec<_>>(),
+        ["nil", "t"]
     );
+    // `car' is a symbol only the dumping process makes (lread.c:defsubr,
+    // a syms_of_* step): the image maps its cell, as pdumper.c:dump_symbol
+    // does, and the loading process's obarray holds that cell.
+    target.select_symbol_owner();
+    assert!(SymbolName::find("car").is_some_and(mapped_symbol));
     let Kind::Vector(slots) = loaded.kind() else {
         panic!("the loaded graph is a vector")
     };
@@ -1174,10 +1169,7 @@ fn image_records_symbol_cells_from_the_interpreter() {
         .expect("the root list");
     let mapped = |index: usize, name: &str| {
         assert!(
-            image
-                .symbols
-                .iter()
-                .all(|symbol| !symbol.symbol.is_interned_as(name)),
+            loaded[index].symbol_cell().is_some_and(mapped_symbol),
             "{name} is mapped, not a record"
         );
         assert_eq!(loaded[index], Value::symbol(name), "{name} is interned");
@@ -3975,42 +3967,63 @@ fn each_mapped_image_has_its_own_marks_in_sequence_and_at_once() {
     }
 }
 
-/// The load of an image whose root lists an uninterned symbol, in a frame
-/// of its own: the loaded symbol, which the load rebuilds in one of its
-/// own blocks, goes to a variable of TARGET.  The symbol's name is the
-/// empty string, the process's own (alloc.c's empty_multibyte_string),
-/// not a string of the image's blocks, so the image writes the symbol
-/// as a record, as it maps every other uninterned symbol.
+/// An uninterned symbol made while an image's region is open, in a frame
+/// of its own: what is allocated then is the image's, in blocks of its
+/// own, the load's (`make_string_in_image_region').  The image's own
+/// uninterned symbol of the same empty name, the process's empty string
+/// (alloc.c's empty_multibyte_string) and not a string of the image's
+/// blocks, is mapped as every symbol but nil and t is: the load rebuilds
+/// no symbol.  The symbol made in the region goes to a variable of
+/// TARGET.
 #[inline(never)]
 fn load_uninterned_symbol() -> Interpreter {
     let mut interp = Interpreter::new();
-    let symbol = crate::lisp::primitives::call(
-        &mut interp,
-        "make-symbol",
-        &[Value::string("")],
-        &mut crate::lisp::types::Env::new(),
-    )
-    .expect("make a symbol");
-    let graph = Value::list([symbol]);
-    interp.set_symbol_value_cell("zz-rebuilt-symbol", graph);
+    let make_symbol = |interp: &mut Interpreter| {
+        crate::lisp::primitives::call(
+            interp,
+            "make-symbol",
+            &[Value::string("")],
+            &mut crate::lisp::types::Env::new(),
+        )
+        .expect("make a symbol")
+    };
+    let symbol = make_symbol(&mut interp);
+    interp.set_symbol_value_cell("zz-rebuilt-symbol", Value::list([symbol]));
+    let bytes = whole_image_bytes(&interp);
+    let mut target = Interpreter::for_image();
     // pdumper_load's region: what the load allocates is the image's, in
     // blocks of its own.
-    let (mut target, _) = load_whole_image_with_header(&interp, "zz-rebuilt.pdmp");
+    let region = crate::lisp::alloc::ImageRegion::open();
+    let image = load_image(&bytes, &mut target).expect("the image loads");
+    let made = make_symbol(&mut target);
+    install_whole_image(&mut target, &image, bytes.len(), "zz-rebuilt.pdmp");
+    drop(region);
+    run_load_hooks(&mut target);
+    target
+        .init_after_pdump_load()
+        .expect("initialize the loaded process");
     let loaded = target
         .symbol_value("zz-rebuilt-symbol")
         .expect("the image binds zz-rebuilt-symbol")
         .car()
         .expect("the symbol");
-    let Kind::Symbol(name) = loaded.kind() else {
+    let Kind::Symbol(loaded) = loaded.kind() else {
         panic!("not a symbol: {loaded}");
     };
     assert!(
+        mapped_symbol(loaded) && loaded.cell().is_uninterned() && loaded.name_text().is_empty(),
+        "the image's uninterned symbol of an empty name is mapped"
+    );
+    let Kind::Symbol(name) = made.kind() else {
+        panic!("not a symbol: {made}");
+    };
+    assert!(
         crate::lisp::alloc::symbol_is_rebuilt(name.identity_ptr()),
-        "the load rebuilt the uninterned symbol in a block of its own"
+        "the symbol made in the region is in a block of the load's"
     );
     assert!(!name.is_marked(), "a rebuilt symbol is made unmarked");
     target.select_symbol_owner();
-    target.set_symbol_value_cell("zz-rebuilt-symbol", loaded);
+    target.set_symbol_value_cell("zz-rebuilt-symbol", made);
     target
 }
 
@@ -4018,10 +4031,10 @@ fn load_uninterned_symbol() -> Interpreter {
 fn a_rebuilt_symbol_s_block_is_swept_at_every_collection() {
     // alloc.c sweeps every symbol block that is not its dump at every
     // collection: sweep_symbols clears the gcmarkbit of each symbol it
-    // keeps and frees each one that is not marked.  A symbol the load
-    // rebuilt is such a symbol: kept, and unmarked again, while a variable
-    // holds it through several collections, and freed by the first one
-    // after nothing does.
+    // keeps and frees each one that is not marked.  A symbol made in a
+    // block of the load's is such a symbol: kept, and unmarked again,
+    // while a variable holds it through several collections, and freed by
+    // the first one after nothing does.
     let _runtime = crate::Runtime::lock();
     let mut target = load_uninterned_symbol();
     crate::lisp::alloc::clobber_stack();
@@ -4100,7 +4113,7 @@ fn the_unused_cells_of_the_image_s_last_symbol_block_are_free() {
 
 /// A string made while an image's region is open, in a frame of its own:
 /// what is allocated then is the image's, in blocks of its own, a string
-/// as a symbol the load rebuilds (`load_uninterned_symbol').  It goes to a
+/// as a symbol (`load_uninterned_symbol').  It goes to a
 /// variable of TARGET.
 #[inline(never)]
 fn make_string_in_image_region() -> Interpreter {

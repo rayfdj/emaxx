@@ -1033,10 +1033,7 @@ impl Interpreter {
     /// Fintern_soft of a symbol: oblookup of its own current name finds it.
     pub(crate) fn standard_obarray_contains_object(&self, symbol: &SymbolName) -> bool {
         symbol.cell().interned() == crate::lisp::alloc::SymbolInterned::InInitialObarray
-            && matches!(
-                SymbolName::lookup_initial(symbol.lisp_name()),
-                Some(Ok(found)) if found == *symbol
-            )
+            && self.globals.holds_initial(*symbol)
     }
 
     /// A store C code makes into the variable KEY names (a DEFVAR's

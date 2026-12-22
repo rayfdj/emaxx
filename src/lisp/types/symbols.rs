@@ -1682,6 +1682,11 @@ impl SymbolOwner {
         self.find(name)
     }
 
+    /// Whether this initial obarray holds SYMBOL under its name.
+    pub(crate) fn holds(&self, symbol: SymbolName) -> bool {
+        self.0.names.borrow().lookup_name(symbol.lisp_name()) == Some(Ok(symbol))
+    }
+
     /// lread.c:Funintern of the symbol the Lisp string NAME names, when it
     /// is ONLY (or any symbol, for None): oblookup by the name's bytes and
     /// characters, then the bucket's unlinking.  The object keeps its
@@ -1703,11 +1708,57 @@ impl SymbolOwner {
             names.remove(symbol, index);
             symbol
         };
+        // Funintern leaves Qfoo naming its cell: the key of this name,
+        // whose slot fills at its first use with the symbol the obarray
+        // holds under the name, is this symbol from now on.
+        if let Some(key) = symbol.with_name_bytes(SymbolKey::of_name) {
+            let slot = &self.0.keys[key.0];
+            if slot.get().is_none() {
+                slot.set(Some(symbol));
+            }
+        }
         // Funintern's SYMBOL_UNINTERNED.  A slot of the address cache
         // may still name it (see `AddressNames').
         symbol.cell().mark_uninterned();
         self.0.by_address.borrow_mut().note_uninterned();
         Some(symbol)
+    }
+
+    /// The keys whose slot names a symbol the initial obarray does not
+    /// hold under the key's name (one Funintern left in the slot), each
+    /// with the slot's emacs_offset from this table: the slots an image
+    /// writes (a key the obarray finds is filled at its first use in the
+    /// loading process, with the image's symbol of its name).
+    pub(crate) fn keys_apart_from_the_obarray(&self) -> Vec<(i32, SymbolName)> {
+        let names = self.0.names.borrow();
+        self.0
+            .keys
+            .iter()
+            .enumerate()
+            .filter_map(|(index, slot)| {
+                let symbol = slot.get()?;
+                let (bytes, chars) = text_key(KEY_NAMES[index]);
+                (names.lookup(bytes, chars).ok() != Some(symbol))
+                    .then(|| (self.emacs_offset(std::ptr::from_ref(slot) as usize), symbol))
+            })
+            .collect()
+    }
+
+    /// The emacs_offset of ADDRESS, a word of this table, from the table
+    /// (the image's Symbols basis).
+    pub(crate) fn emacs_offset(&self, address: usize) -> i32 {
+        i32::try_from(address - Rc::as_ptr(&self.0) as usize).expect("a word of the symbol table")
+    }
+
+    /// The key slot at OFFSET from this table (`emacs_offset'), if one is
+    /// there.
+    pub(crate) fn key_slot_at(&self, offset: i32) -> Option<&Cell<Option<SymbolName>>> {
+        let first = self.emacs_offset(std::ptr::from_ref(&self.0.keys[0]) as usize);
+        let size = std::mem::size_of::<Cell<Option<SymbolName>>>() as i32;
+        let at = offset.checked_sub(first)?;
+        (at >= 0 && at % size == 0)
+            .then(|| self.0.keys.get((at / size) as usize))
+            .flatten()
     }
 
     /// The initial obarray's symbols in DOOBARRAY's order.
@@ -1863,7 +1914,11 @@ const fn same_name(left: &str, right: &str) -> bool {
 
 /// FNV-1a of a name's bytes, at compile time.
 const fn name_hash(name: &str) -> usize {
-    let bytes = name.as_bytes();
+    bytes_hash(name.as_bytes())
+}
+
+/// FNV-1a of BYTES.
+const fn bytes_hash(bytes: &[u8]) -> usize {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     let mut byte = 0;
     while byte < bytes.len() {
@@ -1874,29 +1929,32 @@ const fn name_hash(name: &str) -> usize {
     hash as usize
 }
 
+const KEY_BUCKETS: usize = 4096;
+
 // Each name has one slot: a second would be interned for nothing and
 // never be the slot a key finds.  The names go into an open-addressed
-// table, each compared with the ones already in its probe sequence.
-const _: () = {
-    const BUCKETS: usize = 4096;
+// table, each compared with the ones already in its probe sequence; the
+// table finds a key by its name (`SymbolKey::of_name').
+const KEY_TABLE: [u16; KEY_BUCKETS] = {
     assert!(
-        KEY_NAMES.len() * 2 <= BUCKETS,
+        KEY_NAMES.len() * 2 <= KEY_BUCKETS && KEY_NAMES.len() < u16::MAX as usize,
         "the key table needs more buckets"
     );
-    let mut slots = [usize::MAX; BUCKETS];
+    let mut slots = [u16::MAX; KEY_BUCKETS];
     let mut index = 0;
     while index < KEY_NAMES.len() {
-        let mut slot = name_hash(KEY_NAMES[index]) & (BUCKETS - 1);
-        while slots[slot] != usize::MAX {
+        let mut slot = name_hash(KEY_NAMES[index]) & (KEY_BUCKETS - 1);
+        while slots[slot] != u16::MAX {
             assert!(
-                !same_name(KEY_NAMES[slots[slot]], KEY_NAMES[index]),
+                !same_name(KEY_NAMES[slots[slot] as usize], KEY_NAMES[index]),
                 "a cached symbol key's name is listed twice"
             );
-            slot = (slot + 1) & (BUCKETS - 1);
+            slot = (slot + 1) & (KEY_BUCKETS - 1);
         }
-        slots[slot] = index;
+        slots[slot] = index as u16;
         index += 1;
     }
+    slots
 };
 
 impl SymbolKey {
@@ -1987,10 +2045,36 @@ impl SymbolKey {
     pub(crate) const fn name(self) -> &'static str {
         KEY_NAMES[self.0]
     }
+
+    /// The key whose name is BYTES, if one is.
+    #[cold]
+    #[inline(never)]
+    pub(crate) fn of_name(bytes: &[u8]) -> Option<Self> {
+        let mut slot = bytes_hash(bytes) & (KEY_BUCKETS - 1);
+        loop {
+            let index = KEY_TABLE[slot];
+            if index == u16::MAX {
+                return None;
+            }
+            if KEY_NAMES[usize::from(index)].as_bytes() == bytes {
+                return Some(Self(usize::from(index)));
+            }
+            slot = (slot + 1) & (KEY_BUCKETS - 1);
+        }
+    }
+
+    /// Whether SYMBOL is its name's key's symbol (EQ (symbol, Qfoo) for
+    /// the Qfoo of its name).
+    pub(crate) fn is_key_symbol(symbol: &SymbolName) -> bool {
+        symbol
+            .with_name_bytes(Self::of_name)
+            .is_some_and(|key| key.symbol() == *symbol)
+    }
 }
 
 /// Intern every cached key's symbol now, where `SymbolKey::with' would
-/// on its first use.
+/// on its first use: lread.c's init_obarray_once's define_symbol of each
+/// of lispsym's symbols, in a process that dumps.
 pub(crate) fn intern_all_keys() {
     for index in 0..KEY_NAMES.len() {
         SymbolKey(index).with(|_| ());

@@ -9,8 +9,8 @@
 use super::*;
 use crate::lisp::primitives::pdumper::context::FLAG_TRAPPED_WRITE;
 use crate::lisp::primitives::pdumper::image::RootSlot;
-use crate::lisp::primitives::pdumper::load::{LoadedImage, LoadedSymbol};
-use crate::lisp::types::{IdentityHasher, Kind};
+use crate::lisp::primitives::pdumper::load::LoadedImage;
+use crate::lisp::types::Kind;
 
 /// What pdumper.c keeps of a load: `dump_private.dump_filename' and
 /// `load_time', for `pdumper-stats'.
@@ -81,52 +81,14 @@ impl Interpreter {
         self.pdumper_loaded.as_ref()
     }
 
-    /// Install the image's symbols and static roots, then record the load.
-    /// A symbol record is found by the symbol's identity, as pdumper.c's
-    /// records are the symbols themselves.
+    /// Install the image's copied cells of nil and t and its static roots,
+    /// then record the load; every other symbol is mapped where the image
+    /// holds it, filed as the loader adopted its cell.
     pub(crate) fn install_image(
         &mut self,
         image: &LoadedImage,
         record: PdumperLoadRecord,
     ) -> Result<(), String> {
-        let mut records: HashMap<SymbolName, usize, std::hash::BuildHasherDefault<IdentityHasher>> =
-            HashMap::with_capacity_and_hasher(image.symbols.len(), Default::default());
-        for (index, symbol) in image.symbols.iter().enumerate() {
-            records.insert(symbol.symbol, index);
-        }
-        let builtin = |symbol: &SymbolName| symbol.cell().is_c_symbol();
-        // Restore membership in the actual owner. Mutable fields do not
-        // determine which symbols the obarray enumerates; the loader
-        // interned each of them as it read its record.
-        let mut installed = vec![false; image.symbols.len()];
-        for name in &image.obarray {
-            if builtin(name) {
-                continue;
-            }
-            if let Some(&index) = records.get(name) {
-                self.install_symbol(&image.symbols[index]);
-                installed[index] = true;
-            }
-        }
-        // Symbols the obarray does not list: one `unintern' removed keeps
-        // its name out of the obarray; a made-uninterned one has its own
-        // identity; one interned in another obarray keeps its own cells
-        // under its internal name (the obarray record lists the object);
-        // any other interned symbol belongs in the obarray, as every
-        // interned symbol does in GNU (the writer's obarray list can miss
-        // a symbol whose only mention is an autoload not yet read into
-        // its function cell).
-        for (index, symbol) in image.symbols.iter().enumerate() {
-            if installed[index] || builtin(&symbol.symbol) {
-                continue;
-            }
-            if symbol.symbol.cell().interned()
-                == crate::lisp::alloc::SymbolInterned::InInitialObarray
-            {
-                self.intern_symbol_name(&symbol.symbol.name_text());
-            }
-            self.install_symbol(symbol);
-        }
         for cells in &image.builtin_cells {
             self.install_lispsym_cells(&LispsymCells {
                 symbol: cells.symbol,
@@ -327,77 +289,6 @@ impl Interpreter {
         // made again with window-system nil.
         self.init_keyboard()?;
         Ok(())
-    }
-
-    /// One symbol record: the value cell with its redirect and flags, the
-    /// function cell, the plist (the variable's watchers among it).
-    fn install_symbol(&mut self, symbol: &LoadedSymbol) {
-        use crate::lisp::primitives::pdumper::context::{
-            FLAG_ALWAYS_LOCAL, FLAG_CONSTANT, FLAG_DECLARED_SPECIAL, FLAG_FWD_BOOL, FLAG_FWD_INT,
-            FLAG_LOCAL_IF_SET, FLAG_LOCALIZED_BESIDE_FORWARDED, FLAG_PER_BUFFER,
-            RECORD_HEADER_SHIFT, SYMBOL_FORWARDED, SYMBOL_LOCALIZED, SYMBOL_REDIRECT_MASK,
-        };
-        let name = symbol.symbol;
-        let redirect = symbol.flags & SYMBOL_REDIRECT_MASK;
-        let mut flags = 0_u8;
-        if redirect == SYMBOL_LOCALIZED || symbol.flags & FLAG_LOCALIZED_BESIDE_FORWARDED != 0 {
-            flags |= symbol_cell_flags::LOCALIZED;
-        }
-        if redirect == SYMBOL_FORWARDED {
-            flags |= symbol_cell_flags::FORWARDED;
-        }
-        for (bit, flag) in [
-            (FLAG_DECLARED_SPECIAL, symbol_cell_flags::SPECIAL),
-            (FLAG_LOCAL_IF_SET, symbol_cell_flags::LOCAL_IF_SET),
-            (FLAG_PER_BUFFER, symbol_cell_flags::PER_BUFFER),
-            (FLAG_ALWAYS_LOCAL, symbol_cell_flags::ALWAYS_LOCAL),
-            (FLAG_FWD_BOOL, symbol_cell_flags::FWD_BOOL),
-            (FLAG_FWD_INT, symbol_cell_flags::FWD_INT),
-        ] {
-            if symbol.flags & bit != 0 {
-                flags |= flag;
-            }
-        }
-        self.globals.install_cell(
-            &name,
-            SymbolCellSnapshot {
-                value: symbol.value,
-                alias: symbol.alias,
-                flags,
-            },
-        );
-        name.cell().set_constant(symbol.flags & FLAG_CONSTANT != 0);
-        // pdumper.c dumps the symbol's redirect as it is, its forward
-        // relocated (dump_fwd): the C variable's slot and store bits and
-        // its forward, as the record carries them, are the symbol's here,
-        // which this process made as a cached key and no C variable (one
-        // `makunbound' detached is a plain record, its C variable left as
-        // the image's relocations set it).
-        let header = (symbol.flags >> RECORD_HEADER_SHIFT) as u32;
-        name.cell().install_c_variable_header(header);
-        match symbol.forward {
-            Some(crate::lisp::eval::CPlace::Variable(fwd)) => name.cell().forward_to(fwd),
-            Some(crate::lisp::eval::CPlace::CurrentKboard(current)) => name
-                .cell()
-                .forward_to_kboard(current, crate::lisp::alloc::header_kboard_offset(header)),
-            None => {}
-        }
-        if let Some(value) = &symbol.value
-            && name.cell().has_c_slot()
-        {
-            self.note_installed_value(&name, value);
-        }
-        self.install_function_cell(&name, &symbol.function);
-        self.install_plist(&name, &symbol.plist);
-        // The watchers are in the plist; their symbol's stores are trapped.
-        name.cell()
-            .set_trapped_write(symbol.flags & FLAG_TRAPPED_WRITE != 0);
-    }
-
-    /// The derived state a value carries beside its cell: the forwarded C
-    /// slots (`set_global_binding' keeps them too).
-    fn note_installed_value(&mut self, symbol: &SymbolName, value: &Value) {
-        self.update_forwarded_eval_cell(symbol, value);
     }
 
     /// Restore the actual function cell, including a voided builtin.

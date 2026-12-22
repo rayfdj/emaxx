@@ -27,19 +27,15 @@ pub(crate) enum LoadError {
     Error(String),
 }
 
-/// One symbol record, as the image describes the symbol.
+/// The copied cells of one of lispsym's symbols, nil or t, the image's
+/// only symbol records (RELOC_EMACS_COPY_FROM_DUMP): its flags, function
+/// and plist.
 #[derive(Clone, Debug)]
 pub(crate) struct LoadedSymbol {
     pub(crate) symbol: SymbolName,
     pub(crate) flags: u64,
-    /// `None' is the unbound marker.
-    pub(crate) value: Option<Value>,
-    pub(crate) alias: Option<SymbolName>,
     pub(crate) function: Value,
     pub(crate) plist: Value,
-    /// The variable or kboard word a forwarded symbol's val.fwd names in
-    /// this process (dump_fwd's forward, relocated).
-    pub(crate) forward: Option<crate::lisp::eval::CPlace>,
 }
 
 pub(crate) struct LoadedImage {
@@ -47,7 +43,6 @@ pub(crate) struct LoadedImage {
     #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) header: DumpHeader,
     pub(crate) roots: Vec<(RootSlot, Value)>,
-    pub(crate) symbols: Vec<LoadedSymbol>,
     /// The initial obarray record's symbols in image order.
     pub(crate) obarray: Vec<SymbolName>,
     /// The initial obarray's size_bits; 0 for an image without it.
@@ -389,7 +384,11 @@ pub(crate) fn load_permanent_image(
         image,
         interp,
     };
-    loader.load(header)
+    let loaded = loader.load(header);
+    if loaded.is_err() {
+        loader.unfile_symbols();
+    }
+    loaded
 }
 
 /// N objects' slots, each `nil' until its object is installed: zero words,
@@ -985,7 +984,6 @@ impl Loader<'_> {
 
         // Phase 2: objects whose construction needs a name, and the
         // containers as placeholders.
-        let mut symbol_records = Vec::new();
         let mut obarray_records = Vec::new();
         let mut buffers = Vec::new();
         let mut markers = Vec::new();
@@ -996,15 +994,13 @@ impl Loader<'_> {
             let kind = kinds[number];
             let offset = self.starts.offset(number);
             match kind {
+                // Every symbol but lispsym's nil and t, whose cells are
+                // copied (BuiltinSymbolCells), is mapped in the symbol
+                // blocks: this executable writes no symbol record.
                 DumpType::Symbol => {
-                    let flags = self.reader.word(offset)?;
-                    let name = self.value_at(offset + 8)?;
-                    let symbol = match self.object(number).and_then(|value| value.symbol_cell()) {
-                        Some(symbol) => symbol,
-                        None => self.symbol_of_record(flags, name)?,
-                    };
-                    self.objects[number] = Value::Symbol(symbol);
-                    symbol_records.push((offset, symbol, flags));
+                    return Err(LoadError::Error(format!(
+                        "object {number} at {offset} is a symbol record"
+                    )));
                 }
                 // dump_obarray's: lread.c's initial_obarray is the loading
                 // process's own, whose buckets the image's symbols are
@@ -1193,48 +1189,6 @@ impl Loader<'_> {
         // lies.  All object fields must be relocated before hashing keys.
         self.thaw_hash_tables(&header)?;
 
-        // Phase 5: the symbol records.
-        let mut symbols = Vec::with_capacity(symbol_records.len());
-        for (offset, symbol, flags) in symbol_records {
-            // A forwarded symbol's val.fwd is its forward's word, which a
-            // RELOC_DUMP_TO_EMACS_PTR_RAW names (dump_field_emacs_ptr).
-            let header = (flags >> RECORD_HEADER_SHIFT) as u32;
-            let forward = match crate::lisp::alloc::header_forwards(header) {
-                (false, false) => None,
-                _ => Some(self.forward_at(offset + 16)?),
-            };
-            let [val, function, plist] = match forward {
-                Some(_) => {
-                    let [function, plist] = self.field_array(offset + 24)?;
-                    [Value::Unbound, function, plist]
-                }
-                None => self.field_array(offset + 16)?,
-            };
-            // A private obarray's chain; the initial obarray's was filled as
-            // its symbols were filed.
-            if (flags >> SYMBOL_INTERNED_SHIFT) & 3 == SYMBOL_INTERNED {
-                let next = self.value_at(offset + SYMBOL_NEXT)?;
-                symbol.cell().next.set(match next.kind() {
-                    Kind::Integer(0) => None,
-                    _ => Some(symbol_of(next, "obarray chain")?),
-                });
-            }
-            let (value, alias) = if flags & SYMBOL_REDIRECT_MASK == SYMBOL_VARALIAS {
-                (None, Some(symbol_of(val, "alias target")?))
-            } else {
-                ((!matches!(val.kind(), Kind::Unbound)).then_some(val), None)
-            };
-            symbols.push(LoadedSymbol {
-                symbol,
-                flags,
-                value,
-                alias,
-                function,
-                plist,
-                forward,
-            });
-        }
-
         // Phase 6: the Emacs relocations, the root slots.
         let mut roots = Vec::new();
         let mut builtin_cells = Vec::new();
@@ -1249,7 +1203,15 @@ impl Loader<'_> {
             if kind_word >> EMACS_RELOC_BASIS_SHIFT != 0 {
                 let basis = u64::from((kind_word >> EMACS_RELOC_BASIS_SHIFT) - 1);
                 let word = basis << 32 | u64::from(self.reader.u32(at + 4)?);
-                variables.push(self.c_variable_reloc(at, word, kind, payload)?);
+                let (place, value) = self.c_variable_reloc(at, word, kind, payload)?;
+                // A key's slot takes its symbol now, lispsym's entry the
+                // dumped cell (RELOC_EMACS_COPY_FROM_DUMP), before the load
+                // can fill it from the obarray at a first use.
+                if let crate::lisp::eval::CPlace::Key(_) = place {
+                    place.store(value);
+                } else {
+                    variables.push((place, value));
+                }
                 continue;
             }
             let value = match kind {
@@ -1306,7 +1268,6 @@ impl Loader<'_> {
         Ok(LoadedImage {
             header,
             roots,
-            symbols,
             obarray,
             obarray_size_bits,
             builtin_cells,
@@ -1314,17 +1275,6 @@ impl Loader<'_> {
             native_units,
             native_functions,
         })
-    }
-
-    /// The place of this process the forward word at FIELD names: its
-    /// relocation is a RELOC_DUMP_TO_EMACS_PTR_RAW whose word is a C
-    /// variable's or current_kboard's image word (`eval::emacs_word').
-    fn forward_at(&mut self, field: u32) -> Result<crate::lisp::eval::CPlace, LoadError> {
-        let word = self.reader.word(field)?;
-        let code = self.reloc_entry(field).map(|index| self.relocs.code(index));
-        code.filter(|code| *code == EMACS_PTR_RAW)
-            .and_then(|_| self.interp.c_place_at(word))
-            .ok_or_else(|| LoadError::Error(format!("the forward at {field} names no C variable")))
     }
 
     /// dump_do_emacs_relocation of the C variable the image word WORD
@@ -2072,11 +2022,9 @@ impl Loader<'_> {
     /// run through its symbols' `next' words): each cell's name (its word
     /// at 8, a string of the string blocks) is relocated first, its other
     /// words once every object they can name exists (`relocate_symbols').
-    /// The obarray is the dumped one: a builtin
-    /// symbol another is filed under the name of was not in the dumping
-    /// process's obarray (Funintern leaves a lispsym symbol where it is),
-    /// and is uninterned; a name another symbol already has is an image
-    /// this executable did not write.
+    /// The obarray is the dumped one, into which the process made for the
+    /// image interned nothing but lispsym's nil and t: a name another
+    /// symbol already has is an image this executable did not write.
     fn adopt_symbol_blocks(&mut self, header: &DumpHeader) -> Result<(), LoadError> {
         let start = header.symbol_blocks.offset as usize;
         let count = header.symbol_blocks.nr_entries as usize;
@@ -2111,8 +2059,20 @@ impl Loader<'_> {
             let value = unsafe { slot.read() };
             if word == SYMBOL_CELL_NAME {
                 {
+                    let empty = |number: u64| {
+                        usize::try_from(number).ok().filter(|number| {
+                            *number < self.starts.len()
+                                && DumpType::from_u32(self.starts.code(*number))
+                                    == Some(DumpType::EmptyString)
+                        })
+                    };
                     let name = match code {
                         STRING_LV => self.strings.string_at(value as u32)?,
+                        // An empty name: a singleton empty string, the
+                        // process's own (`load_empty_string').
+                        OBJECT_LV if let Some(number) = empty(value) => {
+                            self.load_empty_string(self.starts.offset(number))?
+                        }
                         _ => {
                             return Err(LoadError::Error(format!(
                                 "symbol name at {} is not a string of the blocks",
@@ -2143,15 +2103,7 @@ impl Loader<'_> {
             if symbol.cell().interned() != crate::lisp::alloc::SymbolInterned::InInitialObarray {
                 continue;
             }
-            let filed = SymbolName::file_image(symbol).or_else(|existing| {
-                if !existing.cell().is_builtin() {
-                    return Err(existing);
-                }
-                self.interp
-                    .unintern_standard_symbol(existing.lisp_name(), Some(existing));
-                SymbolName::file_image(symbol)
-            });
-            if let Err(existing) = filed {
+            if let Err(existing) = SymbolName::file_image(symbol) {
                 return Err(LoadError::Error(format!(
                     "image symbol `{}' is already a symbol of this process",
                     existing.name_text()
@@ -2160,6 +2112,20 @@ impl Loader<'_> {
         }
         self.reloc_last = u32::MAX;
         Ok(())
+    }
+
+    /// The symbols `adopt_symbol_blocks' filed in the initial obarray,
+    /// taken out of it again after a load that failed.
+    #[cold]
+    fn unfile_symbols(&mut self) {
+        for index in 0..self.symbols.count {
+            let symbol = self
+                .symbols
+                .symbol(self.symbols.start + crate::lisp::alloc::image_symbol_offset(index));
+            if symbol.cell().interned() == crate::lisp::alloc::SymbolInterned::InInitialObarray {
+                SymbolName::unfile_image(symbol);
+            }
+        }
     }
 
     /// The mapped symbols' function, plist, value and next words:
@@ -2221,6 +2187,7 @@ impl Loader<'_> {
                 crate::lisp::alloc::image_header_forwards_to(header, Some(*fwd))
             }
             CPlace::CurrentKboard(_) => crate::lisp::alloc::image_header_forwards_to(header, None),
+            CPlace::Key(_) => false,
         };
         let place = self.interp.c_place_at(word).filter(fits).ok_or_else(|| {
             LoadError::Error(format!(
@@ -2235,6 +2202,7 @@ impl Loader<'_> {
             CPlace::Variable(LispFwd::Obj(cell)) => cell.as_ptr() as u64,
             CPlace::Variable(LispFwd::Bool(cell)) => cell.as_ptr() as u64,
             CPlace::CurrentKboard(cell) => cell.as_ptr() as u64,
+            CPlace::Key(_) => unreachable!("a forward names no key's slot"),
         })
     }
 
@@ -2317,50 +2285,6 @@ impl Loader<'_> {
         }
         // The next field read seeks its relocation afresh.
         self.reloc_last = u32::MAX;
-        Ok(())
-    }
-
-    /// The values of the N consecutive fields from START: the relocations
-    /// walked alongside the words, as pdumper.c applies its sorted
-    /// relocations in order.
-    #[inline(always)]
-    fn field_array<const N: usize>(&mut self, start: u32) -> Result<[Value; N], LoadError> {
-        let mut out = [Value::Nil; N];
-        self.read_fields(start, &mut out)?;
-        Ok(out)
-    }
-
-    #[inline(always)]
-    fn read_fields(&mut self, start: u32, out: &mut [Value]) -> Result<(), LoadError> {
-        if out.is_empty() {
-            return Ok(());
-        }
-        let words = (start as usize)
-            .checked_add(out.len() * 8)
-            .and_then(|end| self.reader.bytes.get(start as usize..end))
-            .ok_or_else(|| LoadError::Error(format!("fields at {start} are outside the image")))?;
-        let (mut cursor, mut next) = if start > self.reloc_last && start <= self.reloc_next {
-            (self.reloc_cursor, self.reloc_next)
-        } else {
-            let cursor = self.reloc_position(start);
-            (cursor, self.relocs.offset_or_end(cursor))
-        };
-        let mut field = start;
-        for (slot, word) in out.iter_mut().zip(words.as_chunks::<8>().0) {
-            let word = u64::from_le_bytes(*word);
-            *slot = if field == next {
-                let entry = &self.relocs.entries[cursor];
-                cursor += 1;
-                next = self.relocs.offset_or_end(cursor);
-                self.reloc_value(field, entry_code(entry), word)?
-            } else {
-                immediate_value(word)?
-            };
-            field += 8;
-        }
-        self.reloc_cursor = cursor;
-        self.reloc_last = field - 8;
-        self.reloc_next = next;
         Ok(())
     }
 
@@ -2486,25 +2410,6 @@ impl Loader<'_> {
                 "{other:?} is not an Emacs-image object kind"
             ))),
         }
-    }
-
-    /// The symbol of a dumped record, by its name and its `interned'
-    /// field.  NAME is the record's name string, itself an object of the
-    /// image, which the symbol keeps, as pdumper.c's symbol points at that
-    /// string: an uninterned symbol is Fmake_symbol's of it, a private
-    /// obarray's (SYMBOL_INTERNED) a new one its obarray's buckets, loaded
-    /// with the record, hold, and an initial obarray's the symbol Fintern
-    /// of the name finds or files.
-    fn symbol_of_record(&mut self, flags: u64, name: Value) -> Result<SymbolName, LoadError> {
-        let interned = (flags >> SYMBOL_INTERNED_SHIFT) & 3;
-        if !matches!(name.kind(), Kind::StringObject(_)) {
-            return Err(LoadError::Error("symbol name is not a string".into()));
-        }
-        Ok(match interned {
-            SYMBOL_UNINTERNED => SymbolName::make_symbol(name),
-            SYMBOL_INTERNED => SymbolName::make_private(name),
-            _ => SymbolName::intern_name(name),
-        })
     }
 
     /// One of the singleton empty strings: the process's own, as each
@@ -2853,18 +2758,11 @@ impl Loader<'_> {
         Ok(LoadedSymbol {
             symbol,
             flags,
-            value: None,
-            alias: None,
             function,
             plist,
-            forward: None,
         })
     }
 }
-
-/// A symbol record's fields: the flags, name, value, function and plist,
-/// then this.
-const SYMBOL_NEXT: u32 = 40;
 
 /// A symbol-valued field: `nil' and `t' arrive as their immediate words,
 /// lispsym's cells.
