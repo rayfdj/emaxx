@@ -234,7 +234,8 @@ fn emit(table: &Table) -> String {
     let mut generated = String::from(
         "//! Generated from GNU Emacs C `syms_of_*`/`defsubr` order.\n\
          //! Regenerate with `tools/generate_native_subrs.rs`; do not hand edit.\n\n\
-         use super::abi::{NativeMaxArgs, NativeSubr};\n\n",
+         use super::abi::{NativeMaxArgs, NativeSubr};\n\
+         use crate::lisp::primitives::{DirectPrimitive, subr_entry};\n\n",
     );
     generated.push_str(&format!(
         "// These are inputs to comp.c:hash_native_abi for the C build whose\n\
@@ -327,25 +328,32 @@ fn emit(table: &Table) -> String {
             ));
             continue;
         }
+        // A general entry's body, the subr's DEFUN as a constant of its
+        // name (`subr_entry'), as comp.c's freloc slot holds the subr's
+        // C function.
+        let entry = format!(
+            "    const ENTRY: Option<DirectPrimitive> = subr_entry({:?});\n",
+            primitive.name
+        );
         match primitive.max_args {
-            // Any number of arguments: the subr's direct entry called in
-            // the wrapper itself with the caller's vector, the index and
-            // the minimum its constants.
+            // Any number of arguments: the subr's entry called in the
+            // wrapper itself with the caller's vector, the index, the
+            // minimum and the entry its constants.
             -2 => {
                 let minimum = primitive.min_args;
                 generated.push_str(&format!(
-                    "unsafe extern \"C\" fn native_subr_{index:04}(nargs: isize, args: *const super::runtime::NativeWord) -> super::runtime::NativeWord {{\n    unsafe {{ super::runtime::call_many_subr({index}, {minimum}, nargs, args) }}\n}}\n\n"
+                    "unsafe extern \"C\" fn native_subr_{index:04}(nargs: isize, args: *const super::runtime::NativeWord) -> super::runtime::NativeWord {{\n{entry}    unsafe {{ super::runtime::call_many_subr({index}, {minimum}, ENTRY, nargs, args) }}\n}}\n\n"
                 ));
             }
             -1 => generated.push_str(&format!(
                 "extern \"C\" fn native_subr_{index:04}(args: super::runtime::NativeWord) -> super::runtime::NativeWord {{\n    super::runtime::invoke_subr({index}, &[args])\n}}\n\n"
             )),
-            // Fixed arity: the subr's full-arity entry called in the
-            // wrapper itself, the index and the count its constants.
+            // Fixed arity: the subr's entry called in the wrapper itself,
+            // the index, the count and the entry its constants.
             count => {
                 let (parameters, arguments) = fixed_parameters(count);
                 generated.push_str(&format!(
-                    "extern \"C\" fn native_subr_{index:04}({parameters}) -> super::runtime::NativeWord {{\n    super::runtime::call_fixed_subr({index}, [{arguments}])\n}}\n\n"
+                    "extern \"C\" fn native_subr_{index:04}({parameters}) -> super::runtime::NativeWord {{\n{entry}    super::runtime::call_fixed_subr({index}, ENTRY, [{arguments}])\n}}\n\n"
                 ));
             }
         }

@@ -42,9 +42,9 @@ pub(crate) struct NativeSubr {
     direct: DirectPrimitiveWord,
     /// The direct entry of an ordinary subr (no word-level path) that
     /// takes its full arity, as the generated entry passes it: 0 until its
-    /// first such call through `invoke_subr'.  The usual call from native
-    /// code, a general fixed entry's (`runtime::call_fixed_subr'), reads
-    /// this one word of the subr and nothing else.
+    /// first such call through `invoke_subr'.  A general entry calls the
+    /// subr's constant entry (`runtime::call_fixed_subr'); this word is
+    /// read by `invoke_subr' alone.
     full_arity_entry: DirectPrimitiveWord,
 }
 
@@ -202,23 +202,6 @@ impl NativeSubr {
             .filter(|_| count as isize == isize::from(self.max_args_word))
     }
 
-    /// `full_arity_entry' of a call that passes the subr's whole fixed
-    /// arity, COUNT, as a generated entry of that many parameters does: the
-    /// word alone, the count being the arity by construction.
-    #[inline(always)]
-    pub(crate) fn whole_arity_entry(
-        &self,
-        count: usize,
-    ) -> Option<crate::lisp::primitives::DirectPrimitive> {
-        debug_assert!(
-            count as isize == isize::from(self.max_args_word),
-            "{} takes {} arguments, not {count}",
-            self.name,
-            self.max_args_word
-        );
-        self.full_arity_entry.get().flatten()
-    }
-
     /// Whether the full-arity entry is recorded yet.
     #[cfg(test)]
     pub(crate) fn full_arity_entry_known(&self) -> bool {
@@ -334,25 +317,6 @@ impl NativeSubr {
         self.direct.get().flatten().filter(|_| {
             count >= usize::from(self.min_args) && (maximum < 0 || count <= maximum as usize)
         })
-    }
-
-    /// `resolved_direct_admitting' of a call of a subr of any number of
-    /// arguments whose count is at least MINIMUM, the subr's minimum, as a
-    /// generated entry of the MANY ABI tests it: the word alone, the count
-    /// having no maximum.
-    #[inline(always)]
-    pub(crate) fn resolved_many_entry(
-        &self,
-        minimum: i16,
-    ) -> Option<crate::lisp::primitives::DirectPrimitive> {
-        debug_assert!(
-            self.max_args_word == -2 && i32::from(self.min_args) == i32::from(minimum),
-            "{} takes {} to {} arguments, not {minimum} or more",
-            self.name,
-            self.min_args,
-            self.max_args_word
-        );
-        self.direct.get().flatten()
     }
 
     /// `call' of a subr with no direct entry, or of ARGS outside its range:
@@ -802,6 +766,55 @@ mod tests {
             "{file} declares as many entries as it lists"
         );
         entries
+    }
+
+    /// Each subr's entry as a constant of its name (`subr_entry', the
+    /// generated entries' constant, lisp.h's DEFUN static) is the body its
+    /// facts resolve at run time (`NameFacts::ordinary_direct', the
+    /// `direct' word's), the same function or none for both.
+    #[test]
+    fn each_subr_s_constant_entry_is_the_one_its_facts_resolve() {
+        let mut entries = 0;
+        let mut none = Vec::new();
+        for subr in native_subrs() {
+            let constant = crate::lisp::primitives::subr_entry(subr.name);
+            match (constant, subr.facts().ordinary_direct()) {
+                (Some(constant), Some(resolved)) => {
+                    assert!(
+                        std::ptr::fn_addr_eq(constant, resolved),
+                        "{}: the constant entry is another function than its facts'",
+                        subr.name
+                    );
+                    entries += 1;
+                }
+                (None, None) => none.push(subr.name),
+                (constant, resolved) => panic!(
+                    "{}: a constant entry {}, one its facts resolve {}",
+                    subr.name,
+                    constant.is_some(),
+                    resolved.is_some()
+                ),
+            }
+        }
+        // UNEVALLED subrs (special forms) and fileio.c's operations, whose
+        // handler search precedes the body, have none.
+        for name in ["if", "setq", "quote", "file-name-directory", "write-region"] {
+            assert!(none.contains(&name), "{name}");
+        }
+        for name in [
+            "symbol-name",
+            "delq",
+            "assoc",
+            "char-table-p",
+            "logand",
+            "1+",
+        ] {
+            assert!(!none.contains(&name), "{name}");
+        }
+        // The pinned Linux table: 21 special forms, 45 file-name
+        // operations and `frame-windows-min-size' have none.
+        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        assert_eq!((entries, none.len()), (1_388, 67));
     }
 
     // Only one table is compiled into a build, and nothing regenerates the
