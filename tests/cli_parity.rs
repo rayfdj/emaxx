@@ -3594,6 +3594,107 @@ fn native_many_subrs_answer_and_signal_as_their_defuns() {
 }
 
 #[test]
+fn native_calls_of_general_subrs_reach_their_defuns_bodies() {
+    // comp.c's freloc slot holds each subr's C function, its DEFUN's
+    // static `function' (freloc_check_fill, 865), and native code calls
+    // the subr through it, a fixed one with all of its parameters (emit_call,
+    // 1044), a MANY one with the count and the vector (emit_call_ref, 1098):
+    // data.c's Fadd1 (3610), Fchar_table_p (432), Fstring_to_number (3056)
+    // and Fash (3520); fns.c's Fmemql (1927), Felt (1856) and Freverse
+    // (2291); editfns.c's Fchar_after (1038), Fchar_equal (4336) and
+    // Finsert (1354); search.c's Fmatch_beginning (2813); alloc.c's
+    // Fmake_string (2331) and Fbool_vector (2446); fileio.c's
+    // Ffile_name_nondirectory (535) and Fdirectory_file_name (728), whose
+    // handler search precedes the body; eval.c's Frun_hook_with_args
+    // (2805), whose hook collects.  Each subr is called from a natively
+    // compiled function with no handler of its own (a function with one
+    // calls through `funcall'), whose answer, or the condition its native
+    // caller's condition-case caught from inside the subr, is each row.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "native-constant-entries.el",
+        r##";;; -*- lexical-binding: t -*-
+(defvar zz-hook nil)
+(defun zz-1+ (a) (1+ a))
+(defun zz-memql (a l) (memql a l))
+(defun zz-elt (s n) (elt s n))
+(defun zz-char-after (p) (char-after p))
+(defun zz-match-beginning (n) (match-beginning n))
+(defun zz-char-table-p (x) (char-table-p x))
+(defun zz-char-equal (a b) (char-equal a b))
+(defun zz-reverse (s) (reverse s))
+(defun zz-string-to-number (s b) (string-to-number s b))
+(defun zz-make-string (n c m) (make-string n c m))
+(defun zz-ash (v n) (ash v n))
+(defun zz-file-name-nondirectory (f) (file-name-nondirectory f))
+(defun zz-directory-file-name (f) (directory-file-name f))
+(defun zz-insert (a b c) (insert a b c))
+(defun zz-bool-vector-0 () (bool-vector))
+(defun zz-bool-vector (a b c) (bool-vector a b c))
+(defun zz-run-hook-with-args-1 (h) (run-hook-with-args h))
+(defun zz-run-hook-with-args (h a b) (run-hook-with-args h a b))
+(defun zz-catch (f &rest args) (condition-case e (apply f args) (error (list 'caught e))))
+(dolist (f '(zz-1+ zz-memql zz-elt zz-char-after zz-match-beginning zz-char-table-p
+             zz-char-equal zz-reverse zz-string-to-number zz-make-string zz-ash
+             zz-file-name-nondirectory zz-directory-file-name zz-insert
+             zz-bool-vector-0 zz-bool-vector zz-run-hook-with-args-1 zz-run-hook-with-args
+             zz-catch))
+  (native-compile f)
+  (unless (native-comp-function-p (symbol-function f)) (error "%s is not native" f)))
+(setq zz-hook (list (lambda (&rest a) (garbage-collect) (setq zz-hook-args a))))
+(defvar zz-hook-args nil)
+(let ((print-escape-newlines t))
+  (dolist (row
+           (list
+            (zz-catch #'zz-1+ 5) (zz-catch #'zz-1+ most-positive-fixnum) (zz-catch #'zz-1+ 1.5)
+            (zz-catch #'zz-1+ 'x)
+            (zz-catch #'zz-memql 1.0 (list 1 1.0 2)) (zz-catch #'zz-memql 'b (list 'a 'b))
+            (zz-catch #'zz-memql 3 (list 1 2)) (zz-catch #'zz-memql 1 5)
+            (zz-catch #'zz-memql 3 (cons 1 2))
+            (zz-catch #'zz-elt (list 1 2 3) 1) (zz-catch #'zz-elt [a b c] 2) (zz-catch #'zz-elt "abc" 0)
+            (zz-catch #'zz-elt [a] 5) (zz-catch #'zz-elt 5 0) (zz-catch #'zz-elt (list 1) 'x)
+            (with-temp-buffer
+              (insert "abc")
+              (list (zz-catch #'zz-char-after 1) (zz-catch #'zz-char-after 9)
+                    (zz-catch #'zz-char-after nil) (zz-catch #'zz-char-after (point-min-marker))
+                    (zz-catch #'zz-char-after 'x)))
+            (progn (string-match "b\\(c\\)" "abc")
+                   (list (zz-catch #'zz-match-beginning 0) (zz-catch #'zz-match-beginning 1)
+                         (zz-catch #'zz-match-beginning 2) (zz-catch #'zz-match-beginning 'x)
+                         (zz-catch #'zz-match-beginning -1)))
+            (zz-catch #'zz-char-table-p (make-char-table 'zz)) (zz-catch #'zz-char-table-p 'foo)
+            (zz-catch #'zz-char-table-p [1]) (zz-catch #'zz-char-table-p (syntax-table))
+            (zz-catch #'zz-char-equal ?a ?A) (zz-catch #'zz-char-equal ?a ?b)
+            (let ((case-fold-search nil)) (zz-catch #'zz-char-equal ?a ?A))
+            (zz-catch #'zz-char-equal ?a 'x)
+            (zz-catch #'zz-reverse (list 1 2 3)) (zz-catch #'zz-reverse [a b]) (zz-catch #'zz-reverse "abc")
+            (zz-catch #'zz-reverse nil) (zz-catch #'zz-reverse 5) (zz-catch #'zz-reverse '(1 . 2))
+            (zz-catch #'zz-string-to-number "12" nil) (zz-catch #'zz-string-to-number "ff" 16)
+            (zz-catch #'zz-string-to-number " 1.5e3x" nil) (zz-catch #'zz-string-to-number 5 nil)
+            (zz-catch #'zz-string-to-number "1" 1) (zz-catch #'zz-string-to-number "1" 'x)
+            (zz-catch #'zz-make-string 3 ?a nil) (zz-catch #'zz-make-string 2 ?\x100 nil)
+            (zz-catch #'zz-make-string 2 ?a t) (zz-catch #'zz-make-string -1 ?a nil)
+            (zz-catch #'zz-make-string 2 'x nil)
+            (zz-catch #'zz-ash 1 70) (zz-catch #'zz-ash -8 -1) (zz-catch #'zz-ash 5 0)
+            (zz-catch #'zz-ash 'x 1) (zz-catch #'zz-ash 1 'x)
+            (zz-catch #'zz-file-name-nondirectory "/a/b") (zz-catch #'zz-file-name-nondirectory "b/")
+            (zz-catch #'zz-file-name-nondirectory 5)
+            (zz-catch #'zz-directory-file-name "/a/b/") (zz-catch #'zz-directory-file-name "//")
+            (zz-catch #'zz-directory-file-name "/") (zz-catch #'zz-directory-file-name 5)
+            (with-temp-buffer
+              (list (zz-catch #'zz-insert "a" ?b "c") (buffer-string)
+                    (zz-catch #'zz-insert "d" 'x "e") (buffer-string) (point)))
+            (zz-catch #'zz-bool-vector-0) (zz-catch #'zz-bool-vector t nil 'x)
+            (zz-catch #'zz-run-hook-with-args-1 'zz-hook) zz-hook-args
+            (zz-catch #'zz-run-hook-with-args 'zz-hook 1 2) zz-hook-args
+            (zz-catch #'zz-run-hook-with-args 5 1 2)))
+    (prin1 row) (terpri)))
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
 fn each_level_of_interleaved_native_byte_code_and_interpreted_frames_takes_its_throw() {
     // eval.c:Fthrow walks handlerlist from the innermost entry for the catch
     // of its tag, whatever pushed it (internal_catch, Bpushcatch, comp.c's
