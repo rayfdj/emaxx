@@ -3045,11 +3045,8 @@ impl Interpreter {
     }
 
     /// An explicitly retained frame owns its arguments. Callers of this
-    /// public API may release ARGS before popping the frame.  Always
-    /// inlined: left to the optimizer, its call in call-interactively's
-    /// frame push went out of line or stayed in with changes elsewhere in
-    /// the program, about ten instructions a call either way.
-    #[inline(always)]
+    /// public API may release ARGS before popping the frame.
+    #[inline]
     pub fn push_backtrace_frame(&mut self, function: Value, args: &[Value]) {
         self.push_owned_backtrace_frame(function, args.to_vec(), true);
     }
