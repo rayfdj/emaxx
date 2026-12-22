@@ -31214,6 +31214,38 @@ ert-tests as a whole 26,307 ms against 27,211.
   (2.43 against 1.97), mule-tests (1.62 against 1.17), package-tests
   (6.06 against 5.64) and comp-tests (11.76 against 11.46).
 
+**On `272ea87`** (round 455): the Rust gate (run 51086165373) failed its
+  first attempt in cli_parity and passed its second: 3,907 library
+  tests, the round's library test among them, the eight integration
+  targets (360, the round's cli_parity test among them), the binaries'
+  tests (63) and the doc stage, nine doctests passing and eighteen that
+  must fail to compile, none failed.  The first attempt's failing test,
+  `a_cpu_profile_of_a_recursion_past_the_backtraces_growth_files_its_frames',
+  found GNU's output empty and no exit status: GNU 30.2 had died on the
+  test's program, its own race.  grow_specpdl_allocation (eval.c 2466)
+  frees the old backtrace in xpalloc before `specpdl' points at the new
+  one, and a SIGPROF in that gap makes the profiler read the freed
+  frames; alone, GNU did not finish 10 of 1,000 runs of the program here
+  (each grown past 11 GB and killed), and under a 3 GB limit one died of
+  a segmentation fault, one of memory exhausted and one hung in
+  cmd_error's specbind.  The test samples that growth on purpose; Emaxx
+  answered `(t t t)', GNU's answer when it finishes.  The frozen run
+  (run 51086171275) matched all 7,928 outcomes with no unsuccessful
+  execution and no accepted pair,
+  `eglot-test-rust-completion-exit-function' passing on both sides.
+  Setup 50.9 s against 47.2 s (1.078), test bodies 233.5 s against 221.2
+  s (1.056), in all 1.060 (GNU's suite took 268 s, round 454's 273 s);
+  process-tests' bodies took 11.35 s against 1.47 s,
+  `process-tests/multiple-threads-waiting' 9.75 s of them against 0.003
+  s, round 427's wait; without process-tests the bodies read 1.011,
+  without it and the eglot file 1.015 (the eglot file's bodies took
+  29.95 s against 30.39 s), and over the 35 files whose body took GNU
+  more than a second the median of the per-file body ratios is 1.018.
+  The widest body gaps are tramp-tests (15.40 s against 13.74 s),
+  comp-tests (10.96 against 10.06), mule-tests (1.76 against 1.42),
+  package-tests (5.80 against 5.51), autorevert-tests (2.03 against
+  1.79) and semantic-utest-ia (2.24 against 2.02).
+
 **The eglot mismatch of rounds 383 to 389 is GNU's own race**, found on
   25 Nov by running the one test alone.
   `eglot-test-rust-completion-exit-function' connects twice
