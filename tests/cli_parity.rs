@@ -18469,6 +18469,84 @@ fn the_first_buffers_display_count_and_time_are_the_loading_process_s() {
 }
 
 #[test]
+fn a_key_s_symbol_after_a_load_is_the_dumped_one() {
+    // GNU's Qfoo is lispsym's entry, into which the load copies the
+    // dumped cell (pdumper.c 5544), and the dumped lists hold the same
+    // entry: what C compares with Qlambda, QCtest or Qinteger and what it
+    // returns is the symbol a dumped list holds.  A DEFSUBR's symbol
+    // (`car') with it.  After a dump of a session that holds the four
+    // symbols in a list and put a property on `lambda', and in the -Q
+    // image (the reader's symbols, the image's).
+    let corpus = Corpus::new();
+    let dump = r#"(setq zz-keys (list 'car 'lambda :test 'integer))
+(put 'lambda 'zz-p 1)"#;
+    let probe = r#"(garbage-collect)
+(let* ((l (if (boundp 'zz-keys) zz-keys (list 'car 'lambda :test 'integer)))
+       (car-symbol (nth 0 l)) (lam (nth 1 l)) (kw (nth 2 l)) (int (nth 3 l)))
+  (princ (format "%S\n"
+                 (list (eq car-symbol 'car) (eq lam 'lambda) (eq kw :test) (eq int 'integer)
+                       (eq car-symbol (intern-soft "car")) (eq lam (intern-soft "lambda"))
+                       (funcall car-symbol '(7 8))
+                       (funcall (list lam '(x) '(* x 2)) 21)
+                       (functionp (list lam '(x) 'x))
+                       (hash-table-test (make-hash-table kw 'equal))
+                       (eq (type-of 1) int)
+                       (eq (symbol-value kw) kw) (keywordp kw)
+                       (get lam 'zz-p)
+                       (if (boundp 'zz-keys) 'dumped 'image)))))
+"#;
+    let expected = dump_and_probe(&corpus, &oracle(), "gnu-keys", dump, probe);
+    assert_eq!(expected.2, Some(0), "GNU's probe failed: {expected:?}");
+    assert_eq!(
+        dump_and_probe(&corpus, emaxx(), "emaxx-keys", dump, probe),
+        expected,
+        "Emaxx (left) and GNU (right) differ for a key's symbol after a dump"
+    );
+    let probe = corpus.write("keys-q-probe.el", probe);
+    let expected = corpus.run(&oracle(), &["--batch", "-Q", "-l", &probe]);
+    assert_eq!(expected.2, Some(0), "GNU's -Q probe failed: {expected:?}");
+    assert_eq!(
+        corpus.run(emaxx(), &["--batch", "-Q", "-l", &probe]),
+        expected,
+        "Emaxx (left) and GNU (right) differ for a key's symbol in the -Q image"
+    );
+}
+
+#[test]
+fn a_key_the_dump_uninterned_is_the_dumped_cell_after_the_load() {
+    // Funintern leaves Qfoo naming lispsym's entry, and the load copies
+    // the dumped cell into it, `interned' included (pdumper.c 1510,
+    // 5544): what `type-of' returns for a window configuration and an
+    // overlay after the load is the symbol the session held before its
+    // unintern, not interned, and not the name interned again.  GNU
+    // answers (t nil "window-configuration" t nil t nil nil).
+    let corpus = Corpus::new();
+    let dump = r#"(setq zz-old-wc (intern-soft "window-configuration"))
+(unintern "window-configuration" obarray)
+(setq zz-old-ov (intern-soft "overlay"))
+(unintern "overlay" obarray)
+(setq zz-new-ov (intern "overlay"))"#;
+    let probe = r#"(garbage-collect)
+(princ (format "%S\n"
+  (list (eq (type-of (current-window-configuration)) zz-old-wc)
+        (intern-soft "window-configuration")
+        (symbol-name (type-of (current-window-configuration)))
+        (eq (type-of (make-overlay 1 1)) zz-old-ov)
+        (eq (type-of (make-overlay 1 1)) zz-new-ov)
+        (eq (intern-soft "overlay") zz-new-ov)
+        (eq zz-old-ov zz-new-ov)
+        (eq (type-of (make-overlay 1 1)) 'overlay))))
+"#;
+    let expected = dump_and_probe(&corpus, &oracle(), "gnu-unkeys", dump, probe);
+    assert_eq!(expected.2, Some(0), "GNU's probe failed: {expected:?}");
+    assert_eq!(
+        dump_and_probe(&corpus, emaxx(), "emaxx-unkeys", dump, probe),
+        expected,
+        "Emaxx (left) and GNU (right) differ for an uninterned key after a dump"
+    );
+}
+
+#[test]
 fn a_private_obarray_s_chains_answer_as_gnu_s_after_a_dump_and_a_load() {
     // pdumper.c's dump_obarray writes a private obarray with its buckets
     // (dump_obarray_buckets), and dump_symbol each symbol's `next', its

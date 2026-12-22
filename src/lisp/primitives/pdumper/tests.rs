@@ -5362,6 +5362,138 @@ fn a_process_made_for_an_image_makes_its_frame_terminal_and_kboard_after_the_loa
     drop(target);
 }
 
+#[test]
+fn the_obarray_of_a_process_made_for_an_image_holds_only_nil_and_t_at_the_load() {
+    // A dumped Emacs interns nothing before its dump is read: the
+    // DEFSYMs are lispsym's entries, whose contents the load copies in
+    // (pdumper.c 5544, RELOC_EMACS_COPY_FROM_DUMP), and init_obarray_once
+    // and every syms_of_* run in temacs alone (emacs.c 1967's and 2313's
+    // `if (!initialized)').  The initial obarray a process made for an
+    // image holds is lispsym's nil and t alone, so every other symbol
+    // is the image's; after the load a key is the image's symbol.
+    let fresh = Interpreter::for_image();
+    fresh.select_symbol_owner();
+    let mut names: Vec<String> = fresh
+        .standard_obarray_symbols()
+        .iter()
+        .map(SymbolName::name_text)
+        .collect();
+    names.sort();
+    assert_eq!(
+        names,
+        ["nil", "t"],
+        "the obarray of a process made for an image at the load"
+    );
+    drop(fresh);
+    let mut interp = Interpreter::new();
+    let graph = lisp_step(&mut interp, "(list 'lambda :test 'integer 'obarray)");
+    let (target, _image, loaded) = load_graph_image(&mut interp, "zz-keys", graph);
+    target.select_symbol_owner();
+    let loaded = loaded.to_vec().expect("the dumped list");
+    for (key, symbol) in [
+        crate::lisp::cached_symbol!("lambda"),
+        crate::lisp::cached_symbol!(":test"),
+        crate::lisp::cached_symbol!("integer"),
+        crate::lisp::cached_symbol!("obarray"),
+    ]
+    .into_iter()
+    .zip(loaded)
+    {
+        assert!(
+            Value::Symbol(key.symbol()).eq_value(symbol),
+            "the key `{}' is the dumped list's symbol",
+            key.name()
+        );
+        assert!(
+            mapped_symbol(key.symbol()),
+            "the key `{}' is the image's cell",
+            key.name()
+        );
+    }
+    drop(target);
+}
+
+#[test]
+fn a_key_the_dump_uninterned_stays_uninterned_after_the_load() {
+    // GNU's Qfoo is lispsym's entry whatever Funintern does to the name,
+    // and the load copies the dumped cell into it, `interned' with the
+    // rest (pdumper.c 1510, 5544): a key uninterned before the dump is
+    // the dumped cell after the load, still uninterned, while the name
+    // interned again is another symbol.
+    let mut source = Interpreter::new();
+    let graph = lisp_step(
+        &mut source,
+        "(let ((wc (intern-soft \"window-configuration\")) (ov (intern-soft \"overlay\")))
+           (unintern \"window-configuration\" obarray)
+           (unintern \"overlay\" obarray)
+           (list wc ov (intern \"overlay\")))",
+    );
+    let (target, _image, loaded) = load_graph_image(&mut source, "zz-uninterned-keys", graph);
+    target.select_symbol_owner();
+    let loaded = loaded.to_vec().expect("the dumped list");
+    let window_configuration = crate::lisp::cached_symbol!("window-configuration").symbol();
+    let overlay = crate::lisp::cached_symbol!("overlay").symbol();
+    assert!(
+        Value::Symbol(window_configuration).eq_value(loaded[0]),
+        "the key's slot names the dumped cell"
+    );
+    assert!(
+        Value::Symbol(overlay).eq_value(loaded[1]),
+        "the key's slot names the dumped cell, not the name interned again"
+    );
+    for symbol in [window_configuration, overlay] {
+        assert_eq!(
+            symbol.cell().interned(),
+            crate::lisp::alloc::SymbolInterned::Uninterned,
+            "the dumped key `{}' stays uninterned",
+            symbol.name_text()
+        );
+        assert!(mapped_symbol(symbol), "the key is the image's cell");
+    }
+    assert!(
+        SymbolName::find("window-configuration").is_none(),
+        "the uninterned name stays out of the obarray"
+    );
+    assert!(
+        SymbolName::find("overlay").is_some_and(|found| Value::Symbol(found).eq_value(loaded[2])),
+        "the name interned again is the image's other symbol"
+    );
+    drop(target);
+}
+
+#[test]
+fn two_editors_in_one_process_keep_their_own_keys() {
+    // Each editor's keys are its own (the plan's T6): a process made by
+    // `new' beside one that loaded an image, each key its own editor's
+    // symbol of the name, whichever editor is selected when it is read.
+    let mut source = Interpreter::new();
+    let (target, _image, loaded) = load_graph_image(&mut source, "zz-two-editors", Value::Nil);
+    assert!(loaded.is_nil());
+    let keys = [
+        crate::lisp::cached_symbol!("lambda"),
+        crate::lisp::cached_symbol!(":test"),
+        crate::lisp::cached_symbol!("last-command"),
+        crate::lisp::cached_symbol!("obarray"),
+    ];
+    target.select_symbol_owner();
+    let loaded_keys = keys.map(|key| key.symbol());
+    for (key, symbol) in keys.iter().zip(loaded_keys) {
+        assert_eq!(SymbolName::find(key.name()), Some(symbol));
+    }
+    source.select_symbol_owner();
+    let source_keys = keys.map(|key| key.symbol());
+    for ((key, symbol), other) in keys.iter().zip(source_keys).zip(loaded_keys) {
+        assert_eq!(SymbolName::find(key.name()), Some(symbol));
+        assert_ne!(symbol, other, "`{}' is each editor's own", key.name());
+    }
+    target.select_symbol_owner();
+    assert_eq!(keys.map(|key| key.symbol()), loaded_keys);
+    source.select_symbol_owner();
+    assert_eq!(keys.map(|key| key.symbol()), source_keys);
+    drop(target);
+    drop(source);
+}
+
 /// A graph held by the variable VAR of SOURCE, a process made by
 /// Interpreter::new: the process dumped whole, as Fdump_emacs_portable
 /// dumps every static root and the obarray (GNU has no image of a part
