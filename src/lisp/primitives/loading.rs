@@ -379,15 +379,25 @@ fn call_interactively_bound(
     let call_target = if args[0].is_symbol() { args[0] } else { func };
     // callint.c's Ffuncall (funcall-interactively, FUNCTION, ARGS...): the
     // frame `called-interactively-p''s backtrace walk stops at, FUNCTION
-    // its first argument.
+    // its first argument.  Ffuncall records it with record_in_backtrace
+    // (args[0], &args[1], nargs - 1), borrowing the caller's array: the
+    // frame holds FRAME_ARGS by address and is popped before they go, on
+    // every return of the call, a signal's or a throw's among them (each
+    // comes back as an error).  The collector marks a frame's arguments,
+    // as mark_specpdl does, and the values are also the interactive
+    // arguments' and the command's.
     let result = interactive_args.with_values(|interactive_args| {
         let frame_args: Vec<Value> = std::iter::once(call_target)
             .chain(interactive_args.iter().copied())
             .collect();
-        interp.push_backtrace_frame(Value::Symbol("funcall-interactively".into()), &frame_args);
-        interp.call_function_value(call_target, None, interactive_args, env)
+        interp.push_backtrace_frame_borrowed(
+            Value::Symbol("funcall-interactively".into()),
+            &frame_args,
+        );
+        let result = interp.call_function_value(call_target, None, interactive_args, env);
+        interp.pop_backtrace_frame();
+        result
     });
-    interp.pop_backtrace_frame();
     interp.pop_interactive_call();
     if let Some(restore) = debug_status {
         interp.restore_special_binding_carrying(restore, &result, env)?;
