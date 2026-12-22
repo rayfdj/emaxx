@@ -150,6 +150,10 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   `point' 75.2 against 57).  The general entry, which every other
   subr still takes, pays about 50 more than GNU's call; the plan's later
   stages take it down by shape.
+  Round 454: stage S5; `+', `-', `max', `min', `mapcar', `maphash',
+  `member' and the five variable subrs have entries of their own (`+'
+  86.1 against GNU's 151.0, `member' 175.1 against 160.0, `boundp' 135.1
+  against 73.0, its body what is left over GNU's).  S6 is next.
 - **Done: D9** (round 376).  A one-argument recursion of dynamic-binding
   byte code costs 634.0 instructions a level against GNU's 636.2 (693.0
   before); the lexical one 360.1 against 314.9, and the suite's
@@ -311,6 +315,11 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   checks and the rest the image's placement, nor on lex-rec, 67 to 178 a
   unit, all in the collector's stack scan from GNU's placement of the
   initial frame's objects; recorded for the owner.  R17a7 is next.
+  Round 453, stage R17a7, is held unlanded on wip/r453 (4c138ebc) for
+  the owner's decision: its criterion holds, but with the keys mapped
+  each of their marks reads the image's bitset where GNU's lispsym
+  symbols use the cell's own bit, so a collection costs about 0.58
+  million instructions more.
 - **In progress: A4.7, C5.1, C5.3 and D43** (runtime ownership
   and thread access; the plan: docs/plans/runtime-ownership.md, stages
   0 to 9).  Round 388: stages 0 to 2; the runtime lock names its
@@ -26284,6 +26293,98 @@ setup_process_coding_systems's check now refuses). A 13-form
   instructions a call against 164); not established further.  Recorded
   for the owner: the condition's letter is not met by GNU's check on
   callint nor by GNU's placement on lex-rec.
+- **Round 454: native code calls twelve more subrs through entries of
+  their own (M2, D4, the plan's stage S5; not closed).**  **GNU**: a
+  native function calls a subr through the C function's own address
+  (comp.c 865, freloc_check_fill): `+' is Fplus (data.c 3271), which
+  calls arith_driver with the operation's code (3215), `max' is Fmax
+  calling minmax_driver (3426), `mapcar' is Fmapcar (fns.c 3460) and
+  `boundp' is Fboundp (data.c 714).  The byte compiler and comp.el
+  (1386-1391) make native code call `+', `-', `max' and `min' with two
+  arguments, and `-' with one from the `negate' fallback (comp.c 3827).
+  **The stage**: of the plan's thirteen subrs still on general wrappers,
+  `apply' already had its entry (direct_native_apply); the other twelve
+  get theirs.  `+', `-', `max' and `min' go through
+  `invoke_fixnum_arithmetic', the twin of `invoke_numeric_comparison' as
+  Fplus is Flss's: two fixnums whose sum or difference is a fixnum are
+  answered from the words, `max' and `min' of two fixnums keep the first
+  of two equal ones as minmax_driver does, and every other case takes
+  the general MANY path as before.  `mapcar', `maphash' and `member' are
+  indexed entries as `apply''s is, calling what the general path called
+  in the same order; the five variable subrs share the general path's
+  body (`native_variable_entry'), each entry with its kind a constant.
+  The generator's selections for these, for `cons' and for the
+  comparisons now lie in the span anti_cheat.rs scans, each arity
+  asserted against GNU's table; both native subr tables differ from
+  round 452's in the twelve wrappers' bodies alone, the Linux one
+  regenerated from GNU's build and re-emitted to the same bytes.  There
+  was no handler sync left to drop (round 437 removed it), and nothing
+  between a new entry and its answer allocates, signals, runs Lisp or
+  reads the handler list.  **Tests**, committed before the stage: two
+  cli_parity tests, natively compiled on both sides, with 438 rows of
+  the four arithmetic subrs (both fixnum extremes and the bignums past
+  them, floats, NaN, a marker, nil, a string; one, two and three
+  arguments) and 62 rows of the mapping, member and variable subrs
+  (signals caught in native condition-cases, dotted and circular lists,
+  buffer-local, aliased, watched and constant variables), GNU, the base
+  and the head agreeing in every row; the entries' agreement test now
+  also compares `member' and the four reading variable subrs over every
+  sample.  **Counts** (instructions an iteration of the probes' loops;
+  base, head, GNU): `+' 164.2, 86.1, 151.0; `-' 164.1, 86.1, 152.0;
+  `max' 158.1, 83.2, 185.0; `min' 158.1, 83.1, 182.0; `member' 247.1,
+  175.1, 160.0; `boundp' 149.1, 135.1, 73.0; `local-variable-p' 163.1,
+  137.2, 78.0; `set-default' 151.1, 133.2, 150.0; `mapcar' and `maphash'
+  of ten elements 66 and 67 fewer a call (5,088.1 against GNU's 5,777.6,
+  and 4,222.1 against 3,188.0); the guards (`cons', `=', `>=', `nth',
+  `bufferp', `apply', `funcall') unchanged.  The plan's expectations are
+  met for `+', `max', `mapcar' and `member' and not for `boundp' (14
+  fewer against about 45): the variable subrs never passed through the
+  cascade the plan measured, and what is left over GNU's is their body,
+  56 instructions against 23 for GNU's whole Fboundp, which no stage of
+  the plan covers.  The independent review (does the round cheat or
+  break something) ran 1,781 arithmetic rows (both fixnum extremes and
+  their neighbours, overflow to a bignum, `-' of one argument, NaN on
+  either side, a marker, none to three operands through native `funcall'
+  and `apply') and 459 rows of `member' under both settings of
+  `symbols-with-pos-enabled' and of each variable subr on plain,
+  aliased, buffer-local, forwarded, constant and non-symbol variables,
+  all natively compiled, on GNU, the base and the head with identical
+  output; confirmed with gdb that native callers reach each of the
+  twelve entries; compared the callee's backtrace frames and the
+  debugger's for a signal from inside `mapcar''s and `maphash''s
+  function and from `set-default''s watcher; and re-emitted both tables
+  to the same bytes.  It found no cheating, no forwarding to GNU and
+  nothing broken, and one gap, closed after it (d88ceca7): the
+  inventory's contract tests for the twelve called the general path,
+  which native code no longer takes for them; they now call each subr's
+  link-table entry, the variable test gains a variable bound only in the
+  current buffer (the case that tells `boundp' from `default-boundp':
+  GNU's t and nil), and the native test's comment no longer says its
+  calls go through the freloc table, where those inside a condition-case
+  go through `funcall'.  Validation of the round's three commits, gate
+  profile, one test thread a process, run as a user other than root, on
+  702d9868: the grouped gate 3,906 passed, 0 failed, 2 ignored; cli 30,
+  cli_parity 294 (the round's two among them), ert_runner 3,
+  native_comp_identity 1, native_thread_continuations 18,
+  package_lifecycle 5, runtime_ownership 7 and runtime_forgotten_handle
+  1; the doctests, 9 passing and 18 that must fail to compile; the
+  harness's own tests 59.  The test commit d88ceca7, which changes tests
+  alone, ran its eight tests (the inventory's, the agreement test and
+  the six it changed or that hold the twelve) in the gate profile,
+  passing plain and under EMAXX_GC_VERIFY=1.  The round audit reports no
+  hard finding, 755 changed lines with 2 tests and 6 assertions added
+  and none removed; clippy `-D warnings' and rustfmt clean.  **Cost.**
+  Instructions a unit against round 452's release, both measured in one
+  session at install paths of one length: callint -1,955.2,
+  replace-match -7.6, startup 17,880 lower, native-mapcar -65.8, every
+  other probe within 0.5 but lex-rec, +3.6 to +7.5 over three runs of
+  each binary (of 44,436 a unit).  By function at PAD min and 1000 (+4.0
+  and +7.0) all of it is the collector's conservative stack scan,
+  live_small_vector_holding walking further into a small vector block,
+  with the call counts equal and the functions' machine code identical
+  in both binaries; round 448 recorded the stack scan moving lex-rec by
+  about 110 a unit either way with the environment's size alone: layout.
+  D4's stages S6 to S10 are left.
 - **Round 367 is unfinished: its draft is packaged in `wip/r367/`, and
   `src/` is round 366's.**  The subject is the finding below that `nil'
   and `t' are symbols to eval_sub.  `wip/r367/impl.patch` is the change
