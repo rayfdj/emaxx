@@ -146,6 +146,71 @@ impl SubrAddress {
     }
 }
 
+/// What a DEFUN's static Lisp_Subr initializer fixes of a subr (lisp.h's
+/// DEFUN): its name, its arity, its C function and, here, its place in the
+/// table, as constants with no interior mutability.  The generated table
+/// writes each subr's name once, here; `native_subr_table' builds the
+/// subrs from these, and each generated entry takes its body from its
+/// subr's (`entry').
+#[derive(Clone, Copy)]
+pub(crate) struct SubrDefinition {
+    name: &'static std::ffi::CStr,
+    min_args: u16,
+    max_args: NativeMaxArgs,
+    function: *const std::ffi::c_void,
+    index: u32,
+}
+
+impl SubrDefinition {
+    pub(crate) const fn new(
+        name: &'static std::ffi::CStr,
+        min_args: u16,
+        max_args: NativeMaxArgs,
+        function: *const std::ffi::c_void,
+        index: u32,
+    ) -> Self {
+        Self {
+            name,
+            min_args,
+            max_args,
+            function,
+            index,
+        }
+    }
+
+    /// The subr's body as a constant of its name (`subr_entry'): what
+    /// DEFUN stores in the subr's `function' field.
+    pub(crate) const fn entry(&self) -> Option<crate::lisp::primitives::DirectPrimitive> {
+        match std::str::from_utf8(self.name.to_bytes()) {
+            Ok(name) => crate::lisp::primitives::subr_entry(name),
+            Err(_) => panic!("GNU subr names must be valid UTF-8"),
+        }
+    }
+}
+
+/// The subrs DEFINITIONS define, in their order: defsubr's table of the
+/// DEFUNs' statics.
+pub(crate) const fn native_subr_table<const N: usize>(
+    definitions: &[SubrDefinition; N],
+) -> [NativeSubr; N] {
+    let mut table = [const { std::mem::MaybeUninit::<NativeSubr>::uninit() }; N];
+    let mut index = 0;
+    while index < N {
+        let definition = definitions[index];
+        table[index] = std::mem::MaybeUninit::new(NativeSubr::new(
+            definition.name,
+            definition.min_args,
+            definition.max_args,
+            definition.function,
+            definition.index,
+        ));
+        index += 1;
+    }
+    // SAFETY: the loop initialized each of the N elements, and an array
+    // of MaybeUninit<T> has the layout of the array of T.
+    unsafe { std::ptr::read((&raw const table).cast::<[NativeSubr; N]>()) }
+}
+
 impl NativeSubr {
     pub(crate) const fn new(
         name: &'static std::ffi::CStr,
@@ -711,7 +776,9 @@ mod tests {
         for capture in wrapper.captures_iter(&text) {
             let index = capture[2].parse::<usize>().expect("a wrapper's index");
             let parameters = compact(&capture[3]);
-            let body = compact(&capture[4]).replace(&format!("({index},"), "(INDEX,");
+            let body = compact(&capture[4])
+                .replace(&format!("({index},"), "(INDEX,")
+                .replace(&format!("[{index}]"), "[INDEX]");
             let previous = wrappers.insert(
                 index,
                 (
@@ -724,7 +791,7 @@ mod tests {
 
         let mut entries = std::collections::HashMap::new();
         let entry = regex::Regex::new(
-            r#"NativeSubr::new\(\s*c"([^"]*)",\s*\d+,\s*NativeMaxArgs::(Many|Unevalled|Fixed\(\d+\)),\s*(\S+) as \*const std::ffi::c_void,\s*(\d+),?\s*\)"#,
+            r#"SubrDefinition::new\(\s*c"([^"]*)",\s*\d+,\s*NativeMaxArgs::(Many|Unevalled|Fixed\(\d+\)),\s*(\S+) as \*const std::ffi::c_void,\s*(\d+),?\s*\)"#,
         )
         .expect("compile the entry pattern");
         let word = "super::runtime::NativeWord";
@@ -762,7 +829,7 @@ mod tests {
         }
         assert_eq!(wrapped, wrappers.len(), "{file}: a wrapper for each use");
         assert!(
-            text.contains(&format!("[NativeSubr; {}]", entries.len())),
+            text.contains(&format!("[SubrDefinition; {}]", entries.len())),
             "{file} declares as many entries as it lists"
         );
         entries
