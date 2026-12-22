@@ -3483,6 +3483,117 @@ fn native_fixed_arity_subrs_answer_and_signal_as_their_defuns() {
 }
 
 #[test]
+fn native_many_subrs_answer_and_signal_as_their_defuns() {
+    // comp.c's freloc slot (865) holds each subr's C function, and native
+    // code calls a subr of any number of arguments through it with the
+    // count and the vector at once (emit_call_ref, 1098), whatever the
+    // count (comp.el's comp--call-optim-form-call makes a `callref' of a
+    // MANY subr): alloc.c's Fvector (3786) and Frecord (3749); character.c's
+    // Fstring (843) and Funibyte_string (868); fns.c's Fconcat (737),
+    // Fvconcat (750), Fappend (716), Fsort (2416) and Fwidget_apply (3842);
+    // data.c's Flogand (3459), Flogior (3471), Flogxor (3483), Ftimes (3304)
+    // and Fquo (3315); editfns.c's Fformat (3306) and Fpropertize (3257);
+    // fileio.c's Ffile_name_concat (844); eval.c's Frun_hooks (2780),
+    // Frun_hook_with_args_until_success (2824) and Frun_hook_wrapped
+    // (2878).  Each subr is called with none, one or several arguments
+    // from a natively compiled function with no handler of its own (a
+    // function with one calls through `funcall'), whose answer, or the
+    // condition its native caller's condition-case caught from inside the
+    // subr, is each row; hooks, a predicate and a wrapper run Lisp, and
+    // two of them collect.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "native-many-entries.el",
+        r##";;; -*- lexical-binding: t -*-
+(defvar zz-hook nil)
+(defun zz-vector-0 () (vector))
+(defun zz-vector (a b c) (vector a b c))
+(defun zz-string-0 () (string))
+(defun zz-string (a b) (string a b))
+(defun zz-unibyte-string (a b) (unibyte-string a b))
+(defun zz-concat-1 (a) (concat a))
+(defun zz-concat (a b c) (concat a b c))
+(defun zz-vconcat-0 () (vconcat))
+(defun zz-vconcat (a b) (vconcat a b))
+(defun zz-append (a b c) (append a b c))
+(defun zz-logand-1 (a) (logand a))
+(defun zz-logand (a b c) (logand a b c))
+(defun zz-logior (a b) (logior a b))
+(defun zz-logxor (a b) (logxor a b))
+(defun zz-times-1 (a) (* a))
+(defun zz-times (a b c) (* a b c))
+(defun zz-quo-1 (a) (/ a))
+(defun zz-quo (a b c) (/ a b c))
+(defun zz-format-1 (f) (format f))
+(defun zz-format (f a b) (format f a b))
+(defun zz-record-1 (a) (record a))
+(defun zz-record (a b c) (record a b c))
+(defun zz-propertize (s p v) (propertize s p v))
+(defun zz-propertize-2 (s p) (propertize s p))
+(defun zz-file-name-concat (a b c) (file-name-concat a b c))
+(defun zz-run-hooks-0 () (run-hooks))
+(defun zz-run-hooks (a b) (run-hooks a b))
+(defun zz-run-hook-with-args (h a b) (run-hook-with-args-until-success h a b))
+(defun zz-run-hook-wrapped (h f a) (run-hook-wrapped h f a))
+(defun zz-sort (l p) (sort l p))
+(defun zz-widget-apply (w p a) (widget-apply w p a))
+(defun zz-catch (f &rest args) (condition-case e (apply f args) (error (list 'caught e))))
+(dolist (f '(zz-vector-0 zz-vector zz-string-0 zz-string zz-unibyte-string zz-concat-1 zz-concat
+             zz-vconcat-0 zz-vconcat zz-append zz-logand-1 zz-logand zz-logior zz-logxor
+             zz-times-1 zz-times zz-quo-1 zz-quo zz-format-1 zz-format zz-record-1 zz-record
+             zz-propertize zz-propertize-2 zz-file-name-concat zz-run-hooks-0 zz-run-hooks
+             zz-run-hook-with-args zz-run-hook-wrapped zz-sort zz-widget-apply zz-catch))
+  (native-compile f)
+  (unless (native-comp-function-p (symbol-function f)) (error "%s is not native" f)))
+(setq zz-hook (list (lambda (&rest a) (and a (cons 'hooked a)))))
+(let ((print-escape-newlines t))
+  (dolist (row
+           (list
+            (zz-catch #'zz-vector-0) (zz-catch #'zz-vector 1 'a "b")
+            (zz-catch #'zz-string-0) (zz-catch #'zz-string ?a ?\x100) (zz-catch #'zz-string ?a 'x)
+            (zz-catch #'zz-unibyte-string 97 98) (zz-catch #'zz-unibyte-string 97 256)
+            (zz-catch #'zz-unibyte-string 97 'x)
+            (zz-catch #'zz-concat-1 "ab") (zz-catch #'zz-concat-1 (list ?a ?b)) (zz-catch #'zz-concat-1 5)
+            (zz-catch #'zz-concat "ab" [?c] (list ?d)) (zz-catch #'zz-concat "a" nil "b")
+            (zz-catch #'zz-concat "a" 'x "b")
+            (zz-catch #'zz-vconcat-0) (zz-catch #'zz-vconcat (list 1 2) "ab") (zz-catch #'zz-vconcat [a] 5)
+            (zz-catch #'zz-append (list 1) [2] "c") (zz-catch #'zz-append nil nil 'd)
+            (zz-catch #'zz-append 5 nil nil)
+            (zz-catch #'zz-logand-1 12) (zz-catch #'zz-logand-1 'x) (zz-catch #'zz-logand 7 12 14)
+            (zz-catch #'zz-logand 7 'x 1) (zz-catch #'zz-logand -1 most-positive-fixnum (1+ most-positive-fixnum))
+            (zz-catch #'zz-logior 1 4) (zz-catch #'zz-logior 1 1.0) (zz-catch #'zz-logxor 5 3)
+            (zz-catch #'zz-logxor nil 3)
+            (zz-catch #'zz-times-1 6) (zz-catch #'zz-times-1 "a") (zz-catch #'zz-times 2 3 4)
+            (zz-catch #'zz-times most-positive-fixnum 4 1) (zz-catch #'zz-times 2 1.5 2)
+            (zz-catch #'zz-times 2 'x 1)
+            (zz-catch #'zz-quo-1 4) (zz-catch #'zz-quo-1 0) (zz-catch #'zz-quo-1 0.0) (zz-catch #'zz-quo-1 'x)
+            (zz-catch #'zz-quo 100 3 2) (zz-catch #'zz-quo 7 0 1) (zz-catch #'zz-quo 7.0 2 0)
+            (zz-catch #'zz-quo 7 'x 1)
+            (zz-catch #'zz-format-1 "x%%") (zz-catch #'zz-format-1 5) (zz-catch #'zz-format "%s-%d" 'a 5)
+            (zz-catch #'zz-format "%d %d" 'x 5) (zz-catch #'zz-format "%s" 1 2)
+            (zz-catch #'zz-record-1 'zz-r) (zz-catch #'zz-record 'zz-r 1 2) (zz-catch #'zz-record 5 1 2)
+            (zz-catch #'zz-propertize "ab" 'face 'bold) (zz-catch #'zz-propertize 5 'face 'bold)
+            (zz-catch #'zz-propertize-2 "ab" 'face)
+            (zz-catch #'zz-file-name-concat "a" "b/" "c") (zz-catch #'zz-file-name-concat "a" nil "")
+            (zz-catch #'zz-file-name-concat "a" 5 "c")
+            (zz-catch #'zz-run-hooks-0) (zz-catch #'zz-run-hooks 'zz-hook 'zz-hook)
+            (zz-catch #'zz-run-hooks 'zz-hook 5)
+            (zz-catch #'zz-run-hook-with-args 'zz-hook 1 2) (zz-catch #'zz-run-hook-with-args 5 1 2)
+            (zz-catch #'zz-run-hook-wrapped 'zz-hook
+                      (lambda (f &rest a) (garbage-collect) (and (functionp f) a)) 3)
+            (zz-catch #'zz-run-hook-wrapped 'zz-hook (lambda (_f &rest a) (car (car a))) 'x)
+            (zz-catch #'zz-sort (list 3 1 2) (lambda (a b) (garbage-collect) (< a b)))
+            (zz-catch #'zz-sort (list 3 1 2) #'>) (zz-catch #'zz-sort 5 #'<)
+            (zz-catch #'zz-sort (list 1 'x) #'<)
+            (zz-catch #'zz-widget-apply (list 'zz-widget :zz-fn #'list) :zz-fn 1)
+            (zz-catch #'zz-widget-apply 5 :zz-fn 1) (zz-catch #'zz-widget-apply (list 'zz-widget) :zz-none 1)))
+    (prin1 row) (terpri)))
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
 fn each_level_of_interleaved_native_byte_code_and_interpreted_frames_takes_its_throw() {
     // eval.c:Fthrow walks handlerlist from the innermost entry for the catch
     // of its tag, whatever pushed it (internal_catch, Bpushcatch, comp.c's

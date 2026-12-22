@@ -51,7 +51,8 @@ pub(crate) struct NativeSubr {
 /// One word caching a direct entry: 0 until it is known, 1 when there is
 /// none, else the address of the DirectPrimitive.  It is written by
 /// `set', from a DirectPrimitive or None, and by nothing else but a test's
-/// return of the word to 0 (`NativeSubr::forget_full_arity_entry');
+/// return of the word to 0 (`NativeSubr::forget_full_arity_entry' and
+/// `forget_direct_entry');
 /// neither marker is a function's address, so a word past 1 read from it
 /// is a DirectPrimitive by construction: the one place its word becomes
 /// the function again.
@@ -232,6 +233,20 @@ impl NativeSubr {
         self.full_arity_entry
             .0
             .store(0, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Whether the direct entry is resolved yet (`direct_entry').
+    #[cfg(test)]
+    pub(crate) fn direct_entry_known(&self) -> bool {
+        self.direct.get().is_some()
+    }
+
+    /// The direct entry forgotten, the word as it is before the subr's
+    /// first call, so that a test makes that call again: the next call
+    /// through `call' resolves it anew.
+    #[cfg(test)]
+    pub(crate) fn forget_direct_entry(&self) {
+        self.direct.0.store(0, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// Remember DIRECT, the direct entry admitting COUNT arguments, as the
