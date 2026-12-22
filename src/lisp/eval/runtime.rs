@@ -3067,7 +3067,7 @@ impl Interpreter {
     pub fn copy_syntax_table(&mut self, table: CharTableRef) -> Result<Value, LispError> {
         let copy = table.copy();
         copy.set_default(Value::Nil);
-        copy.set_parent(copy.parent().or(Some(self.standard_syntax_table_id)));
+        copy.set_parent(copy.parent().or(Some(self.standard_syntax_table_id())));
         Ok(Value::CharTable(copy))
     }
 

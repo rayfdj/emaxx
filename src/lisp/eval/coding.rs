@@ -536,7 +536,7 @@ impl Interpreter {
     /// Fgethash (KEY, Vcharset_hash_table) of a KEY that is a symbol.
     #[inline]
     fn charset_key_attributes(&self, key: Value) -> Option<Value> {
-        let table = self.charset_hash_table;
+        let table = self.charset_hash_table();
         // hashfn_eq of a bare symbol.
         let hash =
             crate::lisp::primitives::reduce_hash_code(crate::lisp::primitives::hashfn_eq_bare(key));
@@ -580,7 +580,7 @@ impl Interpreter {
         definition: &table::CharsetDefinition,
         attributes: Value,
     ) -> (i64, bool) {
-        let hash_table = self.charset_hash_table;
+        let hash_table = self.charset_hash_table();
         let key = Value::Symbol(name);
         let hash = crate::lisp::primitives::standard_hash_code(
             self,
@@ -878,7 +878,7 @@ impl Interpreter {
     /// id), and `charset-list' gains ALIAS itself at its head again.
     pub(crate) fn define_charset_alias(&mut self, alias: Value, attributes: Value) {
         // Fputhash (alias, attr, Vcharset_hash_table).
-        let hash_table = self.charset_hash_table;
+        let hash_table = self.charset_hash_table();
         let hash = crate::lisp::primitives::standard_hash_code(
             self,
             crate::lisp::eval::RuntimeHashTest::Eq,
@@ -1103,7 +1103,7 @@ impl Interpreter {
     /// symbols, by its word: its entry's index and value.
     #[inline]
     fn coding_system_entry(&self, key: Value) -> Option<(usize, Value)> {
-        let table = self.coding_system_hash_table;
+        let table = self.coding_system_hash_table();
         // hashfn_eq of a bare symbol.
         let hash =
             crate::lisp::primitives::reduce_hash_code(crate::lisp::primitives::hashfn_eq_bare(key));
@@ -1121,7 +1121,7 @@ impl Interpreter {
     /// CODING_SYSTEM_SPEC of the coding id ID: HASH_VALUE of its entry.
     #[inline]
     pub(crate) fn coding_spec_at(&self, id: usize) -> CodingSpec {
-        self.coding_system_hash_table
+        self.coding_system_hash_table()
             .entry(id)
             .and_then(|(_, spec)| CodingSpec::of(spec))
             .expect("a coding id names a spec in Vcoding_system_hash_table")
@@ -1129,7 +1129,7 @@ impl Interpreter {
 
     /// CODING_ID_NAME: HASH_KEY of the entry of the coding id ID.
     pub(crate) fn coding_id_name(&self, id: usize) -> Option<SymbolName> {
-        self.coding_system_hash_table
+        self.coding_system_hash_table()
             .entry(id)
             .and_then(|(name, _)| name.symbol_cell())
     }
@@ -1236,7 +1236,7 @@ impl Interpreter {
     /// holds SPEC, a new one made for a new NAME; its coding id.
     pub(crate) fn puthash_coding_system(&mut self, name: SymbolName, spec: CodingSpec) -> usize {
         if let Some(id) = self.coding_spec_index_symbol(&name) {
-            self.coding_system_hash_table.set_value(id, spec.value());
+            self.coding_system_hash_table().set_value(id, spec.value());
             return id;
         }
         let key = Value::Symbol(name);
@@ -1245,7 +1245,7 @@ impl Interpreter {
             crate::lisp::eval::RuntimeHashTest::Eq,
             &key,
         );
-        self.coding_system_hash_table
+        self.coding_system_hash_table()
             .insert(hash, key, spec.value())
     }
 
@@ -1637,8 +1637,27 @@ impl Interpreter {
         self.standard_case_tables = Some(tables);
     }
 
+    /// Vstandard_syntax_table, which init_syntax_once or the image's load
+    /// has made by the time anything reads it.
     pub fn standard_syntax_table_id(&self) -> CharTableRef {
         self.standard_syntax_table_id
+            .expect("Vstandard_syntax_table before init_syntax_once or the load")
+    }
+
+    /// Vcharset_hash_table, which syms_of_charset or the image's load has
+    /// made by the time anything reads it.
+    #[inline]
+    pub(crate) fn charset_hash_table(&self) -> crate::lisp::types::HashTableRef {
+        self.charset_hash_table
+            .expect("Vcharset_hash_table before syms_of_charset or the load")
+    }
+
+    /// Vcoding_system_hash_table, which syms_of_coding or the image's load
+    /// has made by the time anything reads it.
+    #[inline]
+    pub(crate) fn coding_system_hash_table(&self) -> crate::lisp::types::HashTableRef {
+        self.coding_system_hash_table
+            .expect("Vcoding_system_hash_table before syms_of_coding or the load")
     }
 
     /// BVAR (current_buffer, syntax_table).
@@ -1646,7 +1665,7 @@ impl Interpreter {
     pub fn current_syntax_table_id(&self) -> CharTableRef {
         self.buffer
             .syntax_table()
-            .unwrap_or(self.standard_syntax_table_id)
+            .unwrap_or_else(|| self.standard_syntax_table_id())
     }
 
     pub fn set_current_syntax_table(&mut self, id: CharTableRef) {

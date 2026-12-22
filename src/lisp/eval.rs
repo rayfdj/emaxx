@@ -6300,7 +6300,7 @@ impl Interpreter {
     /// to buffer_defaults' (the standard table).
     pub(crate) fn reset_buffer_syntax_table(&mut self, id: u64) {
         if let Some(buffer) = self.buffer_object(id) {
-            buffer.set_syntax_table(self.standard_syntax_table_id);
+            buffer.set_syntax_table(self.standard_syntax_table_id());
         }
     }
 
@@ -6731,7 +6731,9 @@ impl Interpreter {
         self.menu.mark(&mut mark);
         mark(&self.font_style_table);
         mark(&self.fontset_table);
-        mark(&Value::CharTable(self.standard_syntax_table_id));
+        if let Some(table) = self.standard_syntax_table_id {
+            mark(&Value::CharTable(table));
+        }
         for table in self.standard_category_table_id.into_iter().chain(
             self.standard_case_tables
                 .iter()
@@ -6741,7 +6743,9 @@ impl Interpreter {
         }
         // charset.c: Vcharset_hash_table, staticpro'd, and mark_charset's
         // attributes of each struct charset.
-        mark(&Value::HashTable(self.charset_hash_table));
+        if let Some(table) = self.charset_hash_table {
+            mark(&Value::HashTable(table));
+        }
         for charset in &self.charset_table {
             mark(&charset.attributes);
         }
@@ -6780,7 +6784,9 @@ impl Interpreter {
             mark(&Value::Frame(*frame));
         }
         // coding.c: Vcoding_system_hash_table, staticpro'd.
-        mark(&Value::HashTable(self.coding_system_hash_table));
+        if let Some(table) = self.coding_system_hash_table {
+            mark(&Value::HashTable(table));
+        }
         mark(&self.alternative_font_family_alist);
         mark(&self.alternative_font_registry_alist);
         if let Some(value) = &self.last_thread_error {
@@ -7239,19 +7245,21 @@ impl Interpreter {
             clone.menu = Default::default();
             clone.font_style_table = c.copy(&clone.font_style_table);
             clone.fontset_table = c.copy(&clone.fontset_table);
-            clone.standard_syntax_table_id = copy_table(c, clone.standard_syntax_table_id);
+            clone.standard_syntax_table_id = clone
+                .standard_syntax_table_id
+                .map(|table| copy_table(c, table));
             clone.standard_category_table_id = clone
                 .standard_category_table_id
                 .map(|table| copy_table(c, table));
             clone.standard_case_tables = clone
                 .standard_case_tables
                 .map(|tables| tables.map(|table| copy_table(c, table)));
-            let Kind::HashTable(charset_hash_table) =
-                c.copy(&Value::HashTable(clone.charset_hash_table)).kind()
-            else {
-                unreachable!("a hash table copies to a hash table")
-            };
-            clone.charset_hash_table = charset_hash_table;
+            clone.charset_hash_table = clone.charset_hash_table.map(|table| {
+                let Kind::HashTable(copy) = c.copy(&Value::HashTable(table)).kind() else {
+                    unreachable!("a hash table copies to a hash table")
+                };
+                copy
+            });
             for charset in &mut clone.charset_table {
                 charset.attributes = c.copy(&charset.attributes);
             }
@@ -7294,13 +7302,12 @@ impl Interpreter {
             if let Some(frame) = &clone.keyboard_input.internal_last_event_frame {
                 clone.keyboard_input.internal_last_event_frame = Some(c.copy(frame));
             }
-            let Kind::HashTable(coding_system_hash_table) = c
-                .copy(&Value::HashTable(clone.coding_system_hash_table))
-                .kind()
-            else {
-                unreachable!("a hash table copies to a hash table")
-            };
-            clone.coding_system_hash_table = coding_system_hash_table;
+            clone.coding_system_hash_table = clone.coding_system_hash_table.map(|table| {
+                let Kind::HashTable(copy) = c.copy(&Value::HashTable(table)).kind() else {
+                    unreachable!("a hash table copies to a hash table")
+                };
+                copy
+            });
             clone.sjis_coding_system = c.copy_symbol(clone.sjis_coding_system);
             clone.big5_coding_system = c.copy_symbol(clone.big5_coding_system);
             if let Some(coding) = clone.safe_terminal_coding {
@@ -7902,8 +7909,9 @@ pub struct InterpreterState {
     next_buffer_id: u64,
     /// charset.c's Vcharset_hash_table (staticpro'd): an eq hash table of
     /// each charset's attribute vector (charset_attr_index's slots) under
-    /// its name and each alias (Fdefine_charset_alias).
-    pub(crate) charset_hash_table: crate::lisp::types::HashTableRef,
+    /// its name and each alias (Fdefine_charset_alias).  None, GNU's nil,
+    /// until syms_of_charset makes it or a load gives it the image's.
+    pub(crate) charset_hash_table: Option<crate::lisp::types::HashTableRef>,
     /// charset.c Vemacs_mule_charset_list (staticpro'd): a Lisp list of the
     /// ids of the charsets with an emacs-mule id, in definition order until
     /// `set-charset-priority' conses it anew in priority order.
@@ -7938,8 +7946,9 @@ pub struct InterpreterState {
     /// coding.c's Vcoding_system_hash_table (staticpro'd): an eq hash
     /// table of each coding system name's spec vector [ATTRS ALIASES
     /// EOL-TYPE], an alias another key to its target's spec; a coding id
-    /// is the index of a name's entry (CODING_SYSTEM_ID).
-    pub(crate) coding_system_hash_table: crate::lisp::types::HashTableRef,
+    /// is the index of a name's entry (CODING_SYSTEM_ID).  None, GNU's
+    /// nil, until syms_of_coding makes it or a load gives it the image's.
+    pub(crate) coding_system_hash_table: Option<crate::lisp::types::HashTableRef>,
     /// ccl.c's Vccl_program_table: a vector whose slots are nil or a
     /// registered program's [NAME CCL_PROG RESOLVEDP UPDATEDP]; a symbol
     /// names its slot by its `ccl-program-idx' property.
@@ -8146,7 +8155,9 @@ pub struct InterpreterState {
     /// font property is first read), and a longer copy of one after
     /// font_style_to_value registers a style name it lacked.
     pub(crate) font_style_table: Value,
-    standard_syntax_table_id: CharTableRef,
+    /// syntax.c's Vstandard_syntax_table (staticpro'd): None, GNU's nil,
+    /// until init_syntax_once makes it or a load gives it the image's.
+    standard_syntax_table_id: Option<CharTableRef>,
     /// lread.c's static-protected Vloads_in_progress, not a Lisp variable.
     pub(crate) loads_in_progress: Value,
     /// Features whose `require' loads are active, innermost last.  This is
@@ -8358,10 +8369,19 @@ impl Interpreter {
         let standard_obarray = crate::lisp::types::obarray::LispObarray::initial();
         let syntax_code_objects =
             Value::vector((0..16).map(|code| Value::cons(Value::Integer(code), Value::Nil)));
-        let standard_syntax_table_id = initial_syntax_table(syntax_code_objects);
-        let local_time_zone_rule = std::env::var("TZ")
-            .map(|value| Value::String(value.into()))
-            .unwrap_or_else(|_| Value::Symbol("wall".into()));
+        // syntax.c:init_syntax_once (emacs.c 1975, temacs's): a process
+        // that loads an image takes the standard syntax table from it.
+        let standard_syntax_table_id = (!image).then(|| initial_syntax_table(syntax_code_objects));
+        // timefns.c:init_timefns (emacs.c 2537), which a process that loads
+        // an image runs after its load (`init_after_pdump_load'): `wall'
+        // is the image's symbol.
+        let local_time_zone_rule = if image {
+            Value::Nil
+        } else {
+            std::env::var("TZ")
+                .map(|value| Value::String(value.into()))
+                .unwrap_or_else(|_| Value::Symbol("wall".into()))
+        };
         let fringe_bitmap_states = primitives::STANDARD_FRINGE_BITMAPS
             .iter()
             .enumerate()
@@ -8380,10 +8400,15 @@ impl Interpreter {
             pending_thread_events: Vec::new(),
             pending_funcalls: Vec::new(),
             timer_check_delay: None,
-            globals: SymbolCells::from_bindings(vec![(
-                "obarray".into(),
-                Value::Obarray(standard_obarray),
-            )]),
+            // lread.c's DEFVAR_LISP ("obarray", Vobarray), which
+            // init_obarray_once sets (emacs.c 1971, 2313: temacs's): a
+            // process that loads an image takes the symbol and its value
+            // from it, the dumped obarray this process's initial one.
+            globals: SymbolCells::from_bindings(if image {
+                Vec::new()
+            } else {
+                vec![("obarray".into(), Value::Obarray(standard_obarray))]
+            }),
             // The C variables as static storage starts them in a process
             // that loads an image, whose relocations set them; with the
             // syms_of_* steps' values in one that dumps.
@@ -8451,14 +8476,17 @@ impl Interpreter {
             buffer_list: Vec::new(),
             next_buffer_id: 2,
             // syms_of_charset: CALLN (Fmake_hash_table, QCtest, Qeq), filled
-            // with the five C charsets below, once the state is.
-            charset_hash_table: crate::lisp::types::HashTableRef::new(
-                crate::lisp::alloc::vectors::hash_tables::standard_descriptor(
-                    crate::lisp::eval::RuntimeHashTest::Eq,
-                ),
-                0,
-                0,
-            ),
+            // with the five C charsets below, once the state is (temacs's: a
+            // process that loads an image takes the table from it).
+            charset_hash_table: (!image).then(|| {
+                crate::lisp::types::HashTableRef::new(
+                    crate::lisp::alloc::vectors::hash_tables::standard_descriptor(
+                        crate::lisp::eval::RuntimeHashTest::Eq,
+                    ),
+                    0,
+                    0,
+                )
+            }),
             // The lists and names syms_of_charset and syms_of_coding make
             // (init_once_and_syms_of), which a dumped Emacs takes from its
             // dump (their root groups): init_charset_once's empty tables
@@ -8472,14 +8500,17 @@ impl Interpreter {
             emacs_mule_charset_list: Value::Nil,
             charset_non_preferred_head: Value::Nil,
             // syms_of_coding: CALLN (Fmake_hash_table, QCtest, Qeq), filled
-            // with the two C coding systems below, once the state is.
-            coding_system_hash_table: crate::lisp::types::HashTableRef::new(
-                crate::lisp::alloc::vectors::hash_tables::standard_descriptor(
-                    crate::lisp::eval::RuntimeHashTest::Eq,
-                ),
-                0,
-                0,
-            ),
+            // with the two C coding systems below, once the state is
+            // (temacs's: a process that loads an image takes it from it).
+            coding_system_hash_table: (!image).then(|| {
+                crate::lisp::types::HashTableRef::new(
+                    crate::lisp::alloc::vectors::hash_tables::standard_descriptor(
+                        crate::lisp::eval::RuntimeHashTest::Eq,
+                    ),
+                    0,
+                    0,
+                )
+            }),
             ccl_program_table: crate::lisp::primitives::ccl::initial_program_table(),
             ccl_statics: Default::default(),
             coding_category_representatives: vec![None; coding::CODING_CATEGORY_COUNT],
@@ -8593,15 +8624,6 @@ impl Interpreter {
         let scratch_name = interp.current_buffer().name();
         interp.buffer_list.push((0, scratch_name));
         interp.register_state_as_root();
-        // lisp.h's lispsym: every symbol interned before the syms_of_*
-        // steps, the cached keys' among them, is builtin. An image refers
-        // to such a symbol by name, which a process that loads it has made
-        // by now (`for_image' makes what `new' makes up to here); it maps
-        // the others where it holds them.
-        crate::lisp::types::symbols::intern_all_keys();
-        for symbol in interp.globals.names() {
-            symbol.cell().mark_builtin();
-        }
         // emacs.c:main's `if (!initialized)' blocks (1967-2019, 2033,
         // 2313-2530): what the init_*_once and syms_of_* functions make,
         // which a dumped Emacs takes from its dump, is made in the dumping
@@ -8612,6 +8634,15 @@ impl Interpreter {
         // steps of every process follow (a process that loads an image
         // runs them after its load: pdumper_load, init_after_pdump_load).
         if !image {
+            // lisp.h's lispsym: every symbol interned before the syms_of_*
+            // steps, the cached keys' among them, is builtin. An image refers
+            // to such a symbol by name, which a process that loads it has made
+            // by now (`for_image' makes what `new' makes up to here); it maps
+            // the others where it holds them.
+            crate::lisp::types::symbols::intern_all_keys();
+            for symbol in interp.globals.names() {
+                symbol.cell().mark_builtin();
+            }
             // syms_of_keyboard's hook (emacs.c 1993): the first kboard.
             // The syms_of_* steps below store the kboard variables'
             // values through their forwards, which DEFVAR_KBOARD does not

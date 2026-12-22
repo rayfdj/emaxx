@@ -255,7 +255,7 @@ struct Categories<'a> {
 impl<'a> Categories<'a> {
     fn new(interp: &'a Interpreter) -> Self {
         Categories {
-            table: interp.coding_system_hash_table,
+            table: interp.coding_system_hash_table(),
             ids: &interp.coding_category_representatives,
             priorities: &interp.coding_category_priorities,
         }

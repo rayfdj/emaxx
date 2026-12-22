@@ -1752,7 +1752,10 @@ impl DumpContext {
         self.obj_offset = start;
         self.field_lv(start, &mut words, 1, &symbol.lisp_name(), WEIGHT_STRONG);
         // dump_symbol: val.alias, a struct Lisp_Symbol *, by
-        // dump_field_lv_rawptr; val.value by dump_field_lv.
+        // dump_field_lv_rawptr; val.value by dump_field_lv; val.fwd by
+        // dump_fwd, its word written below (a kboard variable's value is
+        // its kboard's, which is not dumped: dump_fwd_kboard_obj).
+        let forward = self.forward_word(interp, symbol, u32::from(state));
         match &cell.alias {
             Some(target) => self.field_lv_rawptr_symbol(
                 start,
@@ -1761,6 +1764,7 @@ impl DumpContext {
                 &Value::Symbol(*target),
                 WEIGHT_NORMAL,
             ),
+            None if forward.is_some() && cell.value.is_some() => {}
             None => self.field_lv(
                 start,
                 &mut words,
@@ -1793,7 +1797,7 @@ impl DumpContext {
             let mut lisp = lisp;
             let mut state = state;
             let mut forward_bits = symbol.cell().forward_bits();
-            match self.forward_word(interp, symbol, u32::from(state)) {
+            match forward {
                 // The forward's word, which a relocation names
                 // (dump_field_emacs_ptr), for the variable's value.
                 Some(word) if cell.value.is_some() => {

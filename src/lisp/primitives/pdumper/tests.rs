@@ -12,6 +12,19 @@ use crate::lisp::primitives::strings::{make_shared_string_value_with_extended_ch
 use crate::lisp::types::{Kind, LispErrorKind, SymbolName, Value};
 use std::collections::HashMap;
 
+/// `dump' of an image whose loading process is started
+/// (`start_loaded_process'): ROOTS and the standard syntax table, which
+/// a whole image carries (syntax.c's Vstandard_syntax_table,
+/// staticpro'd) and the load's hooks read (make_initial_frame's
+/// minibuffer buffer takes it as its own).
+fn dump_starting(interp: &mut Interpreter, mut roots: Vec<(RootSlot, Value)>) -> Vec<u8> {
+    roots.push((
+        RootSlot::StandardSyntaxTable,
+        Value::CharTable(interp.standard_syntax_table_id()),
+    ));
+    dump(interp, roots)
+}
+
 fn dump(interp: &mut Interpreter, roots: Vec<(RootSlot, Value)>) -> Vec<u8> {
     let mut ctx = DumpContext::new(true, interp.main_thread());
     let summary = match write_image(&mut ctx, interp, RootSource::Explicit(roots)) {
@@ -160,7 +173,7 @@ fn symbol_constant_state_survives_image_copy_and_restore() {
     check(&mut copied, copied_graph);
 
     source.select_symbol_owner();
-    let bytes = dump(&mut source, vec![(RootSlot::LoadsInProgress, graph)]);
+    let bytes = dump_starting(&mut source, vec![(RootSlot::LoadsInProgress, graph)]);
     let mut restored = Interpreter::for_image();
     let image = load_image(&bytes, &mut restored).expect("constant image loads");
     let loaded_graph = image
@@ -259,7 +272,7 @@ fn standard_unintern_images_keep_both_same_named_objects() {
     check(&mut clone, copied);
 
     source.select_symbol_owner();
-    let bytes = dump(&mut source, vec![(RootSlot::LoadsInProgress, graph)]);
+    let bytes = dump_starting(&mut source, vec![(RootSlot::LoadsInProgress, graph)]);
     let mut restored = Interpreter::for_image();
     let image = load_image(&bytes, &mut restored).expect("symbol image loads");
     let loaded = image
@@ -2317,7 +2330,7 @@ fn image_round_trips_buffers_markers_finalizers_and_nilled_frames() {
         (RootSlot::LoadsInProgress, graph),
         (RootSlot::LocalTimeZoneRule, terminal),
     ];
-    let bytes = dump(&mut interp, roots);
+    let bytes = dump_starting(&mut interp, roots);
 
     let mut target = Interpreter::for_image();
     let image = load_image(&bytes, &mut target).unwrap_or_else(|error| panic!("load: {error:?}"));
@@ -2899,7 +2912,7 @@ fn image_nilled_frames_preserve_address_identity_and_shared_references() {
     let first = source.selected_frame_value();
     let second = other.selected_frame_value();
     assert_ne!(first, second);
-    let bytes = dump(
+    let bytes = dump_starting(
         &mut source,
         vec![(
             RootSlot::LoadsInProgress,
@@ -4701,7 +4714,7 @@ fn the_initial_obarray_is_the_image_s_obarray_root() {
     lisp_step(&mut interp, "(put (intern \"zz-initial-dumped\") 'v 7)");
     let initial = interp.standard_obarray_value();
     let held = Value::list([initial, Value::symbol("zz-initial-dumped")]);
-    let bytes = dump(
+    let bytes = dump_starting(
         &mut interp,
         vec![
             (RootSlot::Obarray, initial),

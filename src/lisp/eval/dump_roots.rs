@@ -511,7 +511,7 @@ impl Interpreter {
         groups.push((RootSlot::EmacsMuleCharsetList, self.emacs_mule_charset_list));
         groups.push((
             RootSlot::CharsetHashTable,
-            Value::HashTable(self.charset_hash_table),
+            Value::HashTable(self.charset_hash_table()),
         ));
         groups.push((
             RootSlot::IsoCharsetTable,
@@ -543,7 +543,7 @@ impl Interpreter {
         // attribute vectors in it.
         groups.push((
             RootSlot::CodingSystemHashTable,
-            Value::HashTable(self.coding_system_hash_table),
+            Value::HashTable(self.coding_system_hash_table()),
         ));
         groups.push((
             RootSlot::CodingCategoryRepresentatives,
@@ -582,7 +582,7 @@ impl Interpreter {
         groups.push((RootSlot::FundamentalModeName, self.fundamental_mode_name));
         groups.push((
             RootSlot::StandardSyntaxTable,
-            Value::CharTable(self.standard_syntax_table_id),
+            Value::CharTable(self.standard_syntax_table_id()),
         ));
         groups.push((
             RootSlot::StandardCategoryTable,
@@ -912,7 +912,7 @@ mod install {
                     let Kind::HashTable(table) = value.kind() else {
                         return Err(format!("charset hash table: not a hash table: {value:?}"));
                     };
-                    self.charset_hash_table = table;
+                    self.charset_hash_table = Some(table);
                 }
                 RootSlot::IsoCharsetTable => {
                     self.iso_charsets.clear();
@@ -946,7 +946,7 @@ mod install {
                             "coding system hash table: not a hash table: {value:?}"
                         ));
                     };
-                    self.coding_system_hash_table = table;
+                    self.coding_system_hash_table = Some(table);
                 }
                 RootSlot::CodingCategoryRepresentatives => {
                     let mut representatives = Vec::new();
@@ -980,7 +980,7 @@ mod install {
                 }
                 RootSlot::StandardSyntaxTable => {
                     self.standard_syntax_table_id =
-                        expect_char_table(value, "standard syntax table")?;
+                        Some(expect_char_table(value, "standard syntax table")?);
                 }
                 RootSlot::StandardCategoryTable => {
                     self.standard_category_table_id =
