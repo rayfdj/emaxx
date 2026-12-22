@@ -3330,15 +3330,22 @@ fn invoke_subr_outside_abi() -> NativeWord {
     })
 }
 
+/// `native_variable_entry' of a subr whose kind `invoke_kind_subr' read
+/// from its byte.
+#[inline(never)]
+fn invoke_variable_subr(index: usize, kind: DirectSubr, arguments: &[NativeWord]) -> NativeWord {
+    native_variable_entry(index, kind, arguments)
+}
+
 /// Fboundp, Fdefault_boundp, Fdefault_value and Flocal_variable_p (of the
 /// current buffer) for a plain variable, whose value cell answers them all
 /// as data.c's SYMBOL_PLAINVAL cases do, and Fset_default's store into it:
-/// nothing allocated or signalled, so before the handlers are brought up
-/// to date, as the context-free kinds are.  Any other variable that is no
-/// alias is answered after them by the lookups the subrs make
+/// nothing allocated or signalled, so before the subr is looked up, as the
+/// context-free kinds are.  Any other variable that is no alias is
+/// answered after them by the lookups the subrs make
 /// (`native_variable_subr'), and the rest take the subr's own entry.
-#[inline(never)]
-fn invoke_variable_subr(index: usize, kind: DirectSubr, arguments: &[NativeWord]) -> NativeWord {
+#[inline(always)]
+fn native_variable_entry(index: usize, kind: DirectSubr, arguments: &[NativeWord]) -> NativeWord {
     // SAFETY: the caller's argument words are live.
     let symbol = arguments
         .first()
@@ -4089,6 +4096,102 @@ pub(super) fn direct_native_purecopy(index: usize, obj: NativeWord) -> NativeWor
     } else {
         invoke_subr(index, &[obj])
     }
+}
+
+/// fns.c:Fmapcar for the subr at INDEX, as `direct_native_apply' is given
+/// its index: `invoke_native_mapcar' of a proper list, then the subr's own
+/// entry for any other sequence, as `invoke_subr's dispatch on mapcar's
+/// kind reached them.
+#[inline(always)]
+pub(super) fn direct_native_mapcar(
+    index: usize,
+    function: NativeWord,
+    sequence: NativeWord,
+) -> NativeWord {
+    let arguments = [function, sequence];
+    with_active(|active| {
+        let Some(subroutine) = entered_subr(active, index) else {
+            return 0;
+        };
+        invoke_native_mapcar(active, &arguments)
+            .unwrap_or_else(|| invoke_subr_entry(active, subroutine, &arguments))
+    })
+}
+
+/// fns.c:Fmaphash for the subr at INDEX, as `direct_native_mapcar' is:
+/// `invoke_native_maphash', then the subr's own entry.
+#[inline(always)]
+pub(super) fn direct_native_maphash(
+    index: usize,
+    function: NativeWord,
+    table: NativeWord,
+) -> NativeWord {
+    let arguments = [function, table];
+    with_active(|active| {
+        let Some(subroutine) = entered_subr(active, index) else {
+            return 0;
+        };
+        invoke_native_maphash(active, &arguments)
+            .unwrap_or_else(|| invoke_subr_entry(active, subroutine, &arguments))
+    })
+}
+
+/// fns.c:Fmember for the subr at INDEX, as `direct_native_mapcar' is: an
+/// ELT that eq_comparable_value admits and that is a fixnum or a bare
+/// symbol is Fmemq's (`native_memq'), and any other ELT the subr's own
+/// entry, as `invoke_subr's dispatch on member's kind reached them.
+#[inline(always)]
+pub(super) fn direct_native_member(index: usize, elt: NativeWord, list: NativeWord) -> NativeWord {
+    with_active(|active| {
+        let Some(subroutine) = entered_subr(active, index) else {
+            return 0;
+        };
+        if elt & TAG_MASK == TAG_SYMBOL || decode_fixnum(elt).is_some() {
+            native_memq(active, elt, list)
+        } else {
+            invoke_subr_entry(active, subroutine, &[elt, list])
+        }
+    })
+}
+
+/// data.c:Fboundp for the subr at INDEX: `native_variable_entry' with
+/// the subr's kind a constant of its generated entry, as
+/// `invoke_variable_subr' reads it from the subr's byte.
+#[inline(always)]
+pub(super) fn direct_native_boundp(index: usize, symbol: NativeWord) -> NativeWord {
+    native_variable_entry(index, DirectSubr::Boundp, &[symbol])
+}
+
+/// data.c:Fdefault_boundp, as `direct_native_boundp' is.
+#[inline(always)]
+pub(super) fn direct_native_default_boundp(index: usize, symbol: NativeWord) -> NativeWord {
+    native_variable_entry(index, DirectSubr::DefaultBoundp, &[symbol])
+}
+
+/// data.c:Fdefault_value, as `direct_native_boundp' is.
+#[inline(always)]
+pub(super) fn direct_native_default_value(index: usize, symbol: NativeWord) -> NativeWord {
+    native_variable_entry(index, DirectSubr::DefaultValue, &[symbol])
+}
+
+/// data.c:Flocal_variable_p, as `direct_native_boundp' is.
+#[inline(always)]
+pub(super) fn direct_native_local_variable_p(
+    index: usize,
+    variable: NativeWord,
+    buffer: NativeWord,
+) -> NativeWord {
+    native_variable_entry(index, DirectSubr::LocalVariableP, &[variable, buffer])
+}
+
+/// data.c:Fset_default, as `direct_native_boundp' is.
+#[inline(always)]
+pub(super) fn direct_native_set_default(
+    index: usize,
+    symbol: NativeWord,
+    value: NativeWord,
+) -> NativeWord {
+    native_variable_entry(index, DirectSubr::SetDefault, &[symbol, value])
 }
 
 pub(super) extern "C" fn direct_native_eq(left: NativeWord, right: NativeWord) -> NativeWord {
@@ -6208,6 +6311,51 @@ pub(crate) unsafe fn invoke_numeric_comparison(
                 FixnumComparison::Equal => left == right,
             };
             return native_boolean(result);
+        }
+    }
+    unsafe { invoke_subr_many(index, argument_count, arguments) }
+}
+
+/// The operation of data.c's arithmetic at the MANY ABI that
+/// `invoke_fixnum_arithmetic' answers: arith_driver's Aadd (Fplus) and
+/// Asub (Fminus), minmax_driver's ARITH_GRTR (Fmax) and ARITH_LESS (Fmin).
+#[derive(Clone, Copy)]
+pub(crate) enum FixnumArithmetic {
+    Plus,
+    Minus,
+    Max,
+    Min,
+}
+
+/// data.c:Fplus, Fminus, Fmax and Fmin at the MANY ABI, as
+/// `invoke_numeric_comparison' is of the comparisons.  Of two fixnums,
+/// arith_driver keeps the operation in its intmax_t accumulator, which
+/// two fixnums cannot overflow, and make_int returns a fixnum when the
+/// result is one; minmax_driver returns the winning argument itself, the
+/// first of two equal ones.  Those answers are made of the words here;
+/// every other count, operand or result (a bignum, a float, a marker, a
+/// signal) is the subr's own call through `invoke_subr_many'.
+///
+/// # Safety
+/// As `invoke_subr_many's: generated code's MANY count and vector.
+pub(crate) unsafe fn invoke_fixnum_arithmetic(
+    index: usize,
+    operation: FixnumArithmetic,
+    argument_count: isize,
+    arguments: *const NativeWord,
+) -> NativeWord {
+    if argument_count == 2 && !arguments.is_null() {
+        let (first, second) = unsafe { (*arguments, *arguments.add(1)) };
+        if let (Some(left), Some(right)) = (decode_fixnum(first), decode_fixnum(second)) {
+            let result = match operation {
+                FixnumArithmetic::Plus => left + right,
+                FixnumArithmetic::Minus => left - right,
+                FixnumArithmetic::Max => return if right > left { second } else { first },
+                FixnumArithmetic::Min => return if right < left { second } else { first },
+            };
+            if (MOST_NEGATIVE_FIXNUM..=MOST_POSITIVE_FIXNUM).contains(&result) {
+                return ((result as NativeWord) << FIXNUM_BITS) | TAG_FIXNUM_LOW;
+            }
         }
     }
     unsafe { invoke_subr_many(index, argument_count, arguments) }
@@ -9345,6 +9493,13 @@ mod tests {
         word_entry("gethash", 3, false),
         word_entry("length", 1, false),
         word_entry("plist-member", 3, false),
+        word_entry("member", 2, false),
+        word_entry("boundp", 1, true),
+        word_entry("default-boundp", 1, true),
+        word_entry("default-value", 1, false),
+        // No sample is a variable local to the current buffer, so this
+        // predicate answers nil of every symbol among them.
+        word_entry("local-variable-p", 2, false),
     ];
 
     /// The generator's targets that this harness cannot compare with
@@ -9369,6 +9524,24 @@ mod tests {
         ("puthash", 3),
         // It loads a file, which runs Lisp.
         ("autoload-do-load", 3),
+        // MANY: data.c's comparisons and arithmetic, each the driver its
+        // DEFUN calls with an operation.
+        ("<", -2),
+        (">", -2),
+        ("<=", -2),
+        (">=", -2),
+        ("=", -2),
+        ("+", -2),
+        ("-", -2),
+        ("max", -2),
+        ("min", -2),
+        // Each call makes a new cons.
+        ("cons", 2),
+        // They call Lisp.
+        ("mapcar", 2),
+        ("maphash", 2),
+        // It stores into its variable, and can run a watcher's Lisp.
+        ("set-default", 2),
     ];
 
     #[test]
@@ -9377,9 +9550,10 @@ mod tests {
 
         // The names here are the names the generator gives a target of
         // their own, read from its selection as the fast-path inventory
-        // reads it, each with the arity of its entry, which the generator
-        // asserts of GNU's subr: a name added there is compared here, or
-        // named above with the reason it is not, at that arity.
+        // reads it, each with the arity of its entry (after the driver's
+        // operation where there is one), which the generator asserts of
+        // GNU's subr: a name added there is compared here, or named above
+        // with the reason it is not, at that arity.
         let generator = std::fs::read_to_string(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/tools/generate_native_subrs.rs"
@@ -9399,14 +9573,16 @@ mod tests {
             .expect("compile the selection pattern")
             .captures_iter(selection)
             .count();
-        let selected = regex::Regex::new(r#""([^"\\]+)"\s*=>\s*\(\s*"[^"\\]+"\s*,\s*(-?\d+)\s*\)"#)
-            .expect("compile the selection pattern")
-            .captures_iter(selection)
-            .map(|capture| {
-                let arity = capture[2].parse::<i32>().expect("an arity");
-                (capture[1].to_owned(), arity)
-            })
-            .collect::<BTreeSet<_>>();
+        let selected = regex::Regex::new(
+            r#""([^"\\]+)"\s*=>\s*\(\s*"[^"\\]+"\s*,\s*(?:"[^"\\]+"\s*,\s*)?(-?\d+)\s*,?\s*\)"#,
+        )
+        .expect("compile the selection pattern")
+        .captures_iter(selection)
+        .map(|capture| {
+            let arity = capture[2].parse::<i32>().expect("an arity");
+            (capture[1].to_owned(), arity)
+        })
+        .collect::<BTreeSet<_>>();
         assert_eq!(selected.len(), names, "each selected name has an arity");
         // `purecopy' takes its object, the other context entries nothing.
         let listed = WORD_LEVEL_ENTRIES
