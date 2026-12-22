@@ -18735,8 +18735,8 @@ mod tests {
         let frame = first_interpreter.selected_frame_value();
         let other_frame = second_interpreter.selected_frame_value();
         assert_eq!(
-            first_interpreter.selected_frame_id.borrow().id,
-            second_interpreter.selected_frame_id.borrow().id,
+            first_interpreter.selected_frame().borrow().id,
+            second_interpreter.selected_frame().borrow().id,
             "exercise overlapping interpreter-local identifiers"
         );
         assert_ne!(frame.word(), other_frame.word(), "distinct frame objects");
@@ -18854,7 +18854,7 @@ mod tests {
         fn setup(holder: &mut Interpreter, through_terminal: bool) -> [usize; 8] {
             let _scope = crate::lisp::types::symbols::EditorSymbolScope::enter();
             let mut owner = Interpreter::new();
-            let frame = owner.selected_frame_id;
+            let frame = owner.selected_frame();
             let focus = owner.install_dead_frame();
             let name = Value::string("escaped-frame-name");
             let payload = Value::vector([Value::Frame(frame), Value::Frame(focus)]);
@@ -18994,7 +18994,7 @@ mod tests {
     #[test]
     fn image_clones_copy_frame_window_terminal_and_parameter_cycles() {
         let source = Interpreter::new();
-        let frame = source.selected_frame_id;
+        let frame = source.selected_frame();
         let payload = Value::vector([Value::Frame(frame)]);
         frame.borrow_mut().focus_frame_id = Some(frame);
         let alist = frame.borrow().param_alist;
@@ -19004,9 +19004,9 @@ mod tests {
         );
         frame.borrow_mut().face_hash_table = Some(payload);
         let cloned = source.deep_clone_image();
-        let copied = cloned.selected_frame_id;
+        let copied = cloned.selected_frame();
         assert_ne!(copied, frame);
-        assert_eq!(cloned.old_selected_frame_id, copied);
+        assert_eq!(cloned.old_selected_frame, Some(copied));
         assert_eq!(cloned.frame_states, vec![copied]);
         let state = copied.borrow();
         assert_eq!(state.focus_frame_id, Some(copied));
@@ -19057,7 +19057,7 @@ mod tests {
     #[test]
     fn terminal_deletion_retires_frames_after_the_device_is_closed() {
         let mut interpreter = Interpreter::new();
-        let initial = interpreter.selected_frame_id;
+        let initial = interpreter.selected_frame();
         let terminal = crate::lisp::types::TerminalRef::new(
             interpreter.alloc_terminal_id(),
             crate::lisp::eval::terminal::TerminalState::initial(),

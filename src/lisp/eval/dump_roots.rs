@@ -70,24 +70,32 @@ pub(crate) const ROOTS_RESET_AFTER_LOAD: &[(&str, &str)] = &[
         "frame.c:init_frame_once_for_pdumper resets Vframe_list and selected_frame; frames are nilled in the image, their windows and face hash tables with them (window.c:init_window_once_for_pdumper)",
     ),
     (
-        "selected_frame_id",
-        "an actual FrameRef root; frame.c:init_frame_once_for_pdumper resets selected_frame, and the new process creates its initial live frame",
+        "selected_frame",
+        "an actual FrameRef root; frame.c:init_frame_once_for_pdumper resets selected_frame, and window.c:init_window_once_for_pdumper sets it to the initial frame make_initial_frame makes after the load",
     ),
     (
-        "old_selected_frame_id",
-        "an actual FrameRef root, re-created with selected_frame_id after the old frame objects are nilled",
+        "old_selected_frame",
+        "an actual FrameRef root, re-created with selected_frame after the old frame objects are nilled",
     ),
     (
         "terminals",
-        "the terminal pseudovectors are nilled (pdumper.c:dump_vectorlike PVEC_TERMINAL); init_tty makes the initial terminal anew, its parameters, codings and keyboard with it",
+        "the terminal pseudovectors are nilled (pdumper.c:dump_vectorlike PVEC_TERMINAL); make_initial_frame's init_initial_terminal makes the initial terminal after the load (window.c:init_window_once_for_pdumper), its kboard initial_kboard",
     ),
     (
         "pending_funcalls",
         "keyboard.c:syms_of_keyboard_for_pdumper resets pending_funcalls to nil",
     ),
     (
+        "minibuffer_list",
+        "minibuf.c:init_minibuf_once_for_pdumper resets Vminibuffer_list to nil after a load (minibuf.c 2287, one of pdumper_load's dump hooks)",
+    ),
+    (
         "selected_window",
         "window.c:init_window_once_for_pdumper resets selected_window",
+    ),
+    (
+        "initial_kboard",
+        "keyboard.c:syms_of_keyboard_for_pdumper allocates initial_kboard anew after a load (pdumper_load's dump hooks), whose fields are init_kboard's",
     ),
     (
         "kbd_macro_definition",
@@ -297,7 +305,7 @@ pub(crate) const FIELDS_NOT_CARRIED: &[(&str, &str)] = &[
     ),
     (
         "safe_terminal_coding",
-        "terminal state, re-created by init_tty",
+        "coding.c's safe_terminal_coding, a struct coding_system the dump does not carry, which reset_coding_after_pdumper_load sets up for us-ascii after a load (coding.c 12330)",
     ),
     (
         "input_interrupt_mode",
@@ -445,10 +453,6 @@ impl Interpreter {
             self.prin1_to_string_buffer
                 .and_then(|id| self.buffer_value(id))
                 .unwrap_or(Value::Nil),
-        ));
-        groups.push((
-            RootSlot::MinibufferList,
-            Value::list(self.minibuffer_list.iter().copied()),
         ));
         groups.push((
             RootSlot::BufferAlist,
@@ -1080,9 +1084,6 @@ mod install {
                 }
                 RootSlot::LastThreadError => {
                     self.last_thread_error = opt_of(value, |v| Ok(*v))?;
-                }
-                RootSlot::MinibufferList => {
-                    self.minibuffer_list = expect_list(value, "minibuffer list")?;
                 }
                 RootSlot::Prin1ToStringBuffer => {
                     // The buffer alist's reinstall keeps only listed

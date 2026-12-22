@@ -150,7 +150,6 @@ impl Interpreter {
         // gate, and the buffers' copies of undo-inhibit-record-point.
         self.refresh_call_depth_gate();
         self.set_undo_inhibit_record_point(self.c_variables.undo_inhibit_record_point.get());
-        self.init_kboard_after_load()?;
         // The loader interned the symbols in the order it read their
         // cells; the buckets are filed again as the dumped obarray held
         // them, so `mapatoms' walks them in the same order.
@@ -162,11 +161,45 @@ impl Interpreter {
         // own (installed with the buffer, before the symbols' defaults) or
         // the default.
         self.refresh_forwarded_eval_cells();
-        // pdumper_load's after-load hooks: coding.c's
-        // reset_coding_after_pdumper_load, once every root is in.
-        self.reset_coding_after_pdumper_load();
         self.pdumper_loaded = Some(record);
         Ok(())
+    }
+
+    /// pdumper_load's dump_hooks (pdumper.c 5784-5785), once every
+    /// relocation is done, in the order the dumping process registered
+    /// them (pdumper_do_now_and_after_load, emacs.c 1967-2019): minibuf.c
+    /// 2274's, keyboard.c 13897's, coding.c 12301's and frame.c 6294's.
+    /// (alloc.c's, pdumper.c's thaw_hash_tables and eval.c's have their
+    /// counterparts in the loader and the editor's construction.)
+    pub(crate) fn run_dump_hooks(&mut self) -> Result<(), LispError> {
+        self.init_minibuf_once_for_pdumper();
+        self.syms_of_keyboard_for_pdumper()?;
+        self.reset_coding_after_pdumper_load();
+        self.init_frame_once_for_pdumper();
+        Ok(())
+    }
+
+    /// pdumper_load's dump_late_hooks (5798-5799), after the late
+    /// relocations: window.c 8507's.
+    pub(crate) fn run_late_dump_hooks(&mut self) -> Result<(), LispError> {
+        self.init_window_once_for_pdumper()
+    }
+
+    /// minibuf.c:init_minibuf_once_for_pdumper (2280): "pdumper doesn't
+    /// try to preserve frames, windows, and so on, so reset everything
+    /// related here": Vminibuffer_list, which the image does not carry,
+    /// as no root GNU resets after a load (ROOTS_RESET_AFTER_LOAD); the
+    /// levels and the command loop's list are no image's
+    /// (`minibuffer_runtime', FIELDS_NOT_CARRIED).
+    fn init_minibuf_once_for_pdumper(&mut self) {
+        self.minibuffer_list.clear();
+    }
+
+    /// frame.c:init_frame_once_for_pdumper (6298): Vframe_list and
+    /// selected_frame nil.
+    fn init_frame_once_for_pdumper(&mut self) {
+        self.frame_states.clear();
+        self.selected_frame = None;
     }
 
     /// editfns.c:init_editfns: the user names of this process, computed
@@ -217,13 +250,6 @@ impl Interpreter {
         // xfaces.c:init_xfaces: lface_id_to_name from the loaded
         // face--new-frame-defaults.
         self.rebuild_lface_id_to_name();
-        // window.c:init_window_once_for_pdumper, which pdumper runs after
-        // the load: the image's frames are nilled, and the initial frame
-        // this process made is Vterminal_frame.
-        self.set_global_binding_key(
-            cached_symbol!("terminal-frame"),
-            Value::Frame(self.selected_frame_id),
-        );
         // editfns.c:init_editfns, which emacs.c:main runs in every process
         // after load_pdump: the user names are this process's.
         self.init_editfns();
@@ -297,25 +323,9 @@ impl Interpreter {
             let end = buffer.point_max();
             let _ = buffer.delete_region(1, end);
         }
-        Ok(())
-    }
-
-    /// keyboard.c:syms_of_keyboard_for_pdumper's allocate_kboard (Qt) at
-    /// the load: the kboard variables are init_kboard's, not the dump's.
-    /// This process's kboard was made as init_kboard makes it, and the
-    /// image's kboard variables forward to it (dump_fwd_kboard_obj writes
-    /// the offset alone); init_kboard's one step that reads the dump is
-    /// done now: the local function key map's parent is the loaded
-    /// `function-key-map'.
-    #[inline(never)]
-    fn init_kboard_after_load(&mut self) -> Result<(), String> {
-        if let (Some(local), Some(parent)) = (
-            self.symbol_value_key(cached_symbol!("local-function-key-map")),
-            self.symbol_value_key(cached_symbol!("function-key-map")),
-        ) {
-            primitives::set_keymap_parent(self, local, parent, &mut crate::lisp::types::Env::new())
-                .map_err(|error| format!("local-function-key-map: {error:?}"))?;
-        }
+        // keyboard.c:init_keyboard (emacs.c 2555): initial_kboard current,
+        // made again with window-system nil.
+        self.init_keyboard()?;
         Ok(())
     }
 

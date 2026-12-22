@@ -302,6 +302,15 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   DetachedForwardedVariables, which holds detached C_SLOT variables'
   values (§2.1's recorded deviation; empty in the -Q image).  R17a6 is
   next.
+  Round 452: stage R17a6's scope is complete: the initial terminal,
+  frame, windows and kboard are made after the load by GNU's hooks, and
+  `us-ascii' and `main-thread' come from the image (records 1,132 to
+  1,130, the cached keys alone; construct for an image 1.96M to 1.82M
+  instructions); its criterion holds.  The cost condition's letter does
+  not hold on callint, about 350 a unit of it GNU's own frame and kboard
+  checks and the rest the image's placement, nor on lex-rec, 67 to 178 a
+  unit, all in the collector's stack scan from GNU's placement of the
+  initial frame's objects; recorded for the owner.  R17a7 is next.
 - **In progress: A4.7, C5.1, C5.3 and D43** (runtime ownership
   and thread access; the plan: docs/plans/runtime-ownership.md, stages
   0 to 9).  Round 388: stages 0 to 2; the runtime lock names its
@@ -26128,6 +26137,153 @@ setup_process_coding_systems's check now refuses). A 13-form
   them within +1.8 at PAD min and 1000 (make-symbol +1.8 and -0.7,
   intern-new +1.1 and +1.8, priv-intern +0.5 and +1.2), no function of
   the symbol path rising.
+- **Round 452: the process resources made after the load (M2, A4.1, the
+  mirrors plan's stage R17a6; none closed).**  **GNU**: a dumped Emacs
+  makes its process resources in pdumper_load's hooks.  The dump hooks
+  (pdumper.c 5784-5785) run in the order the dumping process registered
+  them (emacs.c 1967-2019): minibuf.c's init_minibuf_once_for_pdumper
+  (2280, Vminibuffer_list reset), keyboard.c's
+  syms_of_keyboard_for_pdumper (13908-13938, allocate_kboard (Qt) as
+  initial_kboard), coding.c's reset_coding_after_pdumper_load (12301;
+  safe_terminal_coding for `us-ascii' at 12330) and frame.c's
+  init_frame_once_for_pdumper (6298, Vframe_list and selected_frame
+  nil); after the late relocations the late hook (5798-5799), window.c's
+  init_window_once_for_pdumper (8495-8545), whose make_initial_frame
+  makes the initial terminal, frame and windows; then emacs.c's
+  init_buffer (2218) and init_keyboard (2555, current_kboard).
+  SELECTED_FRAME aborts while no frame is selected (frame.h), and data.c
+  reads and stores a KBOARD variable through kboard_for_bindings (1309),
+  FRAME_KBOARD (SELECTED_FRAME ()).  thread.c's syms_of_threads binds
+  `main-thread' in temacs only (1214-1220), and the dumper writes the
+  main thread as the running process's own (pdumper.c 940, 3105).
+  **Before**: construct made the terminal, the initial frame, its
+  windows and default face, the minibuffer buffer and the kboard with
+  its maps in both kinds of process, and a loading process kept them
+  through the load (round 446's init_kboard_after_load set
+  local-function-key-map's parent); `us-ascii' and `main-thread' were
+  symbol records, interned or bound by construct before the builtin
+  mark.  **Now**: selected_frame and old_selected_frame are nil until
+  the first frame (Options, read through selected_frame (), which panics
+  where SELECTED_FRAME aborts), and current_kboard is none until
+  init_keyboard (a KBOARD variable read before it panics).  In image
+  mode construct makes none of these; pdumper_load runs the four dump
+  hooks in GNU's order after the image's install (run_dump_hooks) and
+  the late hook after the image region closes (make_initial_frame's
+  terminal, frame, windows and face are heap objects; the minibuffer
+  window shows the image's " *Minibuf-0*"), and init_after_pdump_load
+  runs init_buffer's directories and init_keyboard.  The dump hooks and
+  the native code's late relocations run inside the image region, as the
+  base's install_image ran reset_coding_after_pdumper_load, so what they
+  make is the image's (allocate_kboard's two keymaps, which
+  init_keyboard replaces; with the native units' files and guard tables
+  in the heap every collection met them: lex-rec +73).
+  safe_terminal_coding is set after the load and `main-thread' bound in
+  `new' alone, so a loading process takes both symbols from the image;
+  `case-table''s extra-slot property is the first step of the lazy
+  init_casetab_once (casetab.c 249).  A fault the round's late frame
+  exposed: a buffer's display count was dumped as it stood, so after a
+  load *scratch* counted the dumped showings and the new one (5 where
+  GNU answers 1); dump_buffer writes it as 0 (pdumper.c 2813), and so
+  does Emaxx's now.  **The criterion** (round 446's tally on a scratch
+  build of 70d78cba; the two commits after it change a test and the
+  minibuffer list's root, no symbol): the dumper writes 1,130 symbol
+  records (round 451: 1,132), all cached keys (684 keys alone, 446 keys
+  that are also C variables), and maps 16,871; the load finds all by
+  name and makes none.  At pdumper_load's entry the process made for the
+  image has no frame, no terminal and no kboard, and its obarray holds
+  nil, t and the 1,130 keys alone.  construct for an image is 1,816,100
+  instructions (round 451's 1,962,400), startup 112,101,126 against
+  112,356,078.  Still made before the load, each with its reason in the
+  round's log: the standard syntax table's objects and *scratch* and
+  *Messages* (temacs's in GNU, no GNU line makes them before the dump is
+  read: the buffers plan's d13 S6-S11), the main thread object
+  (thread.c's static), the initial obarray (R17a8), the cached keys and
+  the builtin mark (R17a7), the C variables as static storage, the
+  fringe bitmaps' and time zone's states.  **Tests.**  A cli_parity
+  guard, on which GNU and the base agree: a session sets last-command
+  and last-kbd-macro, binds keys in local-function-key-map and
+  input-decode-map and holds its frame and windows, and is dumped and
+  loaded by each binary; after the load, and in the -Q image, the
+  initial frame's parameters, its terminal, size and windows with their
+  buffers, the minibuffer window and buffer, the kboard's maps and
+  variables, window-system, the frame list, the minibuffers, the first
+  buffers' directories, main-thread and the dumped frame, window and
+  buffer.  A library test the base fails: a process made for an image
+  has no frame, terminal, window or kboard, nor `main-thread',
+  `us-ascii' or " *Minibuf-0*", before the load, and after it the two
+  symbols are mapped and Lisp sees the frame, terminal, windows and
+  kboard.  A cli_parity test of the display count and time after a load,
+  which the base fails (the dumped 3 and the dumped time).  Library
+  tests that relied on construct's frame or kboard run the load's hooks,
+  each assertion kept.  The round's review, against GNU's source and
+  programs run on GNU, the base and the head (the hooks' order against
+  pdumper.c's; the frame's and terminal's parameters, the terminal's
+  coding systems, the buffer lists, the 14 kboard variables and both
+  maps, window-system, the frame, terminal and window lists, the first
+  buffers' directories, an unread key through local-function-key-map and
+  input-decode-map and execute-kbd-macro, in the -Q image and after a
+  user's dump; a second dump of a loaded session with the kboard's maps
+  and the coding priorities changed; main-thread in dumped lists and
+  vectors), found no cheating, no forwarding to GNU, nothing moved
+  across the C/Lisp boundary and no crash, hang or data loss of the
+  round's (a user dump whose current buffer is hidden with no other
+  buffer visible panics in make_initial_frame's other_buffer_safely,
+  where GNU segfaults in the same call and the base exited 255); the
+  head answers as GNU everywhere it asked, and the display count where
+  the base did not.  It found three things, fixed after it: two
+  converted assertions of the window test compared the same windows
+  twice with nothing between (a collection now runs between, 28d062c0);
+  the minibuffer list, reset after the load, was still written and in
+  none of T2's lists (as every root GNU resets after a load it is no
+  longer written, root code 64 retired, and ROOTS_RESET_AFTER_LOAD names
+  it with minibuf.c 2287, bf58a2e4); and the kept syntax table and first
+  buffers have no GNU line (recorded above, the buffers plan's).  The
+  criterion test's last assertion was replaced in its fix commit by eq
+  with the dumped graph's minibuffer, still able to fail, which the
+  commit message does not say.  Validation of the round's eight commits,
+  gate profile, one test thread a process, run as a user other than
+  root, on bf58a2e4: the grouped gate 3,906 passed, 0 failed, 2 ignored;
+  cli 30, cli_parity 292 (the round's two among them), ert_runner 3,
+  native_comp_identity 1, native_thread_continuations 18,
+  package_lifecycle 5, runtime_ownership 7 and runtime_forgotten_handle
+  1; the doctests, 9 passing and 18 that must fail to compile; the
+  harness's own tests 59 (the first run stopped in the primitives group,
+  1,065 passed and 1 failed, where a test's image file, named by its
+  process id alone, collided with one root's runs had left; the
+  leftovers were removed and the whole gate run again).  The round audit
+  reports no hard finding, 1,218 changed lines with 3 tests and 27
+  assertions added, and 8 assertions changed (seven renamed for
+  selected_frame, one window assertion converted); clippy `-D warnings'
+  and rustfmt clean.  **Cost.**  Instructions a unit against round 451's
+  release, both measured in one session at install paths of one length:
+  callint +750.1, lex-rec +66.9, every other probe within 18 either way
+  and none dearer than +0.7 (callint-p -17.4, replace-match -12.6,
+  mapcar-bc -7.1), the symbol extras within 4.  The condition's letter
+  does not hold for callint or lex-rec; taken apart (the round's log):
+  callint moves with nothing but the install directory's name (the base
+  by 2,834 a unit over six names), the same two releases reading head
+  less base from -1,262.7 to +1,745.2; its two image-borne parts are the
+  loaded-bindings cache, where header-line-format and tab-line-format
+  fall in one slot of 256 in the round's image and evict each other
+  every unit (a traced build: about 400 a unit through
+  window_line_height's three reads) and the identity-hashed local
+  tables' probes (about 300); and about 350 a unit (0.03%) is GNU's own
+  check, SELECTED_FRAME's and current_kboard's absence tested where the
+  base had a frame and a kboard made before the load (a scratch build
+  without the tests gives store_redirected -187, redirected_value -54
+  and window_geometry inlined again, -84), which no safe form without
+  the test avoids.  lex-rec, by function over 2000/6000: +178.1 at PAD
+  min and +168.6 at 1000, all in the collector's conservative stack scan
+  (mem_find +73.3 and +71.6, its candidate closure +66.6 and +64.4,
+  live_small_vector_holding +33.5 and +27.6), which reaches mem_find
+  more often and walks a small vector block further from its start: the
+  initial frame's objects, made after the load, now head the first
+  vector block a loading process fills, as in GNU, where the base made
+  them before the load in a block the image region's opening left (at
+  N=6000 live_small_vector_holding runs 376 times against 211, about 230
+  instructions a call against 164); not established further.  Recorded
+  for the owner: the condition's letter is not met by GNU's check on
+  callint nor by GNU's placement on lex-rec.
 - **Round 367 is unfinished: its draft is packaged in `wip/r367/`, and
   `src/` is round 366's.**  The subject is the finding below that `nil'
   and `t' are symbols to eval_sub.  `wip/r367/impl.patch` is the change
@@ -30715,6 +30871,26 @@ ert-tests as a whole 26,307 ms against 27,211.
   against 9.77), semantic-utest-ia (2.35 against 1.92), mule-tests (1.56
   against 1.12) and package-tests (5.85 against 5.50).
 
+**On `0a1c9a4`** (round 451): the Rust gate (run 50874204692) passed:
+  3,905 library tests, the case-fold test the review's fix changed among
+  them, the eight integration targets (355, the round's guard among
+  them), the binaries' tests (63) and the doc stage, nine doctests
+  passing and eighteen that must fail to compile, none failed.  The
+  frozen run (run 50874208777) matched all 7,928 outcomes with no
+  unsuccessful execution and no accepted pair.  Setup 62.3 s against
+  55.9 s (1.116), within the range of rounds 440 to 450 (1.059 to
+  1.138), test bodies 255.0 s against 242.6 s (1.051), in all 1.063, on
+  a slower runner (GNU's suite took 299 s, round 450's 265 s);
+  process-tests' bodies took 11.44 s against 1.58 s,
+  `process-tests/multiple-threads-waiting' 9.73 s of them, round 427's
+  wait; without process-tests the bodies read 1.010, without it and the
+  eglot file 1.014 (the eglot file's bodies took 31.71 s against
+  32.27 s), and over the 38 files whose body took GNU more than a second
+  the median of the per-file body ratios is 1.015.  The widest other
+  body gaps are tramp-tests (17.38 s against 15.49 s), comp-tests (14.00
+  against 12.91), mule-tests (2.10 against 1.51), package-tests (6.17
+  against 5.67) and semantic-utest-ia (2.86 against 2.39).
+
 **The eglot mismatch of rounds 383 to 389 is GNU's own race**, found on
   25 Nov by running the one test alone.
   `eglot-test-rust-completion-exit-function' connects twice
@@ -30741,6 +30917,37 @@ ert-tests as a whole 26,307 ms against 27,211.
   The first acceptance was in round 396's run: GNU's side timed out.
 
 **Findings recorded, not fixed:**
+- **Found after the scope lock (round 452), outside the round.**  One
+  line each: GNU's dump_buffer also clears local_minor_modes, last_name,
+  last_selected_window, point_before_scroll, clip_changed and
+  last_window_start, which Emaxx's dumper writes as the buffer holds
+  them; GNU 30.2 refuses to dump any object that holds the main thread
+  ("fixup object not dumped"), which Emaxx dumps and resolves to the
+  loading process's thread; the dumped current buffer is not the first
+  window's after a load (GNU's init_buffer, buffer.c 4861, shows the
+  dumped current buffer; Emaxx shows *scratch*);
+  syms_of_keyboard_for_pdumper's resets of this-command,
+  last-command-event and their neighbours (keyboard.c 13917-13933) are
+  not made, so they keep their dumped values; a nilled frame prints with
+  the name F1 (GNU nil) and a nilled terminal as #<terminal 1> (GNU 0);
+  making *scratch* after a load runs no buffer-list-update-hook, which
+  GNU's does; the fringe bitmaps' states are made before the load, where
+  GNU makes them in a dump hook (fringe.c 1803); keyboard-coding-system
+  after loading a session that ran prefer-coding-system is
+  no-conversion, GNU's iso-latin-1-unix; the loaded-bindings cache (256
+  slots by a symbol cell's address) and the identity-hashed local tables
+  make a probe's cost depend on where the image puts its symbols, by
+  hundreds of instructions a unit on callint; the library suite run in
+  one process grows past 11 GB; primitives'
+  dump_emacs_portable_restores_context_and_reports_native_image_limit
+  writes its image to the temporary directory under a name made of the
+  process id alone and leaves it behind when it fails (as it does run by
+  root, round 451's finding), so a later run by another user whose
+  process gets that id cannot write it (the first gate of round 452
+  failed there, 77 such files of root's runs having piled up; they were
+  removed and the gate run again).  The review's six (the third to the
+  eighth) are the same in the base; the other five are of code the round
+  did not change.
 - **Found after the scope lock (round 451), outside the round.**  One
   line each: a C_SLOT C variable whose symbol makunbound detached
   (print-circle, print-escape-control-characters) is not what C reads

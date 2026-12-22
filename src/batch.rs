@@ -987,7 +987,7 @@ pub(crate) fn initialize_initial_frame_faces(interpreter: &mut Interpreter) -> R
     // text frame's, with the unspecified colors that keep the colors out
     // of its parameters, and the eighteen others; the rest of `face-list'
     // follows them as the call below makes them.
-    let frame = interpreter.selected_frame_id;
+    let frame = interpreter.selected_frame();
     frame.borrow_mut().param_alist =
         Value::list([Value::cons(Value::symbol("minibuffer"), Value::T)]);
     interpreter.reset_frame_face_hash_table(frame);

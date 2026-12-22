@@ -2127,7 +2127,7 @@ pub(crate) fn menu_bar_menu_at_x_y(
 ) -> Result<Value, LispError> {
     let f = match frame.kind() {
         Kind::Frame(f) => f,
-        _ => interp.selected_frame_id,
+        _ => interp.selected_frame(),
     };
     if !interp.frame_is_live(f) {
         return Ok(Value::Nil);

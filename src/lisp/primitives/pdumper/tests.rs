@@ -179,6 +179,7 @@ fn symbol_constant_state_survives_image_copy_and_restore() {
             },
         )
         .expect("constant image installs");
+    start_loaded_process(&mut restored);
     check(&mut restored, loaded_graph);
 }
 
@@ -277,6 +278,7 @@ fn standard_unintern_images_keep_both_same_named_objects() {
             },
         )
         .expect("symbol image installs");
+    start_loaded_process(&mut restored);
     check(&mut restored, loaded);
 }
 
@@ -627,7 +629,9 @@ fn thread_objects_but_the_main_thread_are_rejected_as_in_dump_vectorlike() {
     let Kind::Vector(slots) = loaded.kind() else {
         panic!("root vector")
     };
-    let own = lisp_step(&mut target, "main-thread");
+    // The process's own main thread, which `main-thread' names once its
+    // image is in (a process made for an image binds no variable).
+    let own = target.main_thread().value();
     assert_eq!(slots.get(0).expect("the thread").word(), own.word());
     assert_ne!(own.word(), main.word());
 }
@@ -2503,8 +2507,11 @@ fn image_round_trips_buffers_markers_finalizers_and_nilled_frames() {
     let state = frame.borrow();
     assert!(state.terminal.is_none());
     assert_eq!(frame.name.get(), Value::Nil);
-    assert!(target.selected_frame_id.is_live());
-    assert_ne!(frame, target.selected_frame_id);
+    // The loading process's initial frame and terminal, which
+    // pdumper_load's late hooks make after the load.
+    start_loaded_process(&mut target);
+    assert!(target.selected_frame().is_live());
+    assert_ne!(frame, target.selected_frame());
     let Kind::Terminal(dead_terminal) = root(RootSlot::LocalTimeZoneRule).kind() else {
         panic!("terminal")
     };
@@ -2723,6 +2730,7 @@ fn image_carries_the_root_groups_as_pdumper_c_dumps_the_static_roots() {
             },
         )
         .expect("install the dumped symbol cells");
+    start_loaded_process(&mut target);
     assert_eq!(target.discovered_tests(), source_tests);
     // Actual Lisp roots carry both maps; the restored child shares the
     // parent's cons cells. Collection must preserve both while reachable.
@@ -2913,13 +2921,16 @@ fn image_nilled_frames_preserve_address_identity_and_shared_references() {
     assert_eq!(restored.len(), 3);
     assert_ne!(restored[0], restored[1]);
     assert_eq!(restored[0], restored[2]);
+    // The loading process's own initial frame, which pdumper_load's late
+    // hooks make after the load.
+    start_loaded_process(&mut target);
     for value in restored {
         let Kind::Frame(frame) = value.kind() else {
             panic!("dead restored frame")
         };
         assert!(!frame.is_live());
         assert!(frame.name.get().is_nil());
-        assert_ne!(frame, target.selected_frame_id);
+        assert_ne!(frame, target.selected_frame());
     }
     assert_eq!(
         target.frame_states.len(),
@@ -3033,20 +3044,25 @@ fn image_nilled_windows_are_dead_windows_of_their_own_in_the_new_process() {
     let bytes = whole_image_bytes(&source);
 
     let mut target = Interpreter::for_image();
-    // The loading process's own windows, numbered as the dumped ones.
-    let live_selected = target.selected_window_value();
-    let live_minibuffer = target.minibuffer_window_value();
+    // A process made for an image makes its windows after the load
+    // (init_window_once_for_pdumper, a late hook): none before.
+    assert!(target.selected_window().is_none() && target.minibuf_window().is_none());
+    assert!(frame_windows(&target).is_empty());
+
+    load_image_bytes_into(&bytes, &mut target, "zz-windows.pdmp");
+    // The loading process's own windows, its initial frame's, numbered
+    // and printed as the dumped ones.
+    let windows_before = frame_windows(&target);
+    let [live_selected, live_minibuffer] = windows_before[..] else {
+        panic!("the initial frame's two windows: {windows_before:?}")
+    };
     let live_numbers = [live_selected, live_minibuffer].map(|window| {
         crate::lisp::primitives::WindowRef::from_value(&window)
             .expect("a window of the loading process")
             .sequence_number()
     });
     assert_eq!(live_numbers, dumped_numbers, "both processes number alike");
-    let live_printed = printed(&mut target, &live_selected);
-    let windows_before = frame_windows(&target);
-    assert_eq!(windows_before, vec![live_selected, live_minibuffer]);
-
-    load_image_bytes_into(&bytes, &mut target, "zz-windows.pdmp");
+    let live_printed = printed(&mut source, &selected);
     let graph = target
         .symbol_value("zz-windows")
         .expect("the image binds zz-windows");
@@ -3058,8 +3074,13 @@ fn image_nilled_windows_are_dead_windows_of_their_own_in_the_new_process() {
     assert_ne!(restored[0], restored[1]);
     assert_eq!(restored[0], restored[2], "one object for one window");
 
-    // The live windows are the objects they were, with the numbers they
-    // had, and the frame's windows still.
+    // The late hook made them after the image region closed, as the
+    // heap's objects: a collection keeps them, held by the frame list
+    // and selected_frame.
+    eval(&mut target, "(garbage-collect)");
+    // The live windows are the selected and the minibuffer window, with
+    // the dumped ones' numbers, and the frame's windows still; the
+    // selected one prints as the dumped one did.
     assert_eq!(target.selected_window_value(), live_selected);
     assert_eq!(target.minibuffer_window_value(), live_minibuffer);
     let numbers = [live_selected, live_minibuffer].map(|window| {
@@ -3225,9 +3246,7 @@ fn image_buffers_take_the_places_of_the_loading_process_buffers_of_their_ids() {
     let own_scratch = target
         .buffer_object(target.current_buffer_id())
         .expect("the process's *scratch*");
-    let own_messages = target
-        .buffer_object(target.find_buffer_id("*Messages*").expect("*Messages*"))
-        .expect("the process's *Messages*");
+    let own_messages = target.buffer_object(1).expect("the process's *Messages*");
     let image = load_image(&bytes, &mut target).unwrap_or_else(|error| panic!("load: {error:?}"));
     target
         .install_image(
@@ -3239,6 +3258,7 @@ fn image_buffers_take_the_places_of_the_loading_process_buffers_of_their_ids() {
             },
         )
         .expect("install the image's symbols");
+    run_load_hooks(&mut target);
     target
         .init_after_pdump_load()
         .expect("initialize the loaded process");
@@ -3418,6 +3438,7 @@ fn image_killed_buffers_and_the_buffers_image_buffers_replace_are_not_live() {
             },
         )
         .expect("install the image's symbols");
+    run_load_hooks(&mut target);
     target
         .init_after_pdump_load()
         .expect("initialize the loaded process");
@@ -3494,6 +3515,7 @@ fn image_buffers_hold_the_images_standard_tables_or_their_own() {
             },
         )
         .expect("install the image's symbols");
+    run_load_hooks(&mut target);
     target
         .init_after_pdump_load()
         .expect("initialize the loaded process");
@@ -3586,6 +3608,7 @@ fn image_carries_inhibit_changing_match_data_s_c_variable() {
                 },
             )
             .expect("install the image's symbols");
+        run_load_hooks(&mut target);
         target
             .init_after_pdump_load()
             .expect("initialize the loaded process");
@@ -3660,6 +3683,7 @@ fn image_refills_the_buffer_local_c_variables_from_the_current_buffer() {
             },
         )
         .expect("install the image's symbols");
+    run_load_hooks(&mut target);
     target
         .init_after_pdump_load()
         .expect("initialize the loaded process");
@@ -3698,6 +3722,25 @@ fn cons_address(value: Value) -> usize {
 // Each step in a frame of its own, the stack below cleared after it, so
 // that no stale word keeps what the step made or let go.
 #[inline(never)]
+/// What pdumper_load runs after it installs an image, which a test that
+/// installs one itself runs as well: the dump hooks, then the late hooks
+/// (the first kboard, the initial terminal, frame and windows).
+fn run_load_hooks(target: &mut Interpreter) {
+    target.run_dump_hooks().expect("pdumper_load's dump hooks");
+    target
+        .run_late_dump_hooks()
+        .expect("pdumper_load's late hooks");
+}
+
+/// `run_load_hooks', then init_keyboard, the init step of emacs.c:main
+/// (2555) that names the first kboard current, for a test that runs
+/// Lisp in the loaded process without the other init steps
+/// (init_after_pdump_load).
+fn start_loaded_process(target: &mut Interpreter) {
+    run_load_hooks(target);
+    target.init_keyboard().expect("init_keyboard");
+}
+
 fn lisp_step(interp: &mut Interpreter, source: &str) -> Value {
     let value = crate::test_support::eval_lisp(interp, &mut crate::lisp::types::Env::new(), source)
         .expect("evaluate the test's Lisp");
@@ -4067,6 +4110,7 @@ fn make_string_in_image_region() -> Interpreter {
     .expect("make a string");
     install_whole_image(&mut target, &image, bytes.len(), "zz-rebuilt-string.pdmp");
     drop(region);
+    run_load_hooks(&mut target);
     target
         .init_after_pdump_load()
         .expect("initialize the loaded process");
@@ -4448,6 +4492,7 @@ fn a_hash_table_is_mapped_and_thawed_where_the_image_holds_it() {
     let thawed = crate::lisp::alloc::vectors::hash_tables::live_array_bytes() - books;
     install_whole_image(&mut target, &image, bytes.len(), "zz-tables.pdmp");
     drop(region);
+    run_load_hooks(&mut target);
     target
         .init_after_pdump_load()
         .expect("initialize the loaded process");
@@ -4688,6 +4733,7 @@ fn the_initial_obarray_is_the_image_s_obarray_root() {
         .expect("the image installs");
     drop(image);
     target.select_symbol_owner();
+    start_loaded_process(&mut target);
     assert_eq!(
         target.standard_obarray_value().word(),
         loaded_obarray.word(),
@@ -4749,6 +4795,7 @@ fn a_charset_defined_at_run_time_is_carried_by_the_image() {
         .expect("the image installs");
     drop(image);
     target.select_symbol_owner();
+    start_loaded_process(&mut target);
     let answer = r#"(prin1-to-string
                       (list (charsetp 'zz-dcs) (charsetp 'zz-dalias) (charset-plist 'zz-dcs)
                             (eq zz-plist (charset-plist 'zz-dcs))
@@ -4836,6 +4883,7 @@ fn a_coding_system_defined_at_run_time_is_carried_by_the_image() {
         .expect("the image installs");
     drop(image);
     target.select_symbol_owner();
+    start_loaded_process(&mut target);
     let answer = r#"(prin1-to-string
                       (list (coding-system-p 'zz-dcs) (coding-system-p 'zz-dalias-dos)
                             (coding-system-plist 'zz-dcs)
@@ -4923,6 +4971,7 @@ fn the_categories_coding_systems_are_set_up_again_after_a_load() {
         .expect("the image installs");
     drop(image);
     target.select_symbol_owner();
+    start_loaded_process(&mut target);
     assert_eq!(
         lisp_step(
             &mut target,
@@ -5231,6 +5280,88 @@ fn a_loaded_process_s_c_variables_are_the_image_s_symbols_and_forwards() {
     drop(target);
 }
 
+#[test]
+fn a_process_made_for_an_image_makes_its_frame_terminal_and_kboard_after_the_load() {
+    // A dumped Emacs makes no terminal, frame, window or kboard before its
+    // dump is read: init_window_once and syms_of_keyboard run in temacs
+    // alone (emacs.c 1967's `if (!initialized)'), and pdumper_load's
+    // hooks make them after the load: the kboard by
+    // syms_of_keyboard_for_pdumper's allocate_kboard (keyboard.c 13937),
+    // the terminal, the frame and its windows by make_initial_frame
+    // (window.c's init_window_once_for_pdumper, a late hook), the
+    // minibuffer window showing the image's " *Minibuf-0*".  Neither
+    // `main-thread' (thread.c's DEFVAR_LISP, syms_of_threads) nor
+    // `us-ascii' (coding.c's reset_coding_after_pdumper_load) is made
+    // before the load: each is the image's symbol.
+    let fresh = Interpreter::for_image();
+    fresh.select_symbol_owner();
+    assert!(
+        fresh.frame_states.is_empty(),
+        "a process made for an image has no frame before the load"
+    );
+    assert!(
+        fresh.terminals.is_empty(),
+        "a process made for an image has no terminal before the load"
+    );
+    assert!(
+        fresh.minibuf_window().is_none() && fresh.selected_window().is_none(),
+        "a process made for an image has no window before the load"
+    );
+    assert!(
+        fresh.initial_kboard.is_none() && fresh.c_variables.current_kboard_if_any().is_none(),
+        "a process made for an image has no kboard before the load"
+    );
+    for name in ["main-thread", "us-ascii", " *Minibuf-0*"] {
+        assert!(
+            crate::lisp::types::SymbolName::find(name).is_none()
+                && fresh.find_buffer_id(name).is_none(),
+            "a process made for an image has no `{name}' before the load"
+        );
+    }
+    drop(fresh);
+    let mut interp = Interpreter::new();
+    let minibuffer = lisp_step(&mut interp, "(window-buffer (minibuffer-window))");
+    let (mut target, _image, loaded) = load_graph_image(&mut interp, "zz-frames", minibuffer);
+    target.select_symbol_owner();
+    for name in ["main-thread", "us-ascii"] {
+        let symbol = crate::lisp::types::SymbolName::find(name)
+            .unwrap_or_else(|| panic!("`{name}' is interned after the load"));
+        assert!(mapped_symbol(symbol), "`{name}' is the image's symbol");
+    }
+    assert_eq!(
+        target.safe_terminal_coding,
+        crate::lisp::types::SymbolName::find("us-ascii")
+    );
+    assert_eq!(
+        lisp_step(
+            &mut target,
+            "(list (eq main-thread (current-thread))
+                   (length (frame-list)) (length (terminal-list))
+                   (terminal-name (frame-terminal))
+                   (frame-parameter nil 'minibuffer) (frame-parameter nil 'name)
+                   (eq terminal-frame (selected-frame))
+                   (buffer-name (window-buffer (frame-root-window)))
+                   (buffer-name (window-buffer (minibuffer-window)))
+                   (minibufferp (window-buffer (minibuffer-window)))
+                   (eq (keymap-parent local-function-key-map) function-key-map)
+                   input-decode-map window-system last-command)"
+        ),
+        lisp_step(
+            &mut target,
+            "'(t 1 1 \"initial_terminal\" t \"F1\" t \"*scratch*\" \" *Minibuf-0*\" t t
+               (keymap) nil nil)"
+        )
+    );
+    assert!(
+        loaded.eq_value(lisp_step(
+            &mut target,
+            "(window-buffer (minibuffer-window))"
+        )),
+        "the minibuffer window shows the image's buffer"
+    );
+    drop(target);
+}
+
 /// A graph held by the variable VAR of SOURCE, a process made by
 /// Interpreter::new: the process dumped whole, as Fdump_emacs_portable
 /// dumps every static root and the obarray (GNU has no image of a part
@@ -5296,6 +5427,7 @@ fn load_image_bytes_into(
     let image = load_image(bytes, target).unwrap_or_else(|error| panic!("load: {error:?}"));
     install_whole_image(target, &image, bytes.len(), filename);
     drop(region);
+    run_load_hooks(target);
     target
         .init_after_pdump_load()
         .expect("initialize the loaded process");

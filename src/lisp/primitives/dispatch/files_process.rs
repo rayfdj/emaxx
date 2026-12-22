@@ -3500,7 +3500,7 @@ define_dispatch!(
                 // This buffer stops being current (Fset_buffer of
                 // Fother_buffer); when no other buffer can be, it is not
                 // killed.
-                let frame = interp.selected_frame_id;
+                let frame = interp.selected_frame();
                 if id == interp.current_buffer_id() {
                     let other =
                         super::buffer_meta::other_buffer(interp, buffer, false, frame, env)?;

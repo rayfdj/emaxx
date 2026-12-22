@@ -1028,7 +1028,7 @@ pub(super) fn set_face_attribute(
         face,
         attribute,
         value,
-        (!global).then_some(interp.selected_frame_id),
+        (!global).then_some(interp.selected_frame()),
         env,
     )
 }
@@ -1719,7 +1719,7 @@ define_dispatch!(
                 need_args(name, args, 1)?;
                 let mut lface: LfaceAttrs =
                     [Value::Symbol(cached_symbol!("unspecified").symbol()); LFACE_VECTOR_SIZE];
-                let frame = interp.selected_frame_id;
+                let frame = interp.selected_frame();
                 merge_face_ref(
                     interp,
                     frame,

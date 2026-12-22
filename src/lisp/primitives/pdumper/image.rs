@@ -639,10 +639,10 @@ pub(crate) enum RootSlot {
     EmacsMuleCharsetList = 62,
     /// print.c's staticpro'd Vprin1_to_string_buffer.
     Prin1ToStringBuffer = 63,
-    /// minibuf.c's staticpro'd Vminibuffer_list.
-    MinibufferList = 64,
-    // Former root codes 65 and 66 (case-fold-search and
-    // inhibit-changing-match-data) are unsupported, as codes 2 to 6.
+    // Former root code 64 (Vminibuffer_list, which
+    // init_minibuf_once_for_pdumper resets after a load) and codes 65
+    // and 66 (case-fold-search and inhibit-changing-match-data) are
+    // unsupported, as codes 2 to 6.
 }
 
 impl RootSlot {
@@ -695,7 +695,6 @@ impl RootSlot {
             61 => Self::FontStyleTable,
             62 => Self::EmacsMuleCharsetList,
             63 => Self::Prin1ToStringBuffer,
-            64 => Self::MinibufferList,
             _ => return None,
         })
     }

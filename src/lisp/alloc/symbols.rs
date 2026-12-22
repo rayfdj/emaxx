@@ -254,7 +254,7 @@ pub(crate) union SymbolPayload {
     static_bool: &'static AtomicBool,
     /// keyboard.c's current_kboard, which a Lisp_Kboard_Objfwd's offset
     /// is read in.
-    kboard: NonNull<Cell<NonNull<crate::lisp::eval::terminal::Kboard>>>,
+    kboard: NonNull<crate::lisp::eval::CurrentKboard>,
 }
 
 /// data.c:store_symval_forwarding's Lisp_Fwd_Int case: the store has passed
@@ -335,17 +335,30 @@ impl SymbolCell {
     /// data.c:do_symval_forwarding of a Lisp_Kboard_Objfwd: the field at
     /// the offset in current_kboard.
     fn kboard_value(&self) -> Value {
+        self.current_kboard().get(self.kboard_field())
+    }
+
+    /// The kboard current_kboard names, which a process has from
+    /// init_keyboard on (keyboard.c 12698); a read before it is the NULL
+    /// current_kboard's.
+    fn current_kboard(&self) -> &crate::lisp::eval::terminal::Kboard {
+        self.current_kboard_if_any()
+            .expect("current_kboard before init_keyboard")
+    }
+
+    /// The kboard current_kboard names, none before init_keyboard.
+    fn current_kboard_if_any(&self) -> Option<&crate::lisp::eval::terminal::Kboard> {
         // SAFETY: KBOARD_FORWARD is set only with the kboard member, which
-        // names the editor's current_kboard, a live kboard while the
-        // editor is (`forward_to_kboard').
+        // names the editor's current_kboard word, live while the editor
+        // is (`forward_to_kboard'), and the kboard that word names is its
+        // owner's, live while it is named.
         unsafe {
             self.payload
                 .get()
                 .kboard
                 .as_ref()
                 .get()
-                .as_ref()
-                .get(self.kboard_field())
+                .map(|kboard| kboard.as_ref())
         }
     }
 
@@ -355,16 +368,7 @@ impl SymbolCell {
 
     /// store_symval_forwarding of a Lisp_Kboard_Objfwd.
     fn store_kboard(&self, value: Value) {
-        // SAFETY: as `kboard_value'.
-        unsafe {
-            self.payload
-                .get()
-                .kboard
-                .as_ref()
-                .get()
-                .as_ref()
-                .set(self.kboard_field(), value);
-        }
+        self.current_kboard().set(self.kboard_field(), value);
     }
 
     /// The offset in struct kboard of the field this symbol forwards to,
@@ -378,7 +382,7 @@ impl SymbolCell {
     /// the value it holds.
     pub(crate) fn forward_to_kboard(
         &self,
-        current: NonNull<Cell<NonNull<crate::lisp::eval::terminal::Kboard>>>,
+        current: NonNull<crate::lisp::eval::CurrentKboard>,
         offset: usize,
     ) {
         assert!(
@@ -403,7 +407,9 @@ impl SymbolCell {
         if !self.is_kboard_forwarded() {
             return;
         }
-        let value = self.value();
+        // Void when no kboard was ever current (an editor that loaded an
+        // image and ran no init_keyboard): there is no field to read.
+        let value = self.current_kboard_if_any().and_then(|_| self.value());
         self.state.set(self.state.get() & !KBOARD_FORWARD);
         self.clear_forward_bits();
         match value {

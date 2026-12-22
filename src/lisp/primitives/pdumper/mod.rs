@@ -451,6 +451,11 @@ pub(crate) fn pdumper_load(
     interp
         .install_image(&image, record.clone())
         .map_err(PdumperLoadError::Error)?;
+    // dump_hooks (pdumper.c 5784): the minibuffer list reset, the first
+    // kboard, the coding categories, the frame list reset.
+    let lisp_error =
+        |error: crate::lisp::types::LispError| PdumperLoadError::Error(format!("{error:?}"));
+    interp.run_dump_hooks().map_err(lisp_error)?;
     // pdumper_set_emacs_execdir, then LATE_RELOCS (the native compilation
     // units) and VERY_LATE_RELOCS (the native functions), after the Emacs
     // relocations gave the process its variables (`comp-abi-hash',
@@ -485,6 +490,9 @@ pub(crate) fn pdumper_load(
     }
     // Objects made after this are the heap's own.
     drop(image_region);
+    // dump_late_hooks (5798): the initial terminal, frame and windows,
+    // the heap's objects as the process's own resources are.
+    interp.run_late_dump_hooks().map_err(lisp_error)?;
     // alloc.c: `consing_until_gc' and `gc_threshold' are plain globals
     // the image does not carry, zero in a process that starts from a
     // dump, and pdumper's objects are not consing.  The loader's

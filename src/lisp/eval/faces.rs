@@ -53,7 +53,7 @@ impl Interpreter {
             "eq",
             vec![(Value::symbol("default"), tty_default_lisp_face_vector())],
         );
-        self.selected_frame_id.borrow_mut().face_hash_table = Some(frame_faces);
+        self.selected_frame().borrow_mut().face_hash_table = Some(frame_faces);
     }
 
     /// xfaces.c:init_xfaces after a dump loads: lface_id_to_name from
@@ -119,7 +119,7 @@ impl Interpreter {
     }
 
     pub(crate) fn lisp_face_vector(&self, face: Value, global: bool) -> Option<Value> {
-        self.lisp_face_vector_on(face, (!global).then_some(self.selected_frame_id))
+        self.lisp_face_vector_on(face, (!global).then_some(self.selected_frame()))
     }
 
     /// Finternal_make_lisp_face: FACE's definition on FRAME (the one for

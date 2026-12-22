@@ -49,10 +49,14 @@ pub(crate) struct CVariableCells {
     pub(crate) inhibit_changing_match_data: Cell<Value>,
     /// keyboard.c's current_kboard, which the KBOARD variables' symbols
     /// forward to (Lisp_Kboard_Objfwd), and the kboard it names, which
-    /// its terminal shares; `set_current_kboard' sets both.
-    current_kboard: Cell<NonNull<Kboard>>,
-    current_kboard_owner: RefCell<Rc<Kboard>>,
+    /// its terminal shares; `set_current_kboard' sets both.  None, static
+    /// storage's NULL, until a kboard is made current (init_keyboard).
+    current_kboard: CurrentKboard,
+    current_kboard_owner: RefCell<Option<Rc<Kboard>>>,
 }
+
+/// keyboard.c's `KBOARD *current_kboard'.
+pub(crate) type CurrentKboard = Cell<Option<NonNull<Kboard>>>;
 
 /// An editor's `CVariableCells'.
 pub(crate) struct CVariables(Rc<CVariableCells>);
@@ -60,9 +64,8 @@ pub(crate) struct CVariables(Rc<CVariableCells>);
 impl CVariables {
     /// The values the C initializers give: syms_of_eval's
     /// max_lisp_eval_depth of 1600, syms_of_buffer's Vcase_fold_search of
-    /// Qt, nil and false for the others; KBOARD, the initial terminal's,
-    /// current.
-    pub(crate) fn new(kboard: Rc<Kboard>) -> Self {
+    /// Qt, nil and false for the others; no kboard current yet.
+    pub(crate) fn new() -> Self {
         Self(Rc::new(CVariableCells {
             quit_flag: Cell::new(Value::Nil),
             inhibit_quit: Cell::new(Value::Nil),
@@ -75,8 +78,8 @@ impl CVariables {
             case_fold_search: Cell::new(Value::T),
             parse_sexp_lookup_properties: Cell::new(false),
             inhibit_changing_match_data: Cell::new(Value::Nil),
-            current_kboard: Cell::new(NonNull::from(&*kboard)),
-            current_kboard_owner: RefCell::new(kboard),
+            current_kboard: Cell::new(None),
+            current_kboard_owner: RefCell::new(None),
         }))
     }
 
@@ -85,8 +88,8 @@ impl CVariables {
     /// set those the image carries (pdumper.c's dump_do_emacs_relocation),
     /// and one whose symbol makunbound detached before the dump is not
     /// dumped (dump_fwd is reached only through a forwarded symbol).
-    pub(crate) fn static_storage(kboard: Rc<Kboard>) -> Self {
-        let variables = Self::new(kboard);
+    pub(crate) fn static_storage() -> Self {
+        let variables = Self::new();
         variables.max_lisp_eval_depth.set(0);
         variables.case_fold_search.set(Value::Nil);
         variables
@@ -94,24 +97,34 @@ impl CVariables {
 
     /// current_kboard = KBOARD.
     pub(crate) fn set_current_kboard(&self, kboard: Rc<Kboard>) {
-        self.current_kboard.set(NonNull::from(&*kboard));
-        *self.current_kboard_owner.borrow_mut() = kboard;
+        self.current_kboard.set(Some(NonNull::from(&*kboard)));
+        *self.current_kboard_owner.borrow_mut() = Some(kboard);
     }
 
-    /// current_kboard.
+    /// current_kboard, which a process has from init_keyboard on.
     pub(crate) fn current_kboard(&self) -> &Kboard {
+        self.current_kboard_if_any()
+            .expect("current_kboard before init_keyboard")
+    }
+
+    /// current_kboard, none before init_keyboard (mark_kboards' walk).
+    pub(crate) fn current_kboard_if_any(&self) -> Option<&Kboard> {
         // SAFETY: the pointer is the owner's, which lives while it is.
-        unsafe { self.current_kboard.get().as_ref() }
+        self.current_kboard
+            .get()
+            .map(|kboard| unsafe { kboard.as_ref() })
     }
 
     /// Whether KBOARD is current_kboard.
     pub(crate) fn is_current_kboard(&self, kboard: &Rc<Kboard>) -> bool {
-        std::ptr::eq(self.current_kboard.get().as_ptr(), Rc::as_ptr(kboard))
+        self.current_kboard
+            .get()
+            .is_some_and(|current| std::ptr::eq(current.as_ptr(), Rc::as_ptr(kboard)))
     }
 
     /// The word holding current_kboard, which a KBOARD variable's forward
     /// names.
-    pub(crate) fn current_kboard_cell(&self) -> &Cell<NonNull<Kboard>> {
+    pub(crate) fn current_kboard_cell(&self) -> &CurrentKboard {
         &self.current_kboard
     }
 
@@ -275,7 +288,7 @@ fn statics_offset(address: usize) -> Option<i32> {
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum CPlace {
     Variable(LispFwd),
-    CurrentKboard(NonNull<Cell<NonNull<Kboard>>>),
+    CurrentKboard(NonNull<CurrentKboard>),
 }
 
 impl CPlace {
@@ -406,7 +419,7 @@ impl Clone for CVariables {
             parse_sexp_lookup_properties: self.parse_sexp_lookup_properties.clone(),
             inhibit_changing_match_data: self.inhibit_changing_match_data.clone(),
             current_kboard: self.current_kboard.clone(),
-            current_kboard_owner: RefCell::new(Rc::clone(&self.current_kboard_owner.borrow())),
+            current_kboard_owner: RefCell::new(self.current_kboard_owner.borrow().clone()),
         }))
     }
 }

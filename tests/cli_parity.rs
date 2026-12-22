@@ -18347,6 +18347,128 @@ fn the_c_variables_answer_as_gnu_s_after_a_dump_and_a_load() {
 }
 
 #[test]
+fn the_initial_frame_terminal_and_kboard_answer_as_gnu_s_after_a_load() {
+    // pdumper.c nils the frames, windows and terminals it dumps
+    // (dump_nilled_pseudovec); a dumped Emacs makes its own after the
+    // load: the kboard by syms_of_keyboard_for_pdumper's allocate_kboard
+    // (init_kboard's fields, local-function-key-map's parent the loaded
+    // function-key-map), the minibuffer list and the frame list reset
+    // (init_minibuf_once_for_pdumper, init_frame_once_for_pdumper), then
+    // the initial terminal, frame and windows by make_initial_frame
+    // (init_window_once_for_pdumper, a late hook), the minibuffer window
+    // showing the dumped " *Minibuf-0*" found by name; init_buffer gives
+    // the first buffers this process's directory.  The same answers in
+    // the -Q image and after a dump of a session that set kboard
+    // variables and held the frame, the root window and the minibuffer.
+    // (GNU's dumper refuses an object holding the main thread, "fixup
+    // object not dumped", so its identity is asked of the running one.)
+    let corpus = Corpus::new();
+    let dump = r#"(setq last-command 'zz-cmd)
+(setq last-kbd-macro [?a ?b])
+(define-key local-function-key-map [f13] [zz-key])
+(define-key input-decode-map [f14] [yy-key])
+(setq zz-frame (selected-frame))
+(setq zz-mini (window-buffer (minibuffer-window)))
+(setq zz-root (frame-root-window))"#;
+    let probe = r#"(garbage-collect)
+(let* ((f (selected-frame))
+       (root (frame-root-window f))
+       (mini (minibuffer-window f))
+       (term (frame-terminal f)))
+  (let ((result
+         (list
+          (list (frame-parameter f 'minibuffer) (frame-parameter f 'name)
+                (terminal-name term) (terminal-live-p term)
+                (eq term (car (terminal-list))) (length (terminal-list))
+                (eq terminal-frame f) (frame-live-p f)
+                (frame-width f) (frame-height f) (frame-parameter f 'menu-bar-lines))
+          (list (format "%S" (window-list f t))
+                (mapcar (lambda (w) (buffer-name (window-buffer w))) (window-list f t))
+                (eq root (selected-window)) (eq (frame-selected-window f) root)
+                (window-minibuffer-p mini) (eq mini (minibuffer-window))
+                (buffer-name (window-buffer mini))
+                (minibufferp (window-buffer mini) t)
+                (window-live-p root) (eq (window-frame mini) f))
+          (list (eq (keymap-parent local-function-key-map) function-key-map)
+                input-decode-map (lookup-key local-function-key-map [f13])
+                last-command last-kbd-macro window-system
+                (eq term (frame-terminal (window-frame mini))))
+          (list (length (frame-list)) (eq (car (frame-list)) f)
+                (minibufferp (window-buffer mini))
+                (let (bufs)
+                  (dolist (b (buffer-list)) (when (minibufferp b) (push (buffer-name b) bufs)))
+                  bufs))
+          (list (equal (with-current-buffer "*scratch*" default-directory)
+                       (file-name-as-directory default-directory))
+                (with-current-buffer "*Messages*" default-directory)
+                (with-current-buffer (window-buffer mini) default-directory))
+          (list (eq main-thread (current-thread)) (threadp main-thread)
+                (equal (all-threads) (list main-thread)))
+          (if (boundp 'zz-frame)
+              (list (frame-live-p zz-frame) (eq zz-frame f)
+                    (eq zz-mini (window-buffer mini)) (buffer-live-p zz-mini)
+                    (minibufferp zz-mini) (window-live-p zz-root) (eq zz-root root))
+            'none))))
+    (let ((print-length nil))
+      (princ (format "%S\n" result)))))
+"#;
+    let expected = dump_and_probe(&corpus, &oracle(), "gnu-frame", dump, probe);
+    assert_eq!(expected.2, Some(0), "GNU's probe failed: {expected:?}");
+    assert_eq!(
+        dump_and_probe(&corpus, emaxx(), "emaxx-frame", dump, probe),
+        expected,
+        "Emaxx (left) and GNU (right) differ for the initial frame after a dump"
+    );
+    let probe = corpus.write("frame-q-probe.el", probe);
+    let expected = corpus.run(&oracle(), &["--batch", "-Q", "-l", &probe]);
+    assert_eq!(expected.2, Some(0), "GNU's -Q probe failed: {expected:?}");
+    assert_eq!(
+        corpus.run(emaxx(), &["--batch", "-Q", "-l", &probe]),
+        expected,
+        "Emaxx (left) and GNU (right) differ for the initial frame of the -Q image"
+    );
+}
+
+#[test]
+fn the_first_buffers_display_count_and_time_are_the_loading_process_s() {
+    // pdumper.c's dump_buffer writes each buffer's display_count as 0
+    // (2813), and the dumped Emacs's make_initial_frame shows the current
+    // buffer in its root window (set_window_buffer: the count plus one,
+    // the time now); init_buffer's get_minibuffer resets the minibuffer
+    // (reset_buffer: count 0, time nil).  A session that showed *scratch*
+    // twice more and set its display time to 1 second past the epoch,
+    // dumped and loaded, and the -Q image.
+    let corpus = Corpus::new();
+    let dump = r#"(set-window-buffer (selected-window) (current-buffer))
+(set-window-buffer (selected-window) (current-buffer))
+(setq buffer-display-time (list 0 1 0 0))
+(setq zz-dc (list buffer-display-count buffer-display-time))"#;
+    let probe = r#"(princ (format "%S\n" (list (if (boundp 'zz-dc) zz-dc 'none) buffer-display-count
+                             (time-less-p (list 0 1 0 0) buffer-display-time)
+                             (time-less-p (time-subtract nil 600) buffer-display-time)
+                             (with-current-buffer " *Minibuf-0*"
+                               (list buffer-display-count buffer-display-time))
+                             (with-current-buffer "*Messages*"
+                               (list buffer-display-count buffer-display-time)))))
+"#;
+    let expected = dump_and_probe(&corpus, &oracle(), "gnu-display", dump, probe);
+    assert_eq!(expected.2, Some(0), "GNU's probe failed: {expected:?}");
+    assert_eq!(
+        dump_and_probe(&corpus, emaxx(), "emaxx-display", dump, probe),
+        expected,
+        "Emaxx (left) and GNU (right) differ for the buffers' display after a dump"
+    );
+    let probe = corpus.write("display-q-probe.el", probe);
+    let expected = corpus.run(&oracle(), &["--batch", "-Q", "-l", &probe]);
+    assert_eq!(expected.2, Some(0), "GNU's -Q probe failed: {expected:?}");
+    assert_eq!(
+        corpus.run(emaxx(), &["--batch", "-Q", "-l", &probe]),
+        expected,
+        "Emaxx (left) and GNU (right) differ for the buffers' display in the -Q image"
+    );
+}
+
+#[test]
 fn a_private_obarray_s_chains_answer_as_gnu_s_after_a_dump_and_a_load() {
     // pdumper.c's dump_obarray writes a private obarray with its buckets
     // (dump_obarray_buckets), and dump_symbol each symbol's `next', its

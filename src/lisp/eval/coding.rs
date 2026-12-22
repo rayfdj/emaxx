@@ -866,6 +866,10 @@ impl Interpreter {
                 crate::lisp::primitives::coding::setup_iso_safe_charsets(self, attrs);
             }
         }
+        // Fset_safe_terminal_coding_system_internal (Qus_ascii) (12330):
+        // "in dumped Emacs us-ascii is restored by the above loop, and
+        // mule-conf.el will not be loaded, so we set it up now".
+        self.safe_terminal_coding = Some(SymbolName::intern_str("us-ascii"));
     }
 
     /// Fdefine_charset_alias after CHECK_CHARSET_GET_ATTR: ALIAS's hash
@@ -1533,6 +1537,10 @@ impl Interpreter {
         if let Some(tables) = self.standard_case_tables {
             return tables;
         }
+        // `Fput (Qcase_table, Qchar_table_extra_slots, make_fixnum (3))':
+        // the standard case table has three extra slots.  A dumped Emacs
+        // takes the tables and the property from its dump.
+        self.put_symbol_property("case-table", "char-table-extra-slots", Value::Integer(3));
         let make = |interp: &mut Self| {
             let Kind::CharTable(id) = interp
                 .make_char_table(Some("case-table".into()), Value::Nil)
