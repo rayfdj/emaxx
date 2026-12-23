@@ -819,6 +819,24 @@ impl SharedStringState {
         self.data.as_ptr()
     }
 
+    /// lisp.h's `SREF (string, 0)': the first byte, which is the
+    /// terminating NUL of an empty string, as GNU's SREF reads it with no
+    /// length test.  Every header's data is its bytes and a NUL
+    /// (PendingStringData writes it, compaction and reuse of the slop
+    /// move it, an image's string is an sdata entry with it), and an
+    /// empty header's is EMPTY_DATA.
+    #[inline(always)]
+    pub(crate) fn first_byte(&self) -> u8 {
+        // SAFETY: the data holds at least the NUL, as said above.
+        let byte = unsafe { *self.data.as_ptr() };
+        debug_assert_eq!(
+            byte,
+            self.bytes().first().copied().unwrap_or(0),
+            "a string's data ends with a NUL"
+        );
+        byte
+    }
+
     /// lisp.h's `SCHARS', with its `eassume (0 <= nchars)': no string is
     /// marked while Lisp runs.
     #[inline]

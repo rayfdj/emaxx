@@ -124,6 +124,15 @@ impl std::fmt::Debug for StringObjectRef {
     }
 }
 
+/// `StringObjectRef::with_state''s assertion, for a reader that makes it
+/// out of line: a C function, which stops the process where its panic
+/// would unwind.
+#[cold]
+#[inline(never)]
+extern "C" fn string_already_mutably_borrowed() -> ! {
+    panic!("string already mutably borrowed")
+}
+
 impl StringObjectRef {
     /// # Safety
     /// CELL is an allocated string protected from collection by a live root.
@@ -250,6 +259,21 @@ impl StringObjectRef {
     #[inline(always)]
     pub fn with_bytes<R>(&self, read: impl FnOnce(&[u8]) -> R) -> R {
         self.with_state(|state| read(state.bytes()))
+    }
+
+    /// lisp.h's `SREF (string, 0)': the first byte, the terminating NUL of
+    /// an empty string (`SharedStringState::first_byte'), read in place
+    /// after `with_state''s test that no mutable guard is alive.  That
+    /// test's failure is out of line and does not unwind, so that a
+    /// reader with no call of its own (keywordp's native entry) needs no
+    /// frame for it.
+    #[inline(always)]
+    pub(crate) fn first_byte(&self) -> u8 {
+        let cell = self.cell();
+        if cell.borrows.get() < 0 {
+            string_already_mutably_borrowed();
+        }
+        Self::read_in_place(cell, SharedStringState::first_byte)
     }
 
     /// lisp.h's `SDATA' as a pointer, for a reader that keeps it as

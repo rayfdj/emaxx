@@ -494,6 +494,8 @@ fn indexed_native_target(name: &str) -> Option<(&'static str, i32)> {
         "apply" => ("direct_native_apply", -2),
         "bare-symbol" => ("direct_native_bare_symbol", 1),
         "symbol-with-pos-pos" => ("direct_native_symbol_with_pos_pos", 1),
+        "symbol-name" => ("direct_native_symbol_name", 1),
+        "symbol-plist" => ("direct_native_symbol_plist", 1),
         "nth" => ("direct_native_nth", 2),
         "purecopy" => ("direct_native_purecopy", 1),
         "mapcar" => ("direct_native_mapcar", 2),
