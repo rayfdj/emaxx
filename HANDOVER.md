@@ -163,6 +163,10 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   constant (`symbol-plist' 84.1 against GNU's 58.0, 19 fewer a call),
   and call-interactively's frame borrows its arguments as GNU's does.
   S9 is next.
+  Round 458: stage S9; `assoc' is GNU's Fassoc with its arguments as
+  words (193.1 against GNU's 167.0, 38 fewer a call) and `delq' GNU's
+  Fdelq, now taking a quit where FOR_EACH_TAIL does (185.1 against
+  151.0).  S10 is next.
 - **Done: D9** (round 376).  A one-argument recursion of dynamic-binding
   byte code costs 634.0 instructions a level against GNU's 636.2 (693.0
   before); the lexical one 360.1 against 314.9, and the suite's
@@ -26692,6 +26696,118 @@ setup_process_coding_systems's check now refuses). A 13-form
   replace-match +6.2, by function 2.9 and 1.8 lower at the two paddings
   with no function rising (placement, as rounds 454 to 456 found for
   it); every other probe within 0.3.  D4's stages S9 and S10 are left.
+- **Round 458: `assoc' and `delq' in GNU's form (M2, D4, the plan's
+  stage S9; not closed).**  **GNU**: Fassoc (fns.c 2000-2024) begins `if
+  (eq_comparable_value (key) && NILP (testfn)) return Fassq (key,
+  alist);', eq_comparable_value being the tag test SYMBOLP || FIXNUMP,
+  then walks the alist by FOR_EACH_TAIL, skipping non-cons elements,
+  testing `EQ || Fequal' or calling TESTFN, and ends with
+  CHECK_LIST_END; Fdelq (2075-2104) walks once by FOR_EACH_TAIL with
+  PREV, unlinking a match by `list = XCDR (tail)' at the front and by
+  Fsetcdr of PREV elsewhere, and ends with CHECK_LIST_END against the
+  list as it then begins.  FOR_EACH_TAIL calls maybe_quit at its
+  tortoise's steps (lisp.h 5905).  **The measured account**, first
+  (callgrind of the native probes, base and GNU, an instruction at a
+  time): a native call of `assoc' cost 176 against GNU's 113 (the
+  wrapper 19 against 0; the Fassoc layer 60 against 29, of which
+  eq_comparable_value 18, decoding the whole `kind' out of line where
+  GNU tests the tag in 3, and the rest a three-word array, a second
+  two-word array, a run-time car/cdr flag and spills; the Fassq walk 97
+  against 84, the slice, the flag and spills); the body already had
+  Fassoc's structure, and the count was in the conventions around it.  A
+  native call of `delq' cost 132 against 98 (the wrapper 15; the walk
+  117, a cell 18 against 12, PREV an Option, a run-time comparison flag
+  because the walk was shared with Fdelete's list case), and the walk
+  made no quit check (`cycled_no_quit'): a natively compiled function
+  that set `quit-flag' and called `delq' printed nothing and exited 255,
+  the quit taken outside every handler, where GNU quits inside `delq'.
+  **The change** (17b3a904, b848f390): `delq' is its own function, GNU's
+  Fdelq: PREV a word, `EQ (elt, tem)' in GNU's order, the unlink through
+  Value::set_cdr (the store Emaxx's Fsetcdr makes; no second copy of its
+  checks), FOR_EACH_TAIL's step with its quit check, CHECK_LIST_END
+  against the list as it then begins; `delete_from_list' is Fdelete's
+  list case alone.  `assoc_family' (Fassoc, Frassoc) and `assq_family'
+  (Fassq, Frassq) take the words as parameters and the car/cdr choice as
+  a constant, the first line GNU's branch in GNU's order (the base
+  tested TESTFN first; both pure tests); eq_comparable_value tests the
+  tag.  Both bodies are functions of their own (`#[inline(never)]'), as
+  GNU's DEFUNs are: with one caller each, the first build inlined them
+  into their arms, which then no longer inlined into the native entries
+  and took a slice again (`assoc' 202.1).  No native-only entry and no
+  second dispatch; the interpreter and byte code reach the same bodies
+  through the same arms.  **Tests**, committed first: a cli_parity guard
+  (1ed0237e) of `assoc', `delq', `rassoc', `assq', `rassq' and `member',
+  each natively compiled with no handler of its own, byte-compiled and
+  interpreted, 77 rows (fixnum, symbol, nil, t, string, float, bignum,
+  cons and marker keys, symbols with position under both settings of
+  `symbols-with-pos-enabled', a nil and five non-nil TESTFNs including
+  one that collects and one that signals, non-cons elements, dotted
+  tails, circular lists, non-lists, a quit at assoc's quit check; `delq'
+  at the front, the middle and the end, all, none, the kept cells `eq'
+  to the originals, shared tails, dotted and circular lists), GNU and
+  the base agreeing, also under EMAXX_GC_VERIFY=1; and a cli_parity test
+  of the fault (b4a1d6ba), four rows, failing on the base.  **Counts**
+  (instructions an iteration of the native probes' loops; base, head,
+  GNU): `assoc' 231.2, 193.1, 167.0 (the call 138 against GNU's 113: the
+  entry 16, Fassoc 36 against 29, Fassq 86 against 84); `delq' 186.1,
+  185.1, 151.0 (a cell 16 against 12; the quit check FOR_EACH_TAIL
+  requires, which the base did not make, costs 6, GNU's 5); the other 37
+  native probes within -0.1 to +0.3.  `delq''s change saves 1.0 a call,
+  under the brief's 3: it is committed as the fault's fix in GNU's form,
+  which a fix of the shared walk alone would have made about 6 dearer
+  than the base (estimated, not built).  The release binary's text is
+  1,152 bytes larger (10,063,880 to 10,065,032).  The independent review
+  (does the round cheat or break something) ran programs natively
+  compiled, byte-compiled and interpreted on GNU (each under a memory
+  and a time limit), the base and the head: 45 rows of `delq' (the
+  front, the middle, the end, all, none, consecutive matches, a match
+  right after an unlinked cell, shared structure by the original cells,
+  dotted tails, non-lists, circular lists, one the unlinking shrinks to
+  a cell pointing at itself, symbols with position under both settings),
+  also under EMAXX_GC_VERIFY=1; 48 rows of each of `assoc', `rassoc',
+  `assq', `rassq' and `member', 31 TESTFNs (running Lisp, collecting,
+  throwing, signalling, of the wrong arity, not functions, mutating the
+  alist), 17 rows of quits and 6 of char-code-property lookups; and 27
+  rows of `delete', the same on the base and the head; elsewhere GNU,
+  the base and the head agree in every row but the quits the base did
+  not take.  It checked that the new `delq' is fns.c's Fdelq line for
+  line, that TailWalk is FOR_EACH_TAIL_INTERNAL step for step, that a
+  quit taken at the walk's check sees the list with the cell already
+  unlinked as GNU's does (a debugger that returns sees the same lists on
+  GNU and the head), that Value::set_cdr can only signal CHECK_CONS's
+  error, which PREV, always a cons, cannot raise, and that `delq' of a
+  list purecopied in the dump answers as GNU's; that eq_comparable_value
+  accepts the set GNU's SYMBOLP || FIXNUMP accepts and the base
+  accepted; that the wrappers of `delq', `rassoc', `rassq' and `assoc'
+  call the new bodies and the agreement test of round 457 passes; that
+  both native subr tables re-emit byte for byte, so the round leaves
+  neither stale; and that the anti-cheat tests pass.  It found no
+  cheating, no forwarding to GNU and nothing broken.  Validation of the
+  round's four commits, gate profile, one test thread a process, run as
+  a user other than root, on b848f390: the grouped gate 3,909 passed, 0
+  failed, 2 ignored; cli 30, cli_parity 300 (the round's two among
+  them), ert_runner 3, native_comp_identity 1,
+  native_thread_continuations 18, package_lifecycle 5, runtime_ownership
+  7 and runtime_forgotten_handle 1; the doctests, 9 passing and 18 that
+  must fail to compile; the harness's own tests 59.  The first run
+  stopped at its eval_04 group,
+  file_notifications_do_not_replay_events_to_later_watches counting four
+  events where it expects two while the review's programs loaded the
+  machine, as it failed in round 427 and in the aliasing plan's tenth
+  stage; the test passed alone eight times on that run's binary, and the
+  gate run again in full passed as above.  The round audit reports no
+  hard finding, 308 changed lines with 2 tests and 2 assertions added
+  and none removed; clippy `-D warnings' and rustfmt clean.  **Cost.**
+  Instructions a unit against round 457's release, both measured in one
+  session at install paths of one length: callint -101.9, upcase-unibyte
+  -18.2 (not traced), lex-rec -1.1, dyn-rec -1.2, killall -1.0, startup
+  16,244 lower; mapcar-bc +6.2, which calls neither `assoc' nor `delq',
+  by function 0.4 and 0.1 higher at the two paddings and 0.7 lower in a
+  directory of probes.sh's length, the only function moving more than
+  1.5 being a randomly seeded HashMap's insert, and unit.py repeated
+  +4.8 then -2.2 (run-to-run variation); every other probe within 0.4.
+  Left over GNU's: `assoc' 26 a call and `delq' 34, mostly the entries
+  and lisp_eq's two vectorlike tests a cell.  D4's stage S10 is left.
 - **Round 367 is unfinished: its draft is packaged in `wip/r367/`, and
   `src/` is round 366's.**  The subject is the finding below that `nil'
   and `t' are symbols to eval_sub.  `wip/r367/impl.patch` is the change
@@ -31419,6 +31535,17 @@ ert-tests as a whole 26,307 ms against 27,211.
   The first acceptance was in round 396's run: GNU's side timed out.
 
 **Findings recorded, not fixed:**
+- **Found after the scope lock (round 458), outside the round.**  One
+  line each: `delete' of a list makes no quit check in its walk
+  (`delete_from_list' steps with `cycled_no_quit', where fns.c's Fdelete
+  walks by FOR_EACH_TAIL, which calls maybe_quit), as `delq' did before
+  round 458; Value::set_cdr takes `&self' and is not inlined, so a walk
+  that calls it keeps its argument in memory (`delq''s PREV is stored at
+  every kept cell); `equal' takes no quit in its list walk (`delete' of
+  a list whose elements are lists returns with a quit pending where GNU
+  quits); and the anti-cheat test that regenerates GNU's C manifest
+  fails in its rustfmt step when RUSTUP_TOOLCHAIN is not set, and passes
+  when it is.
 - **Found after the scope lock (round 457), outside the round.**  One
   line each: `frame-windows-min-size' has no Rust body (no dispatch arm,
   so its subr has no entry), where frame.c's DEFUN (310) answers 0 until
