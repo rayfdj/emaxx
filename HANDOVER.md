@@ -176,6 +176,12 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   open: the call path costs GNU's, and what is left over GNU's is in
   some subrs' bodies and in Ffuncall's path, the window accessors among
   them.
+  Round 460: the per-call excesses left measured against GNU and staged
+  (S11 to S19, the plan's section 5), and D4's closing condition decided
+  (the plan's 5.7): each native probe within GNU's count plus 3 a call
+  from native code into a subr, `point' and `purecopy' waiting on A3.6
+  and `funcall''s and `apply''s byte-code arm on A2.3; nineteen probes
+  are above it.  S11 is next.
 - **Done: D9** (round 376).  A one-argument recursion of dynamic-binding
   byte code costs 634.0 instructions a level against GNU's 636.2 (693.0
   before); the lexical one 360.1 against 314.9, and the suite's
@@ -26978,6 +26984,79 @@ setup_process_coding_systems's check now refuses). A 13-form
   because the excesses above are per-call excesses where GNU does less,
   the window accessors among them, the item's second example
   (`window-top-child' 113 against 27 in round 321).
+- **Round 460: D4 after its plan, the per-call excesses measured and
+  staged (M2, D4; not closed).**  **What**: the plan's stages S0 to S10
+  are done (rounds 374, 377 and 454 to 459) and the call path costs
+  GNU's, but native probes stay over GNU's.  The round writes no runtime
+  code.  It measured every native probe on GNU's binary and on round
+  459's release (callgrind, the minimal environment, 100,000 and 300,000
+  iterations, GNU under a memory and a time limit), split each excess
+  over 3 a call by function and by instruction against GNU's C, and
+  appended section 5 to docs/plans/d4-native-subrs.md (03f08354,
+  corrected after its review in d9fa43cf): 5.1 every probe, 5.2 the
+  excess piece by piece, 5.3 what GNU's form cannot remove, 5.4 stages
+  S11 to S19, 5.5 the other milestone items they touch, 5.6 a proposed
+  closing condition.  A probe of round 457's, `char-table-p' on the
+  general entry with its body in line, is committed (fcdb5636; GNU 58.0,
+  base 61.2).  **The excess** (a call over GNU's): `maphash' +305.1 for
+  ten entries (a second dispatch in front of Ffuncall's byte-code arm,
+  about 37 an entry, and a pending-error test after each call, 6; the
+  arm itself 15 under GNU's), the three window accessors +98.1
+  (`window-buffer' 72 against 23, the window holding its buffer's id and
+  the lookups that follow; `window-frame' 63 against 16, the frame
+  decoded and encoded again; `window-top-child' 27 against 25), `apply'
+  +82.1 (its argument buffer 42 and apply_padded_count 48 against GNU's
+  22 among it), `quo' +73.0, `funcall' +67.0 (direct_native_funcall, a
+  layer of 70 GNU does not have), `funcall-subr' +40.0, `delq' +33.1,
+  `keywordp' +28.0, `symbol-name' +27.1, `purecopy' +27.0, `assoc'
+  +25.0, `symbol-plist' +25.0, `local-variable-p' +13.1, `point' +12.0,
+  `vectorp' +12.0, `boundp' +10.0, `default-value' +8.1, `member' +6.0,
+  `default-boundp' +6.0; every other probe within 3.1 of GNU's or under
+  it (`mapcar' 678 under).  **The stages** (estimated saving a call, in
+  order): S11 Ffuncall dispatches once (about 540, most of it
+  `maphash''s), S12 `symbol-name', `symbol-plist' and `keywordp' as word
+  entries (97), S13 the window accessors in window.c's form, the
+  window's contents holding the buffer object where set_window_buffer
+  stores it (94), S16 Fapply's own work (74), S15 `/' and `logand' with
+  their bodies in line in their entries (73), S14 the context reads
+  (55), S17 the walks in GNU's order with `delq''s body and Fassoc's
+  layer in line (47), S18 `vectorp' and `bare-symbol' (13), and S19
+  `facts' and the run-time subr indexes (no probe moves; a special
+  form's constant becomes an UnevalledPrimitive, as GNU's union has
+  aUNEVALLED).  **The review** (independent; it measured 33 probes
+  again, each within 0.1 of 5.1, and checked the split and GNU's lines
+  against profiles of its own) found nine errors, all fixed in d9fa43cf
+  and checked again: the window accessors' figures swapped; the general
+  entry's 13 + N given as a floor where it is the cost of calling the
+  body out of line (`window-top-child' and `char-table-p', bodies in
+  line, leave ACTIVE_CALL's three); `geq' bounded at GNU's though 1.1
+  over; the Ffuncall bounds not named by instruction; S13's
+  prerequisite, the window holding the buffer object, scheduled by no
+  plan (docs/plans/d13-buffers.md counts window contents as already
+  objects) and make_window miscited; GNU's EQ miscited (the flag first,
+  lisp.h 1354-1360); three stages missing from the overlap with A5.3;
+  `apply''s argument buffer undercounted; and S15 inconsistent about the
+  arm's four instructions.  The re-check found 5.6's rows still
+  inconsistent: four netted pieces under GNU's against pieces over it
+  and `apply''s did not, and several counted as floors instructions
+  GNU's form does not execute (the MANY count and vector test, the fixed
+  parts of `delq', Fassq and Fassoc).  **The closing condition,
+  decided** (dbb1647d, the plan's 5.7, in place of 5.6's rows): D4 is
+  done when each native probe costs an iteration at most GNU's count
+  plus 3 for each call its loop makes from native code into a subr,
+  measured as 5.1 was and compared whole, with 0.5 for the runs, and no
+  probe is dearer than at 1049dc3b.  The 3 is the context floor,
+  ACTIVE_CALL's null test and branch and the interpreter pointer against
+  GNU's load of current_thread, the cost of the interpreter being a
+  parameter of every body.  Until A3.6 `point' may cost +6 and
+  `purecopy' +10, and until A2.3 removes the verified-program lookup
+  `funcall' and `apply' 15 more.  An instruction a stage cannot remove
+  without inventing something is reported by name and recorded as a
+  deviation, not as a wider bound.  S19 is A2.3's.  Nineteen probes are
+  above the condition today.  **Validation**: no runtime code, test or
+  generated table changed (the round's diff is the plan and the probe
+  file); rustfmt clean; the round audit reports no hard finding.
+  **Cost**: none; the binary is round 459's.
 - **Round 367 is unfinished: its draft is packaged in `wip/r367/`, and
   `src/` is round 366's.**  The subject is the finding below that `nil'
   and `t' are symbols to eval_sub.  `wip/r367/impl.patch` is the change
@@ -31746,6 +31825,14 @@ ert-tests as a whole 26,307 ms against 27,211.
   The first acceptance was in round 396's run: GNU's side timed out.
 
 **Findings recorded, not fixed:**
+- **Found after the scope lock (round 460), outside the round.**  One
+  line each: the D4 plan's sections 2.2 and 4.2 item 5 still give the
+  buffer state's `RefCell' read to D13, where A3.6 now holds it; every
+  byte-code call looks up a per-thread table of verified programs, a
+  cache GNU does not have (A2.3); and docs/plans/d13-buffers.md (line
+  74) counts windows' contents among the holders that are already
+  objects, while make_leaf_window stores a buffer's id (stage S13 of the
+  D4 plan now stores the object as set_window_buffer does).
 - **Found after the scope lock (round 459), outside the round.**  One
   line each: the slow paths of the entries of their own still find their
   subr through OnceLock statics of its index, filled by name at first
