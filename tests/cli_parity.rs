@@ -3756,6 +3756,192 @@ fn an_interactively_called_command_sees_its_funcall_interactively_frame() {
 }
 
 #[test]
+fn native_byte_compiled_and_interpreted_assoc_and_delq_answer_as_fns_c() {
+    // fns.c's Fassoc (2000) takes an eq_comparable_value (1894: SYMBOLP or
+    // FIXNUMP) key with a nil TESTFN to Fassq (1960); otherwise it walks
+    // the alist with FOR_EACH_TAIL (lisp.h 5874), skipping elements that
+    // are not conses, testing each car with `EQ || Fequal' for a nil
+    // TESTFN and `call2 (testfn, car, key)' for any other, and ends with
+    // CHECK_LIST_END, which reports the alist.  Frassoc (2056) and Frassq
+    // (2043) are its twins on the cdr, Fmember (1899) takes the same key
+    // test.  Fdelq (2075) walks with `prev', unlinking a cell whose car is
+    // EQ to ELT by moving LIST past it at the front and Fsetcdr (data.c
+    // 702) of PREV elsewhere, and ends with CHECK_LIST_END of the list as
+    // it then begins.  Each is called from a natively compiled function
+    // with no handler of its own (a function with one calls through
+    // `funcall'), a byte-compiled one and an interpreted one; a row is the
+    // three answers, or the conditions the native caller's condition-case
+    // caught from inside the subr.  Keys of every kind, a TESTFN that runs
+    // Lisp, one that collects and one that signals, non-cons elements,
+    // dotted, circular and non-list alists; `delq' at the front, the
+    // middle and the end of a list, of all elements and of none, with the
+    // identity of the retained cells, on shared structure, and on dotted,
+    // circular and non-list arguments; and a quit pending when `assoc''s
+    // walk reaches its first quit check.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "native-assoc-delq.el",
+        r##";;; -*- lexical-binding: t -*-
+(defvar zz-log nil)
+(define-error 'zz-err "zz")
+(defmacro zz-define (name args &rest body)
+  `(progn ,@(mapcar (lambda (suffix)
+                      `(defun ,(intern (format "%s-%s" name suffix)) ,args ,@body))
+                    '(n b i))))
+(zz-define zz-assoc (k l) (assoc k l))
+(zz-define zz-assoc-fn (k l f) (assoc k l f))
+(zz-define zz-rassoc (k l) (rassoc k l))
+(zz-define zz-assq (k l) (assq k l))
+(zz-define zz-rassq (k l) (rassq k l))
+(zz-define zz-member (k l) (member k l))
+(zz-define zz-delq (x l) (delq x l))
+(defun zz-assoc-quit (k l f) (setq quit-flag t) (list 'returned (assoc k l f)))
+(defun zz-catch (f &rest args)
+  (condition-case e (apply f args) (error (list 'caught e)) (quit (list 'quit e))))
+(dolist (f '(zz-assoc-n zz-assoc-fn-n zz-rassoc-n zz-assq-n zz-rassq-n zz-member-n zz-delq-n
+             zz-assoc-quit zz-catch))
+  (native-compile f)
+  (unless (native-comp-function-p (symbol-function f)) (error "%s is not native" f)))
+(dolist (f '(zz-assoc-b zz-assoc-fn-b zz-rassoc-b zz-assq-b zz-rassq-b zz-member-b zz-delq-b))
+  (byte-compile f)
+  (unless (byte-code-function-p (symbol-function f)) (error "%s is not byte code" f)))
+(defun zz-3 (base &rest args)
+  (mapcar (lambda (suffix) (apply #'zz-catch (intern (format "%s-%s" base suffix)) args)) '(n b i)))
+(defun zz-delq-3 (row)
+  (mapcar (lambda (suffix) (funcall row (intern (format "zz-delq-%s" suffix)))) '(n b i)))
+(defun zz-circ (&rest elts) (let ((l (copy-sequence elts))) (setcdr (last l) l) l))
+(defvar zz-big (1+ most-positive-fixnum))
+(defmacro zz-rows (&rest forms)
+  `(let ((print-escape-newlines t) (print-circle t))
+     ,@(mapcar (lambda (form) `(progn (prin1 ,form) (terpri))) forms)))
+(zz-rows
+ (zz-3 'zz-assoc 2 '((1 . a) 2 (2 . b)))
+ (zz-3 'zz-assoc 'b '((a . 1) x (b . 2)))
+ (zz-3 'zz-assoc nil '(1 nil (nil . z)))
+ (zz-3 'zz-assoc t '((nil . 1) t (t . 2)))
+ (zz-3 'zz-assoc "b" (list (cons "a" 1) "b" (cons "b" 2)))
+ (zz-3 'zz-assoc 1.5 (list (cons 1 1) (cons 1.5 2)))
+ (zz-3 'zz-assoc -0.0 (list (cons 0.0 'a) (cons -0.0 'b)))
+ (zz-3 'zz-assoc 0.0e+NaN (list (cons 1.0 'a) (cons 0.0e+NaN 'nan)))
+ (zz-3 'zz-assoc 1 (list (cons 1.0 'a) (cons 1 'b)))
+ (zz-3 'zz-assoc zz-big (list (cons most-positive-fixnum 'f) (cons (1+ most-positive-fixnum) 'big)))
+ (zz-3 'zz-assoc '(1 2) (list (cons (list 1 2) 'c)))
+ (zz-3 'zz-assoc '(1 2) (list (list 1 2) (cons (list 1 3) 'c)))
+ (with-temp-buffer
+   (insert "abc")
+   (let ((m (copy-marker 2)) (m2 (copy-marker 2)) (m3 (copy-marker 3)))
+     (list (zz-3 'zz-assoc m (list (cons 2 'n) (cons m3 'm3) (cons m2 'm2)))
+           (zz-3 'zz-assoc 2 (list (cons m 'm) (cons 2 'n))))))
+ (zz-3 'zz-assoc 'x '(1 "x" [x] x (x . 1)))
+ (zz-3 'zz-assoc 'a '((a . 1) . 5))
+ (zz-3 'zz-assoc 'z '((a . 1) . 5))
+ (zz-3 'zz-assoc "z" '((a . 1) . 5))
+ (zz-3 'zz-assoc 'z (zz-circ '(a . 1) '(b . 2)))
+ (zz-3 'zz-assoc 'b (zz-circ '(a . 1) '(b . 2)))
+ (zz-3 'zz-assoc "z" (zz-circ '(a . 1) '(b . 2) '(c . 3)))
+ (zz-3 'zz-assoc 'a 5)
+ (zz-3 'zz-assoc "a" "abc")
+ (zz-3 'zz-assoc 'a [(a . 1)])
+ (zz-3 'zz-assoc 'a nil)
+ (let ((symbols-with-pos-enabled t))
+   (zz-3 'zz-assoc (position-symbol 'a 5) '((b . 0) (a . 1))))
+ (zz-3 'zz-assoc (position-symbol 'a 5) '((b . 0) (a . 1)))
+ (let ((symbols-with-pos-enabled t))
+   (zz-3 'zz-assoc 'a (list '(b . 0) (cons (position-symbol 'a 5) 1))))
+ (zz-3 'zz-assoc-fn 'a '((a . 1)) (lambda (_x _y) nil))
+ (zz-3 'zz-assoc-fn 'a '((a . 1)) nil)
+ (progn (setq zz-log nil)
+        (list (zz-3 'zz-assoc-fn 3 '((1 . a) x (3 . c) (4 . d))
+                    (lambda (a b) (push (list a b) zz-log) (= a b)))
+              (reverse zz-log)))
+ (zz-3 'zz-assoc-fn "B" (list (cons "a" 1) (cons "b" 2)) #'string-equal-ignore-case)
+ (zz-3 'zz-assoc-fn "b" (list (cons "a" 1) (cons "b" 2)) #'eq)
+ (zz-3 'zz-assoc-fn "b" (list (cons (copy-sequence "a") 1) (cons (copy-sequence "b") 2))
+       (lambda (a b) (garbage-collect) (equal a b)))
+ (zz-3 'zz-assoc-fn 1 '((1)) #'car)
+ (zz-3 'zz-assoc-fn 1 '((0) (1)) (lambda (a _b) (when (= a 1) (signal 'zz-err (list a)))))
+ (zz-3 'zz-assoc-fn 'z '((a . 1) . 5) #'eq)
+ (zz-3 'zz-assoc-fn 'z (zz-circ '(a . 1) '(b . 2)) #'eq)
+ (zz-3 'zz-assoc-fn 'a 5 #'eq)
+ (zz-catch #'zz-assoc-quit 'z '((a . 1) (b . 2)) nil)
+ (zz-catch #'zz-assoc-quit "z" '((a . 1) (b . 2)) nil)
+ (zz-catch #'zz-assoc-quit 'z '((a . 1) (b . 2)) #'eq)
+ (zz-3 'zz-rassoc 2 '((a . 1) 2 (b . 2)))
+ (zz-3 'zz-rassoc "b" (list (cons 1 "a") (cons 2 "b")))
+ (zz-3 'zz-rassoc 'z '((a . 1) . 5))
+ (zz-3 'zz-rassoc "z" (zz-circ '(a . 1) '(b . 2)))
+ (zz-3 'zz-assq 'b '(1 (a . 1) (b . 2)))
+ (zz-3 'zz-assq "b" (list (cons "b" 2)))
+ (zz-3 'zz-assq 'z '((a . 1) . 5))
+ (zz-3 'zz-rassq 2 '(1 (a . 1) (b . 2)))
+ (zz-3 'zz-rassq 'z (zz-circ '(a . 1) '(b . 2)))
+ (let ((symbols-with-pos-enabled t))
+   (zz-3 'zz-member (position-symbol 'b 5) '(a b c)))
+ (zz-3 'zz-member (position-symbol 'b 5) '(a b c))
+ (zz-3 'zz-member "b" (list "a" "b"))
+ (zz-delq-3 (lambda (f) (let ((l (list 1 2 3))) (list (zz-catch f 1 l) l))))
+ (zz-delq-3 (lambda (f) (let ((l (list 1 2 3))) (list (zz-catch f 2 l) l))))
+ (zz-delq-3 (lambda (f) (let ((l (list 1 2 3))) (list (zz-catch f 3 l) l))))
+ (zz-delq-3 (lambda (f) (let ((l (list 'a 'a 'a))) (list (zz-catch f 'a l) l))))
+ (zz-delq-3 (lambda (f) (let* ((l (list 1 2 3)) (r (zz-catch f 'z l))) (list r (eq r l)))))
+ (zz-delq-3 (lambda (f) (let* ((l (list 'a 'b 'a 'c 'a)) (b (cdr l)) (c (cdddr l)) (r (zz-catch f 'a l)))
+                          (list r (eq r b) (eq (cdr r) c) (eq (cdr b) c) (cdr c) l))))
+ (zz-delq-3 (lambda (f) (let* ((tail (list 2 3)) (x (cons 1 tail)) (y (cons 0 tail)))
+                          (list (zz-catch f 3 x) x y (eq (cdr x) (cdr y))))))
+ (zz-3 'zz-delq 1.0 (list 1.0 1))
+ (zz-3 'zz-delq zz-big (list (1+ most-positive-fixnum) 1))
+ (zz-3 'zz-delq "a" (list "a" 'a))
+ (zz-3 'zz-delq nil (list nil 1 nil))
+ (let ((symbols-with-pos-enabled t))
+   (zz-3 'zz-delq 'a (list (position-symbol 'a 1) 'b 'a)))
+ (zz-3 'zz-delq 'a (list (position-symbol 'a 1) 'b 'a))
+ (let ((symbols-with-pos-enabled t))
+   (zz-3 'zz-delq (position-symbol 'b 1) (list 'a 'b 'c)))
+ (zz-delq-3 (lambda (f) (let ((l (cons 1 (cons 2 3)))) (list (zz-catch f 1 l) l))))
+ (zz-delq-3 (lambda (f) (let ((l (cons 1 (cons 2 (cons 3 4))))) (list (zz-catch f 2 l) l))))
+ (zz-delq-3 (lambda (f) (let ((l (cons 1 (cons 2 3)))) (list (zz-catch f 9 l) l))))
+ (zz-delq-3 (lambda (f) (let ((l (zz-circ 1 2 3))) (list (zz-catch f 9 l) l))))
+ (zz-delq-3 (lambda (f) (let ((l (zz-circ 1 2 3))) (list (zz-catch f 2 l) l))))
+ (zz-delq-3 (lambda (f) (let ((l (zz-circ 1 2 3 4 5))) (list (zz-catch f 1 l) l))))
+ (zz-delq-3 (lambda (f) (let ((l (zz-circ 1 1))) (list (zz-catch f 1 l) l))))
+ (zz-3 'zz-delq 1 5)
+ (zz-3 'zz-delq 1 "abc")
+ (zz-3 'zz-delq 1 nil))
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn native_delq_takes_a_quit_pending_when_its_walk_checks_for_one() {
+    // fns.c's Fdelq (2075) walks LIST with FOR_EACH_TAIL (lisp.h 5874),
+    // whose step calls maybe_quit each time its counter runs out, the
+    // first time at the second cell's step: a quit pending then is taken
+    // inside `delq', after the cells already unlinked stay unlinked.  The
+    // native caller sets `quit-flag' and calls `delq' itself (no handler of
+    // its own, so no `funcall' and no quit check between), and its native
+    // caller's condition-case shows whether `delq' quit or returned.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "native-delq-quit.el",
+        r##";;; -*- lexical-binding: t -*-
+(defun zz-delq-quit (x l) (setq quit-flag t) (list 'returned (delq x l)))
+(defun zz-catch (f &rest args)
+  (condition-case e (apply f args) (error (list 'caught e)) (quit (list 'quit e))))
+(dolist (f '(zz-delq-quit zz-catch))
+  (native-compile f)
+  (unless (native-comp-function-p (symbol-function f)) (error "%s is not native" f)))
+(prin1 (zz-catch #'zz-delq-quit 9 (list 1 2 3))) (terpri)
+(prin1 (zz-catch #'zz-delq-quit 1 (list 1 2))) (terpri)
+(prin1 (let ((l (list 1 2 3))) (list (zz-catch #'zz-delq-quit 2 l) l))) (terpri)
+(prin1 (let ((inhibit-quit t)) (prog1 (zz-catch #'zz-delq-quit 9 (list 1 2 3)) (setq quit-flag nil))))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
 fn each_level_of_interleaved_native_byte_code_and_interpreted_frames_takes_its_throw() {
     // eval.c:Fthrow walks handlerlist from the innermost entry for the catch
     // of its tag, whatever pushed it (internal_catch, Bpushcatch, comp.c's

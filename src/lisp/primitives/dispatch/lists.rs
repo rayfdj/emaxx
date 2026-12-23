@@ -730,15 +730,16 @@ define_dispatch!(
                 copy_alist_value(&args[0])
             }
             "memq" | "memql" | "member" => direct_member_family(interp, args, env, name),
-            "assq" | "rassq" => direct_assq_family(interp, args, env, name == "assq"),
+            "assq" => direct_assq(interp, args, env),
+            "rassq" => direct_rassq(interp, args, env),
             "rassoc" => {
                 need_args(name, args, 2)?;
-                direct_assoc_family(interp, &[args[0], args[1], Value::Nil], env, false)
+                assoc_family::<false>(interp, args[0], args[1], Value::Nil, env)
             }
             "assoc" => {
                 need_arg_range(name, args, 2, 3)?;
                 let testfn = args.get(2).copied().unwrap_or(Value::Nil);
-                direct_assoc_family(interp, &[args[0], args[1], testfn], env, true)
+                assoc_family::<true>(interp, args[0], args[1], testfn, env)
             }
             "assoc-string" => {
                 need_arg_range(name, args, 2, 3)?;
@@ -2066,18 +2067,16 @@ pub(super) fn direct_member(
     direct_member_family(interp, args, env, "member")
 }
 
-/// fns.c:Fassq and Frassq by NAME: FOR_EACH_TAIL over ALIST for an
+/// fns.c:Fassq (CAR) and Frassq: FOR_EACH_TAIL over ALIST for an
 /// element that is a cons whose car (or cdr) is EQ to KEY, then
 /// CHECK_LIST_END, which reports ALIST itself.
-pub(super) fn direct_assq_family(
+pub(super) fn assq_family<const CAR: bool>(
     interp: &mut Interpreter,
-    args: &[Value],
+    key: Value,
+    alist: Value,
     env: &mut crate::lisp::types::Env,
-    want_car: bool,
 ) -> Result<Value, LispError> {
-    need_args(if want_car { "assq" } else { "rassq" }, args, 2)?;
-    let key = args[0];
-    let mut tail = args[1];
+    let mut tail = alist;
     let mut walk = crate::lisp::types::TailWalk::new(tail);
     while let Some(cons) = tail.cons_ref() {
         // The cell once for its car and its cdr, as XCAR and XCDR read
@@ -2085,7 +2084,7 @@ pub(super) fn direct_assq_family(
         let cell: &crate::lisp::types::ConsCell = &cons;
         let item = cell.car.get();
         if let Some(entry) = item.cons_ref() {
-            let entry_key = if want_car {
+            let entry_key = if CAR {
                 entry.car.get()
             } else {
                 entry.cdr.get()
@@ -2100,7 +2099,7 @@ pub(super) fn direct_assq_family(
         }
     }
     if !tail.is_nil() {
-        return Err(wrong_type_argument("listp", args[1]));
+        return Err(wrong_type_argument("listp", alist));
     }
     Ok(Value::Nil)
 }
@@ -2110,7 +2109,8 @@ pub(super) fn direct_assq(
     args: &[Value],
     env: &mut crate::lisp::types::Env,
 ) -> Result<Value, LispError> {
-    direct_assq_family(interp, args, env, true)
+    need_args("assq", args, 2)?;
+    assq_family::<true>(interp, args[0], args[1], env)
 }
 
 pub(super) fn direct_rassq(
@@ -2118,37 +2118,44 @@ pub(super) fn direct_rassq(
     args: &[Value],
     env: &mut crate::lisp::types::Env,
 ) -> Result<Value, LispError> {
-    direct_assq_family(interp, args, env, false)
+    need_args("rassq", args, 2)?;
+    assq_family::<false>(interp, args[0], args[1], env)
 }
 
-/// fns.c:eq_comparable_value: SYMBOLP or FIXNUMP, whose `equal' is `eq'.
+/// fns.c:eq_comparable_value: SYMBOLP or FIXNUMP, whose `equal' is `eq':
+/// a bare symbol (nil and t among them) or a fixnum by the tag, a symbol
+/// with position while `symbols-with-pos-enabled' is set.
+#[inline]
 fn eq_comparable_value(interp: &Interpreter, value: &Value, env: &crate::lisp::types::Env) -> bool {
-    value.fixnum().is_some()
-        || matches!(value.kind(), Kind::Nil | Kind::T | Kind::Symbol(_))
-        || (matches!(value.kind(), Kind::SymbolWithPos(_))
+    value.is_symbol()
+        || value.is_fixnum()
+        || (value.symbol_with_pos_ref().is_some()
             && crate::lisp::primitives::symbols_with_pos_enabled(interp, env))
 }
 
-/// fns.c:Fassoc (CAR) and Frassoc: ARGS are KEY, ALIST and TESTFN
-/// (always nil for `rassoc').  An `eq'-comparable KEY with no TESTFN is
-/// Fassq's (Frassq's) walk; otherwise FOR_EACH_TAIL tests each cons
-/// element's car (cdr) by EQ or Fequal, or calls TESTFN with it and KEY.
-fn direct_assoc_family(
+/// fns.c:Fassoc (CAR) and Frassoc (TESTFN nil): an `eq'-comparable KEY
+/// with no TESTFN is Fassq's (Frassq's) walk; otherwise FOR_EACH_TAIL
+/// tests each cons element's car (cdr) by EQ or Fequal, or calls TESTFN
+/// with it and KEY.  Its own function, as Fassoc is: with one caller
+/// LLVM would inline it into the arm, which then no longer inlines into
+/// the native entry and takes the arguments from a slice.
+#[inline(never)]
+fn assoc_family<const CAR: bool>(
     interp: &mut Interpreter,
-    args: &[Value; 3],
+    key: Value,
+    alist: Value,
+    testfn: Value,
     env: &mut crate::lisp::types::Env,
-    car: bool,
 ) -> Result<Value, LispError> {
-    let [key, alist, testfn] = *args;
-    if testfn.is_nil() && eq_comparable_value(interp, &key, env) {
-        return direct_assq_family(interp, &[key, alist], env, car);
+    if eq_comparable_value(interp, &key, env) && testfn.is_nil() {
+        return assq_family::<CAR>(interp, key, alist, env);
     }
     let mut tail = alist;
     let mut walk = crate::lisp::types::TailWalk::new(tail);
     while let Some(cell) = tail.cons_ref() {
         let item = cell.car.get();
         if let Some(entry) = item.cons_ref() {
-            let entry_key = if car {
+            let entry_key = if CAR {
                 entry.car.get()
             } else {
                 entry.cdr.get()

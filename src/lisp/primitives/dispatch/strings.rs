@@ -783,7 +783,7 @@ fn char_code_property_entry(
     let Some(alist) = interp.symbol_value_key(cached_symbol!("char-code-property-alist")) else {
         return Ok(None);
     };
-    let entry = super::lists::direct_assq_family(interp, &[prop, alist], env, true)?;
+    let entry = super::lists::assq_family::<true>(interp, prop, alist, env)?;
     Ok(entry.cons_ref())
 }
 
