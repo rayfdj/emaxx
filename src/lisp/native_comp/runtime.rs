@@ -4012,8 +4012,9 @@ pub(super) extern "C" fn direct_native_symbol_value(symbol: NativeWord) -> Nativ
 /// only a `set'): Ffuncall (0, &frame[0]).  GNU's Ffuncall reads frame[0]
 /// there as the function with -1 arguments, against funcall_subr's
 /// `eassume (numargs >= 0)', and answers by what the frame holds; here
-/// that call, and any count below one, is funcall's own path, whose arity
-/// check answers as funcall_subr's does for funcall itself.  So is a call
+/// that call is funcall's own path, whose arity check answers as
+/// funcall_subr's does for funcall itself (comp.c passes no negative
+/// count; `invoke_subr_many' takes one as a native-ice).  So is a call
 /// the direct path does not take (the debugger's next-call stop, an
 /// undecodable word).  Emaxx's callers of a subr's function word test its
 /// minimum first, as funcall_subr does.
