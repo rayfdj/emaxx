@@ -182,6 +182,12 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   from native code into a subr, `point' and `purecopy' waiting on A3.6
   and `funcall''s and `apply''s byte-code arm on A2.3; nineteen probes
   are above it.  S11 is next.
+  Round 461: stage S11, native code's Ffuncall decodes its function once
+  (`funcall' 384.2 to 350.2 against GNU's 316.0; `maphash' 3,172.1,
+  under GNU's 3,188.0, and within 5.7's bound); `funcall''s count test
+  and `apply''s count and vector test stay, recorded by name, since
+  GNU's own code reads outside the frame for the calls they protect.
+  Eighteen probes are above 5.7's bound.  S12 is next.
 - **Done: D9** (round 376).  A one-argument recursion of dynamic-binding
   byte code costs 634.0 instructions a level against GNU's 636.2 (693.0
   before); the lexical one 360.1 against 314.9, and the suite's
@@ -27057,6 +27063,100 @@ setup_process_coding_systems's check now refuses). A 13-form
   generated table changed (the round's diff is the plan and the probe
   file); rustfmt clean; the round audit reports no hard finding.
   **Cost**: none; the binary is round 459's.
+- **Round 461: native code's Ffuncall decodes its function once (M2, D4,
+  the plan's stage S11; not closed).**  **GNU**: Ffuncall records its
+  frame and calls funcall_general, which reads a symbol's function cell
+  once (eval.c 3035-3037, `SYMBOLP (fun) && !NILP (fun)') and tests the
+  object once, SUBRP and then CLOSUREP (3039-3044), before funcall_subr
+  or funcall_lambda; Ffuncall reads args[0] with no test of NARGS.
+  **Before**: `plain_native_funcall' asked each arm in turn, and each
+  read the cell and tested the header again: the native arm
+  (NATIVE_COMP_FUNCTIONP), then the C subr arm (PVEC_SUBR again), then
+  the out-of-line byte-code arm, which read the cell a second time; each
+  answered an `Option<Result>' the layer tested and converted.
+  `funcall''s entry began with a test of its count and its address (6
+  instructions).  **The change** (6f29a58e): the cell is read once, the
+  header tested once in GNU's order (SUBRP, inside it the allocated area
+  bits for a native function against a DEFUN's static subr, else
+  CLOSUREP), and the one arm that type selects is given the object as
+  the type found; each arm answers the call's word, or its error
+  remembered after its frame's pop as before, or None with nothing
+  changed for `invoke_native_funcall' (an alias, a void cell, a list, an
+  interpreted closure, a special form).  The five native entries that
+  make an Ffuncall (`funcall', `apply', `mapcar', `maphash',
+  `plist-member') all take the one dispatch.  No static, cache, table or
+  type was added.  **The count and vector test**: 82c985f8 took
+  `funcall''s out whole on the claim that no native code calls Ffuncall
+  with no word; the review found that claim false.  comp.el compiles a
+  funcall whose function is found to be `funcall' and whose value is
+  discarded into Ffuncall (0, &frame[0]) (comp--dead-code runs before
+  comp--call-optim's trampoline removal, and comp--fwprop-call, which
+  stops the same call kept as a value, sees only a `set'), and the head
+  read the frame slot and handed the arms a count of usize::MAX: an
+  abort, a SIGSEGV or a native-ice where the base answered
+  `(wrong-number-of-arguments #<subr funcall> 0)'.  63f44e98 put the
+  count test back (`test', `jle', 2 instructions; a smaller count takes
+  funcall's own path, the base's answer) and left the null half out, as
+  comp.c passes a frame slot's or a local array's address, never null.
+  GNU's Ffuncall reads frame[0] there as the function with -1 arguments,
+  against funcall_subr's `eassume (numargs >= 0)', and answers by what
+  the frame holds (`(void-function nil)', or wrong-number-of-arguments
+  with -1), which no code can reproduce soundly: `funcall''s count test
+  is recorded by name as a deviation.  `apply''s entry keeps its 6, also
+  by name: the count half protects `(apply)' and a funcall of a variable
+  holding `apply', Fapply (0, &frame[0]), where GNU's Fapply reads
+  args[-1] (eval.c 2711: an abort in one test, `(wrong-type-argument
+  listp :box)' in another) and the base answers
+  `(wrong-number-of-arguments #<subr apply> 0)'; its null half protects
+  nothing and is S16's to take out.  **Tests**, each committed before
+  its change: a cli_parity guard (50b4a574), 190 rows from native,
+  byte-compiled and interpreted callers, of every kind of function by
+  symbol and as the object, with debug-on-next-call and the frames
+  `backtrace-frames' reads inside each callee, at `funcall', `apply',
+  `mapcar', `maphash' and `plist-member'; and a guard of the counts
+  (7807f563, renamed and extended in 341fc7c0): `funcall' with 1, 2, 3
+  and 11 words, `(funcall)', the compilation error of the call kept as a
+  value, and the value-discarded call with `car', `list' and `+' in the
+  frame slot, which failed on 82c985f8's runtime (an overflow, then an
+  abort).  GNU and the base print the same on both, plain and under
+  EMAXX_GC_VERIFY=1.  **The review** (one narrow reviewer,
+  m2/r461-review.md in the notes) found F1, the crash above, F2, the
+  false claim in comments, messages and the guard's name, and F3, a
+  comment saying any count below one takes funcall's arity check where a
+  negative count, which comp.c never passes, takes `invoke_subr_many''s
+  native-ice (b4d7a2e0); its re-check found all three fixed.
+  **Validation** of the round's seven commits, gate profile, one test
+  thread a process, run as a user other than root, on b4d7a2e0: the
+  grouped gate 3,913 passed, 0 failed, 2 ignored; cli 30, cli_parity 303
+  (the round's two guards among them), ert_runner 3,
+  native_comp_identity 1, native_thread_continuations 18,
+  package_lifecycle 5, runtime_ownership 7 and runtime_forgotten_handle
+  1; the doctests, 9 passing and 18 that must fail to compile; the
+  harness's own tests 59.  The round audit reports no hard finding, 512
+  changed lines with 2 tests and 3 assertions added; clippy `-D
+  warnings' and rustfmt clean.  **Cost** (callgrind, the minimal
+  environment, base 1049dc3b's release): `funcall' 384.2 to 350.2 a call
+  (GNU 316.0), `funcall-subr' 250.1 to 240.1 (209.0), `funcall-native'
+  205.1 to 201.1 (207.0), `apply' 628.2 to 588.2 (545.0), `maphash'
+  3,494.2 to 3,172.1, under GNU's 3,188.0, and `mapcar' 5,100.4 to
+  4,790.0 (5,777.7); the other 34 native probes within 0.1 of the base.
+  Against 5.7's bound `funcall' is 16.2 over (left over GNU's: the
+  verified-program lookup, 16, A2.3's; ACTIVE_CALL's 3; the check that
+  the activation left the backtrace as found, 7; `is_bytecode', 7; the
+  count test, 2), `funcall-subr' 28.1 (`symbol-plist''s general entry,
+  25, S12's; ACTIVE_CALL's 3; the count test), `apply' 25.2 (S16's), and
+  `maphash' 18.9 under it.  probes.sh: `callint' 476 fewer,
+  `native-funcall' 34.0 fewer and `native-apply' 34.1, startup lower
+  (111,700,494 against 111,718,208); `lex-rec' 3.5 dearer,
+  `replace-match' 1.8, `upcase-unibyte' 0.7, `killall' 0.5.  `lex-rec''s
+  rise is all in the collector's conservative stack scan (mem_find,
+  live_small_vector_holding and the scan's closure; by function +3.2
+  with no padding and +1.9 with 1,000 bytes), none on its path: the
+  scan's cost follows the dead words the outer native frames leave on
+  the stack, and the same probe on 82c985f8's build, which differs only
+  in the count test, read 19.5 under the base in probes.sh's work
+  directory and 37.1 over it in another, all of it in the same three
+  functions.  It is the layout of the stack's words, accepted as such.
 - **Round 367 is unfinished: its draft is packaged in `wip/r367/`, and
   `src/` is round 366's.**  The subject is the finding below that `nil'
   and `t' are symbols to eval_sub.  `wip/r367/impl.patch` is the change
@@ -31825,6 +31925,14 @@ ert-tests as a whole 26,307 ms against 27,211.
   The first acceptance was in round 396's run: GNU's side timed out.
 
 **Findings recorded, not fixed:**
+- **Found after the scope lock (round 461), outside the round.**  One
+  line each: a funcall of an autoload object itself signals
+  `invalid-function' from every caller, where GNU's funcall_general
+  signals `(wrong-type-argument symbolp ...)'; comp.el's trampoline
+  removal pads a fixed subr called below its minimum with nil (by
+  reading, not tested), on GNU as on Emaxx; and no guard makes the exit
+  debugger signal inside the native or the C subr arm of native code's
+  Ffuncall.
 - **Found after the scope lock (round 460), outside the round.**  One
   line each: the D4 plan's sections 2.2 and 4.2 item 5 still give the
   buffer state's `RefCell' read to D13, where A3.6 now holds it; every
