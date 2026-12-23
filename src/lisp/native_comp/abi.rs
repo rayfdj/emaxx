@@ -930,43 +930,6 @@ mod tests {
         assert_eq!(counts, [(1_291, 53), (1_281, 53)]);
     }
 
-    /// Whether FIRST and SECOND are one function: one address, or two
-    /// copies of the same machine code up to its return, which rustc makes
-    /// of a small leaf function in each codegen unit that takes its address
-    /// (`zlib-available-p''s body, `Ok(Value::T)', in the gate profile's
-    /// sixteen units): the same body either way.
-    fn one_function(
-        first: crate::lisp::primitives::DirectPrimitive,
-        second: crate::lisp::primitives::DirectPrimitive,
-    ) -> bool {
-        #[cfg(target_arch = "x86_64")]
-        const RETURN: &[u8] = &[0xc3];
-        #[cfg(target_arch = "aarch64")]
-        const RETURN: &[u8] = &[0xc0, 0x03, 0x5f, 0xd6];
-        if std::ptr::fn_addr_eq(first, second) {
-            return true;
-        }
-        let (first, second) = (first as *const u8, second as *const u8);
-        (0..64)
-            .step_by(RETURN.len())
-            .find_map(|offset| {
-                // SAFETY: both point at mapped machine code, read up to its
-                // first return and within a small function's length.
-                let (left, right) = unsafe {
-                    (
-                        std::slice::from_raw_parts(first.add(offset), RETURN.len()),
-                        std::slice::from_raw_parts(second.add(offset), RETURN.len()),
-                    )
-                };
-                if left != right {
-                    Some(false)
-                } else {
-                    (left == RETURN).then_some(true)
-                }
-            })
-            .unwrap_or(false)
-    }
-
     /// Each subr, of the defsubr table and alloc.c's two watchers, carries
     /// the body DEFUN fixes for its name (`subr_entry'), the one
     /// `direct_entry' gives and the one its facts resolve: the same
@@ -974,6 +937,15 @@ mod tests {
     /// no entry.
     #[test]
     fn each_subr_carries_the_constant_entry_of_its_name() {
+        // The constant is the generated table's codegen unit's copy of a
+        // small body, the run-time lookup another unit's: one function is
+        // told by its symbol (`FunctionSymbols::one_function').
+        let symbols = crate::test_support::FunctionSymbols::of_this_binary();
+        let one_function =
+            |first: crate::lisp::primitives::DirectPrimitive,
+             second: crate::lisp::primitives::DirectPrimitive| {
+                symbols.one_function(first as usize, second as usize)
+            };
         let (mut entries, mut none) = (0, 0);
         for subr in native_subrs().iter().chain(C_VARIABLE_WATCHERS.iter()) {
             match (

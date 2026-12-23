@@ -8283,11 +8283,14 @@ mod tests {
             .iter()
             .position(|subroutine| subroutine.name == "stringp")
             .expect("stringp belongs to the native ABI");
-        // Its own entry, which native code calls, is the tag test itself.
-        assert_eq!(
-            native_subr_address(index),
-            direct_native_stringp as *mut c_void
-        );
+        // Its own entry, which native code calls, is the tag test itself:
+        // one function, whichever codegen unit's copy each address is
+        // (`FunctionSymbols::one_function').
+        let symbols = crate::test_support::FunctionSymbols::of_this_binary();
+        assert!(symbols.one_function(
+            native_subr_address(index) as usize,
+            direct_native_stringp as *const c_void as usize
+        ));
         // GNU STRINGP only inspects the tag: these words need no pointed-to
         // storage, interpreter, GC registration, or payload decoding.
         for tag in 0..=TAG_MASK {
