@@ -4098,6 +4098,161 @@ fn native_byte_compiled_and_interpreted_calls_take_each_subr_s_own_path() {
 }
 
 #[test]
+fn native_byte_compiled_and_interpreted_funcall_meets_each_kind_of_function_as_funcall_general() {
+    // A guard for the D4 plan's stage S11.  Native code calls Ffuncall
+    // and Fapply through their relocation entries, and Fmapcar, Fmaphash
+    // and Fplist_member call Ffuncall (eval.c 3067-3101): maybe_quit, the
+    // depth, record_in_backtrace (the function as given and its
+    // arguments), maybe_gc, the debugger at a call when
+    // debug-on-next-call is set, then funcall_general (3031-3065), which
+    // reads a symbol's function cell once, follows an alias with
+    // indirect_function, and calls a SUBRP that is not a dynamic native
+    // function with funcall_subr, a closure, a dynamic native function or
+    // a lambda list with funcall_lambda, loads an autoload and tries
+    // again, and signals void-function or invalid-function for the rest;
+    // then the debugger at the exit of a marked frame and the frame's
+    // pop.  From one natively compiled function with no handler of its
+    // own, its byte-compiled twin and the same function interpreted:
+    // `funcall', `apply', `mapcar', `maphash' and `plist-member' of a
+    // symbol whose function is native (fixed, MANY and dynamic), a subr,
+    // a special form, byte code, an interpreted closure, an alias of
+    // each, an autoload, a macro and void, and of the function objects
+    // themselves and a lambda list; `funcall' itself called, calling
+    // each kind; and each with debug-on-next-call.  Each callee reads
+    // the four frames outside it with `backtrace-frames'.  A row is the
+    // three callers' answers, each with what the callee saw and what the
+    // debugger was called with.  Round 459's guard has the rows of
+    // subrs, interpreted closures and byte-code objects.
+    let corpus = Corpus::new();
+    corpus.write(
+        "zz-auto.el",
+        r##";;; -*- lexical-binding: t -*-
+(defun zz-c-auto (&optional a b) (zz-note 'auto a b))
+"##,
+    );
+    let program = corpus.write(
+        "native-funcall-each-kind.el",
+        r##";;; -*- lexical-binding: t -*-
+(add-to-list 'load-path (file-name-directory load-file-name))
+(define-error 'zz-err "zz")
+(defvar zz-log nil)
+(defvar zz-dlog nil)
+;; The callee's view: a summary of a value, and of the four frames
+;; outside the callee's call of `zz-note', read by `backtrace-frames'.
+(defun zz-sh (x &optional depth)
+  (cond ((or (symbolp x) (numberp x) (stringp x)) x)
+        ((consp x) (if (> (or depth 0) 2) 'cons
+                     (cons (zz-sh (car x) (1+ (or depth 0))) (zz-sh (cdr x) (1+ (or depth 0))))))
+        (t (type-of x))))
+(defun zz-fr ()
+  (let ((fs (cdr (memq 'zz-note (mapcar (lambda (f) (if (eq (nth 1 f) 'zz-note) 'zz-note f))
+                                        (backtrace-frames)))))
+        (n 0) r)
+    (while (and fs (< n 4))
+      (let ((f (car fs)))
+        (push (list (car f) (zz-sh (nth 1 f)) (if (car f) (mapcar #'zz-sh (nth 2 f)) (length (nth 2 f)))) r))
+      (setq fs (cdr fs) n (1+ n)))
+    (nreverse r)))
+(defun zz-note (kind a b) (push (list kind a b (zz-fr)) zz-log) (list kind a b))
+(byte-compile 'zz-sh)
+(byte-compile 'zz-fr)
+(byte-compile 'zz-note)
+;; The callers: natively compiled with no handler of its own, its
+;; byte-compiled twin, and the same function interpreted.
+(defmacro zz-calls ()
+  '(lambda (op f a b)
+     (cond ((eq op 'funcall) (funcall f a))
+           ((eq op 'funcall2) (funcall f a b))
+           ((eq op 'apply) (apply f a b))
+           ((eq op 'mapcar) (mapcar f a))
+           ((eq op 'maphash) (maphash f a))
+           ((eq op 'plist-member) (plist-member a b f))
+           ((eq op 'dnc-funcall) (setq debug-on-next-call t) (funcall f a))
+           ((eq op 'dnc-apply) (setq debug-on-next-call t) (apply f a b))
+           ((eq op 'dnc-mapcar) (setq debug-on-next-call t) (mapcar f a))
+           ((eq op 'dnc-maphash) (setq debug-on-next-call t) (maphash f a))
+           ((eq op 'dnc-plist-member) (setq debug-on-next-call t) (plist-member a b f))
+           (t (error "No op %s" op)))))
+(defalias 'zz-n (zz-calls))
+(defalias 'zz-b (zz-calls))
+(defalias 'zz-i (zz-calls))
+(defun zz-catch (f &rest args)
+  (catch 'zz-tag (condition-case e (apply f args) (error (list 'caught (zz-sh e))))))
+;; The callees, each of every kind Ffuncall's funcall_general meets.
+(defun zz-c-nat (&optional a b) (zz-note 'nat a b))
+(defun zz-c-rest (&rest r) (zz-note 'rest r nil))
+(let ((lexical-binding nil))
+  (eval '(defun zz-c-dyn (&optional a b) (zz-note 'dyn a b)) nil))
+(defun zz-c-bc (&optional a b) (zz-note 'bc a b))
+(defun zz-c-int (&optional a b) (zz-note 'int a b))
+(defalias 'zz-c-alias-nat 'zz-c-nat)
+(defalias 'zz-c-alias-bc 'zz-c-bc)
+(defalias 'zz-c-alias-subr 'list)
+(defalias 'zz-c-alias2 'zz-c-alias-nat)
+(defmacro zz-c-mac (&rest a) (list 'quote a))
+(defun zz-arm () (fset 'zz-c-auto '(autoload "zz-auto" nil nil nil)))
+(dolist (f '(zz-n zz-catch zz-c-nat zz-c-rest zz-c-dyn))
+  (native-compile f))
+(byte-compile 'zz-b)
+(byte-compile 'zz-c-bc)
+(dolist (f '(zz-n zz-catch zz-c-nat zz-c-rest zz-c-dyn))
+  (unless (native-comp-function-p (symbol-function f)) (error "%s is not native" f)))
+(unless (byte-code-function-p (symbol-function 'zz-b)) (error "zz-b is not byte code"))
+(unless (byte-code-function-p (symbol-function 'zz-c-bc)) (error "zz-c-bc is not byte code"))
+(unless (interpreted-function-p (symbol-function 'zz-i)) (error "zz-i is not interpreted"))
+(unless (interpreted-function-p (symbol-function 'zz-c-int)) (error "zz-c-int is not interpreted"))
+(defun zz-one (caller op f a b)
+  (setq zz-log nil zz-dlog nil)
+  (zz-arm)
+  (let* ((debugger (lambda (&rest args)
+                     (push (zz-sh args) zz-dlog)
+                     (if (eq (car args) 'exit) (cadr args) nil)))
+         (r (zz-catch caller op f a b)))
+    (setq debug-on-next-call nil)
+    (list (zz-sh r) (reverse zz-log) (reverse zz-dlog))))
+(byte-compile 'zz-one)
+(defun zz-row (op f &optional a b)
+  (list op (zz-sh f) (zz-one #'zz-n op f a b) (zz-one #'zz-b op f a b) (zz-one #'zz-i op f a b)))
+(defun zz-h () (let ((h (make-hash-table))) (puthash 'k1 1 h) (puthash 'k2 2 h) h))
+(let ((print-escape-newlines t)
+      (callees (list 'zz-c-nat 'zz-c-rest 'zz-c-dyn 'zz-c-bc 'zz-c-int 'list 'if
+                     'zz-c-alias-nat 'zz-c-alias-bc 'zz-c-alias-subr 'zz-c-alias2
+                     'zz-c-auto 'zz-c-mac 'zz-c-void
+                     (symbol-function 'zz-c-nat) (symbol-function 'zz-c-rest)
+                     (symbol-function 'zz-c-dyn) (symbol-function 'zz-c-bc)
+                     (symbol-function 'zz-c-int) (symbol-function 'list)
+                     (symbol-function 'zz-c-mac)
+                     '(lambda (&optional a b) (zz-note 'lam a b))
+                     nil)))
+  (dolist (f callees)
+    (dolist (row (list (zz-row 'funcall f 1)
+                       (zz-row 'apply f 1 '(2))
+                       (zz-row 'mapcar f '(1 2))
+                       (zz-row 'maphash f (zz-h))
+                       (zz-row 'plist-member f '(p1 1 p2 2) 'p2)))
+      (prin1 row) (terpri)))
+  ;; The subr's frame: `funcall' itself called, calling each callee.
+  (dolist (f '(zz-c-nat zz-c-bc zz-c-int zz-c-alias-nat zz-c-auto))
+    (dolist (row (list (zz-row 'funcall2 #'funcall f 1)
+                       (zz-row 'apply #'funcall f '(1))
+                       (zz-row 'mapcar #'funcall (list f f))
+                       (zz-row 'maphash #'funcall (let ((h (make-hash-table))) (puthash f 1 h) h))
+                       (zz-row 'plist-member #'funcall (list f 1) 'p)))
+      (prin1 row) (terpri)))
+  ;; debug-on-next-call: the debugger at the call and at its exit.
+  (dolist (f '(zz-c-nat zz-c-rest zz-c-dyn zz-c-bc zz-c-int list zz-c-alias-nat zz-c-auto zz-c-mac zz-c-void))
+    (dolist (row (list (zz-row 'dnc-funcall f 1)
+                       (zz-row 'dnc-apply f 1 '(2))
+                       (zz-row 'dnc-mapcar f '(1 2))
+                       (zz-row 'dnc-maphash f (zz-h))
+                       (zz-row 'dnc-plist-member f '(p1 1 p2 2) 'p2)))
+      (prin1 row) (terpri))))
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
 fn native_delq_takes_a_quit_pending_when_its_walk_checks_for_one() {
     // fns.c's Fdelq (2075) walks LIST with FOR_EACH_TAIL (lisp.h 5874),
     // whose step calls maybe_quit each time its counter runs out, the
