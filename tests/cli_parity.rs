@@ -3483,6 +3483,120 @@ fn native_fixed_arity_subrs_answer_and_signal_as_their_defuns() {
 }
 
 #[test]
+fn native_byte_compiled_and_interpreted_symbol_name_plist_and_keywordp_answer_as_their_defuns() {
+    // A guard for the D4 plan's stage S12.  data.c's Fsymbol_name (818)
+    // and Fsymbol_plist (810) make CHECK_SYMBOL and read XSYMBOL's name
+    // and plist; Fkeywordp (380) answers t of a SYMBOLP whose name's
+    // first byte (SREF (SYMBOL_NAME (object), 0), the terminating NUL of
+    // an empty name) is a colon and which is interned in the initial
+    // obarray.  lisp.h's SYMBOLP and XSYMBOL take a symbol with position
+    // for its symbol only while symbols_with_pos_enabled is set.  Each
+    // subr of nil, t, a keyword, an uninterned `:k', a `:k' of another
+    // obarray, an ordinary symbol, an uninterned and an interned symbol
+    // whose name is empty, `:', a keyword with a multibyte name, a name
+    // whose first character is multibyte, an uninterned keyword, a
+    // symbol whose name `aset' made begin with a colon, each of them with
+    // a position, and a string, a fixnum, a cons and a vector, with
+    // `symbols-with-pos-enabled' nil and t: from a natively compiled
+    // function with a handler of its own and with none, from native
+    // code's `funcall' of a variable and `mapcar' (Ffuncall's subr arm
+    // calls the subr's function), byte-compiled and interpreted.  Then
+    // `symbol-plist' after `put' and after `setplist' on each symbol, and
+    // the debugger at the signal of each subr's own path.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "native-symbol-name-plist-keywordp.el",
+        r##";;; -*- lexical-binding: t -*-
+(defvar zz-dlog nil)
+(defvar zz-ob (obarray-make))
+;; Every kind of symbol the three subrs tell apart, bare and with a
+;; position, then objects that are no symbol.
+(defvar zz-bare
+  (list nil t :zz-kw (make-symbol ":k") (intern ":k" zz-ob) 'zz-sym
+        (make-symbol "") (intern "") (intern ":") (intern ":\u00e9")
+        (intern "\u00e9:") (let ((k (intern ":zz-gone"))) (unintern k obarray) k)
+        (let ((s (intern "xzz-aset"))) (aset (symbol-name s) 0 ?:) s)))
+(defvar zz-objects
+  (append zz-bare
+          (mapcar (lambda (s) (position-symbol s 3)) zz-bare)
+          (list "zz" 5 '(a . b) [a b])))
+;; The callers: natively compiled with a handler of its own and with
+;; none, its byte-compiled twin, the same function interpreted, and from
+;; native code `funcall' of a variable and `mapcar'.
+(defmacro zz-caller (name) `(lambda (x) (condition-case e (,name x) (error (list 'err e)))))
+(defmacro zz-bare-caller (name) `(lambda (x) (,name x)))
+(dolist (s '(symbol-name symbol-plist keywordp))
+  (dolist (k '(n b i))
+    (defalias (intern (format "zz-%s-%s" k s)) (eval `(zz-caller ,s) t)))
+  (defalias (intern (format "zz-nn-%s" s)) (eval `(zz-bare-caller ,s) t)))
+(defun zz-n-funcall (f x) (condition-case e (funcall f x) (error (list 'err e))))
+(defun zz-n-mapcar (f l) (condition-case e (mapcar f l) (error (list 'err e))))
+(dolist (s '(symbol-name symbol-plist keywordp))
+  (native-compile (intern (format "zz-n-%s" s)))
+  (native-compile (intern (format "zz-nn-%s" s)))
+  (byte-compile (intern (format "zz-b-%s" s))))
+(native-compile 'zz-n-funcall)
+(native-compile 'zz-n-mapcar)
+(dolist (s '(symbol-name symbol-plist keywordp))
+  (dolist (k '("n" "nn"))
+    (let ((f (intern (format "zz-%s-%s" k s))))
+      (unless (native-comp-function-p (symbol-function f)) (error "%s is not native" f))))
+  (let ((f (intern (format "zz-b-%s" s))))
+    (unless (byte-code-function-p (symbol-function f)) (error "%s is not byte code" f))))
+(dolist (f '(zz-n-funcall zz-n-mapcar))
+  (unless (native-comp-function-p (symbol-function f)) (error "%s is not native" f)))
+(defun zz-fn (k s) (intern (format "zz-%s-%s" k s)))
+;; The frames outside the debugger, each its function or the type of it.
+(defun zz-frames ()
+  (let ((fs (cdr (memq 'zz-dbg (mapcar #'cadr (backtrace-frames))))) (n 0) r)
+    (while (and fs (< n 4))
+      (push (if (symbolp (car fs)) (car fs) (type-of (car fs))) r)
+      (setq fs (cdr fs) n (1+ n)))
+    (nreverse r)))
+(defun zz-dbg (&rest a) (push (list a (zz-frames)) zz-dlog) nil)
+(defun zz-row (s x)
+  (list (funcall (zz-fn 'n s) x)
+        (condition-case e (funcall (zz-fn 'nn s) x) (error (list 'outer e)))
+        (zz-n-funcall s x)
+        (zz-n-mapcar s (list x x))
+        (funcall (zz-fn 'b s) x)
+        (funcall (zz-fn 'i s) x)))
+(defun zz-rows (phase subrs)
+  (dolist (s subrs)
+    (let ((i 0))
+      (dolist (x zz-objects)
+        (dolist (flag '(nil t))
+          (let ((r (let ((symbols-with-pos-enabled flag)) (zz-row s x))))
+            (prin1 (list phase s i flag r)) (terpri)))
+        (setq i (1+ i))))))
+(let ((print-escape-newlines t)
+      (old-nil (symbol-plist nil))
+      (old-t (symbol-plist t)))
+  ;; nil's and t's plists as this program sets them: an image's own
+  ;; differ (GNU's nil holds keyboard.c's modifier cache).
+  (setplist nil (list 'zz-nil 0))
+  (setplist t (list 'zz-t 0))
+  (zz-rows 0 '(symbol-name symbol-plist keywordp))
+  (dolist (s zz-bare) (put s 'zz-a 1))
+  (zz-rows 1 '(symbol-plist))
+  (dolist (s zz-bare) (setplist s (list 'zz-b 2)))
+  (zz-rows 2 '(symbol-plist))
+  (setplist nil old-nil)
+  (setplist t old-t)
+  ;; The debugger at the signal of each subr's own path, from native code
+  ;; with no handler of its own.
+  (dolist (s '(symbol-name symbol-plist))
+    (dolist (x (list 5 (position-symbol 'zz-sym 3)))
+      (setq zz-dlog nil internal-when-entered-debugger -1)
+      (let ((r (let ((debugger #'zz-dbg) (debug-on-signal t) (debug-on-error t))
+                 (condition-case e (funcall (zz-fn 'nn s) x) (error (list 'outer e))))))
+        (prin1 (list 'debugger s r zz-dlog)) (terpri)))))
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
 fn native_many_subrs_answer_and_signal_as_their_defuns() {
     // comp.c's freloc slot (865) holds each subr's C function, and native
     // code calls a subr of any number of arguments through it with the

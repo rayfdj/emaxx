@@ -4788,6 +4788,7 @@ pub(crate) mod tests {
             (private(":x"), false),
             (private("y"), false),
             (private(":\u{e9}-private-name-of-many-bytes"), false),
+            (SymbolName::make_symbol(Value::string("")), false),
         ];
         for (symbol, keyword) in &symbols {
             assert_eq!(symbol.is_keyword(), *keyword, "{symbol:?}");
@@ -4801,6 +4802,10 @@ pub(crate) mod tests {
                 unreachable!("the symbol it was given")
             };
             assert_eq!(held.is_keyword(), *keyword, "{symbol:?}");
+        }
+        // lispsym's nil and t, whose names are "nil" and "t".
+        for symbol in [SymbolName::nil(), SymbolName::t()] {
+            assert!(!symbol.is_keyword() && !reference(&symbol), "{symbol:?}");
         }
     }
 

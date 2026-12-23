@@ -8721,6 +8721,23 @@ mod tests {
             "position-symbol",
             &[keyword, fixnum(9)],
         );
+        s.make(
+            "nil with position",
+            "position-symbol",
+            &[Value::Nil, fixnum(5)],
+        );
+        let empty = string("", false);
+        s.make(
+            "an uninterned symbol whose name is empty",
+            "make-symbol",
+            &[empty],
+        );
+        let empty = string("", false);
+        s.make(
+            "the interned symbol whose name is empty",
+            "intern",
+            &[empty],
+        );
 
         s.add("a list", Value::list([symbol, fixnum(2)]));
         s.add("a dotted pair", Value::cons(symbol, fixnum(2)));
@@ -9324,6 +9341,82 @@ mod tests {
                     entry.name
                 );
             }
+        }
+
+        // The pipe process's descriptors go with the test.
+        for (name, value) in samples.iter() {
+            if *name == "a process" {
+                crate::lisp::primitives::call(
+                    &mut interpreter,
+                    "delete-process",
+                    &[*value],
+                    &mut environment,
+                )
+                .expect("delete the sample process");
+            }
+        }
+    }
+
+    /// `symbol-name' and `symbol-plist', which read a symbol's cell (data.c's
+    /// Fsymbol_name and Fsymbol_plist), of every sample with
+    /// `symbols-with-pos-enabled' nil and then t: their entries answer and
+    /// signal as their primitives, as each symbol among the samples has
+    /// its plist of before, then after `put', then after `setplist'.
+    #[test]
+    fn symbol_name_and_symbol_plist_entries_agree_over_the_samples() {
+        let mut interpreter = Interpreter::new();
+        let mut environment = Env::new();
+        let mut runtime = NativeRuntime::default();
+        let samples = sample_objects(&mut interpreter, &mut environment);
+        let key = Value::symbol("word-level-key");
+        for step in 0..3 {
+            for (name, value) in samples.iter() {
+                if !value.is_symbol() {
+                    continue;
+                }
+                let stored = match step {
+                    0 => continue,
+                    1 => crate::lisp::primitives::call(
+                        &mut interpreter,
+                        "put",
+                        &[*value, key, Value::Integer(1)],
+                        &mut environment,
+                    ),
+                    _ => {
+                        let plist = Value::list([key, Value::Integer(2)]);
+                        crate::lisp::primitives::call(
+                            &mut interpreter,
+                            "setplist",
+                            &[*value, plist],
+                            &mut environment,
+                        )
+                    }
+                };
+                stored.unwrap_or_else(|error| panic!("a plist for {name}: {error:?}"));
+            }
+            for enabled in [Value::Nil, Value::T] {
+                interpreter.set_symbol_value_cell("symbols-with-pos-enabled", enabled);
+                for subr in ["symbol-name", "symbol-plist"] {
+                    for (name, value) in samples.iter() {
+                        let answer = assert_entry_agrees(
+                            &mut interpreter,
+                            &mut runtime,
+                            &mut environment,
+                            subr,
+                            &[*value],
+                        );
+                        // A bare symbol has a name, and after the first
+                        // step a plist.
+                        if value.is_symbol() && (step > 0 || subr == "symbol-name") {
+                            assert!(
+                                answer.is_ok_and(|answer| !answer.is_nil()),
+                                "{subr} of {name} at step {step}"
+                            );
+                        }
+                    }
+                }
+            }
+            interpreter.set_symbol_value_cell("symbols-with-pos-enabled", Value::Nil);
         }
 
         // The pipe process's descriptors go with the test.
