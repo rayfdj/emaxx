@@ -271,7 +271,10 @@ pub(crate) struct NameFacts {
 
 impl NameFacts {
     /// The body `call_with_facts_arity_checked' calls straight away: the
-    /// direct entry of a builtin that is no special form.
+    /// direct entry of a builtin that is no special form.  Each subr
+    /// carries it as a constant (`subr_entry'); the agreement test reads
+    /// it here.
+    #[cfg(test)]
     pub(crate) fn ordinary_direct(&self) -> Option<DirectPrimitive> {
         self.direct.filter(|_| self.builtin && !self.special_form)
     }

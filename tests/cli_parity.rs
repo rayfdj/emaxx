@@ -3913,6 +3913,191 @@ fn native_byte_compiled_and_interpreted_assoc_and_delq_answer_as_fns_c() {
 }
 
 #[test]
+fn native_byte_compiled_and_interpreted_calls_take_each_subr_s_own_path() {
+    // A DEFUN's Lisp_Subr is static data (lisp.h 3471-3477): native code
+    // calls `subr->function' through the freloc table (comp.c 864-865),
+    // and whatever the arguments, the subr's C function answers.  Each
+    // subr below is called from one natively compiled function with no
+    // handler of its own (a function with one calls through `funcall'),
+    // from its byte-compiled twin and from the same function interpreted;
+    // a row is the three answers, or the conditions the native caller
+    // `zz-catch' caught from inside the subr, or what a function the subr
+    // called threw to it.  data.c's Fplus (3271), Fminus (3282), Fmax
+    // (3441), Fmin (3450), Flss (2836) and Feqlsign (2828): bignum
+    // results, floats, NaN, a marker, wrong types; eval.c's Fapply (2700)
+    // and Ffuncall (3067), fns.c's Fmapcar (3460) and Fmaphash (5967)
+    // with functions that run Lisp, signal, throw, collect, read their
+    // backtrace frames, change the table, and of each kind; Fmember
+    // (1899) on equal and eq elements, dotted and circular lists;
+    // data.c's Fboundp (714), Fdefault_boundp (1973), Fdefault_value
+    // (1986), Flocal_variable_p (2383) and Fset_default (2097) on plain,
+    // void, buffer-local, let-bound, aliased, forwarded, constant and
+    // watched variables; fns.c's Fplist_member (2714) with a predicate;
+    // and the subrs whose entries decline an argument to their own
+    // DEFUN: data.c's Fcar (656), Fcdr (674), Ftype_of (185),
+    // Fsymbol_value (1613), Ffboundp (758) and Fsymbol_function (802),
+    // fns.c's Flength (128) and Fnreverse (2237).
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "native-subrs-own-paths.el",
+        r##";;; -*- lexical-binding: t -*-
+(define-error 'zz-err "zz")
+(defvar zz-bound 1)
+(defvar zz-void)
+(makunbound 'zz-void)
+(defvar-local zz-local 'default)
+(defvar zz-special 'global)
+(defvar zz-watched 0)
+(defvar zz-log nil)
+(add-variable-watcher 'zz-watched
+                      (lambda (s v o _w) (push (list s v o) zz-log)
+                        (when (eq v 'boom) (signal 'zz-err (list v)))))
+(defvaralias 'zz-alias 'zz-bound)
+(defconst zz-const 7)
+(defmacro zz-calls ()
+  '(lambda (op a b c)
+     (cond ((eq op 'plus2) (+ a b)) ((eq op 'plus3) (+ a b c)) ((eq op 'plus1) (+ a))
+           ((eq op 'minus2) (- a b)) ((eq op 'minus1) (- a))
+           ((eq op 'min) (min a b)) ((eq op 'max) (max a b)) ((eq op 'max3) (max a b c))
+           ((eq op 'apply2) (apply a b)) ((eq op 'apply1) (apply a)) ((eq op 'apply3) (apply a b c))
+           ((eq op 'mapcar) (mapcar a b)) ((eq op 'maphash) (maphash a b))
+           ((eq op 'member) (member a b))
+           ((eq op 'boundp) (boundp a)) ((eq op 'default-boundp) (default-boundp a))
+           ((eq op 'default-value) (default-value a))
+           ((eq op 'local-variable-p1) (local-variable-p a))
+           ((eq op 'local-variable-p) (local-variable-p a b))
+           ((eq op 'set-default) (set-default a b))
+           ((eq op 'plist-member) (plist-member a b c))
+           ((eq op 'funcall) (funcall a b))
+           ((eq op 'car) (car a)) ((eq op 'cdr) (cdr a))
+           ((eq op 'length) (length a)) ((eq op 'nreverse) (nreverse a))
+           ((eq op 'type-of) (type-of a)) ((eq op 'symbol-value) (symbol-value a))
+           ((eq op 'fboundp) (fboundp a)) ((eq op 'symbol-function) (symbol-function a))
+           ((eq op 'lss) (< a b)) ((eq op 'eqlsign) (= a b))
+           (t (error "No op %s" op)))))
+(defalias 'zz-n (zz-calls))
+(defalias 'zz-b (zz-calls))
+(defalias 'zz-i (zz-calls))
+(defun zz-catch (f &rest args)
+  (catch 'zz-tag (condition-case e (apply f args) (error (list 'caught e)))))
+(defun zz-frames ()
+  (let (fs)
+    (mapbacktrace (lambda (_evald fun _args _flags)
+                    (push (if (symbolp fun) fun (type-of fun)) fs)))
+    (setq fs (cdr (memq 'zz-frames (nreverse fs))))
+    (let ((n 0) r)
+      (while (and fs (< n 6)) (push (car fs) r) (setq fs (cdr fs) n (1+ n)))
+      (nreverse r))))
+(native-compile 'zz-n)
+(native-compile 'zz-catch)
+(byte-compile 'zz-b)
+(dolist (f '(zz-n zz-catch))
+  (unless (native-comp-function-p (symbol-function f)) (error "%s is not native" f)))
+(unless (byte-code-function-p (symbol-function 'zz-b)) (error "zz-b is not byte code"))
+(unless (interpreted-function-p (symbol-function 'zz-i)) (error "zz-i is not interpreted"))
+(defun zz-row (op &optional a b c)
+  (list op (zz-catch #'zz-n op a b c) (zz-catch #'zz-b op a b c) (zz-catch #'zz-i op a b c)))
+(defun zz-fresh-hash ()
+  (let ((h (make-hash-table :test 'equal))) (puthash 'k1 1 h) (puthash "k2" 2 h) (puthash 3 'v3 h) h))
+(let* ((circ (list 'a 'b 'c))
+       (sig (lambda (&rest x) (signal 'zz-err x)))
+       (thrower (lambda (&rest x) (throw 'zz-tag (list 'thrown x))))
+       (collect (lambda (&rest x) (garbage-collect) (list 'collected x)))
+       (frames (lambda (&rest x) (list x (zz-frames))))
+       (bc (byte-compile (lambda (x) (list 'bc x))))
+       (marker (with-current-buffer (get-buffer-create " zz") (insert "abcdef") (copy-marker 3)))
+       (print-escape-newlines t))
+  (setcdr (cddr circ) circ)
+  (dolist (row
+           (list
+            ;; data.c's arith_driver: overflow to a bignum, floats, a marker, wrong types.
+            (zz-row 'plus2 1 2) (zz-row 'plus2 most-positive-fixnum 1) (zz-row 'plus2 1 1.5)
+            (zz-row 'plus2 marker 1) (zz-row 'plus2 'x 1) (zz-row 'plus2 1 nil)
+            (zz-row 'plus3 1 2 3) (zz-row 'plus3 1 2 'x) (zz-row 'plus1 5) (zz-row 'plus1 'x)
+            (zz-row 'minus2 most-negative-fixnum 1) (zz-row 'minus2 1.5 1) (zz-row 'minus2 marker 1)
+            (zz-row 'minus2 "s" 1) (zz-row 'minus1 most-negative-fixnum) (zz-row 'minus1 'x)
+            ;; minmax_driver: the first of equal arguments, a float, NaN, a marker.
+            (zz-row 'min 1 1.0) (zz-row 'max 1.0 1) (zz-row 'max 1 0.0e+NaN) (zz-row 'min marker 9)
+            (zz-row 'max 'x 1) (zz-row 'max3 1 5 2) (zz-row 'max3 1 2 'x)
+            (zz-row 'lss 1 1.5) (zz-row 'lss marker 9) (zz-row 'lss 'x 1) (zz-row 'eqlsign 1 1.0)
+            ;; Fapply: one argument, a spread list, an improper one, a body that runs Lisp.
+            (zz-row 'apply2 #'+ '(1 2)) (zz-row 'apply1 '(+ 1 2)) (zz-row 'apply3 #'list 1 '(2 3))
+            (zz-row 'apply2 #'+ '(1 . 2)) (zz-row 'apply2 #'+ 5) (zz-row 'apply2 'zz-nofun '(1))
+            (zz-row 'apply2 sig '(1 2)) (zz-row 'apply2 thrower '(1)) (zz-row 'apply2 collect '(1))
+            (zz-row 'apply2 frames '(1))
+            ;; Fmapcar: each sequence, a function that signals, throws, collects, reads frames.
+            (zz-row 'mapcar #'1+ '(1 2 3)) (zz-row 'mapcar #'identity [a b]) (zz-row 'mapcar #'identity "ab")
+            (zz-row 'mapcar #'identity (bool-vector t nil)) (zz-row 'mapcar #'identity 5)
+            (zz-row 'mapcar #'identity '(1 . 2)) (zz-row 'mapcar #'identity circ)
+            (zz-row 'mapcar sig '(1 2)) (zz-row 'mapcar thrower '(1 2)) (zz-row 'mapcar thrower [x])
+            (zz-row 'mapcar collect '(1 2)) (zz-row 'mapcar frames '(1)) (zz-row 'mapcar bc '(1 2))
+            (zz-row 'mapcar #'zz-n '(1)) (zz-row 'mapcar #'car '(1))
+            ;; Fmaphash: functions of each kind, a signal, a throw, a collection, frames,
+            ;; a table changed by its function, a wrong type.
+            (let (r) (list (zz-row 'maphash (lambda (k v) (push (list k v) r)) (zz-fresh-hash)) (reverse r)))
+            (zz-row 'maphash sig (zz-fresh-hash)) (zz-row 'maphash thrower (zz-fresh-hash))
+            (zz-row 'maphash collect (zz-fresh-hash)) (zz-row 'maphash #'cons (zz-fresh-hash))
+            (zz-row 'maphash #'car (zz-fresh-hash)) (zz-row 'maphash bc (zz-fresh-hash))
+            (let (r) (list (zz-row 'maphash (lambda (k v) (push (list k v (zz-frames)) r)) (zz-fresh-hash))
+                           (reverse r)))
+            (let ((h (zz-fresh-hash)) r)
+              (list (zz-row 'maphash (lambda (k v) (push k r) (remhash 3 h) (puthash 'new v h)) h)
+                    (reverse r) (hash-table-count h)))
+            (zz-row 'maphash #'ignore 5) (zz-row 'maphash #'ignore nil)
+            ;; Fmember: equal and eq elements, a wrong type, dotted and circular lists.
+            (zz-row 'member 'b '(a b c)) (zz-row 'member 2 '(1 2 3)) (zz-row 'member "b" '("a" "b"))
+            (zz-row 'member 1.0 '(1 1.0)) (zz-row 'member '(1) '((0) (1))) (zz-row 'member 'a 5)
+            (zz-row 'member "x" '("a" . 5)) (zz-row 'member 'z circ) (zz-row 'member "z" circ)
+            ;; The variable subrs: plain, void, buffer-local, let-bound (the default binding),
+            ;; aliased, forwarded, constant, watched, wrong types.
+            (zz-row 'boundp 'zz-bound) (zz-row 'boundp 'zz-void) (zz-row 'boundp 'zz-local)
+            (zz-row 'boundp 'zz-alias) (zz-row 'boundp 'fill-column) (zz-row 'boundp nil)
+            (zz-row 'boundp :kw) (zz-row 'boundp 5)
+            (zz-row 'default-boundp 'zz-bound) (zz-row 'default-boundp 'zz-void)
+            (zz-row 'default-boundp 'fill-column) (zz-row 'default-boundp "s")
+            (zz-row 'default-value 'zz-bound) (zz-row 'default-value 'zz-void)
+            (zz-row 'default-value 'zz-local) (zz-row 'default-value 'fill-column)
+            (zz-row 'default-value 'zz-alias) (zz-row 'default-value 5)
+            (zz-row 'local-variable-p1 'zz-local) (zz-row 'local-variable-p 'zz-local nil)
+            (zz-row 'local-variable-p 'fill-column nil) (zz-row 'local-variable-p 'zz-local (get-buffer " zz"))
+            (zz-row 'local-variable-p 5 nil) (zz-row 'local-variable-p 'zz-local 5)
+            (with-temp-buffer
+              (setq zz-local 'here) (setq fill-column 33)
+              (list (zz-row 'boundp 'zz-local) (zz-row 'default-value 'zz-local)
+                    (zz-row 'local-variable-p1 'zz-local) (zz-row 'local-variable-p1 'fill-column)
+                    (zz-row 'local-variable-p 'zz-local (get-buffer " zz"))
+                    (zz-row 'default-value 'fill-column)
+                    (zz-row 'set-default 'zz-local 'set-from-temp) zz-local (default-value 'zz-local)))
+            (let ((zz-special 'let-bound))
+              (list (zz-row 'default-value 'zz-special) (zz-row 'boundp 'zz-special)
+                    (zz-row 'set-default 'zz-special 'set-in-let) zz-special))
+            zz-special
+            (zz-row 'set-default 'zz-bound 2) zz-bound (zz-row 'set-default 'zz-alias 3) zz-bound
+            (zz-row 'set-default 'zz-watched 1) zz-watched (zz-row 'set-default 'zz-watched 'boom)
+            zz-watched (reverse zz-log)
+            (zz-row 'set-default nil 1) (zz-row 'set-default :k 1) (zz-row 'set-default 'zz-const 1)
+            (zz-row 'set-default 5 1)
+            ;; plist-member's predicate, funcall's own entry.
+            (zz-row 'plist-member '(a 1 b 2) 'b nil) (zz-row 'plist-member '("a" 1 "b" 2) "b" #'equal)
+            (zz-row 'plist-member '(a 1 b 2) 'b sig) (zz-row 'plist-member '(a 1 b 2) 'b thrower)
+            (zz-row 'plist-member '(a 1 b 2) 'b frames) (zz-row 'plist-member '(a 1 . 2) 'z #'eq)
+            (zz-row 'funcall #'1+ 1) (zz-row 'funcall 'zz-nofun 1) (zz-row 'funcall frames 1)
+            ;; The slow paths of entries of their own.
+            (zz-row 'car 'x) (zz-row 'car marker) (zz-row 'cdr 5)
+            (zz-row 'length '(1 2 . 3)) (zz-row 'length circ) (zz-row 'length [1 2]) (zz-row 'length 'x)
+            (zz-row 'nreverse [1 2 3]) (zz-row 'nreverse '(1 2 . 3)) (zz-row 'nreverse 'x)
+            (zz-row 'type-of (make-bool-vector 2 t)) (zz-row 'type-of marker) (zz-row 'type-of (record 'r 1))
+            (zz-row 'symbol-value 'zz-void) (zz-row 'symbol-value 'zz-local) (zz-row 'symbol-value 'zz-alias)
+            (zz-row 'symbol-value 'fill-column) (zz-row 'symbol-value 5)
+            (zz-row 'fboundp nil) (zz-row 'fboundp 5) (zz-row 'symbol-function nil)
+            (zz-row 'symbol-function "s")))
+    (prin1 row) (terpri)))
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
 fn native_delq_takes_a_quit_pending_when_its_walk_checks_for_one() {
     // fns.c's Fdelq (2075) walks LIST with FOR_EACH_TAIL (lisp.h 5874),
     // whose step calls maybe_quit each time its counter runs out, the

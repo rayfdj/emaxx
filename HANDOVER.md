@@ -167,6 +167,15 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   words (193.1 against GNU's 167.0, 38 fewer a call) and `delq' GNU's
   Fdelq, now taking a quit where FOR_EACH_TAIL does (185.1 against
   151.0).  S10 is next.
+  Round 459: stage S10, the plan's last; the cascade and the words a
+  subr learned at its first call are gone but `facts', and each subr's
+  body is a constant of its own (`maphash' 3,494.2 against GNU's
+  3,188.0, 728 fewer a call; `boundp' 84.1 against 73.0, 51 fewer); the
+  gate found the conservative scan taking any byte of a symbol's cell
+  for the symbol, now only live_symbol_holding's six offsets.  D4 stays
+  open: the call path costs GNU's, and what is left over GNU's is in
+  some subrs' bodies and in Ffuncall's path, the window accessors among
+  them.
 - **Done: D9** (round 376).  A one-argument recursion of dynamic-binding
   byte code costs 634.0 instructions a level against GNU's 636.2 (693.0
   before); the lexical one 360.1 against 314.9, and the suite's
@@ -26808,6 +26817,167 @@ setup_process_coding_systems's check now refuses). A 13-form
   +4.8 then -2.2 (run-to-run variation); every other probe within 0.4.
   Left over GNU's: `assoc' 26 a call and `delq' 34, mostly the entries
   and lisp_eq's two vectorlike tests a cell.  D4's stage S10 is left.
+- **Round 459: the cascade and the lazy words retired (M2, D4, the
+  plan's stage S10; not closed).**  **GNU**: a DEFUN's Lisp_Subr is
+  static data complete at link time (lisp.h 3471-3477: `function',
+  `min_args', `max_args', `symbol_name'); nothing about a subr is
+  learned at its first call, and native code calls `subr->function.aN'
+  through the freloc table (comp.c 864-865).  **Before**: each
+  NativeSubr carried four words filled at its first use: `kind' (the
+  DirectSubr kind of its name among the 46 of `of_name', plus one),
+  `direct' (the body its name's facts resolve), `full_arity_entry'
+  (recorded by invoke_other_subr) and `facts' (a OnceLock of the name's
+  dispatch facts); `invoke_subr''s first branch and the slow paths of
+  the general wrappers decoded the kind at run time and went through the
+  cascade (`invoke_kind_subr', `invoke_word_level_subr',
+  `invoke_context_free_kind').  **The change** (1fc890ac): DirectSubr,
+  `of_name', the cascade, `kind', `direct' and `full_arity_entry' are
+  gone; `invoke_subr' calls the subr's own path, `invoke_other_subr',
+  the branch every subr of kind Other already took.  The generator emits
+  one constant a subr (`ENTRY_NNNN', 1,455: 1,388 a body and 67 none,
+  the 21 special forms, 45 file-name operations and
+  `frame-windows-min-size'), the body GNU's DEFUN static names, which
+  the static table and the general entries share: one constant could not
+  evaluate 1,455 lookups within rustc's limit on constant evaluation,
+  and allowing that lint is forbidden.  Both tables are regenerated, the
+  Linux one by CI's recipe and the Darwin one by `--reemit'; no subr's
+  name line changed.  The five variable entries take their subr as a
+  constant parameter (`native_variable_entry::<BOUNDP>' and the rest),
+  each a body of its own as each is a DEFUN of its own in data.c (the
+  first build switched on a narrower kind at run time and was 7 dearer
+  on `local-variable-p').  `invoke_native_mapcar' and `invoke_subr' are
+  functions of their own (`#[inline(never)]'), as Fmapcar is and as
+  `invoke_subr' was: with the cascade gone each had one caller and was
+  inlined into a loop, `mapcar' 3.8 dearer an element.  `facts' stays:
+  its readers need the name's dispatch module, the file-name operations'
+  handler search and the special forms' arms, which no constant or GNU
+  field gives without a new body for each operation or a table (the
+  brief's stop condition), so a NativeSubr still carries one OnceLock
+  filled at first use; S10 as the plan states it does not name it.
+  Every name `of_name' held is in the generator's scanned span, so the
+  anti-cheat inventory and EXACT_NATIVE_C_FAST_PATHS still agree;
+  anti_cheat.rs is untouched.  **Tests**, committed first: a cli_parity
+  guard (9823a6a8), 143 rows natively compiled with no handler of its
+  own, byte-compiled and interpreted, of the thirteen subrs that reached
+  the cascade through a general wrapper (`+', `-', `min', `max',
+  `apply', `mapcar', `maphash', `member', `boundp', `default-boundp',
+  `default-value', `local-variable-p', `set-default': wrong types,
+  bignum, float and marker arguments, improper and circular lists,
+  functions that signal, throw, collect and read their backtrace frames,
+  plain, void, buffer-local, let-bound, aliased, forwarded, constant and
+  watched variables), the comparisons, `plist-member', `funcall' and the
+  slow paths of the entries of their own, GNU and the base agreeing,
+  also under EMAXX_GC_VERIFY=1; library guards (f19f85ff) passing on the
+  base code: that each of the 46 subrs with a path of its own has an
+  entry of its own, that every general entry of both tables calls its
+  own index's constant, that each subr carries its name's body, and 110
+  calls of 45 subrs through their entry, `invoke_subr' and the primitive
+  with the same answers.  After the review (below), test changes only
+  (71878016, cb4c5f3f, 4070be50): whether two addresses are one function
+  is told by the test binary's own symbol table (a test helper reads
+  /proc/self/exe's ELF symbols: one address, or two copies with a symbol
+  name and size in common and the same code over that size), not by
+  bytes up to a first 0xc3, which can fall inside an instruction; rustc
+  copies a small function into each codegen unit that takes its address,
+  so the gate profile's binary held five subrs' bodies at two addresses
+  each; a run-time test gives call_fixed_subr and call_many_subr one
+  subr's index and another's body, so the answer tells the path taken:
+  in range the body in line (6, nil, -1, 8 where the path out of line
+  answers 4, t, 0, 14), with a null vector or below the minimum out of
+  line; two assertions that counted the tests' own lists are removed.
+  **Counts** (instructions an iteration of the native probes' loops;
+  base, head built from 1049dc3b, GNU): `maphash' 4,222.1, 3,494.2,
+  3,188.0 (its function's call no longer passes the cascade, 72.8 an
+  entry); `boundp' 135.2, 84.1, 73.0; `default-boundp' 137.1, 84.1,
+  77.0; `default-value' 130.2, 85.1, 76.0; `local-variable-p' 137.2,
+  92.1, 78.0; `set-default' 133.1, 84.1, 150.0; `member' 175.2, 167.2,
+  160.0; `apply' 642.1, 628.1, 545.0; `mapcar' 5,087.4, 5,100.7,
+  5,777.6, a call of eight elements; every other native probe within
+  0.1.  The release binary's text is 4,736 bytes smaller (10,065,032 to
+  10,060,296); a non-incremental `cargo check' takes 38 to 45 s on the
+  base and on the head.  The independent review (does the round cheat or
+  break something) ran programs natively compiled, byte-compiled and
+  interpreted on GNU (each under a memory and a time limit), the base
+  and the head, also under EMAXX_GC_VERIFY=1: 159 lines of the thirteen
+  subrs (from each mode, `funcall' and `apply' of the symbol and of the
+  subr object, wrong argument counts, throws, signals and quits out of
+  `mapcar', `maphash' and `apply', local, default, aliased, watched and
+  constant variables), 90 of `backtrace-frames' and `backtrace', 124 of
+  other subrs (fixed arities 0 to 8, MANY, the file-name operations with
+  no body, `frame-windows-min-size', special forms through `eval' and
+  `funcall') and the committed guard's 143: GNU, the base and the head
+  print the same in every one.  It listed the words' readers and writers
+  at the base itself and found the implementer's list complete, nothing
+  surviving under another name and no static, OnceLock or table added;
+  it confirmed that `facts' cannot be served by a constant without new
+  bodies or a table and that S10 as the plan states it is complete
+  without it; that anti_cheat.rs is untouched and every name of
+  `of_name' is in the scanned span at both commits; that both tables are
+  the generator's output byte for byte; and, by reading, that natively
+  compiled `length' of a dotted or circular list walks it twice where
+  the base walked it three times (GNU once), a difference only an
+  asynchronous quit could see.  It found nothing broken and no cheating,
+  and four weaknesses in the round's tests, all fixed by the three test
+  commits above and checked again by the reviewer: a byte comparison
+  that could take two bodies for one, two assertions that could not
+  fail, run-time route checks replaced by a check of the generated text,
+  and an address comparison across codegen units.  Validation of the
+  round's eight commits, gate profile, one test thread a process, run as
+  a user other than root.  On 4070be50 the gate failed twice at its
+  primitives group, in the same assertion of the library test that alias
+  redirections keep their handover fields and that the targets they
+  replace are reclaimed: one of the three replaced alias targets,
+  `first-1', survived two collections (`((0 1 3 3) ...)' where the test
+  expects `((0 0 3 3) ...)'); the test passed alone ten times on that
+  binary.  The cause is a root GNU lacks.  eval_cons_call kept the
+  called symbol's word in a stack slot and, once that word was dead, a
+  bool in the same slot's low byte; the word left, read as an address,
+  fell one byte into the cell `first-1' was later given from the free
+  list, and the conservative scan took any address inside a symbol's
+  cell for the symbol.  alloc.c's live_symbol_holding (4954-4996) takes
+  only the object and the addresses of u.s.name, val, function, plist
+  and next, on both of mark_memory's tries, the word as it is and the
+  word plus lispsym (5303-5319); the scan applied that rule to a cons
+  (live_cons_holding) and not to a symbol.  The base has the same
+  defect; whether a binary meets it depends on the heap's layout against
+  lispsym's address.  Committed test first (494ae41f: every byte of a
+  heap symbol's cell, as an address and as the symbol's word plus that
+  offset, is taken for the symbol only at the six offsets; it failed at
+  offset 1), then the fix (1049dc3b: `symbols::ROOT_OFFSETS', checked by
+  the symbol arm of value_of_found, through which the lispsym try now
+  goes); the failing test's expected output is unchanged.  On 1049dc3b:
+  the grouped gate 3,913 passed, 0 failed, 2 ignored; cli 30, cli_parity
+  301 (the round's guard among them), ert_runner 3, native_comp_identity
+  1, native_thread_continuations 18, package_lifecycle 5,
+  runtime_ownership 7 and runtime_forgotten_handle 1; the doctests, 9
+  passing and 18 that must fail to compile; the harness's own tests 59.
+  The round audit reports no hard finding, 15,906 changed lines (most of
+  them the two regenerated tables) with 7 tests and 22 assertions added
+  and 2 tests and 14 assertions removed; clippy `-D warnings' and
+  rustfmt clean.  **Cost.**  Instructions a unit against round 458's
+  release, both measured in one session at install paths of one length,
+  the head built from 1049dc3b: callint -3,844.5, dyn-rec -55.0, lex-rec
+  -25.4, callint-p -8.0, replace-match -5.4, string-match -5.0, apply-11
+  -4.9, interp-ignore -4.1, mapcar-bc -2.3, startup 86,839 lower;
+  native-mapcar +9.0 and killall +15.6, each 18 executed alignment
+  no-ops more with other instructions fewer (counted instruction by
+  instruction on both binaries, the head built from 1fc890ac:
+  `invoke_native_mapcar' 3.0 to 21.0 no-ops and 994.4 to 996.7 others a
+  call, its entry 7.0 lower; `run_verified' under killall 189.1 to 207.1
+  no-ops and 5,099.6 to 5,096.6 others), as round 410's, and by function
+  on 1049dc3b's build killall's rise is `run_verified''s alone, 5,288.7
+  to 5,303.7 a unit as on 1fc890ac's; every other probe within 0.5.
+  Left over GNU: the general entries around bodies dearer than GNU's or
+  out of line (`symbol-name' 27, `plist' 25, `quo' 73, the window
+  accessors 98 for three), the bodies (`assoc' 25, `delq' 33, `keywordp'
+  28, `purecopy' 27, the variable entries 6 to 13), and Ffuncall's path
+  (`funcall' 67, `apply' 82, `funcall' of a subr 40, `maphash' 30 an
+  entry).  **D4**: the plan's stages are all done, and the call path
+  itself costs GNU's (`bufferp' and `<' 76.1 an iteration against GNU's
+  73.0, from 126.1 before round 374); the milestone item stays open,
+  because the excesses above are per-call excesses where GNU does less,
+  the window accessors among them, the item's second example
+  (`window-top-child' 113 against 27 in round 321).
 - **Round 367 is unfinished: its draft is packaged in `wip/r367/`, and
   `src/` is round 366's.**  The subject is the finding below that `nil'
   and `t' are symbols to eval_sub.  `wip/r367/impl.patch` is the change
@@ -31530,6 +31700,26 @@ ert-tests as a whole 26,307 ms against 27,211.
   against 1.09), semantic-utest-ia (2.30 against 1.87), package-tests
   (5.76 against 5.49) and python-tests (4.02 against 3.77).
 
+**On `8111316`** (round 458): the Rust gate (run 51258376158) passed on
+  its first attempt: 3,909 library tests, the eight integration targets
+  (365, the round's two cli_parity tests among them), the binaries'
+  tests (63) and the doc stage, nine doctests passing and eighteen that
+  must fail to compile, none failed.  The frozen run (run 51258392987)
+  matched all 7,928 outcomes with no unsuccessful execution and no
+  accepted pair, `eglot-test-rust-completion-exit-function' passing on
+  both sides.  Setup 71.3 s against 66.0 s (1.080), test bodies 287.0 s
+  against 269.3 s (1.065), in all 1.068 (GNU's suite took 335 s, round
+  457's 259 s: a slower runner); process-tests' bodies took 11.50 s
+  against 1.93 s, `process-tests/multiple-threads-waiting' 9.67 s of
+  them against 0.005 s, round 427's wait; without process-tests the
+  bodies read 1.030, without it and the eglot file 1.041 (the eglot
+  file's bodies took 34.13 s against 35.63 s), and over the 40 files
+  whose body took GNU more than a second the median of the per-file body
+  ratios is 1.022.  The widest body gaps are tramp-tests (21.30 s
+  against 18.69 s), comp-tests (15.76 against 14.57), mule-tests (2.79
+  against 1.98), semantic-utest-ia (3.34 against 2.67), package-tests
+  (6.78 against 6.27) and electric-tests (0.95 against 0.58).
+
 **The eglot mismatch of rounds 383 to 389 is GNU's own race**, found on
   25 Nov by running the one test alone.
   `eglot-test-rust-completion-exit-function' connects twice
@@ -31556,6 +31746,19 @@ ert-tests as a whole 26,307 ms against 27,211.
   The first acceptance was in round 396's run: GNU's side timed out.
 
 **Findings recorded, not fixed:**
+- **Found after the scope lock (round 459), outside the round.**  One
+  line each: the slow paths of the entries of their own still find their
+  subr through OnceLock statics of its index, filled by name at first
+  use; round 457's two `fn_addr_eq' assertions in the fixed and MANY
+  entry tests compare addresses across codegen units, which rustc's
+  copies of a small function can make differ (they pass today); two
+  compat_runtime tests of write-protected files fail when run as root,
+  whom the file system lets write them; and the conservative scan's
+  string and float arms take any address in the cell, where
+  live_string_holding and live_float_holding (alloc.c 4880-4884, 5030)
+  take only the object, its tag and, for a string, the addresses of
+  size_byte, intervals and data: roots GNU lacks, of the kind round
+  459's gate met for a symbol.
 - **Found after the scope lock (round 458), outside the round.**  One
   line each: `delete' of a list makes no quit check in its walk
   (`delete_from_list' steps with `cycled_no_quit', where fns.c's Fdelete

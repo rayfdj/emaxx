@@ -843,6 +843,138 @@ pub(crate) fn weak_tags_after_collection(
     table.entries().map(|(_, _, tag)| tag).collect()
 }
 
+/// The function symbols of the running test binary, from its own ELF
+/// symbol table, to tell whether two code addresses are one function.
+/// rustc makes a copy of a small leaf function in each codegen unit that
+/// takes its address (the gate profile has sixteen), so one function can
+/// have two addresses; each copy keeps the function's symbol name, which
+/// no other function has (LLVM's `.llvm.N' suffix on a promoted local
+/// aside), and LLVM may give one address to two identical functions, as
+/// aliases.  Where symbols are not read (any other system) an address is
+/// its function, as `std::ptr::fn_addr_eq' takes it.
+pub(crate) struct FunctionSymbols {
+    /// Each function symbol's runtime start: its names (aliases share a
+    /// start) with its size.
+    #[cfg(target_os = "linux")]
+    starts: std::collections::HashMap<usize, Vec<(String, usize)>>,
+}
+
+impl FunctionSymbols {
+    /// The function symbols of /proc/self/exe, placed where the program
+    /// was loaded (its PT_PHDR against the auxiliary vector's AT_PHDR).
+    pub(crate) fn of_this_binary() -> Self {
+        #[cfg(target_os = "linux")]
+        {
+            use std::os::unix::fs::FileExt;
+            let file = std::fs::File::open("/proc/self/exe").expect("open the test binary");
+            let read = |offset: usize, length: usize| {
+                let mut bytes = vec![0; length];
+                file.read_exact_at(&mut bytes, offset as u64)
+                    .expect("read the test binary");
+                bytes
+            };
+            let word = |bytes: &[u8], at: usize, width: usize| {
+                bytes[at..at + width]
+                    .iter()
+                    .rev()
+                    .fold(0_usize, |value, byte| (value << 8) | usize::from(*byte))
+            };
+            let header = read(0, 64);
+            assert_eq!(
+                &header[..6],
+                b"\x7fELF\x02\x01",
+                "a little-endian ELF64 binary"
+            );
+            let (phoff, shoff) = (word(&header, 0x20, 8), word(&header, 0x28, 8));
+            let (phentsize, phnum) = (word(&header, 0x36, 2), word(&header, 0x38, 2));
+            let (shentsize, shnum) = (word(&header, 0x3a, 2), word(&header, 0x3c, 2));
+            let programs = read(phoff, phentsize * phnum);
+            let phdr = (0..phnum)
+                .map(|program| program * phentsize)
+                .find(|&at| word(&programs, at, 4) == 6)
+                .map(|at| word(&programs, at + 16, 8))
+                .expect("a PT_PHDR program header");
+            // SAFETY: getauxval reads the process's auxiliary vector.
+            let loaded =
+                usize::try_from(unsafe { libc::getauxval(libc::AT_PHDR) }).expect("an address");
+            let bias = loaded.wrapping_sub(phdr);
+            let sections = read(shoff, shentsize * shnum);
+            let symtab = (0..shnum)
+                .map(|section| section * shentsize)
+                .find(|&at| word(&sections, at + 4, 4) == 2)
+                .expect("a symbol table (SHT_SYMTAB)");
+            let strings_at = word(&sections, symtab + 40, 4) * shentsize;
+            let symbols = read(
+                word(&sections, symtab + 24, 8),
+                word(&sections, symtab + 32, 8),
+            );
+            let strings = read(
+                word(&sections, strings_at + 24, 8),
+                word(&sections, strings_at + 32, 8),
+            );
+            let entry_size = word(&sections, symtab + 56, 8);
+            let mut starts = std::collections::HashMap::<usize, Vec<(String, usize)>>::new();
+            for at in (0..symbols.len()).step_by(entry_size) {
+                let size = word(&symbols, at + 16, 8);
+                // STT_FUNC, with a size.
+                if symbols[at + 4] & 0xf != 2 || size == 0 {
+                    continue;
+                }
+                let name_at = word(&symbols, at, 4);
+                let length = strings[name_at..]
+                    .iter()
+                    .position(|byte| *byte == 0)
+                    .expect("a terminated name");
+                let name = String::from_utf8_lossy(&strings[name_at..name_at + length]);
+                // LLVM's suffix on a local it promoted is not the
+                // function's name.
+                let name = match name.rsplit_once(".llvm.") {
+                    Some((name, suffix)) if suffix.bytes().all(|byte| byte.is_ascii_digit()) => {
+                        name.to_owned()
+                    }
+                    _ => name.into_owned(),
+                };
+                starts
+                    .entry(word(&symbols, at + 8, 8).wrapping_add(bias))
+                    .or_default()
+                    .push((name, size));
+            }
+            Self { starts }
+        }
+        #[cfg(not(target_os = "linux"))]
+        Self {}
+    }
+
+    /// Whether FIRST and SECOND, two functions' addresses, are one
+    /// function: one address, or the starts of two copies of it, with a
+    /// symbol name and size in common and the same machine code over that
+    /// whole size.  Two different functions are never one: no other
+    /// function has a function's name.
+    pub(crate) fn one_function(&self, first: usize, second: usize) -> bool {
+        if first == second {
+            return true;
+        }
+        #[cfg(target_os = "linux")]
+        {
+            let (Some(left), Some(right)) = (self.starts.get(&first), self.starts.get(&second))
+            else {
+                return false;
+            };
+            left.iter().any(|(name, size)| {
+                right.contains(&(name.clone(), *size))
+                    // SAFETY: each address starts a function symbol of SIZE
+                    // bytes of the loaded program's code.
+                    && unsafe {
+                        std::slice::from_raw_parts(first as *const u8, *size)
+                            == std::slice::from_raw_parts(second as *const u8, *size)
+                    }
+            })
+        }
+        #[cfg(not(target_os = "linux"))]
+        false
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{

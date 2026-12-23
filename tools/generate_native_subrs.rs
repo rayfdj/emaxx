@@ -234,7 +234,7 @@ fn emit(table: &Table) -> String {
     let mut generated = String::from(
         "//! Generated from GNU Emacs C `syms_of_*`/`defsubr` order.\n\
          //! Regenerate with `tools/generate_native_subrs.rs`; do not hand edit.\n\n\
-         use super::abi::{NativeMaxArgs, NativeSubr, SubrDefinition, native_subr_table};\n\
+         use super::abi::{NativeMaxArgs, NativeSubr, SubrDefinition};\n\
          use crate::lisp::primitives::DirectPrimitive;\n\n",
     );
     generated.push_str(&format!(
@@ -274,11 +274,25 @@ fn emit(table: &Table) -> String {
             primitive.name, primitive.min_args
         ));
     }
+    generated.push_str("];\n\n");
+    // Each subr's body, what its DEFUN's static `function' field holds:
+    // a constant of its definition (`SubrDefinition::entry'), each its
+    // own, which the subr and its general entry below both take.
+    for index in 0..registration.len() {
+        generated.push_str(&format!(
+            "const ENTRY_{index:04}: Option<DirectPrimitive> = SUBR_DEFINITIONS[{index}].entry();\n"
+        ));
+    }
     generated.push_str(&format!(
-        "];\n\n\
-         pub(crate) static NATIVE_SUBRS: [NativeSubr; {}] = native_subr_table(SUBR_DEFINITIONS);\n\n",
+        "\npub(crate) static NATIVE_SUBRS: [NativeSubr; {}] = [\n",
         registration.len()
     ));
+    for index in 0..registration.len() {
+        generated.push_str(&format!(
+            "    NativeSubr::new(SUBR_DEFINITIONS[{index}], ENTRY_{index:04}),\n"
+        ));
+    }
+    generated.push_str("];\n\n");
     // The subr objects Emaxx's C-side code names, as GNU's names its
     // DEFUN's static `S' object: each entry's index in the table.
     let backtrace_eval = registration
@@ -335,12 +349,9 @@ fn emit(table: &Table) -> String {
             ));
             continue;
         }
-        // A general entry's body, the subr's DEFUN as a constant of its
-        // definition (`SubrDefinition::entry'), as comp.c's freloc slot
-        // holds the subr's C function.
-        let entry = format!(
-            "    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[{index}].entry();\n"
-        );
+        // A general entry's body, the subr's DEFUN as the constant of its
+        // definition its subr also carries (ENTRY_NNNN above), as comp.c's
+        // freloc slot holds the subr's C function.
         match primitive.max_args {
             // Any number of arguments: the subr's entry called in the
             // wrapper itself with the caller's vector, the index, the
@@ -348,7 +359,7 @@ fn emit(table: &Table) -> String {
             -2 => {
                 let minimum = primitive.min_args;
                 generated.push_str(&format!(
-                    "unsafe extern \"C\" fn native_subr_{index:04}(nargs: isize, args: *const super::runtime::NativeWord) -> super::runtime::NativeWord {{\n{entry}    unsafe {{ super::runtime::call_many_subr({index}, {minimum}, ENTRY, nargs, args) }}\n}}\n\n"
+                    "unsafe extern \"C\" fn native_subr_{index:04}(nargs: isize, args: *const super::runtime::NativeWord) -> super::runtime::NativeWord {{\n    unsafe {{ super::runtime::call_many_subr({index}, {minimum}, ENTRY_{index:04}, nargs, args) }}\n}}\n\n"
                 ));
             }
             -1 => generated.push_str(&format!(
@@ -359,7 +370,7 @@ fn emit(table: &Table) -> String {
             count => {
                 let (parameters, arguments) = fixed_parameters(count);
                 generated.push_str(&format!(
-                    "extern \"C\" fn native_subr_{index:04}({parameters}) -> super::runtime::NativeWord {{\n{entry}    super::runtime::call_fixed_subr({index}, ENTRY, [{arguments}])\n}}\n\n"
+                    "extern \"C\" fn native_subr_{index:04}({parameters}) -> super::runtime::NativeWord {{\n    super::runtime::call_fixed_subr({index}, ENTRY_{index:04}, [{arguments}])\n}}\n\n"
                 ));
             }
         }

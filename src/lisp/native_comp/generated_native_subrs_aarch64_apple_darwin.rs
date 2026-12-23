@@ -1,7 +1,7 @@
 //! Generated from GNU Emacs C `syms_of_*`/`defsubr` order.
 //! Regenerate with `tools/generate_native_subrs.rs`; do not hand edit.
 
-use super::abi::{NativeMaxArgs, NativeSubr, SubrDefinition, native_subr_table};
+use super::abi::{NativeMaxArgs, NativeSubr, SubrDefinition};
 use crate::lisp::primitives::DirectPrimitive;
 
 // These are inputs to comp.c:hash_native_abi for the C build whose
@@ -10129,7 +10129,2899 @@ const SUBR_DEFINITIONS: &[SubrDefinition; 1445] = &[
     ),
 ];
 
-pub(crate) static NATIVE_SUBRS: [NativeSubr; 1445] = native_subr_table(SUBR_DEFINITIONS);
+const ENTRY_0000: Option<DirectPrimitive> = SUBR_DEFINITIONS[0].entry();
+const ENTRY_0001: Option<DirectPrimitive> = SUBR_DEFINITIONS[1].entry();
+const ENTRY_0002: Option<DirectPrimitive> = SUBR_DEFINITIONS[2].entry();
+const ENTRY_0003: Option<DirectPrimitive> = SUBR_DEFINITIONS[3].entry();
+const ENTRY_0004: Option<DirectPrimitive> = SUBR_DEFINITIONS[4].entry();
+const ENTRY_0005: Option<DirectPrimitive> = SUBR_DEFINITIONS[5].entry();
+const ENTRY_0006: Option<DirectPrimitive> = SUBR_DEFINITIONS[6].entry();
+const ENTRY_0007: Option<DirectPrimitive> = SUBR_DEFINITIONS[7].entry();
+const ENTRY_0008: Option<DirectPrimitive> = SUBR_DEFINITIONS[8].entry();
+const ENTRY_0009: Option<DirectPrimitive> = SUBR_DEFINITIONS[9].entry();
+const ENTRY_0010: Option<DirectPrimitive> = SUBR_DEFINITIONS[10].entry();
+const ENTRY_0011: Option<DirectPrimitive> = SUBR_DEFINITIONS[11].entry();
+const ENTRY_0012: Option<DirectPrimitive> = SUBR_DEFINITIONS[12].entry();
+const ENTRY_0013: Option<DirectPrimitive> = SUBR_DEFINITIONS[13].entry();
+const ENTRY_0014: Option<DirectPrimitive> = SUBR_DEFINITIONS[14].entry();
+const ENTRY_0015: Option<DirectPrimitive> = SUBR_DEFINITIONS[15].entry();
+const ENTRY_0016: Option<DirectPrimitive> = SUBR_DEFINITIONS[16].entry();
+const ENTRY_0017: Option<DirectPrimitive> = SUBR_DEFINITIONS[17].entry();
+const ENTRY_0018: Option<DirectPrimitive> = SUBR_DEFINITIONS[18].entry();
+const ENTRY_0019: Option<DirectPrimitive> = SUBR_DEFINITIONS[19].entry();
+const ENTRY_0020: Option<DirectPrimitive> = SUBR_DEFINITIONS[20].entry();
+const ENTRY_0021: Option<DirectPrimitive> = SUBR_DEFINITIONS[21].entry();
+const ENTRY_0022: Option<DirectPrimitive> = SUBR_DEFINITIONS[22].entry();
+const ENTRY_0023: Option<DirectPrimitive> = SUBR_DEFINITIONS[23].entry();
+const ENTRY_0024: Option<DirectPrimitive> = SUBR_DEFINITIONS[24].entry();
+const ENTRY_0025: Option<DirectPrimitive> = SUBR_DEFINITIONS[25].entry();
+const ENTRY_0026: Option<DirectPrimitive> = SUBR_DEFINITIONS[26].entry();
+const ENTRY_0027: Option<DirectPrimitive> = SUBR_DEFINITIONS[27].entry();
+const ENTRY_0028: Option<DirectPrimitive> = SUBR_DEFINITIONS[28].entry();
+const ENTRY_0029: Option<DirectPrimitive> = SUBR_DEFINITIONS[29].entry();
+const ENTRY_0030: Option<DirectPrimitive> = SUBR_DEFINITIONS[30].entry();
+const ENTRY_0031: Option<DirectPrimitive> = SUBR_DEFINITIONS[31].entry();
+const ENTRY_0032: Option<DirectPrimitive> = SUBR_DEFINITIONS[32].entry();
+const ENTRY_0033: Option<DirectPrimitive> = SUBR_DEFINITIONS[33].entry();
+const ENTRY_0034: Option<DirectPrimitive> = SUBR_DEFINITIONS[34].entry();
+const ENTRY_0035: Option<DirectPrimitive> = SUBR_DEFINITIONS[35].entry();
+const ENTRY_0036: Option<DirectPrimitive> = SUBR_DEFINITIONS[36].entry();
+const ENTRY_0037: Option<DirectPrimitive> = SUBR_DEFINITIONS[37].entry();
+const ENTRY_0038: Option<DirectPrimitive> = SUBR_DEFINITIONS[38].entry();
+const ENTRY_0039: Option<DirectPrimitive> = SUBR_DEFINITIONS[39].entry();
+const ENTRY_0040: Option<DirectPrimitive> = SUBR_DEFINITIONS[40].entry();
+const ENTRY_0041: Option<DirectPrimitive> = SUBR_DEFINITIONS[41].entry();
+const ENTRY_0042: Option<DirectPrimitive> = SUBR_DEFINITIONS[42].entry();
+const ENTRY_0043: Option<DirectPrimitive> = SUBR_DEFINITIONS[43].entry();
+const ENTRY_0044: Option<DirectPrimitive> = SUBR_DEFINITIONS[44].entry();
+const ENTRY_0045: Option<DirectPrimitive> = SUBR_DEFINITIONS[45].entry();
+const ENTRY_0046: Option<DirectPrimitive> = SUBR_DEFINITIONS[46].entry();
+const ENTRY_0047: Option<DirectPrimitive> = SUBR_DEFINITIONS[47].entry();
+const ENTRY_0048: Option<DirectPrimitive> = SUBR_DEFINITIONS[48].entry();
+const ENTRY_0049: Option<DirectPrimitive> = SUBR_DEFINITIONS[49].entry();
+const ENTRY_0050: Option<DirectPrimitive> = SUBR_DEFINITIONS[50].entry();
+const ENTRY_0051: Option<DirectPrimitive> = SUBR_DEFINITIONS[51].entry();
+const ENTRY_0052: Option<DirectPrimitive> = SUBR_DEFINITIONS[52].entry();
+const ENTRY_0053: Option<DirectPrimitive> = SUBR_DEFINITIONS[53].entry();
+const ENTRY_0054: Option<DirectPrimitive> = SUBR_DEFINITIONS[54].entry();
+const ENTRY_0055: Option<DirectPrimitive> = SUBR_DEFINITIONS[55].entry();
+const ENTRY_0056: Option<DirectPrimitive> = SUBR_DEFINITIONS[56].entry();
+const ENTRY_0057: Option<DirectPrimitive> = SUBR_DEFINITIONS[57].entry();
+const ENTRY_0058: Option<DirectPrimitive> = SUBR_DEFINITIONS[58].entry();
+const ENTRY_0059: Option<DirectPrimitive> = SUBR_DEFINITIONS[59].entry();
+const ENTRY_0060: Option<DirectPrimitive> = SUBR_DEFINITIONS[60].entry();
+const ENTRY_0061: Option<DirectPrimitive> = SUBR_DEFINITIONS[61].entry();
+const ENTRY_0062: Option<DirectPrimitive> = SUBR_DEFINITIONS[62].entry();
+const ENTRY_0063: Option<DirectPrimitive> = SUBR_DEFINITIONS[63].entry();
+const ENTRY_0064: Option<DirectPrimitive> = SUBR_DEFINITIONS[64].entry();
+const ENTRY_0065: Option<DirectPrimitive> = SUBR_DEFINITIONS[65].entry();
+const ENTRY_0066: Option<DirectPrimitive> = SUBR_DEFINITIONS[66].entry();
+const ENTRY_0067: Option<DirectPrimitive> = SUBR_DEFINITIONS[67].entry();
+const ENTRY_0068: Option<DirectPrimitive> = SUBR_DEFINITIONS[68].entry();
+const ENTRY_0069: Option<DirectPrimitive> = SUBR_DEFINITIONS[69].entry();
+const ENTRY_0070: Option<DirectPrimitive> = SUBR_DEFINITIONS[70].entry();
+const ENTRY_0071: Option<DirectPrimitive> = SUBR_DEFINITIONS[71].entry();
+const ENTRY_0072: Option<DirectPrimitive> = SUBR_DEFINITIONS[72].entry();
+const ENTRY_0073: Option<DirectPrimitive> = SUBR_DEFINITIONS[73].entry();
+const ENTRY_0074: Option<DirectPrimitive> = SUBR_DEFINITIONS[74].entry();
+const ENTRY_0075: Option<DirectPrimitive> = SUBR_DEFINITIONS[75].entry();
+const ENTRY_0076: Option<DirectPrimitive> = SUBR_DEFINITIONS[76].entry();
+const ENTRY_0077: Option<DirectPrimitive> = SUBR_DEFINITIONS[77].entry();
+const ENTRY_0078: Option<DirectPrimitive> = SUBR_DEFINITIONS[78].entry();
+const ENTRY_0079: Option<DirectPrimitive> = SUBR_DEFINITIONS[79].entry();
+const ENTRY_0080: Option<DirectPrimitive> = SUBR_DEFINITIONS[80].entry();
+const ENTRY_0081: Option<DirectPrimitive> = SUBR_DEFINITIONS[81].entry();
+const ENTRY_0082: Option<DirectPrimitive> = SUBR_DEFINITIONS[82].entry();
+const ENTRY_0083: Option<DirectPrimitive> = SUBR_DEFINITIONS[83].entry();
+const ENTRY_0084: Option<DirectPrimitive> = SUBR_DEFINITIONS[84].entry();
+const ENTRY_0085: Option<DirectPrimitive> = SUBR_DEFINITIONS[85].entry();
+const ENTRY_0086: Option<DirectPrimitive> = SUBR_DEFINITIONS[86].entry();
+const ENTRY_0087: Option<DirectPrimitive> = SUBR_DEFINITIONS[87].entry();
+const ENTRY_0088: Option<DirectPrimitive> = SUBR_DEFINITIONS[88].entry();
+const ENTRY_0089: Option<DirectPrimitive> = SUBR_DEFINITIONS[89].entry();
+const ENTRY_0090: Option<DirectPrimitive> = SUBR_DEFINITIONS[90].entry();
+const ENTRY_0091: Option<DirectPrimitive> = SUBR_DEFINITIONS[91].entry();
+const ENTRY_0092: Option<DirectPrimitive> = SUBR_DEFINITIONS[92].entry();
+const ENTRY_0093: Option<DirectPrimitive> = SUBR_DEFINITIONS[93].entry();
+const ENTRY_0094: Option<DirectPrimitive> = SUBR_DEFINITIONS[94].entry();
+const ENTRY_0095: Option<DirectPrimitive> = SUBR_DEFINITIONS[95].entry();
+const ENTRY_0096: Option<DirectPrimitive> = SUBR_DEFINITIONS[96].entry();
+const ENTRY_0097: Option<DirectPrimitive> = SUBR_DEFINITIONS[97].entry();
+const ENTRY_0098: Option<DirectPrimitive> = SUBR_DEFINITIONS[98].entry();
+const ENTRY_0099: Option<DirectPrimitive> = SUBR_DEFINITIONS[99].entry();
+const ENTRY_0100: Option<DirectPrimitive> = SUBR_DEFINITIONS[100].entry();
+const ENTRY_0101: Option<DirectPrimitive> = SUBR_DEFINITIONS[101].entry();
+const ENTRY_0102: Option<DirectPrimitive> = SUBR_DEFINITIONS[102].entry();
+const ENTRY_0103: Option<DirectPrimitive> = SUBR_DEFINITIONS[103].entry();
+const ENTRY_0104: Option<DirectPrimitive> = SUBR_DEFINITIONS[104].entry();
+const ENTRY_0105: Option<DirectPrimitive> = SUBR_DEFINITIONS[105].entry();
+const ENTRY_0106: Option<DirectPrimitive> = SUBR_DEFINITIONS[106].entry();
+const ENTRY_0107: Option<DirectPrimitive> = SUBR_DEFINITIONS[107].entry();
+const ENTRY_0108: Option<DirectPrimitive> = SUBR_DEFINITIONS[108].entry();
+const ENTRY_0109: Option<DirectPrimitive> = SUBR_DEFINITIONS[109].entry();
+const ENTRY_0110: Option<DirectPrimitive> = SUBR_DEFINITIONS[110].entry();
+const ENTRY_0111: Option<DirectPrimitive> = SUBR_DEFINITIONS[111].entry();
+const ENTRY_0112: Option<DirectPrimitive> = SUBR_DEFINITIONS[112].entry();
+const ENTRY_0113: Option<DirectPrimitive> = SUBR_DEFINITIONS[113].entry();
+const ENTRY_0114: Option<DirectPrimitive> = SUBR_DEFINITIONS[114].entry();
+const ENTRY_0115: Option<DirectPrimitive> = SUBR_DEFINITIONS[115].entry();
+const ENTRY_0116: Option<DirectPrimitive> = SUBR_DEFINITIONS[116].entry();
+const ENTRY_0117: Option<DirectPrimitive> = SUBR_DEFINITIONS[117].entry();
+const ENTRY_0118: Option<DirectPrimitive> = SUBR_DEFINITIONS[118].entry();
+const ENTRY_0119: Option<DirectPrimitive> = SUBR_DEFINITIONS[119].entry();
+const ENTRY_0120: Option<DirectPrimitive> = SUBR_DEFINITIONS[120].entry();
+const ENTRY_0121: Option<DirectPrimitive> = SUBR_DEFINITIONS[121].entry();
+const ENTRY_0122: Option<DirectPrimitive> = SUBR_DEFINITIONS[122].entry();
+const ENTRY_0123: Option<DirectPrimitive> = SUBR_DEFINITIONS[123].entry();
+const ENTRY_0124: Option<DirectPrimitive> = SUBR_DEFINITIONS[124].entry();
+const ENTRY_0125: Option<DirectPrimitive> = SUBR_DEFINITIONS[125].entry();
+const ENTRY_0126: Option<DirectPrimitive> = SUBR_DEFINITIONS[126].entry();
+const ENTRY_0127: Option<DirectPrimitive> = SUBR_DEFINITIONS[127].entry();
+const ENTRY_0128: Option<DirectPrimitive> = SUBR_DEFINITIONS[128].entry();
+const ENTRY_0129: Option<DirectPrimitive> = SUBR_DEFINITIONS[129].entry();
+const ENTRY_0130: Option<DirectPrimitive> = SUBR_DEFINITIONS[130].entry();
+const ENTRY_0131: Option<DirectPrimitive> = SUBR_DEFINITIONS[131].entry();
+const ENTRY_0132: Option<DirectPrimitive> = SUBR_DEFINITIONS[132].entry();
+const ENTRY_0133: Option<DirectPrimitive> = SUBR_DEFINITIONS[133].entry();
+const ENTRY_0134: Option<DirectPrimitive> = SUBR_DEFINITIONS[134].entry();
+const ENTRY_0135: Option<DirectPrimitive> = SUBR_DEFINITIONS[135].entry();
+const ENTRY_0136: Option<DirectPrimitive> = SUBR_DEFINITIONS[136].entry();
+const ENTRY_0137: Option<DirectPrimitive> = SUBR_DEFINITIONS[137].entry();
+const ENTRY_0138: Option<DirectPrimitive> = SUBR_DEFINITIONS[138].entry();
+const ENTRY_0139: Option<DirectPrimitive> = SUBR_DEFINITIONS[139].entry();
+const ENTRY_0140: Option<DirectPrimitive> = SUBR_DEFINITIONS[140].entry();
+const ENTRY_0141: Option<DirectPrimitive> = SUBR_DEFINITIONS[141].entry();
+const ENTRY_0142: Option<DirectPrimitive> = SUBR_DEFINITIONS[142].entry();
+const ENTRY_0143: Option<DirectPrimitive> = SUBR_DEFINITIONS[143].entry();
+const ENTRY_0144: Option<DirectPrimitive> = SUBR_DEFINITIONS[144].entry();
+const ENTRY_0145: Option<DirectPrimitive> = SUBR_DEFINITIONS[145].entry();
+const ENTRY_0146: Option<DirectPrimitive> = SUBR_DEFINITIONS[146].entry();
+const ENTRY_0147: Option<DirectPrimitive> = SUBR_DEFINITIONS[147].entry();
+const ENTRY_0148: Option<DirectPrimitive> = SUBR_DEFINITIONS[148].entry();
+const ENTRY_0149: Option<DirectPrimitive> = SUBR_DEFINITIONS[149].entry();
+const ENTRY_0150: Option<DirectPrimitive> = SUBR_DEFINITIONS[150].entry();
+const ENTRY_0151: Option<DirectPrimitive> = SUBR_DEFINITIONS[151].entry();
+const ENTRY_0152: Option<DirectPrimitive> = SUBR_DEFINITIONS[152].entry();
+const ENTRY_0153: Option<DirectPrimitive> = SUBR_DEFINITIONS[153].entry();
+const ENTRY_0154: Option<DirectPrimitive> = SUBR_DEFINITIONS[154].entry();
+const ENTRY_0155: Option<DirectPrimitive> = SUBR_DEFINITIONS[155].entry();
+const ENTRY_0156: Option<DirectPrimitive> = SUBR_DEFINITIONS[156].entry();
+const ENTRY_0157: Option<DirectPrimitive> = SUBR_DEFINITIONS[157].entry();
+const ENTRY_0158: Option<DirectPrimitive> = SUBR_DEFINITIONS[158].entry();
+const ENTRY_0159: Option<DirectPrimitive> = SUBR_DEFINITIONS[159].entry();
+const ENTRY_0160: Option<DirectPrimitive> = SUBR_DEFINITIONS[160].entry();
+const ENTRY_0161: Option<DirectPrimitive> = SUBR_DEFINITIONS[161].entry();
+const ENTRY_0162: Option<DirectPrimitive> = SUBR_DEFINITIONS[162].entry();
+const ENTRY_0163: Option<DirectPrimitive> = SUBR_DEFINITIONS[163].entry();
+const ENTRY_0164: Option<DirectPrimitive> = SUBR_DEFINITIONS[164].entry();
+const ENTRY_0165: Option<DirectPrimitive> = SUBR_DEFINITIONS[165].entry();
+const ENTRY_0166: Option<DirectPrimitive> = SUBR_DEFINITIONS[166].entry();
+const ENTRY_0167: Option<DirectPrimitive> = SUBR_DEFINITIONS[167].entry();
+const ENTRY_0168: Option<DirectPrimitive> = SUBR_DEFINITIONS[168].entry();
+const ENTRY_0169: Option<DirectPrimitive> = SUBR_DEFINITIONS[169].entry();
+const ENTRY_0170: Option<DirectPrimitive> = SUBR_DEFINITIONS[170].entry();
+const ENTRY_0171: Option<DirectPrimitive> = SUBR_DEFINITIONS[171].entry();
+const ENTRY_0172: Option<DirectPrimitive> = SUBR_DEFINITIONS[172].entry();
+const ENTRY_0173: Option<DirectPrimitive> = SUBR_DEFINITIONS[173].entry();
+const ENTRY_0174: Option<DirectPrimitive> = SUBR_DEFINITIONS[174].entry();
+const ENTRY_0175: Option<DirectPrimitive> = SUBR_DEFINITIONS[175].entry();
+const ENTRY_0176: Option<DirectPrimitive> = SUBR_DEFINITIONS[176].entry();
+const ENTRY_0177: Option<DirectPrimitive> = SUBR_DEFINITIONS[177].entry();
+const ENTRY_0178: Option<DirectPrimitive> = SUBR_DEFINITIONS[178].entry();
+const ENTRY_0179: Option<DirectPrimitive> = SUBR_DEFINITIONS[179].entry();
+const ENTRY_0180: Option<DirectPrimitive> = SUBR_DEFINITIONS[180].entry();
+const ENTRY_0181: Option<DirectPrimitive> = SUBR_DEFINITIONS[181].entry();
+const ENTRY_0182: Option<DirectPrimitive> = SUBR_DEFINITIONS[182].entry();
+const ENTRY_0183: Option<DirectPrimitive> = SUBR_DEFINITIONS[183].entry();
+const ENTRY_0184: Option<DirectPrimitive> = SUBR_DEFINITIONS[184].entry();
+const ENTRY_0185: Option<DirectPrimitive> = SUBR_DEFINITIONS[185].entry();
+const ENTRY_0186: Option<DirectPrimitive> = SUBR_DEFINITIONS[186].entry();
+const ENTRY_0187: Option<DirectPrimitive> = SUBR_DEFINITIONS[187].entry();
+const ENTRY_0188: Option<DirectPrimitive> = SUBR_DEFINITIONS[188].entry();
+const ENTRY_0189: Option<DirectPrimitive> = SUBR_DEFINITIONS[189].entry();
+const ENTRY_0190: Option<DirectPrimitive> = SUBR_DEFINITIONS[190].entry();
+const ENTRY_0191: Option<DirectPrimitive> = SUBR_DEFINITIONS[191].entry();
+const ENTRY_0192: Option<DirectPrimitive> = SUBR_DEFINITIONS[192].entry();
+const ENTRY_0193: Option<DirectPrimitive> = SUBR_DEFINITIONS[193].entry();
+const ENTRY_0194: Option<DirectPrimitive> = SUBR_DEFINITIONS[194].entry();
+const ENTRY_0195: Option<DirectPrimitive> = SUBR_DEFINITIONS[195].entry();
+const ENTRY_0196: Option<DirectPrimitive> = SUBR_DEFINITIONS[196].entry();
+const ENTRY_0197: Option<DirectPrimitive> = SUBR_DEFINITIONS[197].entry();
+const ENTRY_0198: Option<DirectPrimitive> = SUBR_DEFINITIONS[198].entry();
+const ENTRY_0199: Option<DirectPrimitive> = SUBR_DEFINITIONS[199].entry();
+const ENTRY_0200: Option<DirectPrimitive> = SUBR_DEFINITIONS[200].entry();
+const ENTRY_0201: Option<DirectPrimitive> = SUBR_DEFINITIONS[201].entry();
+const ENTRY_0202: Option<DirectPrimitive> = SUBR_DEFINITIONS[202].entry();
+const ENTRY_0203: Option<DirectPrimitive> = SUBR_DEFINITIONS[203].entry();
+const ENTRY_0204: Option<DirectPrimitive> = SUBR_DEFINITIONS[204].entry();
+const ENTRY_0205: Option<DirectPrimitive> = SUBR_DEFINITIONS[205].entry();
+const ENTRY_0206: Option<DirectPrimitive> = SUBR_DEFINITIONS[206].entry();
+const ENTRY_0207: Option<DirectPrimitive> = SUBR_DEFINITIONS[207].entry();
+const ENTRY_0208: Option<DirectPrimitive> = SUBR_DEFINITIONS[208].entry();
+const ENTRY_0209: Option<DirectPrimitive> = SUBR_DEFINITIONS[209].entry();
+const ENTRY_0210: Option<DirectPrimitive> = SUBR_DEFINITIONS[210].entry();
+const ENTRY_0211: Option<DirectPrimitive> = SUBR_DEFINITIONS[211].entry();
+const ENTRY_0212: Option<DirectPrimitive> = SUBR_DEFINITIONS[212].entry();
+const ENTRY_0213: Option<DirectPrimitive> = SUBR_DEFINITIONS[213].entry();
+const ENTRY_0214: Option<DirectPrimitive> = SUBR_DEFINITIONS[214].entry();
+const ENTRY_0215: Option<DirectPrimitive> = SUBR_DEFINITIONS[215].entry();
+const ENTRY_0216: Option<DirectPrimitive> = SUBR_DEFINITIONS[216].entry();
+const ENTRY_0217: Option<DirectPrimitive> = SUBR_DEFINITIONS[217].entry();
+const ENTRY_0218: Option<DirectPrimitive> = SUBR_DEFINITIONS[218].entry();
+const ENTRY_0219: Option<DirectPrimitive> = SUBR_DEFINITIONS[219].entry();
+const ENTRY_0220: Option<DirectPrimitive> = SUBR_DEFINITIONS[220].entry();
+const ENTRY_0221: Option<DirectPrimitive> = SUBR_DEFINITIONS[221].entry();
+const ENTRY_0222: Option<DirectPrimitive> = SUBR_DEFINITIONS[222].entry();
+const ENTRY_0223: Option<DirectPrimitive> = SUBR_DEFINITIONS[223].entry();
+const ENTRY_0224: Option<DirectPrimitive> = SUBR_DEFINITIONS[224].entry();
+const ENTRY_0225: Option<DirectPrimitive> = SUBR_DEFINITIONS[225].entry();
+const ENTRY_0226: Option<DirectPrimitive> = SUBR_DEFINITIONS[226].entry();
+const ENTRY_0227: Option<DirectPrimitive> = SUBR_DEFINITIONS[227].entry();
+const ENTRY_0228: Option<DirectPrimitive> = SUBR_DEFINITIONS[228].entry();
+const ENTRY_0229: Option<DirectPrimitive> = SUBR_DEFINITIONS[229].entry();
+const ENTRY_0230: Option<DirectPrimitive> = SUBR_DEFINITIONS[230].entry();
+const ENTRY_0231: Option<DirectPrimitive> = SUBR_DEFINITIONS[231].entry();
+const ENTRY_0232: Option<DirectPrimitive> = SUBR_DEFINITIONS[232].entry();
+const ENTRY_0233: Option<DirectPrimitive> = SUBR_DEFINITIONS[233].entry();
+const ENTRY_0234: Option<DirectPrimitive> = SUBR_DEFINITIONS[234].entry();
+const ENTRY_0235: Option<DirectPrimitive> = SUBR_DEFINITIONS[235].entry();
+const ENTRY_0236: Option<DirectPrimitive> = SUBR_DEFINITIONS[236].entry();
+const ENTRY_0237: Option<DirectPrimitive> = SUBR_DEFINITIONS[237].entry();
+const ENTRY_0238: Option<DirectPrimitive> = SUBR_DEFINITIONS[238].entry();
+const ENTRY_0239: Option<DirectPrimitive> = SUBR_DEFINITIONS[239].entry();
+const ENTRY_0240: Option<DirectPrimitive> = SUBR_DEFINITIONS[240].entry();
+const ENTRY_0241: Option<DirectPrimitive> = SUBR_DEFINITIONS[241].entry();
+const ENTRY_0242: Option<DirectPrimitive> = SUBR_DEFINITIONS[242].entry();
+const ENTRY_0243: Option<DirectPrimitive> = SUBR_DEFINITIONS[243].entry();
+const ENTRY_0244: Option<DirectPrimitive> = SUBR_DEFINITIONS[244].entry();
+const ENTRY_0245: Option<DirectPrimitive> = SUBR_DEFINITIONS[245].entry();
+const ENTRY_0246: Option<DirectPrimitive> = SUBR_DEFINITIONS[246].entry();
+const ENTRY_0247: Option<DirectPrimitive> = SUBR_DEFINITIONS[247].entry();
+const ENTRY_0248: Option<DirectPrimitive> = SUBR_DEFINITIONS[248].entry();
+const ENTRY_0249: Option<DirectPrimitive> = SUBR_DEFINITIONS[249].entry();
+const ENTRY_0250: Option<DirectPrimitive> = SUBR_DEFINITIONS[250].entry();
+const ENTRY_0251: Option<DirectPrimitive> = SUBR_DEFINITIONS[251].entry();
+const ENTRY_0252: Option<DirectPrimitive> = SUBR_DEFINITIONS[252].entry();
+const ENTRY_0253: Option<DirectPrimitive> = SUBR_DEFINITIONS[253].entry();
+const ENTRY_0254: Option<DirectPrimitive> = SUBR_DEFINITIONS[254].entry();
+const ENTRY_0255: Option<DirectPrimitive> = SUBR_DEFINITIONS[255].entry();
+const ENTRY_0256: Option<DirectPrimitive> = SUBR_DEFINITIONS[256].entry();
+const ENTRY_0257: Option<DirectPrimitive> = SUBR_DEFINITIONS[257].entry();
+const ENTRY_0258: Option<DirectPrimitive> = SUBR_DEFINITIONS[258].entry();
+const ENTRY_0259: Option<DirectPrimitive> = SUBR_DEFINITIONS[259].entry();
+const ENTRY_0260: Option<DirectPrimitive> = SUBR_DEFINITIONS[260].entry();
+const ENTRY_0261: Option<DirectPrimitive> = SUBR_DEFINITIONS[261].entry();
+const ENTRY_0262: Option<DirectPrimitive> = SUBR_DEFINITIONS[262].entry();
+const ENTRY_0263: Option<DirectPrimitive> = SUBR_DEFINITIONS[263].entry();
+const ENTRY_0264: Option<DirectPrimitive> = SUBR_DEFINITIONS[264].entry();
+const ENTRY_0265: Option<DirectPrimitive> = SUBR_DEFINITIONS[265].entry();
+const ENTRY_0266: Option<DirectPrimitive> = SUBR_DEFINITIONS[266].entry();
+const ENTRY_0267: Option<DirectPrimitive> = SUBR_DEFINITIONS[267].entry();
+const ENTRY_0268: Option<DirectPrimitive> = SUBR_DEFINITIONS[268].entry();
+const ENTRY_0269: Option<DirectPrimitive> = SUBR_DEFINITIONS[269].entry();
+const ENTRY_0270: Option<DirectPrimitive> = SUBR_DEFINITIONS[270].entry();
+const ENTRY_0271: Option<DirectPrimitive> = SUBR_DEFINITIONS[271].entry();
+const ENTRY_0272: Option<DirectPrimitive> = SUBR_DEFINITIONS[272].entry();
+const ENTRY_0273: Option<DirectPrimitive> = SUBR_DEFINITIONS[273].entry();
+const ENTRY_0274: Option<DirectPrimitive> = SUBR_DEFINITIONS[274].entry();
+const ENTRY_0275: Option<DirectPrimitive> = SUBR_DEFINITIONS[275].entry();
+const ENTRY_0276: Option<DirectPrimitive> = SUBR_DEFINITIONS[276].entry();
+const ENTRY_0277: Option<DirectPrimitive> = SUBR_DEFINITIONS[277].entry();
+const ENTRY_0278: Option<DirectPrimitive> = SUBR_DEFINITIONS[278].entry();
+const ENTRY_0279: Option<DirectPrimitive> = SUBR_DEFINITIONS[279].entry();
+const ENTRY_0280: Option<DirectPrimitive> = SUBR_DEFINITIONS[280].entry();
+const ENTRY_0281: Option<DirectPrimitive> = SUBR_DEFINITIONS[281].entry();
+const ENTRY_0282: Option<DirectPrimitive> = SUBR_DEFINITIONS[282].entry();
+const ENTRY_0283: Option<DirectPrimitive> = SUBR_DEFINITIONS[283].entry();
+const ENTRY_0284: Option<DirectPrimitive> = SUBR_DEFINITIONS[284].entry();
+const ENTRY_0285: Option<DirectPrimitive> = SUBR_DEFINITIONS[285].entry();
+const ENTRY_0286: Option<DirectPrimitive> = SUBR_DEFINITIONS[286].entry();
+const ENTRY_0287: Option<DirectPrimitive> = SUBR_DEFINITIONS[287].entry();
+const ENTRY_0288: Option<DirectPrimitive> = SUBR_DEFINITIONS[288].entry();
+const ENTRY_0289: Option<DirectPrimitive> = SUBR_DEFINITIONS[289].entry();
+const ENTRY_0290: Option<DirectPrimitive> = SUBR_DEFINITIONS[290].entry();
+const ENTRY_0291: Option<DirectPrimitive> = SUBR_DEFINITIONS[291].entry();
+const ENTRY_0292: Option<DirectPrimitive> = SUBR_DEFINITIONS[292].entry();
+const ENTRY_0293: Option<DirectPrimitive> = SUBR_DEFINITIONS[293].entry();
+const ENTRY_0294: Option<DirectPrimitive> = SUBR_DEFINITIONS[294].entry();
+const ENTRY_0295: Option<DirectPrimitive> = SUBR_DEFINITIONS[295].entry();
+const ENTRY_0296: Option<DirectPrimitive> = SUBR_DEFINITIONS[296].entry();
+const ENTRY_0297: Option<DirectPrimitive> = SUBR_DEFINITIONS[297].entry();
+const ENTRY_0298: Option<DirectPrimitive> = SUBR_DEFINITIONS[298].entry();
+const ENTRY_0299: Option<DirectPrimitive> = SUBR_DEFINITIONS[299].entry();
+const ENTRY_0300: Option<DirectPrimitive> = SUBR_DEFINITIONS[300].entry();
+const ENTRY_0301: Option<DirectPrimitive> = SUBR_DEFINITIONS[301].entry();
+const ENTRY_0302: Option<DirectPrimitive> = SUBR_DEFINITIONS[302].entry();
+const ENTRY_0303: Option<DirectPrimitive> = SUBR_DEFINITIONS[303].entry();
+const ENTRY_0304: Option<DirectPrimitive> = SUBR_DEFINITIONS[304].entry();
+const ENTRY_0305: Option<DirectPrimitive> = SUBR_DEFINITIONS[305].entry();
+const ENTRY_0306: Option<DirectPrimitive> = SUBR_DEFINITIONS[306].entry();
+const ENTRY_0307: Option<DirectPrimitive> = SUBR_DEFINITIONS[307].entry();
+const ENTRY_0308: Option<DirectPrimitive> = SUBR_DEFINITIONS[308].entry();
+const ENTRY_0309: Option<DirectPrimitive> = SUBR_DEFINITIONS[309].entry();
+const ENTRY_0310: Option<DirectPrimitive> = SUBR_DEFINITIONS[310].entry();
+const ENTRY_0311: Option<DirectPrimitive> = SUBR_DEFINITIONS[311].entry();
+const ENTRY_0312: Option<DirectPrimitive> = SUBR_DEFINITIONS[312].entry();
+const ENTRY_0313: Option<DirectPrimitive> = SUBR_DEFINITIONS[313].entry();
+const ENTRY_0314: Option<DirectPrimitive> = SUBR_DEFINITIONS[314].entry();
+const ENTRY_0315: Option<DirectPrimitive> = SUBR_DEFINITIONS[315].entry();
+const ENTRY_0316: Option<DirectPrimitive> = SUBR_DEFINITIONS[316].entry();
+const ENTRY_0317: Option<DirectPrimitive> = SUBR_DEFINITIONS[317].entry();
+const ENTRY_0318: Option<DirectPrimitive> = SUBR_DEFINITIONS[318].entry();
+const ENTRY_0319: Option<DirectPrimitive> = SUBR_DEFINITIONS[319].entry();
+const ENTRY_0320: Option<DirectPrimitive> = SUBR_DEFINITIONS[320].entry();
+const ENTRY_0321: Option<DirectPrimitive> = SUBR_DEFINITIONS[321].entry();
+const ENTRY_0322: Option<DirectPrimitive> = SUBR_DEFINITIONS[322].entry();
+const ENTRY_0323: Option<DirectPrimitive> = SUBR_DEFINITIONS[323].entry();
+const ENTRY_0324: Option<DirectPrimitive> = SUBR_DEFINITIONS[324].entry();
+const ENTRY_0325: Option<DirectPrimitive> = SUBR_DEFINITIONS[325].entry();
+const ENTRY_0326: Option<DirectPrimitive> = SUBR_DEFINITIONS[326].entry();
+const ENTRY_0327: Option<DirectPrimitive> = SUBR_DEFINITIONS[327].entry();
+const ENTRY_0328: Option<DirectPrimitive> = SUBR_DEFINITIONS[328].entry();
+const ENTRY_0329: Option<DirectPrimitive> = SUBR_DEFINITIONS[329].entry();
+const ENTRY_0330: Option<DirectPrimitive> = SUBR_DEFINITIONS[330].entry();
+const ENTRY_0331: Option<DirectPrimitive> = SUBR_DEFINITIONS[331].entry();
+const ENTRY_0332: Option<DirectPrimitive> = SUBR_DEFINITIONS[332].entry();
+const ENTRY_0333: Option<DirectPrimitive> = SUBR_DEFINITIONS[333].entry();
+const ENTRY_0334: Option<DirectPrimitive> = SUBR_DEFINITIONS[334].entry();
+const ENTRY_0335: Option<DirectPrimitive> = SUBR_DEFINITIONS[335].entry();
+const ENTRY_0336: Option<DirectPrimitive> = SUBR_DEFINITIONS[336].entry();
+const ENTRY_0337: Option<DirectPrimitive> = SUBR_DEFINITIONS[337].entry();
+const ENTRY_0338: Option<DirectPrimitive> = SUBR_DEFINITIONS[338].entry();
+const ENTRY_0339: Option<DirectPrimitive> = SUBR_DEFINITIONS[339].entry();
+const ENTRY_0340: Option<DirectPrimitive> = SUBR_DEFINITIONS[340].entry();
+const ENTRY_0341: Option<DirectPrimitive> = SUBR_DEFINITIONS[341].entry();
+const ENTRY_0342: Option<DirectPrimitive> = SUBR_DEFINITIONS[342].entry();
+const ENTRY_0343: Option<DirectPrimitive> = SUBR_DEFINITIONS[343].entry();
+const ENTRY_0344: Option<DirectPrimitive> = SUBR_DEFINITIONS[344].entry();
+const ENTRY_0345: Option<DirectPrimitive> = SUBR_DEFINITIONS[345].entry();
+const ENTRY_0346: Option<DirectPrimitive> = SUBR_DEFINITIONS[346].entry();
+const ENTRY_0347: Option<DirectPrimitive> = SUBR_DEFINITIONS[347].entry();
+const ENTRY_0348: Option<DirectPrimitive> = SUBR_DEFINITIONS[348].entry();
+const ENTRY_0349: Option<DirectPrimitive> = SUBR_DEFINITIONS[349].entry();
+const ENTRY_0350: Option<DirectPrimitive> = SUBR_DEFINITIONS[350].entry();
+const ENTRY_0351: Option<DirectPrimitive> = SUBR_DEFINITIONS[351].entry();
+const ENTRY_0352: Option<DirectPrimitive> = SUBR_DEFINITIONS[352].entry();
+const ENTRY_0353: Option<DirectPrimitive> = SUBR_DEFINITIONS[353].entry();
+const ENTRY_0354: Option<DirectPrimitive> = SUBR_DEFINITIONS[354].entry();
+const ENTRY_0355: Option<DirectPrimitive> = SUBR_DEFINITIONS[355].entry();
+const ENTRY_0356: Option<DirectPrimitive> = SUBR_DEFINITIONS[356].entry();
+const ENTRY_0357: Option<DirectPrimitive> = SUBR_DEFINITIONS[357].entry();
+const ENTRY_0358: Option<DirectPrimitive> = SUBR_DEFINITIONS[358].entry();
+const ENTRY_0359: Option<DirectPrimitive> = SUBR_DEFINITIONS[359].entry();
+const ENTRY_0360: Option<DirectPrimitive> = SUBR_DEFINITIONS[360].entry();
+const ENTRY_0361: Option<DirectPrimitive> = SUBR_DEFINITIONS[361].entry();
+const ENTRY_0362: Option<DirectPrimitive> = SUBR_DEFINITIONS[362].entry();
+const ENTRY_0363: Option<DirectPrimitive> = SUBR_DEFINITIONS[363].entry();
+const ENTRY_0364: Option<DirectPrimitive> = SUBR_DEFINITIONS[364].entry();
+const ENTRY_0365: Option<DirectPrimitive> = SUBR_DEFINITIONS[365].entry();
+const ENTRY_0366: Option<DirectPrimitive> = SUBR_DEFINITIONS[366].entry();
+const ENTRY_0367: Option<DirectPrimitive> = SUBR_DEFINITIONS[367].entry();
+const ENTRY_0368: Option<DirectPrimitive> = SUBR_DEFINITIONS[368].entry();
+const ENTRY_0369: Option<DirectPrimitive> = SUBR_DEFINITIONS[369].entry();
+const ENTRY_0370: Option<DirectPrimitive> = SUBR_DEFINITIONS[370].entry();
+const ENTRY_0371: Option<DirectPrimitive> = SUBR_DEFINITIONS[371].entry();
+const ENTRY_0372: Option<DirectPrimitive> = SUBR_DEFINITIONS[372].entry();
+const ENTRY_0373: Option<DirectPrimitive> = SUBR_DEFINITIONS[373].entry();
+const ENTRY_0374: Option<DirectPrimitive> = SUBR_DEFINITIONS[374].entry();
+const ENTRY_0375: Option<DirectPrimitive> = SUBR_DEFINITIONS[375].entry();
+const ENTRY_0376: Option<DirectPrimitive> = SUBR_DEFINITIONS[376].entry();
+const ENTRY_0377: Option<DirectPrimitive> = SUBR_DEFINITIONS[377].entry();
+const ENTRY_0378: Option<DirectPrimitive> = SUBR_DEFINITIONS[378].entry();
+const ENTRY_0379: Option<DirectPrimitive> = SUBR_DEFINITIONS[379].entry();
+const ENTRY_0380: Option<DirectPrimitive> = SUBR_DEFINITIONS[380].entry();
+const ENTRY_0381: Option<DirectPrimitive> = SUBR_DEFINITIONS[381].entry();
+const ENTRY_0382: Option<DirectPrimitive> = SUBR_DEFINITIONS[382].entry();
+const ENTRY_0383: Option<DirectPrimitive> = SUBR_DEFINITIONS[383].entry();
+const ENTRY_0384: Option<DirectPrimitive> = SUBR_DEFINITIONS[384].entry();
+const ENTRY_0385: Option<DirectPrimitive> = SUBR_DEFINITIONS[385].entry();
+const ENTRY_0386: Option<DirectPrimitive> = SUBR_DEFINITIONS[386].entry();
+const ENTRY_0387: Option<DirectPrimitive> = SUBR_DEFINITIONS[387].entry();
+const ENTRY_0388: Option<DirectPrimitive> = SUBR_DEFINITIONS[388].entry();
+const ENTRY_0389: Option<DirectPrimitive> = SUBR_DEFINITIONS[389].entry();
+const ENTRY_0390: Option<DirectPrimitive> = SUBR_DEFINITIONS[390].entry();
+const ENTRY_0391: Option<DirectPrimitive> = SUBR_DEFINITIONS[391].entry();
+const ENTRY_0392: Option<DirectPrimitive> = SUBR_DEFINITIONS[392].entry();
+const ENTRY_0393: Option<DirectPrimitive> = SUBR_DEFINITIONS[393].entry();
+const ENTRY_0394: Option<DirectPrimitive> = SUBR_DEFINITIONS[394].entry();
+const ENTRY_0395: Option<DirectPrimitive> = SUBR_DEFINITIONS[395].entry();
+const ENTRY_0396: Option<DirectPrimitive> = SUBR_DEFINITIONS[396].entry();
+const ENTRY_0397: Option<DirectPrimitive> = SUBR_DEFINITIONS[397].entry();
+const ENTRY_0398: Option<DirectPrimitive> = SUBR_DEFINITIONS[398].entry();
+const ENTRY_0399: Option<DirectPrimitive> = SUBR_DEFINITIONS[399].entry();
+const ENTRY_0400: Option<DirectPrimitive> = SUBR_DEFINITIONS[400].entry();
+const ENTRY_0401: Option<DirectPrimitive> = SUBR_DEFINITIONS[401].entry();
+const ENTRY_0402: Option<DirectPrimitive> = SUBR_DEFINITIONS[402].entry();
+const ENTRY_0403: Option<DirectPrimitive> = SUBR_DEFINITIONS[403].entry();
+const ENTRY_0404: Option<DirectPrimitive> = SUBR_DEFINITIONS[404].entry();
+const ENTRY_0405: Option<DirectPrimitive> = SUBR_DEFINITIONS[405].entry();
+const ENTRY_0406: Option<DirectPrimitive> = SUBR_DEFINITIONS[406].entry();
+const ENTRY_0407: Option<DirectPrimitive> = SUBR_DEFINITIONS[407].entry();
+const ENTRY_0408: Option<DirectPrimitive> = SUBR_DEFINITIONS[408].entry();
+const ENTRY_0409: Option<DirectPrimitive> = SUBR_DEFINITIONS[409].entry();
+const ENTRY_0410: Option<DirectPrimitive> = SUBR_DEFINITIONS[410].entry();
+const ENTRY_0411: Option<DirectPrimitive> = SUBR_DEFINITIONS[411].entry();
+const ENTRY_0412: Option<DirectPrimitive> = SUBR_DEFINITIONS[412].entry();
+const ENTRY_0413: Option<DirectPrimitive> = SUBR_DEFINITIONS[413].entry();
+const ENTRY_0414: Option<DirectPrimitive> = SUBR_DEFINITIONS[414].entry();
+const ENTRY_0415: Option<DirectPrimitive> = SUBR_DEFINITIONS[415].entry();
+const ENTRY_0416: Option<DirectPrimitive> = SUBR_DEFINITIONS[416].entry();
+const ENTRY_0417: Option<DirectPrimitive> = SUBR_DEFINITIONS[417].entry();
+const ENTRY_0418: Option<DirectPrimitive> = SUBR_DEFINITIONS[418].entry();
+const ENTRY_0419: Option<DirectPrimitive> = SUBR_DEFINITIONS[419].entry();
+const ENTRY_0420: Option<DirectPrimitive> = SUBR_DEFINITIONS[420].entry();
+const ENTRY_0421: Option<DirectPrimitive> = SUBR_DEFINITIONS[421].entry();
+const ENTRY_0422: Option<DirectPrimitive> = SUBR_DEFINITIONS[422].entry();
+const ENTRY_0423: Option<DirectPrimitive> = SUBR_DEFINITIONS[423].entry();
+const ENTRY_0424: Option<DirectPrimitive> = SUBR_DEFINITIONS[424].entry();
+const ENTRY_0425: Option<DirectPrimitive> = SUBR_DEFINITIONS[425].entry();
+const ENTRY_0426: Option<DirectPrimitive> = SUBR_DEFINITIONS[426].entry();
+const ENTRY_0427: Option<DirectPrimitive> = SUBR_DEFINITIONS[427].entry();
+const ENTRY_0428: Option<DirectPrimitive> = SUBR_DEFINITIONS[428].entry();
+const ENTRY_0429: Option<DirectPrimitive> = SUBR_DEFINITIONS[429].entry();
+const ENTRY_0430: Option<DirectPrimitive> = SUBR_DEFINITIONS[430].entry();
+const ENTRY_0431: Option<DirectPrimitive> = SUBR_DEFINITIONS[431].entry();
+const ENTRY_0432: Option<DirectPrimitive> = SUBR_DEFINITIONS[432].entry();
+const ENTRY_0433: Option<DirectPrimitive> = SUBR_DEFINITIONS[433].entry();
+const ENTRY_0434: Option<DirectPrimitive> = SUBR_DEFINITIONS[434].entry();
+const ENTRY_0435: Option<DirectPrimitive> = SUBR_DEFINITIONS[435].entry();
+const ENTRY_0436: Option<DirectPrimitive> = SUBR_DEFINITIONS[436].entry();
+const ENTRY_0437: Option<DirectPrimitive> = SUBR_DEFINITIONS[437].entry();
+const ENTRY_0438: Option<DirectPrimitive> = SUBR_DEFINITIONS[438].entry();
+const ENTRY_0439: Option<DirectPrimitive> = SUBR_DEFINITIONS[439].entry();
+const ENTRY_0440: Option<DirectPrimitive> = SUBR_DEFINITIONS[440].entry();
+const ENTRY_0441: Option<DirectPrimitive> = SUBR_DEFINITIONS[441].entry();
+const ENTRY_0442: Option<DirectPrimitive> = SUBR_DEFINITIONS[442].entry();
+const ENTRY_0443: Option<DirectPrimitive> = SUBR_DEFINITIONS[443].entry();
+const ENTRY_0444: Option<DirectPrimitive> = SUBR_DEFINITIONS[444].entry();
+const ENTRY_0445: Option<DirectPrimitive> = SUBR_DEFINITIONS[445].entry();
+const ENTRY_0446: Option<DirectPrimitive> = SUBR_DEFINITIONS[446].entry();
+const ENTRY_0447: Option<DirectPrimitive> = SUBR_DEFINITIONS[447].entry();
+const ENTRY_0448: Option<DirectPrimitive> = SUBR_DEFINITIONS[448].entry();
+const ENTRY_0449: Option<DirectPrimitive> = SUBR_DEFINITIONS[449].entry();
+const ENTRY_0450: Option<DirectPrimitive> = SUBR_DEFINITIONS[450].entry();
+const ENTRY_0451: Option<DirectPrimitive> = SUBR_DEFINITIONS[451].entry();
+const ENTRY_0452: Option<DirectPrimitive> = SUBR_DEFINITIONS[452].entry();
+const ENTRY_0453: Option<DirectPrimitive> = SUBR_DEFINITIONS[453].entry();
+const ENTRY_0454: Option<DirectPrimitive> = SUBR_DEFINITIONS[454].entry();
+const ENTRY_0455: Option<DirectPrimitive> = SUBR_DEFINITIONS[455].entry();
+const ENTRY_0456: Option<DirectPrimitive> = SUBR_DEFINITIONS[456].entry();
+const ENTRY_0457: Option<DirectPrimitive> = SUBR_DEFINITIONS[457].entry();
+const ENTRY_0458: Option<DirectPrimitive> = SUBR_DEFINITIONS[458].entry();
+const ENTRY_0459: Option<DirectPrimitive> = SUBR_DEFINITIONS[459].entry();
+const ENTRY_0460: Option<DirectPrimitive> = SUBR_DEFINITIONS[460].entry();
+const ENTRY_0461: Option<DirectPrimitive> = SUBR_DEFINITIONS[461].entry();
+const ENTRY_0462: Option<DirectPrimitive> = SUBR_DEFINITIONS[462].entry();
+const ENTRY_0463: Option<DirectPrimitive> = SUBR_DEFINITIONS[463].entry();
+const ENTRY_0464: Option<DirectPrimitive> = SUBR_DEFINITIONS[464].entry();
+const ENTRY_0465: Option<DirectPrimitive> = SUBR_DEFINITIONS[465].entry();
+const ENTRY_0466: Option<DirectPrimitive> = SUBR_DEFINITIONS[466].entry();
+const ENTRY_0467: Option<DirectPrimitive> = SUBR_DEFINITIONS[467].entry();
+const ENTRY_0468: Option<DirectPrimitive> = SUBR_DEFINITIONS[468].entry();
+const ENTRY_0469: Option<DirectPrimitive> = SUBR_DEFINITIONS[469].entry();
+const ENTRY_0470: Option<DirectPrimitive> = SUBR_DEFINITIONS[470].entry();
+const ENTRY_0471: Option<DirectPrimitive> = SUBR_DEFINITIONS[471].entry();
+const ENTRY_0472: Option<DirectPrimitive> = SUBR_DEFINITIONS[472].entry();
+const ENTRY_0473: Option<DirectPrimitive> = SUBR_DEFINITIONS[473].entry();
+const ENTRY_0474: Option<DirectPrimitive> = SUBR_DEFINITIONS[474].entry();
+const ENTRY_0475: Option<DirectPrimitive> = SUBR_DEFINITIONS[475].entry();
+const ENTRY_0476: Option<DirectPrimitive> = SUBR_DEFINITIONS[476].entry();
+const ENTRY_0477: Option<DirectPrimitive> = SUBR_DEFINITIONS[477].entry();
+const ENTRY_0478: Option<DirectPrimitive> = SUBR_DEFINITIONS[478].entry();
+const ENTRY_0479: Option<DirectPrimitive> = SUBR_DEFINITIONS[479].entry();
+const ENTRY_0480: Option<DirectPrimitive> = SUBR_DEFINITIONS[480].entry();
+const ENTRY_0481: Option<DirectPrimitive> = SUBR_DEFINITIONS[481].entry();
+const ENTRY_0482: Option<DirectPrimitive> = SUBR_DEFINITIONS[482].entry();
+const ENTRY_0483: Option<DirectPrimitive> = SUBR_DEFINITIONS[483].entry();
+const ENTRY_0484: Option<DirectPrimitive> = SUBR_DEFINITIONS[484].entry();
+const ENTRY_0485: Option<DirectPrimitive> = SUBR_DEFINITIONS[485].entry();
+const ENTRY_0486: Option<DirectPrimitive> = SUBR_DEFINITIONS[486].entry();
+const ENTRY_0487: Option<DirectPrimitive> = SUBR_DEFINITIONS[487].entry();
+const ENTRY_0488: Option<DirectPrimitive> = SUBR_DEFINITIONS[488].entry();
+const ENTRY_0489: Option<DirectPrimitive> = SUBR_DEFINITIONS[489].entry();
+const ENTRY_0490: Option<DirectPrimitive> = SUBR_DEFINITIONS[490].entry();
+const ENTRY_0491: Option<DirectPrimitive> = SUBR_DEFINITIONS[491].entry();
+const ENTRY_0492: Option<DirectPrimitive> = SUBR_DEFINITIONS[492].entry();
+const ENTRY_0493: Option<DirectPrimitive> = SUBR_DEFINITIONS[493].entry();
+const ENTRY_0494: Option<DirectPrimitive> = SUBR_DEFINITIONS[494].entry();
+const ENTRY_0495: Option<DirectPrimitive> = SUBR_DEFINITIONS[495].entry();
+const ENTRY_0496: Option<DirectPrimitive> = SUBR_DEFINITIONS[496].entry();
+const ENTRY_0497: Option<DirectPrimitive> = SUBR_DEFINITIONS[497].entry();
+const ENTRY_0498: Option<DirectPrimitive> = SUBR_DEFINITIONS[498].entry();
+const ENTRY_0499: Option<DirectPrimitive> = SUBR_DEFINITIONS[499].entry();
+const ENTRY_0500: Option<DirectPrimitive> = SUBR_DEFINITIONS[500].entry();
+const ENTRY_0501: Option<DirectPrimitive> = SUBR_DEFINITIONS[501].entry();
+const ENTRY_0502: Option<DirectPrimitive> = SUBR_DEFINITIONS[502].entry();
+const ENTRY_0503: Option<DirectPrimitive> = SUBR_DEFINITIONS[503].entry();
+const ENTRY_0504: Option<DirectPrimitive> = SUBR_DEFINITIONS[504].entry();
+const ENTRY_0505: Option<DirectPrimitive> = SUBR_DEFINITIONS[505].entry();
+const ENTRY_0506: Option<DirectPrimitive> = SUBR_DEFINITIONS[506].entry();
+const ENTRY_0507: Option<DirectPrimitive> = SUBR_DEFINITIONS[507].entry();
+const ENTRY_0508: Option<DirectPrimitive> = SUBR_DEFINITIONS[508].entry();
+const ENTRY_0509: Option<DirectPrimitive> = SUBR_DEFINITIONS[509].entry();
+const ENTRY_0510: Option<DirectPrimitive> = SUBR_DEFINITIONS[510].entry();
+const ENTRY_0511: Option<DirectPrimitive> = SUBR_DEFINITIONS[511].entry();
+const ENTRY_0512: Option<DirectPrimitive> = SUBR_DEFINITIONS[512].entry();
+const ENTRY_0513: Option<DirectPrimitive> = SUBR_DEFINITIONS[513].entry();
+const ENTRY_0514: Option<DirectPrimitive> = SUBR_DEFINITIONS[514].entry();
+const ENTRY_0515: Option<DirectPrimitive> = SUBR_DEFINITIONS[515].entry();
+const ENTRY_0516: Option<DirectPrimitive> = SUBR_DEFINITIONS[516].entry();
+const ENTRY_0517: Option<DirectPrimitive> = SUBR_DEFINITIONS[517].entry();
+const ENTRY_0518: Option<DirectPrimitive> = SUBR_DEFINITIONS[518].entry();
+const ENTRY_0519: Option<DirectPrimitive> = SUBR_DEFINITIONS[519].entry();
+const ENTRY_0520: Option<DirectPrimitive> = SUBR_DEFINITIONS[520].entry();
+const ENTRY_0521: Option<DirectPrimitive> = SUBR_DEFINITIONS[521].entry();
+const ENTRY_0522: Option<DirectPrimitive> = SUBR_DEFINITIONS[522].entry();
+const ENTRY_0523: Option<DirectPrimitive> = SUBR_DEFINITIONS[523].entry();
+const ENTRY_0524: Option<DirectPrimitive> = SUBR_DEFINITIONS[524].entry();
+const ENTRY_0525: Option<DirectPrimitive> = SUBR_DEFINITIONS[525].entry();
+const ENTRY_0526: Option<DirectPrimitive> = SUBR_DEFINITIONS[526].entry();
+const ENTRY_0527: Option<DirectPrimitive> = SUBR_DEFINITIONS[527].entry();
+const ENTRY_0528: Option<DirectPrimitive> = SUBR_DEFINITIONS[528].entry();
+const ENTRY_0529: Option<DirectPrimitive> = SUBR_DEFINITIONS[529].entry();
+const ENTRY_0530: Option<DirectPrimitive> = SUBR_DEFINITIONS[530].entry();
+const ENTRY_0531: Option<DirectPrimitive> = SUBR_DEFINITIONS[531].entry();
+const ENTRY_0532: Option<DirectPrimitive> = SUBR_DEFINITIONS[532].entry();
+const ENTRY_0533: Option<DirectPrimitive> = SUBR_DEFINITIONS[533].entry();
+const ENTRY_0534: Option<DirectPrimitive> = SUBR_DEFINITIONS[534].entry();
+const ENTRY_0535: Option<DirectPrimitive> = SUBR_DEFINITIONS[535].entry();
+const ENTRY_0536: Option<DirectPrimitive> = SUBR_DEFINITIONS[536].entry();
+const ENTRY_0537: Option<DirectPrimitive> = SUBR_DEFINITIONS[537].entry();
+const ENTRY_0538: Option<DirectPrimitive> = SUBR_DEFINITIONS[538].entry();
+const ENTRY_0539: Option<DirectPrimitive> = SUBR_DEFINITIONS[539].entry();
+const ENTRY_0540: Option<DirectPrimitive> = SUBR_DEFINITIONS[540].entry();
+const ENTRY_0541: Option<DirectPrimitive> = SUBR_DEFINITIONS[541].entry();
+const ENTRY_0542: Option<DirectPrimitive> = SUBR_DEFINITIONS[542].entry();
+const ENTRY_0543: Option<DirectPrimitive> = SUBR_DEFINITIONS[543].entry();
+const ENTRY_0544: Option<DirectPrimitive> = SUBR_DEFINITIONS[544].entry();
+const ENTRY_0545: Option<DirectPrimitive> = SUBR_DEFINITIONS[545].entry();
+const ENTRY_0546: Option<DirectPrimitive> = SUBR_DEFINITIONS[546].entry();
+const ENTRY_0547: Option<DirectPrimitive> = SUBR_DEFINITIONS[547].entry();
+const ENTRY_0548: Option<DirectPrimitive> = SUBR_DEFINITIONS[548].entry();
+const ENTRY_0549: Option<DirectPrimitive> = SUBR_DEFINITIONS[549].entry();
+const ENTRY_0550: Option<DirectPrimitive> = SUBR_DEFINITIONS[550].entry();
+const ENTRY_0551: Option<DirectPrimitive> = SUBR_DEFINITIONS[551].entry();
+const ENTRY_0552: Option<DirectPrimitive> = SUBR_DEFINITIONS[552].entry();
+const ENTRY_0553: Option<DirectPrimitive> = SUBR_DEFINITIONS[553].entry();
+const ENTRY_0554: Option<DirectPrimitive> = SUBR_DEFINITIONS[554].entry();
+const ENTRY_0555: Option<DirectPrimitive> = SUBR_DEFINITIONS[555].entry();
+const ENTRY_0556: Option<DirectPrimitive> = SUBR_DEFINITIONS[556].entry();
+const ENTRY_0557: Option<DirectPrimitive> = SUBR_DEFINITIONS[557].entry();
+const ENTRY_0558: Option<DirectPrimitive> = SUBR_DEFINITIONS[558].entry();
+const ENTRY_0559: Option<DirectPrimitive> = SUBR_DEFINITIONS[559].entry();
+const ENTRY_0560: Option<DirectPrimitive> = SUBR_DEFINITIONS[560].entry();
+const ENTRY_0561: Option<DirectPrimitive> = SUBR_DEFINITIONS[561].entry();
+const ENTRY_0562: Option<DirectPrimitive> = SUBR_DEFINITIONS[562].entry();
+const ENTRY_0563: Option<DirectPrimitive> = SUBR_DEFINITIONS[563].entry();
+const ENTRY_0564: Option<DirectPrimitive> = SUBR_DEFINITIONS[564].entry();
+const ENTRY_0565: Option<DirectPrimitive> = SUBR_DEFINITIONS[565].entry();
+const ENTRY_0566: Option<DirectPrimitive> = SUBR_DEFINITIONS[566].entry();
+const ENTRY_0567: Option<DirectPrimitive> = SUBR_DEFINITIONS[567].entry();
+const ENTRY_0568: Option<DirectPrimitive> = SUBR_DEFINITIONS[568].entry();
+const ENTRY_0569: Option<DirectPrimitive> = SUBR_DEFINITIONS[569].entry();
+const ENTRY_0570: Option<DirectPrimitive> = SUBR_DEFINITIONS[570].entry();
+const ENTRY_0571: Option<DirectPrimitive> = SUBR_DEFINITIONS[571].entry();
+const ENTRY_0572: Option<DirectPrimitive> = SUBR_DEFINITIONS[572].entry();
+const ENTRY_0573: Option<DirectPrimitive> = SUBR_DEFINITIONS[573].entry();
+const ENTRY_0574: Option<DirectPrimitive> = SUBR_DEFINITIONS[574].entry();
+const ENTRY_0575: Option<DirectPrimitive> = SUBR_DEFINITIONS[575].entry();
+const ENTRY_0576: Option<DirectPrimitive> = SUBR_DEFINITIONS[576].entry();
+const ENTRY_0577: Option<DirectPrimitive> = SUBR_DEFINITIONS[577].entry();
+const ENTRY_0578: Option<DirectPrimitive> = SUBR_DEFINITIONS[578].entry();
+const ENTRY_0579: Option<DirectPrimitive> = SUBR_DEFINITIONS[579].entry();
+const ENTRY_0580: Option<DirectPrimitive> = SUBR_DEFINITIONS[580].entry();
+const ENTRY_0581: Option<DirectPrimitive> = SUBR_DEFINITIONS[581].entry();
+const ENTRY_0582: Option<DirectPrimitive> = SUBR_DEFINITIONS[582].entry();
+const ENTRY_0583: Option<DirectPrimitive> = SUBR_DEFINITIONS[583].entry();
+const ENTRY_0584: Option<DirectPrimitive> = SUBR_DEFINITIONS[584].entry();
+const ENTRY_0585: Option<DirectPrimitive> = SUBR_DEFINITIONS[585].entry();
+const ENTRY_0586: Option<DirectPrimitive> = SUBR_DEFINITIONS[586].entry();
+const ENTRY_0587: Option<DirectPrimitive> = SUBR_DEFINITIONS[587].entry();
+const ENTRY_0588: Option<DirectPrimitive> = SUBR_DEFINITIONS[588].entry();
+const ENTRY_0589: Option<DirectPrimitive> = SUBR_DEFINITIONS[589].entry();
+const ENTRY_0590: Option<DirectPrimitive> = SUBR_DEFINITIONS[590].entry();
+const ENTRY_0591: Option<DirectPrimitive> = SUBR_DEFINITIONS[591].entry();
+const ENTRY_0592: Option<DirectPrimitive> = SUBR_DEFINITIONS[592].entry();
+const ENTRY_0593: Option<DirectPrimitive> = SUBR_DEFINITIONS[593].entry();
+const ENTRY_0594: Option<DirectPrimitive> = SUBR_DEFINITIONS[594].entry();
+const ENTRY_0595: Option<DirectPrimitive> = SUBR_DEFINITIONS[595].entry();
+const ENTRY_0596: Option<DirectPrimitive> = SUBR_DEFINITIONS[596].entry();
+const ENTRY_0597: Option<DirectPrimitive> = SUBR_DEFINITIONS[597].entry();
+const ENTRY_0598: Option<DirectPrimitive> = SUBR_DEFINITIONS[598].entry();
+const ENTRY_0599: Option<DirectPrimitive> = SUBR_DEFINITIONS[599].entry();
+const ENTRY_0600: Option<DirectPrimitive> = SUBR_DEFINITIONS[600].entry();
+const ENTRY_0601: Option<DirectPrimitive> = SUBR_DEFINITIONS[601].entry();
+const ENTRY_0602: Option<DirectPrimitive> = SUBR_DEFINITIONS[602].entry();
+const ENTRY_0603: Option<DirectPrimitive> = SUBR_DEFINITIONS[603].entry();
+const ENTRY_0604: Option<DirectPrimitive> = SUBR_DEFINITIONS[604].entry();
+const ENTRY_0605: Option<DirectPrimitive> = SUBR_DEFINITIONS[605].entry();
+const ENTRY_0606: Option<DirectPrimitive> = SUBR_DEFINITIONS[606].entry();
+const ENTRY_0607: Option<DirectPrimitive> = SUBR_DEFINITIONS[607].entry();
+const ENTRY_0608: Option<DirectPrimitive> = SUBR_DEFINITIONS[608].entry();
+const ENTRY_0609: Option<DirectPrimitive> = SUBR_DEFINITIONS[609].entry();
+const ENTRY_0610: Option<DirectPrimitive> = SUBR_DEFINITIONS[610].entry();
+const ENTRY_0611: Option<DirectPrimitive> = SUBR_DEFINITIONS[611].entry();
+const ENTRY_0612: Option<DirectPrimitive> = SUBR_DEFINITIONS[612].entry();
+const ENTRY_0613: Option<DirectPrimitive> = SUBR_DEFINITIONS[613].entry();
+const ENTRY_0614: Option<DirectPrimitive> = SUBR_DEFINITIONS[614].entry();
+const ENTRY_0615: Option<DirectPrimitive> = SUBR_DEFINITIONS[615].entry();
+const ENTRY_0616: Option<DirectPrimitive> = SUBR_DEFINITIONS[616].entry();
+const ENTRY_0617: Option<DirectPrimitive> = SUBR_DEFINITIONS[617].entry();
+const ENTRY_0618: Option<DirectPrimitive> = SUBR_DEFINITIONS[618].entry();
+const ENTRY_0619: Option<DirectPrimitive> = SUBR_DEFINITIONS[619].entry();
+const ENTRY_0620: Option<DirectPrimitive> = SUBR_DEFINITIONS[620].entry();
+const ENTRY_0621: Option<DirectPrimitive> = SUBR_DEFINITIONS[621].entry();
+const ENTRY_0622: Option<DirectPrimitive> = SUBR_DEFINITIONS[622].entry();
+const ENTRY_0623: Option<DirectPrimitive> = SUBR_DEFINITIONS[623].entry();
+const ENTRY_0624: Option<DirectPrimitive> = SUBR_DEFINITIONS[624].entry();
+const ENTRY_0625: Option<DirectPrimitive> = SUBR_DEFINITIONS[625].entry();
+const ENTRY_0626: Option<DirectPrimitive> = SUBR_DEFINITIONS[626].entry();
+const ENTRY_0627: Option<DirectPrimitive> = SUBR_DEFINITIONS[627].entry();
+const ENTRY_0628: Option<DirectPrimitive> = SUBR_DEFINITIONS[628].entry();
+const ENTRY_0629: Option<DirectPrimitive> = SUBR_DEFINITIONS[629].entry();
+const ENTRY_0630: Option<DirectPrimitive> = SUBR_DEFINITIONS[630].entry();
+const ENTRY_0631: Option<DirectPrimitive> = SUBR_DEFINITIONS[631].entry();
+const ENTRY_0632: Option<DirectPrimitive> = SUBR_DEFINITIONS[632].entry();
+const ENTRY_0633: Option<DirectPrimitive> = SUBR_DEFINITIONS[633].entry();
+const ENTRY_0634: Option<DirectPrimitive> = SUBR_DEFINITIONS[634].entry();
+const ENTRY_0635: Option<DirectPrimitive> = SUBR_DEFINITIONS[635].entry();
+const ENTRY_0636: Option<DirectPrimitive> = SUBR_DEFINITIONS[636].entry();
+const ENTRY_0637: Option<DirectPrimitive> = SUBR_DEFINITIONS[637].entry();
+const ENTRY_0638: Option<DirectPrimitive> = SUBR_DEFINITIONS[638].entry();
+const ENTRY_0639: Option<DirectPrimitive> = SUBR_DEFINITIONS[639].entry();
+const ENTRY_0640: Option<DirectPrimitive> = SUBR_DEFINITIONS[640].entry();
+const ENTRY_0641: Option<DirectPrimitive> = SUBR_DEFINITIONS[641].entry();
+const ENTRY_0642: Option<DirectPrimitive> = SUBR_DEFINITIONS[642].entry();
+const ENTRY_0643: Option<DirectPrimitive> = SUBR_DEFINITIONS[643].entry();
+const ENTRY_0644: Option<DirectPrimitive> = SUBR_DEFINITIONS[644].entry();
+const ENTRY_0645: Option<DirectPrimitive> = SUBR_DEFINITIONS[645].entry();
+const ENTRY_0646: Option<DirectPrimitive> = SUBR_DEFINITIONS[646].entry();
+const ENTRY_0647: Option<DirectPrimitive> = SUBR_DEFINITIONS[647].entry();
+const ENTRY_0648: Option<DirectPrimitive> = SUBR_DEFINITIONS[648].entry();
+const ENTRY_0649: Option<DirectPrimitive> = SUBR_DEFINITIONS[649].entry();
+const ENTRY_0650: Option<DirectPrimitive> = SUBR_DEFINITIONS[650].entry();
+const ENTRY_0651: Option<DirectPrimitive> = SUBR_DEFINITIONS[651].entry();
+const ENTRY_0652: Option<DirectPrimitive> = SUBR_DEFINITIONS[652].entry();
+const ENTRY_0653: Option<DirectPrimitive> = SUBR_DEFINITIONS[653].entry();
+const ENTRY_0654: Option<DirectPrimitive> = SUBR_DEFINITIONS[654].entry();
+const ENTRY_0655: Option<DirectPrimitive> = SUBR_DEFINITIONS[655].entry();
+const ENTRY_0656: Option<DirectPrimitive> = SUBR_DEFINITIONS[656].entry();
+const ENTRY_0657: Option<DirectPrimitive> = SUBR_DEFINITIONS[657].entry();
+const ENTRY_0658: Option<DirectPrimitive> = SUBR_DEFINITIONS[658].entry();
+const ENTRY_0659: Option<DirectPrimitive> = SUBR_DEFINITIONS[659].entry();
+const ENTRY_0660: Option<DirectPrimitive> = SUBR_DEFINITIONS[660].entry();
+const ENTRY_0661: Option<DirectPrimitive> = SUBR_DEFINITIONS[661].entry();
+const ENTRY_0662: Option<DirectPrimitive> = SUBR_DEFINITIONS[662].entry();
+const ENTRY_0663: Option<DirectPrimitive> = SUBR_DEFINITIONS[663].entry();
+const ENTRY_0664: Option<DirectPrimitive> = SUBR_DEFINITIONS[664].entry();
+const ENTRY_0665: Option<DirectPrimitive> = SUBR_DEFINITIONS[665].entry();
+const ENTRY_0666: Option<DirectPrimitive> = SUBR_DEFINITIONS[666].entry();
+const ENTRY_0667: Option<DirectPrimitive> = SUBR_DEFINITIONS[667].entry();
+const ENTRY_0668: Option<DirectPrimitive> = SUBR_DEFINITIONS[668].entry();
+const ENTRY_0669: Option<DirectPrimitive> = SUBR_DEFINITIONS[669].entry();
+const ENTRY_0670: Option<DirectPrimitive> = SUBR_DEFINITIONS[670].entry();
+const ENTRY_0671: Option<DirectPrimitive> = SUBR_DEFINITIONS[671].entry();
+const ENTRY_0672: Option<DirectPrimitive> = SUBR_DEFINITIONS[672].entry();
+const ENTRY_0673: Option<DirectPrimitive> = SUBR_DEFINITIONS[673].entry();
+const ENTRY_0674: Option<DirectPrimitive> = SUBR_DEFINITIONS[674].entry();
+const ENTRY_0675: Option<DirectPrimitive> = SUBR_DEFINITIONS[675].entry();
+const ENTRY_0676: Option<DirectPrimitive> = SUBR_DEFINITIONS[676].entry();
+const ENTRY_0677: Option<DirectPrimitive> = SUBR_DEFINITIONS[677].entry();
+const ENTRY_0678: Option<DirectPrimitive> = SUBR_DEFINITIONS[678].entry();
+const ENTRY_0679: Option<DirectPrimitive> = SUBR_DEFINITIONS[679].entry();
+const ENTRY_0680: Option<DirectPrimitive> = SUBR_DEFINITIONS[680].entry();
+const ENTRY_0681: Option<DirectPrimitive> = SUBR_DEFINITIONS[681].entry();
+const ENTRY_0682: Option<DirectPrimitive> = SUBR_DEFINITIONS[682].entry();
+const ENTRY_0683: Option<DirectPrimitive> = SUBR_DEFINITIONS[683].entry();
+const ENTRY_0684: Option<DirectPrimitive> = SUBR_DEFINITIONS[684].entry();
+const ENTRY_0685: Option<DirectPrimitive> = SUBR_DEFINITIONS[685].entry();
+const ENTRY_0686: Option<DirectPrimitive> = SUBR_DEFINITIONS[686].entry();
+const ENTRY_0687: Option<DirectPrimitive> = SUBR_DEFINITIONS[687].entry();
+const ENTRY_0688: Option<DirectPrimitive> = SUBR_DEFINITIONS[688].entry();
+const ENTRY_0689: Option<DirectPrimitive> = SUBR_DEFINITIONS[689].entry();
+const ENTRY_0690: Option<DirectPrimitive> = SUBR_DEFINITIONS[690].entry();
+const ENTRY_0691: Option<DirectPrimitive> = SUBR_DEFINITIONS[691].entry();
+const ENTRY_0692: Option<DirectPrimitive> = SUBR_DEFINITIONS[692].entry();
+const ENTRY_0693: Option<DirectPrimitive> = SUBR_DEFINITIONS[693].entry();
+const ENTRY_0694: Option<DirectPrimitive> = SUBR_DEFINITIONS[694].entry();
+const ENTRY_0695: Option<DirectPrimitive> = SUBR_DEFINITIONS[695].entry();
+const ENTRY_0696: Option<DirectPrimitive> = SUBR_DEFINITIONS[696].entry();
+const ENTRY_0697: Option<DirectPrimitive> = SUBR_DEFINITIONS[697].entry();
+const ENTRY_0698: Option<DirectPrimitive> = SUBR_DEFINITIONS[698].entry();
+const ENTRY_0699: Option<DirectPrimitive> = SUBR_DEFINITIONS[699].entry();
+const ENTRY_0700: Option<DirectPrimitive> = SUBR_DEFINITIONS[700].entry();
+const ENTRY_0701: Option<DirectPrimitive> = SUBR_DEFINITIONS[701].entry();
+const ENTRY_0702: Option<DirectPrimitive> = SUBR_DEFINITIONS[702].entry();
+const ENTRY_0703: Option<DirectPrimitive> = SUBR_DEFINITIONS[703].entry();
+const ENTRY_0704: Option<DirectPrimitive> = SUBR_DEFINITIONS[704].entry();
+const ENTRY_0705: Option<DirectPrimitive> = SUBR_DEFINITIONS[705].entry();
+const ENTRY_0706: Option<DirectPrimitive> = SUBR_DEFINITIONS[706].entry();
+const ENTRY_0707: Option<DirectPrimitive> = SUBR_DEFINITIONS[707].entry();
+const ENTRY_0708: Option<DirectPrimitive> = SUBR_DEFINITIONS[708].entry();
+const ENTRY_0709: Option<DirectPrimitive> = SUBR_DEFINITIONS[709].entry();
+const ENTRY_0710: Option<DirectPrimitive> = SUBR_DEFINITIONS[710].entry();
+const ENTRY_0711: Option<DirectPrimitive> = SUBR_DEFINITIONS[711].entry();
+const ENTRY_0712: Option<DirectPrimitive> = SUBR_DEFINITIONS[712].entry();
+const ENTRY_0713: Option<DirectPrimitive> = SUBR_DEFINITIONS[713].entry();
+const ENTRY_0714: Option<DirectPrimitive> = SUBR_DEFINITIONS[714].entry();
+const ENTRY_0715: Option<DirectPrimitive> = SUBR_DEFINITIONS[715].entry();
+const ENTRY_0716: Option<DirectPrimitive> = SUBR_DEFINITIONS[716].entry();
+const ENTRY_0717: Option<DirectPrimitive> = SUBR_DEFINITIONS[717].entry();
+const ENTRY_0718: Option<DirectPrimitive> = SUBR_DEFINITIONS[718].entry();
+const ENTRY_0719: Option<DirectPrimitive> = SUBR_DEFINITIONS[719].entry();
+const ENTRY_0720: Option<DirectPrimitive> = SUBR_DEFINITIONS[720].entry();
+const ENTRY_0721: Option<DirectPrimitive> = SUBR_DEFINITIONS[721].entry();
+const ENTRY_0722: Option<DirectPrimitive> = SUBR_DEFINITIONS[722].entry();
+const ENTRY_0723: Option<DirectPrimitive> = SUBR_DEFINITIONS[723].entry();
+const ENTRY_0724: Option<DirectPrimitive> = SUBR_DEFINITIONS[724].entry();
+const ENTRY_0725: Option<DirectPrimitive> = SUBR_DEFINITIONS[725].entry();
+const ENTRY_0726: Option<DirectPrimitive> = SUBR_DEFINITIONS[726].entry();
+const ENTRY_0727: Option<DirectPrimitive> = SUBR_DEFINITIONS[727].entry();
+const ENTRY_0728: Option<DirectPrimitive> = SUBR_DEFINITIONS[728].entry();
+const ENTRY_0729: Option<DirectPrimitive> = SUBR_DEFINITIONS[729].entry();
+const ENTRY_0730: Option<DirectPrimitive> = SUBR_DEFINITIONS[730].entry();
+const ENTRY_0731: Option<DirectPrimitive> = SUBR_DEFINITIONS[731].entry();
+const ENTRY_0732: Option<DirectPrimitive> = SUBR_DEFINITIONS[732].entry();
+const ENTRY_0733: Option<DirectPrimitive> = SUBR_DEFINITIONS[733].entry();
+const ENTRY_0734: Option<DirectPrimitive> = SUBR_DEFINITIONS[734].entry();
+const ENTRY_0735: Option<DirectPrimitive> = SUBR_DEFINITIONS[735].entry();
+const ENTRY_0736: Option<DirectPrimitive> = SUBR_DEFINITIONS[736].entry();
+const ENTRY_0737: Option<DirectPrimitive> = SUBR_DEFINITIONS[737].entry();
+const ENTRY_0738: Option<DirectPrimitive> = SUBR_DEFINITIONS[738].entry();
+const ENTRY_0739: Option<DirectPrimitive> = SUBR_DEFINITIONS[739].entry();
+const ENTRY_0740: Option<DirectPrimitive> = SUBR_DEFINITIONS[740].entry();
+const ENTRY_0741: Option<DirectPrimitive> = SUBR_DEFINITIONS[741].entry();
+const ENTRY_0742: Option<DirectPrimitive> = SUBR_DEFINITIONS[742].entry();
+const ENTRY_0743: Option<DirectPrimitive> = SUBR_DEFINITIONS[743].entry();
+const ENTRY_0744: Option<DirectPrimitive> = SUBR_DEFINITIONS[744].entry();
+const ENTRY_0745: Option<DirectPrimitive> = SUBR_DEFINITIONS[745].entry();
+const ENTRY_0746: Option<DirectPrimitive> = SUBR_DEFINITIONS[746].entry();
+const ENTRY_0747: Option<DirectPrimitive> = SUBR_DEFINITIONS[747].entry();
+const ENTRY_0748: Option<DirectPrimitive> = SUBR_DEFINITIONS[748].entry();
+const ENTRY_0749: Option<DirectPrimitive> = SUBR_DEFINITIONS[749].entry();
+const ENTRY_0750: Option<DirectPrimitive> = SUBR_DEFINITIONS[750].entry();
+const ENTRY_0751: Option<DirectPrimitive> = SUBR_DEFINITIONS[751].entry();
+const ENTRY_0752: Option<DirectPrimitive> = SUBR_DEFINITIONS[752].entry();
+const ENTRY_0753: Option<DirectPrimitive> = SUBR_DEFINITIONS[753].entry();
+const ENTRY_0754: Option<DirectPrimitive> = SUBR_DEFINITIONS[754].entry();
+const ENTRY_0755: Option<DirectPrimitive> = SUBR_DEFINITIONS[755].entry();
+const ENTRY_0756: Option<DirectPrimitive> = SUBR_DEFINITIONS[756].entry();
+const ENTRY_0757: Option<DirectPrimitive> = SUBR_DEFINITIONS[757].entry();
+const ENTRY_0758: Option<DirectPrimitive> = SUBR_DEFINITIONS[758].entry();
+const ENTRY_0759: Option<DirectPrimitive> = SUBR_DEFINITIONS[759].entry();
+const ENTRY_0760: Option<DirectPrimitive> = SUBR_DEFINITIONS[760].entry();
+const ENTRY_0761: Option<DirectPrimitive> = SUBR_DEFINITIONS[761].entry();
+const ENTRY_0762: Option<DirectPrimitive> = SUBR_DEFINITIONS[762].entry();
+const ENTRY_0763: Option<DirectPrimitive> = SUBR_DEFINITIONS[763].entry();
+const ENTRY_0764: Option<DirectPrimitive> = SUBR_DEFINITIONS[764].entry();
+const ENTRY_0765: Option<DirectPrimitive> = SUBR_DEFINITIONS[765].entry();
+const ENTRY_0766: Option<DirectPrimitive> = SUBR_DEFINITIONS[766].entry();
+const ENTRY_0767: Option<DirectPrimitive> = SUBR_DEFINITIONS[767].entry();
+const ENTRY_0768: Option<DirectPrimitive> = SUBR_DEFINITIONS[768].entry();
+const ENTRY_0769: Option<DirectPrimitive> = SUBR_DEFINITIONS[769].entry();
+const ENTRY_0770: Option<DirectPrimitive> = SUBR_DEFINITIONS[770].entry();
+const ENTRY_0771: Option<DirectPrimitive> = SUBR_DEFINITIONS[771].entry();
+const ENTRY_0772: Option<DirectPrimitive> = SUBR_DEFINITIONS[772].entry();
+const ENTRY_0773: Option<DirectPrimitive> = SUBR_DEFINITIONS[773].entry();
+const ENTRY_0774: Option<DirectPrimitive> = SUBR_DEFINITIONS[774].entry();
+const ENTRY_0775: Option<DirectPrimitive> = SUBR_DEFINITIONS[775].entry();
+const ENTRY_0776: Option<DirectPrimitive> = SUBR_DEFINITIONS[776].entry();
+const ENTRY_0777: Option<DirectPrimitive> = SUBR_DEFINITIONS[777].entry();
+const ENTRY_0778: Option<DirectPrimitive> = SUBR_DEFINITIONS[778].entry();
+const ENTRY_0779: Option<DirectPrimitive> = SUBR_DEFINITIONS[779].entry();
+const ENTRY_0780: Option<DirectPrimitive> = SUBR_DEFINITIONS[780].entry();
+const ENTRY_0781: Option<DirectPrimitive> = SUBR_DEFINITIONS[781].entry();
+const ENTRY_0782: Option<DirectPrimitive> = SUBR_DEFINITIONS[782].entry();
+const ENTRY_0783: Option<DirectPrimitive> = SUBR_DEFINITIONS[783].entry();
+const ENTRY_0784: Option<DirectPrimitive> = SUBR_DEFINITIONS[784].entry();
+const ENTRY_0785: Option<DirectPrimitive> = SUBR_DEFINITIONS[785].entry();
+const ENTRY_0786: Option<DirectPrimitive> = SUBR_DEFINITIONS[786].entry();
+const ENTRY_0787: Option<DirectPrimitive> = SUBR_DEFINITIONS[787].entry();
+const ENTRY_0788: Option<DirectPrimitive> = SUBR_DEFINITIONS[788].entry();
+const ENTRY_0789: Option<DirectPrimitive> = SUBR_DEFINITIONS[789].entry();
+const ENTRY_0790: Option<DirectPrimitive> = SUBR_DEFINITIONS[790].entry();
+const ENTRY_0791: Option<DirectPrimitive> = SUBR_DEFINITIONS[791].entry();
+const ENTRY_0792: Option<DirectPrimitive> = SUBR_DEFINITIONS[792].entry();
+const ENTRY_0793: Option<DirectPrimitive> = SUBR_DEFINITIONS[793].entry();
+const ENTRY_0794: Option<DirectPrimitive> = SUBR_DEFINITIONS[794].entry();
+const ENTRY_0795: Option<DirectPrimitive> = SUBR_DEFINITIONS[795].entry();
+const ENTRY_0796: Option<DirectPrimitive> = SUBR_DEFINITIONS[796].entry();
+const ENTRY_0797: Option<DirectPrimitive> = SUBR_DEFINITIONS[797].entry();
+const ENTRY_0798: Option<DirectPrimitive> = SUBR_DEFINITIONS[798].entry();
+const ENTRY_0799: Option<DirectPrimitive> = SUBR_DEFINITIONS[799].entry();
+const ENTRY_0800: Option<DirectPrimitive> = SUBR_DEFINITIONS[800].entry();
+const ENTRY_0801: Option<DirectPrimitive> = SUBR_DEFINITIONS[801].entry();
+const ENTRY_0802: Option<DirectPrimitive> = SUBR_DEFINITIONS[802].entry();
+const ENTRY_0803: Option<DirectPrimitive> = SUBR_DEFINITIONS[803].entry();
+const ENTRY_0804: Option<DirectPrimitive> = SUBR_DEFINITIONS[804].entry();
+const ENTRY_0805: Option<DirectPrimitive> = SUBR_DEFINITIONS[805].entry();
+const ENTRY_0806: Option<DirectPrimitive> = SUBR_DEFINITIONS[806].entry();
+const ENTRY_0807: Option<DirectPrimitive> = SUBR_DEFINITIONS[807].entry();
+const ENTRY_0808: Option<DirectPrimitive> = SUBR_DEFINITIONS[808].entry();
+const ENTRY_0809: Option<DirectPrimitive> = SUBR_DEFINITIONS[809].entry();
+const ENTRY_0810: Option<DirectPrimitive> = SUBR_DEFINITIONS[810].entry();
+const ENTRY_0811: Option<DirectPrimitive> = SUBR_DEFINITIONS[811].entry();
+const ENTRY_0812: Option<DirectPrimitive> = SUBR_DEFINITIONS[812].entry();
+const ENTRY_0813: Option<DirectPrimitive> = SUBR_DEFINITIONS[813].entry();
+const ENTRY_0814: Option<DirectPrimitive> = SUBR_DEFINITIONS[814].entry();
+const ENTRY_0815: Option<DirectPrimitive> = SUBR_DEFINITIONS[815].entry();
+const ENTRY_0816: Option<DirectPrimitive> = SUBR_DEFINITIONS[816].entry();
+const ENTRY_0817: Option<DirectPrimitive> = SUBR_DEFINITIONS[817].entry();
+const ENTRY_0818: Option<DirectPrimitive> = SUBR_DEFINITIONS[818].entry();
+const ENTRY_0819: Option<DirectPrimitive> = SUBR_DEFINITIONS[819].entry();
+const ENTRY_0820: Option<DirectPrimitive> = SUBR_DEFINITIONS[820].entry();
+const ENTRY_0821: Option<DirectPrimitive> = SUBR_DEFINITIONS[821].entry();
+const ENTRY_0822: Option<DirectPrimitive> = SUBR_DEFINITIONS[822].entry();
+const ENTRY_0823: Option<DirectPrimitive> = SUBR_DEFINITIONS[823].entry();
+const ENTRY_0824: Option<DirectPrimitive> = SUBR_DEFINITIONS[824].entry();
+const ENTRY_0825: Option<DirectPrimitive> = SUBR_DEFINITIONS[825].entry();
+const ENTRY_0826: Option<DirectPrimitive> = SUBR_DEFINITIONS[826].entry();
+const ENTRY_0827: Option<DirectPrimitive> = SUBR_DEFINITIONS[827].entry();
+const ENTRY_0828: Option<DirectPrimitive> = SUBR_DEFINITIONS[828].entry();
+const ENTRY_0829: Option<DirectPrimitive> = SUBR_DEFINITIONS[829].entry();
+const ENTRY_0830: Option<DirectPrimitive> = SUBR_DEFINITIONS[830].entry();
+const ENTRY_0831: Option<DirectPrimitive> = SUBR_DEFINITIONS[831].entry();
+const ENTRY_0832: Option<DirectPrimitive> = SUBR_DEFINITIONS[832].entry();
+const ENTRY_0833: Option<DirectPrimitive> = SUBR_DEFINITIONS[833].entry();
+const ENTRY_0834: Option<DirectPrimitive> = SUBR_DEFINITIONS[834].entry();
+const ENTRY_0835: Option<DirectPrimitive> = SUBR_DEFINITIONS[835].entry();
+const ENTRY_0836: Option<DirectPrimitive> = SUBR_DEFINITIONS[836].entry();
+const ENTRY_0837: Option<DirectPrimitive> = SUBR_DEFINITIONS[837].entry();
+const ENTRY_0838: Option<DirectPrimitive> = SUBR_DEFINITIONS[838].entry();
+const ENTRY_0839: Option<DirectPrimitive> = SUBR_DEFINITIONS[839].entry();
+const ENTRY_0840: Option<DirectPrimitive> = SUBR_DEFINITIONS[840].entry();
+const ENTRY_0841: Option<DirectPrimitive> = SUBR_DEFINITIONS[841].entry();
+const ENTRY_0842: Option<DirectPrimitive> = SUBR_DEFINITIONS[842].entry();
+const ENTRY_0843: Option<DirectPrimitive> = SUBR_DEFINITIONS[843].entry();
+const ENTRY_0844: Option<DirectPrimitive> = SUBR_DEFINITIONS[844].entry();
+const ENTRY_0845: Option<DirectPrimitive> = SUBR_DEFINITIONS[845].entry();
+const ENTRY_0846: Option<DirectPrimitive> = SUBR_DEFINITIONS[846].entry();
+const ENTRY_0847: Option<DirectPrimitive> = SUBR_DEFINITIONS[847].entry();
+const ENTRY_0848: Option<DirectPrimitive> = SUBR_DEFINITIONS[848].entry();
+const ENTRY_0849: Option<DirectPrimitive> = SUBR_DEFINITIONS[849].entry();
+const ENTRY_0850: Option<DirectPrimitive> = SUBR_DEFINITIONS[850].entry();
+const ENTRY_0851: Option<DirectPrimitive> = SUBR_DEFINITIONS[851].entry();
+const ENTRY_0852: Option<DirectPrimitive> = SUBR_DEFINITIONS[852].entry();
+const ENTRY_0853: Option<DirectPrimitive> = SUBR_DEFINITIONS[853].entry();
+const ENTRY_0854: Option<DirectPrimitive> = SUBR_DEFINITIONS[854].entry();
+const ENTRY_0855: Option<DirectPrimitive> = SUBR_DEFINITIONS[855].entry();
+const ENTRY_0856: Option<DirectPrimitive> = SUBR_DEFINITIONS[856].entry();
+const ENTRY_0857: Option<DirectPrimitive> = SUBR_DEFINITIONS[857].entry();
+const ENTRY_0858: Option<DirectPrimitive> = SUBR_DEFINITIONS[858].entry();
+const ENTRY_0859: Option<DirectPrimitive> = SUBR_DEFINITIONS[859].entry();
+const ENTRY_0860: Option<DirectPrimitive> = SUBR_DEFINITIONS[860].entry();
+const ENTRY_0861: Option<DirectPrimitive> = SUBR_DEFINITIONS[861].entry();
+const ENTRY_0862: Option<DirectPrimitive> = SUBR_DEFINITIONS[862].entry();
+const ENTRY_0863: Option<DirectPrimitive> = SUBR_DEFINITIONS[863].entry();
+const ENTRY_0864: Option<DirectPrimitive> = SUBR_DEFINITIONS[864].entry();
+const ENTRY_0865: Option<DirectPrimitive> = SUBR_DEFINITIONS[865].entry();
+const ENTRY_0866: Option<DirectPrimitive> = SUBR_DEFINITIONS[866].entry();
+const ENTRY_0867: Option<DirectPrimitive> = SUBR_DEFINITIONS[867].entry();
+const ENTRY_0868: Option<DirectPrimitive> = SUBR_DEFINITIONS[868].entry();
+const ENTRY_0869: Option<DirectPrimitive> = SUBR_DEFINITIONS[869].entry();
+const ENTRY_0870: Option<DirectPrimitive> = SUBR_DEFINITIONS[870].entry();
+const ENTRY_0871: Option<DirectPrimitive> = SUBR_DEFINITIONS[871].entry();
+const ENTRY_0872: Option<DirectPrimitive> = SUBR_DEFINITIONS[872].entry();
+const ENTRY_0873: Option<DirectPrimitive> = SUBR_DEFINITIONS[873].entry();
+const ENTRY_0874: Option<DirectPrimitive> = SUBR_DEFINITIONS[874].entry();
+const ENTRY_0875: Option<DirectPrimitive> = SUBR_DEFINITIONS[875].entry();
+const ENTRY_0876: Option<DirectPrimitive> = SUBR_DEFINITIONS[876].entry();
+const ENTRY_0877: Option<DirectPrimitive> = SUBR_DEFINITIONS[877].entry();
+const ENTRY_0878: Option<DirectPrimitive> = SUBR_DEFINITIONS[878].entry();
+const ENTRY_0879: Option<DirectPrimitive> = SUBR_DEFINITIONS[879].entry();
+const ENTRY_0880: Option<DirectPrimitive> = SUBR_DEFINITIONS[880].entry();
+const ENTRY_0881: Option<DirectPrimitive> = SUBR_DEFINITIONS[881].entry();
+const ENTRY_0882: Option<DirectPrimitive> = SUBR_DEFINITIONS[882].entry();
+const ENTRY_0883: Option<DirectPrimitive> = SUBR_DEFINITIONS[883].entry();
+const ENTRY_0884: Option<DirectPrimitive> = SUBR_DEFINITIONS[884].entry();
+const ENTRY_0885: Option<DirectPrimitive> = SUBR_DEFINITIONS[885].entry();
+const ENTRY_0886: Option<DirectPrimitive> = SUBR_DEFINITIONS[886].entry();
+const ENTRY_0887: Option<DirectPrimitive> = SUBR_DEFINITIONS[887].entry();
+const ENTRY_0888: Option<DirectPrimitive> = SUBR_DEFINITIONS[888].entry();
+const ENTRY_0889: Option<DirectPrimitive> = SUBR_DEFINITIONS[889].entry();
+const ENTRY_0890: Option<DirectPrimitive> = SUBR_DEFINITIONS[890].entry();
+const ENTRY_0891: Option<DirectPrimitive> = SUBR_DEFINITIONS[891].entry();
+const ENTRY_0892: Option<DirectPrimitive> = SUBR_DEFINITIONS[892].entry();
+const ENTRY_0893: Option<DirectPrimitive> = SUBR_DEFINITIONS[893].entry();
+const ENTRY_0894: Option<DirectPrimitive> = SUBR_DEFINITIONS[894].entry();
+const ENTRY_0895: Option<DirectPrimitive> = SUBR_DEFINITIONS[895].entry();
+const ENTRY_0896: Option<DirectPrimitive> = SUBR_DEFINITIONS[896].entry();
+const ENTRY_0897: Option<DirectPrimitive> = SUBR_DEFINITIONS[897].entry();
+const ENTRY_0898: Option<DirectPrimitive> = SUBR_DEFINITIONS[898].entry();
+const ENTRY_0899: Option<DirectPrimitive> = SUBR_DEFINITIONS[899].entry();
+const ENTRY_0900: Option<DirectPrimitive> = SUBR_DEFINITIONS[900].entry();
+const ENTRY_0901: Option<DirectPrimitive> = SUBR_DEFINITIONS[901].entry();
+const ENTRY_0902: Option<DirectPrimitive> = SUBR_DEFINITIONS[902].entry();
+const ENTRY_0903: Option<DirectPrimitive> = SUBR_DEFINITIONS[903].entry();
+const ENTRY_0904: Option<DirectPrimitive> = SUBR_DEFINITIONS[904].entry();
+const ENTRY_0905: Option<DirectPrimitive> = SUBR_DEFINITIONS[905].entry();
+const ENTRY_0906: Option<DirectPrimitive> = SUBR_DEFINITIONS[906].entry();
+const ENTRY_0907: Option<DirectPrimitive> = SUBR_DEFINITIONS[907].entry();
+const ENTRY_0908: Option<DirectPrimitive> = SUBR_DEFINITIONS[908].entry();
+const ENTRY_0909: Option<DirectPrimitive> = SUBR_DEFINITIONS[909].entry();
+const ENTRY_0910: Option<DirectPrimitive> = SUBR_DEFINITIONS[910].entry();
+const ENTRY_0911: Option<DirectPrimitive> = SUBR_DEFINITIONS[911].entry();
+const ENTRY_0912: Option<DirectPrimitive> = SUBR_DEFINITIONS[912].entry();
+const ENTRY_0913: Option<DirectPrimitive> = SUBR_DEFINITIONS[913].entry();
+const ENTRY_0914: Option<DirectPrimitive> = SUBR_DEFINITIONS[914].entry();
+const ENTRY_0915: Option<DirectPrimitive> = SUBR_DEFINITIONS[915].entry();
+const ENTRY_0916: Option<DirectPrimitive> = SUBR_DEFINITIONS[916].entry();
+const ENTRY_0917: Option<DirectPrimitive> = SUBR_DEFINITIONS[917].entry();
+const ENTRY_0918: Option<DirectPrimitive> = SUBR_DEFINITIONS[918].entry();
+const ENTRY_0919: Option<DirectPrimitive> = SUBR_DEFINITIONS[919].entry();
+const ENTRY_0920: Option<DirectPrimitive> = SUBR_DEFINITIONS[920].entry();
+const ENTRY_0921: Option<DirectPrimitive> = SUBR_DEFINITIONS[921].entry();
+const ENTRY_0922: Option<DirectPrimitive> = SUBR_DEFINITIONS[922].entry();
+const ENTRY_0923: Option<DirectPrimitive> = SUBR_DEFINITIONS[923].entry();
+const ENTRY_0924: Option<DirectPrimitive> = SUBR_DEFINITIONS[924].entry();
+const ENTRY_0925: Option<DirectPrimitive> = SUBR_DEFINITIONS[925].entry();
+const ENTRY_0926: Option<DirectPrimitive> = SUBR_DEFINITIONS[926].entry();
+const ENTRY_0927: Option<DirectPrimitive> = SUBR_DEFINITIONS[927].entry();
+const ENTRY_0928: Option<DirectPrimitive> = SUBR_DEFINITIONS[928].entry();
+const ENTRY_0929: Option<DirectPrimitive> = SUBR_DEFINITIONS[929].entry();
+const ENTRY_0930: Option<DirectPrimitive> = SUBR_DEFINITIONS[930].entry();
+const ENTRY_0931: Option<DirectPrimitive> = SUBR_DEFINITIONS[931].entry();
+const ENTRY_0932: Option<DirectPrimitive> = SUBR_DEFINITIONS[932].entry();
+const ENTRY_0933: Option<DirectPrimitive> = SUBR_DEFINITIONS[933].entry();
+const ENTRY_0934: Option<DirectPrimitive> = SUBR_DEFINITIONS[934].entry();
+const ENTRY_0935: Option<DirectPrimitive> = SUBR_DEFINITIONS[935].entry();
+const ENTRY_0936: Option<DirectPrimitive> = SUBR_DEFINITIONS[936].entry();
+const ENTRY_0937: Option<DirectPrimitive> = SUBR_DEFINITIONS[937].entry();
+const ENTRY_0938: Option<DirectPrimitive> = SUBR_DEFINITIONS[938].entry();
+const ENTRY_0939: Option<DirectPrimitive> = SUBR_DEFINITIONS[939].entry();
+const ENTRY_0940: Option<DirectPrimitive> = SUBR_DEFINITIONS[940].entry();
+const ENTRY_0941: Option<DirectPrimitive> = SUBR_DEFINITIONS[941].entry();
+const ENTRY_0942: Option<DirectPrimitive> = SUBR_DEFINITIONS[942].entry();
+const ENTRY_0943: Option<DirectPrimitive> = SUBR_DEFINITIONS[943].entry();
+const ENTRY_0944: Option<DirectPrimitive> = SUBR_DEFINITIONS[944].entry();
+const ENTRY_0945: Option<DirectPrimitive> = SUBR_DEFINITIONS[945].entry();
+const ENTRY_0946: Option<DirectPrimitive> = SUBR_DEFINITIONS[946].entry();
+const ENTRY_0947: Option<DirectPrimitive> = SUBR_DEFINITIONS[947].entry();
+const ENTRY_0948: Option<DirectPrimitive> = SUBR_DEFINITIONS[948].entry();
+const ENTRY_0949: Option<DirectPrimitive> = SUBR_DEFINITIONS[949].entry();
+const ENTRY_0950: Option<DirectPrimitive> = SUBR_DEFINITIONS[950].entry();
+const ENTRY_0951: Option<DirectPrimitive> = SUBR_DEFINITIONS[951].entry();
+const ENTRY_0952: Option<DirectPrimitive> = SUBR_DEFINITIONS[952].entry();
+const ENTRY_0953: Option<DirectPrimitive> = SUBR_DEFINITIONS[953].entry();
+const ENTRY_0954: Option<DirectPrimitive> = SUBR_DEFINITIONS[954].entry();
+const ENTRY_0955: Option<DirectPrimitive> = SUBR_DEFINITIONS[955].entry();
+const ENTRY_0956: Option<DirectPrimitive> = SUBR_DEFINITIONS[956].entry();
+const ENTRY_0957: Option<DirectPrimitive> = SUBR_DEFINITIONS[957].entry();
+const ENTRY_0958: Option<DirectPrimitive> = SUBR_DEFINITIONS[958].entry();
+const ENTRY_0959: Option<DirectPrimitive> = SUBR_DEFINITIONS[959].entry();
+const ENTRY_0960: Option<DirectPrimitive> = SUBR_DEFINITIONS[960].entry();
+const ENTRY_0961: Option<DirectPrimitive> = SUBR_DEFINITIONS[961].entry();
+const ENTRY_0962: Option<DirectPrimitive> = SUBR_DEFINITIONS[962].entry();
+const ENTRY_0963: Option<DirectPrimitive> = SUBR_DEFINITIONS[963].entry();
+const ENTRY_0964: Option<DirectPrimitive> = SUBR_DEFINITIONS[964].entry();
+const ENTRY_0965: Option<DirectPrimitive> = SUBR_DEFINITIONS[965].entry();
+const ENTRY_0966: Option<DirectPrimitive> = SUBR_DEFINITIONS[966].entry();
+const ENTRY_0967: Option<DirectPrimitive> = SUBR_DEFINITIONS[967].entry();
+const ENTRY_0968: Option<DirectPrimitive> = SUBR_DEFINITIONS[968].entry();
+const ENTRY_0969: Option<DirectPrimitive> = SUBR_DEFINITIONS[969].entry();
+const ENTRY_0970: Option<DirectPrimitive> = SUBR_DEFINITIONS[970].entry();
+const ENTRY_0971: Option<DirectPrimitive> = SUBR_DEFINITIONS[971].entry();
+const ENTRY_0972: Option<DirectPrimitive> = SUBR_DEFINITIONS[972].entry();
+const ENTRY_0973: Option<DirectPrimitive> = SUBR_DEFINITIONS[973].entry();
+const ENTRY_0974: Option<DirectPrimitive> = SUBR_DEFINITIONS[974].entry();
+const ENTRY_0975: Option<DirectPrimitive> = SUBR_DEFINITIONS[975].entry();
+const ENTRY_0976: Option<DirectPrimitive> = SUBR_DEFINITIONS[976].entry();
+const ENTRY_0977: Option<DirectPrimitive> = SUBR_DEFINITIONS[977].entry();
+const ENTRY_0978: Option<DirectPrimitive> = SUBR_DEFINITIONS[978].entry();
+const ENTRY_0979: Option<DirectPrimitive> = SUBR_DEFINITIONS[979].entry();
+const ENTRY_0980: Option<DirectPrimitive> = SUBR_DEFINITIONS[980].entry();
+const ENTRY_0981: Option<DirectPrimitive> = SUBR_DEFINITIONS[981].entry();
+const ENTRY_0982: Option<DirectPrimitive> = SUBR_DEFINITIONS[982].entry();
+const ENTRY_0983: Option<DirectPrimitive> = SUBR_DEFINITIONS[983].entry();
+const ENTRY_0984: Option<DirectPrimitive> = SUBR_DEFINITIONS[984].entry();
+const ENTRY_0985: Option<DirectPrimitive> = SUBR_DEFINITIONS[985].entry();
+const ENTRY_0986: Option<DirectPrimitive> = SUBR_DEFINITIONS[986].entry();
+const ENTRY_0987: Option<DirectPrimitive> = SUBR_DEFINITIONS[987].entry();
+const ENTRY_0988: Option<DirectPrimitive> = SUBR_DEFINITIONS[988].entry();
+const ENTRY_0989: Option<DirectPrimitive> = SUBR_DEFINITIONS[989].entry();
+const ENTRY_0990: Option<DirectPrimitive> = SUBR_DEFINITIONS[990].entry();
+const ENTRY_0991: Option<DirectPrimitive> = SUBR_DEFINITIONS[991].entry();
+const ENTRY_0992: Option<DirectPrimitive> = SUBR_DEFINITIONS[992].entry();
+const ENTRY_0993: Option<DirectPrimitive> = SUBR_DEFINITIONS[993].entry();
+const ENTRY_0994: Option<DirectPrimitive> = SUBR_DEFINITIONS[994].entry();
+const ENTRY_0995: Option<DirectPrimitive> = SUBR_DEFINITIONS[995].entry();
+const ENTRY_0996: Option<DirectPrimitive> = SUBR_DEFINITIONS[996].entry();
+const ENTRY_0997: Option<DirectPrimitive> = SUBR_DEFINITIONS[997].entry();
+const ENTRY_0998: Option<DirectPrimitive> = SUBR_DEFINITIONS[998].entry();
+const ENTRY_0999: Option<DirectPrimitive> = SUBR_DEFINITIONS[999].entry();
+const ENTRY_1000: Option<DirectPrimitive> = SUBR_DEFINITIONS[1000].entry();
+const ENTRY_1001: Option<DirectPrimitive> = SUBR_DEFINITIONS[1001].entry();
+const ENTRY_1002: Option<DirectPrimitive> = SUBR_DEFINITIONS[1002].entry();
+const ENTRY_1003: Option<DirectPrimitive> = SUBR_DEFINITIONS[1003].entry();
+const ENTRY_1004: Option<DirectPrimitive> = SUBR_DEFINITIONS[1004].entry();
+const ENTRY_1005: Option<DirectPrimitive> = SUBR_DEFINITIONS[1005].entry();
+const ENTRY_1006: Option<DirectPrimitive> = SUBR_DEFINITIONS[1006].entry();
+const ENTRY_1007: Option<DirectPrimitive> = SUBR_DEFINITIONS[1007].entry();
+const ENTRY_1008: Option<DirectPrimitive> = SUBR_DEFINITIONS[1008].entry();
+const ENTRY_1009: Option<DirectPrimitive> = SUBR_DEFINITIONS[1009].entry();
+const ENTRY_1010: Option<DirectPrimitive> = SUBR_DEFINITIONS[1010].entry();
+const ENTRY_1011: Option<DirectPrimitive> = SUBR_DEFINITIONS[1011].entry();
+const ENTRY_1012: Option<DirectPrimitive> = SUBR_DEFINITIONS[1012].entry();
+const ENTRY_1013: Option<DirectPrimitive> = SUBR_DEFINITIONS[1013].entry();
+const ENTRY_1014: Option<DirectPrimitive> = SUBR_DEFINITIONS[1014].entry();
+const ENTRY_1015: Option<DirectPrimitive> = SUBR_DEFINITIONS[1015].entry();
+const ENTRY_1016: Option<DirectPrimitive> = SUBR_DEFINITIONS[1016].entry();
+const ENTRY_1017: Option<DirectPrimitive> = SUBR_DEFINITIONS[1017].entry();
+const ENTRY_1018: Option<DirectPrimitive> = SUBR_DEFINITIONS[1018].entry();
+const ENTRY_1019: Option<DirectPrimitive> = SUBR_DEFINITIONS[1019].entry();
+const ENTRY_1020: Option<DirectPrimitive> = SUBR_DEFINITIONS[1020].entry();
+const ENTRY_1021: Option<DirectPrimitive> = SUBR_DEFINITIONS[1021].entry();
+const ENTRY_1022: Option<DirectPrimitive> = SUBR_DEFINITIONS[1022].entry();
+const ENTRY_1023: Option<DirectPrimitive> = SUBR_DEFINITIONS[1023].entry();
+const ENTRY_1024: Option<DirectPrimitive> = SUBR_DEFINITIONS[1024].entry();
+const ENTRY_1025: Option<DirectPrimitive> = SUBR_DEFINITIONS[1025].entry();
+const ENTRY_1026: Option<DirectPrimitive> = SUBR_DEFINITIONS[1026].entry();
+const ENTRY_1027: Option<DirectPrimitive> = SUBR_DEFINITIONS[1027].entry();
+const ENTRY_1028: Option<DirectPrimitive> = SUBR_DEFINITIONS[1028].entry();
+const ENTRY_1029: Option<DirectPrimitive> = SUBR_DEFINITIONS[1029].entry();
+const ENTRY_1030: Option<DirectPrimitive> = SUBR_DEFINITIONS[1030].entry();
+const ENTRY_1031: Option<DirectPrimitive> = SUBR_DEFINITIONS[1031].entry();
+const ENTRY_1032: Option<DirectPrimitive> = SUBR_DEFINITIONS[1032].entry();
+const ENTRY_1033: Option<DirectPrimitive> = SUBR_DEFINITIONS[1033].entry();
+const ENTRY_1034: Option<DirectPrimitive> = SUBR_DEFINITIONS[1034].entry();
+const ENTRY_1035: Option<DirectPrimitive> = SUBR_DEFINITIONS[1035].entry();
+const ENTRY_1036: Option<DirectPrimitive> = SUBR_DEFINITIONS[1036].entry();
+const ENTRY_1037: Option<DirectPrimitive> = SUBR_DEFINITIONS[1037].entry();
+const ENTRY_1038: Option<DirectPrimitive> = SUBR_DEFINITIONS[1038].entry();
+const ENTRY_1039: Option<DirectPrimitive> = SUBR_DEFINITIONS[1039].entry();
+const ENTRY_1040: Option<DirectPrimitive> = SUBR_DEFINITIONS[1040].entry();
+const ENTRY_1041: Option<DirectPrimitive> = SUBR_DEFINITIONS[1041].entry();
+const ENTRY_1042: Option<DirectPrimitive> = SUBR_DEFINITIONS[1042].entry();
+const ENTRY_1043: Option<DirectPrimitive> = SUBR_DEFINITIONS[1043].entry();
+const ENTRY_1044: Option<DirectPrimitive> = SUBR_DEFINITIONS[1044].entry();
+const ENTRY_1045: Option<DirectPrimitive> = SUBR_DEFINITIONS[1045].entry();
+const ENTRY_1046: Option<DirectPrimitive> = SUBR_DEFINITIONS[1046].entry();
+const ENTRY_1047: Option<DirectPrimitive> = SUBR_DEFINITIONS[1047].entry();
+const ENTRY_1048: Option<DirectPrimitive> = SUBR_DEFINITIONS[1048].entry();
+const ENTRY_1049: Option<DirectPrimitive> = SUBR_DEFINITIONS[1049].entry();
+const ENTRY_1050: Option<DirectPrimitive> = SUBR_DEFINITIONS[1050].entry();
+const ENTRY_1051: Option<DirectPrimitive> = SUBR_DEFINITIONS[1051].entry();
+const ENTRY_1052: Option<DirectPrimitive> = SUBR_DEFINITIONS[1052].entry();
+const ENTRY_1053: Option<DirectPrimitive> = SUBR_DEFINITIONS[1053].entry();
+const ENTRY_1054: Option<DirectPrimitive> = SUBR_DEFINITIONS[1054].entry();
+const ENTRY_1055: Option<DirectPrimitive> = SUBR_DEFINITIONS[1055].entry();
+const ENTRY_1056: Option<DirectPrimitive> = SUBR_DEFINITIONS[1056].entry();
+const ENTRY_1057: Option<DirectPrimitive> = SUBR_DEFINITIONS[1057].entry();
+const ENTRY_1058: Option<DirectPrimitive> = SUBR_DEFINITIONS[1058].entry();
+const ENTRY_1059: Option<DirectPrimitive> = SUBR_DEFINITIONS[1059].entry();
+const ENTRY_1060: Option<DirectPrimitive> = SUBR_DEFINITIONS[1060].entry();
+const ENTRY_1061: Option<DirectPrimitive> = SUBR_DEFINITIONS[1061].entry();
+const ENTRY_1062: Option<DirectPrimitive> = SUBR_DEFINITIONS[1062].entry();
+const ENTRY_1063: Option<DirectPrimitive> = SUBR_DEFINITIONS[1063].entry();
+const ENTRY_1064: Option<DirectPrimitive> = SUBR_DEFINITIONS[1064].entry();
+const ENTRY_1065: Option<DirectPrimitive> = SUBR_DEFINITIONS[1065].entry();
+const ENTRY_1066: Option<DirectPrimitive> = SUBR_DEFINITIONS[1066].entry();
+const ENTRY_1067: Option<DirectPrimitive> = SUBR_DEFINITIONS[1067].entry();
+const ENTRY_1068: Option<DirectPrimitive> = SUBR_DEFINITIONS[1068].entry();
+const ENTRY_1069: Option<DirectPrimitive> = SUBR_DEFINITIONS[1069].entry();
+const ENTRY_1070: Option<DirectPrimitive> = SUBR_DEFINITIONS[1070].entry();
+const ENTRY_1071: Option<DirectPrimitive> = SUBR_DEFINITIONS[1071].entry();
+const ENTRY_1072: Option<DirectPrimitive> = SUBR_DEFINITIONS[1072].entry();
+const ENTRY_1073: Option<DirectPrimitive> = SUBR_DEFINITIONS[1073].entry();
+const ENTRY_1074: Option<DirectPrimitive> = SUBR_DEFINITIONS[1074].entry();
+const ENTRY_1075: Option<DirectPrimitive> = SUBR_DEFINITIONS[1075].entry();
+const ENTRY_1076: Option<DirectPrimitive> = SUBR_DEFINITIONS[1076].entry();
+const ENTRY_1077: Option<DirectPrimitive> = SUBR_DEFINITIONS[1077].entry();
+const ENTRY_1078: Option<DirectPrimitive> = SUBR_DEFINITIONS[1078].entry();
+const ENTRY_1079: Option<DirectPrimitive> = SUBR_DEFINITIONS[1079].entry();
+const ENTRY_1080: Option<DirectPrimitive> = SUBR_DEFINITIONS[1080].entry();
+const ENTRY_1081: Option<DirectPrimitive> = SUBR_DEFINITIONS[1081].entry();
+const ENTRY_1082: Option<DirectPrimitive> = SUBR_DEFINITIONS[1082].entry();
+const ENTRY_1083: Option<DirectPrimitive> = SUBR_DEFINITIONS[1083].entry();
+const ENTRY_1084: Option<DirectPrimitive> = SUBR_DEFINITIONS[1084].entry();
+const ENTRY_1085: Option<DirectPrimitive> = SUBR_DEFINITIONS[1085].entry();
+const ENTRY_1086: Option<DirectPrimitive> = SUBR_DEFINITIONS[1086].entry();
+const ENTRY_1087: Option<DirectPrimitive> = SUBR_DEFINITIONS[1087].entry();
+const ENTRY_1088: Option<DirectPrimitive> = SUBR_DEFINITIONS[1088].entry();
+const ENTRY_1089: Option<DirectPrimitive> = SUBR_DEFINITIONS[1089].entry();
+const ENTRY_1090: Option<DirectPrimitive> = SUBR_DEFINITIONS[1090].entry();
+const ENTRY_1091: Option<DirectPrimitive> = SUBR_DEFINITIONS[1091].entry();
+const ENTRY_1092: Option<DirectPrimitive> = SUBR_DEFINITIONS[1092].entry();
+const ENTRY_1093: Option<DirectPrimitive> = SUBR_DEFINITIONS[1093].entry();
+const ENTRY_1094: Option<DirectPrimitive> = SUBR_DEFINITIONS[1094].entry();
+const ENTRY_1095: Option<DirectPrimitive> = SUBR_DEFINITIONS[1095].entry();
+const ENTRY_1096: Option<DirectPrimitive> = SUBR_DEFINITIONS[1096].entry();
+const ENTRY_1097: Option<DirectPrimitive> = SUBR_DEFINITIONS[1097].entry();
+const ENTRY_1098: Option<DirectPrimitive> = SUBR_DEFINITIONS[1098].entry();
+const ENTRY_1099: Option<DirectPrimitive> = SUBR_DEFINITIONS[1099].entry();
+const ENTRY_1100: Option<DirectPrimitive> = SUBR_DEFINITIONS[1100].entry();
+const ENTRY_1101: Option<DirectPrimitive> = SUBR_DEFINITIONS[1101].entry();
+const ENTRY_1102: Option<DirectPrimitive> = SUBR_DEFINITIONS[1102].entry();
+const ENTRY_1103: Option<DirectPrimitive> = SUBR_DEFINITIONS[1103].entry();
+const ENTRY_1104: Option<DirectPrimitive> = SUBR_DEFINITIONS[1104].entry();
+const ENTRY_1105: Option<DirectPrimitive> = SUBR_DEFINITIONS[1105].entry();
+const ENTRY_1106: Option<DirectPrimitive> = SUBR_DEFINITIONS[1106].entry();
+const ENTRY_1107: Option<DirectPrimitive> = SUBR_DEFINITIONS[1107].entry();
+const ENTRY_1108: Option<DirectPrimitive> = SUBR_DEFINITIONS[1108].entry();
+const ENTRY_1109: Option<DirectPrimitive> = SUBR_DEFINITIONS[1109].entry();
+const ENTRY_1110: Option<DirectPrimitive> = SUBR_DEFINITIONS[1110].entry();
+const ENTRY_1111: Option<DirectPrimitive> = SUBR_DEFINITIONS[1111].entry();
+const ENTRY_1112: Option<DirectPrimitive> = SUBR_DEFINITIONS[1112].entry();
+const ENTRY_1113: Option<DirectPrimitive> = SUBR_DEFINITIONS[1113].entry();
+const ENTRY_1114: Option<DirectPrimitive> = SUBR_DEFINITIONS[1114].entry();
+const ENTRY_1115: Option<DirectPrimitive> = SUBR_DEFINITIONS[1115].entry();
+const ENTRY_1116: Option<DirectPrimitive> = SUBR_DEFINITIONS[1116].entry();
+const ENTRY_1117: Option<DirectPrimitive> = SUBR_DEFINITIONS[1117].entry();
+const ENTRY_1118: Option<DirectPrimitive> = SUBR_DEFINITIONS[1118].entry();
+const ENTRY_1119: Option<DirectPrimitive> = SUBR_DEFINITIONS[1119].entry();
+const ENTRY_1120: Option<DirectPrimitive> = SUBR_DEFINITIONS[1120].entry();
+const ENTRY_1121: Option<DirectPrimitive> = SUBR_DEFINITIONS[1121].entry();
+const ENTRY_1122: Option<DirectPrimitive> = SUBR_DEFINITIONS[1122].entry();
+const ENTRY_1123: Option<DirectPrimitive> = SUBR_DEFINITIONS[1123].entry();
+const ENTRY_1124: Option<DirectPrimitive> = SUBR_DEFINITIONS[1124].entry();
+const ENTRY_1125: Option<DirectPrimitive> = SUBR_DEFINITIONS[1125].entry();
+const ENTRY_1126: Option<DirectPrimitive> = SUBR_DEFINITIONS[1126].entry();
+const ENTRY_1127: Option<DirectPrimitive> = SUBR_DEFINITIONS[1127].entry();
+const ENTRY_1128: Option<DirectPrimitive> = SUBR_DEFINITIONS[1128].entry();
+const ENTRY_1129: Option<DirectPrimitive> = SUBR_DEFINITIONS[1129].entry();
+const ENTRY_1130: Option<DirectPrimitive> = SUBR_DEFINITIONS[1130].entry();
+const ENTRY_1131: Option<DirectPrimitive> = SUBR_DEFINITIONS[1131].entry();
+const ENTRY_1132: Option<DirectPrimitive> = SUBR_DEFINITIONS[1132].entry();
+const ENTRY_1133: Option<DirectPrimitive> = SUBR_DEFINITIONS[1133].entry();
+const ENTRY_1134: Option<DirectPrimitive> = SUBR_DEFINITIONS[1134].entry();
+const ENTRY_1135: Option<DirectPrimitive> = SUBR_DEFINITIONS[1135].entry();
+const ENTRY_1136: Option<DirectPrimitive> = SUBR_DEFINITIONS[1136].entry();
+const ENTRY_1137: Option<DirectPrimitive> = SUBR_DEFINITIONS[1137].entry();
+const ENTRY_1138: Option<DirectPrimitive> = SUBR_DEFINITIONS[1138].entry();
+const ENTRY_1139: Option<DirectPrimitive> = SUBR_DEFINITIONS[1139].entry();
+const ENTRY_1140: Option<DirectPrimitive> = SUBR_DEFINITIONS[1140].entry();
+const ENTRY_1141: Option<DirectPrimitive> = SUBR_DEFINITIONS[1141].entry();
+const ENTRY_1142: Option<DirectPrimitive> = SUBR_DEFINITIONS[1142].entry();
+const ENTRY_1143: Option<DirectPrimitive> = SUBR_DEFINITIONS[1143].entry();
+const ENTRY_1144: Option<DirectPrimitive> = SUBR_DEFINITIONS[1144].entry();
+const ENTRY_1145: Option<DirectPrimitive> = SUBR_DEFINITIONS[1145].entry();
+const ENTRY_1146: Option<DirectPrimitive> = SUBR_DEFINITIONS[1146].entry();
+const ENTRY_1147: Option<DirectPrimitive> = SUBR_DEFINITIONS[1147].entry();
+const ENTRY_1148: Option<DirectPrimitive> = SUBR_DEFINITIONS[1148].entry();
+const ENTRY_1149: Option<DirectPrimitive> = SUBR_DEFINITIONS[1149].entry();
+const ENTRY_1150: Option<DirectPrimitive> = SUBR_DEFINITIONS[1150].entry();
+const ENTRY_1151: Option<DirectPrimitive> = SUBR_DEFINITIONS[1151].entry();
+const ENTRY_1152: Option<DirectPrimitive> = SUBR_DEFINITIONS[1152].entry();
+const ENTRY_1153: Option<DirectPrimitive> = SUBR_DEFINITIONS[1153].entry();
+const ENTRY_1154: Option<DirectPrimitive> = SUBR_DEFINITIONS[1154].entry();
+const ENTRY_1155: Option<DirectPrimitive> = SUBR_DEFINITIONS[1155].entry();
+const ENTRY_1156: Option<DirectPrimitive> = SUBR_DEFINITIONS[1156].entry();
+const ENTRY_1157: Option<DirectPrimitive> = SUBR_DEFINITIONS[1157].entry();
+const ENTRY_1158: Option<DirectPrimitive> = SUBR_DEFINITIONS[1158].entry();
+const ENTRY_1159: Option<DirectPrimitive> = SUBR_DEFINITIONS[1159].entry();
+const ENTRY_1160: Option<DirectPrimitive> = SUBR_DEFINITIONS[1160].entry();
+const ENTRY_1161: Option<DirectPrimitive> = SUBR_DEFINITIONS[1161].entry();
+const ENTRY_1162: Option<DirectPrimitive> = SUBR_DEFINITIONS[1162].entry();
+const ENTRY_1163: Option<DirectPrimitive> = SUBR_DEFINITIONS[1163].entry();
+const ENTRY_1164: Option<DirectPrimitive> = SUBR_DEFINITIONS[1164].entry();
+const ENTRY_1165: Option<DirectPrimitive> = SUBR_DEFINITIONS[1165].entry();
+const ENTRY_1166: Option<DirectPrimitive> = SUBR_DEFINITIONS[1166].entry();
+const ENTRY_1167: Option<DirectPrimitive> = SUBR_DEFINITIONS[1167].entry();
+const ENTRY_1168: Option<DirectPrimitive> = SUBR_DEFINITIONS[1168].entry();
+const ENTRY_1169: Option<DirectPrimitive> = SUBR_DEFINITIONS[1169].entry();
+const ENTRY_1170: Option<DirectPrimitive> = SUBR_DEFINITIONS[1170].entry();
+const ENTRY_1171: Option<DirectPrimitive> = SUBR_DEFINITIONS[1171].entry();
+const ENTRY_1172: Option<DirectPrimitive> = SUBR_DEFINITIONS[1172].entry();
+const ENTRY_1173: Option<DirectPrimitive> = SUBR_DEFINITIONS[1173].entry();
+const ENTRY_1174: Option<DirectPrimitive> = SUBR_DEFINITIONS[1174].entry();
+const ENTRY_1175: Option<DirectPrimitive> = SUBR_DEFINITIONS[1175].entry();
+const ENTRY_1176: Option<DirectPrimitive> = SUBR_DEFINITIONS[1176].entry();
+const ENTRY_1177: Option<DirectPrimitive> = SUBR_DEFINITIONS[1177].entry();
+const ENTRY_1178: Option<DirectPrimitive> = SUBR_DEFINITIONS[1178].entry();
+const ENTRY_1179: Option<DirectPrimitive> = SUBR_DEFINITIONS[1179].entry();
+const ENTRY_1180: Option<DirectPrimitive> = SUBR_DEFINITIONS[1180].entry();
+const ENTRY_1181: Option<DirectPrimitive> = SUBR_DEFINITIONS[1181].entry();
+const ENTRY_1182: Option<DirectPrimitive> = SUBR_DEFINITIONS[1182].entry();
+const ENTRY_1183: Option<DirectPrimitive> = SUBR_DEFINITIONS[1183].entry();
+const ENTRY_1184: Option<DirectPrimitive> = SUBR_DEFINITIONS[1184].entry();
+const ENTRY_1185: Option<DirectPrimitive> = SUBR_DEFINITIONS[1185].entry();
+const ENTRY_1186: Option<DirectPrimitive> = SUBR_DEFINITIONS[1186].entry();
+const ENTRY_1187: Option<DirectPrimitive> = SUBR_DEFINITIONS[1187].entry();
+const ENTRY_1188: Option<DirectPrimitive> = SUBR_DEFINITIONS[1188].entry();
+const ENTRY_1189: Option<DirectPrimitive> = SUBR_DEFINITIONS[1189].entry();
+const ENTRY_1190: Option<DirectPrimitive> = SUBR_DEFINITIONS[1190].entry();
+const ENTRY_1191: Option<DirectPrimitive> = SUBR_DEFINITIONS[1191].entry();
+const ENTRY_1192: Option<DirectPrimitive> = SUBR_DEFINITIONS[1192].entry();
+const ENTRY_1193: Option<DirectPrimitive> = SUBR_DEFINITIONS[1193].entry();
+const ENTRY_1194: Option<DirectPrimitive> = SUBR_DEFINITIONS[1194].entry();
+const ENTRY_1195: Option<DirectPrimitive> = SUBR_DEFINITIONS[1195].entry();
+const ENTRY_1196: Option<DirectPrimitive> = SUBR_DEFINITIONS[1196].entry();
+const ENTRY_1197: Option<DirectPrimitive> = SUBR_DEFINITIONS[1197].entry();
+const ENTRY_1198: Option<DirectPrimitive> = SUBR_DEFINITIONS[1198].entry();
+const ENTRY_1199: Option<DirectPrimitive> = SUBR_DEFINITIONS[1199].entry();
+const ENTRY_1200: Option<DirectPrimitive> = SUBR_DEFINITIONS[1200].entry();
+const ENTRY_1201: Option<DirectPrimitive> = SUBR_DEFINITIONS[1201].entry();
+const ENTRY_1202: Option<DirectPrimitive> = SUBR_DEFINITIONS[1202].entry();
+const ENTRY_1203: Option<DirectPrimitive> = SUBR_DEFINITIONS[1203].entry();
+const ENTRY_1204: Option<DirectPrimitive> = SUBR_DEFINITIONS[1204].entry();
+const ENTRY_1205: Option<DirectPrimitive> = SUBR_DEFINITIONS[1205].entry();
+const ENTRY_1206: Option<DirectPrimitive> = SUBR_DEFINITIONS[1206].entry();
+const ENTRY_1207: Option<DirectPrimitive> = SUBR_DEFINITIONS[1207].entry();
+const ENTRY_1208: Option<DirectPrimitive> = SUBR_DEFINITIONS[1208].entry();
+const ENTRY_1209: Option<DirectPrimitive> = SUBR_DEFINITIONS[1209].entry();
+const ENTRY_1210: Option<DirectPrimitive> = SUBR_DEFINITIONS[1210].entry();
+const ENTRY_1211: Option<DirectPrimitive> = SUBR_DEFINITIONS[1211].entry();
+const ENTRY_1212: Option<DirectPrimitive> = SUBR_DEFINITIONS[1212].entry();
+const ENTRY_1213: Option<DirectPrimitive> = SUBR_DEFINITIONS[1213].entry();
+const ENTRY_1214: Option<DirectPrimitive> = SUBR_DEFINITIONS[1214].entry();
+const ENTRY_1215: Option<DirectPrimitive> = SUBR_DEFINITIONS[1215].entry();
+const ENTRY_1216: Option<DirectPrimitive> = SUBR_DEFINITIONS[1216].entry();
+const ENTRY_1217: Option<DirectPrimitive> = SUBR_DEFINITIONS[1217].entry();
+const ENTRY_1218: Option<DirectPrimitive> = SUBR_DEFINITIONS[1218].entry();
+const ENTRY_1219: Option<DirectPrimitive> = SUBR_DEFINITIONS[1219].entry();
+const ENTRY_1220: Option<DirectPrimitive> = SUBR_DEFINITIONS[1220].entry();
+const ENTRY_1221: Option<DirectPrimitive> = SUBR_DEFINITIONS[1221].entry();
+const ENTRY_1222: Option<DirectPrimitive> = SUBR_DEFINITIONS[1222].entry();
+const ENTRY_1223: Option<DirectPrimitive> = SUBR_DEFINITIONS[1223].entry();
+const ENTRY_1224: Option<DirectPrimitive> = SUBR_DEFINITIONS[1224].entry();
+const ENTRY_1225: Option<DirectPrimitive> = SUBR_DEFINITIONS[1225].entry();
+const ENTRY_1226: Option<DirectPrimitive> = SUBR_DEFINITIONS[1226].entry();
+const ENTRY_1227: Option<DirectPrimitive> = SUBR_DEFINITIONS[1227].entry();
+const ENTRY_1228: Option<DirectPrimitive> = SUBR_DEFINITIONS[1228].entry();
+const ENTRY_1229: Option<DirectPrimitive> = SUBR_DEFINITIONS[1229].entry();
+const ENTRY_1230: Option<DirectPrimitive> = SUBR_DEFINITIONS[1230].entry();
+const ENTRY_1231: Option<DirectPrimitive> = SUBR_DEFINITIONS[1231].entry();
+const ENTRY_1232: Option<DirectPrimitive> = SUBR_DEFINITIONS[1232].entry();
+const ENTRY_1233: Option<DirectPrimitive> = SUBR_DEFINITIONS[1233].entry();
+const ENTRY_1234: Option<DirectPrimitive> = SUBR_DEFINITIONS[1234].entry();
+const ENTRY_1235: Option<DirectPrimitive> = SUBR_DEFINITIONS[1235].entry();
+const ENTRY_1236: Option<DirectPrimitive> = SUBR_DEFINITIONS[1236].entry();
+const ENTRY_1237: Option<DirectPrimitive> = SUBR_DEFINITIONS[1237].entry();
+const ENTRY_1238: Option<DirectPrimitive> = SUBR_DEFINITIONS[1238].entry();
+const ENTRY_1239: Option<DirectPrimitive> = SUBR_DEFINITIONS[1239].entry();
+const ENTRY_1240: Option<DirectPrimitive> = SUBR_DEFINITIONS[1240].entry();
+const ENTRY_1241: Option<DirectPrimitive> = SUBR_DEFINITIONS[1241].entry();
+const ENTRY_1242: Option<DirectPrimitive> = SUBR_DEFINITIONS[1242].entry();
+const ENTRY_1243: Option<DirectPrimitive> = SUBR_DEFINITIONS[1243].entry();
+const ENTRY_1244: Option<DirectPrimitive> = SUBR_DEFINITIONS[1244].entry();
+const ENTRY_1245: Option<DirectPrimitive> = SUBR_DEFINITIONS[1245].entry();
+const ENTRY_1246: Option<DirectPrimitive> = SUBR_DEFINITIONS[1246].entry();
+const ENTRY_1247: Option<DirectPrimitive> = SUBR_DEFINITIONS[1247].entry();
+const ENTRY_1248: Option<DirectPrimitive> = SUBR_DEFINITIONS[1248].entry();
+const ENTRY_1249: Option<DirectPrimitive> = SUBR_DEFINITIONS[1249].entry();
+const ENTRY_1250: Option<DirectPrimitive> = SUBR_DEFINITIONS[1250].entry();
+const ENTRY_1251: Option<DirectPrimitive> = SUBR_DEFINITIONS[1251].entry();
+const ENTRY_1252: Option<DirectPrimitive> = SUBR_DEFINITIONS[1252].entry();
+const ENTRY_1253: Option<DirectPrimitive> = SUBR_DEFINITIONS[1253].entry();
+const ENTRY_1254: Option<DirectPrimitive> = SUBR_DEFINITIONS[1254].entry();
+const ENTRY_1255: Option<DirectPrimitive> = SUBR_DEFINITIONS[1255].entry();
+const ENTRY_1256: Option<DirectPrimitive> = SUBR_DEFINITIONS[1256].entry();
+const ENTRY_1257: Option<DirectPrimitive> = SUBR_DEFINITIONS[1257].entry();
+const ENTRY_1258: Option<DirectPrimitive> = SUBR_DEFINITIONS[1258].entry();
+const ENTRY_1259: Option<DirectPrimitive> = SUBR_DEFINITIONS[1259].entry();
+const ENTRY_1260: Option<DirectPrimitive> = SUBR_DEFINITIONS[1260].entry();
+const ENTRY_1261: Option<DirectPrimitive> = SUBR_DEFINITIONS[1261].entry();
+const ENTRY_1262: Option<DirectPrimitive> = SUBR_DEFINITIONS[1262].entry();
+const ENTRY_1263: Option<DirectPrimitive> = SUBR_DEFINITIONS[1263].entry();
+const ENTRY_1264: Option<DirectPrimitive> = SUBR_DEFINITIONS[1264].entry();
+const ENTRY_1265: Option<DirectPrimitive> = SUBR_DEFINITIONS[1265].entry();
+const ENTRY_1266: Option<DirectPrimitive> = SUBR_DEFINITIONS[1266].entry();
+const ENTRY_1267: Option<DirectPrimitive> = SUBR_DEFINITIONS[1267].entry();
+const ENTRY_1268: Option<DirectPrimitive> = SUBR_DEFINITIONS[1268].entry();
+const ENTRY_1269: Option<DirectPrimitive> = SUBR_DEFINITIONS[1269].entry();
+const ENTRY_1270: Option<DirectPrimitive> = SUBR_DEFINITIONS[1270].entry();
+const ENTRY_1271: Option<DirectPrimitive> = SUBR_DEFINITIONS[1271].entry();
+const ENTRY_1272: Option<DirectPrimitive> = SUBR_DEFINITIONS[1272].entry();
+const ENTRY_1273: Option<DirectPrimitive> = SUBR_DEFINITIONS[1273].entry();
+const ENTRY_1274: Option<DirectPrimitive> = SUBR_DEFINITIONS[1274].entry();
+const ENTRY_1275: Option<DirectPrimitive> = SUBR_DEFINITIONS[1275].entry();
+const ENTRY_1276: Option<DirectPrimitive> = SUBR_DEFINITIONS[1276].entry();
+const ENTRY_1277: Option<DirectPrimitive> = SUBR_DEFINITIONS[1277].entry();
+const ENTRY_1278: Option<DirectPrimitive> = SUBR_DEFINITIONS[1278].entry();
+const ENTRY_1279: Option<DirectPrimitive> = SUBR_DEFINITIONS[1279].entry();
+const ENTRY_1280: Option<DirectPrimitive> = SUBR_DEFINITIONS[1280].entry();
+const ENTRY_1281: Option<DirectPrimitive> = SUBR_DEFINITIONS[1281].entry();
+const ENTRY_1282: Option<DirectPrimitive> = SUBR_DEFINITIONS[1282].entry();
+const ENTRY_1283: Option<DirectPrimitive> = SUBR_DEFINITIONS[1283].entry();
+const ENTRY_1284: Option<DirectPrimitive> = SUBR_DEFINITIONS[1284].entry();
+const ENTRY_1285: Option<DirectPrimitive> = SUBR_DEFINITIONS[1285].entry();
+const ENTRY_1286: Option<DirectPrimitive> = SUBR_DEFINITIONS[1286].entry();
+const ENTRY_1287: Option<DirectPrimitive> = SUBR_DEFINITIONS[1287].entry();
+const ENTRY_1288: Option<DirectPrimitive> = SUBR_DEFINITIONS[1288].entry();
+const ENTRY_1289: Option<DirectPrimitive> = SUBR_DEFINITIONS[1289].entry();
+const ENTRY_1290: Option<DirectPrimitive> = SUBR_DEFINITIONS[1290].entry();
+const ENTRY_1291: Option<DirectPrimitive> = SUBR_DEFINITIONS[1291].entry();
+const ENTRY_1292: Option<DirectPrimitive> = SUBR_DEFINITIONS[1292].entry();
+const ENTRY_1293: Option<DirectPrimitive> = SUBR_DEFINITIONS[1293].entry();
+const ENTRY_1294: Option<DirectPrimitive> = SUBR_DEFINITIONS[1294].entry();
+const ENTRY_1295: Option<DirectPrimitive> = SUBR_DEFINITIONS[1295].entry();
+const ENTRY_1296: Option<DirectPrimitive> = SUBR_DEFINITIONS[1296].entry();
+const ENTRY_1297: Option<DirectPrimitive> = SUBR_DEFINITIONS[1297].entry();
+const ENTRY_1298: Option<DirectPrimitive> = SUBR_DEFINITIONS[1298].entry();
+const ENTRY_1299: Option<DirectPrimitive> = SUBR_DEFINITIONS[1299].entry();
+const ENTRY_1300: Option<DirectPrimitive> = SUBR_DEFINITIONS[1300].entry();
+const ENTRY_1301: Option<DirectPrimitive> = SUBR_DEFINITIONS[1301].entry();
+const ENTRY_1302: Option<DirectPrimitive> = SUBR_DEFINITIONS[1302].entry();
+const ENTRY_1303: Option<DirectPrimitive> = SUBR_DEFINITIONS[1303].entry();
+const ENTRY_1304: Option<DirectPrimitive> = SUBR_DEFINITIONS[1304].entry();
+const ENTRY_1305: Option<DirectPrimitive> = SUBR_DEFINITIONS[1305].entry();
+const ENTRY_1306: Option<DirectPrimitive> = SUBR_DEFINITIONS[1306].entry();
+const ENTRY_1307: Option<DirectPrimitive> = SUBR_DEFINITIONS[1307].entry();
+const ENTRY_1308: Option<DirectPrimitive> = SUBR_DEFINITIONS[1308].entry();
+const ENTRY_1309: Option<DirectPrimitive> = SUBR_DEFINITIONS[1309].entry();
+const ENTRY_1310: Option<DirectPrimitive> = SUBR_DEFINITIONS[1310].entry();
+const ENTRY_1311: Option<DirectPrimitive> = SUBR_DEFINITIONS[1311].entry();
+const ENTRY_1312: Option<DirectPrimitive> = SUBR_DEFINITIONS[1312].entry();
+const ENTRY_1313: Option<DirectPrimitive> = SUBR_DEFINITIONS[1313].entry();
+const ENTRY_1314: Option<DirectPrimitive> = SUBR_DEFINITIONS[1314].entry();
+const ENTRY_1315: Option<DirectPrimitive> = SUBR_DEFINITIONS[1315].entry();
+const ENTRY_1316: Option<DirectPrimitive> = SUBR_DEFINITIONS[1316].entry();
+const ENTRY_1317: Option<DirectPrimitive> = SUBR_DEFINITIONS[1317].entry();
+const ENTRY_1318: Option<DirectPrimitive> = SUBR_DEFINITIONS[1318].entry();
+const ENTRY_1319: Option<DirectPrimitive> = SUBR_DEFINITIONS[1319].entry();
+const ENTRY_1320: Option<DirectPrimitive> = SUBR_DEFINITIONS[1320].entry();
+const ENTRY_1321: Option<DirectPrimitive> = SUBR_DEFINITIONS[1321].entry();
+const ENTRY_1322: Option<DirectPrimitive> = SUBR_DEFINITIONS[1322].entry();
+const ENTRY_1323: Option<DirectPrimitive> = SUBR_DEFINITIONS[1323].entry();
+const ENTRY_1324: Option<DirectPrimitive> = SUBR_DEFINITIONS[1324].entry();
+const ENTRY_1325: Option<DirectPrimitive> = SUBR_DEFINITIONS[1325].entry();
+const ENTRY_1326: Option<DirectPrimitive> = SUBR_DEFINITIONS[1326].entry();
+const ENTRY_1327: Option<DirectPrimitive> = SUBR_DEFINITIONS[1327].entry();
+const ENTRY_1328: Option<DirectPrimitive> = SUBR_DEFINITIONS[1328].entry();
+const ENTRY_1329: Option<DirectPrimitive> = SUBR_DEFINITIONS[1329].entry();
+const ENTRY_1330: Option<DirectPrimitive> = SUBR_DEFINITIONS[1330].entry();
+const ENTRY_1331: Option<DirectPrimitive> = SUBR_DEFINITIONS[1331].entry();
+const ENTRY_1332: Option<DirectPrimitive> = SUBR_DEFINITIONS[1332].entry();
+const ENTRY_1333: Option<DirectPrimitive> = SUBR_DEFINITIONS[1333].entry();
+const ENTRY_1334: Option<DirectPrimitive> = SUBR_DEFINITIONS[1334].entry();
+const ENTRY_1335: Option<DirectPrimitive> = SUBR_DEFINITIONS[1335].entry();
+const ENTRY_1336: Option<DirectPrimitive> = SUBR_DEFINITIONS[1336].entry();
+const ENTRY_1337: Option<DirectPrimitive> = SUBR_DEFINITIONS[1337].entry();
+const ENTRY_1338: Option<DirectPrimitive> = SUBR_DEFINITIONS[1338].entry();
+const ENTRY_1339: Option<DirectPrimitive> = SUBR_DEFINITIONS[1339].entry();
+const ENTRY_1340: Option<DirectPrimitive> = SUBR_DEFINITIONS[1340].entry();
+const ENTRY_1341: Option<DirectPrimitive> = SUBR_DEFINITIONS[1341].entry();
+const ENTRY_1342: Option<DirectPrimitive> = SUBR_DEFINITIONS[1342].entry();
+const ENTRY_1343: Option<DirectPrimitive> = SUBR_DEFINITIONS[1343].entry();
+const ENTRY_1344: Option<DirectPrimitive> = SUBR_DEFINITIONS[1344].entry();
+const ENTRY_1345: Option<DirectPrimitive> = SUBR_DEFINITIONS[1345].entry();
+const ENTRY_1346: Option<DirectPrimitive> = SUBR_DEFINITIONS[1346].entry();
+const ENTRY_1347: Option<DirectPrimitive> = SUBR_DEFINITIONS[1347].entry();
+const ENTRY_1348: Option<DirectPrimitive> = SUBR_DEFINITIONS[1348].entry();
+const ENTRY_1349: Option<DirectPrimitive> = SUBR_DEFINITIONS[1349].entry();
+const ENTRY_1350: Option<DirectPrimitive> = SUBR_DEFINITIONS[1350].entry();
+const ENTRY_1351: Option<DirectPrimitive> = SUBR_DEFINITIONS[1351].entry();
+const ENTRY_1352: Option<DirectPrimitive> = SUBR_DEFINITIONS[1352].entry();
+const ENTRY_1353: Option<DirectPrimitive> = SUBR_DEFINITIONS[1353].entry();
+const ENTRY_1354: Option<DirectPrimitive> = SUBR_DEFINITIONS[1354].entry();
+const ENTRY_1355: Option<DirectPrimitive> = SUBR_DEFINITIONS[1355].entry();
+const ENTRY_1356: Option<DirectPrimitive> = SUBR_DEFINITIONS[1356].entry();
+const ENTRY_1357: Option<DirectPrimitive> = SUBR_DEFINITIONS[1357].entry();
+const ENTRY_1358: Option<DirectPrimitive> = SUBR_DEFINITIONS[1358].entry();
+const ENTRY_1359: Option<DirectPrimitive> = SUBR_DEFINITIONS[1359].entry();
+const ENTRY_1360: Option<DirectPrimitive> = SUBR_DEFINITIONS[1360].entry();
+const ENTRY_1361: Option<DirectPrimitive> = SUBR_DEFINITIONS[1361].entry();
+const ENTRY_1362: Option<DirectPrimitive> = SUBR_DEFINITIONS[1362].entry();
+const ENTRY_1363: Option<DirectPrimitive> = SUBR_DEFINITIONS[1363].entry();
+const ENTRY_1364: Option<DirectPrimitive> = SUBR_DEFINITIONS[1364].entry();
+const ENTRY_1365: Option<DirectPrimitive> = SUBR_DEFINITIONS[1365].entry();
+const ENTRY_1366: Option<DirectPrimitive> = SUBR_DEFINITIONS[1366].entry();
+const ENTRY_1367: Option<DirectPrimitive> = SUBR_DEFINITIONS[1367].entry();
+const ENTRY_1368: Option<DirectPrimitive> = SUBR_DEFINITIONS[1368].entry();
+const ENTRY_1369: Option<DirectPrimitive> = SUBR_DEFINITIONS[1369].entry();
+const ENTRY_1370: Option<DirectPrimitive> = SUBR_DEFINITIONS[1370].entry();
+const ENTRY_1371: Option<DirectPrimitive> = SUBR_DEFINITIONS[1371].entry();
+const ENTRY_1372: Option<DirectPrimitive> = SUBR_DEFINITIONS[1372].entry();
+const ENTRY_1373: Option<DirectPrimitive> = SUBR_DEFINITIONS[1373].entry();
+const ENTRY_1374: Option<DirectPrimitive> = SUBR_DEFINITIONS[1374].entry();
+const ENTRY_1375: Option<DirectPrimitive> = SUBR_DEFINITIONS[1375].entry();
+const ENTRY_1376: Option<DirectPrimitive> = SUBR_DEFINITIONS[1376].entry();
+const ENTRY_1377: Option<DirectPrimitive> = SUBR_DEFINITIONS[1377].entry();
+const ENTRY_1378: Option<DirectPrimitive> = SUBR_DEFINITIONS[1378].entry();
+const ENTRY_1379: Option<DirectPrimitive> = SUBR_DEFINITIONS[1379].entry();
+const ENTRY_1380: Option<DirectPrimitive> = SUBR_DEFINITIONS[1380].entry();
+const ENTRY_1381: Option<DirectPrimitive> = SUBR_DEFINITIONS[1381].entry();
+const ENTRY_1382: Option<DirectPrimitive> = SUBR_DEFINITIONS[1382].entry();
+const ENTRY_1383: Option<DirectPrimitive> = SUBR_DEFINITIONS[1383].entry();
+const ENTRY_1384: Option<DirectPrimitive> = SUBR_DEFINITIONS[1384].entry();
+const ENTRY_1385: Option<DirectPrimitive> = SUBR_DEFINITIONS[1385].entry();
+const ENTRY_1386: Option<DirectPrimitive> = SUBR_DEFINITIONS[1386].entry();
+const ENTRY_1387: Option<DirectPrimitive> = SUBR_DEFINITIONS[1387].entry();
+const ENTRY_1388: Option<DirectPrimitive> = SUBR_DEFINITIONS[1388].entry();
+const ENTRY_1389: Option<DirectPrimitive> = SUBR_DEFINITIONS[1389].entry();
+const ENTRY_1390: Option<DirectPrimitive> = SUBR_DEFINITIONS[1390].entry();
+const ENTRY_1391: Option<DirectPrimitive> = SUBR_DEFINITIONS[1391].entry();
+const ENTRY_1392: Option<DirectPrimitive> = SUBR_DEFINITIONS[1392].entry();
+const ENTRY_1393: Option<DirectPrimitive> = SUBR_DEFINITIONS[1393].entry();
+const ENTRY_1394: Option<DirectPrimitive> = SUBR_DEFINITIONS[1394].entry();
+const ENTRY_1395: Option<DirectPrimitive> = SUBR_DEFINITIONS[1395].entry();
+const ENTRY_1396: Option<DirectPrimitive> = SUBR_DEFINITIONS[1396].entry();
+const ENTRY_1397: Option<DirectPrimitive> = SUBR_DEFINITIONS[1397].entry();
+const ENTRY_1398: Option<DirectPrimitive> = SUBR_DEFINITIONS[1398].entry();
+const ENTRY_1399: Option<DirectPrimitive> = SUBR_DEFINITIONS[1399].entry();
+const ENTRY_1400: Option<DirectPrimitive> = SUBR_DEFINITIONS[1400].entry();
+const ENTRY_1401: Option<DirectPrimitive> = SUBR_DEFINITIONS[1401].entry();
+const ENTRY_1402: Option<DirectPrimitive> = SUBR_DEFINITIONS[1402].entry();
+const ENTRY_1403: Option<DirectPrimitive> = SUBR_DEFINITIONS[1403].entry();
+const ENTRY_1404: Option<DirectPrimitive> = SUBR_DEFINITIONS[1404].entry();
+const ENTRY_1405: Option<DirectPrimitive> = SUBR_DEFINITIONS[1405].entry();
+const ENTRY_1406: Option<DirectPrimitive> = SUBR_DEFINITIONS[1406].entry();
+const ENTRY_1407: Option<DirectPrimitive> = SUBR_DEFINITIONS[1407].entry();
+const ENTRY_1408: Option<DirectPrimitive> = SUBR_DEFINITIONS[1408].entry();
+const ENTRY_1409: Option<DirectPrimitive> = SUBR_DEFINITIONS[1409].entry();
+const ENTRY_1410: Option<DirectPrimitive> = SUBR_DEFINITIONS[1410].entry();
+const ENTRY_1411: Option<DirectPrimitive> = SUBR_DEFINITIONS[1411].entry();
+const ENTRY_1412: Option<DirectPrimitive> = SUBR_DEFINITIONS[1412].entry();
+const ENTRY_1413: Option<DirectPrimitive> = SUBR_DEFINITIONS[1413].entry();
+const ENTRY_1414: Option<DirectPrimitive> = SUBR_DEFINITIONS[1414].entry();
+const ENTRY_1415: Option<DirectPrimitive> = SUBR_DEFINITIONS[1415].entry();
+const ENTRY_1416: Option<DirectPrimitive> = SUBR_DEFINITIONS[1416].entry();
+const ENTRY_1417: Option<DirectPrimitive> = SUBR_DEFINITIONS[1417].entry();
+const ENTRY_1418: Option<DirectPrimitive> = SUBR_DEFINITIONS[1418].entry();
+const ENTRY_1419: Option<DirectPrimitive> = SUBR_DEFINITIONS[1419].entry();
+const ENTRY_1420: Option<DirectPrimitive> = SUBR_DEFINITIONS[1420].entry();
+const ENTRY_1421: Option<DirectPrimitive> = SUBR_DEFINITIONS[1421].entry();
+const ENTRY_1422: Option<DirectPrimitive> = SUBR_DEFINITIONS[1422].entry();
+const ENTRY_1423: Option<DirectPrimitive> = SUBR_DEFINITIONS[1423].entry();
+const ENTRY_1424: Option<DirectPrimitive> = SUBR_DEFINITIONS[1424].entry();
+const ENTRY_1425: Option<DirectPrimitive> = SUBR_DEFINITIONS[1425].entry();
+const ENTRY_1426: Option<DirectPrimitive> = SUBR_DEFINITIONS[1426].entry();
+const ENTRY_1427: Option<DirectPrimitive> = SUBR_DEFINITIONS[1427].entry();
+const ENTRY_1428: Option<DirectPrimitive> = SUBR_DEFINITIONS[1428].entry();
+const ENTRY_1429: Option<DirectPrimitive> = SUBR_DEFINITIONS[1429].entry();
+const ENTRY_1430: Option<DirectPrimitive> = SUBR_DEFINITIONS[1430].entry();
+const ENTRY_1431: Option<DirectPrimitive> = SUBR_DEFINITIONS[1431].entry();
+const ENTRY_1432: Option<DirectPrimitive> = SUBR_DEFINITIONS[1432].entry();
+const ENTRY_1433: Option<DirectPrimitive> = SUBR_DEFINITIONS[1433].entry();
+const ENTRY_1434: Option<DirectPrimitive> = SUBR_DEFINITIONS[1434].entry();
+const ENTRY_1435: Option<DirectPrimitive> = SUBR_DEFINITIONS[1435].entry();
+const ENTRY_1436: Option<DirectPrimitive> = SUBR_DEFINITIONS[1436].entry();
+const ENTRY_1437: Option<DirectPrimitive> = SUBR_DEFINITIONS[1437].entry();
+const ENTRY_1438: Option<DirectPrimitive> = SUBR_DEFINITIONS[1438].entry();
+const ENTRY_1439: Option<DirectPrimitive> = SUBR_DEFINITIONS[1439].entry();
+const ENTRY_1440: Option<DirectPrimitive> = SUBR_DEFINITIONS[1440].entry();
+const ENTRY_1441: Option<DirectPrimitive> = SUBR_DEFINITIONS[1441].entry();
+const ENTRY_1442: Option<DirectPrimitive> = SUBR_DEFINITIONS[1442].entry();
+const ENTRY_1443: Option<DirectPrimitive> = SUBR_DEFINITIONS[1443].entry();
+const ENTRY_1444: Option<DirectPrimitive> = SUBR_DEFINITIONS[1444].entry();
+
+pub(crate) static NATIVE_SUBRS: [NativeSubr; 1445] = [
+    NativeSubr::new(SUBR_DEFINITIONS[0], ENTRY_0000),
+    NativeSubr::new(SUBR_DEFINITIONS[1], ENTRY_0001),
+    NativeSubr::new(SUBR_DEFINITIONS[2], ENTRY_0002),
+    NativeSubr::new(SUBR_DEFINITIONS[3], ENTRY_0003),
+    NativeSubr::new(SUBR_DEFINITIONS[4], ENTRY_0004),
+    NativeSubr::new(SUBR_DEFINITIONS[5], ENTRY_0005),
+    NativeSubr::new(SUBR_DEFINITIONS[6], ENTRY_0006),
+    NativeSubr::new(SUBR_DEFINITIONS[7], ENTRY_0007),
+    NativeSubr::new(SUBR_DEFINITIONS[8], ENTRY_0008),
+    NativeSubr::new(SUBR_DEFINITIONS[9], ENTRY_0009),
+    NativeSubr::new(SUBR_DEFINITIONS[10], ENTRY_0010),
+    NativeSubr::new(SUBR_DEFINITIONS[11], ENTRY_0011),
+    NativeSubr::new(SUBR_DEFINITIONS[12], ENTRY_0012),
+    NativeSubr::new(SUBR_DEFINITIONS[13], ENTRY_0013),
+    NativeSubr::new(SUBR_DEFINITIONS[14], ENTRY_0014),
+    NativeSubr::new(SUBR_DEFINITIONS[15], ENTRY_0015),
+    NativeSubr::new(SUBR_DEFINITIONS[16], ENTRY_0016),
+    NativeSubr::new(SUBR_DEFINITIONS[17], ENTRY_0017),
+    NativeSubr::new(SUBR_DEFINITIONS[18], ENTRY_0018),
+    NativeSubr::new(SUBR_DEFINITIONS[19], ENTRY_0019),
+    NativeSubr::new(SUBR_DEFINITIONS[20], ENTRY_0020),
+    NativeSubr::new(SUBR_DEFINITIONS[21], ENTRY_0021),
+    NativeSubr::new(SUBR_DEFINITIONS[22], ENTRY_0022),
+    NativeSubr::new(SUBR_DEFINITIONS[23], ENTRY_0023),
+    NativeSubr::new(SUBR_DEFINITIONS[24], ENTRY_0024),
+    NativeSubr::new(SUBR_DEFINITIONS[25], ENTRY_0025),
+    NativeSubr::new(SUBR_DEFINITIONS[26], ENTRY_0026),
+    NativeSubr::new(SUBR_DEFINITIONS[27], ENTRY_0027),
+    NativeSubr::new(SUBR_DEFINITIONS[28], ENTRY_0028),
+    NativeSubr::new(SUBR_DEFINITIONS[29], ENTRY_0029),
+    NativeSubr::new(SUBR_DEFINITIONS[30], ENTRY_0030),
+    NativeSubr::new(SUBR_DEFINITIONS[31], ENTRY_0031),
+    NativeSubr::new(SUBR_DEFINITIONS[32], ENTRY_0032),
+    NativeSubr::new(SUBR_DEFINITIONS[33], ENTRY_0033),
+    NativeSubr::new(SUBR_DEFINITIONS[34], ENTRY_0034),
+    NativeSubr::new(SUBR_DEFINITIONS[35], ENTRY_0035),
+    NativeSubr::new(SUBR_DEFINITIONS[36], ENTRY_0036),
+    NativeSubr::new(SUBR_DEFINITIONS[37], ENTRY_0037),
+    NativeSubr::new(SUBR_DEFINITIONS[38], ENTRY_0038),
+    NativeSubr::new(SUBR_DEFINITIONS[39], ENTRY_0039),
+    NativeSubr::new(SUBR_DEFINITIONS[40], ENTRY_0040),
+    NativeSubr::new(SUBR_DEFINITIONS[41], ENTRY_0041),
+    NativeSubr::new(SUBR_DEFINITIONS[42], ENTRY_0042),
+    NativeSubr::new(SUBR_DEFINITIONS[43], ENTRY_0043),
+    NativeSubr::new(SUBR_DEFINITIONS[44], ENTRY_0044),
+    NativeSubr::new(SUBR_DEFINITIONS[45], ENTRY_0045),
+    NativeSubr::new(SUBR_DEFINITIONS[46], ENTRY_0046),
+    NativeSubr::new(SUBR_DEFINITIONS[47], ENTRY_0047),
+    NativeSubr::new(SUBR_DEFINITIONS[48], ENTRY_0048),
+    NativeSubr::new(SUBR_DEFINITIONS[49], ENTRY_0049),
+    NativeSubr::new(SUBR_DEFINITIONS[50], ENTRY_0050),
+    NativeSubr::new(SUBR_DEFINITIONS[51], ENTRY_0051),
+    NativeSubr::new(SUBR_DEFINITIONS[52], ENTRY_0052),
+    NativeSubr::new(SUBR_DEFINITIONS[53], ENTRY_0053),
+    NativeSubr::new(SUBR_DEFINITIONS[54], ENTRY_0054),
+    NativeSubr::new(SUBR_DEFINITIONS[55], ENTRY_0055),
+    NativeSubr::new(SUBR_DEFINITIONS[56], ENTRY_0056),
+    NativeSubr::new(SUBR_DEFINITIONS[57], ENTRY_0057),
+    NativeSubr::new(SUBR_DEFINITIONS[58], ENTRY_0058),
+    NativeSubr::new(SUBR_DEFINITIONS[59], ENTRY_0059),
+    NativeSubr::new(SUBR_DEFINITIONS[60], ENTRY_0060),
+    NativeSubr::new(SUBR_DEFINITIONS[61], ENTRY_0061),
+    NativeSubr::new(SUBR_DEFINITIONS[62], ENTRY_0062),
+    NativeSubr::new(SUBR_DEFINITIONS[63], ENTRY_0063),
+    NativeSubr::new(SUBR_DEFINITIONS[64], ENTRY_0064),
+    NativeSubr::new(SUBR_DEFINITIONS[65], ENTRY_0065),
+    NativeSubr::new(SUBR_DEFINITIONS[66], ENTRY_0066),
+    NativeSubr::new(SUBR_DEFINITIONS[67], ENTRY_0067),
+    NativeSubr::new(SUBR_DEFINITIONS[68], ENTRY_0068),
+    NativeSubr::new(SUBR_DEFINITIONS[69], ENTRY_0069),
+    NativeSubr::new(SUBR_DEFINITIONS[70], ENTRY_0070),
+    NativeSubr::new(SUBR_DEFINITIONS[71], ENTRY_0071),
+    NativeSubr::new(SUBR_DEFINITIONS[72], ENTRY_0072),
+    NativeSubr::new(SUBR_DEFINITIONS[73], ENTRY_0073),
+    NativeSubr::new(SUBR_DEFINITIONS[74], ENTRY_0074),
+    NativeSubr::new(SUBR_DEFINITIONS[75], ENTRY_0075),
+    NativeSubr::new(SUBR_DEFINITIONS[76], ENTRY_0076),
+    NativeSubr::new(SUBR_DEFINITIONS[77], ENTRY_0077),
+    NativeSubr::new(SUBR_DEFINITIONS[78], ENTRY_0078),
+    NativeSubr::new(SUBR_DEFINITIONS[79], ENTRY_0079),
+    NativeSubr::new(SUBR_DEFINITIONS[80], ENTRY_0080),
+    NativeSubr::new(SUBR_DEFINITIONS[81], ENTRY_0081),
+    NativeSubr::new(SUBR_DEFINITIONS[82], ENTRY_0082),
+    NativeSubr::new(SUBR_DEFINITIONS[83], ENTRY_0083),
+    NativeSubr::new(SUBR_DEFINITIONS[84], ENTRY_0084),
+    NativeSubr::new(SUBR_DEFINITIONS[85], ENTRY_0085),
+    NativeSubr::new(SUBR_DEFINITIONS[86], ENTRY_0086),
+    NativeSubr::new(SUBR_DEFINITIONS[87], ENTRY_0087),
+    NativeSubr::new(SUBR_DEFINITIONS[88], ENTRY_0088),
+    NativeSubr::new(SUBR_DEFINITIONS[89], ENTRY_0089),
+    NativeSubr::new(SUBR_DEFINITIONS[90], ENTRY_0090),
+    NativeSubr::new(SUBR_DEFINITIONS[91], ENTRY_0091),
+    NativeSubr::new(SUBR_DEFINITIONS[92], ENTRY_0092),
+    NativeSubr::new(SUBR_DEFINITIONS[93], ENTRY_0093),
+    NativeSubr::new(SUBR_DEFINITIONS[94], ENTRY_0094),
+    NativeSubr::new(SUBR_DEFINITIONS[95], ENTRY_0095),
+    NativeSubr::new(SUBR_DEFINITIONS[96], ENTRY_0096),
+    NativeSubr::new(SUBR_DEFINITIONS[97], ENTRY_0097),
+    NativeSubr::new(SUBR_DEFINITIONS[98], ENTRY_0098),
+    NativeSubr::new(SUBR_DEFINITIONS[99], ENTRY_0099),
+    NativeSubr::new(SUBR_DEFINITIONS[100], ENTRY_0100),
+    NativeSubr::new(SUBR_DEFINITIONS[101], ENTRY_0101),
+    NativeSubr::new(SUBR_DEFINITIONS[102], ENTRY_0102),
+    NativeSubr::new(SUBR_DEFINITIONS[103], ENTRY_0103),
+    NativeSubr::new(SUBR_DEFINITIONS[104], ENTRY_0104),
+    NativeSubr::new(SUBR_DEFINITIONS[105], ENTRY_0105),
+    NativeSubr::new(SUBR_DEFINITIONS[106], ENTRY_0106),
+    NativeSubr::new(SUBR_DEFINITIONS[107], ENTRY_0107),
+    NativeSubr::new(SUBR_DEFINITIONS[108], ENTRY_0108),
+    NativeSubr::new(SUBR_DEFINITIONS[109], ENTRY_0109),
+    NativeSubr::new(SUBR_DEFINITIONS[110], ENTRY_0110),
+    NativeSubr::new(SUBR_DEFINITIONS[111], ENTRY_0111),
+    NativeSubr::new(SUBR_DEFINITIONS[112], ENTRY_0112),
+    NativeSubr::new(SUBR_DEFINITIONS[113], ENTRY_0113),
+    NativeSubr::new(SUBR_DEFINITIONS[114], ENTRY_0114),
+    NativeSubr::new(SUBR_DEFINITIONS[115], ENTRY_0115),
+    NativeSubr::new(SUBR_DEFINITIONS[116], ENTRY_0116),
+    NativeSubr::new(SUBR_DEFINITIONS[117], ENTRY_0117),
+    NativeSubr::new(SUBR_DEFINITIONS[118], ENTRY_0118),
+    NativeSubr::new(SUBR_DEFINITIONS[119], ENTRY_0119),
+    NativeSubr::new(SUBR_DEFINITIONS[120], ENTRY_0120),
+    NativeSubr::new(SUBR_DEFINITIONS[121], ENTRY_0121),
+    NativeSubr::new(SUBR_DEFINITIONS[122], ENTRY_0122),
+    NativeSubr::new(SUBR_DEFINITIONS[123], ENTRY_0123),
+    NativeSubr::new(SUBR_DEFINITIONS[124], ENTRY_0124),
+    NativeSubr::new(SUBR_DEFINITIONS[125], ENTRY_0125),
+    NativeSubr::new(SUBR_DEFINITIONS[126], ENTRY_0126),
+    NativeSubr::new(SUBR_DEFINITIONS[127], ENTRY_0127),
+    NativeSubr::new(SUBR_DEFINITIONS[128], ENTRY_0128),
+    NativeSubr::new(SUBR_DEFINITIONS[129], ENTRY_0129),
+    NativeSubr::new(SUBR_DEFINITIONS[130], ENTRY_0130),
+    NativeSubr::new(SUBR_DEFINITIONS[131], ENTRY_0131),
+    NativeSubr::new(SUBR_DEFINITIONS[132], ENTRY_0132),
+    NativeSubr::new(SUBR_DEFINITIONS[133], ENTRY_0133),
+    NativeSubr::new(SUBR_DEFINITIONS[134], ENTRY_0134),
+    NativeSubr::new(SUBR_DEFINITIONS[135], ENTRY_0135),
+    NativeSubr::new(SUBR_DEFINITIONS[136], ENTRY_0136),
+    NativeSubr::new(SUBR_DEFINITIONS[137], ENTRY_0137),
+    NativeSubr::new(SUBR_DEFINITIONS[138], ENTRY_0138),
+    NativeSubr::new(SUBR_DEFINITIONS[139], ENTRY_0139),
+    NativeSubr::new(SUBR_DEFINITIONS[140], ENTRY_0140),
+    NativeSubr::new(SUBR_DEFINITIONS[141], ENTRY_0141),
+    NativeSubr::new(SUBR_DEFINITIONS[142], ENTRY_0142),
+    NativeSubr::new(SUBR_DEFINITIONS[143], ENTRY_0143),
+    NativeSubr::new(SUBR_DEFINITIONS[144], ENTRY_0144),
+    NativeSubr::new(SUBR_DEFINITIONS[145], ENTRY_0145),
+    NativeSubr::new(SUBR_DEFINITIONS[146], ENTRY_0146),
+    NativeSubr::new(SUBR_DEFINITIONS[147], ENTRY_0147),
+    NativeSubr::new(SUBR_DEFINITIONS[148], ENTRY_0148),
+    NativeSubr::new(SUBR_DEFINITIONS[149], ENTRY_0149),
+    NativeSubr::new(SUBR_DEFINITIONS[150], ENTRY_0150),
+    NativeSubr::new(SUBR_DEFINITIONS[151], ENTRY_0151),
+    NativeSubr::new(SUBR_DEFINITIONS[152], ENTRY_0152),
+    NativeSubr::new(SUBR_DEFINITIONS[153], ENTRY_0153),
+    NativeSubr::new(SUBR_DEFINITIONS[154], ENTRY_0154),
+    NativeSubr::new(SUBR_DEFINITIONS[155], ENTRY_0155),
+    NativeSubr::new(SUBR_DEFINITIONS[156], ENTRY_0156),
+    NativeSubr::new(SUBR_DEFINITIONS[157], ENTRY_0157),
+    NativeSubr::new(SUBR_DEFINITIONS[158], ENTRY_0158),
+    NativeSubr::new(SUBR_DEFINITIONS[159], ENTRY_0159),
+    NativeSubr::new(SUBR_DEFINITIONS[160], ENTRY_0160),
+    NativeSubr::new(SUBR_DEFINITIONS[161], ENTRY_0161),
+    NativeSubr::new(SUBR_DEFINITIONS[162], ENTRY_0162),
+    NativeSubr::new(SUBR_DEFINITIONS[163], ENTRY_0163),
+    NativeSubr::new(SUBR_DEFINITIONS[164], ENTRY_0164),
+    NativeSubr::new(SUBR_DEFINITIONS[165], ENTRY_0165),
+    NativeSubr::new(SUBR_DEFINITIONS[166], ENTRY_0166),
+    NativeSubr::new(SUBR_DEFINITIONS[167], ENTRY_0167),
+    NativeSubr::new(SUBR_DEFINITIONS[168], ENTRY_0168),
+    NativeSubr::new(SUBR_DEFINITIONS[169], ENTRY_0169),
+    NativeSubr::new(SUBR_DEFINITIONS[170], ENTRY_0170),
+    NativeSubr::new(SUBR_DEFINITIONS[171], ENTRY_0171),
+    NativeSubr::new(SUBR_DEFINITIONS[172], ENTRY_0172),
+    NativeSubr::new(SUBR_DEFINITIONS[173], ENTRY_0173),
+    NativeSubr::new(SUBR_DEFINITIONS[174], ENTRY_0174),
+    NativeSubr::new(SUBR_DEFINITIONS[175], ENTRY_0175),
+    NativeSubr::new(SUBR_DEFINITIONS[176], ENTRY_0176),
+    NativeSubr::new(SUBR_DEFINITIONS[177], ENTRY_0177),
+    NativeSubr::new(SUBR_DEFINITIONS[178], ENTRY_0178),
+    NativeSubr::new(SUBR_DEFINITIONS[179], ENTRY_0179),
+    NativeSubr::new(SUBR_DEFINITIONS[180], ENTRY_0180),
+    NativeSubr::new(SUBR_DEFINITIONS[181], ENTRY_0181),
+    NativeSubr::new(SUBR_DEFINITIONS[182], ENTRY_0182),
+    NativeSubr::new(SUBR_DEFINITIONS[183], ENTRY_0183),
+    NativeSubr::new(SUBR_DEFINITIONS[184], ENTRY_0184),
+    NativeSubr::new(SUBR_DEFINITIONS[185], ENTRY_0185),
+    NativeSubr::new(SUBR_DEFINITIONS[186], ENTRY_0186),
+    NativeSubr::new(SUBR_DEFINITIONS[187], ENTRY_0187),
+    NativeSubr::new(SUBR_DEFINITIONS[188], ENTRY_0188),
+    NativeSubr::new(SUBR_DEFINITIONS[189], ENTRY_0189),
+    NativeSubr::new(SUBR_DEFINITIONS[190], ENTRY_0190),
+    NativeSubr::new(SUBR_DEFINITIONS[191], ENTRY_0191),
+    NativeSubr::new(SUBR_DEFINITIONS[192], ENTRY_0192),
+    NativeSubr::new(SUBR_DEFINITIONS[193], ENTRY_0193),
+    NativeSubr::new(SUBR_DEFINITIONS[194], ENTRY_0194),
+    NativeSubr::new(SUBR_DEFINITIONS[195], ENTRY_0195),
+    NativeSubr::new(SUBR_DEFINITIONS[196], ENTRY_0196),
+    NativeSubr::new(SUBR_DEFINITIONS[197], ENTRY_0197),
+    NativeSubr::new(SUBR_DEFINITIONS[198], ENTRY_0198),
+    NativeSubr::new(SUBR_DEFINITIONS[199], ENTRY_0199),
+    NativeSubr::new(SUBR_DEFINITIONS[200], ENTRY_0200),
+    NativeSubr::new(SUBR_DEFINITIONS[201], ENTRY_0201),
+    NativeSubr::new(SUBR_DEFINITIONS[202], ENTRY_0202),
+    NativeSubr::new(SUBR_DEFINITIONS[203], ENTRY_0203),
+    NativeSubr::new(SUBR_DEFINITIONS[204], ENTRY_0204),
+    NativeSubr::new(SUBR_DEFINITIONS[205], ENTRY_0205),
+    NativeSubr::new(SUBR_DEFINITIONS[206], ENTRY_0206),
+    NativeSubr::new(SUBR_DEFINITIONS[207], ENTRY_0207),
+    NativeSubr::new(SUBR_DEFINITIONS[208], ENTRY_0208),
+    NativeSubr::new(SUBR_DEFINITIONS[209], ENTRY_0209),
+    NativeSubr::new(SUBR_DEFINITIONS[210], ENTRY_0210),
+    NativeSubr::new(SUBR_DEFINITIONS[211], ENTRY_0211),
+    NativeSubr::new(SUBR_DEFINITIONS[212], ENTRY_0212),
+    NativeSubr::new(SUBR_DEFINITIONS[213], ENTRY_0213),
+    NativeSubr::new(SUBR_DEFINITIONS[214], ENTRY_0214),
+    NativeSubr::new(SUBR_DEFINITIONS[215], ENTRY_0215),
+    NativeSubr::new(SUBR_DEFINITIONS[216], ENTRY_0216),
+    NativeSubr::new(SUBR_DEFINITIONS[217], ENTRY_0217),
+    NativeSubr::new(SUBR_DEFINITIONS[218], ENTRY_0218),
+    NativeSubr::new(SUBR_DEFINITIONS[219], ENTRY_0219),
+    NativeSubr::new(SUBR_DEFINITIONS[220], ENTRY_0220),
+    NativeSubr::new(SUBR_DEFINITIONS[221], ENTRY_0221),
+    NativeSubr::new(SUBR_DEFINITIONS[222], ENTRY_0222),
+    NativeSubr::new(SUBR_DEFINITIONS[223], ENTRY_0223),
+    NativeSubr::new(SUBR_DEFINITIONS[224], ENTRY_0224),
+    NativeSubr::new(SUBR_DEFINITIONS[225], ENTRY_0225),
+    NativeSubr::new(SUBR_DEFINITIONS[226], ENTRY_0226),
+    NativeSubr::new(SUBR_DEFINITIONS[227], ENTRY_0227),
+    NativeSubr::new(SUBR_DEFINITIONS[228], ENTRY_0228),
+    NativeSubr::new(SUBR_DEFINITIONS[229], ENTRY_0229),
+    NativeSubr::new(SUBR_DEFINITIONS[230], ENTRY_0230),
+    NativeSubr::new(SUBR_DEFINITIONS[231], ENTRY_0231),
+    NativeSubr::new(SUBR_DEFINITIONS[232], ENTRY_0232),
+    NativeSubr::new(SUBR_DEFINITIONS[233], ENTRY_0233),
+    NativeSubr::new(SUBR_DEFINITIONS[234], ENTRY_0234),
+    NativeSubr::new(SUBR_DEFINITIONS[235], ENTRY_0235),
+    NativeSubr::new(SUBR_DEFINITIONS[236], ENTRY_0236),
+    NativeSubr::new(SUBR_DEFINITIONS[237], ENTRY_0237),
+    NativeSubr::new(SUBR_DEFINITIONS[238], ENTRY_0238),
+    NativeSubr::new(SUBR_DEFINITIONS[239], ENTRY_0239),
+    NativeSubr::new(SUBR_DEFINITIONS[240], ENTRY_0240),
+    NativeSubr::new(SUBR_DEFINITIONS[241], ENTRY_0241),
+    NativeSubr::new(SUBR_DEFINITIONS[242], ENTRY_0242),
+    NativeSubr::new(SUBR_DEFINITIONS[243], ENTRY_0243),
+    NativeSubr::new(SUBR_DEFINITIONS[244], ENTRY_0244),
+    NativeSubr::new(SUBR_DEFINITIONS[245], ENTRY_0245),
+    NativeSubr::new(SUBR_DEFINITIONS[246], ENTRY_0246),
+    NativeSubr::new(SUBR_DEFINITIONS[247], ENTRY_0247),
+    NativeSubr::new(SUBR_DEFINITIONS[248], ENTRY_0248),
+    NativeSubr::new(SUBR_DEFINITIONS[249], ENTRY_0249),
+    NativeSubr::new(SUBR_DEFINITIONS[250], ENTRY_0250),
+    NativeSubr::new(SUBR_DEFINITIONS[251], ENTRY_0251),
+    NativeSubr::new(SUBR_DEFINITIONS[252], ENTRY_0252),
+    NativeSubr::new(SUBR_DEFINITIONS[253], ENTRY_0253),
+    NativeSubr::new(SUBR_DEFINITIONS[254], ENTRY_0254),
+    NativeSubr::new(SUBR_DEFINITIONS[255], ENTRY_0255),
+    NativeSubr::new(SUBR_DEFINITIONS[256], ENTRY_0256),
+    NativeSubr::new(SUBR_DEFINITIONS[257], ENTRY_0257),
+    NativeSubr::new(SUBR_DEFINITIONS[258], ENTRY_0258),
+    NativeSubr::new(SUBR_DEFINITIONS[259], ENTRY_0259),
+    NativeSubr::new(SUBR_DEFINITIONS[260], ENTRY_0260),
+    NativeSubr::new(SUBR_DEFINITIONS[261], ENTRY_0261),
+    NativeSubr::new(SUBR_DEFINITIONS[262], ENTRY_0262),
+    NativeSubr::new(SUBR_DEFINITIONS[263], ENTRY_0263),
+    NativeSubr::new(SUBR_DEFINITIONS[264], ENTRY_0264),
+    NativeSubr::new(SUBR_DEFINITIONS[265], ENTRY_0265),
+    NativeSubr::new(SUBR_DEFINITIONS[266], ENTRY_0266),
+    NativeSubr::new(SUBR_DEFINITIONS[267], ENTRY_0267),
+    NativeSubr::new(SUBR_DEFINITIONS[268], ENTRY_0268),
+    NativeSubr::new(SUBR_DEFINITIONS[269], ENTRY_0269),
+    NativeSubr::new(SUBR_DEFINITIONS[270], ENTRY_0270),
+    NativeSubr::new(SUBR_DEFINITIONS[271], ENTRY_0271),
+    NativeSubr::new(SUBR_DEFINITIONS[272], ENTRY_0272),
+    NativeSubr::new(SUBR_DEFINITIONS[273], ENTRY_0273),
+    NativeSubr::new(SUBR_DEFINITIONS[274], ENTRY_0274),
+    NativeSubr::new(SUBR_DEFINITIONS[275], ENTRY_0275),
+    NativeSubr::new(SUBR_DEFINITIONS[276], ENTRY_0276),
+    NativeSubr::new(SUBR_DEFINITIONS[277], ENTRY_0277),
+    NativeSubr::new(SUBR_DEFINITIONS[278], ENTRY_0278),
+    NativeSubr::new(SUBR_DEFINITIONS[279], ENTRY_0279),
+    NativeSubr::new(SUBR_DEFINITIONS[280], ENTRY_0280),
+    NativeSubr::new(SUBR_DEFINITIONS[281], ENTRY_0281),
+    NativeSubr::new(SUBR_DEFINITIONS[282], ENTRY_0282),
+    NativeSubr::new(SUBR_DEFINITIONS[283], ENTRY_0283),
+    NativeSubr::new(SUBR_DEFINITIONS[284], ENTRY_0284),
+    NativeSubr::new(SUBR_DEFINITIONS[285], ENTRY_0285),
+    NativeSubr::new(SUBR_DEFINITIONS[286], ENTRY_0286),
+    NativeSubr::new(SUBR_DEFINITIONS[287], ENTRY_0287),
+    NativeSubr::new(SUBR_DEFINITIONS[288], ENTRY_0288),
+    NativeSubr::new(SUBR_DEFINITIONS[289], ENTRY_0289),
+    NativeSubr::new(SUBR_DEFINITIONS[290], ENTRY_0290),
+    NativeSubr::new(SUBR_DEFINITIONS[291], ENTRY_0291),
+    NativeSubr::new(SUBR_DEFINITIONS[292], ENTRY_0292),
+    NativeSubr::new(SUBR_DEFINITIONS[293], ENTRY_0293),
+    NativeSubr::new(SUBR_DEFINITIONS[294], ENTRY_0294),
+    NativeSubr::new(SUBR_DEFINITIONS[295], ENTRY_0295),
+    NativeSubr::new(SUBR_DEFINITIONS[296], ENTRY_0296),
+    NativeSubr::new(SUBR_DEFINITIONS[297], ENTRY_0297),
+    NativeSubr::new(SUBR_DEFINITIONS[298], ENTRY_0298),
+    NativeSubr::new(SUBR_DEFINITIONS[299], ENTRY_0299),
+    NativeSubr::new(SUBR_DEFINITIONS[300], ENTRY_0300),
+    NativeSubr::new(SUBR_DEFINITIONS[301], ENTRY_0301),
+    NativeSubr::new(SUBR_DEFINITIONS[302], ENTRY_0302),
+    NativeSubr::new(SUBR_DEFINITIONS[303], ENTRY_0303),
+    NativeSubr::new(SUBR_DEFINITIONS[304], ENTRY_0304),
+    NativeSubr::new(SUBR_DEFINITIONS[305], ENTRY_0305),
+    NativeSubr::new(SUBR_DEFINITIONS[306], ENTRY_0306),
+    NativeSubr::new(SUBR_DEFINITIONS[307], ENTRY_0307),
+    NativeSubr::new(SUBR_DEFINITIONS[308], ENTRY_0308),
+    NativeSubr::new(SUBR_DEFINITIONS[309], ENTRY_0309),
+    NativeSubr::new(SUBR_DEFINITIONS[310], ENTRY_0310),
+    NativeSubr::new(SUBR_DEFINITIONS[311], ENTRY_0311),
+    NativeSubr::new(SUBR_DEFINITIONS[312], ENTRY_0312),
+    NativeSubr::new(SUBR_DEFINITIONS[313], ENTRY_0313),
+    NativeSubr::new(SUBR_DEFINITIONS[314], ENTRY_0314),
+    NativeSubr::new(SUBR_DEFINITIONS[315], ENTRY_0315),
+    NativeSubr::new(SUBR_DEFINITIONS[316], ENTRY_0316),
+    NativeSubr::new(SUBR_DEFINITIONS[317], ENTRY_0317),
+    NativeSubr::new(SUBR_DEFINITIONS[318], ENTRY_0318),
+    NativeSubr::new(SUBR_DEFINITIONS[319], ENTRY_0319),
+    NativeSubr::new(SUBR_DEFINITIONS[320], ENTRY_0320),
+    NativeSubr::new(SUBR_DEFINITIONS[321], ENTRY_0321),
+    NativeSubr::new(SUBR_DEFINITIONS[322], ENTRY_0322),
+    NativeSubr::new(SUBR_DEFINITIONS[323], ENTRY_0323),
+    NativeSubr::new(SUBR_DEFINITIONS[324], ENTRY_0324),
+    NativeSubr::new(SUBR_DEFINITIONS[325], ENTRY_0325),
+    NativeSubr::new(SUBR_DEFINITIONS[326], ENTRY_0326),
+    NativeSubr::new(SUBR_DEFINITIONS[327], ENTRY_0327),
+    NativeSubr::new(SUBR_DEFINITIONS[328], ENTRY_0328),
+    NativeSubr::new(SUBR_DEFINITIONS[329], ENTRY_0329),
+    NativeSubr::new(SUBR_DEFINITIONS[330], ENTRY_0330),
+    NativeSubr::new(SUBR_DEFINITIONS[331], ENTRY_0331),
+    NativeSubr::new(SUBR_DEFINITIONS[332], ENTRY_0332),
+    NativeSubr::new(SUBR_DEFINITIONS[333], ENTRY_0333),
+    NativeSubr::new(SUBR_DEFINITIONS[334], ENTRY_0334),
+    NativeSubr::new(SUBR_DEFINITIONS[335], ENTRY_0335),
+    NativeSubr::new(SUBR_DEFINITIONS[336], ENTRY_0336),
+    NativeSubr::new(SUBR_DEFINITIONS[337], ENTRY_0337),
+    NativeSubr::new(SUBR_DEFINITIONS[338], ENTRY_0338),
+    NativeSubr::new(SUBR_DEFINITIONS[339], ENTRY_0339),
+    NativeSubr::new(SUBR_DEFINITIONS[340], ENTRY_0340),
+    NativeSubr::new(SUBR_DEFINITIONS[341], ENTRY_0341),
+    NativeSubr::new(SUBR_DEFINITIONS[342], ENTRY_0342),
+    NativeSubr::new(SUBR_DEFINITIONS[343], ENTRY_0343),
+    NativeSubr::new(SUBR_DEFINITIONS[344], ENTRY_0344),
+    NativeSubr::new(SUBR_DEFINITIONS[345], ENTRY_0345),
+    NativeSubr::new(SUBR_DEFINITIONS[346], ENTRY_0346),
+    NativeSubr::new(SUBR_DEFINITIONS[347], ENTRY_0347),
+    NativeSubr::new(SUBR_DEFINITIONS[348], ENTRY_0348),
+    NativeSubr::new(SUBR_DEFINITIONS[349], ENTRY_0349),
+    NativeSubr::new(SUBR_DEFINITIONS[350], ENTRY_0350),
+    NativeSubr::new(SUBR_DEFINITIONS[351], ENTRY_0351),
+    NativeSubr::new(SUBR_DEFINITIONS[352], ENTRY_0352),
+    NativeSubr::new(SUBR_DEFINITIONS[353], ENTRY_0353),
+    NativeSubr::new(SUBR_DEFINITIONS[354], ENTRY_0354),
+    NativeSubr::new(SUBR_DEFINITIONS[355], ENTRY_0355),
+    NativeSubr::new(SUBR_DEFINITIONS[356], ENTRY_0356),
+    NativeSubr::new(SUBR_DEFINITIONS[357], ENTRY_0357),
+    NativeSubr::new(SUBR_DEFINITIONS[358], ENTRY_0358),
+    NativeSubr::new(SUBR_DEFINITIONS[359], ENTRY_0359),
+    NativeSubr::new(SUBR_DEFINITIONS[360], ENTRY_0360),
+    NativeSubr::new(SUBR_DEFINITIONS[361], ENTRY_0361),
+    NativeSubr::new(SUBR_DEFINITIONS[362], ENTRY_0362),
+    NativeSubr::new(SUBR_DEFINITIONS[363], ENTRY_0363),
+    NativeSubr::new(SUBR_DEFINITIONS[364], ENTRY_0364),
+    NativeSubr::new(SUBR_DEFINITIONS[365], ENTRY_0365),
+    NativeSubr::new(SUBR_DEFINITIONS[366], ENTRY_0366),
+    NativeSubr::new(SUBR_DEFINITIONS[367], ENTRY_0367),
+    NativeSubr::new(SUBR_DEFINITIONS[368], ENTRY_0368),
+    NativeSubr::new(SUBR_DEFINITIONS[369], ENTRY_0369),
+    NativeSubr::new(SUBR_DEFINITIONS[370], ENTRY_0370),
+    NativeSubr::new(SUBR_DEFINITIONS[371], ENTRY_0371),
+    NativeSubr::new(SUBR_DEFINITIONS[372], ENTRY_0372),
+    NativeSubr::new(SUBR_DEFINITIONS[373], ENTRY_0373),
+    NativeSubr::new(SUBR_DEFINITIONS[374], ENTRY_0374),
+    NativeSubr::new(SUBR_DEFINITIONS[375], ENTRY_0375),
+    NativeSubr::new(SUBR_DEFINITIONS[376], ENTRY_0376),
+    NativeSubr::new(SUBR_DEFINITIONS[377], ENTRY_0377),
+    NativeSubr::new(SUBR_DEFINITIONS[378], ENTRY_0378),
+    NativeSubr::new(SUBR_DEFINITIONS[379], ENTRY_0379),
+    NativeSubr::new(SUBR_DEFINITIONS[380], ENTRY_0380),
+    NativeSubr::new(SUBR_DEFINITIONS[381], ENTRY_0381),
+    NativeSubr::new(SUBR_DEFINITIONS[382], ENTRY_0382),
+    NativeSubr::new(SUBR_DEFINITIONS[383], ENTRY_0383),
+    NativeSubr::new(SUBR_DEFINITIONS[384], ENTRY_0384),
+    NativeSubr::new(SUBR_DEFINITIONS[385], ENTRY_0385),
+    NativeSubr::new(SUBR_DEFINITIONS[386], ENTRY_0386),
+    NativeSubr::new(SUBR_DEFINITIONS[387], ENTRY_0387),
+    NativeSubr::new(SUBR_DEFINITIONS[388], ENTRY_0388),
+    NativeSubr::new(SUBR_DEFINITIONS[389], ENTRY_0389),
+    NativeSubr::new(SUBR_DEFINITIONS[390], ENTRY_0390),
+    NativeSubr::new(SUBR_DEFINITIONS[391], ENTRY_0391),
+    NativeSubr::new(SUBR_DEFINITIONS[392], ENTRY_0392),
+    NativeSubr::new(SUBR_DEFINITIONS[393], ENTRY_0393),
+    NativeSubr::new(SUBR_DEFINITIONS[394], ENTRY_0394),
+    NativeSubr::new(SUBR_DEFINITIONS[395], ENTRY_0395),
+    NativeSubr::new(SUBR_DEFINITIONS[396], ENTRY_0396),
+    NativeSubr::new(SUBR_DEFINITIONS[397], ENTRY_0397),
+    NativeSubr::new(SUBR_DEFINITIONS[398], ENTRY_0398),
+    NativeSubr::new(SUBR_DEFINITIONS[399], ENTRY_0399),
+    NativeSubr::new(SUBR_DEFINITIONS[400], ENTRY_0400),
+    NativeSubr::new(SUBR_DEFINITIONS[401], ENTRY_0401),
+    NativeSubr::new(SUBR_DEFINITIONS[402], ENTRY_0402),
+    NativeSubr::new(SUBR_DEFINITIONS[403], ENTRY_0403),
+    NativeSubr::new(SUBR_DEFINITIONS[404], ENTRY_0404),
+    NativeSubr::new(SUBR_DEFINITIONS[405], ENTRY_0405),
+    NativeSubr::new(SUBR_DEFINITIONS[406], ENTRY_0406),
+    NativeSubr::new(SUBR_DEFINITIONS[407], ENTRY_0407),
+    NativeSubr::new(SUBR_DEFINITIONS[408], ENTRY_0408),
+    NativeSubr::new(SUBR_DEFINITIONS[409], ENTRY_0409),
+    NativeSubr::new(SUBR_DEFINITIONS[410], ENTRY_0410),
+    NativeSubr::new(SUBR_DEFINITIONS[411], ENTRY_0411),
+    NativeSubr::new(SUBR_DEFINITIONS[412], ENTRY_0412),
+    NativeSubr::new(SUBR_DEFINITIONS[413], ENTRY_0413),
+    NativeSubr::new(SUBR_DEFINITIONS[414], ENTRY_0414),
+    NativeSubr::new(SUBR_DEFINITIONS[415], ENTRY_0415),
+    NativeSubr::new(SUBR_DEFINITIONS[416], ENTRY_0416),
+    NativeSubr::new(SUBR_DEFINITIONS[417], ENTRY_0417),
+    NativeSubr::new(SUBR_DEFINITIONS[418], ENTRY_0418),
+    NativeSubr::new(SUBR_DEFINITIONS[419], ENTRY_0419),
+    NativeSubr::new(SUBR_DEFINITIONS[420], ENTRY_0420),
+    NativeSubr::new(SUBR_DEFINITIONS[421], ENTRY_0421),
+    NativeSubr::new(SUBR_DEFINITIONS[422], ENTRY_0422),
+    NativeSubr::new(SUBR_DEFINITIONS[423], ENTRY_0423),
+    NativeSubr::new(SUBR_DEFINITIONS[424], ENTRY_0424),
+    NativeSubr::new(SUBR_DEFINITIONS[425], ENTRY_0425),
+    NativeSubr::new(SUBR_DEFINITIONS[426], ENTRY_0426),
+    NativeSubr::new(SUBR_DEFINITIONS[427], ENTRY_0427),
+    NativeSubr::new(SUBR_DEFINITIONS[428], ENTRY_0428),
+    NativeSubr::new(SUBR_DEFINITIONS[429], ENTRY_0429),
+    NativeSubr::new(SUBR_DEFINITIONS[430], ENTRY_0430),
+    NativeSubr::new(SUBR_DEFINITIONS[431], ENTRY_0431),
+    NativeSubr::new(SUBR_DEFINITIONS[432], ENTRY_0432),
+    NativeSubr::new(SUBR_DEFINITIONS[433], ENTRY_0433),
+    NativeSubr::new(SUBR_DEFINITIONS[434], ENTRY_0434),
+    NativeSubr::new(SUBR_DEFINITIONS[435], ENTRY_0435),
+    NativeSubr::new(SUBR_DEFINITIONS[436], ENTRY_0436),
+    NativeSubr::new(SUBR_DEFINITIONS[437], ENTRY_0437),
+    NativeSubr::new(SUBR_DEFINITIONS[438], ENTRY_0438),
+    NativeSubr::new(SUBR_DEFINITIONS[439], ENTRY_0439),
+    NativeSubr::new(SUBR_DEFINITIONS[440], ENTRY_0440),
+    NativeSubr::new(SUBR_DEFINITIONS[441], ENTRY_0441),
+    NativeSubr::new(SUBR_DEFINITIONS[442], ENTRY_0442),
+    NativeSubr::new(SUBR_DEFINITIONS[443], ENTRY_0443),
+    NativeSubr::new(SUBR_DEFINITIONS[444], ENTRY_0444),
+    NativeSubr::new(SUBR_DEFINITIONS[445], ENTRY_0445),
+    NativeSubr::new(SUBR_DEFINITIONS[446], ENTRY_0446),
+    NativeSubr::new(SUBR_DEFINITIONS[447], ENTRY_0447),
+    NativeSubr::new(SUBR_DEFINITIONS[448], ENTRY_0448),
+    NativeSubr::new(SUBR_DEFINITIONS[449], ENTRY_0449),
+    NativeSubr::new(SUBR_DEFINITIONS[450], ENTRY_0450),
+    NativeSubr::new(SUBR_DEFINITIONS[451], ENTRY_0451),
+    NativeSubr::new(SUBR_DEFINITIONS[452], ENTRY_0452),
+    NativeSubr::new(SUBR_DEFINITIONS[453], ENTRY_0453),
+    NativeSubr::new(SUBR_DEFINITIONS[454], ENTRY_0454),
+    NativeSubr::new(SUBR_DEFINITIONS[455], ENTRY_0455),
+    NativeSubr::new(SUBR_DEFINITIONS[456], ENTRY_0456),
+    NativeSubr::new(SUBR_DEFINITIONS[457], ENTRY_0457),
+    NativeSubr::new(SUBR_DEFINITIONS[458], ENTRY_0458),
+    NativeSubr::new(SUBR_DEFINITIONS[459], ENTRY_0459),
+    NativeSubr::new(SUBR_DEFINITIONS[460], ENTRY_0460),
+    NativeSubr::new(SUBR_DEFINITIONS[461], ENTRY_0461),
+    NativeSubr::new(SUBR_DEFINITIONS[462], ENTRY_0462),
+    NativeSubr::new(SUBR_DEFINITIONS[463], ENTRY_0463),
+    NativeSubr::new(SUBR_DEFINITIONS[464], ENTRY_0464),
+    NativeSubr::new(SUBR_DEFINITIONS[465], ENTRY_0465),
+    NativeSubr::new(SUBR_DEFINITIONS[466], ENTRY_0466),
+    NativeSubr::new(SUBR_DEFINITIONS[467], ENTRY_0467),
+    NativeSubr::new(SUBR_DEFINITIONS[468], ENTRY_0468),
+    NativeSubr::new(SUBR_DEFINITIONS[469], ENTRY_0469),
+    NativeSubr::new(SUBR_DEFINITIONS[470], ENTRY_0470),
+    NativeSubr::new(SUBR_DEFINITIONS[471], ENTRY_0471),
+    NativeSubr::new(SUBR_DEFINITIONS[472], ENTRY_0472),
+    NativeSubr::new(SUBR_DEFINITIONS[473], ENTRY_0473),
+    NativeSubr::new(SUBR_DEFINITIONS[474], ENTRY_0474),
+    NativeSubr::new(SUBR_DEFINITIONS[475], ENTRY_0475),
+    NativeSubr::new(SUBR_DEFINITIONS[476], ENTRY_0476),
+    NativeSubr::new(SUBR_DEFINITIONS[477], ENTRY_0477),
+    NativeSubr::new(SUBR_DEFINITIONS[478], ENTRY_0478),
+    NativeSubr::new(SUBR_DEFINITIONS[479], ENTRY_0479),
+    NativeSubr::new(SUBR_DEFINITIONS[480], ENTRY_0480),
+    NativeSubr::new(SUBR_DEFINITIONS[481], ENTRY_0481),
+    NativeSubr::new(SUBR_DEFINITIONS[482], ENTRY_0482),
+    NativeSubr::new(SUBR_DEFINITIONS[483], ENTRY_0483),
+    NativeSubr::new(SUBR_DEFINITIONS[484], ENTRY_0484),
+    NativeSubr::new(SUBR_DEFINITIONS[485], ENTRY_0485),
+    NativeSubr::new(SUBR_DEFINITIONS[486], ENTRY_0486),
+    NativeSubr::new(SUBR_DEFINITIONS[487], ENTRY_0487),
+    NativeSubr::new(SUBR_DEFINITIONS[488], ENTRY_0488),
+    NativeSubr::new(SUBR_DEFINITIONS[489], ENTRY_0489),
+    NativeSubr::new(SUBR_DEFINITIONS[490], ENTRY_0490),
+    NativeSubr::new(SUBR_DEFINITIONS[491], ENTRY_0491),
+    NativeSubr::new(SUBR_DEFINITIONS[492], ENTRY_0492),
+    NativeSubr::new(SUBR_DEFINITIONS[493], ENTRY_0493),
+    NativeSubr::new(SUBR_DEFINITIONS[494], ENTRY_0494),
+    NativeSubr::new(SUBR_DEFINITIONS[495], ENTRY_0495),
+    NativeSubr::new(SUBR_DEFINITIONS[496], ENTRY_0496),
+    NativeSubr::new(SUBR_DEFINITIONS[497], ENTRY_0497),
+    NativeSubr::new(SUBR_DEFINITIONS[498], ENTRY_0498),
+    NativeSubr::new(SUBR_DEFINITIONS[499], ENTRY_0499),
+    NativeSubr::new(SUBR_DEFINITIONS[500], ENTRY_0500),
+    NativeSubr::new(SUBR_DEFINITIONS[501], ENTRY_0501),
+    NativeSubr::new(SUBR_DEFINITIONS[502], ENTRY_0502),
+    NativeSubr::new(SUBR_DEFINITIONS[503], ENTRY_0503),
+    NativeSubr::new(SUBR_DEFINITIONS[504], ENTRY_0504),
+    NativeSubr::new(SUBR_DEFINITIONS[505], ENTRY_0505),
+    NativeSubr::new(SUBR_DEFINITIONS[506], ENTRY_0506),
+    NativeSubr::new(SUBR_DEFINITIONS[507], ENTRY_0507),
+    NativeSubr::new(SUBR_DEFINITIONS[508], ENTRY_0508),
+    NativeSubr::new(SUBR_DEFINITIONS[509], ENTRY_0509),
+    NativeSubr::new(SUBR_DEFINITIONS[510], ENTRY_0510),
+    NativeSubr::new(SUBR_DEFINITIONS[511], ENTRY_0511),
+    NativeSubr::new(SUBR_DEFINITIONS[512], ENTRY_0512),
+    NativeSubr::new(SUBR_DEFINITIONS[513], ENTRY_0513),
+    NativeSubr::new(SUBR_DEFINITIONS[514], ENTRY_0514),
+    NativeSubr::new(SUBR_DEFINITIONS[515], ENTRY_0515),
+    NativeSubr::new(SUBR_DEFINITIONS[516], ENTRY_0516),
+    NativeSubr::new(SUBR_DEFINITIONS[517], ENTRY_0517),
+    NativeSubr::new(SUBR_DEFINITIONS[518], ENTRY_0518),
+    NativeSubr::new(SUBR_DEFINITIONS[519], ENTRY_0519),
+    NativeSubr::new(SUBR_DEFINITIONS[520], ENTRY_0520),
+    NativeSubr::new(SUBR_DEFINITIONS[521], ENTRY_0521),
+    NativeSubr::new(SUBR_DEFINITIONS[522], ENTRY_0522),
+    NativeSubr::new(SUBR_DEFINITIONS[523], ENTRY_0523),
+    NativeSubr::new(SUBR_DEFINITIONS[524], ENTRY_0524),
+    NativeSubr::new(SUBR_DEFINITIONS[525], ENTRY_0525),
+    NativeSubr::new(SUBR_DEFINITIONS[526], ENTRY_0526),
+    NativeSubr::new(SUBR_DEFINITIONS[527], ENTRY_0527),
+    NativeSubr::new(SUBR_DEFINITIONS[528], ENTRY_0528),
+    NativeSubr::new(SUBR_DEFINITIONS[529], ENTRY_0529),
+    NativeSubr::new(SUBR_DEFINITIONS[530], ENTRY_0530),
+    NativeSubr::new(SUBR_DEFINITIONS[531], ENTRY_0531),
+    NativeSubr::new(SUBR_DEFINITIONS[532], ENTRY_0532),
+    NativeSubr::new(SUBR_DEFINITIONS[533], ENTRY_0533),
+    NativeSubr::new(SUBR_DEFINITIONS[534], ENTRY_0534),
+    NativeSubr::new(SUBR_DEFINITIONS[535], ENTRY_0535),
+    NativeSubr::new(SUBR_DEFINITIONS[536], ENTRY_0536),
+    NativeSubr::new(SUBR_DEFINITIONS[537], ENTRY_0537),
+    NativeSubr::new(SUBR_DEFINITIONS[538], ENTRY_0538),
+    NativeSubr::new(SUBR_DEFINITIONS[539], ENTRY_0539),
+    NativeSubr::new(SUBR_DEFINITIONS[540], ENTRY_0540),
+    NativeSubr::new(SUBR_DEFINITIONS[541], ENTRY_0541),
+    NativeSubr::new(SUBR_DEFINITIONS[542], ENTRY_0542),
+    NativeSubr::new(SUBR_DEFINITIONS[543], ENTRY_0543),
+    NativeSubr::new(SUBR_DEFINITIONS[544], ENTRY_0544),
+    NativeSubr::new(SUBR_DEFINITIONS[545], ENTRY_0545),
+    NativeSubr::new(SUBR_DEFINITIONS[546], ENTRY_0546),
+    NativeSubr::new(SUBR_DEFINITIONS[547], ENTRY_0547),
+    NativeSubr::new(SUBR_DEFINITIONS[548], ENTRY_0548),
+    NativeSubr::new(SUBR_DEFINITIONS[549], ENTRY_0549),
+    NativeSubr::new(SUBR_DEFINITIONS[550], ENTRY_0550),
+    NativeSubr::new(SUBR_DEFINITIONS[551], ENTRY_0551),
+    NativeSubr::new(SUBR_DEFINITIONS[552], ENTRY_0552),
+    NativeSubr::new(SUBR_DEFINITIONS[553], ENTRY_0553),
+    NativeSubr::new(SUBR_DEFINITIONS[554], ENTRY_0554),
+    NativeSubr::new(SUBR_DEFINITIONS[555], ENTRY_0555),
+    NativeSubr::new(SUBR_DEFINITIONS[556], ENTRY_0556),
+    NativeSubr::new(SUBR_DEFINITIONS[557], ENTRY_0557),
+    NativeSubr::new(SUBR_DEFINITIONS[558], ENTRY_0558),
+    NativeSubr::new(SUBR_DEFINITIONS[559], ENTRY_0559),
+    NativeSubr::new(SUBR_DEFINITIONS[560], ENTRY_0560),
+    NativeSubr::new(SUBR_DEFINITIONS[561], ENTRY_0561),
+    NativeSubr::new(SUBR_DEFINITIONS[562], ENTRY_0562),
+    NativeSubr::new(SUBR_DEFINITIONS[563], ENTRY_0563),
+    NativeSubr::new(SUBR_DEFINITIONS[564], ENTRY_0564),
+    NativeSubr::new(SUBR_DEFINITIONS[565], ENTRY_0565),
+    NativeSubr::new(SUBR_DEFINITIONS[566], ENTRY_0566),
+    NativeSubr::new(SUBR_DEFINITIONS[567], ENTRY_0567),
+    NativeSubr::new(SUBR_DEFINITIONS[568], ENTRY_0568),
+    NativeSubr::new(SUBR_DEFINITIONS[569], ENTRY_0569),
+    NativeSubr::new(SUBR_DEFINITIONS[570], ENTRY_0570),
+    NativeSubr::new(SUBR_DEFINITIONS[571], ENTRY_0571),
+    NativeSubr::new(SUBR_DEFINITIONS[572], ENTRY_0572),
+    NativeSubr::new(SUBR_DEFINITIONS[573], ENTRY_0573),
+    NativeSubr::new(SUBR_DEFINITIONS[574], ENTRY_0574),
+    NativeSubr::new(SUBR_DEFINITIONS[575], ENTRY_0575),
+    NativeSubr::new(SUBR_DEFINITIONS[576], ENTRY_0576),
+    NativeSubr::new(SUBR_DEFINITIONS[577], ENTRY_0577),
+    NativeSubr::new(SUBR_DEFINITIONS[578], ENTRY_0578),
+    NativeSubr::new(SUBR_DEFINITIONS[579], ENTRY_0579),
+    NativeSubr::new(SUBR_DEFINITIONS[580], ENTRY_0580),
+    NativeSubr::new(SUBR_DEFINITIONS[581], ENTRY_0581),
+    NativeSubr::new(SUBR_DEFINITIONS[582], ENTRY_0582),
+    NativeSubr::new(SUBR_DEFINITIONS[583], ENTRY_0583),
+    NativeSubr::new(SUBR_DEFINITIONS[584], ENTRY_0584),
+    NativeSubr::new(SUBR_DEFINITIONS[585], ENTRY_0585),
+    NativeSubr::new(SUBR_DEFINITIONS[586], ENTRY_0586),
+    NativeSubr::new(SUBR_DEFINITIONS[587], ENTRY_0587),
+    NativeSubr::new(SUBR_DEFINITIONS[588], ENTRY_0588),
+    NativeSubr::new(SUBR_DEFINITIONS[589], ENTRY_0589),
+    NativeSubr::new(SUBR_DEFINITIONS[590], ENTRY_0590),
+    NativeSubr::new(SUBR_DEFINITIONS[591], ENTRY_0591),
+    NativeSubr::new(SUBR_DEFINITIONS[592], ENTRY_0592),
+    NativeSubr::new(SUBR_DEFINITIONS[593], ENTRY_0593),
+    NativeSubr::new(SUBR_DEFINITIONS[594], ENTRY_0594),
+    NativeSubr::new(SUBR_DEFINITIONS[595], ENTRY_0595),
+    NativeSubr::new(SUBR_DEFINITIONS[596], ENTRY_0596),
+    NativeSubr::new(SUBR_DEFINITIONS[597], ENTRY_0597),
+    NativeSubr::new(SUBR_DEFINITIONS[598], ENTRY_0598),
+    NativeSubr::new(SUBR_DEFINITIONS[599], ENTRY_0599),
+    NativeSubr::new(SUBR_DEFINITIONS[600], ENTRY_0600),
+    NativeSubr::new(SUBR_DEFINITIONS[601], ENTRY_0601),
+    NativeSubr::new(SUBR_DEFINITIONS[602], ENTRY_0602),
+    NativeSubr::new(SUBR_DEFINITIONS[603], ENTRY_0603),
+    NativeSubr::new(SUBR_DEFINITIONS[604], ENTRY_0604),
+    NativeSubr::new(SUBR_DEFINITIONS[605], ENTRY_0605),
+    NativeSubr::new(SUBR_DEFINITIONS[606], ENTRY_0606),
+    NativeSubr::new(SUBR_DEFINITIONS[607], ENTRY_0607),
+    NativeSubr::new(SUBR_DEFINITIONS[608], ENTRY_0608),
+    NativeSubr::new(SUBR_DEFINITIONS[609], ENTRY_0609),
+    NativeSubr::new(SUBR_DEFINITIONS[610], ENTRY_0610),
+    NativeSubr::new(SUBR_DEFINITIONS[611], ENTRY_0611),
+    NativeSubr::new(SUBR_DEFINITIONS[612], ENTRY_0612),
+    NativeSubr::new(SUBR_DEFINITIONS[613], ENTRY_0613),
+    NativeSubr::new(SUBR_DEFINITIONS[614], ENTRY_0614),
+    NativeSubr::new(SUBR_DEFINITIONS[615], ENTRY_0615),
+    NativeSubr::new(SUBR_DEFINITIONS[616], ENTRY_0616),
+    NativeSubr::new(SUBR_DEFINITIONS[617], ENTRY_0617),
+    NativeSubr::new(SUBR_DEFINITIONS[618], ENTRY_0618),
+    NativeSubr::new(SUBR_DEFINITIONS[619], ENTRY_0619),
+    NativeSubr::new(SUBR_DEFINITIONS[620], ENTRY_0620),
+    NativeSubr::new(SUBR_DEFINITIONS[621], ENTRY_0621),
+    NativeSubr::new(SUBR_DEFINITIONS[622], ENTRY_0622),
+    NativeSubr::new(SUBR_DEFINITIONS[623], ENTRY_0623),
+    NativeSubr::new(SUBR_DEFINITIONS[624], ENTRY_0624),
+    NativeSubr::new(SUBR_DEFINITIONS[625], ENTRY_0625),
+    NativeSubr::new(SUBR_DEFINITIONS[626], ENTRY_0626),
+    NativeSubr::new(SUBR_DEFINITIONS[627], ENTRY_0627),
+    NativeSubr::new(SUBR_DEFINITIONS[628], ENTRY_0628),
+    NativeSubr::new(SUBR_DEFINITIONS[629], ENTRY_0629),
+    NativeSubr::new(SUBR_DEFINITIONS[630], ENTRY_0630),
+    NativeSubr::new(SUBR_DEFINITIONS[631], ENTRY_0631),
+    NativeSubr::new(SUBR_DEFINITIONS[632], ENTRY_0632),
+    NativeSubr::new(SUBR_DEFINITIONS[633], ENTRY_0633),
+    NativeSubr::new(SUBR_DEFINITIONS[634], ENTRY_0634),
+    NativeSubr::new(SUBR_DEFINITIONS[635], ENTRY_0635),
+    NativeSubr::new(SUBR_DEFINITIONS[636], ENTRY_0636),
+    NativeSubr::new(SUBR_DEFINITIONS[637], ENTRY_0637),
+    NativeSubr::new(SUBR_DEFINITIONS[638], ENTRY_0638),
+    NativeSubr::new(SUBR_DEFINITIONS[639], ENTRY_0639),
+    NativeSubr::new(SUBR_DEFINITIONS[640], ENTRY_0640),
+    NativeSubr::new(SUBR_DEFINITIONS[641], ENTRY_0641),
+    NativeSubr::new(SUBR_DEFINITIONS[642], ENTRY_0642),
+    NativeSubr::new(SUBR_DEFINITIONS[643], ENTRY_0643),
+    NativeSubr::new(SUBR_DEFINITIONS[644], ENTRY_0644),
+    NativeSubr::new(SUBR_DEFINITIONS[645], ENTRY_0645),
+    NativeSubr::new(SUBR_DEFINITIONS[646], ENTRY_0646),
+    NativeSubr::new(SUBR_DEFINITIONS[647], ENTRY_0647),
+    NativeSubr::new(SUBR_DEFINITIONS[648], ENTRY_0648),
+    NativeSubr::new(SUBR_DEFINITIONS[649], ENTRY_0649),
+    NativeSubr::new(SUBR_DEFINITIONS[650], ENTRY_0650),
+    NativeSubr::new(SUBR_DEFINITIONS[651], ENTRY_0651),
+    NativeSubr::new(SUBR_DEFINITIONS[652], ENTRY_0652),
+    NativeSubr::new(SUBR_DEFINITIONS[653], ENTRY_0653),
+    NativeSubr::new(SUBR_DEFINITIONS[654], ENTRY_0654),
+    NativeSubr::new(SUBR_DEFINITIONS[655], ENTRY_0655),
+    NativeSubr::new(SUBR_DEFINITIONS[656], ENTRY_0656),
+    NativeSubr::new(SUBR_DEFINITIONS[657], ENTRY_0657),
+    NativeSubr::new(SUBR_DEFINITIONS[658], ENTRY_0658),
+    NativeSubr::new(SUBR_DEFINITIONS[659], ENTRY_0659),
+    NativeSubr::new(SUBR_DEFINITIONS[660], ENTRY_0660),
+    NativeSubr::new(SUBR_DEFINITIONS[661], ENTRY_0661),
+    NativeSubr::new(SUBR_DEFINITIONS[662], ENTRY_0662),
+    NativeSubr::new(SUBR_DEFINITIONS[663], ENTRY_0663),
+    NativeSubr::new(SUBR_DEFINITIONS[664], ENTRY_0664),
+    NativeSubr::new(SUBR_DEFINITIONS[665], ENTRY_0665),
+    NativeSubr::new(SUBR_DEFINITIONS[666], ENTRY_0666),
+    NativeSubr::new(SUBR_DEFINITIONS[667], ENTRY_0667),
+    NativeSubr::new(SUBR_DEFINITIONS[668], ENTRY_0668),
+    NativeSubr::new(SUBR_DEFINITIONS[669], ENTRY_0669),
+    NativeSubr::new(SUBR_DEFINITIONS[670], ENTRY_0670),
+    NativeSubr::new(SUBR_DEFINITIONS[671], ENTRY_0671),
+    NativeSubr::new(SUBR_DEFINITIONS[672], ENTRY_0672),
+    NativeSubr::new(SUBR_DEFINITIONS[673], ENTRY_0673),
+    NativeSubr::new(SUBR_DEFINITIONS[674], ENTRY_0674),
+    NativeSubr::new(SUBR_DEFINITIONS[675], ENTRY_0675),
+    NativeSubr::new(SUBR_DEFINITIONS[676], ENTRY_0676),
+    NativeSubr::new(SUBR_DEFINITIONS[677], ENTRY_0677),
+    NativeSubr::new(SUBR_DEFINITIONS[678], ENTRY_0678),
+    NativeSubr::new(SUBR_DEFINITIONS[679], ENTRY_0679),
+    NativeSubr::new(SUBR_DEFINITIONS[680], ENTRY_0680),
+    NativeSubr::new(SUBR_DEFINITIONS[681], ENTRY_0681),
+    NativeSubr::new(SUBR_DEFINITIONS[682], ENTRY_0682),
+    NativeSubr::new(SUBR_DEFINITIONS[683], ENTRY_0683),
+    NativeSubr::new(SUBR_DEFINITIONS[684], ENTRY_0684),
+    NativeSubr::new(SUBR_DEFINITIONS[685], ENTRY_0685),
+    NativeSubr::new(SUBR_DEFINITIONS[686], ENTRY_0686),
+    NativeSubr::new(SUBR_DEFINITIONS[687], ENTRY_0687),
+    NativeSubr::new(SUBR_DEFINITIONS[688], ENTRY_0688),
+    NativeSubr::new(SUBR_DEFINITIONS[689], ENTRY_0689),
+    NativeSubr::new(SUBR_DEFINITIONS[690], ENTRY_0690),
+    NativeSubr::new(SUBR_DEFINITIONS[691], ENTRY_0691),
+    NativeSubr::new(SUBR_DEFINITIONS[692], ENTRY_0692),
+    NativeSubr::new(SUBR_DEFINITIONS[693], ENTRY_0693),
+    NativeSubr::new(SUBR_DEFINITIONS[694], ENTRY_0694),
+    NativeSubr::new(SUBR_DEFINITIONS[695], ENTRY_0695),
+    NativeSubr::new(SUBR_DEFINITIONS[696], ENTRY_0696),
+    NativeSubr::new(SUBR_DEFINITIONS[697], ENTRY_0697),
+    NativeSubr::new(SUBR_DEFINITIONS[698], ENTRY_0698),
+    NativeSubr::new(SUBR_DEFINITIONS[699], ENTRY_0699),
+    NativeSubr::new(SUBR_DEFINITIONS[700], ENTRY_0700),
+    NativeSubr::new(SUBR_DEFINITIONS[701], ENTRY_0701),
+    NativeSubr::new(SUBR_DEFINITIONS[702], ENTRY_0702),
+    NativeSubr::new(SUBR_DEFINITIONS[703], ENTRY_0703),
+    NativeSubr::new(SUBR_DEFINITIONS[704], ENTRY_0704),
+    NativeSubr::new(SUBR_DEFINITIONS[705], ENTRY_0705),
+    NativeSubr::new(SUBR_DEFINITIONS[706], ENTRY_0706),
+    NativeSubr::new(SUBR_DEFINITIONS[707], ENTRY_0707),
+    NativeSubr::new(SUBR_DEFINITIONS[708], ENTRY_0708),
+    NativeSubr::new(SUBR_DEFINITIONS[709], ENTRY_0709),
+    NativeSubr::new(SUBR_DEFINITIONS[710], ENTRY_0710),
+    NativeSubr::new(SUBR_DEFINITIONS[711], ENTRY_0711),
+    NativeSubr::new(SUBR_DEFINITIONS[712], ENTRY_0712),
+    NativeSubr::new(SUBR_DEFINITIONS[713], ENTRY_0713),
+    NativeSubr::new(SUBR_DEFINITIONS[714], ENTRY_0714),
+    NativeSubr::new(SUBR_DEFINITIONS[715], ENTRY_0715),
+    NativeSubr::new(SUBR_DEFINITIONS[716], ENTRY_0716),
+    NativeSubr::new(SUBR_DEFINITIONS[717], ENTRY_0717),
+    NativeSubr::new(SUBR_DEFINITIONS[718], ENTRY_0718),
+    NativeSubr::new(SUBR_DEFINITIONS[719], ENTRY_0719),
+    NativeSubr::new(SUBR_DEFINITIONS[720], ENTRY_0720),
+    NativeSubr::new(SUBR_DEFINITIONS[721], ENTRY_0721),
+    NativeSubr::new(SUBR_DEFINITIONS[722], ENTRY_0722),
+    NativeSubr::new(SUBR_DEFINITIONS[723], ENTRY_0723),
+    NativeSubr::new(SUBR_DEFINITIONS[724], ENTRY_0724),
+    NativeSubr::new(SUBR_DEFINITIONS[725], ENTRY_0725),
+    NativeSubr::new(SUBR_DEFINITIONS[726], ENTRY_0726),
+    NativeSubr::new(SUBR_DEFINITIONS[727], ENTRY_0727),
+    NativeSubr::new(SUBR_DEFINITIONS[728], ENTRY_0728),
+    NativeSubr::new(SUBR_DEFINITIONS[729], ENTRY_0729),
+    NativeSubr::new(SUBR_DEFINITIONS[730], ENTRY_0730),
+    NativeSubr::new(SUBR_DEFINITIONS[731], ENTRY_0731),
+    NativeSubr::new(SUBR_DEFINITIONS[732], ENTRY_0732),
+    NativeSubr::new(SUBR_DEFINITIONS[733], ENTRY_0733),
+    NativeSubr::new(SUBR_DEFINITIONS[734], ENTRY_0734),
+    NativeSubr::new(SUBR_DEFINITIONS[735], ENTRY_0735),
+    NativeSubr::new(SUBR_DEFINITIONS[736], ENTRY_0736),
+    NativeSubr::new(SUBR_DEFINITIONS[737], ENTRY_0737),
+    NativeSubr::new(SUBR_DEFINITIONS[738], ENTRY_0738),
+    NativeSubr::new(SUBR_DEFINITIONS[739], ENTRY_0739),
+    NativeSubr::new(SUBR_DEFINITIONS[740], ENTRY_0740),
+    NativeSubr::new(SUBR_DEFINITIONS[741], ENTRY_0741),
+    NativeSubr::new(SUBR_DEFINITIONS[742], ENTRY_0742),
+    NativeSubr::new(SUBR_DEFINITIONS[743], ENTRY_0743),
+    NativeSubr::new(SUBR_DEFINITIONS[744], ENTRY_0744),
+    NativeSubr::new(SUBR_DEFINITIONS[745], ENTRY_0745),
+    NativeSubr::new(SUBR_DEFINITIONS[746], ENTRY_0746),
+    NativeSubr::new(SUBR_DEFINITIONS[747], ENTRY_0747),
+    NativeSubr::new(SUBR_DEFINITIONS[748], ENTRY_0748),
+    NativeSubr::new(SUBR_DEFINITIONS[749], ENTRY_0749),
+    NativeSubr::new(SUBR_DEFINITIONS[750], ENTRY_0750),
+    NativeSubr::new(SUBR_DEFINITIONS[751], ENTRY_0751),
+    NativeSubr::new(SUBR_DEFINITIONS[752], ENTRY_0752),
+    NativeSubr::new(SUBR_DEFINITIONS[753], ENTRY_0753),
+    NativeSubr::new(SUBR_DEFINITIONS[754], ENTRY_0754),
+    NativeSubr::new(SUBR_DEFINITIONS[755], ENTRY_0755),
+    NativeSubr::new(SUBR_DEFINITIONS[756], ENTRY_0756),
+    NativeSubr::new(SUBR_DEFINITIONS[757], ENTRY_0757),
+    NativeSubr::new(SUBR_DEFINITIONS[758], ENTRY_0758),
+    NativeSubr::new(SUBR_DEFINITIONS[759], ENTRY_0759),
+    NativeSubr::new(SUBR_DEFINITIONS[760], ENTRY_0760),
+    NativeSubr::new(SUBR_DEFINITIONS[761], ENTRY_0761),
+    NativeSubr::new(SUBR_DEFINITIONS[762], ENTRY_0762),
+    NativeSubr::new(SUBR_DEFINITIONS[763], ENTRY_0763),
+    NativeSubr::new(SUBR_DEFINITIONS[764], ENTRY_0764),
+    NativeSubr::new(SUBR_DEFINITIONS[765], ENTRY_0765),
+    NativeSubr::new(SUBR_DEFINITIONS[766], ENTRY_0766),
+    NativeSubr::new(SUBR_DEFINITIONS[767], ENTRY_0767),
+    NativeSubr::new(SUBR_DEFINITIONS[768], ENTRY_0768),
+    NativeSubr::new(SUBR_DEFINITIONS[769], ENTRY_0769),
+    NativeSubr::new(SUBR_DEFINITIONS[770], ENTRY_0770),
+    NativeSubr::new(SUBR_DEFINITIONS[771], ENTRY_0771),
+    NativeSubr::new(SUBR_DEFINITIONS[772], ENTRY_0772),
+    NativeSubr::new(SUBR_DEFINITIONS[773], ENTRY_0773),
+    NativeSubr::new(SUBR_DEFINITIONS[774], ENTRY_0774),
+    NativeSubr::new(SUBR_DEFINITIONS[775], ENTRY_0775),
+    NativeSubr::new(SUBR_DEFINITIONS[776], ENTRY_0776),
+    NativeSubr::new(SUBR_DEFINITIONS[777], ENTRY_0777),
+    NativeSubr::new(SUBR_DEFINITIONS[778], ENTRY_0778),
+    NativeSubr::new(SUBR_DEFINITIONS[779], ENTRY_0779),
+    NativeSubr::new(SUBR_DEFINITIONS[780], ENTRY_0780),
+    NativeSubr::new(SUBR_DEFINITIONS[781], ENTRY_0781),
+    NativeSubr::new(SUBR_DEFINITIONS[782], ENTRY_0782),
+    NativeSubr::new(SUBR_DEFINITIONS[783], ENTRY_0783),
+    NativeSubr::new(SUBR_DEFINITIONS[784], ENTRY_0784),
+    NativeSubr::new(SUBR_DEFINITIONS[785], ENTRY_0785),
+    NativeSubr::new(SUBR_DEFINITIONS[786], ENTRY_0786),
+    NativeSubr::new(SUBR_DEFINITIONS[787], ENTRY_0787),
+    NativeSubr::new(SUBR_DEFINITIONS[788], ENTRY_0788),
+    NativeSubr::new(SUBR_DEFINITIONS[789], ENTRY_0789),
+    NativeSubr::new(SUBR_DEFINITIONS[790], ENTRY_0790),
+    NativeSubr::new(SUBR_DEFINITIONS[791], ENTRY_0791),
+    NativeSubr::new(SUBR_DEFINITIONS[792], ENTRY_0792),
+    NativeSubr::new(SUBR_DEFINITIONS[793], ENTRY_0793),
+    NativeSubr::new(SUBR_DEFINITIONS[794], ENTRY_0794),
+    NativeSubr::new(SUBR_DEFINITIONS[795], ENTRY_0795),
+    NativeSubr::new(SUBR_DEFINITIONS[796], ENTRY_0796),
+    NativeSubr::new(SUBR_DEFINITIONS[797], ENTRY_0797),
+    NativeSubr::new(SUBR_DEFINITIONS[798], ENTRY_0798),
+    NativeSubr::new(SUBR_DEFINITIONS[799], ENTRY_0799),
+    NativeSubr::new(SUBR_DEFINITIONS[800], ENTRY_0800),
+    NativeSubr::new(SUBR_DEFINITIONS[801], ENTRY_0801),
+    NativeSubr::new(SUBR_DEFINITIONS[802], ENTRY_0802),
+    NativeSubr::new(SUBR_DEFINITIONS[803], ENTRY_0803),
+    NativeSubr::new(SUBR_DEFINITIONS[804], ENTRY_0804),
+    NativeSubr::new(SUBR_DEFINITIONS[805], ENTRY_0805),
+    NativeSubr::new(SUBR_DEFINITIONS[806], ENTRY_0806),
+    NativeSubr::new(SUBR_DEFINITIONS[807], ENTRY_0807),
+    NativeSubr::new(SUBR_DEFINITIONS[808], ENTRY_0808),
+    NativeSubr::new(SUBR_DEFINITIONS[809], ENTRY_0809),
+    NativeSubr::new(SUBR_DEFINITIONS[810], ENTRY_0810),
+    NativeSubr::new(SUBR_DEFINITIONS[811], ENTRY_0811),
+    NativeSubr::new(SUBR_DEFINITIONS[812], ENTRY_0812),
+    NativeSubr::new(SUBR_DEFINITIONS[813], ENTRY_0813),
+    NativeSubr::new(SUBR_DEFINITIONS[814], ENTRY_0814),
+    NativeSubr::new(SUBR_DEFINITIONS[815], ENTRY_0815),
+    NativeSubr::new(SUBR_DEFINITIONS[816], ENTRY_0816),
+    NativeSubr::new(SUBR_DEFINITIONS[817], ENTRY_0817),
+    NativeSubr::new(SUBR_DEFINITIONS[818], ENTRY_0818),
+    NativeSubr::new(SUBR_DEFINITIONS[819], ENTRY_0819),
+    NativeSubr::new(SUBR_DEFINITIONS[820], ENTRY_0820),
+    NativeSubr::new(SUBR_DEFINITIONS[821], ENTRY_0821),
+    NativeSubr::new(SUBR_DEFINITIONS[822], ENTRY_0822),
+    NativeSubr::new(SUBR_DEFINITIONS[823], ENTRY_0823),
+    NativeSubr::new(SUBR_DEFINITIONS[824], ENTRY_0824),
+    NativeSubr::new(SUBR_DEFINITIONS[825], ENTRY_0825),
+    NativeSubr::new(SUBR_DEFINITIONS[826], ENTRY_0826),
+    NativeSubr::new(SUBR_DEFINITIONS[827], ENTRY_0827),
+    NativeSubr::new(SUBR_DEFINITIONS[828], ENTRY_0828),
+    NativeSubr::new(SUBR_DEFINITIONS[829], ENTRY_0829),
+    NativeSubr::new(SUBR_DEFINITIONS[830], ENTRY_0830),
+    NativeSubr::new(SUBR_DEFINITIONS[831], ENTRY_0831),
+    NativeSubr::new(SUBR_DEFINITIONS[832], ENTRY_0832),
+    NativeSubr::new(SUBR_DEFINITIONS[833], ENTRY_0833),
+    NativeSubr::new(SUBR_DEFINITIONS[834], ENTRY_0834),
+    NativeSubr::new(SUBR_DEFINITIONS[835], ENTRY_0835),
+    NativeSubr::new(SUBR_DEFINITIONS[836], ENTRY_0836),
+    NativeSubr::new(SUBR_DEFINITIONS[837], ENTRY_0837),
+    NativeSubr::new(SUBR_DEFINITIONS[838], ENTRY_0838),
+    NativeSubr::new(SUBR_DEFINITIONS[839], ENTRY_0839),
+    NativeSubr::new(SUBR_DEFINITIONS[840], ENTRY_0840),
+    NativeSubr::new(SUBR_DEFINITIONS[841], ENTRY_0841),
+    NativeSubr::new(SUBR_DEFINITIONS[842], ENTRY_0842),
+    NativeSubr::new(SUBR_DEFINITIONS[843], ENTRY_0843),
+    NativeSubr::new(SUBR_DEFINITIONS[844], ENTRY_0844),
+    NativeSubr::new(SUBR_DEFINITIONS[845], ENTRY_0845),
+    NativeSubr::new(SUBR_DEFINITIONS[846], ENTRY_0846),
+    NativeSubr::new(SUBR_DEFINITIONS[847], ENTRY_0847),
+    NativeSubr::new(SUBR_DEFINITIONS[848], ENTRY_0848),
+    NativeSubr::new(SUBR_DEFINITIONS[849], ENTRY_0849),
+    NativeSubr::new(SUBR_DEFINITIONS[850], ENTRY_0850),
+    NativeSubr::new(SUBR_DEFINITIONS[851], ENTRY_0851),
+    NativeSubr::new(SUBR_DEFINITIONS[852], ENTRY_0852),
+    NativeSubr::new(SUBR_DEFINITIONS[853], ENTRY_0853),
+    NativeSubr::new(SUBR_DEFINITIONS[854], ENTRY_0854),
+    NativeSubr::new(SUBR_DEFINITIONS[855], ENTRY_0855),
+    NativeSubr::new(SUBR_DEFINITIONS[856], ENTRY_0856),
+    NativeSubr::new(SUBR_DEFINITIONS[857], ENTRY_0857),
+    NativeSubr::new(SUBR_DEFINITIONS[858], ENTRY_0858),
+    NativeSubr::new(SUBR_DEFINITIONS[859], ENTRY_0859),
+    NativeSubr::new(SUBR_DEFINITIONS[860], ENTRY_0860),
+    NativeSubr::new(SUBR_DEFINITIONS[861], ENTRY_0861),
+    NativeSubr::new(SUBR_DEFINITIONS[862], ENTRY_0862),
+    NativeSubr::new(SUBR_DEFINITIONS[863], ENTRY_0863),
+    NativeSubr::new(SUBR_DEFINITIONS[864], ENTRY_0864),
+    NativeSubr::new(SUBR_DEFINITIONS[865], ENTRY_0865),
+    NativeSubr::new(SUBR_DEFINITIONS[866], ENTRY_0866),
+    NativeSubr::new(SUBR_DEFINITIONS[867], ENTRY_0867),
+    NativeSubr::new(SUBR_DEFINITIONS[868], ENTRY_0868),
+    NativeSubr::new(SUBR_DEFINITIONS[869], ENTRY_0869),
+    NativeSubr::new(SUBR_DEFINITIONS[870], ENTRY_0870),
+    NativeSubr::new(SUBR_DEFINITIONS[871], ENTRY_0871),
+    NativeSubr::new(SUBR_DEFINITIONS[872], ENTRY_0872),
+    NativeSubr::new(SUBR_DEFINITIONS[873], ENTRY_0873),
+    NativeSubr::new(SUBR_DEFINITIONS[874], ENTRY_0874),
+    NativeSubr::new(SUBR_DEFINITIONS[875], ENTRY_0875),
+    NativeSubr::new(SUBR_DEFINITIONS[876], ENTRY_0876),
+    NativeSubr::new(SUBR_DEFINITIONS[877], ENTRY_0877),
+    NativeSubr::new(SUBR_DEFINITIONS[878], ENTRY_0878),
+    NativeSubr::new(SUBR_DEFINITIONS[879], ENTRY_0879),
+    NativeSubr::new(SUBR_DEFINITIONS[880], ENTRY_0880),
+    NativeSubr::new(SUBR_DEFINITIONS[881], ENTRY_0881),
+    NativeSubr::new(SUBR_DEFINITIONS[882], ENTRY_0882),
+    NativeSubr::new(SUBR_DEFINITIONS[883], ENTRY_0883),
+    NativeSubr::new(SUBR_DEFINITIONS[884], ENTRY_0884),
+    NativeSubr::new(SUBR_DEFINITIONS[885], ENTRY_0885),
+    NativeSubr::new(SUBR_DEFINITIONS[886], ENTRY_0886),
+    NativeSubr::new(SUBR_DEFINITIONS[887], ENTRY_0887),
+    NativeSubr::new(SUBR_DEFINITIONS[888], ENTRY_0888),
+    NativeSubr::new(SUBR_DEFINITIONS[889], ENTRY_0889),
+    NativeSubr::new(SUBR_DEFINITIONS[890], ENTRY_0890),
+    NativeSubr::new(SUBR_DEFINITIONS[891], ENTRY_0891),
+    NativeSubr::new(SUBR_DEFINITIONS[892], ENTRY_0892),
+    NativeSubr::new(SUBR_DEFINITIONS[893], ENTRY_0893),
+    NativeSubr::new(SUBR_DEFINITIONS[894], ENTRY_0894),
+    NativeSubr::new(SUBR_DEFINITIONS[895], ENTRY_0895),
+    NativeSubr::new(SUBR_DEFINITIONS[896], ENTRY_0896),
+    NativeSubr::new(SUBR_DEFINITIONS[897], ENTRY_0897),
+    NativeSubr::new(SUBR_DEFINITIONS[898], ENTRY_0898),
+    NativeSubr::new(SUBR_DEFINITIONS[899], ENTRY_0899),
+    NativeSubr::new(SUBR_DEFINITIONS[900], ENTRY_0900),
+    NativeSubr::new(SUBR_DEFINITIONS[901], ENTRY_0901),
+    NativeSubr::new(SUBR_DEFINITIONS[902], ENTRY_0902),
+    NativeSubr::new(SUBR_DEFINITIONS[903], ENTRY_0903),
+    NativeSubr::new(SUBR_DEFINITIONS[904], ENTRY_0904),
+    NativeSubr::new(SUBR_DEFINITIONS[905], ENTRY_0905),
+    NativeSubr::new(SUBR_DEFINITIONS[906], ENTRY_0906),
+    NativeSubr::new(SUBR_DEFINITIONS[907], ENTRY_0907),
+    NativeSubr::new(SUBR_DEFINITIONS[908], ENTRY_0908),
+    NativeSubr::new(SUBR_DEFINITIONS[909], ENTRY_0909),
+    NativeSubr::new(SUBR_DEFINITIONS[910], ENTRY_0910),
+    NativeSubr::new(SUBR_DEFINITIONS[911], ENTRY_0911),
+    NativeSubr::new(SUBR_DEFINITIONS[912], ENTRY_0912),
+    NativeSubr::new(SUBR_DEFINITIONS[913], ENTRY_0913),
+    NativeSubr::new(SUBR_DEFINITIONS[914], ENTRY_0914),
+    NativeSubr::new(SUBR_DEFINITIONS[915], ENTRY_0915),
+    NativeSubr::new(SUBR_DEFINITIONS[916], ENTRY_0916),
+    NativeSubr::new(SUBR_DEFINITIONS[917], ENTRY_0917),
+    NativeSubr::new(SUBR_DEFINITIONS[918], ENTRY_0918),
+    NativeSubr::new(SUBR_DEFINITIONS[919], ENTRY_0919),
+    NativeSubr::new(SUBR_DEFINITIONS[920], ENTRY_0920),
+    NativeSubr::new(SUBR_DEFINITIONS[921], ENTRY_0921),
+    NativeSubr::new(SUBR_DEFINITIONS[922], ENTRY_0922),
+    NativeSubr::new(SUBR_DEFINITIONS[923], ENTRY_0923),
+    NativeSubr::new(SUBR_DEFINITIONS[924], ENTRY_0924),
+    NativeSubr::new(SUBR_DEFINITIONS[925], ENTRY_0925),
+    NativeSubr::new(SUBR_DEFINITIONS[926], ENTRY_0926),
+    NativeSubr::new(SUBR_DEFINITIONS[927], ENTRY_0927),
+    NativeSubr::new(SUBR_DEFINITIONS[928], ENTRY_0928),
+    NativeSubr::new(SUBR_DEFINITIONS[929], ENTRY_0929),
+    NativeSubr::new(SUBR_DEFINITIONS[930], ENTRY_0930),
+    NativeSubr::new(SUBR_DEFINITIONS[931], ENTRY_0931),
+    NativeSubr::new(SUBR_DEFINITIONS[932], ENTRY_0932),
+    NativeSubr::new(SUBR_DEFINITIONS[933], ENTRY_0933),
+    NativeSubr::new(SUBR_DEFINITIONS[934], ENTRY_0934),
+    NativeSubr::new(SUBR_DEFINITIONS[935], ENTRY_0935),
+    NativeSubr::new(SUBR_DEFINITIONS[936], ENTRY_0936),
+    NativeSubr::new(SUBR_DEFINITIONS[937], ENTRY_0937),
+    NativeSubr::new(SUBR_DEFINITIONS[938], ENTRY_0938),
+    NativeSubr::new(SUBR_DEFINITIONS[939], ENTRY_0939),
+    NativeSubr::new(SUBR_DEFINITIONS[940], ENTRY_0940),
+    NativeSubr::new(SUBR_DEFINITIONS[941], ENTRY_0941),
+    NativeSubr::new(SUBR_DEFINITIONS[942], ENTRY_0942),
+    NativeSubr::new(SUBR_DEFINITIONS[943], ENTRY_0943),
+    NativeSubr::new(SUBR_DEFINITIONS[944], ENTRY_0944),
+    NativeSubr::new(SUBR_DEFINITIONS[945], ENTRY_0945),
+    NativeSubr::new(SUBR_DEFINITIONS[946], ENTRY_0946),
+    NativeSubr::new(SUBR_DEFINITIONS[947], ENTRY_0947),
+    NativeSubr::new(SUBR_DEFINITIONS[948], ENTRY_0948),
+    NativeSubr::new(SUBR_DEFINITIONS[949], ENTRY_0949),
+    NativeSubr::new(SUBR_DEFINITIONS[950], ENTRY_0950),
+    NativeSubr::new(SUBR_DEFINITIONS[951], ENTRY_0951),
+    NativeSubr::new(SUBR_DEFINITIONS[952], ENTRY_0952),
+    NativeSubr::new(SUBR_DEFINITIONS[953], ENTRY_0953),
+    NativeSubr::new(SUBR_DEFINITIONS[954], ENTRY_0954),
+    NativeSubr::new(SUBR_DEFINITIONS[955], ENTRY_0955),
+    NativeSubr::new(SUBR_DEFINITIONS[956], ENTRY_0956),
+    NativeSubr::new(SUBR_DEFINITIONS[957], ENTRY_0957),
+    NativeSubr::new(SUBR_DEFINITIONS[958], ENTRY_0958),
+    NativeSubr::new(SUBR_DEFINITIONS[959], ENTRY_0959),
+    NativeSubr::new(SUBR_DEFINITIONS[960], ENTRY_0960),
+    NativeSubr::new(SUBR_DEFINITIONS[961], ENTRY_0961),
+    NativeSubr::new(SUBR_DEFINITIONS[962], ENTRY_0962),
+    NativeSubr::new(SUBR_DEFINITIONS[963], ENTRY_0963),
+    NativeSubr::new(SUBR_DEFINITIONS[964], ENTRY_0964),
+    NativeSubr::new(SUBR_DEFINITIONS[965], ENTRY_0965),
+    NativeSubr::new(SUBR_DEFINITIONS[966], ENTRY_0966),
+    NativeSubr::new(SUBR_DEFINITIONS[967], ENTRY_0967),
+    NativeSubr::new(SUBR_DEFINITIONS[968], ENTRY_0968),
+    NativeSubr::new(SUBR_DEFINITIONS[969], ENTRY_0969),
+    NativeSubr::new(SUBR_DEFINITIONS[970], ENTRY_0970),
+    NativeSubr::new(SUBR_DEFINITIONS[971], ENTRY_0971),
+    NativeSubr::new(SUBR_DEFINITIONS[972], ENTRY_0972),
+    NativeSubr::new(SUBR_DEFINITIONS[973], ENTRY_0973),
+    NativeSubr::new(SUBR_DEFINITIONS[974], ENTRY_0974),
+    NativeSubr::new(SUBR_DEFINITIONS[975], ENTRY_0975),
+    NativeSubr::new(SUBR_DEFINITIONS[976], ENTRY_0976),
+    NativeSubr::new(SUBR_DEFINITIONS[977], ENTRY_0977),
+    NativeSubr::new(SUBR_DEFINITIONS[978], ENTRY_0978),
+    NativeSubr::new(SUBR_DEFINITIONS[979], ENTRY_0979),
+    NativeSubr::new(SUBR_DEFINITIONS[980], ENTRY_0980),
+    NativeSubr::new(SUBR_DEFINITIONS[981], ENTRY_0981),
+    NativeSubr::new(SUBR_DEFINITIONS[982], ENTRY_0982),
+    NativeSubr::new(SUBR_DEFINITIONS[983], ENTRY_0983),
+    NativeSubr::new(SUBR_DEFINITIONS[984], ENTRY_0984),
+    NativeSubr::new(SUBR_DEFINITIONS[985], ENTRY_0985),
+    NativeSubr::new(SUBR_DEFINITIONS[986], ENTRY_0986),
+    NativeSubr::new(SUBR_DEFINITIONS[987], ENTRY_0987),
+    NativeSubr::new(SUBR_DEFINITIONS[988], ENTRY_0988),
+    NativeSubr::new(SUBR_DEFINITIONS[989], ENTRY_0989),
+    NativeSubr::new(SUBR_DEFINITIONS[990], ENTRY_0990),
+    NativeSubr::new(SUBR_DEFINITIONS[991], ENTRY_0991),
+    NativeSubr::new(SUBR_DEFINITIONS[992], ENTRY_0992),
+    NativeSubr::new(SUBR_DEFINITIONS[993], ENTRY_0993),
+    NativeSubr::new(SUBR_DEFINITIONS[994], ENTRY_0994),
+    NativeSubr::new(SUBR_DEFINITIONS[995], ENTRY_0995),
+    NativeSubr::new(SUBR_DEFINITIONS[996], ENTRY_0996),
+    NativeSubr::new(SUBR_DEFINITIONS[997], ENTRY_0997),
+    NativeSubr::new(SUBR_DEFINITIONS[998], ENTRY_0998),
+    NativeSubr::new(SUBR_DEFINITIONS[999], ENTRY_0999),
+    NativeSubr::new(SUBR_DEFINITIONS[1000], ENTRY_1000),
+    NativeSubr::new(SUBR_DEFINITIONS[1001], ENTRY_1001),
+    NativeSubr::new(SUBR_DEFINITIONS[1002], ENTRY_1002),
+    NativeSubr::new(SUBR_DEFINITIONS[1003], ENTRY_1003),
+    NativeSubr::new(SUBR_DEFINITIONS[1004], ENTRY_1004),
+    NativeSubr::new(SUBR_DEFINITIONS[1005], ENTRY_1005),
+    NativeSubr::new(SUBR_DEFINITIONS[1006], ENTRY_1006),
+    NativeSubr::new(SUBR_DEFINITIONS[1007], ENTRY_1007),
+    NativeSubr::new(SUBR_DEFINITIONS[1008], ENTRY_1008),
+    NativeSubr::new(SUBR_DEFINITIONS[1009], ENTRY_1009),
+    NativeSubr::new(SUBR_DEFINITIONS[1010], ENTRY_1010),
+    NativeSubr::new(SUBR_DEFINITIONS[1011], ENTRY_1011),
+    NativeSubr::new(SUBR_DEFINITIONS[1012], ENTRY_1012),
+    NativeSubr::new(SUBR_DEFINITIONS[1013], ENTRY_1013),
+    NativeSubr::new(SUBR_DEFINITIONS[1014], ENTRY_1014),
+    NativeSubr::new(SUBR_DEFINITIONS[1015], ENTRY_1015),
+    NativeSubr::new(SUBR_DEFINITIONS[1016], ENTRY_1016),
+    NativeSubr::new(SUBR_DEFINITIONS[1017], ENTRY_1017),
+    NativeSubr::new(SUBR_DEFINITIONS[1018], ENTRY_1018),
+    NativeSubr::new(SUBR_DEFINITIONS[1019], ENTRY_1019),
+    NativeSubr::new(SUBR_DEFINITIONS[1020], ENTRY_1020),
+    NativeSubr::new(SUBR_DEFINITIONS[1021], ENTRY_1021),
+    NativeSubr::new(SUBR_DEFINITIONS[1022], ENTRY_1022),
+    NativeSubr::new(SUBR_DEFINITIONS[1023], ENTRY_1023),
+    NativeSubr::new(SUBR_DEFINITIONS[1024], ENTRY_1024),
+    NativeSubr::new(SUBR_DEFINITIONS[1025], ENTRY_1025),
+    NativeSubr::new(SUBR_DEFINITIONS[1026], ENTRY_1026),
+    NativeSubr::new(SUBR_DEFINITIONS[1027], ENTRY_1027),
+    NativeSubr::new(SUBR_DEFINITIONS[1028], ENTRY_1028),
+    NativeSubr::new(SUBR_DEFINITIONS[1029], ENTRY_1029),
+    NativeSubr::new(SUBR_DEFINITIONS[1030], ENTRY_1030),
+    NativeSubr::new(SUBR_DEFINITIONS[1031], ENTRY_1031),
+    NativeSubr::new(SUBR_DEFINITIONS[1032], ENTRY_1032),
+    NativeSubr::new(SUBR_DEFINITIONS[1033], ENTRY_1033),
+    NativeSubr::new(SUBR_DEFINITIONS[1034], ENTRY_1034),
+    NativeSubr::new(SUBR_DEFINITIONS[1035], ENTRY_1035),
+    NativeSubr::new(SUBR_DEFINITIONS[1036], ENTRY_1036),
+    NativeSubr::new(SUBR_DEFINITIONS[1037], ENTRY_1037),
+    NativeSubr::new(SUBR_DEFINITIONS[1038], ENTRY_1038),
+    NativeSubr::new(SUBR_DEFINITIONS[1039], ENTRY_1039),
+    NativeSubr::new(SUBR_DEFINITIONS[1040], ENTRY_1040),
+    NativeSubr::new(SUBR_DEFINITIONS[1041], ENTRY_1041),
+    NativeSubr::new(SUBR_DEFINITIONS[1042], ENTRY_1042),
+    NativeSubr::new(SUBR_DEFINITIONS[1043], ENTRY_1043),
+    NativeSubr::new(SUBR_DEFINITIONS[1044], ENTRY_1044),
+    NativeSubr::new(SUBR_DEFINITIONS[1045], ENTRY_1045),
+    NativeSubr::new(SUBR_DEFINITIONS[1046], ENTRY_1046),
+    NativeSubr::new(SUBR_DEFINITIONS[1047], ENTRY_1047),
+    NativeSubr::new(SUBR_DEFINITIONS[1048], ENTRY_1048),
+    NativeSubr::new(SUBR_DEFINITIONS[1049], ENTRY_1049),
+    NativeSubr::new(SUBR_DEFINITIONS[1050], ENTRY_1050),
+    NativeSubr::new(SUBR_DEFINITIONS[1051], ENTRY_1051),
+    NativeSubr::new(SUBR_DEFINITIONS[1052], ENTRY_1052),
+    NativeSubr::new(SUBR_DEFINITIONS[1053], ENTRY_1053),
+    NativeSubr::new(SUBR_DEFINITIONS[1054], ENTRY_1054),
+    NativeSubr::new(SUBR_DEFINITIONS[1055], ENTRY_1055),
+    NativeSubr::new(SUBR_DEFINITIONS[1056], ENTRY_1056),
+    NativeSubr::new(SUBR_DEFINITIONS[1057], ENTRY_1057),
+    NativeSubr::new(SUBR_DEFINITIONS[1058], ENTRY_1058),
+    NativeSubr::new(SUBR_DEFINITIONS[1059], ENTRY_1059),
+    NativeSubr::new(SUBR_DEFINITIONS[1060], ENTRY_1060),
+    NativeSubr::new(SUBR_DEFINITIONS[1061], ENTRY_1061),
+    NativeSubr::new(SUBR_DEFINITIONS[1062], ENTRY_1062),
+    NativeSubr::new(SUBR_DEFINITIONS[1063], ENTRY_1063),
+    NativeSubr::new(SUBR_DEFINITIONS[1064], ENTRY_1064),
+    NativeSubr::new(SUBR_DEFINITIONS[1065], ENTRY_1065),
+    NativeSubr::new(SUBR_DEFINITIONS[1066], ENTRY_1066),
+    NativeSubr::new(SUBR_DEFINITIONS[1067], ENTRY_1067),
+    NativeSubr::new(SUBR_DEFINITIONS[1068], ENTRY_1068),
+    NativeSubr::new(SUBR_DEFINITIONS[1069], ENTRY_1069),
+    NativeSubr::new(SUBR_DEFINITIONS[1070], ENTRY_1070),
+    NativeSubr::new(SUBR_DEFINITIONS[1071], ENTRY_1071),
+    NativeSubr::new(SUBR_DEFINITIONS[1072], ENTRY_1072),
+    NativeSubr::new(SUBR_DEFINITIONS[1073], ENTRY_1073),
+    NativeSubr::new(SUBR_DEFINITIONS[1074], ENTRY_1074),
+    NativeSubr::new(SUBR_DEFINITIONS[1075], ENTRY_1075),
+    NativeSubr::new(SUBR_DEFINITIONS[1076], ENTRY_1076),
+    NativeSubr::new(SUBR_DEFINITIONS[1077], ENTRY_1077),
+    NativeSubr::new(SUBR_DEFINITIONS[1078], ENTRY_1078),
+    NativeSubr::new(SUBR_DEFINITIONS[1079], ENTRY_1079),
+    NativeSubr::new(SUBR_DEFINITIONS[1080], ENTRY_1080),
+    NativeSubr::new(SUBR_DEFINITIONS[1081], ENTRY_1081),
+    NativeSubr::new(SUBR_DEFINITIONS[1082], ENTRY_1082),
+    NativeSubr::new(SUBR_DEFINITIONS[1083], ENTRY_1083),
+    NativeSubr::new(SUBR_DEFINITIONS[1084], ENTRY_1084),
+    NativeSubr::new(SUBR_DEFINITIONS[1085], ENTRY_1085),
+    NativeSubr::new(SUBR_DEFINITIONS[1086], ENTRY_1086),
+    NativeSubr::new(SUBR_DEFINITIONS[1087], ENTRY_1087),
+    NativeSubr::new(SUBR_DEFINITIONS[1088], ENTRY_1088),
+    NativeSubr::new(SUBR_DEFINITIONS[1089], ENTRY_1089),
+    NativeSubr::new(SUBR_DEFINITIONS[1090], ENTRY_1090),
+    NativeSubr::new(SUBR_DEFINITIONS[1091], ENTRY_1091),
+    NativeSubr::new(SUBR_DEFINITIONS[1092], ENTRY_1092),
+    NativeSubr::new(SUBR_DEFINITIONS[1093], ENTRY_1093),
+    NativeSubr::new(SUBR_DEFINITIONS[1094], ENTRY_1094),
+    NativeSubr::new(SUBR_DEFINITIONS[1095], ENTRY_1095),
+    NativeSubr::new(SUBR_DEFINITIONS[1096], ENTRY_1096),
+    NativeSubr::new(SUBR_DEFINITIONS[1097], ENTRY_1097),
+    NativeSubr::new(SUBR_DEFINITIONS[1098], ENTRY_1098),
+    NativeSubr::new(SUBR_DEFINITIONS[1099], ENTRY_1099),
+    NativeSubr::new(SUBR_DEFINITIONS[1100], ENTRY_1100),
+    NativeSubr::new(SUBR_DEFINITIONS[1101], ENTRY_1101),
+    NativeSubr::new(SUBR_DEFINITIONS[1102], ENTRY_1102),
+    NativeSubr::new(SUBR_DEFINITIONS[1103], ENTRY_1103),
+    NativeSubr::new(SUBR_DEFINITIONS[1104], ENTRY_1104),
+    NativeSubr::new(SUBR_DEFINITIONS[1105], ENTRY_1105),
+    NativeSubr::new(SUBR_DEFINITIONS[1106], ENTRY_1106),
+    NativeSubr::new(SUBR_DEFINITIONS[1107], ENTRY_1107),
+    NativeSubr::new(SUBR_DEFINITIONS[1108], ENTRY_1108),
+    NativeSubr::new(SUBR_DEFINITIONS[1109], ENTRY_1109),
+    NativeSubr::new(SUBR_DEFINITIONS[1110], ENTRY_1110),
+    NativeSubr::new(SUBR_DEFINITIONS[1111], ENTRY_1111),
+    NativeSubr::new(SUBR_DEFINITIONS[1112], ENTRY_1112),
+    NativeSubr::new(SUBR_DEFINITIONS[1113], ENTRY_1113),
+    NativeSubr::new(SUBR_DEFINITIONS[1114], ENTRY_1114),
+    NativeSubr::new(SUBR_DEFINITIONS[1115], ENTRY_1115),
+    NativeSubr::new(SUBR_DEFINITIONS[1116], ENTRY_1116),
+    NativeSubr::new(SUBR_DEFINITIONS[1117], ENTRY_1117),
+    NativeSubr::new(SUBR_DEFINITIONS[1118], ENTRY_1118),
+    NativeSubr::new(SUBR_DEFINITIONS[1119], ENTRY_1119),
+    NativeSubr::new(SUBR_DEFINITIONS[1120], ENTRY_1120),
+    NativeSubr::new(SUBR_DEFINITIONS[1121], ENTRY_1121),
+    NativeSubr::new(SUBR_DEFINITIONS[1122], ENTRY_1122),
+    NativeSubr::new(SUBR_DEFINITIONS[1123], ENTRY_1123),
+    NativeSubr::new(SUBR_DEFINITIONS[1124], ENTRY_1124),
+    NativeSubr::new(SUBR_DEFINITIONS[1125], ENTRY_1125),
+    NativeSubr::new(SUBR_DEFINITIONS[1126], ENTRY_1126),
+    NativeSubr::new(SUBR_DEFINITIONS[1127], ENTRY_1127),
+    NativeSubr::new(SUBR_DEFINITIONS[1128], ENTRY_1128),
+    NativeSubr::new(SUBR_DEFINITIONS[1129], ENTRY_1129),
+    NativeSubr::new(SUBR_DEFINITIONS[1130], ENTRY_1130),
+    NativeSubr::new(SUBR_DEFINITIONS[1131], ENTRY_1131),
+    NativeSubr::new(SUBR_DEFINITIONS[1132], ENTRY_1132),
+    NativeSubr::new(SUBR_DEFINITIONS[1133], ENTRY_1133),
+    NativeSubr::new(SUBR_DEFINITIONS[1134], ENTRY_1134),
+    NativeSubr::new(SUBR_DEFINITIONS[1135], ENTRY_1135),
+    NativeSubr::new(SUBR_DEFINITIONS[1136], ENTRY_1136),
+    NativeSubr::new(SUBR_DEFINITIONS[1137], ENTRY_1137),
+    NativeSubr::new(SUBR_DEFINITIONS[1138], ENTRY_1138),
+    NativeSubr::new(SUBR_DEFINITIONS[1139], ENTRY_1139),
+    NativeSubr::new(SUBR_DEFINITIONS[1140], ENTRY_1140),
+    NativeSubr::new(SUBR_DEFINITIONS[1141], ENTRY_1141),
+    NativeSubr::new(SUBR_DEFINITIONS[1142], ENTRY_1142),
+    NativeSubr::new(SUBR_DEFINITIONS[1143], ENTRY_1143),
+    NativeSubr::new(SUBR_DEFINITIONS[1144], ENTRY_1144),
+    NativeSubr::new(SUBR_DEFINITIONS[1145], ENTRY_1145),
+    NativeSubr::new(SUBR_DEFINITIONS[1146], ENTRY_1146),
+    NativeSubr::new(SUBR_DEFINITIONS[1147], ENTRY_1147),
+    NativeSubr::new(SUBR_DEFINITIONS[1148], ENTRY_1148),
+    NativeSubr::new(SUBR_DEFINITIONS[1149], ENTRY_1149),
+    NativeSubr::new(SUBR_DEFINITIONS[1150], ENTRY_1150),
+    NativeSubr::new(SUBR_DEFINITIONS[1151], ENTRY_1151),
+    NativeSubr::new(SUBR_DEFINITIONS[1152], ENTRY_1152),
+    NativeSubr::new(SUBR_DEFINITIONS[1153], ENTRY_1153),
+    NativeSubr::new(SUBR_DEFINITIONS[1154], ENTRY_1154),
+    NativeSubr::new(SUBR_DEFINITIONS[1155], ENTRY_1155),
+    NativeSubr::new(SUBR_DEFINITIONS[1156], ENTRY_1156),
+    NativeSubr::new(SUBR_DEFINITIONS[1157], ENTRY_1157),
+    NativeSubr::new(SUBR_DEFINITIONS[1158], ENTRY_1158),
+    NativeSubr::new(SUBR_DEFINITIONS[1159], ENTRY_1159),
+    NativeSubr::new(SUBR_DEFINITIONS[1160], ENTRY_1160),
+    NativeSubr::new(SUBR_DEFINITIONS[1161], ENTRY_1161),
+    NativeSubr::new(SUBR_DEFINITIONS[1162], ENTRY_1162),
+    NativeSubr::new(SUBR_DEFINITIONS[1163], ENTRY_1163),
+    NativeSubr::new(SUBR_DEFINITIONS[1164], ENTRY_1164),
+    NativeSubr::new(SUBR_DEFINITIONS[1165], ENTRY_1165),
+    NativeSubr::new(SUBR_DEFINITIONS[1166], ENTRY_1166),
+    NativeSubr::new(SUBR_DEFINITIONS[1167], ENTRY_1167),
+    NativeSubr::new(SUBR_DEFINITIONS[1168], ENTRY_1168),
+    NativeSubr::new(SUBR_DEFINITIONS[1169], ENTRY_1169),
+    NativeSubr::new(SUBR_DEFINITIONS[1170], ENTRY_1170),
+    NativeSubr::new(SUBR_DEFINITIONS[1171], ENTRY_1171),
+    NativeSubr::new(SUBR_DEFINITIONS[1172], ENTRY_1172),
+    NativeSubr::new(SUBR_DEFINITIONS[1173], ENTRY_1173),
+    NativeSubr::new(SUBR_DEFINITIONS[1174], ENTRY_1174),
+    NativeSubr::new(SUBR_DEFINITIONS[1175], ENTRY_1175),
+    NativeSubr::new(SUBR_DEFINITIONS[1176], ENTRY_1176),
+    NativeSubr::new(SUBR_DEFINITIONS[1177], ENTRY_1177),
+    NativeSubr::new(SUBR_DEFINITIONS[1178], ENTRY_1178),
+    NativeSubr::new(SUBR_DEFINITIONS[1179], ENTRY_1179),
+    NativeSubr::new(SUBR_DEFINITIONS[1180], ENTRY_1180),
+    NativeSubr::new(SUBR_DEFINITIONS[1181], ENTRY_1181),
+    NativeSubr::new(SUBR_DEFINITIONS[1182], ENTRY_1182),
+    NativeSubr::new(SUBR_DEFINITIONS[1183], ENTRY_1183),
+    NativeSubr::new(SUBR_DEFINITIONS[1184], ENTRY_1184),
+    NativeSubr::new(SUBR_DEFINITIONS[1185], ENTRY_1185),
+    NativeSubr::new(SUBR_DEFINITIONS[1186], ENTRY_1186),
+    NativeSubr::new(SUBR_DEFINITIONS[1187], ENTRY_1187),
+    NativeSubr::new(SUBR_DEFINITIONS[1188], ENTRY_1188),
+    NativeSubr::new(SUBR_DEFINITIONS[1189], ENTRY_1189),
+    NativeSubr::new(SUBR_DEFINITIONS[1190], ENTRY_1190),
+    NativeSubr::new(SUBR_DEFINITIONS[1191], ENTRY_1191),
+    NativeSubr::new(SUBR_DEFINITIONS[1192], ENTRY_1192),
+    NativeSubr::new(SUBR_DEFINITIONS[1193], ENTRY_1193),
+    NativeSubr::new(SUBR_DEFINITIONS[1194], ENTRY_1194),
+    NativeSubr::new(SUBR_DEFINITIONS[1195], ENTRY_1195),
+    NativeSubr::new(SUBR_DEFINITIONS[1196], ENTRY_1196),
+    NativeSubr::new(SUBR_DEFINITIONS[1197], ENTRY_1197),
+    NativeSubr::new(SUBR_DEFINITIONS[1198], ENTRY_1198),
+    NativeSubr::new(SUBR_DEFINITIONS[1199], ENTRY_1199),
+    NativeSubr::new(SUBR_DEFINITIONS[1200], ENTRY_1200),
+    NativeSubr::new(SUBR_DEFINITIONS[1201], ENTRY_1201),
+    NativeSubr::new(SUBR_DEFINITIONS[1202], ENTRY_1202),
+    NativeSubr::new(SUBR_DEFINITIONS[1203], ENTRY_1203),
+    NativeSubr::new(SUBR_DEFINITIONS[1204], ENTRY_1204),
+    NativeSubr::new(SUBR_DEFINITIONS[1205], ENTRY_1205),
+    NativeSubr::new(SUBR_DEFINITIONS[1206], ENTRY_1206),
+    NativeSubr::new(SUBR_DEFINITIONS[1207], ENTRY_1207),
+    NativeSubr::new(SUBR_DEFINITIONS[1208], ENTRY_1208),
+    NativeSubr::new(SUBR_DEFINITIONS[1209], ENTRY_1209),
+    NativeSubr::new(SUBR_DEFINITIONS[1210], ENTRY_1210),
+    NativeSubr::new(SUBR_DEFINITIONS[1211], ENTRY_1211),
+    NativeSubr::new(SUBR_DEFINITIONS[1212], ENTRY_1212),
+    NativeSubr::new(SUBR_DEFINITIONS[1213], ENTRY_1213),
+    NativeSubr::new(SUBR_DEFINITIONS[1214], ENTRY_1214),
+    NativeSubr::new(SUBR_DEFINITIONS[1215], ENTRY_1215),
+    NativeSubr::new(SUBR_DEFINITIONS[1216], ENTRY_1216),
+    NativeSubr::new(SUBR_DEFINITIONS[1217], ENTRY_1217),
+    NativeSubr::new(SUBR_DEFINITIONS[1218], ENTRY_1218),
+    NativeSubr::new(SUBR_DEFINITIONS[1219], ENTRY_1219),
+    NativeSubr::new(SUBR_DEFINITIONS[1220], ENTRY_1220),
+    NativeSubr::new(SUBR_DEFINITIONS[1221], ENTRY_1221),
+    NativeSubr::new(SUBR_DEFINITIONS[1222], ENTRY_1222),
+    NativeSubr::new(SUBR_DEFINITIONS[1223], ENTRY_1223),
+    NativeSubr::new(SUBR_DEFINITIONS[1224], ENTRY_1224),
+    NativeSubr::new(SUBR_DEFINITIONS[1225], ENTRY_1225),
+    NativeSubr::new(SUBR_DEFINITIONS[1226], ENTRY_1226),
+    NativeSubr::new(SUBR_DEFINITIONS[1227], ENTRY_1227),
+    NativeSubr::new(SUBR_DEFINITIONS[1228], ENTRY_1228),
+    NativeSubr::new(SUBR_DEFINITIONS[1229], ENTRY_1229),
+    NativeSubr::new(SUBR_DEFINITIONS[1230], ENTRY_1230),
+    NativeSubr::new(SUBR_DEFINITIONS[1231], ENTRY_1231),
+    NativeSubr::new(SUBR_DEFINITIONS[1232], ENTRY_1232),
+    NativeSubr::new(SUBR_DEFINITIONS[1233], ENTRY_1233),
+    NativeSubr::new(SUBR_DEFINITIONS[1234], ENTRY_1234),
+    NativeSubr::new(SUBR_DEFINITIONS[1235], ENTRY_1235),
+    NativeSubr::new(SUBR_DEFINITIONS[1236], ENTRY_1236),
+    NativeSubr::new(SUBR_DEFINITIONS[1237], ENTRY_1237),
+    NativeSubr::new(SUBR_DEFINITIONS[1238], ENTRY_1238),
+    NativeSubr::new(SUBR_DEFINITIONS[1239], ENTRY_1239),
+    NativeSubr::new(SUBR_DEFINITIONS[1240], ENTRY_1240),
+    NativeSubr::new(SUBR_DEFINITIONS[1241], ENTRY_1241),
+    NativeSubr::new(SUBR_DEFINITIONS[1242], ENTRY_1242),
+    NativeSubr::new(SUBR_DEFINITIONS[1243], ENTRY_1243),
+    NativeSubr::new(SUBR_DEFINITIONS[1244], ENTRY_1244),
+    NativeSubr::new(SUBR_DEFINITIONS[1245], ENTRY_1245),
+    NativeSubr::new(SUBR_DEFINITIONS[1246], ENTRY_1246),
+    NativeSubr::new(SUBR_DEFINITIONS[1247], ENTRY_1247),
+    NativeSubr::new(SUBR_DEFINITIONS[1248], ENTRY_1248),
+    NativeSubr::new(SUBR_DEFINITIONS[1249], ENTRY_1249),
+    NativeSubr::new(SUBR_DEFINITIONS[1250], ENTRY_1250),
+    NativeSubr::new(SUBR_DEFINITIONS[1251], ENTRY_1251),
+    NativeSubr::new(SUBR_DEFINITIONS[1252], ENTRY_1252),
+    NativeSubr::new(SUBR_DEFINITIONS[1253], ENTRY_1253),
+    NativeSubr::new(SUBR_DEFINITIONS[1254], ENTRY_1254),
+    NativeSubr::new(SUBR_DEFINITIONS[1255], ENTRY_1255),
+    NativeSubr::new(SUBR_DEFINITIONS[1256], ENTRY_1256),
+    NativeSubr::new(SUBR_DEFINITIONS[1257], ENTRY_1257),
+    NativeSubr::new(SUBR_DEFINITIONS[1258], ENTRY_1258),
+    NativeSubr::new(SUBR_DEFINITIONS[1259], ENTRY_1259),
+    NativeSubr::new(SUBR_DEFINITIONS[1260], ENTRY_1260),
+    NativeSubr::new(SUBR_DEFINITIONS[1261], ENTRY_1261),
+    NativeSubr::new(SUBR_DEFINITIONS[1262], ENTRY_1262),
+    NativeSubr::new(SUBR_DEFINITIONS[1263], ENTRY_1263),
+    NativeSubr::new(SUBR_DEFINITIONS[1264], ENTRY_1264),
+    NativeSubr::new(SUBR_DEFINITIONS[1265], ENTRY_1265),
+    NativeSubr::new(SUBR_DEFINITIONS[1266], ENTRY_1266),
+    NativeSubr::new(SUBR_DEFINITIONS[1267], ENTRY_1267),
+    NativeSubr::new(SUBR_DEFINITIONS[1268], ENTRY_1268),
+    NativeSubr::new(SUBR_DEFINITIONS[1269], ENTRY_1269),
+    NativeSubr::new(SUBR_DEFINITIONS[1270], ENTRY_1270),
+    NativeSubr::new(SUBR_DEFINITIONS[1271], ENTRY_1271),
+    NativeSubr::new(SUBR_DEFINITIONS[1272], ENTRY_1272),
+    NativeSubr::new(SUBR_DEFINITIONS[1273], ENTRY_1273),
+    NativeSubr::new(SUBR_DEFINITIONS[1274], ENTRY_1274),
+    NativeSubr::new(SUBR_DEFINITIONS[1275], ENTRY_1275),
+    NativeSubr::new(SUBR_DEFINITIONS[1276], ENTRY_1276),
+    NativeSubr::new(SUBR_DEFINITIONS[1277], ENTRY_1277),
+    NativeSubr::new(SUBR_DEFINITIONS[1278], ENTRY_1278),
+    NativeSubr::new(SUBR_DEFINITIONS[1279], ENTRY_1279),
+    NativeSubr::new(SUBR_DEFINITIONS[1280], ENTRY_1280),
+    NativeSubr::new(SUBR_DEFINITIONS[1281], ENTRY_1281),
+    NativeSubr::new(SUBR_DEFINITIONS[1282], ENTRY_1282),
+    NativeSubr::new(SUBR_DEFINITIONS[1283], ENTRY_1283),
+    NativeSubr::new(SUBR_DEFINITIONS[1284], ENTRY_1284),
+    NativeSubr::new(SUBR_DEFINITIONS[1285], ENTRY_1285),
+    NativeSubr::new(SUBR_DEFINITIONS[1286], ENTRY_1286),
+    NativeSubr::new(SUBR_DEFINITIONS[1287], ENTRY_1287),
+    NativeSubr::new(SUBR_DEFINITIONS[1288], ENTRY_1288),
+    NativeSubr::new(SUBR_DEFINITIONS[1289], ENTRY_1289),
+    NativeSubr::new(SUBR_DEFINITIONS[1290], ENTRY_1290),
+    NativeSubr::new(SUBR_DEFINITIONS[1291], ENTRY_1291),
+    NativeSubr::new(SUBR_DEFINITIONS[1292], ENTRY_1292),
+    NativeSubr::new(SUBR_DEFINITIONS[1293], ENTRY_1293),
+    NativeSubr::new(SUBR_DEFINITIONS[1294], ENTRY_1294),
+    NativeSubr::new(SUBR_DEFINITIONS[1295], ENTRY_1295),
+    NativeSubr::new(SUBR_DEFINITIONS[1296], ENTRY_1296),
+    NativeSubr::new(SUBR_DEFINITIONS[1297], ENTRY_1297),
+    NativeSubr::new(SUBR_DEFINITIONS[1298], ENTRY_1298),
+    NativeSubr::new(SUBR_DEFINITIONS[1299], ENTRY_1299),
+    NativeSubr::new(SUBR_DEFINITIONS[1300], ENTRY_1300),
+    NativeSubr::new(SUBR_DEFINITIONS[1301], ENTRY_1301),
+    NativeSubr::new(SUBR_DEFINITIONS[1302], ENTRY_1302),
+    NativeSubr::new(SUBR_DEFINITIONS[1303], ENTRY_1303),
+    NativeSubr::new(SUBR_DEFINITIONS[1304], ENTRY_1304),
+    NativeSubr::new(SUBR_DEFINITIONS[1305], ENTRY_1305),
+    NativeSubr::new(SUBR_DEFINITIONS[1306], ENTRY_1306),
+    NativeSubr::new(SUBR_DEFINITIONS[1307], ENTRY_1307),
+    NativeSubr::new(SUBR_DEFINITIONS[1308], ENTRY_1308),
+    NativeSubr::new(SUBR_DEFINITIONS[1309], ENTRY_1309),
+    NativeSubr::new(SUBR_DEFINITIONS[1310], ENTRY_1310),
+    NativeSubr::new(SUBR_DEFINITIONS[1311], ENTRY_1311),
+    NativeSubr::new(SUBR_DEFINITIONS[1312], ENTRY_1312),
+    NativeSubr::new(SUBR_DEFINITIONS[1313], ENTRY_1313),
+    NativeSubr::new(SUBR_DEFINITIONS[1314], ENTRY_1314),
+    NativeSubr::new(SUBR_DEFINITIONS[1315], ENTRY_1315),
+    NativeSubr::new(SUBR_DEFINITIONS[1316], ENTRY_1316),
+    NativeSubr::new(SUBR_DEFINITIONS[1317], ENTRY_1317),
+    NativeSubr::new(SUBR_DEFINITIONS[1318], ENTRY_1318),
+    NativeSubr::new(SUBR_DEFINITIONS[1319], ENTRY_1319),
+    NativeSubr::new(SUBR_DEFINITIONS[1320], ENTRY_1320),
+    NativeSubr::new(SUBR_DEFINITIONS[1321], ENTRY_1321),
+    NativeSubr::new(SUBR_DEFINITIONS[1322], ENTRY_1322),
+    NativeSubr::new(SUBR_DEFINITIONS[1323], ENTRY_1323),
+    NativeSubr::new(SUBR_DEFINITIONS[1324], ENTRY_1324),
+    NativeSubr::new(SUBR_DEFINITIONS[1325], ENTRY_1325),
+    NativeSubr::new(SUBR_DEFINITIONS[1326], ENTRY_1326),
+    NativeSubr::new(SUBR_DEFINITIONS[1327], ENTRY_1327),
+    NativeSubr::new(SUBR_DEFINITIONS[1328], ENTRY_1328),
+    NativeSubr::new(SUBR_DEFINITIONS[1329], ENTRY_1329),
+    NativeSubr::new(SUBR_DEFINITIONS[1330], ENTRY_1330),
+    NativeSubr::new(SUBR_DEFINITIONS[1331], ENTRY_1331),
+    NativeSubr::new(SUBR_DEFINITIONS[1332], ENTRY_1332),
+    NativeSubr::new(SUBR_DEFINITIONS[1333], ENTRY_1333),
+    NativeSubr::new(SUBR_DEFINITIONS[1334], ENTRY_1334),
+    NativeSubr::new(SUBR_DEFINITIONS[1335], ENTRY_1335),
+    NativeSubr::new(SUBR_DEFINITIONS[1336], ENTRY_1336),
+    NativeSubr::new(SUBR_DEFINITIONS[1337], ENTRY_1337),
+    NativeSubr::new(SUBR_DEFINITIONS[1338], ENTRY_1338),
+    NativeSubr::new(SUBR_DEFINITIONS[1339], ENTRY_1339),
+    NativeSubr::new(SUBR_DEFINITIONS[1340], ENTRY_1340),
+    NativeSubr::new(SUBR_DEFINITIONS[1341], ENTRY_1341),
+    NativeSubr::new(SUBR_DEFINITIONS[1342], ENTRY_1342),
+    NativeSubr::new(SUBR_DEFINITIONS[1343], ENTRY_1343),
+    NativeSubr::new(SUBR_DEFINITIONS[1344], ENTRY_1344),
+    NativeSubr::new(SUBR_DEFINITIONS[1345], ENTRY_1345),
+    NativeSubr::new(SUBR_DEFINITIONS[1346], ENTRY_1346),
+    NativeSubr::new(SUBR_DEFINITIONS[1347], ENTRY_1347),
+    NativeSubr::new(SUBR_DEFINITIONS[1348], ENTRY_1348),
+    NativeSubr::new(SUBR_DEFINITIONS[1349], ENTRY_1349),
+    NativeSubr::new(SUBR_DEFINITIONS[1350], ENTRY_1350),
+    NativeSubr::new(SUBR_DEFINITIONS[1351], ENTRY_1351),
+    NativeSubr::new(SUBR_DEFINITIONS[1352], ENTRY_1352),
+    NativeSubr::new(SUBR_DEFINITIONS[1353], ENTRY_1353),
+    NativeSubr::new(SUBR_DEFINITIONS[1354], ENTRY_1354),
+    NativeSubr::new(SUBR_DEFINITIONS[1355], ENTRY_1355),
+    NativeSubr::new(SUBR_DEFINITIONS[1356], ENTRY_1356),
+    NativeSubr::new(SUBR_DEFINITIONS[1357], ENTRY_1357),
+    NativeSubr::new(SUBR_DEFINITIONS[1358], ENTRY_1358),
+    NativeSubr::new(SUBR_DEFINITIONS[1359], ENTRY_1359),
+    NativeSubr::new(SUBR_DEFINITIONS[1360], ENTRY_1360),
+    NativeSubr::new(SUBR_DEFINITIONS[1361], ENTRY_1361),
+    NativeSubr::new(SUBR_DEFINITIONS[1362], ENTRY_1362),
+    NativeSubr::new(SUBR_DEFINITIONS[1363], ENTRY_1363),
+    NativeSubr::new(SUBR_DEFINITIONS[1364], ENTRY_1364),
+    NativeSubr::new(SUBR_DEFINITIONS[1365], ENTRY_1365),
+    NativeSubr::new(SUBR_DEFINITIONS[1366], ENTRY_1366),
+    NativeSubr::new(SUBR_DEFINITIONS[1367], ENTRY_1367),
+    NativeSubr::new(SUBR_DEFINITIONS[1368], ENTRY_1368),
+    NativeSubr::new(SUBR_DEFINITIONS[1369], ENTRY_1369),
+    NativeSubr::new(SUBR_DEFINITIONS[1370], ENTRY_1370),
+    NativeSubr::new(SUBR_DEFINITIONS[1371], ENTRY_1371),
+    NativeSubr::new(SUBR_DEFINITIONS[1372], ENTRY_1372),
+    NativeSubr::new(SUBR_DEFINITIONS[1373], ENTRY_1373),
+    NativeSubr::new(SUBR_DEFINITIONS[1374], ENTRY_1374),
+    NativeSubr::new(SUBR_DEFINITIONS[1375], ENTRY_1375),
+    NativeSubr::new(SUBR_DEFINITIONS[1376], ENTRY_1376),
+    NativeSubr::new(SUBR_DEFINITIONS[1377], ENTRY_1377),
+    NativeSubr::new(SUBR_DEFINITIONS[1378], ENTRY_1378),
+    NativeSubr::new(SUBR_DEFINITIONS[1379], ENTRY_1379),
+    NativeSubr::new(SUBR_DEFINITIONS[1380], ENTRY_1380),
+    NativeSubr::new(SUBR_DEFINITIONS[1381], ENTRY_1381),
+    NativeSubr::new(SUBR_DEFINITIONS[1382], ENTRY_1382),
+    NativeSubr::new(SUBR_DEFINITIONS[1383], ENTRY_1383),
+    NativeSubr::new(SUBR_DEFINITIONS[1384], ENTRY_1384),
+    NativeSubr::new(SUBR_DEFINITIONS[1385], ENTRY_1385),
+    NativeSubr::new(SUBR_DEFINITIONS[1386], ENTRY_1386),
+    NativeSubr::new(SUBR_DEFINITIONS[1387], ENTRY_1387),
+    NativeSubr::new(SUBR_DEFINITIONS[1388], ENTRY_1388),
+    NativeSubr::new(SUBR_DEFINITIONS[1389], ENTRY_1389),
+    NativeSubr::new(SUBR_DEFINITIONS[1390], ENTRY_1390),
+    NativeSubr::new(SUBR_DEFINITIONS[1391], ENTRY_1391),
+    NativeSubr::new(SUBR_DEFINITIONS[1392], ENTRY_1392),
+    NativeSubr::new(SUBR_DEFINITIONS[1393], ENTRY_1393),
+    NativeSubr::new(SUBR_DEFINITIONS[1394], ENTRY_1394),
+    NativeSubr::new(SUBR_DEFINITIONS[1395], ENTRY_1395),
+    NativeSubr::new(SUBR_DEFINITIONS[1396], ENTRY_1396),
+    NativeSubr::new(SUBR_DEFINITIONS[1397], ENTRY_1397),
+    NativeSubr::new(SUBR_DEFINITIONS[1398], ENTRY_1398),
+    NativeSubr::new(SUBR_DEFINITIONS[1399], ENTRY_1399),
+    NativeSubr::new(SUBR_DEFINITIONS[1400], ENTRY_1400),
+    NativeSubr::new(SUBR_DEFINITIONS[1401], ENTRY_1401),
+    NativeSubr::new(SUBR_DEFINITIONS[1402], ENTRY_1402),
+    NativeSubr::new(SUBR_DEFINITIONS[1403], ENTRY_1403),
+    NativeSubr::new(SUBR_DEFINITIONS[1404], ENTRY_1404),
+    NativeSubr::new(SUBR_DEFINITIONS[1405], ENTRY_1405),
+    NativeSubr::new(SUBR_DEFINITIONS[1406], ENTRY_1406),
+    NativeSubr::new(SUBR_DEFINITIONS[1407], ENTRY_1407),
+    NativeSubr::new(SUBR_DEFINITIONS[1408], ENTRY_1408),
+    NativeSubr::new(SUBR_DEFINITIONS[1409], ENTRY_1409),
+    NativeSubr::new(SUBR_DEFINITIONS[1410], ENTRY_1410),
+    NativeSubr::new(SUBR_DEFINITIONS[1411], ENTRY_1411),
+    NativeSubr::new(SUBR_DEFINITIONS[1412], ENTRY_1412),
+    NativeSubr::new(SUBR_DEFINITIONS[1413], ENTRY_1413),
+    NativeSubr::new(SUBR_DEFINITIONS[1414], ENTRY_1414),
+    NativeSubr::new(SUBR_DEFINITIONS[1415], ENTRY_1415),
+    NativeSubr::new(SUBR_DEFINITIONS[1416], ENTRY_1416),
+    NativeSubr::new(SUBR_DEFINITIONS[1417], ENTRY_1417),
+    NativeSubr::new(SUBR_DEFINITIONS[1418], ENTRY_1418),
+    NativeSubr::new(SUBR_DEFINITIONS[1419], ENTRY_1419),
+    NativeSubr::new(SUBR_DEFINITIONS[1420], ENTRY_1420),
+    NativeSubr::new(SUBR_DEFINITIONS[1421], ENTRY_1421),
+    NativeSubr::new(SUBR_DEFINITIONS[1422], ENTRY_1422),
+    NativeSubr::new(SUBR_DEFINITIONS[1423], ENTRY_1423),
+    NativeSubr::new(SUBR_DEFINITIONS[1424], ENTRY_1424),
+    NativeSubr::new(SUBR_DEFINITIONS[1425], ENTRY_1425),
+    NativeSubr::new(SUBR_DEFINITIONS[1426], ENTRY_1426),
+    NativeSubr::new(SUBR_DEFINITIONS[1427], ENTRY_1427),
+    NativeSubr::new(SUBR_DEFINITIONS[1428], ENTRY_1428),
+    NativeSubr::new(SUBR_DEFINITIONS[1429], ENTRY_1429),
+    NativeSubr::new(SUBR_DEFINITIONS[1430], ENTRY_1430),
+    NativeSubr::new(SUBR_DEFINITIONS[1431], ENTRY_1431),
+    NativeSubr::new(SUBR_DEFINITIONS[1432], ENTRY_1432),
+    NativeSubr::new(SUBR_DEFINITIONS[1433], ENTRY_1433),
+    NativeSubr::new(SUBR_DEFINITIONS[1434], ENTRY_1434),
+    NativeSubr::new(SUBR_DEFINITIONS[1435], ENTRY_1435),
+    NativeSubr::new(SUBR_DEFINITIONS[1436], ENTRY_1436),
+    NativeSubr::new(SUBR_DEFINITIONS[1437], ENTRY_1437),
+    NativeSubr::new(SUBR_DEFINITIONS[1438], ENTRY_1438),
+    NativeSubr::new(SUBR_DEFINITIONS[1439], ENTRY_1439),
+    NativeSubr::new(SUBR_DEFINITIONS[1440], ENTRY_1440),
+    NativeSubr::new(SUBR_DEFINITIONS[1441], ENTRY_1441),
+    NativeSubr::new(SUBR_DEFINITIONS[1442], ENTRY_1442),
+    NativeSubr::new(SUBR_DEFINITIONS[1443], ENTRY_1443),
+    NativeSubr::new(SUBR_DEFINITIONS[1444], ENTRY_1444),
+];
 
 // eval.c's Sbacktrace_eval: the index of its entry above.
 pub(crate) const SBACKTRACE_EVAL: usize = 888;
@@ -10144,185 +13036,154 @@ unsafe extern "C" fn native_subr_0000(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[0].entry();
-    unsafe { super::runtime::call_many_subr(0, 0, ENTRY, nargs, args) }
+    unsafe { super::runtime::call_many_subr(0, 0, ENTRY_0000, nargs, args) }
 }
 
 unsafe extern "C" fn native_subr_0001(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1].entry();
-    unsafe { super::runtime::call_many_subr(1, 1, ENTRY, nargs, args) }
+    unsafe { super::runtime::call_many_subr(1, 1, ENTRY_0001, nargs, args) }
 }
 
 unsafe extern "C" fn native_subr_0002(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[2].entry();
-    unsafe { super::runtime::call_many_subr(2, 1, ENTRY, nargs, args) }
+    unsafe { super::runtime::call_many_subr(2, 1, ENTRY_0002, nargs, args) }
 }
 
 unsafe extern "C" fn native_subr_0003(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[3].entry();
-    unsafe { super::runtime::call_many_subr(3, 1, ENTRY, nargs, args) }
+    unsafe { super::runtime::call_many_subr(3, 1, ENTRY_0003, nargs, args) }
 }
 
 extern "C" fn native_subr_0004() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[4].entry();
-    super::runtime::call_fixed_subr(4, ENTRY, [])
+    super::runtime::call_fixed_subr(4, ENTRY_0004, [])
 }
 
 extern "C" fn native_subr_0005(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[5].entry();
-    super::runtime::call_fixed_subr(5, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(5, ENTRY_0005, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0006(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[6].entry();
-    super::runtime::call_fixed_subr(6, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(6, ENTRY_0006, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0007(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[7].entry();
-    super::runtime::call_fixed_subr(7, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(7, ENTRY_0007, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0008() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[8].entry();
-    super::runtime::call_fixed_subr(8, ENTRY, [])
+    super::runtime::call_fixed_subr(8, ENTRY_0008, [])
 }
 
 extern "C" fn native_subr_0009() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[9].entry();
-    super::runtime::call_fixed_subr(9, ENTRY, [])
+    super::runtime::call_fixed_subr(9, ENTRY_0009, [])
 }
 
 extern "C" fn native_subr_0010() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[10].entry();
-    super::runtime::call_fixed_subr(10, ENTRY, [])
+    super::runtime::call_fixed_subr(10, ENTRY_0010, [])
 }
 
 extern "C" fn native_subr_0011() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[11].entry();
-    super::runtime::call_fixed_subr(11, ENTRY, [])
+    super::runtime::call_fixed_subr(11, ENTRY_0011, [])
 }
 
 extern "C" fn native_subr_0012() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[12].entry();
-    super::runtime::call_fixed_subr(12, ENTRY, [])
+    super::runtime::call_fixed_subr(12, ENTRY_0012, [])
 }
 
 extern "C" fn native_subr_0013() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[13].entry();
-    super::runtime::call_fixed_subr(13, ENTRY, [])
+    super::runtime::call_fixed_subr(13, ENTRY_0013, [])
 }
 
 extern "C" fn native_subr_0014() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[14].entry();
-    super::runtime::call_fixed_subr(14, ENTRY, [])
+    super::runtime::call_fixed_subr(14, ENTRY_0014, [])
 }
 
 extern "C" fn native_subr_0015(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[15].entry();
-    super::runtime::call_fixed_subr(15, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(15, ENTRY_0015, [arg_0])
 }
 
 extern "C" fn native_subr_0016(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[16].entry();
-    super::runtime::call_fixed_subr(16, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(16, ENTRY_0016, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0017(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[17].entry();
-    super::runtime::call_fixed_subr(17, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(17, ENTRY_0017, [arg_0])
 }
 
 extern "C" fn native_subr_0018(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[18].entry();
-    super::runtime::call_fixed_subr(18, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(18, ENTRY_0018, [arg_0])
 }
 
 extern "C" fn native_subr_0019(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[19].entry();
-    super::runtime::call_fixed_subr(19, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(19, ENTRY_0019, [arg_0])
 }
 
 extern "C" fn native_subr_0020(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[20].entry();
-    super::runtime::call_fixed_subr(20, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(20, ENTRY_0020, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0021(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[21].entry();
-    super::runtime::call_fixed_subr(21, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(21, ENTRY_0021, [arg_0])
 }
 
 extern "C" fn native_subr_0022(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[22].entry();
-    super::runtime::call_fixed_subr(22, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(22, ENTRY_0022, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0023(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[23].entry();
-    super::runtime::call_fixed_subr(23, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(23, ENTRY_0023, [arg_0])
 }
 
 extern "C" fn native_subr_0024(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[24].entry();
-    super::runtime::call_fixed_subr(24, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(24, ENTRY_0024, [arg_0])
 }
 
 extern "C" fn native_subr_0025(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[25].entry();
-    super::runtime::call_fixed_subr(25, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(25, ENTRY_0025, [arg_0])
 }
 
 extern "C" fn native_subr_0026(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[26].entry();
-    super::runtime::call_fixed_subr(26, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(26, ENTRY_0026, [arg_0])
 }
 
 extern "C" fn native_subr_0027() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[27].entry();
-    super::runtime::call_fixed_subr(27, ENTRY, [])
+    super::runtime::call_fixed_subr(27, ENTRY_0027, [])
 }
 
 extern "C" fn native_subr_0028(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[28].entry();
-    super::runtime::call_fixed_subr(28, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(28, ENTRY_0028, [arg_0])
 }
 
 extern "C" fn native_subr_0029(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[29].entry();
-    super::runtime::call_fixed_subr(29, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(29, ENTRY_0029, [arg_0])
 }
 
 extern "C" fn native_subr_0030(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[30].entry();
-    super::runtime::call_fixed_subr(30, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(30, ENTRY_0030, [arg_0])
 }
 
 extern "C" fn native_subr_0031(
@@ -10330,41 +13191,34 @@ extern "C" fn native_subr_0031(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[31].entry();
-    super::runtime::call_fixed_subr(31, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(31, ENTRY_0031, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0032(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[32].entry();
-    super::runtime::call_fixed_subr(32, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(32, ENTRY_0032, [arg_0])
 }
 
 extern "C" fn native_subr_0033() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[33].entry();
-    super::runtime::call_fixed_subr(33, ENTRY, [])
+    super::runtime::call_fixed_subr(33, ENTRY_0033, [])
 }
 
 extern "C" fn native_subr_0034(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[34].entry();
-    super::runtime::call_fixed_subr(34, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(34, ENTRY_0034, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0035() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[35].entry();
-    super::runtime::call_fixed_subr(35, ENTRY, [])
+    super::runtime::call_fixed_subr(35, ENTRY_0035, [])
 }
 
 extern "C" fn native_subr_0036(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[36].entry();
-    super::runtime::call_fixed_subr(36, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(36, ENTRY_0036, [arg_0])
 }
 
 extern "C" fn native_subr_0037(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[37].entry();
-    super::runtime::call_fixed_subr(37, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(37, ENTRY_0037, [arg_0])
 }
 
 extern "C" fn native_subr_0038(
@@ -10372,13 +13226,11 @@ extern "C" fn native_subr_0038(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[38].entry();
-    super::runtime::call_fixed_subr(38, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(38, ENTRY_0038, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0039() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[39].entry();
-    super::runtime::call_fixed_subr(39, ENTRY, [])
+    super::runtime::call_fixed_subr(39, ENTRY_0039, [])
 }
 
 extern "C" fn native_subr_0040(
@@ -10388,8 +13240,7 @@ extern "C" fn native_subr_0040(
     arg_3: super::runtime::NativeWord,
     arg_4: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[40].entry();
-    super::runtime::call_fixed_subr(40, ENTRY, [arg_0, arg_1, arg_2, arg_3, arg_4])
+    super::runtime::call_fixed_subr(40, ENTRY_0040, [arg_0, arg_1, arg_2, arg_3, arg_4])
 }
 
 extern "C" fn native_subr_0041(
@@ -10399,16 +13250,14 @@ extern "C" fn native_subr_0041(
     arg_3: super::runtime::NativeWord,
     arg_4: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[41].entry();
-    super::runtime::call_fixed_subr(41, ENTRY, [arg_0, arg_1, arg_2, arg_3, arg_4])
+    super::runtime::call_fixed_subr(41, ENTRY_0041, [arg_0, arg_1, arg_2, arg_3, arg_4])
 }
 
 extern "C" fn native_subr_0042(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[42].entry();
-    super::runtime::call_fixed_subr(42, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(42, ENTRY_0042, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0043(
@@ -10416,51 +13265,42 @@ extern "C" fn native_subr_0043(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[43].entry();
-    super::runtime::call_fixed_subr(43, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(43, ENTRY_0043, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0044() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[44].entry();
-    super::runtime::call_fixed_subr(44, ENTRY, [])
+    super::runtime::call_fixed_subr(44, ENTRY_0044, [])
 }
 
 extern "C" fn native_subr_0045() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[45].entry();
-    super::runtime::call_fixed_subr(45, ENTRY, [])
+    super::runtime::call_fixed_subr(45, ENTRY_0045, [])
 }
 
 extern "C" fn native_subr_0046() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[46].entry();
-    super::runtime::call_fixed_subr(46, ENTRY, [])
+    super::runtime::call_fixed_subr(46, ENTRY_0046, [])
 }
 
 extern "C" fn native_subr_0047(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[47].entry();
-    super::runtime::call_fixed_subr(47, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(47, ENTRY_0047, [arg_0])
 }
 
 extern "C" fn native_subr_0048(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[48].entry();
-    super::runtime::call_fixed_subr(48, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(48, ENTRY_0048, [arg_0])
 }
 
 extern "C" fn native_subr_0049(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[49].entry();
-    super::runtime::call_fixed_subr(49, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(49, ENTRY_0049, [arg_0])
 }
 
 extern "C" fn native_subr_0050(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[50].entry();
-    super::runtime::call_fixed_subr(50, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(50, ENTRY_0050, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0051(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[51].entry();
-    super::runtime::call_fixed_subr(51, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(51, ENTRY_0051, [arg_0])
 }
 
 extern "C" fn native_subr_0052(
@@ -10468,41 +13308,34 @@ extern "C" fn native_subr_0052(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[52].entry();
-    super::runtime::call_fixed_subr(52, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(52, ENTRY_0052, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0053(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[53].entry();
-    super::runtime::call_fixed_subr(53, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(53, ENTRY_0053, [arg_0])
 }
 
 extern "C" fn native_subr_0054(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[54].entry();
-    super::runtime::call_fixed_subr(54, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(54, ENTRY_0054, [arg_0])
 }
 
 extern "C" fn native_subr_0055(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[55].entry();
-    super::runtime::call_fixed_subr(55, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(55, ENTRY_0055, [arg_0])
 }
 
 extern "C" fn native_subr_0056(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[56].entry();
-    super::runtime::call_fixed_subr(56, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(56, ENTRY_0056, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0057(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[57].entry();
-    super::runtime::call_fixed_subr(57, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(57, ENTRY_0057, [arg_0])
 }
 
 extern "C" fn native_subr_0058() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[58].entry();
-    super::runtime::call_fixed_subr(58, ENTRY, [])
+    super::runtime::call_fixed_subr(58, ENTRY_0058, [])
 }
 
 extern "C" fn native_subr_0059(
@@ -10510,16 +13343,14 @@ extern "C" fn native_subr_0059(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[59].entry();
-    super::runtime::call_fixed_subr(59, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(59, ENTRY_0059, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0060(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[60].entry();
-    super::runtime::call_fixed_subr(60, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(60, ENTRY_0060, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0061(
@@ -10529,24 +13360,21 @@ extern "C" fn native_subr_0061(
     arg_3: super::runtime::NativeWord,
     arg_4: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[61].entry();
-    super::runtime::call_fixed_subr(61, ENTRY, [arg_0, arg_1, arg_2, arg_3, arg_4])
+    super::runtime::call_fixed_subr(61, ENTRY_0061, [arg_0, arg_1, arg_2, arg_3, arg_4])
 }
 
 extern "C" fn native_subr_0062(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[62].entry();
-    super::runtime::call_fixed_subr(62, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(62, ENTRY_0062, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0063(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[63].entry();
-    super::runtime::call_fixed_subr(63, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(63, ENTRY_0063, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0064(
@@ -10557,59 +13385,49 @@ extern "C" fn native_subr_0064(
     arg_4: super::runtime::NativeWord,
     arg_5: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[64].entry();
-    super::runtime::call_fixed_subr(64, ENTRY, [arg_0, arg_1, arg_2, arg_3, arg_4, arg_5])
+    super::runtime::call_fixed_subr(64, ENTRY_0064, [arg_0, arg_1, arg_2, arg_3, arg_4, arg_5])
 }
 
 extern "C" fn native_subr_0065(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[65].entry();
-    super::runtime::call_fixed_subr(65, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(65, ENTRY_0065, [arg_0])
 }
 
 extern "C" fn native_subr_0066(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[66].entry();
-    super::runtime::call_fixed_subr(66, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(66, ENTRY_0066, [arg_0])
 }
 
 extern "C" fn native_subr_0067(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[67].entry();
-    super::runtime::call_fixed_subr(67, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(67, ENTRY_0067, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0068(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[68].entry();
-    super::runtime::call_fixed_subr(68, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(68, ENTRY_0068, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0069(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[69].entry();
-    super::runtime::call_fixed_subr(69, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(69, ENTRY_0069, [arg_0])
 }
 
 extern "C" fn native_subr_0070() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[70].entry();
-    super::runtime::call_fixed_subr(70, ENTRY, [])
+    super::runtime::call_fixed_subr(70, ENTRY_0070, [])
 }
 
 extern "C" fn native_subr_0071() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[71].entry();
-    super::runtime::call_fixed_subr(71, ENTRY, [])
+    super::runtime::call_fixed_subr(71, ENTRY_0071, [])
 }
 
 extern "C" fn native_subr_0072(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[72].entry();
-    super::runtime::call_fixed_subr(72, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(72, ENTRY_0072, [arg_0])
 }
 
 extern "C" fn native_subr_0073() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[73].entry();
-    super::runtime::call_fixed_subr(73, ENTRY, [])
+    super::runtime::call_fixed_subr(73, ENTRY_0073, [])
 }
 
 extern "C" fn native_subr_0074(
@@ -10620,59 +13438,49 @@ extern "C" fn native_subr_0074(
     arg_4: super::runtime::NativeWord,
     arg_5: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[74].entry();
-    super::runtime::call_fixed_subr(74, ENTRY, [arg_0, arg_1, arg_2, arg_3, arg_4, arg_5])
+    super::runtime::call_fixed_subr(74, ENTRY_0074, [arg_0, arg_1, arg_2, arg_3, arg_4, arg_5])
 }
 
 extern "C" fn native_subr_0075(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[75].entry();
-    super::runtime::call_fixed_subr(75, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(75, ENTRY_0075, [arg_0])
 }
 
 extern "C" fn native_subr_0076(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[76].entry();
-    super::runtime::call_fixed_subr(76, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(76, ENTRY_0076, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0077(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[77].entry();
-    super::runtime::call_fixed_subr(77, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(77, ENTRY_0077, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0078() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[78].entry();
-    super::runtime::call_fixed_subr(78, ENTRY, [])
+    super::runtime::call_fixed_subr(78, ENTRY_0078, [])
 }
 
 extern "C" fn native_subr_0079() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[79].entry();
-    super::runtime::call_fixed_subr(79, ENTRY, [])
+    super::runtime::call_fixed_subr(79, ENTRY_0079, [])
 }
 
 extern "C" fn native_subr_0080(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[80].entry();
-    super::runtime::call_fixed_subr(80, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(80, ENTRY_0080, [arg_0])
 }
 
 extern "C" fn native_subr_0081() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[81].entry();
-    super::runtime::call_fixed_subr(81, ENTRY, [])
+    super::runtime::call_fixed_subr(81, ENTRY_0081, [])
 }
 
 extern "C" fn native_subr_0082() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[82].entry();
-    super::runtime::call_fixed_subr(82, ENTRY, [])
+    super::runtime::call_fixed_subr(82, ENTRY_0082, [])
 }
 
 extern "C" fn native_subr_0083(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[83].entry();
-    super::runtime::call_fixed_subr(83, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(83, ENTRY_0083, [arg_0])
 }
 
 extern "C" fn native_subr_0084(
@@ -10680,71 +13488,58 @@ extern "C" fn native_subr_0084(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[84].entry();
-    super::runtime::call_fixed_subr(84, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(84, ENTRY_0084, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0085(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[85].entry();
-    super::runtime::call_fixed_subr(85, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(85, ENTRY_0085, [arg_0])
 }
 
 extern "C" fn native_subr_0086(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[86].entry();
-    super::runtime::call_fixed_subr(86, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(86, ENTRY_0086, [arg_0])
 }
 
 extern "C" fn native_subr_0087(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[87].entry();
-    super::runtime::call_fixed_subr(87, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(87, ENTRY_0087, [arg_0])
 }
 
 extern "C" fn native_subr_0088(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[88].entry();
-    super::runtime::call_fixed_subr(88, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(88, ENTRY_0088, [arg_0])
 }
 
 extern "C" fn native_subr_0089(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[89].entry();
-    super::runtime::call_fixed_subr(89, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(89, ENTRY_0089, [arg_0])
 }
 
 extern "C" fn native_subr_0090(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[90].entry();
-    super::runtime::call_fixed_subr(90, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(90, ENTRY_0090, [arg_0])
 }
 
 extern "C" fn native_subr_0091(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[91].entry();
-    super::runtime::call_fixed_subr(91, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(91, ENTRY_0091, [arg_0])
 }
 
 extern "C" fn native_subr_0092(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[92].entry();
-    super::runtime::call_fixed_subr(92, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(92, ENTRY_0092, [arg_0])
 }
 
 extern "C" fn native_subr_0093(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[93].entry();
-    super::runtime::call_fixed_subr(93, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(93, ENTRY_0093, [arg_0])
 }
 
 extern "C" fn native_subr_0094() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[94].entry();
-    super::runtime::call_fixed_subr(94, ENTRY, [])
+    super::runtime::call_fixed_subr(94, ENTRY_0094, [])
 }
 
 extern "C" fn native_subr_0095() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[95].entry();
-    super::runtime::call_fixed_subr(95, ENTRY, [])
+    super::runtime::call_fixed_subr(95, ENTRY_0095, [])
 }
 
 extern "C" fn native_subr_0096(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[96].entry();
-    super::runtime::call_fixed_subr(96, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(96, ENTRY_0096, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0097(
@@ -10752,97 +13547,80 @@ extern "C" fn native_subr_0097(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[97].entry();
-    super::runtime::call_fixed_subr(97, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(97, ENTRY_0097, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0098(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[98].entry();
-    super::runtime::call_fixed_subr(98, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(98, ENTRY_0098, [arg_0])
 }
 
 extern "C" fn native_subr_0099(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[99].entry();
-    super::runtime::call_fixed_subr(99, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(99, ENTRY_0099, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0100(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[100].entry();
-    super::runtime::call_fixed_subr(100, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(100, ENTRY_0100, [arg_0])
 }
 
 extern "C" fn native_subr_0101(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[101].entry();
-    super::runtime::call_fixed_subr(101, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(101, ENTRY_0101, [arg_0])
 }
 
 extern "C" fn native_subr_0102(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[102].entry();
-    super::runtime::call_fixed_subr(102, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(102, ENTRY_0102, [arg_0])
 }
 
 extern "C" fn native_subr_0103(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[103].entry();
-    super::runtime::call_fixed_subr(103, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(103, ENTRY_0103, [arg_0])
 }
 
 extern "C" fn native_subr_0104(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[104].entry();
-    super::runtime::call_fixed_subr(104, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(104, ENTRY_0104, [arg_0])
 }
 
 extern "C" fn native_subr_0105(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[105].entry();
-    super::runtime::call_fixed_subr(105, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(105, ENTRY_0105, [arg_0])
 }
 
 extern "C" fn native_subr_0106(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[106].entry();
-    super::runtime::call_fixed_subr(106, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(106, ENTRY_0106, [arg_0])
 }
 
 extern "C" fn native_subr_0107(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[107].entry();
-    super::runtime::call_fixed_subr(107, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(107, ENTRY_0107, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0108(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[108].entry();
-    super::runtime::call_fixed_subr(108, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(108, ENTRY_0108, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0109(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[109].entry();
-    super::runtime::call_fixed_subr(109, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(109, ENTRY_0109, [arg_0])
 }
 
 extern "C" fn native_subr_0110(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[110].entry();
-    super::runtime::call_fixed_subr(110, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(110, ENTRY_0110, [arg_0])
 }
 
 extern "C" fn native_subr_0111(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[111].entry();
-    super::runtime::call_fixed_subr(111, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(111, ENTRY_0111, [arg_0])
 }
 
 extern "C" fn native_subr_0112(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[112].entry();
-    super::runtime::call_fixed_subr(112, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(112, ENTRY_0112, [arg_0])
 }
 
 extern "C" fn native_subr_0113(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[113].entry();
-    super::runtime::call_fixed_subr(113, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(113, ENTRY_0113, [arg_0])
 }
 
 extern "C" fn native_subr_0114(
@@ -10850,16 +13628,14 @@ extern "C" fn native_subr_0114(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[114].entry();
-    super::runtime::call_fixed_subr(114, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(114, ENTRY_0114, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0115(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[115].entry();
-    super::runtime::call_fixed_subr(115, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(115, ENTRY_0115, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0116(
@@ -10869,8 +13645,7 @@ extern "C" fn native_subr_0116(
     arg_3: super::runtime::NativeWord,
     arg_4: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[116].entry();
-    super::runtime::call_fixed_subr(116, ENTRY, [arg_0, arg_1, arg_2, arg_3, arg_4])
+    super::runtime::call_fixed_subr(116, ENTRY_0116, [arg_0, arg_1, arg_2, arg_3, arg_4])
 }
 
 extern "C" fn native_subr_0117(
@@ -10878,8 +13653,7 @@ extern "C" fn native_subr_0117(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[117].entry();
-    super::runtime::call_fixed_subr(117, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(117, ENTRY_0117, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0118(
@@ -10887,21 +13661,18 @@ extern "C" fn native_subr_0118(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[118].entry();
-    super::runtime::call_fixed_subr(118, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(118, ENTRY_0118, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0119(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[119].entry();
-    super::runtime::call_fixed_subr(119, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(119, ENTRY_0119, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0120() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[120].entry();
-    super::runtime::call_fixed_subr(120, ENTRY, [])
+    super::runtime::call_fixed_subr(120, ENTRY_0120, [])
 }
 
 extern "C" fn native_subr_0121(
@@ -10909,18 +13680,15 @@ extern "C" fn native_subr_0121(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[121].entry();
-    super::runtime::call_fixed_subr(121, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(121, ENTRY_0121, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0122(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[122].entry();
-    super::runtime::call_fixed_subr(122, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(122, ENTRY_0122, [arg_0])
 }
 
 extern "C" fn native_subr_0123() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[123].entry();
-    super::runtime::call_fixed_subr(123, ENTRY, [])
+    super::runtime::call_fixed_subr(123, ENTRY_0123, [])
 }
 
 extern "C" fn native_subr_0124(
@@ -10929,8 +13697,7 @@ extern "C" fn native_subr_0124(
     arg_2: super::runtime::NativeWord,
     arg_3: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[124].entry();
-    super::runtime::call_fixed_subr(124, ENTRY, [arg_0, arg_1, arg_2, arg_3])
+    super::runtime::call_fixed_subr(124, ENTRY_0124, [arg_0, arg_1, arg_2, arg_3])
 }
 
 extern "C" fn native_subr_0125(
@@ -10938,8 +13705,7 @@ extern "C" fn native_subr_0125(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[125].entry();
-    super::runtime::call_fixed_subr(125, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(125, ENTRY_0125, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0126(
@@ -10947,8 +13713,7 @@ extern "C" fn native_subr_0126(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[126].entry();
-    super::runtime::call_fixed_subr(126, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(126, ENTRY_0126, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0127(
@@ -10956,8 +13721,7 @@ extern "C" fn native_subr_0127(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[127].entry();
-    super::runtime::call_fixed_subr(127, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(127, ENTRY_0127, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0128(
@@ -10965,8 +13729,7 @@ extern "C" fn native_subr_0128(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[128].entry();
-    super::runtime::call_fixed_subr(128, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(128, ENTRY_0128, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0129(
@@ -10976,13 +13739,11 @@ extern "C" fn native_subr_0129(
     arg_3: super::runtime::NativeWord,
     arg_4: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[129].entry();
-    super::runtime::call_fixed_subr(129, ENTRY, [arg_0, arg_1, arg_2, arg_3, arg_4])
+    super::runtime::call_fixed_subr(129, ENTRY_0129, [arg_0, arg_1, arg_2, arg_3, arg_4])
 }
 
 extern "C" fn native_subr_0130() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[130].entry();
-    super::runtime::call_fixed_subr(130, ENTRY, [])
+    super::runtime::call_fixed_subr(130, ENTRY_0130, [])
 }
 
 extern "C" fn native_subr_0131(
@@ -10991,8 +13752,7 @@ extern "C" fn native_subr_0131(
     arg_2: super::runtime::NativeWord,
     arg_3: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[131].entry();
-    super::runtime::call_fixed_subr(131, ENTRY, [arg_0, arg_1, arg_2, arg_3])
+    super::runtime::call_fixed_subr(131, ENTRY_0131, [arg_0, arg_1, arg_2, arg_3])
 }
 
 extern "C" fn native_subr_0132(
@@ -11001,39 +13761,33 @@ extern "C" fn native_subr_0132(
     arg_2: super::runtime::NativeWord,
     arg_3: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[132].entry();
-    super::runtime::call_fixed_subr(132, ENTRY, [arg_0, arg_1, arg_2, arg_3])
+    super::runtime::call_fixed_subr(132, ENTRY_0132, [arg_0, arg_1, arg_2, arg_3])
 }
 
 extern "C" fn native_subr_0133(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[133].entry();
-    super::runtime::call_fixed_subr(133, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(133, ENTRY_0133, [arg_0])
 }
 
 extern "C" fn native_subr_0134(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[134].entry();
-    super::runtime::call_fixed_subr(134, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(134, ENTRY_0134, [arg_0])
 }
 
 extern "C" fn native_subr_0135() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[135].entry();
-    super::runtime::call_fixed_subr(135, ENTRY, [])
+    super::runtime::call_fixed_subr(135, ENTRY_0135, [])
 }
 
 extern "C" fn native_subr_0136(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[136].entry();
-    super::runtime::call_fixed_subr(136, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(136, ENTRY_0136, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0137(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[137].entry();
-    super::runtime::call_fixed_subr(137, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(137, ENTRY_0137, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0138(
@@ -11041,45 +13795,39 @@ extern "C" fn native_subr_0138(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[138].entry();
-    super::runtime::call_fixed_subr(138, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(138, ENTRY_0138, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0139(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[139].entry();
-    super::runtime::call_fixed_subr(139, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(139, ENTRY_0139, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0140(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[140].entry();
-    super::runtime::call_fixed_subr(140, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(140, ENTRY_0140, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0141(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[141].entry();
-    super::runtime::call_fixed_subr(141, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(141, ENTRY_0141, [arg_0])
 }
 
 extern "C" fn native_subr_0142(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[142].entry();
-    super::runtime::call_fixed_subr(142, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(142, ENTRY_0142, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0143(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[143].entry();
-    super::runtime::call_fixed_subr(143, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(143, ENTRY_0143, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0144(
@@ -11089,26 +13837,22 @@ extern "C" fn native_subr_0144(
     arg_3: super::runtime::NativeWord,
     arg_4: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[144].entry();
-    super::runtime::call_fixed_subr(144, ENTRY, [arg_0, arg_1, arg_2, arg_3, arg_4])
+    super::runtime::call_fixed_subr(144, ENTRY_0144, [arg_0, arg_1, arg_2, arg_3, arg_4])
 }
 
 extern "C" fn native_subr_0145(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[145].entry();
-    super::runtime::call_fixed_subr(145, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(145, ENTRY_0145, [arg_0])
 }
 
 extern "C" fn native_subr_0146(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[146].entry();
-    super::runtime::call_fixed_subr(146, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(146, ENTRY_0146, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0147(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[147].entry();
-    super::runtime::call_fixed_subr(147, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(147, ENTRY_0147, [arg_0])
 }
 
 extern "C" fn native_subr_0148(
@@ -11116,16 +13860,14 @@ extern "C" fn native_subr_0148(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[148].entry();
-    super::runtime::call_fixed_subr(148, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(148, ENTRY_0148, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0149(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[149].entry();
-    super::runtime::call_fixed_subr(149, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(149, ENTRY_0149, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0150(
@@ -11133,8 +13875,7 @@ extern "C" fn native_subr_0150(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[150].entry();
-    super::runtime::call_fixed_subr(150, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(150, ENTRY_0150, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0151(
@@ -11143,21 +13884,18 @@ extern "C" fn native_subr_0151(
     arg_2: super::runtime::NativeWord,
     arg_3: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[151].entry();
-    super::runtime::call_fixed_subr(151, ENTRY, [arg_0, arg_1, arg_2, arg_3])
+    super::runtime::call_fixed_subr(151, ENTRY_0151, [arg_0, arg_1, arg_2, arg_3])
 }
 
 extern "C" fn native_subr_0152(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[152].entry();
-    super::runtime::call_fixed_subr(152, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(152, ENTRY_0152, [arg_0])
 }
 
 extern "C" fn native_subr_0153(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[153].entry();
-    super::runtime::call_fixed_subr(153, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(153, ENTRY_0153, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0154(
@@ -11165,37 +13903,32 @@ extern "C" fn native_subr_0154(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[154].entry();
-    super::runtime::call_fixed_subr(154, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(154, ENTRY_0154, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0155(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[155].entry();
-    super::runtime::call_fixed_subr(155, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(155, ENTRY_0155, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0156(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[156].entry();
-    super::runtime::call_fixed_subr(156, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(156, ENTRY_0156, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0157(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[157].entry();
-    super::runtime::call_fixed_subr(157, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(157, ENTRY_0157, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0158() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[158].entry();
-    super::runtime::call_fixed_subr(158, ENTRY, [])
+    super::runtime::call_fixed_subr(158, ENTRY_0158, [])
 }
 
 extern "C" fn native_subr_0159(
@@ -11203,21 +13936,18 @@ extern "C" fn native_subr_0159(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[159].entry();
-    super::runtime::call_fixed_subr(159, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(159, ENTRY_0159, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0160(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[160].entry();
-    super::runtime::call_fixed_subr(160, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(160, ENTRY_0160, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0161(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[161].entry();
-    super::runtime::call_fixed_subr(161, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(161, ENTRY_0161, [arg_0])
 }
 
 extern "C" fn native_subr_0162(
@@ -11226,8 +13956,7 @@ extern "C" fn native_subr_0162(
     arg_2: super::runtime::NativeWord,
     arg_3: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[162].entry();
-    super::runtime::call_fixed_subr(162, ENTRY, [arg_0, arg_1, arg_2, arg_3])
+    super::runtime::call_fixed_subr(162, ENTRY_0162, [arg_0, arg_1, arg_2, arg_3])
 }
 
 extern "C" fn native_subr_0163(
@@ -11235,114 +13964,96 @@ extern "C" fn native_subr_0163(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[163].entry();
-    super::runtime::call_fixed_subr(163, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(163, ENTRY_0163, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0164(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[164].entry();
-    super::runtime::call_fixed_subr(164, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(164, ENTRY_0164, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0165(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[165].entry();
-    super::runtime::call_fixed_subr(165, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(165, ENTRY_0165, [arg_0, arg_1])
 }
 
 unsafe extern "C" fn native_subr_0166(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[166].entry();
-    unsafe { super::runtime::call_many_subr(166, 0, ENTRY, nargs, args) }
+    unsafe { super::runtime::call_many_subr(166, 0, ENTRY_0166, nargs, args) }
 }
 
 extern "C" fn native_subr_0167(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[167].entry();
-    super::runtime::call_fixed_subr(167, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(167, ENTRY_0167, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0168() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[168].entry();
-    super::runtime::call_fixed_subr(168, ENTRY, [])
+    super::runtime::call_fixed_subr(168, ENTRY_0168, [])
 }
 
 extern "C" fn native_subr_0169(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[169].entry();
-    super::runtime::call_fixed_subr(169, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(169, ENTRY_0169, [arg_0])
 }
 
 extern "C" fn native_subr_0170() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[170].entry();
-    super::runtime::call_fixed_subr(170, ENTRY, [])
+    super::runtime::call_fixed_subr(170, ENTRY_0170, [])
 }
 
 extern "C" fn native_subr_0171(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[171].entry();
-    super::runtime::call_fixed_subr(171, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(171, ENTRY_0171, [arg_0])
 }
 
 extern "C" fn native_subr_0172(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[172].entry();
-    super::runtime::call_fixed_subr(172, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(172, ENTRY_0172, [arg_0])
 }
 
 extern "C" fn native_subr_0173(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[173].entry();
-    super::runtime::call_fixed_subr(173, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(173, ENTRY_0173, [arg_0])
 }
 
 extern "C" fn native_subr_0174(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[174].entry();
-    super::runtime::call_fixed_subr(174, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(174, ENTRY_0174, [arg_0])
 }
 
 extern "C" fn native_subr_0175(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[175].entry();
-    super::runtime::call_fixed_subr(175, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(175, ENTRY_0175, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0176(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[176].entry();
-    super::runtime::call_fixed_subr(176, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(176, ENTRY_0176, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0177(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[177].entry();
-    super::runtime::call_fixed_subr(177, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(177, ENTRY_0177, [arg_0])
 }
 
 extern "C" fn native_subr_0178(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[178].entry();
-    super::runtime::call_fixed_subr(178, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(178, ENTRY_0178, [arg_0])
 }
 
 extern "C" fn native_subr_0179(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[179].entry();
-    super::runtime::call_fixed_subr(179, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(179, ENTRY_0179, [arg_0])
 }
 
 extern "C" fn native_subr_0180(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[180].entry();
-    super::runtime::call_fixed_subr(180, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(180, ENTRY_0180, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0181(
@@ -11351,8 +14062,7 @@ extern "C" fn native_subr_0181(
     arg_2: super::runtime::NativeWord,
     arg_3: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[181].entry();
-    super::runtime::call_fixed_subr(181, ENTRY, [arg_0, arg_1, arg_2, arg_3])
+    super::runtime::call_fixed_subr(181, ENTRY_0181, [arg_0, arg_1, arg_2, arg_3])
 }
 
 extern "C" fn native_subr_0182(
@@ -11360,28 +14070,23 @@ extern "C" fn native_subr_0182(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[182].entry();
-    super::runtime::call_fixed_subr(182, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(182, ENTRY_0182, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0183(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[183].entry();
-    super::runtime::call_fixed_subr(183, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(183, ENTRY_0183, [arg_0])
 }
 
 extern "C" fn native_subr_0184(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[184].entry();
-    super::runtime::call_fixed_subr(184, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(184, ENTRY_0184, [arg_0])
 }
 
 extern "C" fn native_subr_0185(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[185].entry();
-    super::runtime::call_fixed_subr(185, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(185, ENTRY_0185, [arg_0])
 }
 
 extern "C" fn native_subr_0186() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[186].entry();
-    super::runtime::call_fixed_subr(186, ENTRY, [])
+    super::runtime::call_fixed_subr(186, ENTRY_0186, [])
 }
 
 extern "C" fn native_subr_0187(
@@ -11390,13 +14095,11 @@ extern "C" fn native_subr_0187(
     arg_2: super::runtime::NativeWord,
     arg_3: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[187].entry();
-    super::runtime::call_fixed_subr(187, ENTRY, [arg_0, arg_1, arg_2, arg_3])
+    super::runtime::call_fixed_subr(187, ENTRY_0187, [arg_0, arg_1, arg_2, arg_3])
 }
 
 extern "C" fn native_subr_0188() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[188].entry();
-    super::runtime::call_fixed_subr(188, ENTRY, [])
+    super::runtime::call_fixed_subr(188, ENTRY_0188, [])
 }
 
 extern "C" fn native_subr_0189(
@@ -11405,13 +14108,11 @@ extern "C" fn native_subr_0189(
     arg_2: super::runtime::NativeWord,
     arg_3: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[189].entry();
-    super::runtime::call_fixed_subr(189, ENTRY, [arg_0, arg_1, arg_2, arg_3])
+    super::runtime::call_fixed_subr(189, ENTRY_0189, [arg_0, arg_1, arg_2, arg_3])
 }
 
 extern "C" fn native_subr_0190(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[190].entry();
-    super::runtime::call_fixed_subr(190, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(190, ENTRY_0190, [arg_0])
 }
 
 extern "C" fn native_subr_0191(
@@ -11420,8 +14121,7 @@ extern "C" fn native_subr_0191(
     arg_2: super::runtime::NativeWord,
     arg_3: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[191].entry();
-    super::runtime::call_fixed_subr(191, ENTRY, [arg_0, arg_1, arg_2, arg_3])
+    super::runtime::call_fixed_subr(191, ENTRY_0191, [arg_0, arg_1, arg_2, arg_3])
 }
 
 extern "C" fn native_subr_0192(
@@ -11433,22 +14133,19 @@ extern "C" fn native_subr_0192(
     arg_5: super::runtime::NativeWord,
     arg_6: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[192].entry();
     super::runtime::call_fixed_subr(
         192,
-        ENTRY,
+        ENTRY_0192,
         [arg_0, arg_1, arg_2, arg_3, arg_4, arg_5, arg_6],
     )
 }
 
 extern "C" fn native_subr_0193(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[193].entry();
-    super::runtime::call_fixed_subr(193, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(193, ENTRY_0193, [arg_0])
 }
 
 extern "C" fn native_subr_0194(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[194].entry();
-    super::runtime::call_fixed_subr(194, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(194, ENTRY_0194, [arg_0])
 }
 
 extern "C" fn native_subr_0195(
@@ -11457,13 +14154,11 @@ extern "C" fn native_subr_0195(
     arg_2: super::runtime::NativeWord,
     arg_3: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[195].entry();
-    super::runtime::call_fixed_subr(195, ENTRY, [arg_0, arg_1, arg_2, arg_3])
+    super::runtime::call_fixed_subr(195, ENTRY_0195, [arg_0, arg_1, arg_2, arg_3])
 }
 
 extern "C" fn native_subr_0196() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[196].entry();
-    super::runtime::call_fixed_subr(196, ENTRY, [])
+    super::runtime::call_fixed_subr(196, ENTRY_0196, [])
 }
 
 extern "C" fn native_subr_0197(
@@ -11471,24 +14166,21 @@ extern "C" fn native_subr_0197(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[197].entry();
-    super::runtime::call_fixed_subr(197, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(197, ENTRY_0197, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0198(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[198].entry();
-    super::runtime::call_fixed_subr(198, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(198, ENTRY_0198, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0199(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[199].entry();
-    super::runtime::call_fixed_subr(199, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(199, ENTRY_0199, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0200(
@@ -11497,21 +14189,18 @@ extern "C" fn native_subr_0200(
     arg_2: super::runtime::NativeWord,
     arg_3: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[200].entry();
-    super::runtime::call_fixed_subr(200, ENTRY, [arg_0, arg_1, arg_2, arg_3])
+    super::runtime::call_fixed_subr(200, ENTRY_0200, [arg_0, arg_1, arg_2, arg_3])
 }
 
 extern "C" fn native_subr_0201(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[201].entry();
-    super::runtime::call_fixed_subr(201, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(201, ENTRY_0201, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0202(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[202].entry();
-    super::runtime::call_fixed_subr(202, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(202, ENTRY_0202, [arg_0])
 }
 
 extern "C" fn native_subr_0203(
@@ -11519,47 +14208,40 @@ extern "C" fn native_subr_0203(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[203].entry();
-    super::runtime::call_fixed_subr(203, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(203, ENTRY_0203, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0204(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[204].entry();
-    super::runtime::call_fixed_subr(204, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(204, ENTRY_0204, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0205(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[205].entry();
-    super::runtime::call_fixed_subr(205, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(205, ENTRY_0205, [arg_0])
 }
 
 extern "C" fn native_subr_0206(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[206].entry();
-    super::runtime::call_fixed_subr(206, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(206, ENTRY_0206, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0207(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[207].entry();
-    super::runtime::call_fixed_subr(207, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(207, ENTRY_0207, [arg_0])
 }
 
 extern "C" fn native_subr_0208(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[208].entry();
-    super::runtime::call_fixed_subr(208, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(208, ENTRY_0208, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0209(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[209].entry();
-    super::runtime::call_fixed_subr(209, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(209, ENTRY_0209, [arg_0])
 }
 
 extern "C" fn native_subr_0210(
@@ -11567,8 +14249,7 @@ extern "C" fn native_subr_0210(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[210].entry();
-    super::runtime::call_fixed_subr(210, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(210, ENTRY_0210, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0211(
@@ -11576,21 +14257,18 @@ extern "C" fn native_subr_0211(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[211].entry();
-    super::runtime::call_fixed_subr(211, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(211, ENTRY_0211, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0212(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[212].entry();
-    super::runtime::call_fixed_subr(212, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(212, ENTRY_0212, [arg_0])
 }
 
 extern "C" fn native_subr_0213(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[213].entry();
-    super::runtime::call_fixed_subr(213, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(213, ENTRY_0213, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0214(
@@ -11599,21 +14277,18 @@ extern "C" fn native_subr_0214(
     arg_2: super::runtime::NativeWord,
     arg_3: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[214].entry();
-    super::runtime::call_fixed_subr(214, ENTRY, [arg_0, arg_1, arg_2, arg_3])
+    super::runtime::call_fixed_subr(214, ENTRY_0214, [arg_0, arg_1, arg_2, arg_3])
 }
 
 extern "C" fn native_subr_0215(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[215].entry();
-    super::runtime::call_fixed_subr(215, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(215, ENTRY_0215, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0216(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[216].entry();
-    super::runtime::call_fixed_subr(216, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(216, ENTRY_0216, [arg_0])
 }
 
 extern "C" fn native_subr_0217(
@@ -11624,13 +14299,11 @@ extern "C" fn native_subr_0217(
     arg_4: super::runtime::NativeWord,
     arg_5: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[217].entry();
-    super::runtime::call_fixed_subr(217, ENTRY, [arg_0, arg_1, arg_2, arg_3, arg_4, arg_5])
+    super::runtime::call_fixed_subr(217, ENTRY_0217, [arg_0, arg_1, arg_2, arg_3, arg_4, arg_5])
 }
 
 extern "C" fn native_subr_0218(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[218].entry();
-    super::runtime::call_fixed_subr(218, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(218, ENTRY_0218, [arg_0])
 }
 
 extern "C" fn native_subr_0219(
@@ -11640,13 +14313,11 @@ extern "C" fn native_subr_0219(
     arg_3: super::runtime::NativeWord,
     arg_4: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[219].entry();
-    super::runtime::call_fixed_subr(219, ENTRY, [arg_0, arg_1, arg_2, arg_3, arg_4])
+    super::runtime::call_fixed_subr(219, ENTRY_0219, [arg_0, arg_1, arg_2, arg_3, arg_4])
 }
 
 extern "C" fn native_subr_0220(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[220].entry();
-    super::runtime::call_fixed_subr(220, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(220, ENTRY_0220, [arg_0])
 }
 
 extern "C" fn native_subr_0221(
@@ -11654,13 +14325,11 @@ extern "C" fn native_subr_0221(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[221].entry();
-    super::runtime::call_fixed_subr(221, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(221, ENTRY_0221, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0222(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[222].entry();
-    super::runtime::call_fixed_subr(222, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(222, ENTRY_0222, [arg_0])
 }
 
 extern "C" fn native_subr_0223(
@@ -11668,83 +14337,70 @@ extern "C" fn native_subr_0223(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[223].entry();
-    super::runtime::call_fixed_subr(223, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(223, ENTRY_0223, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0224(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[224].entry();
-    super::runtime::call_fixed_subr(224, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(224, ENTRY_0224, [arg_0])
 }
 
 extern "C" fn native_subr_0225(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[225].entry();
-    super::runtime::call_fixed_subr(225, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(225, ENTRY_0225, [arg_0])
 }
 
 extern "C" fn native_subr_0226(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[226].entry();
-    super::runtime::call_fixed_subr(226, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(226, ENTRY_0226, [arg_0])
 }
 
 extern "C" fn native_subr_0227(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[227].entry();
-    super::runtime::call_fixed_subr(227, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(227, ENTRY_0227, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0228(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[228].entry();
-    super::runtime::call_fixed_subr(228, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(228, ENTRY_0228, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0229(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[229].entry();
-    super::runtime::call_fixed_subr(229, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(229, ENTRY_0229, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0230() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[230].entry();
-    super::runtime::call_fixed_subr(230, ENTRY, [])
+    super::runtime::call_fixed_subr(230, ENTRY_0230, [])
 }
 
 extern "C" fn native_subr_0231() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[231].entry();
-    super::runtime::call_fixed_subr(231, ENTRY, [])
+    super::runtime::call_fixed_subr(231, ENTRY_0231, [])
 }
 
 extern "C" fn native_subr_0232(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[232].entry();
-    super::runtime::call_fixed_subr(232, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(232, ENTRY_0232, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0233(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[233].entry();
-    super::runtime::call_fixed_subr(233, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(233, ENTRY_0233, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0234(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[234].entry();
-    super::runtime::call_fixed_subr(234, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(234, ENTRY_0234, [arg_0])
 }
 
 extern "C" fn native_subr_0235(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[235].entry();
-    super::runtime::call_fixed_subr(235, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(235, ENTRY_0235, [arg_0])
 }
 
 extern "C" fn native_subr_0236(
@@ -11753,31 +14409,26 @@ extern "C" fn native_subr_0236(
     arg_2: super::runtime::NativeWord,
     arg_3: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[236].entry();
-    super::runtime::call_fixed_subr(236, ENTRY, [arg_0, arg_1, arg_2, arg_3])
+    super::runtime::call_fixed_subr(236, ENTRY_0236, [arg_0, arg_1, arg_2, arg_3])
 }
 
 extern "C" fn native_subr_0237(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[237].entry();
-    super::runtime::call_fixed_subr(237, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(237, ENTRY_0237, [arg_0])
 }
 
 extern "C" fn native_subr_0238(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[238].entry();
-    super::runtime::call_fixed_subr(238, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(238, ENTRY_0238, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0239(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[239].entry();
-    super::runtime::call_fixed_subr(239, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(239, ENTRY_0239, [arg_0])
 }
 
 extern "C" fn native_subr_0240(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[240].entry();
-    super::runtime::call_fixed_subr(240, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(240, ENTRY_0240, [arg_0])
 }
 
 extern "C" fn native_subr_0241(
@@ -11785,34 +14436,29 @@ extern "C" fn native_subr_0241(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[241].entry();
-    super::runtime::call_fixed_subr(241, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(241, ENTRY_0241, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0242(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[242].entry();
-    super::runtime::call_fixed_subr(242, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(242, ENTRY_0242, [arg_0])
 }
 
 extern "C" fn native_subr_0243(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[243].entry();
-    super::runtime::call_fixed_subr(243, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(243, ENTRY_0243, [arg_0])
 }
 
 extern "C" fn native_subr_0244(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[244].entry();
-    super::runtime::call_fixed_subr(244, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(244, ENTRY_0244, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0245(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[245].entry();
-    super::runtime::call_fixed_subr(245, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(245, ENTRY_0245, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0246(
@@ -11820,8 +14466,7 @@ extern "C" fn native_subr_0246(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[246].entry();
-    super::runtime::call_fixed_subr(246, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(246, ENTRY_0246, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0247(
@@ -11829,29 +14474,25 @@ extern "C" fn native_subr_0247(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[247].entry();
-    super::runtime::call_fixed_subr(247, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(247, ENTRY_0247, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0248(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[248].entry();
-    super::runtime::call_fixed_subr(248, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(248, ENTRY_0248, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0249(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[249].entry();
-    super::runtime::call_fixed_subr(249, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(249, ENTRY_0249, [arg_0])
 }
 
 extern "C" fn native_subr_0250(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[250].entry();
-    super::runtime::call_fixed_subr(250, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(250, ENTRY_0250, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0251(
@@ -11862,13 +14503,11 @@ extern "C" fn native_subr_0251(
     arg_4: super::runtime::NativeWord,
     arg_5: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[251].entry();
-    super::runtime::call_fixed_subr(251, ENTRY, [arg_0, arg_1, arg_2, arg_3, arg_4, arg_5])
+    super::runtime::call_fixed_subr(251, ENTRY_0251, [arg_0, arg_1, arg_2, arg_3, arg_4, arg_5])
 }
 
 extern "C" fn native_subr_0252(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[252].entry();
-    super::runtime::call_fixed_subr(252, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(252, ENTRY_0252, [arg_0])
 }
 
 extern "C" fn native_subr_0253(
@@ -11876,39 +14515,33 @@ extern "C" fn native_subr_0253(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[253].entry();
-    super::runtime::call_fixed_subr(253, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(253, ENTRY_0253, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0254(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[254].entry();
-    super::runtime::call_fixed_subr(254, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(254, ENTRY_0254, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0255(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[255].entry();
-    super::runtime::call_fixed_subr(255, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(255, ENTRY_0255, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0256(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[256].entry();
-    super::runtime::call_fixed_subr(256, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(256, ENTRY_0256, [arg_0])
 }
 
 extern "C" fn native_subr_0257(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[257].entry();
-    super::runtime::call_fixed_subr(257, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(257, ENTRY_0257, [arg_0])
 }
 
 extern "C" fn native_subr_0258(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[258].entry();
-    super::runtime::call_fixed_subr(258, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(258, ENTRY_0258, [arg_0])
 }
 
 extern "C" fn native_subr_0259(
@@ -11916,104 +14549,88 @@ extern "C" fn native_subr_0259(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[259].entry();
-    super::runtime::call_fixed_subr(259, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(259, ENTRY_0259, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0260(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[260].entry();
-    super::runtime::call_fixed_subr(260, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(260, ENTRY_0260, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0261(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[261].entry();
-    super::runtime::call_fixed_subr(261, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(261, ENTRY_0261, [arg_0])
 }
 
 extern "C" fn native_subr_0262(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[262].entry();
-    super::runtime::call_fixed_subr(262, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(262, ENTRY_0262, [arg_0])
 }
 
 extern "C" fn native_subr_0263(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[263].entry();
-    super::runtime::call_fixed_subr(263, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(263, ENTRY_0263, [arg_0])
 }
 
 extern "C" fn native_subr_0264(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[264].entry();
-    super::runtime::call_fixed_subr(264, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(264, ENTRY_0264, [arg_0])
 }
 
 extern "C" fn native_subr_0265(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[265].entry();
-    super::runtime::call_fixed_subr(265, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(265, ENTRY_0265, [arg_0])
 }
 
 extern "C" fn native_subr_0266(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[266].entry();
-    super::runtime::call_fixed_subr(266, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(266, ENTRY_0266, [arg_0])
 }
 
 extern "C" fn native_subr_0267(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[267].entry();
-    super::runtime::call_fixed_subr(267, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(267, ENTRY_0267, [arg_0])
 }
 
 extern "C" fn native_subr_0268(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[268].entry();
-    super::runtime::call_fixed_subr(268, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(268, ENTRY_0268, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0269(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[269].entry();
-    super::runtime::call_fixed_subr(269, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(269, ENTRY_0269, [arg_0])
 }
 
 extern "C" fn native_subr_0270(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[270].entry();
-    super::runtime::call_fixed_subr(270, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(270, ENTRY_0270, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0271(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[271].entry();
-    super::runtime::call_fixed_subr(271, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(271, ENTRY_0271, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0272(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[272].entry();
-    super::runtime::call_fixed_subr(272, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(272, ENTRY_0272, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0273(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[273].entry();
-    super::runtime::call_fixed_subr(273, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(273, ENTRY_0273, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0274(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[274].entry();
-    super::runtime::call_fixed_subr(274, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(274, ENTRY_0274, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0275(
@@ -12021,8 +14638,7 @@ extern "C" fn native_subr_0275(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[275].entry();
-    super::runtime::call_fixed_subr(275, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(275, ENTRY_0275, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0276(
@@ -12030,158 +14646,130 @@ extern "C" fn native_subr_0276(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[276].entry();
-    super::runtime::call_fixed_subr(276, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(276, ENTRY_0276, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0277(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[277].entry();
-    super::runtime::call_fixed_subr(277, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(277, ENTRY_0277, [arg_0])
 }
 
 extern "C" fn native_subr_0278(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[278].entry();
-    super::runtime::call_fixed_subr(278, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(278, ENTRY_0278, [arg_0])
 }
 
 extern "C" fn native_subr_0279(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[279].entry();
-    super::runtime::call_fixed_subr(279, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(279, ENTRY_0279, [arg_0])
 }
 
 extern "C" fn native_subr_0280(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[280].entry();
-    super::runtime::call_fixed_subr(280, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(280, ENTRY_0280, [arg_0])
 }
 
 extern "C" fn native_subr_0281(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[281].entry();
-    super::runtime::call_fixed_subr(281, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(281, ENTRY_0281, [arg_0])
 }
 
 extern "C" fn native_subr_0282(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[282].entry();
-    super::runtime::call_fixed_subr(282, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(282, ENTRY_0282, [arg_0])
 }
 
 extern "C" fn native_subr_0283(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[283].entry();
-    super::runtime::call_fixed_subr(283, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(283, ENTRY_0283, [arg_0])
 }
 
 extern "C" fn native_subr_0284(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[284].entry();
-    super::runtime::call_fixed_subr(284, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(284, ENTRY_0284, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0285(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[285].entry();
-    super::runtime::call_fixed_subr(285, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(285, ENTRY_0285, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0286(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[286].entry();
-    super::runtime::call_fixed_subr(286, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(286, ENTRY_0286, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0287(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[287].entry();
-    super::runtime::call_fixed_subr(287, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(287, ENTRY_0287, [arg_0])
 }
 
 extern "C" fn native_subr_0288(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[288].entry();
-    super::runtime::call_fixed_subr(288, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(288, ENTRY_0288, [arg_0])
 }
 
 extern "C" fn native_subr_0289(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[289].entry();
-    super::runtime::call_fixed_subr(289, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(289, ENTRY_0289, [arg_0])
 }
 
 extern "C" fn native_subr_0290(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[290].entry();
-    super::runtime::call_fixed_subr(290, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(290, ENTRY_0290, [arg_0])
 }
 
 extern "C" fn native_subr_0291(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[291].entry();
-    super::runtime::call_fixed_subr(291, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(291, ENTRY_0291, [arg_0])
 }
 
 extern "C" fn native_subr_0292(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[292].entry();
-    super::runtime::call_fixed_subr(292, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(292, ENTRY_0292, [arg_0])
 }
 
 extern "C" fn native_subr_0293(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[293].entry();
-    super::runtime::call_fixed_subr(293, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(293, ENTRY_0293, [arg_0])
 }
 
 extern "C" fn native_subr_0294(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[294].entry();
-    super::runtime::call_fixed_subr(294, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(294, ENTRY_0294, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0295(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[295].entry();
-    super::runtime::call_fixed_subr(295, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(295, ENTRY_0295, [arg_0])
 }
 
 extern "C" fn native_subr_0296(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[296].entry();
-    super::runtime::call_fixed_subr(296, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(296, ENTRY_0296, [arg_0])
 }
 
 extern "C" fn native_subr_0297(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[297].entry();
-    super::runtime::call_fixed_subr(297, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(297, ENTRY_0297, [arg_0])
 }
 
 extern "C" fn native_subr_0298(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[298].entry();
-    super::runtime::call_fixed_subr(298, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(298, ENTRY_0298, [arg_0])
 }
 
 extern "C" fn native_subr_0299(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[299].entry();
-    super::runtime::call_fixed_subr(299, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(299, ENTRY_0299, [arg_0])
 }
 
 extern "C" fn native_subr_0300(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[300].entry();
-    super::runtime::call_fixed_subr(300, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(300, ENTRY_0300, [arg_0])
 }
 
 extern "C" fn native_subr_0301(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[301].entry();
-    super::runtime::call_fixed_subr(301, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(301, ENTRY_0301, [arg_0])
 }
 
 extern "C" fn native_subr_0302(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[302].entry();
-    super::runtime::call_fixed_subr(302, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(302, ENTRY_0302, [arg_0])
 }
 
 extern "C" fn native_subr_0303(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[303].entry();
-    super::runtime::call_fixed_subr(303, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(303, ENTRY_0303, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0304(
@@ -12189,8 +14777,7 @@ extern "C" fn native_subr_0304(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[304].entry();
-    super::runtime::call_fixed_subr(304, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(304, ENTRY_0304, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0305(
@@ -12198,73 +14785,59 @@ extern "C" fn native_subr_0305(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[305].entry();
-    super::runtime::call_fixed_subr(305, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(305, ENTRY_0305, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0306(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[306].entry();
-    super::runtime::call_fixed_subr(306, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(306, ENTRY_0306, [arg_0])
 }
 
 extern "C" fn native_subr_0307(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[307].entry();
-    super::runtime::call_fixed_subr(307, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(307, ENTRY_0307, [arg_0])
 }
 
 extern "C" fn native_subr_0308(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[308].entry();
-    super::runtime::call_fixed_subr(308, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(308, ENTRY_0308, [arg_0])
 }
 
 extern "C" fn native_subr_0309(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[309].entry();
-    super::runtime::call_fixed_subr(309, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(309, ENTRY_0309, [arg_0])
 }
 
 extern "C" fn native_subr_0310(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[310].entry();
-    super::runtime::call_fixed_subr(310, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(310, ENTRY_0310, [arg_0])
 }
 
 extern "C" fn native_subr_0311(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[311].entry();
-    super::runtime::call_fixed_subr(311, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(311, ENTRY_0311, [arg_0])
 }
 
 extern "C" fn native_subr_0312(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[312].entry();
-    super::runtime::call_fixed_subr(312, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(312, ENTRY_0312, [arg_0])
 }
 
 extern "C" fn native_subr_0313(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[313].entry();
-    super::runtime::call_fixed_subr(313, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(313, ENTRY_0313, [arg_0])
 }
 
 extern "C" fn native_subr_0314(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[314].entry();
-    super::runtime::call_fixed_subr(314, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(314, ENTRY_0314, [arg_0])
 }
 
 extern "C" fn native_subr_0315(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[315].entry();
-    super::runtime::call_fixed_subr(315, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(315, ENTRY_0315, [arg_0])
 }
 
 extern "C" fn native_subr_0316() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[316].entry();
-    super::runtime::call_fixed_subr(316, ENTRY, [])
+    super::runtime::call_fixed_subr(316, ENTRY_0316, [])
 }
 
 extern "C" fn native_subr_0318(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[318].entry();
-    super::runtime::call_fixed_subr(318, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(318, ENTRY_0318, [arg_0])
 }
 
 extern "C" fn native_subr_0319() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[319].entry();
-    super::runtime::call_fixed_subr(319, ENTRY, [])
+    super::runtime::call_fixed_subr(319, ENTRY_0319, [])
 }
 
 extern "C" fn native_subr_0320(
@@ -12273,8 +14846,7 @@ extern "C" fn native_subr_0320(
     arg_2: super::runtime::NativeWord,
     arg_3: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[320].entry();
-    super::runtime::call_fixed_subr(320, ENTRY, [arg_0, arg_1, arg_2, arg_3])
+    super::runtime::call_fixed_subr(320, ENTRY_0320, [arg_0, arg_1, arg_2, arg_3])
 }
 
 extern "C" fn native_subr_0321(
@@ -12283,8 +14855,7 @@ extern "C" fn native_subr_0321(
     arg_2: super::runtime::NativeWord,
     arg_3: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[321].entry();
-    super::runtime::call_fixed_subr(321, ENTRY, [arg_0, arg_1, arg_2, arg_3])
+    super::runtime::call_fixed_subr(321, ENTRY_0321, [arg_0, arg_1, arg_2, arg_3])
 }
 
 extern "C" fn native_subr_0322(
@@ -12294,8 +14865,7 @@ extern "C" fn native_subr_0322(
     arg_3: super::runtime::NativeWord,
     arg_4: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[322].entry();
-    super::runtime::call_fixed_subr(322, ENTRY, [arg_0, arg_1, arg_2, arg_3, arg_4])
+    super::runtime::call_fixed_subr(322, ENTRY_0322, [arg_0, arg_1, arg_2, arg_3, arg_4])
 }
 
 extern "C" fn native_subr_0323(
@@ -12304,8 +14874,7 @@ extern "C" fn native_subr_0323(
     arg_2: super::runtime::NativeWord,
     arg_3: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[323].entry();
-    super::runtime::call_fixed_subr(323, ENTRY, [arg_0, arg_1, arg_2, arg_3])
+    super::runtime::call_fixed_subr(323, ENTRY_0323, [arg_0, arg_1, arg_2, arg_3])
 }
 
 extern "C" fn native_subr_0324(
@@ -12315,8 +14884,7 @@ extern "C" fn native_subr_0324(
     arg_3: super::runtime::NativeWord,
     arg_4: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[324].entry();
-    super::runtime::call_fixed_subr(324, ENTRY, [arg_0, arg_1, arg_2, arg_3, arg_4])
+    super::runtime::call_fixed_subr(324, ENTRY_0324, [arg_0, arg_1, arg_2, arg_3, arg_4])
 }
 
 extern "C" fn native_subr_0325(
@@ -12326,8 +14894,7 @@ extern "C" fn native_subr_0325(
     arg_3: super::runtime::NativeWord,
     arg_4: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[325].entry();
-    super::runtime::call_fixed_subr(325, ENTRY, [arg_0, arg_1, arg_2, arg_3, arg_4])
+    super::runtime::call_fixed_subr(325, ENTRY_0325, [arg_0, arg_1, arg_2, arg_3, arg_4])
 }
 
 extern "C" fn native_subr_0326(
@@ -12336,8 +14903,7 @@ extern "C" fn native_subr_0326(
     arg_2: super::runtime::NativeWord,
     arg_3: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[326].entry();
-    super::runtime::call_fixed_subr(326, ENTRY, [arg_0, arg_1, arg_2, arg_3])
+    super::runtime::call_fixed_subr(326, ENTRY_0326, [arg_0, arg_1, arg_2, arg_3])
 }
 
 extern "C" fn native_subr_0327(
@@ -12346,8 +14912,7 @@ extern "C" fn native_subr_0327(
     arg_2: super::runtime::NativeWord,
     arg_3: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[327].entry();
-    super::runtime::call_fixed_subr(327, ENTRY, [arg_0, arg_1, arg_2, arg_3])
+    super::runtime::call_fixed_subr(327, ENTRY_0327, [arg_0, arg_1, arg_2, arg_3])
 }
 
 extern "C" fn native_subr_0328(
@@ -12357,8 +14922,7 @@ extern "C" fn native_subr_0328(
     arg_3: super::runtime::NativeWord,
     arg_4: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[328].entry();
-    super::runtime::call_fixed_subr(328, ENTRY, [arg_0, arg_1, arg_2, arg_3, arg_4])
+    super::runtime::call_fixed_subr(328, ENTRY_0328, [arg_0, arg_1, arg_2, arg_3, arg_4])
 }
 
 extern "C" fn native_subr_0329(
@@ -12367,8 +14931,7 @@ extern "C" fn native_subr_0329(
     arg_2: super::runtime::NativeWord,
     arg_3: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[329].entry();
-    super::runtime::call_fixed_subr(329, ENTRY, [arg_0, arg_1, arg_2, arg_3])
+    super::runtime::call_fixed_subr(329, ENTRY_0329, [arg_0, arg_1, arg_2, arg_3])
 }
 
 extern "C" fn native_subr_0330(
@@ -12378,8 +14941,7 @@ extern "C" fn native_subr_0330(
     arg_3: super::runtime::NativeWord,
     arg_4: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[330].entry();
-    super::runtime::call_fixed_subr(330, ENTRY, [arg_0, arg_1, arg_2, arg_3, arg_4])
+    super::runtime::call_fixed_subr(330, ENTRY_0330, [arg_0, arg_1, arg_2, arg_3, arg_4])
 }
 
 extern "C" fn native_subr_0331(
@@ -12388,8 +14950,7 @@ extern "C" fn native_subr_0331(
     arg_2: super::runtime::NativeWord,
     arg_3: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[331].entry();
-    super::runtime::call_fixed_subr(331, ENTRY, [arg_0, arg_1, arg_2, arg_3])
+    super::runtime::call_fixed_subr(331, ENTRY_0331, [arg_0, arg_1, arg_2, arg_3])
 }
 
 extern "C" fn native_subr_0332(
@@ -12398,8 +14959,7 @@ extern "C" fn native_subr_0332(
     arg_2: super::runtime::NativeWord,
     arg_3: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[332].entry();
-    super::runtime::call_fixed_subr(332, ENTRY, [arg_0, arg_1, arg_2, arg_3])
+    super::runtime::call_fixed_subr(332, ENTRY_0332, [arg_0, arg_1, arg_2, arg_3])
 }
 
 extern "C" fn native_subr_0333(
@@ -12407,8 +14967,7 @@ extern "C" fn native_subr_0333(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[333].entry();
-    super::runtime::call_fixed_subr(333, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(333, ENTRY_0333, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0334(
@@ -12417,8 +14976,7 @@ extern "C" fn native_subr_0334(
     arg_2: super::runtime::NativeWord,
     arg_3: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[334].entry();
-    super::runtime::call_fixed_subr(334, ENTRY, [arg_0, arg_1, arg_2, arg_3])
+    super::runtime::call_fixed_subr(334, ENTRY_0334, [arg_0, arg_1, arg_2, arg_3])
 }
 
 extern "C" fn native_subr_0335(
@@ -12426,8 +14984,7 @@ extern "C" fn native_subr_0335(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[335].entry();
-    super::runtime::call_fixed_subr(335, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(335, ENTRY_0335, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0336(
@@ -12436,8 +14993,7 @@ extern "C" fn native_subr_0336(
     arg_2: super::runtime::NativeWord,
     arg_3: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[336].entry();
-    super::runtime::call_fixed_subr(336, ENTRY, [arg_0, arg_1, arg_2, arg_3])
+    super::runtime::call_fixed_subr(336, ENTRY_0336, [arg_0, arg_1, arg_2, arg_3])
 }
 
 extern "C" fn native_subr_0337(
@@ -12446,24 +15002,21 @@ extern "C" fn native_subr_0337(
     arg_2: super::runtime::NativeWord,
     arg_3: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[337].entry();
-    super::runtime::call_fixed_subr(337, ENTRY, [arg_0, arg_1, arg_2, arg_3])
+    super::runtime::call_fixed_subr(337, ENTRY_0337, [arg_0, arg_1, arg_2, arg_3])
 }
 
 extern "C" fn native_subr_0338(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[338].entry();
-    super::runtime::call_fixed_subr(338, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(338, ENTRY_0338, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0339(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[339].entry();
-    super::runtime::call_fixed_subr(339, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(339, ENTRY_0339, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0340(
@@ -12471,8 +15024,7 @@ extern "C" fn native_subr_0340(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[340].entry();
-    super::runtime::call_fixed_subr(340, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(340, ENTRY_0340, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0341(
@@ -12480,8 +15032,7 @@ extern "C" fn native_subr_0341(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[341].entry();
-    super::runtime::call_fixed_subr(341, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(341, ENTRY_0341, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0342(
@@ -12489,26 +15040,22 @@ extern "C" fn native_subr_0342(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[342].entry();
-    super::runtime::call_fixed_subr(342, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(342, ENTRY_0342, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0343(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[343].entry();
-    super::runtime::call_fixed_subr(343, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(343, ENTRY_0343, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0344() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[344].entry();
-    super::runtime::call_fixed_subr(344, ENTRY, [])
+    super::runtime::call_fixed_subr(344, ENTRY_0344, [])
 }
 
 extern "C" fn native_subr_0345(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[345].entry();
-    super::runtime::call_fixed_subr(345, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(345, ENTRY_0345, [arg_0])
 }
 
 extern "C" fn native_subr_0346(
@@ -12516,8 +15063,7 @@ extern "C" fn native_subr_0346(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[346].entry();
-    super::runtime::call_fixed_subr(346, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(346, ENTRY_0346, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0347(
@@ -12526,8 +15072,7 @@ extern "C" fn native_subr_0347(
     arg_2: super::runtime::NativeWord,
     arg_3: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[347].entry();
-    super::runtime::call_fixed_subr(347, ENTRY, [arg_0, arg_1, arg_2, arg_3])
+    super::runtime::call_fixed_subr(347, ENTRY_0347, [arg_0, arg_1, arg_2, arg_3])
 }
 
 extern "C" fn native_subr_0348(
@@ -12536,8 +15081,7 @@ extern "C" fn native_subr_0348(
     arg_2: super::runtime::NativeWord,
     arg_3: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[348].entry();
-    super::runtime::call_fixed_subr(348, ENTRY, [arg_0, arg_1, arg_2, arg_3])
+    super::runtime::call_fixed_subr(348, ENTRY_0348, [arg_0, arg_1, arg_2, arg_3])
 }
 
 extern "C" fn native_subr_0349(
@@ -12547,8 +15091,7 @@ extern "C" fn native_subr_0349(
     arg_3: super::runtime::NativeWord,
     arg_4: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[349].entry();
-    super::runtime::call_fixed_subr(349, ENTRY, [arg_0, arg_1, arg_2, arg_3, arg_4])
+    super::runtime::call_fixed_subr(349, ENTRY_0349, [arg_0, arg_1, arg_2, arg_3, arg_4])
 }
 
 extern "C" fn native_subr_0350(
@@ -12558,8 +15101,7 @@ extern "C" fn native_subr_0350(
     arg_3: super::runtime::NativeWord,
     arg_4: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[350].entry();
-    super::runtime::call_fixed_subr(350, ENTRY, [arg_0, arg_1, arg_2, arg_3, arg_4])
+    super::runtime::call_fixed_subr(350, ENTRY_0350, [arg_0, arg_1, arg_2, arg_3, arg_4])
 }
 
 extern "C" fn native_subr_0351(
@@ -12567,26 +15109,22 @@ extern "C" fn native_subr_0351(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[351].entry();
-    super::runtime::call_fixed_subr(351, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(351, ENTRY_0351, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0352(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[352].entry();
-    super::runtime::call_fixed_subr(352, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(352, ENTRY_0352, [arg_0])
 }
 
 extern "C" fn native_subr_0353(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[353].entry();
-    super::runtime::call_fixed_subr(353, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(353, ENTRY_0353, [arg_0])
 }
 
 extern "C" fn native_subr_0354(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[354].entry();
-    super::runtime::call_fixed_subr(354, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(354, ENTRY_0354, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0355(
@@ -12595,8 +15133,7 @@ extern "C" fn native_subr_0355(
     arg_2: super::runtime::NativeWord,
     arg_3: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[355].entry();
-    super::runtime::call_fixed_subr(355, ENTRY, [arg_0, arg_1, arg_2, arg_3])
+    super::runtime::call_fixed_subr(355, ENTRY_0355, [arg_0, arg_1, arg_2, arg_3])
 }
 
 extern "C" fn native_subr_0356(
@@ -12604,56 +15141,49 @@ extern "C" fn native_subr_0356(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[356].entry();
-    super::runtime::call_fixed_subr(356, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(356, ENTRY_0356, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0357(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[357].entry();
-    super::runtime::call_fixed_subr(357, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(357, ENTRY_0357, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0358(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[358].entry();
-    super::runtime::call_fixed_subr(358, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(358, ENTRY_0358, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0359(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[359].entry();
-    super::runtime::call_fixed_subr(359, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(359, ENTRY_0359, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0360(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[360].entry();
-    super::runtime::call_fixed_subr(360, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(360, ENTRY_0360, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0361(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[361].entry();
-    super::runtime::call_fixed_subr(361, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(361, ENTRY_0361, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0362(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[362].entry();
-    super::runtime::call_fixed_subr(362, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(362, ENTRY_0362, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0363(
@@ -12661,87 +15191,72 @@ extern "C" fn native_subr_0363(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[363].entry();
-    super::runtime::call_fixed_subr(363, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(363, ENTRY_0363, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0364(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[364].entry();
-    super::runtime::call_fixed_subr(364, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(364, ENTRY_0364, [arg_0])
 }
 
 extern "C" fn native_subr_0365(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[365].entry();
-    super::runtime::call_fixed_subr(365, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(365, ENTRY_0365, [arg_0])
 }
 
 extern "C" fn native_subr_0366(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[366].entry();
-    super::runtime::call_fixed_subr(366, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(366, ENTRY_0366, [arg_0])
 }
 
 extern "C" fn native_subr_0367(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[367].entry();
-    super::runtime::call_fixed_subr(367, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(367, ENTRY_0367, [arg_0])
 }
 
 extern "C" fn native_subr_0368(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[368].entry();
-    super::runtime::call_fixed_subr(368, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(368, ENTRY_0368, [arg_0])
 }
 
 extern "C" fn native_subr_0369(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[369].entry();
-    super::runtime::call_fixed_subr(369, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(369, ENTRY_0369, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0370(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[370].entry();
-    super::runtime::call_fixed_subr(370, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(370, ENTRY_0370, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0371(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[371].entry();
-    super::runtime::call_fixed_subr(371, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(371, ENTRY_0371, [arg_0])
 }
 
 extern "C" fn native_subr_0372(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[372].entry();
-    super::runtime::call_fixed_subr(372, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(372, ENTRY_0372, [arg_0])
 }
 
 extern "C" fn native_subr_0373(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[373].entry();
-    super::runtime::call_fixed_subr(373, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(373, ENTRY_0373, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0374(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[374].entry();
-    super::runtime::call_fixed_subr(374, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(374, ENTRY_0374, [arg_0])
 }
 
 extern "C" fn native_subr_0375(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[375].entry();
-    super::runtime::call_fixed_subr(375, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(375, ENTRY_0375, [arg_0])
 }
 
 extern "C" fn native_subr_0376(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[376].entry();
-    super::runtime::call_fixed_subr(376, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(376, ENTRY_0376, [arg_0])
 }
 
 extern "C" fn native_subr_0377(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[377].entry();
-    super::runtime::call_fixed_subr(377, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(377, ENTRY_0377, [arg_0])
 }
 
 extern "C" fn native_subr_0378(
@@ -12749,13 +15264,11 @@ extern "C" fn native_subr_0378(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[378].entry();
-    super::runtime::call_fixed_subr(378, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(378, ENTRY_0378, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0379(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[379].entry();
-    super::runtime::call_fixed_subr(379, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(379, ENTRY_0379, [arg_0])
 }
 
 extern "C" fn native_subr_0380(
@@ -12764,119 +15277,97 @@ extern "C" fn native_subr_0380(
     arg_2: super::runtime::NativeWord,
     arg_3: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[380].entry();
-    super::runtime::call_fixed_subr(380, ENTRY, [arg_0, arg_1, arg_2, arg_3])
+    super::runtime::call_fixed_subr(380, ENTRY_0380, [arg_0, arg_1, arg_2, arg_3])
 }
 
 extern "C" fn native_subr_0381(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[381].entry();
-    super::runtime::call_fixed_subr(381, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(381, ENTRY_0381, [arg_0])
 }
 
 extern "C" fn native_subr_0382(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[382].entry();
-    super::runtime::call_fixed_subr(382, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(382, ENTRY_0382, [arg_0])
 }
 
 extern "C" fn native_subr_0383(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[383].entry();
-    super::runtime::call_fixed_subr(383, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(383, ENTRY_0383, [arg_0])
 }
 
 extern "C" fn native_subr_0384(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[384].entry();
-    super::runtime::call_fixed_subr(384, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(384, ENTRY_0384, [arg_0])
 }
 
 extern "C" fn native_subr_0385(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[385].entry();
-    super::runtime::call_fixed_subr(385, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(385, ENTRY_0385, [arg_0])
 }
 
 extern "C" fn native_subr_0386(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[386].entry();
-    super::runtime::call_fixed_subr(386, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(386, ENTRY_0386, [arg_0])
 }
 
 extern "C" fn native_subr_0387(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[387].entry();
-    super::runtime::call_fixed_subr(387, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(387, ENTRY_0387, [arg_0])
 }
 
 extern "C" fn native_subr_0388(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[388].entry();
-    super::runtime::call_fixed_subr(388, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(388, ENTRY_0388, [arg_0])
 }
 
 extern "C" fn native_subr_0389(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[389].entry();
-    super::runtime::call_fixed_subr(389, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(389, ENTRY_0389, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0390(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[390].entry();
-    super::runtime::call_fixed_subr(390, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(390, ENTRY_0390, [arg_0])
 }
 
 extern "C" fn native_subr_0391() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[391].entry();
-    super::runtime::call_fixed_subr(391, ENTRY, [])
+    super::runtime::call_fixed_subr(391, ENTRY_0391, [])
 }
 
 extern "C" fn native_subr_0392(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[392].entry();
-    super::runtime::call_fixed_subr(392, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(392, ENTRY_0392, [arg_0])
 }
 
 extern "C" fn native_subr_0393(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[393].entry();
-    super::runtime::call_fixed_subr(393, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(393, ENTRY_0393, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0394(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[394].entry();
-    super::runtime::call_fixed_subr(394, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(394, ENTRY_0394, [arg_0])
 }
 
 extern "C" fn native_subr_0395(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[395].entry();
-    super::runtime::call_fixed_subr(395, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(395, ENTRY_0395, [arg_0])
 }
 
 extern "C" fn native_subr_0396(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[396].entry();
-    super::runtime::call_fixed_subr(396, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(396, ENTRY_0396, [arg_0])
 }
 
 extern "C" fn native_subr_0397(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[397].entry();
-    super::runtime::call_fixed_subr(397, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(397, ENTRY_0397, [arg_0])
 }
 
 extern "C" fn native_subr_0398(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[398].entry();
-    super::runtime::call_fixed_subr(398, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(398, ENTRY_0398, [arg_0])
 }
 
 extern "C" fn native_subr_0399(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[399].entry();
-    super::runtime::call_fixed_subr(399, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(399, ENTRY_0399, [arg_0])
 }
 
 extern "C" fn native_subr_0400(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[400].entry();
-    super::runtime::call_fixed_subr(400, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(400, ENTRY_0400, [arg_0])
 }
 
 extern "C" fn native_subr_0401(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[401].entry();
-    super::runtime::call_fixed_subr(401, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(401, ENTRY_0401, [arg_0])
 }
 
 extern "C" fn native_subr_0402(
@@ -12884,49 +15375,41 @@ extern "C" fn native_subr_0402(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[402].entry();
-    super::runtime::call_fixed_subr(402, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(402, ENTRY_0402, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0403(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[403].entry();
-    super::runtime::call_fixed_subr(403, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(403, ENTRY_0403, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0404(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[404].entry();
-    super::runtime::call_fixed_subr(404, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(404, ENTRY_0404, [arg_0])
 }
 
 extern "C" fn native_subr_0405(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[405].entry();
-    super::runtime::call_fixed_subr(405, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(405, ENTRY_0405, [arg_0])
 }
 
 extern "C" fn native_subr_0406() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[406].entry();
-    super::runtime::call_fixed_subr(406, ENTRY, [])
+    super::runtime::call_fixed_subr(406, ENTRY_0406, [])
 }
 
 extern "C" fn native_subr_0407(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[407].entry();
-    super::runtime::call_fixed_subr(407, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(407, ENTRY_0407, [arg_0])
 }
 
 extern "C" fn native_subr_0408(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[408].entry();
-    super::runtime::call_fixed_subr(408, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(408, ENTRY_0408, [arg_0])
 }
 
 extern "C" fn native_subr_0409(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[409].entry();
-    super::runtime::call_fixed_subr(409, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(409, ENTRY_0409, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0410(
@@ -12937,21 +15420,18 @@ extern "C" fn native_subr_0410(
     arg_4: super::runtime::NativeWord,
     arg_5: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[410].entry();
-    super::runtime::call_fixed_subr(410, ENTRY, [arg_0, arg_1, arg_2, arg_3, arg_4, arg_5])
+    super::runtime::call_fixed_subr(410, ENTRY_0410, [arg_0, arg_1, arg_2, arg_3, arg_4, arg_5])
 }
 
 extern "C" fn native_subr_0411() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[411].entry();
-    super::runtime::call_fixed_subr(411, ENTRY, [])
+    super::runtime::call_fixed_subr(411, ENTRY_0411, [])
 }
 
 extern "C" fn native_subr_0412(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[412].entry();
-    super::runtime::call_fixed_subr(412, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(412, ENTRY_0412, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0413(
@@ -12959,55 +15439,47 @@ extern "C" fn native_subr_0413(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[413].entry();
-    super::runtime::call_fixed_subr(413, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(413, ENTRY_0413, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0414(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[414].entry();
-    super::runtime::call_fixed_subr(414, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(414, ENTRY_0414, [arg_0])
 }
 
 extern "C" fn native_subr_0415(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[415].entry();
-    super::runtime::call_fixed_subr(415, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(415, ENTRY_0415, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0416(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[416].entry();
-    super::runtime::call_fixed_subr(416, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(416, ENTRY_0416, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0417(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[417].entry();
-    super::runtime::call_fixed_subr(417, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(417, ENTRY_0417, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0418(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[418].entry();
-    super::runtime::call_fixed_subr(418, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(418, ENTRY_0418, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0419(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[419].entry();
-    super::runtime::call_fixed_subr(419, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(419, ENTRY_0419, [arg_0])
 }
 
 extern "C" fn native_subr_0420(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[420].entry();
-    super::runtime::call_fixed_subr(420, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(420, ENTRY_0420, [arg_0])
 }
 
 extern "C" fn native_subr_0421(
@@ -13015,63 +15487,51 @@ extern "C" fn native_subr_0421(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[421].entry();
-    super::runtime::call_fixed_subr(421, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(421, ENTRY_0421, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0422(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[422].entry();
-    super::runtime::call_fixed_subr(422, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(422, ENTRY_0422, [arg_0])
 }
 
 extern "C" fn native_subr_0423(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[423].entry();
-    super::runtime::call_fixed_subr(423, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(423, ENTRY_0423, [arg_0])
 }
 
 extern "C" fn native_subr_0424(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[424].entry();
-    super::runtime::call_fixed_subr(424, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(424, ENTRY_0424, [arg_0])
 }
 
 extern "C" fn native_subr_0425(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[425].entry();
-    super::runtime::call_fixed_subr(425, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(425, ENTRY_0425, [arg_0])
 }
 
 extern "C" fn native_subr_0426(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[426].entry();
-    super::runtime::call_fixed_subr(426, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(426, ENTRY_0426, [arg_0])
 }
 
 extern "C" fn native_subr_0427(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[427].entry();
-    super::runtime::call_fixed_subr(427, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(427, ENTRY_0427, [arg_0])
 }
 
 extern "C" fn native_subr_0428() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[428].entry();
-    super::runtime::call_fixed_subr(428, ENTRY, [])
+    super::runtime::call_fixed_subr(428, ENTRY_0428, [])
 }
 
 extern "C" fn native_subr_0429() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[429].entry();
-    super::runtime::call_fixed_subr(429, ENTRY, [])
+    super::runtime::call_fixed_subr(429, ENTRY_0429, [])
 }
 
 extern "C" fn native_subr_0430(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[430].entry();
-    super::runtime::call_fixed_subr(430, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(430, ENTRY_0430, [arg_0])
 }
 
 extern "C" fn native_subr_0431(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[431].entry();
-    super::runtime::call_fixed_subr(431, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(431, ENTRY_0431, [arg_0])
 }
 
 extern "C" fn native_subr_0432(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[432].entry();
-    super::runtime::call_fixed_subr(432, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(432, ENTRY_0432, [arg_0])
 }
 
 extern "C" fn native_subr_0433(
@@ -13080,39 +15540,33 @@ extern "C" fn native_subr_0433(
     arg_2: super::runtime::NativeWord,
     arg_3: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[433].entry();
-    super::runtime::call_fixed_subr(433, ENTRY, [arg_0, arg_1, arg_2, arg_3])
+    super::runtime::call_fixed_subr(433, ENTRY_0433, [arg_0, arg_1, arg_2, arg_3])
 }
 
 extern "C" fn native_subr_0434(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[434].entry();
-    super::runtime::call_fixed_subr(434, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(434, ENTRY_0434, [arg_0])
 }
 
 extern "C" fn native_subr_0435(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[435].entry();
-    super::runtime::call_fixed_subr(435, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(435, ENTRY_0435, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0436(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[436].entry();
-    super::runtime::call_fixed_subr(436, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(436, ENTRY_0436, [arg_0])
 }
 
 extern "C" fn native_subr_0437(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[437].entry();
-    super::runtime::call_fixed_subr(437, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(437, ENTRY_0437, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0438(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[438].entry();
-    super::runtime::call_fixed_subr(438, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(438, ENTRY_0438, [arg_0])
 }
 
 extern "C" fn native_subr_0439(
@@ -13120,13 +15574,11 @@ extern "C" fn native_subr_0439(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[439].entry();
-    super::runtime::call_fixed_subr(439, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(439, ENTRY_0439, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0440(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[440].entry();
-    super::runtime::call_fixed_subr(440, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(440, ENTRY_0440, [arg_0])
 }
 
 extern "C" fn native_subr_0441(
@@ -13135,8 +15587,7 @@ extern "C" fn native_subr_0441(
     arg_2: super::runtime::NativeWord,
     arg_3: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[441].entry();
-    super::runtime::call_fixed_subr(441, ENTRY, [arg_0, arg_1, arg_2, arg_3])
+    super::runtime::call_fixed_subr(441, ENTRY_0441, [arg_0, arg_1, arg_2, arg_3])
 }
 
 extern "C" fn native_subr_0442(
@@ -13145,8 +15596,7 @@ extern "C" fn native_subr_0442(
     arg_2: super::runtime::NativeWord,
     arg_3: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[442].entry();
-    super::runtime::call_fixed_subr(442, ENTRY, [arg_0, arg_1, arg_2, arg_3])
+    super::runtime::call_fixed_subr(442, ENTRY_0442, [arg_0, arg_1, arg_2, arg_3])
 }
 
 extern "C" fn native_subr_0443(
@@ -13155,186 +15605,153 @@ extern "C" fn native_subr_0443(
     arg_2: super::runtime::NativeWord,
     arg_3: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[443].entry();
-    super::runtime::call_fixed_subr(443, ENTRY, [arg_0, arg_1, arg_2, arg_3])
+    super::runtime::call_fixed_subr(443, ENTRY_0443, [arg_0, arg_1, arg_2, arg_3])
 }
 
 extern "C" fn native_subr_0444(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[444].entry();
-    super::runtime::call_fixed_subr(444, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(444, ENTRY_0444, [arg_0])
 }
 
 extern "C" fn native_subr_0445(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[445].entry();
-    super::runtime::call_fixed_subr(445, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(445, ENTRY_0445, [arg_0])
 }
 
 extern "C" fn native_subr_0446(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[446].entry();
-    super::runtime::call_fixed_subr(446, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(446, ENTRY_0446, [arg_0])
 }
 
 extern "C" fn native_subr_0447(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[447].entry();
-    super::runtime::call_fixed_subr(447, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(447, ENTRY_0447, [arg_0])
 }
 
 extern "C" fn native_subr_0448(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[448].entry();
-    super::runtime::call_fixed_subr(448, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(448, ENTRY_0448, [arg_0])
 }
 
 extern "C" fn native_subr_0449(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[449].entry();
-    super::runtime::call_fixed_subr(449, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(449, ENTRY_0449, [arg_0])
 }
 
 extern "C" fn native_subr_0450(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[450].entry();
-    super::runtime::call_fixed_subr(450, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(450, ENTRY_0450, [arg_0])
 }
 
 extern "C" fn native_subr_0451(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[451].entry();
-    super::runtime::call_fixed_subr(451, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(451, ENTRY_0451, [arg_0])
 }
 
 extern "C" fn native_subr_0452(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[452].entry();
-    super::runtime::call_fixed_subr(452, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(452, ENTRY_0452, [arg_0])
 }
 
 extern "C" fn native_subr_0453(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[453].entry();
-    super::runtime::call_fixed_subr(453, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(453, ENTRY_0453, [arg_0])
 }
 
 extern "C" fn native_subr_0454(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[454].entry();
-    super::runtime::call_fixed_subr(454, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(454, ENTRY_0454, [arg_0])
 }
 
 extern "C" fn native_subr_0455(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[455].entry();
-    super::runtime::call_fixed_subr(455, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(455, ENTRY_0455, [arg_0])
 }
 
 extern "C" fn native_subr_0456(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[456].entry();
-    super::runtime::call_fixed_subr(456, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(456, ENTRY_0456, [arg_0])
 }
 
 extern "C" fn native_subr_0457(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[457].entry();
-    super::runtime::call_fixed_subr(457, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(457, ENTRY_0457, [arg_0])
 }
 
 extern "C" fn native_subr_0458(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[458].entry();
-    super::runtime::call_fixed_subr(458, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(458, ENTRY_0458, [arg_0])
 }
 
 extern "C" fn native_subr_0459(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[459].entry();
-    super::runtime::call_fixed_subr(459, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(459, ENTRY_0459, [arg_0])
 }
 
 extern "C" fn native_subr_0460(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[460].entry();
-    super::runtime::call_fixed_subr(460, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(460, ENTRY_0460, [arg_0])
 }
 
 extern "C" fn native_subr_0461(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[461].entry();
-    super::runtime::call_fixed_subr(461, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(461, ENTRY_0461, [arg_0])
 }
 
 extern "C" fn native_subr_0462(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[462].entry();
-    super::runtime::call_fixed_subr(462, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(462, ENTRY_0462, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0463(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[463].entry();
-    super::runtime::call_fixed_subr(463, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(463, ENTRY_0463, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0464(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[464].entry();
-    super::runtime::call_fixed_subr(464, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(464, ENTRY_0464, [arg_0])
 }
 
 extern "C" fn native_subr_0465(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[465].entry();
-    super::runtime::call_fixed_subr(465, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(465, ENTRY_0465, [arg_0])
 }
 
 extern "C" fn native_subr_0466(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[466].entry();
-    super::runtime::call_fixed_subr(466, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(466, ENTRY_0466, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0467(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[467].entry();
-    super::runtime::call_fixed_subr(467, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(467, ENTRY_0467, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0468(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[468].entry();
-    super::runtime::call_fixed_subr(468, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(468, ENTRY_0468, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0469(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[469].entry();
-    super::runtime::call_fixed_subr(469, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(469, ENTRY_0469, [arg_0])
 }
 
 extern "C" fn native_subr_0470(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[470].entry();
-    super::runtime::call_fixed_subr(470, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(470, ENTRY_0470, [arg_0])
 }
 
 extern "C" fn native_subr_0471() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[471].entry();
-    super::runtime::call_fixed_subr(471, ENTRY, [])
+    super::runtime::call_fixed_subr(471, ENTRY_0471, [])
 }
 
 extern "C" fn native_subr_0472(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[472].entry();
-    super::runtime::call_fixed_subr(472, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(472, ENTRY_0472, [arg_0])
 }
 
 extern "C" fn native_subr_0473(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[473].entry();
-    super::runtime::call_fixed_subr(473, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(473, ENTRY_0473, [arg_0])
 }
 
 extern "C" fn native_subr_0474(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[474].entry();
-    super::runtime::call_fixed_subr(474, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(474, ENTRY_0474, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0475(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[475].entry();
-    super::runtime::call_fixed_subr(475, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(475, ENTRY_0475, [arg_0])
 }
 
 extern "C" fn native_subr_0476(
@@ -13342,8 +15759,7 @@ extern "C" fn native_subr_0476(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[476].entry();
-    super::runtime::call_fixed_subr(476, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(476, ENTRY_0476, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0477(
@@ -13351,88 +15767,74 @@ extern "C" fn native_subr_0477(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[477].entry();
-    super::runtime::call_fixed_subr(477, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(477, ENTRY_0477, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0478() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[478].entry();
-    super::runtime::call_fixed_subr(478, ENTRY, [])
+    super::runtime::call_fixed_subr(478, ENTRY_0478, [])
 }
 
 extern "C" fn native_subr_0479() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[479].entry();
-    super::runtime::call_fixed_subr(479, ENTRY, [])
+    super::runtime::call_fixed_subr(479, ENTRY_0479, [])
 }
 
 extern "C" fn native_subr_0480(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[480].entry();
-    super::runtime::call_fixed_subr(480, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(480, ENTRY_0480, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0481() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[481].entry();
-    super::runtime::call_fixed_subr(481, ENTRY, [])
+    super::runtime::call_fixed_subr(481, ENTRY_0481, [])
 }
 
 extern "C" fn native_subr_0482(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[482].entry();
-    super::runtime::call_fixed_subr(482, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(482, ENTRY_0482, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0483(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[483].entry();
-    super::runtime::call_fixed_subr(483, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(483, ENTRY_0483, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0484(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[484].entry();
-    super::runtime::call_fixed_subr(484, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(484, ENTRY_0484, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0485(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[485].entry();
-    super::runtime::call_fixed_subr(485, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(485, ENTRY_0485, [arg_0])
 }
 
 extern "C" fn native_subr_0486() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[486].entry();
-    super::runtime::call_fixed_subr(486, ENTRY, [])
+    super::runtime::call_fixed_subr(486, ENTRY_0486, [])
 }
 
 extern "C" fn native_subr_0487() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[487].entry();
-    super::runtime::call_fixed_subr(487, ENTRY, [])
+    super::runtime::call_fixed_subr(487, ENTRY_0487, [])
 }
 
 extern "C" fn native_subr_0489(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[489].entry();
-    super::runtime::call_fixed_subr(489, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(489, ENTRY_0489, [arg_0])
 }
 
 extern "C" fn native_subr_0490(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[490].entry();
-    super::runtime::call_fixed_subr(490, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(490, ENTRY_0490, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0491(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[491].entry();
-    super::runtime::call_fixed_subr(491, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(491, ENTRY_0491, [arg_0])
 }
 
 extern "C" fn native_subr_0492(
@@ -13441,52 +15843,44 @@ extern "C" fn native_subr_0492(
     arg_2: super::runtime::NativeWord,
     arg_3: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[492].entry();
-    super::runtime::call_fixed_subr(492, ENTRY, [arg_0, arg_1, arg_2, arg_3])
+    super::runtime::call_fixed_subr(492, ENTRY_0492, [arg_0, arg_1, arg_2, arg_3])
 }
 
 extern "C" fn native_subr_0493(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[493].entry();
-    super::runtime::call_fixed_subr(493, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(493, ENTRY_0493, [arg_0])
 }
 
 extern "C" fn native_subr_0494(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[494].entry();
-    super::runtime::call_fixed_subr(494, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(494, ENTRY_0494, [arg_0])
 }
 
 extern "C" fn native_subr_0495(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[495].entry();
-    super::runtime::call_fixed_subr(495, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(495, ENTRY_0495, [arg_0])
 }
 
 extern "C" fn native_subr_0496(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[496].entry();
-    super::runtime::call_fixed_subr(496, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(496, ENTRY_0496, [arg_0])
 }
 
 extern "C" fn native_subr_0497(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[497].entry();
-    super::runtime::call_fixed_subr(497, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(497, ENTRY_0497, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0498(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[498].entry();
-    super::runtime::call_fixed_subr(498, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(498, ENTRY_0498, [arg_0, arg_1])
 }
 
 unsafe extern "C" fn native_subr_0499(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[499].entry();
-    unsafe { super::runtime::call_many_subr(499, 1, ENTRY, nargs, args) }
+    unsafe { super::runtime::call_many_subr(499, 1, ENTRY_0499, nargs, args) }
 }
 
 extern "C" fn native_subr_0500(
@@ -13494,13 +15888,11 @@ extern "C" fn native_subr_0500(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[500].entry();
-    super::runtime::call_fixed_subr(500, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(500, ENTRY_0500, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0501(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[501].entry();
-    super::runtime::call_fixed_subr(501, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(501, ENTRY_0501, [arg_0])
 }
 
 extern "C" fn native_subr_0502(
@@ -13508,94 +15900,80 @@ extern "C" fn native_subr_0502(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[502].entry();
-    super::runtime::call_fixed_subr(502, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(502, ENTRY_0502, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0503(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[503].entry();
-    super::runtime::call_fixed_subr(503, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(503, ENTRY_0503, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0504(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[504].entry();
-    super::runtime::call_fixed_subr(504, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(504, ENTRY_0504, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0505(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[505].entry();
-    super::runtime::call_fixed_subr(505, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(505, ENTRY_0505, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0506(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[506].entry();
-    super::runtime::call_fixed_subr(506, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(506, ENTRY_0506, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0507(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[507].entry();
-    super::runtime::call_fixed_subr(507, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(507, ENTRY_0507, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0508() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[508].entry();
-    super::runtime::call_fixed_subr(508, ENTRY, [])
+    super::runtime::call_fixed_subr(508, ENTRY_0508, [])
 }
 
 extern "C" fn native_subr_0509() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[509].entry();
-    super::runtime::call_fixed_subr(509, ENTRY, [])
+    super::runtime::call_fixed_subr(509, ENTRY_0509, [])
 }
 
 extern "C" fn native_subr_0510() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[510].entry();
-    super::runtime::call_fixed_subr(510, ENTRY, [])
+    super::runtime::call_fixed_subr(510, ENTRY_0510, [])
 }
 
 extern "C" fn native_subr_0511(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[511].entry();
-    super::runtime::call_fixed_subr(511, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(511, ENTRY_0511, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0512(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[512].entry();
-    super::runtime::call_fixed_subr(512, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(512, ENTRY_0512, [arg_0])
 }
 
 extern "C" fn native_subr_0513(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[513].entry();
-    super::runtime::call_fixed_subr(513, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(513, ENTRY_0513, [arg_0])
 }
 
 extern "C" fn native_subr_0514(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[514].entry();
-    super::runtime::call_fixed_subr(514, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(514, ENTRY_0514, [arg_0])
 }
 
 extern "C" fn native_subr_0515(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[515].entry();
-    super::runtime::call_fixed_subr(515, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(515, ENTRY_0515, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0516(
@@ -13603,18 +15981,15 @@ extern "C" fn native_subr_0516(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[516].entry();
-    super::runtime::call_fixed_subr(516, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(516, ENTRY_0516, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0517(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[517].entry();
-    super::runtime::call_fixed_subr(517, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(517, ENTRY_0517, [arg_0])
 }
 
 extern "C" fn native_subr_0518(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[518].entry();
-    super::runtime::call_fixed_subr(518, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(518, ENTRY_0518, [arg_0])
 }
 
 extern "C" fn native_subr_0519(
@@ -13624,8 +15999,7 @@ extern "C" fn native_subr_0519(
     arg_3: super::runtime::NativeWord,
     arg_4: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[519].entry();
-    super::runtime::call_fixed_subr(519, ENTRY, [arg_0, arg_1, arg_2, arg_3, arg_4])
+    super::runtime::call_fixed_subr(519, ENTRY_0519, [arg_0, arg_1, arg_2, arg_3, arg_4])
 }
 
 extern "C" fn native_subr_0520(
@@ -13634,8 +16008,7 @@ extern "C" fn native_subr_0520(
     arg_2: super::runtime::NativeWord,
     arg_3: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[520].entry();
-    super::runtime::call_fixed_subr(520, ENTRY, [arg_0, arg_1, arg_2, arg_3])
+    super::runtime::call_fixed_subr(520, ENTRY_0520, [arg_0, arg_1, arg_2, arg_3])
 }
 
 extern "C" fn native_subr_0521(
@@ -13644,8 +16017,7 @@ extern "C" fn native_subr_0521(
     arg_2: super::runtime::NativeWord,
     arg_3: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[521].entry();
-    super::runtime::call_fixed_subr(521, ENTRY, [arg_0, arg_1, arg_2, arg_3])
+    super::runtime::call_fixed_subr(521, ENTRY_0521, [arg_0, arg_1, arg_2, arg_3])
 }
 
 extern "C" fn native_subr_0522(
@@ -13654,8 +16026,7 @@ extern "C" fn native_subr_0522(
     arg_2: super::runtime::NativeWord,
     arg_3: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[522].entry();
-    super::runtime::call_fixed_subr(522, ENTRY, [arg_0, arg_1, arg_2, arg_3])
+    super::runtime::call_fixed_subr(522, ENTRY_0522, [arg_0, arg_1, arg_2, arg_3])
 }
 
 extern "C" fn native_subr_0523(
@@ -13664,8 +16035,7 @@ extern "C" fn native_subr_0523(
     arg_2: super::runtime::NativeWord,
     arg_3: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[523].entry();
-    super::runtime::call_fixed_subr(523, ENTRY, [arg_0, arg_1, arg_2, arg_3])
+    super::runtime::call_fixed_subr(523, ENTRY_0523, [arg_0, arg_1, arg_2, arg_3])
 }
 
 extern "C" fn native_subr_0524(
@@ -13674,8 +16044,7 @@ extern "C" fn native_subr_0524(
     arg_2: super::runtime::NativeWord,
     arg_3: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[524].entry();
-    super::runtime::call_fixed_subr(524, ENTRY, [arg_0, arg_1, arg_2, arg_3])
+    super::runtime::call_fixed_subr(524, ENTRY_0524, [arg_0, arg_1, arg_2, arg_3])
 }
 
 extern "C" fn native_subr_0525(
@@ -13684,8 +16053,7 @@ extern "C" fn native_subr_0525(
     arg_2: super::runtime::NativeWord,
     arg_3: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[525].entry();
-    super::runtime::call_fixed_subr(525, ENTRY, [arg_0, arg_1, arg_2, arg_3])
+    super::runtime::call_fixed_subr(525, ENTRY_0525, [arg_0, arg_1, arg_2, arg_3])
 }
 
 extern "C" fn native_subr_0526(
@@ -13694,8 +16062,7 @@ extern "C" fn native_subr_0526(
     arg_2: super::runtime::NativeWord,
     arg_3: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[526].entry();
-    super::runtime::call_fixed_subr(526, ENTRY, [arg_0, arg_1, arg_2, arg_3])
+    super::runtime::call_fixed_subr(526, ENTRY_0526, [arg_0, arg_1, arg_2, arg_3])
 }
 
 extern "C" fn native_subr_0527(
@@ -13704,59 +16071,49 @@ extern "C" fn native_subr_0527(
     arg_2: super::runtime::NativeWord,
     arg_3: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[527].entry();
-    super::runtime::call_fixed_subr(527, ENTRY, [arg_0, arg_1, arg_2, arg_3])
+    super::runtime::call_fixed_subr(527, ENTRY_0527, [arg_0, arg_1, arg_2, arg_3])
 }
 
 extern "C" fn native_subr_0528(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[528].entry();
-    super::runtime::call_fixed_subr(528, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(528, ENTRY_0528, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0529(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[529].entry();
-    super::runtime::call_fixed_subr(529, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(529, ENTRY_0529, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0530() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[530].entry();
-    super::runtime::call_fixed_subr(530, ENTRY, [])
+    super::runtime::call_fixed_subr(530, ENTRY_0530, [])
 }
 
 extern "C" fn native_subr_0531(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[531].entry();
-    super::runtime::call_fixed_subr(531, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(531, ENTRY_0531, [arg_0])
 }
 
 extern "C" fn native_subr_0532(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[532].entry();
-    super::runtime::call_fixed_subr(532, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(532, ENTRY_0532, [arg_0])
 }
 
 extern "C" fn native_subr_0533() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[533].entry();
-    super::runtime::call_fixed_subr(533, ENTRY, [])
+    super::runtime::call_fixed_subr(533, ENTRY_0533, [])
 }
 
 extern "C" fn native_subr_0534(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[534].entry();
-    super::runtime::call_fixed_subr(534, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(534, ENTRY_0534, [arg_0])
 }
 
 extern "C" fn native_subr_0535(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[535].entry();
-    super::runtime::call_fixed_subr(535, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(535, ENTRY_0535, [arg_0])
 }
 
 extern "C" fn native_subr_0536(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[536].entry();
-    super::runtime::call_fixed_subr(536, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(536, ENTRY_0536, [arg_0])
 }
 
 extern "C" fn native_subr_0537(
@@ -13764,34 +16121,29 @@ extern "C" fn native_subr_0537(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[537].entry();
-    super::runtime::call_fixed_subr(537, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(537, ENTRY_0537, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0538(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[538].entry();
-    super::runtime::call_fixed_subr(538, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(538, ENTRY_0538, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0539(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[539].entry();
-    super::runtime::call_fixed_subr(539, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(539, ENTRY_0539, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0540(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[540].entry();
-    super::runtime::call_fixed_subr(540, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(540, ENTRY_0540, [arg_0])
 }
 
 extern "C" fn native_subr_0541() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[541].entry();
-    super::runtime::call_fixed_subr(541, ENTRY, [])
+    super::runtime::call_fixed_subr(541, ENTRY_0541, [])
 }
 
 extern "C" fn native_subr_0542(
@@ -13799,8 +16151,7 @@ extern "C" fn native_subr_0542(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[542].entry();
-    super::runtime::call_fixed_subr(542, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(542, ENTRY_0542, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0543(
@@ -13808,74 +16159,64 @@ extern "C" fn native_subr_0543(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[543].entry();
-    super::runtime::call_fixed_subr(543, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(543, ENTRY_0543, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0544(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[544].entry();
-    super::runtime::call_fixed_subr(544, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(544, ENTRY_0544, [arg_0])
 }
 
 extern "C" fn native_subr_0545(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[545].entry();
-    super::runtime::call_fixed_subr(545, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(545, ENTRY_0545, [arg_0])
 }
 
 extern "C" fn native_subr_0546(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[546].entry();
-    super::runtime::call_fixed_subr(546, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(546, ENTRY_0546, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0547(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[547].entry();
-    super::runtime::call_fixed_subr(547, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(547, ENTRY_0547, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0548(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[548].entry();
-    super::runtime::call_fixed_subr(548, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(548, ENTRY_0548, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0549(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[549].entry();
-    super::runtime::call_fixed_subr(549, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(549, ENTRY_0549, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0550(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[550].entry();
-    super::runtime::call_fixed_subr(550, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(550, ENTRY_0550, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0551(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[551].entry();
-    super::runtime::call_fixed_subr(551, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(551, ENTRY_0551, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0552(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[552].entry();
-    super::runtime::call_fixed_subr(552, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(552, ENTRY_0552, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0553(
@@ -13883,8 +16224,7 @@ extern "C" fn native_subr_0553(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[553].entry();
-    super::runtime::call_fixed_subr(553, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(553, ENTRY_0553, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0554(
@@ -13893,34 +16233,29 @@ extern "C" fn native_subr_0554(
     arg_2: super::runtime::NativeWord,
     arg_3: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[554].entry();
-    super::runtime::call_fixed_subr(554, ENTRY, [arg_0, arg_1, arg_2, arg_3])
+    super::runtime::call_fixed_subr(554, ENTRY_0554, [arg_0, arg_1, arg_2, arg_3])
 }
 
 extern "C" fn native_subr_0555(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[555].entry();
-    super::runtime::call_fixed_subr(555, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(555, ENTRY_0555, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0556(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[556].entry();
-    super::runtime::call_fixed_subr(556, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(556, ENTRY_0556, [arg_0])
 }
 
 extern "C" fn native_subr_0557(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[557].entry();
-    super::runtime::call_fixed_subr(557, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(557, ENTRY_0557, [arg_0])
 }
 
 extern "C" fn native_subr_0558(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[558].entry();
-    super::runtime::call_fixed_subr(558, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(558, ENTRY_0558, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0559(
@@ -13928,24 +16263,21 @@ extern "C" fn native_subr_0559(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[559].entry();
-    super::runtime::call_fixed_subr(559, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(559, ENTRY_0559, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0560(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[560].entry();
-    super::runtime::call_fixed_subr(560, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(560, ENTRY_0560, [arg_0, arg_1])
 }
 
 unsafe extern "C" fn native_subr_0561(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[561].entry();
-    unsafe { super::runtime::call_many_subr(561, 0, ENTRY, nargs, args) }
+    unsafe { super::runtime::call_many_subr(561, 0, ENTRY_0561, nargs, args) }
 }
 
 extern "C" fn native_subr_0562(
@@ -13954,58 +16286,50 @@ extern "C" fn native_subr_0562(
     arg_2: super::runtime::NativeWord,
     arg_3: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[562].entry();
-    super::runtime::call_fixed_subr(562, ENTRY, [arg_0, arg_1, arg_2, arg_3])
+    super::runtime::call_fixed_subr(562, ENTRY_0562, [arg_0, arg_1, arg_2, arg_3])
 }
 
 unsafe extern "C" fn native_subr_0563(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[563].entry();
-    unsafe { super::runtime::call_many_subr(563, 0, ENTRY, nargs, args) }
+    unsafe { super::runtime::call_many_subr(563, 0, ENTRY_0563, nargs, args) }
 }
 
 unsafe extern "C" fn native_subr_0564(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[564].entry();
-    unsafe { super::runtime::call_many_subr(564, 0, ENTRY, nargs, args) }
+    unsafe { super::runtime::call_many_subr(564, 0, ENTRY_0564, nargs, args) }
 }
 
 unsafe extern "C" fn native_subr_0565(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[565].entry();
-    unsafe { super::runtime::call_many_subr(565, 0, ENTRY, nargs, args) }
+    unsafe { super::runtime::call_many_subr(565, 0, ENTRY_0565, nargs, args) }
 }
 
 unsafe extern "C" fn native_subr_0566(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[566].entry();
-    unsafe { super::runtime::call_many_subr(566, 0, ENTRY, nargs, args) }
+    unsafe { super::runtime::call_many_subr(566, 0, ENTRY_0566, nargs, args) }
 }
 
 extern "C" fn native_subr_0567() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[567].entry();
-    super::runtime::call_fixed_subr(567, ENTRY, [])
+    super::runtime::call_fixed_subr(567, ENTRY_0567, [])
 }
 
 extern "C" fn native_subr_0568(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[568].entry();
-    super::runtime::call_fixed_subr(568, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(568, ENTRY_0568, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0569(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[569].entry();
-    super::runtime::call_fixed_subr(569, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(569, ENTRY_0569, [arg_0])
 }
 
 extern "C" fn native_subr_0570(
@@ -14013,29 +16337,25 @@ extern "C" fn native_subr_0570(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[570].entry();
-    super::runtime::call_fixed_subr(570, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(570, ENTRY_0570, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0571(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[571].entry();
-    super::runtime::call_fixed_subr(571, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(571, ENTRY_0571, [arg_0])
 }
 
 extern "C" fn native_subr_0572(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[572].entry();
-    super::runtime::call_fixed_subr(572, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(572, ENTRY_0572, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0573(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[573].entry();
-    super::runtime::call_fixed_subr(573, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(573, ENTRY_0573, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0574(
@@ -14043,113 +16363,94 @@ extern "C" fn native_subr_0574(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[574].entry();
-    super::runtime::call_fixed_subr(574, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(574, ENTRY_0574, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0575(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[575].entry();
-    super::runtime::call_fixed_subr(575, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(575, ENTRY_0575, [arg_0])
 }
 
 extern "C" fn native_subr_0576(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[576].entry();
-    super::runtime::call_fixed_subr(576, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(576, ENTRY_0576, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0577(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[577].entry();
-    super::runtime::call_fixed_subr(577, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(577, ENTRY_0577, [arg_0])
 }
 
 extern "C" fn native_subr_0578(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[578].entry();
-    super::runtime::call_fixed_subr(578, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(578, ENTRY_0578, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0579(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[579].entry();
-    super::runtime::call_fixed_subr(579, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(579, ENTRY_0579, [arg_0])
 }
 
 extern "C" fn native_subr_0580(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[580].entry();
-    super::runtime::call_fixed_subr(580, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(580, ENTRY_0580, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0581(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[581].entry();
-    super::runtime::call_fixed_subr(581, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(581, ENTRY_0581, [arg_0])
 }
 
 extern "C" fn native_subr_0582(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[582].entry();
-    super::runtime::call_fixed_subr(582, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(582, ENTRY_0582, [arg_0])
 }
 
 extern "C" fn native_subr_0583(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[583].entry();
-    super::runtime::call_fixed_subr(583, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(583, ENTRY_0583, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0584(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[584].entry();
-    super::runtime::call_fixed_subr(584, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(584, ENTRY_0584, [arg_0])
 }
 
 extern "C" fn native_subr_0585(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[585].entry();
-    super::runtime::call_fixed_subr(585, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(585, ENTRY_0585, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0586(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[586].entry();
-    super::runtime::call_fixed_subr(586, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(586, ENTRY_0586, [arg_0])
 }
 
 extern "C" fn native_subr_0587(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[587].entry();
-    super::runtime::call_fixed_subr(587, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(587, ENTRY_0587, [arg_0])
 }
 
 extern "C" fn native_subr_0588(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[588].entry();
-    super::runtime::call_fixed_subr(588, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(588, ENTRY_0588, [arg_0])
 }
 
 extern "C" fn native_subr_0589(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[589].entry();
-    super::runtime::call_fixed_subr(589, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(589, ENTRY_0589, [arg_0])
 }
 
 extern "C" fn native_subr_0590(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[590].entry();
-    super::runtime::call_fixed_subr(590, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(590, ENTRY_0590, [arg_0])
 }
 
 extern "C" fn native_subr_0591(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[591].entry();
-    super::runtime::call_fixed_subr(591, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(591, ENTRY_0591, [arg_0])
 }
 
 extern "C" fn native_subr_0592(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[592].entry();
-    super::runtime::call_fixed_subr(592, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(592, ENTRY_0592, [arg_0])
 }
 
 extern "C" fn native_subr_0593(
@@ -14162,10 +16463,9 @@ extern "C" fn native_subr_0593(
     arg_6: super::runtime::NativeWord,
     arg_7: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[593].entry();
     super::runtime::call_fixed_subr(
         593,
-        ENTRY,
+        ENTRY_0593,
         [arg_0, arg_1, arg_2, arg_3, arg_4, arg_5, arg_6, arg_7],
     )
 }
@@ -14175,8 +16475,7 @@ extern "C" fn native_subr_0594(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[594].entry();
-    super::runtime::call_fixed_subr(594, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(594, ENTRY_0594, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0595(
@@ -14184,8 +16483,7 @@ extern "C" fn native_subr_0595(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[595].entry();
-    super::runtime::call_fixed_subr(595, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(595, ENTRY_0595, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0596(
@@ -14194,8 +16492,7 @@ extern "C" fn native_subr_0596(
     arg_2: super::runtime::NativeWord,
     arg_3: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[596].entry();
-    super::runtime::call_fixed_subr(596, ENTRY, [arg_0, arg_1, arg_2, arg_3])
+    super::runtime::call_fixed_subr(596, ENTRY_0596, [arg_0, arg_1, arg_2, arg_3])
 }
 
 extern "C" fn native_subr_0597(
@@ -14203,56 +16500,46 @@ extern "C" fn native_subr_0597(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[597].entry();
-    super::runtime::call_fixed_subr(597, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(597, ENTRY_0597, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0598() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[598].entry();
-    super::runtime::call_fixed_subr(598, ENTRY, [])
+    super::runtime::call_fixed_subr(598, ENTRY_0598, [])
 }
 
 extern "C" fn native_subr_0599() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[599].entry();
-    super::runtime::call_fixed_subr(599, ENTRY, [])
+    super::runtime::call_fixed_subr(599, ENTRY_0599, [])
 }
 
 extern "C" fn native_subr_0600() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[600].entry();
-    super::runtime::call_fixed_subr(600, ENTRY, [])
+    super::runtime::call_fixed_subr(600, ENTRY_0600, [])
 }
 
 extern "C" fn native_subr_0601() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[601].entry();
-    super::runtime::call_fixed_subr(601, ENTRY, [])
+    super::runtime::call_fixed_subr(601, ENTRY_0601, [])
 }
 
 extern "C" fn native_subr_0602(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[602].entry();
-    super::runtime::call_fixed_subr(602, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(602, ENTRY_0602, [arg_0])
 }
 
 extern "C" fn native_subr_0603(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[603].entry();
-    super::runtime::call_fixed_subr(603, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(603, ENTRY_0603, [arg_0])
 }
 
 extern "C" fn native_subr_0604(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[604].entry();
-    super::runtime::call_fixed_subr(604, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(604, ENTRY_0604, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0605() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[605].entry();
-    super::runtime::call_fixed_subr(605, ENTRY, [])
+    super::runtime::call_fixed_subr(605, ENTRY_0605, [])
 }
 
 extern "C" fn native_subr_0606() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[606].entry();
-    super::runtime::call_fixed_subr(606, ENTRY, [])
+    super::runtime::call_fixed_subr(606, ENTRY_0606, [])
 }
 
 extern "C" fn native_subr_0607(
@@ -14261,8 +16548,7 @@ extern "C" fn native_subr_0607(
     arg_2: super::runtime::NativeWord,
     arg_3: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[607].entry();
-    super::runtime::call_fixed_subr(607, ENTRY, [arg_0, arg_1, arg_2, arg_3])
+    super::runtime::call_fixed_subr(607, ENTRY_0607, [arg_0, arg_1, arg_2, arg_3])
 }
 
 extern "C" fn native_subr_0608(
@@ -14270,24 +16556,21 @@ extern "C" fn native_subr_0608(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[608].entry();
-    super::runtime::call_fixed_subr(608, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(608, ENTRY_0608, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0609(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[609].entry();
-    super::runtime::call_fixed_subr(609, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(609, ENTRY_0609, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0610(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[610].entry();
-    super::runtime::call_fixed_subr(610, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(610, ENTRY_0610, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0611(
@@ -14297,8 +16580,7 @@ extern "C" fn native_subr_0611(
     arg_3: super::runtime::NativeWord,
     arg_4: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[611].entry();
-    super::runtime::call_fixed_subr(611, ENTRY, [arg_0, arg_1, arg_2, arg_3, arg_4])
+    super::runtime::call_fixed_subr(611, ENTRY_0611, [arg_0, arg_1, arg_2, arg_3, arg_4])
 }
 
 extern "C" fn native_subr_0612(
@@ -14310,43 +16592,37 @@ extern "C" fn native_subr_0612(
     arg_5: super::runtime::NativeWord,
     arg_6: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[612].entry();
     super::runtime::call_fixed_subr(
         612,
-        ENTRY,
+        ENTRY_0612,
         [arg_0, arg_1, arg_2, arg_3, arg_4, arg_5, arg_6],
     )
 }
 
 extern "C" fn native_subr_0613(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[613].entry();
-    super::runtime::call_fixed_subr(613, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(613, ENTRY_0613, [arg_0])
 }
 
 extern "C" fn native_subr_0614() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[614].entry();
-    super::runtime::call_fixed_subr(614, ENTRY, [])
+    super::runtime::call_fixed_subr(614, ENTRY_0614, [])
 }
 
 extern "C" fn native_subr_0615(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[615].entry();
-    super::runtime::call_fixed_subr(615, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(615, ENTRY_0615, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0616(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[616].entry();
-    super::runtime::call_fixed_subr(616, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(616, ENTRY_0616, [arg_0])
 }
 
 extern "C" fn native_subr_0617(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[617].entry();
-    super::runtime::call_fixed_subr(617, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(617, ENTRY_0617, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0618(
@@ -14354,33 +16630,27 @@ extern "C" fn native_subr_0618(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[618].entry();
-    super::runtime::call_fixed_subr(618, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(618, ENTRY_0618, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0619(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[619].entry();
-    super::runtime::call_fixed_subr(619, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(619, ENTRY_0619, [arg_0])
 }
 
 extern "C" fn native_subr_0620(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[620].entry();
-    super::runtime::call_fixed_subr(620, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(620, ENTRY_0620, [arg_0])
 }
 
 extern "C" fn native_subr_0621(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[621].entry();
-    super::runtime::call_fixed_subr(621, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(621, ENTRY_0621, [arg_0])
 }
 
 extern "C" fn native_subr_0622(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[622].entry();
-    super::runtime::call_fixed_subr(622, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(622, ENTRY_0622, [arg_0])
 }
 
 extern "C" fn native_subr_0623() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[623].entry();
-    super::runtime::call_fixed_subr(623, ENTRY, [])
+    super::runtime::call_fixed_subr(623, ENTRY_0623, [])
 }
 
 extern "C" fn native_subr_0624(
@@ -14388,37 +16658,32 @@ extern "C" fn native_subr_0624(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[624].entry();
-    super::runtime::call_fixed_subr(624, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(624, ENTRY_0624, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0625(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[625].entry();
-    super::runtime::call_fixed_subr(625, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(625, ENTRY_0625, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0626(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[626].entry();
-    super::runtime::call_fixed_subr(626, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(626, ENTRY_0626, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0627(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[627].entry();
-    super::runtime::call_fixed_subr(627, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(627, ENTRY_0627, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0628() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[628].entry();
-    super::runtime::call_fixed_subr(628, ENTRY, [])
+    super::runtime::call_fixed_subr(628, ENTRY_0628, [])
 }
 
 extern "C" fn native_subr_0629(
@@ -14430,10 +16695,9 @@ extern "C" fn native_subr_0629(
     arg_5: super::runtime::NativeWord,
     arg_6: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[629].entry();
     super::runtime::call_fixed_subr(
         629,
-        ENTRY,
+        ENTRY_0629,
         [arg_0, arg_1, arg_2, arg_3, arg_4, arg_5, arg_6],
     )
 }
@@ -14443,92 +16707,76 @@ extern "C" fn native_subr_0630(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[630].entry();
-    super::runtime::call_fixed_subr(630, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(630, ENTRY_0630, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0631(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[631].entry();
-    super::runtime::call_fixed_subr(631, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(631, ENTRY_0631, [arg_0])
 }
 
 extern "C" fn native_subr_0632(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[632].entry();
-    super::runtime::call_fixed_subr(632, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(632, ENTRY_0632, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0633() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[633].entry();
-    super::runtime::call_fixed_subr(633, ENTRY, [])
+    super::runtime::call_fixed_subr(633, ENTRY_0633, [])
 }
 
 extern "C" fn native_subr_0634(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[634].entry();
-    super::runtime::call_fixed_subr(634, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(634, ENTRY_0634, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0635() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[635].entry();
-    super::runtime::call_fixed_subr(635, ENTRY, [])
+    super::runtime::call_fixed_subr(635, ENTRY_0635, [])
 }
 
 extern "C" fn native_subr_0636(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[636].entry();
-    super::runtime::call_fixed_subr(636, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(636, ENTRY_0636, [arg_0])
 }
 
 extern "C" fn native_subr_0637() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[637].entry();
-    super::runtime::call_fixed_subr(637, ENTRY, [])
+    super::runtime::call_fixed_subr(637, ENTRY_0637, [])
 }
 
 extern "C" fn native_subr_0638(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[638].entry();
-    super::runtime::call_fixed_subr(638, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(638, ENTRY_0638, [arg_0])
 }
 
 extern "C" fn native_subr_0639(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[639].entry();
-    super::runtime::call_fixed_subr(639, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(639, ENTRY_0639, [arg_0])
 }
 
 extern "C" fn native_subr_0640(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[640].entry();
-    super::runtime::call_fixed_subr(640, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(640, ENTRY_0640, [arg_0])
 }
 
 extern "C" fn native_subr_0641() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[641].entry();
-    super::runtime::call_fixed_subr(641, ENTRY, [])
+    super::runtime::call_fixed_subr(641, ENTRY_0641, [])
 }
 
 extern "C" fn native_subr_0642() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[642].entry();
-    super::runtime::call_fixed_subr(642, ENTRY, [])
+    super::runtime::call_fixed_subr(642, ENTRY_0642, [])
 }
 
 extern "C" fn native_subr_0643() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[643].entry();
-    super::runtime::call_fixed_subr(643, ENTRY, [])
+    super::runtime::call_fixed_subr(643, ENTRY_0643, [])
 }
 
 extern "C" fn native_subr_0644() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[644].entry();
-    super::runtime::call_fixed_subr(644, ENTRY, [])
+    super::runtime::call_fixed_subr(644, ENTRY_0644, [])
 }
 
 extern "C" fn native_subr_0645(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[645].entry();
-    super::runtime::call_fixed_subr(645, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(645, ENTRY_0645, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0646(
@@ -14538,8 +16786,7 @@ extern "C" fn native_subr_0646(
     arg_3: super::runtime::NativeWord,
     arg_4: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[646].entry();
-    super::runtime::call_fixed_subr(646, ENTRY, [arg_0, arg_1, arg_2, arg_3, arg_4])
+    super::runtime::call_fixed_subr(646, ENTRY_0646, [arg_0, arg_1, arg_2, arg_3, arg_4])
 }
 
 extern "C" fn native_subr_0647(args: super::runtime::NativeWord) -> super::runtime::NativeWord {
@@ -14547,8 +16794,7 @@ extern "C" fn native_subr_0647(args: super::runtime::NativeWord) -> super::runti
 }
 
 extern "C" fn native_subr_0648(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[648].entry();
-    super::runtime::call_fixed_subr(648, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(648, ENTRY_0648, [arg_0])
 }
 
 extern "C" fn native_subr_0649(
@@ -14556,37 +16802,32 @@ extern "C" fn native_subr_0649(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[649].entry();
-    super::runtime::call_fixed_subr(649, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(649, ENTRY_0649, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0650(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[650].entry();
-    super::runtime::call_fixed_subr(650, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(650, ENTRY_0650, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0651() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[651].entry();
-    super::runtime::call_fixed_subr(651, ENTRY, [])
+    super::runtime::call_fixed_subr(651, ENTRY_0651, [])
 }
 
 extern "C" fn native_subr_0652(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[652].entry();
-    super::runtime::call_fixed_subr(652, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(652, ENTRY_0652, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0653(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[653].entry();
-    super::runtime::call_fixed_subr(653, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(653, ENTRY_0653, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0654(
@@ -14594,8 +16835,7 @@ extern "C" fn native_subr_0654(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[654].entry();
-    super::runtime::call_fixed_subr(654, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(654, ENTRY_0654, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0655(
@@ -14605,8 +16845,7 @@ extern "C" fn native_subr_0655(
     arg_3: super::runtime::NativeWord,
     arg_4: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[655].entry();
-    super::runtime::call_fixed_subr(655, ENTRY, [arg_0, arg_1, arg_2, arg_3, arg_4])
+    super::runtime::call_fixed_subr(655, ENTRY_0655, [arg_0, arg_1, arg_2, arg_3, arg_4])
 }
 
 extern "C" fn native_subr_0656(
@@ -14614,8 +16853,7 @@ extern "C" fn native_subr_0656(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[656].entry();
-    super::runtime::call_fixed_subr(656, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(656, ENTRY_0656, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0657(
@@ -14626,8 +16864,7 @@ extern "C" fn native_subr_0657(
     arg_4: super::runtime::NativeWord,
     arg_5: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[657].entry();
-    super::runtime::call_fixed_subr(657, ENTRY, [arg_0, arg_1, arg_2, arg_3, arg_4, arg_5])
+    super::runtime::call_fixed_subr(657, ENTRY_0657, [arg_0, arg_1, arg_2, arg_3, arg_4, arg_5])
 }
 
 extern "C" fn native_subr_0658(
@@ -14635,103 +16872,86 @@ extern "C" fn native_subr_0658(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[658].entry();
-    super::runtime::call_fixed_subr(658, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(658, ENTRY_0658, [arg_0, arg_1, arg_2])
 }
 
 unsafe extern "C" fn native_subr_0659(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[659].entry();
-    unsafe { super::runtime::call_many_subr(659, 1, ENTRY, nargs, args) }
+    unsafe { super::runtime::call_many_subr(659, 1, ENTRY_0659, nargs, args) }
 }
 
 unsafe extern "C" fn native_subr_0660(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[660].entry();
-    unsafe { super::runtime::call_many_subr(660, 1, ENTRY, nargs, args) }
+    unsafe { super::runtime::call_many_subr(660, 1, ENTRY_0660, nargs, args) }
 }
 
 extern "C" fn native_subr_0661() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[661].entry();
-    super::runtime::call_fixed_subr(661, ENTRY, [])
+    super::runtime::call_fixed_subr(661, ENTRY_0661, [])
 }
 
 unsafe extern "C" fn native_subr_0662(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[662].entry();
-    unsafe { super::runtime::call_many_subr(662, 1, ENTRY, nargs, args) }
+    unsafe { super::runtime::call_many_subr(662, 1, ENTRY_0662, nargs, args) }
 }
 
 unsafe extern "C" fn native_subr_0663(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[663].entry();
-    unsafe { super::runtime::call_many_subr(663, 1, ENTRY, nargs, args) }
+    unsafe { super::runtime::call_many_subr(663, 1, ENTRY_0663, nargs, args) }
 }
 
 unsafe extern "C" fn native_subr_0664(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[664].entry();
-    unsafe { super::runtime::call_many_subr(664, 1, ENTRY, nargs, args) }
+    unsafe { super::runtime::call_many_subr(664, 1, ENTRY_0664, nargs, args) }
 }
 
 extern "C" fn native_subr_0665() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[665].entry();
-    super::runtime::call_fixed_subr(665, ENTRY, [])
+    super::runtime::call_fixed_subr(665, ENTRY_0665, [])
 }
 
 extern "C" fn native_subr_0666() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[666].entry();
-    super::runtime::call_fixed_subr(666, ENTRY, [])
+    super::runtime::call_fixed_subr(666, ENTRY_0666, [])
 }
 
 extern "C" fn native_subr_0667(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[667].entry();
-    super::runtime::call_fixed_subr(667, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(667, ENTRY_0667, [arg_0])
 }
 
 extern "C" fn native_subr_0668() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[668].entry();
-    super::runtime::call_fixed_subr(668, ENTRY, [])
+    super::runtime::call_fixed_subr(668, ENTRY_0668, [])
 }
 
 extern "C" fn native_subr_0669() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[669].entry();
-    super::runtime::call_fixed_subr(669, ENTRY, [])
+    super::runtime::call_fixed_subr(669, ENTRY_0669, [])
 }
 
 extern "C" fn native_subr_0670() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[670].entry();
-    super::runtime::call_fixed_subr(670, ENTRY, [])
+    super::runtime::call_fixed_subr(670, ENTRY_0670, [])
 }
 
 extern "C" fn native_subr_0671() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[671].entry();
-    super::runtime::call_fixed_subr(671, ENTRY, [])
+    super::runtime::call_fixed_subr(671, ENTRY_0671, [])
 }
 
 extern "C" fn native_subr_0672() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[672].entry();
-    super::runtime::call_fixed_subr(672, ENTRY, [])
+    super::runtime::call_fixed_subr(672, ENTRY_0672, [])
 }
 
 extern "C" fn native_subr_0673(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[673].entry();
-    super::runtime::call_fixed_subr(673, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(673, ENTRY_0673, [arg_0])
 }
 
 extern "C" fn native_subr_0674(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[674].entry();
-    super::runtime::call_fixed_subr(674, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(674, ENTRY_0674, [arg_0])
 }
 
 extern "C" fn native_subr_0675(
@@ -14739,8 +16959,7 @@ extern "C" fn native_subr_0675(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[675].entry();
-    super::runtime::call_fixed_subr(675, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(675, ENTRY_0675, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0676(
@@ -14748,8 +16967,7 @@ extern "C" fn native_subr_0676(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[676].entry();
-    super::runtime::call_fixed_subr(676, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(676, ENTRY_0676, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0677(
@@ -14757,85 +16975,71 @@ extern "C" fn native_subr_0677(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[677].entry();
-    super::runtime::call_fixed_subr(677, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(677, ENTRY_0677, [arg_0, arg_1, arg_2])
 }
 
 unsafe extern "C" fn native_subr_0678(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[678].entry();
-    unsafe { super::runtime::call_many_subr(678, 0, ENTRY, nargs, args) }
+    unsafe { super::runtime::call_many_subr(678, 0, ENTRY_0678, nargs, args) }
 }
 
 unsafe extern "C" fn native_subr_0679(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[679].entry();
-    unsafe { super::runtime::call_many_subr(679, 0, ENTRY, nargs, args) }
+    unsafe { super::runtime::call_many_subr(679, 0, ENTRY_0679, nargs, args) }
 }
 
 unsafe extern "C" fn native_subr_0680(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[680].entry();
-    unsafe { super::runtime::call_many_subr(680, 0, ENTRY, nargs, args) }
+    unsafe { super::runtime::call_many_subr(680, 0, ENTRY_0680, nargs, args) }
 }
 
 unsafe extern "C" fn native_subr_0681(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[681].entry();
-    unsafe { super::runtime::call_many_subr(681, 0, ENTRY, nargs, args) }
+    unsafe { super::runtime::call_many_subr(681, 0, ENTRY_0681, nargs, args) }
 }
 
 extern "C" fn native_subr_0682(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[682].entry();
-    super::runtime::call_fixed_subr(682, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(682, ENTRY_0682, [arg_0])
 }
 
 extern "C" fn native_subr_0683(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[683].entry();
-    super::runtime::call_fixed_subr(683, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(683, ENTRY_0683, [arg_0])
 }
 
 extern "C" fn native_subr_0690(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[690].entry();
-    super::runtime::call_fixed_subr(690, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(690, ENTRY_0690, [arg_0])
 }
 
 extern "C" fn native_subr_0691(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[691].entry();
-    super::runtime::call_fixed_subr(691, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(691, ENTRY_0691, [arg_0])
 }
 
 extern "C" fn native_subr_0692() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[692].entry();
-    super::runtime::call_fixed_subr(692, ENTRY, [])
+    super::runtime::call_fixed_subr(692, ENTRY_0692, [])
 }
 
 extern "C" fn native_subr_0693() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[693].entry();
-    super::runtime::call_fixed_subr(693, ENTRY, [])
+    super::runtime::call_fixed_subr(693, ENTRY_0693, [])
 }
 
 extern "C" fn native_subr_0694() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[694].entry();
-    super::runtime::call_fixed_subr(694, ENTRY, [])
+    super::runtime::call_fixed_subr(694, ENTRY_0694, [])
 }
 
 extern "C" fn native_subr_0695() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[695].entry();
-    super::runtime::call_fixed_subr(695, ENTRY, [])
+    super::runtime::call_fixed_subr(695, ENTRY_0695, [])
 }
 
 extern "C" fn native_subr_0698(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[698].entry();
-    super::runtime::call_fixed_subr(698, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(698, ENTRY_0698, [arg_0])
 }
 
 extern "C" fn native_subr_0699(args: super::runtime::NativeWord) -> super::runtime::NativeWord {
@@ -14847,23 +17051,19 @@ extern "C" fn native_subr_0700(args: super::runtime::NativeWord) -> super::runti
 }
 
 extern "C" fn native_subr_0701(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[701].entry();
-    super::runtime::call_fixed_subr(701, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(701, ENTRY_0701, [arg_0])
 }
 
 extern "C" fn native_subr_0702(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[702].entry();
-    super::runtime::call_fixed_subr(702, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(702, ENTRY_0702, [arg_0])
 }
 
 extern "C" fn native_subr_0703(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[703].entry();
-    super::runtime::call_fixed_subr(703, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(703, ENTRY_0703, [arg_0])
 }
 
 extern "C" fn native_subr_0704(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[704].entry();
-    super::runtime::call_fixed_subr(704, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(704, ENTRY_0704, [arg_0])
 }
 
 extern "C" fn native_subr_0705(
@@ -14873,23 +17073,19 @@ extern "C" fn native_subr_0705(
     arg_3: super::runtime::NativeWord,
     arg_4: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[705].entry();
-    super::runtime::call_fixed_subr(705, ENTRY, [arg_0, arg_1, arg_2, arg_3, arg_4])
+    super::runtime::call_fixed_subr(705, ENTRY_0705, [arg_0, arg_1, arg_2, arg_3, arg_4])
 }
 
 extern "C" fn native_subr_0706(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[706].entry();
-    super::runtime::call_fixed_subr(706, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(706, ENTRY_0706, [arg_0])
 }
 
 extern "C" fn native_subr_0707(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[707].entry();
-    super::runtime::call_fixed_subr(707, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(707, ENTRY_0707, [arg_0])
 }
 
 extern "C" fn native_subr_0708(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[708].entry();
-    super::runtime::call_fixed_subr(708, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(708, ENTRY_0708, [arg_0])
 }
 
 extern "C" fn native_subr_0709(
@@ -14897,8 +17093,7 @@ extern "C" fn native_subr_0709(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[709].entry();
-    super::runtime::call_fixed_subr(709, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(709, ENTRY_0709, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0710(
@@ -14906,28 +17101,23 @@ extern "C" fn native_subr_0710(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[710].entry();
-    super::runtime::call_fixed_subr(710, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(710, ENTRY_0710, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0711() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[711].entry();
-    super::runtime::call_fixed_subr(711, ENTRY, [])
+    super::runtime::call_fixed_subr(711, ENTRY_0711, [])
 }
 
 extern "C" fn native_subr_0712() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[712].entry();
-    super::runtime::call_fixed_subr(712, ENTRY, [])
+    super::runtime::call_fixed_subr(712, ENTRY_0712, [])
 }
 
 extern "C" fn native_subr_0714() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[714].entry();
-    super::runtime::call_fixed_subr(714, ENTRY, [])
+    super::runtime::call_fixed_subr(714, ENTRY_0714, [])
 }
 
 extern "C" fn native_subr_0715() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[715].entry();
-    super::runtime::call_fixed_subr(715, ENTRY, [])
+    super::runtime::call_fixed_subr(715, ENTRY_0715, [])
 }
 
 extern "C" fn native_subr_0716(
@@ -14935,75 +17125,63 @@ extern "C" fn native_subr_0716(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[716].entry();
-    super::runtime::call_fixed_subr(716, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(716, ENTRY_0716, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0717() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[717].entry();
-    super::runtime::call_fixed_subr(717, ENTRY, [])
+    super::runtime::call_fixed_subr(717, ENTRY_0717, [])
 }
 
 extern "C" fn native_subr_0718(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[718].entry();
-    super::runtime::call_fixed_subr(718, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(718, ENTRY_0718, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0719(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[719].entry();
-    super::runtime::call_fixed_subr(719, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(719, ENTRY_0719, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0720(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[720].entry();
-    super::runtime::call_fixed_subr(720, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(720, ENTRY_0720, [arg_0])
 }
 
 extern "C" fn native_subr_0721(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[721].entry();
-    super::runtime::call_fixed_subr(721, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(721, ENTRY_0721, [arg_0])
 }
 
 extern "C" fn native_subr_0722(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[722].entry();
-    super::runtime::call_fixed_subr(722, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(722, ENTRY_0722, [arg_0])
 }
 
 extern "C" fn native_subr_0723(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[723].entry();
-    super::runtime::call_fixed_subr(723, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(723, ENTRY_0723, [arg_0])
 }
 
 extern "C" fn native_subr_0724(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[724].entry();
-    super::runtime::call_fixed_subr(724, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(724, ENTRY_0724, [arg_0, arg_1])
 }
 
 unsafe extern "C" fn native_subr_0725(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[725].entry();
-    unsafe { super::runtime::call_many_subr(725, 1, ENTRY, nargs, args) }
+    unsafe { super::runtime::call_many_subr(725, 1, ENTRY_0725, nargs, args) }
 }
 
 extern "C" fn native_subr_0726() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[726].entry();
-    super::runtime::call_fixed_subr(726, ENTRY, [])
+    super::runtime::call_fixed_subr(726, ENTRY_0726, [])
 }
 
 extern "C" fn native_subr_0727(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[727].entry();
-    super::runtime::call_fixed_subr(727, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(727, ENTRY_0727, [arg_0])
 }
 
 extern "C" fn native_subr_0728(
@@ -15011,127 +17189,107 @@ extern "C" fn native_subr_0728(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[728].entry();
-    super::runtime::call_fixed_subr(728, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(728, ENTRY_0728, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0729(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[729].entry();
-    super::runtime::call_fixed_subr(729, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(729, ENTRY_0729, [arg_0])
 }
 
 extern "C" fn native_subr_0730(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[730].entry();
-    super::runtime::call_fixed_subr(730, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(730, ENTRY_0730, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0731(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[731].entry();
-    super::runtime::call_fixed_subr(731, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(731, ENTRY_0731, [arg_0])
 }
 
 extern "C" fn native_subr_0732(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[732].entry();
-    super::runtime::call_fixed_subr(732, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(732, ENTRY_0732, [arg_0])
 }
 
 extern "C" fn native_subr_0733(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[733].entry();
-    super::runtime::call_fixed_subr(733, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(733, ENTRY_0733, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0734(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[734].entry();
-    super::runtime::call_fixed_subr(734, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(734, ENTRY_0734, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0735(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[735].entry();
-    super::runtime::call_fixed_subr(735, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(735, ENTRY_0735, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0736(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[736].entry();
-    super::runtime::call_fixed_subr(736, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(736, ENTRY_0736, [arg_0])
 }
 
 extern "C" fn native_subr_0737(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[737].entry();
-    super::runtime::call_fixed_subr(737, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(737, ENTRY_0737, [arg_0])
 }
 
 extern "C" fn native_subr_0738(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[738].entry();
-    super::runtime::call_fixed_subr(738, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(738, ENTRY_0738, [arg_0])
 }
 
 extern "C" fn native_subr_0739(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[739].entry();
-    super::runtime::call_fixed_subr(739, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(739, ENTRY_0739, [arg_0])
 }
 
 extern "C" fn native_subr_0740(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[740].entry();
-    super::runtime::call_fixed_subr(740, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(740, ENTRY_0740, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0741() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[741].entry();
-    super::runtime::call_fixed_subr(741, ENTRY, [])
+    super::runtime::call_fixed_subr(741, ENTRY_0741, [])
 }
 
 extern "C" fn native_subr_0742(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[742].entry();
-    super::runtime::call_fixed_subr(742, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(742, ENTRY_0742, [arg_0])
 }
 
 extern "C" fn native_subr_0743() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[743].entry();
-    super::runtime::call_fixed_subr(743, ENTRY, [])
+    super::runtime::call_fixed_subr(743, ENTRY_0743, [])
 }
 
 extern "C" fn native_subr_0744() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[744].entry();
-    super::runtime::call_fixed_subr(744, ENTRY, [])
+    super::runtime::call_fixed_subr(744, ENTRY_0744, [])
 }
 
 extern "C" fn native_subr_0745(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[745].entry();
-    super::runtime::call_fixed_subr(745, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(745, ENTRY_0745, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0746(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[746].entry();
-    super::runtime::call_fixed_subr(746, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(746, ENTRY_0746, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0747(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[747].entry();
-    super::runtime::call_fixed_subr(747, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(747, ENTRY_0747, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0748(
@@ -15139,8 +17297,7 @@ extern "C" fn native_subr_0748(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[748].entry();
-    super::runtime::call_fixed_subr(748, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(748, ENTRY_0748, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0749(
@@ -15151,8 +17308,7 @@ extern "C" fn native_subr_0749(
     arg_4: super::runtime::NativeWord,
     arg_5: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[749].entry();
-    super::runtime::call_fixed_subr(749, ENTRY, [arg_0, arg_1, arg_2, arg_3, arg_4, arg_5])
+    super::runtime::call_fixed_subr(749, ENTRY_0749, [arg_0, arg_1, arg_2, arg_3, arg_4, arg_5])
 }
 
 extern "C" fn native_subr_0750(
@@ -15162,78 +17318,66 @@ extern "C" fn native_subr_0750(
     arg_3: super::runtime::NativeWord,
     arg_4: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[750].entry();
-    super::runtime::call_fixed_subr(750, ENTRY, [arg_0, arg_1, arg_2, arg_3, arg_4])
+    super::runtime::call_fixed_subr(750, ENTRY_0750, [arg_0, arg_1, arg_2, arg_3, arg_4])
 }
 
 extern "C" fn native_subr_0751(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[751].entry();
-    super::runtime::call_fixed_subr(751, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(751, ENTRY_0751, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0752(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[752].entry();
-    super::runtime::call_fixed_subr(752, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(752, ENTRY_0752, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0753(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[753].entry();
-    super::runtime::call_fixed_subr(753, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(753, ENTRY_0753, [arg_0])
 }
 
 extern "C" fn native_subr_0754(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[754].entry();
-    super::runtime::call_fixed_subr(754, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(754, ENTRY_0754, [arg_0])
 }
 
 extern "C" fn native_subr_0755(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[755].entry();
-    super::runtime::call_fixed_subr(755, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(755, ENTRY_0755, [arg_0])
 }
 
 extern "C" fn native_subr_0756(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[756].entry();
-    super::runtime::call_fixed_subr(756, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(756, ENTRY_0756, [arg_0])
 }
 
 extern "C" fn native_subr_0757(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[757].entry();
-    super::runtime::call_fixed_subr(757, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(757, ENTRY_0757, [arg_0])
 }
 
 extern "C" fn native_subr_0758(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[758].entry();
-    super::runtime::call_fixed_subr(758, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(758, ENTRY_0758, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0759(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[759].entry();
-    super::runtime::call_fixed_subr(759, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(759, ENTRY_0759, [arg_0])
 }
 
 unsafe extern "C" fn native_subr_0760(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[760].entry();
-    unsafe { super::runtime::call_many_subr(760, 0, ENTRY, nargs, args) }
+    unsafe { super::runtime::call_many_subr(760, 0, ENTRY_0760, nargs, args) }
 }
 
 unsafe extern "C" fn native_subr_0761(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[761].entry();
-    unsafe { super::runtime::call_many_subr(761, 0, ENTRY, nargs, args) }
+    unsafe { super::runtime::call_many_subr(761, 0, ENTRY_0761, nargs, args) }
 }
 
 extern "C" fn native_subr_0762(
@@ -15241,52 +17385,44 @@ extern "C" fn native_subr_0762(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[762].entry();
-    super::runtime::call_fixed_subr(762, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(762, ENTRY_0762, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0763(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[763].entry();
-    super::runtime::call_fixed_subr(763, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(763, ENTRY_0763, [arg_0])
 }
 
 extern "C" fn native_subr_0764(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[764].entry();
-    super::runtime::call_fixed_subr(764, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(764, ENTRY_0764, [arg_0])
 }
 
 extern "C" fn native_subr_0765(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[765].entry();
-    super::runtime::call_fixed_subr(765, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(765, ENTRY_0765, [arg_0])
 }
 
 extern "C" fn native_subr_0766(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[766].entry();
-    super::runtime::call_fixed_subr(766, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(766, ENTRY_0766, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0767(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[767].entry();
-    super::runtime::call_fixed_subr(767, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(767, ENTRY_0767, [arg_0])
 }
 
 extern "C" fn native_subr_0768(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[768].entry();
-    super::runtime::call_fixed_subr(768, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(768, ENTRY_0768, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0769(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[769].entry();
-    super::runtime::call_fixed_subr(769, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(769, ENTRY_0769, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0770(
@@ -15296,21 +17432,18 @@ extern "C" fn native_subr_0770(
     arg_3: super::runtime::NativeWord,
     arg_4: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[770].entry();
-    super::runtime::call_fixed_subr(770, ENTRY, [arg_0, arg_1, arg_2, arg_3, arg_4])
+    super::runtime::call_fixed_subr(770, ENTRY_0770, [arg_0, arg_1, arg_2, arg_3, arg_4])
 }
 
 extern "C" fn native_subr_0771(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[771].entry();
-    super::runtime::call_fixed_subr(771, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(771, ENTRY_0771, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0772(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[772].entry();
-    super::runtime::call_fixed_subr(772, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(772, ENTRY_0772, [arg_0])
 }
 
 extern "C" fn native_subr_0773(
@@ -15319,61 +17452,50 @@ extern "C" fn native_subr_0773(
     arg_2: super::runtime::NativeWord,
     arg_3: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[773].entry();
-    super::runtime::call_fixed_subr(773, ENTRY, [arg_0, arg_1, arg_2, arg_3])
+    super::runtime::call_fixed_subr(773, ENTRY_0773, [arg_0, arg_1, arg_2, arg_3])
 }
 
 extern "C" fn native_subr_0774(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[774].entry();
-    super::runtime::call_fixed_subr(774, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(774, ENTRY_0774, [arg_0])
 }
 
 extern "C" fn native_subr_0775(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[775].entry();
-    super::runtime::call_fixed_subr(775, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(775, ENTRY_0775, [arg_0])
 }
 
 extern "C" fn native_subr_0776(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[776].entry();
-    super::runtime::call_fixed_subr(776, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(776, ENTRY_0776, [arg_0])
 }
 
 extern "C" fn native_subr_0777() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[777].entry();
-    super::runtime::call_fixed_subr(777, ENTRY, [])
+    super::runtime::call_fixed_subr(777, ENTRY_0777, [])
 }
 
 extern "C" fn native_subr_0778(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[778].entry();
-    super::runtime::call_fixed_subr(778, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(778, ENTRY_0778, [arg_0])
 }
 
 extern "C" fn native_subr_0779() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[779].entry();
-    super::runtime::call_fixed_subr(779, ENTRY, [])
+    super::runtime::call_fixed_subr(779, ENTRY_0779, [])
 }
 
 extern "C" fn native_subr_0780() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[780].entry();
-    super::runtime::call_fixed_subr(780, ENTRY, [])
+    super::runtime::call_fixed_subr(780, ENTRY_0780, [])
 }
 
 extern "C" fn native_subr_0781(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[781].entry();
-    super::runtime::call_fixed_subr(781, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(781, ENTRY_0781, [arg_0])
 }
 
 extern "C" fn native_subr_0782(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[782].entry();
-    super::runtime::call_fixed_subr(782, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(782, ENTRY_0782, [arg_0])
 }
 
 extern "C" fn native_subr_0783(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[783].entry();
-    super::runtime::call_fixed_subr(783, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(783, ENTRY_0783, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0784(
@@ -15381,53 +17503,43 @@ extern "C" fn native_subr_0784(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[784].entry();
-    super::runtime::call_fixed_subr(784, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(784, ENTRY_0784, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0785(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[785].entry();
-    super::runtime::call_fixed_subr(785, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(785, ENTRY_0785, [arg_0])
 }
 
 extern "C" fn native_subr_0786(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[786].entry();
-    super::runtime::call_fixed_subr(786, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(786, ENTRY_0786, [arg_0])
 }
 
 extern "C" fn native_subr_0787(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[787].entry();
-    super::runtime::call_fixed_subr(787, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(787, ENTRY_0787, [arg_0])
 }
 
 extern "C" fn native_subr_0788() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[788].entry();
-    super::runtime::call_fixed_subr(788, ENTRY, [])
+    super::runtime::call_fixed_subr(788, ENTRY_0788, [])
 }
 
 extern "C" fn native_subr_0789() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[789].entry();
-    super::runtime::call_fixed_subr(789, ENTRY, [])
+    super::runtime::call_fixed_subr(789, ENTRY_0789, [])
 }
 
 extern "C" fn native_subr_0790(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[790].entry();
-    super::runtime::call_fixed_subr(790, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(790, ENTRY_0790, [arg_0])
 }
 
 extern "C" fn native_subr_0791(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[791].entry();
-    super::runtime::call_fixed_subr(791, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(791, ENTRY_0791, [arg_0])
 }
 
 extern "C" fn native_subr_0792(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[792].entry();
-    super::runtime::call_fixed_subr(792, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(792, ENTRY_0792, [arg_0])
 }
 
 extern "C" fn native_subr_0793(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[793].entry();
-    super::runtime::call_fixed_subr(793, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(793, ENTRY_0793, [arg_0])
 }
 
 extern "C" fn native_subr_0794(
@@ -15435,8 +17547,7 @@ extern "C" fn native_subr_0794(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[794].entry();
-    super::runtime::call_fixed_subr(794, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(794, ENTRY_0794, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0795(
@@ -15444,8 +17555,7 @@ extern "C" fn native_subr_0795(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[795].entry();
-    super::runtime::call_fixed_subr(795, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(795, ENTRY_0795, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0796(
@@ -15453,8 +17563,7 @@ extern "C" fn native_subr_0796(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[796].entry();
-    super::runtime::call_fixed_subr(796, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(796, ENTRY_0796, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0797(
@@ -15462,41 +17571,34 @@ extern "C" fn native_subr_0797(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[797].entry();
-    super::runtime::call_fixed_subr(797, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(797, ENTRY_0797, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0798(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[798].entry();
-    super::runtime::call_fixed_subr(798, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(798, ENTRY_0798, [arg_0])
 }
 
 extern "C" fn native_subr_0799(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[799].entry();
-    super::runtime::call_fixed_subr(799, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(799, ENTRY_0799, [arg_0])
 }
 
 extern "C" fn native_subr_0800(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[800].entry();
-    super::runtime::call_fixed_subr(800, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(800, ENTRY_0800, [arg_0])
 }
 
 extern "C" fn native_subr_0801(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[801].entry();
-    super::runtime::call_fixed_subr(801, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(801, ENTRY_0801, [arg_0])
 }
 
 extern "C" fn native_subr_0802(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[802].entry();
-    super::runtime::call_fixed_subr(802, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(802, ENTRY_0802, [arg_0])
 }
 
 unsafe extern "C" fn native_subr_0803(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[803].entry();
-    unsafe { super::runtime::call_many_subr(803, 1, ENTRY, nargs, args) }
+    unsafe { super::runtime::call_many_subr(803, 1, ENTRY_0803, nargs, args) }
 }
 
 extern "C" fn native_subr_0804(
@@ -15504,8 +17606,7 @@ extern "C" fn native_subr_0804(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[804].entry();
-    super::runtime::call_fixed_subr(804, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(804, ENTRY_0804, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0805(args: super::runtime::NativeWord) -> super::runtime::NativeWord {
@@ -15513,8 +17614,7 @@ extern "C" fn native_subr_0805(args: super::runtime::NativeWord) -> super::runti
 }
 
 extern "C" fn native_subr_0806() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[806].entry();
-    super::runtime::call_fixed_subr(806, ENTRY, [])
+    super::runtime::call_fixed_subr(806, ENTRY_0806, [])
 }
 
 extern "C" fn native_subr_0807(
@@ -15522,13 +17622,11 @@ extern "C" fn native_subr_0807(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[807].entry();
-    super::runtime::call_fixed_subr(807, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(807, ENTRY_0807, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0808(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[808].entry();
-    super::runtime::call_fixed_subr(808, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(808, ENTRY_0808, [arg_0])
 }
 
 extern "C" fn native_subr_0809(
@@ -15536,72 +17634,60 @@ extern "C" fn native_subr_0809(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[809].entry();
-    super::runtime::call_fixed_subr(809, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(809, ENTRY_0809, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0810(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[810].entry();
-    super::runtime::call_fixed_subr(810, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(810, ENTRY_0810, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0811() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[811].entry();
-    super::runtime::call_fixed_subr(811, ENTRY, [])
+    super::runtime::call_fixed_subr(811, ENTRY_0811, [])
 }
 
 extern "C" fn native_subr_0812(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[812].entry();
-    super::runtime::call_fixed_subr(812, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(812, ENTRY_0812, [arg_0])
 }
 
 extern "C" fn native_subr_0813(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[813].entry();
-    super::runtime::call_fixed_subr(813, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(813, ENTRY_0813, [arg_0])
 }
 
 extern "C" fn native_subr_0814(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[814].entry();
-    super::runtime::call_fixed_subr(814, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(814, ENTRY_0814, [arg_0])
 }
 
 extern "C" fn native_subr_0815(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[815].entry();
-    super::runtime::call_fixed_subr(815, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(815, ENTRY_0815, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0816(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[816].entry();
-    super::runtime::call_fixed_subr(816, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(816, ENTRY_0816, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0817(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[817].entry();
-    super::runtime::call_fixed_subr(817, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(817, ENTRY_0817, [arg_0])
 }
 
 extern "C" fn native_subr_0818(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[818].entry();
-    super::runtime::call_fixed_subr(818, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(818, ENTRY_0818, [arg_0])
 }
 
 extern "C" fn native_subr_0819(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[819].entry();
-    super::runtime::call_fixed_subr(819, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(819, ENTRY_0819, [arg_0])
 }
 
 extern "C" fn native_subr_0820(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[820].entry();
-    super::runtime::call_fixed_subr(820, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(820, ENTRY_0820, [arg_0])
 }
 
 extern "C" fn native_subr_0821(
@@ -15610,18 +17696,15 @@ extern "C" fn native_subr_0821(
     arg_2: super::runtime::NativeWord,
     arg_3: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[821].entry();
-    super::runtime::call_fixed_subr(821, ENTRY, [arg_0, arg_1, arg_2, arg_3])
+    super::runtime::call_fixed_subr(821, ENTRY_0821, [arg_0, arg_1, arg_2, arg_3])
 }
 
 extern "C" fn native_subr_0822(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[822].entry();
-    super::runtime::call_fixed_subr(822, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(822, ENTRY_0822, [arg_0])
 }
 
 extern "C" fn native_subr_0823(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[823].entry();
-    super::runtime::call_fixed_subr(823, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(823, ENTRY_0823, [arg_0])
 }
 
 extern "C" fn native_subr_0824(
@@ -15631,63 +17714,51 @@ extern "C" fn native_subr_0824(
     arg_3: super::runtime::NativeWord,
     arg_4: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[824].entry();
-    super::runtime::call_fixed_subr(824, ENTRY, [arg_0, arg_1, arg_2, arg_3, arg_4])
+    super::runtime::call_fixed_subr(824, ENTRY_0824, [arg_0, arg_1, arg_2, arg_3, arg_4])
 }
 
 extern "C" fn native_subr_0825(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[825].entry();
-    super::runtime::call_fixed_subr(825, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(825, ENTRY_0825, [arg_0])
 }
 
 extern "C" fn native_subr_0826(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[826].entry();
-    super::runtime::call_fixed_subr(826, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(826, ENTRY_0826, [arg_0])
 }
 
 extern "C" fn native_subr_0827(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[827].entry();
-    super::runtime::call_fixed_subr(827, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(827, ENTRY_0827, [arg_0])
 }
 
 extern "C" fn native_subr_0828(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[828].entry();
-    super::runtime::call_fixed_subr(828, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(828, ENTRY_0828, [arg_0])
 }
 
 extern "C" fn native_subr_0829() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[829].entry();
-    super::runtime::call_fixed_subr(829, ENTRY, [])
+    super::runtime::call_fixed_subr(829, ENTRY_0829, [])
 }
 
 extern "C" fn native_subr_0830(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[830].entry();
-    super::runtime::call_fixed_subr(830, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(830, ENTRY_0830, [arg_0])
 }
 
 extern "C" fn native_subr_0831(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[831].entry();
-    super::runtime::call_fixed_subr(831, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(831, ENTRY_0831, [arg_0])
 }
 
 extern "C" fn native_subr_0833(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[833].entry();
-    super::runtime::call_fixed_subr(833, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(833, ENTRY_0833, [arg_0])
 }
 
 extern "C" fn native_subr_0834(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[834].entry();
-    super::runtime::call_fixed_subr(834, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(834, ENTRY_0834, [arg_0])
 }
 
 extern "C" fn native_subr_0835(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[835].entry();
-    super::runtime::call_fixed_subr(835, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(835, ENTRY_0835, [arg_0])
 }
 
 extern "C" fn native_subr_0836(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[836].entry();
-    super::runtime::call_fixed_subr(836, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(836, ENTRY_0836, [arg_0])
 }
 
 extern "C" fn native_subr_0837(
@@ -15695,90 +17766,75 @@ extern "C" fn native_subr_0837(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[837].entry();
-    super::runtime::call_fixed_subr(837, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(837, ENTRY_0837, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0838(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[838].entry();
-    super::runtime::call_fixed_subr(838, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(838, ENTRY_0838, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0839(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[839].entry();
-    super::runtime::call_fixed_subr(839, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(839, ENTRY_0839, [arg_0])
 }
 
 extern "C" fn native_subr_0840(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[840].entry();
-    super::runtime::call_fixed_subr(840, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(840, ENTRY_0840, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0841(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[841].entry();
-    super::runtime::call_fixed_subr(841, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(841, ENTRY_0841, [arg_0])
 }
 
 extern "C" fn native_subr_0842(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[842].entry();
-    super::runtime::call_fixed_subr(842, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(842, ENTRY_0842, [arg_0])
 }
 
 extern "C" fn native_subr_0843(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[843].entry();
-    super::runtime::call_fixed_subr(843, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(843, ENTRY_0843, [arg_0])
 }
 
 extern "C" fn native_subr_0844(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[844].entry();
-    super::runtime::call_fixed_subr(844, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(844, ENTRY_0844, [arg_0])
 }
 
 extern "C" fn native_subr_0845(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[845].entry();
-    super::runtime::call_fixed_subr(845, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(845, ENTRY_0845, [arg_0])
 }
 
 extern "C" fn native_subr_0846(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[846].entry();
-    super::runtime::call_fixed_subr(846, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(846, ENTRY_0846, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0847(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[847].entry();
-    super::runtime::call_fixed_subr(847, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(847, ENTRY_0847, [arg_0])
 }
 
 extern "C" fn native_subr_0848(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[848].entry();
-    super::runtime::call_fixed_subr(848, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(848, ENTRY_0848, [arg_0])
 }
 
 extern "C" fn native_subr_0849(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[849].entry();
-    super::runtime::call_fixed_subr(849, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(849, ENTRY_0849, [arg_0])
 }
 
 extern "C" fn native_subr_0850(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[850].entry();
-    super::runtime::call_fixed_subr(850, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(850, ENTRY_0850, [arg_0])
 }
 
 extern "C" fn native_subr_0851(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[851].entry();
-    super::runtime::call_fixed_subr(851, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(851, ENTRY_0851, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0852(
@@ -15787,214 +17843,179 @@ extern "C" fn native_subr_0852(
     arg_2: super::runtime::NativeWord,
     arg_3: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[852].entry();
-    super::runtime::call_fixed_subr(852, ENTRY, [arg_0, arg_1, arg_2, arg_3])
+    super::runtime::call_fixed_subr(852, ENTRY_0852, [arg_0, arg_1, arg_2, arg_3])
 }
 
 extern "C" fn native_subr_0853(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[853].entry();
-    super::runtime::call_fixed_subr(853, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(853, ENTRY_0853, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0854(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[854].entry();
-    super::runtime::call_fixed_subr(854, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(854, ENTRY_0854, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0855(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[855].entry();
-    super::runtime::call_fixed_subr(855, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(855, ENTRY_0855, [arg_0])
 }
 
 extern "C" fn native_subr_0856(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[856].entry();
-    super::runtime::call_fixed_subr(856, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(856, ENTRY_0856, [arg_0])
 }
 
 extern "C" fn native_subr_0857(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[857].entry();
-    super::runtime::call_fixed_subr(857, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(857, ENTRY_0857, [arg_0])
 }
 
 extern "C" fn native_subr_0858(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[858].entry();
-    super::runtime::call_fixed_subr(858, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(858, ENTRY_0858, [arg_0])
 }
 
 extern "C" fn native_subr_0859(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[859].entry();
-    super::runtime::call_fixed_subr(859, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(859, ENTRY_0859, [arg_0])
 }
 
 extern "C" fn native_subr_0860(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[860].entry();
-    super::runtime::call_fixed_subr(860, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(860, ENTRY_0860, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0861(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[861].entry();
-    super::runtime::call_fixed_subr(861, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(861, ENTRY_0861, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0862(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[862].entry();
-    super::runtime::call_fixed_subr(862, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(862, ENTRY_0862, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0863(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[863].entry();
-    super::runtime::call_fixed_subr(863, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(863, ENTRY_0863, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0864(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[864].entry();
-    super::runtime::call_fixed_subr(864, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(864, ENTRY_0864, [arg_0])
 }
 
 extern "C" fn native_subr_0865(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[865].entry();
-    super::runtime::call_fixed_subr(865, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(865, ENTRY_0865, [arg_0])
 }
 
 extern "C" fn native_subr_0866(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[866].entry();
-    super::runtime::call_fixed_subr(866, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(866, ENTRY_0866, [arg_0])
 }
 
 extern "C" fn native_subr_0867(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[867].entry();
-    super::runtime::call_fixed_subr(867, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(867, ENTRY_0867, [arg_0])
 }
 
 extern "C" fn native_subr_0868(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[868].entry();
-    super::runtime::call_fixed_subr(868, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(868, ENTRY_0868, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0869(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[869].entry();
-    super::runtime::call_fixed_subr(869, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(869, ENTRY_0869, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0870(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[870].entry();
-    super::runtime::call_fixed_subr(870, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(870, ENTRY_0870, [arg_0])
 }
 
 extern "C" fn native_subr_0871(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[871].entry();
-    super::runtime::call_fixed_subr(871, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(871, ENTRY_0871, [arg_0])
 }
 
 extern "C" fn native_subr_0872(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[872].entry();
-    super::runtime::call_fixed_subr(872, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(872, ENTRY_0872, [arg_0])
 }
 
 extern "C" fn native_subr_0873(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[873].entry();
-    super::runtime::call_fixed_subr(873, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(873, ENTRY_0873, [arg_0])
 }
 
 extern "C" fn native_subr_0874(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[874].entry();
-    super::runtime::call_fixed_subr(874, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(874, ENTRY_0874, [arg_0])
 }
 
 extern "C" fn native_subr_0875(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[875].entry();
-    super::runtime::call_fixed_subr(875, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(875, ENTRY_0875, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0876(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[876].entry();
-    super::runtime::call_fixed_subr(876, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(876, ENTRY_0876, [arg_0])
 }
 
 extern "C" fn native_subr_0877(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[877].entry();
-    super::runtime::call_fixed_subr(877, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(877, ENTRY_0877, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0878(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[878].entry();
-    super::runtime::call_fixed_subr(878, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(878, ENTRY_0878, [arg_0])
 }
 
 extern "C" fn native_subr_0879(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[879].entry();
-    super::runtime::call_fixed_subr(879, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(879, ENTRY_0879, [arg_0])
 }
 
 extern "C" fn native_subr_0880(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[880].entry();
-    super::runtime::call_fixed_subr(880, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(880, ENTRY_0880, [arg_0])
 }
 
 extern "C" fn native_subr_0881(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[881].entry();
-    super::runtime::call_fixed_subr(881, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(881, ENTRY_0881, [arg_0])
 }
 
 extern "C" fn native_subr_0882(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[882].entry();
-    super::runtime::call_fixed_subr(882, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(882, ENTRY_0882, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0883(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[883].entry();
-    super::runtime::call_fixed_subr(883, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(883, ENTRY_0883, [arg_0])
 }
 
 extern "C" fn native_subr_0884(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[884].entry();
-    super::runtime::call_fixed_subr(884, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(884, ENTRY_0884, [arg_0])
 }
 
 extern "C" fn native_subr_0886(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[886].entry();
-    super::runtime::call_fixed_subr(886, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(886, ENTRY_0886, [arg_0])
 }
 
 extern "C" fn native_subr_0887(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[887].entry();
-    super::runtime::call_fixed_subr(887, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(887, ENTRY_0887, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0888(
@@ -16002,13 +18023,11 @@ extern "C" fn native_subr_0888(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[888].entry();
-    super::runtime::call_fixed_subr(888, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(888, ENTRY_0888, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0889(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[889].entry();
-    super::runtime::call_fixed_subr(889, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(889, ENTRY_0889, [arg_0])
 }
 
 extern "C" fn native_subr_0890(
@@ -16016,16 +18035,14 @@ extern "C" fn native_subr_0890(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[890].entry();
-    super::runtime::call_fixed_subr(890, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(890, ENTRY_0890, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0891(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[891].entry();
-    super::runtime::call_fixed_subr(891, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(891, ENTRY_0891, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0892(
@@ -16033,53 +18050,46 @@ extern "C" fn native_subr_0892(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[892].entry();
-    super::runtime::call_fixed_subr(892, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(892, ENTRY_0892, [arg_0, arg_1, arg_2])
 }
 
 unsafe extern "C" fn native_subr_0893(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[893].entry();
-    unsafe { super::runtime::call_many_subr(893, 2, ENTRY, nargs, args) }
+    unsafe { super::runtime::call_many_subr(893, 2, ENTRY_0893, nargs, args) }
 }
 
 unsafe extern "C" fn native_subr_0894(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[894].entry();
-    unsafe { super::runtime::call_many_subr(894, 1, ENTRY, nargs, args) }
+    unsafe { super::runtime::call_many_subr(894, 1, ENTRY_0894, nargs, args) }
 }
 
 unsafe extern "C" fn native_subr_0895(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[895].entry();
-    unsafe { super::runtime::call_many_subr(895, 1, ENTRY, nargs, args) }
+    unsafe { super::runtime::call_many_subr(895, 1, ENTRY_0895, nargs, args) }
 }
 
 unsafe extern "C" fn native_subr_0896(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[896].entry();
-    unsafe { super::runtime::call_many_subr(896, 1, ENTRY, nargs, args) }
+    unsafe { super::runtime::call_many_subr(896, 1, ENTRY_0896, nargs, args) }
 }
 
 unsafe extern "C" fn native_subr_0897(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[897].entry();
-    unsafe { super::runtime::call_many_subr(897, 0, ENTRY, nargs, args) }
+    unsafe { super::runtime::call_many_subr(897, 0, ENTRY_0897, nargs, args) }
 }
 
 extern "C" fn native_subr_0898(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[898].entry();
-    super::runtime::call_fixed_subr(898, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(898, ENTRY_0898, [arg_0])
 }
 
 unsafe extern "C" fn native_subr_0900(
@@ -16093,8 +18103,7 @@ extern "C" fn native_subr_0901(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[901].entry();
-    super::runtime::call_fixed_subr(901, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(901, ENTRY_0901, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0903(
@@ -16104,32 +18113,28 @@ extern "C" fn native_subr_0903(
     arg_3: super::runtime::NativeWord,
     arg_4: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[903].entry();
-    super::runtime::call_fixed_subr(903, ENTRY, [arg_0, arg_1, arg_2, arg_3, arg_4])
+    super::runtime::call_fixed_subr(903, ENTRY_0903, [arg_0, arg_1, arg_2, arg_3, arg_4])
 }
 
 extern "C" fn native_subr_0904(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[904].entry();
-    super::runtime::call_fixed_subr(904, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(904, ENTRY_0904, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0905(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[905].entry();
-    super::runtime::call_fixed_subr(905, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(905, ENTRY_0905, [arg_0, arg_1])
 }
 
 unsafe extern "C" fn native_subr_0906(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[906].entry();
-    unsafe { super::runtime::call_many_subr(906, 1, ENTRY, nargs, args) }
+    unsafe { super::runtime::call_many_subr(906, 1, ENTRY_0906, nargs, args) }
 }
 
 extern "C" fn native_subr_0907(args: super::runtime::NativeWord) -> super::runtime::NativeWord {
@@ -16144,8 +18149,7 @@ extern "C" fn native_subr_0909(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[909].entry();
-    super::runtime::call_fixed_subr(909, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(909, ENTRY_0909, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0910(args: super::runtime::NativeWord) -> super::runtime::NativeWord {
@@ -16156,8 +18160,7 @@ extern "C" fn native_subr_0911(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[911].entry();
-    super::runtime::call_fixed_subr(911, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(911, ENTRY_0911, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0912(
@@ -16165,8 +18168,7 @@ extern "C" fn native_subr_0912(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[912].entry();
-    super::runtime::call_fixed_subr(912, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(912, ENTRY_0912, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0913(args: super::runtime::NativeWord) -> super::runtime::NativeWord {
@@ -16182,16 +18184,14 @@ extern "C" fn native_subr_0915(args: super::runtime::NativeWord) -> super::runti
 }
 
 extern "C" fn native_subr_0916(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[916].entry();
-    super::runtime::call_fixed_subr(916, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(916, ENTRY_0916, [arg_0])
 }
 
 extern "C" fn native_subr_0917(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[917].entry();
-    super::runtime::call_fixed_subr(917, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(917, ENTRY_0917, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0918(
@@ -16199,8 +18199,7 @@ extern "C" fn native_subr_0918(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[918].entry();
-    super::runtime::call_fixed_subr(918, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(918, ENTRY_0918, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0919(args: super::runtime::NativeWord) -> super::runtime::NativeWord {
@@ -16212,8 +18211,7 @@ extern "C" fn native_subr_0920(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[920].entry();
-    super::runtime::call_fixed_subr(920, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(920, ENTRY_0920, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0921(
@@ -16221,8 +18219,7 @@ extern "C" fn native_subr_0921(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[921].entry();
-    super::runtime::call_fixed_subr(921, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(921, ENTRY_0921, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0922(args: super::runtime::NativeWord) -> super::runtime::NativeWord {
@@ -16233,13 +18230,11 @@ extern "C" fn native_subr_0923(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[923].entry();
-    super::runtime::call_fixed_subr(923, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(923, ENTRY_0923, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0924(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[924].entry();
-    super::runtime::call_fixed_subr(924, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(924, ENTRY_0924, [arg_0])
 }
 
 extern "C" fn native_subr_0925(
@@ -16249,8 +18244,7 @@ extern "C" fn native_subr_0925(
     arg_3: super::runtime::NativeWord,
     arg_4: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[925].entry();
-    super::runtime::call_fixed_subr(925, ENTRY, [arg_0, arg_1, arg_2, arg_3, arg_4])
+    super::runtime::call_fixed_subr(925, ENTRY_0925, [arg_0, arg_1, arg_2, arg_3, arg_4])
 }
 
 extern "C" fn native_subr_0926(args: super::runtime::NativeWord) -> super::runtime::NativeWord {
@@ -16290,58 +18284,50 @@ extern "C" fn native_subr_0934(args: super::runtime::NativeWord) -> super::runti
 }
 
 extern "C" fn native_subr_0935() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[935].entry();
-    super::runtime::call_fixed_subr(935, ENTRY, [])
+    super::runtime::call_fixed_subr(935, ENTRY_0935, [])
 }
 
 extern "C" fn native_subr_0936(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[936].entry();
-    super::runtime::call_fixed_subr(936, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(936, ENTRY_0936, [arg_0])
 }
 
 extern "C" fn native_subr_0937(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[937].entry();
-    super::runtime::call_fixed_subr(937, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(937, ENTRY_0937, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0938(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[938].entry();
-    super::runtime::call_fixed_subr(938, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(938, ENTRY_0938, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0939(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[939].entry();
-    super::runtime::call_fixed_subr(939, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(939, ENTRY_0939, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0940(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[940].entry();
-    super::runtime::call_fixed_subr(940, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(940, ENTRY_0940, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0941(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[941].entry();
-    super::runtime::call_fixed_subr(941, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(941, ENTRY_0941, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0942(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[942].entry();
-    super::runtime::call_fixed_subr(942, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(942, ENTRY_0942, [arg_0])
 }
 
 extern "C" fn native_subr_0943(
@@ -16349,8 +18335,7 @@ extern "C" fn native_subr_0943(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[943].entry();
-    super::runtime::call_fixed_subr(943, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(943, ENTRY_0943, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0944(
@@ -16358,28 +18343,23 @@ extern "C" fn native_subr_0944(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[944].entry();
-    super::runtime::call_fixed_subr(944, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(944, ENTRY_0944, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0945(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[945].entry();
-    super::runtime::call_fixed_subr(945, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(945, ENTRY_0945, [arg_0])
 }
 
 extern "C" fn native_subr_0946(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[946].entry();
-    super::runtime::call_fixed_subr(946, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(946, ENTRY_0946, [arg_0])
 }
 
 extern "C" fn native_subr_0947(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[947].entry();
-    super::runtime::call_fixed_subr(947, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(947, ENTRY_0947, [arg_0])
 }
 
 extern "C" fn native_subr_0948(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[948].entry();
-    super::runtime::call_fixed_subr(948, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(948, ENTRY_0948, [arg_0])
 }
 
 extern "C" fn native_subr_0949(
@@ -16388,16 +18368,14 @@ extern "C" fn native_subr_0949(
     arg_2: super::runtime::NativeWord,
     arg_3: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[949].entry();
-    super::runtime::call_fixed_subr(949, ENTRY, [arg_0, arg_1, arg_2, arg_3])
+    super::runtime::call_fixed_subr(949, ENTRY_0949, [arg_0, arg_1, arg_2, arg_3])
 }
 
 extern "C" fn native_subr_0950(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[950].entry();
-    super::runtime::call_fixed_subr(950, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(950, ENTRY_0950, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0951(
@@ -16405,8 +18383,7 @@ extern "C" fn native_subr_0951(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[951].entry();
-    super::runtime::call_fixed_subr(951, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(951, ENTRY_0951, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0952(
@@ -16414,8 +18391,7 @@ extern "C" fn native_subr_0952(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[952].entry();
-    super::runtime::call_fixed_subr(952, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(952, ENTRY_0952, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0953(
@@ -16423,8 +18399,7 @@ extern "C" fn native_subr_0953(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[953].entry();
-    super::runtime::call_fixed_subr(953, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(953, ENTRY_0953, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0954(
@@ -16433,8 +18408,7 @@ extern "C" fn native_subr_0954(
     arg_2: super::runtime::NativeWord,
     arg_3: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[954].entry();
-    super::runtime::call_fixed_subr(954, ENTRY, [arg_0, arg_1, arg_2, arg_3])
+    super::runtime::call_fixed_subr(954, ENTRY_0954, [arg_0, arg_1, arg_2, arg_3])
 }
 
 extern "C" fn native_subr_0955(
@@ -16444,8 +18418,7 @@ extern "C" fn native_subr_0955(
     arg_3: super::runtime::NativeWord,
     arg_4: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[955].entry();
-    super::runtime::call_fixed_subr(955, ENTRY, [arg_0, arg_1, arg_2, arg_3, arg_4])
+    super::runtime::call_fixed_subr(955, ENTRY_0955, [arg_0, arg_1, arg_2, arg_3, arg_4])
 }
 
 extern "C" fn native_subr_0956(
@@ -16455,37 +18428,32 @@ extern "C" fn native_subr_0956(
     arg_3: super::runtime::NativeWord,
     arg_4: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[956].entry();
-    super::runtime::call_fixed_subr(956, ENTRY, [arg_0, arg_1, arg_2, arg_3, arg_4])
+    super::runtime::call_fixed_subr(956, ENTRY_0956, [arg_0, arg_1, arg_2, arg_3, arg_4])
 }
 
 extern "C" fn native_subr_0957() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[957].entry();
-    super::runtime::call_fixed_subr(957, ENTRY, [])
+    super::runtime::call_fixed_subr(957, ENTRY_0957, [])
 }
 
 extern "C" fn native_subr_0958(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[958].entry();
-    super::runtime::call_fixed_subr(958, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(958, ENTRY_0958, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0959(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[959].entry();
-    super::runtime::call_fixed_subr(959, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(959, ENTRY_0959, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0960(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[960].entry();
-    super::runtime::call_fixed_subr(960, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(960, ENTRY_0960, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0961(
@@ -16493,8 +18461,7 @@ extern "C" fn native_subr_0961(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[961].entry();
-    super::runtime::call_fixed_subr(961, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(961, ENTRY_0961, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0962(
@@ -16502,18 +18469,15 @@ extern "C" fn native_subr_0962(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[962].entry();
-    super::runtime::call_fixed_subr(962, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(962, ENTRY_0962, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0963(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[963].entry();
-    super::runtime::call_fixed_subr(963, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(963, ENTRY_0963, [arg_0])
 }
 
 extern "C" fn native_subr_0964(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[964].entry();
-    super::runtime::call_fixed_subr(964, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(964, ENTRY_0964, [arg_0])
 }
 
 extern "C" fn native_subr_0965(
@@ -16521,37 +18485,32 @@ extern "C" fn native_subr_0965(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[965].entry();
-    super::runtime::call_fixed_subr(965, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(965, ENTRY_0965, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0966(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[966].entry();
-    super::runtime::call_fixed_subr(966, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(966, ENTRY_0966, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0967(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[967].entry();
-    super::runtime::call_fixed_subr(967, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(967, ENTRY_0967, [arg_0])
 }
 
 extern "C" fn native_subr_0968(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[968].entry();
-    super::runtime::call_fixed_subr(968, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(968, ENTRY_0968, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0969(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[969].entry();
-    super::runtime::call_fixed_subr(969, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(969, ENTRY_0969, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0970(
@@ -16559,16 +18518,14 @@ extern "C" fn native_subr_0970(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[970].entry();
-    super::runtime::call_fixed_subr(970, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(970, ENTRY_0970, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0971(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[971].entry();
-    super::runtime::call_fixed_subr(971, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(971, ENTRY_0971, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0972(
@@ -16576,71 +18533,61 @@ extern "C" fn native_subr_0972(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[972].entry();
-    super::runtime::call_fixed_subr(972, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(972, ENTRY_0972, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_0974(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[974].entry();
-    super::runtime::call_fixed_subr(974, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(974, ENTRY_0974, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0975(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[975].entry();
-    super::runtime::call_fixed_subr(975, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(975, ENTRY_0975, [arg_0])
 }
 
 extern "C" fn native_subr_0976(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[976].entry();
-    super::runtime::call_fixed_subr(976, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(976, ENTRY_0976, [arg_0])
 }
 
 extern "C" fn native_subr_0977(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[977].entry();
-    super::runtime::call_fixed_subr(977, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(977, ENTRY_0977, [arg_0, arg_1])
 }
 
 unsafe extern "C" fn native_subr_0978(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[978].entry();
-    unsafe { super::runtime::call_many_subr(978, 3, ENTRY, nargs, args) }
+    unsafe { super::runtime::call_many_subr(978, 3, ENTRY_0978, nargs, args) }
 }
 
 extern "C" fn native_subr_0979(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[979].entry();
-    super::runtime::call_fixed_subr(979, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(979, ENTRY_0979, [arg_0, arg_1])
 }
 
 unsafe extern "C" fn native_subr_0980(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[980].entry();
-    unsafe { super::runtime::call_many_subr(980, 1, ENTRY, nargs, args) }
+    unsafe { super::runtime::call_many_subr(980, 1, ENTRY_0980, nargs, args) }
 }
 
 extern "C" fn native_subr_0981() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[981].entry();
-    super::runtime::call_fixed_subr(981, ENTRY, [])
+    super::runtime::call_fixed_subr(981, ENTRY_0981, [])
 }
 
 extern "C" fn native_subr_0982(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[982].entry();
-    super::runtime::call_fixed_subr(982, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(982, ENTRY_0982, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0983(
@@ -16652,10 +18599,9 @@ extern "C" fn native_subr_0983(
     arg_5: super::runtime::NativeWord,
     arg_6: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[983].entry();
     super::runtime::call_fixed_subr(
         983,
-        ENTRY,
+        ENTRY_0983,
         [arg_0, arg_1, arg_2, arg_3, arg_4, arg_5, arg_6],
     )
 }
@@ -16669,10 +18615,9 @@ extern "C" fn native_subr_0984(
     arg_5: super::runtime::NativeWord,
     arg_6: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[984].entry();
     super::runtime::call_fixed_subr(
         984,
-        ENTRY,
+        ENTRY_0984,
         [arg_0, arg_1, arg_2, arg_3, arg_4, arg_5, arg_6],
     )
 }
@@ -16686,93 +18631,77 @@ extern "C" fn native_subr_0985(
     arg_5: super::runtime::NativeWord,
     arg_6: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[985].entry();
     super::runtime::call_fixed_subr(
         985,
-        ENTRY,
+        ENTRY_0985,
         [arg_0, arg_1, arg_2, arg_3, arg_4, arg_5, arg_6],
     )
 }
 
 extern "C" fn native_subr_0986() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[986].entry();
-    super::runtime::call_fixed_subr(986, ENTRY, [])
+    super::runtime::call_fixed_subr(986, ENTRY_0986, [])
 }
 
 extern "C" fn native_subr_0987(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[987].entry();
-    super::runtime::call_fixed_subr(987, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(987, ENTRY_0987, [arg_0])
 }
 
 extern "C" fn native_subr_0988() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[988].entry();
-    super::runtime::call_fixed_subr(988, ENTRY, [])
+    super::runtime::call_fixed_subr(988, ENTRY_0988, [])
 }
 
 extern "C" fn native_subr_0989() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[989].entry();
-    super::runtime::call_fixed_subr(989, ENTRY, [])
+    super::runtime::call_fixed_subr(989, ENTRY_0989, [])
 }
 
 extern "C" fn native_subr_0990(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[990].entry();
-    super::runtime::call_fixed_subr(990, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(990, ENTRY_0990, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0991() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[991].entry();
-    super::runtime::call_fixed_subr(991, ENTRY, [])
+    super::runtime::call_fixed_subr(991, ENTRY_0991, [])
 }
 
 extern "C" fn native_subr_0992() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[992].entry();
-    super::runtime::call_fixed_subr(992, ENTRY, [])
+    super::runtime::call_fixed_subr(992, ENTRY_0992, [])
 }
 
 extern "C" fn native_subr_0993(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[993].entry();
-    super::runtime::call_fixed_subr(993, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(993, ENTRY_0993, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_0994(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[994].entry();
-    super::runtime::call_fixed_subr(994, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(994, ENTRY_0994, [arg_0])
 }
 
 extern "C" fn native_subr_0995(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[995].entry();
-    super::runtime::call_fixed_subr(995, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(995, ENTRY_0995, [arg_0])
 }
 
 extern "C" fn native_subr_0996(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[996].entry();
-    super::runtime::call_fixed_subr(996, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(996, ENTRY_0996, [arg_0])
 }
 
 extern "C" fn native_subr_0997(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[997].entry();
-    super::runtime::call_fixed_subr(997, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(997, ENTRY_0997, [arg_0])
 }
 
 extern "C" fn native_subr_0998(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[998].entry();
-    super::runtime::call_fixed_subr(998, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(998, ENTRY_0998, [arg_0])
 }
 
 extern "C" fn native_subr_0999(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[999].entry();
-    super::runtime::call_fixed_subr(999, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(999, ENTRY_0999, [arg_0])
 }
 
 extern "C" fn native_subr_1000(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1000].entry();
-    super::runtime::call_fixed_subr(1000, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1000, ENTRY_1000, [arg_0])
 }
 
 extern "C" fn native_subr_1001(
@@ -16780,91 +18709,77 @@ extern "C" fn native_subr_1001(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1001].entry();
-    super::runtime::call_fixed_subr(1001, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(1001, ENTRY_1001, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_1002(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1002].entry();
-    super::runtime::call_fixed_subr(1002, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1002, ENTRY_1002, [arg_0, arg_1])
 }
 
 unsafe extern "C" fn native_subr_1003(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1003].entry();
-    unsafe { super::runtime::call_many_subr(1003, 13, ENTRY, nargs, args) }
+    unsafe { super::runtime::call_many_subr(1003, 13, ENTRY_1003, nargs, args) }
 }
 
 unsafe extern "C" fn native_subr_1004(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1004].entry();
-    unsafe { super::runtime::call_many_subr(1004, 0, ENTRY, nargs, args) }
+    unsafe { super::runtime::call_many_subr(1004, 0, ENTRY_1004, nargs, args) }
 }
 
 unsafe extern "C" fn native_subr_1005(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1005].entry();
-    unsafe { super::runtime::call_many_subr(1005, 1, ENTRY, nargs, args) }
+    unsafe { super::runtime::call_many_subr(1005, 1, ENTRY_1005, nargs, args) }
 }
 
 extern "C" fn native_subr_1006(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1006].entry();
-    super::runtime::call_fixed_subr(1006, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1006, ENTRY_1006, [arg_0])
 }
 
 extern "C" fn native_subr_1007(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1007].entry();
-    super::runtime::call_fixed_subr(1007, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1007, ENTRY_1007, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_1008(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1008].entry();
-    super::runtime::call_fixed_subr(1008, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1008, ENTRY_1008, [arg_0])
 }
 
 extern "C" fn native_subr_1009(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1009].entry();
-    super::runtime::call_fixed_subr(1009, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1009, ENTRY_1009, [arg_0])
 }
 
 extern "C" fn native_subr_1010(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1010].entry();
-    super::runtime::call_fixed_subr(1010, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1010, ENTRY_1010, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_1011(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1011].entry();
-    super::runtime::call_fixed_subr(1011, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1011, ENTRY_1011, [arg_0])
 }
 
 extern "C" fn native_subr_1012(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1012].entry();
-    super::runtime::call_fixed_subr(1012, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1012, ENTRY_1012, [arg_0])
 }
 
 extern "C" fn native_subr_1013(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1013].entry();
-    super::runtime::call_fixed_subr(1013, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1013, ENTRY_1013, [arg_0])
 }
 
 extern "C" fn native_subr_1014(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1014].entry();
-    super::runtime::call_fixed_subr(1014, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1014, ENTRY_1014, [arg_0])
 }
 
 extern "C" fn native_subr_1015(
@@ -16873,8 +18788,7 @@ extern "C" fn native_subr_1015(
     arg_2: super::runtime::NativeWord,
     arg_3: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1015].entry();
-    super::runtime::call_fixed_subr(1015, ENTRY, [arg_0, arg_1, arg_2, arg_3])
+    super::runtime::call_fixed_subr(1015, ENTRY_1015, [arg_0, arg_1, arg_2, arg_3])
 }
 
 extern "C" fn native_subr_1016(
@@ -16883,8 +18797,7 @@ extern "C" fn native_subr_1016(
     arg_2: super::runtime::NativeWord,
     arg_3: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1016].entry();
-    super::runtime::call_fixed_subr(1016, ENTRY, [arg_0, arg_1, arg_2, arg_3])
+    super::runtime::call_fixed_subr(1016, ENTRY_1016, [arg_0, arg_1, arg_2, arg_3])
 }
 
 extern "C" fn native_subr_1017(
@@ -16893,8 +18806,7 @@ extern "C" fn native_subr_1017(
     arg_2: super::runtime::NativeWord,
     arg_3: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1017].entry();
-    super::runtime::call_fixed_subr(1017, ENTRY, [arg_0, arg_1, arg_2, arg_3])
+    super::runtime::call_fixed_subr(1017, ENTRY_1017, [arg_0, arg_1, arg_2, arg_3])
 }
 
 extern "C" fn native_subr_1018(
@@ -16903,8 +18815,7 @@ extern "C" fn native_subr_1018(
     arg_2: super::runtime::NativeWord,
     arg_3: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1018].entry();
-    super::runtime::call_fixed_subr(1018, ENTRY, [arg_0, arg_1, arg_2, arg_3])
+    super::runtime::call_fixed_subr(1018, ENTRY_1018, [arg_0, arg_1, arg_2, arg_3])
 }
 
 extern "C" fn native_subr_1019(
@@ -16912,8 +18823,7 @@ extern "C" fn native_subr_1019(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1019].entry();
-    super::runtime::call_fixed_subr(1019, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(1019, ENTRY_1019, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_1020(
@@ -16923,8 +18833,7 @@ extern "C" fn native_subr_1020(
     arg_3: super::runtime::NativeWord,
     arg_4: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1020].entry();
-    super::runtime::call_fixed_subr(1020, ENTRY, [arg_0, arg_1, arg_2, arg_3, arg_4])
+    super::runtime::call_fixed_subr(1020, ENTRY_1020, [arg_0, arg_1, arg_2, arg_3, arg_4])
 }
 
 extern "C" fn native_subr_1021(
@@ -16932,16 +18841,14 @@ extern "C" fn native_subr_1021(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1021].entry();
-    super::runtime::call_fixed_subr(1021, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(1021, ENTRY_1021, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_1022(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1022].entry();
-    super::runtime::call_fixed_subr(1022, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1022, ENTRY_1022, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_1023(
@@ -16949,59 +18856,49 @@ extern "C" fn native_subr_1023(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1023].entry();
-    super::runtime::call_fixed_subr(1023, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(1023, ENTRY_1023, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_1024(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1024].entry();
-    super::runtime::call_fixed_subr(1024, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1024, ENTRY_1024, [arg_0])
 }
 
 extern "C" fn native_subr_1025(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1025].entry();
-    super::runtime::call_fixed_subr(1025, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1025, ENTRY_1025, [arg_0])
 }
 
 extern "C" fn native_subr_1026(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1026].entry();
-    super::runtime::call_fixed_subr(1026, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1026, ENTRY_1026, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_1027(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1027].entry();
-    super::runtime::call_fixed_subr(1027, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1027, ENTRY_1027, [arg_0])
 }
 
 extern "C" fn native_subr_1028(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1028].entry();
-    super::runtime::call_fixed_subr(1028, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1028, ENTRY_1028, [arg_0])
 }
 
 extern "C" fn native_subr_1029(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1029].entry();
-    super::runtime::call_fixed_subr(1029, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1029, ENTRY_1029, [arg_0])
 }
 
 unsafe extern "C" fn native_subr_1030(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1030].entry();
-    unsafe { super::runtime::call_many_subr(1030, 1, ENTRY, nargs, args) }
+    unsafe { super::runtime::call_many_subr(1030, 1, ENTRY_1030, nargs, args) }
 }
 
 extern "C" fn native_subr_1031(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1031].entry();
-    super::runtime::call_fixed_subr(1031, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1031, ENTRY_1031, [arg_0])
 }
 
 extern "C" fn native_subr_1032() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1032].entry();
-    super::runtime::call_fixed_subr(1032, ENTRY, [])
+    super::runtime::call_fixed_subr(1032, ENTRY_1032, [])
 }
 
 extern "C" fn native_subr_1033(
@@ -17009,21 +18906,18 @@ extern "C" fn native_subr_1033(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1033].entry();
-    super::runtime::call_fixed_subr(1033, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(1033, ENTRY_1033, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_1034(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1034].entry();
-    super::runtime::call_fixed_subr(1034, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1034, ENTRY_1034, [arg_0])
 }
 
 extern "C" fn native_subr_1035(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1035].entry();
-    super::runtime::call_fixed_subr(1035, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1035, ENTRY_1035, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_1036(
@@ -17033,37 +18927,32 @@ extern "C" fn native_subr_1036(
     arg_3: super::runtime::NativeWord,
     arg_4: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1036].entry();
-    super::runtime::call_fixed_subr(1036, ENTRY, [arg_0, arg_1, arg_2, arg_3, arg_4])
+    super::runtime::call_fixed_subr(1036, ENTRY_1036, [arg_0, arg_1, arg_2, arg_3, arg_4])
 }
 
 extern "C" fn native_subr_1037(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1037].entry();
-    super::runtime::call_fixed_subr(1037, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1037, ENTRY_1037, [arg_0])
 }
 
 extern "C" fn native_subr_1038(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1038].entry();
-    super::runtime::call_fixed_subr(1038, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1038, ENTRY_1038, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_1039(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1039].entry();
-    super::runtime::call_fixed_subr(1039, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1039, ENTRY_1039, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_1040(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1040].entry();
-    super::runtime::call_fixed_subr(1040, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1040, ENTRY_1040, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_1041(
@@ -17071,8 +18960,7 @@ extern "C" fn native_subr_1041(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1041].entry();
-    super::runtime::call_fixed_subr(1041, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(1041, ENTRY_1041, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_1042(
@@ -17081,16 +18969,14 @@ extern "C" fn native_subr_1042(
     arg_2: super::runtime::NativeWord,
     arg_3: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1042].entry();
-    super::runtime::call_fixed_subr(1042, ENTRY, [arg_0, arg_1, arg_2, arg_3])
+    super::runtime::call_fixed_subr(1042, ENTRY_1042, [arg_0, arg_1, arg_2, arg_3])
 }
 
 extern "C" fn native_subr_1043(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1043].entry();
-    super::runtime::call_fixed_subr(1043, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1043, ENTRY_1043, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_1044(
@@ -17098,37 +18984,32 @@ extern "C" fn native_subr_1044(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1044].entry();
-    super::runtime::call_fixed_subr(1044, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(1044, ENTRY_1044, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_1045(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1045].entry();
-    super::runtime::call_fixed_subr(1045, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1045, ENTRY_1045, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_1046(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1046].entry();
-    super::runtime::call_fixed_subr(1046, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1046, ENTRY_1046, [arg_0])
 }
 
 extern "C" fn native_subr_1047(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1047].entry();
-    super::runtime::call_fixed_subr(1047, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1047, ENTRY_1047, [arg_0, arg_1])
 }
 
 unsafe extern "C" fn native_subr_1048(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1048].entry();
-    unsafe { super::runtime::call_many_subr(1048, 17, ENTRY, nargs, args) }
+    unsafe { super::runtime::call_many_subr(1048, 17, ENTRY_1048, nargs, args) }
 }
 
 extern "C" fn native_subr_1049(
@@ -17138,38 +19019,31 @@ extern "C" fn native_subr_1049(
     arg_3: super::runtime::NativeWord,
     arg_4: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1049].entry();
-    super::runtime::call_fixed_subr(1049, ENTRY, [arg_0, arg_1, arg_2, arg_3, arg_4])
+    super::runtime::call_fixed_subr(1049, ENTRY_1049, [arg_0, arg_1, arg_2, arg_3, arg_4])
 }
 
 extern "C" fn native_subr_1050(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1050].entry();
-    super::runtime::call_fixed_subr(1050, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1050, ENTRY_1050, [arg_0])
 }
 
 extern "C" fn native_subr_1051(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1051].entry();
-    super::runtime::call_fixed_subr(1051, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1051, ENTRY_1051, [arg_0])
 }
 
 extern "C" fn native_subr_1052() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1052].entry();
-    super::runtime::call_fixed_subr(1052, ENTRY, [])
+    super::runtime::call_fixed_subr(1052, ENTRY_1052, [])
 }
 
 extern "C" fn native_subr_1053() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1053].entry();
-    super::runtime::call_fixed_subr(1053, ENTRY, [])
+    super::runtime::call_fixed_subr(1053, ENTRY_1053, [])
 }
 
 extern "C" fn native_subr_1054(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1054].entry();
-    super::runtime::call_fixed_subr(1054, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1054, ENTRY_1054, [arg_0])
 }
 
 extern "C" fn native_subr_1055() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1055].entry();
-    super::runtime::call_fixed_subr(1055, ENTRY, [])
+    super::runtime::call_fixed_subr(1055, ENTRY_1055, [])
 }
 
 extern "C" fn native_subr_1056(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
@@ -17177,26 +19051,22 @@ extern "C" fn native_subr_1056(arg_0: super::runtime::NativeWord) -> super::runt
 }
 
 extern "C" fn native_subr_1057(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1057].entry();
-    super::runtime::call_fixed_subr(1057, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1057, ENTRY_1057, [arg_0])
 }
 
 extern "C" fn native_subr_1058() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1058].entry();
-    super::runtime::call_fixed_subr(1058, ENTRY, [])
+    super::runtime::call_fixed_subr(1058, ENTRY_1058, [])
 }
 
 extern "C" fn native_subr_1059(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1059].entry();
-    super::runtime::call_fixed_subr(1059, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1059, ENTRY_1059, [arg_0])
 }
 
 extern "C" fn native_subr_1060(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1060].entry();
-    super::runtime::call_fixed_subr(1060, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1060, ENTRY_1060, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_1061(
@@ -17204,8 +19074,7 @@ extern "C" fn native_subr_1061(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1061].entry();
-    super::runtime::call_fixed_subr(1061, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(1061, ENTRY_1061, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_1062(
@@ -17213,56 +19082,49 @@ extern "C" fn native_subr_1062(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1062].entry();
-    super::runtime::call_fixed_subr(1062, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(1062, ENTRY_1062, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_1063(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1063].entry();
-    super::runtime::call_fixed_subr(1063, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1063, ENTRY_1063, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_1064(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1064].entry();
-    super::runtime::call_fixed_subr(1064, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1064, ENTRY_1064, [arg_0, arg_1])
 }
 
 unsafe extern "C" fn native_subr_1066(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1066].entry();
-    unsafe { super::runtime::call_many_subr(1066, 4, ENTRY, nargs, args) }
+    unsafe { super::runtime::call_many_subr(1066, 4, ENTRY_1066, nargs, args) }
 }
 
 unsafe extern "C" fn native_subr_1067(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1067].entry();
-    unsafe { super::runtime::call_many_subr(1067, 0, ENTRY, nargs, args) }
+    unsafe { super::runtime::call_many_subr(1067, 0, ENTRY_1067, nargs, args) }
 }
 
 unsafe extern "C" fn native_subr_1068(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1068].entry();
-    unsafe { super::runtime::call_many_subr(1068, 1, ENTRY, nargs, args) }
+    unsafe { super::runtime::call_many_subr(1068, 1, ENTRY_1068, nargs, args) }
 }
 
 unsafe extern "C" fn native_subr_1069(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1069].entry();
-    unsafe { super::runtime::call_many_subr(1069, 0, ENTRY, nargs, args) }
+    unsafe { super::runtime::call_many_subr(1069, 0, ENTRY_1069, nargs, args) }
 }
 
 extern "C" fn native_subr_1071(
@@ -17273,72 +19135,60 @@ extern "C" fn native_subr_1071(
 }
 
 extern "C" fn native_subr_1072() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1072].entry();
-    super::runtime::call_fixed_subr(1072, ENTRY, [])
+    super::runtime::call_fixed_subr(1072, ENTRY_1072, [])
 }
 
 extern "C" fn native_subr_1073(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1073].entry();
-    super::runtime::call_fixed_subr(1073, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1073, ENTRY_1073, [arg_0])
 }
 
 extern "C" fn native_subr_1074(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1074].entry();
-    super::runtime::call_fixed_subr(1074, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1074, ENTRY_1074, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_1075() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1075].entry();
-    super::runtime::call_fixed_subr(1075, ENTRY, [])
+    super::runtime::call_fixed_subr(1075, ENTRY_1075, [])
 }
 
 extern "C" fn native_subr_1076() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1076].entry();
-    super::runtime::call_fixed_subr(1076, ENTRY, [])
+    super::runtime::call_fixed_subr(1076, ENTRY_1076, [])
 }
 
 extern "C" fn native_subr_1077() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1077].entry();
-    super::runtime::call_fixed_subr(1077, ENTRY, [])
+    super::runtime::call_fixed_subr(1077, ENTRY_1077, [])
 }
 
 extern "C" fn native_subr_1078() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1078].entry();
-    super::runtime::call_fixed_subr(1078, ENTRY, [])
+    super::runtime::call_fixed_subr(1078, ENTRY_1078, [])
 }
 
 extern "C" fn native_subr_1079(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1079].entry();
-    super::runtime::call_fixed_subr(1079, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1079, ENTRY_1079, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_1080(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1080].entry();
-    super::runtime::call_fixed_subr(1080, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1080, ENTRY_1080, [arg_0])
 }
 
 extern "C" fn native_subr_1081() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1081].entry();
-    super::runtime::call_fixed_subr(1081, ENTRY, [])
+    super::runtime::call_fixed_subr(1081, ENTRY_1081, [])
 }
 
 extern "C" fn native_subr_1082(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1082].entry();
-    super::runtime::call_fixed_subr(1082, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1082, ENTRY_1082, [arg_0])
 }
 
 extern "C" fn native_subr_1083(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1083].entry();
-    super::runtime::call_fixed_subr(1083, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1083, ENTRY_1083, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_1084(
@@ -17350,10 +19200,9 @@ extern "C" fn native_subr_1084(
     arg_5: super::runtime::NativeWord,
     arg_6: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1084].entry();
     super::runtime::call_fixed_subr(
         1084,
-        ENTRY,
+        ENTRY_1084,
         [arg_0, arg_1, arg_2, arg_3, arg_4, arg_5, arg_6],
     )
 }
@@ -17365,52 +19214,44 @@ extern "C" fn native_subr_1085(
     arg_3: super::runtime::NativeWord,
     arg_4: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1085].entry();
-    super::runtime::call_fixed_subr(1085, ENTRY, [arg_0, arg_1, arg_2, arg_3, arg_4])
+    super::runtime::call_fixed_subr(1085, ENTRY_1085, [arg_0, arg_1, arg_2, arg_3, arg_4])
 }
 
 extern "C" fn native_subr_1086(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1086].entry();
-    super::runtime::call_fixed_subr(1086, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1086, ENTRY_1086, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_1087() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1087].entry();
-    super::runtime::call_fixed_subr(1087, ENTRY, [])
+    super::runtime::call_fixed_subr(1087, ENTRY_1087, [])
 }
 
 extern "C" fn native_subr_1088(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1088].entry();
-    super::runtime::call_fixed_subr(1088, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1088, ENTRY_1088, [arg_0])
 }
 
 extern "C" fn native_subr_1089(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1089].entry();
-    super::runtime::call_fixed_subr(1089, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1089, ENTRY_1089, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_1090(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1090].entry();
-    super::runtime::call_fixed_subr(1090, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1090, ENTRY_1090, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_1091(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1091].entry();
-    super::runtime::call_fixed_subr(1091, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1091, ENTRY_1091, [arg_0])
 }
 
 extern "C" fn native_subr_1092(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1092].entry();
-    super::runtime::call_fixed_subr(1092, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1092, ENTRY_1092, [arg_0])
 }
 
 extern "C" fn native_subr_1093(
@@ -17418,8 +19259,7 @@ extern "C" fn native_subr_1093(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1093].entry();
-    super::runtime::call_fixed_subr(1093, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(1093, ENTRY_1093, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_1094(
@@ -17427,69 +19267,57 @@ extern "C" fn native_subr_1094(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1094].entry();
-    super::runtime::call_fixed_subr(1094, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(1094, ENTRY_1094, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_1095(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1095].entry();
-    super::runtime::call_fixed_subr(1095, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1095, ENTRY_1095, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_1096(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1096].entry();
-    super::runtime::call_fixed_subr(1096, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1096, ENTRY_1096, [arg_0])
 }
 
 extern "C" fn native_subr_1097(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1097].entry();
-    super::runtime::call_fixed_subr(1097, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1097, ENTRY_1097, [arg_0])
 }
 
 extern "C" fn native_subr_1098(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1098].entry();
-    super::runtime::call_fixed_subr(1098, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1098, ENTRY_1098, [arg_0])
 }
 
 extern "C" fn native_subr_1099(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1099].entry();
-    super::runtime::call_fixed_subr(1099, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1099, ENTRY_1099, [arg_0])
 }
 
 extern "C" fn native_subr_1100(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1100].entry();
-    super::runtime::call_fixed_subr(1100, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1100, ENTRY_1100, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_1101(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1101].entry();
-    super::runtime::call_fixed_subr(1101, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1101, ENTRY_1101, [arg_0])
 }
 
 extern "C" fn native_subr_1102(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1102].entry();
-    super::runtime::call_fixed_subr(1102, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1102, ENTRY_1102, [arg_0])
 }
 
 extern "C" fn native_subr_1103(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1103].entry();
-    super::runtime::call_fixed_subr(1103, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1103, ENTRY_1103, [arg_0])
 }
 
 extern "C" fn native_subr_1104(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1104].entry();
-    super::runtime::call_fixed_subr(1104, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1104, ENTRY_1104, [arg_0])
 }
 
 extern "C" fn native_subr_1105(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1105].entry();
-    super::runtime::call_fixed_subr(1105, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1105, ENTRY_1105, [arg_0])
 }
 
 extern "C" fn native_subr_1106(
@@ -17497,8 +19325,7 @@ extern "C" fn native_subr_1106(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1106].entry();
-    super::runtime::call_fixed_subr(1106, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(1106, ENTRY_1106, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_1107(
@@ -17506,8 +19333,7 @@ extern "C" fn native_subr_1107(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1107].entry();
-    super::runtime::call_fixed_subr(1107, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(1107, ENTRY_1107, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_1108(
@@ -17515,28 +19341,23 @@ extern "C" fn native_subr_1108(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1108].entry();
-    super::runtime::call_fixed_subr(1108, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(1108, ENTRY_1108, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_1109(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1109].entry();
-    super::runtime::call_fixed_subr(1109, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1109, ENTRY_1109, [arg_0])
 }
 
 extern "C" fn native_subr_1110(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1110].entry();
-    super::runtime::call_fixed_subr(1110, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1110, ENTRY_1110, [arg_0])
 }
 
 extern "C" fn native_subr_1111(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1111].entry();
-    super::runtime::call_fixed_subr(1111, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1111, ENTRY_1111, [arg_0])
 }
 
 extern "C" fn native_subr_1112(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1112].entry();
-    super::runtime::call_fixed_subr(1112, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1112, ENTRY_1112, [arg_0])
 }
 
 extern "C" fn native_subr_1113(
@@ -17547,34 +19368,29 @@ extern "C" fn native_subr_1113(
     arg_4: super::runtime::NativeWord,
     arg_5: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1113].entry();
-    super::runtime::call_fixed_subr(1113, ENTRY, [arg_0, arg_1, arg_2, arg_3, arg_4, arg_5])
+    super::runtime::call_fixed_subr(1113, ENTRY_1113, [arg_0, arg_1, arg_2, arg_3, arg_4, arg_5])
 }
 
 extern "C" fn native_subr_1114(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1114].entry();
-    super::runtime::call_fixed_subr(1114, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1114, ENTRY_1114, [arg_0])
 }
 
 extern "C" fn native_subr_1115(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1115].entry();
-    super::runtime::call_fixed_subr(1115, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1115, ENTRY_1115, [arg_0, arg_1])
 }
 
 unsafe extern "C" fn native_subr_1116(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1116].entry();
-    unsafe { super::runtime::call_many_subr(1116, 1, ENTRY, nargs, args) }
+    unsafe { super::runtime::call_many_subr(1116, 1, ENTRY_1116, nargs, args) }
 }
 
 extern "C" fn native_subr_1117(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1117].entry();
-    super::runtime::call_fixed_subr(1117, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1117, ENTRY_1117, [arg_0])
 }
 
 extern "C" fn native_subr_1118(
@@ -17583,61 +19399,50 @@ extern "C" fn native_subr_1118(
     arg_2: super::runtime::NativeWord,
     arg_3: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1118].entry();
-    super::runtime::call_fixed_subr(1118, ENTRY, [arg_0, arg_1, arg_2, arg_3])
+    super::runtime::call_fixed_subr(1118, ENTRY_1118, [arg_0, arg_1, arg_2, arg_3])
 }
 
 extern "C" fn native_subr_1119(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1119].entry();
-    super::runtime::call_fixed_subr(1119, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1119, ENTRY_1119, [arg_0])
 }
 
 extern "C" fn native_subr_1120(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1120].entry();
-    super::runtime::call_fixed_subr(1120, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1120, ENTRY_1120, [arg_0])
 }
 
 extern "C" fn native_subr_1121(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1121].entry();
-    super::runtime::call_fixed_subr(1121, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1121, ENTRY_1121, [arg_0])
 }
 
 extern "C" fn native_subr_1122(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1122].entry();
-    super::runtime::call_fixed_subr(1122, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1122, ENTRY_1122, [arg_0])
 }
 
 extern "C" fn native_subr_1123(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1123].entry();
-    super::runtime::call_fixed_subr(1123, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1123, ENTRY_1123, [arg_0])
 }
 
 extern "C" fn native_subr_1124(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1124].entry();
-    super::runtime::call_fixed_subr(1124, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1124, ENTRY_1124, [arg_0])
 }
 
 extern "C" fn native_subr_1125(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1125].entry();
-    super::runtime::call_fixed_subr(1125, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1125, ENTRY_1125, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_1126(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1126].entry();
-    super::runtime::call_fixed_subr(1126, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1126, ENTRY_1126, [arg_0])
 }
 
 extern "C" fn native_subr_1127(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1127].entry();
-    super::runtime::call_fixed_subr(1127, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1127, ENTRY_1127, [arg_0])
 }
 
 extern "C" fn native_subr_1128(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1128].entry();
-    super::runtime::call_fixed_subr(1128, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1128, ENTRY_1128, [arg_0])
 }
 
 extern "C" fn native_subr_1129(
@@ -17647,13 +19452,11 @@ extern "C" fn native_subr_1129(
     arg_3: super::runtime::NativeWord,
     arg_4: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1129].entry();
-    super::runtime::call_fixed_subr(1129, ENTRY, [arg_0, arg_1, arg_2, arg_3, arg_4])
+    super::runtime::call_fixed_subr(1129, ENTRY_1129, [arg_0, arg_1, arg_2, arg_3, arg_4])
 }
 
 extern "C" fn native_subr_1130() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1130].entry();
-    super::runtime::call_fixed_subr(1130, ENTRY, [])
+    super::runtime::call_fixed_subr(1130, ENTRY_1130, [])
 }
 
 extern "C" fn native_subr_1131(
@@ -17663,16 +19466,14 @@ extern "C" fn native_subr_1131(
     arg_3: super::runtime::NativeWord,
     arg_4: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1131].entry();
-    super::runtime::call_fixed_subr(1131, ENTRY, [arg_0, arg_1, arg_2, arg_3, arg_4])
+    super::runtime::call_fixed_subr(1131, ENTRY_1131, [arg_0, arg_1, arg_2, arg_3, arg_4])
 }
 
 extern "C" fn native_subr_1132(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1132].entry();
-    super::runtime::call_fixed_subr(1132, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1132, ENTRY_1132, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_1133(
@@ -17680,8 +19481,7 @@ extern "C" fn native_subr_1133(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1133].entry();
-    super::runtime::call_fixed_subr(1133, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(1133, ENTRY_1133, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_1134(
@@ -17689,16 +19489,14 @@ extern "C" fn native_subr_1134(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1134].entry();
-    super::runtime::call_fixed_subr(1134, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(1134, ENTRY_1134, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_1135(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1135].entry();
-    super::runtime::call_fixed_subr(1135, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1135, ENTRY_1135, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_1136(
@@ -17707,8 +19505,7 @@ extern "C" fn native_subr_1136(
     arg_2: super::runtime::NativeWord,
     arg_3: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1136].entry();
-    super::runtime::call_fixed_subr(1136, ENTRY, [arg_0, arg_1, arg_2, arg_3])
+    super::runtime::call_fixed_subr(1136, ENTRY_1136, [arg_0, arg_1, arg_2, arg_3])
 }
 
 extern "C" fn native_subr_1137(
@@ -17716,24 +19513,21 @@ extern "C" fn native_subr_1137(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1137].entry();
-    super::runtime::call_fixed_subr(1137, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(1137, ENTRY_1137, [arg_0, arg_1, arg_2])
 }
 
 unsafe extern "C" fn native_subr_1138(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1138].entry();
-    unsafe { super::runtime::call_many_subr(1138, 2, ENTRY, nargs, args) }
+    unsafe { super::runtime::call_many_subr(1138, 2, ENTRY_1138, nargs, args) }
 }
 
 extern "C" fn native_subr_1139(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1139].entry();
-    super::runtime::call_fixed_subr(1139, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1139, ENTRY_1139, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_1140(
@@ -17741,16 +19535,14 @@ extern "C" fn native_subr_1140(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1140].entry();
-    super::runtime::call_fixed_subr(1140, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(1140, ENTRY_1140, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_1142(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1142].entry();
-    super::runtime::call_fixed_subr(1142, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1142, ENTRY_1142, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_1143(
@@ -17758,26 +19550,22 @@ extern "C" fn native_subr_1143(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1143].entry();
-    super::runtime::call_fixed_subr(1143, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(1143, ENTRY_1143, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_1144(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1144].entry();
-    super::runtime::call_fixed_subr(1144, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1144, ENTRY_1144, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_1145(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1145].entry();
-    super::runtime::call_fixed_subr(1145, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1145, ENTRY_1145, [arg_0])
 }
 
 extern "C" fn native_subr_1146(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1146].entry();
-    super::runtime::call_fixed_subr(1146, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1146, ENTRY_1146, [arg_0])
 }
 
 extern "C" fn native_subr_1147(
@@ -17785,24 +19573,21 @@ extern "C" fn native_subr_1147(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1147].entry();
-    super::runtime::call_fixed_subr(1147, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(1147, ENTRY_1147, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_1148(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1148].entry();
-    super::runtime::call_fixed_subr(1148, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1148, ENTRY_1148, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_1149(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1149].entry();
-    super::runtime::call_fixed_subr(1149, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1149, ENTRY_1149, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_1150(
@@ -17813,40 +19598,35 @@ extern "C" fn native_subr_1150(
 }
 
 extern "C" fn native_subr_1152(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1152].entry();
-    super::runtime::call_fixed_subr(1152, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1152, ENTRY_1152, [arg_0])
 }
 
 extern "C" fn native_subr_1153(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1153].entry();
-    super::runtime::call_fixed_subr(1153, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1153, ENTRY_1153, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_1154(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1154].entry();
-    super::runtime::call_fixed_subr(1154, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1154, ENTRY_1154, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_1155(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1155].entry();
-    super::runtime::call_fixed_subr(1155, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1155, ENTRY_1155, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_1156(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1156].entry();
-    super::runtime::call_fixed_subr(1156, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1156, ENTRY_1156, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_1158(
@@ -17854,8 +19634,7 @@ extern "C" fn native_subr_1158(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1158].entry();
-    super::runtime::call_fixed_subr(1158, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(1158, ENTRY_1158, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_1159(
@@ -17864,8 +19643,7 @@ extern "C" fn native_subr_1159(
     arg_2: super::runtime::NativeWord,
     arg_3: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1159].entry();
-    super::runtime::call_fixed_subr(1159, ENTRY, [arg_0, arg_1, arg_2, arg_3])
+    super::runtime::call_fixed_subr(1159, ENTRY_1159, [arg_0, arg_1, arg_2, arg_3])
 }
 
 extern "C" fn native_subr_1161(
@@ -17873,53 +19651,46 @@ extern "C" fn native_subr_1161(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1161].entry();
-    super::runtime::call_fixed_subr(1161, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(1161, ENTRY_1161, [arg_0, arg_1, arg_2])
 }
 
 unsafe extern "C" fn native_subr_1162(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1162].entry();
-    unsafe { super::runtime::call_many_subr(1162, 1, ENTRY, nargs, args) }
+    unsafe { super::runtime::call_many_subr(1162, 1, ENTRY_1162, nargs, args) }
 }
 
 extern "C" fn native_subr_1163(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1163].entry();
-    super::runtime::call_fixed_subr(1163, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1163, ENTRY_1163, [arg_0])
 }
 
 extern "C" fn native_subr_1165(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1165].entry();
-    super::runtime::call_fixed_subr(1165, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1165, ENTRY_1165, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_1166(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1166].entry();
-    super::runtime::call_fixed_subr(1166, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1166, ENTRY_1166, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_1167(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1167].entry();
-    super::runtime::call_fixed_subr(1167, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1167, ENTRY_1167, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_1168(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1168].entry();
-    super::runtime::call_fixed_subr(1168, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1168, ENTRY_1168, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_1169(
@@ -17927,16 +19698,14 @@ extern "C" fn native_subr_1169(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1169].entry();
-    super::runtime::call_fixed_subr(1169, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(1169, ENTRY_1169, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_1171(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1171].entry();
-    super::runtime::call_fixed_subr(1171, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1171, ENTRY_1171, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_1173(
@@ -17950,8 +19719,7 @@ extern "C" fn native_subr_1174(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1174].entry();
-    super::runtime::call_fixed_subr(1174, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1174, ENTRY_1174, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_1175(
@@ -17965,24 +19733,21 @@ extern "C" fn native_subr_1176(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1176].entry();
-    super::runtime::call_fixed_subr(1176, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1176, ENTRY_1176, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_1177(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1177].entry();
-    super::runtime::call_fixed_subr(1177, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1177, ENTRY_1177, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_1178(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1178].entry();
-    super::runtime::call_fixed_subr(1178, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1178, ENTRY_1178, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_1179(
@@ -17990,8 +19755,7 @@ extern "C" fn native_subr_1179(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1179].entry();
-    super::runtime::call_fixed_subr(1179, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(1179, ENTRY_1179, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_1180(
@@ -17999,72 +19763,60 @@ extern "C" fn native_subr_1180(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1180].entry();
-    super::runtime::call_fixed_subr(1180, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(1180, ENTRY_1180, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_1181(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1181].entry();
-    super::runtime::call_fixed_subr(1181, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1181, ENTRY_1181, [arg_0])
 }
 
 extern "C" fn native_subr_1182(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1182].entry();
-    super::runtime::call_fixed_subr(1182, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1182, ENTRY_1182, [arg_0])
 }
 
 extern "C" fn native_subr_1183(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1183].entry();
-    super::runtime::call_fixed_subr(1183, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1183, ENTRY_1183, [arg_0])
 }
 
 extern "C" fn native_subr_1184(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1184].entry();
-    super::runtime::call_fixed_subr(1184, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1184, ENTRY_1184, [arg_0])
 }
 
 extern "C" fn native_subr_1185(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1185].entry();
-    super::runtime::call_fixed_subr(1185, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1185, ENTRY_1185, [arg_0])
 }
 
 extern "C" fn native_subr_1186(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1186].entry();
-    super::runtime::call_fixed_subr(1186, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1186, ENTRY_1186, [arg_0])
 }
 
 extern "C" fn native_subr_1187(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1187].entry();
-    super::runtime::call_fixed_subr(1187, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1187, ENTRY_1187, [arg_0])
 }
 
 extern "C" fn native_subr_1188(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1188].entry();
-    super::runtime::call_fixed_subr(1188, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1188, ENTRY_1188, [arg_0])
 }
 
 unsafe extern "C" fn native_subr_1189(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1189].entry();
-    unsafe { super::runtime::call_many_subr(1189, 0, ENTRY, nargs, args) }
+    unsafe { super::runtime::call_many_subr(1189, 0, ENTRY_1189, nargs, args) }
 }
 
 unsafe extern "C" fn native_subr_1190(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1190].entry();
-    unsafe { super::runtime::call_many_subr(1190, 0, ENTRY, nargs, args) }
+    unsafe { super::runtime::call_many_subr(1190, 0, ENTRY_1190, nargs, args) }
 }
 
 unsafe extern "C" fn native_subr_1191(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1191].entry();
-    unsafe { super::runtime::call_many_subr(1191, 0, ENTRY, nargs, args) }
+    unsafe { super::runtime::call_many_subr(1191, 0, ENTRY_1191, nargs, args) }
 }
 
 extern "C" fn native_subr_1192(
@@ -18073,8 +19825,7 @@ extern "C" fn native_subr_1192(
     arg_2: super::runtime::NativeWord,
     arg_3: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1192].entry();
-    super::runtime::call_fixed_subr(1192, ENTRY, [arg_0, arg_1, arg_2, arg_3])
+    super::runtime::call_fixed_subr(1192, ENTRY_1192, [arg_0, arg_1, arg_2, arg_3])
 }
 
 extern "C" fn native_subr_1193(
@@ -18083,24 +19834,21 @@ extern "C" fn native_subr_1193(
     arg_2: super::runtime::NativeWord,
     arg_3: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1193].entry();
-    super::runtime::call_fixed_subr(1193, ENTRY, [arg_0, arg_1, arg_2, arg_3])
+    super::runtime::call_fixed_subr(1193, ENTRY_1193, [arg_0, arg_1, arg_2, arg_3])
 }
 
 extern "C" fn native_subr_1194(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1194].entry();
-    super::runtime::call_fixed_subr(1194, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1194, ENTRY_1194, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_1195(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1195].entry();
-    super::runtime::call_fixed_subr(1195, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1195, ENTRY_1195, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_1196(
@@ -18112,10 +19860,9 @@ extern "C" fn native_subr_1196(
     arg_5: super::runtime::NativeWord,
     arg_6: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1196].entry();
     super::runtime::call_fixed_subr(
         1196,
-        ENTRY,
+        ENTRY_1196,
         [arg_0, arg_1, arg_2, arg_3, arg_4, arg_5, arg_6],
     )
 }
@@ -18124,8 +19871,7 @@ extern "C" fn native_subr_1197(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1197].entry();
-    super::runtime::call_fixed_subr(1197, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1197, ENTRY_1197, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_1198(
@@ -18133,65 +19879,55 @@ extern "C" fn native_subr_1198(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1198].entry();
-    super::runtime::call_fixed_subr(1198, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(1198, ENTRY_1198, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_1199(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1199].entry();
-    super::runtime::call_fixed_subr(1199, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1199, ENTRY_1199, [arg_0])
 }
 
 extern "C" fn native_subr_1200(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1200].entry();
-    super::runtime::call_fixed_subr(1200, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1200, ENTRY_1200, [arg_0])
 }
 
 extern "C" fn native_subr_1201(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1201].entry();
-    super::runtime::call_fixed_subr(1201, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1201, ENTRY_1201, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_1202(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1202].entry();
-    super::runtime::call_fixed_subr(1202, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1202, ENTRY_1202, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_1203(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1203].entry();
-    super::runtime::call_fixed_subr(1203, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1203, ENTRY_1203, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_1204(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1204].entry();
-    super::runtime::call_fixed_subr(1204, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1204, ENTRY_1204, [arg_0])
 }
 
 extern "C" fn native_subr_1206(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1206].entry();
-    super::runtime::call_fixed_subr(1206, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1206, ENTRY_1206, [arg_0])
 }
 
 extern "C" fn native_subr_1208(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1208].entry();
-    super::runtime::call_fixed_subr(1208, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1208, ENTRY_1208, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_1209(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1209].entry();
-    super::runtime::call_fixed_subr(1209, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1209, ENTRY_1209, [arg_0])
 }
 
 extern "C" fn native_subr_1210(
@@ -18199,23 +19935,19 @@ extern "C" fn native_subr_1210(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1210].entry();
-    super::runtime::call_fixed_subr(1210, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(1210, ENTRY_1210, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_1211(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1211].entry();
-    super::runtime::call_fixed_subr(1211, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1211, ENTRY_1211, [arg_0])
 }
 
 extern "C" fn native_subr_1212(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1212].entry();
-    super::runtime::call_fixed_subr(1212, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1212, ENTRY_1212, [arg_0])
 }
 
 extern "C" fn native_subr_1213(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1213].entry();
-    super::runtime::call_fixed_subr(1213, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1213, ENTRY_1213, [arg_0])
 }
 
 extern "C" fn native_subr_1214(
@@ -18223,8 +19955,7 @@ extern "C" fn native_subr_1214(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1214].entry();
-    super::runtime::call_fixed_subr(1214, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(1214, ENTRY_1214, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_1215(
@@ -18238,107 +19969,88 @@ extern "C" fn native_subr_1216(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1216].entry();
-    super::runtime::call_fixed_subr(1216, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1216, ENTRY_1216, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_1219(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1219].entry();
-    super::runtime::call_fixed_subr(1219, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1219, ENTRY_1219, [arg_0])
 }
 
 extern "C" fn native_subr_1220(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1220].entry();
-    super::runtime::call_fixed_subr(1220, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1220, ENTRY_1220, [arg_0])
 }
 
 extern "C" fn native_subr_1221(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1221].entry();
-    super::runtime::call_fixed_subr(1221, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1221, ENTRY_1221, [arg_0])
 }
 
 extern "C" fn native_subr_1222(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1222].entry();
-    super::runtime::call_fixed_subr(1222, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1222, ENTRY_1222, [arg_0])
 }
 
 extern "C" fn native_subr_1223(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1223].entry();
-    super::runtime::call_fixed_subr(1223, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1223, ENTRY_1223, [arg_0])
 }
 
 extern "C" fn native_subr_1224(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1224].entry();
-    super::runtime::call_fixed_subr(1224, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1224, ENTRY_1224, [arg_0])
 }
 
 extern "C" fn native_subr_1225(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1225].entry();
-    super::runtime::call_fixed_subr(1225, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1225, ENTRY_1225, [arg_0])
 }
 
 extern "C" fn native_subr_1226(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1226].entry();
-    super::runtime::call_fixed_subr(1226, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1226, ENTRY_1226, [arg_0])
 }
 
 extern "C" fn native_subr_1227(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1227].entry();
-    super::runtime::call_fixed_subr(1227, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1227, ENTRY_1227, [arg_0])
 }
 
 unsafe extern "C" fn native_subr_1228(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1228].entry();
-    unsafe { super::runtime::call_many_subr(1228, 0, ENTRY, nargs, args) }
+    unsafe { super::runtime::call_many_subr(1228, 0, ENTRY_1228, nargs, args) }
 }
 
 extern "C" fn native_subr_1229(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1229].entry();
-    super::runtime::call_fixed_subr(1229, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1229, ENTRY_1229, [arg_0])
 }
 
 extern "C" fn native_subr_1230(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1230].entry();
-    super::runtime::call_fixed_subr(1230, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1230, ENTRY_1230, [arg_0])
 }
 
 extern "C" fn native_subr_1231(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1231].entry();
-    super::runtime::call_fixed_subr(1231, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1231, ENTRY_1231, [arg_0])
 }
 
 extern "C" fn native_subr_1232(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1232].entry();
-    super::runtime::call_fixed_subr(1232, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1232, ENTRY_1232, [arg_0])
 }
 
 extern "C" fn native_subr_1233(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1233].entry();
-    super::runtime::call_fixed_subr(1233, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1233, ENTRY_1233, [arg_0])
 }
 
 extern "C" fn native_subr_1234(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1234].entry();
-    super::runtime::call_fixed_subr(1234, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1234, ENTRY_1234, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_1235(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1235].entry();
-    super::runtime::call_fixed_subr(1235, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1235, ENTRY_1235, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_1236(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1236].entry();
-    super::runtime::call_fixed_subr(1236, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1236, ENTRY_1236, [arg_0])
 }
 
 extern "C" fn native_subr_1237(
@@ -18346,24 +20058,21 @@ extern "C" fn native_subr_1237(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1237].entry();
-    super::runtime::call_fixed_subr(1237, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(1237, ENTRY_1237, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_1238(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1238].entry();
-    super::runtime::call_fixed_subr(1238, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1238, ENTRY_1238, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_1239(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1239].entry();
-    super::runtime::call_fixed_subr(1239, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1239, ENTRY_1239, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_1240(
@@ -18371,8 +20080,7 @@ extern "C" fn native_subr_1240(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1240].entry();
-    super::runtime::call_fixed_subr(1240, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(1240, ENTRY_1240, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_1241(
@@ -18380,8 +20088,7 @@ extern "C" fn native_subr_1241(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1241].entry();
-    super::runtime::call_fixed_subr(1241, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(1241, ENTRY_1241, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_1242(
@@ -18389,8 +20096,7 @@ extern "C" fn native_subr_1242(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1242].entry();
-    super::runtime::call_fixed_subr(1242, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(1242, ENTRY_1242, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_1243(
@@ -18398,113 +20104,94 @@ extern "C" fn native_subr_1243(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1243].entry();
-    super::runtime::call_fixed_subr(1243, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(1243, ENTRY_1243, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_1244(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1244].entry();
-    super::runtime::call_fixed_subr(1244, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1244, ENTRY_1244, [arg_0])
 }
 
 extern "C" fn native_subr_1245(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1245].entry();
-    super::runtime::call_fixed_subr(1245, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1245, ENTRY_1245, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_1246(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1246].entry();
-    super::runtime::call_fixed_subr(1246, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1246, ENTRY_1246, [arg_0])
 }
 
 extern "C" fn native_subr_1247(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1247].entry();
-    super::runtime::call_fixed_subr(1247, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1247, ENTRY_1247, [arg_0])
 }
 
 extern "C" fn native_subr_1248(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1248].entry();
-    super::runtime::call_fixed_subr(1248, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1248, ENTRY_1248, [arg_0])
 }
 
 extern "C" fn native_subr_1249(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1249].entry();
-    super::runtime::call_fixed_subr(1249, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1249, ENTRY_1249, [arg_0])
 }
 
 extern "C" fn native_subr_1250(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1250].entry();
-    super::runtime::call_fixed_subr(1250, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1250, ENTRY_1250, [arg_0])
 }
 
 extern "C" fn native_subr_1251(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1251].entry();
-    super::runtime::call_fixed_subr(1251, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1251, ENTRY_1251, [arg_0])
 }
 
 extern "C" fn native_subr_1252(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1252].entry();
-    super::runtime::call_fixed_subr(1252, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1252, ENTRY_1252, [arg_0])
 }
 
 extern "C" fn native_subr_1253() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1253].entry();
-    super::runtime::call_fixed_subr(1253, ENTRY, [])
+    super::runtime::call_fixed_subr(1253, ENTRY_1253, [])
 }
 
 extern "C" fn native_subr_1254(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1254].entry();
-    super::runtime::call_fixed_subr(1254, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1254, ENTRY_1254, [arg_0])
 }
 
 extern "C" fn native_subr_1255(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1255].entry();
-    super::runtime::call_fixed_subr(1255, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1255, ENTRY_1255, [arg_0])
 }
 
 extern "C" fn native_subr_1256(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1256].entry();
-    super::runtime::call_fixed_subr(1256, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1256, ENTRY_1256, [arg_0])
 }
 
 extern "C" fn native_subr_1257(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1257].entry();
-    super::runtime::call_fixed_subr(1257, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1257, ENTRY_1257, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_1258(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1258].entry();
-    super::runtime::call_fixed_subr(1258, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1258, ENTRY_1258, [arg_0])
 }
 
 unsafe extern "C" fn native_subr_1259(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1259].entry();
-    unsafe { super::runtime::call_many_subr(1259, 0, ENTRY, nargs, args) }
+    unsafe { super::runtime::call_many_subr(1259, 0, ENTRY_1259, nargs, args) }
 }
 
 unsafe extern "C" fn native_subr_1260(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1260].entry();
-    unsafe { super::runtime::call_many_subr(1260, 0, ENTRY, nargs, args) }
+    unsafe { super::runtime::call_many_subr(1260, 0, ENTRY_1260, nargs, args) }
 }
 
 unsafe extern "C" fn native_subr_1261(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1261].entry();
-    unsafe { super::runtime::call_many_subr(1261, 0, ENTRY, nargs, args) }
+    unsafe { super::runtime::call_many_subr(1261, 0, ENTRY_1261, nargs, args) }
 }
 
 unsafe extern "C" fn native_subr_1262(
@@ -18539,32 +20226,28 @@ extern "C" fn native_subr_1264(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1264].entry();
-    super::runtime::call_fixed_subr(1264, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1264, ENTRY_1264, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_1265(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1265].entry();
-    super::runtime::call_fixed_subr(1265, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1265, ENTRY_1265, [arg_0, arg_1])
 }
 
 unsafe extern "C" fn native_subr_1266(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1266].entry();
-    unsafe { super::runtime::call_many_subr(1266, 1, ENTRY, nargs, args) }
+    unsafe { super::runtime::call_many_subr(1266, 1, ENTRY_1266, nargs, args) }
 }
 
 unsafe extern "C" fn native_subr_1267(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1267].entry();
-    unsafe { super::runtime::call_many_subr(1267, 0, ENTRY, nargs, args) }
+    unsafe { super::runtime::call_many_subr(1267, 0, ENTRY_1267, nargs, args) }
 }
 
 unsafe extern "C" fn native_subr_1268(
@@ -18599,8 +20282,7 @@ extern "C" fn native_subr_1270(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1270].entry();
-    super::runtime::call_fixed_subr(1270, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1270, ENTRY_1270, [arg_0, arg_1])
 }
 
 unsafe extern "C" fn native_subr_1271(
@@ -18677,26 +20359,22 @@ extern "C" fn native_subr_1276(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1276].entry();
-    super::runtime::call_fixed_subr(1276, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1276, ENTRY_1276, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_1277(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1277].entry();
-    super::runtime::call_fixed_subr(1277, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1277, ENTRY_1277, [arg_0])
 }
 
 extern "C" fn native_subr_1280(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1280].entry();
-    super::runtime::call_fixed_subr(1280, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1280, ENTRY_1280, [arg_0])
 }
 
 extern "C" fn native_subr_1281(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1281].entry();
-    super::runtime::call_fixed_subr(1281, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1281, ENTRY_1281, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_1282(
@@ -18707,18 +20385,15 @@ extern "C" fn native_subr_1282(
 }
 
 extern "C" fn native_subr_1283(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1283].entry();
-    super::runtime::call_fixed_subr(1283, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1283, ENTRY_1283, [arg_0])
 }
 
 extern "C" fn native_subr_1284(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1284].entry();
-    super::runtime::call_fixed_subr(1284, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1284, ENTRY_1284, [arg_0])
 }
 
 extern "C" fn native_subr_1285(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1285].entry();
-    super::runtime::call_fixed_subr(1285, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1285, ENTRY_1285, [arg_0])
 }
 
 extern "C" fn native_subr_1286(
@@ -18740,16 +20415,14 @@ extern "C" fn native_subr_1289(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1289].entry();
-    super::runtime::call_fixed_subr(1289, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1289, ENTRY_1289, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_1291(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1291].entry();
-    super::runtime::call_fixed_subr(1291, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1291, ENTRY_1291, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_1292(
@@ -18757,16 +20430,14 @@ extern "C" fn native_subr_1292(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1292].entry();
-    super::runtime::call_fixed_subr(1292, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(1292, ENTRY_1292, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_1293(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1293].entry();
-    super::runtime::call_fixed_subr(1293, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1293, ENTRY_1293, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_1295(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
@@ -18774,21 +20445,18 @@ extern "C" fn native_subr_1295(arg_0: super::runtime::NativeWord) -> super::runt
 }
 
 extern "C" fn native_subr_1296(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1296].entry();
-    super::runtime::call_fixed_subr(1296, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1296, ENTRY_1296, [arg_0])
 }
 
 extern "C" fn native_subr_1297(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1297].entry();
-    super::runtime::call_fixed_subr(1297, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1297, ENTRY_1297, [arg_0])
 }
 
 extern "C" fn native_subr_1298(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1298].entry();
-    super::runtime::call_fixed_subr(1298, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1298, ENTRY_1298, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_1300(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
@@ -18800,102 +20468,84 @@ extern "C" fn native_subr_1301(arg_0: super::runtime::NativeWord) -> super::runt
 }
 
 extern "C" fn native_subr_1302(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1302].entry();
-    super::runtime::call_fixed_subr(1302, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1302, ENTRY_1302, [arg_0])
 }
 
 extern "C" fn native_subr_1303(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1303].entry();
-    super::runtime::call_fixed_subr(1303, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1303, ENTRY_1303, [arg_0])
 }
 
 extern "C" fn native_subr_1304(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1304].entry();
-    super::runtime::call_fixed_subr(1304, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1304, ENTRY_1304, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_1306(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1306].entry();
-    super::runtime::call_fixed_subr(1306, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1306, ENTRY_1306, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_1307(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1307].entry();
-    super::runtime::call_fixed_subr(1307, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1307, ENTRY_1307, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_1312(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1312].entry();
-    super::runtime::call_fixed_subr(1312, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1312, ENTRY_1312, [arg_0])
 }
 
 extern "C" fn native_subr_1313(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1313].entry();
-    super::runtime::call_fixed_subr(1313, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1313, ENTRY_1313, [arg_0])
 }
 
 extern "C" fn native_subr_1314(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1314].entry();
-    super::runtime::call_fixed_subr(1314, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1314, ENTRY_1314, [arg_0])
 }
 
 extern "C" fn native_subr_1316(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1316].entry();
-    super::runtime::call_fixed_subr(1316, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1316, ENTRY_1316, [arg_0])
 }
 
 extern "C" fn native_subr_1323(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1323].entry();
-    super::runtime::call_fixed_subr(1323, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1323, ENTRY_1323, [arg_0])
 }
 
 extern "C" fn native_subr_1325(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1325].entry();
-    super::runtime::call_fixed_subr(1325, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1325, ENTRY_1325, [arg_0])
 }
 
 extern "C" fn native_subr_1326(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1326].entry();
-    super::runtime::call_fixed_subr(1326, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1326, ENTRY_1326, [arg_0])
 }
 
 extern "C" fn native_subr_1327(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1327].entry();
-    super::runtime::call_fixed_subr(1327, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1327, ENTRY_1327, [arg_0])
 }
 
 extern "C" fn native_subr_1330(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1330].entry();
-    super::runtime::call_fixed_subr(1330, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1330, ENTRY_1330, [arg_0])
 }
 
 extern "C" fn native_subr_1346(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1346].entry();
-    super::runtime::call_fixed_subr(1346, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1346, ENTRY_1346, [arg_0])
 }
 
 extern "C" fn native_subr_1350(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1350].entry();
-    super::runtime::call_fixed_subr(1350, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1350, ENTRY_1350, [arg_0])
 }
 
 extern "C" fn native_subr_1351(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1351].entry();
-    super::runtime::call_fixed_subr(1351, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1351, ENTRY_1351, [arg_0])
 }
 
 extern "C" fn native_subr_1352(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1352].entry();
-    super::runtime::call_fixed_subr(1352, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1352, ENTRY_1352, [arg_0])
 }
 
 extern "C" fn native_subr_1353(
@@ -18904,21 +20554,18 @@ extern "C" fn native_subr_1353(
     arg_2: super::runtime::NativeWord,
     arg_3: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1353].entry();
-    super::runtime::call_fixed_subr(1353, ENTRY, [arg_0, arg_1, arg_2, arg_3])
+    super::runtime::call_fixed_subr(1353, ENTRY_1353, [arg_0, arg_1, arg_2, arg_3])
 }
 
 extern "C" fn native_subr_1354(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1354].entry();
-    super::runtime::call_fixed_subr(1354, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1354, ENTRY_1354, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_1355() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1355].entry();
-    super::runtime::call_fixed_subr(1355, ENTRY, [])
+    super::runtime::call_fixed_subr(1355, ENTRY_1355, [])
 }
 
 extern "C" fn native_subr_1356(
@@ -18927,49 +20574,41 @@ extern "C" fn native_subr_1356(
     arg_2: super::runtime::NativeWord,
     arg_3: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1356].entry();
-    super::runtime::call_fixed_subr(1356, ENTRY, [arg_0, arg_1, arg_2, arg_3])
+    super::runtime::call_fixed_subr(1356, ENTRY_1356, [arg_0, arg_1, arg_2, arg_3])
 }
 
 extern "C" fn native_subr_1357(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1357].entry();
-    super::runtime::call_fixed_subr(1357, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1357, ENTRY_1357, [arg_0])
 }
 
 extern "C" fn native_subr_1358(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1358].entry();
-    super::runtime::call_fixed_subr(1358, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1358, ENTRY_1358, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_1359(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1359].entry();
-    super::runtime::call_fixed_subr(1359, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1359, ENTRY_1359, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_1360(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1360].entry();
-    super::runtime::call_fixed_subr(1360, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1360, ENTRY_1360, [arg_0])
 }
 
 extern "C" fn native_subr_1361(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1361].entry();
-    super::runtime::call_fixed_subr(1361, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1361, ENTRY_1361, [arg_0])
 }
 
 extern "C" fn native_subr_1362() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1362].entry();
-    super::runtime::call_fixed_subr(1362, ENTRY, [])
+    super::runtime::call_fixed_subr(1362, ENTRY_1362, [])
 }
 
 extern "C" fn native_subr_1363() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1363].entry();
-    super::runtime::call_fixed_subr(1363, ENTRY, [])
+    super::runtime::call_fixed_subr(1363, ENTRY_1363, [])
 }
 
 extern "C" fn native_subr_1364(
@@ -18977,83 +20616,67 @@ extern "C" fn native_subr_1364(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1364].entry();
-    super::runtime::call_fixed_subr(1364, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(1364, ENTRY_1364, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_1365() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1365].entry();
-    super::runtime::call_fixed_subr(1365, ENTRY, [])
+    super::runtime::call_fixed_subr(1365, ENTRY_1365, [])
 }
 
 extern "C" fn native_subr_1366() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1366].entry();
-    super::runtime::call_fixed_subr(1366, ENTRY, [])
+    super::runtime::call_fixed_subr(1366, ENTRY_1366, [])
 }
 
 extern "C" fn native_subr_1367() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1367].entry();
-    super::runtime::call_fixed_subr(1367, ENTRY, [])
+    super::runtime::call_fixed_subr(1367, ENTRY_1367, [])
 }
 
 extern "C" fn native_subr_1368(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1368].entry();
-    super::runtime::call_fixed_subr(1368, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1368, ENTRY_1368, [arg_0])
 }
 
 extern "C" fn native_subr_1369(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1369].entry();
-    super::runtime::call_fixed_subr(1369, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1369, ENTRY_1369, [arg_0])
 }
 
 extern "C" fn native_subr_1370(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1370].entry();
-    super::runtime::call_fixed_subr(1370, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1370, ENTRY_1370, [arg_0])
 }
 
 extern "C" fn native_subr_1371() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1371].entry();
-    super::runtime::call_fixed_subr(1371, ENTRY, [])
+    super::runtime::call_fixed_subr(1371, ENTRY_1371, [])
 }
 
 extern "C" fn native_subr_1372() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1372].entry();
-    super::runtime::call_fixed_subr(1372, ENTRY, [])
+    super::runtime::call_fixed_subr(1372, ENTRY_1372, [])
 }
 
 extern "C" fn native_subr_1373() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1373].entry();
-    super::runtime::call_fixed_subr(1373, ENTRY, [])
+    super::runtime::call_fixed_subr(1373, ENTRY_1373, [])
 }
 
 extern "C" fn native_subr_1374() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1374].entry();
-    super::runtime::call_fixed_subr(1374, ENTRY, [])
+    super::runtime::call_fixed_subr(1374, ENTRY_1374, [])
 }
 
 extern "C" fn native_subr_1375(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1375].entry();
-    super::runtime::call_fixed_subr(1375, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1375, ENTRY_1375, [arg_0])
 }
 
 extern "C" fn native_subr_1376(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1376].entry();
-    super::runtime::call_fixed_subr(1376, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1376, ENTRY_1376, [arg_0])
 }
 
 extern "C" fn native_subr_1377(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1377].entry();
-    super::runtime::call_fixed_subr(1377, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1377, ENTRY_1377, [arg_0])
 }
 
 extern "C" fn native_subr_1378(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1378].entry();
-    super::runtime::call_fixed_subr(1378, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1378, ENTRY_1378, [arg_0])
 }
 
 extern "C" fn native_subr_1379() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1379].entry();
-    super::runtime::call_fixed_subr(1379, ENTRY, [])
+    super::runtime::call_fixed_subr(1379, ENTRY_1379, [])
 }
 
 extern "C" fn native_subr_1380(
@@ -19064,8 +20687,7 @@ extern "C" fn native_subr_1380(
     arg_4: super::runtime::NativeWord,
     arg_5: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1380].entry();
-    super::runtime::call_fixed_subr(1380, ENTRY, [arg_0, arg_1, arg_2, arg_3, arg_4, arg_5])
+    super::runtime::call_fixed_subr(1380, ENTRY_1380, [arg_0, arg_1, arg_2, arg_3, arg_4, arg_5])
 }
 
 extern "C" fn native_subr_1381(
@@ -19076,28 +20698,23 @@ extern "C" fn native_subr_1381(
     arg_4: super::runtime::NativeWord,
     arg_5: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1381].entry();
-    super::runtime::call_fixed_subr(1381, ENTRY, [arg_0, arg_1, arg_2, arg_3, arg_4, arg_5])
+    super::runtime::call_fixed_subr(1381, ENTRY_1381, [arg_0, arg_1, arg_2, arg_3, arg_4, arg_5])
 }
 
 extern "C" fn native_subr_1382(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1382].entry();
-    super::runtime::call_fixed_subr(1382, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1382, ENTRY_1382, [arg_0])
 }
 
 extern "C" fn native_subr_1383(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1383].entry();
-    super::runtime::call_fixed_subr(1383, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1383, ENTRY_1383, [arg_0])
 }
 
 extern "C" fn native_subr_1384(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1384].entry();
-    super::runtime::call_fixed_subr(1384, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1384, ENTRY_1384, [arg_0])
 }
 
 extern "C" fn native_subr_1385() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1385].entry();
-    super::runtime::call_fixed_subr(1385, ENTRY, [])
+    super::runtime::call_fixed_subr(1385, ENTRY_1385, [])
 }
 
 extern "C" fn native_subr_1386(
@@ -19105,8 +20722,7 @@ extern "C" fn native_subr_1386(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1386].entry();
-    super::runtime::call_fixed_subr(1386, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(1386, ENTRY_1386, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_1387(
@@ -19116,29 +20732,25 @@ extern "C" fn native_subr_1387(
     arg_3: super::runtime::NativeWord,
     arg_4: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1387].entry();
-    super::runtime::call_fixed_subr(1387, ENTRY, [arg_0, arg_1, arg_2, arg_3, arg_4])
+    super::runtime::call_fixed_subr(1387, ENTRY_1387, [arg_0, arg_1, arg_2, arg_3, arg_4])
 }
 
 extern "C" fn native_subr_1388(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1388].entry();
-    super::runtime::call_fixed_subr(1388, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1388, ENTRY_1388, [arg_0])
 }
 
 extern "C" fn native_subr_1389(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1389].entry();
-    super::runtime::call_fixed_subr(1389, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1389, ENTRY_1389, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_1390(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1390].entry();
-    super::runtime::call_fixed_subr(1390, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1390, ENTRY_1390, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_1391(
@@ -19150,10 +20762,9 @@ extern "C" fn native_subr_1391(
     arg_5: super::runtime::NativeWord,
     arg_6: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1391].entry();
     super::runtime::call_fixed_subr(
         1391,
-        ENTRY,
+        ENTRY_1391,
         [arg_0, arg_1, arg_2, arg_3, arg_4, arg_5, arg_6],
     )
 }
@@ -19162,57 +20773,48 @@ extern "C" fn native_subr_1392(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1392].entry();
-    super::runtime::call_fixed_subr(1392, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1392, ENTRY_1392, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_1393(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1393].entry();
-    super::runtime::call_fixed_subr(1393, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1393, ENTRY_1393, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_1394(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1394].entry();
-    super::runtime::call_fixed_subr(1394, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1394, ENTRY_1394, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_1395(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1395].entry();
-    super::runtime::call_fixed_subr(1395, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1395, ENTRY_1395, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_1396() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1396].entry();
-    super::runtime::call_fixed_subr(1396, ENTRY, [])
+    super::runtime::call_fixed_subr(1396, ENTRY_1396, [])
 }
 
 extern "C" fn native_subr_1397() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1397].entry();
-    super::runtime::call_fixed_subr(1397, ENTRY, [])
+    super::runtime::call_fixed_subr(1397, ENTRY_1397, [])
 }
 
 extern "C" fn native_subr_1398() -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1398].entry();
-    super::runtime::call_fixed_subr(1398, ENTRY, [])
+    super::runtime::call_fixed_subr(1398, ENTRY_1398, [])
 }
 
 extern "C" fn native_subr_1399(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1399].entry();
-    super::runtime::call_fixed_subr(1399, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1399, ENTRY_1399, [arg_0])
 }
 
 extern "C" fn native_subr_1400(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1400].entry();
-    super::runtime::call_fixed_subr(1400, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1400, ENTRY_1400, [arg_0])
 }
 
 extern "C" fn native_subr_1401(
@@ -19220,8 +20822,7 @@ extern "C" fn native_subr_1401(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1401].entry();
-    super::runtime::call_fixed_subr(1401, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(1401, ENTRY_1401, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_1402(
@@ -19230,16 +20831,14 @@ extern "C" fn native_subr_1402(
     arg_2: super::runtime::NativeWord,
     arg_3: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1402].entry();
-    super::runtime::call_fixed_subr(1402, ENTRY, [arg_0, arg_1, arg_2, arg_3])
+    super::runtime::call_fixed_subr(1402, ENTRY_1402, [arg_0, arg_1, arg_2, arg_3])
 }
 
 extern "C" fn native_subr_1403(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1403].entry();
-    super::runtime::call_fixed_subr(1403, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1403, ENTRY_1403, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_1404(
@@ -19248,8 +20847,7 @@ extern "C" fn native_subr_1404(
     arg_2: super::runtime::NativeWord,
     arg_3: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1404].entry();
-    super::runtime::call_fixed_subr(1404, ENTRY, [arg_0, arg_1, arg_2, arg_3])
+    super::runtime::call_fixed_subr(1404, ENTRY_1404, [arg_0, arg_1, arg_2, arg_3])
 }
 
 extern "C" fn native_subr_1405(
@@ -19257,13 +20855,11 @@ extern "C" fn native_subr_1405(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1405].entry();
-    super::runtime::call_fixed_subr(1405, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(1405, ENTRY_1405, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_1406(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1406].entry();
-    super::runtime::call_fixed_subr(1406, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1406, ENTRY_1406, [arg_0])
 }
 
 extern "C" fn native_subr_1407(
@@ -19271,62 +20867,52 @@ extern "C" fn native_subr_1407(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1407].entry();
-    super::runtime::call_fixed_subr(1407, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(1407, ENTRY_1407, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_1408(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1408].entry();
-    super::runtime::call_fixed_subr(1408, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1408, ENTRY_1408, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_1409(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1409].entry();
-    super::runtime::call_fixed_subr(1409, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1409, ENTRY_1409, [arg_0])
 }
 
 extern "C" fn native_subr_1410(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1410].entry();
-    super::runtime::call_fixed_subr(1410, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1410, ENTRY_1410, [arg_0])
 }
 
 extern "C" fn native_subr_1411(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1411].entry();
-    super::runtime::call_fixed_subr(1411, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1411, ENTRY_1411, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_1412(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1412].entry();
-    super::runtime::call_fixed_subr(1412, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1412, ENTRY_1412, [arg_0])
 }
 
 extern "C" fn native_subr_1413(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1413].entry();
-    super::runtime::call_fixed_subr(1413, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1413, ENTRY_1413, [arg_0])
 }
 
 extern "C" fn native_subr_1414(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1414].entry();
-    super::runtime::call_fixed_subr(1414, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1414, ENTRY_1414, [arg_0])
 }
 
 extern "C" fn native_subr_1415(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1415].entry();
-    super::runtime::call_fixed_subr(1415, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1415, ENTRY_1415, [arg_0])
 }
 
 extern "C" fn native_subr_1416(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1416].entry();
-    super::runtime::call_fixed_subr(1416, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1416, ENTRY_1416, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_1417(
@@ -19334,8 +20920,7 @@ extern "C" fn native_subr_1417(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1417].entry();
-    super::runtime::call_fixed_subr(1417, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(1417, ENTRY_1417, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_1418(
@@ -19345,43 +20930,35 @@ extern "C" fn native_subr_1418(
     arg_3: super::runtime::NativeWord,
     arg_4: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1418].entry();
-    super::runtime::call_fixed_subr(1418, ENTRY, [arg_0, arg_1, arg_2, arg_3, arg_4])
+    super::runtime::call_fixed_subr(1418, ENTRY_1418, [arg_0, arg_1, arg_2, arg_3, arg_4])
 }
 
 extern "C" fn native_subr_1419(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1419].entry();
-    super::runtime::call_fixed_subr(1419, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1419, ENTRY_1419, [arg_0])
 }
 
 extern "C" fn native_subr_1420(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1420].entry();
-    super::runtime::call_fixed_subr(1420, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1420, ENTRY_1420, [arg_0])
 }
 
 extern "C" fn native_subr_1421(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1421].entry();
-    super::runtime::call_fixed_subr(1421, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1421, ENTRY_1421, [arg_0])
 }
 
 extern "C" fn native_subr_1422(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1422].entry();
-    super::runtime::call_fixed_subr(1422, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1422, ENTRY_1422, [arg_0])
 }
 
 extern "C" fn native_subr_1423(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1423].entry();
-    super::runtime::call_fixed_subr(1423, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1423, ENTRY_1423, [arg_0])
 }
 
 extern "C" fn native_subr_1424(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1424].entry();
-    super::runtime::call_fixed_subr(1424, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1424, ENTRY_1424, [arg_0])
 }
 
 extern "C" fn native_subr_1425(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1425].entry();
-    super::runtime::call_fixed_subr(1425, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1425, ENTRY_1425, [arg_0])
 }
 
 extern "C" fn native_subr_1426(
@@ -19390,21 +20967,18 @@ extern "C" fn native_subr_1426(
     arg_2: super::runtime::NativeWord,
     arg_3: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1426].entry();
-    super::runtime::call_fixed_subr(1426, ENTRY, [arg_0, arg_1, arg_2, arg_3])
+    super::runtime::call_fixed_subr(1426, ENTRY_1426, [arg_0, arg_1, arg_2, arg_3])
 }
 
 extern "C" fn native_subr_1427(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1427].entry();
-    super::runtime::call_fixed_subr(1427, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1427, ENTRY_1427, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_1428(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1428].entry();
-    super::runtime::call_fixed_subr(1428, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1428, ENTRY_1428, [arg_0])
 }
 
 extern "C" fn native_subr_1429(
@@ -19412,16 +20986,14 @@ extern "C" fn native_subr_1429(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1429].entry();
-    super::runtime::call_fixed_subr(1429, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(1429, ENTRY_1429, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_1430(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1430].entry();
-    super::runtime::call_fixed_subr(1430, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1430, ENTRY_1430, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_1431(
@@ -19430,16 +21002,14 @@ extern "C" fn native_subr_1431(
     arg_2: super::runtime::NativeWord,
     arg_3: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1431].entry();
-    super::runtime::call_fixed_subr(1431, ENTRY, [arg_0, arg_1, arg_2, arg_3])
+    super::runtime::call_fixed_subr(1431, ENTRY_1431, [arg_0, arg_1, arg_2, arg_3])
 }
 
 extern "C" fn native_subr_1432(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1432].entry();
-    super::runtime::call_fixed_subr(1432, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1432, ENTRY_1432, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_1433(
@@ -19447,13 +21017,11 @@ extern "C" fn native_subr_1433(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1433].entry();
-    super::runtime::call_fixed_subr(1433, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(1433, ENTRY_1433, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_1434(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1434].entry();
-    super::runtime::call_fixed_subr(1434, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1434, ENTRY_1434, [arg_0])
 }
 
 extern "C" fn native_subr_1435(
@@ -19461,8 +21029,7 @@ extern "C" fn native_subr_1435(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1435].entry();
-    super::runtime::call_fixed_subr(1435, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(1435, ENTRY_1435, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_1436(
@@ -19470,21 +21037,18 @@ extern "C" fn native_subr_1436(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1436].entry();
-    super::runtime::call_fixed_subr(1436, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(1436, ENTRY_1436, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_1437(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1437].entry();
-    super::runtime::call_fixed_subr(1437, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1437, ENTRY_1437, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_1438(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1438].entry();
-    super::runtime::call_fixed_subr(1438, ENTRY, [arg_0])
+    super::runtime::call_fixed_subr(1438, ENTRY_1438, [arg_0])
 }
 
 extern "C" fn native_subr_1439(
@@ -19492,16 +21056,14 @@ extern "C" fn native_subr_1439(
     arg_1: super::runtime::NativeWord,
     arg_2: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1439].entry();
-    super::runtime::call_fixed_subr(1439, ENTRY, [arg_0, arg_1, arg_2])
+    super::runtime::call_fixed_subr(1439, ENTRY_1439, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_1440(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1440].entry();
-    super::runtime::call_fixed_subr(1440, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1440, ENTRY_1440, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_1441(
@@ -19510,8 +21072,7 @@ extern "C" fn native_subr_1441(
     arg_2: super::runtime::NativeWord,
     arg_3: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1441].entry();
-    super::runtime::call_fixed_subr(1441, ENTRY, [arg_0, arg_1, arg_2, arg_3])
+    super::runtime::call_fixed_subr(1441, ENTRY_1441, [arg_0, arg_1, arg_2, arg_3])
 }
 
 extern "C" fn native_subr_1442(
@@ -19520,22 +21081,19 @@ extern "C" fn native_subr_1442(
     arg_2: super::runtime::NativeWord,
     arg_3: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1442].entry();
-    super::runtime::call_fixed_subr(1442, ENTRY, [arg_0, arg_1, arg_2, arg_3])
+    super::runtime::call_fixed_subr(1442, ENTRY_1442, [arg_0, arg_1, arg_2, arg_3])
 }
 
 extern "C" fn native_subr_1443(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1443].entry();
-    super::runtime::call_fixed_subr(1443, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1443, ENTRY_1443, [arg_0, arg_1])
 }
 
 extern "C" fn native_subr_1444(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    const ENTRY: Option<DirectPrimitive> = SUBR_DEFINITIONS[1444].entry();
-    super::runtime::call_fixed_subr(1444, ENTRY, [arg_0, arg_1])
+    super::runtime::call_fixed_subr(1444, ENTRY_1444, [arg_0, arg_1])
 }

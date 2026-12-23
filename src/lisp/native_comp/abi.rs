@@ -34,58 +34,12 @@ pub(crate) struct NativeSubr {
     native_type: usize,
     pub(crate) name: &'static str,
     index: u32,
-    /// The native runtime's kind of this subr (`runtime::DirectSubr') plus
-    /// one, 0 until first read.
-    pub(crate) kind: std::sync::atomic::AtomicU8,
     facts: std::sync::OnceLock<crate::lisp::primitives::NameFacts>,
-    /// `direct_entry's answer once its facts are known.
-    direct: DirectPrimitiveWord,
-    /// The direct entry of an ordinary subr (no word-level path) that
-    /// takes its full arity, as the generated entry passes it: 0 until its
-    /// first such call through `invoke_subr'.  A general entry calls the
-    /// subr's constant entry (`runtime::call_fixed_subr'); this word is
-    /// read by `invoke_subr' alone.
-    full_arity_entry: DirectPrimitiveWord,
-}
-
-/// One word caching a direct entry: 0 until it is known, 1 when there is
-/// none, else the address of the DirectPrimitive.  It is written by
-/// `set', from a DirectPrimitive or None, and by nothing else but a test's
-/// return of the word to 0 (`NativeSubr::forget_full_arity_entry' and
-/// `forget_direct_entry');
-/// neither marker is a function's address, so a word past 1 read from it
-/// is a DirectPrimitive by construction: the one place its word becomes
-/// the function again.
-pub(crate) struct DirectPrimitiveWord(std::sync::atomic::AtomicUsize);
-
-impl DirectPrimitiveWord {
-    const fn new() -> Self {
-        Self(std::sync::atomic::AtomicUsize::new(0))
-    }
-
-    /// None until `set'; then what it was set to.
-    #[inline(always)]
-    fn get(&self) -> Option<Option<crate::lisp::primitives::DirectPrimitive>> {
-        match self.0.load(std::sync::atomic::Ordering::Relaxed) {
-            0 => None,
-            1 => Some(None),
-            // SAFETY: a word past 1 was stored by `set' from a
-            // DirectPrimitive, the type it is read back as.
-            word => Some(Some(unsafe {
-                std::mem::transmute::<usize, crate::lisp::primitives::DirectPrimitive>(word)
-            })),
-        }
-    }
-
-    #[inline(always)]
-    fn set(&self, direct: Option<crate::lisp::primitives::DirectPrimitive>) {
-        let word = direct.map_or(1, |direct| direct as usize);
-        debug_assert!(
-            word > 1 || direct.is_none(),
-            "a function's address is past 1"
-        );
-        self.0.store(word, std::sync::atomic::Ordering::Relaxed);
-    }
+    /// The subr's body, what DEFUN's static initializer stores in its
+    /// `function' field, as Rust calls it: its definition's constant
+    /// (`SubrDefinition::entry'), none for a subr with no body of its own
+    /// (a special form, a fileio.c operation).
+    entry: Option<crate::lisp::primitives::DirectPrimitive>,
 }
 
 // lisp.h:struct Lisp_Subr on both supported HAVE_NATIVE_COMP targets.
@@ -111,8 +65,8 @@ const _: () = {
 /// the layout above and the .eln ABI read.  Only its address is taken
 /// (`get'); call_word_target reads the member a call needs.  With it the
 /// table is Sync by its fields' types: the C strings are references to
-/// static bytes, the Lisp-valued prefix raw words (nil), and the dispatch
-/// metadata atomics and OnceLock.
+/// static bytes, the Lisp-valued prefix raw words (nil), the body a
+/// function pointer and the dispatch metadata a OnceLock.
 #[repr(transparent)]
 pub(crate) struct SubrAddress(Option<unsafe extern "C" fn()>);
 
@@ -149,9 +103,9 @@ impl SubrAddress {
 /// What a DEFUN's static Lisp_Subr initializer fixes of a subr (lisp.h's
 /// DEFUN): its name, its arity, its C function and, here, its place in the
 /// table, as constants with no interior mutability.  The generated table
-/// writes each subr's name once, here; `native_subr_table' builds the
-/// subrs from these, and each generated entry takes its body from its
-/// subr's (`entry').
+/// writes each subr's name once, here; each subr is made from its
+/// definition and its body (`entry'), a constant of its own that the
+/// subr's generated entry takes too.
 #[derive(Clone, Copy)]
 pub(crate) struct SubrDefinition {
     name: &'static std::ffi::CStr,
@@ -179,7 +133,9 @@ impl SubrDefinition {
     }
 
     /// The subr's body as a constant of its name (`subr_entry'): what
-    /// DEFUN stores in the subr's `function' field.
+    /// DEFUN stores in the subr's `function' field.  Each is evaluated as
+    /// a constant of its own: the evaluation looks the name up in the
+    /// dispatch tables.
     pub(crate) const fn entry(&self) -> Option<crate::lisp::primitives::DirectPrimitive> {
         match std::str::from_utf8(self.name.to_bytes()) {
             Ok(name) => crate::lisp::primitives::subr_entry(name),
@@ -188,8 +144,9 @@ impl SubrDefinition {
     }
 }
 
-/// The subrs DEFINITIONS define, in their order: defsubr's table of the
-/// DEFUNs' statics.
+/// The subrs DEFINITIONS define, in their order, each with its body
+/// (`SubrDefinition::entry'): the DEFUNs' statics, for a few subrs, all
+/// their bodies looked up in one constant's evaluation.
 pub(crate) const fn native_subr_table<const N: usize>(
     definitions: &[SubrDefinition; N],
 ) -> [NativeSubr; N] {
@@ -197,13 +154,7 @@ pub(crate) const fn native_subr_table<const N: usize>(
     let mut index = 0;
     while index < N {
         let definition = definitions[index];
-        table[index] = std::mem::MaybeUninit::new(NativeSubr::new(
-            definition.name,
-            definition.min_args,
-            definition.max_args,
-            definition.function,
-            definition.index,
-        ));
+        table[index] = std::mem::MaybeUninit::new(NativeSubr::new(definition, definition.entry()));
         index += 1;
     }
     // SAFETY: the loop initialized each of the N elements, and an array
@@ -212,13 +163,18 @@ pub(crate) const fn native_subr_table<const N: usize>(
 }
 
 impl NativeSubr {
+    /// The subr DEFINITION defines, ENTRY its body (`SubrDefinition::entry').
     pub(crate) const fn new(
-        name: &'static std::ffi::CStr,
-        min_args: u16,
-        max_args: NativeMaxArgs,
-        function: *const std::ffi::c_void,
-        index: u32,
+        definition: SubrDefinition,
+        entry: Option<crate::lisp::primitives::DirectPrimitive>,
     ) -> Self {
+        let SubrDefinition {
+            name,
+            min_args,
+            max_args,
+            function,
+            index,
+        } = definition;
         assert!(min_args <= i16::MAX as u16, "GNU subr minimum fits a short");
         if let NativeMaxArgs::Fixed(count) = max_args {
             assert!(count <= i16::MAX as u16, "GNU subr maximum fits a short");
@@ -246,67 +202,8 @@ impl NativeSubr {
             native_type: 0,
             name: name_text,
             index,
-            kind: std::sync::atomic::AtomicU8::new(0),
             facts: std::sync::OnceLock::new(),
-            direct: DirectPrimitiveWord::new(),
-            full_arity_entry: DirectPrimitiveWord::new(),
-        }
-    }
-
-    /// `full_arity_entry' for a call of COUNT arguments: only a fixed
-    /// subr's whole arity has one.
-    #[inline(always)]
-    pub(crate) fn full_arity_entry(
-        &self,
-        count: usize,
-    ) -> Option<crate::lisp::primitives::DirectPrimitive> {
-        // A MANY or UNEVALLED subr's negative maximum equals no count.
-        self.full_arity_entry
-            .get()
-            .flatten()
-            .filter(|_| count as isize == isize::from(self.max_args_word))
-    }
-
-    /// Whether the full-arity entry is recorded yet.
-    #[cfg(test)]
-    pub(crate) fn full_arity_entry_known(&self) -> bool {
-        self.full_arity_entry.get().is_some()
-    }
-
-    /// The full-arity entry forgotten, the word as it is before the
-    /// subr's first call, so that a test makes that call again: the calls
-    /// after it record the entry anew.
-    #[cfg(test)]
-    pub(crate) fn forget_full_arity_entry(&self) {
-        self.full_arity_entry
-            .0
-            .store(0, std::sync::atomic::Ordering::Relaxed);
-    }
-
-    /// Whether the direct entry is resolved yet (`direct_entry').
-    #[cfg(test)]
-    pub(crate) fn direct_entry_known(&self) -> bool {
-        self.direct.get().is_some()
-    }
-
-    /// The direct entry forgotten, the word as it is before the subr's
-    /// first call, so that a test makes that call again: the next call
-    /// through `call' resolves it anew.
-    #[cfg(test)]
-    pub(crate) fn forget_direct_entry(&self) {
-        self.direct.0.store(0, std::sync::atomic::Ordering::Relaxed);
-    }
-
-    /// Remember DIRECT, the direct entry admitting COUNT arguments, as the
-    /// full-arity entry when COUNT is this subr's whole fixed arity.
-    #[inline]
-    pub(crate) fn note_full_arity_entry(
-        &self,
-        count: usize,
-        direct: crate::lisp::primitives::DirectPrimitive,
-    ) {
-        if count as isize == isize::from(self.max_args_word) {
-            self.full_arity_entry.set(Some(direct));
+            entry,
         }
     }
 
@@ -332,13 +229,10 @@ impl NativeSubr {
 
     /// The function `call_with_facts_arity_checked' calls for this subr
     /// straight away (its facts' direct entry, for a builtin that is no
-    /// special form), read from one word once the facts are known.
+    /// special form): its body, a constant (`entry').
     #[inline(always)]
     pub(crate) fn direct_entry(&'static self) -> Option<crate::lisp::primitives::DirectPrimitive> {
-        match self.direct.get() {
-            None => self.direct_entry_slow(),
-            Some(direct) => direct,
-        }
+        self.entry
     }
 
     /// eval.c:funcall_subr for ARGS: the direct entry when their count lies
@@ -367,19 +261,6 @@ impl NativeSubr {
     ) -> Option<crate::lisp::primitives::DirectPrimitive> {
         let maximum = self.max_args_word;
         self.direct_entry().filter(|_| {
-            count >= usize::from(self.min_args) && (maximum < 0 || count <= maximum as usize)
-        })
-    }
-
-    /// `direct_admitting' without resolving an entry not yet looked up,
-    /// which answers None: a call that must not make one.
-    #[inline(always)]
-    pub(crate) fn resolved_direct_admitting(
-        &'static self,
-        count: usize,
-    ) -> Option<crate::lisp::primitives::DirectPrimitive> {
-        let maximum = self.max_args_word;
-        self.direct.get().flatten().filter(|_| {
             count >= usize::from(self.min_args) && (maximum < 0 || count <= maximum as usize)
         })
     }
@@ -415,14 +296,6 @@ impl NativeSubr {
             ));
         }
         crate::lisp::primitives::call_with_facts(interp, self.name, self.facts(), args, env)
-    }
-
-    #[cold]
-    #[inline(never)]
-    fn direct_entry_slow(&'static self) -> Option<crate::lisp::primitives::DirectPrimitive> {
-        let direct = self.facts().ordinary_direct();
-        self.direct.set(direct);
-        direct
     }
 }
 
@@ -588,22 +461,22 @@ pub(crate) fn backtrace_eval_subr() -> BuiltinRef {
 /// subrs syms_of_alloc makes for itself, under no symbol and outside the
 /// defsubr table (whose order is the .eln ABI's).  Each bumps
 /// consing_until_gc for the store it is told of.
-pub(crate) static C_VARIABLE_WATCHERS: [NativeSubr; 2] = [
-    NativeSubr::new(
+pub(crate) static C_VARIABLE_WATCHERS: [NativeSubr; 2] = native_subr_table(&[
+    SubrDefinition::new(
         c"watch_gc_cons_threshold",
         4,
         NativeMaxArgs::Fixed(4),
         watch_gc_cons_threshold_entry as *const std::ffi::c_void,
         u32::MAX - 1,
     ),
-    NativeSubr::new(
+    SubrDefinition::new(
         c"watch_gc_cons_percentage",
         4,
         NativeMaxArgs::Fixed(4),
         watch_gc_cons_percentage_entry as *const std::ffi::c_void,
         u32::MAX,
     ),
-];
+]);
 
 extern "C" fn watch_gc_cons_threshold_entry(
     symbol: super::runtime::NativeWord,
@@ -755,11 +628,13 @@ mod tests {
     }
 
     /// The subroutines one generated table lists, from its text: each
-    /// name with its arity and its entry.  An entry is the runtime
-    /// function the table names, or the wrapper the file defines for it:
-    /// that wrapper's signature and body with its index left out and the
-    /// formatter's layout removed.
-    fn generated_table_entries(file: &str) -> std::collections::HashMap<String, (String, String)> {
+    /// name with its arity (its minimum and its maximum) and its entry.
+    /// An entry is the runtime function the table names, or the wrapper
+    /// the file defines for it: that wrapper's signature and body with its
+    /// index left out and the formatter's layout removed.
+    fn generated_table_entries(
+        file: &str,
+    ) -> std::collections::HashMap<String, (u16, String, String)> {
         let path = format!("{}/src/lisp/native_comp/{file}", env!("CARGO_MANIFEST_DIR"));
         let text = std::fs::read_to_string(&path).expect("read a generated subr table");
         let compact = |text: &str| {
@@ -778,7 +653,8 @@ mod tests {
             let parameters = compact(&capture[3]);
             let body = compact(&capture[4])
                 .replace(&format!("({index},"), "(INDEX,")
-                .replace(&format!("[{index}]"), "[INDEX]");
+                .replace(&format!("[{index}]"), "[INDEX]")
+                .replace(&format!("ENTRY_{index:04}"), "ENTRY_INDEX");
             let previous = wrappers.insert(
                 index,
                 (
@@ -791,14 +667,15 @@ mod tests {
 
         let mut entries = std::collections::HashMap::new();
         let entry = regex::Regex::new(
-            r#"SubrDefinition::new\(\s*c"([^"]*)",\s*\d+,\s*NativeMaxArgs::(Many|Unevalled|Fixed\(\d+\)),\s*(\S+) as \*const std::ffi::c_void,\s*(\d+),?\s*\)"#,
+            r#"SubrDefinition::new\(\s*c"([^"]*)",\s*(\d+),\s*NativeMaxArgs::(Many|Unevalled|Fixed\(\d+\)),\s*(\S+) as \*const std::ffi::c_void,\s*(\d+),?\s*\)"#,
         )
         .expect("compile the entry pattern");
         let word = "super::runtime::NativeWord";
         let mut wrapped = 0;
         for (position, capture) in entry.captures_iter(&text).enumerate() {
-            let (name, max_args, target) = (&capture[1], &capture[2], &capture[3]);
-            assert_eq!(capture[4].parse::<usize>().ok(), Some(position), "{name}");
+            let (name, max_args, target) = (&capture[1], &capture[3], &capture[4]);
+            let min_args = capture[2].parse::<u16>().expect("a minimum");
+            assert_eq!(capture[5].parse::<usize>().ok(), Some(position), "{name}");
             let shape = if target.starts_with("super::runtime::") {
                 target.to_owned()
             } else {
@@ -824,7 +701,7 @@ mod tests {
                 wrapped += 1;
                 body.clone()
             };
-            let previous = entries.insert(name.to_owned(), (max_args.to_owned(), shape));
+            let previous = entries.insert(name.to_owned(), (min_args, max_args.to_owned(), shape));
             assert!(previous.is_none(), "{file} lists {name} once");
         }
         assert_eq!(wrapped, wrappers.len(), "{file}: a wrapper for each use");
@@ -900,5 +777,211 @@ mod tests {
         }
         // The names the two pinned builds have in common.
         assert_eq!((linux.len(), darwin.len(), shared), (1_455, 1_445, 1_412));
+    }
+
+    const GENERATED_TABLES: [&str; 2] = [
+        "generated_native_subrs_x86_64_unknown_linux_gnu.rs",
+        "generated_native_subrs_aarch64_apple_darwin.rs",
+    ];
+
+    /// The subrs native code's calls answer on paths of their own (the
+    /// word-level ones of data.c, fns.c, eval.c and alloc.c, the
+    /// comparison and arithmetic drivers, the mapping, member and
+    /// variable entries): each is listed once in each table, with an entry
+    /// of its own, the runtime's function for it or a wrapper passing its
+    /// arguments to one, never the general entry (`call_fixed_subr',
+    /// `call_many_subr') nor the subr's own path out of line
+    /// (`invoke_subr', `invoke_subr_many').
+    #[test]
+    fn each_subr_with_a_path_of_its_own_has_an_entry_of_its_own() {
+        const OWN_PATHS: [&str; 46] = [
+            "funcall",
+            "<",
+            ">",
+            "<=",
+            ">=",
+            "=",
+            "+",
+            "-",
+            "cons",
+            "eq",
+            "null",
+            "consp",
+            "atom",
+            "bare-symbol-p",
+            "symbolp",
+            "stringp",
+            "car",
+            "car-safe",
+            "cdr",
+            "cdr-safe",
+            "listp",
+            "nlistp",
+            "identity",
+            "list",
+            "type-of",
+            "symbol-value",
+            "assq",
+            "memq",
+            "get",
+            "apply",
+            "mapcar",
+            "maphash",
+            "nreverse",
+            "length",
+            "plist-member",
+            "make-closure",
+            "symbol-function",
+            "fboundp",
+            "min",
+            "max",
+            "boundp",
+            "default-boundp",
+            "default-value",
+            "local-variable-p",
+            "set-default",
+            "member",
+        ];
+        let general = [
+            "call_fixed_subr(",
+            "call_many_subr(",
+            "invoke_subr(",
+            "invoke_subr_many(",
+        ];
+        for file in GENERATED_TABLES {
+            let entries = generated_table_entries(file);
+            for name in OWN_PATHS {
+                let (_, _, shape) = entries
+                    .get(name)
+                    .unwrap_or_else(|| panic!("{file} lists {name}"));
+                assert!(
+                    shape.contains("super::runtime::")
+                        && !general.iter().any(|call| shape.contains(call)),
+                    "{file}: {name} has the entry {shape}"
+                );
+            }
+        }
+    }
+
+    /// Each subr of both tables is made from its definition and the body
+    /// of its own definition, a constant of its own (ENTRY_NNNN), and each
+    /// general entry calls that constant: a fixed one `call_fixed_subr' of
+    /// its index, the constant and every one of its parameters in order, a
+    /// MANY one `call_many_subr' of its index, its definition's minimum,
+    /// the constant, the count and the vector.  No general entry reaches
+    /// `invoke_subr' but through the helper, for a subr whose constant is
+    /// none.
+    #[test]
+    fn each_general_entry_calls_its_own_subr_s_constant() {
+        let mut counts = Vec::new();
+        for file in GENERATED_TABLES {
+            let path = format!("{}/src/lisp/native_comp/{file}", env!("CARGO_MANIFEST_DIR"));
+            let text = std::fs::read_to_string(&path).expect("read a generated subr table");
+            let entries = generated_table_entries(file);
+            for index in 0..entries.len() {
+                assert!(
+                    text.contains(&format!(
+                        "\nconst ENTRY_{index:04}: Option<DirectPrimitive> = SUBR_DEFINITIONS[{index}].entry();\n"
+                    )) && text.contains(&format!(
+                        "\n    NativeSubr::new(SUBR_DEFINITIONS[{index}], ENTRY_{index:04}),\n"
+                    )),
+                    "{file}: subr {index} takes its own definition's constant"
+                );
+            }
+            let (mut fixed, mut many) = (0, 0);
+            for (name, (min_args, max_args, shape)) in entries {
+                if shape.contains("call_fixed_subr(") {
+                    let count = max_args
+                        .strip_prefix("Fixed(")
+                        .and_then(|count| count.strip_suffix(')'))
+                        .and_then(|count| count.parse::<usize>().ok())
+                        .unwrap_or_else(|| panic!("{file}: {name} is of fixed arity"));
+                    let parameters = (0..count)
+                        .map(|argument| format!("arg_{argument}"))
+                        .collect::<Vec<_>>()
+                        .join(",");
+                    let call = format!(
+                        "extern \"C\" fn super::runtime::call_fixed_subr(INDEX,ENTRY_INDEX,[{parameters}"
+                    );
+                    assert!(
+                        shape == format!("{call}])") || shape == format!("{call},])"),
+                        "{file}: {name}'s entry {shape}"
+                    );
+                    fixed += 1;
+                } else if shape.contains("call_many_subr(") {
+                    assert_eq!(
+                        (max_args.as_str(), shape.as_str()),
+                        (
+                            "Many",
+                            format!(
+                                "unsafe extern \"C\" fn unsafe{{super::runtime::call_many_subr(INDEX,{min_args},ENTRY_INDEX,nargs,args)}}"
+                            )
+                            .as_str()
+                        ),
+                        "{file}: {name}'s entry"
+                    );
+                    many += 1;
+                }
+            }
+            counts.push((fixed, many));
+        }
+        // Linux's 1,291 general fixed and 53 MANY entries, Darwin's 1,281
+        // and 53.
+        assert_eq!(counts, [(1_291, 53), (1_281, 53)]);
+    }
+
+    /// Each subr, of the defsubr table and alloc.c's two watchers, carries
+    /// the body DEFUN fixes for its name (`subr_entry'), the one
+    /// `direct_entry' gives and the one its facts resolve: the same
+    /// function, or none for all three.  Past the table the link table has
+    /// no entry.
+    #[test]
+    fn each_subr_carries_the_constant_entry_of_its_name() {
+        // The constant is the generated table's codegen unit's copy of a
+        // small body, the run-time lookup another unit's: one function is
+        // told by its symbol (`FunctionSymbols::one_function').
+        let symbols = crate::test_support::FunctionSymbols::of_this_binary();
+        let one_function =
+            |first: crate::lisp::primitives::DirectPrimitive,
+             second: crate::lisp::primitives::DirectPrimitive| {
+                symbols.one_function(first as usize, second as usize)
+            };
+        let (mut entries, mut none) = (0, 0);
+        for subr in native_subrs().iter().chain(C_VARIABLE_WATCHERS.iter()) {
+            match (
+                crate::lisp::primitives::subr_entry(subr.name),
+                subr.direct_entry(),
+            ) {
+                (Some(constant), Some(carried)) => {
+                    assert!(one_function(constant, carried), "{}", subr.name);
+                    entries += 1;
+                }
+                (None, None) => none += 1,
+                (constant, carried) => panic!(
+                    "{}: its name's entry {}, the one it carries {}",
+                    subr.name,
+                    constant.is_some(),
+                    carried.is_some()
+                ),
+            }
+            // The body the `direct' word held once its facts resolved it
+            // (NameFacts::ordinary_direct), which the constant replaces.
+            assert!(
+                match (subr.direct_entry(), subr.facts().ordinary_direct()) {
+                    (Some(carried), Some(resolved)) => one_function(carried, resolved),
+                    (carried, resolved) => carried.is_none() && resolved.is_none(),
+                },
+                "{}: the body it carries is the one its facts resolve",
+                subr.name
+            );
+        }
+        // The pinned Linux table's 1,388 entries and 67 subrs with none
+        // (the agreement test above), and the two watchers' bodies.
+        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        assert_eq!((entries, none), (1_390, 67));
+        assert!(
+            super::super::generated_native_subrs::native_subr_address(native_subrs().len())
+                .is_null()
+        );
     }
 }
