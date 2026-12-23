@@ -3913,6 +3913,35 @@ fn native_byte_compiled_and_interpreted_assoc_and_delq_answer_as_fns_c() {
 }
 
 #[test]
+fn native_delq_takes_a_quit_pending_when_its_walk_checks_for_one() {
+    // fns.c's Fdelq (2075) walks LIST with FOR_EACH_TAIL (lisp.h 5874),
+    // whose step calls maybe_quit each time its counter runs out, the
+    // first time at the second cell's step: a quit pending then is taken
+    // inside `delq', after the cells already unlinked stay unlinked.  The
+    // native caller sets `quit-flag' and calls `delq' itself (no handler of
+    // its own, so no `funcall' and no quit check between), and its native
+    // caller's condition-case shows whether `delq' quit or returned.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "native-delq-quit.el",
+        r##";;; -*- lexical-binding: t -*-
+(defun zz-delq-quit (x l) (setq quit-flag t) (list 'returned (delq x l)))
+(defun zz-catch (f &rest args)
+  (condition-case e (apply f args) (error (list 'caught e)) (quit (list 'quit e))))
+(dolist (f '(zz-delq-quit zz-catch))
+  (native-compile f)
+  (unless (native-comp-function-p (symbol-function f)) (error "%s is not native" f)))
+(prin1 (zz-catch #'zz-delq-quit 9 (list 1 2 3))) (terpri)
+(prin1 (zz-catch #'zz-delq-quit 1 (list 1 2))) (terpri)
+(prin1 (let ((l (list 1 2 3))) (list (zz-catch #'zz-delq-quit 2 l) l))) (terpri)
+(prin1 (let ((inhibit-quit t)) (prog1 (zz-catch #'zz-delq-quit 9 (list 1 2 3)) (setq quit-flag nil))))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
 fn each_level_of_interleaved_native_byte_code_and_interpreted_frames_takes_its_throw() {
     // eval.c:Fthrow walks handlerlist from the innermost entry for the catch
     // of its tag, whatever pushed it (internal_catch, Bpushcatch, comp.c's
