@@ -1466,6 +1466,19 @@ unsafe fn free_link(cell: *mut SymbolCell) -> *mut SymbolCell {
     }
 }
 
+/// alloc.c:live_symbol_holding's offsets into a symbol at which a
+/// pointer names it: the object (Lisp_Symbol, its tag, is 0) and
+/// u.s.name, val, function, plist and next.  Another byte of the cell is
+/// not taken for the symbol (`alloc::value_of_found').
+pub(super) const ROOT_OFFSETS: [usize; 6] = [
+    0,
+    std::mem::offset_of!(SymbolCell, lisp_name),
+    std::mem::offset_of!(SymbolCell, payload),
+    std::mem::offset_of!(SymbolCell, function),
+    std::mem::offset_of!(SymbolCell, plist),
+    std::mem::offset_of!(SymbolCell, next),
+];
+
 /// alloc.c's `live_symbol_holding': the allocated cell containing
 /// ADDRESS, or None.  "P must point into the Lisp_Symbol, not be one of
 /// the unused cells in the current symbol block, and not be on the

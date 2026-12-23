@@ -3201,11 +3201,11 @@ fn maybe_values(word: usize, find: &impl Fn(usize) -> Option<Found>, mark: &mut 
     if let Some(value) = find(word & !TAG_BITS).and_then(|found| value_of_found(word, found)) {
         mark(value);
     }
-    if let Some(Found::Symbol(cell)) = find(word.wrapping_add(lispsym_base())) {
-        // SAFETY: mem_find found the allocated cell.
-        mark(Value::Symbol(super::types::SymbolName::from_ref(unsafe {
-            SymbolRef::from_raw(cell)
-        })));
+    let address = word.wrapping_add(lispsym_base());
+    if let Some(found @ Found::Symbol(_)) = find(address)
+        && let Some(value) = value_of_found(address, found)
+    {
+        mark(value);
     }
 }
 
@@ -3248,9 +3248,17 @@ fn value_of_found(word: usize, found: Found) -> Option<Value> {
         Found::Float(cell) => Value::Float(FloatRef(unsafe { NonNull::new_unchecked(cell) })),
         Found::Vectorlike(header) => unsafe { vectors::value_of(header) },
         Found::String(cell) => Value::StringObject(unsafe { StringObjectRef::from_raw(cell) }),
-        Found::Symbol(cell) => Value::Symbol(super::types::SymbolName::from_ref(unsafe {
-            SymbolRef::from_raw(cell)
-        })),
+        Found::Symbol(cell) => {
+            // alloc.c:live_symbol_holding accepts the object and the
+            // addresses of its fields, as live_cons_holding does a cons's.
+            if !symbols::ROOT_OFFSETS.contains(&word.checked_sub(cell as usize)?) {
+                return None;
+            }
+            // SAFETY: mem_find found the allocated cell.
+            Value::Symbol(super::types::SymbolName::from_ref(unsafe {
+                SymbolRef::from_raw(cell)
+            }))
+        }
     })
 }
 
