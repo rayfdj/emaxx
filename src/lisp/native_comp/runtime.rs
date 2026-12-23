@@ -10599,6 +10599,82 @@ mod tests {
             .expect("unbind zz-own-special");
     }
 
+    /// A general entry's helper given the index of one subr and the body of
+    /// another, so that its answer says which path it took: the body in
+    /// line, or the index's subr out of line (`invoke_subr',
+    /// `invoke_subr_many').  CASE 0: call_fixed_subr of `1-''s index with
+    /// `1+''s body, of 5; 1: of `string-lessp''s with `string-equal''s, of a
+    /// and b; 2 to 4: call_many_subr of `logior''s index (minimum 0) with
+    /// `logand''s body, of no argument in a vector, of 12 and 10, and of no
+    /// argument with a null vector; 5: of `/''s index (minimum 1) with
+    /// `*''s body, of no argument.
+    extern "C" fn call_general_entry_with_another_body(case: NativeWord) -> NativeWord {
+        let index = |name: &str| {
+            super::super::abi::native_subrs()
+                .iter()
+                .position(|subroutine| subroutine.name == name)
+                .unwrap_or_else(|| panic!("{name} belongs to the native ABI"))
+        };
+        let body = crate::lisp::primitives::subr_entry;
+        let fixnum = |value: i64| Value::Integer(value).word();
+        let numbers = [fixnum(12), fixnum(10)];
+        match decode_fixnum(case).expect("a case") {
+            0 => call_fixed_subr(index("1-"), body("1+"), [fixnum(5)]),
+            1 => call_fixed_subr(
+                index("string-lessp"),
+                body("string-equal"),
+                [Value::symbol("a").word(), Value::symbol("b").word()],
+            ),
+            // SAFETY (each MANY call): a count and a vector of live words,
+            // or a null vector with no argument.
+            2 => unsafe { call_many_subr(index("logior"), 0, body("logand"), 0, numbers.as_ptr()) },
+            3 => unsafe { call_many_subr(index("logior"), 0, body("logand"), 2, numbers.as_ptr()) },
+            4 => unsafe { call_many_subr(index("logior"), 0, body("logand"), 0, std::ptr::null()) },
+            _ => unsafe { call_many_subr(index("/"), 1, body("*"), 0, numbers.as_ptr()) },
+        }
+    }
+
+    /// A general entry's call in range reaches the body its constant names
+    /// in line and passes no out-of-line path, which would call the subr of
+    /// its index (`call_general_entry_with_another_body'): a fixed entry,
+    /// and a MANY entry at its minimum and above it.  A call the MANY entry
+    /// does not take in line, with a null vector or below the minimum,
+    /// answers as the index's subr.
+    #[test]
+    fn general_entries_call_their_constant_body_in_line() {
+        let mut interpreter = Interpreter::new();
+        let mut environment = Env::new();
+        let mut runtime = NativeRuntime::default();
+        let mut answer = |case: i64| {
+            runtime
+                .invoke(
+                    &mut interpreter,
+                    &mut environment,
+                    call_general_entry_with_another_body as *const c_void,
+                    NativeCallingConvention::Fixed,
+                    &[Value::Integer(case)],
+                )
+                .map_err(|error| crate::lisp::eval::error_condition_value(&error))
+        };
+        // `1+' of 5, where `1-''s own path answers 4.
+        assert_eq!(answer(0), Ok(Value::Integer(6)));
+        // `string-equal' of a and b, where `string-lessp''s answers t.
+        assert_eq!(answer(1), Ok(Value::Nil));
+        // `logand' of no argument, where `logior''s answers 0.
+        assert_eq!(answer(2), Ok(Value::Integer(-1)));
+        // `logand' of 12 and 10, where `logior''s answers 14.
+        assert_eq!(answer(3), Ok(Value::Integer(8)));
+        // A null vector goes out of line, to `logior''s own path.
+        assert_eq!(answer(4), Ok(Value::Integer(0)));
+        // Below `/''s minimum, out of line: funcall_subr's condition for
+        // `/', where `*''s body answers 1.
+        let condition = answer(5).expect_err("`/' of no argument signals");
+        assert_eq!(
+            condition.car().expect("a condition"),
+            Value::symbol("wrong-number-of-arguments")
+        );
+    }
+
     /// Each general fixed-arity subr's link-table entry answers as the
     /// primitive does: the same value (`equal', for a new object), or the
     /// same condition, on its first call and the later ones.  The entry
