@@ -198,31 +198,58 @@ fn args_out_of_range(sequence: &Value, index: &Value) -> LispError {
     ]))
 }
 
-#[derive(Clone, Copy)]
-enum DeleteListComparison {
-    Eq,
-    Equal,
+/// fns.c:Fdelq: FOR_EACH_TAIL over LIST, PREV the last cell kept; a cell
+/// whose car is EQ to ELT is unlinked, at the front by LIST taking its
+/// cdr and elsewhere by Fsetcdr of PREV to it; then CHECK_LIST_END
+/// against LIST as it now begins.  Its own function, as Fdelq is: with
+/// one caller LLVM would inline it into the arm, which then no longer
+/// inlines into the native entry and takes the arguments from a slice.
+#[inline(never)]
+fn delq(
+    interp: &mut Interpreter,
+    elt: Value,
+    mut list: Value,
+    env: &mut Env,
+) -> Result<Value, LispError> {
+    let mut prev = Value::Nil;
+    let mut tail = list;
+    let mut walk = crate::lisp::types::TailWalk::new(tail);
+    while let Some(cell) = tail.cons_ref() {
+        let tem = cell.car.get();
+        if values_eq_in_env(interp, &elt, &tem, env) {
+            if prev.is_nil() {
+                list = cell.cdr.get();
+            } else {
+                prev.set_cdr(cell.cdr.get())?;
+            }
+        } else {
+            prev = tail;
+        }
+        tail = cell.cdr.get();
+        if walk.cycled(tail, || interp.maybe_quit(env))? {
+            return Err(crate::lisp::types::circular_list(tail));
+        }
+    }
+    if !tail.is_nil() {
+        return Err(wrong_type_argument("listp", list));
+    }
+    Ok(list)
 }
 
 fn delete_from_list(
     interp: &mut Interpreter,
     elt: &Value,
     list: &Value,
-    env: &Env,
-    comparison: DeleteListComparison,
 ) -> Result<Value, LispError> {
-    // fns.c:Fdelq and Fdelete's list case: FOR_EACH_TAIL, unlinking each
-    // match, then CHECK_LIST_END against the list as it now begins.
+    // fns.c:Fdelete's list case: FOR_EACH_TAIL, unlinking each match,
+    // then CHECK_LIST_END against the list as it now begins.
     let mut head = *list;
     let mut previous: Option<Value> = None;
     let mut tail = *list;
     let mut walk = crate::lisp::types::TailWalk::new(tail);
     while let Some(cell) = tail.cons_ref() {
         let next = cell.cdr.get();
-        let matches = match comparison {
-            DeleteListComparison::Eq => values_eq_in_env(interp, &cell.car.get(), elt, env),
-            DeleteListComparison::Equal => values_equal(interp, elt, &cell.car.get())?,
-        };
+        let matches = values_equal(interp, elt, &cell.car.get())?;
         if matches {
             if let Some(previous) = &previous {
                 previous.set_cdr(next)?;
@@ -1648,7 +1675,7 @@ define_dispatch!(
 
             "delq" => {
                 need_args(name, args, 2)?;
-                delete_from_list(interp, &args[0], &args[1], env, DeleteListComparison::Eq)
+                delq(interp, args[0], args[1], env)
             }
 
             "delete" => {
@@ -1665,7 +1692,7 @@ define_dispatch!(
                 // observable through eq and is what subr.el's destructive
                 // delete-dups relies on; rebuilding a filtered list silently
                 // changes both APIs' contracts.
-                delete_from_list(interp, elt, &args[1], env, DeleteListComparison::Equal)
+                delete_from_list(interp, elt, &args[1])
             }
 
             "make-list" => {
