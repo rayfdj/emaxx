@@ -3299,34 +3299,38 @@ fn invoke_direct_subr(
 }
 
 /// The generated entry of a subr of N fixed arguments with no entry of its
-/// own, INDEX its place in the table: as native code's call through
-/// comp.c's freloc slot reaches the subr's C function, its full-arity
-/// entry called with ARGUMENTS (`invoke_direct_subr'), the index and the
-/// count being constants of the entry.  A subr whose entry no call has
-/// recorded yet, or that has none, is `invoke_subr''s, out of line.
+/// own, INDEX its place in the table and ENTRY its body (`subr_entry'):
+/// as native code's call through comp.c's freloc slot reaches the subr's C
+/// function, ENTRY called with ARGUMENTS (`invoke_direct_subr'), the
+/// index, the count and the entry being constants of the generated entry.
+/// A subr with no entry is `invoke_subr''s, out of line.
 #[inline(always)]
 pub(crate) fn call_fixed_subr<const N: usize>(
     index: usize,
+    entry: Option<crate::lisp::primitives::DirectPrimitive>,
     arguments: [NativeWord; N],
 ) -> NativeWord {
-    match super::abi::native_subrs()
-        .get(index)
-        .and_then(|subroutine| subroutine.whole_arity_entry(N))
-    {
+    debug_assert!(
+        super::abi::native_subrs()
+            .get(index)
+            .is_some_and(|subroutine| N as isize == isize::from(subroutine.max_args_word())),
+        "the entry of subr {index} passes its whole arity, {N}"
+    );
+    match entry {
         Some(direct) => invoke_direct_subr(direct, &arguments),
         None => invoke_subr(index, &arguments),
     }
 }
 
 /// The generated entry of a subr of any number of arguments with no entry
-/// of its own, INDEX its place in the table and MINIMUM its least count
-/// (lisp.h's min_args): as native code's call through comp.c's freloc slot
-/// (emit_call_ref) reaches the subr's C function with the count and the
-/// vector at once, its direct entry called with the caller's ARGUMENT_COUNT
-/// words at ARGUMENTS (`invoke_direct_subr'), the index and the minimum
-/// being constants of the entry.  A count below the minimum (a negative one
-/// among them), a null vector, and a subr whose entry no call has resolved
-/// yet or that has none, are `invoke_subr_many''s, out of line.
+/// of its own, INDEX its place in the table, MINIMUM its least count
+/// (lisp.h's min_args) and ENTRY its body (`subr_entry'): as native code's
+/// call through comp.c's freloc slot (emit_call_ref) reaches the subr's C
+/// function with the count and the vector at once, ENTRY called with the
+/// caller's ARGUMENT_COUNT words at ARGUMENTS (`invoke_direct_subr'), the
+/// index, the minimum and the entry being constants of the generated
+/// entry.  A count below the minimum (a negative one among them), a null
+/// vector, and a subr with no entry are `invoke_subr_many''s, out of line.
 ///
 /// # Safety
 /// As `invoke_subr_many''s: generated code's MANY count and vector.
@@ -3334,14 +3338,22 @@ pub(crate) fn call_fixed_subr<const N: usize>(
 pub(crate) unsafe fn call_many_subr(
     index: usize,
     minimum: i16,
+    entry: Option<crate::lisp::primitives::DirectPrimitive>,
     argument_count: isize,
     arguments: *const NativeWord,
 ) -> NativeWord {
-    if argument_count >= isize::from(minimum)
-        && !arguments.is_null()
-        && let Some(direct) = super::abi::native_subrs()
+    debug_assert!(
+        super::abi::native_subrs()
             .get(index)
-            .and_then(|subroutine| subroutine.resolved_many_entry(minimum))
+            .is_some_and(|subroutine| {
+                subroutine.max_args_word() == -2
+                    && i32::from(subroutine.min_args) == i32::from(minimum)
+            }),
+        "the entry of subr {index} takes {minimum} or more arguments"
+    );
+    if let Some(direct) = entry
+        && argument_count >= isize::from(minimum)
+        && !arguments.is_null()
     {
         // SAFETY: generated code's count, not negative since the minimum
         // is not, and its vector of live words.
@@ -10848,10 +10860,11 @@ mod tests {
 
     /// Each general fixed-arity subr's link-table entry answers as the
     /// primitive does: the same value (`equal', for a new object), or the
-    /// same condition.  Its full-arity entry is forgotten first, so that
-    /// the first call finds the word empty and the later ones the entry
-    /// those calls recorded; a throw from inside such a subr is caught by
-    /// a native function's own catch.
+    /// same condition.  Its full-arity word is forgotten first: the entry
+    /// calls the subr's constant entry (`subr_entry'), its direct entry,
+    /// and neither reads nor records the word, which only `invoke_subr'
+    /// would; a throw from inside such a subr is caught by a native
+    /// function's own catch.
     #[test]
     fn fixed_entries_answer_as_invoke_subr() {
         let mut interpreter = crate::test_support::initialized_upstream_batch_interpreter();
@@ -10917,10 +10930,18 @@ mod tests {
                     ),
                 }
             }
-            // The calls recorded the entry, where the subr has one.
-            assert_eq!(
-                subroutine.full_arity_entry_known(),
-                subroutine.direct_entry().is_some(),
+            // The calls went through the entry's constant, the subr's
+            // direct entry where it has one, not through `invoke_subr',
+            // which would have recorded the word.
+            assert!(!subroutine.full_arity_entry_known(), "{name}");
+            assert!(
+                match (
+                    crate::lisp::primitives::subr_entry(name),
+                    subroutine.direct_entry()
+                ) {
+                    (Some(constant), Some(direct)) => std::ptr::fn_addr_eq(constant, direct),
+                    (constant, direct) => constant.is_none() && direct.is_none(),
+                },
                 "{name}"
             );
         }
@@ -11127,12 +11148,13 @@ mod tests {
 
     /// Each general MANY subr's link-table entry answers as the primitive
     /// does, the same value (`equal', for a new object) or the same
-    /// condition, from its first call, whose subr's direct entry is
+    /// condition, from its first call, whose subr's direct entry word is
     /// forgotten first, on: at its minimum count and above it, with no
     /// arguments and a null vector, and below its minimum, where the
     /// condition is funcall_subr's (eval.c), wrong-number-of-arguments with
     /// the subr and the count.  A negative count answers as
-    /// `invoke_subr_many' does.
+    /// `invoke_subr_many' does.  The entry's constant (`subr_entry') needs
+    /// no word: only the calls `invoke_subr_many' answers resolve it.
     #[test]
     fn many_entries_answer_as_invoke_subr() {
         let mut interpreter = crate::test_support::initialized_upstream_batch_interpreter();
@@ -11192,9 +11214,13 @@ mod tests {
                     ManyCall::Entry { count, null: false },
                 );
                 if first {
-                    assert!(
+                    // A count in range calls the entry's constant; one
+                    // below the minimum goes out of line, to funcall_subr's
+                    // (`NativeSubr::call'), which resolves the word.
+                    assert_eq!(
                         subroutine.direct_entry_known(),
-                        "{name}: its first call resolves its entry"
+                        below,
+                        "{name}: its first call resolves the word only below the minimum"
                     );
                 }
                 let mut natives = vec![native];
@@ -11273,14 +11299,21 @@ mod tests {
             std::collections::BTreeSet::from([0, 1, 2]),
             "minimums 0, 1 and 2"
         );
-        // Each has a direct entry, so that its calls after the first are
-        // the entry's own.
+        // Each has a direct entry, its entry's constant, so that its calls
+        // in range are the entry's own.
         for name in names {
             let subroutine = super::super::abi::native_subrs()
                 .iter()
                 .find(|subroutine| subroutine.name == name)
                 .expect("a subr of the table");
-            assert!(subroutine.direct_entry().is_some(), "{name}");
+            let direct = subroutine.direct_entry();
+            assert!(direct.is_some(), "{name}");
+            assert!(
+                crate::lisp::primitives::subr_entry(name)
+                    .zip(direct)
+                    .is_some_and(|(constant, direct)| std::ptr::fn_addr_eq(constant, direct)),
+                "{name}"
+            );
         }
     }
 

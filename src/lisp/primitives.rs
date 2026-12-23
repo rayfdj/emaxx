@@ -326,6 +326,7 @@ pub(crate) use dispatch::resolve_tty_face_attrs;
 #[cfg(test)]
 pub(crate) use dispatch::set_echo_area_message;
 pub(crate) use dispatch::set_window_buffer;
+pub(crate) use dispatch::subr_entry;
 pub(crate) use dispatch::unibyte_doc_string;
 pub(crate) use dispatch::{
     EchoSpans, echo_area_message_tick, echo_area_message_value, echo_area_print_logged,

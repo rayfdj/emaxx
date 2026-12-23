@@ -159,6 +159,10 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   about 17 fewer a call).  S7 is next.
   Round 456: stage S7; every general MANY wrapper calls its subr itself
   (`logand' 156.2 against GNU's 147.0, 37 fewer a call).  S8 is next.
+  Round 457: stage S8; every general wrapper calls its subr's body as a
+  constant (`symbol-plist' 84.1 against GNU's 58.0, 19 fewer a call),
+  and call-interactively's frame borrows its arguments as GNU's does.
+  S9 is next.
 - **Done: D9** (round 376).  A one-argument recursion of dynamic-binding
   byte code costs 634.0 instructions a level against GNU's 636.2 (693.0
   before); the lexical one 360.1 against 314.9, and the suite's
@@ -26566,6 +26570,128 @@ setup_process_coding_systems's check now refuses). A 13-form
   -1,251.2, mapcar-bc -13.3, startup 11,392 lower, every other probe
   within 2 (killall +0.8 the only rise).  D4's stages S8 to S10 are
   left.
+- **Round 457: a general subr's entry calls the subr's body as a
+  constant (M2, D4, the plan's stage S8; not closed).**  **GNU**: the
+  freloc slot native code calls through holds `subr->function.a0', the C
+  function's address, fixed when the DEFUN's static Lisp_Subr is
+  initialized (comp.c 865, freloc_check_fill), with nothing between the
+  call and the body.  **Before**: each general fixed wrapper (round 455)
+  and each general MANY wrapper (round 456) read a word its subr learned
+  at run time, `full_arity_entry' or `direct', tested it and called
+  through it; the entry the word held is a pure function of the subr's
+  name and of constant tables (NameFacts::ordinary_direct).  **The
+  prototype**, the plan's gate, first, in scratch: five general fixed
+  wrappers given a constant entry saved 17.4 instructions a call on
+  average (`symbol-name' 5.1, the body out of line, now a direct call;
+  `symbol-plist' 19.0, `delq' 13.9 and `assoc' 22.0, their arms inlined;
+  `char-table-p' 27.0, wholly inlined), against the gate's 5.  **The
+  stage** (757d33d0, 2a4a7c81): the hand list of dispatch.rs, the
+  file-name-handler operations of system.rs and each module's lifted
+  table are constant tables, and `subr_entry(NAME)' is a const fn giving
+  the body NameFacts::ordinary_direct gives, None for a file-name
+  operation; each table defines its subrs once, `SUBR_DEFINITIONS'
+  (name, minimum, maximum, wrapper, index; no interior mutability), and
+  `NATIVE_SUBRS' is built from it at compile time by a const fn, its
+  layout, GNU's Lisp_Subr prefix, unchanged; each general wrapper holds
+  `const ENTRY', its definition's `subr_entry', and `call_fixed_subr' /
+  `call_many_subr' call it at once (for MANY, a count of at least the
+  minimum and a vector), else `invoke_subr' / `invoke_subr_many' out of
+  line as before.  Linux: 1,291 fixed wrappers hold a constant (1,245 a
+  function; 46 None, 45 file-name operations and
+  `frame-windows-min-size', which no module dispatches) and the 53 MANY
+  wrappers a function; no general wrapper reads a word (1,344 did).
+  Darwin 1,281 and 53.  The first form wrote each name a second time, in
+  its wrapper, and six subr names are also ERT test names
+  (`sqlite-load-extension', three treesit functions, `object-intervals',
+  `bool-vector-count-consecutive'): the round audit's twelve hard
+  findings, removed by 2a4a7c81, which writes each name once, in its
+  unchanged `c"NAME"' line of the table.  The lazy words stay:
+  eval_sub's subr call, `NativeSubr::call', `invoke_other_subr' and
+  `invoke_subr''s first branch still read them; removing them is S10's.
+  **call-interactively's frame** (defa18b8): with the stage, callint-p
+  rose 9.3 instructions a unit (`push_backtrace_frame' out of line in
+  call_interactively_bound) and, with the push forced inline (7ad7daef),
+  still 3.7 (call_interactively_bound 7 dearer by register assignment in
+  every environment; why the optimizer moved the push was not found).
+  GNU's Fcall_interactively ends with Ffuncall (callint.c 789), whose
+  record_in_backtrace (args[0], &args[1], nargs - 1) (eval.c 3086)
+  borrows the caller's array, where Emaxx copied `frame_args' again into
+  a frame owning it: the frame now borrows `frame_args' and is popped
+  inside its scope, on every return (a signal or a throw comes back as
+  an error); the collector marks a frame's arguments through its
+  pointer, as mark_specpdl does, and each value is also the command's or
+  the interactive arguments' (a76d294d restores the push's `#[inline]').
+  callint-p is now 246 below the base because the work is less (no copy,
+  no owned frame); the 7 instructions of register assignment are not
+  shown to be gone.  7ad7daef's message says the forced inline left
+  callint-p "3.4 below the base"; that was one run at one padding, and
+  repeated it was 3.6 above.  **Tests**, committed first: a cli_parity
+  guard of sixteen general subrs (62 rows natively compiled on both
+  sides, the hand list's bodies and lifted arms, MANY ones, a None one
+  and a hook that collects), GNU, the base and the head agreeing; a
+  library test that each of the 1,455 subrs' constant is the function
+  its run-time facts resolve (fn_addr_eq: 1,388 the same, 67 none on
+  both sides); a cli_parity guard of an interactively called command's
+  backtrace (`called-interactively-p', `mapbacktrace',
+  `backtrace-frame', after a collection, a throw, an error and the
+  debugger, seven rows).  The five assertions of rounds 455 and 456's
+  tests on the words now say that the calls leave the words alone and
+  call the constant.  **Counts** (instructions an iteration of the
+  probes' loops; base, head, GNU): `symbol-name' 91.2, 86.2, 58.0;
+  `symbol-plist' 103.2, 84.1, 58.0; `delq' 200.1, 186.1, 151.0; `assoc'
+  253.1, 231.1, 167.0; `char-table-p' 88.1, 61.1, 58.0 (a scratch
+  probe); window accessor 282.1, 243.1, 144.0; `funcall' of a subr
+  269.1, 250.2, 209.0; `logand' 156.2, 150.2, 147.0; `/' 238.1, 232.1,
+  158.0; `concat' 940.8, 924.7, 1,080.0; the entries of rounds 374 to
+  456 and the guards within 0.1 (native-mapcar 0.7 lower).  The release
+  binary's text is 30,432 bytes smaller (10,094,312 to 10,063,880); a
+  non-incremental `cargo check' of the crate takes about 6 s more (37 to
+  38 s, then 43 to 45 s: the 1,344 constant evaluations).  The
+  independent review (does the round cheat or break something) ran
+  natively compiled programs on GNU (each under a memory and a time
+  limit), the base and the head: 67 callers of general subrs, 110 rows
+  the same on all three (also under EMAXX_GC_VERIFY=1 on both builds),
+  covering the hand list's bodies, lifted arms, None constants and MANY
+  subrs, wrong-type and range errors, bodies that run Lisp and that
+  collect, throws to a native catch from `throw', `mapc', `mapconcat',
+  `sort', `eval' and a hook, and `quit' signalled and through
+  `quit-flag'; a fresh process's first calls; arguments held only by the
+  callee across a collection; native `file-exists-p',
+  `file-name-nondirectory', `directory-file-name' and `expand-file-name'
+  reaching a `file-name-handler-alist' handler, its log the same on all
+  three; and primitives advised and redefined under native callers, the
+  trampoline writing the link-table slot as before.  It checked that the
+  constant path and the word path end in the same `invoke_direct_subr',
+  that what the constant path skips (the word's test, the kind byte, the
+  facts' first resolution) is not observable, that the agreement test
+  covers all 1,455 subrs and asserts its counts, that every wrapper's
+  constant reads its own definition, that NATIVE_SUBRS is the same
+  static (its data the same size) and the anti-cheat's scanned literals
+  the same set, regenerated the Linux table byte for byte by CI's recipe
+  and re-emitted the Darwin one with every `c"NAME"' line unchanged, and
+  that call-interactively's borrowed frame is popped before its vector
+  goes and its arguments are marked; `called-interactively-p',
+  `mapbacktrace', `backtrace-frame', `backtrace''s lines and the batch
+  debugger inside an interactively called command answer as GNU's, also
+  under GC verification.  It found no cheating, no forwarding to GNU and
+  nothing broken; the five changed assertions are restated with the same
+  strength or more.  Validation of the round's seven commits, gate
+  profile, one test thread a process, run as a user other than root, on
+  a76d294d: the grouped gate 3,909 passed, 0 failed, 2 ignored (the
+  round's library test among them); cli 30, cli_parity 298 (the round's
+  two among them), ert_runner 3, native_comp_identity 1,
+  native_thread_continuations 18, package_lifecycle 5, runtime_ownership
+  7 and runtime_forgotten_handle 1; the doctests, 9 passing and 18 that
+  must fail to compile; the harness's own tests 59.  The round audit
+  reports no hard finding, 14,877 changed lines (most of them the two
+  regenerated tables) with 3 tests and 13 assertions added and 5
+  assertions changed; clippy `-D warnings' and rustfmt clean.  **Cost.**
+  Instructions a unit against round 456's release, both measured in one
+  session at install paths of one length: callint -4,725.2, callint-p
+  -246.0, lex-rec -61.9, native-mapcar -40.5, startup 183,952 lower;
+  replace-match +6.2, by function 2.9 and 1.8 lower at the two paddings
+  with no function rising (placement, as rounds 454 to 456 found for
+  it); every other probe within 0.3.  D4's stages S9 and S10 are left.
 - **Round 367 is unfinished: its draft is packaged in `wip/r367/`, and
   `src/` is round 366's.**  The subject is the finding below that `nil'
   and `t' are symbols to eval_sub.  `wip/r367/impl.patch` is the change
@@ -31246,6 +31372,27 @@ ert-tests as a whole 26,307 ms against 27,211.
   package-tests (5.80 against 5.51), autorevert-tests (2.03 against
   1.79) and semantic-utest-ia (2.24 against 2.02).
 
+**On `15bc0c8`** (round 456): the Rust gate (run 51143724946) passed
+  on its first attempt: 3,908 library tests, the round's library test
+  among them, the eight integration targets (361, the round's
+  cli_parity test among them), the binaries' tests (63) and the doc
+  stage, nine doctests passing and eighteen that must fail to compile,
+  none failed.  The frozen run (run 51143730336) matched all 7,928
+  outcomes with no unsuccessful execution and no accepted pair,
+  `eglot-test-rust-completion-exit-function' passing on both sides.
+  Setup 51.6 s against 47.6 s (1.084), test bodies 226.2 s against 223.1
+  s (1.014), in all 1.026 (GNU's suite took 271 s, round 455's 268 s);
+  process-tests' bodies took 1.43 s against 1.46 s,
+  `process-tests/multiple-threads-waiting' 0.002 s on each side (round
+  427's wait did not occur in this run); without process-tests the
+  bodies read 1.014, without it and the eglot file 1.020 (the eglot
+  file's bodies took 29.87 s against 30.50 s), and over the 34 files
+  whose body took GNU more than a second the median of the per-file body
+  ratios is 1.009.  The widest body gaps are tramp-tests (15.06 s
+  against 13.54 s), comp-tests (11.55 against 10.64), mule-tests (1.82
+  against 1.37), semantic-utest-ia (2.49 against 2.04), package-tests
+  (5.86 against 5.49) and flymake-tests (9.36 against 9.14).
+
 **The eglot mismatch of rounds 383 to 389 is GNU's own race**, found on
   25 Nov by running the one test alone.
   `eglot-test-rust-completion-exit-function' connects twice
@@ -31272,6 +31419,17 @@ ert-tests as a whole 26,307 ms against 27,211.
   The first acceptance was in round 396's run: GNU's side timed out.
 
 **Findings recorded, not fixed:**
+- **Found after the scope lock (round 457), outside the round.**  One
+  line each: `frame-windows-min-size' has no Rust body (no dispatch arm,
+  so its subr has no entry), where frame.c's DEFUN (310) answers 0 until
+  window.el's definition replaces it; window.el is in the dumped image,
+  so only a call made before that definition loads could see the
+  difference (read only, not run); runtime.rs's `native_context_entry'
+  comment says the next general entry reconciles the handlers native
+  code popped, but no general entry syncs handlers now; and
+  `invoke_other_subr''s doc comment and `#[inline(never)]' sit on
+  `invoke_subr_object' (runtime.rs 3239-3246), so the attribute applies
+  to the latter, both from before round 457.
 - **Found after the scope lock (round 456), outside the round.**  One
   line each: native `(<)' with no arguments answers t on GNU
   (arithcompare_driver of none), where Emaxx signals

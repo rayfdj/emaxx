@@ -90,89 +90,166 @@ pub(crate) type DirectPrimitive =
     fn(&mut Interpreter, &[Value], &mut crate::lisp::types::Env) -> Result<Value, LispError>;
 
 /// The primitives with a function pointer: the list, plist, symbol and
-/// predicate primitives the byte code and compiled Lisp call most.
+/// predicate primitives the byte code and compiled Lisp call most.  A
+/// table of constants, so that a subr's entry is a constant of its name
+/// (`subr_entry').
+const DIRECT_PRIMITIVES: &[(&str, DirectPrimitive)] = &[
+    ("null", predicates::direct_null),
+    ("integerp", predicates::direct_integerp),
+    ("numberp", predicates::direct_numberp),
+    ("stringp", predicates::direct_stringp),
+    ("symbolp", predicates::direct_symbolp),
+    ("listp", predicates::direct_listp),
+    ("car-safe", lists::direct_car_safe),
+    ("cdr-safe", lists::direct_cdr_safe),
+    ("nth", lists::direct_nth),
+    ("nthcdr", lists::direct_nthcdr),
+    ("elt", lists::direct_elt),
+    ("length", lists::direct_length),
+    ("memq", lists::direct_memq),
+    ("memql", lists::direct_memql),
+    ("member", lists::direct_member),
+    ("assq", lists::direct_assq),
+    ("rassq", lists::direct_rassq),
+    ("setcar", collections::direct_setcar),
+    ("setcdr", collections::direct_setcdr),
+    ("get", misc::direct_get),
+    ("symbol-value", misc::direct_symbol_value),
+    ("symbol-function", misc_keymaps::direct_symbol_function),
+    ("garbage-collect", misc_keymaps::direct_garbage_collect),
+    ("symbol-name", misc_keymaps::direct_symbol_name),
+    ("equal", numeric::direct_equal),
+    ("string-match", strings::direct_string_match),
+    ("string-match-p", strings::direct_string_match_p),
+    // The buffer and search primitives the byte code of a mode calls
+    // per character or per token.
+    ("point", buffer_edit::direct_point),
+    ("point-min", buffer_edit::direct_point_min),
+    ("point-max", buffer_edit::direct_point_max),
+    ("bolp", buffer_edit::direct_bolp),
+    ("eolp", buffer_edit::direct_eolp),
+    ("bobp", buffer_edit::direct_bobp),
+    ("eobp", buffer_edit::direct_eobp),
+    ("goto-char", buffer_edit::direct_goto_char),
+    ("forward-char", buffer_edit::direct_forward_char),
+    ("backward-char", buffer_edit::direct_backward_char),
+    ("char-after", buffer_edit::direct_char_after),
+    ("char-before", buffer_edit::direct_char_before),
+    ("skip-chars-forward", buffer_edit::direct_skip_chars_forward),
+    (
+        "skip-chars-backward",
+        buffer_edit::direct_skip_chars_backward,
+    ),
+    (
+        "skip-syntax-forward",
+        buffer_edit::direct_skip_syntax_forward,
+    ),
+    (
+        "skip-syntax-backward",
+        buffer_edit::direct_skip_syntax_backward,
+    ),
+    ("beginning-of-line", buffer_edit::direct_beginning_of_line),
+    ("end-of-line", buffer_edit::direct_end_of_line),
+    ("forward-line", buffer_edit::direct_forward_line),
+    ("re-search-forward", buffer_edit::direct_re_search_forward),
+    ("re-search-backward", buffer_edit::direct_re_search_backward),
+    ("search-forward", buffer_edit::direct_search_forward),
+    ("search-backward", buffer_edit::direct_search_backward),
+    ("buffer-substring", buffer_edit::direct_buffer_substring),
+    (
+        "buffer-substring-no-properties",
+        buffer_edit::direct_buffer_substring_no_properties,
+    ),
+    ("insert", buffer_edit::direct_insert),
+    ("delete-region", buffer_edit::direct_delete_region),
+    ("looking-at", search_coding::direct_looking_at),
+    ("posix-looking-at", search_coding::direct_posix_looking_at),
+    ("match-beginning", search_coding::direct_match_beginning),
+    ("match-end", search_coding::direct_match_end),
+    ("following-char", display::direct_following_char),
+    ("preceding-char", display::direct_preceding_char),
+    // The arithmetic, comparison and list primitives of interpreted
+    // loops (data.c's arith_driver family, Fcons, Fcar, Fcdr, Feq).
+    ("+", numeric::direct_plus),
+    ("-", numeric::direct_minus),
+    ("*", numeric::direct_times),
+    ("=", numeric::direct_num_eq),
+    ("<", numeric::direct_lt),
+    (">", numeric::direct_gt),
+    ("<=", numeric::direct_le),
+    (">=", numeric::direct_ge),
+    ("1+", numeric::direct_add1),
+    ("1-", numeric::direct_sub1),
+    ("eq", numeric::direct_eq),
+    ("cons", lists::direct_cons),
+    ("car", lists::direct_car),
+    ("cdr", lists::direct_cdr),
+];
+
 fn direct_primitive(name: &str) -> Option<DirectPrimitive> {
-    Some(match name {
-        "null" => predicates::direct_null,
-        "integerp" => predicates::direct_integerp,
-        "numberp" => predicates::direct_numberp,
-        "stringp" => predicates::direct_stringp,
-        "symbolp" => predicates::direct_symbolp,
-        "listp" => predicates::direct_listp,
-        "car-safe" => lists::direct_car_safe,
-        "cdr-safe" => lists::direct_cdr_safe,
-        "nth" => lists::direct_nth,
-        "nthcdr" => lists::direct_nthcdr,
-        "elt" => lists::direct_elt,
-        "length" => lists::direct_length,
-        "memq" => lists::direct_memq,
-        "memql" => lists::direct_memql,
-        "member" => lists::direct_member,
-        "assq" => lists::direct_assq,
-        "rassq" => lists::direct_rassq,
-        "setcar" => collections::direct_setcar,
-        "setcdr" => collections::direct_setcdr,
-        "get" => misc::direct_get,
-        "symbol-value" => misc::direct_symbol_value,
-        "symbol-function" => misc_keymaps::direct_symbol_function,
-        "garbage-collect" => misc_keymaps::direct_garbage_collect,
-        "symbol-name" => misc_keymaps::direct_symbol_name,
-        "equal" => numeric::direct_equal,
-        "string-match" => strings::direct_string_match,
-        "string-match-p" => strings::direct_string_match_p,
-        // The buffer and search primitives the byte code of a mode calls
-        // per character or per token.
-        "point" => buffer_edit::direct_point,
-        "point-min" => buffer_edit::direct_point_min,
-        "point-max" => buffer_edit::direct_point_max,
-        "bolp" => buffer_edit::direct_bolp,
-        "eolp" => buffer_edit::direct_eolp,
-        "bobp" => buffer_edit::direct_bobp,
-        "eobp" => buffer_edit::direct_eobp,
-        "goto-char" => buffer_edit::direct_goto_char,
-        "forward-char" => buffer_edit::direct_forward_char,
-        "backward-char" => buffer_edit::direct_backward_char,
-        "char-after" => buffer_edit::direct_char_after,
-        "char-before" => buffer_edit::direct_char_before,
-        "skip-chars-forward" => buffer_edit::direct_skip_chars_forward,
-        "skip-chars-backward" => buffer_edit::direct_skip_chars_backward,
-        "skip-syntax-forward" => buffer_edit::direct_skip_syntax_forward,
-        "skip-syntax-backward" => buffer_edit::direct_skip_syntax_backward,
-        "beginning-of-line" => buffer_edit::direct_beginning_of_line,
-        "end-of-line" => buffer_edit::direct_end_of_line,
-        "forward-line" => buffer_edit::direct_forward_line,
-        "re-search-forward" => buffer_edit::direct_re_search_forward,
-        "re-search-backward" => buffer_edit::direct_re_search_backward,
-        "search-forward" => buffer_edit::direct_search_forward,
-        "search-backward" => buffer_edit::direct_search_backward,
-        "buffer-substring" => buffer_edit::direct_buffer_substring,
-        "buffer-substring-no-properties" => buffer_edit::direct_buffer_substring_no_properties,
-        "insert" => buffer_edit::direct_insert,
-        "delete-region" => buffer_edit::direct_delete_region,
-        "looking-at" => search_coding::direct_looking_at,
-        "posix-looking-at" => search_coding::direct_posix_looking_at,
-        "match-beginning" => search_coding::direct_match_beginning,
-        "match-end" => search_coding::direct_match_end,
-        "following-char" => display::direct_following_char,
-        "preceding-char" => display::direct_preceding_char,
-        // The arithmetic, comparison and list primitives of interpreted
-        // loops (data.c's arith_driver family, Fcons, Fcar, Fcdr, Feq).
-        "+" => numeric::direct_plus,
-        "-" => numeric::direct_minus,
-        "*" => numeric::direct_times,
-        "=" => numeric::direct_num_eq,
-        "<" => numeric::direct_lt,
-        ">" => numeric::direct_gt,
-        "<=" => numeric::direct_le,
-        ">=" => numeric::direct_ge,
-        "1+" => numeric::direct_add1,
-        "1-" => numeric::direct_sub1,
-        "eq" => numeric::direct_eq,
-        "cons" => lists::direct_cons,
-        "car" => lists::direct_car,
-        "cdr" => lists::direct_cdr,
-        _ => return None,
-    })
+    entry_named(DIRECT_PRIMITIVES, name)
+}
+
+/// Whether LEFT and RIGHT are the same name, compared byte for byte, as
+/// a constant can be.
+pub(crate) const fn same_name(left: &str, right: &str) -> bool {
+    same_bytes(left.as_bytes(), right.as_bytes())
+}
+
+const fn same_bytes(left: &[u8], right: &[u8]) -> bool {
+    if left.len() != right.len() {
+        return false;
+    }
+    let mut index = 0;
+    while index < left.len() {
+        if left[index] != right[index] {
+            return false;
+        }
+        index += 1;
+    }
+    true
+}
+
+/// The body TABLE gives NAME, the first of its pairs that names it.  A
+/// constant's evaluation pays for every call it makes, so each pair costs
+/// two calls, its name's bytes and their length, unless that length is
+/// NAME's.
+const fn entry_named(table: &[(&str, DirectPrimitive)], name: &str) -> Option<DirectPrimitive> {
+    let (count, wanted) = (table.len(), name.as_bytes());
+    let length = wanted.len();
+    let mut index = 0;
+    while index < count {
+        let candidate = table[index].0.as_bytes();
+        if candidate.len() == length && same_bytes(candidate, wanted) {
+            return Some(table[index].1);
+        }
+        index += 1;
+    }
+    None
+}
+
+/// lisp.h's DEFUN: the C function a subr's `function' field holds, here
+/// the body NAME's subr is called through, as a constant of its name --
+/// the hand list's, else none for a fileio.c operation (its handler
+/// search precedes its body; `call_with_facts_general'), else the first
+/// module's lifted arm in dispatch order.  It is what the subr's facts
+/// resolve at run time (`NameFacts::ordinary_direct'), the generated
+/// entries' constant, as comp.c's freloc slot holds `subr->function.a0'.
+pub(crate) const fn subr_entry(name: &str) -> Option<DirectPrimitive> {
+    if let Some(direct) = entry_named(DIRECT_PRIMITIVES, name) {
+        return Some(direct);
+    }
+    if is_file_name_handler_operation(name) {
+        return None;
+    }
+    let mut module = 0;
+    while module < LIFTED_TABLES.len() {
+        if let Some(lifted) = entry_named(LIFTED_TABLES[module], name) {
+            return Some(lifted);
+        }
+        module += 1;
+    }
+    None
 }
 
 #[derive(Clone, Copy)]
@@ -212,6 +289,10 @@ macro_rules! define_dispatch_modules {
             $($variant,)+
             None,
         }
+
+        /// Each module's lifted bodies, in the order `for_name' tries
+        /// the modules.
+        const LIFTED_TABLES: &[&[(&str, DirectPrimitive)]] = &[$($module::LIFTED_PRIMITIVES,)+];
 
         impl DispatchModule {
             fn for_name(name: &str) -> Self {

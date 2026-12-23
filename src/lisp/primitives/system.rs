@@ -2495,91 +2495,155 @@ impl FileNameHandlerOperation {
 /// Give Lisp file-name handlers the same choke point that GNU's individual
 /// file primitives provide.  Each operation occurs exactly once here, so its
 /// advertisement, file arguments, and implicit path sources cannot drift.
-pub(crate) fn file_name_handler_operation(operation: &str) -> Option<FileNameHandlerOperation> {
+/// A table of constants, so that a subr's entry, which an operation's
+/// handler search precedes, is a constant of its name (`subr_entry').
+const FILE_NAME_HANDLER_OPERATIONS: &[(&[&str], FileNameHandlerOperation)] = {
     use DefaultDirectorySource::{Always, Never, RelativeArgument};
-
-    let specification = match operation {
-        "add-name-to-file"
-        | "copy-directory"
-        | "copy-file"
-        | "file-equal-p"
-        | "file-in-directory-p"
-        | "file-name-all-completions"
-        | "file-name-completion"
-        | "file-newer-than-file-p"
-        | "rename-file" => FileNameHandlerOperation::new(&[0, 1], RelativeArgument),
+    &[
+        (
+            &[
+                "add-name-to-file",
+                "copy-directory",
+                "copy-file",
+                "file-equal-p",
+                "file-in-directory-p",
+                "file-name-all-completions",
+                "file-name-completion",
+                "file-newer-than-file-p",
+                "rename-file",
+            ],
+            FileNameHandlerOperation::new(&[0, 1], RelativeArgument),
+        ),
         // The symlink target is stored data, not a file to access.  GNU's
         // Fmake_symbolic_link consults handlers only for LINKNAME; when that
         // handler runs it still receives TARGET unchanged as an argument.
-        "make-symbolic-link" => FileNameHandlerOperation::new(&[1], RelativeArgument),
-        "write-region" => FileNameHandlerOperation::new(&[2, 5], RelativeArgument),
-        "start-file-process" => FileNameHandlerOperation::new(&[2], Always),
-        "process-file" => FileNameHandlerOperation::new(&[0], Always),
-        "abbreviate-file-name"
-        | "byte-compiler-base-file-name"
-        | "directory-file-name"
-        | "file-name-as-directory"
-        | "file-name-directory"
-        | "file-name-nondirectory"
-        | "file-name-sans-versions"
-        | "file-remote-p"
-        | "substitute-in-file-name"
-        | "unhandled-file-name-directory" => FileNameHandlerOperation::new(&[0], Never),
-        "access-file"
-        | "delete-directory"
-        | "delete-file"
-        | "diff-latest-backup-file"
-        | "directory-files"
-        | "directory-files-and-attributes"
-        | "dired-compress-file"
-        | "dired-uncache"
-        | "file-accessible-directory-p"
-        | "file-acl"
-        | "file-attributes"
-        | "file-directory-p"
-        | "file-executable-p"
-        | "file-exists-p"
-        | "file-local-copy"
-        | "file-modes"
-        | "file-name-case-insensitive-p"
-        | "file-ownership-preserved-p"
-        | "file-readable-p"
-        | "file-regular-p"
-        | "file-selinux-context"
-        | "file-symlink-p"
-        | "file-system-info"
-        | "file-truename"
-        | "file-writable-p"
-        | "find-backup-file-name"
-        | "get-file-buffer"
-        | "insert-directory"
-        | "insert-file-contents"
-        | "make-directory"
-        | "make-nearby-temp-file"
-        | "make-temp-file"
-        | "set-file-acl"
-        | "set-file-modes"
-        | "set-file-selinux-context"
-        | "set-file-times"
-        | "vc-registered" => FileNameHandlerOperation::new(&[0], RelativeArgument),
+        (
+            &["make-symbolic-link"],
+            FileNameHandlerOperation::new(&[1], RelativeArgument),
+        ),
+        (
+            &["write-region"],
+            FileNameHandlerOperation::new(&[2, 5], RelativeArgument),
+        ),
+        (
+            &["start-file-process"],
+            FileNameHandlerOperation::new(&[2], Always),
+        ),
+        (
+            &["process-file"],
+            FileNameHandlerOperation::new(&[0], Always),
+        ),
+        (
+            &[
+                "abbreviate-file-name",
+                "byte-compiler-base-file-name",
+                "directory-file-name",
+                "file-name-as-directory",
+                "file-name-directory",
+                "file-name-nondirectory",
+                "file-name-sans-versions",
+                "file-remote-p",
+                "substitute-in-file-name",
+                "unhandled-file-name-directory",
+            ],
+            FileNameHandlerOperation::new(&[0], Never),
+        ),
+        (
+            &[
+                "access-file",
+                "delete-directory",
+                "delete-file",
+                "diff-latest-backup-file",
+                "directory-files",
+                "directory-files-and-attributes",
+                "dired-compress-file",
+                "dired-uncache",
+                "file-accessible-directory-p",
+                "file-acl",
+                "file-attributes",
+                "file-directory-p",
+                "file-executable-p",
+                "file-exists-p",
+                "file-local-copy",
+                "file-modes",
+                "file-name-case-insensitive-p",
+                "file-ownership-preserved-p",
+                "file-readable-p",
+                "file-regular-p",
+                "file-selinux-context",
+                "file-symlink-p",
+                "file-system-info",
+                "file-truename",
+                "file-writable-p",
+                "find-backup-file-name",
+                "get-file-buffer",
+                "insert-directory",
+                "insert-file-contents",
+                "make-directory",
+                "make-nearby-temp-file",
+                "make-temp-file",
+                "set-file-acl",
+                "set-file-modes",
+                "set-file-selinux-context",
+                "set-file-times",
+                "vc-registered",
+            ],
+            FileNameHandlerOperation::new(&[0], RelativeArgument),
+        ),
         // filelock.c's Flock_file, Funlock_file and Ffile_locked_p search
         // FILE as given; their bodies expand it.
-        "file-locked-p" | "lock-file" | "unlock-file" => FileNameHandlerOperation::new(&[0], Never),
-        "list-system-processes"
-        | "memory-info"
-        | "process-attributes"
-        | "shell-command"
-        | "temporary-file-directory" => FileNameHandlerOperation::new(&[], Always),
-        "make-auto-save-file-name" => {
-            FileNameHandlerOperation::new(&[], Always).with_buffer_file(BufferFileSource::Current)
-        }
+        (
+            &["file-locked-p", "lock-file", "unlock-file"],
+            FileNameHandlerOperation::new(&[0], Never),
+        ),
+        (
+            &[
+                "list-system-processes",
+                "memory-info",
+                "process-attributes",
+                "shell-command",
+                "temporary-file-directory",
+            ],
+            FileNameHandlerOperation::new(&[], Always),
+        ),
+        (
+            &["make-auto-save-file-name"],
+            FileNameHandlerOperation::new(&[], Always).with_buffer_file(BufferFileSource::Current),
+        ),
         // Their preambles search the buffer's visited file name.
-        "set-visited-file-modtime" | "verify-visited-file-modtime" => {
-            FileNameHandlerOperation::new(&[], Never)
+        (
+            &["set-visited-file-modtime", "verify-visited-file-modtime"],
+            FileNameHandlerOperation::new(&[], Never),
+        ),
+    ]
+};
+
+/// OPERATION's entry in FILE_NAME_HANDLER_OPERATIONS: the arguments and
+/// implicit paths its handler search reads, or None for a primitive that
+/// searches none.
+pub(crate) fn file_name_handler_operation(operation: &str) -> Option<FileNameHandlerOperation> {
+    FILE_NAME_HANDLER_OPERATIONS
+        .iter()
+        .find(|(names, _)| names.contains(&operation))
+        .map(|(_, specification)| *specification)
+}
+
+/// Whether NAME has an entry in FILE_NAME_HANDLER_OPERATIONS, at compile
+/// time (`file_name_handler_operation(NAME).is_some()').
+pub(crate) const fn is_file_name_handler_operation(name: &str) -> bool {
+    let mut group = 0;
+    while group < FILE_NAME_HANDLER_OPERATIONS.len() {
+        let names = FILE_NAME_HANDLER_OPERATIONS[group].0;
+        let mut index = 0;
+        while index < names.len() {
+            if super::dispatch::same_name(names[index], name) {
+                return true;
+            }
+            index += 1;
         }
-        _ => return None,
-    };
-    Some(specification)
+        group += 1;
+    }
+    false
 }
 
 /// CHECK_STRING.
