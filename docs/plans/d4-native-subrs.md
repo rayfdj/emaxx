@@ -321,3 +321,525 @@ After S5 no wrapper reaches `invoke_kind_subr`. Slow paths call `invoke_other_su
 - `/home/user/emaxx-draft/src/lisp/native_comp/abi.rs`
 - `/home/user/emaxx-draft/src/anti_cheat.rs`
 - `/home/user/emaxx-draft/src/lisp/primitives/dispatch/predicates.rs`
+
+## 5. After S10: the per-call excesses left
+
+Written on 23 December 2026 in round 460, after stages S0 to S10
+(rounds 374, 377, 454 to 459), from measurement rather than reading.
+Every native probe of `tools/perf/probes` was run under callgrind on
+GNU's binary (`ulimit -v 3000000`, `timeout 60`) and on round 459's
+release (1049dc3b), in the minimal environment (`env -i HOME=/root
+PATH=/usr/bin:/bin LANG=C.UTF-8`), at 100,000 and 300,000 iterations, a
+unit being the difference over 200,000; the callgrind files were kept
+with `--dump-instr=yes` and split by function and by instruction, GNU's
+instructions mapped to `file:line` through its debug information. Paths
+in this section are the repository's own; `rt` is
+`src/lisp/native_comp/runtime.rs` and `G/` GNU's `src/`, line numbers of
+fcdb5636 and of emacs-mirror 636f166c. Counts are instructions; "a call"
+excludes the loop (Emaxx 51.1: the `<` driver 27 and the loop 24; GNU
+50.0: `Flss` 26 and the loop 24). Expected counts marked "est." are
+estimates by reading, to be replaced by each stage's measurement.
+
+### 5.1 Every native probe
+
+Excess a call = (Emaxx - 51.1) - (GNU - 50.0).
+
+| Probe | Emaxx | GNU | Excess | Where the excess is (5.2) |
+|---|---|---|---|---|
+| `maphash` (10 entries) | 3494.2 | 3188.0 | +305.1 | Ffuncall's dispatch in front of the byte-code arm, about 37 an entry; the pending-error test 6 an entry; the byte-code arm 15 under GNU's |
+| `window` (3 accessors) | 243.2 | 144.0 | +98.1 | `window-buffer` +55 (entry 14, the buffer id and its lookups), `window-frame` +41 (entry 14, the frame decoded and encoded again), `window-top-child` +2 |
+| `apply` | 628.2 | 545.0 | +82.1 | the apply entry +96 (Ffuncall's dispatch inline about 35, the argument buffer's zeroing and root registration about 20), list length +18; the byte-code arm 23 under GNU's |
+| `quo` (`/`) | 232.1 | 158.0 | +73.0 | MANY entry 22; `normalize_integer_value` 20 (GNU's make_int is inline); `check_number_coerce_marker` +14; `arith_driver` +13; the arm +4 |
+| `funcall` | 384.1 | 316.0 | +67.0 | `direct_native_funcall`, 70, a layer GNU has not; the byte-code arm 3 under GNU's |
+| `funcall-subr` | 250.1 | 209.0 | +40.0 | `symbol-plist` through its general entry +25; the subr arm +15 |
+| `delq` | 185.2 | 151.0 | +33.1 | entry 15; the walk +18 (a cell 16 against 12, the quit check) |
+| `keywordp` | 93.1 | 64.0 | +28.0 | the body: `kind`'s nil/t/unbound arms and tag set 11, `is_keyword` out of line 4, the name's kind 4, the string's size tests 7 |
+| `symbol-name` | 86.2 | 58.0 | +27.1 | entry 14; the body +13 (frame, slice, nil/t/unbound arms) |
+| `purecopy` | 85.1 | 57.0 | +27.0 | the context read of `purify-flag`: the active call taken for the slow path 4, the key slot 5, the cell test and Option 10, frame |
+| `assoc` | 193.1 | 167.0 | +25.0 | entry 16; Fassoc +7; Fassq +2 |
+| `plist` (`symbol-plist`) | 84.1 | 58.0 | +25.0 | entry 14; the body +11 (a frame for its cold path, nil/t/unbound arms) |
+| `local-variable-p` | 92.2 | 78.0 | +13.1 | the variable entry (below) and the optional buffer |
+| `point` | 70.1 | 57.0 | +12.0 | the context floor 3, the buffer state's RefCell borrow test 3, the fixnum range test 4, frame 2 |
+| `vectorp` | 71.1 | 58.0 | +12.0 | `is_vector_value` out of line and its tag set test |
+| `boundp` | 84.1 | 73.0 | +10.0 | the variable entry: spills and frame 5, ACTIVE_CALL before the plain path 3, the lispsym cells excluded 3, the Option 3 |
+| `default-value` | 85.2 | 76.0 | +8.1 | as `boundp` |
+| `member` | 167.1 | 160.0 | +6.0 | entry 14 against Fmember's 22; `native_memq` 99 against Fmemq 85 |
+| `default-boundp` | 84.1 | 77.0 | +6.0 | as `boundp` |
+| `current-buffer` | 60.2 | 56.0 | +3.1 | the context floor (5.3) |
+| `bare-symbol` | 64.1 | 60.0 | +3.0 | the unbound marker excluded |
+| `char-table-p` | 61.2 | 58.0 | +2.1 | inlined general entry: ACTIVE_CALL's test |
+| `logand` | 150.1 | 147.0 | +2.0 | MANY entry, body cheaper |
+| `subr` (`bufferp` and `<`) | 76.1 | 73.0 | +2.0 | |
+| `geq` | 83.2 | 81.0 | +1.1 | |
+| `base`, `nth`, `recordp`, `symbol-with-pos-p` | 51.1, 58.1, 59.1, 59.1 | 50.0, 57.0, 58.0, 58.0 | 0.0 | |
+| `funcall-native` | 205.2 | 207.0 | -2.9 | |
+| `nth-var`, `eqlsign`, `plus`, `minus`, `set-default`, `min`, `max` | 82.1, 82.1, 86.2, 86.1, 84.1, 83.2, 83.2 | 101.0, 140.0, 151.0, 152.0, 150.0, 182.0, 185.0 | -20 to -103 | |
+| `concat`, `cons`, `mapcar` (8 elements) | 924.6, 88.0, 5100.4 | 1080.3, 401.1, 5777.7 | -157, -314, -678 | |
+
+The collector costs 0.06 a unit in every probe (`collect_active`) and
+is in no excess. `char-table-p`'s probe is round 457's, committed by
+round 460.
+
+### 5.2 Where the excess is, piece by piece
+
+**The general entry** (`call_fixed_subr`, `rt:3029`; `invoke_direct_subr`,
+`rt:3002`). For one argument 14: `push`; the argument stored for the
+slice; ACTIVE_CALL's `fs:` load, `test`, `je` to the abort; the
+interpreter pointer; the slice's pointer and length; `call`; the
+`Result`'s tag `test` and `jne`; the value moved; `pop`; `ret`. One more
+a word (`delq` 15, `assoc` 16). The MANY entry (`call_many_subr`,
+`rt:3059`) 22: the count against the minimum and the vector's null test
+7, the rest as the fixed one. GNU's is 0: native code calls the C
+function through its freloc slot. Where the body inlines into the entry
+(`window-top-child` 27 against 25, `char-table-p`) the slice and the
+`Result` fold and only ACTIVE_CALL's load and test are left.
+
+**Ffuncall's path.** GNU (`G/eval.c`): Ffuncall 3067-3101, 61 (prologue
+8, maybe_quit 5, the depth 7, record_in_backtrace 21, maybe_gc 2,
+debug_on_next_call 2, the exit 10, epilogue 6); funcall_general
+3031-3065, 47 (the symbol's function once 13, SUBRP 9, CLOSUREP 3,
+prologue and epilogue 18); funcall_subr 3136-3192, 39; funcall_lambda
+3232-, 40; exec_byte_code 112 for the probes' one-argument callee. Emaxx:
+
+- `native-funcall`: `direct_native_funcall` (`rt:3995`) 70, then
+  `invoke_plain_bytecode_funcall` (`rt:4566`) 150 and `run_verified`
+  107. The byte-code arm, 257, costs GNU's whole Ffuncall,
+  funcall_general, funcall_lambda and exec_byte_code (260); it contains
+  pieces GNU has not (the per-thread verified-program lookup,
+  `cached_entry_program` in `src/lisp/bytecode/verify.rs:332`, 16; the
+  check that the activation left the backtrace as found, 7), paid for by
+  `run_verified`'s cheaper loop. The excess is the layer in front:
+  `direct_native_funcall`'s frame 16, the count and vector test 7,
+  ACTIVE_CALL 3, the function's symbol test and cell 8, the native arm's
+  and the subr arm's header tests 15 (both tried before the byte-code
+  arm), the call 5 and the `Option<Result>` handed back and tested 7;
+  the byte-code arm then reads the cell and tests the header again (24).
+  GNU dispatches once, after one read of the cell (funcall_general).
+- `native-funcall-subr`: `direct_native_funcall` with the subr arm
+  inlined 151 and `call_word_target` 11, against Ffuncall,
+  funcall_general and funcall_subr 147: +15. The subr's function word is
+  its generated entry, so `symbol-plist`'s general entry and body (31
+  against Fsymbol_plist's 6) are paid here too: +25.
+- `native-maphash`, an entry: the maphash entry (`native_subr_1226`,
+  with `native_funcall_in_subr` inlined, `rt:4861`, `rt:5192`) 81.0
+  against Fmaphash's 35.5 (`G/fns.c:5967-5983`: DOHASH_SAFE's walk 24.6,
+  call2 8.1). The slot walk about 22; the call about 37 against call2's
+  8 (the cell, the native and subr arms' tests, the `Option<Result>`);
+  `native_call_has_pending_error` after each call 6 (`rt:5373`: the
+  error is a value until the entry, where GNU's longjmp leaves from
+  inside call2). The byte-code arm 263 against 278. Net +30.5.
+- `native-apply`: the apply entry (`direct_native_apply`, `rt:4034`, with
+  `invoke_native_apply`, `rt:4775`) 217, `native_proper_list_length`
+  (`rt:5383`) 77 and memcpy 11, against Fapply (`G/eval.c:2700-2770`)
+  121, list_length (`G/fns.c:118`) 59, memcpy 18 and 2: +105. In the
+  entry: Ffuncall's dispatch layer inline about 35; `NativeWords::take`
+  and `release` (`rt:4941`) about 20, eight words zeroed and pushed as
+  an ephemeral root range (`rt:2208`) and popped, where GNU's
+  SAFE_ALLOCA_LISP is an alloca that mark_memory's scan of the stack
+  finds; the count and vector test 7, ACTIVE_CALL 3 and the frame 16;
+  the counts and `apply_padded_count` about as many as GNU's 2713-2737.
+  The list length's overflow test and
+  `quit_check_clear` a step: +18. The byte-code arm 264 against 287.
+
+**The window accessors** (`G/window.c`: decode_live_window 236,
+decode_valid_window 259, Fwindow_frame 339, Fwindow_buffer 642,
+Fwindow_top_child 685; the arms at `src/lisp/primitives/dispatch/display.rs`
+7659, 7888, 7915). `window-top-child` inlines: 27 against 25.
+`window-frame` 57 against 16: the general entry 14, the slice and the
+optional argument 5, then `WindowRef::frame` (`src/lisp/primitives/window.rs:307`)
+decodes w->frame's kind into a FrameRef (tag set, header, PVEC_FRAME)
+and `Value::Frame` encodes it again, about 17, where GNU returns the
+field. `window-buffer` 78 against 23: the entry 14; the selected window
+of a batch session holds its buffer's id, a fixnum (`make_leaf_window`,
+`window.rs:1098`, "until wset_buffer first stores a buffer"), so
+`live_buffer_id` (`window.rs:967`) takes its fixnum arm and
+`has_buffer_id`, and the arm maps the id back to the object
+(`buffer_value`); a window holding a buffer object is also tested for
+liveness and sent through its id. GNU: `WINDOW_LEAF_P (w) ? w->contents
+: Qnil`, a BUFFERP test of the field; make_window and set_window_buffer
+(`G/window.c:4413`, 4118) store the buffer.
+
+**The bodies.** `quo`: the arm 30 against Fquo (`G/data.c:3315`) 26;
+`arith_driver` 68 against 55 (3215); `check_number_coerce_marker` 18 a
+call against 11 (2682); `normalize_integer_value` 20, out of line with
+four registers saved, against make_int inline in arith_driver.
+`delq` (`G/fns.c:2075`): 116 against 98, a cell 16 against 12 (lisp_eq
+tests the vectorlike tag twice where EQ reads symbols_with_pos_enabled)
+and the quit check 6 against 5 (round 458). `assoc` (2000): Fassoc 36
+against 29, Fassq 86 against 84. `member` (1899, 1914): `native_memq`
+(`rt:5845`) 99 against Fmemq 85. `keywordp` (`G/data.c:380`):
+`direct_native_keywordp` 24 and `is_keyword` (`src/lisp/types.rs:511`) 16
+against 12. `symbol-name` (818): `direct_symbol_name`
+(`src/lisp/primitives/dispatch/misc_keymaps.rs:1605`) 19 against 6, its
+`kind` match giving nil, t and the unbound marker arms of their own
+although all three are lispsym cells with a name. `symbol-plist` (810):
+`checked_symbol_identity` (`src/lisp/primitives/interactive.rs:1096`) 17
+against 6. `vectorp` (393): `direct_native_vectorp` (`rt:3454`) 8 calling
+`is_vector_value` (`interactive.rs:955`) 10, against 6. `bare-symbol`
+(832): 11 against 8, the test that excludes the unbound marker, which
+GNU's SYMBOLP admits.
+
+**The context reads.** `current-buffer` (`G/buffer.c:2282`): 8 against
+5, the floor (5.3). `point` (`G/editfns.c:188`): 18 against 6, the floor
+3, the buffer state's `RefCell` borrow test 3, the fixnum range test 4
+where XSETFASTINT has none (PT is a fixnum by construction), frame 2.
+`purecopy` (`G/alloc.c:5981`): 32 against 5. `direct_native_purecopy`
+(`rt:3677`) takes the active call (4) though only a redirected variable
+needs the interpreter; `purify_flag`
+(`src/lisp/primitives/purecopy.rs:270`) finds the symbol through
+ACTIVE_KEYS's key slot (5: the symbol is no static, LISPSYM holding 3
+cells), then the cell's plain test and the `Option` (10); GNU compares
+one global, Vpurify_flag. The variable entries (`native_variable_entry`,
+`rt:3138`): `boundp` 31 against Fboundp (`G/data.c:714`) 21,
+`default-boundp` 31 against 25 (1973), `default-value` 32 against 24
+(1986), `local-variable-p` 38 against 25 (2383): the arguments spilled
+and a three-register frame 7 against 2, the symbol test that excludes
+the lispsym cells (`< 0x80`) 3, ACTIVE_CALL read before the plain path,
+which does not use it, 3, the `Option` of `plain_variable_value`
+materialized and tested 3; the cell's state tests 8 against GNU's
+redirect switch and Qunbound compare 8.
+
+**State learned at run time.** NativeSubr's `facts` (`src/lisp/native_comp/abi.rs:225`,
+round 459), and 16 `OnceLock<usize>` subr indexes in `rt` (`rt:3288-3300`,
+three local `FUNCALL_SUBR_INDEX`, `rt:4891`, 5207, 5702), each a name
+search of the table at its first use (`subr_index`, `rt:3279`). GNU's
+subr is static data, and C code names the static (Sfuncall, Scar).
+
+**What GNU does not do at all**: the general entry's ACTIVE_CALL read,
+slice and `Result` test (every probe on a general entry);
+`direct_native_funcall`'s second dispatch and the byte-code arm's second
+decode (`funcall`, `apply`, `maphash`); the pending-error test after each
+call made inside a subr (`maphash`, `mapcar`); the argument buffer's
+zeroing and root registration (`apply`, `mapcar`); the verified-program
+lookup on every byte-code call; the window's buffer id and its lookups;
+`window-frame`'s decode and encode of a field it could return; `point`'s
+fixnum range test; the `RefCell` borrow test of a buffer read; the key
+slot through which C code finds a DEFSYM; the nil, t and unbound arms
+of `kind` in `symbol-name`, `symbol-plist`, `keywordp` and the variable
+entries; the name searches behind `facts` and the 16 indexes.
+
+### 5.3 Floors: what GNU's form cannot remove in this codebase
+
+- **A context entry: 3.** `current-buffer` shows it: ACTIVE_CALL's load
+  (1, as GNU's load of current_thread), its null test and branch (2),
+  and one more load, the record's interpreter pointer (1), against
+  GNU's `endbr64` (1). The interpreter is a parameter of every body, not
+  a global (1.3 item 1), and the null test turns a call with no active
+  call into an abort instead of undefined behaviour; native code is
+  entered only under an active call, but nothing in the type system says
+  so.
+- **A word entry: 0 to 3.** Emaxx's tag scheme gives the predicates
+  GNU's count or one to three more (`bare-symbol`'s unbound marker 3,
+  `subr` 2).
+- **The general entry: 13 + N fixed, 22 MANY** (5.2). Each instruction
+  exists because a body is a `DirectPrimitive`, `fn(&mut Interpreter,
+  &[Value], &mut Env) -> Result<Value, LispError>`, shared by the
+  interpreter, byte code and native code: the interpreter found through
+  ACTIVE_CALL (3 + 1), the arguments as a slice (N + 2), errors returned
+  as values (3), the frame that aligns the call (2) and the call (2).
+  GNU's form removes them only by making every body a C-ABI function
+  of its subr's arity that reads the interpreter as a global and signals
+  by longjmp, which 1.3 items 1 and 3 and 2.3 rule out for this
+  codebase. A subr given an entry of its own (shapes (a) and (b), the
+  indexed entries) pays the context floor or none.
+- **Ffuncall from native code: about 6.** The MANY count and vector test
+  (S7's floor, 3) and ACTIVE_CALL (3); every other instruction of the
+  layer is a second dispatch GNU does not make.
+
+### 5.4 Stages
+
+Each stage is behaviour-neutral and is validated and measured as S0 to
+S10 were; 4.1 applies to every one (the anti-cheat inventory and its
+contract entries for every name an entry of its own adds, the scanned
+spans, `--reemit` of the Darwin table, H5, H6, R3 to R6). Ordered by the
+excess they remove. Expected counts are a probe's count an iteration.
+
+#### S11. Ffuncall from native code dispatches once
+
+- **Names**: `funcall` (`direct_native_funcall`), and every Ffuncall a
+  native entry makes: `apply`'s (`invoke_native_apply`), `maphash`'s,
+  `mapcar`'s and `plist-member`'s (`native_funcall_in_subr`).
+- **GNU's form**: Ffuncall (`G/eval.c:3067-3101`) makes its tests and
+  records the frame, then funcall_general (3031-3065) reads the symbol's
+  function once and dispatches once: SUBRP (a native function among
+  them) to funcall_subr, CLOSUREP to funcall_lambda, which receives the
+  function found.
+- **What moves**: `plain_native_funcall` (`rt:4400`) decodes the callee
+  once (the symbol's cell, then the object's header type once) and
+  enters the one arm that type selects, passing what it found: the
+  byte-code arm (`invoke_plain_bytecode_funcall`, out of line as
+  exec_byte_code is below Ffuncall) no longer reads the cell or tests the
+  header again, and answers the word or None when it declines, its error
+  remembered inside it, in place of the `Option<Result>` the layer
+  converts and tests again. Each arm keeps its
+  entry tests (`plain_bcall_entry`, `collection_cannot_be_due`), its frame
+  and its exit, in today's order, so a declined call still leaves nothing
+  changed for `invoke_native_funcall`. `direct_native_funcall` keeps the
+  count and vector test.
+- **Files**: `rt` (the five functions named and `invoke_native_apply`).
+- **Risks and traps**: a symbol whose cell holds a symbol (an alias) or
+  is void, a macro, an autoload, an interpreted closure and a dynamic
+  native function must still decline to the full path exactly where they
+  do today (funcall_general's indirect_function and error cases); the
+  frame's contents (`backtrace-frames` under each caller) must not
+  change; the byte-code arm stays out of line, as its comment requires,
+  so that the native and subr arms keep their registers (round 459
+  measured a body inlined into mapcar's loop 3.8 dearer an element); a
+  thread switch inside the
+  callee: the activation's pointers are re-derived after the call
+  (S-DERIVED), as now; `debug-on-next-call` and a frame marked for
+  debug-on-exit keep their paths.
+- **Tests**: round 459's cli_parity guard (its `funcall`, `apply`,
+  `maphash`, `mapcar` and `plist-member` rows); a guard first of native
+  `funcall` and `apply` of a symbol whose function is native, a subr, byte
+  code, an interpreted closure, an alias, an autoload, a macro and void,
+  with `debug-on-next-call`, and of `backtrace-frames` read inside each
+  callee, natively compiled, byte-compiled and interpreted, against GNU,
+  plain and under EMAXX_GC_VERIFY=1.
+- **Expected** (est.): the second decode in the byte-code arm (24) and
+  most of the layer's tests and handoff (about 30) go. `funcall` 384.1
+  to about 325 (GNU 316: the floor 6 and the layer's frame); `maphash`
+  3494.2 to about 3,000 (GNU 3,188: an entry's call is made once, and
+  the byte-code arm stays under GNU's); `apply` 628.2 to about 595;
+  `funcall-subr` 250.1 to about 240; `funcall-native` and `mapcar` not
+  above today's.
+
+#### S12. `symbol-name`, `symbol-plist` and `keywordp` as word entries
+
+- **GNU's form**: `G/data.c:818` Fsymbol_name (CHECK_SYMBOL, then
+  SYMBOL_NAME), 810 Fsymbol_plist (CHECK_SYMBOL, then u.s.plist), 380
+  Fkeywordp (SYMBOLP, `SREF (SYMBOL_NAME (object), 0) == ':'`,
+  SYMBOL_INTERNED_IN_INITIAL_OBARRAY_P). 2.5 lists all three among the
+  word-level subrs that read symbols_with_pos_enabled.
+- **What moves**: `symbol-name` and `symbol-plist` become indexed
+  entries as `bare-symbol`'s is (`rt:3548`): a word with the symbol tag
+  (nil and t are lispsym cells with a name and a plist, so they take the
+  same path) answers from its cell; any other word, a symbol with
+  position included, takes the subr's own path, which reads the flag and
+  signals as today. `keywordp`'s entry tests the tag alone, reads the
+  name as a string's first byte inline, then the interned test as now.
+- **Files**: `rt`, `tools/generate_native_subrs.rs` (the selection, inside
+  the scanned span), both tables, `src/anti_cheat.rs` (data.c:Fsymbol_name,
+  data.c:Fsymbol_plist), `src/lisp/types.rs` (`is_keyword`'s first-byte
+  read, shared with its other callers), tests.
+- **Risks and traps**: the unbound marker (0x60) is a symbol to GNU but
+  not to `kind`; the entries exclude it as `bare-symbol`'s does unless a
+  reading shows no path can pass it. SREF of an empty name reads GNU's
+  terminating NUL; keep the length test unless every symbol name has
+  one. `is_keyword` has other callers; its answer may not change.
+- **Tests**: the S0 agreement harness over `sample_objects` for the three
+  names, both settings of `symbols-with-pos-enabled`; a cli_parity guard
+  of the three on nil, t, keywords, an uninterned `:k`, a symbol of
+  another obarray, positioned symbols and non-symbols, natively
+  compiled, byte-compiled and interpreted, against GNU.
+- **Expected** (est.): `symbol-name` 86.2 to about 61 (GNU 58);
+  `plist` 84.1 to about 61 (58); `keywordp` 93.1 to about 67 (64);
+  `funcall-subr` 23 lower again.
+
+#### S13. The window accessors in window.c's form
+
+- **GNU's form**: Fwindow_frame returns `decode_valid_window
+  (window)->frame`; Fwindow_buffer returns `w->contents` when it is a
+  buffer, else nil, after decode_any_window; make_window and
+  set_window_buffer store the buffer object in w->contents.
+- **What moves**: `window-frame` returns the window's frame word
+  without decoding it; `window-buffer` returns the contents when they are
+  a buffer, without the liveness test and the id. Both become entries of
+  their own: a window word answers from its fields, nil reads the
+  selected window as `current-buffer` reads the current buffer (shape
+  (b)), anything else takes the subr's own path, which signals.
+- **Needs first**: the window's contents hold the buffer object from
+  `make_leaf_window` on (GNU's make_window and set_window_buffer). This is
+  the buffers plan's "ids out" work (A3.6); D4 needs it for
+  `window-buffer` to reach GNU's count. Until then the fixnum arm stays,
+  about 15 (est.) over GNU's.
+- **Files**: `src/lisp/primitives/dispatch/display.rs` (two arms),
+  `src/lisp/primitives/window.rs` (a reader of the frame word, the
+  contents' store), `rt`, the generator, both tables, `src/anti_cheat.rs`
+  (window.c:Fwindow_frame, window.c:Fwindow_buffer), tests.
+- **Risks and traps**: a window showing a killed buffer: GNU answers the
+  buffer and Emaxx's liveness test nil; dropping the test is neutral only
+  if no window can hold a dead buffer (replace_buffer_in_windows runs
+  before a kill), which the guard must show; every reader of the
+  contents as an id (`live_buffer_id`'s fixnum arm and its callers);
+  deleted windows (contents nil).
+- **Tests**: a cli_parity guard of the three accessors on the selected
+  window, a split's internal and leaf windows, a deleted window, a
+  minibuffer window, nil, a non-window, and after `kill-buffer` of the
+  shown buffer, from each mode, against GNU.
+- **Expected** (est.): `window` 243.2 to about 150 (GNU 144; the three
+  accessors about 27, 19 and 22 against 25, 16 and 23) with the contents
+  as GNU's, about 165 without.
+
+#### S14. The context reads
+
+- **Names**: `purecopy`, `point`, `boundp`, `default-boundp`,
+  `default-value`, `local-variable-p` (and `set-default`, already under
+  GNU's).
+- **GNU's form**: Fpurecopy compares Vpurify_flag; Fpoint is
+  `XSETFASTINT (temp, PT)`; Fboundp, Fdefault_boundp, Fdefault_value and
+  Flocal_variable_p switch on the symbol's redirect and read the plain
+  value with no other state.
+- **What moves**: `direct_native_purecopy` reads the variable's cell
+  first and takes the active call only for a redirected variable.
+  `direct_native_point` makes PT's fixnum without the range test (PT is
+  at most Z, and a buffer is at most BUF_BYTES_MAX, which a fixnum
+  holds; confirm Emaxx's bound). `native_variable_entry` reads the plain
+  cell before `with_active`, tests the symbol by its tag, nil and t
+  included, and does not materialize `plain_variable_value`'s `Option`.
+- **Files**: `rt`, `src/lisp/primitives/purecopy.rs`,
+  `src/lisp/eval/bindings.rs` (if the plain read moves), tests.
+- **Risks and traps**: the plain path must read only the cell (a reading
+  of `plain_variable_value` and `store_plain_variable`); nil and t
+  answer as GNU's (`boundp` t, `local-variable-p` nil, `default-value`
+  themselves); the variable's key slot (ACTIVE_KEYS) is the active
+  editor's, so no table is held across a call; a buffer larger than a
+  fixnum is impossible only if Emaxx bounds it as GNU does.
+- **Tests**: round 459's variable rows (plain, void, buffer-local,
+  let-bound, aliased, forwarded, constant, watched) with nil, t and a
+  keyword added; `purecopy` with `purify-flag` nil, t, a hash table,
+  let-bound and buffer-local; `point` at both ends of a narrowed and a
+  multibyte buffer; each natively compiled against GNU.
+- **Expected** (est.): `purecopy` 85.1 to about 70 (GNU 57; the key
+  slot and the plain test stay until A3.6's lispsym); `point` 70.1 to
+  about 64 (57; the floor and the `RefCell` test, A3.6); `boundp` 84.1 to
+  about 75 (73); `default-boundp` to about 78 (77); `default-value` to
+  about 77 (76); `local-variable-p` 92.2 to about 81 (78).
+
+#### S15. Fquo's body at arith_driver's count
+
+- **GNU's form**: `G/data.c:3315` Fquo, 3215 arith_driver,
+  2682 check_number_coerce_marker, make_int (lisp.h) inline.
+- **What moves**: `check_number_coerce_marker` tests the tags as GNU's
+  does before anything else; `normalize_integer_value`'s fixnum case is
+  inline in `arith_driver` (make_int), its bignum case out of line; the
+  arm passes its slice to the driver without a second check. The MANY
+  entry stays (5.3).
+- **Files**: `src/lisp/primitives/dispatch/numeric.rs`,
+  `src/lisp/primitives/numeric_time.rs`.
+- **Risks and traps**: the other callers of both functions (`*`, `%`,
+  `mod`, the comparisons' slow path); overflow into a bignum, a float
+  operand, a marker, division by zero (`arith-error`), `most-negative-fixnum`
+  divided by -1.
+- **Tests**: those cases for `/` and `*` with one, two and three
+  arguments, natively compiled, byte-compiled and interpreted, against
+  GNU.
+- **Expected** (est.): `quo` 232.1 to about 185 (GNU 158; the MANY entry
+  22 and the arm 4 stay). Not proposed: a two-fixnum driver for `/` and
+  `*` as `+`'s (S5), which would go under GNU but is a path Fquo has not.
+
+#### S16. Fapply's own work
+
+- **GNU's form**: `G/eval.c:2700-2770`: list_length (`G/fns.c:118`), a
+  SAFE_ALLOCA_LISP buffer copied into, Ffuncall.
+- **What moves**: `native_proper_list_length` walks as list_length does
+  (FOR_EACH_TAIL's quit check alone, no overflow test a step);
+  `NativeWords::take` neither zeroes the eight inline words before they
+  are written nor registers them as an ephemeral root range, if the
+  collector's conservative scan of the native stack covers the helper's
+  frame (it scans from the spill array to the stack base, as
+  mark_one_thread does); if a path leaves the frame unscanned, the
+  registration stays and the stage says so.
+- **Files**: `rt`.
+- **Risks and traps**: a collection inside the callee while the words
+  are live (EMAXX_GC_VERIFY=1); the specpdl case for more than eight
+  words is unchanged; a circular or dotted spread list.
+- **Tests**: `apply` of 0 to 12 spread arguments, a function that
+  collects and one that reads its frame, an improper and a circular
+  list, against GNU.
+- **Expected** (est.): `apply` about 35 lower again, to about 560 (GNU
+  545).
+
+#### S17. The walks: `delq`, `member`, `assoc`
+
+- **What moves**: the cell test of each walk as GNU's EQ reads it
+  (BASE_EQ, then the flag) in place of lisp_eq's two vectorlike tests
+  (`delq`, `native_memq`, Fassq's walk); Fassoc's layer as round 458 left
+  it less its 7. The entries stay general: `delq` unlinks as it walks,
+  so a word path that handed a signalling case to the general entry
+  would walk again after a partial unlink.
+- **Risks and traps**: symbols with position under both settings of the
+  flag; the quit checks stay where FOR_EACH_TAIL puts them.
+- **Tests**: round 458's guard and review rows.
+- **Expected** (est.): `delq` 185.2 to about 170 (GNU 151; entry 15);
+  `member` 167.1 to about 160 (160); `assoc` 193.1 to about 186 (167;
+  entry 16).
+
+#### S18. `vectorp` and `bare-symbol`
+
+- **What moves**: `vectorp`'s predicate inline in its entry (the arm's
+  expression, 2.3); `bare-symbol`'s unbound test dropped only if no path
+  can pass the marker.
+- **Expected** (est.): `vectorp` 71.1 to about 61 (58); `bare-symbol`
+  64.1 to 61 or unchanged.
+
+#### S19. `facts` and the run-time subr indexes (no probe moves)
+
+- **What GNU has in its place**: `function`, the DEFUN's C function, for
+  every subr: the 21 special forms (UNEVALLED, taking the argument list),
+  the 45 file-name operations (each calls find_file_name_handler itself,
+  as `G/fileio.c` Fexpand_file_name does) and `frame-windows-min-size`.
+  Emaxx has no body for those 67 (`ENTRY_NNNN` none), and the readers of
+  `facts` (`abi.rs:298`, 336; `src/lisp/eval/core.rs` 550, 687, 846, 1216,
+  1439, 1441, 2476, 2575) take the module by name, the handler search
+  and the special form's arm from it.
+- **What removing it takes, inventing nothing**: a body for each of the
+  67, as its DEFUN has one: each special form's evaluator arm as a
+  function; each file-name operation as its handler search followed by
+  its module's arm, in the order its C function makes them;
+  `frame-windows-min-size`'s. Each is its subr's constant entry, as the
+  1,388 are. The readers then take the constant or GNU's fields
+  (`min_args`, `max_args`), and `facts` and the subrs' use of
+  `DispatchModule::for_name` go. No table and no static. The 16
+  `OnceLock<usize>` indexes become constants the generator emits for
+  each name, as the indexed entries receive theirs.
+- **Risks and traps**: each file-name operation's handler search at the
+  point its C function makes it (some check their argument first); a
+  special form through `funcall` or `apply` (`invalid-function`); H6
+  (no test removed without its replacement); compile time (67 more
+  constants, round 459's limit on constant evaluation).
+- **Tests**: every file-name operation with a recording handler and
+  without, from each mode; special forms through `eval`, `funcall` and
+  `apply`; against GNU.
+- **Expected**: no probe moves; a NativeSubr learns nothing at run time.
+
+### 5.5 Other milestone items
+
+- **A3.6** (the buffers plan's fields and ids, the symbols' lispsym):
+  the buffer state's `RefCell` test in `point` (3) and every buffer read;
+  the window's buffer id (S13); `purify-flag`'s key slot (5), since a
+  DEFSYM is a heap symbol found through ACTIVE_KEYS where GNU's is a
+  lispsym static. D4 needs the window's contents as GNU's to close
+  `window-buffer`; the other two leave floors that 5.6 states.
+- **A2.3 and A4.2** (mechanisms and roots GNU has not): the per-thread
+  verified-program lookup on every byte-code call (16) and the ephemeral
+  root range of `apply`'s and `mapcar`'s argument buffer. D4 does not need
+  the first (the byte-code arm already costs GNU's); S16 removes the
+  second where the stack scan covers it.
+- **A3.5 and A5.3** (direct paths, redundant decoding): S12, S13, S15 and
+  S17 are instances; nothing in D4 waits on them.
+- **D13** (done) and **D17** (done): no piece of D4's excess is theirs.
+
+### 5.6 The closing condition (proposed)
+
+D4 is done when, measured as 5.1 was (GNU's binary and the head in one
+session, the minimal environment, 100,000 and 300,000 iterations, the
+loops subtracted), each probe's excess a call over GNU is within its
+bound, with 0.5 allowed for the loops and the runs (`current-buffer`
+measures +3.1 for an entry whose own count is GNU's and 3):
+
+| Bound | Probes | Why |
+|---|---|---|
+| at most +3 | `subr`, `vectorp`, `recordp`, `symbol-with-pos-p`, `char-table-p`, `bare-symbol`, `keywordp`, `symbol-name`, `plist`, `nth`, `nth-var`, `current-buffer`, `boundp`, `default-boundp`, `default-value`, `local-variable-p`, `set-default` | an entry of its own: GNU's count plus the context floor (5.3) |
+| at most +6 | `point` | the context floor and the buffer state's `RefCell` test, until A3.6 |
+| at most +13 | `purecopy` | the context floor, the key slot of a heap DEFSYM and the cell's plain test, until A3.6 |
+| at most +9 (three calls) | `window` | entries of their own, the window's contents as GNU's (A3.6) |
+| the general entry (13 + N, 22) plus at most 1 a cell walked | `delq` (+18), `assoc` (+19), `quo` (+26: the arm's slice 4), `logand` (+22), `member` (0: its entry is under Fmember's) | a body that needs the interpreter and can signal (5.3) |
+| at most +10 | `funcall`, `funcall-subr` | Ffuncall's floor 6, and the subr arm's call through `call_word_target` |
+| at most +20 | `apply` | Ffuncall's floor 6 and what S16 measures of the counts' work (est.) |
+| at or under GNU | `maphash` (an entry), `mapcar`, `funcall-native`, `cons`, `concat`, the arithmetic and comparison probes | already, or after S11 |
+
+and no probe is dearer than at 1049dc3b. `facts` and the run-time
+indexes (S19) are not counted: no probe sees them, but a subr that
+learns nothing at run time is GNU's static Lisp_Subr, and the landing
+side may make S19 part of the condition. The landing side decides.
