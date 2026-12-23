@@ -4253,6 +4253,78 @@ fn native_byte_compiled_and_interpreted_funcall_meets_each_kind_of_function_as_f
 }
 
 #[test]
+fn every_call_native_code_makes_of_funcall_passes_the_function() {
+    // eval.c's Ffuncall (3067) reads args[0] with no test of NARGS, and
+    // native code calls it through its relocation entry with the count
+    // and the address comp.c's emit_limple_call_ref passes (2144-2187):
+    // a frame slot's or a local array's, never null.  The byte compiler
+    // compiles `(funcall)' as a signal, and comp.el's comp--fwprop-call
+    // (2663-2671) stops the compilation of the one call that would pass
+    // no word, `(callref funcall)', which comp--call-optim's trampoline
+    // removal makes of a funcall of a variable found to hold `funcall'.
+    // From one natively compiled function, its byte-compiled twin and
+    // the same function interpreted: `funcall' with one, two, three and
+    // eleven words, of native, MANY, byte-code, C and void functions, in
+    // and out of their arity; `(funcall)', `(funcall #'funcall)' and
+    // `(apply #'funcall nil)'; and that compilation's error.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "native-funcall-counts.el",
+        r##";;; -*- lexical-binding: t -*-
+;; Every count native code can pass Ffuncall's relocation entry.
+(defmacro zz-counts ()
+  '(lambda (op f)
+     (cond ((eq op 'one) (funcall f))
+           ((eq op 'two) (funcall f 1))
+           ((eq op 'three) (funcall f 1 2))
+           ((eq op 'eleven) (funcall f 1 2 3 4 5 6 7 8 9 10))
+           ((eq op 'none) (funcall))
+           ((eq op 'funcall-none) (funcall #'funcall))
+           ((eq op 'apply-funcall-none) (apply #'funcall nil))
+           (t (error "No op %s" op)))))
+(defalias 'zz-n (zz-counts))
+(defalias 'zz-b (zz-counts))
+(defalias 'zz-i (zz-counts))
+(defun zz-c-nat (&optional a b) (list 'nat a b))
+(defun zz-c-rest (&rest r) (list 'rest r))
+(defun zz-c-bc (&optional a b) (list 'bc a b))
+(defun zz-c-one (a) (list 'one a))
+(native-compile 'zz-n)
+(native-compile 'zz-c-nat)
+(native-compile 'zz-c-rest)
+(native-compile 'zz-c-one)
+(byte-compile 'zz-b)
+(byte-compile 'zz-c-bc)
+(dolist (f '(zz-n zz-c-nat zz-c-rest zz-c-one))
+  (unless (native-comp-function-p (symbol-function f)) (error "%s is not native" f)))
+(defun zz-row (op f)
+  (list op f (mapcar (lambda (caller) (condition-case e (funcall caller op f) (error (list 'caught e))))
+                     '(zz-n zz-b zz-i))))
+(dolist (row (list (zz-row 'one 'zz-c-nat) (zz-row 'one 'zz-c-rest) (zz-row 'one 'zz-c-bc)
+                   (zz-row 'one 'list) (zz-row 'one 'zz-c-one) (zz-row 'one 'car)
+                   (zz-row 'one (symbol-function 'zz-c-nat)) (zz-row 'one 'zz-void)
+                   (zz-row 'two 'zz-c-one) (zz-row 'two 'car) (zz-row 'three 'zz-c-one)
+                   (zz-row 'eleven 'list) (zz-row 'eleven 'zz-c-rest) (zz-row 'eleven 'zz-c-nat)
+                   (zz-row 'eleven 'car) (zz-row 'eleven '+)
+                   (zz-row 'none nil) (zz-row 'funcall-none nil) (zz-row 'apply-funcall-none nil)))
+  (prin1 row) (terpri))
+;; The one call that would pass no word, comp--call-optim's trampoline
+;; removal of a funcall whose function is found to be `funcall', stops
+;; the compilation in comp--fwprop-call.
+(defun zz-f0 (c)
+  (let ((f 'funcall))
+    (when c (setq f 'funcall))
+    (funcall f)))
+(prin1 (list (condition-case e (native-compile 'zz-f0) (error (list 'caught e)))
+             (native-comp-function-p (symbol-function 'zz-f0))
+             (condition-case e (zz-f0 nil) (error (list 'caught e)))))
+(terpri)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
 fn native_delq_takes_a_quit_pending_when_its_walk_checks_for_one() {
     // fns.c's Fdelq (2075) walks LIST with FOR_EACH_TAIL (lisp.h 5874),
     // whose step calls maybe_quit each time its counter runs out, the
