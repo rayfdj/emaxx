@@ -4253,20 +4253,28 @@ fn native_byte_compiled_and_interpreted_funcall_meets_each_kind_of_function_as_f
 }
 
 #[test]
-fn every_call_native_code_makes_of_funcall_passes_the_function() {
+fn each_count_native_code_passes_funcall_answers_as_gnus() {
     // eval.c's Ffuncall (3067) reads args[0] with no test of NARGS, and
     // native code calls it through its relocation entry with the count
     // and the address comp.c's emit_limple_call_ref passes (2144-2187):
     // a frame slot's or a local array's, never null.  The byte compiler
-    // compiles `(funcall)' as a signal, and comp.el's comp--fwprop-call
-    // (2663-2671) stops the compilation of the one call that would pass
-    // no word, `(callref funcall)', which comp--call-optim's trampoline
-    // removal makes of a funcall of a variable found to hold `funcall'.
+    // compiles `(funcall)' as a signal.  comp--call-optim's trampoline
+    // removal makes `(callref funcall)' of a funcall of a variable found
+    // to hold `funcall': kept as a value, comp.el's comp--fwprop-call
+    // (2663-2671) stops the compilation; with its value discarded the
+    // call is a bare callref after comp--dead-code, which
+    // comp--fwprop-call never sees, and native code calls Ffuncall (0,
+    // &frame[0]).  GNU's Ffuncall then reads frame[0] (here the
+    // function's argument) as the function with -1 arguments, and
+    // funcall_subr's arity check signals for `car', `list' and `+';
+    // Emaxx's entry sends the call to funcall's own path, whose arity
+    // check signals.  Only the condition's symbol is printed for those.
     // From one natively compiled function, its byte-compiled twin and
     // the same function interpreted: `funcall' with one, two, three and
     // eleven words, of native, MANY, byte-code, C and void functions, in
     // and out of their arity; `(funcall)', `(funcall #'funcall)' and
-    // `(apply #'funcall nil)'; and that compilation's error.
+    // `(apply #'funcall nil)'; that compilation's error; and the
+    // discarded call from native code.
     let corpus = Corpus::new();
     let program = corpus.write(
         "native-funcall-counts.el",
@@ -4319,6 +4327,17 @@ fn every_call_native_code_makes_of_funcall_passes_the_function() {
              (native-comp-function-p (symbol-function 'zz-f0))
              (condition-case e (zz-f0 nil) (error (list 'caught e)))))
 (terpri)
+;; With its value discarded, the same call compiles to Ffuncall (0,
+;; &frame[0]); frame[0] holds C.
+(defun zz-f1 (c)
+  (let ((f 'funcall))
+    (when c (setq f 'funcall))
+    (funcall f)
+    'done))
+(native-compile 'zz-f1)
+(unless (native-comp-function-p (symbol-function 'zz-f1)) (error "zz-f1 is not native"))
+(dolist (c '(car list +))
+  (prin1 (list c (condition-case e (zz-f1 c) (error (car e))))) (terpri))
 "##,
     );
     assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
