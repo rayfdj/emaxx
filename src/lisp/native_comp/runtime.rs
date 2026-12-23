@@ -2915,208 +2915,22 @@ impl NativeRuntime {
     }
 }
 
+/// The subr at INDEX called with ARGUMENTS through its own entry, its
+/// `function' field, as native code calls it through comp.c's freloc
+/// slot, with no active call: for a subr of fixed arity whose entry reads
+/// nothing but its argument words.  None past the table.
 #[cfg(test)]
 fn invoke_context_free_subr(index: usize, arguments: &[NativeWord]) -> Option<NativeWord> {
-    invoke_context_free_kind(DirectSubr::of_index(index), arguments)
-}
-
-/// The subrs `invoke_subr' answers on its own paths, by name. A subr's
-/// kind is one byte of its own entry in the ABI's table, where the names
-/// were compared one after another on every call.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(u8)]
-enum DirectSubr {
-    Other,
-    Funcall,
-    Less,
-    Greater,
-    LessOrEqual,
-    GreaterOrEqual,
-    NumberEqual,
-    Plus,
-    Minus,
-    Cons,
-    Eq,
-    Null,
-    Consp,
-    Atom,
-    BareSymbolp,
-    Symbolp,
-    Stringp,
-    Car,
-    CarSafe,
-    Cdr,
-    CdrSafe,
-    Listp,
-    Nlistp,
-    Identity,
-    List,
-    TypeOf,
-    SymbolValue,
-    Assq,
-    Memq,
-    Get,
-    Apply,
-    Mapcar,
-    Maphash,
-    Nreverse,
-    Length,
-    PlistMember,
-    MakeClosure,
-    SymbolFunction,
-    Fboundp,
-    Min,
-    Max,
-    Boundp,
-    DefaultBoundp,
-    DefaultValue,
-    LocalVariableP,
-    SetDefault,
-    Member,
-}
-
-impl DirectSubr {
-    fn of_name(name: &str) -> Self {
-        match name {
-            "funcall" => Self::Funcall,
-            "<" => Self::Less,
-            ">" => Self::Greater,
-            "<=" => Self::LessOrEqual,
-            ">=" => Self::GreaterOrEqual,
-            "=" => Self::NumberEqual,
-            "+" => Self::Plus,
-            "-" => Self::Minus,
-            "cons" => Self::Cons,
-            "eq" => Self::Eq,
-            "null" => Self::Null,
-            "consp" => Self::Consp,
-            "atom" => Self::Atom,
-            "bare-symbol-p" => Self::BareSymbolp,
-            "symbolp" => Self::Symbolp,
-            "stringp" => Self::Stringp,
-            "car" => Self::Car,
-            "car-safe" => Self::CarSafe,
-            "cdr" => Self::Cdr,
-            "cdr-safe" => Self::CdrSafe,
-            "listp" => Self::Listp,
-            "nlistp" => Self::Nlistp,
-            "identity" => Self::Identity,
-            "list" => Self::List,
-            "type-of" => Self::TypeOf,
-            "symbol-value" => Self::SymbolValue,
-            "assq" => Self::Assq,
-            "memq" => Self::Memq,
-            "get" => Self::Get,
-            "apply" => Self::Apply,
-            "mapcar" => Self::Mapcar,
-            "maphash" => Self::Maphash,
-            "nreverse" => Self::Nreverse,
-            "length" => Self::Length,
-            "plist-member" => Self::PlistMember,
-            "make-closure" => Self::MakeClosure,
-            "symbol-function" => Self::SymbolFunction,
-            "fboundp" => Self::Fboundp,
-            "min" => Self::Min,
-            "max" => Self::Max,
-            "boundp" => Self::Boundp,
-            "default-boundp" => Self::DefaultBoundp,
-            "default-value" => Self::DefaultValue,
-            "local-variable-p" => Self::LocalVariableP,
-            "set-default" => Self::SetDefault,
-            "member" => Self::Member,
-            _ => Self::Other,
-        }
-    }
-
-    /// The kind of the subr at INDEX in the ABI's table; `Other' past it.
-    #[inline(always)]
-    #[cfg(test)]
-    fn of_index(index: usize) -> Self {
-        super::abi::native_subrs()
-            .get(index)
-            .map_or(Self::Other, Self::of_subr)
-    }
-
-    /// SUBROUTINE's kind, from its byte once known.
-    #[inline(always)]
-    fn of_subr(subroutine: &super::abi::NativeSubr) -> Self {
-        Self::known_of_subr(subroutine).unwrap_or_else(|| Self::of_subr_slow(subroutine))
-    }
-
-    /// SUBROUTINE's kind if its byte holds it yet.
-    #[inline(always)]
-    fn known_of_subr(subroutine: &super::abi::NativeSubr) -> Option<Self> {
-        Self::of_byte(subroutine.kind.load(std::sync::atomic::Ordering::Relaxed))
-    }
-
-    /// `of_subr_slow's byte for Other, which `invoke_subr' tests first.
-    const OTHER_BYTE: u8 = Self::Other as u8 + 1;
-
-    /// The kind whose byte (`of_subr_slow' stores the kind plus one) is
-    /// BYTE; None for 0, before any is stored, and for a byte no kind has.
-    #[inline(always)]
-    fn of_byte(byte: u8) -> Option<Self> {
-        match byte {
-            1 => Some(Self::Other),
-            2 => Some(Self::Funcall),
-            3 => Some(Self::Less),
-            4 => Some(Self::Greater),
-            5 => Some(Self::LessOrEqual),
-            6 => Some(Self::GreaterOrEqual),
-            7 => Some(Self::NumberEqual),
-            8 => Some(Self::Plus),
-            9 => Some(Self::Minus),
-            10 => Some(Self::Cons),
-            11 => Some(Self::Eq),
-            12 => Some(Self::Null),
-            13 => Some(Self::Consp),
-            14 => Some(Self::Atom),
-            15 => Some(Self::BareSymbolp),
-            16 => Some(Self::Symbolp),
-            17 => Some(Self::Stringp),
-            18 => Some(Self::Car),
-            19 => Some(Self::CarSafe),
-            20 => Some(Self::Cdr),
-            21 => Some(Self::CdrSafe),
-            22 => Some(Self::Listp),
-            23 => Some(Self::Nlistp),
-            24 => Some(Self::Identity),
-            25 => Some(Self::List),
-            26 => Some(Self::TypeOf),
-            27 => Some(Self::SymbolValue),
-            28 => Some(Self::Assq),
-            29 => Some(Self::Memq),
-            30 => Some(Self::Get),
-            31 => Some(Self::Apply),
-            32 => Some(Self::Mapcar),
-            33 => Some(Self::Maphash),
-            34 => Some(Self::Nreverse),
-            35 => Some(Self::Length),
-            36 => Some(Self::PlistMember),
-            37 => Some(Self::MakeClosure),
-            38 => Some(Self::SymbolFunction),
-            39 => Some(Self::Fboundp),
-            40 => Some(Self::Min),
-            41 => Some(Self::Max),
-            42 => Some(Self::Boundp),
-            43 => Some(Self::DefaultBoundp),
-            44 => Some(Self::DefaultValue),
-            45 => Some(Self::LocalVariableP),
-            46 => Some(Self::SetDefault),
-            47 => Some(Self::Member),
-            _ => None,
-        }
-    }
-
-    #[cold]
-    #[inline(never)]
-    fn of_subr_slow(subroutine: &super::abi::NativeSubr) -> Self {
-        let kind = Self::of_name(subroutine.name);
-        subroutine
-            .kind
-            .store(kind as u8 + 1, std::sync::atomic::Ordering::Relaxed);
-        kind
-    }
+    let subroutine = super::abi::native_subrs().get(index)?;
+    // SAFETY: the caller's: a subr of fixed arity given as many words,
+    // whose entry reads nothing else.
+    Some(unsafe {
+        call_word_target(
+            subroutine.function.get(),
+            NativeCallingConvention::Fixed,
+            NativeArgs::of(arguments),
+        )
+    })
 }
 
 /// data.c:Fsymbol_function's read of a symbol's function cell (nil when
@@ -3130,118 +2944,19 @@ fn symbol_function_cell(word: NativeWord) -> Option<NativeWord> {
         .map(|symbol| symbol.cell().function.get().word())
 }
 
-#[inline(always)]
-fn invoke_context_free_kind(kind: DirectSubr, arguments: &[NativeWord]) -> Option<NativeWord> {
-    match (kind, arguments) {
-        (DirectSubr::Null, [value]) => Some(native_boolean(*value == 0)),
-        (DirectSubr::Consp, [value]) => Some(native_boolean(native_consp(*value))),
-        (DirectSubr::Atom, [value]) => Some(native_boolean(!native_consp(*value))),
-        (DirectSubr::BareSymbolp, [value]) => Some(native_boolean(*value & TAG_MASK == TAG_SYMBOL)),
-        // A symbol with position, the one symbol `symbols-with-pos-enabled'
-        // decides, is vectorlike.
-        (DirectSubr::Symbolp, [value]) if *value & TAG_MASK != TAG_VECTORLIKE => {
-            Some(native_boolean(*value & TAG_MASK == TAG_SYMBOL))
-        }
-        (DirectSubr::SymbolFunction, [value]) => symbol_function_cell(*value),
-        (DirectSubr::Fboundp, [value]) => {
-            symbol_function_cell(*value).map(|function| native_boolean(function != 0))
-        }
-        (DirectSubr::Stringp, [value]) => Some(direct_native_stringp(*value)),
-        (DirectSubr::Car, [value]) if *value == 0 || native_consp(*value) => {
-            Some(if native_consp(*value) {
-                unsafe { native_car(*value) }
-            } else {
-                0
-            })
-        }
-        (DirectSubr::CarSafe, [value]) => Some(if native_consp(*value) {
-            unsafe { native_car(*value) }
-        } else {
-            0
-        }),
-        (DirectSubr::Cdr, [value]) if *value == 0 || native_consp(*value) => {
-            Some(if native_consp(*value) {
-                unsafe { native_cdr(*value) }
-            } else {
-                0
-            })
-        }
-        (DirectSubr::CdrSafe, [value]) => Some(if native_consp(*value) {
-            unsafe { native_cdr(*value) }
-        } else {
-            0
-        }),
-        (DirectSubr::Listp, [value]) => Some(native_boolean(*value == 0 || native_consp(*value))),
-        (DirectSubr::Nlistp, [value]) => Some(native_boolean(*value != 0 && !native_consp(*value))),
-        (DirectSubr::Identity, [value]) => Some(*value),
-        _ => None,
-    }
-}
-
+/// The subr at INDEX of the ABI's table called with ARGUMENTS by its own
+/// path (`invoke_other_subr'), as funcall_subr calls a subr: the general
+/// entries of a subr with no body, the UNEVALLED entries, and the cases
+/// the entries of their own decline.  Out of line, so that a caller's
+/// loop (mapcar1's) keeps its registers for the usual case.
+#[inline(never)]
 pub(crate) fn invoke_subr(index: usize, arguments: &[NativeWord]) -> NativeWord {
     let Some(subroutine) = super::abi::native_subrs().get(index) else {
         return invoke_subr_outside_abi();
     };
-    // The usual call: an ordinary subr given its whole arity, whose
-    // direct entry its first such call recorded, called as native code's
-    // freloc call is.
-    if let Some(direct) = subroutine.full_arity_entry(arguments.len()) {
-        return invoke_direct_subr(direct, arguments);
-    }
-    // Every path from here is a call in tail position, so that the
-    // dispatch saves no registers: a subr with no word-level path is
-    // called at once, from a body of its own.
-    // The byte is read as `known_of_subr' reads it; a kind with a path of
-    // its own is read from it in `invoke_kind_subr'.
-    match subroutine.kind.load(std::sync::atomic::Ordering::Relaxed) {
-        0 => invoke_subr_first(index, subroutine, arguments),
-        DirectSubr::OTHER_BYTE => invoke_other_subr(subroutine, arguments),
-        byte => invoke_kind_subr(index, byte, arguments),
-    }
+    invoke_other_subr(subroutine, arguments)
 }
 
-/// `invoke_subr' of a subr whose kind is not read yet: its kind learned,
-/// then the call.
-#[cold]
-#[inline(never)]
-fn invoke_subr_first(
-    index: usize,
-    subroutine: &'static super::abi::NativeSubr,
-    arguments: &[NativeWord],
-) -> NativeWord {
-    DirectSubr::of_subr(subroutine);
-    invoke_subr(index, arguments)
-}
-
-/// `invoke_subr' of a subr with a word-level path: the paths that need no
-/// context, the variable subrs', then the rest.
-#[inline(never)]
-fn invoke_kind_subr(index: usize, byte: u8, arguments: &[NativeWord]) -> NativeWord {
-    let Some(kind) = DirectSubr::of_byte(byte) else {
-        unreachable!("a subr's kind byte holds a kind once it is not 0");
-    };
-    if let Some(result) = invoke_context_free_kind(kind, arguments) {
-        return result;
-    }
-    if matches!(
-        kind,
-        DirectSubr::Boundp
-            | DirectSubr::DefaultBoundp
-            | DirectSubr::DefaultValue
-            | DirectSubr::LocalVariableP
-            | DirectSubr::SetDefault
-    ) {
-        return invoke_variable_subr(index, kind, arguments);
-    }
-    invoke_word_level_subr(index, kind, arguments)
-}
-
-/// `invoke_subr' of a subr with no word-level path: its own entry.  The
-/// usual call -- a direct entry taking this many arguments -- holds
-/// nothing across the subr but its result, as native code's call through
-/// the freloc table does, so it saves no registers: any other case is
-/// `invoke_other_subr_slow's, and a signal finds the active call again.
-#[inline(never)]
 /// `invoke_subr' of a subr outside the defsubr table, whose entry passes
 /// itself.
 pub(crate) fn invoke_subr_object(
@@ -3251,6 +2966,13 @@ pub(crate) fn invoke_subr_object(
     invoke_other_subr(subroutine, arguments)
 }
 
+/// `invoke_subr' of SUBROUTINE: its own entry.  The usual call -- the
+/// subr's body (its constant direct entry) taking this many arguments --
+/// holds nothing across the subr but its result, as native code's call
+/// through the freloc table does, so it saves no registers: any other
+/// case is `invoke_other_subr_slow's, and a signal finds the active call
+/// again.
+#[inline(never)]
 fn invoke_other_subr(
     subroutine: &'static super::abi::NativeSubr,
     arguments: &[NativeWord],
@@ -3262,10 +2984,9 @@ fn invoke_other_subr(
     // SAFETY: `with_active_call' installs the pointer only for the
     // synchronous extent in which its pointees live.
     let active = unsafe { &*active };
-    let Some(direct) = subroutine.resolved_direct_admitting(arguments.len()) else {
+    let Some(direct) = subroutine.direct_admitting(arguments.len()) else {
         return invoke_other_subr_slow(subroutine, arguments);
     };
-    subroutine.note_full_arity_entry(arguments.len(), direct);
     // SAFETY: generated code passes live Lisp_Object words.
     let values = unsafe { live_values(arguments) };
     match direct(unsafe { &mut *active.interpreter.get() }, values, unsafe {
@@ -3276,7 +2997,7 @@ fn invoke_other_subr(
     }
 }
 
-/// `invoke_other_subr' through DIRECT, a subr's full-arity entry.
+/// `invoke_other_subr' through DIRECT, a subr's body.
 #[inline(always)]
 fn invoke_direct_subr(
     direct: crate::lisp::primitives::DirectPrimitive,
@@ -3397,22 +3118,24 @@ fn invoke_subr_outside_abi() -> NativeWord {
     })
 }
 
-/// `native_variable_entry' of a subr whose kind `invoke_kind_subr' read
-/// from its byte.
-#[inline(never)]
-fn invoke_variable_subr(index: usize, kind: DirectSubr, arguments: &[NativeWord]) -> NativeWord {
-    native_variable_entry(index, kind, arguments)
-}
+/// The subrs of data.c that `native_variable_entry' answers for, each
+/// its entry's const parameter: each entry is then a body of its own, as
+/// each subr is a DEFUN of its own, and no test of which subr it is runs.
+const BOUNDP: u8 = 0;
+const DEFAULT_BOUNDP: u8 = 1;
+const DEFAULT_VALUE: u8 = 2;
+const LOCAL_VARIABLE_P: u8 = 3;
+const SET_DEFAULT: u8 = 4;
 
 /// Fboundp, Fdefault_boundp, Fdefault_value and Flocal_variable_p (of the
 /// current buffer) for a plain variable, whose value cell answers them all
 /// as data.c's SYMBOL_PLAINVAL cases do, and Fset_default's store into it:
-/// nothing allocated or signalled, so before the subr is looked up, as the
-/// context-free kinds are.  Any other variable that is no alias is
-/// answered after them by the lookups the subrs make
-/// (`native_variable_subr'), and the rest take the subr's own entry.
+/// nothing allocated or signalled, so before the subr is looked up.  Any
+/// other variable that is no alias is answered after them by the lookups
+/// the subrs make (`native_variable_subr'), and the rest take the subr's
+/// own entry.
 #[inline(always)]
-fn native_variable_entry(index: usize, kind: DirectSubr, arguments: &[NativeWord]) -> NativeWord {
+fn native_variable_entry<const SUBR: u8>(index: usize, arguments: &[NativeWord]) -> NativeWord {
     // SAFETY: the caller's argument words are live.
     let symbol = arguments
         .first()
@@ -3421,22 +3144,22 @@ fn native_variable_entry(index: usize, kind: DirectSubr, arguments: &[NativeWord
         if let Some(symbol) = &symbol {
             let interpreter = unsafe { &*active.interpreter.get() };
             let plain = || interpreter.plain_variable_value(symbol);
-            match (kind, &arguments[1..]) {
-                (DirectSubr::DefaultValue, []) => {
+            match (SUBR, &arguments[1..]) {
+                (DEFAULT_VALUE, []) => {
                     if let Some(value) = plain() {
                         return value.word();
                     }
                 }
-                (DirectSubr::Boundp | DirectSubr::DefaultBoundp, []) if plain().is_some() => {
+                (BOUNDP | DEFAULT_BOUNDP, []) if plain().is_some() => {
                     return native_boolean(true);
                 }
-                (DirectSubr::LocalVariableP, [] | [0]) if plain().is_some() => {
+                (LOCAL_VARIABLE_P, [] | [0]) if plain().is_some() => {
                     return native_boolean(false);
                 }
                 // Fset_default of a plain variable is set_internal's store
                 // alone, as `setq''s is (no watcher, constant, alias or
                 // forwarding).
-                (DirectSubr::SetDefault, [value])
+                (SET_DEFAULT, [value])
                     if interpreter
                         .store_plain_variable(symbol, unsafe { Value::from_word(*value) }) =>
                 {
@@ -3450,9 +3173,8 @@ fn native_variable_entry(index: usize, kind: DirectSubr, arguments: &[NativeWord
         };
         symbol
             .and_then(|symbol| {
-                native_variable_subr(
+                native_variable_subr::<SUBR>(
                     unsafe { &mut *active.interpreter.get() },
-                    kind,
                     &symbol,
                     arguments,
                 )
@@ -3469,31 +3191,30 @@ fn native_variable_entry(index: usize, kind: DirectSubr, arguments: &[NativeWord
 /// variable as for any other.  None, with nothing done, for a case the
 /// subr signals or that runs Lisp (a void `default-value', a constant, a
 /// watched variable, a conversion that fails), which its entry takes.
-fn native_variable_subr(
+fn native_variable_subr<const SUBR: u8>(
     interpreter: &mut Interpreter,
-    kind: DirectSubr,
     symbol: &SymbolName,
     arguments: &[NativeWord],
 ) -> Option<NativeWord> {
     if symbol.cell().alias().is_some() {
         return None;
     }
-    match (kind, &arguments[1..]) {
-        (DirectSubr::Boundp, []) => Some(native_boolean(
+    match (SUBR, &arguments[1..]) {
+        (BOUNDP, []) => Some(native_boolean(
             interpreter.dynamic_value_symbol(symbol).ok()?.is_some(),
         )),
-        (DirectSubr::DefaultBoundp, []) => Some(native_boolean(
+        (DEFAULT_BOUNDP, []) => Some(native_boolean(
             interpreter.default_value_symbol(symbol).ok()?.is_some(),
         )),
-        (DirectSubr::DefaultValue, []) => interpreter
+        (DEFAULT_VALUE, []) => interpreter
             .default_value_symbol(symbol)
             .ok()?
             .map(|value| value.word()),
-        (DirectSubr::LocalVariableP, [] | [0]) => Some(native_boolean(
+        (LOCAL_VARIABLE_P, [] | [0]) => Some(native_boolean(
             interpreter.has_buffer_local_binding_symbol(interpreter.current_buffer_id(), symbol)
                 || interpreter.is_always_buffer_local_symbol(symbol),
         )),
-        (DirectSubr::SetDefault, [value]) => interpreter
+        (SET_DEFAULT, [value]) => interpreter
             .store_default_value(symbol, unsafe { Value::from_word(*value) })
             .then_some(*value),
         _ => None,
@@ -3512,207 +3233,6 @@ fn entered_subr(active: &ActiveCall, index: usize) -> Option<&'static super::abi
         return None;
     };
     Some(subroutine)
-}
-
-/// `invoke_subr' for a subr with word-level paths: each tried in turn,
-/// the subr's own entry last.
-#[inline(never)]
-fn invoke_word_level_subr(index: usize, kind: DirectSubr, arguments: &[NativeWord]) -> NativeWord {
-    with_active(|active| {
-        let Some(subroutine) = entered_subr(active, index) else {
-            return 0;
-        };
-        {
-            // GNU native code enters Ffuncall directly. After synchronizing
-            // handlers, use the same call path before unrelated primitive checks.
-            if kind == DirectSubr::Funcall
-                && let Some(result) = plain_native_funcall(active, NativeArgs::of(arguments))
-                    .or_else(|| invoke_native_funcall(active, NativeArgs::of(arguments)))
-            {
-                return result;
-            }
-            if arguments.len() == 2
-                && let (Some(left), Some(right)) =
-                    (decode_fixnum(arguments[0]), decode_fixnum(arguments[1]))
-            {
-                let result = match kind {
-                    DirectSubr::Less => Some(left < right),
-                    DirectSubr::Greater => Some(left > right),
-                    DirectSubr::LessOrEqual => Some(left <= right),
-                    DirectSubr::GreaterOrEqual => Some(left >= right),
-                    DirectSubr::NumberEqual => Some(left == right),
-                    _ => None,
-                };
-                if let Some(result) = result {
-                    return native_boolean(result);
-                }
-                // data.c:minmax_driver returns the winning argument itself; of
-                // two equal fixnums, either word.
-                match kind {
-                    DirectSubr::Min => {
-                        return if right < left {
-                            arguments[1]
-                        } else {
-                            arguments[0]
-                        };
-                    }
-                    DirectSubr::Max => {
-                        return if right > left {
-                            arguments[1]
-                        } else {
-                            arguments[0]
-                        };
-                    }
-                    _ => {}
-                }
-                // data.c:arith_driver keeps integer addition/subtraction in its
-                // machine accumulator. Two fixnums cannot overflow i64; return
-                // their immediate result without staging or decoding Values.
-                // Bignum results and every other operand use the general path.
-                let integer = match kind {
-                    DirectSubr::Plus => Some(left + right),
-                    DirectSubr::Minus => Some(left - right),
-                    _ => None,
-                };
-                if let Some(integer) = integer
-                    && (MOST_NEGATIVE_FIXNUM..=MOST_POSITIVE_FIXNUM).contains(&integer)
-                {
-                    return ((integer as NativeWord) << FIXNUM_BITS) | TAG_FIXNUM_LOW;
-                }
-            }
-            if kind == DirectSubr::Cons && arguments.len() == 2 {
-                return unsafe { &mut *active.runtime }
-                    .heap
-                    .cons(arguments[0], arguments[1]);
-            }
-            match (kind, arguments) {
-                (DirectSubr::Eq, [left, right])
-                    if left == right
-                        || !unsafe { &*active.interpreter.get() }
-                            .symbols_with_positions_enabled() =>
-                {
-                    return native_boolean(left == right);
-                }
-                (DirectSubr::Null, [value]) => return native_boolean(*value == 0),
-                (DirectSubr::Consp, [value]) => return native_boolean(native_consp(*value)),
-                (DirectSubr::Atom, [value]) => return native_boolean(!native_consp(*value)),
-                (DirectSubr::BareSymbolp, [value]) => {
-                    return native_boolean(*value & TAG_MASK == TAG_SYMBOL);
-                }
-                (DirectSubr::Symbolp, [value])
-                    if *value & TAG_MASK == TAG_SYMBOL
-                        || !unsafe { &*active.interpreter.get() }
-                            .symbols_with_positions_enabled() =>
-                {
-                    return native_boolean(*value & TAG_MASK == TAG_SYMBOL);
-                }
-                (DirectSubr::Car, [value]) if *value == 0 || native_consp(*value) => {
-                    return if native_consp(*value) {
-                        unsafe { native_car(*value) }
-                    } else {
-                        0
-                    };
-                }
-                (DirectSubr::CarSafe, [value]) => {
-                    return if native_consp(*value) {
-                        unsafe { native_car(*value) }
-                    } else {
-                        0
-                    };
-                }
-                (DirectSubr::Cdr, [value]) if *value == 0 || native_consp(*value) => {
-                    return if native_consp(*value) {
-                        unsafe { native_cdr(*value) }
-                    } else {
-                        0
-                    };
-                }
-                (DirectSubr::CdrSafe, [value]) => {
-                    return if native_consp(*value) {
-                        unsafe { native_cdr(*value) }
-                    } else {
-                        0
-                    };
-                }
-                (DirectSubr::Listp, [value]) => {
-                    return native_boolean(*value == 0 || native_consp(*value));
-                }
-                (DirectSubr::Nlistp, [value]) => {
-                    return native_boolean(*value != 0 && !native_consp(*value));
-                }
-                (DirectSubr::List, values) => {
-                    let heap = &mut unsafe { &mut *active.runtime }.heap;
-                    return values
-                        .iter()
-                        .rev()
-                        .fold(0, |tail, value| heap.cons(*value, tail));
-                }
-                _ => {}
-            }
-            // These are direct translations of the corresponding C-owned word
-            // operations in data.c and alloc.c.  Keep them at the GNU ABI instead
-            // of decoding into Emaxx's richer interpreter representation.
-            match (kind, arguments) {
-                (DirectSubr::Eq, [left, right]) => match native_eq(active, *left, *right) {
-                    Ok(equal) => return native_boolean(equal),
-                    Err(error) => {
-                        remember_helper_error(active, error);
-                        return 0;
-                    }
-                },
-                (DirectSubr::Symbolp, [value]) => match native_symbolp(active, *value) {
-                    Ok(is_symbol) => return native_boolean(is_symbol),
-                    Err(error) => {
-                        remember_helper_error(active, error);
-                        return 0;
-                    }
-                },
-                (DirectSubr::TypeOf, [value]) => {
-                    if let Some(result) = native_scalar_type_word(*value) {
-                        return result;
-                    }
-                }
-                (DirectSubr::SymbolValue, [symbol]) => {
-                    if let Some(result) = invoke_native_symbol_value(active, *symbol) {
-                        return result;
-                    }
-                }
-                _ => {}
-            }
-            // The remaining word-level subrs, by one dispatch on the kind.
-            let direct = match (kind, arguments) {
-                (DirectSubr::Assq, [key, list]) => Some(native_assq(active, *key, *list)),
-                (DirectSubr::Memq, [element, list]) => Some(native_memq(active, *element, *list)),
-                // Fmember: an eq-comparable ELT (a fixnum or a bare symbol)
-                // is Fmemq's.
-                (DirectSubr::Member, [element, list])
-                    if *element & TAG_MASK == TAG_SYMBOL || decode_fixnum(*element).is_some() =>
-                {
-                    Some(native_memq(active, *element, *list))
-                }
-                (DirectSubr::Get, [symbol, property]) => {
-                    Some(invoke_native_get(active, *symbol, *property))
-                }
-                (DirectSubr::Apply, _) => invoke_native_apply(active, arguments),
-                (DirectSubr::Mapcar, _) => invoke_native_mapcar(active, arguments),
-                (DirectSubr::Maphash, _) => invoke_native_maphash(active, arguments),
-                (DirectSubr::Nreverse, [sequence]) => invoke_native_nreverse(active, *sequence),
-                (DirectSubr::Length, [sequence]) => invoke_native_length(active, *sequence),
-                (DirectSubr::PlistMember, [plist, property]) => {
-                    Some(native_plist_member(active, *plist, *property, 0))
-                }
-                (DirectSubr::PlistMember, [plist, property, predicate]) => {
-                    Some(native_plist_member(active, *plist, *property, *predicate))
-                }
-                (DirectSubr::MakeClosure, _) => Some(invoke_native_make_closure(active, arguments)),
-                _ => None,
-            };
-            if let Some(result) = direct {
-                return result;
-            }
-        }
-        invoke_subr_entry(active, subroutine, arguments)
-    })
 }
 
 /// eval.c:funcall_subr for a subr native code called with ARGUMENTS: the
@@ -4167,8 +3687,7 @@ pub(super) fn direct_native_purecopy(index: usize, obj: NativeWord) -> NativeWor
 
 /// fns.c:Fmapcar for the subr at INDEX, as `direct_native_apply' is given
 /// its index: `invoke_native_mapcar' of a proper list, then the subr's own
-/// entry for any other sequence, as `invoke_subr's dispatch on mapcar's
-/// kind reached them.
+/// entry for any other sequence.
 #[inline(always)]
 pub(super) fn direct_native_mapcar(
     index: usize,
@@ -4206,7 +3725,7 @@ pub(super) fn direct_native_maphash(
 /// fns.c:Fmember for the subr at INDEX, as `direct_native_mapcar' is: an
 /// ELT that eq_comparable_value admits and that is a fixnum or a bare
 /// symbol is Fmemq's (`native_memq'), and any other ELT the subr's own
-/// entry, as `invoke_subr's dispatch on member's kind reached them.
+/// entry.
 #[inline(always)]
 pub(super) fn direct_native_member(index: usize, elt: NativeWord, list: NativeWord) -> NativeWord {
     with_active(|active| {
@@ -4222,23 +3741,22 @@ pub(super) fn direct_native_member(index: usize, elt: NativeWord, list: NativeWo
 }
 
 /// data.c:Fboundp for the subr at INDEX: `native_variable_entry' with
-/// the subr's kind a constant of its generated entry, as
-/// `invoke_variable_subr' reads it from the subr's byte.
+/// the subr its const parameter.
 #[inline(always)]
 pub(super) fn direct_native_boundp(index: usize, symbol: NativeWord) -> NativeWord {
-    native_variable_entry(index, DirectSubr::Boundp, &[symbol])
+    native_variable_entry::<BOUNDP>(index, &[symbol])
 }
 
 /// data.c:Fdefault_boundp, as `direct_native_boundp' is.
 #[inline(always)]
 pub(super) fn direct_native_default_boundp(index: usize, symbol: NativeWord) -> NativeWord {
-    native_variable_entry(index, DirectSubr::DefaultBoundp, &[symbol])
+    native_variable_entry::<DEFAULT_BOUNDP>(index, &[symbol])
 }
 
 /// data.c:Fdefault_value, as `direct_native_boundp' is.
 #[inline(always)]
 pub(super) fn direct_native_default_value(index: usize, symbol: NativeWord) -> NativeWord {
-    native_variable_entry(index, DirectSubr::DefaultValue, &[symbol])
+    native_variable_entry::<DEFAULT_VALUE>(index, &[symbol])
 }
 
 /// data.c:Flocal_variable_p, as `direct_native_boundp' is.
@@ -4248,7 +3766,7 @@ pub(super) fn direct_native_local_variable_p(
     variable: NativeWord,
     buffer: NativeWord,
 ) -> NativeWord {
-    native_variable_entry(index, DirectSubr::LocalVariableP, &[variable, buffer])
+    native_variable_entry::<LOCAL_VARIABLE_P>(index, &[variable, buffer])
 }
 
 /// data.c:Fset_default, as `direct_native_boundp' is.
@@ -4258,7 +3776,7 @@ pub(super) fn direct_native_set_default(
     symbol: NativeWord,
     value: NativeWord,
 ) -> NativeWord {
-    native_variable_entry(index, DirectSubr::SetDefault, &[symbol, value])
+    native_variable_entry::<SET_DEFAULT>(index, &[symbol, value])
 }
 
 pub(super) extern "C" fn direct_native_eq(left: NativeWord, right: NativeWord) -> NativeWord {
@@ -4472,9 +3990,8 @@ pub(super) extern "C" fn direct_native_symbol_value(symbol: NativeWord) -> Nativ
 }
 
 /// eval.c:Ffuncall at the MANY ABI, as native code calls it through its
-/// relocation entry: `invoke_subr's dispatch on the subr's kind is not
-/// needed to find it.  A call the direct path does not take (no function,
-/// the debugger's next-call stop) runs the general path.
+/// relocation entry.  A call the direct path does not take (no function,
+/// the debugger's next-call stop) is the subr's own path.
 pub(super) unsafe extern "C" fn direct_native_funcall(
     argument_count: isize,
     arguments: *const NativeWord,
@@ -4508,8 +4025,7 @@ pub(super) unsafe extern "C" fn direct_native_funcall(
 /// `direct_native_nth' is given its own: the handlers brought to the ABI's
 /// state, then `invoke_native_apply', and the subr's own entry for a call
 /// that does not take (a list that is not proper, a call the full
-/// Ffuncall makes), as `invoke_subr's dispatch on apply's kind reached
-/// them.  A count or vector the MANY ABI does not admit is
+/// Ffuncall makes).  A count or vector the MANY ABI does not admit is
 /// `invoke_subr_many's.
 ///
 /// # Safety
@@ -5336,10 +4852,29 @@ fn apply_padded_count(
     })
 }
 
-/// fns.c:Fmapcar/mapcar1 for a proper list.  The length is established before
+/// eval.c:Ffuncall of ARGUMENTS (the function first) from inside a subr
+/// native code called (mapcar1, Fmaphash, Fplist_member): the native
+/// paths, `plain_native_funcall' then `invoke_native_funcall', and for a
+/// call both decline (debug-on-next-call, an undecodable word) funcall's
+/// own path, FUNCALL being its index.
+#[inline(always)]
+fn native_funcall_in_subr(
+    active: &ActiveCall,
+    funcall: usize,
+    arguments: &[NativeWord],
+) -> NativeWord {
+    plain_native_funcall(active, NativeArgs::of(arguments))
+        .or_else(|| invoke_native_funcall(active, NativeArgs::of(arguments)))
+        .unwrap_or_else(|| invoke_subr(funcall, arguments))
+}
+
+/// fns.c:Fmapcar/mapcar1 for a proper list, a function of its own as the
+/// DEFUN is (with one caller it would be inlined into the entry, whose
+/// loop then spills more).  The length is established before
 /// the first call, but each cdr is read after its callback so destructive
 /// shortening has GNU's observable effect.  Other sequence types remain on
 /// the general primitive path.
+#[inline(never)]
 fn invoke_native_mapcar(active: &ActiveCall, arguments: &[NativeWord]) -> Option<NativeWord> {
     let [function, sequence] = arguments else {
         return None;
@@ -5372,15 +4907,8 @@ fn invoke_native_mapcar(active: &ActiveCall, arguments: &[NativeWord]) -> Option
     let mut mapped_count = 0;
     while mapped_count < length && native_consp(tail) {
         let item = unsafe { native_car(tail) };
-        // mapcar1's Ffuncall, as `invoke_subr' reaches it for funcall:
-        // the direct path.
-        let words = [*function, item];
-        let mapped = match plain_native_funcall(active, NativeArgs::of(&words))
-            .or_else(|| invoke_native_funcall(active, NativeArgs::of(&words)))
-        {
-            Some(result) => result,
-            None => invoke_subr(funcall, &words),
-        };
+        // mapcar1's Ffuncall.
+        let mapped = native_funcall_in_subr(active, funcall, &[*function, item]);
         // mapcar1's `vals[i] = dummy', after the call.
         // SAFETY: mapped_count < length <= count, by the loop's test and
         // the assertion above.
@@ -5711,7 +5239,7 @@ fn invoke_native_maphash(active: &ActiveCall, arguments: &[NativeWord]) -> Optio
                 return Some(0);
             }
         };
-        invoke_subr(funcall, &[*function, key, value]);
+        native_funcall_in_subr(active, funcall, &[*function, key, value]);
         if native_call_has_pending_error(active) {
             return Some(0);
         }
@@ -6194,7 +5722,11 @@ fn native_plist_member(
                     .position(|subroutine| subroutine.name == "funcall")
                     .expect("funcall belongs to the native ABI")
             });
-            let result = invoke_subr(funcall, &[predicate, unsafe { native_car(tail) }, property]);
+            let result = native_funcall_in_subr(
+                active,
+                funcall,
+                &[predicate, unsafe { native_car(tail) }, property],
+            );
             if native_call_has_pending_error(active) {
                 return 0;
             }
@@ -8746,64 +8278,16 @@ mod tests {
     }
 
     #[test]
-    fn direct_subr_kinds_follow_the_abi_table_names() {
-        let subrs = super::super::abi::native_subrs();
-        for (index, subroutine) in subrs.iter().enumerate() {
-            assert_eq!(
-                DirectSubr::of_index(index),
-                DirectSubr::of_name(subroutine.name),
-                "{}",
-                subroutine.name
-            );
-        }
-        assert_eq!(DirectSubr::of_index(subrs.len()), DirectSubr::Other);
-        // Each of the 46 kinds names exactly one subr of the ABI, so no
-        // direct path is left unreachable by a name the table lacks.
-        let mut kinds: Vec<u8> = subrs
-            .iter()
-            .map(|subroutine| DirectSubr::of_name(subroutine.name))
-            .filter(|kind| *kind != DirectSubr::Other)
-            .map(|kind| kind as u8)
-            .collect();
-        let named = kinds.len();
-        kinds.sort_unstable();
-        kinds.dedup();
-        assert_eq!((named, kinds.len()), (46, 46));
-    }
-
-    #[test]
-    fn each_kind_reads_back_from_the_byte_it_is_stored_as() {
-        // `of_subr_slow' stores a kind plus one; `of_byte' gives back that
-        // kind for every name of the ABI's table, Other included.
-        for subroutine in super::super::abi::native_subrs() {
-            let kind = DirectSubr::of_name(subroutine.name);
-            assert_eq!(
-                DirectSubr::of_byte(kind as u8 + 1),
-                Some(kind),
-                "{}",
-                subroutine.name
-            );
-        }
-        // No other byte reads as a kind: 0 (none stored yet) and the bytes
-        // past the last kind give None, and each byte that gives a kind is
-        // that kind's.
-        let mut read = 0;
-        for byte in 0..=u8::MAX {
-            if let Some(kind) = DirectSubr::of_byte(byte) {
-                assert_eq!(kind as u8 + 1, byte);
-                read += 1;
-            }
-        }
-        assert_eq!(read, 47);
-        assert_eq!(DirectSubr::of_byte(0), None);
-    }
-
-    #[test]
     fn native_stringp_is_a_tag_test_without_an_active_runtime() {
         let index = super::super::abi::native_subrs()
             .iter()
             .position(|subroutine| subroutine.name == "stringp")
             .expect("stringp belongs to the native ABI");
+        // Its own entry, which native code calls, is the tag test itself.
+        assert_eq!(
+            native_subr_address(index),
+            direct_native_stringp as *mut c_void
+        );
         // GNU STRINGP only inspects the tag: these words need no pointed-to
         // storage, interpreter, GC registration, or payload decoding.
         for tag in 0..=TAG_MASK {
@@ -11119,10 +10603,9 @@ mod tests {
 
     /// Each general fixed-arity subr's link-table entry answers as the
     /// primitive does: the same value (`equal', for a new object), or the
-    /// same condition.  Its full-arity word is forgotten first: the entry
-    /// calls the subr's constant entry (`subr_entry'), its direct entry,
-    /// and neither reads nor records the word, which only `invoke_subr'
-    /// would; a throw from inside such a subr is caught by a native
+    /// same condition, on its first call and the later ones.  The entry
+    /// calls the subr's constant entry (`subr_entry'), the body the subr
+    /// carries; a throw from inside such a subr is caught by a native
     /// function's own catch.
     #[test]
     fn fixed_entries_answer_as_invoke_subr() {
@@ -11150,8 +10633,6 @@ mod tests {
                 .find(|subroutine| subroutine.name == *name)
                 .unwrap_or_else(|| panic!("{name} belongs to the native ABI"));
             arities.insert(subroutine.max_args_word());
-            subroutine.forget_full_arity_entry();
-            assert!(!subroutine.full_arity_entry_known(), "{name}");
             for call in 0..3 {
                 let ordinary = fixed_entry_answer(
                     &mut interpreter,
@@ -11189,10 +10670,7 @@ mod tests {
                     ),
                 }
             }
-            // The calls went through the entry's constant, the subr's
-            // direct entry where it has one, not through `invoke_subr',
-            // which would have recorded the word.
-            assert!(!subroutine.full_arity_entry_known(), "{name}");
+            // The entry's constant is the body the subr carries.
             assert!(
                 match (
                     crate::lisp::primitives::subr_entry(name),
@@ -11407,13 +10885,12 @@ mod tests {
 
     /// Each general MANY subr's link-table entry answers as the primitive
     /// does, the same value (`equal', for a new object) or the same
-    /// condition, from its first call, whose subr's direct entry word is
-    /// forgotten first, on: at its minimum count and above it, with no
-    /// arguments and a null vector, and below its minimum, where the
-    /// condition is funcall_subr's (eval.c), wrong-number-of-arguments with
-    /// the subr and the count.  A negative count answers as
-    /// `invoke_subr_many' does.  The entry's constant (`subr_entry') needs
-    /// no word: only the calls `invoke_subr_many' answers resolve it.
+    /// condition, from its first call on: at its minimum count and above
+    /// it, with no arguments and a null vector, and below its minimum,
+    /// where the condition is funcall_subr's (eval.c),
+    /// wrong-number-of-arguments with the subr and the count.  A negative
+    /// count answers as `invoke_subr_many' does.  The entry's constant
+    /// (`subr_entry') is the body the subr carries.
     #[test]
     fn many_entries_answer_as_invoke_subr() {
         let mut interpreter = crate::test_support::initialized_upstream_batch_interpreter();
@@ -11442,15 +10919,8 @@ mod tests {
                 super::super::abi::NativeMaxArgs::Many,
                 "{name} takes any number of arguments"
             );
-            assert!(
-                matches!(DirectSubr::of_name(name), DirectSubr::Other),
-                "{name} has no path of its own"
-            );
             minimums.insert(subroutine.min_args);
-            if names.insert(*name) {
-                subroutine.forget_direct_entry();
-                assert!(!subroutine.direct_entry_known(), "{name}");
-            }
+            names.insert(*name);
             let count = isize::try_from(
                 eval_form(&mut interpreter, &mut environment, form)
                     .to_vec()
@@ -11463,7 +10933,6 @@ mod tests {
             // is; else the primitive's.
             let below = count < isize::try_from(subroutine.min_args).expect("a minimum");
             for call in 0..3 {
-                let first = !subroutine.direct_entry_known();
                 let native = many_entry_answer(
                     &mut interpreter,
                     &mut runtime,
@@ -11472,16 +10941,6 @@ mod tests {
                     form,
                     ManyCall::Entry { count, null: false },
                 );
-                if first {
-                    // A count in range calls the entry's constant; one
-                    // below the minimum goes out of line, to funcall_subr's
-                    // (`NativeSubr::call'), which resolves the word.
-                    assert_eq!(
-                        subroutine.direct_entry_known(),
-                        below,
-                        "{name}: its first call resolves the word only below the minimum"
-                    );
-                }
                 let mut natives = vec![native];
                 if count == 0 {
                     natives.push(many_entry_answer(
@@ -14669,11 +14128,14 @@ mod tests {
         // or invoked. Preserve the GNU finite-nadic branch control even
         // when the configured primitive table has no max_args > 8 entry.
         static SUBR: super::super::abi::NativeSubr = super::super::abi::NativeSubr::new(
-            c"finite-nadic-arity-control",
-            0,
-            super::super::abi::NativeMaxArgs::Fixed(9),
-            std::ptr::null(),
-            0,
+            super::super::abi::SubrDefinition::new(
+                c"finite-nadic-arity-control",
+                0,
+                super::super::abi::NativeMaxArgs::Fixed(9),
+                std::ptr::null(),
+                0,
+            ),
+            None,
         );
         let target = DirectFuncallTarget::Builtin(crate::lisp::types::BuiltinRef::from_subr(&SUBR));
 
