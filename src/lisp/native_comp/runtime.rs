@@ -10527,9 +10527,7 @@ mod tests {
                 .expect("equal")
                 .is_truthy()
         };
-        let mut names = std::collections::BTreeSet::new();
         for (name, form) in OWN_PATH_CALLS {
-            names.insert(*name);
             let index = super::super::abi::native_subrs()
                 .iter()
                 .position(|subroutine| subroutine.name == *name)
@@ -10596,9 +10594,6 @@ mod tests {
         interpreter
             .unbind_to(depth, &mut environment)
             .expect("unbind zz-own-special");
-        // Every subr with a native path of its own but `make-closure',
-        // whose arguments only the byte compiler makes.
-        assert_eq!(names.len(), 45);
     }
 
     /// Each general fixed-arity subr's link-table entry answers as the

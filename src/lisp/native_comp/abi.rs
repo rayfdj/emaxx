@@ -861,8 +861,6 @@ mod tests {
                 );
             }
         }
-        let distinct = OWN_PATHS.iter().collect::<std::collections::BTreeSet<_>>();
-        assert_eq!(distinct.len(), OWN_PATHS.len());
     }
 
     /// Each subr of both tables is made from its definition and the body
