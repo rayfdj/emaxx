@@ -755,11 +755,13 @@ mod tests {
     }
 
     /// The subroutines one generated table lists, from its text: each
-    /// name with its arity and its entry.  An entry is the runtime
-    /// function the table names, or the wrapper the file defines for it:
-    /// that wrapper's signature and body with its index left out and the
-    /// formatter's layout removed.
-    fn generated_table_entries(file: &str) -> std::collections::HashMap<String, (String, String)> {
+    /// name with its arity (its minimum and its maximum) and its entry.
+    /// An entry is the runtime function the table names, or the wrapper
+    /// the file defines for it: that wrapper's signature and body with its
+    /// index left out and the formatter's layout removed.
+    fn generated_table_entries(
+        file: &str,
+    ) -> std::collections::HashMap<String, (u16, String, String)> {
         let path = format!("{}/src/lisp/native_comp/{file}", env!("CARGO_MANIFEST_DIR"));
         let text = std::fs::read_to_string(&path).expect("read a generated subr table");
         let compact = |text: &str| {
@@ -791,14 +793,15 @@ mod tests {
 
         let mut entries = std::collections::HashMap::new();
         let entry = regex::Regex::new(
-            r#"SubrDefinition::new\(\s*c"([^"]*)",\s*\d+,\s*NativeMaxArgs::(Many|Unevalled|Fixed\(\d+\)),\s*(\S+) as \*const std::ffi::c_void,\s*(\d+),?\s*\)"#,
+            r#"SubrDefinition::new\(\s*c"([^"]*)",\s*(\d+),\s*NativeMaxArgs::(Many|Unevalled|Fixed\(\d+\)),\s*(\S+) as \*const std::ffi::c_void,\s*(\d+),?\s*\)"#,
         )
         .expect("compile the entry pattern");
         let word = "super::runtime::NativeWord";
         let mut wrapped = 0;
         for (position, capture) in entry.captures_iter(&text).enumerate() {
-            let (name, max_args, target) = (&capture[1], &capture[2], &capture[3]);
-            assert_eq!(capture[4].parse::<usize>().ok(), Some(position), "{name}");
+            let (name, max_args, target) = (&capture[1], &capture[3], &capture[4]);
+            let min_args = capture[2].parse::<u16>().expect("a minimum");
+            assert_eq!(capture[5].parse::<usize>().ok(), Some(position), "{name}");
             let shape = if target.starts_with("super::runtime::") {
                 target.to_owned()
             } else {
@@ -824,7 +827,7 @@ mod tests {
                 wrapped += 1;
                 body.clone()
             };
-            let previous = entries.insert(name.to_owned(), (max_args.to_owned(), shape));
+            let previous = entries.insert(name.to_owned(), (min_args, max_args.to_owned(), shape));
             assert!(previous.is_none(), "{file} lists {name} once");
         }
         assert_eq!(wrapped, wrappers.len(), "{file}: a wrapper for each use");
@@ -900,5 +903,180 @@ mod tests {
         }
         // The names the two pinned builds have in common.
         assert_eq!((linux.len(), darwin.len(), shared), (1_455, 1_445, 1_412));
+    }
+
+    const GENERATED_TABLES: [&str; 2] = [
+        "generated_native_subrs_x86_64_unknown_linux_gnu.rs",
+        "generated_native_subrs_aarch64_apple_darwin.rs",
+    ];
+
+    /// The subrs native code's calls answer on paths of their own (the
+    /// word-level ones of data.c, fns.c, eval.c and alloc.c, the
+    /// comparison and arithmetic drivers, the mapping, member and
+    /// variable entries): each is listed once in each table, with an entry
+    /// of its own, the runtime's function for it or a wrapper passing its
+    /// arguments to one, never the general entry (`call_fixed_subr',
+    /// `call_many_subr') nor the subr's own path out of line
+    /// (`invoke_subr', `invoke_subr_many').
+    #[test]
+    fn each_subr_with_a_path_of_its_own_has_an_entry_of_its_own() {
+        const OWN_PATHS: [&str; 46] = [
+            "funcall",
+            "<",
+            ">",
+            "<=",
+            ">=",
+            "=",
+            "+",
+            "-",
+            "cons",
+            "eq",
+            "null",
+            "consp",
+            "atom",
+            "bare-symbol-p",
+            "symbolp",
+            "stringp",
+            "car",
+            "car-safe",
+            "cdr",
+            "cdr-safe",
+            "listp",
+            "nlistp",
+            "identity",
+            "list",
+            "type-of",
+            "symbol-value",
+            "assq",
+            "memq",
+            "get",
+            "apply",
+            "mapcar",
+            "maphash",
+            "nreverse",
+            "length",
+            "plist-member",
+            "make-closure",
+            "symbol-function",
+            "fboundp",
+            "min",
+            "max",
+            "boundp",
+            "default-boundp",
+            "default-value",
+            "local-variable-p",
+            "set-default",
+            "member",
+        ];
+        let general = [
+            "call_fixed_subr(",
+            "call_many_subr(",
+            "invoke_subr(",
+            "invoke_subr_many(",
+        ];
+        for file in GENERATED_TABLES {
+            let entries = generated_table_entries(file);
+            for name in OWN_PATHS {
+                let (_, _, shape) = entries
+                    .get(name)
+                    .unwrap_or_else(|| panic!("{file} lists {name}"));
+                assert!(
+                    shape.contains("super::runtime::")
+                        && !general.iter().any(|call| shape.contains(call)),
+                    "{file}: {name} has the entry {shape}"
+                );
+            }
+        }
+        let distinct = OWN_PATHS.iter().collect::<std::collections::BTreeSet<_>>();
+        assert_eq!(distinct.len(), OWN_PATHS.len());
+    }
+
+    /// Each general entry of both tables calls its own subr's body as a
+    /// constant: a fixed one `call_fixed_subr' of its index, the constant
+    /// its definition gives (`SubrDefinition::entry') and every one of its
+    /// parameters in order, a MANY one `call_many_subr' of its index, its
+    /// definition's minimum, that constant, the count and the vector.  No
+    /// general entry reaches `invoke_subr' but through the helper, for a
+    /// subr whose constant is none.
+    #[test]
+    fn each_general_entry_calls_its_own_subr_s_constant() {
+        let constant = "constENTRY:Option<DirectPrimitive>=SUBR_DEFINITIONS[INDEX].entry();";
+        let mut counts = Vec::new();
+        for file in GENERATED_TABLES {
+            let (mut fixed, mut many) = (0, 0);
+            for (name, (min_args, max_args, shape)) in generated_table_entries(file) {
+                if shape.contains("call_fixed_subr(") {
+                    let count = max_args
+                        .strip_prefix("Fixed(")
+                        .and_then(|count| count.strip_suffix(')'))
+                        .and_then(|count| count.parse::<usize>().ok())
+                        .unwrap_or_else(|| panic!("{file}: {name} is of fixed arity"));
+                    let parameters = (0..count)
+                        .map(|argument| format!("arg_{argument}"))
+                        .collect::<Vec<_>>()
+                        .join(",");
+                    let call = format!(
+                        "extern \"C\" fn {constant}super::runtime::call_fixed_subr(INDEX,ENTRY,[{parameters}"
+                    );
+                    assert!(
+                        shape == format!("{call}])") || shape == format!("{call},])"),
+                        "{file}: {name}'s entry {shape}"
+                    );
+                    fixed += 1;
+                } else if shape.contains("call_many_subr(") {
+                    assert_eq!(
+                        (max_args.as_str(), shape.as_str()),
+                        (
+                            "Many",
+                            format!(
+                                "unsafe extern \"C\" fn {constant}unsafe{{super::runtime::call_many_subr(INDEX,{min_args},ENTRY,nargs,args)}}"
+                            )
+                            .as_str()
+                        ),
+                        "{file}: {name}'s entry"
+                    );
+                    many += 1;
+                }
+            }
+            counts.push((fixed, many));
+        }
+        // Linux's 1,291 general fixed and 53 MANY entries, Darwin's 1,281
+        // and 53.
+        assert_eq!(counts, [(1_291, 53), (1_281, 53)]);
+    }
+
+    /// Each subr, of the defsubr table and alloc.c's two watchers, carries
+    /// the body DEFUN fixes for its name (`subr_entry'), the one
+    /// `direct_entry' gives: the same function, or none for both.  Past
+    /// the table the link table has no entry.
+    #[test]
+    fn each_subr_carries_the_constant_entry_of_its_name() {
+        let (mut entries, mut none) = (0, 0);
+        for subr in native_subrs().iter().chain(C_VARIABLE_WATCHERS.iter()) {
+            match (
+                crate::lisp::primitives::subr_entry(subr.name),
+                subr.direct_entry(),
+            ) {
+                (Some(constant), Some(carried)) => {
+                    assert!(std::ptr::fn_addr_eq(constant, carried), "{}", subr.name);
+                    entries += 1;
+                }
+                (None, None) => none += 1,
+                (constant, carried) => panic!(
+                    "{}: its name's entry {}, the one it carries {}",
+                    subr.name,
+                    constant.is_some(),
+                    carried.is_some()
+                ),
+            }
+        }
+        // The pinned Linux table's 1,388 entries and 67 subrs with none
+        // (the agreement test above), and the two watchers' bodies.
+        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        assert_eq!((entries, none), (1_390, 67));
+        assert!(
+            super::super::generated_native_subrs::native_subr_address(native_subrs().len())
+                .is_null()
+        );
     }
 }

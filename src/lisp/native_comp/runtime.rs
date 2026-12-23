@@ -8721,11 +8721,7 @@ mod tests {
     }
 
     extern "C" fn call_assq(key: NativeWord, alist: NativeWord) -> NativeWord {
-        let index = super::super::abi::native_subrs()
-            .iter()
-            .position(|subroutine| subroutine.name == "assq")
-            .expect("assq belongs to the native ABI");
-        invoke_subr(index, &[key, alist])
+        fixed_entry_2("assq")(key, alist)
     }
 
     extern "C" fn call_byte_code_function_p(value: NativeWord) -> NativeWord {
@@ -10731,11 +10727,7 @@ mod tests {
     }
 
     extern "C" fn call_memq(element: NativeWord, list: NativeWord) -> NativeWord {
-        let index = super::super::abi::native_subrs()
-            .iter()
-            .position(|subroutine| subroutine.name == "memq")
-            .expect("memq belongs to the native ABI");
-        invoke_subr(index, &[element, list])
+        fixed_entry_2("memq")(element, list)
     }
 
     extern "C" fn call_list3(
@@ -10743,11 +10735,7 @@ mod tests {
         second: NativeWord,
         third: NativeWord,
     ) -> NativeWord {
-        let index = super::super::abi::native_subrs()
-            .iter()
-            .position(|subroutine| subroutine.name == "list")
-            .expect("list belongs to the native ABI");
-        invoke_subr(index, &[first, second, third])
+        many_entry_call("list", &[first, second, third])
     }
 
     /// General fixed-arity subrs of every arity from 0 to 8, each with the
@@ -10856,6 +10844,277 @@ mod tests {
             )
         };
         answer.map_err(|error| crate::lisp::eval::error_condition_value(&error))
+    }
+
+    /// Calls of subrs whose native paths are their own, as (name,
+    /// arguments): answers, wrong types, conditions from inside the subr,
+    /// functions that run Lisp and collect, and buffer-local and default
+    /// bindings of the variables.
+    const OWN_PATH_CALLS: &[(&str, &str)] = &[
+        ("+", "(list 1 2)"),
+        ("+", "(list most-positive-fixnum 1)"),
+        ("+", "(list 1 1.5)"),
+        ("+", "(list (point-min-marker) 1)"),
+        ("+", "(list 'x 1)"),
+        ("+", "(list 1 2 3)"),
+        ("+", "(list)"),
+        ("-", "(list most-negative-fixnum 1)"),
+        ("-", "(list 5)"),
+        ("-", "(list \"s\" 1)"),
+        ("min", "(list 1 1.0)"),
+        ("max", "(list 1.0 1)"),
+        ("max", "(list 'x 1)"),
+        ("max", "(list 1 5 2)"),
+        ("<", "(list 1 1.5)"),
+        ("<", "(list 'x 1)"),
+        (">", "(list 3 2 1)"),
+        ("<=", "(list 1.0 1)"),
+        (">=", "(list 1 2.0)"),
+        ("=", "(list 1 1.0)"),
+        ("=", "(list 1)"),
+        ("funcall", "(list #'+ 1 2)"),
+        ("funcall", "(list 'zz-own-no-function 1)"),
+        (
+            "funcall",
+            "(list (lambda (x) (garbage-collect) (list x)) 1)",
+        ),
+        ("apply", "(list #'+ '(1 2))"),
+        ("apply", "(list '(+ 1 2))"),
+        ("apply", "(list #'+ '(1 . 2))"),
+        ("apply", "(list #'+ 5)"),
+        ("cons", "(list 1 2)"),
+        ("eq", "(list 'a 'a)"),
+        ("eq", "(list 1.0 1.0)"),
+        ("null", "(list nil)"),
+        ("consp", "(list '(1 . 2))"),
+        ("atom", "(list \"s\")"),
+        ("bare-symbol-p", "(list 'a)"),
+        ("symbolp", "(list 5)"),
+        ("stringp", "(list \"s\")"),
+        ("listp", "(list 'a)"),
+        ("nlistp", "(list nil)"),
+        ("identity", "(list [1])"),
+        ("car-safe", "(list 5)"),
+        ("cdr-safe", "(list '(1 . 2))"),
+        ("car", "(list '(1 . 2))"),
+        ("car", "(list nil)"),
+        ("car", "(list 'x)"),
+        ("cdr", "(list 5)"),
+        ("list", "(list 1 2)"),
+        ("list", "(list)"),
+        ("type-of", "(list 1)"),
+        ("type-of", "(list (record 'zz-own-record 1))"),
+        ("type-of", "(list (make-bool-vector 2 t))"),
+        ("type-of", "(list (point-min-marker))"),
+        ("symbol-value", "(list 'zz-own-bound)"),
+        ("symbol-value", "(list 'zz-own-local)"),
+        ("symbol-value", "(list 'zz-own-void)"),
+        ("symbol-value", "(list 5)"),
+        ("assq", "(list 'b '((a . 1) (b . 2)))"),
+        ("assq", "(list 'b 5)"),
+        ("memq", "(list 'b '(a . b))"),
+        ("get", "(list 'zz-own-bound 'zz-own-property)"),
+        ("get", "(list 5 'p)"),
+        ("mapcar", "(list #'1+ '(1 2))"),
+        ("mapcar", "(list #'identity [a b])"),
+        ("mapcar", "(list #'identity 5)"),
+        ("mapcar", "(list #'identity '(1 . 2))"),
+        (
+            "mapcar",
+            "(list (lambda (x) (garbage-collect) (list x)) '(1 2))",
+        ),
+        ("maphash", "(list #'ignore (make-hash-table))"),
+        ("maphash", "(list #'ignore 5)"),
+        (
+            "maphash",
+            "(list (lambda (_k _v) (garbage-collect)) (let ((h (make-hash-table))) (puthash 1 2 h) h))",
+        ),
+        ("nreverse", "(list (list 1 2 3))"),
+        ("nreverse", "(list (vector 1 2))"),
+        ("nreverse", "(list (cons 1 2))"),
+        ("nreverse", "(list 'x)"),
+        ("length", "(list '(1 2))"),
+        ("length", "(list '(1 . 2))"),
+        ("length", "(list [1 2])"),
+        ("length", "(list 'x)"),
+        ("plist-member", "(list '(a 1 b 2) 'b nil)"),
+        ("plist-member", "(list '(\"a\" 1) \"a\" #'equal)"),
+        ("plist-member", "(list '(a 1 . 2) 'z nil)"),
+        ("symbol-function", "(list 'car)"),
+        ("symbol-function", "(list nil)"),
+        ("symbol-function", "(list 5)"),
+        ("fboundp", "(list 'zz-own-no-function)"),
+        ("fboundp", "(list 5)"),
+        ("boundp", "(list 'zz-own-bound)"),
+        ("boundp", "(list 'zz-own-void)"),
+        ("boundp", "(list 'zz-own-local)"),
+        ("boundp", "(list 'fill-column)"),
+        ("boundp", "(list 5)"),
+        ("default-boundp", "(list 'zz-own-void)"),
+        ("default-boundp", "(list 'fill-column)"),
+        ("default-value", "(list 'zz-own-local)"),
+        ("default-value", "(list 'zz-own-special)"),
+        ("default-value", "(list 'zz-own-void)"),
+        ("default-value", "(list 5)"),
+        ("local-variable-p", "(list 'zz-own-local)"),
+        ("local-variable-p", "(list 'zz-own-bound nil)"),
+        ("local-variable-p", "(list 'fill-column nil)"),
+        ("local-variable-p", "(list 5)"),
+        ("local-variable-p", "(list 'zz-own-local 5)"),
+        ("set-default", "(list 'zz-own-bound 2)"),
+        ("set-default", "(list 'zz-own-local 'set)"),
+        ("set-default", "(list nil 1)"),
+        ("set-default", "(list 5 1)"),
+        ("member", "(list \"b\" '(\"a\" \"b\"))"),
+        ("member", "(list 1.0 '(1 1.0))"),
+        ("member", "(list 'a 5)"),
+    ];
+
+    /// The subr at INDEX called with the words of the list ARGUMENTS as
+    /// native code calls it: through its link-table entry, a fixed one
+    /// given its whole arity (nil for each absent argument), or through
+    /// `invoke_subr', its own path out of line, when OUT_OF_LINE is not
+    /// nil.
+    extern "C" fn call_subr_at(
+        index: NativeWord,
+        arguments: NativeWord,
+        out_of_line: NativeWord,
+    ) -> NativeWord {
+        let index =
+            usize::try_from(decode_fixnum(index).expect("a fixnum index")).expect("an index");
+        let mut words: [NativeWord; 8] = [0; 8];
+        let mut length = 0;
+        let mut tail = arguments;
+        while native_consp(tail) {
+            // SAFETY: TAIL is a cons of a live list.
+            words[length] = unsafe { native_car(tail) };
+            tail = unsafe { native_cdr(tail) };
+            length += 1;
+        }
+        let (convention, count) = match super::super::abi::native_subrs()[index].max_args() {
+            super::super::abi::NativeMaxArgs::Fixed(maximum) => {
+                (NativeCallingConvention::Fixed, usize::from(maximum))
+            }
+            _ => (NativeCallingConvention::Many, length),
+        };
+        let words = &words[..count];
+        if out_of_line != 0 {
+            return invoke_subr(index, words);
+        }
+        // SAFETY: the subr's own entry, of its arity's convention, given
+        // as many live words as it takes.
+        unsafe {
+            call_word_target(
+                native_subr_address(index).cast_const(),
+                convention,
+                NativeArgs::of(words),
+            )
+        }
+    }
+
+    /// Each subr whose native calls answer on a path of their own answers
+    /// alike through its link-table entry, the path native code takes,
+    /// and through `invoke_subr', the path the entries' declined cases and
+    /// the general entries' none take; and, where the count lies in its
+    /// range, as the primitive does: the same value (`equal', for a new
+    /// object) or the same condition.
+    #[test]
+    fn each_subr_s_own_path_answers_as_its_entry_and_its_primitive() {
+        let mut interpreter = crate::test_support::initialized_upstream_batch_interpreter();
+        let mut environment = Env::new();
+        let mut runtime = NativeRuntime::default();
+        eval_form(
+            &mut interpreter,
+            &mut environment,
+            "(progn (defvar zz-own-bound 1) (put 'zz-own-bound 'zz-own-property 'here)
+                    (defvar zz-own-void) (makunbound 'zz-own-void)
+                    (defvar-local zz-own-local 'default) (setq zz-own-local 'local)
+                    (defvar zz-own-special 'global))",
+        );
+        let depth = interpreter.specpdl_index();
+        let special = Value::symbol("zz-own-special")
+            .symbol_cell()
+            .expect("a symbol");
+        interpreter
+            .specbind_symbol(&special, Value::symbol("let-bound"), &mut environment)
+            .expect("bind zz-own-special");
+        let equal = |interpreter: &mut Interpreter, left: Value, right: Value| {
+            crate::lisp::primitives::call(interpreter, "equal", &[left, right], &mut Env::new())
+                .expect("equal")
+                .is_truthy()
+        };
+        let mut names = std::collections::BTreeSet::new();
+        for (name, form) in OWN_PATH_CALLS {
+            names.insert(*name);
+            let index = super::super::abi::native_subrs()
+                .iter()
+                .position(|subroutine| subroutine.name == *name)
+                .unwrap_or_else(|| panic!("{name} belongs to the native ABI"));
+            let subroutine = &super::super::abi::native_subrs()[index];
+            let mut answer = |how: Option<bool>| {
+                let list = eval_form(&mut interpreter, &mut environment, form);
+                let result = match how {
+                    None => {
+                        let mut arguments = crate::lisp::alloc::RootedVec::new();
+                        for argument in list.to_vec().expect("an argument list") {
+                            arguments.push(argument);
+                        }
+                        crate::lisp::primitives::call(
+                            &mut interpreter,
+                            name,
+                            &arguments,
+                            &mut environment,
+                        )
+                    }
+                    Some(out_of_line) => runtime.invoke(
+                        &mut interpreter,
+                        &mut environment,
+                        call_subr_at as *const c_void,
+                        NativeCallingConvention::Fixed,
+                        &[
+                            Value::Integer(i64::try_from(index).expect("an index")),
+                            list,
+                            Value::from_bool(out_of_line),
+                        ],
+                    ),
+                };
+                (
+                    list.to_vec().expect("an argument list").len(),
+                    result.map_err(|error| crate::lisp::eval::error_condition_value(&error)),
+                )
+            };
+            let (count, entry) = answer(Some(false));
+            let (_, own) = answer(Some(true));
+            let (_, primitive) = answer(None);
+            let in_range = count >= usize::from(subroutine.min_args)
+                && match subroutine.max_args() {
+                    super::super::abi::NativeMaxArgs::Fixed(maximum) => {
+                        count <= usize::from(maximum)
+                    }
+                    _ => true,
+                };
+            let mut answers = vec![("its own path", own)];
+            if in_range {
+                answers.push(("the primitive", primitive));
+            }
+            for (path, other) in answers {
+                match (&entry, other) {
+                    (Ok(left), Ok(right)) | (Err(left), Err(right)) => assert!(
+                        equal(&mut interpreter, *left, right),
+                        "{name} of {form}: its entry answers {left:?}, {path} {right:?}"
+                    ),
+                    (entry, other) => {
+                        panic!("{name} of {form}: its entry answers {entry:?}, {path} {other:?}")
+                    }
+                }
+            }
+        }
+        interpreter
+            .unbind_to(depth, &mut environment)
+            .expect("unbind zz-own-special");
+        // Every subr with a native path of its own but `make-closure',
+        // whose arguments only the byte compiler makes.
+        assert_eq!(names.len(), 45);
     }
 
     /// Each general fixed-arity subr's link-table entry answers as the
@@ -11392,11 +11651,7 @@ mod tests {
     }
 
     extern "C" fn call_symbol_value_by_subr(symbol: NativeWord) -> NativeWord {
-        let index = super::super::abi::native_subrs()
-            .iter()
-            .position(|subroutine| subroutine.name == "symbol-value")
-            .expect("symbol-value belongs to the native ABI");
-        invoke_subr(index, &[symbol])
+        fixed_entry_1("symbol-value")(symbol)
     }
 
     extern "C" fn call_type_of(value: NativeWord) -> NativeWord {
@@ -11412,11 +11667,7 @@ mod tests {
     }
 
     extern "C" fn call_eq_by_subr(left: NativeWord, right: NativeWord) -> NativeWord {
-        let index = super::super::abi::native_subrs()
-            .iter()
-            .position(|subroutine| subroutine.name == "eq")
-            .expect("eq belongs to the native ABI");
-        invoke_subr(index, &[left, right])
+        fixed_entry_2("eq")(left, right)
     }
 
     extern "C" fn eq_native_cons_and_object(object: NativeWord, reverse: NativeWord) -> NativeWord {
@@ -11456,29 +11707,30 @@ mod tests {
         call_eq_by_subr(bare, positioned)
     }
 
+    /// The MANY subr NAME called with ARGUMENTS through its link-table
+    /// entry, as native code calls it: the count and the vector.
+    fn many_entry_call(name: &str, arguments: &[NativeWord]) -> NativeWord {
+        // SAFETY: NAME is a MANY subr, given the words of a live frame.
+        unsafe {
+            call_word_target(
+                link_table_entry(name).cast_const(),
+                NativeCallingConvention::Many,
+                NativeArgs::of(arguments),
+            )
+        }
+    }
+
     extern "C" fn cons_then_funcall_car(function: NativeWord, value: NativeWord) -> NativeWord {
         let list = invoke_cons(value, 0);
-        let funcall = super::super::abi::native_subrs()
-            .iter()
-            .position(|subroutine| subroutine.name == "funcall")
-            .expect("funcall belongs to the native ABI");
-        invoke_subr(funcall, &[function, list])
+        many_entry_call("funcall", &[function, list])
     }
 
     extern "C" fn call_funcall_zero(function: NativeWord) -> NativeWord {
-        let funcall = super::super::abi::native_subrs()
-            .iter()
-            .position(|subroutine| subroutine.name == "funcall")
-            .expect("funcall belongs to the native ABI");
-        invoke_subr(funcall, &[function])
+        many_entry_call("funcall", &[function])
     }
 
     extern "C" fn call_funcall_one(function: NativeWord, value: NativeWord) -> NativeWord {
-        let funcall = super::super::abi::native_subrs()
-            .iter()
-            .position(|subroutine| subroutine.name == "funcall")
-            .expect("funcall belongs to the native ABI");
-        invoke_subr(funcall, &[function, value])
+        many_entry_call("funcall", &[function, value])
     }
 
     extern "C" fn call_funcall_two(
@@ -11486,27 +11738,15 @@ mod tests {
         first: NativeWord,
         second: NativeWord,
     ) -> NativeWord {
-        let funcall = super::super::abi::native_subrs()
-            .iter()
-            .position(|subroutine| subroutine.name == "funcall")
-            .expect("funcall belongs to the native ABI");
-        invoke_subr(funcall, &[function, first, second])
+        many_entry_call("funcall", &[function, first, second])
     }
 
     extern "C" fn call_apply_one(arguments: NativeWord) -> NativeWord {
-        let apply = super::super::abi::native_subrs()
-            .iter()
-            .position(|subroutine| subroutine.name == "apply")
-            .expect("apply belongs to the native ABI");
-        invoke_subr(apply, &[arguments])
+        many_entry_call("apply", &[arguments])
     }
 
     extern "C" fn call_apply_two(function: NativeWord, arguments: NativeWord) -> NativeWord {
-        let apply = super::super::abi::native_subrs()
-            .iter()
-            .position(|subroutine| subroutine.name == "apply")
-            .expect("apply belongs to the native ABI");
-        invoke_subr(apply, &[function, arguments])
+        many_entry_call("apply", &[function, arguments])
     }
 
     #[test]
