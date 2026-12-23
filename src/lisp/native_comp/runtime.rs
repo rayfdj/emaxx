@@ -152,16 +152,27 @@ impl NativeArgs {
         if self.count == 0 {
             return None;
         }
+        // SAFETY: COUNT is not zero.
+        Some(unsafe { self.split_first_unchecked() })
+    }
+
+    /// Ffuncall's `args[0]' and the NARGS - 1 words at `args + 1', read
+    /// as Ffuncall reads them, with no test of the count.
+    ///
+    /// # Safety
+    /// The count is at least one.
+    #[inline(always)]
+    unsafe fn split_first_unchecked(self) -> (NativeWord, Self) {
         // SAFETY: the caller's COUNT words, the first among them; the
         // rest start one word on (at the end when there is none).
         unsafe {
-            Some((
+            (
                 *self.address,
                 Self {
                     address: self.address.add(1),
                     count: self.count - 1,
                 },
-            ))
+            )
         }
     }
 
@@ -3990,25 +4001,52 @@ pub(super) extern "C" fn direct_native_symbol_value(symbol: NativeWord) -> Nativ
 }
 
 /// eval.c:Ffuncall at the MANY ABI, as native code calls it through its
-/// relocation entry.  A call the direct path does not take (no function,
-/// the debugger's next-call stop) is the subr's own path.
+/// relocation entry: ARGUMENT_COUNT words at ARGUMENTS, the function
+/// first.  comp.c's emit_limple_call_ref passes the address of a frame
+/// slot or of a local array, never null, so the address is not tested.
+/// The count is: native code calls Ffuncall with no word for a funcall
+/// whose value is discarded and whose function is found to be `funcall'
+/// (comp--dead-code leaves a bare `(callref funcall F)', comp--call-optim's
+/// trampoline removal makes it `(callref funcall)', and comp--fwprop-call,
+/// which stops the compilation of the same call kept as a value, sees
+/// only a `set'): Ffuncall (0, &frame[0]).  GNU's Ffuncall reads frame[0]
+/// there as the function with -1 arguments, against funcall_subr's
+/// `eassume (numargs >= 0)', and answers by what the frame holds; here
+/// that call is funcall's own path, whose arity check answers as
+/// funcall_subr's does for funcall itself (comp.c passes no negative
+/// count; `invoke_subr_many' takes one as a native-ice).  So is a call
+/// the direct path does not take (the debugger's next-call stop, an
+/// undecodable word).  Emaxx's callers of a subr's function word test its
+/// minimum first, as funcall_subr does.
+///
+/// # Safety
+/// As comp.c's call: ARGUMENT_COUNT live words at ARGUMENTS, a valid
+/// address when there is none.
 pub(super) unsafe extern "C" fn direct_native_funcall(
     argument_count: isize,
     arguments: *const NativeWord,
 ) -> NativeWord {
-    if argument_count >= 1 && !arguments.is_null() {
-        // Generated code supplies the GNU MANY count/pointer pair; the
-        // pointer was checked above.
+    if argument_count >= 1 {
         let words = NativeArgs {
             address: arguments,
             count: argument_count as usize,
         };
-        let direct = with_active(|active| {
-            plain_native_funcall(active, words).or_else(|| invoke_native_funcall(active, words))
-        });
-        if let Some(result) = direct {
-            return result;
-        }
+        // SAFETY: the caller's words, the function among them.
+        return with_active(
+            |active| match unsafe { plain_native_funcall(active, words) } {
+                Some(word) => word,
+                None => invoke_native_funcall(active, words).unwrap_or_else(|| {
+                    // SAFETY: as the caller's.
+                    unsafe {
+                        invoke_subr_many(
+                            subr_index(&FUNCALL_SUBR_INDEX, "funcall"),
+                            argument_count,
+                            arguments,
+                        )
+                    }
+                }),
+            },
+        );
     }
     // SAFETY: as the caller's.
     unsafe {
@@ -4391,33 +4429,81 @@ fn funcall_function_cell(
     }
 }
 
-/// `invoke_plain_native_funcall' for the words of a native Ffuncall call,
-/// the function first, and for a byte-code callee, which that leaves,
-/// `invoke_plain_bytecode_funcall' (funcall_general's SUBRP, then its
-/// CLOSUREP): the call's word, or the error remembered and 0.  None,
-/// with nothing changed, for `invoke_native_funcall'.
+/// eval.c:Ffuncall's call of funcall_general for the words of a native
+/// Ffuncall call, the function first: the symbol's function cell read
+/// once (FUNCTION itself when it is no symbol), then the object's type
+/// once, SUBRP and then CLOSUREP, and the one arm that type selects,
+/// given what was found: a native function `invoke_plain_native_funcall',
+/// a C subr `invoke_plain_builtin_funcall', a closure
+/// `invoke_plain_bytecode_funcall'.  The call's word, or its error
+/// remembered and 0.  None, with nothing changed, for
+/// `invoke_native_funcall': when the arm declines, and for any other
+/// callee (a symbol in the cell, a void cell, a list), which
+/// funcall_general follows, loads or signals for.
+///
+/// # Safety
+/// ARGUMENTS hold the function at least and are live: `funcall''s entry
+/// tests its count first, Fapply's count is at least one, and call2's
+/// and call3's arrays hold the function.
 #[inline(always)]
-fn plain_native_funcall(active: &ActiveCall, arguments: NativeArgs) -> Option<NativeWord> {
-    let (function_word, call_arguments) = arguments.split_first()?;
+unsafe fn plain_native_funcall(active: &ActiveCall, arguments: NativeArgs) -> Option<NativeWord> {
+    // SAFETY: the caller's: at least the function.
+    let (function_word, call_arguments) = unsafe { arguments.split_first_unchecked() };
     // SAFETY: the caller's live word.
     let function = unsafe { Value::from_word(function_word) };
-    let result = invoke_plain_native_funcall(active, function, call_arguments)
-        .or_else(|| invoke_plain_bytecode_funcall(active, function, call_arguments))?;
-    Some(result.unwrap_or_else(|error| {
-        remember_helper_error(active, error);
-        0
-    }))
+    // funcall_general's read of the live cell.
+    let callee = match function.symbol_cell() {
+        Some(name) => name.cell().function.get(),
+        None => function,
+    };
+    let header = callee.vectorlike_header()?;
+    // SAFETY: a vectorlike word names an allocated vector, as in `kind's
+    // vectorlike arm, and each arm is given the object as the type its
+    // header was found to be: an allocated PVEC_SUBR is a native
+    // function, a static one a DEFUN's NativeSubr at the same address.
+    unsafe {
+        if crate::lisp::alloc::vectors::is_subr(header) {
+            if crate::lisp::alloc::vectors::subr_is_allocated(header) {
+                invoke_plain_native_funcall(
+                    active,
+                    function,
+                    RegisteredNative(crate::lisp::types::NativeFunctionRef::from_raw(header)),
+                    call_arguments,
+                )
+            } else {
+                invoke_plain_builtin_funcall(
+                    active,
+                    function,
+                    crate::lisp::types::BuiltinRef::from_raw(header as usize),
+                    call_arguments,
+                )
+            }
+        } else if crate::lisp::alloc::vectors::header_is(
+            header,
+            crate::lisp::alloc::VectorTag::Closure,
+        ) {
+            invoke_plain_bytecode_funcall(
+                active,
+                function,
+                crate::lisp::types::ClosureRef::from_raw(header),
+                call_arguments,
+            )
+        } else {
+            None
+        }
+    }
 }
 
-/// eval.c:Ffuncall of a native function (FUNCTION, or the one in its
-/// function cell) when nothing else happens on the way in: maybe_quit
-/// finds no quit and no fatal signal, the depth stays within
-/// max-lisp-eval-depth, no termination is pending, the debugger is not to
-/// stop at this call, Edebug is not entered, calls are not profiled
-/// (`plain_bcall_entry') and no collection is due.  The frame is recorded and
-/// the function called with ARGUMENTS as the full path below would call
-/// it.  None, with nothing changed, when any of that does not hold or the
-/// function does not take this many arguments.
+/// eval.c:Ffuncall -> funcall_subr of NATIVE, FUNCTION's own native
+/// function or the one in its function cell, when nothing else happens
+/// on the way in: maybe_quit finds no quit and no fatal signal, the depth
+/// stays within max-lisp-eval-depth, no termination is pending, the
+/// debugger is not to stop at this call, Edebug is not entered, calls are
+/// not profiled (`plain_bcall_entry') and no collection is due.  The frame
+/// is recorded and the function called with ARGUMENTS as the full path
+/// below would call it.  The call's word, or its error remembered and 0,
+/// after the frame's pop.  None, with nothing changed, when any of that
+/// does not hold or the function does not take this many arguments.
 ///
 /// The callee runs in this activation and its helpers make their
 /// references from ACTIVE's pointers, so this frame holds none across the
@@ -4427,20 +4513,10 @@ fn plain_native_funcall(active: &ActiveCall, arguments: NativeArgs) -> Option<Na
 fn invoke_plain_native_funcall(
     active: &ActiveCall,
     function: Value,
+    native: RegisteredNative,
     arguments: NativeArgs,
-) -> Option<Result<NativeWord, LispError>> {
+) -> Option<NativeWord> {
     let interpreter = active.interpreter.get();
-    let name = function.symbol_cell();
-    // funcall_general's read of the live cell; a native function is never
-    // a symbol, so an alias or a void cell is not one.
-    let callee = match name {
-        Some(name) => name.cell().function.get(),
-        None => function,
-    };
-    let Some(native) = callee.native_function_ref() else {
-        return invoke_plain_builtin_funcall(active, function, callee, arguments);
-    };
-    let native = RegisteredNative(native);
     let fixed = native.admits(arguments.len());
     // SAFETY: the activation's pointees outlive this call, and no other
     // reference to them is live in this frame.
@@ -4477,24 +4553,27 @@ fn invoke_plain_native_funcall(
         Ok(word)
     };
     unsafe { &mut *interpreter }.leave_plain_funcall(depth);
-    Some(result)
+    Some(result.unwrap_or_else(|error| {
+        remember_helper_error(active, error);
+        0
+    }))
 }
 
-/// eval.c:Ffuncall -> funcall_subr of a C subr (FUNCTION, or the one in
-/// its function cell CALLEE) under the conditions of
+/// eval.c:Ffuncall -> funcall_subr of SUBR, FUNCTION's own C subr or the
+/// one in its function cell, under the conditions of
 /// `invoke_plain_native_funcall': ARGUMENTS within its arity, passed to a
 /// fixed subr of at most eight arguments with nil for each omitted
-/// optional one (funcall_subr's argbuf), else as a MANY vector.  None,
-/// with nothing changed, for any other callee or count; the full path
-/// signals for those.
+/// optional one (funcall_subr's argbuf), else as a MANY vector.  The
+/// call's word, or its error remembered and 0, after the frame's pop.
+/// None, with nothing changed, for any other count, a special form and
+/// `backtrace-eval'; the full path signals for the first two.
 #[inline(always)]
 fn invoke_plain_builtin_funcall(
     active: &ActiveCall,
     function: Value,
-    callee: Value,
+    subr: crate::lisp::types::BuiltinRef,
     arguments: NativeArgs,
-) -> Option<Result<NativeWord, LispError>> {
-    let subr = callee.builtin_ref()?;
+) -> Option<NativeWord> {
     let descriptor = subr.descriptor();
     let count = arguments.len();
     let maximum = descriptor.max_args_word();
@@ -4546,38 +4625,37 @@ fn invoke_plain_builtin_funcall(
         Ok(word)
     };
     unsafe { &mut *interpreter }.leave_plain_funcall(depth);
-    Some(result)
+    Some(result.unwrap_or_else(|error| {
+        remember_helper_error(active, error);
+        0
+    }))
 }
 
 /// eval.c:Ffuncall -> funcall_general -> funcall_lambda -> exec_byte_code
-/// of a byte-code closure (FUNCTION, or the one in its function cell)
-/// under the conditions of `invoke_plain_native_funcall', as
-/// `plain_funcall' runs one for Rust: the frame recorded, the closure's
-/// activation entered in this frame (`funcall_closure_in_place', which
-/// counts the arguments as funcall_lambda does), then Ffuncall's
-/// `backtrace_debug_on_exit (count)' and the frame's pop.  The callee can
-/// run Lisp, which can switch threads, so the interpreter and the
-/// environment are taken from the activation for each step and no
-/// reference to them is kept across the call.  Out of line, as
-/// exec_byte_code is below Ffuncall, so that the native and subr arms
-/// keep the registers they had.  None, with nothing changed, for any
-/// other callee.
+/// of CLOSURE, FUNCTION's own closure or the one in its function cell,
+/// when it is byte code, under the conditions of
+/// `invoke_plain_native_funcall', as `plain_funcall' runs one for Rust:
+/// the frame recorded, the closure's activation entered in this frame
+/// (`funcall_closure_in_place', which counts the arguments as
+/// funcall_lambda does), then Ffuncall's `backtrace_debug_on_exit
+/// (count)' and the frame's pop.  The callee can run Lisp, which can
+/// switch threads, so the interpreter and the environment are taken from
+/// the activation for each step and no reference to them is kept across
+/// the call.  Out of line, as exec_byte_code is below Ffuncall, so that
+/// the native and subr arms keep the registers they had.  The call's
+/// word, or its error remembered and 0, after the frame's pop.  None,
+/// with nothing changed, for an interpreted closure (funcall_lambda's
+/// other case) or when an entry test fails.
 #[inline(never)]
 fn invoke_plain_bytecode_funcall(
     active: &ActiveCall,
     function: Value,
+    closure: crate::lisp::types::ClosureRef,
     arguments: NativeArgs,
-) -> Option<Result<NativeWord, LispError>> {
-    let name = function.symbol_cell();
-    let callee = match name {
-        Some(name) => name.cell().function.get(),
-        None => function,
-    };
-    let closure = callee
-        .closure_ref()
-        .filter(|closure| closure.is_bytecode())?;
+) -> Option<NativeWord> {
     // SAFETY: the activation's pointees outlive this call.
-    if !unsafe { &*active.interpreter.get() }.plain_bcall_entry()
+    if !closure.is_bytecode()
+        || !unsafe { &*active.interpreter.get() }.plain_bcall_entry()
         || !unsafe { &*active.runtime }.heap.collection_cannot_be_due()
     {
         return None;
@@ -4600,14 +4678,20 @@ fn invoke_plain_bytecode_funcall(
     if let Ok(value) = result
         && unsafe { &mut *active.interpreter.get() }.leave_innermost_funcall(depth)
     {
-        return Some(Ok(value.word()));
+        return Some(value.word());
     }
     // The exit debugger, which a marked record calls, runs Lisp too.
     let result =
         unsafe { &mut *active.interpreter.get() }
             .settle_call_result(depth, result, unsafe { &mut *active.environment.get() });
     unsafe { &mut *active.interpreter.get() }.leave_plain_funcall(depth);
-    Some(result.map(|value| value.word()))
+    Some(match result {
+        Ok(value) => value.word(),
+        Err(error) => {
+            remember_helper_error(active, error);
+            0
+        }
+    })
 }
 
 /// eval.c:Ffuncall's call_debugger with (exit VALUE) before it drops its
@@ -4810,7 +4894,8 @@ fn invoke_native_apply(active: &ActiveCall, arguments: &[NativeWord]) -> Option<
         car
     });
     let funcall_arguments = NativeArgs::of(words.stored());
-    let result = plain_native_funcall(active, funcall_arguments)
+    // SAFETY: Fapply's funcall_nargs, TOTAL, is at least one.
+    let result = unsafe { plain_native_funcall(active, funcall_arguments) }
         .or_else(|| invoke_native_funcall(active, funcall_arguments));
     words.release(active);
     result
@@ -4856,16 +4941,21 @@ fn apply_padded_count(
 /// native code called (mapcar1, Fmaphash, Fplist_member): the native
 /// paths, `plain_native_funcall' then `invoke_native_funcall', and for a
 /// call both decline (debug-on-next-call, an undecodable word) funcall's
-/// own path, FUNCALL being its index.
+/// own path, FUNCALL being its index.  ARGUMENTS are call2's or call3's
+/// array, never empty.
 #[inline(always)]
-fn native_funcall_in_subr(
+fn native_funcall_in_subr<const N: usize>(
     active: &ActiveCall,
     funcall: usize,
-    arguments: &[NativeWord],
+    arguments: &[NativeWord; N],
 ) -> NativeWord {
-    plain_native_funcall(active, NativeArgs::of(arguments))
-        .or_else(|| invoke_native_funcall(active, NativeArgs::of(arguments)))
-        .unwrap_or_else(|| invoke_subr(funcall, arguments))
+    const { assert!(N >= 1) };
+    // SAFETY: N words, the function among them.
+    match unsafe { plain_native_funcall(active, NativeArgs::of(arguments)) } {
+        Some(word) => word,
+        None => invoke_native_funcall(active, NativeArgs::of(arguments))
+            .unwrap_or_else(|| invoke_subr(funcall, arguments)),
+    }
 }
 
 /// fns.c:Fmapcar/mapcar1 for a proper list, a function of its own as the
