@@ -1828,6 +1828,49 @@ mod tests {
         );
     }
 
+    #[test]
+    fn conservative_symbol_roots_accept_only_gnu_field_offsets() {
+        // alloc.c:live_symbol_holding takes a pointer into a symbol for it
+        // only at the object (Lisp_Symbol, its tag, is 0) or at u.s.name,
+        // val, function, plist or next, and mark_memory tries each word so
+        // twice: as it is, and plus lispsym.  Any other byte of the cell
+        // is not a root: a bool stored over the low byte of a dead slot
+        // that held a symbol's word, which round 459's gate met, must not
+        // keep the symbol whose cell that word then points into.
+        let _runtime = crate::Runtime::lock();
+        let value = Value::Symbol(crate::lisp::types::SymbolName::make_private(Value::string(
+            "conservative-offsets",
+        )));
+        let cell = value.word().wrapping_add(super::lispsym_base());
+        let fields = [
+            0,
+            std::mem::offset_of!(super::SymbolCell, lisp_name),
+            std::mem::offset_of!(super::SymbolCell, payload),
+            std::mem::offset_of!(super::SymbolCell, function),
+            std::mem::offset_of!(super::SymbolCell, plist),
+            std::mem::offset_of!(super::SymbolCell, next),
+        ];
+        for offset in 0..SYMBOL_CELL_SIZE {
+            let root = fields.contains(&offset);
+            // mark_maybe_pointer (p, false): the address into the cell.
+            assert_eq!(
+                crate::lisp::alloc::conservative_value(cell + offset).map(Value::word),
+                root.then_some(value.word()),
+                "the address {offset} bytes into the symbol"
+            );
+            // mark_maybe_pointer (p + lispsym, true): a word past the
+            // symbol's own.
+            assert_eq!(
+                crate::lisp::alloc::conservative_values([value.word() + offset])
+                    .iter()
+                    .any(|found| found.word() == value.word()),
+                root,
+                "the symbol's word plus {offset}"
+            );
+        }
+        std::hint::black_box(value);
+    }
+
     /// The word of the function slot of the symbol cell whose word's
     /// complement is COMPLEMENT, read as a word whatever the cell holds.
     #[inline(never)]
