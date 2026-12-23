@@ -4003,12 +4003,19 @@ pub(super) unsafe extern "C" fn direct_native_funcall(
             address: arguments,
             count: argument_count as usize,
         };
-        let direct = with_active(|active| {
-            plain_native_funcall(active, words).or_else(|| invoke_native_funcall(active, words))
+        return with_active(|active| match plain_native_funcall(active, words) {
+            Some(word) => word,
+            None => invoke_native_funcall(active, words).unwrap_or_else(|| {
+                // SAFETY: as the caller's.
+                unsafe {
+                    invoke_subr_many(
+                        subr_index(&FUNCALL_SUBR_INDEX, "funcall"),
+                        argument_count,
+                        arguments,
+                    )
+                }
+            }),
         });
-        if let Some(result) = direct {
-            return result;
-        }
     }
     // SAFETY: as the caller's.
     unsafe {
@@ -4391,33 +4398,75 @@ fn funcall_function_cell(
     }
 }
 
-/// `invoke_plain_native_funcall' for the words of a native Ffuncall call,
-/// the function first, and for a byte-code callee, which that leaves,
-/// `invoke_plain_bytecode_funcall' (funcall_general's SUBRP, then its
-/// CLOSUREP): the call's word, or the error remembered and 0.  None,
-/// with nothing changed, for `invoke_native_funcall'.
+/// eval.c:Ffuncall's call of funcall_general for the words of a native
+/// Ffuncall call, the function first: the symbol's function cell read
+/// once (FUNCTION itself when it is no symbol), then the object's type
+/// once, SUBRP and then CLOSUREP, and the one arm that type selects,
+/// given what was found: a native function `invoke_plain_native_funcall',
+/// a C subr `invoke_plain_builtin_funcall', a closure
+/// `invoke_plain_bytecode_funcall'.  The call's word, or its error
+/// remembered and 0.  None, with nothing changed, for
+/// `invoke_native_funcall': when the arm declines, and for any other
+/// callee (a symbol in the cell, a void cell, a list), which
+/// funcall_general follows, loads or signals for.
 #[inline(always)]
 fn plain_native_funcall(active: &ActiveCall, arguments: NativeArgs) -> Option<NativeWord> {
     let (function_word, call_arguments) = arguments.split_first()?;
     // SAFETY: the caller's live word.
     let function = unsafe { Value::from_word(function_word) };
-    let result = invoke_plain_native_funcall(active, function, call_arguments)
-        .or_else(|| invoke_plain_bytecode_funcall(active, function, call_arguments))?;
-    Some(result.unwrap_or_else(|error| {
-        remember_helper_error(active, error);
-        0
-    }))
+    // funcall_general's read of the live cell.
+    let callee = match function.symbol_cell() {
+        Some(name) => name.cell().function.get(),
+        None => function,
+    };
+    let header = callee.vectorlike_header()?;
+    // SAFETY: a vectorlike word names an allocated vector, as in `kind's
+    // vectorlike arm, and each arm is given the object as the type its
+    // header was found to be: an allocated PVEC_SUBR is a native
+    // function, a static one a DEFUN's NativeSubr at the same address.
+    unsafe {
+        if crate::lisp::alloc::vectors::is_subr(header) {
+            if crate::lisp::alloc::vectors::subr_is_allocated(header) {
+                invoke_plain_native_funcall(
+                    active,
+                    function,
+                    RegisteredNative(crate::lisp::types::NativeFunctionRef::from_raw(header)),
+                    call_arguments,
+                )
+            } else {
+                invoke_plain_builtin_funcall(
+                    active,
+                    function,
+                    crate::lisp::types::BuiltinRef::from_raw(header as usize),
+                    call_arguments,
+                )
+            }
+        } else if crate::lisp::alloc::vectors::header_is(
+            header,
+            crate::lisp::alloc::VectorTag::Closure,
+        ) {
+            invoke_plain_bytecode_funcall(
+                active,
+                function,
+                crate::lisp::types::ClosureRef::from_raw(header),
+                call_arguments,
+            )
+        } else {
+            None
+        }
+    }
 }
 
-/// eval.c:Ffuncall of a native function (FUNCTION, or the one in its
-/// function cell) when nothing else happens on the way in: maybe_quit
-/// finds no quit and no fatal signal, the depth stays within
-/// max-lisp-eval-depth, no termination is pending, the debugger is not to
-/// stop at this call, Edebug is not entered, calls are not profiled
-/// (`plain_bcall_entry') and no collection is due.  The frame is recorded and
-/// the function called with ARGUMENTS as the full path below would call
-/// it.  None, with nothing changed, when any of that does not hold or the
-/// function does not take this many arguments.
+/// eval.c:Ffuncall -> funcall_subr of NATIVE, FUNCTION's own native
+/// function or the one in its function cell, when nothing else happens
+/// on the way in: maybe_quit finds no quit and no fatal signal, the depth
+/// stays within max-lisp-eval-depth, no termination is pending, the
+/// debugger is not to stop at this call, Edebug is not entered, calls are
+/// not profiled (`plain_bcall_entry') and no collection is due.  The frame
+/// is recorded and the function called with ARGUMENTS as the full path
+/// below would call it.  The call's word, or its error remembered and 0,
+/// after the frame's pop.  None, with nothing changed, when any of that
+/// does not hold or the function does not take this many arguments.
 ///
 /// The callee runs in this activation and its helpers make their
 /// references from ACTIVE's pointers, so this frame holds none across the
@@ -4427,20 +4476,10 @@ fn plain_native_funcall(active: &ActiveCall, arguments: NativeArgs) -> Option<Na
 fn invoke_plain_native_funcall(
     active: &ActiveCall,
     function: Value,
+    native: RegisteredNative,
     arguments: NativeArgs,
-) -> Option<Result<NativeWord, LispError>> {
+) -> Option<NativeWord> {
     let interpreter = active.interpreter.get();
-    let name = function.symbol_cell();
-    // funcall_general's read of the live cell; a native function is never
-    // a symbol, so an alias or a void cell is not one.
-    let callee = match name {
-        Some(name) => name.cell().function.get(),
-        None => function,
-    };
-    let Some(native) = callee.native_function_ref() else {
-        return invoke_plain_builtin_funcall(active, function, callee, arguments);
-    };
-    let native = RegisteredNative(native);
     let fixed = native.admits(arguments.len());
     // SAFETY: the activation's pointees outlive this call, and no other
     // reference to them is live in this frame.
@@ -4477,24 +4516,27 @@ fn invoke_plain_native_funcall(
         Ok(word)
     };
     unsafe { &mut *interpreter }.leave_plain_funcall(depth);
-    Some(result)
+    Some(result.unwrap_or_else(|error| {
+        remember_helper_error(active, error);
+        0
+    }))
 }
 
-/// eval.c:Ffuncall -> funcall_subr of a C subr (FUNCTION, or the one in
-/// its function cell CALLEE) under the conditions of
+/// eval.c:Ffuncall -> funcall_subr of SUBR, FUNCTION's own C subr or the
+/// one in its function cell, under the conditions of
 /// `invoke_plain_native_funcall': ARGUMENTS within its arity, passed to a
 /// fixed subr of at most eight arguments with nil for each omitted
-/// optional one (funcall_subr's argbuf), else as a MANY vector.  None,
-/// with nothing changed, for any other callee or count; the full path
-/// signals for those.
+/// optional one (funcall_subr's argbuf), else as a MANY vector.  The
+/// call's word, or its error remembered and 0, after the frame's pop.
+/// None, with nothing changed, for any other count, a special form and
+/// `backtrace-eval'; the full path signals for the first two.
 #[inline(always)]
 fn invoke_plain_builtin_funcall(
     active: &ActiveCall,
     function: Value,
-    callee: Value,
+    subr: crate::lisp::types::BuiltinRef,
     arguments: NativeArgs,
-) -> Option<Result<NativeWord, LispError>> {
-    let subr = callee.builtin_ref()?;
+) -> Option<NativeWord> {
     let descriptor = subr.descriptor();
     let count = arguments.len();
     let maximum = descriptor.max_args_word();
@@ -4546,38 +4588,37 @@ fn invoke_plain_builtin_funcall(
         Ok(word)
     };
     unsafe { &mut *interpreter }.leave_plain_funcall(depth);
-    Some(result)
+    Some(result.unwrap_or_else(|error| {
+        remember_helper_error(active, error);
+        0
+    }))
 }
 
 /// eval.c:Ffuncall -> funcall_general -> funcall_lambda -> exec_byte_code
-/// of a byte-code closure (FUNCTION, or the one in its function cell)
-/// under the conditions of `invoke_plain_native_funcall', as
-/// `plain_funcall' runs one for Rust: the frame recorded, the closure's
-/// activation entered in this frame (`funcall_closure_in_place', which
-/// counts the arguments as funcall_lambda does), then Ffuncall's
-/// `backtrace_debug_on_exit (count)' and the frame's pop.  The callee can
-/// run Lisp, which can switch threads, so the interpreter and the
-/// environment are taken from the activation for each step and no
-/// reference to them is kept across the call.  Out of line, as
-/// exec_byte_code is below Ffuncall, so that the native and subr arms
-/// keep the registers they had.  None, with nothing changed, for any
-/// other callee.
+/// of CLOSURE, FUNCTION's own closure or the one in its function cell,
+/// when it is byte code, under the conditions of
+/// `invoke_plain_native_funcall', as `plain_funcall' runs one for Rust:
+/// the frame recorded, the closure's activation entered in this frame
+/// (`funcall_closure_in_place', which counts the arguments as
+/// funcall_lambda does), then Ffuncall's `backtrace_debug_on_exit
+/// (count)' and the frame's pop.  The callee can run Lisp, which can
+/// switch threads, so the interpreter and the environment are taken from
+/// the activation for each step and no reference to them is kept across
+/// the call.  Out of line, as exec_byte_code is below Ffuncall, so that
+/// the native and subr arms keep the registers they had.  The call's
+/// word, or its error remembered and 0, after the frame's pop.  None,
+/// with nothing changed, for an interpreted closure (funcall_lambda's
+/// other case) or when an entry test fails.
 #[inline(never)]
 fn invoke_plain_bytecode_funcall(
     active: &ActiveCall,
     function: Value,
+    closure: crate::lisp::types::ClosureRef,
     arguments: NativeArgs,
-) -> Option<Result<NativeWord, LispError>> {
-    let name = function.symbol_cell();
-    let callee = match name {
-        Some(name) => name.cell().function.get(),
-        None => function,
-    };
-    let closure = callee
-        .closure_ref()
-        .filter(|closure| closure.is_bytecode())?;
+) -> Option<NativeWord> {
     // SAFETY: the activation's pointees outlive this call.
-    if !unsafe { &*active.interpreter.get() }.plain_bcall_entry()
+    if !closure.is_bytecode()
+        || !unsafe { &*active.interpreter.get() }.plain_bcall_entry()
         || !unsafe { &*active.runtime }.heap.collection_cannot_be_due()
     {
         return None;
@@ -4600,14 +4641,20 @@ fn invoke_plain_bytecode_funcall(
     if let Ok(value) = result
         && unsafe { &mut *active.interpreter.get() }.leave_innermost_funcall(depth)
     {
-        return Some(Ok(value.word()));
+        return Some(value.word());
     }
     // The exit debugger, which a marked record calls, runs Lisp too.
     let result =
         unsafe { &mut *active.interpreter.get() }
             .settle_call_result(depth, result, unsafe { &mut *active.environment.get() });
     unsafe { &mut *active.interpreter.get() }.leave_plain_funcall(depth);
-    Some(result.map(|value| value.word()))
+    Some(match result {
+        Ok(value) => value.word(),
+        Err(error) => {
+            remember_helper_error(active, error);
+            0
+        }
+    })
 }
 
 /// eval.c:Ffuncall's call_debugger with (exit VALUE) before it drops its
@@ -4863,9 +4910,11 @@ fn native_funcall_in_subr(
     funcall: usize,
     arguments: &[NativeWord],
 ) -> NativeWord {
-    plain_native_funcall(active, NativeArgs::of(arguments))
-        .or_else(|| invoke_native_funcall(active, NativeArgs::of(arguments)))
-        .unwrap_or_else(|| invoke_subr(funcall, arguments))
+    match plain_native_funcall(active, NativeArgs::of(arguments)) {
+        Some(word) => word,
+        None => invoke_native_funcall(active, NativeArgs::of(arguments))
+            .unwrap_or_else(|| invoke_subr(funcall, arguments)),
+    }
 }
 
 /// fns.c:Fmapcar/mapcar1 for a proper list, a function of its own as the
