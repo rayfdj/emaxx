@@ -370,7 +370,7 @@ Excess a call = (Emaxx - 51.1) - (GNU - 50.0).
 | `char-table-p` | 61.2 | 58.0 | +2.1 | general entry, body inlined: ACTIVE_CALL's load and test |
 | `logand` | 150.1 | 147.0 | +2.0 | MANY entry, body cheaper |
 | `subr` (`bufferp` and `<`) | 76.1 | 73.0 | +2.0 | |
-| `geq` | 83.2 | 81.0 | +1.1 | the comparison driver 27 against Fgeq 26: the vector's null test 3 that Fgeq does not make, against GNU's `endbr64` and two register saves |
+| `geq` | 83.2 | 81.0 | +1.1 | the comparison driver 27 against Fgeq 26: its count and vector test 4 more than Fgeq's own check, the fixnum tags and the answer 1 more each, against GNU's `endbr64` and three register saves and restores against one (5 fewer; 5.6) |
 | `base`, `nth`, `recordp`, `symbol-with-pos-p` | 51.1, 58.1, 59.1, 59.1 | 50.0, 57.0, 58.0, 58.0 | 0.0 | |
 | `funcall-native` | 205.2 | 207.0 | -2.9 | |
 | `nth-var`, `eqlsign`, `plus`, `minus`, `set-default`, `min`, `max` | 82.1, 82.1, 86.2, 86.1, 84.1, 83.2, 83.2 | 101.0, 140.0, 151.0, 152.0, 150.0, 182.0, 185.0 | -20 to -103 | |
@@ -671,8 +671,8 @@ over the probes) the order is S11 (about 540), S12 (97), S13 (94), S16
 
 - **GNU's form**: Fwindow_frame returns `decode_valid_window
   (window)->frame`; Fwindow_buffer returns `w->contents` when it is a
-  buffer, else nil, after decode_any_window; make_window and
-  set_window_buffer store the buffer object in w->contents.
+  buffer, else nil, after decode_any_window; set_window_buffer stores
+  the buffer object in w->contents (make_window stores none).
 - **What moves**: first, the window's contents hold the buffer object
   where GNU stores it. GNU's make_window (`G/window.c:4413-4455`) stores
   no buffer (the contents stay nil); make_frame (`G/frame.c:1072`) calls
@@ -977,3 +977,47 @@ and no probe is dearer than at 1049dc3b. `window-top-child`, round
 them, but a subr that learns nothing at run time is GNU's static
 Lisp_Subr, and the landing side may make S19 part of the condition. The
 landing side decides.
+
+### 5.7 The closing condition, as decided (round 460)
+
+The landing side decided the condition after the review of 5.6
+(docs: the round's review, its re-check at d9fa43cf). 5.6's rows are
+not adopted: they net some pieces and not others, and some name as
+floors instructions GNU's form does not execute (the MANY count and
+vector test, the fixed parts of `delq`, Fassq and Fassoc) without a
+reason no stage removes them. One rule covers every probe instead.
+
+D4 is done when, measured as 5.1 was (GNU's binary and the head in one
+session, the minimal environment, 100,000 and 300,000 iterations, the
+loops subtracted), each native probe of 5.1, and each probe a stage of
+5.4 adds, costs an iteration at most GNU's count plus 3 for each call
+its loop makes from native code into a subr (the `window` probe's
+three calls: 9), with 0.5 allowed for the loops and the runs, and no
+probe is dearer than at 1049dc3b.
+
+- The excess is compared as 5.1 measures it, the probe's whole count
+  against GNU's: a path cheaper than GNU's in one piece may pay for a
+  dearer piece of the same call.
+- The 3 is the context floor of 5.3, ACTIVE_CALL's null test and branch
+  and the interpreter pointer against GNU's load of current_thread, the
+  cost of the decision of 1.3 item 1 (the interpreter a parameter of
+  every body). A subr that reads no interpreter state is held to the
+  same 3, which leaves room for Emaxx's tag forms and no more.
+- Two exceptions wait on other items and are removed with them: until
+  A3.6, `point` +6 and `purecopy` +10 (the buffer state's `RefCell`
+  test and the heap DEFSYM's key slot, 5.6); until A2.3 removes the
+  verified-program lookup from the byte-code arm, `funcall` and
+  `apply` 15 more (their probes call a byte-code function).
+- A stage that finds an instruction it cannot remove without inventing
+  something reports it instruction by instruction with GNU's lines; the
+  landing side then records it as a deviation of the codebase, by name,
+  not as a wider bound.
+- S19 (`facts` and the run-time subr indexes) is A2.3's, a mechanism
+  GNU does not have, and stays a stage of this plan; no probe sees it,
+  so D4's condition does not count it.
+
+Today (5.1) the probes above the bound are `maphash`, `window`,
+`apply`, `quo`, `funcall`, `funcall-subr`, `delq`, `keywordp`,
+`symbol-name`, `purecopy`, `plist`, `assoc`, `local-variable-p`,
+`point`, `vectorp`, `boundp`, `default-value`, `member` and
+`default-boundp`; S11 to S18 are the work that brings each within it.
