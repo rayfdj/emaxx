@@ -4002,44 +4002,59 @@ pub(super) extern "C" fn direct_native_symbol_value(symbol: NativeWord) -> Nativ
 
 /// eval.c:Ffuncall at the MANY ABI, as native code calls it through its
 /// relocation entry: ARGUMENT_COUNT words at ARGUMENTS, the function
-/// first, read as Ffuncall reads `args[0]', with no test of the count or
-/// the address.  comp.c's emit_limple_call_ref passes the address of a
-/// frame slot or of a local array, and no native code calls Ffuncall
-/// with no word: the byte compiler compiles `(funcall)' as a signal, and
-/// comp.el's comp--fwprop-call stops the compilation of the
-/// `(callref funcall)' comp--call-optim's trampoline removal would make
-/// of one.  Emaxx's callers of a subr's function word test its minimum
-/// first, as funcall_subr does.  A call the direct path does not take
-/// (the debugger's next-call stop, an undecodable word) is the subr's
-/// own path.
+/// first.  comp.c's emit_limple_call_ref passes the address of a frame
+/// slot or of a local array, never null, so the address is not tested.
+/// The count is: native code calls Ffuncall with no word for a funcall
+/// whose value is discarded and whose function is found to be `funcall'
+/// (comp--dead-code leaves a bare `(callref funcall F)', comp--call-optim's
+/// trampoline removal makes it `(callref funcall)', and comp--fwprop-call,
+/// which stops the compilation of the same call kept as a value, sees
+/// only a `set'): Ffuncall (0, &frame[0]).  GNU's Ffuncall reads frame[0]
+/// there as the function with -1 arguments, against funcall_subr's
+/// `eassume (numargs >= 0)', and answers by what the frame holds; here
+/// that call, and any count below one, is funcall's own path, whose arity
+/// check answers as funcall_subr's does for funcall itself.  So is a call
+/// the direct path does not take (the debugger's next-call stop, an
+/// undecodable word).  Emaxx's callers of a subr's function word test its
+/// minimum first, as funcall_subr does.
 ///
 /// # Safety
-/// As comp.c's call: ARGUMENT_COUNT, at least one, live words at
-/// ARGUMENTS.
+/// As comp.c's call: ARGUMENT_COUNT live words at ARGUMENTS, a valid
+/// address when there is none.
 pub(super) unsafe extern "C" fn direct_native_funcall(
     argument_count: isize,
     arguments: *const NativeWord,
 ) -> NativeWord {
-    let words = NativeArgs {
-        address: arguments,
-        count: argument_count as usize,
-    };
-    // SAFETY: the caller's words, the function among them.
-    with_active(
-        |active| match unsafe { plain_native_funcall(active, words) } {
-            Some(word) => word,
-            None => invoke_native_funcall(active, words).unwrap_or_else(|| {
-                // SAFETY: as the caller's.
-                unsafe {
-                    invoke_subr_many(
-                        subr_index(&FUNCALL_SUBR_INDEX, "funcall"),
-                        argument_count,
-                        arguments,
-                    )
-                }
-            }),
-        },
-    )
+    if argument_count >= 1 {
+        let words = NativeArgs {
+            address: arguments,
+            count: argument_count as usize,
+        };
+        // SAFETY: the caller's words, the function among them.
+        return with_active(
+            |active| match unsafe { plain_native_funcall(active, words) } {
+                Some(word) => word,
+                None => invoke_native_funcall(active, words).unwrap_or_else(|| {
+                    // SAFETY: as the caller's.
+                    unsafe {
+                        invoke_subr_many(
+                            subr_index(&FUNCALL_SUBR_INDEX, "funcall"),
+                            argument_count,
+                            arguments,
+                        )
+                    }
+                }),
+            },
+        );
+    }
+    // SAFETY: as the caller's.
+    unsafe {
+        invoke_subr_many(
+            subr_index(&FUNCALL_SUBR_INDEX, "funcall"),
+            argument_count,
+            arguments,
+        )
+    }
 }
 
 /// eval.c:Fapply at the MANY ABI for the subr at INDEX, as native code
@@ -4426,8 +4441,9 @@ fn funcall_function_cell(
 /// funcall_general follows, loads or signals for.
 ///
 /// # Safety
-/// ARGUMENTS hold the function at least, as Ffuncall's NARGS is at least
-/// one, and are live.
+/// ARGUMENTS hold the function at least and are live: `funcall''s entry
+/// tests its count first, Fapply's count is at least one, and call2's
+/// and call3's arrays hold the function.
 #[inline(always)]
 unsafe fn plain_native_funcall(active: &ActiveCall, arguments: NativeArgs) -> Option<NativeWord> {
     // SAFETY: the caller's: at least the function.
