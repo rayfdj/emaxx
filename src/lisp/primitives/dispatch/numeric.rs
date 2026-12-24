@@ -118,6 +118,18 @@ fn bignum_arith_driver(
     }
 }
 
+/// bignum.c:bignum_to_intmax for integer_to_intmax: VALUE, when it is a
+/// bignum within intmax_t, as one, read where it is.  Out of line, as
+/// bignum.c's is: in line in arith_driver's loop, the bignum's reading
+/// took registers the fixnums' fold then spilled.
+#[inline(never)]
+fn bignum_to_intmax(value: Value) -> Option<i64> {
+    match value.kind() {
+        Kind::BigInteger(value) => value.to_i64(),
+        _ => None,
+    }
+}
+
 /// data.c:arith_driver: ARGS (at least two) folded with CODE from VAL, the
 /// first coerced: in a machine integer while each value and result fits,
 /// the integers past that in a bignum, and from the first float on in
@@ -140,14 +152,14 @@ fn arith_driver(
                 return Ok(normalize_integer_value(accum));
             }
             val = check_number_coerce_marker(interp, &args[argnum])?;
-            // integer_to_intmax: a fixnum, or a bignum within intmax_t.
-            let next = match val.kind() {
-                Kind::Integer(next) => next,
-                Kind::BigInteger(next) => match BigInt::from(next).to_i64() {
+            // INTEGERP and integer_to_intmax (lisp.h): a fixnum by the tag,
+            // else a bignum within intmax_t (bignum_to_intmax).
+            let next = match val.fixnum() {
+                Some(next) => next,
+                None => match bignum_to_intmax(val) {
                     Some(next) => next,
                     None => break,
                 },
-                _ => break,
             };
             let result = match code {
                 ArithOp::Add => accum.checked_add(next),
@@ -230,11 +242,8 @@ define_dispatch!(
                     };
                 }
                 // All of it in floating point if a divisor past the first is
-                // a float.
-                if args[2..]
-                    .iter()
-                    .any(|value| matches!(value.kind(), Kind::Float(_)))
-                {
+                // a float (FLOATP, by the tag).
+                if args[2..].iter().any(|value| value.is_float()) {
                     let first = numeric_to_f64(interp, &first)?;
                     return floatop_arith_driver(interp, ArithOp::Div, args, 0, 0.0, first);
                 }

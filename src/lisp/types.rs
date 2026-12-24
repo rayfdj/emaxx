@@ -2868,6 +2868,18 @@ impl Value {
         }
     }
 
+    /// MARKERP: PSEUDOVECTOR_TYPEP of PVEC_MARKER, by the tag and the
+    /// header alone.
+    #[inline(always)]
+    pub(crate) fn marker_ref(self) -> Option<MarkerRef> {
+        let header = self.vectorlike_header()?;
+        // SAFETY: as `kind's vectorlike arm.
+        unsafe {
+            crate::lisp::alloc::vectors::header_is(header, crate::lisp::alloc::VectorTag::Marker)
+                .then(|| crate::lisp::alloc::VectorlikeRef::from_raw(header))
+        }
+    }
+
     /// CHAR_TABLE_P, by the tag and the header alone.
     #[inline(always)]
     pub(crate) fn char_table_ref(self) -> Option<CharTableRef> {
