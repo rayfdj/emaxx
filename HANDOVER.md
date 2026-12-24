@@ -204,6 +204,12 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   `native-window-nil', 218.2 to 141.2 against 121.0, 10.7 over its
   bound, 6 of it the selected window's Option test, recorded by name as
   a deviation.  Seventeen probes are above 5.7's bound.  S16 is next.
+  Round 464: stage S16, native code's Fapply counts its spread list as
+  list_length does, reads its function's cell once and tests no address
+  (`apply' 588.1 to 560.1 against GNU's 545.0, within 5.7's bound); the
+  inline words' zeroing and registration stay, since a collection inside
+  a finalizer scans from the outer collection's stack top (D135).
+  Sixteen probes are above 5.7's bound.  S15 is next.
 - **Done: D9** (round 376).  A one-argument recursion of dynamic-binding
   byte code costs 634.0 instructions a level against GNU's 636.2 (693.0
   before); the lexical one 360.1 against 314.9, and the suite's
@@ -27377,6 +27383,120 @@ setup_process_coding_systems's check now refuses). A 13-form
   glibc's memcmp by function (fn.py, +14.1 and +14.2 at PAD min and
   1000; no function of the binary rises), placement as rounds 447, 452
   and 462 recorded.
+- **Round 464: native code's Fapply counts its list as list_length does,
+  reads its function's cell once and tests no address (M2, D4, the
+  plan's stage S16; not closed).**  **GNU**: Fapply (eval.c 2700-2770)
+  takes list_length of the spread list (fns.c 118: FOR_EACH_TAIL's `i++'
+  with its Brent check and maybe_quit, no overflow test), reads a
+  symbol's function cell once ("Optimize for no indirection",
+  2728-2735), following the chain through indirect_function only when
+  the cell holds a symbol, tests SUBRP and the arity once (2737-2747),
+  and spreads into a SAFE_ALLOCA_LISP buffer (2751) that the
+  conservative stack scan finds, freed by SAFE_FREE (2767).  **Before**:
+  `native_proper_list_length' tested each step's count for overflow;
+  `apply_padded_count' read every symbol's function through
+  `lookup_function_symbol' and tested the header twice (`builtin_ref',
+  then `native_function_ref'); `direct_native_apply' tested the argument
+  address for null, the half of its count and vector test round 461 left
+  to this stage; `NativeWords::take' zeroes its eight inline words and
+  registers them as an ephemeral root range.  **The change**: d60ac97c
+  counts as list_length's `i++' (a cycle ends the walk at the tortoise
+  long before the count could overflow), for each of the walk's callers,
+  Fapply's count, Fmapcar's Flength and Flength's own, which are all
+  list_length in GNU; 23dc0c26 reads the cell in line and takes
+  `lookup_function_symbol' only for a cell holding a symbol (nil, t, the
+  unbound marker, a symbol), so no answer moves against the base, then
+  tests the header once as `plain_native_funcall' does (round 461);
+  2de19547 drops the null test, since comp.c's emit_limple_call_ref and
+  backend.rs's `call_ref' and `named_call_ref' pass a frame slot's or a
+  local array's address and the Rust callers pass slices, the count half
+  staying.  No static, cache, table, dispatch, type or attribute was
+  added.  **The registration stays**: a collection nested in a finalizer
+  that an explicit `garbage-collect' runs keeps the outer collection's
+  stack top (flush_stack_call_func sets STACK_TOP only when it is 0, and
+  `finish_garbage_collection' runs the doomed finalizers inside the
+  outer record; the automatic collection, `collect_active', takes its
+  own top and runs them with no outer record), so neither scan covers a
+  native helper's frame there, where GNU's mark_threads takes the stack
+  top afresh (thread.c 708-711); the registered range is read whatever
+  the stack top says, so the inline words of native `mapcar' and `apply'
+  survive there, and the registration and the zeroing it needs stay.  On
+  the base a native function holding a fresh list only in its frame
+  across a `garbage-collect' in a finalizer returns `(42822 37689)'
+  where GNU returns `("qqq" "rrrr")'; that data loss joins M3 as D135.
+  **Tests**, each committed before its change: a cli_parity guard
+  (d42214c7) of `apply' with 0 to 12 spread arguments, of a padded subr,
+  a MANY subr, native, byte-code and interpreted functions, a collecting
+  callee, a callee reading its frame, an alias, a symbol whose cell is a
+  symbol, an autoload, a dotted and a circular list and a non-function,
+  from native callers with and without a handler, native `funcall' and
+  `mapcar', byte code and the interpreter, plain and under
+  EMAXX_GC_VERIFY=1 (272 rows, GNU's, the base's and the head's alike;
+  the frames of `apply' and `run-hook-with-args' print by name only, for
+  the store found below); a guard (df0bc32c) of native `mapcar' over 3,
+  9 and 40 elements and native `apply' in a finalizer run inside the
+  collection that dooms it.  Each exclusion was removed in turn in a
+  scratch build: without 23dc0c26's symbol-tag test 4 guard rows and a
+  library test fail; without the registration the finalizer rows of 3
+  and 9 elements fail.  `apply_padded_count''s decline of a native
+  function with dynamic binding, the base's, is distinguished by no row:
+  the call it declines is padded and made by the same
+  `invoke_native_funcall' either way; it stays.  **The review** (one
+  narrow reviewer, m2/r464-review.md in the notes) passed the scope, the
+  count (a cons is 16 bytes, so a cycle ends Brent's walk long before
+  the count could overflow), the cell (no answer moves against the base
+  in any case, `_env' unused on every build, the header tests word for
+  word `builtin_ref''s and `native_function_ref''s), the address (no
+  caller passes null with a count of one or more), the registration kept
+  (it ran the finalizer case: GNU `("qqq" "rrrr")', base and head
+  `(42822 37689)'), the behaviour, the guards (run on GNU, the base and
+  the head, plain and under EMAXX_GC_VERIFY=1) and the cost claims
+  (`apply' 588.1 to 560.1, `mapcar' 4,789.4 to 4,768.4; startup +1,126
+  on three-run means, the round's own code 16,612 cheaper and the rest
+  the eq tables' hashing of heap symbols, whose words moved by 0x140
+  when LISPSYM moved with the smaller text, which it takes as data
+  placement); it found three comments wrong (F1 the circular-list
+  signal's datum, F2 a cell holding t, F3 a negative count), b0d7282e
+  corrects them, and the re-check found all three fixed.  **Validation**
+  of the round's six commits through b0d7282e, gate profile, one test
+  thread a process, run as a user other than root: the grouped gate
+  3,916 passed, 0 failed, 2 ignored; cli 30, cli_parity 307 (the round's
+  two guards among them), ert_runner 3, native_comp_identity 1,
+  native_thread_continuations 18, package_lifecycle 5, runtime_ownership
+  7 and runtime_forgotten_handle 1; the doctests, 9 passing and 18 that
+  must fail to compile; the harness's own tests 59.  The round audit
+  reports no hard finding, 409 changed lines with 2 tests and 2
+  assertions added.  Clippy `-D warnings' and rustfmt clean.  **Cost**
+  (callgrind, the minimal environment, the base cd04ec69's release in a
+  directory as long as the head's): `native-apply' 588.1 to 560.1 a unit
+  (GNU 545.0), within 5.7's bound of 563 (2.9 under; 12.1 over the bound
+  A2.3 will leave); `native-mapcar' 4,789.7 to 4,768.7 (5,777.7);
+  `funcall' 350.2, unchanged, 16.2 over its bound by round 461's
+  account.  The plan's estimate of about 508 counted the registration
+  and the zeroing (about 34), which stay.  Left over GNU's in `apply',
+  instruction by instruction: the registration (note_call_push 7, the
+  range's push 13, its pop 9) and the zeroing (5); ACTIVE_CALL's read
+  and test (3); the specpdl flag's store and test (3, the log's 2), the
+  stores' range assertions (4) and the count against eight (2), where
+  SAFE_ALLOCA_LISP tests sa_avail; `given''s saturating add (2) and the
+  test of a fixed argument before the padding (3), which the plan does
+  not name; list_length's quit test through the active call (5 more than
+  GNU's global compare); against these the byte-code arm and
+  run_verified are cheaper than GNU's Ffuncall, funcall_lambda and
+  exec_byte_code.  The slow paths are cheaper than the base's: eleven
+  words 2,680.0 to 2,638.4, a non-function 3,882.0 to 3,873.1, a dotted
+  list 2,801.5 to 2,793.5, a padded native callee 456.1 to 431.1, an
+  alias 818.1 to 806.1.  The other native probes within 0.1 of the base.
+  probes.sh: `callint' 222.4 dearer, all in glibc's memcmp by function
+  (fn.py, +7.0 and -53.4 at PAD min and 1000; no function of the binary
+  rises), placement as rounds 447, 452, 462 and 463 recorded;
+  `mapcar-bc' 12.9 dearer, 6.9 and 4.4 cheaper by function (it runs none
+  of the changed code); startup 1,588 over the base on one run and 929
+  on four-run means, inside the base's own spread of 8,684: the changed
+  code is 16,612 cheaper, and the rise is in tables hashed by address
+  (`standard_hash_entry', `coding_id_symbol', `load_coding_system',
+  called as often and of the same size in both) and a HashMap with a
+  random seed.
 - **Round 367 is unfinished: its draft is packaged in `wip/r367/`, and
   `src/` is round 366's.**  The subject is the finding below that `nil'
   and `t' are symbols to eval_sub.  `wip/r367/impl.patch` is the change
@@ -32229,6 +32349,24 @@ ert-tests as a whole 26,307 ms against 27,211.
   The first acceptance was in round 396's run: GNU's side timed out.
 
 **Findings recorded, not fixed:**
+- **Found after the scope lock (round 464), outside the round.**  One
+  line each: GNU's Fapply stores a one-element spread list's element
+  into its caller's vector (eval.c 2719-2721) and run_hook_with_args
+  stores each hook function into args[0], which a backtrace frame of
+  `apply' or `run-hook-with-args' shows, where Emaxx's frames show
+  neither; a function chain through t with t's function cell set is
+  followed by GNU's indirect_function and stopped at t by
+  `lookup_function_symbol', so Emaxx signals invalid-function where GNU
+  calls the function, in native and interpreted apply and funcall alike;
+  native `apply' of a symbol with position while
+  symbols-with-pos-enabled is set pads a SUBRP's arguments in GNU and
+  not in Emaxx's native path (its interpreted apply pads); a symbol
+  whose function cell holds a symbol with position, under
+  symbols-with-pos-enabled, is called by GNU and signals
+  invalid-function in Emaxx, from native apply as elsewhere; and after
+  native apply declines (a native function with dynamic binding, a list
+  that is not proper), the subr's own entry walks the spread list again
+  with its own maybe_quit points, where Fapply walks it once.
 - **Found after the scope lock (round 463), outside the round.**  One
   line each: while a window holds a killed buffer
   (set-window-configuration's restore, a `set-window-buffer' whose
