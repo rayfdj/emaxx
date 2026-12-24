@@ -1112,9 +1112,12 @@ window_lisp_fields! {
 /// gives them.  Its contents are the buffer object, as set_window_buffer's
 /// wset_buffer stores it (window.c 4129, 296-306); the buffer's count of
 /// windows, which wset_buffer keeps around its store, is the caller's to
-/// keep (adjust_window_count, or make_initial_frame's recount).  Every
-/// caller names a live buffer: the frame's current buffer or
-/// other_buffer_safely's, get_minibuffer's, the split window's live one.
+/// keep (adjust_window_count, or make_initial_frame's recount).
+/// make_initial_frame and split-window-internal name a live buffer;
+/// make_terminal_frame names the current buffer, which Lisp run by
+/// kill-buffer can leave killed, and Fcar (Vminibuffer_list), untested
+/// as in frame.c's make_frame.  An id no buffer is registered under
+/// leaves the contents nil.
 pub(crate) fn make_leaf_window(
     interp: &mut Interpreter,
     buffer_id: u64,
