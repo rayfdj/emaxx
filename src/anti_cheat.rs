@@ -845,6 +845,16 @@ const EXACT_NATIVE_C_FAST_PATHS: &[NativeCFastPathContract] = &[
         contract_test: "context_entries_agree_with_their_primitives",
     },
     NativeCFastPathContract {
+        primitive: "window-buffer",
+        owner: "window.c:Fwindow_buffer",
+        contract_test: "window_buffer_and_window_frame_entries_agree_over_the_windows",
+    },
+    NativeCFastPathContract {
+        primitive: "window-frame",
+        owner: "window.c:Fwindow_frame",
+        contract_test: "window_buffer_and_window_frame_entries_agree_over_the_windows",
+    },
+    NativeCFastPathContract {
         primitive: "purecopy",
         owner: "alloc.c:Fpurecopy",
         contract_test: "context_entries_agree_with_their_primitives",

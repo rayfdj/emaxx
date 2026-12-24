@@ -929,7 +929,7 @@ mod tests {
         }
         // Linux's 1,289 general fixed and 53 MANY entries, Darwin's 1,279
         // and 53.
-        assert_eq!(counts, [(1_289, 53), (1_279, 53)]);
+        assert_eq!(counts, [(1_287, 53), (1_277, 53)]);
     }
 
     /// Each subr, of the defsubr table and alloc.c's two watchers, carries

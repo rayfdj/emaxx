@@ -311,6 +311,13 @@ impl WindowRef {
         }
     }
 
+    /// w->frame as the window holds it, which Fwindow_frame answers:
+    /// make_window's selected frame (make_parent_window's copy of it),
+    /// nil only in a window an image held, which is no valid window.
+    pub(crate) fn frame_value(self) -> Value {
+        self.0.frame()
+    }
+
     /// `wset_frame (w, FRAME)'.
     #[inline]
     pub(crate) fn set_frame(self, frame: Value) {
@@ -960,6 +967,19 @@ impl WindowRef {
         window_slot_buffer_id(Some(&self.contents()))
     }
 
+    /// Fwindow_buffer's answer of the window, `WINDOW_LEAF_P (w) ?
+    /// w->contents : Qnil' (BUFFERP), here also nil of a killed buffer,
+    /// which a window holds while set-window-configuration's restore
+    /// has given it the buffer its combination limit kept and not yet
+    /// another (GNU answers the killed buffer there).
+    pub(crate) fn live_buffer(self) -> Value {
+        let contents = self.contents();
+        match contents.buffer_ref() {
+            Some(buffer) if buffer.is_live() => contents,
+            _ => Value::Nil,
+        }
+    }
+
     /// The live buffer the window shows (BUFFERP (w->contents) and
     /// BUFFER_LIVE_P of it), by its id.
     #[inline]
@@ -1004,6 +1024,18 @@ impl WindowRef {
     pub(crate) fn initialize_as_make_window(self) {
         self.0.initialize_as_make_window();
     }
+}
+
+/// window.h's CHECK_WINDOW refusal of VALUE (decode_any_window):
+/// wrong-type-argument windowp.
+pub(crate) fn check_window_error(value: Value) -> LispError {
+    LispError::WrongTypeArgument("windowp".into(), value)
+}
+
+/// window.h's CHECK_VALID_WINDOW refusal of VALUE (decode_valid_window):
+/// wrong-type-argument window-valid-p.
+pub(crate) fn check_valid_window_error(value: Value) -> LispError {
+    super::wrong_type_argument("window-valid-p", value)
 }
 
 /// `w->FIELD' and `wset_FIELD (w, VALUE)' on a window for the Lisp fields

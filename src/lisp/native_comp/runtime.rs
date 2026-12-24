@@ -3604,6 +3604,97 @@ pub(super) fn direct_native_symbol_plist(index: usize, symbol: NativeWord) -> Na
     }
 }
 
+/// window.c:Fwindow_buffer for the subr at INDEX, as
+/// `direct_native_symbol_name' is given its index.  decode_any_window's
+/// window, the window a window word names (WINDOWP: live, internal or
+/// deleted) or for nil the selected one (`native_selected_window'),
+/// answers from its contents, WINDOW_LEAF_P's buffer, live
+/// (`WindowRef::live_buffer'), else nil.  Any other word is refused as
+/// CHECK_WINDOW refuses it, out of line (`window_buffer_wrong_type', as
+/// GNU's compiler puts the signal in Fwindow_buffer.cold); nil while no
+/// window is selected is the subr's own call.
+#[inline(always)]
+pub(super) fn direct_native_window_buffer(index: usize, window: NativeWord) -> NativeWord {
+    let w = if window != Value::Nil.word() {
+        // SAFETY: the caller's argument word is live.
+        match crate::lisp::primitives::WindowRef::from_value(&unsafe { Value::from_word(window) }) {
+            Some(w) => w,
+            None => return window_buffer_wrong_type(window),
+        }
+    } else {
+        // Laid out after the window's path, which then runs straight on
+        // to the contents, as GNU's Fwindow_buffer lays it out.
+        std::hint::cold_path();
+        match native_selected_window() {
+            Some(w) => w,
+            None => return invoke_unary_subr(window, index),
+        }
+    };
+    w.live_buffer().word()
+}
+
+/// window.c:Fwindow_frame for the subr at INDEX, as
+/// `direct_native_window_buffer' is: decode_valid_window's window, the
+/// window a window word names where it is valid (WINDOW_VALID_P: its
+/// contents not nil) or for nil the selected one, answers its frame
+/// field as it holds it.  Any other word, a deleted window among them, is
+/// refused as CHECK_VALID_WINDOW refuses it, out of line
+/// (`window_frame_wrong_type', GNU's Fwindow_frame.cold); nil while no
+/// window is selected is the subr's own call.
+#[inline(always)]
+pub(super) fn direct_native_window_frame(index: usize, window: NativeWord) -> NativeWord {
+    let w = if window != Value::Nil.word() {
+        // SAFETY: the caller's argument word is live.
+        match crate::lisp::primitives::WindowRef::from_value(&unsafe { Value::from_word(window) }) {
+            Some(w) if w.is_valid() => w,
+            _ => return window_frame_wrong_type(window),
+        }
+    } else {
+        match native_selected_window() {
+            Some(w) => w,
+            None => return invoke_unary_subr(window, index),
+        }
+    };
+    w.frame_value().word()
+}
+
+/// decode_any_window's and decode_valid_window's `XWINDOW
+/// (selected_window)' for nil, read through the active call as
+/// `current-buffer' reads its buffer: none only while make_initial_frame
+/// makes the first frame's windows, before any native code runs.
+#[inline(always)]
+fn native_selected_window() -> Option<crate::lisp::primitives::WindowRef> {
+    with_active(|active| unsafe { &*active.interpreter.get() }.selected_window())
+}
+
+/// CHECK_WINDOW's signal of WORD, GNU's Fwindow_buffer.cold: the error
+/// the subr's own call makes of it (`check_window_error'), remembered for
+/// native code as that call's is.  A C function, which does not unwind,
+/// so that the entry calls it last and keeps no frame; its answer is
+/// opaque to the entry (`black_box'), which would otherwise know it to
+/// be 0, return 0 itself after the call and keep a frame for it.
+#[cold]
+#[inline(never)]
+extern "C" fn window_buffer_wrong_type(word: NativeWord) -> NativeWord {
+    // SAFETY: the caller's argument word is live.
+    let window = unsafe { Value::from_word(word) };
+    std::hint::black_box(remember_active_helper_error(
+        crate::lisp::primitives::check_window_error(window),
+    ))
+}
+
+/// CHECK_VALID_WINDOW's signal of WORD, GNU's Fwindow_frame.cold, as
+/// `window_buffer_wrong_type' is (`check_valid_window_error').
+#[cold]
+#[inline(never)]
+extern "C" fn window_frame_wrong_type(word: NativeWord) -> NativeWord {
+    // SAFETY: the caller's argument word is live.
+    let window = unsafe { Value::from_word(word) };
+    std::hint::black_box(remember_active_helper_error(
+        crate::lisp::primitives::check_valid_window_error(window),
+    ))
+}
+
 /// lisp.h's CHECK_SYMBOL, then XSYMBOL, of a live argument word for the
 /// entries above, where they do not signal: a bare symbol's cell
 /// (`native_bare_symbol'), else a symbol with position's sym's cell while
@@ -9311,6 +9402,9 @@ mod tests {
         // No sample is a variable local to the current buffer, so this
         // predicate answers nil of every symbol among them.
         word_entry("local-variable-p", 2, false),
+        // nil reads the selected window.
+        word_entry("window-buffer", 1, false),
+        word_entry("window-frame", 1, false),
     ];
 
     /// The generator's targets that this harness cannot compare with
