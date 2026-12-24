@@ -5137,8 +5137,7 @@ fn invoke_native_apply(active: &ActiveCall, arguments: &[NativeWord]) -> Option<
         && let Some(&function) = fixed.first()
     {
         let padded = apply_padded_count(
-            unsafe { &*active.interpreter.get() },
-            unsafe { &*active.environment.get() },
+            active,
             // SAFETY: the caller's function word, live in its activation.
             unsafe { Value::from_word(function) },
             given - 1,
@@ -5167,39 +5166,61 @@ fn invoke_native_apply(active: &ActiveCall, arguments: &[NativeWord]) -> Option<
 }
 
 /// eval.c:Fapply's count of the arguments of its Ffuncall of FUNCTION,
-/// given COUNT of them: FUNCTION's function cell, followed as
-/// indirect_function follows it when the cell is a symbol (FUNCTION
-/// itself again when the chain is void), and a SUBRP whose maximum
-/// exceeds COUNT and whose minimum COUNT meets called with its maximum,
-/// the rest nil, as `DirectFuncallTarget::apply_padded_argument_count'
-/// counts it; COUNT for any other function.  None for a native function
-/// with dynamic binding, whose apply the subr's own entry makes.
+/// given COUNT of them (2728-2747): a symbol's function cell read once
+/// ("Optimize for no indirection"), the chain followed when the cell
+/// holds a symbol (nil and t among them), then the object's header
+/// tested once, SUBRP and inside it the allocated area
+/// bits for a native function against a DEFUN's static subr; a SUBRP
+/// whose maximum exceeds COUNT and whose minimum COUNT meets is called
+/// with its maximum, the rest nil, as
+/// `DirectFuncallTarget::apply_padded_argument_count' counts it; COUNT
+/// for any other function.  None for a native function with dynamic
+/// binding, whose apply the subr's own entry makes.
 #[inline(always)]
-fn apply_padded_count(
-    interpreter: &Interpreter,
-    environment: &Env,
-    function: Value,
-    count: usize,
-) -> Option<usize> {
+fn apply_padded_count(active: &ActiveCall, function: Value, count: usize) -> Option<usize> {
     let function = match function.symbol_cell() {
-        Some(name) => interpreter
-            .lookup_function_symbol(&name, environment)
-            .unwrap_or(function),
+        Some(name) => {
+            // Fapply's `fun = XSYMBOL (fun)->u.s.function'.
+            let cell = name.cell().function.get();
+            if cell.word() & TAG_MASK == TAG_SYMBOL {
+                // `fun = indirect_function (fun)' and `if (NILP (fun)) fun
+                // = args[0]' (2730-2734): the chain as
+                // `lookup_function_symbol' follows it, or FUNCTION itself
+                // for a void chain.
+                // SAFETY: the activation's pointees, for this statement.
+                unsafe { &*active.interpreter.get() }
+                    .lookup_function_symbol(&name, unsafe { &*active.environment.get() })
+                    .unwrap_or(function)
+            } else {
+                cell
+            }
+        }
         None => function,
     };
-    if let Some(subr) = function.builtin_ref() {
-        return Some(DirectFuncallTarget::Builtin(subr).apply_padded_argument_count(count));
-    }
-    let Some(native) = function.native_function_ref() else {
+    let Some(header) = function.vectorlike_header() else {
         return Some(count);
     };
-    super::loader::direct_function(native).map(|target| {
-        DirectFuncallTarget::Native {
-            native,
-            function: target,
+    // SAFETY: a vectorlike word names an allocated vector, as in `kind's
+    // vectorlike arm, and each arm is given the object as the type its
+    // header was found to be: an allocated PVEC_SUBR is a native
+    // function, a static one a DEFUN's NativeSubr at the same address.
+    unsafe {
+        if !crate::lisp::alloc::vectors::is_subr(header) {
+            return Some(count);
         }
-        .apply_padded_argument_count(count)
-    })
+        if !crate::lisp::alloc::vectors::subr_is_allocated(header) {
+            let subr = crate::lisp::types::BuiltinRef::from_raw(header as usize);
+            return Some(DirectFuncallTarget::Builtin(subr).apply_padded_argument_count(count));
+        }
+        let native = crate::lisp::types::NativeFunctionRef::from_raw(header);
+        super::loader::direct_function(native).map(|target| {
+            DirectFuncallTarget::Native {
+                native,
+                function: target,
+            }
+            .apply_padded_argument_count(count)
+        })
+    }
 }
 
 /// eval.c:Ffuncall of ARGUMENTS (the function first) from inside a subr
