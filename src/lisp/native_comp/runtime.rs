@@ -4328,20 +4328,26 @@ pub(super) unsafe extern "C" fn direct_native_funcall(
 /// `direct_native_nth' is given its own: the handlers brought to the ABI's
 /// state, then `invoke_native_apply', and the subr's own entry for a call
 /// that does not take (a list that is not proper, a call the full
-/// Ffuncall makes).  A count or vector the MANY ABI does not admit is
-/// `invoke_subr_many's.
+/// Ffuncall makes).  comp.c's emit_limple_call_ref passes the address of
+/// a frame slot or of a local array, never null (backend.rs's
+/// `named_call_ref' alike), so the address is not tested, as
+/// `direct_native_funcall' does not test it.  A count below one (a
+/// compiled `(apply)', a discarded funcall of a variable holding `apply')
+/// is `invoke_subr_many's, which signals wrong-number-of-arguments where
+/// GNU's Fapply reads args[-1], the deviation round 461 recorded by name.
 ///
 /// # Safety
-/// As `invoke_subr_many's: generated code's MANY count and vector.
+/// As comp.c's call: ARGUMENT_COUNT live words at ARGUMENTS, a valid
+/// address when there is none.
 #[inline(always)]
 pub(super) unsafe fn direct_native_apply(
     index: usize,
     argument_count: isize,
     arguments: *const NativeWord,
 ) -> NativeWord {
-    if argument_count >= 1 && !arguments.is_null() {
-        // SAFETY: generated code supplies the GNU MANY count/pointer pair;
-        // the pointer was checked above.
+    if argument_count >= 1 {
+        // SAFETY: generated code supplies the GNU MANY count/pointer pair,
+        // the address a frame slot's or a local array's.
         let words = unsafe { std::slice::from_raw_parts(arguments, argument_count as usize) };
         return with_active(|active| {
             let Some(subroutine) = entered_subr(active, index) else {
