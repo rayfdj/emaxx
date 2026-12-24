@@ -1870,7 +1870,6 @@ impl Interpreter {
             // p->buffer: a leaf's contents (WINDOW_LEAF_P).
             let buffer = match record.contents().kind() {
                 Kind::Buffer(buffer) => Some(buffer),
-                Kind::Integer(buffer) => self.buffer_object(buffer.max(0) as u64),
                 _ => None,
             };
             p[SW_BUFFER] = buffer.map_or(Value::Nil, Value::Buffer);
@@ -2534,16 +2533,8 @@ impl Interpreter {
             self.unshow_window_buffer(window)?;
             primitives::unchain_window_markers(window);
             // wset_combination_limit (w, w->contents): the buffer object
-            // itself, which the restore's BUFFERP takes back.  A window
-            // made by make_leaf_window names its buffer by id (the image's
-            // load replaces buffer objects after the first frame is made),
-            // so the id is resolved to the buffer it names here.
-            let contents = window.contents();
-            let contents = window
-                .contents_buffer_id()
-                .and_then(|id| self.buffer_object(id))
-                .map_or(contents, Value::Buffer);
-            window.set_combination_limit(contents);
+            // itself, which the restore's BUFFERP takes back.
+            window.set_combination_limit(window.contents());
             // wset_buffer (w, Qnil): no contents, as above.
             self.wset_buffer(window, Value::Nil);
         }

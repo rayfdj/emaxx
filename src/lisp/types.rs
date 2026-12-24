@@ -2698,6 +2698,18 @@ impl Value {
         }
     }
 
+    /// BUFFERP, then XBUFFER: PSEUDOVECTOR_TYPEP of PVEC_BUFFER, by the
+    /// tag and the header alone.
+    #[inline(always)]
+    pub(crate) fn buffer_ref(self) -> Option<BufferRef> {
+        let header = self.vectorlike_header()?;
+        // SAFETY: as `kind's vectorlike arm.
+        unsafe {
+            crate::lisp::alloc::vectors::header_is(header, crate::lisp::alloc::VectorTag::Buffer)
+                .then(|| crate::lisp::alloc::VectorlikeRef::from_raw(header))
+        }
+    }
+
     pub fn is_string(&self) -> bool {
         self.0 & TAG_MASK == TAG_STRING
     }

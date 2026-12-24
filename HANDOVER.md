@@ -196,6 +196,14 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   over its bound by tests of states no constructor makes, which S18
   takes out with the body's.  Seventeen probes are above 5.7's bound.
   S13 is next.
+  Round 463: stage S13, a window holds the buffer object wset_buffer
+  stores, and `window-buffer', `window-frame' and `window-top-child'
+  answer in entries of their own (`native-window' 243.1 to 148.1 against
+  GNU's 144.0, within 5.7's bound), `window-buffer' answering a killed
+  buffer as GNU's does; 5.7 counts the round's new probe,
+  `native-window-nil', 218.2 to 141.2 against 121.0, 10.7 over its
+  bound, 6 of it the selected window's Option test, recorded by name as
+  a deviation.  Seventeen probes are above 5.7's bound.  S16 is next.
 - **Done: D9** (round 376).  A one-argument recursion of dynamic-binding
   byte code costs 634.0 instructions a level against GNU's 636.2 (693.0
   before); the lexical one 360.1 against 314.9, and the suite's
@@ -27265,6 +27273,110 @@ setup_process_coding_systems's check now refuses). A 13-form
   the same in both binaries (the stack-word layout accepted in round
   461); `replace-match''s is `add_properties''s same 375.04 instructions
   a unit and 4 executed alignment nops.
+- **Round 463: a window holds the buffer object, and `window-buffer',
+  `window-frame' and `window-top-child' answer in entries of their own
+  (M2, D4, the plan's stage S13; not closed).**  **GNU**: make_window
+  (window.c 4413) stores no buffer, and set_window_buffer's wset_buffer
+  (296) stores the buffer object in w->contents; Fwindow_buffer (642) is
+  decode_any_window and `WINDOW_LEAF_P (w) ? w->contents : Qnil',
+  BUFFERP alone with no liveness test; Fwindow_frame (339) is
+  decode_valid_window's frame; Fwindow_top_child (685) is
+  decode_valid_window and WINDOW_VERTICAL_COMBINATION_P's contents, 25
+  instructions for a leaf; insdel.c's adjust_suspend_auto_hscroll (222)
+  compares the window's contents with current_buffer by identity.
+  **Before**: `make_leaf_window' stored the buffer's id as a fixnum
+  until wset_buffer first stored the object, so the batch session's
+  first window held *scratch*'s id and `window-buffer' of it searched
+  the buffer registry twice; `window-buffer' and `window-frame' were
+  general entries and `window-top-child' a general entry with its body
+  in line (27 instructions against 25); `window-buffer' answered nil of
+  a window holding a killed buffer.  **The change**: 87fb80c1 stores the
+  buffer object in a new leaf's contents, the one wset_buffer stores,
+  and every reader of a fixnum in the contents (`live_buffer_id''s and
+  `window_slot_buffer_id''s arms, current-window-configuration's and
+  unshow_window_tree's resolutions) goes, a search of every writer
+  showing none left; 433ac7aa and 94f494b0 make the three subrs indexed
+  entries (nil reads the selected window; a valid window, or any window
+  for `window-buffer', answers its field; every other word goes to a
+  cold C function that makes the subr's own error, as GNU's compiler
+  jumps to Fwindow_frame.cold), the generator selecting the three names
+  inside its scanned span and both tables regenerated (Linux by CI's
+  recipe, Darwin by `--reemit'), the anti-cheat inventory gaining
+  window.c:Fwindow_buffer, Fwindow_frame and Fwindow_top_child; c45bdadb
+  drops `window-buffer''s liveness test from its body and its entry
+  together, so it answers a leaf's buffer, live or not, as
+  Fwindow_buffer does; cd04ec69 makes `suspended_old_point_in' compare
+  the window's buffer by identity as adjust_suspend_auto_hscroll does,
+  where it tested liveness too, which also lets the optimizer put it
+  back in line in the editing functions (508c6f1f's and 81ff1422's
+  `#[inline(always)]', which only moved the call up, are removed by it).
+  No static, cache, table, dispatch or type was added.  **The killed
+  buffer**: a window holds a killed buffer in GNU too, during
+  set-window-configuration's restore (window.c 7308, the buffer its
+  combination limit kept), after a `set-window-buffer' whose
+  `record-window-buffer' killed the buffer, and during vertical-motion's
+  restore; a search of every path that kills a buffer or stores into a
+  window found none where Emaxx's window holds a dead buffer GNU's would
+  not.  **Tests**, each committed before its change: a cli_parity guard
+  (c342ffd7) of the three subrs of each kind of window (nil, the first
+  window before and after `set-window-buffer', the minibuffer window, a
+  split's leaves, parent and deleted window, nine non-windows, after
+  each kill and the split undone) from native callers with and without a
+  handler, native `funcall' and `mapcar', byte code and the interpreter,
+  with the debugger at each subr's signal, and a library test of the
+  entries against their primitives over the same windows and an image's
+  dead window; a third program and a library row (237a0a51), a window
+  holding a killed buffer during the restore, which fail on 433ac7aa
+  (`(nil nil nil ...)' where GNU prints `(#<killed buffer> t t ...)'); a
+  library test (ab6bae24) of `window-top-child''s entry over a vertical
+  and a horizontal combination's windows.  Each exclusion the entries
+  make (WINDOW_VALID_P, WINDOWP of the contents, the combination's
+  direction, WINDOWP of the argument) was removed in turn and a row
+  shown to fail.  Two probes the stage added, of a deleted window and a
+  non-window, measure the signal machinery and are not committed
+  (e428d8ff); kept in the notes, both are cheaper than at the base
+  (2,791.3 to 2,733.3 and 5,155.3 to 5,107.1).  **The review** (one
+  narrow reviewer, m2/r463-review.md in the notes) passed the scope, the
+  store, the killed buffer, the entries, replace-match, the behaviour,
+  the guards and the cost claims, rebuilding the Linux table by CI's
+  recipe and the Darwin table by re-emitting the base's with the head's
+  generator, both identical; it found F1, make_leaf_window's comment
+  saying every caller names a live buffer, where make_terminal_frame
+  names the current buffer and the minibuffer list's first, either of
+  which Lisp can have killed (no answer moves: an id no buffer is
+  registered under leaves the contents nil); 5a24240e rewords it, and
+  the re-check found F1 fixed.  81ff1422's message says replace-match
+  then cost the base's; it was 26.6 dearer at that commit (fn.py:
+  `adjust_suspend_auto_hscroll' out of line, +36.0), which cd04ec69
+  superseded.  **Validation** of the round's thirteen commits through
+  cd04ec69 (5a24240e changes a comment only), gate profile, one test
+  thread a process, run as a user other than root: the grouped gate
+  3,916 passed, 0 failed, 2 ignored; cli 30, cli_parity 305 (the round's
+  guard among them), ert_runner 3, native_comp_identity 1,
+  native_thread_continuations 18, package_lifecycle 5, runtime_ownership
+  7 and runtime_forgotten_handle 1; the doctests, 9 passing and 18 that
+  must fail to compile; the harness's own tests 59.  The round audit
+  reports no hard finding, 740 changed lines with 3 tests and 10
+  assertions added; the one changed is abi.rs's count of general
+  entries, three fewer for the three new entries of their own.  Clippy
+  `-D warnings' and rustfmt clean.  **Cost** (callgrind, the minimal
+  environment, the base 37fa260e's release in a directory as long as the
+  head's): `native-window' 243.1 to 148.1 a unit (GNU 144.0), within
+  5.7's bound, `window-top-child' of a leaf 26 instructions against
+  GNU's 25; `native-window-nil' 218.2 to 141.2 (121.0), 10.7 over the
+  bound: 6 of it is the selected window's Option test, which stays for
+  the reason 5.3 keeps ACTIVE_CALL's null test (without it a call in a
+  state no running editor has would be undefined behaviour; GNU's form
+  needs the field held as a Lisp word, a change across its 77 call
+  sites), recorded by name as a deviation; 2 the tag tests' form LLVM
+  chooses (`mov; and; cmp' against GNU's `lea; and'), 2 executed padding
+  nops (the JCC erratum padding .cargo/config.toml asks for), and the
+  loop.  The other native probes within 0.1 of the base.  probes.sh:
+  replace-match +0.4, startup 4,461 under the base, `callint' 880.9
+  cheaper, `lex-rec' 19.7 cheaper; `callint-p' 13.1 dearer, all in
+  glibc's memcmp by function (fn.py, +14.1 and +14.2 at PAD min and
+  1000; no function of the binary rises), placement as rounds 447, 452
+  and 462 recorded.
 - **Round 367 is unfinished: its draft is packaged in `wip/r367/`, and
   `src/` is round 366's.**  The subject is the finding below that `nil'
   and `t' are symbols to eval_sub.  `wip/r367/impl.patch` is the change
@@ -32069,6 +32181,28 @@ ert-tests as a whole 26,307 ms against 27,211.
   package-tests (6.47 against 5.98) and electric-tests (0.83 against
   0.57).
 
+**On `c289e04`** (round 462): the Rust gate (run 51501176293) passed on
+  its first attempt: 3,914 library tests, the eight integration targets
+  (369), the binaries' tests (63) and the doc stage, nine doctests
+  passing and eighteen that must fail to compile, none failed.  The
+  frozen run (run 51501186788) matched all 7,928 outcomes with no
+  unsuccessful execution and one accepted pair:
+  `eglot-test-rust-completion-exit-function' passed on Emaxx's side
+  (7.25 s) and failed on GNU's with the timed-out request (11.23 s),
+  GNU's own race, accepted by round 394's rule.  Setup 72.9 s against
+  66.8 s (1.093), test bodies 279.3 s against 271.9 s (1.027), in all
+  1.040 (GNU's suite took 339 s, round 461's 324 s); process-tests'
+  bodies took 1.98 s against 1.75 s,
+  `process-tests/multiple-threads-waiting' under 0.01 s on both sides;
+  without process-tests the bodies read 1.026, without it and the eglot
+  file 1.048 (the eglot file's bodies took 34.01 s against 38.04 s,
+  GNU's timeout among them), and over the 40 files whose body took GNU
+  more than a second the median of the per-file body ratios is 1.021.
+  The widest body gaps are tramp-tests (21.58 s against 18.66 s),
+  comp-tests (15.80 against 14.95), mule-tests (2.73 against 2.02),
+  package-tests (6.83 against 6.17), semantic-utest-ia (3.39 against
+  2.74) and electric-tests (0.95 against 0.59).
+
 **The eglot mismatch of rounds 383 to 389 is GNU's own race**, found on
   25 Nov by running the one test alone.
   `eglot-test-rust-completion-exit-function' connects twice
@@ -32095,6 +32229,25 @@ ert-tests as a whole 26,307 ms against 27,211.
   The first acceptance was in round 396's run: GNU's side timed out.
 
 **Findings recorded, not fixed:**
+- **Found after the scope lock (round 463), outside the round.**  One
+  line each: while a window holds a killed buffer
+  (set-window-configuration's restore, a `set-window-buffer' whose
+  `record-window-buffer' killed the buffer, vertical-motion's restore of
+  a buffer killed during the motion), `window-live-p' answers nil where
+  GNU's WINDOW_LIVE_P answers t, the subrs through decode_live_window
+  signal where GNU's proceed, the window lists omit the window and the
+  printer leaves out " on " and the name, base and head alike (36 call
+  sites of `live_buffer_id' and 19 of `window_buffer_id');
+  other_buffer_safely takes `get-scratch-buffer-create''s answer only
+  when live and else makes *scratch* itself, where GNU's returns it
+  killed or not; once *Minibuf-0* is killed GNU's `make-terminal-frame'
+  signals where Emaxx's makes a frame whose minibuffer window is
+  deleted; set-window-configuration revives a split's windows in another
+  order than GNU's; the comments of `direct_native_selected_window' and
+  `window_buffer_id' are stale; and abi.rs's test that each subr carries
+  its own constant entry failed twice more on the gate profile when an
+  inline attribute moved two byte-identical bodies across codegen units
+  (`zlib-available-p', `internal-stack-stats'), round 462's finding.
 - **Found after the scope lock (round 462), outside the round.**  One
   line each: `add-face-text-property' on a string whose face list's car
   is a symbol named by that string aborts, base and head alike (a crash:

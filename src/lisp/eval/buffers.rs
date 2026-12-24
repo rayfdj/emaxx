@@ -390,11 +390,13 @@ impl Interpreter {
     }
 
     /// `suspended_old_point' for a change made in BUFFER_ID as the
-    /// current buffer.
+    /// current buffer.  The window shows it when its contents are that
+    /// buffer, as GNU's `BUFFERP (w->contents) && XBUFFER (w->contents)
+    /// == current_buffer': an identity, with no liveness test.
     pub(crate) fn suspended_old_point_in(&self, buffer_id: u64) -> Option<usize> {
         use crate::lisp::primitives::WindowMarker;
         let window = self.selected_window()?;
-        if !window.suspend_auto_hscroll() || window.live_buffer_id(self) != Some(buffer_id) {
+        if !window.suspend_auto_hscroll() || window.contents_buffer_id() != Some(buffer_id) {
             return None;
         }
         crate::lisp::primitives::window_marker_position(window, WindowMarker::OldPointm)

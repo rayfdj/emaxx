@@ -1392,7 +1392,7 @@ fn decode_valid_window(interp: &Interpreter, window: &Value) -> Result<WindowRef
     }
     WindowRef::from_value(window)
         .filter(|window| window.is_valid())
-        .ok_or_else(|| wrong_type_argument("window-valid-p", *window))
+        .ok_or_else(|| crate::lisp::primitives::check_valid_window_error(*window))
 }
 
 /// The link Fwindow_parent, Fwindow_prev_sibling and
@@ -7661,15 +7661,11 @@ define_dispatch!(
                 // decode_any_window: nil is the selected window.
                 let window = match args.first().filter(|window| !window.is_nil()) {
                     Some(value) => WindowRef::from_value(value)
-                        .ok_or_else(|| LispError::WrongTypeArgument("windowp".into(), *value))?,
+                        .ok_or_else(|| crate::lisp::primitives::check_window_error(*value))?,
                     None => interp.selected_window_ref(),
                 };
-                // w->contents where it is a live buffer, read from the
-                // window itself.
-                Ok(window
-                    .live_buffer_id(interp)
-                    .map(|buffer_id| interp.buffer_value(buffer_id).expect("live buffer object"))
-                    .unwrap_or(Value::Nil))
+                // WINDOW_LEAF_P (w) ? w->contents : Qnil.
+                Ok(window.leaf_buffer())
             }
             "window-old-buffer" => {
                 need_arg_range(name, args, 0, 1)?;
@@ -7888,7 +7884,7 @@ define_dispatch!(
             "window-frame" => {
                 need_arg_range(name, args, 0, 1)?;
                 let window = decode_valid_window(interp, args.first().unwrap_or(&Value::Nil))?;
-                Ok(window.frame().map_or(Value::Nil, Value::Frame))
+                Ok(window.frame_value())
             }
             // WINDOWP, WINDOW_VALID_P and WINDOW_LIVE_P of the window, each
             // a subr of its own.
