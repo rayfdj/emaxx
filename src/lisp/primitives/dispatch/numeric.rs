@@ -216,32 +216,61 @@ fn remainder_argument(
 
 /// data.c:Fquo, the body of `/' that its arm and its native entry
 /// (`direct_native_quo') both call: the first argument through
-/// check_number_coerce_marker; one argument divides 1; a float among the
-/// divisors past the first puts all of it in floating point; else
-/// arith_driver, out of line.  No argument, which funcall_subr's arity
-/// check refuses before Fquo is called, is refused here too, for a call
-/// by name.
+/// check_number_coerce_marker; one argument divides 1 (`quo_one'); a
+/// float among the divisors past the first puts all of it in floating
+/// point (`quo_float'); else arith_driver, out of line.  No argument,
+/// which funcall_subr's arity check refuses before Fquo is called, is
+/// refused here too, for a call by name (`quo_without_arguments').  The
+/// three are functions of their own, out of line, so that what is left
+/// is the two-divisor path GNU's Fquo runs to arith_driver.
 pub(crate) fn quo(interp: &Interpreter, args: &[Value]) -> Result<Value, LispError> {
     let Some(first) = args.first() else {
-        return Err(LispError::WrongNumberOfArgs("/".into(), args.len()));
+        return Err(quo_without_arguments());
     };
     let first = check_number_coerce_marker(interp, first)?;
     if args.len() == 1 {
-        return match first.kind() {
-            Kind::Integer(0) => Err(arith_error()),
-            Kind::Integer(value) => Ok(Value::Integer(1 / value)),
-            Kind::Float(value) => Ok(Value::float(1.0 / value.get())),
-            // Dividing 1 by any bignum yields 0.
-            _ => Ok(Value::Integer(0)),
-        };
+        return quo_one(first);
     }
     // All of it in floating point if a divisor past the first is a float
     // (FLOATP, by the tag).
     if args[2..].iter().any(|value| value.is_float()) {
-        let first = numeric_to_f64(interp, &first)?;
-        return floatop_arith_driver(interp, ArithOp::Div, args, 0, 0.0, first);
+        return quo_float(interp, args, first);
     }
     arith_driver(interp, ArithOp::Div, args, first)
+}
+
+/// Fquo's `nargs == 1' arm: 1 divided by FIRST, the argument as
+/// check_number_coerce_marker left it.  Out of line, so that its
+/// decoding of FIRST is not in `quo'.
+#[inline(never)]
+fn quo_one(first: Value) -> Result<Value, LispError> {
+    match first.kind() {
+        Kind::Integer(0) => Err(arith_error()),
+        Kind::Integer(value) => Ok(Value::Integer(1 / value)),
+        Kind::Float(value) => Ok(Value::float(1.0 / value.get())),
+        // Dividing 1 by any bignum yields 0.
+        _ => Ok(Value::Integer(0)),
+    }
+}
+
+/// Fquo's floating-point arm, for a float among the divisors past the
+/// first: floatop_arith_driver over ARGS from the start, its accumulator
+/// FIRST (as check_number_coerce_marker left it) as XFLOATINT converts
+/// it.  Out of line, as floatop_arith_driver is, so that the conversion
+/// is not in `quo'.
+#[inline(never)]
+fn quo_float(interp: &Interpreter, args: &[Value], first: Value) -> Result<Value, LispError> {
+    let first = numeric_to_f64(interp, &first)?;
+    floatop_arith_driver(interp, ArithOp::Div, args, 0, 0.0, first)
+}
+
+/// `quo''s error for a call by name with no argument, the arm's before
+/// `quo' was split out of it.  Out of line, as data.c's signals are: in
+/// line, its allocations would give `quo' a frame.
+#[cold]
+#[inline(never)]
+fn quo_without_arguments() -> LispError {
+    LispError::WrongNumberOfArgs("/".into(), 0)
 }
 
 /// data.c:Flogand, the body of `logand' that its arm and its native entry

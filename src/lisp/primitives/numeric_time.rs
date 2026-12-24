@@ -407,15 +407,25 @@ pub(crate) fn check_number_coerce_marker(
     value: &Value,
 ) -> Result<Value, LispError> {
     if let Some(marker) = value.marker_ref() {
-        return interp
-            .marker_position(marker)
-            .map(|pos| Value::Integer(pos as i64))
-            .ok_or_else(marker_points_nowhere);
+        return match interp.marker_position(marker) {
+            Some(pos) => Ok(Value::Integer(pos as i64)),
+            None => Err(marker_position_error()),
+        };
     }
     if value.fixnum().is_some() || value.is_bignum() || value.is_float() {
         return Ok(*value);
     }
     Err(number_or_marker_p_error(*value))
+}
+
+/// marker.c:marker_position's error for check_number_coerce_marker: the
+/// marker points nowhere.  Out of line, as marker_position's call of
+/// error () is: in line, its allocations would give each caller of the
+/// check a frame.
+#[cold]
+#[inline(never)]
+fn marker_position_error() -> LispError {
+    marker_points_nowhere()
 }
 
 /// CHECK_TYPE's signal for check_number_coerce_marker: VALUE is no
