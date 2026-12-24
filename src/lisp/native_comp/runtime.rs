@@ -3634,28 +3634,49 @@ pub(super) fn direct_native_window_buffer(index: usize, window: NativeWord) -> N
 }
 
 /// window.c:Fwindow_frame for the subr at INDEX, as
-/// `direct_native_window_buffer' is: decode_valid_window's window, the
-/// window a window word names where it is valid (WINDOW_VALID_P: its
-/// contents not nil) or for nil the selected one, answers its frame
-/// field as it holds it.  Any other word, a deleted window among them, is
-/// refused as CHECK_VALID_WINDOW refuses it, out of line
-/// (`window_frame_wrong_type', GNU's Fwindow_frame.cold); nil while no
-/// window is selected is the subr's own call.
+/// `direct_native_window_buffer' is: decode_valid_window's window
+/// (`native_valid_window'), answers its frame field as it holds it.
 #[inline(always)]
 pub(super) fn direct_native_window_frame(index: usize, window: NativeWord) -> NativeWord {
-    let w = if window != Value::Nil.word() {
+    match native_valid_window(index, window) {
+        Ok(w) => w.frame_value().word(),
+        Err(answer) => answer,
+    }
+}
+
+/// window.c:Fwindow_top_child for the subr at INDEX, as
+/// `direct_native_window_frame' is: decode_valid_window's window
+/// answers WINDOW_VERTICAL_COMBINATION_P's contents, else nil
+/// (`WindowRef::top_child_value').
+#[inline(always)]
+pub(super) fn direct_native_window_top_child(index: usize, window: NativeWord) -> NativeWord {
+    match native_valid_window(index, window) {
+        Ok(w) => w.top_child_value().word(),
+        Err(answer) => answer,
+    }
+}
+
+/// window.c's decode_valid_window for the entries of the subr at INDEX
+/// that take it (`window-frame', `window-top-child'): the window a
+/// window word names where it is valid (WINDOW_VALID_P: its contents
+/// not nil), or for nil the selected one.  Any other word, a deleted
+/// window among them, is refused as CHECK_VALID_WINDOW refuses it, out
+/// of line (`valid_window_wrong_type', GNU's Fwindow_frame.cold and
+/// Fwindow_top_child.cold), and nil while no window is selected is the
+/// subr's own call: either answer is the entry's.
+fn native_valid_window(
+    index: usize,
+    window: NativeWord,
+) -> Result<crate::lisp::primitives::WindowRef, NativeWord> {
+    if window != Value::Nil.word() {
         // SAFETY: the caller's argument word is live.
         match crate::lisp::primitives::WindowRef::from_value(&unsafe { Value::from_word(window) }) {
-            Some(w) if w.is_valid() => w,
-            _ => return window_frame_wrong_type(window),
+            Some(w) if w.is_valid() => Ok(w),
+            _ => Err(valid_window_wrong_type(window)),
         }
     } else {
-        match native_selected_window() {
-            Some(w) => w,
-            None => return invoke_unary_subr(window, index),
-        }
-    };
-    w.frame_value().word()
+        native_selected_window().ok_or_else(|| invoke_unary_subr(window, index))
+    }
 }
 
 /// decode_any_window's and decode_valid_window's `XWINDOW
@@ -3683,11 +3704,12 @@ extern "C" fn window_buffer_wrong_type(word: NativeWord) -> NativeWord {
     ))
 }
 
-/// CHECK_VALID_WINDOW's signal of WORD, GNU's Fwindow_frame.cold, as
+/// CHECK_VALID_WINDOW's signal of WORD, decode_valid_window's, GNU's
+/// Fwindow_frame.cold and Fwindow_top_child.cold, as
 /// `window_buffer_wrong_type' is (`check_valid_window_error').
 #[cold]
 #[inline(never)]
-extern "C" fn window_frame_wrong_type(word: NativeWord) -> NativeWord {
+extern "C" fn valid_window_wrong_type(word: NativeWord) -> NativeWord {
     // SAFETY: the caller's argument word is live.
     let window = unsafe { Value::from_word(word) };
     std::hint::black_box(remember_active_helper_error(
@@ -9405,6 +9427,7 @@ mod tests {
         // nil reads the selected window.
         word_entry("window-buffer", 1, false),
         word_entry("window-frame", 1, false),
+        word_entry("window-top-child", 1, false),
     ];
 
     /// The generator's targets that this harness cannot compare with

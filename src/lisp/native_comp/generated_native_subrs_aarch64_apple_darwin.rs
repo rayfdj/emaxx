@@ -14750,7 +14750,7 @@ extern "C" fn native_subr_0298(arg_0: super::runtime::NativeWord) -> super::runt
 }
 
 extern "C" fn native_subr_0299(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    super::runtime::call_fixed_subr(299, ENTRY_0299, [arg_0])
+    super::runtime::direct_native_window_top_child(299, arg_0)
 }
 
 extern "C" fn native_subr_0300(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {

@@ -14921,7 +14921,7 @@ extern "C" fn native_subr_0305(arg_0: super::runtime::NativeWord) -> super::runt
 }
 
 extern "C" fn native_subr_0306(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    super::runtime::call_fixed_subr(306, ENTRY_0306, [arg_0])
+    super::runtime::direct_native_window_top_child(306, arg_0)
 }
 
 extern "C" fn native_subr_0307(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {

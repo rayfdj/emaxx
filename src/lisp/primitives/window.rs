@@ -318,6 +318,19 @@ impl WindowRef {
         self.0.frame()
     }
 
+    /// Fwindow_top_child's answer of the window,
+    /// `WINDOW_VERTICAL_COMBINATION_P (w) ? w->contents : Qnil': the
+    /// contents where they are a window (WINDOWP) and the window's
+    /// children are not side by side (`!w->horizontal').
+    pub(crate) fn top_child_value(self) -> Value {
+        let contents = self.contents();
+        if WindowRef::from_value(&contents).is_some() && !self.horizontal() {
+            contents
+        } else {
+            Value::Nil
+        }
+    }
+
     /// `wset_frame (w, FRAME)'.
     #[inline]
     pub(crate) fn set_frame(self, frame: Value) {
