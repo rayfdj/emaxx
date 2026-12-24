@@ -9495,6 +9495,35 @@ mod tests {
             }
             interpreter.set_symbol_value_cell("symbols-with-pos-enabled", Value::Nil);
         }
+        // The unbound marker, lispsym's third cell, which no sample is: a
+        // symbol to GNU's BARE_SYMBOL_P, not to `kind'.  Both entries leave
+        // it to the subr's own call, which signals as the primitive does,
+        // and `keywordp' answers nil of it, with either setting.
+        for enabled in [Value::Nil, Value::T] {
+            interpreter.set_symbol_value_cell("symbols-with-pos-enabled", enabled);
+            for subr in ["symbol-name", "symbol-plist"] {
+                let answer = assert_entry_agrees(
+                    &mut interpreter,
+                    &mut runtime,
+                    &mut environment,
+                    subr,
+                    &[Value::Unbound],
+                );
+                assert!(answer.is_err(), "{subr} of the unbound marker signals");
+            }
+            let answer = assert_entry_agrees(
+                &mut interpreter,
+                &mut runtime,
+                &mut environment,
+                "keywordp",
+                &[Value::Unbound],
+            );
+            assert!(
+                answer.is_ok_and(|answer| answer.is_nil()),
+                "keywordp of the unbound marker answers nil"
+            );
+        }
+        interpreter.set_symbol_value_cell("symbols-with-pos-enabled", Value::Nil);
 
         // The pipe process's descriptors go with the test.
         for (name, value) in samples.iter() {

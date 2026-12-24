@@ -4819,6 +4819,11 @@ pub(crate) mod tests {
         for symbol in [SymbolName::nil(), SymbolName::t()] {
             assert!(!symbol.is_keyword() && !reference(&symbol), "{symbol:?}");
         }
+        // lispsym's third cell, the unbound marker's, whose name is no
+        // string: no keyword.
+        // SAFETY: the unbound marker's word names lispsym's third cell.
+        let unbound = unsafe { SymbolName::of_word(Value::Unbound.word()) };
+        assert!(!unbound.is_keyword() && !reference(&unbound));
     }
 
     #[test]
