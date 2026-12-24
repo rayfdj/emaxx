@@ -118,8 +118,8 @@ fn bignum_arith_driver(
     }
 }
 
-/// bignum.c:bignum_to_intmax for integer_to_intmax: VALUE, when it is a
-/// bignum within intmax_t, as one, read where it is.  Out of line, as
+/// bignum.c:bignum_to_intmax for integer_to_intmax: VALUE, a bignum, as
+/// an intmax_t when it is within one, read where it is.  Out of line, as
 /// bignum.c's is: in line in arith_driver's loop, the bignum's reading
 /// took registers the fixnums' fold then spilled.
 #[inline(never)]
@@ -152,14 +152,16 @@ fn arith_driver(
                 return Ok(normalize_integer_value(accum));
             }
             val = check_number_coerce_marker(interp, &args[argnum])?;
-            // INTEGERP and integer_to_intmax (lisp.h): a fixnum by the tag,
-            // else a bignum within intmax_t (bignum_to_intmax).
+            // INTEGERP (lisp.h), FIXNUMP or BIGNUMP by the tag, in line, and
+            // integer_to_intmax: a fixnum itself, a bignum through
+            // bignum_to_intmax, out of line, when within intmax_t.
             let next = match val.fixnum() {
                 Some(next) => next,
-                None => match bignum_to_intmax(val) {
+                None if val.is_bignum() => match bignum_to_intmax(val) {
                     Some(next) => next,
                     None => break,
                 },
+                None => break,
             };
             let result = match code {
                 ArithOp::Add => accum.checked_add(next),
