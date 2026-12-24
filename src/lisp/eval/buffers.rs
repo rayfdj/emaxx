@@ -390,7 +390,9 @@ impl Interpreter {
     }
 
     /// `suspended_old_point' for a change made in BUFFER_ID as the
-    /// current buffer.
+    /// current buffer.  In line in the editing functions, which ask it
+    /// at every insertion, deletion and replacement.
+    #[inline]
     pub(crate) fn suspended_old_point_in(&self, buffer_id: u64) -> Option<usize> {
         use crate::lisp::primitives::WindowMarker;
         let window = self.selected_window()?;
