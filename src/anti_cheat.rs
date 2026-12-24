@@ -760,6 +760,16 @@ const EXACT_NATIVE_C_FAST_PATHS: &[NativeCFastPathContract] = &[
         contract_test: "word_level_entries_answer_as_gnu_does",
     },
     NativeCFastPathContract {
+        primitive: "symbol-name",
+        owner: "data.c:Fsymbol_name",
+        contract_test: "symbol_name_and_symbol_plist_entries_agree_over_the_samples",
+    },
+    NativeCFastPathContract {
+        primitive: "symbol-plist",
+        owner: "data.c:Fsymbol_plist",
+        contract_test: "symbol_name_and_symbol_plist_entries_agree_over_the_samples",
+    },
+    NativeCFastPathContract {
         primitive: "keywordp",
         owner: "data.c:Fkeywordp",
         contract_test: "word_level_entries_answer_as_gnu_does",

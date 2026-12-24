@@ -3576,19 +3576,171 @@ pub(super) fn direct_native_symbol_with_pos_pos(index: usize, sympos: NativeWord
     }
 }
 
-/// data.c:Fkeywordp.  A bare symbol answers from its name and obarray,
-/// and any object that is no symbol answers nil, from the word alone.  A
-/// symbol with position is one only while symbols_with_pos_enabled is
-/// set (lisp.h:SYMBOLP), so for that object alone the variable is read,
-/// through the active call, as `direct_native_symbolp' reads it.
-/// Nothing here signals, allocates or runs Lisp, so the handlers stay as
-/// native code left them.
-pub(super) extern "C" fn direct_native_keywordp(object: NativeWord) -> NativeWord {
+/// data.c:Fsymbol_name for the subr at INDEX, as `direct_native_bare_symbol'
+/// is given its index: CHECK_SYMBOL and XSYMBOL (`native_checked_symbol')
+/// give a bare symbol's cell (nil and t are lispsym's cells, named as any
+/// other) or, while symbols_with_pos_enabled is set, a symbol with
+/// position's sym's cell, and the entry answers its SYMBOL_NAME; any other
+/// word is the subr's own call, which signals wrong-type-argument as
+/// CHECK_SYMBOL does.  The unbound marker, a symbol to GNU's
+/// BARE_SYMBOL_P, is left to that call, as `Value::bare_symbol' leaves it
+/// out.
+#[inline(always)]
+pub(super) fn direct_native_symbol_name(index: usize, symbol: NativeWord) -> NativeWord {
+    match native_checked_symbol(symbol) {
+        Some(cell) => cell.lisp_name().word(),
+        None => invoke_unary_subr(symbol, index),
+    }
+}
+
+/// data.c:Fsymbol_plist for the subr at INDEX, as
+/// `direct_native_symbol_name' is: the checked symbol's cell answers its
+/// plist (u.s.plist), any other word is the subr's own call.
+#[inline(always)]
+pub(super) fn direct_native_symbol_plist(index: usize, symbol: NativeWord) -> NativeWord {
+    match native_checked_symbol(symbol) {
+        Some(cell) => cell.cell().plist.get().word(),
+        None => invoke_unary_subr(symbol, index),
+    }
+}
+
+/// lisp.h's CHECK_SYMBOL, then XSYMBOL, of a live argument word for the
+/// entries above, where they do not signal: a bare symbol's cell
+/// (`native_bare_symbol'), else a symbol with position's sym's cell while
+/// symbols_with_pos_enabled is set (lisp.h:SYMBOLP), as GNU's Fsymbol_name
+/// answers it in its main body.  The variable is read through the active
+/// call, as `direct_native_symbolp' reads it, only for a symbol with
+/// position: SYMBOLP's conjunction has no side effect, and the object's
+/// type is the cheaper test here.  None of any other word, the unbound
+/// marker's among them, whose answer is the subr's own.
+#[inline(always)]
+fn native_checked_symbol(word: NativeWord) -> Option<SymbolName> {
+    if word & TAG_MASK != TAG_SYMBOL {
+        std::hint::cold_path();
+        return native_positioned_symbol(word);
+    }
+    native_bare_symbol(word)
+}
+
+/// `native_checked_symbol' of a word without the symbol tag: XSYMBOL of
+/// a symbol with position whose position is a fixnum (as
+/// `symbol_with_pos_parts' asks of the object the subr's own call reads)
+/// while symbols_with_pos_enabled is set, its sym being a bare symbol.
+#[inline(always)]
+fn native_positioned_symbol(word: NativeWord) -> Option<SymbolName> {
     // SAFETY: the caller's argument word is live.
-    let object = unsafe { Value::from_word(object) };
-    native_boolean(predicates::keywordp(&object, || {
-        with_active(|active| unsafe { &*active.interpreter.get() }.symbols_with_positions_enabled())
-    }))
+    let object = unsafe { Value::from_word(word) }.symbol_with_pos_ref()?;
+    if !object.position().is_fixnum() {
+        return None;
+    }
+    if !with_active(|active| unsafe { &*active.interpreter.get() }.symbols_with_positions_enabled())
+    {
+        return None;
+    }
+    native_bare_symbol(object.symbol().word())
+}
+
+/// `Value::bare_symbol' of a live word: the symbol tag, then the word
+/// not the unbound marker's, each test a branch of its own taken rarely.
+#[inline(always)]
+fn native_bare_symbol(word: NativeWord) -> Option<SymbolName> {
+    if word & TAG_MASK != TAG_SYMBOL {
+        std::hint::cold_path();
+        return None;
+    }
+    if word == Value::Unbound.word() {
+        std::hint::cold_path();
+        return None;
+    }
+    // SAFETY: a symbol-tagged word other than the unbound marker's is the
+    // offset of its cell from lispsym, as `Value::bare_symbol' has it.
+    Some(unsafe { SymbolName::of_word(word) })
+}
+
+/// `invoke_subr' of the subr at INDEX with the one word ARGUMENT (in the
+/// register the entry was given it in), out of line: the words
+/// CHECK_SYMBOL refuses, whose signal GNU's compiler puts in the
+/// function's `.cold' part (Fsymbol_name.cold), and the unbound marker.
+/// A C function, which does not unwind, so that an entry calls it last
+/// with no frame of its own.
+#[cold]
+#[inline(never)]
+extern "C" fn invoke_unary_subr(argument: NativeWord, index: usize) -> NativeWord {
+    invoke_subr(index, &[argument])
+}
+
+/// data.c:Fkeywordp.  A word with the symbol tag (lisp.h:BARE_SYMBOL_P,
+/// the tag alone) names a cell, lispsym's for nil, t and the unbound
+/// marker, and answers from its name's first byte and its `interned'
+/// field (`native_keywordp_of_cell'); the unbound marker's cell has no
+/// string for a name and answers nil, as `kind' had it answer.  Any other
+/// word is `keywordp_of_another_word''s: a symbol with position is one
+/// only while symbols_with_pos_enabled is set (lisp.h:SYMBOLP), so for
+/// that object alone the variable is read, through the active call, as
+/// `direct_native_symbolp' reads it.  Nothing here signals, allocates or
+/// runs Lisp, so the handlers stay as native code left them.
+pub(super) extern "C" fn direct_native_keywordp(object: NativeWord) -> NativeWord {
+    if object & TAG_MASK == TAG_SYMBOL {
+        // SAFETY: a symbol-tagged word is the offset of its cell from
+        // lispsym, nil's, t's and the unbound marker's among them.
+        return native_boolean(native_keywordp_of_cell(unsafe {
+            SymbolName::of_word(object)
+        }));
+    }
+    keywordp_of_another_word(object)
+}
+
+/// Fkeywordp's body of a symbol's cell, `SymbolName::is_keyword''s test in
+/// this C function, which does not unwind: the name's first byte read by
+/// `StringObjectRef::first_byte_in_c_function', whose test of a mutable
+/// guard stops the process where the panic would have left the entry's
+/// `extern "C"' frame, as it stopped it there before.
+#[inline(always)]
+fn native_keywordp_of_cell(symbol: SymbolName) -> bool {
+    let Some(name) = symbol.lisp_name().string_ref() else {
+        return false;
+    };
+    name.first_byte_in_c_function() == b':'
+        && symbol.cell().interned() == crate::lisp::alloc::SymbolInterned::InInitialObarray
+}
+
+/// `direct_native_keywordp' of a word without the symbol tag, out of line
+/// after Fkeywordp's first test, SYMBOLP's bare symbol tag, and a C
+/// function, which does not unwind, so that the entry calls it last: a
+/// word that is not vectorlike answers nil from its tag, as
+/// `predicates::keywordp' answers it, with no frame; a vectorlike one is
+/// `keywordp_of_vectorlike''s.
+#[inline(never)]
+extern "C" fn keywordp_of_another_word(object: NativeWord) -> NativeWord {
+    if object & TAG_MASK != TAG_VECTORLIKE {
+        return native_boolean(false);
+    }
+    keywordp_of_vectorlike(object)
+}
+
+/// `keywordp_of_another_word' of a vectorlike word.  Only a symbol with
+/// position whose position is a fixnum (as `symbol_with_pos_words' asks)
+/// and whose sym has the symbol tag can be a keyword, and only while
+/// symbols_with_pos_enabled is set, read through the active call for that
+/// object alone, as `direct_native_symbolp' reads it; then its sym's cell
+/// answers as a bare symbol's does (`native_keywordp_of_cell').  Every
+/// other object answers nil.
+#[inline(never)]
+extern "C" fn keywordp_of_vectorlike(object: NativeWord) -> NativeWord {
+    // SAFETY: the caller's argument word is live.
+    let Some(positioned) = unsafe { Value::from_word(object) }.symbol_with_pos_ref() else {
+        return native_boolean(false);
+    };
+    let symbol = positioned.symbol().word();
+    native_boolean(
+        positioned.position().is_fixnum()
+            && symbol & TAG_MASK == TAG_SYMBOL
+            && with_active(|active| {
+                unsafe { &*active.interpreter.get() }.symbols_with_positions_enabled()
+            })
+            // SAFETY: a symbol-tagged word names its cell.
+            && native_keywordp_of_cell(unsafe { SymbolName::of_word(symbol) }),
+    )
 }
 
 /// fns.c:Fnth for the subr at INDEX, as `direct_native_bare_symbol' is
@@ -8721,6 +8873,23 @@ mod tests {
             "position-symbol",
             &[keyword, fixnum(9)],
         );
+        s.make(
+            "nil with position",
+            "position-symbol",
+            &[Value::Nil, fixnum(5)],
+        );
+        let empty = string("", false);
+        s.make(
+            "an uninterned symbol whose name is empty",
+            "make-symbol",
+            &[empty],
+        );
+        let empty = string("", false);
+        s.make(
+            "the interned symbol whose name is empty",
+            "intern",
+            &[empty],
+        );
 
         s.add("a list", Value::list([symbol, fixnum(2)]));
         s.add("a dotted pair", Value::cons(symbol, fixnum(2)));
@@ -9110,6 +9279,8 @@ mod tests {
         word_entry("remove-pos-from-symbol", 1, false),
         word_entry("bare-symbol", 1, false),
         word_entry("symbol-with-pos-pos", 1, false),
+        word_entry("symbol-name", 1, false),
+        word_entry("symbol-plist", 1, false),
         word_entry("keywordp", 1, true),
         word_entry("nth", 2, false),
         word_entry("recordp", 1, true),
@@ -9325,6 +9496,111 @@ mod tests {
                 );
             }
         }
+
+        // The pipe process's descriptors go with the test.
+        for (name, value) in samples.iter() {
+            if *name == "a process" {
+                crate::lisp::primitives::call(
+                    &mut interpreter,
+                    "delete-process",
+                    &[*value],
+                    &mut environment,
+                )
+                .expect("delete the sample process");
+            }
+        }
+    }
+
+    /// `symbol-name' and `symbol-plist', which read a symbol's cell (data.c's
+    /// Fsymbol_name and Fsymbol_plist), of every sample with
+    /// `symbols-with-pos-enabled' nil and then t: their entries answer and
+    /// signal as their primitives, as each symbol among the samples has
+    /// its plist of before, then after `put', then after `setplist'.
+    #[test]
+    fn symbol_name_and_symbol_plist_entries_agree_over_the_samples() {
+        let mut interpreter = Interpreter::new();
+        let mut environment = Env::new();
+        let mut runtime = NativeRuntime::default();
+        let samples = sample_objects(&mut interpreter, &mut environment);
+        let key = Value::symbol("word-level-key");
+        for step in 0..3 {
+            for (name, value) in samples.iter() {
+                if !value.is_symbol() {
+                    continue;
+                }
+                let stored = match step {
+                    0 => continue,
+                    1 => crate::lisp::primitives::call(
+                        &mut interpreter,
+                        "put",
+                        &[*value, key, Value::Integer(1)],
+                        &mut environment,
+                    ),
+                    _ => {
+                        let plist = Value::list([key, Value::Integer(2)]);
+                        crate::lisp::primitives::call(
+                            &mut interpreter,
+                            "setplist",
+                            &[*value, plist],
+                            &mut environment,
+                        )
+                    }
+                };
+                stored.unwrap_or_else(|error| panic!("a plist for {name}: {error:?}"));
+            }
+            for enabled in [Value::Nil, Value::T] {
+                interpreter.set_symbol_value_cell("symbols-with-pos-enabled", enabled);
+                for subr in ["symbol-name", "symbol-plist"] {
+                    for (name, value) in samples.iter() {
+                        let answer = assert_entry_agrees(
+                            &mut interpreter,
+                            &mut runtime,
+                            &mut environment,
+                            subr,
+                            &[*value],
+                        );
+                        // A bare symbol has a name, and after the first
+                        // step a plist.
+                        if value.is_symbol() && (step > 0 || subr == "symbol-name") {
+                            assert!(
+                                answer.is_ok_and(|answer| !answer.is_nil()),
+                                "{subr} of {name} at step {step}"
+                            );
+                        }
+                    }
+                }
+            }
+            interpreter.set_symbol_value_cell("symbols-with-pos-enabled", Value::Nil);
+        }
+        // The unbound marker, lispsym's third cell, which no sample is: a
+        // symbol to GNU's BARE_SYMBOL_P, not to `kind'.  Both entries leave
+        // it to the subr's own call, which signals as the primitive does,
+        // and `keywordp' answers nil of it, with either setting.
+        for enabled in [Value::Nil, Value::T] {
+            interpreter.set_symbol_value_cell("symbols-with-pos-enabled", enabled);
+            for subr in ["symbol-name", "symbol-plist"] {
+                let answer = assert_entry_agrees(
+                    &mut interpreter,
+                    &mut runtime,
+                    &mut environment,
+                    subr,
+                    &[Value::Unbound],
+                );
+                assert!(answer.is_err(), "{subr} of the unbound marker signals");
+            }
+            let answer = assert_entry_agrees(
+                &mut interpreter,
+                &mut runtime,
+                &mut environment,
+                "keywordp",
+                &[Value::Unbound],
+            );
+            assert!(
+                answer.is_ok_and(|answer| answer.is_nil()),
+                "keywordp of the unbound marker answers nil"
+            );
+        }
+        interpreter.set_symbol_value_cell("symbols-with-pos-enabled", Value::Nil);
 
         // The pipe process's descriptors go with the test.
         for (name, value) in samples.iter() {

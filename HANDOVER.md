@@ -188,6 +188,14 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   and `apply''s count and vector test stay, recorded by name, since
   GNU's own code reads outside the frame for the calls they protect.
   Eighteen probes are above 5.7's bound.  S12 is next.
+  Round 462: stage S12, `symbol-name', `symbol-plist' and `keywordp'
+  answer a symbol in their own entries (86.1 to 60.2 against GNU's 58.0,
+  84.1 to 60.1 against 58.0, 93.1 to 67.1 against 64.0, each within
+  5.7's bound), and a symbol with position too (123.2 to 84.1 and 130.2
+  to 84.1 against 71.0); 5.7 counts the round's two new probes, 12.0
+  over its bound by tests of states no constructor makes, which S18
+  takes out with the body's.  Seventeen probes are above 5.7's bound.
+  S13 is next.
 - **Done: D9** (round 376).  A one-argument recursion of dynamic-binding
   byte code costs 634.0 instructions a level against GNU's 636.2 (693.0
   before); the lexical one 360.1 against 314.9, and the suite's
@@ -27157,6 +27165,106 @@ setup_process_coding_systems's check now refuses). A 13-form
   in the count test, read 19.5 under the base in probes.sh's work
   directory and 37.1 over it in another, all of it in the same three
   functions.  It is the layout of the stack's words, accepted as such.
+- **Round 462: `symbol-name', `symbol-plist' and `keywordp' answer a
+  symbol in their own entries (M2, D4, the plan's stage S12; not
+  closed).**  **GNU**: Fsymbol_name and Fsymbol_plist (data.c 818, 810)
+  are CHECK_SYMBOL and one load of the cell, 6 instructions for a bare
+  symbol; a symbol with position reads symbols_with_pos_enabled, then
+  SYMBOL_WITH_POS_P, then the sym's cell, in the same body, and only
+  wrong_type_argument is Fsymbol_name.cold; Fkeywordp (380) is SYMBOLP,
+  SREF (SYMBOL_NAME (object), 0) == ':' with no length test (an empty
+  name's first byte is its terminating NUL), and
+  SYMBOL_INTERNED_IN_INITIAL_OBARRAY_P.  **Before**: `symbol-name' and
+  `symbol-plist' were general entries (ACTIVE_CALL, the argument stored
+  for a slice, the body called, its `Result' tested), and `keywordp''s
+  entry called `predicates::keywordp', whose `kind' compared nil, t and
+  the unbound marker one by one and whose `is_keyword' read the name
+  through `with_bytes', its length computed and tested before the first
+  byte.  **The change** (ca7e18e5, 37fa260e): the two subrs are indexed
+  entries as `bare-symbol''s is: a word with the symbol tag that is not
+  the unbound marker answers its cell's name or plist; a symbol with
+  position answers its sym's cell when the flag, read through the active
+  call as `direct_native_symbolp' reads it, is t; every other word, the
+  unbound marker among them, is the subr's own call
+  (`invoke_unary_subr', a cold C function the entry jumps to, as GNU's
+  compiler jumps to Fsymbol_name.cold), whose answer or signal is the
+  base's.  `keywordp''s entry tests the tag alone and reads the name's
+  first byte in line with no length test (`first_byte_in_c_function',
+  whose failure of the mutable-guard test stops the process where the
+  entry's own C frame already stopped it at the base), then the interned
+  field; a word that is not vectorlike answers nil from its tag with no
+  frame, a symbol with position takes the same conditions as
+  `predicates::keywordp''s positioned arm.  `is_keyword''s other callers
+  keep `with_state''s unwinding assertion, as at the base.  The
+  generator selects the two names inside its scanned span, both tables
+  regenerated (two lines each, Linux by CI's recipe, Darwin by
+  `--reemit'); the anti-cheat inventory gains data.c:Fsymbol_name and
+  data.c:Fsymbol_plist.  No static, cache, table, dispatch or type was
+  added.  **The claims and the searches behind them** (round 461's
+  lesson): the unbound marker's cell has nil for a name (lispsym's
+  initializer, define_lispsym and image loading, searched), so
+  `keywordp' answers nil of it as `kind' did; every string's data has a
+  NUL after its bytes (every writer of a header's data searched: the
+  empty data, allocation, the image, compaction, storage replacement,
+  `aset''s resize), which a debug assertion checks at each read; native
+  code calls these subrs with one live word from every comp.el pass that
+  can make the call.  **Tests**, each committed before its change: a
+  cli_parity guard (6b88150e), 304 rows: thirteen bare symbols (nil, t,
+  keywords interned, uninterned and of another obarray, empty names, a
+  name `aset' made begin with a colon) and each again with a position,
+  and four non-symbols, from native callers with and without a handler,
+  native `funcall' and `mapcar', byte code and the interpreter, both
+  flags, `symbol-plist' after `put' and `setplist', and the debugger at
+  each subr's signal with the frames outside it; GNU and the base print
+  the same, plain and under EMAXX_GC_VERIFY=1; a library test of the two
+  entries against their primitives over `sample_objects', both flags,
+  before and after `put' and `setplist', and (c8e77f3f) the unbound
+  marker given to all three entries, rows the implementer showed fail
+  when the entries' unbound test is removed.  **The review** (one narrow
+  reviewer, m2/r462-review.md in the notes) found F1, no row gave the
+  entries the unbound marker; F2, the mutable-guard test's failure made
+  non-unwinding for every caller of `is_keyword', not `keywordp''s entry
+  alone; and F3, a symbol with position dearer than at the base
+  (`symbol-name' 123.2 to 156.1, `symbol-plist' 130.1 to 177.2), sent
+  through two calls to the body.  37fa260e fixed F2 and F3 and its
+  re-check found all three fixed.  It found R1: on the positioned path
+  10 of the 13 instructions over GNU's test states no constructor makes
+  (the position a fixnum; the sym's symbol tag and the unbound marker,
+  where GNU has `eassume (BARE_SYMBOL_P (sym))'), copied from the body's
+  own checks.  5.7 counts the round's two new probes, which they put
+  12.0 over its bound; dropping them is S18's, with the body's (S18
+  already drops `bare-symbol''s unbound test where no path can pass the
+  marker).  **Validation** of the round's five commits, gate profile,
+  one test thread a process, run as a user other than root, on 37fa260e:
+  the grouped gate 3,914 passed, 0 failed, 2 ignored; cli 30, cli_parity
+  304 (the round's guard among them), ert_runner 3, native_comp_identity
+  1, native_thread_continuations 18, package_lifecycle 5,
+  runtime_ownership 7 and runtime_forgotten_handle 1; the doctests, 9
+  passing and 18 that must fail to compile; the harness's own tests 59.
+  The round audit reports no hard finding, 552 changed lines with 2
+  tests and 11 assertions added; the one changed is abi.rs's count of
+  general entries, two fewer for the two new entries of their own.
+  Clippy `-D warnings' and rustfmt clean.  **Cost** (callgrind, the
+  minimal environment, the base 63f44e98's release in a directory as
+  long as the head's): `symbol-name' 86.1 to 60.2 a call (GNU 58.0),
+  `symbol-plist' 84.1 to 60.1 (58.0), `keywordp' 93.1 to 67.1 (64.0),
+  each within 5.7's bound; of a symbol with position 123.2 to 84.1 and
+  130.2 to 84.1 (71.0); `keywordp' of a fixnum 62.1 to 61.1 (63.0);
+  `funcall-subr' 240.1 to 216.2 (209.0), 6.1 over the bound: `funcall''s
+  count test (2, recorded by name in round 461) and the plist entry's
+  unbound test.  The other native probes within 0.1 of the base.
+  probes.sh: startup lower (111,687,308 against 111,702,297); `callint'
+  367.1 dearer, `lex-rec' 9.5 and `replace-match' 4.0.  By function
+  (fn.py) `callint' is 5.1 dearer with no padding, 64.1 cheaper with
+  1,000 bytes and 161.1 cheaper from a work directory as long as
+  probes.sh's, the swing all in glibc's memcmp and the stack scan; its
+  stable changes are `check_constant_assignment_given' 96.0 cheaper (the
+  keyword test in line) and `add_properties' 10.0 dearer by executed
+  alignment nops: placement, as rounds 447 and 452 recorded.
+  `lex-rec''s rise is all in `live_small_vector_holding', whose code is
+  the same in both binaries (the stack-word layout accepted in round
+  461); `replace-match''s is `add_properties''s same 375.04 instructions
+  a unit and 4 executed alignment nops.
 - **Round 367 is unfinished: its draft is packaged in `wip/r367/`, and
   `src/` is round 366's.**  The subject is the finding below that `nil'
   and `t' are symbols to eval_sub.  `wip/r367/impl.patch` is the change
@@ -31940,6 +32048,27 @@ ert-tests as a whole 26,307 ms against 27,211.
   0.80), epg-tests (2.35 against 1.90) and todo-mode-tests (1.16 against
   0.74).
 
+**On `b927124`** (round 461): the Rust gate (run 51435851501) passed on
+  its first attempt: 3,913 library tests, the eight integration targets
+  (368), the binaries' tests (63) and the doc stage, nine doctests
+  passing and eighteen that must fail to compile, none failed.  The
+  frozen run (run 51435862968) matched all 7,928 outcomes with no
+  unsuccessful execution and no accepted pair:
+  `eglot-test-rust-completion-exit-function' passed on both sides (7.17
+  s on Emaxx's, 7.68 s on GNU's).  Setup 67.9 s against 62.2 s (1.092),
+  test bodies 263.9 s against 261.8 s (1.008), in all 1.024 (GNU's suite
+  took 324 s, round 460's 321 s); process-tests' bodies took 2.02 s
+  against 1.85 s, `process-tests/multiple-threads-waiting' under 0.01 s
+  on both sides, round 427's wait not met this time; without
+  process-tests the bodies read 1.008, without it and the eglot file
+  1.015 (the eglot file's bodies took 33.81 s against 35.12 s), and over
+  the 38 files whose body took GNU more than a second the median of the
+  per-file body ratios is 1.018.  The widest body gaps are tramp-tests
+  (18.88 s against 16.97 s), comp-tests (15.42 against 14.41),
+  mule-tests (2.49 against 1.82), semantic-utest-ia (3.18 against 2.64),
+  package-tests (6.47 against 5.98) and electric-tests (0.83 against
+  0.57).
+
 **The eglot mismatch of rounds 383 to 389 is GNU's own race**, found on
   25 Nov by running the one test alone.
   `eglot-test-rust-completion-exit-function' connects twice
@@ -31966,6 +32095,17 @@ ert-tests as a whole 26,307 ms against 27,211.
   The first acceptance was in round 396's run: GNU's side timed out.
 
 **Findings recorded, not fixed:**
+- **Found after the scope lock (round 462), outside the round.**  One
+  line each: `add-face-text-property' on a string whose face list's car
+  is a symbol named by that string aborts, base and head alike (a crash:
+  it joins M3 as D134); any Rust panic under a native subr's entry
+  aborts the process and loses its buffered output; nil's plist is empty
+  at startup where GNU's image gives it keyboard.c's modifier cache; no
+  guard row gives `bare-symbol''s entry the unbound marker; abi.rs's
+  test that each subr carries its own constant entry would fail if the
+  compiler merged two identical bodies; and two library tests of faces
+  and fonts follow LANG (they pass with it unset, as the gate runs
+  them).
 - **Found after the scope lock (round 461), outside the round.**  One
   line each: a funcall of an autoload object itself signals
   `invalid-function' from every caller, where GNU's funcall_general

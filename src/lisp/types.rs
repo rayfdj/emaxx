@@ -505,16 +505,17 @@ impl SymbolName {
     }
 
     /// data.c:Fkeywordp of a symbol, in the DEFUN's order: the first byte
-    /// of its actual name a colon (SREF (SYMBOL_NAME (object), 0)), then
+    /// of its actual name a colon (SREF (SYMBOL_NAME (object), 0), the
+    /// terminating NUL of an empty name), then
     /// SYMBOL_INTERNED_IN_INITIAL_OBARRAY_P, the `interned' field.
-    /// Constant state is separate and survives uninterning.
+    /// Constant state is separate and survives uninterning.  A cell whose
+    /// name is no string (the unbound marker's) is no keyword.
     pub(crate) fn is_keyword(&self) -> bool {
-        let Kind::StringObject(name) = self.lisp_name().kind() else {
+        let Some(name) = self.lisp_name().string_ref() else {
             return false;
         };
-        // The one byte is read here and now: nothing stores into the name
-        // or collects while the slice is in use.
-        name.with_bytes(|bytes| bytes.first() == Some(&b':'))
+        // The one byte is read here and now, where the name is.
+        name.first_byte() == b':'
             && self.cell().interned() == crate::lisp::alloc::SymbolInterned::InInitialObarray
     }
 
@@ -2701,6 +2702,17 @@ impl Value {
         self.0 & TAG_MASK == TAG_STRING
     }
 
+    /// STRINGP, then XSTRING: the string a word names, by the tag alone.
+    #[inline(always)]
+    pub(crate) fn string_ref(self) -> Option<StringObjectRef> {
+        if self.0 & TAG_MASK == TAG_STRING {
+            // SAFETY: as `kind's string arm, the word names its header.
+            Some(unsafe { StringObjectRef::from_raw(self.0.wrapping_sub(TAG_STRING) as *mut _) })
+        } else {
+            None
+        }
+    }
+
     /// SYMBOLP: nil, t or a symbol cell -- the symbol tag on any word but
     /// the unbound marker's.
     #[inline(always)]
@@ -4788,6 +4800,7 @@ pub(crate) mod tests {
             (private(":x"), false),
             (private("y"), false),
             (private(":\u{e9}-private-name-of-many-bytes"), false),
+            (SymbolName::make_symbol(Value::string("")), false),
         ];
         for (symbol, keyword) in &symbols {
             assert_eq!(symbol.is_keyword(), *keyword, "{symbol:?}");
@@ -4802,6 +4815,15 @@ pub(crate) mod tests {
             };
             assert_eq!(held.is_keyword(), *keyword, "{symbol:?}");
         }
+        // lispsym's nil and t, whose names are "nil" and "t".
+        for symbol in [SymbolName::nil(), SymbolName::t()] {
+            assert!(!symbol.is_keyword() && !reference(&symbol), "{symbol:?}");
+        }
+        // lispsym's third cell, the unbound marker's, whose name is no
+        // string: no keyword.
+        // SAFETY: the unbound marker's word names lispsym's third cell.
+        let unbound = unsafe { SymbolName::of_word(Value::Unbound.word()) };
+        assert!(!unbound.is_keyword() && !reference(&unbound));
     }
 
     #[test]

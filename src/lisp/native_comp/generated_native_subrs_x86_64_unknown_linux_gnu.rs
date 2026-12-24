@@ -20658,11 +20658,11 @@ extern "C" fn native_subr_1312(arg_0: super::runtime::NativeWord) -> super::runt
 }
 
 extern "C" fn native_subr_1313(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    super::runtime::call_fixed_subr(1313, ENTRY_1313, [arg_0])
+    super::runtime::direct_native_symbol_name(1313, arg_0)
 }
 
 extern "C" fn native_subr_1314(arg_0: super::runtime::NativeWord) -> super::runtime::NativeWord {
-    super::runtime::call_fixed_subr(1314, ENTRY_1314, [arg_0])
+    super::runtime::direct_native_symbol_plist(1314, arg_0)
 }
 
 extern "C" fn native_subr_1315(
