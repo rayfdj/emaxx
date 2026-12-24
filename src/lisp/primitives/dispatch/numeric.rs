@@ -309,11 +309,13 @@ pub(crate) fn logand(interp: &Interpreter, args: &[Value]) -> Result<Value, Lisp
 }
 
 /// data.c:bignum_arith_driver's Alogand for `logand': the arguments from
-/// ARGNUM, the first that is no fixnum (bignum_arith_driver starts at the
-/// first value past intmax_t), folded in a bignum, from IACCUM, the first
-/// ARGNUM fixnums' fold, or from the argument itself at ARGNUM 0; each
-/// coerced and checked as `logical_operand' says, in order.  Out of line, as bignum_arith_driver
-/// is: in line, its registers framed the fixnums' fold.
+/// ARGNUM, the first that is no fixnum, folded in a bignum, from IACCUM,
+/// the first ARGNUM fixnums' fold, or from the argument itself at ARGNUM
+/// 0; each coerced and checked as `logical_operand' says, in order.
+/// bignum_arith_driver starts at a later value past intmax_t, or at the
+/// first argument when that is a bignum.  Out of line, as
+/// bignum_arith_driver is: in line, its registers framed the fixnums'
+/// fold.
 #[inline(never)]
 fn bignum_logand(
     interp: &Interpreter,
