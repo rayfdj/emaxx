@@ -5732,9 +5732,11 @@ fn native_call_has_pending_error(active: &ActiveCall) -> bool {
 }
 
 /// fns.c:list_length, including lisp.h:FOR_EACH_TAIL's Brent cycle check and
-/// maybe_quit cadence.  Ok(None) leaves detailed improper/circular reporting
-/// to the ordinary Fapply/Fmapcar Rust translation; Err means maybe_quit has
-/// already installed the non-local exit in the active native call.
+/// maybe_quit cadence, for Fapply's count, Fmapcar's Flength and Flength's
+/// own.  Ok(None) leaves the signal of a dotted or circular list to each
+/// caller's subr (`wrong-type-argument listp' with the list's end, or
+/// `circular-list' with the list); Err means maybe_quit has already
+/// installed the non-local exit in the active native call.
 fn native_proper_list_length(active: &ActiveCall, list: NativeWord) -> Result<Option<usize>, ()> {
     let mut length = 0_usize;
     let mut tail = list;
@@ -5743,10 +5745,10 @@ fn native_proper_list_length(active: &ActiveCall, list: NativeWord) -> Result<Op
     let mut remaining_high = 0_isize;
     let mut remaining_low = 2_u16;
     while native_consp(tail) {
-        let Some(next_length) = length.checked_add(1) else {
-            return Ok(None);
-        };
-        length = next_length;
+        // list_length's `i++', with no test: every cell is a distinct
+        // allocation of 16 bytes or more, and a cycle ends the walk at the
+        // tortoise long before the count could reach usize::MAX.
+        length += 1;
         tail = unsafe { native_cdr(tail) };
         remaining_low = remaining_low.wrapping_sub(1);
         let mut compare_tortoise = remaining_low != 0;
