@@ -171,7 +171,7 @@ fn arith_driver(
                     if next == 0 {
                         return Err(arith_error());
                     }
-                    // SAFETY: data.c's invariant (3248-3250), "INTMAX_MIN <
+                    // SAFETY: data.c's invariant (3250-3252), "INTMAX_MIN <
                     // MOST_NEGATIVE_FIXNUM <= accum", so the division
                     // cannot overflow.  ACCUM starts as VAL's fixnum, at
                     // least MOST_NEGATIVE_FIXNUM; CODE is the same for the
@@ -288,10 +288,12 @@ fn quo_without_arguments() -> LispError {
 
 /// data.c:Flogand, the body of `logand' that its arm and its native entry
 /// (`direct_native_logand') both call: no argument is -1, one its
-/// check_integer_coerce_marker; then arith_driver's fold for Alogand,
-/// `accum &= next' in a machine integer while each argument is a fixnum
-/// (the result a fixnum again), and from the first that is not, the
-/// bignum fold (`bignum_logand'), out of line, which also signals.
+/// check_integer_coerce_marker; then `accum &= next' in a machine integer
+/// while each argument is a fixnum (the result a fixnum again), and from
+/// the first that is not, the bignum fold (`bignum_logand'), out of line,
+/// which also signals.  arith_driver's Alogand goes on in a machine
+/// integer through a marker and a bignum within intmax_t, where this fold
+/// of fixnums alone leaves for the bignum fold; the answers are the same.
 pub(crate) fn logand(interp: &Interpreter, args: &[Value]) -> Result<Value, LispError> {
     if let [only] = args {
         return single_logical_operand(interp, only);
@@ -307,10 +309,10 @@ pub(crate) fn logand(interp: &Interpreter, args: &[Value]) -> Result<Value, Lisp
 }
 
 /// data.c:bignum_arith_driver's Alogand for `logand': the arguments from
-/// ARGNUM, the first that is no fixnum, folded in a bignum, from IACCUM,
-/// the first ARGNUM fixnums' fold, or from the argument itself at ARGNUM
-/// 0, as bignum_arith_driver starts; each coerced and checked as
-/// `logical_operand' says, in order.  Out of line, as bignum_arith_driver
+/// ARGNUM, the first that is no fixnum (bignum_arith_driver starts at the
+/// first value past intmax_t), folded in a bignum, from IACCUM, the first
+/// ARGNUM fixnums' fold, or from the argument itself at ARGNUM 0; each
+/// coerced and checked as `logical_operand' says, in order.  Out of line, as bignum_arith_driver
 /// is: in line, its registers framed the fixnums' fold.
 #[inline(never)]
 fn bignum_logand(

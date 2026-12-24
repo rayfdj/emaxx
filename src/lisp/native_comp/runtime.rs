@@ -3009,8 +3009,8 @@ fn invoke_other_subr(
 }
 
 /// `invoke_other_subr' through DIRECT, a subr's body: the constant of a
-/// general entry, or the function an entry of its own calls in line
-/// (`direct_native_quo').
+/// general entry, or the function an entry of its own calls, the one its
+/// subr's arm calls too (`direct_native_quo').
 #[inline(always)]
 fn invoke_direct_subr(
     direct: impl FnOnce(&mut Interpreter, &[Value], &mut Env) -> Result<Value, LispError>,
@@ -11785,7 +11785,7 @@ mod tests {
     }
 
     /// Each MANY subr's link-table entry, a general one or one of its own
-    /// that calls its body in line (`/', `logand'), answers as the primitive
+    /// that calls its arm's function (`/', `logand'), answers as the primitive
     /// does, the same value (`equal', for a new object) or the same
     /// condition, from its first call on: at its minimum count and above
     /// it, with no arguments and a null vector, and below its minimum,
