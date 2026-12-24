@@ -9926,7 +9926,7 @@ mod tests {
             answers
                 .iter()
                 .find(|(sample, _)| *sample == name)
-                .map(|(_, answer)| answer.clone())
+                .map(|(_, answer)| *answer)
                 .unwrap_or_else(|| panic!("{name} is a sample"))
         };
         for name in [
