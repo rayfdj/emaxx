@@ -3577,36 +3577,71 @@ pub(super) fn direct_native_symbol_with_pos_pos(index: usize, sympos: NativeWord
 }
 
 /// data.c:Fsymbol_name for the subr at INDEX, as `direct_native_bare_symbol'
-/// is given its index: a bare symbol (nil and t are lispsym's cells,
-/// named as any other) answers SYMBOL_NAME, its cell's name, with no
-/// active call; any other argument, a symbol with position among them, is
-/// the subr's own call, which reads symbols_with_pos_enabled as
-/// CHECK_SYMBOL does and signals as it does.  The unbound marker, a
-/// symbol to GNU's BARE_SYMBOL_P, is left to that call, as
-/// `Value::bare_symbol' leaves it out.
+/// is given its index: CHECK_SYMBOL and XSYMBOL (`native_checked_symbol')
+/// give a bare symbol's cell (nil and t are lispsym's cells, named as any
+/// other) or, while symbols_with_pos_enabled is set, a symbol with
+/// position's sym's cell, and the entry answers its SYMBOL_NAME; any other
+/// word is the subr's own call, which signals wrong-type-argument as
+/// CHECK_SYMBOL does.  The unbound marker, a symbol to GNU's
+/// BARE_SYMBOL_P, is left to that call, as `Value::bare_symbol' leaves it
+/// out.
 #[inline(always)]
 pub(super) fn direct_native_symbol_name(index: usize, symbol: NativeWord) -> NativeWord {
-    match native_bare_symbol(symbol) {
-        Some(bare) => bare.lisp_name().word(),
+    match native_checked_symbol(symbol) {
+        Some(cell) => cell.lisp_name().word(),
         None => invoke_unary_subr(symbol, index),
     }
 }
 
 /// data.c:Fsymbol_plist for the subr at INDEX, as
-/// `direct_native_symbol_name' is: a bare symbol answers its cell's
-/// plist (u.s.plist), any other argument is the subr's own call.
+/// `direct_native_symbol_name' is: the checked symbol's cell answers its
+/// plist (u.s.plist), any other word is the subr's own call.
 #[inline(always)]
 pub(super) fn direct_native_symbol_plist(index: usize, symbol: NativeWord) -> NativeWord {
-    match native_bare_symbol(symbol) {
-        Some(bare) => bare.cell().plist.get().word(),
+    match native_checked_symbol(symbol) {
+        Some(cell) => cell.cell().plist.get().word(),
         None => invoke_unary_subr(symbol, index),
     }
 }
 
-/// `Value::bare_symbol' of a live argument word for the entries above:
-/// the symbol tag, then the word not the unbound marker's, each test a
-/// branch of its own taken rarely, as GNU's CHECK_SYMBOL branches to the
-/// DEFUN's cold part.
+/// lisp.h's CHECK_SYMBOL, then XSYMBOL, of a live argument word for the
+/// entries above, where they do not signal: a bare symbol's cell
+/// (`native_bare_symbol'), else a symbol with position's sym's cell while
+/// symbols_with_pos_enabled is set (lisp.h:SYMBOLP), as GNU's Fsymbol_name
+/// answers it in its main body.  The variable is read through the active
+/// call, as `direct_native_symbolp' reads it, only for a symbol with
+/// position: SYMBOLP's conjunction has no side effect, and the object's
+/// type is the cheaper test here.  None of any other word, the unbound
+/// marker's among them, whose answer is the subr's own.
+#[inline(always)]
+fn native_checked_symbol(word: NativeWord) -> Option<SymbolName> {
+    if word & TAG_MASK != TAG_SYMBOL {
+        std::hint::cold_path();
+        return native_positioned_symbol(word);
+    }
+    native_bare_symbol(word)
+}
+
+/// `native_checked_symbol' of a word without the symbol tag: XSYMBOL of
+/// a symbol with position whose position is a fixnum (as
+/// `symbol_with_pos_parts' asks of the object the subr's own call reads)
+/// while symbols_with_pos_enabled is set, its sym being a bare symbol.
+#[inline(always)]
+fn native_positioned_symbol(word: NativeWord) -> Option<SymbolName> {
+    // SAFETY: the caller's argument word is live.
+    let object = unsafe { Value::from_word(word) }.symbol_with_pos_ref()?;
+    if !object.position().is_fixnum() {
+        return None;
+    }
+    if !with_active(|active| unsafe { &*active.interpreter.get() }.symbols_with_positions_enabled())
+    {
+        return None;
+    }
+    native_bare_symbol(object.symbol().word())
+}
+
+/// `Value::bare_symbol' of a live word: the symbol tag, then the word
+/// not the unbound marker's, each test a branch of its own taken rarely.
 #[inline(always)]
 fn native_bare_symbol(word: NativeWord) -> Option<SymbolName> {
     if word & TAG_MASK != TAG_SYMBOL {
@@ -3623,10 +3658,11 @@ fn native_bare_symbol(word: NativeWord) -> Option<SymbolName> {
 }
 
 /// `invoke_subr' of the subr at INDEX with the one word ARGUMENT (in the
-/// register the entry was given it in), out of line, as GNU's compiler
-/// puts a DEFUN's signalling path (Fsymbol_name's CHECK_SYMBOL) in the
-/// function's `.cold' part.  A C function, which does not unwind, so
-/// that an entry calls it last with no frame of its own.
+/// register the entry was given it in), out of line: the words
+/// CHECK_SYMBOL refuses, whose signal GNU's compiler puts in the
+/// function's `.cold' part (Fsymbol_name.cold), and the unbound marker.
+/// A C function, which does not unwind, so that an entry calls it last
+/// with no frame of its own.
 #[cold]
 #[inline(never)]
 extern "C" fn invoke_unary_subr(argument: NativeWord, index: usize) -> NativeWord {
@@ -3636,34 +3672,75 @@ extern "C" fn invoke_unary_subr(argument: NativeWord, index: usize) -> NativeWor
 /// data.c:Fkeywordp.  A word with the symbol tag (lisp.h:BARE_SYMBOL_P,
 /// the tag alone) names a cell, lispsym's for nil, t and the unbound
 /// marker, and answers from its name's first byte and its `interned'
-/// field (`SymbolName::is_keyword'), as GNU's reads them; the unbound
-/// marker's cell has no string for a name and answers nil, as `kind'
-/// had it answer.  A symbol with position is one only while
-/// symbols_with_pos_enabled is set (lisp.h:SYMBOLP), so for that object
-/// alone the variable is read, through the active call, as
-/// `direct_native_symbolp' reads it; any other object answers nil.
-/// Nothing here signals, allocates or runs Lisp, so the handlers stay as
-/// native code left them.
+/// field (`native_keywordp_of_cell'); the unbound marker's cell has no
+/// string for a name and answers nil, as `kind' had it answer.  Any other
+/// word is `keywordp_of_another_word''s: a symbol with position is one
+/// only while symbols_with_pos_enabled is set (lisp.h:SYMBOLP), so for
+/// that object alone the variable is read, through the active call, as
+/// `direct_native_symbolp' reads it.  Nothing here signals, allocates or
+/// runs Lisp, so the handlers stay as native code left them.
 pub(super) extern "C" fn direct_native_keywordp(object: NativeWord) -> NativeWord {
     if object & TAG_MASK == TAG_SYMBOL {
         // SAFETY: a symbol-tagged word is the offset of its cell from
         // lispsym, nil's, t's and the unbound marker's among them.
-        return native_boolean(unsafe { SymbolName::of_word(object) }.is_keyword());
+        return native_boolean(native_keywordp_of_cell(unsafe {
+            SymbolName::of_word(object)
+        }));
     }
     keywordp_of_another_word(object)
 }
 
+/// Fkeywordp's body of a symbol's cell, `SymbolName::is_keyword''s test in
+/// this C function, which does not unwind: the name's first byte read by
+/// `StringObjectRef::first_byte_in_c_function', whose test of a mutable
+/// guard stops the process where the panic would have left the entry's
+/// `extern "C"' frame, as it stopped it there before.
+#[inline(always)]
+fn native_keywordp_of_cell(symbol: SymbolName) -> bool {
+    let Some(name) = symbol.lisp_name().string_ref() else {
+        return false;
+    };
+    name.first_byte_in_c_function() == b':'
+        && symbol.cell().interned() == crate::lisp::alloc::SymbolInterned::InInitialObarray
+}
+
 /// `direct_native_keywordp' of a word without the symbol tag, out of line
 /// after Fkeywordp's first test, SYMBOLP's bare symbol tag, and a C
-/// function, which does not unwind, so that the entry calls it last.
-#[cold]
+/// function, which does not unwind, so that the entry calls it last: a
+/// word that is not vectorlike answers nil from its tag, as
+/// `predicates::keywordp' answers it, with no frame; a vectorlike one is
+/// `keywordp_of_vectorlike''s.
 #[inline(never)]
 extern "C" fn keywordp_of_another_word(object: NativeWord) -> NativeWord {
+    if object & TAG_MASK != TAG_VECTORLIKE {
+        return native_boolean(false);
+    }
+    keywordp_of_vectorlike(object)
+}
+
+/// `keywordp_of_another_word' of a vectorlike word.  Only a symbol with
+/// position whose position is a fixnum (as `symbol_with_pos_words' asks)
+/// and whose sym has the symbol tag can be a keyword, and only while
+/// symbols_with_pos_enabled is set, read through the active call for that
+/// object alone, as `direct_native_symbolp' reads it; then its sym's cell
+/// answers as a bare symbol's does (`native_keywordp_of_cell').  Every
+/// other object answers nil.
+#[inline(never)]
+extern "C" fn keywordp_of_vectorlike(object: NativeWord) -> NativeWord {
     // SAFETY: the caller's argument word is live.
-    let object = unsafe { Value::from_word(object) };
-    native_boolean(predicates::keywordp(&object, || {
-        with_active(|active| unsafe { &*active.interpreter.get() }.symbols_with_positions_enabled())
-    }))
+    let Some(positioned) = unsafe { Value::from_word(object) }.symbol_with_pos_ref() else {
+        return native_boolean(false);
+    };
+    let symbol = positioned.symbol().word();
+    native_boolean(
+        positioned.position().is_fixnum()
+            && symbol & TAG_MASK == TAG_SYMBOL
+            && with_active(|active| {
+                unsafe { &*active.interpreter.get() }.symbols_with_positions_enabled()
+            })
+            // SAFETY: a symbol-tagged word names its cell.
+            && native_keywordp_of_cell(unsafe { SymbolName::of_word(symbol) }),
+    )
 }
 
 /// fns.c:Fnth for the subr at INDEX, as `direct_native_bare_symbol' is
