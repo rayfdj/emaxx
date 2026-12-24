@@ -20381,7 +20381,7 @@ unsafe extern "C" fn native_subr_1272(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    unsafe { super::runtime::call_many_subr(1272, 0, ENTRY_1272, nargs, args) }
+    unsafe { super::runtime::direct_native_logand(1272, nargs, args) }
 }
 
 unsafe extern "C" fn native_subr_1273(
@@ -20430,7 +20430,7 @@ unsafe extern "C" fn native_subr_1277(
     nargs: isize,
     args: *const super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
-    unsafe { super::runtime::call_many_subr(1277, 1, ENTRY_1277, nargs, args) }
+    unsafe { super::runtime::direct_native_quo(1277, nargs, args) }
 }
 
 unsafe extern "C" fn native_subr_1278(

@@ -860,6 +860,16 @@ const EXACT_NATIVE_C_FAST_PATHS: &[NativeCFastPathContract] = &[
         contract_test: "window_top_child_entry_agrees_over_the_windows",
     },
     NativeCFastPathContract {
+        primitive: "/",
+        owner: "data.c:Fquo",
+        contract_test: "many_entries_answer_as_invoke_subr",
+    },
+    NativeCFastPathContract {
+        primitive: "logand",
+        owner: "data.c:Flogand",
+        contract_test: "many_entries_answer_as_invoke_subr",
+    },
+    NativeCFastPathContract {
         primitive: "purecopy",
         owner: "alloc.c:Fpurecopy",
         contract_test: "context_entries_agree_with_their_primitives",

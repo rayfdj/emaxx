@@ -3008,10 +3008,12 @@ fn invoke_other_subr(
     }
 }
 
-/// `invoke_other_subr' through DIRECT, a subr's body.
+/// `invoke_other_subr' through DIRECT, a subr's body: the constant of a
+/// general entry, or the function an entry of its own calls in line
+/// (`direct_native_quo').
 #[inline(always)]
 fn invoke_direct_subr(
-    direct: crate::lisp::primitives::DirectPrimitive,
+    direct: impl FnOnce(&mut Interpreter, &[Value], &mut Env) -> Result<Value, LispError>,
     arguments: &[NativeWord],
 ) -> NativeWord {
     let active = ACTIVE_CALL.get();
@@ -3092,6 +3094,71 @@ pub(crate) unsafe fn call_many_subr(
         return invoke_direct_subr(direct, unsafe {
             std::slice::from_raw_parts(arguments, argument_count.cast_unsigned())
         });
+    }
+    // SAFETY: the caller's.
+    unsafe { invoke_subr_many(index, argument_count, arguments) }
+}
+
+/// data.c:Fquo for the subr at INDEX, as `call_many_subr' calls a
+/// general subr's body, but the body a function rather than the
+/// constant's pointer: of the caller's count, at least Fquo's minimum of
+/// one, and vector, `primitives::quo', the function the subr's arm also
+/// calls, as native code's call through comp.c's freloc slot reaches
+/// Fquo itself, which the compiler may put in line.  An error leaves through
+/// `invoke_direct_subr''s `remember_active_helper_error', as the general
+/// entry's does, after the body has returned it.  A count below one (a
+/// negative one among them) is `invoke_subr_many''s.  The vector is not
+/// tested: with a count of one or more no caller passes null (comp.c's
+/// emit_limple_call_ref and backend.rs's `call_ref' and `named_call_ref'
+/// pass a frame slot's or a local array's address, the Rust callers a
+/// slice's), as `direct_native_apply' tests none.
+///
+/// # Safety
+/// As comp.c's call: ARGUMENT_COUNT live words at ARGUMENTS, an address
+/// that is not null when the count is one or more.
+#[inline(always)]
+pub(super) unsafe fn direct_native_quo(
+    index: usize,
+    argument_count: isize,
+    arguments: *const NativeWord,
+) -> NativeWord {
+    if argument_count >= 1 {
+        // SAFETY: generated code's count, at least one, and its vector of
+        // live words, at an address that is not null (above).
+        let arguments =
+            unsafe { std::slice::from_raw_parts(arguments, argument_count.cast_unsigned()) };
+        return invoke_direct_subr(
+            |interpreter, values, _| crate::lisp::primitives::quo(interpreter, values),
+            arguments,
+        );
+    }
+    // SAFETY: the caller's.
+    unsafe { invoke_subr_many(index, argument_count, arguments) }
+}
+
+/// data.c:Flogand for the subr at INDEX, as `direct_native_quo' is of
+/// Fquo: of any count of words in a vector, `primitives::logand', the
+/// function the subr's arm also calls.  A negative count or a null
+/// vector is `invoke_subr_many''s: GNU's MANY ABI may pass null for no
+/// argument, and a slice's address is never null.
+///
+/// # Safety
+/// As `invoke_subr_many''s: generated code's MANY count and vector.
+#[inline(always)]
+pub(super) unsafe fn direct_native_logand(
+    index: usize,
+    argument_count: isize,
+    arguments: *const NativeWord,
+) -> NativeWord {
+    if argument_count >= 0 && !arguments.is_null() {
+        // SAFETY: generated code's count, not negative, and its vector of
+        // live words.
+        let arguments =
+            unsafe { std::slice::from_raw_parts(arguments, argument_count.cast_unsigned()) };
+        return invoke_direct_subr(
+            |interpreter, values, _| crate::lisp::primitives::logand(interpreter, values),
+            arguments,
+        );
     }
     // SAFETY: the caller's.
     unsafe { invoke_subr_many(index, argument_count, arguments) }
@@ -11717,7 +11784,8 @@ mod tests {
         unsafe { entry(count, vector) }
     }
 
-    /// Each general MANY subr's link-table entry answers as the primitive
+    /// Each MANY subr's link-table entry, a general one or one of its own
+    /// that calls its body in line (`/', `logand'), answers as the primitive
     /// does, the same value (`equal', for a new object) or the same
     /// condition, from its first call on: at its minimum count and above
     /// it, with no arguments and a null vector, and below its minimum,
