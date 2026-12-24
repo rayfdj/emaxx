@@ -4331,10 +4331,11 @@ pub(super) unsafe extern "C" fn direct_native_funcall(
 /// Ffuncall makes).  comp.c's emit_limple_call_ref passes the address of
 /// a frame slot or of a local array, never null (backend.rs's
 /// `named_call_ref' alike), so the address is not tested, as
-/// `direct_native_funcall' does not test it.  A count below one (a
+/// `direct_native_funcall' does not test it.  A count of zero (a
 /// compiled `(apply)', a discarded funcall of a variable holding `apply')
 /// is `invoke_subr_many's, which signals wrong-number-of-arguments where
-/// GNU's Fapply reads args[-1], the deviation round 461 recorded by name.
+/// GNU's Fapply reads args[-1], the deviation round 461 recorded by name;
+/// a negative count, which comp.c never passes, is its native-ice.
 ///
 /// # Safety
 /// As comp.c's call: ARGUMENT_COUNT live words at ARGUMENTS, a valid
@@ -5174,7 +5175,8 @@ fn invoke_native_apply(active: &ActiveCall, arguments: &[NativeWord]) -> Option<
 /// eval.c:Fapply's count of the arguments of its Ffuncall of FUNCTION,
 /// given COUNT of them (2728-2747): a symbol's function cell read once
 /// ("Optimize for no indirection"), the chain followed when the cell
-/// holds a symbol (nil and t among them), then the object's header
+/// holds a symbol (nil among them; t is answered as itself, where
+/// indirect_function follows t's cell), then the object's header
 /// tested once, SUBRP and inside it the allocated area
 /// bits for a native function against a DEFUN's static subr; a SUBRP
 /// whose maximum exceeds COUNT and whose minimum COUNT meets is called
@@ -5762,8 +5764,9 @@ fn native_call_has_pending_error(active: &ActiveCall) -> bool {
 /// maybe_quit cadence, for Fapply's count, Fmapcar's Flength and Flength's
 /// own.  Ok(None) leaves the signal of a dotted or circular list to each
 /// caller's subr (`wrong-type-argument listp' with the list's end, or
-/// `circular-list' with the list); Err means maybe_quit has already
-/// installed the non-local exit in the active native call.
+/// `circular-list' with the tail at which the cycle is found); Err means
+/// maybe_quit has already installed the non-local exit in the active
+/// native call.
 fn native_proper_list_length(active: &ActiveCall, list: NativeWord) -> Result<Option<usize>, ()> {
     let mut length = 0_usize;
     let mut tail = list;
