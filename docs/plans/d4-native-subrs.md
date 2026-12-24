@@ -875,9 +875,15 @@ over the probes) the order is S11 (about 540), S12 (97), S13 (94), S16
 
 - **What moves**: `vectorp`'s predicate inline in its entry (the arm's
   expression, 2.3); `bare-symbol`'s unbound test dropped only if no path
-  can pass the marker.
+  can pass the marker; the positioned path of the `symbol-name`,
+  `symbol-plist` and `keywordp` entries (round 462) without its tests of
+  states no constructor makes (the position a fixnum, the sym's symbol
+  tag and the unbound marker, where GNU has `eassume (BARE_SYMBOL_P
+  (sym))`), together with the body's (`symbol_with_pos_words`), only if
+  no path makes them (round 462's re-check, R1).
 - **Expected** (est.): `vectorp` 71.1 to about 61 (58); `bare-symbol`
-  64.1 to 61 or unchanged.
+  64.1 to 61 or unchanged; `symbol-name-pos` and `plist-pos` 84.1 to
+  about 74 (71).
 
 #### S19. `facts` and the run-time subr indexes (no probe moves)
 
