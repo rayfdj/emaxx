@@ -3936,15 +3936,15 @@ fn native_byte_compiled_and_interpreted_quo_times_and_logand_answer_as_their_def
     // Each subr with no, one, two and three arguments of each kind
     // (fixnums, a result past the fixnums, bignums, a float first, later
     // and alone, a marker in a buffer and one pointing nowhere, a zero
-    // divisor, integer and float, `most-negative-fixnum' divided by -1,
-    // non-numbers in each place, a float to `logand') from native code
-    // with no handler of its own and with one, byte code and the
-    // interpreter, and through native `funcall' (by symbol and of the
-    // object), `apply' and `mapcar'; `/' of no argument not from native
-    // code calling it directly, where GNU's Fquo reads a first word the
-    // caller did not pass (a crash).  Then the frames between the
-    // debugger and the caller at a signal from inside each subr: none
-    // for a native call of the subr's entry.
+    // divisor, integer and float, `most-negative-fixnum' divided by -1
+    // and that quotient by -1 again, non-numbers in each place, a float
+    // to `logand') from native code with no handler of its own and with
+    // one, byte code and the interpreter, and through native `funcall'
+    // (by symbol and of the object), `apply' and `mapcar'; `/' of no
+    // argument not from native code calling it directly, where GNU's
+    // Fquo reads a first word the caller did not pass (a crash).  Then
+    // the frames between the debugger and the caller at a signal from
+    // inside each subr: none for a native call of the subr's entry.
     let corpus = Corpus::new();
     let program = corpus.write(
         "native-quo-times-logand.el",
@@ -4009,7 +4009,8 @@ fn native_byte_compiled_and_interpreted_quo_times_and_logand_answer_as_their_def
    (list '/ (- zz-big) 7.0) (list '/ zz-m 2) (list '/ 21 zz-m) (list '/ zz-mn 2) (list '/ 2 zz-mn)
    '(/ x 2) '(/ 2 x) '(/ "a" 2) '(/ 2 (1))
    '(/ 100 3 2) '(/ 100 3 2.0) '(/ 100 3.0 2) '(/ 100.0 3 2) '(/ 5 0 1) '(/ 5 0 1.0) '(/ 5 1 0)
-   (list '/ most-negative-fixnum -1 1) (list '/ most-negative-fixnum 1 -1) (list '/ zz-big 2 2)
+   (list '/ most-negative-fixnum -1 1) (list '/ most-negative-fixnum 1 -1)
+   (list '/ most-negative-fixnum -1 -1) (list '/ zz-big 2 2)
    (list '/ 7 zz-big 1.0) (list '/ zz-m 2 2) (list '/ 2 1 zz-m) (list '/ 2 1 zz-mn)
    '(/ 2 x 0) '(/ 2 0 x) '(/ 2 x 1.0) '(/ x 2 1.0) '(/ 2 3 x) (list '/ 2 zz-mn 1.0)
    ;; `*'
