@@ -210,6 +210,13 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   inline words' zeroing and registration stay, since a collection inside
   a finalizer scans from the outer collection's stack top (D135).
   Sixteen probes are above 5.7's bound.  S15 is next.
+  Round 465: stage S15, `/' and `logand' answer in entries of their own
+  and Fquo's body comes nearer arith_driver's count (`logand' 150.2 to
+  112.2 against GNU's 147.0, within 5.7's bound; `/' 232.1 to 175.2
+  against 158.0, 14.2 over its bound, the entry's count test and `quo'
+  out of line in the entry recorded by name as deviations, the rest
+  LLVM's code generation of GNU's form).  Fifteen probes are above 5.7's
+  bound.  S14 is next.
 - **Done: D9** (round 376).  A one-argument recursion of dynamic-binding
   byte code costs 634.0 instructions a level against GNU's 636.2 (693.0
   before); the lexical one 360.1 against 314.9, and the suite's
@@ -27497,6 +27504,201 @@ setup_process_coding_systems's check now refuses). A 13-form
   (`standard_hash_entry', `coding_id_symbol', `load_coding_system',
   called as often and of the same size in both) and a HashMap with a
   random seed.
+- **Round 465: `/' and `logand' answer in entries of their own, and
+  Fquo's body comes nearer arith_driver's count (M2, D4, the plan's
+  stage S15; not closed).**  **GNU**: check_number_coerce_marker (data.c
+  2682) tests MARKERP, then NUMBERP by the tag, CHECK_TYPE's
+  wrong_type_argument out of line; arith_driver (3215) folds in a
+  machine integer while each value is an integer within intmax_t
+  (INTEGERP in line, integer_to_intmax: a fixnum itself, a bignum
+  through bignum.c's bignum_to_intmax, 3235), Adiv dividing with no
+  overflow test by the invariant of 3250-3252, make_int in line
+  (lisp.h); Fquo (3315) checks its first argument, divides 1 for one
+  argument, scans the later divisors for a float (floatop_arith_driver)
+  and tail-calls arith_driver; Flogand (3459) answers -1 for no
+  argument, its check_integer_coerce_marker for one, arith_driver's
+  Alogand past that; native code calls both through their freloc slots
+  (comp.c).  **Before**: `/' and `logand' were general MANY entries
+  (5.1's slice, call, Result test and frame fold, then the arm's own
+  slice and second check); check_number_coerce_marker decoded `kind' and
+  built its error in line, which gave it a frame before its first test
+  (18 instructions a call); normalize_integer_value tested the fixnum
+  range twice, out of line; arith_driver read a bignum operand by
+  copying its digits, and Rust's division tested INTMAX_MIN / -1;
+  `logand''s arm folded fixnums by `fold_fixnums'.  **The change**:
+  1a71e51e makes check_number_coerce_marker test MARKERP by the tag and
+  the header (`Value::marker_ref', as the other PSEUDOVECTOR_TYPEP
+  helpers are), then FIXNUMP, BIGNUMP and FLOATP, its signal from a cold
+  function of its own (`number_or_marker_p_error', as
+  wrong_type_argument is), so that it is in line in each caller with no
+  frame; normalize_integer_value becomes `Value::Integer', lisp.h's
+  make_int, in line; arith_driver reads a bignum within intmax_t where
+  it is, through `bignum_to_intmax', out of line as bignum.c's is;
+  Fquo's float scan tests the tag.  2e4c0099 gives `/' and `logand'
+  entries of their own (`direct_native_quo', `direct_native_logand')
+  calling `quo' and `logand', the functions their arms now call too:
+  `/''s entry tests its count (at least one) and no address, as
+  `direct_native_apply' does since round 464, and `logand''s its count
+  and a null vector, as the general entry does (GNU's MANY ABI may pass
+  null for no argument); an error leaves through
+  `remember_active_helper_error' as the general entry's does.  The
+  generator selects the two names inside its scanned span, both tables
+  regenerated (Linux by CI's recipe, Darwin by `--reemit'); abi.rs's
+  count of general MANY entries goes from 53 to 51; the anti-cheat
+  inventory gains data.c:Fquo and data.c:Flogand.  `logand''s bignum
+  fold goes out of line (`bignum_logand', as bignum_arith_driver is),
+  which lets LLVM put `logand' in line in its entry.  9711247a puts
+  Fquo's one-argument arm, its float arm and its no-argument error, and
+  marker_position's error in the check, out of line (`quo_one',
+  `quo_float', `quo_without_arguments', `marker_position_error'), which
+  leaves `quo' with no frame; LLVM still calls it from the entry.
+  33da8942 states data.c's invariant to the compiler as GNU's eassume
+  does, `assert_unchecked(accum >= MOST_NEGATIVE_FIXNUM)' in the
+  division arm (ACCUM starts as a fixnum and a division run only divides
+  it, by a divisor that is not 0, so its largest value is
+  MOST_POSITIVE_FIXNUM + 1), and the INTMAX_MIN test goes.  67a74c22
+  (the review's F3) tests BIGNUMP by the tag before calling
+  `bignum_to_intmax', as data.c 3235's INTEGERP is in line, so that a
+  float past the first argument breaks the loop in line; 31b3360c and
+  eca7f757 correct comments.  No static, cache, table, dispatch or type
+  was added; the attributes added are the out-of-line ones named above
+  (`#[cold]', `#[inline(never)]'), each shown needed in the log but
+  `quo_one''s and `quo_float''s, which no build isolates.  **The inline
+  hint is not taken**: `#[inline(always)]' on `quo' puts it in line in
+  its entry (`native-quo' 175.2 against 182.1 at 2e4c0099), but it moves
+  the gate profile's codegen units so that abi.rs's
+  `each_subr_carries_the_constant_entry_of_its_name' fails for
+  `zlib-available-p' (the hint removed, it passes); that test is not to
+  be changed, so `quo' stays a call.  **Tests**, each committed before
+  its change: a cli_parity guard (238ead58) of `/', `*' and `logand'
+  with no, one, two and three arguments, fixnums, a result overflowing
+  into a bignum, bignum operands, a float at each place, a marker in a
+  buffer and one pointing nowhere, division by zero,
+  `most-negative-fixnum' by -1, a non-number and `logand' of a float,
+  through eight callers (native code with and without a handler, byte
+  code, the interpreter, native `funcall' of the symbol and of the subr,
+  native `apply' and `mapcar'), 117 rows and 17 rows of the frames at a
+  signal, GNU's, the base's and the head's alike, plain and under
+  EMAXX_GC_VERIFY=1; `(/)' from native code naming `/' is left out,
+  since GNU's Fquo reads args[0] and its binary aborts, where the base
+  and the head signal wrong-number-of-arguments (it is covered through
+  `funcall', `apply', `mapcar', byte code and `eval'); 15 rows of the
+  MANY entries' agreement test (9a10920e, run on 1a71e51e, its message's
+  "at the base" notwithstanding); rows dividing `most-negative-fixnum'
+  by -1 twice (0afcf67b) and reading a bignum within intmax_t in the
+  loop (86482734).  The mutation evidence (log, C2 and C5, two scratch
+  builds, none committed): each exclusion the round's code makes (the
+  entries' count and null tests, the check's MARKERP test and each
+  NUMBERP arm, arith_driver's fixnum test, the zero divisor, `quo''s
+  one-argument arm and float scan, `logand''s fixnum test) has a row
+  that fails without it; four have none, three because no answer moves
+  without them (the bignum read's fallback, `bignum_logand''s start from
+  the argument itself, `logand''s one-argument arm) and one because no
+  Lisp caller reaches it (`quo''s no-argument test); the gate profile
+  checks the asserted invariant on the guard's rows.  67a74c22's test
+  moves no answer (`bignum_to_intmax' answered None for every value that
+  is no bignum).  **The review** (one narrow reviewer, m2/r465-review.md
+  in the notes) passed the scope (numeric_ordering, the comparisons'
+  slow path, 143 to 155 instructions with the check in line there, its
+  probe 24 cheaper), the entries (both tables rebuilt byte for byte),
+  the behaviour (the count test kept), the guards (GNU, the base and the
+  head alike on them and on 51 rows of its own) and the mutation table;
+  it found the invariant's contract met on every path to it, and
+  `logand''s fold not GNU's structure but the base's, answering as
+  GNU's.  Its findings: F1, two comments said `/''s entry calls its body
+  in line; F2, `logand''s comments misstated arith_driver's Alogand
+  loop; F3, arith_driver called `bignum_to_intmax' for every value that
+  is no fixnum, where data.c 3235 tests INTEGERP in line; F4, the log's
+  account of `/' over the bound was incomplete.  67a74c22 fixes F3,
+  31b3360c F1, F2 and the invariant's line numbers, and the account
+  below is the reviewer's reconciliation (F4).  The re-check found F3
+  fixed in GNU's form with no answer moved (the guard and the reviewer's
+  51 rows GNU's on 67a74c22's build, plain and under EMAXX_GC_VERIFY=1),
+  F1 fixed, and F2 fixed but for one parenthetical that the reviewer's
+  own F2 text had misled (bignum_arith_driver also starts at a first
+  argument that is a bignum, data.c 3225 and 3265-3267), which eca7f757
+  corrects, its lines wrapped again; it named the fixnum path's one
+  instruction more at 67a74c22 as register assignment (CODE spilled
+  where the vector was) and settled startup (below).  A first gate on
+  31b3360c failed one library test,
+  `word_level_entries_agree_with_their_primitives', whose lists of the
+  generator's targets lacked the two new entries (the round had run the
+  entries' other tests, not this one); c75a0092 lists them with `+' and
+  `-' among the MANY entries the MANY entries' agreement test compares.
+  **Validation** of the round's twelve commits through c75a0092, gate
+  profile, one test thread a process, run as a user other than root: the
+  grouped gate 3,916 passed, 0 failed, 2 ignored; cli 30, cli_parity 308
+  (the round's guard among them), ert_runner 3, native_comp_identity 1,
+  native_thread_continuations 18, package_lifecycle 5, runtime_ownership
+  7 and runtime_forgotten_handle 1; the doctests, 9 passing and 18 that
+  must fail to compile; the harness's own tests 59.  The round audit
+  reports no hard finding, 542 changed lines with 1 test and 3
+  assertions added and one changed (abi.rs's count of general MANY
+  entries, 53 to 51, above).  Clippy `-D warnings' and rustfmt clean
+  (Clippy on 31b3360c; c75a0092 changes a test's lists only).  **Cost**
+  (callgrind, the minimal environment, the base 2de19547's release in a
+  directory as long as the head's): `native-logand' 150.2 to 112.2 a
+  unit (GNU 147.0), 37.8 under 5.7's bound; `native-quo' 232.1 to 175.2
+  (158.0), 14.2 over the bound of 161 (17.2 over GNU's, 1 of it the
+  probe's `<').  By function a call, the entry 19, `quo' 30 and
+  arith_driver 70 (119) against GNU's Fquo 26,
+  check_number_coerce_marker 11 twice and arith_driver 55 (103); the
+  reviewer's reconciliation pairs the rest and leaves 44 instructions of
+  Emaxx's against 28 of GNU's.  Of Emaxx's 44: the count test of `/''s
+  entry (2), a deviation by name, "`/''s entry tests its count": GNU's
+  Fquo has none and aborts on `(/)' from native code; `quo' called out
+  of line from the entry (12: a push and a pop, four argument moves, the
+  call, the Result's test, the return), a deviation by name, "`quo' out
+  of line in the entry of `/'": only the inline hint puts it in line,
+  and the hint breaks abi.rs's test (in line, the interpreter's second
+  load and `quo''s no-argument test, 3, would fold too); 5.3's context
+  floor, ACTIVE_CALL's read and test (3) and the interpreter's load; and
+  LLVM's code generation of GNU's form: the 64-to-32-bit division bypass
+  (`mov; or; shr; je', 4, the x86 backend's tuning of the generic
+  target, removable only by a target flag), the spills and reloads
+  (67a74c22's one more is CODE's spill, register assignment), the
+  hoisted header constants (3), the tag tests' `mov; and; cmp' form
+  against GCC's `lea; and', the rotated loop's jumps, the Result's tag,
+  a second copy of VAL and an argument move, and two executed padding
+  nops in `quo' (the JCC-erratum alignment .cargo/config.toml asks for).
+  GNU's 28 are its out-of-line checks' calls (13), Fquo's larger frame
+  (7), the switch's bound test and table address (6) and two moves.  The
+  fixnum's tag tested twice is not an excess: GNU tests it twice too.
+  The slow paths are cheaper than the base's: `/' of one argument 165.2
+  to 143.2, of three 346.1 to 269.1, of a bignum 1,693.4 to 1,669.4, of
+  a float divisor 458.0 to 430.1 (67a74c22's 9 among it), of a marker
+  280.1 to 215.2, of a non-number 2,542.7 to 2,535.7; `logand' of one
+  argument 114.1 to 96.1, of three 216.1 to 179.1, of a bignum 789.1 to
+  624.2, of a marker 802.2 to 678.2, of a float and a non-number 2,790.1
+  and 2,792.1 to 2,680.1 and 2,682.2.  The check's other callers are
+  cheaper too: `*' 119.2 to 115.1, `%' 251.2 to 232.1, `mod' 259.8 to
+  238.8, `<' of a float 773.1 to 749.1 (numeric_ordering 143 to 155 with
+  the check in line there), `max' 834.1 to 806.1, `abs' 172.2 to 154.1,
+  `floor' 200.2 to 182.1.  The other native probes within 0.2 of the
+  base.  probes.sh (bin/b465a against bin/h465c, 67a74c22's build;
+  labels b465b and h465c): `callint' 369.0 cheaper, `lex-rec' and
+  `dyn-rec' 39.4 and 41.0 cheaper; `callint-p' 7.2 dearer on one run,
+  3.9 and 4.5 cheaper by function (fn.py, PAD min and 1000); `mapcar-bc'
+  16.7 dearer, 6.6 cheaper and 11.1 dearer by function (5.7 of it a
+  randomly seeded HashMap's inserts), placement by the reviewer's
+  account of 33da8942's build, whose functions rise alike: the literals
+  "gc-cons-percentage" and "read" share a slot of the symbol-name
+  address cache (`AddressNames', types/symbols.rs 34) and evict each
+  other, so collect_active's lookup walks the obarray more often (1,306
+  walks against 1,301 at 600 iterations, about 60 instructions each in
+  both builds); the round touches no symbol code.  Startup 4,287 over
+  the base on four-run means (the reviewer's two-run means +3,145;
+  33da8942's build was 9,814 under): placement and seeding, each rising
+  function accounted for instruction by instruction by the reviewer:
+  standard_hash_entry walks 89 more steps over the same 11,997 eq-table
+  lookups, heap symbols being hashed by their offset from LISPSYM, which
+  moved with the text (0xf40000 to 0xf42600); install_symbol executes
+  padding nops where its branches moved; a function LLVM split
+  differently (net 120 cheaper); pdumper_load's probing over symbol
+  addresses and memcmp of moved literals vary between runs of one
+  binary; the round's own code is cheaper.  It is accepted as round 464
+  accepted its startup.  Text 9,824 bytes larger (13,603,365 to
+  13,613,189).
 - **Round 367 is unfinished: its draft is packaged in `wip/r367/`, and
   `src/` is round 366's.**  The subject is the finding below that `nil'
   and `t' are symbols to eval_sub.  `wip/r367/impl.patch` is the change
@@ -32371,6 +32573,21 @@ ert-tests as a whole 26,307 ms against 27,211.
   The first acceptance was in round 396's run: GNU's side timed out.
 
 **Findings recorded, not fixed:**
+- **Found after the scope lock (round 465), outside the round.**  One
+  line each: GNU's Fquo reads args[0] with no count test, so native code
+  calling `(/)' (comp.el makes a callref of a MANY subr whatever the
+  count) aborts GNU, where Emaxx's entry tests the count; `AddressNames'
+  (types/symbols.rs 34), a direct-mapped cache of symbol names keyed by
+  a literal's address, which GNU has not: its slot collisions move with
+  any change to .rodata and make probes rise or fall by placement (round
+  465's mapcar-bc), which the PAD runs cannot detect; `logand' takes
+  markers and bignums within intmax_t through a BigInt fold where GNU's
+  arith_driver keeps them in a machine integer (l-marker 678.2 against
+  GNU's 183.0, l-big 624.2 against 301.0), the base's shape; `quo''s
+  no-argument test, which GNU's Fquo has not; replace-match's arm split
+  by LLVM into a stub and a function (+1.0 at 2e4c0099); numeric.rs's
+  `logical_operand' doc paragraph stacked above
+  `single_logical_operand''s.
 - **Found after the scope lock (round 464), outside the round.**  One
   line each: GNU's Fapply stores a one-element spread list's element
   into its caller's vector (eval.c 2719-2721) and run_hook_with_args
