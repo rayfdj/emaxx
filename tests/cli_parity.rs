@@ -18593,6 +18593,240 @@ fn native_code_calls_apply_as_fapply_does() {
 }
 
 #[test]
+fn native_byte_compiled_and_interpreted_apply_spreads_and_pads_as_fapply_does() {
+    // A guard for the D4 plan's stage S16, Fapply's own work.  eval.c's
+    // Fapply (2700-2770) counts the spread list with list_length (fns.c
+    // 118: FOR_EACH_TAIL's cycle test and maybe_quit, CHECK_LIST_END),
+    // calls Ffuncall with its own vector for a list of no element or
+    // one, and else reads FUN, its first argument, as its symbol's
+    // function cell, followed by indirect_function when that holds a
+    // symbol (2728-2737); for a SUBRP whose maximum exceeds the count
+    // and whose minimum the count meets it takes the maximum, the rest
+    // nil (2739-2747), and copies and spreads into a SAFE_ALLOCA_LISP
+    // vector for Ffuncall, whose frame shows the padding.  From native
+    // code with no handler of its own and with one, native `funcall' of
+    // a variable holding `apply', native `mapcar' of it (`apply' of one
+    // argument, its list), byte code and the interpreter: zero to twelve
+    // spread words, with no fixed argument and with one, of a native
+    // MANY function, a C MANY subr and a native function of eight
+    // optional arguments (padded past the eight inline words); each kind
+    // of callee, by symbol and as the object, with one and two spread
+    // words and with debug-on-next-call (the debugger reads the frames
+    // outside it): native, native MANY, dynamic native, byte code,
+    // interpreted, a native function that collects, aliases and a chain
+    // of them, an autoload of an alias and a lambda list; a C subr with
+    // optional arguments by name, by aliases and as the object, whose
+    // frame its callback reads; the words live across collections (the
+    // hook's first function empties the spread list and collects, the
+    // second reads what only Fapply's vector holds, with more than eight
+    // words too); arguments that are no function; dotted, non-list and
+    // circular spread lists, the signal and its data.  The frames of
+    // `apply' and `run-hook-with-args' are printed by name alone: GNU's
+    // Fapply stores the element of a one-element list into its caller's
+    // vector, which a Bcall's or eval_sub's frame of `apply' shows, and
+    // run_hook_with_args stores each hook function into args[0], which
+    // its own frame shows; Emaxx stores into neither.
+    let corpus = Corpus::new();
+    corpus.write(
+        "zz-auto.el",
+        r##";;; -*- lexical-binding: t -*-
+(defalias 'zz-c-auto 'zz-c-nat)
+"##,
+    );
+    let program = corpus.write(
+        "native-apply-fapply.el",
+        r##";;; -*- lexical-binding: t -*-
+(add-to-list 'load-path (file-name-directory load-file-name))
+(define-error 'zz-err "zz")
+(defvar zz-log nil)
+(defvar zz-dlog nil)
+(defvar zz-spread nil)
+(defvar zz-hook nil)
+(defvar zz-apply 'apply)
+;; A summary of a value: lists to sixteen elements and four levels, a
+;; function object by its type.
+(defun zz-sh (x &optional d)
+  (setq d (or d 0))
+  (cond ((or (symbolp x) (numberp x) (stringp x)) x)
+        ((consp x)
+         (if (> d 3) 'cons
+           (let ((r nil) (n 0))
+             (while (and (consp x) (< n 16))
+               (push (zz-sh (car x) (1+ d)) r)
+               (setq x (cdr x) n (1+ n)))
+             (nconc (nreverse r) (if (consp x) 'more (zz-sh x (1+ d)))))))
+        (t (type-of x))))
+;; The three frames outside the frame of NAME, each (EVALD FUN ARGS).
+(defun zz-fr (name)
+  (let ((fs (cdr (memq name (mapcar (lambda (f) (if (eq (nth 1 f) name) name f))
+                                    (backtrace-frames)))))
+        (n 0) r)
+    (while (and fs (< n 3))
+      (let ((f (car fs)))
+        (push (if (memq (nth 1 f) '(apply run-hook-with-args)) (nth 1 f)
+                (list (car f) (zz-sh (nth 1 f)) (if (car f) (zz-sh (nth 2 f)) (length (nth 2 f)))))
+              r))
+      (setq fs (cdr fs) n (1+ n)))
+    (nreverse r)))
+(defun zz-note (kind args) (push (list kind (zz-sh args) (zz-fr 'zz-note)) zz-log) (list kind (zz-sh args)))
+(defun zz-dbg (&rest a)
+  (push (list (zz-sh a) (zz-fr 'zz-dbg)) zz-dlog)
+  (if (eq (car a) 'exit) (cadr a) nil))
+(dolist (f '(zz-sh zz-fr zz-note zz-dbg)) (byte-compile f))
+;; The callers of `apply': natively compiled with no handler of its own
+;; and with one, its byte-compiled twin and the same function
+;; interpreted, and native code's `funcall' of a variable holding `apply'
+;; and its `mapcar' of `apply' (whose single argument is the list).
+(defmacro zz-calls (handler)
+  (let ((body '(cond ((eq op 'apply1) (apply f))
+                     ((eq op 'apply2) (apply f a))
+                     ((eq op 'apply3) (apply f a b))
+                     ((eq op 'dnc2) (setq debug-on-next-call t) (apply f a))
+                     ((eq op 'dnc3) (setq debug-on-next-call t) (apply f a b))
+                     ((eq op 'hook) (apply #'run-hook-with-args 'zz-hook (zz-fresh a)))
+                     ((eq op 'hook-fixed) (apply #'run-hook-with-args 'zz-hook 'x0 (zz-fresh a)))
+                     (t (error "No op %s" op)))))
+    `(lambda (op f a b)
+       ,(if handler `(condition-case e ,body (zz-err (list 'handled e))) body))))
+(defalias 'zz-n (zz-calls nil))
+(defalias 'zz-h (zz-calls t))
+(defalias 'zz-b (zz-calls nil))
+(defalias 'zz-i (zz-calls nil))
+(defun zz-nf (op f a b)
+  (cond ((eq op 'apply1) (funcall zz-apply f))
+        ((eq op 'apply2) (funcall zz-apply f a))
+        ((eq op 'apply3) (funcall zz-apply f a b))
+        ((eq op 'dnc2) (setq debug-on-next-call t) (funcall zz-apply f a))
+        ((eq op 'dnc3) (setq debug-on-next-call t) (funcall zz-apply f a b))
+        ((eq op 'hook) (funcall zz-apply #'run-hook-with-args 'zz-hook (zz-fresh a)))
+        ((eq op 'hook-fixed) (funcall zz-apply #'run-hook-with-args 'zz-hook 'x0 (zz-fresh a)))
+        (t (error "No op %s" op))))
+(defun zz-nm (op f a b)
+  (car (cond ((eq op 'apply1) (mapcar zz-apply (list f)))
+             ((eq op 'apply2) (mapcar zz-apply (list (cons f a))))
+             ((eq op 'apply3) (mapcar zz-apply (list (cons f (cons a b)))))
+             ((eq op 'dnc2) (setq debug-on-next-call t) (mapcar zz-apply (list (cons f a))))
+             ((eq op 'dnc3) (setq debug-on-next-call t) (mapcar zz-apply (list (cons f (cons a b)))))
+             ((eq op 'hook) (mapcar zz-apply (list (cons #'run-hook-with-args (cons 'zz-hook (zz-fresh a))))))
+             ((eq op 'hook-fixed)
+              (mapcar zz-apply (list (cons #'run-hook-with-args (cons 'zz-hook (cons 'x0 (zz-fresh a)))))))
+             (t (error "No op %s" op)))))
+(defun zz-catch (f &rest args)
+  (catch 'zz-tag (condition-case e (apply f args) (error (list 'caught (zz-sh e))))))
+;; The callees: native (optional arguments, eight of them, &rest, and
+;; dynamic binding), byte code, interpreted, one that collects, aliases
+;; of a native function and of a C subr with optional arguments, an
+;; autoload of an alias of the native one, and a macro.
+(defun zz-c-nat (a &optional b c) (zz-note 'nat (list a b c)))
+(defun zz-c-nat8 (&optional a b c d e f g h) (zz-note 'nat8 (list a b c d e f g h)))
+(defun zz-c-rest (&rest r) (zz-note 'rest r))
+(let ((lexical-binding nil))
+  (eval '(defun zz-c-dyn (a &optional b c) (zz-note 'dyn (list a b c))) nil))
+(defun zz-c-bc (a &optional b c) (zz-note 'bc (list a b c)))
+(defun zz-c-int (a &optional b c) (zz-note 'int (list a b c)))
+(defun zz-c-gc (a &optional b c)
+  (garbage-collect)
+  (make-list 300 (list 'junk))
+  (zz-note 'gc (list a b c)))
+(defun zz-mcf (x) (car (zz-note 'mcf (list x))) "m")
+(defalias 'zz-c-alias 'zz-c-nat)
+(defalias 'zz-c-alias2 'zz-c-alias)
+(defalias 'zz-c-mc 'mapconcat)
+(defalias 'zz-c-mc2 'zz-c-mc)
+(defmacro zz-c-mac (&rest a) (list 'quote a))
+(defun zz-arm () (fset 'zz-c-auto '(autoload "zz-auto" nil nil nil)))
+;; The spread list the hook rows apply: N fresh lists of a fresh string,
+;; which the first hook function empties before it collects, so that the
+;; second reads what only Fapply's vector holds.
+(defun zz-fresh (n)
+  (setq zz-spread (let (l) (dotimes (i n) (push (list i (make-string 2 ?a)) l)) (nreverse l))))
+(defun zz-hook-kill (&rest _)
+  (let ((l zz-spread)) (while l (setcar l nil) (setq l (cdr l))))
+  (setq zz-spread nil)
+  (garbage-collect)
+  (make-list 500 (list 'junk))
+  nil)
+(defun zz-hook-read (&rest a) (zz-note 'read a) nil)
+(setq zz-hook (list #'zz-hook-kill #'zz-hook-read))
+(dolist (f '(zz-n zz-h zz-nf zz-nm zz-catch zz-c-nat zz-c-nat8 zz-c-rest zz-c-dyn zz-c-gc))
+  (native-compile f))
+(dolist (f '(zz-b zz-c-bc zz-mcf zz-fresh zz-hook-kill zz-hook-read)) (byte-compile f))
+(dolist (f '(zz-n zz-h zz-nf zz-nm zz-catch zz-c-nat zz-c-nat8 zz-c-rest zz-c-dyn zz-c-gc))
+  (unless (native-comp-function-p (symbol-function f)) (error "%s is not native" f)))
+(dolist (f '(zz-b zz-c-bc))
+  (unless (byte-code-function-p (symbol-function f)) (error "%s is not byte code" f)))
+(dolist (f '(zz-i zz-c-int))
+  (unless (interpreted-function-p (symbol-function f)) (error "%s is not interpreted" f)))
+(defun zz-one (caller op f a b)
+  (setq zz-log nil zz-dlog nil)
+  (zz-arm)
+  (let* ((debugger #'zz-dbg)
+         (r (zz-catch caller op f a b)))
+    (setq debug-on-next-call nil)
+    (list (zz-sh r) (reverse zz-log) (reverse zz-dlog))))
+(byte-compile 'zz-one)
+(defun zz-row (op f &optional a b)
+  (list op (zz-sh f) (zz-sh a) (zz-sh b)
+        (mapcar (lambda (caller) (zz-one caller op f a b)) '(zz-n zz-h zz-nf zz-nm zz-b zz-i))))
+(defun zz-circ (&rest elts) (let ((l (copy-sequence elts))) (setcdr (last l) l) l))
+(let ((print-escape-newlines t))
+  ;; Zero to twelve spread words, with no fixed argument and with two,
+  ;; of a MANY function and of one padded to eight arguments.
+  (dotimes (n 13)
+    (dolist (row (list (zz-row 'apply2 'zz-c-rest (number-sequence 1 n))
+                       (zz-row 'apply3 'zz-c-rest 0 (number-sequence 1 n))
+                       (zz-row 'apply2 #'list (number-sequence 1 n))
+                       (zz-row 'apply2 'zz-c-nat8 (number-sequence 1 n))
+                       (zz-row 'apply3 'zz-c-nat8 0 (number-sequence 1 n))
+                       (zz-row 'apply1 (cons 'zz-c-rest (number-sequence 1 n)))))
+      (prin1 row) (terpri)))
+  ;; Each kind of callee, by symbol and as the object, with one and two
+  ;; spread words: padded when FUN, followed through its cell, is a SUBRP
+  ;; whose maximum exceeds the count and whose minimum the count meets.
+  (dolist (f (list 'zz-c-nat 'zz-c-rest 'zz-c-dyn 'zz-c-bc 'zz-c-int 'zz-c-gc
+                   'zz-c-alias 'zz-c-alias2 'zz-c-auto
+                   (symbol-function 'zz-c-nat) (symbol-function 'zz-c-dyn)
+                   (symbol-function 'zz-c-bc) (symbol-function 'zz-c-int)
+                   (symbol-function 'zz-c-gc)
+                   '(lambda (a &optional b c) (zz-note 'lam (list a b c)))))
+    (dolist (row (list (zz-row 'apply2 f '(1))
+                       (zz-row 'apply2 f '(1 2))
+                       (zz-row 'apply3 f 1 '(2))
+                       (zz-row 'apply3 f 1 nil)
+                       (zz-row 'apply1 (list f 1 2))
+                       (zz-row 'dnc2 f '(1 2))
+                       (zz-row 'dnc3 f 1 '(2))))
+      (prin1 row) (terpri)))
+  ;; A C subr with optional arguments, by its name, its aliases and as
+  ;; the object; its frame shows the padding.
+  (dolist (f (list 'mapconcat 'zz-c-mc 'zz-c-mc2 (symbol-function 'mapconcat)))
+    (dolist (row (list (zz-row 'apply2 f (list 'zz-mcf '(a)))
+                       (zz-row 'apply3 f 'zz-mcf '((a)))
+                       (zz-row 'apply2 f (list 'zz-mcf '(a) "-"))
+                       (zz-row 'apply1 (list f 'zz-mcf '(a)))
+                       (zz-row 'dnc2 f (list 'zz-mcf '(a)))))
+      (prin1 row) (terpri)))
+  ;; Fapply's words live across collections: the hook's second function
+  ;; reads what the first emptied, with eight words and more.
+  (dolist (n '(1 2 6 9))
+    (dolist (row (list (zz-row 'hook nil n) (zz-row 'hook-fixed nil n)))
+      (prin1 row) (terpri)))
+  ;; Arguments that are no function.
+  (dolist (f (list 5 "s" [1 2] '(1 2) 'zz-c-mac 'if 'when nil t 'zz-c-void))
+    (dolist (row (list (zz-row 'apply2 f '(1 2)) (zz-row 'apply2 f '(1))
+                       (zz-row 'apply3 f 1 '(2 3)) (zz-row 'apply1 (list f 1 2))))
+      (prin1 row) (terpri)))
+  ;; Spread lists that are not proper: the signal and its data.
+  (dolist (l (list '(1 . 2) '(1 2 . 3) 5 (zz-circ 1) (zz-circ 1 2 3) (zz-circ 1 2 3 4 5 6 7 8 9)))
+    (dolist (row (list (zz-row 'apply2 'zz-c-rest l) (zz-row 'apply3 'zz-c-nat 0 l)
+                       (zz-row 'apply2 'list l)))
+      (prin1 row) (terpri))))
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
 fn a_dumped_window_is_a_dead_window_of_the_process_that_loads_the_dump() {
     // pdumper.c:dump_vectorlike writes PVEC_WINDOW with
     // dump_nilled_pseudovec: every Lisp field nil and the rest zero.  A
