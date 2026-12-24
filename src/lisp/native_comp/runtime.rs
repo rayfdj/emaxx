@@ -9616,6 +9616,128 @@ mod tests {
         }
     }
 
+    /// `window-buffer' and `window-frame' (window.c's Fwindow_buffer and
+    /// Fwindow_frame) of every sample, and of the windows a session makes:
+    /// the first window as it starts (no set-window-buffer yet), its
+    /// minibuffer window, a split's old and new leaves and their parent,
+    /// a window an image held (pdumper.c's dump_nilled_pseudovec: no
+    /// contents and no frame), then the first window and the new leaf
+    /// after set-window-buffer, after kill-buffer of the buffer both
+    /// show, and the leaf deleted: their entries answer and signal as
+    /// their primitives, nil reading the selected window; no window
+    /// answers a killed buffer at any of these steps.  Then a deleted
+    /// window given a killed buffer, as set-window-configuration's
+    /// restore gives one, which `window-buffer' answers nil of.
+    #[test]
+    fn window_buffer_and_window_frame_entries_agree_over_the_windows() {
+        let mut interpreter = Interpreter::new();
+        let mut environment = Env::new();
+        let mut runtime = NativeRuntime::default();
+        let mut samples = sample_objects(&mut interpreter, &mut environment);
+        // A split as `split-window' stages window.c's split-window-internal
+        // (the old window's new size what the split leaves it), as
+        // `sample_objects' makes its deleted window.
+        let first = interpreter.selected_window_value();
+        let mini = eval_form(&mut interpreter, &mut environment, "(minibuffer-window)");
+        let leaf = eval_form(
+            &mut interpreter,
+            &mut environment,
+            "(let* ((w (selected-window)) (h (window-pixel-height w)))
+               (set-window-new-pixel w (- h (/ h 2)))
+               (split-window-internal w (/ h 2) nil 0.5))",
+        );
+        let parent = eval_form(&mut interpreter, &mut environment, "(window-parent)");
+        let dead = interpreter.install_dead_window().value();
+        for (name, window) in [
+            ("the first window", first),
+            ("the minibuffer window", mini),
+            ("a split's new leaf", leaf),
+            ("a split's parent", parent),
+            ("a window an image held", dead),
+        ] {
+            samples.push((name, window));
+        }
+        let buffer = eval_form(
+            &mut interpreter,
+            &mut environment,
+            r#"(get-buffer-create "window-entry-sample")"#,
+        );
+        let mut agree = |interpreter: &mut Interpreter,
+                         environment: &mut Env,
+                         step: &str,
+                         samples: &[(&'static str, Value)]| {
+            for subr in ["window-buffer", "window-frame"] {
+                for (name, value) in samples {
+                    let answer = assert_entry_agrees(
+                        interpreter,
+                        &mut runtime,
+                        environment,
+                        subr,
+                        &[*value],
+                    );
+                    if subr == "window-buffer"
+                        && let Ok(Kind::Buffer(shown)) = answer.map(|answer| answer.kind())
+                    {
+                        assert!(shown.is_live(), "{subr} of {name} {step}: a live buffer");
+                    }
+                }
+            }
+        };
+        agree(&mut interpreter, &mut environment, "as made", &samples);
+        for step in [
+            "(set-window-buffer (selected-window) window-entry-buffer)",
+            "(set-window-buffer (window-next-sibling) window-entry-buffer)",
+            "(kill-buffer window-entry-buffer)",
+            // delete-window-internal as `delete-window' stages it: the
+            // sibling and the parent at the whole height.
+            "(let* ((w (selected-window)) (h (window-pixel-height (window-parent w))))
+               (set-window-new-pixel (window-parent w) h)
+               (set-window-new-pixel w h)
+               (delete-window-internal (window-next-sibling w)))",
+        ] {
+            interpreter.set_global_binding("window-entry-buffer", buffer);
+            eval_form(&mut interpreter, &mut environment, step);
+            agree(&mut interpreter, &mut environment, step, &samples);
+        }
+        // A window holding a killed buffer: Fset_window_configuration's
+        // restore gives a deleted window the buffer its combination limit
+        // kept ("If we squirreled away the buffer, restore it now"), which
+        // can have been killed since, until other_buffer_safely's buffer,
+        // which can run Lisp, replaces it.  Emaxx's primitive answers nil
+        // of it, and so does the entry.
+        let held = crate::lisp::primitives::WindowRef::from_value(&leaf).expect("the leaf");
+        interpreter.wset_buffer(held, buffer);
+        for subr in ["window-buffer", "window-frame"] {
+            let answer = assert_entry_agrees(
+                &mut interpreter,
+                &mut runtime,
+                &mut environment,
+                subr,
+                &[leaf],
+            );
+            if subr == "window-buffer" {
+                assert!(
+                    answer.is_ok_and(|answer| answer.is_nil()),
+                    "{subr} of a window holding a killed buffer"
+                );
+            }
+        }
+        interpreter.wset_buffer(held, Value::Nil);
+
+        // The pipe process's descriptors go with the test.
+        for (name, value) in samples.iter() {
+            if *name == "a process" {
+                crate::lisp::primitives::call(
+                    &mut interpreter,
+                    "delete-process",
+                    &[*value],
+                    &mut environment,
+                )
+                .expect("delete the sample process");
+            }
+        }
+    }
+
     /// The value of the Lisp form SOURCE.
     fn eval_form(interpreter: &mut Interpreter, environment: &mut Env, source: &str) -> Value {
         let form = crate::lisp::reader::Reader::new(source)

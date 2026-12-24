@@ -3597,6 +3597,172 @@ fn native_byte_compiled_and_interpreted_symbol_name_plist_and_keywordp_answer_as
 }
 
 #[test]
+fn native_byte_compiled_and_interpreted_window_buffer_frame_and_top_child_answer_as_their_defuns() {
+    // A guard for the D4 plan's stage S13.  window.c's Fwindow_frame
+    // (339) answers decode_valid_window's w->frame, Fwindow_buffer (642)
+    // decode_any_window's w->contents where WINDOW_LEAF_P (BUFFERP, the
+    // buffer live or not), and Fwindow_top_child (685) w->contents where
+    // it is a window of a vertical combination; nil is the selected
+    // window.  set_window_buffer's wset_buffer (296) stores the buffer
+    // object, and Fkill_buffer (buffer.c 2064) replaces a buffer in every
+    // window before it dies.  Each accessor with no argument, and of nil,
+    // the first window of the batch session as it starts (no
+    // set-window-buffer yet), its minibuffer window and objects that are
+    // no window; of a split's old and new leaves, their parent and a
+    // deleted window; after set-window-buffer of the first window and of
+    // the new leaf, after kill-buffer of the buffer both show, and after
+    // the split is undone: from a natively compiled function with a
+    // handler of its own and with none, from native code's `funcall' of a
+    // variable and `mapcar', byte-compiled and interpreted; what every
+    // window shows after each kill (no window shows a killed buffer); and
+    // the debugger at the signal of each subr's own path.  A second
+    // program kills the buffer the first window shows before anything
+    // else showed a buffer in it.  A window whose frame field is not a
+    // frame is an image's dead window alone, which no program here
+    // holds (the library's agreement test asks the entries of one).
+    let corpus = Corpus::new();
+    let header = r##";;; -*- lexical-binding: t -*-
+(defvar zz-dlog nil)
+(defvar zz-accessors '(window-buffer window-frame window-top-child))
+;; The callers: natively compiled with a handler of its own and with
+;; none, with no argument, its byte-compiled twin, the same function
+;; interpreted, and from native code `funcall' of a variable and `mapcar'.
+(defmacro zz-caller (name) `(lambda (x) (condition-case e (,name x) (error (list 'err e)))))
+(defmacro zz-bare-caller (name) `(lambda (x) (,name x)))
+(defmacro zz-none-caller (name) `(lambda () (condition-case e (,name) (error (list 'err e)))))
+(dolist (s zz-accessors)
+  (dolist (k '(n b i))
+    (defalias (intern (format "zz-%s-%s" k s)) (eval `(zz-caller ,s) t)))
+  (defalias (intern (format "zz-nn-%s" s)) (eval `(zz-bare-caller ,s) t))
+  (defalias (intern (format "zz-n0-%s" s)) (eval `(zz-none-caller ,s) t)))
+(defun zz-n-funcall (f x) (condition-case e (funcall f x) (error (list 'err e))))
+(defun zz-n-mapcar (f l) (condition-case e (mapcar f l) (error (list 'err e))))
+(dolist (s zz-accessors)
+  (dolist (k '("n" "nn" "n0"))
+    (native-compile (intern (format "zz-%s-%s" k s))))
+  (byte-compile (intern (format "zz-b-%s" s))))
+(native-compile 'zz-n-funcall)
+(native-compile 'zz-n-mapcar)
+(dolist (s zz-accessors)
+  (dolist (k '("n" "nn" "n0"))
+    (let ((f (intern (format "zz-%s-%s" k s))))
+      (unless (native-comp-function-p (symbol-function f)) (error "%s is not native" f))))
+  (let ((f (intern (format "zz-b-%s" s))))
+    (unless (byte-code-function-p (symbol-function f)) (error "%s is not byte code" f))))
+(dolist (f '(zz-n-funcall zz-n-mapcar))
+  (unless (native-comp-function-p (symbol-function f)) (error "%s is not native" f)))
+(defun zz-fn (k s) (intern (format "zz-%s-%s" k s)))
+;; A frame's address differs between processes: its name, whether it is
+;; live and whether it is the selected one.
+(defun zz-norm (v)
+  (cond ((framep v) (list 'frame (frame-parameter v 'name) (frame-live-p v) (eq v (selected-frame))))
+        ((consp v) (cons (zz-norm (car v)) (zz-norm (cdr v))))
+        (t v)))
+;; The frames outside the debugger, each its function or the type of it.
+(defun zz-frames ()
+  (let ((fs (cdr (memq 'zz-dbg (mapcar #'cadr (backtrace-frames))))) (n 0) r)
+    (while (and fs (< n 4))
+      (push (if (symbolp (car fs)) (car fs) (type-of (car fs))) r)
+      (setq fs (cdr fs) n (1+ n)))
+    (nreverse r)))
+(defun zz-dbg (&rest a) (push (zz-norm (list a (zz-frames))) zz-dlog) nil)
+(defun zz-row (s x)
+  (zz-norm
+   (list (funcall (zz-fn 'n s) x)
+         (condition-case e (funcall (zz-fn 'nn s) x) (error (list 'outer e)))
+         (zz-n-funcall s x)
+         (zz-n-mapcar s (list x x))
+         (funcall (zz-fn 'b s) x)
+         (funcall (zz-fn 'i s) x))))
+(defun zz-rows (phase objects)
+  (dolist (s zz-accessors)
+    (prin1 (list phase s 'none (zz-norm (funcall (zz-fn 'n0 s))))) (terpri)
+    (let ((i 0))
+      (dolist (x objects)
+        (prin1 (list phase s i (zz-row s x))) (terpri)
+        (setq i (1+ i))))))
+;; No window can show a killed buffer: every window of every frame,
+;; minibuffer windows included, and the windows the program holds.
+(defun zz-shown (phase held)
+  (prin1 (list phase 'shown
+               (mapcar (lambda (w) (let ((b (window-buffer w))) (list w b (and b (buffer-live-p b)))))
+                       (append (window-list-1 nil t t) held))))
+  (terpri))
+"##;
+    for (name, body) in [
+        (
+            "native-window-accessors.el",
+            r##"(let* ((print-escape-newlines t)
+       (first (selected-window))
+       (mini (minibuffer-window))
+       (non-windows (list 5 'zz-sym "zz" '(a . b) [a b] (current-buffer) (selected-frame)
+                          (make-marker) t)))
+  ;; The first window of the batch session as it starts, its minibuffer
+  ;; window, nil and objects that are no window.
+  (zz-rows 0 (append (list nil first mini) non-windows))
+  ;; A split: the old leaf, the new one, their parent; then a deleted one.
+  (let* ((leaf (split-window))
+         (parent (window-parent leaf))
+         (gone (split-window leaf)))
+    (delete-window gone)
+    (zz-rows 1 (list first leaf parent gone nil))
+    ;; The first window shows another buffer (set-window-buffer), then
+    ;; that buffer is killed: the window shows another.
+    (let ((b (get-buffer-create "zz-shown")))
+      (set-window-buffer first b)
+      (zz-rows 2 (list first leaf nil))
+      (set-window-buffer leaf b)
+      (zz-rows 3 (list first leaf nil))
+      (kill-buffer b)
+      (zz-rows 4 (list first leaf parent gone nil))
+      (zz-shown 4 (list gone parent)))
+    ;; The first window shown *scratch* again, the split undone.
+    (set-window-buffer first (get-buffer-create "*scratch*"))
+    (delete-window leaf)
+    (zz-rows 5 (list first leaf parent nil))
+    (zz-shown 5 (list leaf parent gone)))
+  ;; The debugger at the signal of each subr's own path, from native code
+  ;; with no handler of its own.
+  (let ((gone (split-window)))
+    (delete-window gone)
+    (dolist (s zz-accessors)
+      (dolist (x (list 5 gone))
+        (setq zz-dlog nil internal-when-entered-debugger -1)
+        (let ((r (let ((debugger #'zz-dbg) (debug-on-signal t) (debug-on-error t))
+                   (condition-case e (funcall (zz-fn 'nn s) x) (error (list 'outer e))))))
+          (prin1 (zz-norm (list 'debugger s r zz-dlog))) (terpri))))))
+"##,
+        ),
+        (
+            "native-window-accessors-killed.el",
+            r##"(let* ((print-escape-newlines t)
+       (first (selected-window))
+       (scratch (window-buffer first)))
+  ;; The buffer the first window of the batch session shows as it starts,
+  ;; killed before anything else showed a buffer in it: the window shows
+  ;; another, and none shows the killed one.
+  (kill-buffer scratch)
+  (prin1 (list 'killed scratch (buffer-live-p scratch) (eq (window-buffer first) scratch)))
+  (terpri)
+  (zz-rows 0 (list nil first (minibuffer-window)))
+  (zz-shown 0 nil)
+  ;; A window split off then, which shows the buffer shown now; that
+  ;; buffer killed in turn.
+  (let* ((leaf (split-window))
+         (shown (window-buffer leaf)))
+    (zz-rows 1 (list first leaf (window-parent leaf) nil))
+    (kill-buffer shown)
+    (zz-rows 2 (list first leaf (window-parent leaf) nil))
+    (zz-shown 2 nil)))
+"##,
+        ),
+    ] {
+        let program = corpus.write(name, &format!("{header}{body}"));
+        assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+    }
+}
+
+#[test]
 fn native_many_subrs_answer_and_signal_as_their_defuns() {
     // comp.c's freloc slot (865) holds each subr's C function, and native
     // code calls a subr of any number of arguments through it with the
