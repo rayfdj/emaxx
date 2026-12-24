@@ -4328,20 +4328,27 @@ pub(super) unsafe extern "C" fn direct_native_funcall(
 /// `direct_native_nth' is given its own: the handlers brought to the ABI's
 /// state, then `invoke_native_apply', and the subr's own entry for a call
 /// that does not take (a list that is not proper, a call the full
-/// Ffuncall makes).  A count or vector the MANY ABI does not admit is
-/// `invoke_subr_many's.
+/// Ffuncall makes).  comp.c's emit_limple_call_ref passes the address of
+/// a frame slot or of a local array, never null (backend.rs's
+/// `named_call_ref' alike), so the address is not tested, as
+/// `direct_native_funcall' does not test it.  A count of zero (a
+/// compiled `(apply)', a discarded funcall of a variable holding `apply')
+/// is `invoke_subr_many's, which signals wrong-number-of-arguments where
+/// GNU's Fapply reads args[-1], the deviation round 461 recorded by name;
+/// a negative count, which comp.c never passes, is its native-ice.
 ///
 /// # Safety
-/// As `invoke_subr_many's: generated code's MANY count and vector.
+/// As comp.c's call: ARGUMENT_COUNT live words at ARGUMENTS, a valid
+/// address when there is none.
 #[inline(always)]
 pub(super) unsafe fn direct_native_apply(
     index: usize,
     argument_count: isize,
     arguments: *const NativeWord,
 ) -> NativeWord {
-    if argument_count >= 1 && !arguments.is_null() {
-        // SAFETY: generated code supplies the GNU MANY count/pointer pair;
-        // the pointer was checked above.
+    if argument_count >= 1 {
+        // SAFETY: generated code supplies the GNU MANY count/pointer pair,
+        // the address a frame slot's or a local array's.
         let words = unsafe { std::slice::from_raw_parts(arguments, argument_count as usize) };
         return with_active(|active| {
             let Some(subroutine) = entered_subr(active, index) else {
@@ -5137,8 +5144,7 @@ fn invoke_native_apply(active: &ActiveCall, arguments: &[NativeWord]) -> Option<
         && let Some(&function) = fixed.first()
     {
         let padded = apply_padded_count(
-            unsafe { &*active.interpreter.get() },
-            unsafe { &*active.environment.get() },
+            active,
             // SAFETY: the caller's function word, live in its activation.
             unsafe { Value::from_word(function) },
             given - 1,
@@ -5167,39 +5173,62 @@ fn invoke_native_apply(active: &ActiveCall, arguments: &[NativeWord]) -> Option<
 }
 
 /// eval.c:Fapply's count of the arguments of its Ffuncall of FUNCTION,
-/// given COUNT of them: FUNCTION's function cell, followed as
-/// indirect_function follows it when the cell is a symbol (FUNCTION
-/// itself again when the chain is void), and a SUBRP whose maximum
-/// exceeds COUNT and whose minimum COUNT meets called with its maximum,
-/// the rest nil, as `DirectFuncallTarget::apply_padded_argument_count'
-/// counts it; COUNT for any other function.  None for a native function
-/// with dynamic binding, whose apply the subr's own entry makes.
+/// given COUNT of them (2728-2747): a symbol's function cell read once
+/// ("Optimize for no indirection"), the chain followed when the cell
+/// holds a symbol (nil among them; t is answered as itself, where
+/// indirect_function follows t's cell), then the object's header
+/// tested once, SUBRP and inside it the allocated area
+/// bits for a native function against a DEFUN's static subr; a SUBRP
+/// whose maximum exceeds COUNT and whose minimum COUNT meets is called
+/// with its maximum, the rest nil, as
+/// `DirectFuncallTarget::apply_padded_argument_count' counts it; COUNT
+/// for any other function.  None for a native function with dynamic
+/// binding, whose apply the subr's own entry makes.
 #[inline(always)]
-fn apply_padded_count(
-    interpreter: &Interpreter,
-    environment: &Env,
-    function: Value,
-    count: usize,
-) -> Option<usize> {
+fn apply_padded_count(active: &ActiveCall, function: Value, count: usize) -> Option<usize> {
     let function = match function.symbol_cell() {
-        Some(name) => interpreter
-            .lookup_function_symbol(&name, environment)
-            .unwrap_or(function),
+        Some(name) => {
+            // Fapply's `fun = XSYMBOL (fun)->u.s.function'.
+            let cell = name.cell().function.get();
+            if cell.word() & TAG_MASK == TAG_SYMBOL {
+                // `fun = indirect_function (fun)' and `if (NILP (fun)) fun
+                // = args[0]' (2730-2734): the chain as
+                // `lookup_function_symbol' follows it, or FUNCTION itself
+                // for a void chain.
+                // SAFETY: the activation's pointees, for this statement.
+                unsafe { &*active.interpreter.get() }
+                    .lookup_function_symbol(&name, unsafe { &*active.environment.get() })
+                    .unwrap_or(function)
+            } else {
+                cell
+            }
+        }
         None => function,
     };
-    if let Some(subr) = function.builtin_ref() {
-        return Some(DirectFuncallTarget::Builtin(subr).apply_padded_argument_count(count));
-    }
-    let Some(native) = function.native_function_ref() else {
+    let Some(header) = function.vectorlike_header() else {
         return Some(count);
     };
-    super::loader::direct_function(native).map(|target| {
-        DirectFuncallTarget::Native {
-            native,
-            function: target,
+    // SAFETY: a vectorlike word names an allocated vector, as in `kind's
+    // vectorlike arm, and each arm is given the object as the type its
+    // header was found to be: an allocated PVEC_SUBR is a native
+    // function, a static one a DEFUN's NativeSubr at the same address.
+    unsafe {
+        if !crate::lisp::alloc::vectors::is_subr(header) {
+            return Some(count);
         }
-        .apply_padded_argument_count(count)
-    })
+        if !crate::lisp::alloc::vectors::subr_is_allocated(header) {
+            let subr = crate::lisp::types::BuiltinRef::from_raw(header as usize);
+            return Some(DirectFuncallTarget::Builtin(subr).apply_padded_argument_count(count));
+        }
+        let native = crate::lisp::types::NativeFunctionRef::from_raw(header);
+        super::loader::direct_function(native).map(|target| {
+            DirectFuncallTarget::Native {
+                native,
+                function: target,
+            }
+            .apply_padded_argument_count(count)
+        })
+    }
 }
 
 /// eval.c:Ffuncall of ARGUMENTS (the function first) from inside a subr
@@ -5732,9 +5761,12 @@ fn native_call_has_pending_error(active: &ActiveCall) -> bool {
 }
 
 /// fns.c:list_length, including lisp.h:FOR_EACH_TAIL's Brent cycle check and
-/// maybe_quit cadence.  Ok(None) leaves detailed improper/circular reporting
-/// to the ordinary Fapply/Fmapcar Rust translation; Err means maybe_quit has
-/// already installed the non-local exit in the active native call.
+/// maybe_quit cadence, for Fapply's count, Fmapcar's Flength and Flength's
+/// own.  Ok(None) leaves the signal of a dotted or circular list to each
+/// caller's subr (`wrong-type-argument listp' with the list's end, or
+/// `circular-list' with the tail at which the cycle is found); Err means
+/// maybe_quit has already installed the non-local exit in the active
+/// native call.
 fn native_proper_list_length(active: &ActiveCall, list: NativeWord) -> Result<Option<usize>, ()> {
     let mut length = 0_usize;
     let mut tail = list;
@@ -5743,10 +5775,10 @@ fn native_proper_list_length(active: &ActiveCall, list: NativeWord) -> Result<Op
     let mut remaining_high = 0_isize;
     let mut remaining_low = 2_u16;
     while native_consp(tail) {
-        let Some(next_length) = length.checked_add(1) else {
-            return Ok(None);
-        };
-        length = next_length;
+        // list_length's `i++', with no test: every cell is a distinct
+        // allocation of 16 bytes or more, and a cycle ends the walk at the
+        // tortoise long before the count could reach usize::MAX.
+        length += 1;
         tail = unsafe { native_cdr(tail) };
         remaining_low = remaining_low.wrapping_sub(1);
         let mut compare_tortoise = remaining_low != 0;
