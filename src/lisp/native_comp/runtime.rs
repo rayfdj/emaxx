@@ -9721,7 +9721,8 @@ mod tests {
     /// their primitives, nil reading the selected window; no window
     /// answers a killed buffer at any of these steps.  Then a deleted
     /// window given a killed buffer, as set-window-configuration's
-    /// restore gives one, which `window-buffer' answers nil of.
+    /// restore gives one, which `window-buffer' answers, as GNU's
+    /// Fwindow_buffer answers its contents.
     #[test]
     fn window_buffer_and_window_frame_entries_agree_over_the_windows() {
         let mut interpreter = Interpreter::new();
@@ -9797,8 +9798,9 @@ mod tests {
         // restore gives a deleted window the buffer its combination limit
         // kept ("If we squirreled away the buffer, restore it now"), which
         // can have been killed since, until other_buffer_safely's buffer,
-        // which can run Lisp, replaces it.  Emaxx's primitive answers nil
-        // of it, and so does the entry.
+        // which can run Lisp, replaces it.  Fwindow_buffer answers the
+        // window's contents, the killed buffer (WINDOW_LEAF_P is BUFFERP
+        // alone), and so does the entry.
         let held = crate::lisp::primitives::WindowRef::from_value(&leaf).expect("the leaf");
         interpreter.wset_buffer(held, buffer);
         for subr in ["window-buffer", "window-frame"] {
@@ -9811,8 +9813,8 @@ mod tests {
             );
             if subr == "window-buffer" {
                 assert!(
-                    answer.is_ok_and(|answer| answer.is_nil()),
-                    "{subr} of a window holding a killed buffer"
+                    answer.is_ok_and(|answer| answer.word() == buffer.word()),
+                    "{subr} of a window holding a killed buffer answers that buffer"
                 );
             }
         }

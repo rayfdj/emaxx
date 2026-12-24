@@ -3617,9 +3617,16 @@ fn native_byte_compiled_and_interpreted_window_buffer_frame_and_top_child_answer
     // window shows after each kill (no window shows a killed buffer); and
     // the debugger at the signal of each subr's own path.  A second
     // program kills the buffer the first window shows before anything
-    // else showed a buffer in it.  A window whose frame field is not a
-    // frame is an image's dead window alone, which no program here
-    // holds (the library's agreement test asks the entries of one).
+    // else showed a buffer in it.  A third reads a window that holds a
+    // killed buffer: Fset_window_configuration (7308-7310) gives a
+    // window it revives the buffer its combination limit kept, killed
+    // since, until other_buffer_safely's replaces it, and
+    // other_buffer_safely calls `get-scratch-buffer-create', Lisp, when
+    // no other buffer is a candidate; GNU's `window-buffer' answers the
+    // killed buffer there (`#<killed buffer>', `eq' to the buffer the
+    // window showed).  A window whose frame field is not a frame is an
+    // image's dead window alone, which no program here holds (the
+    // library's agreement test asks the entries of one).
     let corpus = Corpus::new();
     let header = r##";;; -*- lexical-binding: t -*-
 (defvar zz-dlog nil)
@@ -3754,6 +3761,45 @@ fn native_byte_compiled_and_interpreted_window_buffer_frame_and_top_child_answer
     (kill-buffer shown)
     (zz-rows 2 (list first leaf (window-parent leaf) nil))
     (zz-shown 2 nil)))
+"##,
+        ),
+        (
+            "native-window-accessors-restored.el",
+            r##"(defvar zz-log nil)
+(let* ((print-escape-newlines t)
+       (c0 (current-window-configuration))
+       (leaf (split-window))
+       (x (get-buffer-create "zz-x")))
+  (set-window-buffer leaf x)
+  (let ((c (current-window-configuration)))
+    ;; One window again: the leaf is deleted, and its combination limit
+    ;; keeps zz-x (delete_all_child_windows).
+    (set-window-configuration c0)
+    (zz-rows 0 (list leaf))
+    ;; zz-x killed, and every buffer that is not hidden but the current
+    ;; one, so that other_buffer_safely finds none and calls Lisp,
+    ;; `get-scratch-buffer-create', which reads the leaf.
+    (kill-buffer x)
+    (dolist (b (buffer-list))
+      (unless (or (eq b (current-buffer)) (string-prefix-p " " (buffer-name b)))
+        (kill-buffer b)))
+    (prin1 (list 'shown (mapcar #'buffer-name
+                                (seq-remove (lambda (b) (string-prefix-p " " (buffer-name b)))
+                                            (buffer-list)))))
+    (terpri)
+    ;; What the leaf holds, and whether it is zz-x, read interpreted and
+    ;; natively; each accessor of it from every caller.
+    (advice-add 'get-scratch-buffer-create :before
+                (lambda (&rest _)
+                  (push (list (window-buffer leaf) (eq (window-buffer leaf) x)
+                              (eq (funcall (zz-fn 'nn 'window-buffer) leaf) x)
+                              (mapcar (lambda (s) (zz-row s leaf)) zz-accessors))
+                        zz-log)))
+    ;; The saved configuration restored: the leaf is given its squirreled
+    ;; buffer, killed, until other_buffer_safely's replaces it.
+    (set-window-configuration c)
+    (prin1 (zz-norm (list 'restored zz-log (window-live-p leaf) (window-buffer leaf)))) (terpri)
+    (zz-rows 1 (list leaf))))
 "##,
         ),
     ] {
