@@ -3174,9 +3174,9 @@ fn image_buffers_take_the_places_of_the_loading_process_buffers_of_their_ids() {
     // loads before init_buffer), so what must hold is that the loaded
     // session sees the image's buffers alone -- current, in its window,
     // by name and in the list -- and that the replaced objects, which
-    // nothing of the session names, select nothing.  The first window
-    // holds its buffer by id from before the load (make_leaf_window), so
-    // it shows the image's *scratch*.  A buffer made after the load is a
+    // nothing of the session names, select nothing.  The first window,
+    // which the late hooks make after the load (make_initial_frame),
+    // holds the image's *scratch*.  A buffer made after the load is a
     // new object.  The process is the one an image loads into, made for
     // one (pdumper.c:5650: a dump loads into a fresh process only).
     fn eval(interp: &mut Interpreter, source: &str) -> Value {

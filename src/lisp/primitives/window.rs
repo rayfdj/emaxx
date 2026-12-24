@@ -426,8 +426,7 @@ impl WindowRef {
     }
 
     /// w->contents: a leaf's buffer, an internal window's first child,
-    /// nil for a deleted window.  (A window `make_leaf_window' made
-    /// holds its buffer's id until wset_buffer first stores a buffer.)
+    /// nil for a deleted window.
     #[inline]
     pub(crate) fn contents(self) -> Value {
         self.0.contents()
@@ -964,14 +963,10 @@ impl WindowRef {
     /// The live buffer the window shows (BUFFERP (w->contents) and
     /// BUFFER_LIVE_P of it), by its id.
     #[inline]
-    pub(crate) fn live_buffer_id(self, interp: &Interpreter) -> Option<u64> {
+    pub(crate) fn live_buffer_id(self, _interp: &Interpreter) -> Option<u64> {
         match self.contents().kind() {
             // BUFFER_LIVE_P of the object itself.
             Kind::Buffer(buffer) => buffer.is_live().then_some(buffer.id),
-            Kind::Integer(id) => {
-                let id = id.max(0) as u64;
-                interp.has_buffer_id(id).then_some(id)
-            }
             // w->contents nil, a deleted window, even the selected one;
             // or a window, the first child of an internal one.
             _ => None,
@@ -1067,10 +1062,12 @@ window_lisp_fields! {
 /// resizing assigns them: `window_char_geometry').  Its start, old point
 /// and point markers point at START of that buffer, joining its chain in
 /// that order, the point markers of the insertion type set_window_buffer
-/// gives them.  Its contents name the buffer by its id, as a new
-/// window's always have here: the buffer itself is stored by
-/// wset_buffer, when set_window_buffer first shows a buffer in the
-/// window.  The buffer's count of windows is the caller's to keep.
+/// gives them.  Its contents are the buffer object, as set_window_buffer's
+/// wset_buffer stores it (window.c 4129, 296-306); the buffer's count of
+/// windows, which wset_buffer keeps around its store, is the caller's to
+/// keep (adjust_window_count, or make_initial_frame's recount).  Every
+/// caller names a live buffer: the frame's current buffer or
+/// other_buffer_safely's, get_minibuffer's, the split window's live one.
 pub(crate) fn make_leaf_window(
     interp: &mut Interpreter,
     buffer_id: u64,
@@ -1079,7 +1076,8 @@ pub(crate) fn make_leaf_window(
     geometry: (i64, i64, i64, i64),
 ) -> WindowRef {
     let window = interp.make_window();
-    if let Some(buffer) = interp.buffer_object(buffer_id) {
+    let buffer = interp.buffer_object(buffer_id);
+    if let Some(buffer) = buffer {
         let point_insertion = window_point_insertion_type(interp, buffer_id);
         let state = buffer.borrow();
         let position = start.clamp(1, state.size_total() + 1);
@@ -1095,7 +1093,7 @@ pub(crate) fn make_leaf_window(
     window.set_pixel_height(Some(height));
     window.set_pixel_left(Some(left));
     window.set_pixel_top(Some(top));
-    window.set_contents(Value::Integer(buffer_id as i64));
+    window.set_contents(buffer.map_or(Value::Nil, Value::Buffer));
     window.set_mini(mini);
     window
 }
@@ -1110,13 +1108,11 @@ pub(crate) fn buffer_point_bounds(interp: &Interpreter, buffer_id: u64) -> (usiz
         .unwrap_or((interp.current_buffer().begv(), interp.current_buffer().zv()))
 }
 
-/// BUFFERP of a window's contents SLOT: the buffer a leaf window shows
-/// (by its id where `make_leaf_window' named it so), whether or not it
-/// is live.
+/// BUFFERP of a window's contents SLOT: the buffer a leaf window shows,
+/// whether or not it is live, by its id.
 pub(crate) fn window_slot_buffer_id(slot: Option<&Value>) -> Option<u64> {
     match slot?.kind() {
         Kind::Buffer(buffer) => Some(buffer.id),
-        Kind::Integer(id) => Some(id.max(0) as u64),
         _ => None,
     }
 }
