@@ -169,7 +169,18 @@ fn arith_driver(
                     if next == 0 {
                         return Err(arith_error());
                     }
-                    // No overflow: ACCUM is never INTMAX_MIN.
+                    // SAFETY: data.c's invariant (3248-3250), "INTMAX_MIN <
+                    // MOST_NEGATIVE_FIXNUM <= accum", so the division
+                    // cannot overflow.  ACCUM starts as VAL's fixnum, at
+                    // least MOST_NEGATIVE_FIXNUM; CODE is the same for the
+                    // whole call, so in a division no other arm of this
+                    // loop runs, and this one stores only quotients by a
+                    // NEXT that is not 0, none larger in magnitude than
+                    // its dividend.  ACCUM's magnitude thus stays at most
+                    // 2^61, its largest value MOST_NEGATIVE_FIXNUM / -1,
+                    // MOST_POSITIVE_FIXNUM + 1, which divided by -1 again
+                    // is MOST_NEGATIVE_FIXNUM.
+                    unsafe { std::hint::assert_unchecked(accum >= MOST_NEGATIVE_FIXNUM) };
                     accum /= next;
                     continue;
                 }
