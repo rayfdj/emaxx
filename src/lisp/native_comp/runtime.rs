@@ -3608,8 +3608,8 @@ pub(super) fn direct_native_symbol_plist(index: usize, symbol: NativeWord) -> Na
 /// `direct_native_symbol_name' is given its index.  decode_any_window's
 /// window, the window a window word names (WINDOWP: live, internal or
 /// deleted) or for nil the selected one (`native_selected_window'),
-/// answers from its contents, WINDOW_LEAF_P's buffer, live
-/// (`WindowRef::live_buffer'), else nil.  Any other word is refused as
+/// answers from its contents, WINDOW_LEAF_P's buffer, live or not
+/// (`WindowRef::leaf_buffer'), else nil.  Any other word is refused as
 /// CHECK_WINDOW refuses it, out of line (`window_buffer_wrong_type', as
 /// GNU's compiler puts the signal in Fwindow_buffer.cold); nil while no
 /// window is selected is the subr's own call.
@@ -3630,7 +3630,7 @@ pub(super) fn direct_native_window_buffer(index: usize, window: NativeWord) -> N
             None => return invoke_unary_subr(window, index),
         }
     };
-    w.live_buffer().word()
+    w.leaf_buffer().word()
 }
 
 /// window.c:Fwindow_frame for the subr at INDEX, as

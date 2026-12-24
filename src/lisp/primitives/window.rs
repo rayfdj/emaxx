@@ -981,15 +981,17 @@ impl WindowRef {
     }
 
     /// Fwindow_buffer's answer of the window, `WINDOW_LEAF_P (w) ?
-    /// w->contents : Qnil' (BUFFERP), here also nil of a killed buffer,
-    /// which a window holds while set-window-configuration's restore
-    /// has given it the buffer its combination limit kept and not yet
-    /// another (GNU answers the killed buffer there).
-    pub(crate) fn live_buffer(self) -> Value {
+    /// w->contents : Qnil': the contents where they are a buffer
+    /// (BUFFERP), live or not.  A window holds a killed buffer while
+    /// set-window-configuration's restore has given it the buffer its
+    /// combination limit kept and not yet another, and after
+    /// set-window-buffer or vertical-motion stored a buffer that Lisp
+    /// they ran killed, as GNU's windows do.
+    pub(crate) fn leaf_buffer(self) -> Value {
         let contents = self.contents();
         match contents.buffer_ref() {
-            Some(buffer) if buffer.is_live() => contents,
-            _ => Value::Nil,
+            Some(_) => contents,
+            None => Value::Nil,
         }
     }
 

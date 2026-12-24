@@ -7664,9 +7664,8 @@ define_dispatch!(
                         .ok_or_else(|| crate::lisp::primitives::check_window_error(*value))?,
                     None => interp.selected_window_ref(),
                 };
-                // w->contents where it is a live buffer, read from the
-                // window itself.
-                Ok(window.live_buffer())
+                // WINDOW_LEAF_P (w) ? w->contents : Qnil.
+                Ok(window.leaf_buffer())
             }
             "window-old-buffer" => {
                 need_arg_range(name, args, 0, 1)?;
