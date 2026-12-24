@@ -9560,6 +9560,8 @@ mod tests {
         ("=", -2),
         ("+", -2),
         ("-", -2),
+        ("/", -2),
+        ("logand", -2),
         ("max", -2),
         ("min", -2),
         // Each call makes a new cons.
