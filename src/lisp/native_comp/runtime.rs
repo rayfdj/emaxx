@@ -9834,6 +9834,113 @@ mod tests {
         }
     }
 
+    /// `window-top-child' (window.c's Fwindow_top_child, 685-695:
+    /// decode_valid_window, then `WINDOW_VERTICAL_COMBINATION_P (w) ?
+    /// w->contents : Qnil') of every sample and of the windows a session
+    /// makes: the first window, a leaf whose contents are a buffer, its
+    /// minibuffer window, a vertical combination's parent, whose first
+    /// child it answers, a horizontal combination's, of which it answers
+    /// nil, and a window an image held (no contents): its entry answers
+    /// and signals as its primitive, nil reading the selected window.
+    /// The leaves and the horizontal parent answer nil, the vertical
+    /// parent its first child, and the deleted windows signal.
+    #[test]
+    fn window_top_child_entry_agrees_over_the_windows() {
+        let mut interpreter = Interpreter::new();
+        let mut environment = Env::new();
+        let mut runtime = NativeRuntime::default();
+        let mut samples = sample_objects(&mut interpreter, &mut environment);
+        // A split below the first window, then one beside the new leaf,
+        // each as `split-window' stages window.c's split-window-internal
+        // (the old window's new size what the split leaves it).
+        let first = interpreter.selected_window_value();
+        let mini = eval_form(&mut interpreter, &mut environment, "(minibuffer-window)");
+        let below = eval_form(
+            &mut interpreter,
+            &mut environment,
+            "(let* ((w (selected-window)) (h (window-pixel-height w)))
+               (set-window-new-pixel w (- h (/ h 2)))
+               (split-window-internal w (/ h 2) nil 0.5))",
+        );
+        let vertical = eval_form(&mut interpreter, &mut environment, "(window-parent)");
+        interpreter.set_global_binding("window-entry-below", below);
+        let beside = eval_form(
+            &mut interpreter,
+            &mut environment,
+            "(let* ((w window-entry-below) (x (window-pixel-width w)))
+               (set-window-new-pixel w (- x (/ x 2)))
+               (split-window-internal w (/ x 2) 'right 0.5))",
+        );
+        let horizontal = eval_form(
+            &mut interpreter,
+            &mut environment,
+            "(window-parent window-entry-below)",
+        );
+        let dead = interpreter.install_dead_window().value();
+        for (name, window) in [
+            ("the first window", first),
+            ("the minibuffer window", mini),
+            ("a leaf below", below),
+            ("a leaf beside it", beside),
+            ("a vertical combination's parent", vertical),
+            ("a horizontal combination's parent", horizontal),
+            ("a window an image held", dead),
+        ] {
+            samples.push((name, window));
+        }
+        let mut answers = Vec::new();
+        for (name, value) in samples.iter() {
+            let answer = assert_entry_agrees(
+                &mut interpreter,
+                &mut runtime,
+                &mut environment,
+                "window-top-child",
+                &[*value],
+            );
+            answers.push((*name, answer));
+        }
+        let answer = |name: &str| {
+            answers
+                .iter()
+                .find(|(sample, _)| *sample == name)
+                .map(|(_, answer)| answer.clone())
+                .unwrap_or_else(|| panic!("{name} is a sample"))
+        };
+        for name in [
+            "the first window",
+            "the minibuffer window",
+            "a leaf below",
+            "a leaf beside it",
+            "a horizontal combination's parent",
+        ] {
+            assert!(
+                answer(name).is_ok_and(|answer| answer.is_nil()),
+                "window-top-child of {name} answers nil"
+            );
+        }
+        assert!(
+            answer("a vertical combination's parent")
+                .is_ok_and(|answer| answer.word() == first.word()),
+            "window-top-child of a vertical combination's parent answers its first child"
+        );
+        for name in ["a deleted window", "a window an image held"] {
+            assert!(answer(name).is_err(), "window-top-child of {name} signals");
+        }
+
+        // The pipe process's descriptors go with the test.
+        for (name, value) in samples.iter() {
+            if *name == "a process" {
+                crate::lisp::primitives::call(
+                    &mut interpreter,
+                    "delete-process",
+                    &[*value],
+                    &mut environment,
+                )
+                .expect("delete the sample process");
+            }
+        }
+    }
+
     /// The value of the Lisp form SOURCE.
     fn eval_form(interpreter: &mut Interpreter, environment: &mut Env, source: &str) -> Value {
         let form = crate::lisp::reader::Reader::new(source)
