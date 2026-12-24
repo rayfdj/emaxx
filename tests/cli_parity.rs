@@ -4085,6 +4085,235 @@ fn native_byte_compiled_and_interpreted_quo_times_and_logand_answer_as_their_def
 }
 
 #[test]
+fn native_byte_compiled_and_interpreted_variable_reads_purecopy_and_point_answer_as_their_defuns() {
+    // A guard for the D4 plan's stage S14.  data.c's Fboundp (714),
+    // default_value (1929) under Fdefault_boundp (1973) and
+    // Fdefault_value (1986), and Flocal_variable_p (2383, decode_buffer
+    // first) switch on the symbol's redirect: a SYMBOL_PLAINVAL one is
+    // answered from its value cell (t, its value, nil), an alias is
+    // followed, a buffer-local one is read through its binding and a
+    // forwarded one through its C variable; CHECK_SYMBOL refuses any
+    // other object, nil, t and keywords being plain symbols whose value
+    // is themselves.  Fset_default (2097) shares native code's entry with
+    // them.  alloc.c's Fpurecopy (5981) returns its argument while
+    // Vpurify_flag is nil and copies it (an `equal' hash table hash-
+    // consing the copies) otherwise; editfns.c's Fpoint (188) is
+    // XSETFASTINT (temp, PT).  Each subr from native code with no handler
+    // of its own and with one, byte code and the interpreter, and through
+    // native `funcall' (by symbol and of the object), `apply' and
+    // `mapcar': the variable subrs on plain variables, one whose store
+    // has been learned and one made void after it, void, buffer-local
+    // (in a buffer where nothing is local, where it is local, and where
+    // it is local and void), let-bound, aliased (to a bound and a void
+    // variable), watched, constant and forwarded variables (a buffer's,
+    // an integer, an object, a boolean and a keyboard's), nil, t, a
+    // keyword, uninterned symbols, a symbol with position (also while
+    // `symbols-with-pos-enabled' is set) and other non-symbols,
+    // `local-variable-p' with no buffer, the current one, others and a
+    // non-buffer, also in a dynamic `let' of a special and of a
+    // buffer-local variable;
+    // `set-default' on each kind; `purecopy' of objects of each kind
+    // with `purify-flag' nil, t, an `equal' hash table, let-bound and
+    // local in a buffer; `point' at both ends of an empty, a multibyte, a
+    // narrowed and a unibyte buffer.  Then the frames between the
+    // debugger and the caller at a signal from inside each.  A float and
+    // a bignum are left out of `purecopy''s objects: GNU's purecopy
+    // copies them (make_pure_float, make_pure_bignum) where Emaxx's
+    // answers the object itself, a difference of the subr's body.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "native-variable-reads-purecopy-point.el",
+        r##";;; -*- lexical-binding: t -*-
+(defvar zz-bound 1)
+(defvar zz-set 1)
+(setq zz-set 2)
+(defvar zz-void)
+(defvar zz-void-set 1)
+(setq zz-void-set 2)
+(makunbound 'zz-void-set)
+(defvar-local zz-local 'default)
+(defvar zz-made-local 'global)
+(defvar zz-special 'global)
+(defvar zz-log nil)
+(defvar zz-watched 0)
+(add-variable-watcher 'zz-watched (lambda (s v o _w) (push (list s v o) zz-log)))
+(defvaralias 'zz-alias 'zz-bound)
+(defvaralias 'zz-alias-void 'zz-void)
+(defconst zz-const 7)
+(defvar zz-unint (let ((s (make-symbol "zz-u"))) (set s 1) s))
+(defvar zz-unint-void (make-symbol "zz-uv"))
+(defvar zz-other (get-buffer-create " zz-other"))
+(with-current-buffer zz-other
+  (setq zz-local 'other)
+  (set (make-local-variable 'zz-made-local) 'local))
+(defvar zz-voided (get-buffer-create " zz-voided"))
+(with-current-buffer zz-voided
+  (make-local-variable 'zz-made-local)
+  (makunbound 'zz-made-local))
+;; The callers: natively compiled with no handler of its own and with
+;; one, the same function byte-compiled and interpreted.  OP names the
+;; subr and its count; A and B are its arguments.
+(defmacro zz-calls (handler)
+  (let ((body '(cond ((eq op 'boundp) (boundp a))
+                     ((eq op 'default-boundp) (default-boundp a))
+                     ((eq op 'default-value) (default-value a))
+                     ((eq op 'local-variable-p1) (local-variable-p a))
+                     ((eq op 'local-variable-p) (local-variable-p a b))
+                     ((eq op 'set-default) (set-default a b))
+                     ((eq op 'purecopy) (purecopy a))
+                     ((eq op 'point) (point))
+                     (t (list 'no-op op)))))
+    `(lambda (op a b)
+       ,(if handler `(condition-case e ,body (error (list 'handled e))) body))))
+(defalias 'zz-n (zz-calls nil))
+(defalias 'zz-h (zz-calls t))
+(defalias 'zz-b (zz-calls nil))
+(defalias 'zz-i (zz-calls nil))
+;; Native `funcall' and `apply' of a variable holding the subr, by its
+;; symbol or as the object, and native `mapcar' of it.
+(defun zz-nf (f args)
+  (cond ((null args) (funcall f))
+        ((null (cdr args)) (funcall f (car args)))
+        (t (funcall f (car args) (cadr args)))))
+(defun zz-na (f args) (apply f args))
+(defun zz-nm (f args) (mapcar f args))
+(dolist (f '(zz-n zz-h zz-nf zz-na zz-nm)) (native-compile f))
+(byte-compile 'zz-b)
+(dolist (f '(zz-n zz-h zz-nf zz-na zz-nm))
+  (unless (native-comp-function-p (symbol-function f)) (error "%s is not native" f)))
+(unless (byte-code-function-p (symbol-function 'zz-b)) (error "zz-b is not byte code"))
+(unless (interpreted-function-p (symbol-function 'zz-i)) (error "zz-i is not interpreted"))
+(defun zz-catch (f &rest args) (condition-case e (apply f args) (error (list 'caught e))))
+(defun zz-op (subr n) (if (and (eq subr 'local-variable-p) (= n 1)) 'local-variable-p1 subr))
+;; What each caller answers for (SUBR . ARGS), VIEW making a printable
+;; answer of each.
+(defun zz-all (row &optional view)
+  (let* ((subr (car row)) (args (cdr row)) (op (zz-op subr (length args)))
+         (view (or view #'identity)))
+    (mapcar (lambda (r) (if (eq (car-safe r) 'caught) r (funcall view r)))
+            (append
+             (list (zz-catch #'zz-n op (nth 0 args) (nth 1 args))
+                   (zz-catch #'zz-h op (nth 0 args) (nth 1 args))
+                   (zz-catch #'zz-b op (nth 0 args) (nth 1 args))
+                   (zz-catch #'zz-i op (nth 0 args) (nth 1 args))
+                   (zz-catch #'zz-nf subr args)
+                   (zz-catch #'zz-nf (symbol-function subr) args)
+                   (zz-catch #'zz-na subr args))
+             (and (= (length args) 1)
+                  (list (let ((r (zz-catch #'zz-nm subr args)))
+                          (if (eq (car-safe r) 'caught) r (car r)))))))))
+(defvar zz-k 0)
+(defun zz-print (&rest items)
+  (let ((print-escape-newlines t))
+    (prin1 (cons zz-k items)) (terpri) (setq zz-k (1+ zz-k))))
+(defvar zz-variables
+  (list 'zz-bound 'zz-set 'zz-void 'zz-void-set 'zz-local 'zz-made-local 'zz-special
+        'zz-watched 'zz-alias 'zz-alias-void 'zz-const 'fill-column 'case-fold-search
+        'gc-cons-threshold 'print-length 'garbage-collection-messages 'last-command
+        'most-positive-fixnum nil t :kw zz-unint zz-unint-void
+        (position-symbol 'zz-bound 3) 5 "s" 1.5 (list 'zz-bound) (make-marker)))
+(defun zz-variable-rows (where &optional variables)
+  (dolist (v (or variables zz-variables))
+    (dolist (subr '(boundp default-boundp default-value))
+      (zz-print where subr v (zz-all (list subr v))))
+    (zz-print where 'local-variable-p v (zz-all (list 'local-variable-p v)))
+    (dolist (b (list nil (current-buffer) zz-other zz-voided 5))
+      (zz-print where 'local-variable-p v b (zz-all (list 'local-variable-p v b))))))
+;; The variable subrs in a buffer where nothing is local, in buffers
+;; where zz-local and zz-made-local are, and in a dynamic `let' of a
+;; special variable and of a buffer-local one.
+(zz-variable-rows 'scratch)
+(with-current-buffer zz-other (zz-variable-rows 'other))
+(with-current-buffer zz-voided (zz-variable-rows 'voided))
+(let ((zz-special 'let-bound) (zz-bound 'let-bound) (zz-local 'let-default) (fill-column 40))
+  (zz-variable-rows 'let))
+(with-current-buffer zz-other
+  (let ((zz-local 'let-local) (zz-made-local 'let-local))
+    (zz-variable-rows 'other-let)))
+;; A symbol with position, which CHECK_SYMBOL takes while
+;; `symbols-with-pos-enabled' is set.
+(let ((symbols-with-pos-enabled t))
+  (zz-variable-rows 'with-pos (list (position-symbol 'zz-bound 3) (position-symbol 'zz-local 4)
+                                    (position-symbol nil 5)))
+  (zz-print 'with-pos (zz-all (list 'set-default (position-symbol 'zz-set 6) 10)) zz-set))
+;; `set-default' (the entry these share): plain, void, local, let-bound,
+;; aliased, watched, constant and wrong types, each value the same for
+;; every caller.
+(dolist (row (list '(set-default zz-set 3) '(set-default zz-void-set 4) '(set-default zz-local new)
+                   '(set-default zz-made-local new) '(set-default zz-alias 5) '(set-default zz-watched 6)
+                   '(set-default zz-const 8) '(set-default nil 1) '(set-default t t) '(set-default :kw :kw)
+                   '(set-default :kw 1) '(set-default 5 1) (list 'set-default zz-unint 9)))
+  (zz-print 'set-default row (zz-all row)
+            (if (symbolp (nth 1 row)) (condition-case e (default-value (nth 1 row)) (error e)))))
+(let ((zz-special 'let-bound))
+  (zz-print 'set-default-let (zz-all '(set-default zz-special in-let)) zz-special))
+(zz-print 'set-default-after zz-special (with-current-buffer zz-other zz-local) zz-local
+          (reverse zz-log))
+;; `purecopy' with `purify-flag' nil, t, an `equal' hash table,
+;; let-bound and local in a buffer, of objects of each kind.
+(defun zz-pc-view (a) (lambda (r) (list (eq r a) (equal r a)
+                                        (if (stringp r) (text-properties-at 0 r) 'not-a-string))))
+(defun zz-purecopy-rows (where)
+  (let ((objects (list (propertize "ab" 'p 1) "cd" (list 1 2 (list 3)) (vector 1 "x")
+                       'sym 7 (make-marker) nil)))
+    (dolist (a objects)
+      (zz-print where purify-flag (zz-all (list 'purecopy a) (zz-pc-view a))))))
+(zz-purecopy-rows 'nil)
+(setq purify-flag t)
+(zz-purecopy-rows 't)
+(setq purify-flag (make-hash-table :test 'equal))
+(zz-purecopy-rows 'table)
+(zz-print 'table-count (hash-table-count purify-flag))
+(setq purify-flag nil)
+(let ((purify-flag t)) (zz-purecopy-rows 'let-t))
+(let ((purify-flag nil)) (zz-purecopy-rows 'let-nil))
+(with-temp-buffer
+  (setq-local purify-flag t)
+  (zz-purecopy-rows 'local-t)
+  (let ((purify-flag nil)) (zz-purecopy-rows 'local-let-nil)))
+(setq purify-flag t)
+(with-temp-buffer
+  (setq-local purify-flag nil)
+  (zz-purecopy-rows 'local-nil))
+(setq purify-flag nil)
+;; `point' at both ends of an empty, a multibyte and a narrowed buffer.
+(dolist (setup (list (lambda () (erase-buffer))
+                     (lambda () (erase-buffer) (insert "a\u03bb\u20ac\nb\u00e9c"))
+                     (lambda () (erase-buffer) (insert "a\u03bb\u20ac\nb\u00e9c") (narrow-to-region 3 6))
+                     (lambda () (erase-buffer) (insert "abcdefgh") (narrow-to-region 2 5))
+                     (lambda () (erase-buffer) (set-buffer-multibyte nil) (insert "a\377b"))))
+  (with-temp-buffer
+    (funcall setup)
+    (dolist (pos (list (point-min) (point-max)))
+      (goto-char pos)
+      (zz-print 'point pos (buffer-size) (zz-all '(point))))))
+;; The frames between the debugger and the caller at a signal from
+;; inside each subr.
+(defun zz-dbg (&rest a)
+  (let ((fs (cdr (memq 'zz-dbg (mapcar #'cadr (backtrace-frames))))) (r nil))
+    (while (and fs (not (memq (car fs) '(zz-n zz-h zz-b zz-i zz-nf zz-na zz-nm))))
+      (push (car fs) r) (setq fs (cdr fs)))
+    (throw 'zz-dbg (list (cadr a) (nreverse r) (car fs)))))
+(byte-compile 'zz-dbg)
+(defun zz-frames (f &rest args)
+  (catch 'zz-dbg (let ((backtrace-on-error-noninteractive nil) (internal-when-entered-debugger -1)
+                       (debug-on-signal t) (debug-on-error t) (debugger #'zz-dbg))
+                   (apply f args))))
+(dolist (row (list '(boundp 5 nil) '(default-boundp "s" nil) '(default-value zz-void nil)
+                   '(default-value zz-void-set nil) '(default-value 5 nil) '(local-variable-p1 5 nil)
+                   '(local-variable-p zz-bound 5) '(set-default zz-const 1)))
+  (zz-print 'frames row (zz-frames #'zz-n (nth 0 row) (nth 1 row) (nth 2 row))
+            (zz-frames #'zz-h (nth 0 row) (nth 1 row) (nth 2 row))
+            (zz-frames #'zz-b (nth 0 row) (nth 1 row) (nth 2 row))
+            (zz-frames #'zz-i (nth 0 row) (nth 1 row) (nth 2 row))))
+(dolist (row (list '(boundp 5) '(default-value zz-void) '(local-variable-p zz-bound 5)))
+  (zz-print 'frames row (zz-frames #'zz-nf (car row) (cdr row)) (zz-frames #'zz-na (car row) (cdr row))))
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
 fn native_calls_of_general_subrs_reach_their_defuns_bodies() {
     // comp.c's freloc slot holds each subr's C function, its DEFUN's
     // static `function' (freloc_check_fill, 865), and native code calls
