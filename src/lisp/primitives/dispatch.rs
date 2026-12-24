@@ -33,6 +33,7 @@ pub(crate) use misc::unibyte_doc_string;
 pub(crate) use misc::{set_default_internal_symbol, set_internal_symbol};
 mod misc_keymaps;
 mod numeric;
+pub(crate) use numeric::{logand, quo};
 
 pub(crate) use buffer_edit::{
     interactive_motion, interactive_screen_line, iterator_first_visible, row_index_of,

@@ -3920,6 +3920,171 @@ fn native_many_subrs_answer_and_signal_as_their_defuns() {
 }
 
 #[test]
+fn native_byte_compiled_and_interpreted_quo_times_and_logand_answer_as_their_defuns() {
+    // A guard for the D4 plan's stage S15.  data.c's Fquo (3315) takes
+    // its first argument through check_number_coerce_marker (2682: a
+    // marker's position, else NUMBERP or `number-or-marker-p'), answers
+    // one argument itself, does everything in floating point when a
+    // divisor past the first is a float, and else calls arith_driver
+    // (3215), which folds in a machine integer while each value and
+    // result fits (make_int at the end: a bignum past the fixnums),
+    // signals `arith-error' for a zero integer divisor and goes on in a
+    // bignum or in floating point; Ftimes (3304) is the same driver;
+    // Flogand (3459) takes its first argument through
+    // check_integer_coerce_marker and the rest through arith_driver,
+    // whose float_arith_driver refuses a float as `integer-or-marker-p'.
+    // Each subr with no, one, two and three arguments of each kind
+    // (fixnums, a result past the fixnums, bignums, a bignum within
+    // intmax_t after a fixnum, which integer_to_intmax reads in
+    // arith_driver's loop, a float first, later and alone, a marker in a
+    // buffer and one pointing nowhere, a zero
+    // divisor, integer and float, `most-negative-fixnum' divided by -1
+    // and that quotient by -1 again, non-numbers in each place, a float
+    // to `logand') from native code with no handler of its own and with
+    // one, byte code and the interpreter, and through native `funcall'
+    // (by symbol and of the object), `apply' and `mapcar'; `/' of no
+    // argument not from native code calling it directly, where GNU's
+    // Fquo reads a first word the caller did not pass (a crash).  Then
+    // the frames between the debugger and the caller at a signal from
+    // inside each subr: none for a native call of the subr's entry.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "native-quo-times-logand.el",
+        r##";;; -*- lexical-binding: t -*-
+(defvar zz-m (with-current-buffer (get-buffer-create " zz-b")
+               (insert "abcdefghijklmnop") (copy-marker 8)))
+(defvar zz-mn (make-marker))
+(defvar zz-big (expt 2 70))
+;; The callers: natively compiled with no handler of its own and with
+;; one, the same function byte-compiled and interpreted.  OP names the
+;; subr and the count; A, B and C are its arguments.
+(defmacro zz-calls (handler)
+  (let ((body '(cond ((eq op 'q1) (/ a))
+                     ((eq op 'q2) (/ a b))
+                     ((eq op 'q3) (/ a b c))
+                     ((eq op 't0) (*))
+                     ((eq op 't1) (* a))
+                     ((eq op 't2) (* a b))
+                     ((eq op 't3) (* a b c))
+                     ((eq op 'l0) (logand))
+                     ((eq op 'l1) (logand a))
+                     ((eq op 'l2) (logand a b))
+                     ((eq op 'l3) (logand a b c))
+                     (t (list 'no-op op)))))
+    `(lambda (op a b c)
+       ,(if handler `(condition-case e ,body (error (list 'handled e))) body))))
+(defalias 'zz-n (zz-calls nil))
+(defalias 'zz-h (zz-calls t))
+(defalias 'zz-b (zz-calls nil))
+(defalias 'zz-i (zz-calls nil))
+;; Native `funcall' and `apply' of a variable holding the subr, by its
+;; symbol or as the object, and native `mapcar' of it (one argument an
+;; element).
+(defun zz-nf (f args)
+  (cond ((null args) (funcall f))
+        ((null (cdr args)) (funcall f (car args)))
+        ((null (cddr args)) (funcall f (car args) (cadr args)))
+        (t (funcall f (car args) (cadr args) (nth 2 args)))))
+(defun zz-na (f args) (apply f args))
+(defun zz-nm (f args) (mapcar f args))
+(native-compile 'zz-n)
+(native-compile 'zz-h)
+(native-compile 'zz-nf)
+(native-compile 'zz-na)
+(native-compile 'zz-nm)
+(byte-compile 'zz-b)
+(dolist (f '(zz-n zz-h zz-nf zz-na zz-nm))
+  (unless (native-comp-function-p (symbol-function f)) (error "%s is not native" f)))
+(unless (byte-code-function-p (symbol-function 'zz-b)) (error "zz-b is not byte code"))
+(unless (interpreted-function-p (symbol-function 'zz-i)) (error "zz-i is not interpreted"))
+(defun zz-catch (f &rest args) (condition-case e (apply f args) (error (list 'caught e))))
+(defun zz-ops (subr n)
+  (intern (format "%c%d" (cdr (assq subr '((/ . ?q) (* . ?t) (logand . ?l)))) n)))
+(defvar zz-rows
+  (list
+   ;; `/'
+   '(/ 7) '(/ -7) '(/ 0) '(/ 7.0) '(/ 0.0) '(/ -0.0) (list '/ zz-big) (list '/ zz-m) (list '/ zz-mn)
+   '(/ x) '(/ nil)
+   '(/ 7 2) '(/ -7 2) '(/ 7 -2) '(/ 0 5) '(/ 5 0) '(/ 5.0 0) '(/ 5 0.0) '(/ 0 0.0)
+   '(/ 7.0 2) '(/ 7 2.0) (list '/ most-negative-fixnum -1) (list '/ most-positive-fixnum -1)
+   (list '/ zz-big 3) (list '/ 7 zz-big) (list '/ zz-big zz-big) (list '/ zz-big 0)
+   (list '/ (- zz-big) 7.0) (list '/ zz-m 2) (list '/ 21 zz-m) (list '/ zz-mn 2) (list '/ 2 zz-mn)
+   '(/ x 2) '(/ 2 x) '(/ "a" 2) '(/ 2 (1))
+   '(/ 100 3 2) '(/ 100 3 2.0) '(/ 100 3.0 2) '(/ 100.0 3 2) '(/ 5 0 1) '(/ 5 0 1.0) '(/ 5 1 0)
+   (list '/ most-negative-fixnum -1 1) (list '/ most-negative-fixnum 1 -1)
+   (list '/ most-negative-fixnum -1 -1) (list '/ zz-big 2 2)
+   (list '/ most-negative-fixnum (1+ most-positive-fixnum)) (list '/ most-negative-fixnum (- (expt 2 63)))
+   (list '/ most-negative-fixnum -1 (1+ most-positive-fixnum))
+   (list '/ 7 zz-big 1.0) (list '/ zz-m 2 2) (list '/ 2 1 zz-m) (list '/ 2 1 zz-mn)
+   '(/ 2 x 0) '(/ 2 0 x) '(/ 2 x 1.0) '(/ x 2 1.0) '(/ 2 3 x) (list '/ 2 zz-mn 1.0)
+   ;; `*'
+   '(*) '(* 6) '(* 6.5) (list '* zz-big) (list '* zz-m) (list '* zz-mn) '(* x)
+   '(* 6 7) '(* -6 7) (list '* most-positive-fixnum 2) (list '* most-negative-fixnum -1)
+   (list '* zz-big 2) (list '* 2 zz-big) (list '* -1 (1+ most-positive-fixnum))
+   '(* 1.5 2) '(* 2 1.5) (list '* zz-m 2) (list '* 2 zz-mn)
+   '(* x 2) '(* 2 x)
+   '(* 2 3 4) (list '* most-positive-fixnum 4 1) (list '* most-positive-fixnum most-positive-fixnum 3)
+   '(* 2 3 1.5) '(* 2 1.5 3) (list '* zz-big zz-big 0.5) (list '* 2 3 zz-m) '(* 2 3 x) (list '* 2 zz-mn 'x)
+   ;; `logand'
+   '(logand) '(logand 12) '(logand -1) (list 'logand zz-big) (list 'logand zz-m) (list 'logand zz-mn)
+   '(logand 1.5) '(logand x)
+   '(logand 12 10) '(logand -1 7) '(logand -8 -3) (list 'logand most-negative-fixnum -1)
+   (list 'logand zz-big -1) (list 'logand (1- zz-big) 255) (list 'logand 255 (1- zz-big))
+   (list 'logand zz-m 3) (list 'logand 15 zz-m) (list 'logand zz-mn 3) (list 'logand 3 zz-mn)
+   '(logand 1.5 3) '(logand 3 1.5) '(logand x 3) '(logand 3 x) '(logand 3 nil)
+   '(logand 7 12 14) (list 'logand -1 most-positive-fixnum (1+ most-positive-fixnum))
+   (list 'logand -1 zz-big 7) (list 'logand 15 14 zz-m) '(logand 7 3 1.5) '(logand 7 x 1.5)
+   '(logand 7 1.5 x) '(logand 7 3 x) (list 'logand 7 zz-mn 'x)))
+(let ((print-escape-newlines t) (k 0))
+  (dolist (row zz-rows)
+    (let* ((subr (car row)) (args (cdr row)) (n (length args)) (op (zz-ops subr n)))
+      (prin1 (list k row
+                   ;; From native code with no handler and with one, byte
+                   ;; code and the interpreter; `/' of no argument only
+                   ;; through the rest, since GNU's native code reads its
+                   ;; first word there.
+                   (if (and (eq subr '/) (= n 0)) 'skip
+                     (list (zz-catch #'zz-n op (nth 0 args) (nth 1 args) (nth 2 args))
+                           (zz-catch #'zz-h op (nth 0 args) (nth 1 args) (nth 2 args))))
+                   (zz-catch #'zz-b op (nth 0 args) (nth 1 args) (nth 2 args))
+                   (zz-catch #'zz-i op (nth 0 args) (nth 1 args) (nth 2 args))
+                   (zz-catch #'zz-nf subr args)
+                   (zz-catch #'zz-nf (symbol-function subr) args)
+                   (zz-catch #'zz-na subr args)
+                   (zz-catch #'zz-nm subr args)))
+      (terpri)
+      (setq k (1+ k)))))
+(prin1 (list 'zero (zz-catch #'zz-nf '/ nil) (zz-catch #'zz-na '/ nil) (zz-catch #'zz-nm '/ nil)
+             (zz-catch #'funcall (byte-compile (lambda () (/))))
+             (zz-catch #'eval '(/) t)))
+(terpri)
+;; The frames between the debugger and the caller, at the signal from
+;; inside the subr: the debugger is entered with debug-on-signal set, so
+;; that it runs inside a native caller's own handler too.
+(defun zz-dbg (&rest a)
+  (let ((fs (cdr (memq 'zz-dbg (mapcar #'cadr (backtrace-frames))))) (r nil))
+    (while (and fs (not (memq (car fs) '(zz-n zz-h zz-b zz-i zz-nf zz-na zz-nm))))
+      (push (car fs) r) (setq fs (cdr fs)))
+    (throw 'zz-dbg (list (cadr a) (nreverse r) (car fs)))))
+(byte-compile 'zz-dbg)
+(defun zz-frames (f &rest args)
+  (catch 'zz-dbg (let ((backtrace-on-error-noninteractive nil) (internal-when-entered-debugger -1) (debug-on-signal t) (debug-on-error t) (debugger #'zz-dbg)) (apply f args))))
+(dolist (row (list '(q2 5 0) '(q2 x 2) '(q3 2 3 x) '(q1 0) (list 'q2 zz-mn 2) '(t1 x) '(t2 2 x) '(l1 1.5) '(l2 3 1.5) '(l2 3 x) '(l3 7 3 1.5)))
+  (prin1 (list row (zz-frames #'zz-n (nth 0 row) (nth 1 row) (nth 2 row) (nth 3 row))
+               (zz-frames #'zz-h (nth 0 row) (nth 1 row) (nth 2 row) (nth 3 row))
+               (zz-frames #'zz-b (nth 0 row) (nth 1 row) (nth 2 row) (nth 3 row))
+               (zz-frames #'zz-i (nth 0 row) (nth 1 row) (nth 2 row) (nth 3 row))))
+  (terpri))
+(dolist (row (list '(/ 5 0) '(/ x 2) '(/ 2 3 x) '(* 2 x) '(logand 3 1.5) '(logand 3 x)))
+  (prin1 (list row (zz-frames #'zz-nf (car row) (cdr row)) (zz-frames #'zz-na (car row) (cdr row))
+               (zz-frames #'zz-nm (car row) (cdr row))))
+  (terpri))
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
 fn native_calls_of_general_subrs_reach_their_defuns_bodies() {
     // comp.c's freloc slot holds each subr's C function, its DEFUN's
     // static `function' (freloc_check_fill, 865), and native code calls

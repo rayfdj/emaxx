@@ -118,6 +118,18 @@ fn bignum_arith_driver(
     }
 }
 
+/// bignum.c:bignum_to_intmax for integer_to_intmax: VALUE, a bignum, as
+/// an intmax_t when it is within one, read where it is.  Out of line, as
+/// bignum.c's is: in line in arith_driver's loop, the bignum's reading
+/// took registers the fixnums' fold then spilled.
+#[inline(never)]
+fn bignum_to_intmax(value: Value) -> Option<i64> {
+    match value.kind() {
+        Kind::BigInteger(value) => value.to_i64(),
+        _ => None,
+    }
+}
+
 /// data.c:arith_driver: ARGS (at least two) folded with CODE from VAL, the
 /// first coerced: in a machine integer while each value and result fits,
 /// the integers past that in a bignum, and from the first float on in
@@ -140,14 +152,16 @@ fn arith_driver(
                 return Ok(normalize_integer_value(accum));
             }
             val = check_number_coerce_marker(interp, &args[argnum])?;
-            // integer_to_intmax: a fixnum, or a bignum within intmax_t.
-            let next = match val.kind() {
-                Kind::Integer(next) => next,
-                Kind::BigInteger(next) => match BigInt::from(next).to_i64() {
+            // INTEGERP (lisp.h), FIXNUMP or BIGNUMP by the tag, in line, and
+            // integer_to_intmax: a fixnum itself, a bignum through
+            // bignum_to_intmax, out of line, when within intmax_t.
+            let next = match val.fixnum() {
+                Some(next) => next,
+                None if val.is_bignum() => match bignum_to_intmax(val) {
                     Some(next) => next,
                     None => break,
                 },
-                _ => break,
+                None => break,
             };
             let result = match code {
                 ArithOp::Add => accum.checked_add(next),
@@ -157,7 +171,18 @@ fn arith_driver(
                     if next == 0 {
                         return Err(arith_error());
                     }
-                    // No overflow: ACCUM is never INTMAX_MIN.
+                    // SAFETY: data.c's invariant (3250-3252), "INTMAX_MIN <
+                    // MOST_NEGATIVE_FIXNUM <= accum", so the division
+                    // cannot overflow.  ACCUM starts as VAL's fixnum, at
+                    // least MOST_NEGATIVE_FIXNUM; CODE is the same for the
+                    // whole call, so in a division no other arm of this
+                    // loop runs, and this one stores only quotients by a
+                    // NEXT that is not 0, none larger in magnitude than
+                    // its dividend.  ACCUM's magnitude thus stays at most
+                    // 2^61, its largest value MOST_NEGATIVE_FIXNUM / -1,
+                    // MOST_POSITIVE_FIXNUM + 1, which divided by -1 again
+                    // is MOST_NEGATIVE_FIXNUM.
+                    unsafe { std::hint::assert_unchecked(accum >= MOST_NEGATIVE_FIXNUM) };
                     accum /= next;
                     continue;
                 }
@@ -202,6 +227,114 @@ fn remainder_argument(
     }
 }
 
+/// data.c:Fquo, the body of `/' that its arm and its native entry
+/// (`direct_native_quo') both call: the first argument through
+/// check_number_coerce_marker; one argument divides 1 (`quo_one'); a
+/// float among the divisors past the first puts all of it in floating
+/// point (`quo_float'); else arith_driver, out of line.  No argument,
+/// which funcall_subr's arity check refuses before Fquo is called, is
+/// refused here too, for a call by name (`quo_without_arguments').  The
+/// three are functions of their own, out of line, so that what is left
+/// is the two-divisor path GNU's Fquo runs to arith_driver.
+pub(crate) fn quo(interp: &Interpreter, args: &[Value]) -> Result<Value, LispError> {
+    let Some(first) = args.first() else {
+        return Err(quo_without_arguments());
+    };
+    let first = check_number_coerce_marker(interp, first)?;
+    if args.len() == 1 {
+        return quo_one(first);
+    }
+    // All of it in floating point if a divisor past the first is a float
+    // (FLOATP, by the tag).
+    if args[2..].iter().any(|value| value.is_float()) {
+        return quo_float(interp, args, first);
+    }
+    arith_driver(interp, ArithOp::Div, args, first)
+}
+
+/// Fquo's `nargs == 1' arm: 1 divided by FIRST, the argument as
+/// check_number_coerce_marker left it.  Out of line, so that its
+/// decoding of FIRST is not in `quo'.
+#[inline(never)]
+fn quo_one(first: Value) -> Result<Value, LispError> {
+    match first.kind() {
+        Kind::Integer(0) => Err(arith_error()),
+        Kind::Integer(value) => Ok(Value::Integer(1 / value)),
+        Kind::Float(value) => Ok(Value::float(1.0 / value.get())),
+        // Dividing 1 by any bignum yields 0.
+        _ => Ok(Value::Integer(0)),
+    }
+}
+
+/// Fquo's floating-point arm, for a float among the divisors past the
+/// first: floatop_arith_driver over ARGS from the start, its accumulator
+/// FIRST (as check_number_coerce_marker left it) as XFLOATINT converts
+/// it.  Out of line, as floatop_arith_driver is, so that the conversion
+/// is not in `quo'.
+#[inline(never)]
+fn quo_float(interp: &Interpreter, args: &[Value], first: Value) -> Result<Value, LispError> {
+    let first = numeric_to_f64(interp, &first)?;
+    floatop_arith_driver(interp, ArithOp::Div, args, 0, 0.0, first)
+}
+
+/// `quo''s error for a call by name with no argument, the arm's before
+/// `quo' was split out of it.  Out of line, as data.c's signals are: in
+/// line, its allocations would give `quo' a frame.
+#[cold]
+#[inline(never)]
+fn quo_without_arguments() -> LispError {
+    LispError::WrongNumberOfArgs("/".into(), 0)
+}
+
+/// data.c:Flogand, the body of `logand' that its arm and its native entry
+/// (`direct_native_logand') both call: no argument is -1, one its
+/// check_integer_coerce_marker; then `accum &= next' in a machine integer
+/// while each argument is a fixnum (the result a fixnum again), and from
+/// the first that is not, the bignum fold (`bignum_logand'), out of line,
+/// which also signals.  arith_driver's Alogand goes on in a machine
+/// integer through a marker and a bignum within intmax_t, where this fold
+/// of fixnums alone leaves for the bignum fold; the answers are the same.
+pub(crate) fn logand(interp: &Interpreter, args: &[Value]) -> Result<Value, LispError> {
+    if let [only] = args {
+        return single_logical_operand(interp, only);
+    }
+    let mut accum = -1_i64;
+    for (argnum, arg) in args.iter().enumerate() {
+        match arg.fixnum() {
+            Some(next) => accum &= next,
+            None => return bignum_logand(interp, args, argnum, accum),
+        }
+    }
+    Ok(normalize_integer_value(accum))
+}
+
+/// data.c:bignum_arith_driver's Alogand for `logand': the arguments from
+/// ARGNUM, the first that is no fixnum, folded in a bignum, from IACCUM,
+/// the first ARGNUM fixnums' fold, or from the argument itself at ARGNUM
+/// 0; each coerced and checked as `logical_operand' says, in order.
+/// bignum_arith_driver starts at a later value past intmax_t, or at the
+/// first argument when that is a bignum.  Out of line, as
+/// bignum_arith_driver is: in line, its registers framed the fixnums'
+/// fold.
+#[inline(never)]
+fn bignum_logand(
+    interp: &Interpreter,
+    args: &[Value],
+    argnum: usize,
+    iaccum: i64,
+) -> Result<Value, LispError> {
+    let next = logical_operand(interp, &args[argnum], argnum == 0)?;
+    let mut accum = if argnum == 0 {
+        next
+    } else {
+        BigInt::from(iaccum) & next
+    };
+    for arg in &args[argnum + 1..] {
+        accum &= logical_operand(interp, arg, false)?;
+    }
+    make_integer(interp, accum)
+}
+
 define_dispatch!(
     pub(super) fn call(
         interp: &mut Interpreter,
@@ -214,32 +347,7 @@ define_dispatch!(
             "+" => direct_plus(interp, args, env),
             "-" => direct_minus(interp, args, env),
             "*" => direct_times(interp, args, env),
-            "/" => {
-                // data.c:Fquo.
-                let Some(first) = args.first() else {
-                    return Err(LispError::WrongNumberOfArgs("/".into(), args.len()));
-                };
-                let first = check_number_coerce_marker(interp, first)?;
-                if args.len() == 1 {
-                    return match first.kind() {
-                        Kind::Integer(0) => Err(arith_error()),
-                        Kind::Integer(value) => Ok(Value::Integer(1 / value)),
-                        Kind::Float(value) => Ok(Value::float(1.0 / value.get())),
-                        // Dividing 1 by any bignum yields 0.
-                        _ => Ok(Value::Integer(0)),
-                    };
-                }
-                // All of it in floating point if a divisor past the first is
-                // a float.
-                if args[2..]
-                    .iter()
-                    .any(|value| matches!(value.kind(), Kind::Float(_)))
-                {
-                    let first = numeric_to_f64(interp, &first)?;
-                    return floatop_arith_driver(interp, ArithOp::Div, args, 0, 0.0, first);
-                }
-                arith_driver(interp, ArithOp::Div, args, first)
-            }
+            "/" => quo(interp, args),
             "%" | "mod" => {
                 need_args(name, args, 2)?;
                 let numbers = [
@@ -535,19 +643,7 @@ define_dispatch!(
                     .count() as i64;
                 Ok(Value::Integer(count))
             }
-            "logand" => {
-                if let [only] = args {
-                    return single_logical_operand(interp, only);
-                }
-                if let Some(result) = fold_fixnums(args, -1, |a, b| a & b) {
-                    return Ok(normalize_integer_value(result));
-                }
-                let mut result = BigInt::from(-1);
-                for (index, arg) in args.iter().enumerate() {
-                    result &= logical_operand(interp, arg, index == 0)?;
-                }
-                make_integer(interp, result)
-            }
+            "logand" => logand(interp, args),
             "logior" => {
                 if let [only] = args {
                     return single_logical_operand(interp, only);

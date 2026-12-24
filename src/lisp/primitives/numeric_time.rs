@@ -14,15 +14,12 @@ pub(crate) enum RoundingKind {
 pub(crate) const MOST_POSITIVE_FIXNUM: i64 = (1_i64 << 61) - 1;
 pub(crate) const MOST_NEGATIVE_FIXNUM: i64 = -(1_i64 << 61);
 
-/// GNU lisp.h's `make_int`: keep values in the immediate fixnum range and
-/// represent every other mathematical integer as a bignum.
+/// GNU lisp.h's `make_int`, which `Value::Integer' is: a value in the
+/// fixnum range as a fixnum, in line, every other one as bignum.c's
+/// make_bigint makes it, out of line.
 #[inline]
 pub(crate) fn normalize_integer_value(value: i64) -> Value {
-    if (MOST_NEGATIVE_FIXNUM..=MOST_POSITIVE_FIXNUM).contains(&value) {
-        Value::Integer(value)
-    } else {
-        Value::BigInteger(BigInt::from(value).into())
-    }
+    Value::Integer(value)
 }
 
 pub(crate) fn normalize_bigint_value(value: BigInt) -> Value {
@@ -400,23 +397,45 @@ pub(crate) fn marker_points_nowhere() -> LispError {
     LispError::Signal("Marker does not point anywhere".into())
 }
 
-/// data.c:check_number_coerce_marker: a number as it is, a marker as its
-/// position, anything else `number-or-marker-p'.
+/// data.c:check_number_coerce_marker, its tests by the tag as GNU's:
+/// MARKERP first, a marker's position (marker_position's error for one
+/// that points nowhere), then NUMBERP (FIXNUMP, BIGNUMP, FLOATP), the
+/// number itself; anything else `number-or-marker-p', from a function of
+/// its own, as CHECK_TYPE's wrong_type_argument is.
 pub(crate) fn check_number_coerce_marker(
     interp: &Interpreter,
     value: &Value,
 ) -> Result<Value, LispError> {
-    match value.kind() {
-        Kind::Integer(_) | Kind::BigInteger(_) | Kind::Float(_) => Ok(*value),
-        Kind::Marker(id) => interp
-            .marker_position(id)
-            .map(|pos| Value::Integer(pos as i64))
-            .ok_or_else(marker_points_nowhere),
-        _ => Err(LispError::WrongTypeArgument(
-            "number-or-marker-p".into(),
-            *value,
-        )),
+    if let Some(marker) = value.marker_ref() {
+        return match interp.marker_position(marker) {
+            Some(pos) => Ok(Value::Integer(pos as i64)),
+            None => Err(marker_position_error()),
+        };
     }
+    if value.fixnum().is_some() || value.is_bignum() || value.is_float() {
+        return Ok(*value);
+    }
+    Err(number_or_marker_p_error(*value))
+}
+
+/// marker.c:marker_position's error for check_number_coerce_marker: the
+/// marker points nowhere.  Out of line, as marker_position's call of
+/// error () is: in line, its allocations would give each caller of the
+/// check a frame.
+#[cold]
+#[inline(never)]
+fn marker_position_error() -> LispError {
+    marker_points_nowhere()
+}
+
+/// CHECK_TYPE's signal for check_number_coerce_marker: VALUE is no
+/// number or marker.  Out of line, as data.c's wrong_type_argument is: in
+/// line, its allocations would give check_number_coerce_marker a frame
+/// before its first tag test.
+#[cold]
+#[inline(never)]
+fn number_or_marker_p_error(value: Value) -> LispError {
+    LispError::WrongTypeArgument("number-or-marker-p".into(), value)
 }
 
 pub(crate) fn integer_like_i64(interp: &Interpreter, value: &Value) -> Result<i64, LispError> {

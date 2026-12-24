@@ -499,6 +499,8 @@ fn indexed_native_target(name: &str) -> Option<(&'static str, i32)> {
         "window-buffer" => ("direct_native_window_buffer", 1),
         "window-frame" => ("direct_native_window_frame", 1),
         "window-top-child" => ("direct_native_window_top_child", 1),
+        "/" => ("direct_native_quo", -2),
+        "logand" => ("direct_native_logand", -2),
         "nth" => ("direct_native_nth", 2),
         "purecopy" => ("direct_native_purecopy", 1),
         "mapcar" => ("direct_native_mapcar", 2),
