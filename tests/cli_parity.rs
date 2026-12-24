@@ -18827,6 +18827,67 @@ fn native_byte_compiled_and_interpreted_apply_spreads_and_pads_as_fapply_does() 
 }
 
 #[test]
+fn native_mapcar_and_apply_in_a_finalizer_keep_their_words_across_collections() {
+    // alloc.c's garbage_collect runs the doomed finalizers
+    // (run_finalizer_function: inhibit-quit bound, no collection
+    // inhibited), and a collection a finalizer makes marks the running
+    // thread's stack from the stack top mark_threads takes afresh
+    // (thread.c 708, alloc.c's flush_stack_call_func1), so the words of
+    // mapcar1's SAFE_ALLOCA_LISP vector and of Fapply's stay marked.
+    // Emaxx's collection nested in a finalizer scans from the outer
+    // collection's stack top, past the native helpers' frames; their
+    // inline words are kept by the ephemeral root range they register.
+    // From a finalizer, which a byte-compiled function arms and drops:
+    // native `mapcar' of a native callback that collects, of three, nine
+    // and forty elements (inline words and the specpdl's vector), and
+    // native `apply' of `run-hook-with-args' whose first hook function
+    // empties the spread list and collects before the second reads what
+    // only Fapply's vector holds.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "native-words-in-a-finalizer.el",
+        r##";;; -*- lexical-binding: t -*-
+(defvar zz-result nil)
+(defvar zz-spread nil)
+(defvar zz-hook nil)
+(defvar zz-apply 'apply)
+(defun zz-map (l)
+  (mapcar (lambda (x) (garbage-collect) (make-list 500 (list 'junk)) (list x (make-string 2 ?m))) l))
+(defun zz-fresh (n)
+  (setq zz-spread (let (r) (dotimes (i n) (push (list i (make-string 2 ?a)) r)) (nreverse r))))
+(defun zz-hook-kill (&rest _)
+  (let ((l zz-spread)) (while l (setcar l nil) (setq l (cdr l))))
+  (setq zz-spread nil)
+  (garbage-collect)
+  (make-list 500 (list 'junk))
+  nil)
+(defvar zz-read nil)
+(defun zz-hook-read (&rest a) (push a zz-read) nil)
+(setq zz-hook (list #'zz-hook-kill #'zz-hook-read))
+(defun zz-apply-hook (n) (apply #'run-hook-with-args 'zz-hook (zz-fresh n)))
+(dolist (f '(zz-map zz-apply-hook)) (native-compile f))
+(dolist (f '(zz-map zz-apply-hook))
+  (unless (native-comp-function-p (symbol-function f)) (error "%s is not native" f)))
+;; Native mapcar and apply inside a finalizer, which runs within the
+;; collection that found it doomed; their callbacks collect again.
+(defun zz-arm-fin (n)
+  (make-finalizer (lambda ()
+                    (setq zz-result (zz-map (number-sequence 1 n)))
+                    (zz-apply-hook 2) (zz-apply-hook 9)))
+  nil)
+(byte-compile 'zz-arm-fin)
+(dolist (n '(3 9 40))
+  (setq zz-result 'none zz-read nil)
+  (zz-arm-fin n)
+  (let ((i 0))
+    (while (and (eq zz-result 'none) (< i 20)) (garbage-collect) (setq i (1+ i))))
+  (prin1 (list n zz-result (reverse zz-read))) (terpri))
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
 fn a_dumped_window_is_a_dead_window_of_the_process_that_loads_the_dump() {
     // pdumper.c:dump_vectorlike writes PVEC_WINDOW with
     // dump_nilled_pseudovec: every Lisp field nil and the rest zero.  A
