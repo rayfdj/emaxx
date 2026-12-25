@@ -8,7 +8,7 @@ mod buffer_meta;
 pub(crate) use buffer_meta::current_buffer;
 mod coding_systems;
 mod collections;
-pub(crate) use collections::delq;
+pub(crate) use collections::delq_body;
 pub(super) use collections::map_char_table_with;
 mod comp;
 pub(crate) use comp::{comp_el_to_eln_rel_filename, native_elisp_load};

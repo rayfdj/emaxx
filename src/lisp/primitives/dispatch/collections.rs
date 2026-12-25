@@ -198,16 +198,29 @@ fn args_out_of_range(sequence: &Value, index: &Value) -> LispError {
     ]))
 }
 
-/// fns.c:Fdelq: FOR_EACH_TAIL over LIST, PREV the last cell kept; a cell
-/// whose car is EQ to ELT is unlinked, at the front by LIST taking its
-/// cdr and elsewhere by Fsetcdr of PREV to it; then CHECK_LIST_END
-/// against LIST as it now begins.  The subr's arm and native code's
-/// entry (`direct_native_delq') both take it in line, the entry as
+/// fns.c:Fdelq, a function of its own as Fdelq is, which the subr's arm
+/// calls; its body is `delq_body', which native code's entry takes in
+/// line.
+#[inline(never)]
+fn delq(
+    interp: &mut Interpreter,
+    elt: Value,
+    list: Value,
+    env: &mut Env,
+) -> Result<Value, LispError> {
+    delq_body(interp, elt, list, env)
+}
+
+/// fns.c:Fdelq's body: FOR_EACH_TAIL over LIST, PREV the last cell kept;
+/// a cell whose car is EQ to ELT is unlinked, at the front by LIST
+/// taking its cdr and elsewhere by Fsetcdr of PREV to it; then
+/// CHECK_LIST_END against LIST as it now begins.  `delq' and native
+/// code's entry (`direct_native_delq') take it in line, the entry as
 /// native code's call through Fdelq's freloc slot reaches the whole of
 /// Fdelq with nothing between; without the attribute LLVM calls it from
 /// both.
 #[inline(always)]
-pub(crate) fn delq(
+pub(crate) fn delq_body(
     interp: &mut Interpreter,
     elt: Value,
     mut list: Value,
