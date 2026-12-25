@@ -794,7 +794,7 @@ mod tests {
     /// (`invoke_subr', `invoke_subr_many').
     #[test]
     fn each_subr_with_a_path_of_its_own_has_an_entry_of_its_own() {
-        const OWN_PATHS: [&str; 50] = [
+        const OWN_PATHS: [&str; 51] = [
             "funcall",
             "<",
             ">",
@@ -845,6 +845,7 @@ mod tests {
             "symbol-plist",
             "/",
             "logand",
+            "delq",
         ];
         let general = [
             "call_fixed_subr(",
@@ -929,9 +930,9 @@ mod tests {
             }
             counts.push((fixed, many));
         }
-        // Linux's 1,286 general fixed and 51 MANY entries, Darwin's 1,276
+        // Linux's 1,285 general fixed and 51 MANY entries, Darwin's 1,275
         // and 51.
-        assert_eq!(counts, [(1_286, 51), (1_276, 51)]);
+        assert_eq!(counts, [(1_285, 51), (1_275, 51)]);
     }
 
     /// Each subr, of the defsubr table and alloc.c's two watchers, carries

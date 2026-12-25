@@ -465,6 +465,7 @@ fn direct_native_target(name: &str) -> Option<(&'static str, i32)> {
         "list" => ("direct_native_list", -2),
         "memq" => ("direct_native_memq", 2),
         "assq" => ("direct_native_assq", 2),
+        "delq" => ("direct_native_delq", 2),
         "nreverse" => ("direct_native_nreverse", 1),
         "nconc" => ("direct_native_nconc", -2),
         "aref" => ("direct_native_aref", 2),

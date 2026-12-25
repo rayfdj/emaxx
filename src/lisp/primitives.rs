@@ -219,7 +219,7 @@ pub(crate) use dispatch::realize_basic_faces;
 pub(crate) use dispatch::{
     CHECK_ALL, CHECK_BORDER, CHECK_HEAD, StringCompositions, update_compositions,
 };
-pub(crate) use dispatch::{logand, quo};
+pub(crate) use dispatch::{delq, logand, quo};
 pub(crate) use fields::*;
 pub(crate) use file_io::*;
 pub(crate) use filelock::*;

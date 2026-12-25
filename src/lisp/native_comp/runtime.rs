@@ -4541,6 +4541,22 @@ pub(super) unsafe extern "C" fn direct_native_nconc(
     })
 }
 
+/// fns.c:Fdelq, which native code calls through its freloc slot with
+/// nothing between: `primitives::delq', the body the subr's arm also
+/// takes, in line, through `invoke_direct_subr', the general entry's own
+/// path (the ACTIVE_CALL test, and an error left through
+/// `remember_active_helper_error' after the body has returned it, the
+/// cells it unlinked before the signal left unlinked, as Fdelq leaves
+/// them).
+pub(super) extern "C" fn direct_native_delq(elt: NativeWord, list: NativeWord) -> NativeWord {
+    invoke_direct_subr(
+        |interpreter, values, environment| {
+            crate::lisp::primitives::delq(interpreter, values[0], values[1], environment)
+        },
+        &[elt, list],
+    )
+}
+
 pub(super) extern "C" fn direct_native_memq(element: NativeWord, list: NativeWord) -> NativeWord {
     with_active(|active| native_memq(active, element, list))
 }
@@ -9599,6 +9615,8 @@ mod tests {
         ("make-closure", -2),
         // It stores into its argument, which would change the samples.
         ("nreverse", 1),
+        // It stores into its list.
+        ("delq", 2),
         // It stores into its first argument.
         ("aset", 3),
         // It stores into its table.
@@ -11094,11 +11112,12 @@ mod tests {
         many_entry_call("list", &[first, second, third])
     }
 
-    /// General fixed-arity subrs of every arity from 0 to 8, each with the
-    /// arguments a native call passes (all of them, an absent optional one
-    /// nil) as a Lisp list: answers, wrong-type arguments, bodies that run
-    /// Lisp, and bodies that collect (`mapc''s and `mapconcat''s function
-    /// calls `garbage-collect' while the entry's arguments are live).
+    /// General fixed-arity subrs of every arity from 0 to 8, and `delq',
+    /// whose entry is its own, each with the arguments a native call
+    /// passes (all of them, an absent optional one nil) as a Lisp list:
+    /// answers, wrong-type arguments, bodies that run Lisp, and bodies
+    /// that collect (`mapc''s and `mapconcat''s function calls
+    /// `garbage-collect' while the entry's arguments are live).
     const FIXED_ENTRY_CALLS: &[(&str, &str)] = &[
         ("point-min-marker", "(list)"),
         ("buffer-string", "(list)"),
