@@ -217,6 +217,13 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   out of line in the entry recorded by name as deviations, the rest
   LLVM's code generation of GNU's form).  Fifteen probes are above 5.7's
   bound.  S14 is next.
+  Round 466: stage S14, `purecopy', `boundp', `default-boundp',
+  `default-value' and `local-variable-p' come within 5.7's bound
+  (`purecopy' 85.2 to 67.1 against GNU's 57.0; the four reads 68.1 to
+  72.1 against GNU's 73.0 to 78.0), and `point' stays 12.0 over GNU, 5.5
+  over its bound, its fixnum range test recorded by name as a deviation
+  (Emaxx bounds no buffer by BUF_BYTES_MAX).  Ten probes are above 5.7's
+  bound.  S17 is next.
 - **Done: D9** (round 376).  A one-argument recursion of dynamic-binding
   byte code costs 634.0 instructions a level against GNU's 636.2 (693.0
   before); the lexical one 360.1 against 314.9, and the suite's
@@ -27699,6 +27706,179 @@ setup_process_coding_systems's check now refuses). A 13-form
   binary; the round's own code is cheaper.  It is accepted as round 464
   accepted its startup.  Text 9,824 bytes larger (13,603,365 to
   13,613,189).
+- **Round 466: `purecopy', `boundp', `default-boundp', `default-value'
+  and `local-variable-p' come within 5.7's bound, and `point''s fixnum
+  range test is recorded by name (M2, D4, the plan's stage S14; not
+  closed).**  **GNU**: Fpurecopy (alloc.c 5981) returns its argument at
+  once while Vpurify_flag is nil, one global compared; Fpoint (editfns.c
+  188) is `XSETFASTINT (temp, PT)', no range test, because a buffer
+  holds at most BUF_BYTES_MAX bytes (buffer.h 199), which
+  make_gap_larger (insdel.c 468) enforces whenever an insertion grows
+  the gap (903, 1028, 1259, 1503, 1649) and fileio.c 4239, 4265, 4839
+  and editfns.c 1493 before a growth whose size is known first; Fboundp
+  (data.c 714), default_value (1929) under Fdefault_boundp (1973) and
+  Fdefault_value (1986), and Flocal_variable_p (2383, decode_buffer
+  first) make CHECK_SYMBOL, then switch on the redirect, a
+  SYMBOL_PLAINVAL symbol answered from its value cell; nil and t are
+  SYMBOL_PLAINVAL symbols whose value is themselves.  **Before**:
+  `point''s entry ran 18 instructions a call against Fpoint's 6,
+  `purecopy''s 32 against 5 (the active call, the key slot read by
+  interning it, `symbol_value_redirected' answering an Option, then the
+  nil test), `boundp''s 31 against Fboundp's 21 (`symbol_cell''s tag and
+  `>= 0x80' tests, the active call, the plain-store, keyboard-forward
+  and value tests, an Option made and tested); the other reads alike.
+  **The change**: 1135a2bc reads purify-flag's key slot without
+  interning it (`SymbolKey::held', new; `purify_flag_symbol' in
+  purecopy.rs), tests the cell's plain state and the value's nil, and
+  returns OBJ, 14 instructions a call; a value not nil, or a slot not
+  yet filled (once an editor's life), is the subr's own call
+  (`invoke_unary_subr'), and a redirected variable goes to
+  `purecopy_of_redirected_flag' (new, `#[cold] #[inline(never)] extern
+  "C"', the base's read through the active call;
+  `symbol_value_redirected' made pub(crate)); 376d2127 passes that
+  function the cell's address and decides nil inside the closure, so
+  that the redirected path is not dearer than the base's.  0396a73f
+  reads the plain cell of the four reads before the active call: the
+  word tested by its tag alone and the cell by `SymbolCell::plain_value'
+  (one masked compare of PLAIN_STORE, VALUE_PRESENT, FORWARD and
+  KBOARD_FORWARD, the test the evaluator's `lookup_symbol_plain' makes),
+  each subr answered with no Option (t, the payload, or nil for
+  `local-variable-p' of no buffer); `set-default''s plain store stays
+  inside the active call; `plain_variable_value' goes, differing only
+  for a cell with PLAIN_STORE and FORWARD, which no path makes; nil's,
+  t's and the unbound marker's cells pass the tag test and their states
+  decline them.  5687f4ff (the review's F2) takes the slow path's symbol
+  of the four reads through `native_bare_symbol', so that nil and t are
+  symbols that the subrs' lookups answer, as CHECK_SYMBOL takes them,
+  and the unbound marker alone takes the subr's own entry; `set-default'
+  keeps `symbol_cell()', its store into nil or t signalling from the
+  subr's own entry, and the base's nesting of its store test.  Two
+  earlier forms of it broke abi.rs's
+  `each_subr_carries_the_constant_entry_of_its_name' on the gate profile
+  with no attribute: 44ced03f (for `internal-stack-stats'), reverted by
+  b779306b, and `Value::bare_symbol' in the same place (for
+  `zlib-available-p', not committed); that test is not to be changed.
+  ecd202a3 says why `point''s make_int test stays and 0c8570e3 corrects
+  two comments and make_gap_larger's account (the review's F3 and F4).
+  No static, cache, table, dispatch or type was added; one out-of-line C
+  function, one accessor, one reader.  **`point''s test stays**: Emaxx
+  bounds no buffer by BUF_BYTES_MAX (`GapText''s make_gap and its
+  fallible form and `replace_chars' test none, a text bounded only by
+  what a Vec holds), so a position is not kept within a fixnum and
+  make_int's range test (4 instructions) is recorded by name as a
+  deviation, "the position readers' fixnum range test" (`point',
+  `point-min' and `point-max' share it); the entry's frame (2) is shared
+  with A3.6's RefCell test's panic path and goes only when both do;
+  bounding a buffer as GNU does is a change past this stage, recorded
+  outside the round.  **Tests**, committed before the change: a
+  cli_parity guard (c4cf1489) of the four reads, `set-default',
+  `purecopy' and `point' through eight callers (native code with and
+  without a handler, byte code, the interpreter, native `funcall' of the
+  symbol and of the subr, `apply' and `mapcar'): plain variables, one
+  whose store has been learned and one made void after it, void,
+  buffer-local (where nothing is local, where it is local, where it is
+  local and void), let-bound, aliased to a bound and a void variable,
+  watched, constant and forwarded variables (a buffer's, an integer, an
+  object, a boolean and a keyboard's), nil, t, a keyword, uninterned
+  symbols, a symbol with position (also under
+  `symbols-with-pos-enabled') and other non-symbols, `local-variable-p'
+  with no buffer, the current one, others and a non-buffer, also in a
+  dynamic `let'; `set-default' on each kind; `purecopy' with
+  `purify-flag' nil, t, an `equal' hash table, let-bound and local in a
+  buffer; `point' at both ends of an empty, a multibyte, a narrowed and
+  a unibyte buffer; the frames at a signal; 1,434 lines, GNU's, the
+  base's and the head's alike, plain and under EMAXX_GC_VERIFY=1.
+  `purecopy' of a float or a bignum while `purify-flag' is not nil is
+  left out: GNU's copies it, Emaxx's body answers the object (outside
+  the round).  The mutation evidence (one scratch build, none
+  committed): `plain_value''s PLAIN_STORE and VALUE_PRESENT bits,
+  `local-variable-p''s nil-buffer test, `purecopy''s cell test and its
+  nil test each have rows that fail without them (11, 15, 24, 4 and 12
+  lines); three move none: the tag test (a non-symbol's word names no
+  cell; what it reads is memory no Lisp program controls, and the test
+  is CHECK_SYMBOL's BARE_SYMBOL_P) and the FORWARD and KBOARD_FORWARD
+  bits (no cell holds PLAIN_STORE with either).  **The review** (one
+  narrow reviewer, m2/r466-review.md in the notes) passed the scope, the
+  bodies against GNU's C, `point''s account of the missing bound (no
+  BUF_BYTES_MAX on any growth path), the behaviour and the guard (GNU's
+  1,434 lines, plain and under GC verification); it settled callint's
+  rise at the head as placement (below), the void kind's rise as padding
+  and 44ced03f's failure as the gate profile's codegen units, no defect
+  of the build.  Its findings: F1, the log charged `point''s frame to
+  the range test, which it shares with the RefCell test; F2, nil and t
+  ran 2 to 4 real instructions more than the base on the slow path and
+  `set-default''s watched path one `jmp' more; F3, two comments missed a
+  case of their callers; F4, a comment said BUF_BYTES_MAX is tested at
+  every insertion.  5687f4ff fixes F2, 0c8570e3 F3 and F4, and the log
+  F1.  The re-check passed all four: the four reads now compare the word
+  with the unbound marker where `symbol_cell' compared it with 0x80, so
+  that nil and t reach the subrs' lookups as CHECK_SYMBOL lets them
+  through; `set-default''s entry is the base's instruction for
+  instruction and still signals setting-constant for nil and t; of the
+  69 kinds probed none runs a real instruction more than the base
+  (`boundp' of nil 134 to 79, `local-variable-p' of nil 211 to 103), the
+  void kind's +1.1 being two executed padding nops with one real
+  instruction fewer; it confirmed callint's account (12 walks a unit in
+  two further directories, the head's two misses, the same pair of
+  binaries reading from -73 to +749 across environments, the change's
+  own part `boundp''s entry, 432 real instructions a unit against the
+  base's 456 plus 28 executed padding nops), found callint-p and
+  mapcar-bc noise (a randomly seeded HashMap the largest mover), and F1,
+  F3 and F4 accurate against insdel.c, editfns.c and the code.
+  **Validation** of the round's nine commits through 5687f4ff, gate
+  profile, one test thread a process, run as a user other than root: the
+  grouped gate 3,916 passed, 0 failed, 2 ignored; cli 30, cli_parity 309
+  (the round's guard among them), ert_runner 3, native_comp_identity 1,
+  native_thread_continuations 18, package_lifecycle 5, runtime_ownership
+  7 and runtime_forgotten_handle 1; the doctests, 9 passing and 18 that
+  must fail to compile; the harness's own tests 59.  The round audit
+  reports no hard finding, 398 changed lines with 1 test and 1 assertion
+  added.  Clippy `-D warnings' and rustfmt clean.  **Cost** (callgrind,
+  the minimal environment, the base 67a74c22's release, the head
+  5687f4ff's tree): `purecopy' 85.2 to 67.1 a unit (GNU 57.0), within
+  5.7's bound of 67.5 (+10 until A3.6); `boundp' 84.2 to 68.2 (73.0),
+  `default-boundp' 84.2 to 68.1 (77.0), `default-value' 85.1 to 69.2
+  (76.0), `local-variable-p' 92.1 to 72.1 (78.0), each under GNU's;
+  `point' 70.1 to 70.2 (57.0), unchanged code, 12.0 over GNU and 5.5
+  over its bound of 6 + 0.5 by 5.7 (the loop's +1.1 subtracted): of the
+  12.0, 6 is 5.7's (the context floor 3, the RefCell test 3), 4 the
+  deviation by name and 2 the frame the two share; `set-default' 84.1 to
+  84.1 (150.0).  `purecopy''s entry, 14 instructions against Fpurecopy's
+  5: the key slot's thread-local read and tests (6) and the cell's plain
+  test (4), 5.7's 10 until A3.6, against GNU's `endbr64'; `boundp''s, 15
+  against Fboundp's 21, nothing over GNU's.  The slow paths: nil and t
+  far below the base (`boundp' of nil 164.2 to 108.2, `default-boundp'
+  192.1 to 144.1, `default-value' 195.2 to 145.2, `local-variable-p'
+  239.2 to 131.1, t alike); `set-default' of a watched variable 810.1
+  and of a local one 166.1, the base's; `boundp' of a void variable
+  140.1 to 141.2, two executed padding nops more and one real
+  instruction fewer (the JCC-erratum alignment); `purecopy' of t 273.1
+  to 258.1, of an `equal' table 273.2 to 258.1, let-bound nil 85.1 to
+  67.1, local nil 128.1 to 126.2, local t 359.1 to 357.1; non-symbols
+  cheaper; every other kind cheaper or within 0.1.  Of round 465's
+  fifteen probes above 5.7's bound, five are within it now; ten remain,
+  `point' among them by its deviation.  probes.sh (bin/b466a against
+  bin/h466e): `callint' 749.3 dearer, `callint-p' 6.2 and `mapcar-bc'
+  3.6 dearer, `replace-match' 9.4 dearer, the others within 2.  By
+  function (fn.py, PAD min and 1000): `callint-p' +0.7 and -0.4 and
+  `mapcar-bc' +0.0 and -2.6, no function above 2.4; `replace-match'
+  glibc's malloc_consolidate and unlink_chunk moving against each other
+  (-6.9 and +10.0 at the head); `callint' +725.1 and +567.4, all of it
+  the obarray walk (StandardBuckets::lookup, find_interned_in_buckets,
+  text_key).  Which literal names miss the symbol-name address cache
+  (`AddressNames', types/symbols.rs 34) moves with the binary and from
+  run to run: in one directory the base walks 10 times a unit and the
+  head and 5687f4ff's build 12, adding lookups in forwarded_c_value and
+  adjust_point_for_property at 85 instructions each (base 1,161,415.1,
+  head +375.2, 5687f4ff +383.3, its 8.2 over the head `boundp''s
+  buffer-local, forwarded, keyboard and watched kinds back at the base's
+  figures); in fn.py's directory a rerun walks 12 times in both builds
+  at different names and reads +24.6 where fn.py's run there read
+  +725.1.  Slot collisions of that cache are accepted as placement; the
+  round touches no symbol code.  Startup, four runs each: the base
+  111,680,168 on average, 5687f4ff's build 111,621,003, 59,165 lower
+  (the reviewer put 48,240 of the head's fall on `purecopy''s entry).
+  Text 236 bytes smaller (13,613,189 to 13,612,953).
 - **Round 367 is unfinished: its draft is packaged in `wip/r367/`, and
   `src/` is round 366's.**  The subject is the finding below that `nil'
   and `t' are symbols to eval_sub.  `wip/r367/impl.patch` is the change
@@ -32595,6 +32775,25 @@ ert-tests as a whole 26,307 ms against 27,211.
   The first acceptance was in round 396's run: GNU's side timed out.
 
 **Findings recorded, not fixed:**
+- **Found after the scope lock (round 466), outside the round.**  One
+  line each: `purecopy' of a float or a bignum while `purify-flag' is
+  not nil answers the object itself, where GNU's purecopy copies it
+  (make_pure_float, make_pure_bignum; `eq' nil); a buffer's text grows
+  with no BUF_BYTES_MAX test (`GapText''s make_gap, `replace_chars'),
+  where insdel.c's make_gap_larger signals "Maximum buffer size
+  exceeded" whenever an insertion grows the gap (it is what keeps
+  `point''s range test); `purecopy' after `(makunbound 'purify-flag)'
+  while it is t answers the object, natively and interpreted, where GNU
+  copies (Vpurify_flag keeps t: set_internal's SYMBOL_FORWARDED void
+  case un-forwards only the symbol); abi.rs's
+  `each_subr_carries_the_constant_entry_of_its_name' follows the gate
+  profile's codegen units (thin LTO, 16 units): a restructuring with no
+  attribute (44ced03f) made it fail for `internal-stack-stats', whose
+  body any identical copy shares, and the review's first form of its fix
+  (`Value::bare_symbol' in the same place) for `zlib-available-p', whose
+  `Ok(Value::T)' constant then had two identical copies in two units, as
+  round 465's inline hint did, with no defect of the build found;
+  `native_bare_symbol' in the same place passes (5687f4ff).
 - **Found after the scope lock (round 465), outside the round.**  One
   line each: GNU's Fquo reads args[0] with no count test, so native code
   calling `(/)' (comp.el makes a callref of a MANY subr whatever the
