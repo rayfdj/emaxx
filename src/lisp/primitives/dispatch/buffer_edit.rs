@@ -3826,11 +3826,13 @@ pub(super) fn direct_buffer_substring_no_properties(
 // it returns; none signals or runs Lisp.  The DEFUNs make a position's
 // fixnum by XSETFASTINT, with no range test, since a buffer holds at
 // most BUF_BYTES_MAX bytes (buffer.h 199, within a fixnum), which
-// insdel.c's make_gap_larger (468) tests at every insertion.  Emaxx's
-// text grows with no such test (`GapText::insert_with''s make_gap, the
-// one growth of a buffer's text besides a text made whole), so a
-// position is made by `Value::Integer' (make_int), whose range test
-// stays: a deviation by name, "the position readers' fixnum range test".
+// insdel.c's make_gap_larger (468) tests whenever an insertion grows the
+// gap (insdel.c 903, 1028, 1259, 1503 and 1649 call make_gap only when
+// GAP_SIZE is less than the bytes inserted).  Emaxx's text grows with no
+// such test (`GapText::insert_with''s make_gap, the one growth of a
+// buffer's text besides a text made whole), so a position is made by
+// `Value::Integer' (make_int), whose range test stays: a deviation by
+// name, "the position readers' fixnum range test".
 
 /// editfns.c:Fpoint.
 pub(crate) fn point(interp: &Interpreter) -> Value {

@@ -3845,7 +3845,8 @@ fn native_bare_symbol(word: NativeWord) -> Option<SymbolName> {
 /// of one argument declines: the words CHECK_SYMBOL refuses, whose signal
 /// GNU's compiler puts in the function's `.cold' part
 /// (Fsymbol_name.cold), and the unbound marker; a window argument the
-/// window accessors decline; `purecopy' while `purify-flag' is not nil.
+/// window accessors decline; `purecopy' while `purify-flag' is not nil,
+/// or while its key slot is empty.
 /// A C function, which does not unwind, so that an entry calls it last
 /// with no frame of its own.
 #[cold]
