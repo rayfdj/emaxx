@@ -716,10 +716,12 @@ pub(crate) fn symbol_with_pos_p(value: &Value) -> bool {
     matches!(value.kind(), Kind::SymbolWithPos(_))
 }
 
-/// data.c:Fvectorp: VECTORP.
+/// data.c:Fvectorp: VECTORP, VECTORLIKEP and no PSEUDOVECTOR_FLAG in
+/// the header, `is_vector_value''s test written here as lisp.h's
+/// predicate is, so that the entry native code calls takes it in line.
 #[inline]
 pub(crate) fn vectorp(value: &Value) -> bool {
-    is_vector_value(value)
+    matches!(value.kind(), Kind::Vector(_))
 }
 
 /// data.c:Fbufferp: BUFFERP.
