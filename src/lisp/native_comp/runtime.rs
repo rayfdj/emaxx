@@ -4543,12 +4543,11 @@ pub(super) unsafe extern "C" fn direct_native_nconc(
 
 /// fns.c:Fdelq, which native code calls through its freloc slot with
 /// nothing between: `primitives::delq_body', the body the subr's arm
-/// calls through `delq', in line, through `invoke_direct_subr', the
-/// general entry's own
-/// path (the ACTIVE_CALL test, and an error left through
-/// `remember_active_helper_error' after the body has returned it, the
-/// cells it unlinked before the signal left unlinked, as Fdelq leaves
-/// them).
+/// calls through `delq', in line, through `invoke_direct_subr''s path,
+/// the general entry's own (the ACTIVE_CALL test, and an error left
+/// through `remember_active_helper_error' after the body has returned
+/// it, the cells it unlinked before the signal left unlinked, as Fdelq
+/// leaves them).
 pub(super) extern "C" fn direct_native_delq(elt: NativeWord, list: NativeWord) -> NativeWord {
     invoke_direct_subr(
         |interpreter, values, environment| {
