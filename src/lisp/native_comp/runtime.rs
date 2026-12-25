@@ -3206,45 +3206,48 @@ const LOCAL_VARIABLE_P: u8 = 3;
 const SET_DEFAULT: u8 = 4;
 
 /// Fboundp, Fdefault_boundp, Fdefault_value and Flocal_variable_p (of the
-/// current buffer) for a plain variable, whose value cell answers them all
-/// as data.c's SYMBOL_PLAINVAL cases do, and Fset_default's store into it:
-/// nothing allocated or signalled, so before the subr is looked up.  Any
-/// other variable that is no alias is answered after them by the lookups
-/// the subrs make (`native_variable_subr'), and the rest take the subr's
-/// own entry.
+/// current buffer) of a plain variable, read from its value cell before
+/// anything else, as data.c's SYMBOL_PLAINVAL cases read SYMBOL_VAL with
+/// no other state: t, the value and nil.  CHECK_SYMBOL's bare symbol is
+/// the tag alone, so nil's, t's and the unbound marker's lispsym cells
+/// are read too, and their state declines them (nil and t are constants,
+/// for which no store is learned plain; the marker's cell is void).  The
+/// cell is plain when `SymbolCell::plain_value''s one test of its state,
+/// the evaluator's for a variable it reads, finds a store learned plain
+/// (`learn_plain_store', which refuses an alias, a buffer-local or
+/// forwarded variable, a watched one, a constant and a C variable's slot)
+/// and the value in the cell.
+/// Fset_default's store into a plain variable is set_internal's alone,
+/// as `setq''s is.  Nothing here allocates or signals, so before the subr
+/// is looked up.  Any other variable that is no alias is answered after
+/// them by the lookups the subrs make (`native_variable_subr'), and the
+/// rest take the subr's own entry.
 #[inline(always)]
 fn native_variable_entry<const SUBR: u8>(index: usize, arguments: &[NativeWord]) -> NativeWord {
-    // SAFETY: the caller's argument words are live.
-    let symbol = arguments
-        .first()
-        .and_then(|word| unsafe { Value::from_word(*word) }.symbol_cell());
-    with_active(|active| {
-        if let Some(symbol) = &symbol {
-            let interpreter = unsafe { &*active.interpreter.get() };
-            let plain = || interpreter.plain_variable_value(symbol);
+    let word = arguments[0];
+    if SUBR != SET_DEFAULT && word & TAG_MASK == TAG_SYMBOL {
+        // SAFETY: the caller's argument word is live, and a symbol-tagged
+        // word is the offset of its cell from lispsym, nil's, t's and the
+        // unbound marker's among them.
+        if let Some(value) = unsafe { SymbolName::of_word(word) }.cell().plain_value() {
             match (SUBR, &arguments[1..]) {
-                (DEFAULT_VALUE, []) => {
-                    if let Some(value) = plain() {
-                        return value.word();
-                    }
-                }
-                (BOUNDP | DEFAULT_BOUNDP, []) if plain().is_some() => {
-                    return native_boolean(true);
-                }
-                (LOCAL_VARIABLE_P, [] | [0]) if plain().is_some() => {
-                    return native_boolean(false);
-                }
-                // Fset_default of a plain variable is set_internal's store
-                // alone, as `setq''s is (no watcher, constant, alias or
-                // forwarding).
-                (SET_DEFAULT, [value])
-                    if interpreter
-                        .store_plain_variable(symbol, unsafe { Value::from_word(*value) }) =>
-                {
-                    return *value;
-                }
+                (DEFAULT_VALUE, []) => return value.word(),
+                (BOUNDP | DEFAULT_BOUNDP, []) => return native_boolean(true),
+                (LOCAL_VARIABLE_P, [] | [0]) => return native_boolean(false),
                 _ => {}
             }
+        }
+    }
+    // SAFETY: as above.
+    let symbol = unsafe { Value::from_word(word) }.symbol_cell();
+    with_active(|active| {
+        // Fset_default of a plain variable is set_internal's store alone,
+        // as `setq''s is (no watcher, constant, alias or forwarding).
+        if let (SET_DEFAULT, [value], Some(symbol)) = (SUBR, &arguments[1..], &symbol)
+            && unsafe { &*active.interpreter.get() }
+                .store_plain_variable(symbol, unsafe { Value::from_word(*value) })
+        {
+            return *value;
         }
         let Some(subroutine) = entered_subr(active, index) else {
             return 0;
