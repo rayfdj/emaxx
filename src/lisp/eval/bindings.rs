@@ -129,8 +129,11 @@ impl Interpreter {
         })
     }
 
+    /// `symbol_value_symbol' of a symbol whose cell does not hold its
+    /// value (`SymbolCell::unlocalized_value' answered None): the binding
+    /// loaded for the current buffer, the alias chain's end, the switch.
     #[inline(never)]
-    fn symbol_value_redirected(&self, symbol: &SymbolName) -> Option<Value> {
+    pub(crate) fn symbol_value_redirected(&self, symbol: &SymbolName) -> Option<Value> {
         if let Some(value) = self.loaded_local_value(symbol) {
             return value;
         }

@@ -3838,9 +3838,11 @@ fn native_bare_symbol(word: NativeWord) -> Option<SymbolName> {
 }
 
 /// `invoke_subr' of the subr at INDEX with the one word ARGUMENT (in the
-/// register the entry was given it in), out of line: the words
-/// CHECK_SYMBOL refuses, whose signal GNU's compiler puts in the
-/// function's `.cold' part (Fsymbol_name.cold), and the unbound marker.
+/// register the entry was given it in), out of line, for what an entry
+/// of one argument declines: the words CHECK_SYMBOL refuses, whose signal
+/// GNU's compiler puts in the function's `.cold' part
+/// (Fsymbol_name.cold), and the unbound marker; a window argument the
+/// window accessors decline; `purecopy' while `purify-flag' is not nil.
 /// A C function, which does not unwind, so that an entry calls it last
 /// with no frame of its own.
 #[cold]
@@ -4014,14 +4016,44 @@ pub(super) extern "C" fn direct_native_selected_frame() -> NativeWord {
 /// alloc.c:Fpurecopy for the subr at INDEX, as `direct_native_nth' is
 /// given its index.  While `purify-flag' is nil the DEFUN returns its
 /// argument before anything else, and so does this entry, having read
-/// the variable as `native_context_entry' reads; any other value is the
-/// subr's own call, as the generated entry made it of every argument.
+/// the variable's cell as `symbol_value_symbol' reads it first, from the
+/// symbol the editor's key slot holds (`purify_flag_symbol'), with no
+/// active call.  A variable whose cell does not hold its value is read
+/// through the active call (`purecopy_of_redirected_flag'), and any other
+/// value, or a key slot the editor has not filled yet, is the subr's own
+/// call (`invoke_unary_subr'), as the generated entry made it of every
+/// argument: C functions out of line, which the entry calls last with no
+/// frame of its own.
 #[inline(always)]
 pub(super) fn direct_native_purecopy(index: usize, obj: NativeWord) -> NativeWord {
-    let unpurified = with_active(|active| {
-        crate::lisp::primitives::purify_flag(unsafe { &*active.interpreter.get() }).is_nil()
+    let Some(symbol) = crate::lisp::primitives::purify_flag_symbol() else {
+        return invoke_unary_subr(obj, index);
+    };
+    match symbol.cell().unlocalized_value() {
+        Some(flag) if flag.is_nil() => obj,
+        Some(_) => invoke_unary_subr(obj, index),
+        None => purecopy_of_redirected_flag(obj, index, Value::Symbol(symbol).word()),
+    }
+}
+
+/// `direct_native_purecopy' of OBJ when `purify-flag', the symbol whose
+/// word is FLAG, is a variable whose cell does not hold its value:
+/// `purify_flag''s read completed through the active call's interpreter,
+/// as `native_context_entry' reads it, then OBJ while the value is nil,
+/// else the subr's own call.
+#[cold]
+#[inline(never)]
+extern "C" fn purecopy_of_redirected_flag(
+    obj: NativeWord,
+    index: usize,
+    flag: NativeWord,
+) -> NativeWord {
+    // SAFETY: FLAG is a symbol's word, `purify-flag''s.
+    let symbol = unsafe { SymbolName::of_word(flag) };
+    let value = with_active(|active| {
+        unsafe { &*active.interpreter.get() }.symbol_value_redirected(&symbol)
     });
-    if unpurified {
+    if value.unwrap_or(Value::Nil).is_nil() {
         obj
     } else {
         invoke_subr(index, &[obj])
