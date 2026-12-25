@@ -969,16 +969,21 @@ pub(crate) fn symbol_with_pos_parts(_interp: &Interpreter, value: &Value) -> Opt
 }
 
 /// lisp.h:XSYMBOL_WITH_POS_SYM and XSYMBOL_WITH_POS_POS: the two words of
-/// VALUE, a symbol with position, read from the object.  The position is
-/// a fixnum, as Fposition_symbol and the reader store it; None of any
-/// other object.  Nothing here signals or allocates.
+/// VALUE, a symbol with position, read from the object with no test of
+/// either, as GNU's `eassume (BARE_SYMBOL_P (sym))' makes none: the sym
+/// is a bare symbol other than the unbound marker and the position a
+/// fixnum, which is all `position-symbol' (dispatch/lists.rs) and the
+/// reader (reader.rs), the only makers of one, store; the dumper refuses
+/// one, as pdumper.c does, so no image holds one, and only tests store
+/// into one after it is made, a symbol and a fixnum (the image graph's
+/// copy, a raw store of native code's fields).  None of any other
+/// object.  Nothing here signals or allocates.
 #[inline]
 pub(crate) fn symbol_with_pos_words(value: &Value) -> Option<(Value, Value)> {
     let Kind::SymbolWithPos(object) = value.kind() else {
         return None;
     };
-    let position = object.position();
-    position.is_fixnum().then(|| (object.symbol(), position))
+    Some((object.symbol(), object.position()))
 }
 
 /// data.c:Fremove_pos_from_symbol: a symbol with position without its
