@@ -3618,8 +3618,11 @@ fn native_byte_compiled_and_interpreted_vectorp_and_bare_symbol_answer_as_their_
     // XSYMBOL takes its sym only while the flag is set), of an
     // uninterned symbol and of a keyword, both settings, through the
     // callers the guard of stage S12 has not: native `apply' and native
-    // `funcall' of the subr as the object.  Then the frames between the
-    // debugger and the caller at `bare-symbol''s signal.
+    // `funcall' of the subr as the object.  All five of a vector and a
+    // record whose first slot is a keyword, which only SYMBOL_WITH_POS_P's
+    // header tells from a symbol with position, from every caller.  Then
+    // the frames between the debugger and the caller at `bare-symbol''s
+    // signal.
     let corpus = Corpus::new();
     let program = corpus.write(
         "native-vectorp-bare-symbol.el",
@@ -3695,6 +3698,14 @@ fn native_byte_compiled_and_interpreted_vectorp_and_bare_symbol_answer_as_their_
         (setq i (1+ i)))))
   (setplist nil old-nil)
   (setplist t old-t))
+;; A vector and a record whose first slot is a keyword, which only
+;; SYMBOL_WITH_POS_P's header tells from a symbol with position.
+(dolist (flag '(nil t))
+  (let ((i 0))
+    (dolist (a (list (vector :zz-kw 1) (record :zz-kw)))
+      (dolist (subr '(vectorp bare-symbol symbol-name symbol-plist keywordp))
+        (zz-print 'slot subr i flag (let ((symbols-with-pos-enabled flag)) (zz-all subr a))))
+      (setq i (1+ i)))))
 ;; The frames between the debugger and the caller at `bare-symbol''s
 ;; signal.
 (defun zz-dbg (&rest a)
