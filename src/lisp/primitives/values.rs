@@ -397,11 +397,15 @@ pub(crate) fn values_eq_in_env(
 /// position.  The words are compared first, then the flag is tested,
 /// as native_eq_word does (lisp.h tests the flag first: the deviation
 /// "lisp_eq compares the words before the flag"); equal words are EQ
-/// whether or not either is a symbol with position.
+/// whether or not either is a symbol with position.  Then, as EQ
+/// tests SYMBOL_WITH_POS_P's tag after the flag, words of which neither
+/// is vectorlike are not EQ.
 #[inline]
 pub(crate) fn lisp_eq(interp: &Interpreter, left: &Value, right: &Value) -> bool {
     left.word() == right.word()
-        || (crate::lisp::primitives::symbols_with_pos_flag(interp) && bare_symbols_eq(left, right))
+        || (crate::lisp::primitives::symbols_with_pos_flag(interp)
+            && (left.is_vectorlike() || right.is_vectorlike())
+            && bare_symbols_eq(left, right))
 }
 
 /// EQ with the flag set and the words different: BASE_EQ of LEFT and
