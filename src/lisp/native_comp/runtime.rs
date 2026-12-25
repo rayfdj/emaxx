@@ -4035,28 +4035,33 @@ pub(super) fn direct_native_purecopy(index: usize, obj: NativeWord) -> NativeWor
     match symbol.cell().unlocalized_value() {
         Some(flag) if flag.is_nil() => obj,
         Some(_) => invoke_unary_subr(obj, index),
-        None => purecopy_of_redirected_flag(obj, index, Value::Symbol(symbol).word()),
+        None => purecopy_of_redirected_flag(obj, index, symbol.identity_ptr()),
     }
 }
 
 /// `direct_native_purecopy' of OBJ when `purify-flag', the symbol whose
-/// word is FLAG, is a variable whose cell does not hold its value:
+/// cell is at FLAG, is a variable whose cell does not hold its value:
 /// `purify_flag''s read completed through the active call's interpreter,
-/// as `native_context_entry' reads it, then OBJ while the value is nil,
-/// else the subr's own call.
+/// as `native_context_entry' reads it, then OBJ while the value is nil
+/// or void, else the subr's own call.
 #[cold]
 #[inline(never)]
 extern "C" fn purecopy_of_redirected_flag(
     obj: NativeWord,
     index: usize,
-    flag: NativeWord,
+    flag: usize,
 ) -> NativeWord {
-    // SAFETY: FLAG is a symbol's word, `purify-flag''s.
-    let symbol = unsafe { SymbolName::of_word(flag) };
-    let value = with_active(|active| {
-        unsafe { &*active.interpreter.get() }.symbol_value_redirected(&symbol)
+    // SAFETY: FLAG is the address of `purify-flag''s cell, which the
+    // editor's key slot holds.
+    let symbol = SymbolName::from_ref(unsafe {
+        crate::lisp::alloc::SymbolRef::from_raw(flag as *mut crate::lisp::alloc::SymbolCell)
     });
-    if value.unwrap_or(Value::Nil).is_nil() {
+    let unpurified = with_active(|active| {
+        unsafe { &*active.interpreter.get() }
+            .symbol_value_redirected(&symbol)
+            .is_none_or(|value| value.is_nil())
+    });
+    if unpurified {
         obj
     } else {
         invoke_subr(index, &[obj])
