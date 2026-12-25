@@ -4559,8 +4559,8 @@ pub(super) extern "C" fn direct_native_delq(elt: NativeWord, list: NativeWord) -
 
 /// fns.c:Fassoc, which native code calls through its freloc slot with
 /// nothing between, as `direct_native_delq' is of Fdelq: Fassoc's first
-/// line (`primitives::assoc_family', which the subr's arm also takes) in
-/// line, Fassq's walk or the rest of Fassoc's body out of line.
+/// line (`primitives::native_assoc') in line, Fassq's walk or the rest of
+/// Fassoc's body out of line.  The subr's arm calls the whole body.
 pub(super) extern "C" fn direct_native_assoc(
     key: NativeWord,
     alist: NativeWord,
@@ -4568,7 +4568,7 @@ pub(super) extern "C" fn direct_native_assoc(
 ) -> NativeWord {
     invoke_direct_subr(
         |interpreter, values, environment| {
-            crate::lisp::primitives::assoc_family::<true>(
+            crate::lisp::primitives::native_assoc(
                 interpreter,
                 values[0],
                 values[1],

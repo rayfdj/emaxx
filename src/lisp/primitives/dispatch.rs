@@ -70,7 +70,7 @@ pub(crate) use display::{
     setup_echo_area_for_printing,
 };
 pub(crate) use display::{following_char, preceding_char};
-pub(crate) use lists::assoc_family;
+pub(crate) use lists::native_assoc;
 pub(crate) use lists::{
     event_array, next_kbd_macro_event, pop_kbd_macro, recursive_edit_exit_value,
 };
