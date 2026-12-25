@@ -9887,12 +9887,14 @@ mod tests {
             interpreter.set_symbol_value_cell("symbols-with-pos-enabled", Value::Nil);
         }
         // The unbound marker, lispsym's third cell, which no sample is: a
-        // symbol to GNU's BARE_SYMBOL_P, not to `kind'.  Both entries leave
-        // it to the subr's own call, which signals as the primitive does,
-        // and `keywordp' answers nil of it, with either setting.
+        // symbol to GNU's BARE_SYMBOL_P, not to `kind'.  These entries and
+        // `bare-symbol''s leave it to the subr's own call, which signals
+        // as the primitive does, and `keywordp' answers nil of it, with
+        // either setting.  Lisp can hold it: `backtrace--locals' answers
+        // it for a let-bound variable made void, as GNU's does.
         for enabled in [Value::Nil, Value::T] {
             interpreter.set_symbol_value_cell("symbols-with-pos-enabled", enabled);
-            for subr in ["symbol-name", "symbol-plist"] {
+            for subr in ["symbol-name", "symbol-plist", "bare-symbol"] {
                 let answer = assert_entry_agrees(
                     &mut interpreter,
                     &mut runtime,
