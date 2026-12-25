@@ -4654,7 +4654,9 @@ fn native_byte_compiled_and_interpreted_walks_of_delq_member_and_assoc_answer_as
     // and every cell; eq-comparable keys and keys that are not (a
     // string, a float, a bignum), a TESTFN, non-cons elements; symbols
     // with position as the element or key, in the list and both, with
-    // `symbols-with-pos-enabled' nil and t; dotted, circular and non-list
+    // `symbols-with-pos-enabled' nil and t, and under the flag a vector
+    // whose first slot is the element or key (a vectorlike object that is
+    // no symbol with position is itself); dotted, circular and non-list
     // arguments, with the list each call leaves.  Then a quit pending at
     // the call, on short and long lists, from native code with no handler
     // and with one, byte code and the interpreter, one under
@@ -4755,6 +4757,10 @@ fn native_byte_compiled_and_interpreted_walks_of_delq_member_and_assoc_answer_as
  (nil 'delq 'a (list (zz-p 'a 1) 'b 'a)) (t 'delq 'a (list (zz-p 'a 1) 'b 'a))
  (nil 'delq (zz-p 'b 7) (list 'a (zz-p 'b 2) 'c)) (t 'delq (zz-p 'b 7) (list 'a (zz-p 'b 2) 'c))
  (t 'delq 'z (list (zz-p 'a 1) (zz-p 'b 2))) (t 'delq 5 (list 5 (zz-p 'a 1) 5))
+ ;; Under the flag a vectorlike object that is no symbol with position
+ ;; is itself: a vector whose first slot is the element, in the list
+ ;; and as the element.
+ (t 'delq 'a (list [a] 'b 'a)) (t 'delq [b] (list 'b [b]))
  ;; Dotted, circular and non-list arguments, with and without a cell
  ;; unlinked before the signal.
  (nil 'delq 9 (cons 1 (cons 2 3))) (nil 'delq 1 (cons 1 (cons 2 3))) (nil 'delq 2 (cons 1 (cons 2 (cons 3 4))))
@@ -4780,6 +4786,7 @@ fn native_byte_compiled_and_interpreted_walks_of_delq_member_and_assoc_answer_as
  (nil 'assoc (list 1 2) (list (list 1 2) (cons (list 1 2) 'c)))
  (nil 'assoc (zz-p 'c 5) (list (cons 'a 1) (cons 'c 3))) (t 'assoc (zz-p 'c 5) (list (cons 'a 1) (cons 'c 3)))
  (nil 'assoc 'c (list (cons 'a 1) (cons (zz-p 'c 2) 3))) (t 'assoc 'c (list (cons 'a 1) (cons (zz-p 'c 2) 3)))
+ (t 'assoc 'a (list (cons [a] 1) (cons 'a 2)))
  (nil 'assoc 'z (cons (cons 'a 1) 5)) (nil 'assoc "z" (cons (cons 'a 1) 5))
  (nil 'assoc 'a (cons (cons 'a 1) 5)) (nil 'assoc 'z (zz-circ (cons 'a 1) (cons 'b 2)))
  (nil 'assoc "z" (zz-circ (cons 'a 1) (cons 'b 2) (cons 'c 3))) (nil 'assoc 'b (zz-circ (cons 'a 1) (cons 'b 2)))
@@ -4797,6 +4804,7 @@ fn native_byte_compiled_and_interpreted_walks_of_delq_member_and_assoc_answer_as
  ;; The bodies the walks share: `memq', `assq', `rassq' and `rassoc'.
  (nil 'memq 'c (list 'a 'b 'c)) (nil 'memq (zz-p 'b 5) (list 'a 'b)) (t 'memq (zz-p 'b 5) (list 'a 'b))
  (nil 'memq 'b (list 'a (zz-p 'b 2))) (t 'memq 'b (list 'a (zz-p 'b 2))) (nil 'memq 'z (cons 'a 'b))
+ (t 'memq 'b (list [b] 'b))
  (nil 'memq 'z (zz-circ 'a 'b)) (nil 'memq 1.0 (list 1.0))
  (nil 'assq 'c (list 1 (cons 'a 1) (cons 'c 3))) (nil 'assq (zz-p 'c 5) (list (cons 'c 3)))
  (t 'assq (zz-p 'c 5) (list (cons 'c 3))) (nil 'assq 'c (list (cons (zz-p 'c 2) 3)))
