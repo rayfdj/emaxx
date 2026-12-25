@@ -3637,7 +3637,13 @@ pub(super) extern "C" fn direct_native_remove_pos_from_symbol(value: NativeWord)
 /// and a symbol with position answer from the word with no active call,
 /// as `direct_native_remove_pos_from_symbol' answers; any other argument
 /// is the subr's own call, as the generated entry made it of every
-/// argument, and that call signals.
+/// argument, and that call signals.  The unbound marker, which GNU's
+/// BARE_SYMBOL_P takes for a symbol and `Value::is_symbol' does not, is
+/// that call's too, as it is byte code's and the interpreter's: Lisp can
+/// hold it (`backtrace--locals' answers it for a let-bound variable made
+/// void, as GNU's does), so native code can pass it, and the entry makes
+/// the test `bare_symbol_of' makes, recorded by name as "bare-symbol's
+/// entry keeps the unbound test".
 #[inline(always)]
 pub(super) fn direct_native_bare_symbol(index: usize, symbol: NativeWord) -> NativeWord {
     // SAFETY: the caller's argument word is live.
