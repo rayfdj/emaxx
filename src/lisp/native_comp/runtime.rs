@@ -4557,6 +4557,29 @@ pub(super) extern "C" fn direct_native_delq(elt: NativeWord, list: NativeWord) -
     )
 }
 
+/// fns.c:Fassoc, which native code calls through its freloc slot with
+/// nothing between, as `direct_native_delq' is of Fdelq: Fassoc's first
+/// line (`primitives::assoc_family', which the subr's arm also takes) in
+/// line, Fassq's walk or the rest of Fassoc's body out of line.
+pub(super) extern "C" fn direct_native_assoc(
+    key: NativeWord,
+    alist: NativeWord,
+    testfn: NativeWord,
+) -> NativeWord {
+    invoke_direct_subr(
+        |interpreter, values, environment| {
+            crate::lisp::primitives::assoc_family::<true>(
+                interpreter,
+                values[0],
+                values[1],
+                values[2],
+                environment,
+            )
+        },
+        &[key, alist, testfn],
+    )
+}
+
 pub(super) extern "C" fn direct_native_memq(element: NativeWord, list: NativeWord) -> NativeWord {
     with_active(|active| native_memq(active, element, list))
 }
@@ -9587,6 +9610,7 @@ mod tests {
         word_entry("length", 1, false),
         word_entry("plist-member", 3, false),
         word_entry("member", 2, false),
+        word_entry("assoc", 3, false),
         word_entry("boundp", 1, true),
         word_entry("default-boundp", 1, true),
         word_entry("default-value", 1, false),
@@ -11112,9 +11136,9 @@ mod tests {
         many_entry_call("list", &[first, second, third])
     }
 
-    /// General fixed-arity subrs of every arity from 0 to 8, and `delq',
-    /// whose entry is its own, each with the arguments a native call
-    /// passes (all of them, an absent optional one nil) as a Lisp list:
+    /// General fixed-arity subrs of every arity from 0 to 8, and `delq'
+    /// and `assoc', whose entries are their own, each with the arguments a
+    /// native call passes (all of them, an absent optional one nil) as a Lisp list:
     /// answers, wrong-type arguments, bodies that run Lisp, and bodies
     /// that collect (`mapc''s and `mapconcat''s function calls
     /// `garbage-collect' while the entry's arguments are live).
