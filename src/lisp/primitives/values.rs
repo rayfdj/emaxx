@@ -392,26 +392,23 @@ pub(crate) fn values_eq_in_env(
     lisp_eq(interp, left, right)
 }
 
-/// lisp.h:EQ: BASE_EQ, or while `symbols-with-pos-enabled' the bare
-/// symbols' BASE_EQ.
+/// lisp.h:EQ: BASE_EQ of LEFT and RIGHT, each taken for its bare symbol
+/// when `symbols-with-pos-enabled' is set and it is a symbol with
+/// position (SYMBOL_WITH_POS_P by the tag and the header, then
+/// XSYMBOL_WITH_POS_SYM).  The flag is tested first, as EQ tests it:
+/// with it clear, the one compare of BASE_EQ.
 #[inline]
 pub(crate) fn lisp_eq(interp: &Interpreter, left: &Value, right: &Value) -> bool {
-    left.word() == right.word()
-        || ((left.is_vectorlike() || right.is_vectorlike())
-            && crate::lisp::primitives::symbols_with_pos_flag(interp)
-            && bare_symbols_eq(left, right))
-}
-
-/// EQ with the flag set: BASE_EQ of the bare symbols of LEFT and RIGHT
-/// (XSYMBOL_WITH_POS_SYM of a symbol with position, any other object
-/// itself).
-#[inline(never)]
-fn bare_symbols_eq(left: &Value, right: &Value) -> bool {
-    let bare = |value: &Value| match value.kind() {
-        Kind::SymbolWithPos(symbol) => symbol.symbol(),
-        _ => *value,
-    };
-    bare(left).word() == bare(right).word()
+    if crate::lisp::primitives::symbols_with_pos_flag(interp) {
+        let bare = |value: &Value| {
+            value
+                .symbol_with_pos_ref()
+                .map_or(*value, |symbol| symbol.symbol())
+        };
+        bare(left).word() == bare(right).word()
+    } else {
+        left.word() == right.word()
+    }
 }
 
 /// lisp.h:BASE_EQ: the same word.  Each object has one word: its tagged
