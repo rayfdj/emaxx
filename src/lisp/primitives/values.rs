@@ -394,21 +394,30 @@ pub(crate) fn values_eq_in_env(
 
 /// lisp.h:EQ: BASE_EQ of LEFT and RIGHT, each taken for its bare symbol
 /// when `symbols-with-pos-enabled' is set and it is a symbol with
-/// position (SYMBOL_WITH_POS_P by the tag and the header, then
-/// XSYMBOL_WITH_POS_SYM).  The flag is tested first, as EQ tests it:
-/// with it clear, the one compare of BASE_EQ.
+/// position.  The words are compared first, then the flag is tested,
+/// as native_eq_word does (lisp.h tests the flag first: the deviation
+/// "lisp_eq compares the words before the flag"); equal words are EQ
+/// whether or not either is a symbol with position.
 #[inline]
 pub(crate) fn lisp_eq(interp: &Interpreter, left: &Value, right: &Value) -> bool {
-    if crate::lisp::primitives::symbols_with_pos_flag(interp) {
-        let bare = |value: &Value| {
-            value
-                .symbol_with_pos_ref()
-                .map_or(*value, |symbol| symbol.symbol())
-        };
-        bare(left).word() == bare(right).word()
-    } else {
-        left.word() == right.word()
-    }
+    left.word() == right.word()
+        || (crate::lisp::primitives::symbols_with_pos_flag(interp) && bare_symbols_eq(left, right))
+}
+
+/// EQ with the flag set and the words different: BASE_EQ of LEFT and
+/// RIGHT after each that SYMBOL_WITH_POS_P admits (by the tag and the
+/// header) has been taken for XSYMBOL_WITH_POS_SYM.  Out of line: in
+/// line, LLVM makes the header test's constants ready before the walk
+/// of each eq-table lookup (standard_hash_entry), with the flag clear
+/// too.
+#[inline(never)]
+fn bare_symbols_eq(left: &Value, right: &Value) -> bool {
+    let bare = |value: &Value| {
+        value
+            .symbol_with_pos_ref()
+            .map_or(*value, |symbol| symbol.symbol())
+    };
+    bare(left).word() == bare(right).word()
 }
 
 /// lisp.h:BASE_EQ: the same word.  Each object has one word: its tagged
