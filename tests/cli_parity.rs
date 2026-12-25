@@ -4633,6 +4633,245 @@ fn native_byte_compiled_and_interpreted_assoc_and_delq_answer_as_fns_c() {
 }
 
 #[test]
+fn native_byte_compiled_and_interpreted_walks_of_delq_member_and_assoc_answer_as_fns_c() {
+    // A guard for the D4 plan's stage S17.  lisp.h's EQ (1354-1360) tests
+    // symbols_with_pos_enabled before it reckons a symbol with position
+    // its bare symbol; fns.c's Fmember (1899) takes an
+    // eq_comparable_value (1894: SYMBOLP or FIXNUMP) element to Fmemq
+    // (1914), Fassoc (2000) an eq_comparable_value key with a nil TESTFN
+    // to Fassq (1960), else walks skipping non-cons elements with `EQ ||
+    // Fequal' or `call2 (testfn, car, key)'; Fdelq (2075) unlinks each
+    // cell whose car is EQ to ELT, at the front by moving LIST past it
+    // and elsewhere by Fsetcdr of PREV, and ends with CHECK_LIST_END of
+    // the list as it then begins; FOR_EACH_TAIL (lisp.h 5905) calls
+    // maybe_quit when its counter runs out, first at the second step.
+    // Each subr, and `memq', `assq', `rassq' and `rassoc', whose walks
+    // they share, is called from native code with no handler of its own
+    // and with one, byte code, the interpreter, a native function that
+    // native `mapcar' calls, and native `funcall' (by symbol and of the
+    // object) and `apply': a match at the first cell, a later one,
+    // several and none, `delq' unlinking at the head, the middle, the end
+    // and every cell; eq-comparable keys and keys that are not (a
+    // string, a float, a bignum), a TESTFN, non-cons elements; symbols
+    // with position as the element or key, in the list and both, with
+    // `symbols-with-pos-enabled' nil and t, and under the flag a vector
+    // whose first slot is the element or key (a vectorlike object that is
+    // no symbol with position is itself); dotted, circular and non-list
+    // arguments, with the list each call leaves.  Then a quit pending at
+    // the call, on short and long lists, from native code with no handler
+    // and with one, byte code and the interpreter, one under
+    // `inhibit-quit', and a TESTFN that sets `quit-flag' at its 20th call
+    // in a walk of 100 elements; and the frames between the debugger and
+    // the caller at a signal from inside each subr.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "native-walks.el",
+        r##";;; -*- lexical-binding: t -*-
+(define-error 'zz-err "zz")
+(defvar zz-big (1+ most-positive-fixnum))
+(defvar zz-count 0)
+;; The callers: natively compiled with no handler of its own and with
+;; one, the same function byte-compiled and interpreted, and a native
+;; closure that native `mapcar' calls.  OP names the subr; A, B and C
+;; are its arguments.
+(defmacro zz-body (a)
+  `(cond ((eq op 'delq) (delq ,a b))
+         ((eq op 'member) (member ,a b))
+         ((eq op 'assoc) (assoc ,a b))
+         ((eq op 'assoc3) (assoc ,a b c))
+         ((eq op 'memq) (memq ,a b))
+         ((eq op 'assq) (assq ,a b))
+         ((eq op 'rassq) (rassq ,a b))
+         ((eq op 'rassoc) (rassoc ,a b))
+         (t (list 'no-op op))))
+(defun zz-n (op a b c) (zz-body a))
+(defun zz-h (op a b c) (condition-case e (zz-body a) (error (list 'handled e))))
+(defun zz-b (op a b c) (zz-body a))
+(defun zz-i (op a b c) (zz-body a))
+;; Native `mapcar' of a native function of one argument, the rest of the
+;; call in dynamic variables.
+(defvar zz-mop)
+(defvar zz-mb)
+(defvar zz-mc)
+(defun zz-m1 (x) (let ((op zz-mop) (b zz-mb) (c zz-mc)) (zz-body x)))
+(defun zz-nm (op a b c) (let ((zz-mop op) (zz-mb b) (zz-mc c)) (car (mapcar #'zz-m1 (list a)))))
+;; Native `funcall' and `apply' of the subr, by its symbol or as the
+;; object.
+(defun zz-nf (f args)
+  (if (cddr args) (funcall f (car args) (cadr args) (nth 2 args)) (funcall f (car args) (cadr args))))
+(defun zz-na (f args) (apply f args))
+;; A quit pending when the subr is called: the native callers call it
+;; with nothing between the store and the call.
+(defun zz-qn (op a b c) (setq quit-flag t) (list 'returned (zz-body a)))
+(defun zz-qh (op a b c)
+  (condition-case e (progn (setq quit-flag t) (list 'returned (zz-body a))) (error (list 'handled e))))
+(defun zz-qb (op a b c) (setq quit-flag t) (list 'returned (zz-body a)))
+(defun zz-qi (op a b c) (setq quit-flag t) (list 'returned (zz-body a)))
+;; A TESTFN that sets `quit-flag' at its Kth call and counts its calls.
+(defun zz-quit-at (k) (lambda (_x _y) (setq zz-count (1+ zz-count)) (when (= zz-count k) (setq quit-flag t)) nil))
+(defun zz-signal-at-1 (x _y) (when (eql x 1) (signal 'zz-err (list x))))
+(dolist (f '(zz-n zz-h zz-m1 zz-nm zz-nf zz-na zz-qn zz-qh zz-quit-at zz-signal-at-1))
+  (native-compile f)
+  (unless (native-comp-function-p (symbol-function f)) (error "%s is not native" f)))
+(dolist (f '(zz-b zz-qb))
+  (byte-compile f)
+  (unless (byte-code-function-p (symbol-function f)) (error "%s is not byte code" f)))
+(dolist (f '(zz-i zz-qi))
+  (unless (interpreted-function-p (symbol-function f)) (error "%s is not interpreted" f)))
+(defun zz-catch (f &rest args)
+  (condition-case e (apply f args) (error (list 'caught e)) (quit (list 'quit e))))
+(defun zz-subr (op) (if (eq op 'assoc3) 'assoc op))
+(defun zz-circ (&rest elts) (let ((l (copy-sequence elts))) (setcdr (last l) l) l))
+(defun zz-p (sym pos) (position-symbol sym pos))
+;; A row is (FLAG OP A B C), made afresh for each caller by its thunk;
+;; FLAG is `symbols-with-pos-enabled' around the call alone.  Each
+;; caller's answer is printed with B as the call left it.
+(defun zz-row (thunk)
+  (let ((print-circle t) (print-escape-newlines t) (out nil))
+    (dolist (caller '(zz-n zz-h zz-b zz-i zz-nm nf-sym nf-obj na))
+      (let* ((row (funcall thunk)) (flag (nth 0 row)) (op (nth 1 row))
+             (a (nth 2 row)) (b (nth 3 row)) (c (nth 4 row))
+             (sargs (if (eq op 'assoc3) (list a b c) (list a b)))
+             (r (let ((symbols-with-pos-enabled flag))
+                  (pcase caller
+                    ('nf-sym (zz-catch #'zz-nf (zz-subr op) sargs))
+                    ('nf-obj (zz-catch #'zz-nf (symbol-function (zz-subr op)) sargs))
+                    ('na (zz-catch #'zz-na (zz-subr op) sargs))
+                    (_ (zz-catch caller op a b c))))))
+        (push (prin1-to-string (list r b)) out)))
+    (setq out (nreverse out))
+    (if (seq-every-p (lambda (s) (equal s (car out))) out)
+        (princ (format "%S all %s\n" (cdr (funcall thunk)) (car out)))
+      (princ (format "%S each %S\n" (cdr (funcall thunk)) out)))))
+(defmacro zz-rows (&rest rows)
+  `(progn ,@(mapcar (lambda (row) `(zz-row (lambda () (list ,@row)))) rows)))
+(zz-rows
+ ;; `delq': a match at the head, the middle, the end, every cell,
+ ;; several and none; keys that are not `eq' to an `equal' element.
+ (nil 'delq 1 (list 1 2 3)) (nil 'delq 2 (list 1 2 3)) (nil 'delq 3 (list 1 2 3))
+ (nil 'delq 'a (list 'a 'a 'a)) (nil 'delq 'a (list 'a 'b 'a 'c 'a)) (nil 'delq 'z (list 1 2 3))
+ (nil 'delq nil (list nil 1 nil)) (nil 'delq 1.0 (list 1.0 1)) (nil 'delq zz-big (list (1+ most-positive-fixnum) 1))
+ (nil 'delq "a" (list "a" 'a)) (nil 'delq 1 nil)
+ ;; Symbols with position as the element, in the list and both.
+ (nil 'delq (zz-p 'a 5) (list 'a 'b 'a)) (t 'delq (zz-p 'a 5) (list 'a 'b 'a))
+ (nil 'delq 'a (list (zz-p 'a 1) 'b 'a)) (t 'delq 'a (list (zz-p 'a 1) 'b 'a))
+ (nil 'delq (zz-p 'b 7) (list 'a (zz-p 'b 2) 'c)) (t 'delq (zz-p 'b 7) (list 'a (zz-p 'b 2) 'c))
+ (t 'delq 'z (list (zz-p 'a 1) (zz-p 'b 2))) (t 'delq 5 (list 5 (zz-p 'a 1) 5))
+ ;; Under the flag a vectorlike object that is no symbol with position
+ ;; is itself: a vector whose first slot is the element, in the list
+ ;; and as the element.
+ (t 'delq 'a (list [a] 'b 'a)) (t 'delq [b] (list 'b [b]))
+ ;; Dotted, circular and non-list arguments, with and without a cell
+ ;; unlinked before the signal.
+ (nil 'delq 9 (cons 1 (cons 2 3))) (nil 'delq 1 (cons 1 (cons 2 3))) (nil 'delq 2 (cons 1 (cons 2 (cons 3 4))))
+ (nil 'delq 9 (zz-circ 1 2 3)) (nil 'delq 2 (zz-circ 1 2 3)) (nil 'delq 1 (zz-circ 1 1))
+ (nil 'delq 1 (zz-circ 1 2 3 4 5)) (nil 'delq 1 5) (nil 'delq 1 "abc")
+ ;; `member': eq-comparable elements (Fmemq's walk) and the rest.
+ (nil 'member 'c (list 'a 'b 'c)) (nil 'member 'a (list 'a 'b 'c)) (nil 'member 'z (list 'a 'b 'c))
+ (nil 'member 3 (list 1 2 3)) (nil 'member nil (list 'a nil)) (nil 'member "b" (list "a" "b"))
+ (nil 'member 1.0 (list 1 1.0)) (nil 'member zz-big (list 1 (1+ most-positive-fixnum)))
+ (nil 'member (cons 1 2) (list (cons 1 3) (cons 1 2)))
+ (nil 'member (zz-p 'b 5) (list 'a 'b 'c)) (t 'member (zz-p 'b 5) (list 'a 'b 'c))
+ (nil 'member 'b (list 'a (zz-p 'b 2) 'c)) (t 'member 'b (list 'a (zz-p 'b 2) 'c))
+ (nil 'member 'z (cons 'a (cons 'b 'c))) (nil 'member "z" (cons "a" 5)) (nil 'member 'z (zz-circ 'a 'b 'c))
+ (nil 'member "z" (zz-circ 'a 'b 'c)) (nil 'member 'z 5) (nil 'member "z" 5)
+ ;; `assoc' with no TESTFN: eq-comparable keys (Fassq's walk), keys
+ ;; that are not, non-cons elements.
+ (nil 'assoc 'c (list (cons 'a 1) (cons 'b 2) (cons 'c 3))) (nil 'assoc 'a (list (cons 'a 1) (cons 'b 2)))
+ (nil 'assoc 'z (list (cons 'a 1) (cons 'b 2))) (nil 'assoc 3 (list (cons 1 'a) 3 (cons 3 'c)))
+ (nil 'assoc nil (list (cons 'a 1) nil (cons nil 3))) (nil 'assoc 'x (list 1 "x" [x] 'x (cons 'x 1)))
+ (nil 'assoc "b" (list (cons "a" 1) "b" (cons "b" 2))) (nil 'assoc 1.5 (list (cons 1 1) (cons 1.5 2)))
+ (nil 'assoc 1 (list (cons 1.0 'a) (cons 1 'b)))
+ (nil 'assoc zz-big (list (cons most-positive-fixnum 'f) (cons (1+ most-positive-fixnum) 'big)))
+ (nil 'assoc (list 1 2) (list (list 1 2) (cons (list 1 2) 'c)))
+ (nil 'assoc (zz-p 'c 5) (list (cons 'a 1) (cons 'c 3))) (t 'assoc (zz-p 'c 5) (list (cons 'a 1) (cons 'c 3)))
+ (nil 'assoc 'c (list (cons 'a 1) (cons (zz-p 'c 2) 3))) (t 'assoc 'c (list (cons 'a 1) (cons (zz-p 'c 2) 3)))
+ (t 'assoc 'a (list (cons [a] 1) (cons 'a 2)))
+ (nil 'assoc 'z (cons (cons 'a 1) 5)) (nil 'assoc "z" (cons (cons 'a 1) 5))
+ (nil 'assoc 'a (cons (cons 'a 1) 5)) (nil 'assoc 'z (zz-circ (cons 'a 1) (cons 'b 2)))
+ (nil 'assoc "z" (zz-circ (cons 'a 1) (cons 'b 2) (cons 'c 3))) (nil 'assoc 'b (zz-circ (cons 'a 1) (cons 'b 2)))
+ (nil 'assoc 'a 5) (nil 'assoc "a" "abc") (nil 'assoc 'a nil)
+ ;; `assoc' with a TESTFN.
+ (nil 'assoc3 'c (list (cons 'a 1) (cons 'c 3)) #'eq) (nil 'assoc3 'c (list (cons 'a 1) (cons 'c 3)) nil)
+ (nil 'assoc3 "B" (list (cons "a" 1) (cons "b" 2)) #'string-equal-ignore-case)
+ (nil 'assoc3 "b" (list (cons "a" 1) (cons "b" 2)) #'eq)
+ (nil 'assoc3 3 (list (cons 1 'a) 'x (cons 3 'c)) #'=)
+ (nil 'assoc3 1 (list (list 0) (list 1)) #'zz-signal-at-1)
+ (nil 'assoc3 1 (list (list 1)) #'car) (nil 'assoc3 'a (list (cons 'a 1)) 'zz-no-such-function)
+ (nil 'assoc3 (zz-p 'c 5) (list (cons 'c 3)) #'eq) (t 'assoc3 (zz-p 'c 5) (list (cons 'c 3)) #'eq)
+ (nil 'assoc3 'z (cons (cons 'a 1) 5) #'eq) (nil 'assoc3 'z (zz-circ (cons 'a 1) (cons 'b 2)) #'eq)
+ (nil 'assoc3 'a 5 #'eq)
+ ;; The bodies the walks share: `memq', `assq', `rassq' and `rassoc'.
+ (nil 'memq 'c (list 'a 'b 'c)) (nil 'memq (zz-p 'b 5) (list 'a 'b)) (t 'memq (zz-p 'b 5) (list 'a 'b))
+ (nil 'memq 'b (list 'a (zz-p 'b 2))) (t 'memq 'b (list 'a (zz-p 'b 2))) (nil 'memq 'z (cons 'a 'b))
+ (t 'memq 'b (list [b] 'b))
+ (nil 'memq 'z (zz-circ 'a 'b)) (nil 'memq 1.0 (list 1.0))
+ (nil 'assq 'c (list 1 (cons 'a 1) (cons 'c 3))) (nil 'assq (zz-p 'c 5) (list (cons 'c 3)))
+ (t 'assq (zz-p 'c 5) (list (cons 'c 3))) (nil 'assq 'c (list (cons (zz-p 'c 2) 3)))
+ (t 'assq 'c (list (cons (zz-p 'c 2) 3))) (nil 'assq 'z (cons (cons 'a 1) 5)) (nil 'assq 'z (zz-circ (cons 'a 1)))
+ (nil 'rassq 3 (list (cons 'a 1) (cons 'c 3))) (t 'rassq (zz-p 'c 5) (list (cons 1 'c)))
+ (nil 'rassq 'z (cons (cons 'a 1) 5)) (nil 'rassoc "b" (list (cons 1 "a") (cons 2 "b")))
+ (nil 'rassoc 'z (zz-circ (cons 'a 1) (cons 'b 2))))
+;; A quit pending when the subr is called from native code with no
+;; handler and with one, byte code and the interpreter: taken at the
+;; walk's first quit check (the second cell's step) or before the call.
+(let ((print-circle t))
+  (dolist (row (list (list 'delq 9 (list 1 2 3)) (list 'delq 1 (list 1 1 2)) (list 'delq 2 (list 1 2 3))
+                     (list 'member 'z (list 'a 'b 'c)) (list 'member "z" (list "a" "b" "c"))
+                     (list 'assoc 'z (list (cons 'a 1) (cons 'b 2))) (list 'assoc "z" (list (cons "a" 1) (cons "b" 2)))
+                     (list 'memq 'z (list 'a 'b 'c)) (list 'assq 'z (list (cons 'a 1) (cons 'b 2)))
+                     (list 'delq 1 (make-list 100 1)) (list 'member 'z (make-list 100 'a))
+                     (list 'assoc "z" (make-list 100 (cons "a" 1)))))
+    (prin1 (list (if (> (length (nth 2 row)) 5) (list (car row) (nth 1 row) (length (nth 2 row))) row)
+                 (mapcar (lambda (f)
+                               (let ((b (copy-sequence (nth 2 row))))
+                                 (list (zz-catch f (car row) (nth 1 row) b nil)
+                                       (if (> (length b) 5) (length b) b))))
+                             '(zz-qn zz-qh zz-qb zz-qi))))
+    (terpri)))
+(prin1 (let ((inhibit-quit t))
+         (prog1 (list (zz-catch #'zz-qn 'delq 9 (list 1 2 3) nil) (zz-catch #'zz-qn 'member 'z (list 'a 'b 'c) nil)
+                      (zz-catch #'zz-qn 'assoc 'z (list (cons 'a 1) (cons 'b 2)) nil))
+           (setq quit-flag nil))))
+(terpri)
+;; A TESTFN that sets `quit-flag' at its 20th call during a walk of 100
+;; elements: the calls made before the quit is taken.
+(dolist (caller '(zz-n zz-h zz-b zz-i zz-nm nf-sym na))
+  (setq zz-count 0)
+  (let* ((l (mapcar (lambda (i) (cons i i)) (number-sequence 1 100)))
+         (r (pcase caller
+              ('nf-sym (zz-catch #'zz-nf 'assoc (list 'z l (zz-quit-at 20))))
+              ('na (zz-catch #'zz-na 'assoc (list 'z l (zz-quit-at 20))))
+              (_ (zz-catch caller 'assoc3 'z l (zz-quit-at 20))))))
+    (prin1 (list caller r zz-count)) (terpri)))
+;; The frames between the debugger and the caller at a signal from
+;; inside the subr.
+(defun zz-dbg (&rest a)
+  (let ((fs (mapcar (lambda (f) (if (symbolp f) f (type-of f)))
+                    (cdr (memq 'zz-dbg (mapcar #'cadr (backtrace-frames))))))
+        (r nil))
+    (while (and fs (not (memq (car fs) '(zz-n zz-h zz-b zz-i zz-m1 zz-nf zz-na))))
+      (push (car fs) r) (setq fs (cdr fs)))
+    (throw 'zz-dbg (list (cadr a) (nreverse r) (car fs)))))
+(byte-compile 'zz-dbg)
+(defun zz-frames (f &rest args)
+  (catch 'zz-dbg (let ((backtrace-on-error-noninteractive nil) (internal-when-entered-debugger -1) (debug-on-signal t) (debug-on-error t) (debugger #'zz-dbg)) (apply f args))))
+(dolist (row (list (list 'delq 9 (cons 1 (cons 2 3)) nil) (list 'delq 9 (zz-circ 1 2 3) nil) (list 'delq 9 5 nil)
+                   (list 'member 'z (zz-circ 'a 'b) nil) (list 'member "z" (cons "a" 5) nil)
+                   (list 'assoc 'z 5 nil) (list 'assoc "z" (cons (cons "a" 1) 5) nil)
+                   (list 'assoc3 1 (list (list 0) (list 1)) #'zz-signal-at-1)
+                   (list 'assoc3 'z (zz-circ (cons 'a 1)) #'eq)))
+  (let ((print-circle t))
+    (prin1 (list row (mapcar (lambda (f) (apply #'zz-frames f row)) '(zz-n zz-h zz-b zz-i zz-nm))
+                 (zz-frames #'zz-nf (zz-subr (car row)) (if (eq (car row) 'assoc3) (cdr row) (butlast (cdr row))))
+                 (zz-frames #'zz-na (zz-subr (car row)) (if (eq (car row) 'assoc3) (cdr row) (butlast (cdr row))))))
+    (terpri)))
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
 fn native_byte_compiled_and_interpreted_calls_take_each_subr_s_own_path() {
     // A DEFUN's Lisp_Subr is static data (lisp.h 3471-3477): native code
     // calls `subr->function' through the freloc table (comp.c 864-865),

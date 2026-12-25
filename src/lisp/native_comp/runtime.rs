@@ -4541,6 +4541,45 @@ pub(super) unsafe extern "C" fn direct_native_nconc(
     })
 }
 
+/// fns.c:Fdelq, which native code calls through its freloc slot with
+/// nothing between: `primitives::delq_body', the body the subr's arm
+/// calls through `delq', in line, through `invoke_direct_subr''s path,
+/// the general entry's own (the ACTIVE_CALL test, and an error left
+/// through `remember_active_helper_error' after the body has returned
+/// it, the cells it unlinked before the signal left unlinked, as Fdelq
+/// leaves them).
+pub(super) extern "C" fn direct_native_delq(elt: NativeWord, list: NativeWord) -> NativeWord {
+    invoke_direct_subr(
+        |interpreter, values, environment| {
+            crate::lisp::primitives::delq_body(interpreter, values[0], values[1], environment)
+        },
+        &[elt, list],
+    )
+}
+
+/// fns.c:Fassoc, which native code calls through its freloc slot with
+/// nothing between, as `direct_native_delq' is of Fdelq: Fassoc's first
+/// line (`primitives::native_assoc') in line, Fassq's walk or the rest of
+/// Fassoc's body out of line.  The subr's arm calls the whole body.
+pub(super) extern "C" fn direct_native_assoc(
+    key: NativeWord,
+    alist: NativeWord,
+    testfn: NativeWord,
+) -> NativeWord {
+    invoke_direct_subr(
+        |interpreter, values, environment| {
+            crate::lisp::primitives::native_assoc(
+                interpreter,
+                values[0],
+                values[1],
+                values[2],
+                environment,
+            )
+        },
+        &[key, alist, testfn],
+    )
+}
+
 pub(super) extern "C" fn direct_native_memq(element: NativeWord, list: NativeWord) -> NativeWord {
     with_active(|active| native_memq(active, element, list))
 }
@@ -9571,6 +9610,7 @@ mod tests {
         word_entry("length", 1, false),
         word_entry("plist-member", 3, false),
         word_entry("member", 2, false),
+        word_entry("assoc", 3, false),
         word_entry("boundp", 1, true),
         word_entry("default-boundp", 1, true),
         word_entry("default-value", 1, false),
@@ -9599,6 +9639,8 @@ mod tests {
         ("make-closure", -2),
         // It stores into its argument, which would change the samples.
         ("nreverse", 1),
+        // It stores into its list.
+        ("delq", 2),
         // It stores into its first argument.
         ("aset", 3),
         // It stores into its table.
@@ -11094,11 +11136,12 @@ mod tests {
         many_entry_call("list", &[first, second, third])
     }
 
-    /// General fixed-arity subrs of every arity from 0 to 8, each with the
-    /// arguments a native call passes (all of them, an absent optional one
-    /// nil) as a Lisp list: answers, wrong-type arguments, bodies that run
-    /// Lisp, and bodies that collect (`mapc''s and `mapconcat''s function
-    /// calls `garbage-collect' while the entry's arguments are live).
+    /// General fixed-arity subrs of every arity from 0 to 8, and `delq'
+    /// and `assoc', whose entries are their own, each with the arguments a
+    /// native call passes (all of them, an absent optional one nil) as a Lisp list:
+    /// answers, wrong-type arguments, bodies that run Lisp, and bodies
+    /// that collect (`mapc''s and `mapconcat''s function calls
+    /// `garbage-collect' while the entry's arguments are live).
     const FIXED_ENTRY_CALLS: &[(&str, &str)] = &[
         ("point-min-marker", "(list)"),
         ("buffer-string", "(list)"),

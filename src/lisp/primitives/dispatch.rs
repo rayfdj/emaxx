@@ -8,6 +8,7 @@ mod buffer_meta;
 pub(crate) use buffer_meta::current_buffer;
 mod coding_systems;
 mod collections;
+pub(crate) use collections::delq_body;
 pub(super) use collections::map_char_table_with;
 mod comp;
 pub(crate) use comp::{comp_el_to_eln_rel_filename, native_elisp_load};
@@ -69,6 +70,7 @@ pub(crate) use display::{
     setup_echo_area_for_printing,
 };
 pub(crate) use display::{following_char, preceding_char};
+pub(crate) use lists::native_assoc;
 pub(crate) use lists::{
     event_array, next_kbd_macro_event, pop_kbd_macro, recursive_edit_exit_value,
 };

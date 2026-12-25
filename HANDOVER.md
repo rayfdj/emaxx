@@ -224,6 +224,16 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   over its bound, its fixnum range test recorded by name as a deviation
   (Emaxx bounds no buffer by BUF_BYTES_MAX).  Ten probes are above 5.7's
   bound.  S17 is next.
+  Round 467: stage S17, `assoc' comes within 5.7's bound (193.2 to 168.1
+  against GNU's 167.0), `delq' 185.1 to 176.2 against 151.0 stays 21.7
+  over its bound (the recorded lisp_eq order, 12; the interpreter's
+  spill and the environment parameter, 5; register assignment and
+  layout, 3; two padding nops) and `member' 167.1 to 167.2 against 160.0
+  stays 3.7 over (the quit check's thread-local re-read and loads, 7);
+  lisp_eq tests the tags before the flag, as the base did, a deviation
+  by name, and native code's `delq' keeps the interpreter in a stack
+  slot, a cell one instruction dearer than the base's, a walk dearer
+  from its tenth cell.  Nine probes are above 5.7's bound.  S18 is next.
 - **Done: D9** (round 376).  A one-argument recursion of dynamic-binding
   byte code costs 634.0 instructions a level against GNU's 636.2 (693.0
   before); the lexical one 360.1 against 314.9, and the suite's
@@ -27879,6 +27889,138 @@ setup_process_coding_systems's check now refuses). A 13-form
   111,680,168 on average, 5687f4ff's build 111,621,003, 59,165 lower
   (the reviewer put 48,240 of the head's fall on `purecopy''s entry).
   Text 236 bytes smaller (13,613,189 to 13,612,953).
+- **Round 467: `assoc' comes within 5.7's bound, and `delq' and `assoc'
+  answer native code in entries of their own (M2, D4, the plan's stage
+  S17; not closed).**  **GNU**: native code calls Fdelq (fns.c 2075) and
+  Fassoc (2000) through their freloc slots with nothing between.  Fdelq
+  keeps PREV, walks LIST by FOR_EACH_TAIL (lisp.h 5874, 5905-5914:
+  Brent's tortoise, maybe_quit each time the count runs out,
+  circular_list when the hare meets it), unlinks each cell whose car is
+  EQ to ELT (at the front by LIST taking its cdr, elsewhere by Fsetcdr
+  of PREV) and ends with CHECK_LIST_END against LIST as it then begins.
+  Fassoc's first line sends a key eq_comparable_value takes (1894:
+  SYMBOLP || FIXNUMP) with TESTFN nil to Fassq (1960); the rest walks
+  the alist testing `EQ || Fequal' or calling TESTFN.  Fmember (1899)
+  sends such an element to Fmemq (1914).  EQ (lisp.h 1354-1360) tests
+  the one-byte flag symbols_with_pos_enabled first.  **Before**: native
+  code reached `delq' and `assoc' through the general entry
+  (native_subr_1177 and 1178) and then `collections::delq' and
+  `assoc_family': native-delq 185.1 a unit against GNU's 151.0,
+  native-assoc 193.2 against 167.0, native-member 167.1 against 160.0,
+  each above 5.7's bound (GNU's count + 3 + 0.5).  **The change**:
+  c4b5dd79 makes `direct_native_delq' (runtime.rs) a direct target of
+  the generator, as `memq''s is: invoke_direct_subr of Fdelq's body in
+  line; 6d0eceda (the review's F3) gives the arm its own function again,
+  `delq' (`#[inline(never)]'), whose body `delq_body'
+  (`#[inline(always)]') both take in line.  4675b93b makes
+  `direct_native_assoc' a direct target, and 2793e9e3 settles its form:
+  `native_assoc' (Fassoc's first line) in line in the entry, then
+  `assq_family' or `assoc_walk' (`#[inline(never)]', the rest of the
+  body) out of line; `assoc_family<CAR>' (`#[inline(never)]', round
+  458's) is the whole body, which the arms of `assoc' and `rassoc' call;
+  the rest is written once, `assoc_rest<CAR>' (`#[inline(always)]').
+  Without the attributes LLVM called the bodies from the entries
+  (h467b), or reached them by a jump on every arm path (h467e).
+  abi.rs's `each_subr_carries_the_constant_entry_of_its_name' passed on
+  the gate profile after each change.  `member' is unchanged: its entry
+  is 14 instructions against Fmember's 22, and its excess is the quit
+  check's (outside the round, below).  **lisp_eq's order**: aea0267c
+  took EQ's order (the flag first); startup rose 63,801 instructions,
+  Emaxx's flag being three dependent loads and a compare behind the
+  interpreter, so c0c7ef4e compared the words before the flag and
+  90625f91 tested the tags after it; under the flag a plain cell was
+  then 3 to 4 instructions dearer than the base's, and every form that
+  read the flag for ordinary words failed the library's
+  ordinary_memq_skips_symbol_with_position_mode_resolution (the review's
+  F1).  b5866d78 restores the base's text, words then tags then the
+  flag; the round's net change to lisp_eq is its comment, which records
+  the order by name, "lisp_eq tests the tags before the flag".
+  native_eq_word is the base's ("native_eq_word compares the words
+  before the flag").  90a71b95 and a001b40d correct two comments (the
+  review's F4 and its re-check's note).  No static, cache, table,
+  dispatch or type was added.  **Tests**, committed before the change: a
+  cli_parity guard (72abb3b2) of the walks of `delq', `member', `assoc'
+  (two and three arguments), `memq', `assq', `rassq' and `rassoc'
+  through eight callers (native code with no handler and with one, byte
+  code, the interpreter, a native function native `mapcar' calls, native
+  `funcall' of the symbol and of the object, native `apply'): 104 rows
+  each with the list as the call left it, 12 of a quit pending at the
+  call (lists of 3 and 100, one under `inhibit-quit'), 7 of a TESTFN
+  setting `quit-flag' at its 20th call in a walk of 100, 9 of the frames
+  between the debugger and the caller at a signal from each subr;
+  6135d744 adds four rows of a vector under symbols-with-pos-enabled in
+  the walks; GNU, the base and the head agree on 137 lines, plain and
+  under EMAXX_GC_VERIFY=1.  Each exclusion was shown by a scratch
+  mutation build: lisp_eq's flag test removed, 11 lines differ; the
+  unwrap under the flag removed, 13; Fassoc's NILP (testfn) test
+  removed, 6 lines from byte code and the interpreter in `assoc_family'
+  and 9 from the six native callers in `native_assoc';
+  eq_comparable_value's test removed, 5 and 4 (and the image's startup
+  fails before the guard runs); its three arms each removed, none (each
+  only chooses Fassq's walk, which answers alike).  **The review** (one
+  reviewer) passed the scope but for `delq''s arm, the bodies (137 lines
+  alike), the behaviour and the guards, and failed four items: F1, the
+  library test above, failing at 90625f91; F2, plain cells under the
+  flag 3 to 4 real instructions dearer than the base (twenty-element
+  `delq' 568.2 to 621.2 a unit, `assoc' 619.2 to 673.1); F3,
+  `#[inline(always)]' on `delq' removing the arm's function; F4, a stale
+  comment.  Its re-check at 90a71b95 passed F1, F3, F4 and the mutations
+  redone on each copy of Fassoc's first line, verified the two costs
+  recorded by name below (correcting the first, F6), and found one more,
+  F5, now recorded.  **Recorded by name**: "direct_native_delq keeps the
+  interpreter in a stack slot": with the body in line, LLVM keeps the
+  interpreter's pointer in a stack slot and reloads it at each
+  mismatching cell and at each quit check (the reloaded link is the
+  first of the flag's three-load read, the base's `mov (%rdi),%rax'), +1
+  real instruction a cell (16 against the base's 15 and a padding nop),
+  with the flag set or clear; the entry in line pays back 11, so a walk
+  is lower in real instructions up to 8 cells, equal at 9 and dearer
+  from 10, and lower in units at every length measured (3 cells 185.1 to
+  176.2, twenty 568.2 to 561.1, under the flag 568.1 to 561.2); calling
+  Fdelq out of line from the entry removes it and puts native-delq back
+  near the base's 185.  "assoc_family's exit jump": the arms' `assoc' of
+  a key Fassq does not take (a string, a float, a TESTFN) is one real
+  instruction dearer a call from byte code and the interpreter (byte
+  code with a string key 767 to 768, the interpreter with a TESTFN 2,587
+  to 2,588), a `jmp' at assoc_family::<true>'s exit, layout, +1.0 a
+  unit.  **Validation** of the round's commits through 90a71b95
+  (a001b40d changes a comment only), gate profile, one test thread a
+  process, run as a user other than root: the grouped gate 3,916 passed,
+  0 failed, 2 ignored; cli 30, cli_parity 310 (the round's guard among
+  them), ert_runner 3, native_comp_identity 1,
+  native_thread_continuations 18, package_lifecycle 5, runtime_ownership
+  7 and runtime_forgotten_handle 1; the doctests, 9 passing and 18 that
+  must fail to compile; the harness's own tests 59.  The round audit
+  reports no hard finding, 448 changed lines with 1 test and 1 assertion
+  added.  Clippy `-D warnings' and rustfmt clean.  **Cost** (callgrind,
+  the minimal environment, the base 27cc3628's release b467a, the head
+  h467n, 90a71b95's tree): native-delq 185.1 to 176.2 (GNU 151.0; bound
+  154.5, 21.7 over), native-assoc 193.2 to 168.1 (167.0; within its
+  bound of 170.5), native-member 167.1 to 167.2 (160.0; 3.7 over).
+  `delq''s entry, 122 instructions (2 padding nops) against Fdelq's 98:
+  of the 21.7, the recorded lisp_eq order 12 (6 tag-test instructions a
+  cell against GNU's 2 of its flag byte, three cells), the interpreter's
+  spill and the environment parameter (1.3's) 5, two padding nops, the
+  regrow and the exit's `jmp' 3 (register assignment and layout), `<''s
+  1, less GNU's `endbr64' 1; ACTIVE_CALL's 3 is 5.7's floor.  `member''s
+  3.7: the quit check's thread-local re-read and loads 7 over, the cells
+  3 under (the recorded native_eq_word order).  Every other native probe
+  within 0.1 of the base; the slow paths cheaper or within 2 a unit:
+  `rassoc' of a string key 567.1 to 569.1 (real equal, two padding
+  nops), gethash on a match 435.6 to 435.7 (431 real both),
+  twenty-element `assoc' 619.1 to 594.1; byte-compiling seq.el
+  364,692,991 to 364,183,377 and ring.el 229,264,262 to 229,181,902, the
+  .elc files identical.  probes.sh within 2 but `lex-rec' +12.4, all in
+  live_small_vector_holding by function (fn.py +11.1 and +5.3 at PAD min
+  and 1000, the conservative scan; none of the round's code), placement,
+  and `callint' 778.1 cheaper.  Startup, four runs each: the base
+  111,597,252.2, the head 111,599,360.8, +2,108.6, placement as rounds
+  464 and 465 recorded (929 and 4,287 over): by function
+  standard_hash_entry +3,446 and hash_table_lookup +434 run the base's
+  instructions with 103 and 19 more chain steps over the same 11,997
+  lookups (heap symbols hashed by their offset from LISPSYM), and the
+  round's code is lower (`delq' -213, `assoc' -529).  Text 1,712 bytes
+  larger (13,612,953 to 13,614,665).
 - **Round 367 is unfinished: its draft is packaged in `wip/r367/`, and
   `src/` is round 366's.**  The subject is the finding below that `nil'
   and `t' are symbols to eval_sub.  `wip/r367/impl.patch` is the change
@@ -32770,6 +32912,27 @@ ert-tests as a whole 26,307 ms against 27,211.
   semantic-utest-ia (2.46 against 2.06) and package-tests (6.40
   against 6.03).
 
+**On `27cc362`** (round 466): the Rust gate (run 51731696727) passed on
+  its first attempt: 3,916 library tests, the eight integration targets
+  (374, the round's cli_parity guard among them), the binaries' tests
+  (63) and the doc stage, nine doctests passing and eighteen that must
+  fail to compile, none failed.  The frozen run (run 51731715427)
+  matched all 7,928 outcomes with no unsuccessful execution and no
+  accepted pair: `eglot-test-rust-completion-exit-function' passed on
+  both sides (7.21 s against 7.41 s).  Setup 73.4 s against 67.3 s
+  (1.092), test bodies 288.8 s against 269.8 s (1.070), in all 1.075
+  (GNU's suite took 337 s, round 465's 297 s); process-tests' bodies
+  took 11.38 s against 1.85 s, `process-tests/multiple-threads-waiting'
+  9.67 s of them, the wait recorded on round 427; without process-tests
+  the bodies read 1.035, without it and the eglot file 1.044 (the eglot
+  file's bodies took 33.79 s against 34.58 s), and over the 41 files
+  whose body took GNU more than a second the median of the per-file
+  body ratios is 1.023.  The widest other body gaps are tramp-tests
+  (21.88 s against 18.99 s), comp-tests (15.55 against 14.36),
+  mule-tests (2.79 against 2.04), semantic-utest-ia (3.52 against
+  2.80), package-tests (6.79 against 6.23) and electric-tests (0.97
+  against 0.60).
+
 **The eglot mismatch of rounds 383 to 389 is GNU's own race**, found on
   25 Nov by running the one test alone.
   `eglot-test-rust-completion-exit-function' connects twice
@@ -32796,6 +32959,25 @@ ert-tests as a whole 26,307 ms against 27,211.
   The first acceptance was in round 396's run: GNU's side timed out.
 
 **Findings recorded, not fixed:**
+- **Found after the scope lock (round 467), outside the round.**  One
+  line each: native code's quit check (runtime_maybe_quit) reads
+  ACTIVE_CALL from thread-local storage again and loads the interpreter
+  and its environment, where GNU's maybe_quit reads one global, 7
+  instructions of `member''s 3.7 over its bound (the record is not
+  passed down); `member''s arm keeps an AtomPair `equal' shortcut that
+  Fmember lacks; Emaxx reads `symbols-with-pos-enabled' through the
+  interpreter in three dependent loads and a compare, where GNU's EQ
+  reads one byte of its globals, which keeps lisp_eq's tags before the
+  flag (by name, "lisp_eq tests the tags before the flag"): GNU's order
+  made startup 63,801 instructions dearer and, its flag read moved after
+  the words, each plain cell under the flag 3 to 4 instructions dearer
+  than the base; `member''s Equal arm calls values_equal (ITEM, ELT)
+  where Fmember calls Fequal (ELT, XCAR (TAIL)) (fns.c 1908), so
+  `member' of a circular element against a list holding a long one
+  signals circular-list on GNU and answers nil on Emaxx; by reading
+  only, native_memq goes on walking after runtime_maybe_quit has
+  remembered a quit with no handler buffer to jump to, where GNU's
+  maybe_quit leaves the walk at once.
 - **Found after the scope lock (round 466), outside the round.**  One
   line each: `purecopy' of a float or a bignum while `purify-flag' is
   not nil answers the object itself, where GNU's purecopy copies it

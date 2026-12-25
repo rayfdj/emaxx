@@ -870,6 +870,16 @@ const EXACT_NATIVE_C_FAST_PATHS: &[NativeCFastPathContract] = &[
         contract_test: "many_entries_answer_as_invoke_subr",
     },
     NativeCFastPathContract {
+        primitive: "assoc",
+        owner: "fns.c:Fassoc",
+        contract_test: "word_level_entries_agree_with_their_primitives",
+    },
+    NativeCFastPathContract {
+        primitive: "delq",
+        owner: "fns.c:Fdelq",
+        contract_test: "fixed_entries_answer_as_invoke_subr",
+    },
+    NativeCFastPathContract {
         primitive: "purecopy",
         owner: "alloc.c:Fpurecopy",
         contract_test: "context_entries_agree_with_their_primitives",

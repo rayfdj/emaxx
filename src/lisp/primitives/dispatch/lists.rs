@@ -2133,12 +2133,14 @@ fn eq_comparable_value(interp: &Interpreter, value: &Value, env: &crate::lisp::t
             && crate::lisp::primitives::symbols_with_pos_enabled(interp, env))
 }
 
-/// fns.c:Fassoc (CAR) and Frassoc (TESTFN nil): an `eq'-comparable KEY
-/// with no TESTFN is Fassq's (Frassq's) walk; otherwise FOR_EACH_TAIL
-/// tests each cons element's car (cdr) by EQ or Fequal, or calls TESTFN
-/// with it and KEY.  Its own function, as Fassoc is: with one caller
-/// LLVM would inline it into the arm, which then no longer inlines into
-/// the native entry and takes the arguments from a slice.
+/// fns.c:Fassoc (CAR) and Frassoc (TESTFN nil), the whole body, which
+/// the subrs' arms call: an `eq'-comparable KEY with no TESTFN is Fassq's
+/// (Frassq's) walk, as Fassoc's first line returns Fassq (key, alist);
+/// any other is the rest of the body (`assoc_rest', in line here).  The
+/// attribute keeps Fassoc and Frassoc functions of their own, as GNU's
+/// are, and keeps `rassoc''s arm in line in its general entry: with one
+/// caller LLVM would inline it into the arm, which then no longer
+/// inlines into that entry and takes the arguments from a slice.
 #[inline(never)]
 fn assoc_family<const CAR: bool>(
     interp: &mut Interpreter,
@@ -2150,6 +2152,53 @@ fn assoc_family<const CAR: bool>(
     if eq_comparable_value(interp, &key, env) && testfn.is_nil() {
         return assq_family::<CAR>(interp, key, alist, env);
     }
+    assoc_rest::<CAR>(interp, key, alist, testfn, env)
+}
+
+/// fns.c:Fassoc as native code's entry of `assoc' (`direct_native_assoc')
+/// takes it, in line: the first line, then Fassq's walk or the rest of
+/// the body (`assoc_walk'), each out of line.
+pub(crate) fn native_assoc(
+    interp: &mut Interpreter,
+    key: Value,
+    alist: Value,
+    testfn: Value,
+    env: &mut crate::lisp::types::Env,
+) -> Result<Value, LispError> {
+    if eq_comparable_value(interp, &key, env) && testfn.is_nil() {
+        return assq_family::<true>(interp, key, alist, env);
+    }
+    assoc_walk(interp, key, alist, testfn, env)
+}
+
+/// The rest of fns.c:Fassoc's body for `native_assoc', out of line, as
+/// the call of Fassq is: in line, its loop would take the first line with
+/// it out of the entry.
+#[inline(never)]
+fn assoc_walk(
+    interp: &mut Interpreter,
+    key: Value,
+    alist: Value,
+    testfn: Value,
+    env: &mut crate::lisp::types::Env,
+) -> Result<Value, LispError> {
+    assoc_rest::<true>(interp, key, alist, testfn, env)
+}
+
+/// The rest of fns.c:Fassoc's body (CAR) and Frassoc's: FOR_EACH_TAIL
+/// tests each cons element's car (cdr) by EQ or Fequal, or calls TESTFN
+/// with it and KEY, then CHECK_LIST_END, which reports ALIST.  In line in
+/// each caller by the attribute: `assoc_family::<true>' and `assoc_walk'
+/// both call it, and without the attribute LLVM keeps it a function of
+/// its own that each reaches by a jump, which Fassoc's body does not make.
+#[inline(always)]
+fn assoc_rest<const CAR: bool>(
+    interp: &mut Interpreter,
+    key: Value,
+    alist: Value,
+    testfn: Value,
+    env: &mut crate::lisp::types::Env,
+) -> Result<Value, LispError> {
     let mut tail = alist;
     let mut walk = crate::lisp::types::TailWalk::new(tail);
     while let Some(cell) = tail.cons_ref() {

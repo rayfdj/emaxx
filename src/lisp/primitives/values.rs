@@ -393,7 +393,11 @@ pub(crate) fn values_eq_in_env(
 }
 
 /// lisp.h:EQ: BASE_EQ, or while `symbols-with-pos-enabled' the bare
-/// symbols' BASE_EQ.
+/// symbols' BASE_EQ.  The tags are tested before the flag, a deviation
+/// by name, "lisp_eq tests the tags before the flag": GNU's EQ reads its
+/// one-byte flag first, where Emaxx's is three dependent loads behind
+/// the interpreter, and a compare of two words neither of which is
+/// vectorlike (no symbol with position) never reads it.
 #[inline]
 pub(crate) fn lisp_eq(interp: &Interpreter, left: &Value, right: &Value) -> bool {
     left.word() == right.word()

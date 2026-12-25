@@ -8178,7 +8178,7 @@ const SUBR_DEFINITIONS: &[SubrDefinition; 1445] = &[
         c"delq",
         2,
         NativeMaxArgs::Fixed(2),
-        native_subr_1166 as *const std::ffi::c_void,
+        super::runtime::direct_native_delq as *const std::ffi::c_void,
         1166,
     ),
     SubrDefinition::new(
@@ -8199,7 +8199,7 @@ const SUBR_DEFINITIONS: &[SubrDefinition; 1445] = &[
         c"assoc",
         2,
         NativeMaxArgs::Fixed(3),
-        native_subr_1169 as *const std::ffi::c_void,
+        super::runtime::direct_native_assoc as *const std::ffi::c_void,
         1169,
     ),
     SubrDefinition::new(
@@ -19672,13 +19672,6 @@ extern "C" fn native_subr_1165(
     super::runtime::call_fixed_subr(1165, ENTRY_1165, [arg_0, arg_1])
 }
 
-extern "C" fn native_subr_1166(
-    arg_0: super::runtime::NativeWord,
-    arg_1: super::runtime::NativeWord,
-) -> super::runtime::NativeWord {
-    super::runtime::call_fixed_subr(1166, ENTRY_1166, [arg_0, arg_1])
-}
-
 extern "C" fn native_subr_1167(
     arg_0: super::runtime::NativeWord,
     arg_1: super::runtime::NativeWord,
@@ -19691,14 +19684,6 @@ extern "C" fn native_subr_1168(
     arg_1: super::runtime::NativeWord,
 ) -> super::runtime::NativeWord {
     super::runtime::call_fixed_subr(1168, ENTRY_1168, [arg_0, arg_1])
-}
-
-extern "C" fn native_subr_1169(
-    arg_0: super::runtime::NativeWord,
-    arg_1: super::runtime::NativeWord,
-    arg_2: super::runtime::NativeWord,
-) -> super::runtime::NativeWord {
-    super::runtime::call_fixed_subr(1169, ENTRY_1169, [arg_0, arg_1, arg_2])
 }
 
 extern "C" fn native_subr_1171(
