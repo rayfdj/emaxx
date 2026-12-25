@@ -2136,10 +2136,11 @@ fn eq_comparable_value(interp: &Interpreter, value: &Value, env: &crate::lisp::t
 /// fns.c:Fassoc (CAR) and Frassoc (TESTFN nil), the whole body, which
 /// the subrs' arms call: an `eq'-comparable KEY with no TESTFN is Fassq's
 /// (Frassq's) walk, as Fassoc's first line returns Fassq (key, alist);
-/// any other is the rest of the body (`assoc_rest', in line here).  Its
-/// own function, as Fassoc is: with one caller LLVM would inline it into
-/// the arm, which then no longer inlines into the native entry and takes
-/// the arguments from a slice.
+/// any other is the rest of the body (`assoc_rest', in line here).  The
+/// attribute keeps Fassoc and Frassoc functions of their own, as GNU's
+/// are, and keeps `rassoc''s arm in line in its general entry: with one
+/// caller LLVM would inline it into the arm, which then no longer
+/// inlines into that entry and takes the arguments from a slice.
 #[inline(never)]
 fn assoc_family<const CAR: bool>(
     interp: &mut Interpreter,
