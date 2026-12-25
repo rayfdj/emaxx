@@ -1930,6 +1930,15 @@ impl SymbolKey {
         body(&self.intern())
     }
 
+    /// The key's symbol where the selected table's slot holds it, as
+    /// `with' reads it first; None where the slot is empty or no table's
+    /// slots are held, where `with' interns it.
+    pub(crate) fn held(self) -> Option<SymbolName> {
+        let keys = ACTIVE_KEYS.get();
+        // SAFETY: as in `with'.
+        unsafe { keys.as_ref() }.and_then(|keys| keys[self.0].get())
+    }
+
     /// The key's symbol where its slot is empty or no table's slots are
     /// held: found or interned in the current table.
     #[cold]

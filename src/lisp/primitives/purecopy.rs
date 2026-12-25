@@ -1,5 +1,5 @@
 use super::*;
-use crate::lisp::types::Kind;
+use crate::lisp::types::{Kind, SymbolName};
 
 fn purify_table(interp: &Interpreter) -> Option<crate::lisp::types::HashTableRef> {
     let Kind::HashTable(id) = (interp.symbol_value_key(cached_symbol!("purify-flag"))?).kind()
@@ -261,11 +261,20 @@ fn purecopy_inner(
     hash_cons_insert(interp, copied, env)
 }
 
+/// `purify-flag''s symbol where the selected editor's key slot holds it
+/// (`SymbolKey::held'), the first step of `purify_flag''s read, with no
+/// interpreter: native code's entry for `purecopy'
+/// (native_comp/runtime.rs) reads the variable's cell from it.  None
+/// where the slot is not filled yet or no editor's slots are selected,
+/// as `held''s doc says.
+pub(crate) fn purify_flag_symbol() -> Option<SymbolName> {
+    cached_symbol!("purify-flag").held()
+}
+
 /// alloc.c's Vpurify_flag, `purify-flag', read as Fpurecopy reads it
 /// first: its value, nil while it is void.  A function of the
 /// interpreter, read through a shared reference, that `purecopy_value'
-/// and native code's entry for `purecopy' (native_comp/runtime.rs) both
-/// call.  The read signals nothing, runs no Lisp and makes no Lisp
+/// calls.  The read signals nothing, runs no Lisp and makes no Lisp
 /// object.
 pub(crate) fn purify_flag(interp: &Interpreter) -> Value {
     interp

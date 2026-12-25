@@ -3206,39 +3206,55 @@ const LOCAL_VARIABLE_P: u8 = 3;
 const SET_DEFAULT: u8 = 4;
 
 /// Fboundp, Fdefault_boundp, Fdefault_value and Flocal_variable_p (of the
-/// current buffer) for a plain variable, whose value cell answers them all
-/// as data.c's SYMBOL_PLAINVAL cases do, and Fset_default's store into it:
-/// nothing allocated or signalled, so before the subr is looked up.  Any
-/// other variable that is no alias is answered after them by the lookups
-/// the subrs make (`native_variable_subr'), and the rest take the subr's
-/// own entry.
+/// current buffer) of a plain variable, read from its value cell before
+/// anything else, as data.c's SYMBOL_PLAINVAL cases read SYMBOL_VAL with
+/// no other state: t, the value and nil.  CHECK_SYMBOL's bare symbol is
+/// the tag alone, so nil's, t's and the unbound marker's lispsym cells
+/// are read too, and their state declines them (nil and t are constants,
+/// for which no store is learned plain; the marker's cell is void).  The
+/// cell is plain when `SymbolCell::plain_value''s one test of its state,
+/// the evaluator's for a variable it reads, finds a store learned plain
+/// (`learn_plain_store', which refuses an alias, a buffer-local or
+/// forwarded variable, a watched one, a constant and a C variable's slot)
+/// and the value in the cell.  Fset_default's store into a plain
+/// variable is set_internal's alone, as `setq''s is.  Nothing here
+/// allocates or signals, so before the subr is looked up.  Any other
+/// variable that is no alias, nil and t among them for the four reads
+/// (CHECK_SYMBOL's symbols, by `native_bare_symbol'), is answered after
+/// them by the lookups the subrs make (`native_variable_subr'), and the
+/// rest take the subr's own entry, the unbound marker's and
+/// `set-default''s of nil and t among them.
 #[inline(always)]
 fn native_variable_entry<const SUBR: u8>(index: usize, arguments: &[NativeWord]) -> NativeWord {
-    // SAFETY: the caller's argument words are live.
-    let symbol = arguments
-        .first()
-        .and_then(|word| unsafe { Value::from_word(*word) }.symbol_cell());
+    let word = arguments[0];
+    if SUBR != SET_DEFAULT && word & TAG_MASK == TAG_SYMBOL {
+        // SAFETY: the caller's argument word is live, and a symbol-tagged
+        // word is the offset of its cell from lispsym, nil's, t's and the
+        // unbound marker's among them.
+        if let Some(value) = unsafe { SymbolName::of_word(word) }.cell().plain_value() {
+            match (SUBR, &arguments[1..]) {
+                (DEFAULT_VALUE, []) => return value.word(),
+                (BOUNDP | DEFAULT_BOUNDP, []) => return native_boolean(true),
+                (LOCAL_VARIABLE_P, [] | [0]) => return native_boolean(false),
+                _ => {}
+            }
+        }
+    }
+    // SAFETY: as above.
+    let object = unsafe { Value::from_word(word) };
+    let symbol = if SUBR == SET_DEFAULT {
+        object.symbol_cell()
+    } else {
+        native_bare_symbol(word)
+    };
     with_active(|active| {
         if let Some(symbol) = &symbol {
-            let interpreter = unsafe { &*active.interpreter.get() };
-            let plain = || interpreter.plain_variable_value(symbol);
             match (SUBR, &arguments[1..]) {
-                (DEFAULT_VALUE, []) => {
-                    if let Some(value) = plain() {
-                        return value.word();
-                    }
-                }
-                (BOUNDP | DEFAULT_BOUNDP, []) if plain().is_some() => {
-                    return native_boolean(true);
-                }
-                (LOCAL_VARIABLE_P, [] | [0]) if plain().is_some() => {
-                    return native_boolean(false);
-                }
                 // Fset_default of a plain variable is set_internal's store
                 // alone, as `setq''s is (no watcher, constant, alias or
                 // forwarding).
                 (SET_DEFAULT, [value])
-                    if interpreter
+                    if unsafe { &*active.interpreter.get() }
                         .store_plain_variable(symbol, unsafe { Value::from_word(*value) }) =>
                 {
                     return *value;
@@ -3838,9 +3854,12 @@ fn native_bare_symbol(word: NativeWord) -> Option<SymbolName> {
 }
 
 /// `invoke_subr' of the subr at INDEX with the one word ARGUMENT (in the
-/// register the entry was given it in), out of line: the words
-/// CHECK_SYMBOL refuses, whose signal GNU's compiler puts in the
-/// function's `.cold' part (Fsymbol_name.cold), and the unbound marker.
+/// register the entry was given it in), out of line, for what an entry
+/// of one argument declines: the words CHECK_SYMBOL refuses, whose signal
+/// GNU's compiler puts in the function's `.cold' part
+/// (Fsymbol_name.cold), and the unbound marker; a window argument the
+/// window accessors decline; `purecopy' while `purify-flag' is not nil,
+/// or while its key slot is empty.
 /// A C function, which does not unwind, so that an entry calls it last
 /// with no frame of its own.
 #[cold]
@@ -4014,12 +4033,47 @@ pub(super) extern "C" fn direct_native_selected_frame() -> NativeWord {
 /// alloc.c:Fpurecopy for the subr at INDEX, as `direct_native_nth' is
 /// given its index.  While `purify-flag' is nil the DEFUN returns its
 /// argument before anything else, and so does this entry, having read
-/// the variable as `native_context_entry' reads; any other value is the
-/// subr's own call, as the generated entry made it of every argument.
+/// the variable's cell as `symbol_value_symbol' reads it first, from the
+/// symbol the editor's key slot holds (`purify_flag_symbol'), with no
+/// active call.  A variable whose cell does not hold its value is read
+/// through the active call (`purecopy_of_redirected_flag'), and any other
+/// value, or a key slot the editor has not filled yet, is the subr's own
+/// call (`invoke_unary_subr'), as the generated entry made it of every
+/// argument: C functions out of line, which the entry calls last with no
+/// frame of its own.
 #[inline(always)]
 pub(super) fn direct_native_purecopy(index: usize, obj: NativeWord) -> NativeWord {
+    let Some(symbol) = crate::lisp::primitives::purify_flag_symbol() else {
+        return invoke_unary_subr(obj, index);
+    };
+    match symbol.cell().unlocalized_value() {
+        Some(flag) if flag.is_nil() => obj,
+        Some(_) => invoke_unary_subr(obj, index),
+        None => purecopy_of_redirected_flag(obj, index, symbol.identity_ptr()),
+    }
+}
+
+/// `direct_native_purecopy' of OBJ when `purify-flag', the symbol whose
+/// cell is at FLAG, is a variable whose cell does not hold its value:
+/// `purify_flag''s read completed through the active call's interpreter,
+/// as `native_context_entry' reads it, then OBJ while the value is nil
+/// or void, else the subr's own call.
+#[cold]
+#[inline(never)]
+extern "C" fn purecopy_of_redirected_flag(
+    obj: NativeWord,
+    index: usize,
+    flag: usize,
+) -> NativeWord {
+    // SAFETY: FLAG is the address of `purify-flag''s cell, which the
+    // editor's key slot holds.
+    let symbol = SymbolName::from_ref(unsafe {
+        crate::lisp::alloc::SymbolRef::from_raw(flag as *mut crate::lisp::alloc::SymbolCell)
+    });
     let unpurified = with_active(|active| {
-        crate::lisp::primitives::purify_flag(unsafe { &*active.interpreter.get() }).is_nil()
+        unsafe { &*active.interpreter.get() }
+            .symbol_value_redirected(&symbol)
+            .is_none_or(|value| value.is_nil())
     });
     if unpurified {
         obj
