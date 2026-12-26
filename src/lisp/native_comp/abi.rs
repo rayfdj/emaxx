@@ -45,8 +45,9 @@ pub(crate) struct NativeSubr {
 /// subr's body: `unevalled', GNU's `aUNEVALLED', a special form's DEFUN
 /// taking its argument list unevaluated; `direct', GNU's fixed and MANY
 /// members as one function of the argument slice, for every other subr
-/// (none for a subr with no body of its own, a fileio.c operation or
-/// `frame-windows-min-size').  It has no tag: the member a subr holds is
+/// (none only for a subr made with no body, which no table has: every
+/// subr that evaluates its arguments has its DEFUN, and runtime.rs's
+/// arity control, never called, is made with none).  It has no tag: the member a subr holds is
 /// told by its `max_args', as GNU's callers tell it (`max_args ==
 /// UNEVALLED', eval.c 2548).  The invariant every read relies on, which
 /// NativeSubr's two constructors keep (`NativeSubr::new' for a count or
@@ -868,36 +869,28 @@ mod tests {
     }
 
     /// Each subr's entry as a constant of its name (`subr_entry', the
-    /// generated entries' constant, lisp.h's DEFUN static) is the body its
-    /// facts resolve at run time (`NameFacts::ordinary_direct', the
-    /// `direct' word's), the same function or none for both.
+    /// generated entries' constant, lisp.h's DEFUN static): a subr has
+    /// none only if it is a special form, whose DEFUN takes its argument
+    /// list unevaluated (`special_form_entry').
     #[test]
     fn each_subr_s_constant_entry_is_the_one_its_facts_resolve() {
         let mut entries = 0;
         let mut none = Vec::new();
         for subr in native_subrs() {
-            let constant = crate::lisp::primitives::subr_entry(subr.name);
-            match (constant, subr.facts().ordinary_direct()) {
-                (Some(constant), Some(resolved)) => {
+            match crate::lisp::primitives::subr_entry(subr.name) {
+                Some(_) => entries += 1,
+                None => {
                     assert!(
-                        std::ptr::fn_addr_eq(constant, resolved),
-                        "{}: the constant entry is another function than its facts'",
+                        subr.max_args() == NativeMaxArgs::Unevalled,
+                        "{}: a subr with no constant entry is a special form",
                         subr.name
                     );
-                    entries += 1;
+                    none.push(subr.name);
                 }
-                (None, None) => none.push(subr.name),
-                (constant, resolved) => panic!(
-                    "{}: a constant entry {}, one its facts resolve {}",
-                    subr.name,
-                    constant.is_some(),
-                    resolved.is_some()
-                ),
             }
         }
-        // UNEVALLED subrs (special forms) and fileio.c's operations, whose
-        // handler search precedes the body, have none.
-        for name in ["if", "setq", "quote", "file-name-directory", "write-region"] {
+        // UNEVALLED subrs (special forms) have none.
+        for name in ["if", "setq", "quote"] {
             assert!(none.contains(&name), "{name}");
         }
         for name in [
@@ -907,13 +900,14 @@ mod tests {
             "char-table-p",
             "logand",
             "1+",
+            "file-name-directory",
+            "write-region",
         ] {
             assert!(!none.contains(&name), "{name}");
         }
-        // The pinned Linux table: 21 special forms, 45 file-name
-        // operations and `frame-windows-min-size' have none.
+        // The pinned Linux table: the 21 special forms have none.
         #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-        assert_eq!((entries, none.len()), (1_388, 67));
+        assert_eq!((entries, none.len()), (1_434, 21));
     }
 
     // Only one table is compiled into a build, and nothing regenerates the
@@ -1107,9 +1101,9 @@ mod tests {
 
     /// Each subr, of the defsubr table and alloc.c's two watchers, carries
     /// the body DEFUN fixes for its name (`subr_entry'), the one
-    /// `direct_entry' gives and the one its facts resolve: the same
-    /// function, or none for all three.  Past the table the link table has
-    /// no entry.
+    /// `direct_entry' gives: the same function, or none for both, which
+    /// only a special form has (its DEFUN is the union's `unevalled').
+    /// Past the table the link table has no entry.
     #[test]
     fn each_subr_carries_the_constant_entry_of_its_name() {
         // The constant is the generated table's codegen unit's copy of a
@@ -1131,7 +1125,15 @@ mod tests {
                     assert!(one_function(constant, carried), "{}", subr.name);
                     entries += 1;
                 }
-                (None, None) => none += 1,
+                (None, None) => {
+                    // Every subr that evaluates its arguments has a body.
+                    assert!(
+                        subr.max_args() == NativeMaxArgs::Unevalled,
+                        "{}: a subr with no constant entry is a special form",
+                        subr.name
+                    );
+                    none += 1;
+                }
                 (constant, carried) => panic!(
                     "{}: its name's entry {}, the one it carries {}",
                     subr.name,
@@ -1139,21 +1141,11 @@ mod tests {
                     carried.is_some()
                 ),
             }
-            // The body the `direct' word held once its facts resolved it
-            // (NameFacts::ordinary_direct), which the constant replaces.
-            assert!(
-                match (subr.direct_entry(), subr.facts().ordinary_direct()) {
-                    (Some(carried), Some(resolved)) => one_function(carried, resolved),
-                    (carried, resolved) => carried.is_none() && resolved.is_none(),
-                },
-                "{}: the body it carries is the one its facts resolve",
-                subr.name
-            );
         }
-        // The pinned Linux table's 1,388 entries and 67 subrs with none
+        // The pinned Linux table's 1,434 entries and 21 special forms
         // (the agreement test above), and the two watchers' bodies.
         #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-        assert_eq!((entries, none), (1_390, 67));
+        assert_eq!((entries, none), (1_436, 21));
         assert!(
             super::super::generated_native_subrs::native_subr_address(native_subrs().len())
                 .is_null()

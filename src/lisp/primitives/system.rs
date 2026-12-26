@@ -2620,30 +2620,154 @@ const FILE_NAME_HANDLER_OPERATIONS: &[(&[&str], FileNameHandlerOperation)] = {
 
 /// OPERATION's entry in FILE_NAME_HANDLER_OPERATIONS: the arguments and
 /// implicit paths its handler search reads, or None for a primitive that
-/// searches none.
-pub(crate) fn file_name_handler_operation(operation: &str) -> Option<FileNameHandlerOperation> {
-    FILE_NAME_HANDLER_OPERATIONS
-        .iter()
-        .find(|(names, _)| names.contains(&operation))
-        .map(|(_, specification)| *specification)
-}
-
-/// Whether NAME has an entry in FILE_NAME_HANDLER_OPERATIONS, at compile
-/// time (`file_name_handler_operation(NAME).is_some()').
-pub(crate) const fn is_file_name_handler_operation(name: &str) -> bool {
+/// searches none.  A constant of the name where a body's search needs it
+/// (`define_file_name_operations').
+pub(crate) const fn file_name_handler_operation(
+    operation: &str,
+) -> Option<FileNameHandlerOperation> {
     let mut group = 0;
     while group < FILE_NAME_HANDLER_OPERATIONS.len() {
-        let names = FILE_NAME_HANDLER_OPERATIONS[group].0;
+        let (names, specification) = FILE_NAME_HANDLER_OPERATIONS[group];
         let mut index = 0;
         while index < names.len() {
-            if super::dispatch::same_name(names[index], name) {
-                return true;
+            if super::dispatch::same_name(names[index], operation) {
+                return Some(specification);
             }
             index += 1;
         }
         group += 1;
     }
-    false
+    None
+}
+
+/// Define each file-name operation's DEFUN: the C primitives that call
+/// find_file_name_handler themselves (fileio.c's Ffile_exists_p,
+/// Fcopy_file and the rest, dired.c's, buffer.c's Fget_file_buffer,
+/// filelock.c's, process.c's and alloc.c's Fmemory_info).  Each is its
+/// handler search at the point its C function makes it
+/// (`dispatch_file_name_handler': what the function checks and expands
+/// first, the names it searches in its order, the handler's call and
+/// what the function does with its value), then, when no handler takes
+/// the operation, the rest of its body, its module's arm (the first
+/// module's lifted arm, as `subr_entry' finds every other subr's), on
+/// the names the search expanded.  Each is its subr's constant entry,
+/// found by name when the table's constants are evaluated
+/// (`file_name_operation_entry'), as the other subrs' bodies are.
+macro_rules! define_file_name_operations {
+    ($($function:ident => $name:literal;)+) => {
+        /// The file-name operations' DEFUNs.
+        pub(crate) mod file_name_operations {
+            use super::*;
+            $(
+                // Out of line, a function of its own as each DEFUN is
+                // (`special_forms').
+                #[doc = concat!("The DEFUN of `", $name, "': its handler search, then its body.")]
+                #[inline(never)]
+                pub(crate) fn $function(
+                    interp: &mut Interpreter,
+                    args: &[Value],
+                    env: &mut Env,
+                ) -> Result<Value, LispError> {
+                    const SPECIFICATION: FileNameHandlerOperation =
+                        match file_name_handler_operation($name) {
+                            Some(specification) => specification,
+                            None => panic!("a file-name operation has a handler specification"),
+                        };
+                    const BODY: DirectPrimitive = match super::super::dispatch::lifted_entry($name) {
+                        Some(body) => body,
+                        None => panic!("a file-name operation has a module's arm"),
+                    };
+                    file_name_operation(interp, env, $name, SPECIFICATION, BODY, args)
+                }
+            )+
+        }
+
+        /// The DEFUN of the file-name operation NAME, as a constant of its
+        /// name: what its subr's `function' field holds.
+        pub(crate) const fn file_name_operation_entry(name: &str) -> Option<DirectPrimitive> {
+            $(
+                if super::dispatch::same_name(name, $name) {
+                    return Some(file_name_operations::$function);
+                }
+            )+
+            None
+        }
+    };
+}
+
+define_file_name_operations! {
+    add_name_to_file => "add-name-to-file";
+    copy_file => "copy-file";
+    file_name_all_completions => "file-name-all-completions";
+    file_name_completion => "file-name-completion";
+    file_newer_than_file_p => "file-newer-than-file-p";
+    rename_file => "rename-file";
+    make_symbolic_link => "make-symbolic-link";
+    write_region => "write-region";
+    directory_file_name => "directory-file-name";
+    file_name_as_directory => "file-name-as-directory";
+    file_name_directory => "file-name-directory";
+    file_name_nondirectory => "file-name-nondirectory";
+    substitute_in_file_name => "substitute-in-file-name";
+    unhandled_file_name_directory => "unhandled-file-name-directory";
+    access_file => "access-file";
+    directory_files => "directory-files";
+    directory_files_and_attributes => "directory-files-and-attributes";
+    file_accessible_directory_p => "file-accessible-directory-p";
+    file_acl => "file-acl";
+    file_attributes => "file-attributes";
+    file_directory_p => "file-directory-p";
+    file_executable_p => "file-executable-p";
+    file_exists_p => "file-exists-p";
+    file_modes => "file-modes";
+    file_name_case_insensitive_p => "file-name-case-insensitive-p";
+    file_readable_p => "file-readable-p";
+    file_regular_p => "file-regular-p";
+    file_selinux_context => "file-selinux-context";
+    file_symlink_p => "file-symlink-p";
+    file_system_info => "file-system-info";
+    file_writable_p => "file-writable-p";
+    get_file_buffer => "get-file-buffer";
+    insert_file_contents => "insert-file-contents";
+    set_file_acl => "set-file-acl";
+    set_file_modes => "set-file-modes";
+    set_file_selinux_context => "set-file-selinux-context";
+    set_file_times => "set-file-times";
+    file_locked_p => "file-locked-p";
+    lock_file => "lock-file";
+    unlock_file => "unlock-file";
+    list_system_processes => "list-system-processes";
+    memory_info => "memory-info";
+    process_attributes => "process-attributes";
+    set_visited_file_modtime => "set-visited-file-modtime";
+    verify_visited_file_modtime => "verify-visited-file-modtime";
+}
+
+/// A file-name operation's DEFUN (`define_file_name_operations'): the
+/// handler search of OPERATION, whose SPECIFICATION names the arguments
+/// and implicit paths it reads, and the handler's value when one takes
+/// the operation; else BODY, the rest of the C function, on the names
+/// the search expanded, or on ARGS for an operation that searches its
+/// names as given.
+#[inline(always)]
+fn file_name_operation(
+    interp: &mut Interpreter,
+    env: &mut Env,
+    operation: &str,
+    specification: FileNameHandlerOperation,
+    body: DirectPrimitive,
+    args: &[Value],
+) -> Result<Value, LispError> {
+    match dispatch_file_name_handler(interp, env, operation, specification, args)? {
+        FileNameDispatch::Handled(result) => Ok(result),
+        // fileio.c's copy family runs its body on the names it expanded
+        // for the handler search (Fexpand_file_name and expand_cp_target
+        // go through handlers), not on the raw arguments; a handler that
+        // rewrites names during expansion and then declines the
+        // operation must see its rewrite honored.
+        FileNameDispatch::Native(Some(expanded)) => body(interp, &expanded, env),
+        FileNameDispatch::Native(None) => body(interp, args, env),
+    }
 }
 
 /// CHECK_STRING.

@@ -177,6 +177,9 @@ const DIRECT_PRIMITIVES: &[(&str, DirectPrimitive)] = &[
     ("match-end", search_coding::direct_match_end),
     ("following-char", display::direct_following_char),
     ("preceding-char", display::direct_preceding_char),
+    // frame.c's placeholder, which window.el's defun replaces in the
+    // symbol's function cell; no module's arm has it.
+    ("frame-windows-min-size", frames::frame_windows_min_size),
     // The arithmetic, comparison and list primitives of interpreted
     // loops (data.c's arith_driver family, Fcons, Fcar, Fcdr, Feq).
     ("+", numeric::direct_plus),
@@ -239,18 +242,24 @@ const fn entry_named(table: &[(&str, DirectPrimitive)], name: &str) -> Option<Di
 
 /// lisp.h's DEFUN: the C function a subr's `function' field holds, here
 /// the body NAME's subr is called through, as a constant of its name --
-/// the hand list's, else none for a fileio.c operation (its handler
-/// search precedes its body; `call_with_facts_general'), else the first
-/// module's lifted arm in dispatch order.  It is what the subr's facts
-/// resolve at run time (`NameFacts::ordinary_direct'), the generated
-/// entries' constant, as comp.c's freloc slot holds `subr->function.a0'.
+/// the hand list's, else a file-name operation's DEFUN (its handler
+/// search, then its module's arm: `file_name_operation_entry'), else the
+/// first module's lifted arm in dispatch order (`lifted_entry').  It is
+/// the generated entries' constant, as comp.c's freloc slot holds
+/// `subr->function.a0'.
 pub(crate) const fn subr_entry(name: &str) -> Option<DirectPrimitive> {
     if let Some(direct) = entry_named(DIRECT_PRIMITIVES, name) {
         return Some(direct);
     }
-    if is_file_name_handler_operation(name) {
-        return None;
+    if let Some(operation) = file_name_operation_entry(name) {
+        return Some(operation);
     }
+    lifted_entry(name)
+}
+
+/// The first module's lifted arm for NAME, in dispatch order: the body of
+/// its module's literal arm, which the module's match calls for NAME.
+pub(crate) const fn lifted_entry(name: &str) -> Option<DirectPrimitive> {
     let mut module = 0;
     while module < LIFTED_TABLES.len() {
         if let Some(lifted) = entry_named(LIFTED_TABLES[module], name) {
@@ -274,17 +283,6 @@ pub(crate) struct NameFacts {
     /// The GNU subr's declared maximum argument count; None for MANY,
     /// UNEVALLED, and names outside the generated C manifest.
     pub(crate) max_args: Option<u16>,
-}
-
-impl NameFacts {
-    /// The body `call_with_facts_arity_checked' calls straight away: the
-    /// direct entry of a builtin that is no special form.  Each subr
-    /// carries it as a constant (`subr_entry'); the agreement test reads
-    /// it here.
-    #[cfg(test)]
-    pub(crate) fn ordinary_direct(&self) -> Option<DirectPrimitive> {
-        self.direct.filter(|_| self.builtin && !self.special_form)
-    }
 }
 
 macro_rules! define_dispatch_modules {
