@@ -6150,6 +6150,287 @@ fn native_funcall_of_a_subr_signals_its_arity_from_the_frame_as_funcall_subr() {
 }
 
 #[test]
+fn native_funcall_of_byte_code_returns_signals_and_leaves_its_frame_as_ffuncall() {
+    // A guard for the D4 plan's stage S22.  Native code's Ffuncall
+    // (eval.c 3067-3101) records its frame (3086) before funcall_general
+    // reaches funcall_lambda, which calls exec_byte_code at once for a
+    // byte-code function of lexical binding (3251-3252), its argument
+    // template decoded there (bytecode.c 523-536: a wrong count
+    // signalled, an &rest list made), and binds a dynamic-binding
+    // function's formals before it (3274-3355); Ffuncall then reads its
+    // record at `count' for the debugger at its exit and pops it
+    // (3093-3098), where a signal or a throw leaves by longjmp past the
+    // exit.  From one natively compiled function with no handler of its
+    // own (its native caller's condition-case has a handler-bind inside
+    // it) and from one with a condition-case of its own, each with
+    // `debug-on-error' and `debug' in the handler's conditions:
+    // `funcall', `apply' and `mapcar' of byte-compiled functions whose
+    // program takes the count as given, which return (noting the frames
+    // below them, their own record first), take an optional, signal,
+    // catch their own signal (with `debug' in the conditions and
+    // without), throw, mark their own frame with `backtrace-debug'
+    // (whose debugger at the exit returns, throws and signals), mark it
+    // and then signal or throw, and mark their native caller's frame;
+    // and of byte-compiled functions whose program does not take it: an
+    // &rest list to make, a wrong count and dynamic binding, marking
+    // their own frame and signalling.  A row is what each caller
+    // answered, what the callee, the handler-bind handler and the
+    // debugger noted with the four frames below their own, and the
+    // frames left after the call; then the depth and the frames after
+    // many calls that return, signal, throw and give a wrong count under
+    // a max-lisp-eval-depth of 200.  Spread lists of one element are
+    // left out, as in round 472's guard: GNU's Fapply stores their car
+    // in the argument vector the frame of `apply' shows (2719-2723),
+    // which native code's Fapply does not.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "native-funcall-byte-code-exit.el",
+        r##";;; -*- lexical-binding: t -*-
+(define-error 'zz-err "zz")
+(defvar zz-log nil)
+;; A summary of a value, and of the four frames below the innermost
+;; frame of MARK, as `backtrace-frames' reads them (flags included).
+(defun zz-sh (x &optional depth)
+  (cond ((or (symbolp x) (numberp x) (stringp x)) x)
+        ((subrp x) (list 'subr (subr-name x)))
+        ((consp x) (if (> (or depth 0) 4) 'cons
+                     (cons (zz-sh (car x) (1+ (or depth 0))) (zz-sh (cdr x) (1+ (or depth 0))))))
+        (t (type-of x))))
+(defun zz-fr (mark)
+  (let ((fs (cdr (memq mark (mapcar (lambda (f) (if (eq (nth 1 f) mark) mark f))
+                                    (backtrace-frames)))))
+        (n 0) r)
+    (while (and fs (< n 4))
+      (let ((f (car fs)))
+        (push (list (car f) (zz-sh (nth 1 f))
+                    (if (car f) (mapcar #'zz-sh (nth 2 f)) (length (nth 2 f)))
+                    (nth 3 f))
+              r))
+      (setq fs (cdr fs) n (1+ n)))
+    (nreverse r)))
+;; The debugger, and a handler-bind handler: each notes what it was given
+;; and the frames below its own.  At a frame's exit the debugger's value is
+;; the call's, or it throws or signals.
+(defvar zz-dbg-exit nil)
+(defun zz-dbg (&rest args)
+  (push (list 'dbg (zz-sh args) (zz-fr 'zz-dbg)) zz-log)
+  (cond ((not (eq (car args) 'exit)) nil)
+        ((eq zz-dbg-exit 'throw) (throw 'zz-tag (list 'thrown (zz-sh (cadr args)))))
+        ((eq zz-dbg-exit 'signal) (signal 'zz-err (list (zz-sh (cadr args)))))
+        (t (list 'dbg-exit (zz-sh (cadr args))))))
+(defun zz-hb (e) (push (list 'hb (zz-sh e) (zz-fr 'zz-hb)) zz-log))
+;; What a callee notes of the frames below this function's: its own
+;; record first.
+(defun zz-see (tag) (push (list tag (zz-fr 'zz-see)) zz-log))
+(dolist (f '(zz-sh zz-fr zz-dbg zz-hb zz-see)) (byte-compile f))
+;; The byte-compiled callees.  Programs that take the count as given: a
+;; return that reads the frames outside it (its own record first), an
+;; optional, a signal, a signal caught by its own condition-case (and
+;; with `debug' in its conditions), a throw, `backtrace-debug' marking
+;; its own frame (then returning, signalling or throwing) and its native
+;; caller's.
+(defun zz-b1 (x &optional y) (zz-see 'b1) (list 'b1 x y))
+(defun zz-b2 (x &optional y) (list 'b2 x y))
+(defun zz-bsig (x &optional y) (signal 'zz-err (list 'bsig x y)))
+(defun zz-bown (x) (condition-case e (signal 'zz-err (list 'bown x)) (zz-err (list 'own (zz-sh e)))))
+(defun zz-bown-debug (x)
+  (condition-case e (signal 'zz-err (list 'bown x)) ((debug zz-err) (list 'own (zz-sh e)))))
+(defun zz-bthrow (x &optional y) (throw 'zz-tag (list 'bthrow x y)))
+(defun zz-bmark (x &optional y) (backtrace-debug 0 t 'zz-bmark) (zz-see 'bmark) (list 'bmark x y))
+(defun zz-bmark-sig (x) (backtrace-debug 0 t 'zz-bmark-sig) (signal 'zz-err (list 'bmark-sig x)))
+(defun zz-bmark-throw (x) (backtrace-debug 0 t 'zz-bmark-throw) (throw 'zz-tag (list 'bmark-throw x)))
+(defun zz-bmark-caller (x &optional y)
+  (backtrace-debug 1 t 'zz-bmark-caller)
+  (zz-see 'bmark-caller)
+  (list 'bmark-caller x y))
+;; Programs that do not take the count as given: an &rest list to make,
+;; a wrong count, and dynamic binding (its formals bound by
+;; funcall_lambda), each also marking its own frame and signalling.
+(defun zz-brest (&rest r) (zz-see 'brest) (list 'brest r))
+(defun zz-bopt-rest (a &optional b &rest r) (list 'bopt-rest a b r))
+(defun zz-brest-mark (&rest r) (backtrace-debug 0 t 'zz-brest-mark) (cons 'brest-mark r))
+(defun zz-brest-sig (&rest r) (signal 'zz-err (cons 'brest-sig r)))
+(defun zz-b2only (a b) (list 'b2only a b))
+(let ((lexical-binding nil))
+  (eval '(progn
+           (defun zz-bdyn (a &optional b) (zz-see 'bdyn) (list 'bdyn a b))
+           (defun zz-bdyn-mark (a) (backtrace-debug 0 t 'zz-bdyn-mark) (list 'bdyn-mark a))
+           (defun zz-bdyn-sig (a) (signal 'zz-err (list 'bdyn-sig a))))
+        nil))
+(dolist (f '(zz-b1 zz-b2 zz-bsig zz-bown zz-bown-debug zz-bthrow zz-bmark zz-bmark-sig
+             zz-bmark-throw zz-bmark-caller zz-brest zz-bopt-rest zz-brest-mark zz-brest-sig
+             zz-b2only zz-bdyn zz-bdyn-mark zz-bdyn-sig))
+  (byte-compile f)
+  (unless (byte-code-function-p (symbol-function f)) (error "%s is not byte code" f)))
+(dolist (f '(zz-bdyn zz-bdyn-mark zz-bdyn-sig))
+  (unless (listp (aref (symbol-function f) 0)) (error "%s binds dynamically" f)))
+;; The native callers: with no handler of its own (the handler is
+;; `zz-catch''s, a handler-bind inside a condition-case), and with one in
+;; the same function.
+(defmacro zz-body ()
+  '(cond ((eq op 1) (funcall f (nth 0 a)))
+         ((eq op 2) (funcall f (nth 0 a) (nth 1 a)))
+         ((eq op 3) (funcall f (nth 0 a) (nth 1 a) (nth 2 a)))
+         ((eq op 'apply) (apply f a))
+         ((eq op 'mapcar) (mapcar f a))
+         (t (error "No op %s" op))))
+(defun zz-n (op f a) (zz-body))
+(defun zz-nh (op f a) (condition-case e (zz-body) ((debug error) (list 'in (zz-sh e)))))
+(defun zz-catch (op f a)
+  (condition-case e
+      (handler-bind ((error #'zz-hb)) (zz-n op f a))
+    ((debug error) (list 'out (zz-sh e)))))
+(dolist (f '(zz-n zz-nh zz-catch))
+  (native-compile f))
+(dolist (f '(zz-n zz-nh zz-catch))
+  (unless (native-comp-function-p (symbol-function f)) (error "%s is not native" f)))
+(defun zz-one (caller op f a)
+  (setq zz-log nil internal-when-entered-debugger -1)
+  (let* ((debugger #'zz-dbg)
+         (debug-on-error t)
+         (n (length (backtrace-frames)))
+         (r (catch 'zz-tag (funcall caller op f a))))
+    (list (zz-sh r) (reverse zz-log) (- (length (backtrace-frames)) n))))
+(byte-compile 'zz-one)
+(defun zz-row (op f a &optional exit)
+  (let ((zz-dbg-exit exit))
+    (list op (zz-sh f) (zz-sh a) exit (zz-one #'zz-catch op f a) (zz-one #'zz-nh op f a))))
+(let ((print-escape-newlines t))
+  (dolist (row (list
+                ;; Returns.
+                (zz-row 1 'zz-b1 '(1))
+                (zz-row 'apply 'zz-b1 '(1 2))
+                (zz-row 'mapcar 'zz-b1 '(1 2))
+                (zz-row 1 'zz-b2 '(1))
+                (zz-row 2 'zz-b2 '(1 2))
+                (zz-row 'apply 'zz-b2 '(1 2))
+                (zz-row 'mapcar 'zz-b2 '(1 2))
+                (zz-row 2 (symbol-function 'zz-b2) '(1 2))
+                ;; Signals, caught by the native callers' handlers, the
+                ;; debugger at the signal.
+                (zz-row 1 'zz-bsig '(1))
+                (zz-row 'apply 'zz-bsig '(1 2))
+                (zz-row 'mapcar 'zz-bsig '(1 2))
+                ;; Caught by the callee's own condition-case.
+                (zz-row 1 'zz-bown '(1))
+                (zz-row 'mapcar 'zz-bown '(1 2))
+                (zz-row 1 'zz-bown-debug '(1))
+                ;; Throws.
+                (zz-row 1 'zz-bthrow '(1))
+                (zz-row 'apply 'zz-bthrow '(1 2))
+                (zz-row 'mapcar 'zz-bthrow '(1 2))
+                ;; The callee's frame marked: the debugger at its exit
+                ;; returns, throws and signals.
+                (zz-row 1 'zz-bmark '(1))
+                (zz-row 'apply 'zz-bmark '(1 2))
+                (zz-row 'mapcar 'zz-bmark '(1 2))
+                (zz-row 1 'zz-bmark '(1) 'throw)
+                (zz-row 'mapcar 'zz-bmark '(1 2) 'throw)
+                (zz-row 1 'zz-bmark '(1) 'signal)
+                (zz-row 'apply 'zz-bmark '(1 2) 'signal)
+                (zz-row 'mapcar 'zz-bmark '(1 2) 'signal)
+                ;; Marked, then a signal or a throw: no exit.
+                (zz-row 1 'zz-bmark-sig '(1))
+                (zz-row 1 'zz-bmark-throw '(1))
+                ;; The native caller's frame marked.
+                (zz-row 1 'zz-bmark-caller '(1))
+                (zz-row 'mapcar 'zz-bmark-caller '(1 2))
+                (zz-row 1 'zz-bmark-caller '(1) 'throw)
+                (zz-row 'apply 'zz-bmark-caller '(1 2) 'signal)
+                ;; &rest lists to make.
+                (zz-row 2 'zz-brest '(1 2))
+                (zz-row 'apply 'zz-brest '(1 2))
+                (zz-row 'mapcar 'zz-brest '(1 2))
+                (zz-row 3 'zz-bopt-rest '(1 2 3))
+                (zz-row 2 'zz-brest-mark '(1 2))
+                (zz-row 2 'zz-brest-mark '(1 2) 'throw)
+                (zz-row 2 'zz-brest-mark '(1 2) 'signal)
+                (zz-row 2 'zz-brest-sig '(1 2))
+                ;; A wrong count.
+                (zz-row 1 'zz-b2only '(1))
+                (zz-row 3 'zz-b2only '(1 2 3))
+                (zz-row 'apply 'zz-b2only '(1 2 3))
+                (zz-row 'mapcar 'zz-b2only '(1 2))
+                ;; Dynamic binding.
+                (zz-row 1 'zz-bdyn '(1))
+                (zz-row 'mapcar 'zz-bdyn '(1 2))
+                (zz-row 3 'zz-bdyn '(1 2 3))
+                (zz-row 1 'zz-bdyn-mark '(1))
+                (zz-row 1 'zz-bdyn-mark '(1) 'signal)
+                (zz-row 1 'zz-bdyn-sig '(1))))
+    (prin1 row) (terpri))
+  ;; The depth and the frames after many calls through the arm that
+  ;; return, signal, throw and give a wrong count.
+  (let ((max-lisp-eval-depth 200) (r nil))
+    (dotimes (_ 500)
+      (setq r (list (zz-n 1 'zz-b2 '(ok)) (zz-n 'apply 'zz-b2 '(1 2)) (zz-n 'mapcar 'zz-brest '(1))
+                    (zz-n 1 'zz-bdyn '(d)))
+            zz-log nil)
+      (condition-case nil (zz-n 1 'zz-bsig '(1)) (error nil))
+      (condition-case nil (zz-n 1 'zz-b2only '(1)) (error nil))
+      (condition-case nil (zz-n 1 'zz-brest-sig '(1)) (error nil))
+      (catch 'zz-tag (zz-n 1 'zz-bthrow '(1))))
+    (prin1 (list 'depth (zz-sh r) (length (backtrace-frames)))) (terpri)))
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn native_funcall_of_byte_code_that_leaves_a_binding_returns_without_an_assertion() {
+    // The D4 plan's row of stage S22 for a lexical byte-code function
+    // that returns with a binding left: a varbind with no unbind, which
+    // the compiler never emits.  GNU's Breturn at the entry frame goes to
+    // `exit' (bytecode.c 882-915), which restores bc->fp and returns TOP
+    // with no unbind (1773-1777), funcall_lambda's call of the program is
+    // a tail call (eval.c 3251-3252), and Ffuncall's `specpdl_ptr--'
+    // (3098) then drops the binding's entry and leaves the call's record
+    // above: GNU frees an invalid pointer or aborts, so it is not run
+    // here and no value is expected.  Emaxx's activation undoes what it
+    // left before the exit reads the record.  From native `funcall',
+    // `apply' and `mapcar', and from `funcall', `apply' and `mapcar'
+    // called by interpreted code, each call of the program (of no
+    // argument, and of one for `mapcar') prints a line once it returns;
+    // the test asserts only that every call returned, with nothing on
+    // stderr and a status of 0: no abort and no debug assertion, which
+    // the gate profile checks.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "native-funcall-binding-left.el",
+        r##";;; -*- lexical-binding: t -*-
+(defvar zz-v 'global)
+(defvar zz-left0 (make-byte-code 0 (unibyte-string 192 25 194 135) [2 zz-v r] 10))
+(defvar zz-left1 (make-byte-code 257 (unibyte-string 192 25 194 135) [2 zz-v r] 10))
+(defun zz-n (op f)
+  (cond ((eq op 'funcall) (funcall f))
+        ((eq op 'apply) (apply f nil))
+        ((eq op 'mapcar) (mapcar f '(1)))))
+(native-compile 'zz-n)
+(unless (native-comp-function-p (symbol-function 'zz-n)) (error "zz-n is not native"))
+(dolist (call (list (cons "native funcall" (lambda () (zz-n 'funcall zz-left0)))
+                    (cons "native apply" (lambda () (zz-n 'apply zz-left0)))
+                    (cons "native mapcar" (lambda () (zz-n 'mapcar zz-left1)))
+                    (cons "funcall" (lambda () (funcall zz-left0)))
+                    (cons "apply" (lambda () (apply zz-left0 nil)))
+                    (cons "mapcar" (lambda () (mapcar zz-left1 '(1))))))
+  (funcall (cdr call))
+  (princ (format "%s returned\n" (car call))))
+"##,
+    );
+    let (out, err, status) = corpus.run(emaxx(), &["--batch", "-Q", "-l", &program]);
+    assert_eq!(
+        (out.as_str(), err.as_str(), status),
+        (
+            "native funcall returned\nnative apply returned\nnative mapcar returned\n\
+             funcall returned\napply returned\nmapcar returned\n",
+            "",
+            Some(0)
+        ),
+        "every call returns, with no abort and no assertion"
+    );
+}
+
+#[test]
 fn native_delq_takes_a_quit_pending_when_its_walk_checks_for_one() {
     // fns.c's Fdelq (2075) walks LIST with FOR_EACH_TAIL (lisp.h 5874),
     // whose step calls maybe_quit each time its counter runs out, the
