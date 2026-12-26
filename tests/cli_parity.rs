@@ -3997,6 +3997,7 @@ fn special_forms_and_frame_windows_min_size_answer_as_their_defuns_from_each_cal
     );
     assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
 }
+
 #[test]
 fn frame_windows_min_size_s_subr_answers_as_its_defun_from_each_caller() {
     // frame.c's Fframe_windows_min_size (310-318), a DEFUN of 4 and 4
@@ -4004,10 +4005,11 @@ fn frame_windows_min_size_s_subr_answers_as_its_defun_from_each_caller() {
     // in the symbol's function cell, and `defalias' keeps the subr in the
     // symbol's `function-history' (data.c 961-982), where Lisp reaches
     // it.  The subr taken from there: its arity, and calls of it with 4
-    // arguments and with 3 and 5 (funcall_subr's wrong-number-of-arguments
-    // with the subr, eval.c 3139-3143) from natively compiled,
-    // byte-compiled and interpreted `funcall', `apply' and `eval', and
-    // from native code's `mapcar'.
+    // arguments and with 3 and 5 (wrong-number-of-arguments with the
+    // subr: funcall_subr's, eval.c 3191-3193, and eval_sub's of the
+    // form's head, 2542-2546) from natively compiled, byte-compiled and
+    // interpreted `funcall', `apply' and `eval', and from native code's
+    // `mapcar'.
     let corpus = Corpus::new();
     let program = corpus.write(
         "frame-windows-min-size-subr.el",
