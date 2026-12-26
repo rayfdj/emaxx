@@ -644,7 +644,7 @@ impl Interpreter {
     /// (Fcar before and Fcdr after each evaluation, as eval_sub does, so
     /// a position past the list's end evaluates nil, and one the list
     /// grew to during an earlier argument's evaluation is evaluated too),
-    /// and the subr called through its facts.
+    /// and the subr's body called with them.
     #[inline(always)]
     fn eval_fixed_subr(
         &mut self,
@@ -712,13 +712,7 @@ impl Interpreter {
         // its union's `direct'.
         let result = match unsafe { subr.descriptor().evaluated_entry() } {
             Some(direct) => direct(self, args, env),
-            None => primitives::call_with_facts_arity_checked(
-                self,
-                subr.as_str(),
-                subr.facts(),
-                args,
-                env,
-            ),
+            None => self.call_resolved_subr(subr, args, env),
         };
         let result = self.settle_call_result(depth, result, env);
         self.truncate_backtrace_frames(depth);
@@ -804,8 +798,8 @@ impl Interpreter {
     /// the form's head and tail, the arguments counted and the minimum checked,
     /// and at most eight evaluated in order into eight slots (Fcdr before
     /// each evaluation, as eval_sub does, so a list an earlier argument's
-    /// evaluation cut short ends the arguments there), and the subr called
-    /// through its facts with those evaluated.  More arguments take the
+    /// evaluation cut short ends the arguments there), and the subr's body
+    /// called with those evaluated.  More arguments take the
     /// general call's rooted slots.
     #[inline(always)]
     fn eval_many_subr(
@@ -873,13 +867,7 @@ impl Interpreter {
         // its union's `direct'.
         let result = match unsafe { subr.descriptor().evaluated_entry() } {
             Some(direct) => direct(self, args, env),
-            None => primitives::call_with_facts_arity_checked(
-                self,
-                subr.as_str(),
-                subr.facts(),
-                args,
-                env,
-            ),
+            None => self.call_resolved_subr(subr, args, env),
         };
         let result = self.settle_call_result(depth, result, env);
         self.truncate_backtrace_frames(depth);
@@ -1102,8 +1090,8 @@ impl Interpreter {
     ) -> Result<Value, LispError> {
         // GNU resolves the function cell before evaluating any argument.
         // Keep that observable ordering while retaining a direct native
-        // verdict instead of materializing `BuiltinFunc' and throwing away
-        // the name-facts cache on every ordinary source call.
+        // verdict instead of materializing `BuiltinFunc' on every ordinary
+        // source call.
         //
         // eval_sub records the call, with its unevaluated argument forms,
         // before it resolves the function cell and while the arguments
@@ -1435,16 +1423,11 @@ impl Interpreter {
         backtrace_argc: usize,
         env: &mut Env,
     ) -> Result<Value, LispError> {
-        // A subr eval_call resolved has had its arity checked (see
-        // `eval_call').
         let builtin = match &prepared {
-            FunctionResolution::DirectBuiltin(subr) => Some((*subr, subr.facts(), true)),
-            FunctionResolution::Resolved(func) => match func.kind() {
-                Kind::BuiltinFunc(subr) => Some((subr, subr.facts(), false)),
-                _ => None,
-            },
+            FunctionResolution::DirectBuiltin(subr) => Some(*subr),
+            FunctionResolution::Resolved(func) => func.builtin_ref(),
         };
-        if let Some((subr, facts, arity_checked)) = builtin {
+        if let Some(subr) = builtin {
             if callable.is_some() {
                 self.set_backtrace_args(&args[..backtrace_argc]);
             } else {
@@ -1454,12 +1437,9 @@ impl Interpreter {
                 );
             }
             self.capture_call_backtrace_context(|| subr == backtrace_eval_subr(), env);
-            let result = if arity_checked {
-                primitives::call_with_facts_arity_checked(self, subr.as_str(), facts, args, env)
-            } else {
-                primitives::call_with_facts(self, subr.as_str(), facts, args, env)
-            }
-            .map_err(|error| Self::builtin_call_error(subr.as_str(), backtrace_argc, false, error));
+            let result = self.call_resolved_subr(subr, args, env).map_err(|error| {
+                Self::builtin_call_error(subr.as_str(), backtrace_argc, false, error)
+            });
             let result = self.settle_call_result(depth, result, env);
             self.truncate_backtrace_frames(depth);
             return result;
@@ -2290,6 +2270,30 @@ impl Interpreter {
     // eval.c:funcall_subr reports the resolved subr object. eval_sub
     // reports the source callee instead. Translate before signaling to
     // handler-bind, while the callee's backtrace frame is still live.
+    /// eval.c:funcall_subr for SUBR from the interpreter's calls of a subr
+    /// it resolved (eval_call's general path, Ffuncall's and the calls
+    /// of a function value), each of which has taken a special form to
+    /// its own path first: the subr's body, its constant entry, for a
+    /// count its fields admit (min_args, max_args); any other count the
+    /// error those calls report by the subr's name, which
+    /// `builtin_call_error' turns into funcall_subr's, the subr itself,
+    /// where Ffuncall makes it.
+    #[inline(always)]
+    fn call_resolved_subr(
+        &mut self,
+        subr: crate::lisp::types::BuiltinRef,
+        args: &[Value],
+        env: &mut Env,
+    ) -> Result<Value, LispError> {
+        match subr.descriptor().direct_admitting(args.len()) {
+            Some(direct) => direct(self, args, env),
+            None => Err(LispError::WrongNumberOfArgs(
+                subr.as_str().into(),
+                args.len(),
+            )),
+        }
+    }
+
     fn builtin_call_error(name: &str, nargs: usize, funcall: bool, error: LispError) -> LispError {
         match error.kind() {
             LispErrorKind::WrongNumberOfArgs(failed_name, count)
@@ -2482,14 +2486,7 @@ impl Interpreter {
                 }
             })? {
                 FunctionResolution::DirectBuiltin(subr) => {
-                    return primitives::call_with_facts(
-                        self,
-                        subr.as_str(),
-                        subr.facts(),
-                        args,
-                        env,
-                    )
-                    .map_err(|error| {
+                    return self.call_resolved_subr(subr, args, env).map_err(|error| {
                         Self::builtin_call_error(subr.as_str(), args.len(), funcall, error)
                     });
                 }
@@ -2584,7 +2581,7 @@ impl Interpreter {
                         func,
                     ])))
                 } else {
-                    primitives::call_with_facts(self, name.as_str(), name.facts(), args, env)
+                    self.call_resolved_subr(*name, args, env)
                         .map_err(|error| Self::builtin_call_error(name, args.len(), funcall, error))
                 }
             }

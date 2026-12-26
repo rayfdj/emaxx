@@ -34,7 +34,6 @@ pub(crate) struct NativeSubr {
     native_type: usize,
     pub(crate) name: &'static str,
     index: u32,
-    facts: std::sync::OnceLock<crate::lisp::primitives::NameFacts>,
     /// The subr's body, what DEFUN's static initializer stores in its
     /// `function' field, as Rust calls it: its definition's constant, the
     /// member `max_args' names (`SubrFunction').
@@ -83,8 +82,8 @@ const _: () = {
 /// the layout above and the .eln ABI read.  Only its address is taken
 /// (`get'); call_word_target reads the member a call needs.  With it the
 /// table is Sync by its fields' types: the C strings are references to
-/// static bytes, the Lisp-valued prefix raw words (nil), the body a
-/// union of function pointers and the dispatch metadata a OnceLock.
+/// static bytes, the Lisp-valued prefix raw words (nil) and the body a
+/// union of function pointers.
 #[repr(transparent)]
 pub(crate) struct SubrAddress(Option<unsafe extern "C" fn()>);
 
@@ -262,7 +261,6 @@ impl NativeSubr {
             native_type: 0,
             name: name_text,
             index,
-            facts: std::sync::OnceLock::new(),
             entry,
         }
     }
@@ -282,15 +280,9 @@ impl NativeSubr {
         }
     }
 
-    pub(crate) fn facts(&'static self) -> &'static crate::lisp::primitives::NameFacts {
-        self.facts
-            .get_or_init(|| crate::lisp::primitives::compute_name_facts(self.name))
-    }
-
-    /// The function `call_with_facts_arity_checked' calls for this subr
-    /// straight away (its facts' direct entry, for a builtin that is no
-    /// special form): its body, a constant (`entry'), none for a special
-    /// form, whose body takes its arguments unevaluated.  The tests'
+    /// The body of a subr that evaluates its arguments, its constant
+    /// (`entry'), none for a special form, whose body takes its arguments
+    /// unevaluated.  The tests'
     /// reader of the union; the evaluator's and the runtime's read the
     /// member their arm's max_args names (`evaluated_entry',
     /// `unevalled_entry', `direct_admitting').
@@ -334,9 +326,8 @@ impl NativeSubr {
     }
 
     /// eval.c:funcall_subr for ARGS: the direct entry when their count lies
-    /// in the subr's range, read from its own arity words; a count outside
-    /// it funcall_subr's error, and any other case through the name's facts
-    /// (`call_by_facts').
+    /// in the subr's range, read from its own arity words; any other call
+    /// funcall_subr's error (`funcall_subr_error').
     #[inline(always)]
     pub(crate) fn call(
         &'static self,
@@ -346,7 +337,7 @@ impl NativeSubr {
     ) -> Result<crate::lisp::types::Value, crate::lisp::types::LispError> {
         match self.direct_admitting(args.len()) {
             Some(direct) => direct(interp, args, env),
-            None => self.call_by_facts(interp, args, env),
+            None => Err(self.funcall_subr_error(args.len())),
         }
     }
 
@@ -377,7 +368,7 @@ impl NativeSubr {
         {
             return direct(interp, args, env);
         }
-        self.call_by_facts(interp, args, env)
+        Err(self.funcall_subr_error(args.len()))
     }
 
     /// The direct entry when the subr has one and COUNT arguments lie in
@@ -407,37 +398,29 @@ impl NativeSubr {
         }
     }
 
-    /// `call' of a subr with no direct entry, or of ARGS outside its range:
-    /// a count outside the range of a subr that evaluates its arguments is
-    /// funcall_subr's error, which names the subr itself and the count;
-    /// any other call goes through the name's facts.  Out of line so that
-    /// the direct call's callers keep their registers.
+    /// funcall_subr's error for a call of COUNT arguments it admits to no
+    /// body (eval.c 3187-3192, "Anything else is an error"):
+    /// invalid-function with the subr for a special form, else
+    /// wrong-number-of-arguments with the subr and the count.  A subr
+    /// that evaluates its arguments has a body (abi.rs's tests), so its
+    /// error is a count outside its range.  Out of line so that the
+    /// direct call's callers keep their registers.
     #[inline(never)]
-    fn call_by_facts(
-        &'static self,
-        interp: &mut crate::lisp::eval::Interpreter,
-        args: &[crate::lisp::types::Value],
-        env: &mut crate::lisp::types::Env,
-    ) -> Result<crate::lisp::types::Value, crate::lisp::types::LispError> {
-        let count = args.len();
-        let maximum = self.max_args_word;
-        if maximum != -1
-            && (count < usize::from(self.min_args)
-                || usize::try_from(maximum).is_ok_and(|maximum| count > maximum))
-        {
-            // eval.c:funcall_subr: xsignal2 (Qwrong_number_of_arguments,
-            // fun, make_fixnum (numargs)), FUN the subr.
-            return Err(crate::lisp::types::LispError::SignalValue(
-                crate::lisp::types::Value::list([
-                    crate::lisp::types::Value::symbol("wrong-number-of-arguments"),
-                    crate::lisp::types::Value::BuiltinFunc(BuiltinRef::from_subr(self)),
-                    crate::lisp::types::Value::Integer(
-                        i64::try_from(count).expect("a count fits a fixnum"),
-                    ),
-                ]),
-            ));
-        }
-        crate::lisp::primitives::call_with_facts(interp, self.name, self.facts(), args, env)
+    fn funcall_subr_error(&'static self, count: usize) -> crate::lisp::types::LispError {
+        use crate::lisp::types::Value;
+        let subr = Value::BuiltinFunc(BuiltinRef::from_subr(self));
+        crate::lisp::types::LispError::SignalValue(if self.max_args_word == -1 {
+            // xsignal1 (Qinvalid_function, fun).
+            Value::list([Value::symbol("invalid-function"), subr])
+        } else {
+            // xsignal2 (Qwrong_number_of_arguments, fun, make_fixnum
+            // (numargs)).
+            Value::list([
+                Value::symbol("wrong-number-of-arguments"),
+                subr,
+                Value::Integer(i64::try_from(count).expect("a count fits a fixnum")),
+            ])
+        })
     }
 }
 
@@ -472,10 +455,6 @@ impl BuiltinRef {
 
     pub(crate) fn descriptor(self) -> &'static NativeSubr {
         self.0
-    }
-
-    pub(crate) fn facts(self) -> &'static crate::lisp::primitives::NameFacts {
-        self.0.facts()
     }
 
     pub(crate) fn arity_value(self) -> crate::lisp::types::Value {

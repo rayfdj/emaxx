@@ -246,7 +246,10 @@ const fn entry_named(table: &[(&str, DirectPrimitive)], name: &str) -> Option<Di
 /// search, then its module's arm: `file_name_operation_entry'), else the
 /// first module's lifted arm in dispatch order (`lifted_entry').  It is
 /// the generated entries' constant, as comp.c's freloc slot holds
-/// `subr->function.a0'.
+/// `subr->function.a0'.  In line where it is called at run time, which
+/// only tests do: the caller's codegen unit then reads its own copies of
+/// the bodies, as the generated table's unit reads its own.
+#[inline]
 pub(crate) const fn subr_entry(name: &str) -> Option<DirectPrimitive> {
     if let Some(direct) = entry_named(DIRECT_PRIMITIVES, name) {
         return Some(direct);
@@ -270,6 +273,9 @@ pub(crate) const fn lifted_entry(name: &str) -> Option<DirectPrimitive> {
     None
 }
 
+/// What a call by name (`primitives::call', byte code's `prim') learns
+/// of the name once: no subr's call reads them, a subr being called
+/// through its own body and fields.
 #[derive(Clone, Copy)]
 pub(crate) struct NameFacts {
     pub(crate) builtin: bool,
@@ -538,26 +544,6 @@ pub(crate) fn call_with_facts(
         && facts
             .max_args
             .is_none_or(|maximum| args.len() <= usize::from(maximum))
-        && let Some(direct) = facts.direct
-    {
-        return direct(interp, args, env);
-    }
-    call_with_facts_general(interp, name, facts, args, env)
-}
-
-/// `call_with_facts' for a subr whose arity the caller checked against
-/// its descriptor, the facts' arity authority (eval_sub's test before it
-/// evaluates the arguments).
-#[inline(always)]
-pub(crate) fn call_with_facts_arity_checked(
-    interp: &mut Interpreter,
-    name: &str,
-    facts: &NameFacts,
-    args: &[Value],
-    env: &mut crate::lisp::types::Env,
-) -> Result<Value, LispError> {
-    if facts.builtin
-        && !facts.special_form
         && let Some(direct) = facts.direct
     {
         return direct(interp, args, env);
