@@ -238,10 +238,10 @@ unsafe fn call_fixed_target(target: *const c_void, maximum: usize, a: NativeArgs
 
 /// eval.c:funcall_subr's switch on max_args (3156-3176): TARGET called as
 /// `function.aN' for N, MAXIMUM, with the first MAXIMUM words of A, the
-/// caller's words or funcall_subr's argbuf.  In line in its callers:
-/// `call_fixed_target', the subr arm's, and a native function's call
-/// (`RegisteredNative::call'), whose maximum is at most six and whose
-/// arm is in line in Ffuncall's callers.
+/// caller's words or funcall_subr's argbuf.  In line in its three
+/// callers: `call_fixed_target', the subr arm's; `call_word_target', for
+/// a fixed convention; and a native function's call
+/// (`RegisteredNative::call'), whose maximum is at most six.
 ///
 /// # Safety
 /// TARGET is a function of MAXIMUM words, at most eight, the member of
@@ -4906,18 +4906,21 @@ fn funcall_function_cell(
 /// native function's fixed call (`RegisteredNative::call') reaches
 /// funcall_subr's switch: in line (`switch_on_max_args') in Ffuncall's
 /// own entry (`direct_native_funcall') and in the subrs that call
-/// Ffuncall with call2's and call3's words (mapcar1, Fmaphash,
-/// Fplist_member's predicate), through `call_word_target' in Fapply, a
+/// Ffuncall with call1's and call2's words (mapcar1's call1, Fmaphash's
+/// and Fplist_member's call2), through `call_word_target' in Fapply, a
 /// per-call-site choice: in line there, it made native `apply' of a
 /// byte-compiled function 6 instructions a call dearer than round 471's.
 /// Native `maphash' of a byte-compiled function is one instruction an
 /// entry dearer than round 471's: the byte-code arm's answer jumps past
-/// the subr arm's entry tests, which LLVM lays before the fallback.
+/// the subr arm's entry tests, which LLVM lays before the full path's
+/// call.  With the arms a call in Fmaphash, as GNU's Fmaphash calls
+/// Ffuncall, the jump went, but a natively compiled callee paid 30
+/// instructions an entry.
 ///
 /// # Safety
 /// ARGUMENTS hold the function at least and are live: `funcall''s entry
-/// tests its count first, Fapply's count is at least one, and call2's
-/// and call3's arrays hold the function.
+/// tests its count first, Fapply's count is at least one, and call1's
+/// and call2's arrays hold the function.
 #[inline(always)]
 unsafe fn plain_native_funcall<const SWITCH_IN_LINE: bool>(
     active: &ActiveCall,
@@ -5517,7 +5520,7 @@ fn apply_padded_count(active: &ActiveCall, function: Value, count: usize) -> Opt
 /// native code called (mapcar1, Fmaphash, Fplist_member): the native
 /// paths, `plain_native_funcall' then `invoke_native_funcall', and for a
 /// call both decline (debug-on-next-call, an undecodable word) funcall's
-/// own path, FUNCALL being its index.  ARGUMENTS are call2's or call3's
+/// own path, FUNCALL being its index.  ARGUMENTS are call1's or call2's
 /// array, never empty.
 #[inline(always)]
 fn native_funcall_in_subr<const N: usize>(
