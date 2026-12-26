@@ -3637,7 +3637,13 @@ pub(super) extern "C" fn direct_native_remove_pos_from_symbol(value: NativeWord)
 /// and a symbol with position answer from the word with no active call,
 /// as `direct_native_remove_pos_from_symbol' answers; any other argument
 /// is the subr's own call, as the generated entry made it of every
-/// argument, and that call signals.
+/// argument, and that call signals.  The unbound marker, which GNU's
+/// BARE_SYMBOL_P takes for a symbol and `Value::is_symbol' does not, is
+/// that call's too, as it is byte code's and the interpreter's: Lisp can
+/// hold it (`backtrace--locals' answers it for a let-bound variable made
+/// void, as GNU's does), so native code can pass it, and the entry makes
+/// the test `bare_symbol_of' makes, recorded by name as "bare-symbol's
+/// entry keeps the unbound test".
 #[inline(always)]
 pub(super) fn direct_native_bare_symbol(index: usize, symbol: NativeWord) -> NativeWord {
     // SAFETY: the caller's argument word is live.
@@ -3819,21 +3825,28 @@ fn native_checked_symbol(word: NativeWord) -> Option<SymbolName> {
 }
 
 /// `native_checked_symbol' of a word without the symbol tag: XSYMBOL of
-/// a symbol with position whose position is a fixnum (as
-/// `symbol_with_pos_parts' asks of the object the subr's own call reads)
-/// while symbols_with_pos_enabled is set, its sym being a bare symbol.
+/// a symbol with position (SYMBOL_WITH_POS_P, the tag and the header)
+/// while symbols_with_pos_enabled is set, its sym's cell, as
+/// XSYMBOL_WITH_POS_SYM loads it with no test (`eassume (BARE_SYMBOL_P
+/// (sym))').  The object's type is tested before the flag, which GNU
+/// tests first: "the positioned path tests the type before the flag",
+/// since Emaxx's flag is three dependent loads behind the active call
+/// where GNU's is a byte of its globals, and every word this path
+/// declines, a symbol with position while the flag is clear excepted,
+/// would read it.
 #[inline(always)]
 fn native_positioned_symbol(word: NativeWord) -> Option<SymbolName> {
     // SAFETY: the caller's argument word is live.
     let object = unsafe { Value::from_word(word) }.symbol_with_pos_ref()?;
-    if !object.position().is_fixnum() {
-        return None;
-    }
     if !with_active(|active| unsafe { &*active.interpreter.get() }.symbols_with_positions_enabled())
     {
         return None;
     }
-    native_bare_symbol(object.symbol().word())
+    // SAFETY: a symbol with position's sym is a bare symbol other than
+    // the unbound marker, which names its cell: `position-symbol' and the
+    // reader, its only makers, store nothing else, and nothing else is
+    // stored into it after (`symbol_with_pos_words').
+    Some(unsafe { SymbolName::of_word(object.symbol().word()) })
 }
 
 /// `Value::bare_symbol' of a live word: the symbol tag, then the word
@@ -3918,27 +3931,25 @@ extern "C" fn keywordp_of_another_word(object: NativeWord) -> NativeWord {
 }
 
 /// `keywordp_of_another_word' of a vectorlike word.  Only a symbol with
-/// position whose position is a fixnum (as `symbol_with_pos_words' asks)
-/// and whose sym has the symbol tag can be a keyword, and only while
-/// symbols_with_pos_enabled is set, read through the active call for that
-/// object alone, as `direct_native_symbolp' reads it; then its sym's cell
-/// answers as a bare symbol's does (`native_keywordp_of_cell').  Every
-/// other object answers nil.
+/// position can be a keyword, and only while symbols_with_pos_enabled is
+/// set, read through the active call for that object alone, as
+/// `direct_native_symbolp' reads it (the type before the flag, as
+/// `native_positioned_symbol' tests them); then its sym's cell, which
+/// XSYMBOL_WITH_POS_SYM gives with no test, answers as a bare symbol's
+/// does (`native_keywordp_of_cell').  Every other object answers nil.
 #[inline(never)]
 extern "C" fn keywordp_of_vectorlike(object: NativeWord) -> NativeWord {
     // SAFETY: the caller's argument word is live.
     let Some(positioned) = unsafe { Value::from_word(object) }.symbol_with_pos_ref() else {
         return native_boolean(false);
     };
-    let symbol = positioned.symbol().word();
     native_boolean(
-        positioned.position().is_fixnum()
-            && symbol & TAG_MASK == TAG_SYMBOL
-            && with_active(|active| {
-                unsafe { &*active.interpreter.get() }.symbols_with_positions_enabled()
-            })
-            // SAFETY: a symbol-tagged word names its cell.
-            && native_keywordp_of_cell(unsafe { SymbolName::of_word(symbol) }),
+        with_active(|active| {
+            unsafe { &*active.interpreter.get() }.symbols_with_positions_enabled()
+        })
+            // SAFETY: a symbol with position's sym is a bare symbol other
+            // than the unbound marker (`native_positioned_symbol').
+            && native_keywordp_of_cell(unsafe { SymbolName::of_word(positioned.symbol().word()) }),
     )
 }
 
@@ -9887,12 +9898,14 @@ mod tests {
             interpreter.set_symbol_value_cell("symbols-with-pos-enabled", Value::Nil);
         }
         // The unbound marker, lispsym's third cell, which no sample is: a
-        // symbol to GNU's BARE_SYMBOL_P, not to `kind'.  Both entries leave
-        // it to the subr's own call, which signals as the primitive does,
-        // and `keywordp' answers nil of it, with either setting.
+        // symbol to GNU's BARE_SYMBOL_P, not to `kind'.  These entries and
+        // `bare-symbol''s leave it to the subr's own call, which signals
+        // as the primitive does, and `keywordp' answers nil of it, with
+        // either setting.  Lisp can hold it: `backtrace--locals' answers
+        // it for a let-bound variable made void, as GNU's does.
         for enabled in [Value::Nil, Value::T] {
             interpreter.set_symbol_value_cell("symbols-with-pos-enabled", enabled);
-            for subr in ["symbol-name", "symbol-plist"] {
+            for subr in ["symbol-name", "symbol-plist", "bare-symbol"] {
                 let answer = assert_entry_agrees(
                     &mut interpreter,
                     &mut runtime,

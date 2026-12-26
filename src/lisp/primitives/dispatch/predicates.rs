@@ -716,10 +716,14 @@ pub(crate) fn symbol_with_pos_p(value: &Value) -> bool {
     matches!(value.kind(), Kind::SymbolWithPos(_))
 }
 
-/// data.c:Fvectorp: VECTORP.
+/// data.c:Fvectorp: VECTORP as `kind' reads the header
+/// (`is_vector_value''s expression, written here as the predicates
+/// beside it are, so that the entry native code calls takes it in
+/// line); a pseudovector of a type `VectorTag' does not name answers t,
+/// where VECTORP answers nil.
 #[inline]
 pub(crate) fn vectorp(value: &Value) -> bool {
-    is_vector_value(value)
+    matches!(value.kind(), Kind::Vector(_))
 }
 
 /// data.c:Fbufferp: BUFFERP.

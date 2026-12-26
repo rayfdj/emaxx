@@ -3597,6 +3597,138 @@ fn native_byte_compiled_and_interpreted_symbol_name_plist_and_keywordp_answer_as
 }
 
 #[test]
+fn native_byte_compiled_and_interpreted_vectorp_and_bare_symbol_answer_as_their_defuns() {
+    // A guard for the D4 plan's stage S18.  data.c's Fvectorp (393) is
+    // VECTORP, VECTORLIKEP and no PSEUDOVECTOR_FLAG in the header: no
+    // record, bool-vector, char-table or symbol with position is one.
+    // Fbare_symbol (832) answers a BARE_SYMBOL_P itself and a
+    // SYMBOL_WITH_POS_P's XSYMBOL_WITH_POS_SYM, whatever
+    // symbols_with_pos_enabled is, and signals wrong-type-argument with
+    // (symbolp symbol-with-pos-p) and the object otherwise.  Each of the
+    // two of a vector, an empty vector, a record, a string, a
+    // bool-vector, a char-table, a symbol with position, a fixnum, nil,
+    // t, a symbol, a keyword, an uninterned symbol, a cons and a float,
+    // and symbols with position of nil, t, a keyword and an uninterned
+    // symbol, with `symbols-with-pos-enabled' nil and t: from a natively
+    // compiled function with no handler of its own and with one, byte
+    // code and the interpreter, native `funcall' of the subr by its
+    // symbol and as the object, native `apply' and native `mapcar'.
+    // data.c's Fsymbol_name (818), Fsymbol_plist (810) and Fkeywordp
+    // (380) of a symbol with position (CHECK_SYMBOL's and SYMBOLP's
+    // XSYMBOL takes its sym only while the flag is set), of an
+    // uninterned symbol and of a keyword, both settings, through the
+    // callers the guard of stage S12 has not: native `apply' and native
+    // `funcall' of the subr as the object.  All five of a vector and a
+    // record whose first slot is a keyword, which only SYMBOL_WITH_POS_P's
+    // header tells from a symbol with position, from every caller.  Then
+    // the frames between the debugger and the caller at `bare-symbol''s
+    // signal.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "native-vectorp-bare-symbol.el",
+        r##";;; -*- lexical-binding: t -*-
+;; The callers: natively compiled with no handler of its own and with
+;; one, the same function byte-compiled and interpreted.
+(defmacro zz-calls (handler)
+  (let ((body '(cond ((eq op 'vectorp) (vectorp a))
+                     ((eq op 'bare-symbol) (bare-symbol a))
+                     ((eq op 'symbol-name) (symbol-name a))
+                     ((eq op 'symbol-plist) (symbol-plist a))
+                     ((eq op 'keywordp) (keywordp a))
+                     (t (list 'no-op op)))))
+    `(lambda (op a)
+       ,(if handler `(condition-case e ,body (error (list 'handled e))) body))))
+(defalias 'zz-n (zz-calls nil))
+(defalias 'zz-h (zz-calls t))
+(defalias 'zz-b (zz-calls nil))
+(defalias 'zz-i (zz-calls nil))
+;; Native `funcall' and `apply' of a variable holding the subr, by its
+;; symbol or as the object, and native `mapcar' of it.
+(defun zz-nf (f a) (funcall f a))
+(defun zz-na (f args) (apply f args))
+(defun zz-nm (f args) (mapcar f args))
+(dolist (f '(zz-n zz-h zz-nf zz-na zz-nm)) (native-compile f))
+(byte-compile 'zz-b)
+(dolist (f '(zz-n zz-h zz-nf zz-na zz-nm))
+  (unless (native-comp-function-p (symbol-function f)) (error "%s is not native" f)))
+(unless (byte-code-function-p (symbol-function 'zz-b)) (error "zz-b is not byte code"))
+(unless (interpreted-function-p (symbol-function 'zz-i)) (error "zz-i is not interpreted"))
+(defun zz-catch (f &rest args) (condition-case e (apply f args) (error (list 'caught e))))
+(defun zz-mapped (r) (if (eq (car-safe r) 'caught) r (car r)))
+;; What every caller answers of SUBR of A.
+(defun zz-all (subr a)
+  (list (zz-catch #'zz-n subr a) (zz-catch #'zz-h subr a) (zz-catch #'zz-b subr a)
+        (zz-catch #'zz-i subr a) (zz-catch #'zz-nf subr a)
+        (zz-catch #'zz-nf (symbol-function subr) a) (zz-catch #'zz-na subr (list a))
+        (zz-catch #'zz-na (symbol-function subr) (list a))
+        (zz-mapped (zz-catch #'zz-nm subr (list a)))))
+;; What the callers the guard of stage S12 has not answer of SUBR of A.
+(defun zz-new (subr a)
+  (list (zz-catch #'zz-nf (symbol-function subr) a) (zz-catch #'zz-na subr (list a))
+        (zz-catch #'zz-na (symbol-function subr) (list a))))
+(defvar zz-k 0)
+(defun zz-print (&rest items)
+  (let ((print-escape-newlines t))
+    (prin1 (cons zz-k items)) (terpri) (setq zz-k (1+ zz-k))))
+(defvar zz-un (make-symbol "zz-un"))
+(defvar zz-unk (make-symbol ":k"))
+(defvar zz-bare (list 'zz-sym nil t :zz-kw zz-un zz-unk))
+(defvar zz-positioned (mapcar (lambda (s) (position-symbol s 3)) zz-bare))
+(defvar zz-objects
+  (append (list (vector 'a 'b) (vector) (record 'zz 1) "zz" (make-bool-vector 3 t)
+                (make-char-table 'zz) 5 '(a . b) 1.5)
+          zz-bare zz-positioned))
+(let ((old-nil (symbol-plist nil))
+      (old-t (symbol-plist t)))
+  ;; nil's and t's plists as this program sets them: an image's own
+  ;; differ (GNU's nil holds keyboard.c's modifier cache).
+  (setplist nil (list 'zz-nil 0))
+  (setplist t (list 'zz-t 0))
+  (dolist (s (list 'zz-sym :zz-kw zz-un zz-unk)) (put s 'zz-a 1))
+  (dolist (flag '(nil t))
+    (let ((i 0))
+      (dolist (a zz-objects)
+        (dolist (subr '(vectorp bare-symbol))
+          (zz-print subr i flag (let ((symbols-with-pos-enabled flag)) (zz-all subr a))))
+        (setq i (1+ i))))
+    (let ((i 0))
+      (dolist (a (append zz-bare zz-positioned))
+        (dolist (subr '(symbol-name symbol-plist keywordp))
+          (zz-print subr i flag (let ((symbols-with-pos-enabled flag)) (zz-new subr a))))
+        (setq i (1+ i)))))
+  (setplist nil old-nil)
+  (setplist t old-t))
+;; A vector and a record whose first slot is a keyword, which only
+;; SYMBOL_WITH_POS_P's header tells from a symbol with position.
+(dolist (flag '(nil t))
+  (let ((i 0))
+    (dolist (a (list (vector :zz-kw 1) (record :zz-kw)))
+      (dolist (subr '(vectorp bare-symbol symbol-name symbol-plist keywordp))
+        (zz-print 'slot subr i flag (let ((symbols-with-pos-enabled flag)) (zz-all subr a))))
+      (setq i (1+ i)))))
+;; The frames between the debugger and the caller at `bare-symbol''s
+;; signal.
+(defun zz-dbg (&rest a)
+  (let ((fs (cdr (memq 'zz-dbg (mapcar #'cadr (backtrace-frames))))) (r nil))
+    (while (and fs (not (memq (car fs) '(zz-n zz-h zz-b zz-i zz-nf zz-na zz-nm))))
+      (push (car fs) r) (setq fs (cdr fs)))
+    (throw 'zz-dbg (list (cadr a) (nreverse r) (car fs)))))
+(byte-compile 'zz-dbg)
+(defun zz-frames (f &rest args)
+  (catch 'zz-dbg (let ((backtrace-on-error-noninteractive nil) (internal-when-entered-debugger -1)
+                       (debug-on-signal t) (debug-on-error t) (debugger #'zz-dbg))
+                   (apply f args))))
+(dolist (a (list 5 "zz" (vector 'a)))
+  (zz-print 'frames a (zz-frames #'zz-n 'bare-symbol a) (zz-frames #'zz-h 'bare-symbol a)
+            (zz-frames #'zz-b 'bare-symbol a) (zz-frames #'zz-i 'bare-symbol a)
+            (zz-frames #'zz-nf 'bare-symbol a) (zz-frames #'zz-na 'bare-symbol (list a))
+            (zz-frames #'zz-nm 'bare-symbol (list a))))
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
 fn native_byte_compiled_and_interpreted_window_buffer_frame_and_top_child_answer_as_their_defuns() {
     // A guard for the D4 plan's stage S13.  window.c's Fwindow_frame
     // (339) answers decode_valid_window's w->frame, Fwindow_buffer (642)
