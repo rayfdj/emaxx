@@ -28266,7 +28266,7 @@ setup_process_coding_systems's check now refuses). A 13-form
   must fail to compile; the harness's own tests 59.  ca1f4fe0 adds one
   cli_parity test, run on its own plain and under EMAXX_GC_VERIFY=1,
   passing both times; eaddbf90 and e3310109 change comments only.  The
-  round audit reports no hard finding, 1,702 changed lines with 4 tests
+  round audit reports no hard finding, 1,706 changed lines with 4 tests
   added and 15 assertions added and 3 removed (abi.rs's, revised per
   decisions A and A2).  Clippy `-D warnings' and rustfmt clean.
   **Cost** (callgrind, the minimal environment, the base b469a, round
