@@ -295,14 +295,17 @@ fn emit(table: &Table) -> String {
     generated.push_str("];\n\n");
     // The subr objects Emaxx's C-side code names, as GNU's names its
     // DEFUN's static `S' object: each entry's index in the table.
-    let backtrace_eval = registration
-        .iter()
-        .position(|primitive| primitive.name == "backtrace-eval")
-        .expect("eval.c registers backtrace-eval");
-    generated.push_str(&format!(
-        "// eval.c's Sbacktrace_eval: the index of its entry above.\n\
-         pub(crate) const SBACKTRACE_EVAL: usize = {backtrace_eval};\n\n"
-    ));
+    for (name, constant, origin) in NAMED_SUBRS {
+        let index = registration
+            .iter()
+            .position(|primitive| primitive.name == *name)
+            .unwrap_or_else(|| panic!("{origin} registers {name}"));
+        generated.push_str(&format!(
+            "// {origin}'s S{}: the index of its entry above.\n\
+             pub(crate) const {constant}: usize = {index};\n\n",
+            &constant[1..].to_lowercase()
+        ));
+    }
     generated.push_str(
         "pub(crate) fn native_subr_address(index: usize) -> *mut std::ffi::c_void {\n\
          \x20   NATIVE_SUBRS.get(index).map_or(std::ptr::null_mut(), |subr| subr.function.cast_mut())\n\
@@ -377,6 +380,15 @@ fn emit(table: &Table) -> String {
     }
     generated
 }
+
+/// The subrs Emaxx's runtime names by their DEFUN's static `S' object,
+/// each with the constant of its index the table above defines and the
+/// C file that defines it.
+const NAMED_SUBRS: &[(&str, &str, &str)] = &[
+    ("backtrace-eval", "SBACKTRACE_EVAL", "eval.c"),
+    ("quote", "SQUOTE", "eval.c"),
+    ("function", "SFUNCTION", "eval.c"),
+];
 
 /// The parameter list of a generated entry of COUNT arguments, and the
 /// same arguments as it passes them on.

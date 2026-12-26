@@ -92,6 +92,12 @@ mod treesit;
 pub(crate) type DirectPrimitive =
     fn(&mut Interpreter, &[Value], &mut crate::lisp::types::Env) -> Result<Value, LispError>;
 
+/// A special form's body: lisp.h's `aUNEVALLED' member of a subr's
+/// `function' union, which takes the argument list unevaluated (eval.c's
+/// Fquote, Fif and the rest), as eval_sub calls it (2548-2549).
+pub(crate) type UnevalledPrimitive =
+    fn(&mut Interpreter, Value, &mut crate::lisp::types::Env) -> Result<Value, LispError>;
+
 /// The primitives with a function pointer: the list, plist, symbol and
 /// predicate primitives the byte code and compiled Lisp call most.  A
 /// table of constants, so that a subr's entry is a constant of its name
@@ -268,8 +274,8 @@ pub(crate) struct NameFacts {
     /// The GNU subr's declared maximum argument count; None for MANY,
     /// UNEVALLED, and names outside the generated C manifest.
     pub(crate) max_args: Option<u16>,
-    /// The evaluator's arm for a special form, found once by name.
-    pub(crate) native_form: Option<crate::lisp::eval::NativeForm>,
+    /// A special form's DEFUN, found once by name.
+    pub(crate) native_form: Option<UnevalledPrimitive>,
 }
 
 impl NameFacts {
@@ -448,7 +454,7 @@ pub(crate) fn compute_name_facts(name: &str) -> NameFacts {
         (&raw mut (*facts_ptr).direct).write(direct);
         (&raw mut (*facts_ptr).min_args).write(min_args);
         (&raw mut (*facts_ptr).max_args).write(max_args);
-        (&raw mut (*facts_ptr).native_form).write(crate::lisp::eval::NativeForm::for_name(name));
+        (&raw mut (*facts_ptr).native_form).write(crate::lisp::eval::special_form_entry(name));
         facts.assume_init()
     }
 }

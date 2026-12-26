@@ -13026,6 +13026,12 @@ pub(crate) static NATIVE_SUBRS: [NativeSubr; 1445] = [
 // eval.c's Sbacktrace_eval: the index of its entry above.
 pub(crate) const SBACKTRACE_EVAL: usize = 888;
 
+// eval.c's Squote: the index of its entry above.
+pub(crate) const SQUOTE: usize = 927;
+
+// eval.c's Sfunction: the index of its entry above.
+pub(crate) const SFUNCTION: usize = 926;
+
 pub(crate) fn native_subr_address(index: usize) -> *mut std::ffi::c_void {
     NATIVE_SUBRS
         .get(index)

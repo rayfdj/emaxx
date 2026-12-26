@@ -457,6 +457,20 @@ pub(crate) fn backtrace_eval_subr() -> BuiltinRef {
     BuiltinRef(&NATIVE_SUBRS[SBACKTRACE_EVAL])
 }
 
+/// eval.c's Squote, `quote''s subr object, as `backtrace_eval_subr'.
+#[inline(always)]
+pub(crate) fn quote_subr() -> BuiltinRef {
+    use super::generated_native_subrs::{NATIVE_SUBRS, SQUOTE};
+    BuiltinRef(&NATIVE_SUBRS[SQUOTE])
+}
+
+/// eval.c's Sfunction, `function''s subr object, as `backtrace_eval_subr'.
+#[inline(always)]
+pub(crate) fn function_subr() -> BuiltinRef {
+    use super::generated_native_subrs::{NATIVE_SUBRS, SFUNCTION};
+    BuiltinRef(&NATIVE_SUBRS[SFUNCTION])
+}
+
 /// alloc.c's watchers of `gc-cons-threshold' and `gc-cons-percentage':
 /// subrs syms_of_alloc makes for itself, under no symbol and outside the
 /// defsubr table (whose order is the .eln ABI's).  Each bumps

@@ -302,6 +302,7 @@ pub(crate) fn arith_error() -> LispError {
 pub(crate) use dispatch::DirectPrimitive;
 pub(crate) use dispatch::FnvBuildHasher;
 pub(crate) use dispatch::NameFacts;
+pub(crate) use dispatch::UnevalledPrimitive;
 #[cfg(test)]
 pub(crate) use dispatch::WindowList;
 pub(crate) use dispatch::all_frames_window_cycle;
@@ -324,6 +325,7 @@ pub(crate) use dispatch::render_mode_line_glass;
 pub(crate) use dispatch::replace_buffer_in_windows_safely;
 #[cfg(test)]
 pub(crate) use dispatch::resolve_tty_face_attrs;
+pub(crate) use dispatch::same_name;
 #[cfg(test)]
 pub(crate) use dispatch::set_echo_area_message;
 pub(crate) use dispatch::set_window_buffer;
