@@ -33450,6 +33450,35 @@ ert-tests as a whole 26,307 ms against 27,211.
   against 5.63), mule-tests (1.52 against 1.16), comp-tests (12.13
   against 11.81) and autorevert-tests (2.07 against 1.78).
 
+**On `bf6822f`** (round 469): the Rust gate (run 51922506473) failed on
+  its first attempt and passed on its one re-run.  The first attempt's
+  lightweight group died of signal 11 inside
+  `each_mapped_image_has_its_own_marks_in_sequence_and_at_once', the
+  pdumper test of each mapped image's marks, after two of the test's
+  three dumps; it is the group's 642nd test, as in the local gate's
+  order.  Ten local runs of the group under the gate's environment with
+  the gate's binary, and a memcheck run of the group past that test,
+  found nothing; the cause is unknown and the crash joins M3 as D136.
+  The re-run passed 3,917 library tests, the eight integration targets
+  (379), the binaries' tests (63) and the doc stage, nine doctests
+  passing and eighteen that must fail to compile, none failed.  The
+  frozen run (run 51922513051) matched all 7,928 outcomes with no
+  unsuccessful execution and no accepted pair
+  (`eglot-test-rust-completion-exit-function' passed on both sides,
+  7.18 s and 7.13 s).  Setup 69.0 s against 60.2 s (1.146), test bodies
+  277.9 s against 255.8 s (1.086), in all 1.098 (GNU's suite took 316 s,
+  a slower runner than round 468's 282 s); process-tests' bodies took
+  11.78 s against 1.89 s, `process-tests/multiple-threads-waiting'
+  waiting on Emaxx's side this run (9.69 s against 4 ms); without
+  process-tests the bodies read 1.048, without it and the eglot file
+  (33.65 s against 34.20 s) 1.058, as round 446's run on a runner as
+  slow read, and over the 38 files whose body took GNU more than a
+  second the median of the per-file body ratios is 1.021.  The widest
+  body gaps are tramp-tests (18.67 s against 16.19 s), comp-tests (15.24
+  against 13.77), mule-tests (2.83 against 1.90), semantic-utest-ia
+  (3.34 against 2.53), package-tests (6.65 against 5.96) and
+  electric-tests (0.87 against 0.56).
+
 **The eglot mismatch of rounds 383 to 389 is GNU's own race**, found on
   25 Nov by running the one test alone.
   `eglot-test-rust-completion-exit-function' connects twice
