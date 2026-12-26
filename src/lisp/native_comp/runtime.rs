@@ -201,55 +201,88 @@ impl NativeArgs {
 /// Call the same machine-word ABI that eval.c:funcall_subr calls directly.
 /// The surrounding native activation owns non-local-exit handling; this call
 /// must not interpose another setjmp frame between Ffuncall and the subr.
+/// CONVENTION is the caller's to say: in line, so that a caller that says
+/// it with a constant calls `call_fixed_target' or `call_many_target'
+/// with no convention word.
 ///
 /// # Safety
 /// TARGET is a function of CONVENTION taking ARGUMENTS' count (MANY: any),
 /// the member of `SubrFunction' read for them, and the words are live.
+#[inline(always)]
 unsafe fn call_word_target(
     target: *const c_void,
     convention: NativeCallingConvention,
     arguments: NativeArgs,
 ) -> NativeWord {
-    let function = SubrFunction { address: target };
-    // SAFETY: the caller's: FUNCTION is a function of the member read,
-    // each word read below the count.
+    // SAFETY: the caller's.
     unsafe {
-        let word = |index| arguments.word(index);
         match convention {
-            NativeCallingConvention::Many => {
-                (function.many)(arguments.count as isize, arguments.address)
-            }
-            NativeCallingConvention::Fixed => match arguments.count {
-                0 => (function.a0)(),
-                1 => (function.a1)(word(0)),
-                2 => (function.a2)(word(0), word(1)),
-                3 => (function.a3)(word(0), word(1), word(2)),
-                4 => (function.a4)(word(0), word(1), word(2), word(3)),
-                5 => (function.a5)(word(0), word(1), word(2), word(3), word(4)),
-                6 => (function.a6)(word(0), word(1), word(2), word(3), word(4), word(5)),
-                7 => (function.a7)(
-                    word(0),
-                    word(1),
-                    word(2),
-                    word(3),
-                    word(4),
-                    word(5),
-                    word(6),
-                ),
-                8 => (function.a8)(
-                    word(0),
-                    word(1),
-                    word(2),
-                    word(3),
-                    word(4),
-                    word(5),
-                    word(6),
-                    word(7),
-                ),
-                _ => unreachable!("fixed native functions have at most eight arguments"),
-            },
+            NativeCallingConvention::Many => call_many_target(target, arguments),
+            NativeCallingConvention::Fixed => call_fixed_target(target, arguments.count, arguments),
         }
     }
+}
+
+/// eval.c:funcall_subr's switch on max_args (3156-3176): TARGET called as
+/// `function.aN' for N, MAXIMUM, with the first MAXIMUM words of A, the
+/// caller's words or funcall_subr's argbuf.  A function of its own, as
+/// the switch is funcall_subr's, not Ffuncall's: the stack words of `a7'
+/// and `a8' are its frame's, not its callers' (in line, they grew
+/// direct_native_funcall's frame and moved its code), and the subr is its
+/// tail call.
+///
+/// # Safety
+/// TARGET is a function of MAXIMUM words, at most eight, the member of
+/// `SubrFunction' read for them, and A holds MAXIMUM live words.
+#[inline(never)]
+unsafe fn call_fixed_target(target: *const c_void, maximum: usize, a: NativeArgs) -> NativeWord {
+    let function = SubrFunction { address: target };
+    // SAFETY: the caller's: FUNCTION is a function of the member read,
+    // each word read below MAXIMUM.
+    unsafe {
+        let word = |index| a.word(index);
+        match maximum {
+            0 => (function.a0)(),
+            1 => (function.a1)(word(0)),
+            2 => (function.a2)(word(0), word(1)),
+            3 => (function.a3)(word(0), word(1), word(2)),
+            4 => (function.a4)(word(0), word(1), word(2), word(3)),
+            5 => (function.a5)(word(0), word(1), word(2), word(3), word(4)),
+            6 => (function.a6)(word(0), word(1), word(2), word(3), word(4), word(5)),
+            7 => (function.a7)(
+                word(0),
+                word(1),
+                word(2),
+                word(3),
+                word(4),
+                word(5),
+                word(6),
+            ),
+            8 => (function.a8)(
+                word(0),
+                word(1),
+                word(2),
+                word(3),
+                word(4),
+                word(5),
+                word(6),
+                word(7),
+            ),
+            _ => unreachable!("fixed native functions have at most eight arguments"),
+        }
+    }
+}
+
+/// eval.c:funcall_subr's `aMANY (numargs, args)' (3183-3184): TARGET
+/// called with ARGUMENTS' count and address.
+///
+/// # Safety
+/// TARGET is a MANY function, and the words are live.
+#[inline(always)]
+unsafe fn call_many_target(target: *const c_void, arguments: NativeArgs) -> NativeWord {
+    let function = SubrFunction { address: target };
+    // SAFETY: the caller's.
+    unsafe { (function.many)(arguments.count as isize, arguments.address) }
 }
 
 #[repr(C, align(16))]
@@ -4934,37 +4967,76 @@ fn invoke_plain_native_funcall(
     } else {
         // SAFETY: a MANY target, given the calling native frame's own
         // argument vector, as funcall_subr's `aMANY (numargs, args)'.
-        unsafe { call_word_target(native.0.target(), NativeCallingConvention::Many, arguments) }
+        unsafe { call_many_target(native.0.target(), arguments) }
     };
-    // SAFETY: as above, after the call; the debugger's pointers are the
-    // activation's.
-    let result = if unsafe { &*interpreter }.current_backtrace_debug_on_exit() {
-        unsafe {
-            native_funcall_exit_debugger(
-                interpreter,
-                active.runtime,
-                active.environment.get(),
-                word,
-            )
-        }
-    } else {
-        Ok(word)
+    // SAFETY: the activation's pointers, after the call.
+    Some(unsafe { leave_plain_native_funcall(active, interpreter, depth, word) })
+}
+
+/// eval.c:Ffuncall's exit for a call the plain native arms recorded at
+/// DEPTH (its index): `backtrace_debug_on_exit (specpdl_ref_to_ptr
+/// (count))', the record read at the index it was made at, and when it
+/// is not marked, `lisp_eval_depth--' and the pop, which drops any frame
+/// a signalling byte op left above the record (`truncate_backtrace_frames'),
+/// and WORD.  A marked record's debugger is out of line, as Ffuncall's
+/// call_debugger is.
+///
+/// # Safety
+/// INTERPRETER is ACTIVE's, with no reference made from it live in the
+/// caller.
+#[inline(always)]
+unsafe fn leave_plain_native_funcall(
+    active: &ActiveCall,
+    interpreter: *mut Interpreter,
+    depth: usize,
+    word: NativeWord,
+) -> NativeWord {
+    // SAFETY: the caller's; a reference for each statement.
+    if unsafe { &*interpreter }.frame_debug_on_exit(depth) {
+        return unsafe { leave_marked_native_funcall(active, interpreter, depth, word) };
+    }
+    unsafe { &mut *interpreter }.leave_plain_funcall(depth);
+    word
+}
+
+/// `leave_plain_native_funcall' for a record `backtrace-debug' or
+/// do_debug_on_call marked: Ffuncall's `call_debugger (list2 (Qexit,
+/// val))', whose value is the call's, then the pop; the debugger's error
+/// remembered and 0, after the pop.
+///
+/// # Safety
+/// As `leave_plain_native_funcall's.
+#[cold]
+#[inline(never)]
+unsafe fn leave_marked_native_funcall(
+    active: &ActiveCall,
+    interpreter: *mut Interpreter,
+    depth: usize,
+    word: NativeWord,
+) -> NativeWord {
+    // SAFETY: the caller's; the debugger's pointers are the activation's.
+    let result = unsafe {
+        native_funcall_exit_debugger(interpreter, active.runtime, active.environment.get(), word)
     };
     unsafe { &mut *interpreter }.leave_plain_funcall(depth);
-    Some(result.unwrap_or_else(|error| {
+    result.unwrap_or_else(|error| {
         remember_helper_error(active, error);
         0
-    }))
+    })
 }
 
 /// eval.c:Ffuncall -> funcall_subr of SUBR, FUNCTION's own C subr or the
 /// one in its function cell, under the conditions of
-/// `invoke_plain_native_funcall': ARGUMENTS within its arity, passed to a
-/// fixed subr of at most eight arguments with nil for each omitted
-/// optional one (funcall_subr's argbuf), else as a MANY vector.  The
-/// call's word, or its error remembered and 0, after the frame's pop.
-/// None, with nothing changed, for any other count, a special form and
-/// `backtrace-eval'; the full path signals for the first two.
+/// `invoke_plain_native_funcall' on the way in: the frame recorded, then
+/// funcall_subr's one test of the count against min_args and max_args
+/// (3139-3147), a fixed subr of at most eight arguments called by the
+/// switch on its maximum with nil for each omitted optional argument
+/// (funcall_subr's argbuf), a MANY subr or one of more than eight with the
+/// words as they are, and any other count signalled from inside the frame
+/// (`signal_plain_funcall_arity').  The call's word, or its error
+/// remembered and 0, after the frame's pop.  None, with nothing changed,
+/// when an entry test fails and for `backtrace-eval', whose frame the
+/// full path records with the evaluator's environment for it (S6).
 #[inline(always)]
 fn invoke_plain_builtin_funcall(
     active: &ActiveCall,
@@ -4972,18 +5044,11 @@ fn invoke_plain_builtin_funcall(
     subr: crate::lisp::types::BuiltinRef,
     arguments: NativeArgs,
 ) -> Option<NativeWord> {
-    let descriptor = subr.descriptor();
-    let count = arguments.len();
-    let maximum = descriptor.max_args_word();
+    if subr == crate::lisp::native_comp::abi::backtrace_eval_subr() {
+        return None;
+    }
     let interpreter = active.interpreter.get();
-    // UNEVALLED is -1, MANY -2; a finite count above eight is called as
-    // MANY without an upper bound, as funcall_subr calls it.
-    let many = maximum == -2 || maximum > 8;
-    if count < usize::from(descriptor.min_args)
-        || maximum == -1
-        || (!many && count > maximum as usize)
-        || subr == crate::lisp::native_comp::abi::backtrace_eval_subr()
-        || !unsafe { &*interpreter }.plain_bcall_entry()
+    if !unsafe { &*interpreter }.plain_bcall_entry()
         || !unsafe { &*active.runtime }.heap.collection_cannot_be_due()
     {
         return None;
@@ -4991,42 +5056,89 @@ fn invoke_plain_builtin_funcall(
     // SAFETY: as `invoke_plain_native_funcall's: a reference for each
     // statement, none across the subr's call.
     let depth = unsafe { (*interpreter).enter_plain_native_funcall(function, arguments.slice()) };
+    let descriptor = subr.descriptor();
+    let count = arguments.len();
     let target = descriptor.function.get();
-    // SAFETY: the descriptor's target takes this convention and count.
-    let word = unsafe {
-        if many {
-            call_word_target(target, NativeCallingConvention::Many, arguments)
-        } else if count == maximum as usize {
-            call_word_target(target, NativeCallingConvention::Fixed, arguments)
-        } else {
-            let mut padded = [0; 8];
-            padded[..count].copy_from_slice(arguments.slice());
-            let padded = NativeArgs {
-                address: padded.as_ptr(),
-                count: maximum as usize,
+    'arity: {
+        if count < usize::from(descriptor.min_args) {
+            break 'arity;
+        }
+        // UNEVALLED is -1 and MANY -2.  `numargs <= maxargs && maxargs <=
+        // 8' with funcall_subr's `eassume (numargs >= 0)': the maximum, a
+        // count from 0 to 8, then the count against it.
+        let maximum = descriptor.max_args_word();
+        let word = if maximum as u16 <= 8 && count <= maximum as usize {
+            let maximum = maximum as usize;
+            let mut argbuf = MaybeUninit::<[NativeWord; 8]>::uninit();
+            let a = if count < maximum {
+                let a = argbuf.as_mut_ptr().cast::<NativeWord>();
+                // SAFETY: funcall_subr's memcpy of the caller's COUNT live
+                // words and memclear of the rest up to MAXIMUM, at most
+                // eight, into the buffer.
+                unsafe {
+                    std::ptr::copy_nonoverlapping(arguments.address, a, count);
+                    a.add(count).write_bytes(0, maximum - count);
+                }
+                NativeArgs {
+                    address: a,
+                    count: maximum,
+                }
+            } else {
+                arguments
             };
-            call_word_target(target, NativeCallingConvention::Fixed, padded)
-        }
-    };
-    // SAFETY: as above, after the call; the debugger's pointers are the
-    // activation's.
-    let result = if unsafe { &*interpreter }.current_backtrace_debug_on_exit() {
-        unsafe {
-            native_funcall_exit_debugger(
-                interpreter,
-                active.runtime,
-                active.environment.get(),
-                word,
-            )
-        }
+            // SAFETY: the descriptor's target is a function of MAXIMUM
+            // words, at most eight, and A holds as many.
+            unsafe { call_fixed_target(target, maximum, a) }
+        } else if maximum == -2 || maximum > 8 {
+            // SAFETY: a MANY target, or one of more than eight called as
+            // funcall_subr calls it, given the caller's words.
+            unsafe { call_many_target(target, arguments) }
+        } else {
+            break 'arity;
+        };
+        // SAFETY: the activation's pointers, after the call.
+        return Some(unsafe { leave_plain_native_funcall(active, interpreter, depth, word) });
+    }
+    // SAFETY: as above.
+    Some(unsafe { signal_plain_funcall_arity(active, interpreter, subr, count, depth) })
+}
+
+/// funcall_subr's `Anything else is an error' (3186-3193) for SUBR given
+/// COUNT words, from inside the frame recorded at DEPTH, as xsignal is:
+/// invalid-function for a special form, wrong-number-of-arguments with the
+/// count for the rest, settled by signal_or_quit with the frame on the
+/// backtrace (handler-bind and the debugger see it), then the frame's pop
+/// and the error remembered, and 0.
+///
+/// # Safety
+/// INTERPRETER is ACTIVE's, with no reference made from it live in the
+/// caller.
+#[cold]
+#[inline(never)]
+unsafe fn signal_plain_funcall_arity(
+    active: &ActiveCall,
+    interpreter: *mut Interpreter,
+    subr: crate::lisp::types::BuiltinRef,
+    count: usize,
+    depth: usize,
+) -> NativeWord {
+    let function = Value::BuiltinFunc(subr);
+    let error = LispError::SignalValue(if subr.descriptor().max_args_word() == -1 {
+        Value::list([Value::symbol("invalid-function"), function])
     } else {
-        Ok(word)
-    };
+        Value::list([
+            Value::symbol("wrong-number-of-arguments"),
+            function,
+            Value::Integer(count as i64),
+        ])
+    });
+    // SAFETY: the caller's; a reference for each statement, the debugger
+    // signal_or_quit can run making its own.
+    let error = unsafe { &mut *interpreter }
+        .signal_or_quit(error, unsafe { &mut *active.environment.get() });
     unsafe { &mut *interpreter }.leave_plain_funcall(depth);
-    Some(result.unwrap_or_else(|error| {
-        remember_helper_error(active, error);
-        0
-    }))
+    remember_helper_error(active, error);
+    0
 }
 
 /// eval.c:Ffuncall -> funcall_general -> funcall_lambda -> exec_byte_code
