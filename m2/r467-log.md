@@ -1698,3 +1698,8 @@ interpreter's TESTFN arm +1 real and 5.0 cheaper.
   profile plain and under EMAXX_GC_VERIFY=1.
 - Landed: fba70e7f (handover entry), 4fbf3541 (the CI of round 466).
 - CI dispatched on 4fbf3541: runs 51814367520 and 51814380187.
+- CI on 4fbf3541 passed on the first attempt: rust 51814367520 (3,916
+  library, 375 integration, 63 binaries', doc 9 and 18); frozen
+  51814380187, 7,928 of 7,928 matching, eglot passed on both sides,
+  bodies 1.006.  The note is scratch's r467-ci.md, landing with round
+  468.
