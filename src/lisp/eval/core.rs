@@ -1978,7 +1978,7 @@ impl Interpreter {
     /// (the regexp matcher does), and the debugger a quit enters is Lisp,
     /// whose collection would move them.
     #[cold]
-    fn probably_quit(&mut self, env: &mut Env) -> Result<(), LispError> {
+    pub(crate) fn probably_quit(&mut self, env: &mut Env) -> Result<(), LispError> {
         let pending = primitives::atimer::take_pending_signals();
         if primitives::fatal_signal_pending() {
             primitives::run_pending_fatal_signal(self, env)?;

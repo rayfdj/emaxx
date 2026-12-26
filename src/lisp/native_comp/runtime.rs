@@ -7029,17 +7029,21 @@ fn collect_active(stack_top: *const NativeWord) -> Result<(), LispError> {
 }
 
 /// lisp.h:maybe_quit in a helper of native code that holds the active
-/// call's record ACTIVE: the interpreter's maybe_quit through that
-/// record, as `delq_body''s walk runs it through the interpreter it
-/// holds, its error remembered through the record.  The debugger a quit
-/// enters runs Lisp, under which a nested call names its own pointers in
-/// the record and a thread switch writes the interpreter's shell
-/// (S-DERIVED): a caller holds no reference made from the record across
-/// this, and reads the record's pointers again after it.
+/// call's record ACTIVE: quit-flag and the pending signals read through
+/// that record, as `delq_body''s walk reads them through the interpreter
+/// it holds, and only when one is set probably_quit, given the record's
+/// environment, its error remembered through the record.  The debugger a
+/// quit enters runs Lisp, under which a nested call names its own
+/// pointers in the record and a thread switch writes the interpreter's
+/// shell (S-DERIVED): a caller holds no reference made from the record
+/// across this, and reads the record's pointers again after it.
 #[inline(always)]
 fn native_maybe_quit(active: &ActiveCall) {
+    if unsafe { &*active.interpreter.get() }.quit_check_clear() {
+        return;
+    }
     if let Err(error) = unsafe { &mut *active.interpreter.get() }
-        .maybe_quit(unsafe { &mut *active.environment.get() })
+        .probably_quit(unsafe { &mut *active.environment.get() })
     {
         remember_helper_error(active, error);
     }
