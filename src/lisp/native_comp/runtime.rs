@@ -6129,7 +6129,7 @@ fn native_assq(active: &ActiveCall, key: NativeWord, alist: NativeWord) -> Nativ
         q = q.wrapping_sub(1);
         let mut compare_tortoise = q != 0;
         if !compare_tortoise {
-            runtime_maybe_quit();
+            native_maybe_quit(active);
             n = n.wrapping_sub(1);
             compare_tortoise = n > 0;
         }
@@ -6240,7 +6240,7 @@ fn native_plist_member(
         q = q.wrapping_sub(1);
         let mut compare_tortoise = q != 0;
         if !compare_tortoise {
-            runtime_maybe_quit();
+            native_maybe_quit(active);
             if native_call_has_pending_error(active) {
                 return 0;
             }
