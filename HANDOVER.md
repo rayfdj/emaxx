@@ -265,6 +265,11 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   walks run lisp.h's maybe_quit on the record they hold, the two flags
   read before probably_quit: `member' 167.1 to 147.1, 12.9 under GNU's
   160.0, its final code's deviations recorded by name.  S21 is next.
+  Round 472: stage S21, native Ffuncall's subr arm records the frame
+  first, tests the count once in funcall_subr's order and signals an
+  arity error inside the frame: `funcall-subr' 217.1 to 191.1, 17.9
+  under GNU's 209.0; natively compiled callees of native `mapcar',
+  `maphash' and `apply' cheaper than round 471's.  S22 is next.
 - **Done: D9** (round 376).  A one-argument recursion of dynamic-binding
   byte code costs 634.0 instructions a level against GNU's 636.2 (693.0
   before); the lexical one 360.1 against 314.9, and the suite's
@@ -28496,6 +28501,173 @@ setup_process_coding_systems's check now refuses). A 13-form
   condition and the `jmp' stayed); "the jump-erratum padding": two
   executed `nopw 0x0(%rax,%rax,1)' before the consp test's `cmp' (2).
   No unshown piece is left on the probe's path.
+- **Round 472: native Ffuncall's subr arm as funcall_subr, the frame
+  recorded first, the count tested once in funcall_subr's order, an
+  arity error signalled inside the frame (M2, D4, the plan's stage S21;
+  not closed).**  **GNU**: Ffuncall records the frame (eval.c 3086)
+  before funcall_general, whose funcall_subr (3136-3194) tests `numargs
+  >= subr->min_args', then `numargs <= maxargs && maxargs <= 8' to its
+  argbuf and the switch on maxargs (3156-3176), else MANY or more than
+  eight to aMANY (3183-3184), else signals invalid-function or
+  wrong-number-of-arguments from inside Ffuncall's frame (3187-3193);
+  Ffuncall's exit reads `backtrace_debug_on_exit (specpdl_ref_to_ptr
+  (count))' and pops by `specpdl_ptr--' (3095-3098).  **Before**:
+  `invoke_plain_builtin_funcall' tested the count against the minimum
+  and the maximum, UNEVALLED and the `backtrace-eval' subr before the
+  record and declined for any of them, an arity error going to the full
+  path (`invoke_native_funcall'), which recorded the frame and signalled
+  inside it; after the record the arm tested MANY and the count again to
+  pass `call_word_target' a convention word, whose match tested them a
+  third time; the exit read the innermost record (`.last()'), built a
+  `Result', popped and unwrapped.  **The change**: 77daca3b records
+  first (only the entry tests and S6's `backtrace-eval' exclusion before
+  `enter_plain_native_funcall'), then runs funcall_subr's tests once in
+  its order, to the argbuf (copied and cleared only when the count is
+  under the maximum) and `call_fixed_target', the switch on the maximum
+  as a function of its own (the stack words of `a7' and `a8' its
+  frame's), or to `call_many_target', aMANY, with no convention word;
+  `signal_plain_funcall_arity' (cold) signals invalid-function for
+  UNEVALLED or wrong-number-of-arguments with the subr and the count,
+  settled by signal_or_quit inside the recorded frame, then pops;
+  `leave_plain_native_funcall', the exit both plain native arms share,
+  reads the record at its index (`frame_debug_on_exit(depth)'), pops by
+  truncate and returns the word with no `Result', a marked record's
+  debugger out of line (`leave_marked_native_funcall', cold).  4039bc46
+  and 2a52ca2d made the native arm a call in the subrs that call
+  Ffuncall (mapcar1, Fmaphash, Fplist_member's predicate, Fapply), after
+  77daca3b's form had made native `mapcar' of a byte-compiled function
+  38 instructions a unit dearer; the review found that this made a
+  natively compiled callee pay the arm's call (F3, below).  78ba573d
+  puts every arm back in line and splits funcall_subr's switch:
+  `switch_on_max_args', in line, in a native function's fixed call
+  (`RegisteredNative::call', whose maximum `refresh_register_counts'
+  bounds by six, stated to the compiler as funcall_subr's eassume states
+  its eight) and in `call_fixed_target', the subr arm's function of its
+  own; `call_word_target' has no inline mark, as at the base; the switch
+  is in line in direct_native_funcall, native_funcall_in_subr (mapcar1,
+  Fmaphash, Fplist_member) and invoke_native_funcall, and reached
+  through `call_word_target' in Fapply, a per-call-site choice by
+  measure (in line there, native `apply' of a byte-compiled function was
+  6 instructions a call dearer).  No static, cache, table, fast path or
+  cold mark on a decline GNU lacks was added.  **Tests**, committed
+  before the change: a cli_parity guard (030abae8) of native `funcall''s
+  arity errors, frames and exit: wrong counts to `substring', `car',
+  `point', `completing-read' (eight), `max', `funcall', `make-byte-code'
+  and `call-process-region' (MANY), the special forms `progn', `if',
+  `quote' and `setq' by symbol and `if' as the object, native functions
+  of two, of &rest and of nine arguments, from native `funcall',
+  `apply', `mapcar' and `maphash', with no handler of their own and with
+  one, handler-bind's and the debugger's frames; signals inside `car'
+  and inside byte code `mapcar' runs; `backtrace-debug' marking the
+  frames of `mapcar', `funcall', `apply', `eval' and a native function,
+  the exit debugger returning, throwing and signalling; and the depth
+  after 500 rounds of returns and arity errors under max-lisp-eval-depth
+  200.  GNU, the base and the head print the same 51 lines, plain and
+  under EMAXX_GC_VERIFY=1; the base already matched GNU (its full path
+  settled an arity error inside the frame).  No test changed.  **The
+  review** (one reviewer) passed the scope, the soundness, the behaviour
+  (the guard's 51 lines and a program of its own alike on GNU, the base
+  and the head), the guard (a wrong form of each moved piece fails a
+  row), the cost and the const generic, and failed four items: F1, five
+  pieces of `funcall-subr''s path unclassed (the exit's index test, and
+  four single instructions "(b), unshown", which 5.9 requires shown or
+  removed); F2, comments omitting Fplist_member, a fourth such caller;
+  F3, natively compiled callees of native `mapcar', `maphash' and
+  `apply' 262.5, 269.9 and 9.0 instructions a unit dearer than at the
+  base, the native arm a call in those subrs; F4, two comments
+  misstating the code.  The fix pass built seven forms (the log's "The
+  forms tried"), none meeting the whole condition with F3's probes in
+  it; 9259a250 fixed F2 and F4 (comments only) and showed F1's four
+  instructions (s472g, funcall_subr's whole body a function apart,
+  removes two of them at 6 instructions more; the other two are LLVM's
+  code of GNU's `specpdl_ptr--' and of the shared epilogue).  The
+  landing side took the least-cost form, s472t, as 78ba573d (bin/h472d,
+  its .text byte-identical to the measured s472t's).  The re-check (the
+  same reviewer) passed the code (only where the switch is reached
+  changes; the guard, round 461's guard and its own program print GNU's
+  output on h472d, plain and under EMAXX_GC_VERIFY=1;
+  `assert_unchecked(maximum <= 6)' sound, since `admits' holds at both
+  callers and every writer of the arity or the target refreshes the
+  register counts; GNU's eassume in form, its bound Emaxx's register
+  limit), F3 (the three native-callee probes cheaper than at the base,
+  and native `maphash' of `cons' and `apply' of `substring' too), the
+  cost on the figures, and F1 on h472d's path, and failed F6, two
+  comments misstating the code (switch_on_max_args's callers; call1's
+  and call2's words named by their count as call2's and call3's, the
+  latter also in two older comments, fixed with them), and F5, the jump
+  in Fmaphash recorded under 5.8's name 7 where GNU's form of Fmaphash
+  removes it at a native callee's cost: a trade, recorded below.
+  25cbd70b fixed F6 (comments only); a second re-check passed it, the
+  record below (one figure corrected), the decision not to build the
+  subr arm alone apart, and D2's and D3's wording.  **Validation** of
+  the round's commits through 78ba573d, gate profile, one test thread a
+  process, run as a user other than root: the grouped gate 3,917 passed,
+  0 failed, 2 ignored; cli 30, cli_parity 316 (the round's guard among
+  them), ert_runner 3, native_comp_identity 1,
+  native_thread_continuations 18, package_lifecycle 5, runtime_ownership
+  7 and runtime_forgotten_handle 1; the doctests, 9 passing and 18 that
+  must fail to compile; the harness's own tests 59.  25cbd70b changes
+  comments only; its release's .text is byte-identical to 78ba573d's,
+  and the guard, run on its own on 25cbd70b's text, passes plain and
+  under EMAXX_GC_VERIFY=1.  The round audit reports no hard finding, 623
+  changed lines with 1 test and 2 assertions added.  Clippy `-D
+  warnings' and rustfmt clean.  **Cost** (callgrind, the minimal
+  environment, the base b472a, round 471's code, the head h472d):
+  `funcall-subr' 217.1 to 191.1 (GNU 209.0, its base 50.0, in the same
+  session), an excess of -19.1 against 5.7's bound of 3.5;
+  `funcall-native' 201.1 to 188.1; natively compiled callees of native
+  `mapcar' 3,103.4 to 3,048.4 (GNU 4,688.8), of `maphash' 1,456.2 to
+  1,396.2 (GNU 1,938.0), of `apply' 430.1 to 424.1 (GNU 415.0); every
+  other native probe within 2 of the base (`funcall' +1.0, `apply' +2.0)
+  but `maphash' of a byte-compiled function, 3,166.1 to 3,176.1 (GNU
+  3,188.0), recorded by name below; probes.sh within 2 but
+  `native-mapcar' 44.8 cheaper and two placements by function:
+  `callint-p' +10.0, 3.2 and 3.4 cheaper by fn.py at PAD min and 1000
+  (its rise probes.sh's work directory's), and `lex-rec' +4.3, +3.5 and
+  +3.3 by fn.py, all in live_small_vector_holding, the collector's
+  conservative scan, unchanged code, as at 2a52ca2d.  `callint-p' meets
+  round 471's literal test (-3.4 to +12.0 by work directory, its sign
+  changing); `lex-rec' does not (0.0 to +7.2 by environment, never below
+  the base), and its placement rests on the review's builds of the same
+  code, which moved it from -57 to +59.  Startup, four runs each, about
+  51,000 instructions lower.  **Recorded by name**: "native `maphash''s
+  arms in line" (a trade, the landing side's): native `maphash' of a
+  byte-compiled function is one `jmp' an entry dearer than at the base
+  (3,166.1 to 3,176.1 a unit of ten entries; GNU 3,188.0), the byte-code
+  arm's answer jumping past the subr arm's entry tests, which LLVM lays
+  before the full path's call.  GNU's Fmaphash calls Ffuncall out of
+  line, and that form (4039bc46, the arms a call in Fmaphash) removes
+  the jump (3,145.1) but makes a natively compiled callee pay 30
+  instructions an entry (1,695.1 against 1,396.1; about 9 of them that
+  build's switch out of line, so about 21 with the switch in line, not
+  built).  The subr arm alone a call there was not built: it would save
+  at most 1 to 3 an entry on a byte-code callee and make a subr callee
+  pay the arm's call, 18.4 instructions an element in native `mapcar'
+  (4039bc46 against s472k, which differ only in that arm), where native
+  `maphash' of `cons' is now 69.9 a unit under the base; so a covered
+  probe would meet the condition while an unprobed path, a subr callee,
+  rose about 11 an entry above the base.  S24, which records once before
+  the dispatch and ends the arms' declines, may remove the jump.  New by
+  name, on `funcall-subr''s path: "the subr arm's exit tests its
+  record's index" (2, `cmp; jae'): Rust's bounds check where GNU's
+  specpdl_ref_to_ptr (count) trusts COUNT; the byte-code arm's read
+  rests on its activation's compare after S22, while between the subr
+  arm's record and its exit runs a C-ABI subr, so no stage so far
+  removes it (S24, which rebuilds the exit for every arm, carries it);
+  S12's truncate compare is 3 with the length's load it shares.
+  **`funcall-subr''s path** on the final code (the re-check's listing):
+  134 instructions a call (direct_native_funcall 121, call_fixed_target
+  6, `symbol-plist''s entry 7) against GNU's 153, -19 by the plan's
+  table and -19.0 measured; call_fixed_target's bound test is gone, its
+  one caller testing the maximum first; F1's four single instructions
+  remain, each shown: the arguments' address reloaded and the depth plus
+  one (now a register copy) by s472g, funcall_subr's whole body a
+  function apart, 6 instructions more; the depth reloaded for the
+  length's store and the `jmp' to the shared epilogue by s472u,
+  truncate's innermost pop written as GNU's `specpdl_ptr--', the same
+  instructions.  No unshown piece is left on the path.  S26 changes it
+  again (maybe_gc), so its final code's deviations are recorded with
+  S26.
 - **Round 367 is unfinished: its draft is packaged in `wip/r367/`, and
   `src/` is round 366's.**  The subject is the finding below that `nil'
   and `t' are symbols to eval_sub.  `wip/r367/impl.patch` is the change
@@ -33505,6 +33677,21 @@ ert-tests as a whole 26,307 ms against 27,211.
   The first acceptance was in round 396's run: GNU's side timed out.
 
 **Findings recorded, not fixed:**
+- **Found after the scope lock (round 472), outside the round.**  Native
+  code's `apply' with a spread list of one element leaves `apply''s own
+  frame with that list unspread: GNU's Fapply stores the list's car into
+  args[nargs - 1] before Ffuncall (eval.c 2719-2723), so
+  `backtrace-frames' shows `(apply if t)' where Emaxx shows `(apply if
+  (t))'.  Native code's plain arms pop their record with
+  truncate_backtrace_frames' compare (S12's "(b), shown", 2), which
+  drops frames left above the record; the review found no byte-code path
+  that leaves one at a subr's return (vm.rs 5037-5046), and the
+  byte-code arm already relies on its record being innermost
+  (leave_innermost_funcall's assertion, variables.rs 3424-3429), so the
+  compare may guard nothing; not shown either way.  `mapcar-bc' cannot
+  resolve 2 instructions a unit: its fixed costs vary by up to 11 a unit
+  between runs of one binary, so the cost condition's 2 is below its
+  noise.
 - **Found after the scope lock (round 471), outside the round.**  Byte
   code's `memq' and `assq' walks (vm.rs Bmemq's walk and
   `assq_in_place') test `quit-flag' alone at the check, not the pending
