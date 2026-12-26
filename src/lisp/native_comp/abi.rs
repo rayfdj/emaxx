@@ -327,8 +327,15 @@ impl NativeSubr {
 
     /// eval.c:funcall_subr for ARGS: the direct entry when their count lies
     /// in the subr's range, read from its own arity words; any other call
-    /// funcall_subr's error (`funcall_subr_error').
-    #[inline(always)]
+    /// funcall_subr's error (`funcall_subr_error').  Out of line, as
+    /// native code reaches a subr's C function through its freloc slot
+    /// (comp.c 865), never in line: the callers, runtime.rs's slow paths
+    /// (the variable entries', mapcar's, maphash's, member's and apply's
+    /// declines, `invoke_other_subr_slow'), hold the subr at a constant
+    /// index of the constant table, where a call in line folds its fields
+    /// and takes its whole body into the slow path and its registers from
+    /// the entry's fast path.
+    #[inline(never)]
     pub(crate) fn call(
         &'static self,
         interp: &mut crate::lisp::eval::Interpreter,
