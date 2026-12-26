@@ -661,3 +661,9 @@ Found, not this round's (one line each):
   clean on a324d4a6.
 - Landed: 1baff666 (handover entry), 5393eb37 (the CI of round 467).
 - CI dispatched on 5393eb37: runs 51867971076 and 51867979245.
+- CI on 5393eb37 passed on the first attempt: rust 51867971076 (3,916
+  library, 376 integration, 63 binaries', doc 9 and 18); frozen
+  51867979245, 7,928 of 7,928 matching, one accepted pair (eglot's
+  completion-exit test timed out on Emaxx's side, the race rule), bodies
+  1.026, 1.002 without process-tests and eglot.  The note is scratch's
+  r468-ci.md, landing with round 469.
