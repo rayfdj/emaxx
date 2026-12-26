@@ -5375,9 +5375,9 @@ fn native_byte_compiled_and_interpreted_walks_quit_as_for_each_tail_does() {
 ;; The debuggers, entered at the quit.  The first runs Lisp (native
 ;; calling byte code calling interpreted) and returns, so that the quit
 ;; returns and the walk goes on, and re-arms the quit for each check of
-;; a long walk; the second joins a thread and the third stores `z' into
-;; the walked list's third cell, each then returning; the fourth throws
-;; and the fifth signals.
+;; a long walk; the second joins a thread and the third stores `z' (in
+;; an alist `(z . 9)') into the walked list's third cell, each then
+;; returning; the fourth throws and the fifth signals.
 (defun zz-work (x) (list x (length zz-log)))
 (defun zz-work-b (x) (cons x (zz-work x)))
 (defun zz-dbg-ret (&rest args)
@@ -5402,7 +5402,8 @@ fn native_byte_compiled_and_interpreted_walks_quit_as_for_each_tail_does() {
   (condition-case e (apply f args) (error (list 'caught e)) (quit (list 'quit e))))
 ;; The debugger entered at the first quit check F's call reaches (the
 ;; walk's, or one before it: eval_sub's in the interpreter, Bcall's for
-;; byte code's `plist-member'), under a handler that names `debug' for
+;; byte code's `plist-member', and the one native code's `plist-member'
+;; reaches under its own handler), under a handler that names `debug' for
 ;; `quit' (so that the debugger is called and a quit it returns from
 ;; goes on); the value, whether `quit-flag' is left set, and what the
 ;; debugger logged.
