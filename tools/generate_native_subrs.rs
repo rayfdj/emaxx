@@ -235,7 +235,7 @@ fn emit(table: &Table) -> String {
         "//! Generated from GNU Emacs C `syms_of_*`/`defsubr` order.\n\
          //! Regenerate with `tools/generate_native_subrs.rs`; do not hand edit.\n\n\
          use super::abi::{NativeMaxArgs, NativeSubr, SubrDefinition};\n\
-         use crate::lisp::primitives::DirectPrimitive;\n\n",
+         use crate::lisp::primitives::{DirectPrimitive, UnevalledPrimitive};\n\n",
     );
     generated.push_str(&format!(
         "// These are inputs to comp.c:hash_native_abi for the C build whose\n\
@@ -278,18 +278,31 @@ fn emit(table: &Table) -> String {
     // Each subr's body, what its DEFUN's static `function' field holds:
     // a constant of its definition (`SubrDefinition::entry'), each its
     // own, which the subr and its general entry below both take.
-    for index in 0..registration.len() {
-        generated.push_str(&format!(
-            "const ENTRY_{index:04}: Option<DirectPrimitive> = SUBR_DEFINITIONS[{index}].entry();\n"
-        ));
+    // A special form's is its `aUNEVALLED' member, the DEFUN that takes
+    // the argument list unevaluated (`SubrDefinition::special_form_entry').
+    for (index, primitive) in registration.iter().enumerate() {
+        if primitive.max_args == -1 {
+            generated.push_str(&format!(
+                "const ENTRY_{index:04}: UnevalledPrimitive = SUBR_DEFINITIONS[{index}].special_form_entry();\n"
+            ));
+        } else {
+            generated.push_str(&format!(
+                "const ENTRY_{index:04}: Option<DirectPrimitive> = SUBR_DEFINITIONS[{index}].entry();\n"
+            ));
+        }
     }
     generated.push_str(&format!(
         "\npub(crate) static NATIVE_SUBRS: [NativeSubr; {}] = [\n",
         registration.len()
     ));
-    for index in 0..registration.len() {
+    for (index, primitive) in registration.iter().enumerate() {
+        let constructor = if primitive.max_args == -1 {
+            "special_form"
+        } else {
+            "new"
+        };
         generated.push_str(&format!(
-            "    NativeSubr::new(SUBR_DEFINITIONS[{index}], ENTRY_{index:04}),\n"
+            "    NativeSubr::{constructor}(SUBR_DEFINITIONS[{index}], ENTRY_{index:04}),\n"
         ));
     }
     generated.push_str("];\n\n");

@@ -173,7 +173,15 @@ macro_rules! define_special_forms {
         pub(crate) mod special_forms {
             use super::*;
             $(
+                // Out of line, a function of its own as each DEFUN is: a
+                // small function is otherwise copied into each codegen
+                // unit that takes its address, the generated table's
+                // among them, where LLVM folds a copy into another body
+                // of the same code (`interactive''s Ok(nil) into a
+                // lifted arm's), and its address is no longer this
+                // function's (abi.rs's `one_function').
                 #[doc = concat!("The DEFUN of `", $name, "', taking its argument list unevaluated.")]
+                #[inline(never)]
                 pub(crate) fn $function(
                     $interp: &mut Interpreter,
                     $args: Value,
@@ -567,9 +575,10 @@ impl Interpreter {
                     return self.eval_fixed_subr(head, subr, maximum as usize, tail, env);
                 }
                 -1 => {
-                    if let Some(body) = subr.facts().native_form {
-                        return self.eval_special_form(head, subr, body, tail, env);
-                    }
+                    // SAFETY: max_args is UNEVALLED (the arm), so the
+                    // subr holds its union's `unevalled'.
+                    let body = unsafe { subr.descriptor().unevalled_entry() };
+                    return self.eval_special_form(head, subr, body, tail, env);
                 }
                 -2 => {
                     return self.eval_many_subr(head, subr, tail, args_cell, env);
@@ -699,7 +708,9 @@ impl Interpreter {
         self.set_backtrace_args(&argvals[..nargs]);
         self.capture_call_backtrace_context(|| subr == backtrace_eval_subr(), env);
         let args = argvals;
-        let result = match subr.descriptor().direct_entry() {
+        // SAFETY: max_args is 0 to 8 (eval_cons's arm), so the subr holds
+        // its union's `direct'.
+        let result = match unsafe { subr.descriptor().evaluated_entry() } {
             Some(direct) => direct(self, args, env),
             None => primitives::call_with_facts_arity_checked(
                 self,
@@ -858,7 +869,9 @@ impl Interpreter {
             unsafe { std::slice::from_raw_parts(argvals.as_ptr().cast::<Value>(), argnum) };
         self.set_backtrace_args(args);
         self.capture_call_backtrace_context(|| subr == backtrace_eval_subr(), env);
-        let result = match subr.descriptor().direct_entry() {
+        // SAFETY: max_args is MANY (eval_cons's arm), so the subr holds
+        // its union's `direct'.
+        let result = match unsafe { subr.descriptor().evaluated_entry() } {
             Some(direct) => direct(self, args, env),
             None => primitives::call_with_facts_arity_checked(
                 self,
@@ -1233,9 +1246,10 @@ impl Interpreter {
                 ]));
                 return self.eval_call_argument_error(depth, unevald_frame, error, env);
             }
-            if descriptor.max_args() == NativeMaxArgs::Unevalled
-                && let Some(body) = subr.facts().native_form
-            {
+            if descriptor.max_args_word() == -1 {
+                // SAFETY: max_args is UNEVALLED (the test), so the subr
+                // holds its union's `unevalled'.
+                let body = unsafe { descriptor.unevalled_entry() };
                 let result = body(self, original_args, env);
                 let result = self.settle_call_result(depth, result, env);
                 self.truncate_backtrace_frames(depth);

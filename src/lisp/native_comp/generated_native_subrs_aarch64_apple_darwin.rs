@@ -2,7 +2,7 @@
 //! Regenerate with `tools/generate_native_subrs.rs`; do not hand edit.
 
 use super::abi::{NativeMaxArgs, NativeSubr, SubrDefinition};
-use crate::lisp::primitives::DirectPrimitive;
+use crate::lisp::primitives::{DirectPrimitive, UnevalledPrimitive};
 
 // These are inputs to comp.c:hash_native_abi for the C build whose
 // active subroutine table is emitted below.  They describe the .eln
@@ -10776,7 +10776,7 @@ const ENTRY_0643: Option<DirectPrimitive> = SUBR_DEFINITIONS[643].entry();
 const ENTRY_0644: Option<DirectPrimitive> = SUBR_DEFINITIONS[644].entry();
 const ENTRY_0645: Option<DirectPrimitive> = SUBR_DEFINITIONS[645].entry();
 const ENTRY_0646: Option<DirectPrimitive> = SUBR_DEFINITIONS[646].entry();
-const ENTRY_0647: Option<DirectPrimitive> = SUBR_DEFINITIONS[647].entry();
+const ENTRY_0647: UnevalledPrimitive = SUBR_DEFINITIONS[647].special_form_entry();
 const ENTRY_0648: Option<DirectPrimitive> = SUBR_DEFINITIONS[648].entry();
 const ENTRY_0649: Option<DirectPrimitive> = SUBR_DEFINITIONS[649].entry();
 const ENTRY_0650: Option<DirectPrimitive> = SUBR_DEFINITIONS[650].entry();
@@ -10828,8 +10828,8 @@ const ENTRY_0695: Option<DirectPrimitive> = SUBR_DEFINITIONS[695].entry();
 const ENTRY_0696: Option<DirectPrimitive> = SUBR_DEFINITIONS[696].entry();
 const ENTRY_0697: Option<DirectPrimitive> = SUBR_DEFINITIONS[697].entry();
 const ENTRY_0698: Option<DirectPrimitive> = SUBR_DEFINITIONS[698].entry();
-const ENTRY_0699: Option<DirectPrimitive> = SUBR_DEFINITIONS[699].entry();
-const ENTRY_0700: Option<DirectPrimitive> = SUBR_DEFINITIONS[700].entry();
+const ENTRY_0699: UnevalledPrimitive = SUBR_DEFINITIONS[699].special_form_entry();
+const ENTRY_0700: UnevalledPrimitive = SUBR_DEFINITIONS[700].special_form_entry();
 const ENTRY_0701: Option<DirectPrimitive> = SUBR_DEFINITIONS[701].entry();
 const ENTRY_0702: Option<DirectPrimitive> = SUBR_DEFINITIONS[702].entry();
 const ENTRY_0703: Option<DirectPrimitive> = SUBR_DEFINITIONS[703].entry();
@@ -10934,7 +10934,7 @@ const ENTRY_0801: Option<DirectPrimitive> = SUBR_DEFINITIONS[801].entry();
 const ENTRY_0802: Option<DirectPrimitive> = SUBR_DEFINITIONS[802].entry();
 const ENTRY_0803: Option<DirectPrimitive> = SUBR_DEFINITIONS[803].entry();
 const ENTRY_0804: Option<DirectPrimitive> = SUBR_DEFINITIONS[804].entry();
-const ENTRY_0805: Option<DirectPrimitive> = SUBR_DEFINITIONS[805].entry();
+const ENTRY_0805: UnevalledPrimitive = SUBR_DEFINITIONS[805].special_form_entry();
 const ENTRY_0806: Option<DirectPrimitive> = SUBR_DEFINITIONS[806].entry();
 const ENTRY_0807: Option<DirectPrimitive> = SUBR_DEFINITIONS[807].entry();
 const ENTRY_0808: Option<DirectPrimitive> = SUBR_DEFINITIONS[808].entry();
@@ -11036,34 +11036,34 @@ const ENTRY_0903: Option<DirectPrimitive> = SUBR_DEFINITIONS[903].entry();
 const ENTRY_0904: Option<DirectPrimitive> = SUBR_DEFINITIONS[904].entry();
 const ENTRY_0905: Option<DirectPrimitive> = SUBR_DEFINITIONS[905].entry();
 const ENTRY_0906: Option<DirectPrimitive> = SUBR_DEFINITIONS[906].entry();
-const ENTRY_0907: Option<DirectPrimitive> = SUBR_DEFINITIONS[907].entry();
-const ENTRY_0908: Option<DirectPrimitive> = SUBR_DEFINITIONS[908].entry();
+const ENTRY_0907: UnevalledPrimitive = SUBR_DEFINITIONS[907].special_form_entry();
+const ENTRY_0908: UnevalledPrimitive = SUBR_DEFINITIONS[908].special_form_entry();
 const ENTRY_0909: Option<DirectPrimitive> = SUBR_DEFINITIONS[909].entry();
-const ENTRY_0910: Option<DirectPrimitive> = SUBR_DEFINITIONS[910].entry();
+const ENTRY_0910: UnevalledPrimitive = SUBR_DEFINITIONS[910].special_form_entry();
 const ENTRY_0911: Option<DirectPrimitive> = SUBR_DEFINITIONS[911].entry();
 const ENTRY_0912: Option<DirectPrimitive> = SUBR_DEFINITIONS[912].entry();
-const ENTRY_0913: Option<DirectPrimitive> = SUBR_DEFINITIONS[913].entry();
-const ENTRY_0914: Option<DirectPrimitive> = SUBR_DEFINITIONS[914].entry();
-const ENTRY_0915: Option<DirectPrimitive> = SUBR_DEFINITIONS[915].entry();
+const ENTRY_0913: UnevalledPrimitive = SUBR_DEFINITIONS[913].special_form_entry();
+const ENTRY_0914: UnevalledPrimitive = SUBR_DEFINITIONS[914].special_form_entry();
+const ENTRY_0915: UnevalledPrimitive = SUBR_DEFINITIONS[915].special_form_entry();
 const ENTRY_0916: Option<DirectPrimitive> = SUBR_DEFINITIONS[916].entry();
 const ENTRY_0917: Option<DirectPrimitive> = SUBR_DEFINITIONS[917].entry();
 const ENTRY_0918: Option<DirectPrimitive> = SUBR_DEFINITIONS[918].entry();
-const ENTRY_0919: Option<DirectPrimitive> = SUBR_DEFINITIONS[919].entry();
+const ENTRY_0919: UnevalledPrimitive = SUBR_DEFINITIONS[919].special_form_entry();
 const ENTRY_0920: Option<DirectPrimitive> = SUBR_DEFINITIONS[920].entry();
 const ENTRY_0921: Option<DirectPrimitive> = SUBR_DEFINITIONS[921].entry();
-const ENTRY_0922: Option<DirectPrimitive> = SUBR_DEFINITIONS[922].entry();
+const ENTRY_0922: UnevalledPrimitive = SUBR_DEFINITIONS[922].special_form_entry();
 const ENTRY_0923: Option<DirectPrimitive> = SUBR_DEFINITIONS[923].entry();
 const ENTRY_0924: Option<DirectPrimitive> = SUBR_DEFINITIONS[924].entry();
 const ENTRY_0925: Option<DirectPrimitive> = SUBR_DEFINITIONS[925].entry();
-const ENTRY_0926: Option<DirectPrimitive> = SUBR_DEFINITIONS[926].entry();
-const ENTRY_0927: Option<DirectPrimitive> = SUBR_DEFINITIONS[927].entry();
-const ENTRY_0928: Option<DirectPrimitive> = SUBR_DEFINITIONS[928].entry();
-const ENTRY_0929: Option<DirectPrimitive> = SUBR_DEFINITIONS[929].entry();
-const ENTRY_0930: Option<DirectPrimitive> = SUBR_DEFINITIONS[930].entry();
-const ENTRY_0931: Option<DirectPrimitive> = SUBR_DEFINITIONS[931].entry();
-const ENTRY_0932: Option<DirectPrimitive> = SUBR_DEFINITIONS[932].entry();
-const ENTRY_0933: Option<DirectPrimitive> = SUBR_DEFINITIONS[933].entry();
-const ENTRY_0934: Option<DirectPrimitive> = SUBR_DEFINITIONS[934].entry();
+const ENTRY_0926: UnevalledPrimitive = SUBR_DEFINITIONS[926].special_form_entry();
+const ENTRY_0927: UnevalledPrimitive = SUBR_DEFINITIONS[927].special_form_entry();
+const ENTRY_0928: UnevalledPrimitive = SUBR_DEFINITIONS[928].special_form_entry();
+const ENTRY_0929: UnevalledPrimitive = SUBR_DEFINITIONS[929].special_form_entry();
+const ENTRY_0930: UnevalledPrimitive = SUBR_DEFINITIONS[930].special_form_entry();
+const ENTRY_0931: UnevalledPrimitive = SUBR_DEFINITIONS[931].special_form_entry();
+const ENTRY_0932: UnevalledPrimitive = SUBR_DEFINITIONS[932].special_form_entry();
+const ENTRY_0933: UnevalledPrimitive = SUBR_DEFINITIONS[933].special_form_entry();
+const ENTRY_0934: UnevalledPrimitive = SUBR_DEFINITIONS[934].special_form_entry();
 const ENTRY_0935: Option<DirectPrimitive> = SUBR_DEFINITIONS[935].entry();
 const ENTRY_0936: Option<DirectPrimitive> = SUBR_DEFINITIONS[936].entry();
 const ENTRY_0937: Option<DirectPrimitive> = SUBR_DEFINITIONS[937].entry();
@@ -12223,7 +12223,7 @@ pub(crate) static NATIVE_SUBRS: [NativeSubr; 1445] = [
     NativeSubr::new(SUBR_DEFINITIONS[644], ENTRY_0644),
     NativeSubr::new(SUBR_DEFINITIONS[645], ENTRY_0645),
     NativeSubr::new(SUBR_DEFINITIONS[646], ENTRY_0646),
-    NativeSubr::new(SUBR_DEFINITIONS[647], ENTRY_0647),
+    NativeSubr::special_form(SUBR_DEFINITIONS[647], ENTRY_0647),
     NativeSubr::new(SUBR_DEFINITIONS[648], ENTRY_0648),
     NativeSubr::new(SUBR_DEFINITIONS[649], ENTRY_0649),
     NativeSubr::new(SUBR_DEFINITIONS[650], ENTRY_0650),
@@ -12275,8 +12275,8 @@ pub(crate) static NATIVE_SUBRS: [NativeSubr; 1445] = [
     NativeSubr::new(SUBR_DEFINITIONS[696], ENTRY_0696),
     NativeSubr::new(SUBR_DEFINITIONS[697], ENTRY_0697),
     NativeSubr::new(SUBR_DEFINITIONS[698], ENTRY_0698),
-    NativeSubr::new(SUBR_DEFINITIONS[699], ENTRY_0699),
-    NativeSubr::new(SUBR_DEFINITIONS[700], ENTRY_0700),
+    NativeSubr::special_form(SUBR_DEFINITIONS[699], ENTRY_0699),
+    NativeSubr::special_form(SUBR_DEFINITIONS[700], ENTRY_0700),
     NativeSubr::new(SUBR_DEFINITIONS[701], ENTRY_0701),
     NativeSubr::new(SUBR_DEFINITIONS[702], ENTRY_0702),
     NativeSubr::new(SUBR_DEFINITIONS[703], ENTRY_0703),
@@ -12381,7 +12381,7 @@ pub(crate) static NATIVE_SUBRS: [NativeSubr; 1445] = [
     NativeSubr::new(SUBR_DEFINITIONS[802], ENTRY_0802),
     NativeSubr::new(SUBR_DEFINITIONS[803], ENTRY_0803),
     NativeSubr::new(SUBR_DEFINITIONS[804], ENTRY_0804),
-    NativeSubr::new(SUBR_DEFINITIONS[805], ENTRY_0805),
+    NativeSubr::special_form(SUBR_DEFINITIONS[805], ENTRY_0805),
     NativeSubr::new(SUBR_DEFINITIONS[806], ENTRY_0806),
     NativeSubr::new(SUBR_DEFINITIONS[807], ENTRY_0807),
     NativeSubr::new(SUBR_DEFINITIONS[808], ENTRY_0808),
@@ -12483,34 +12483,34 @@ pub(crate) static NATIVE_SUBRS: [NativeSubr; 1445] = [
     NativeSubr::new(SUBR_DEFINITIONS[904], ENTRY_0904),
     NativeSubr::new(SUBR_DEFINITIONS[905], ENTRY_0905),
     NativeSubr::new(SUBR_DEFINITIONS[906], ENTRY_0906),
-    NativeSubr::new(SUBR_DEFINITIONS[907], ENTRY_0907),
-    NativeSubr::new(SUBR_DEFINITIONS[908], ENTRY_0908),
+    NativeSubr::special_form(SUBR_DEFINITIONS[907], ENTRY_0907),
+    NativeSubr::special_form(SUBR_DEFINITIONS[908], ENTRY_0908),
     NativeSubr::new(SUBR_DEFINITIONS[909], ENTRY_0909),
-    NativeSubr::new(SUBR_DEFINITIONS[910], ENTRY_0910),
+    NativeSubr::special_form(SUBR_DEFINITIONS[910], ENTRY_0910),
     NativeSubr::new(SUBR_DEFINITIONS[911], ENTRY_0911),
     NativeSubr::new(SUBR_DEFINITIONS[912], ENTRY_0912),
-    NativeSubr::new(SUBR_DEFINITIONS[913], ENTRY_0913),
-    NativeSubr::new(SUBR_DEFINITIONS[914], ENTRY_0914),
-    NativeSubr::new(SUBR_DEFINITIONS[915], ENTRY_0915),
+    NativeSubr::special_form(SUBR_DEFINITIONS[913], ENTRY_0913),
+    NativeSubr::special_form(SUBR_DEFINITIONS[914], ENTRY_0914),
+    NativeSubr::special_form(SUBR_DEFINITIONS[915], ENTRY_0915),
     NativeSubr::new(SUBR_DEFINITIONS[916], ENTRY_0916),
     NativeSubr::new(SUBR_DEFINITIONS[917], ENTRY_0917),
     NativeSubr::new(SUBR_DEFINITIONS[918], ENTRY_0918),
-    NativeSubr::new(SUBR_DEFINITIONS[919], ENTRY_0919),
+    NativeSubr::special_form(SUBR_DEFINITIONS[919], ENTRY_0919),
     NativeSubr::new(SUBR_DEFINITIONS[920], ENTRY_0920),
     NativeSubr::new(SUBR_DEFINITIONS[921], ENTRY_0921),
-    NativeSubr::new(SUBR_DEFINITIONS[922], ENTRY_0922),
+    NativeSubr::special_form(SUBR_DEFINITIONS[922], ENTRY_0922),
     NativeSubr::new(SUBR_DEFINITIONS[923], ENTRY_0923),
     NativeSubr::new(SUBR_DEFINITIONS[924], ENTRY_0924),
     NativeSubr::new(SUBR_DEFINITIONS[925], ENTRY_0925),
-    NativeSubr::new(SUBR_DEFINITIONS[926], ENTRY_0926),
-    NativeSubr::new(SUBR_DEFINITIONS[927], ENTRY_0927),
-    NativeSubr::new(SUBR_DEFINITIONS[928], ENTRY_0928),
-    NativeSubr::new(SUBR_DEFINITIONS[929], ENTRY_0929),
-    NativeSubr::new(SUBR_DEFINITIONS[930], ENTRY_0930),
-    NativeSubr::new(SUBR_DEFINITIONS[931], ENTRY_0931),
-    NativeSubr::new(SUBR_DEFINITIONS[932], ENTRY_0932),
-    NativeSubr::new(SUBR_DEFINITIONS[933], ENTRY_0933),
-    NativeSubr::new(SUBR_DEFINITIONS[934], ENTRY_0934),
+    NativeSubr::special_form(SUBR_DEFINITIONS[926], ENTRY_0926),
+    NativeSubr::special_form(SUBR_DEFINITIONS[927], ENTRY_0927),
+    NativeSubr::special_form(SUBR_DEFINITIONS[928], ENTRY_0928),
+    NativeSubr::special_form(SUBR_DEFINITIONS[929], ENTRY_0929),
+    NativeSubr::special_form(SUBR_DEFINITIONS[930], ENTRY_0930),
+    NativeSubr::special_form(SUBR_DEFINITIONS[931], ENTRY_0931),
+    NativeSubr::special_form(SUBR_DEFINITIONS[932], ENTRY_0932),
+    NativeSubr::special_form(SUBR_DEFINITIONS[933], ENTRY_0933),
+    NativeSubr::special_form(SUBR_DEFINITIONS[934], ENTRY_0934),
     NativeSubr::new(SUBR_DEFINITIONS[935], ENTRY_0935),
     NativeSubr::new(SUBR_DEFINITIONS[936], ENTRY_0936),
     NativeSubr::new(SUBR_DEFINITIONS[937], ENTRY_0937),
