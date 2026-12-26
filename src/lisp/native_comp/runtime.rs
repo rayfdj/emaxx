@@ -229,7 +229,7 @@ unsafe fn call_word_target(
 /// the switch is funcall_subr's, not Ffuncall's: the stack words of `a7'
 /// and `a8' are its frame's, not its callers' (in line, they grew
 /// direct_native_funcall's frame and moved its code), and the subr is its
-/// tail call.
+/// tail call for a maximum of at most six.
 ///
 /// # Safety
 /// TARGET is a function of MAXIMUM words, at most eight, the member of
@@ -4874,14 +4874,19 @@ fn funcall_function_cell(
 ///
 /// NATIVE_ARM_IN_LINE is true in Ffuncall's own entry
 /// (`direct_native_funcall'), whose native arm is its code, and false in
-/// the subrs that call Ffuncall (mapcar1, Fmaphash, Fapply), whose call of
-/// it GNU makes out of line: there the native arm is a call, as the
-/// byte-code arm is everywhere, so that its record, calls and exit are
-/// not their functions' code (in line, they moved those functions'
-/// registers and blocks on the byte-code arm's path: native `mapcar' of a
-/// byte-compiled function 38 instructions a unit dearer, `maphash' 10).
-/// The subr arm stays in line there, as before: out of line, its call
-/// made native `mapcar' of a subr 13 instructions an element dearer.
+/// the subrs that call Ffuncall (mapcar1, Fmaphash, Fplist_member's
+/// predicate, Fapply), whose call of it GNU makes out of line: there the
+/// native arm is a call, as the byte-code arm is everywhere, so that its
+/// record, calls and exit are not their functions' code (in line, they
+/// moved those functions' registers and blocks on the byte-code arm's
+/// path: native `mapcar' of a byte-compiled function 38 instructions a
+/// unit dearer, `maphash' 10).  The subr arm stays in line there, as
+/// before: out of line, its call made native `mapcar' of a subr 13
+/// instructions an element dearer.  The trade falls on a natively
+/// compiled callee there, which pays the arm's call, its frame and what
+/// it derives again, and the switch's call: native `mapcar' and
+/// `maphash' of a native function 26 and 27 instructions an element
+/// dearer than with the base's arm in line, `apply' 9 a call.
 ///
 /// # Safety
 /// ARGUMENTS hold the function at least and are live: `funcall''s entry
@@ -4986,7 +4991,8 @@ fn invoke_plain_native_funcall(
 
 /// `invoke_plain_native_funcall' out of line, for the subrs that call
 /// Ffuncall out of line (`plain_native_funcall's NATIVE_ARM_IN_LINE
-/// false), as mapcar1 calls Ffuncall.
+/// false: mapcar1, Fmaphash, Fplist_member, Fapply), as mapcar1 calls
+/// Ffuncall.
 #[inline(never)]
 fn invoke_plain_native_funcall_apart(
     active: &ActiveCall,
@@ -5023,10 +5029,11 @@ unsafe fn leave_plain_native_funcall(
     word
 }
 
-/// `leave_plain_native_funcall' for a record `backtrace-debug' or
-/// do_debug_on_call marked: Ffuncall's `call_debugger (list2 (Qexit,
-/// val))', whose value is the call's, then the pop; the debugger's error
-/// remembered and 0, after the pop.
+/// `leave_plain_native_funcall' for a record `backtrace-debug' marked
+/// (the plain arms decline while debug-on-next-call is set, so
+/// do_debug_on_call marks none of their records): Ffuncall's
+/// `call_debugger (list2 (Qexit, val))', whose value is the call's, then
+/// the pop; the debugger's error remembered and 0, after the pop.
 ///
 /// # Safety
 /// As `leave_plain_native_funcall's.
