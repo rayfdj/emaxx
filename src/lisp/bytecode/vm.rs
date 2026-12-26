@@ -4522,8 +4522,8 @@ pub(crate) fn funcall_closure(
     funcall_closure_in_place(interp, closure, args, env)
 }
 
-/// `funcall_closure' in its caller's frame, Ffuncall's (`plain_funcall'):
-/// GNU's exec_byte_code runs in the frame below Ffuncall's, which
+/// `funcall_closure''s body, in line in its one caller: GNU's
+/// exec_byte_code runs in the frame below Ffuncall's, which
 /// funcall_general and funcall_lambda reach by tail jumps, and so its
 /// entry is here.  A closure whose cached program takes the arguments
 /// enters the verified loop at once; any other goes on out of line.
@@ -4546,9 +4546,10 @@ pub(crate) fn funcall_closure_in_place(
 }
 
 /// `funcall_closure_in_place' from Ffuncall's frame whose record of the
-/// call is at RECORD, the innermost (`plain_funcall'), and Ffuncall's
-/// exit of the call: `backtrace_debug_on_exit (count)', `specpdl_ptr--'
-/// and `lisp_eval_depth--'.  The backtrace the activation leaves behind
+/// call is at RECORD, the innermost (Rust's `plain_funcall' and native
+/// code's `invoke_plain_bytecode_funcall'), and Ffuncall's exit of the
+/// call: `backtrace_debug_on_exit (count)', `specpdl_ptr--' and
+/// `lisp_eval_depth--'.  The backtrace the activation leaves behind
 /// is that record's, so the test of the backtrace on its fast return is
 /// the test that RECORD is still the innermost, which the exit then
 /// reads without looking again.
