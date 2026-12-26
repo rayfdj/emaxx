@@ -13122,6 +13122,45 @@ pub(crate) const SQUOTE: usize = 935;
 // eval.c's Sfunction: the index of its entry above.
 pub(crate) const SFUNCTION: usize = 934;
 
+// data.c's Scar: the index of its entry above.
+pub(crate) const SCAR: usize = 1322;
+
+// data.c's Scdr: the index of its entry above.
+pub(crate) const SCDR: usize = 1321;
+
+// data.c's Stype_of: the index of its entry above.
+pub(crate) const STYPE_OF: usize = 1358;
+
+// data.c's Ssymbol_value: the index of its entry above.
+pub(crate) const SSYMBOL_VALUE: usize = 1301;
+
+// fns.c's Snreverse: the index of its entry above.
+pub(crate) const SNREVERSE: usize = 1175;
+
+// eval.c's Sfuncall: the index of its entry above.
+pub(crate) const SFUNCALL: usize = 907;
+
+// fns.c's Slength: the index of its entry above.
+pub(crate) const SLENGTH: usize = 1216;
+
+// data.c's Sfboundp: the index of its entry above.
+pub(crate) const SFBOUNDP: usize = 1305;
+
+// data.c's Saref: the index of its entry above.
+pub(crate) const SAREF: usize = 1290;
+
+// chartab.c's Schar_table_extra_slot: the index of its entry above.
+pub(crate) const SCHAR_TABLE_EXTRA_SLOT: usize = 981;
+
+// data.c's Saset: the index of its entry above.
+pub(crate) const SASET: usize = 1289;
+
+// eval.c's Sautoload_do_load: the index of its entry above.
+pub(crate) const SAUTOLOAD_DO_LOAD: usize = 910;
+
+// data.c's Ssymbol_function: the index of its entry above.
+pub(crate) const SSYMBOL_FUNCTION: usize = 1316;
+
 pub(crate) fn native_subr_address(index: usize) -> *mut std::ffi::c_void {
     NATIVE_SUBRS
         .get(index)

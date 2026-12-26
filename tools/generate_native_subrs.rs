@@ -401,6 +401,19 @@ const NAMED_SUBRS: &[(&str, &str, &str)] = &[
     ("backtrace-eval", "SBACKTRACE_EVAL", "eval.c"),
     ("quote", "SQUOTE", "eval.c"),
     ("function", "SFUNCTION", "eval.c"),
+    ("car", "SCAR", "data.c"),
+    ("cdr", "SCDR", "data.c"),
+    ("type-of", "STYPE_OF", "data.c"),
+    ("symbol-value", "SSYMBOL_VALUE", "data.c"),
+    ("nreverse", "SNREVERSE", "fns.c"),
+    ("funcall", "SFUNCALL", "eval.c"),
+    ("length", "SLENGTH", "fns.c"),
+    ("fboundp", "SFBOUNDP", "data.c"),
+    ("aref", "SAREF", "data.c"),
+    ("char-table-extra-slot", "SCHAR_TABLE_EXTRA_SLOT", "chartab.c"),
+    ("aset", "SASET", "data.c"),
+    ("autoload-do-load", "SAUTOLOAD_DO_LOAD", "eval.c"),
+    ("symbol-function", "SSYMBOL_FUNCTION", "data.c"),
 ];
 
 /// The parameter list of a generated entry of COUNT arguments, and the
