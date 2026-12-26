@@ -6353,7 +6353,7 @@ fn native_memq(active: &ActiveCall, element: NativeWord, list: NativeWord) -> Na
         q = q.wrapping_sub(1);
         let mut compare_tortoise = q != 0;
         if !compare_tortoise {
-            runtime_maybe_quit();
+            native_maybe_quit(active);
             n = n.wrapping_sub(1);
             compare_tortoise = n > 0;
         }
@@ -7028,14 +7028,27 @@ fn collect_active(stack_top: *const NativeWord) -> Result<(), LispError> {
     .map(drop)
 }
 
+/// lisp.h:maybe_quit in a helper of native code that holds the active
+/// call's record ACTIVE: the interpreter's maybe_quit through that
+/// record, as `delq_body''s walk runs it through the interpreter it
+/// holds, its error remembered through the record.  The debugger a quit
+/// enters runs Lisp, under which a nested call names its own pointers in
+/// the record and a thread switch writes the interpreter's shell
+/// (S-DERIVED): a caller holds no reference made from the record across
+/// this, and reads the record's pointers again after it.
+#[inline(always)]
+fn native_maybe_quit(active: &ActiveCall) {
+    if let Err(error) = unsafe { &mut *active.interpreter.get() }
+        .maybe_quit(unsafe { &mut *active.environment.get() })
+    {
+        remember_helper_error(active, error);
+    }
+}
+
+/// lisp.h:maybe_quit out of line, the link table's for native code,
+/// which holds no record: `native_maybe_quit' of the active call.
 extern "C" fn runtime_maybe_quit() {
-    with_active(|active| {
-        if let Err(error) = unsafe { &mut *active.interpreter.get() }
-            .maybe_quit(unsafe { &mut *active.environment.get() })
-        {
-            remember_helper_error(active, error);
-        }
-    });
+    with_active(native_maybe_quit);
 }
 
 /// GNU's function relocation array: the 15 non-subr C helpers followed by
