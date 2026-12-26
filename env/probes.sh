@@ -4,6 +4,7 @@
 B=$1; L=$2; PAD=${3:-0}; E=/home/user/emaxx-work/env; O=/home/user/emaxx-work/m2/probes; mkdir -p $O
 W=/home/user/emaxx-work/scratch/probes-$L; mkdir -p $W; : > $O/$L.txt
 for spec in native-funcall:100000:300000 native-apply:100000:300000 native-mapcar:100000:300000 \
+  native-mapcar-nat:100000:300000 native-maphash-nat:100000:300000 native-apply-nat:100000:300000 \
   mapcar-bc:200:600 interp-ignore:20000:60000 lex-rec:2000:6000 dyn-rec:2000:6000 apply-11:20000:60000 \
   callint:200:600 callint-p:2000:6000 string-match:20000:60000 killall:2000:6000 replace-match:2000:6000 \
   upcase-unibyte:20000:60000; do
