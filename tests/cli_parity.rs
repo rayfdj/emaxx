@@ -5320,6 +5320,186 @@ fn native_byte_compiled_and_interpreted_walks_of_delq_member_and_assoc_answer_as
 }
 
 #[test]
+fn native_byte_compiled_and_interpreted_walks_quit_as_for_each_tail_does() {
+    // A guard for the D4 plan's stage S20.  FOR_EACH_TAIL (lisp.h
+    // 5905-5914) calls maybe_quit (3942-3946) when its counter runs out,
+    // at a walk's 2nd, 6th, 14th, 30th and 62nd steps; maybe_quit calls
+    // probably_quit (eval.c 1788-1797) for a quit or a pending signal:
+    // process_quit_flag for a quit not inhibited, else
+    // process_pending_signals (keyboard.c 8169), which runs the atimers
+    // due.  quit () is signal_or_quit with CONTINUABLE (eval.c 1828-1831),
+    // which returns after a debugger that maybe_call_debugger (2111)
+    // entered for `debug-on-quit' returns (1955), so that the walk goes
+    // on.  Fmemq (fns.c 1914), Fmember's Fmemq (1899), Fassq (1960) and
+    // Fplist_member (2714) are walked: the debugger entered at the quit
+    // pending at the call, from native code with no handler of its own
+    // and with one, byte code and the interpreter, runs Lisp (native,
+    // byte code and interpreted) and returns, or joins a thread, or
+    // stores into the list's third cell, or throws or signals; one
+    // re-arms the quit for each of a long walk's checks; then a quit
+    // pending with no debugger, on short and long lists and under
+    // `inhibit-quit'; a predicate of `plist-member' that sets
+    // `quit-flag' at its second call (EQ runs no Lisp, so no comparison
+    // of `memq' or `assq' can); and a signal pending at the walk's check,
+    // a delayed message's atimer expiring during a `secure-hash', which
+    // makes no quit check, its message shown when the walk returns.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "native-walk-quits.el",
+        r##";;; -*- lexical-binding: t -*-
+(defvar zz-log nil)
+(defvar zz-rearm 0)
+(defvar zz-count 0)
+(defvar zz-list nil)
+(defvar zz-hstr nil)
+(defvar zz-hash nil)
+;; OP names the walk; A, B and C are its arguments.
+(defmacro zz-body (a)
+  `(cond ((eq op 'memq) (memq ,a b))
+         ((eq op 'member) (member ,a b))
+         ((eq op 'assq) (assq ,a b))
+         ((eq op 'plist-member) (plist-member b ,a c))
+         (t (list 'no-op op))))
+;; A quit pending when the walk is called, from native code with no
+;; handler and with one, byte code and the interpreter.
+(defun zz-qn (op a b c) (setq quit-flag t) (list 'returned (zz-body a)))
+(defun zz-qh (op a b c)
+  (condition-case e (progn (setq quit-flag t) (list 'returned (zz-body a))) (error (list 'handled e))))
+(defun zz-qb (op a b c) (setq quit-flag t) (list 'returned (zz-body a)))
+(defun zz-qi (op a b c) (setq quit-flag t) (list 'returned (zz-body a)))
+;; The same calls with nothing pending.
+(defun zz-n (op a b c) (list 'returned (zz-body a)))
+(defun zz-h (op a b c) (condition-case e (list 'returned (zz-body a)) (error (list 'handled e))))
+(defun zz-b (op a b c) (list 'returned (zz-body a)))
+(defun zz-i (op a b c) (list 'returned (zz-body a)))
+;; The debuggers, entered at the quit: each runs Lisp (native, byte
+;; code and interpreted) and returns, so that the quit returns and the
+;; walk goes on; one re-arms the quit for the walk's next check; one
+;; joins a thread; one stores the walked element into the list's third
+;; cell; one throws and one signals.
+(defun zz-work (x) (list x (length zz-log)))
+(defun zz-work-b (x) (cons x (zz-work x)))
+(defun zz-dbg-ret (&rest args)
+  (push (list 'dbg args (zz-work-b (length zz-log)) zz-count) zz-log)
+  (when (> zz-rearm 0)
+    (setq zz-rearm (1- zz-rearm)) (setq internal-when-entered-debugger -1) (setq quit-flag t))
+  nil)
+(defun zz-dbg-thread (&rest args)
+  (push (list 'dbg-thread args) zz-log)
+  (push (thread-join (make-thread (lambda () (push 'in-thread zz-log) (zz-work-b 'thread)))) zz-log)
+  nil)
+(defun zz-dbg-store (&rest args)
+  (push (list 'dbg-store args) zz-log)
+  (let ((cell (nthcdr 2 zz-list))) (setcar cell (if (consp (car cell)) (cons 'z 9) 'z)))
+  nil)
+(defun zz-dbg-throw (&rest args) (push (list 'dbg-throw args) zz-log) (throw 'zz-dq 'thrown))
+(defun zz-dbg-err (&rest args) (push (list 'dbg-err args) zz-log) (error "zz in debugger"))
+;; A predicate that sets `quit-flag' at its Kth call and counts its calls.
+(defun zz-quit-at (k)
+  (lambda (_x _y) (setq zz-count (1+ zz-count)) (when (= zz-count k) (setq quit-flag t)) nil))
+(defun zz-catch (f &rest args)
+  (condition-case e (apply f args) (error (list 'caught e)) (quit (list 'quit e))))
+;; The debugger entered at the quit that F's walk takes, under a
+;; handler that names `debug' for `quit' (so that the debugger is
+;; called and a quit it returns from goes on); the value, whether
+;; `quit-flag' is left set, and what the debugger logged.
+(defun zz-dcatch (dbg f &rest args)
+  (setq zz-log nil)
+  (let ((r (catch 'zz-dq
+             (let ((debug-on-quit t) (debugger dbg) (internal-when-entered-debugger -1)
+                   (backtrace-on-error-noninteractive nil))
+               (condition-case e (apply f args) ((debug quit) (list 'quit e)) (error (list 'caught e)))))))
+    (list r (prog1 quit-flag (setq quit-flag nil)) (reverse zz-log))))
+;; A pending signal at the walk's check: the atimer of
+;; `funcall-with-delayed-message' expires during the hash, which makes
+;; no quit check, and its message is shown at the next check, the
+;; walk's in native code; whether *Messages* has grown when the walk
+;; returns (from the call's start: a message shown earlier, the atimer
+;; expiring before the hash, answers alike).  Byte code's `memq' and
+;; `assq' are left out here: their walks in place test `quit-flag'
+;; alone and not `pending_signals', outside this stage.
+(defmacro zz-mpos () '(with-current-buffer "*Messages*" (point-max)))
+(defmacro zz-tbody ()
+  '(progn (setq zz-hash (secure-hash 'sha256 zz-hstr)) (let ((r (zz-body a))) (list 'returned r (zz-mpos)))))
+(defun zz-tn (op a b c) (zz-tbody))
+(defun zz-th (op a b c) (condition-case e (zz-tbody) (error (list 'handled e))))
+(defun zz-tb (op a b c) (zz-tbody))
+(defun zz-ti (op a b c) (zz-tbody))
+(dolist (f '(zz-qn zz-qh zz-n zz-h zz-dbg-ret zz-dbg-thread zz-dbg-store zz-dbg-throw zz-quit-at zz-dcatch zz-tn zz-th))
+  (native-compile f)
+  (unless (native-comp-function-p (symbol-function f)) (error "%s is not native" f)))
+(dolist (f '(zz-qb zz-b zz-work-b zz-dbg-err zz-tb))
+  (byte-compile f)
+  (unless (byte-code-function-p (symbol-function f)) (error "%s is not byte code" f)))
+(dolist (f '(zz-qi zz-i zz-work zz-ti))
+  (unless (interpreted-function-p (symbol-function f)) (error "%s is not interpreted" f)))
+(let ((print-circle t))
+  (dolist (row (list (list 'memq 'z (list 'a 'b 'c) nil) (list 'memq 'c (list 'a 'b 'c 'd) nil)
+                     (list 'memq 'a (list 'b 'a) nil) (list 'member 'z (list 'a 'b 'c) nil)
+                     (list 'member 'c (list 'a 'b 'c 'd) nil) (list 'member 'z (make-list 100 'a) nil)
+                     (list 'assq 'z (list (cons 'a 1) (cons 'b 2) (cons 'c 3)) nil)
+                     (list 'assq 'c (list (cons 'a 1) (cons 'b 2) (cons 'c 3) (cons 'd 4)) nil)
+                     (list 'plist-member 'z (list 'a 1 'b 2 'c 3) nil)
+                     (list 'plist-member 'c (list 'a 1 'b 2 'c 3 'd 4) nil)))
+    (dolist (dbg '(zz-dbg-ret zz-dbg-thread zz-dbg-store zz-dbg-throw zz-dbg-err))
+      (prin1 (list (if (> (length (nth 2 row)) 5) (list (car row) (nth 1 row) (length (nth 2 row))) row) dbg
+                   (mapcar (lambda (f)
+                             (let ((b (copy-sequence (nth 2 row))))
+                               (setq zz-list b)
+                               ;; Re-armed at each of the long walk's checks
+                               ;; (its 2nd, 6th, 14th, 30th and 62nd steps).
+                               (setq zz-rearm (if (and (eq dbg 'zz-dbg-ret) (> (length b) 5)) 4 0))
+                               (list f (zz-dcatch dbg f (car row) (nth 1 row) b (nth 3 row))
+                                     (if (> (length b) 5) (length b) b))))
+                           '(zz-qn zz-qh zz-qb zz-qi))))
+      (terpri))))
+;; A quit pending at the call with no debugger, on short and long
+;; lists, and under `inhibit-quit'.
+(let ((print-circle t))
+  (dolist (row (list (list 'memq 'z (make-list 100 'a) nil)
+                     (list 'assq 'z (make-list 100 (cons 'a 1)) nil)
+                     (list 'plist-member 'z (list 'a 1 'b 2 'c 3) nil)
+                     (list 'plist-member 'z (make-list 200 'a) nil)))
+    (prin1 (list (if (> (length (nth 2 row)) 6) (list (car row) (nth 1 row) (length (nth 2 row))) row)
+                 (mapcar (lambda (f)
+                           (let ((b (copy-sequence (nth 2 row))))
+                             (list (zz-catch f (car row) (nth 1 row) b nil) (if (> (length b) 6) (length b) b))))
+                         '(zz-qn zz-qh zz-qb zz-qi))))
+    (terpri)))
+(prin1 (let ((inhibit-quit t))
+         (prog1 (list (zz-catch #'zz-qn 'memq 'z (list 'a 'b 'c) nil) (zz-catch #'zz-qn 'assq 'z (list (cons 'a 1) (cons 'b 2)) nil)
+                      (zz-catch #'zz-qn 'plist-member 'z (list 'a 1 'b 2 'c 3) nil))
+           (setq quit-flag nil))))
+(terpri)
+;; A predicate that sets `quit-flag' at its 2nd call, which the walk's
+;; check after that pair takes; the debugger returns and the walk calls
+;; the predicate for the three pairs left.
+(prin1 (mapcar (lambda (f)
+                 (setq zz-count 0)
+                 (let ((b (list 'a 1 'b 2 'c 3 'd 4 'e 5)))
+                   (list f (zz-dcatch 'zz-dbg-ret f 'plist-member 'z b (zz-quit-at 2)) zz-count)))
+               '(zz-n zz-h zz-b zz-i)))
+(terpri)
+(setq zz-hstr (make-string (* 64 1024 1024) ?a))
+(dolist (row (list (list 'memq 'z (list 'a 'b 'c) nil) (list 'member 'z (make-list 100 'a) nil)
+                   (list 'assq 'z (list (cons 'a 1) (cons 'b 2) (cons 'c 3)) nil)
+                   (list 'plist-member 'z (list 'a 1 'b 2 'c 3) nil)))
+  (prin1 (list (if (> (length (nth 2 row)) 5) (list (car row) (nth 1 row) (length (nth 2 row))) row)
+               (mapcar (lambda (f)
+                         (let* ((m0 (zz-mpos))
+                                (r (funcall-with-delayed-message
+                                    0.001 (format "zz-ripe %s %s" f (car row))
+                                    (lambda () (funcall f (car row) (nth 1 row) (nth 2 row) (nth 3 row))))))
+                           (list f (nth 1 r) (if (> (nth 2 r) m0) 'shown 'not-shown))))
+                       (if (memq (car row) '(memq assq)) '(zz-tn zz-th zz-ti) '(zz-tn zz-th zz-tb zz-ti)))))
+  (terpri))
+(setq zz-hstr nil)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
 fn native_byte_compiled_and_interpreted_calls_take_each_subr_s_own_path() {
     // A DEFUN's Lisp_Subr is static data (lisp.h 3471-3477): native code
     // calls `subr->function' through the freloc table (comp.c 864-865),
