@@ -1027,3 +1027,568 @@ Today (5.1) the probes above the bound are `maphash`, `window`,
 `symbol-name`, `purecopy`, `plist`, `assoc`, `local-variable-p`,
 `point`, `vectorp`, `boundp`, `default-value`, `member` and
 `default-boundp`; S11 to S18 are the work that brings each within it.
+
+### 5.8 After S19: the six probes above the bound
+
+Written on 26 December 2026 in round 470, after S11 to S19 (rounds 461
+to 469), from measurement.  The six native probes above 5.7's bound and
+the loop were run under callgrind on GNU's binary (`ulimit -v 3000000`,
+`timeout 60`) and on round 469's release (f66e5014's, `bin/b470a`) in
+one session, the minimal environment, 100,000 and 300,000 iterations, a
+unit the difference over 200,000, `--dump-instr=yes`; each side's
+instructions of one iteration were listed by function and by
+instruction and every one put in exactly one group of GNU's source
+operations, the groups summing to each side's whole.  Paths and lines
+are those of 5.1 (`rt` is `src/lisp/native_comp/runtime.rs`, `G/` GNU's
+`src/`), Emaxx's of bf6822fe.  Each piece below is a run of
+instructions one side executes and the other does not, signed (Emaxx's
+over GNU's), and the pieces of a probe sum to its excess within the
+0.5.  The figures, listings and the scratch builds are in the round's
+log (m2/r470-log.md in the notes).
+
+| Probe | Base | GNU | Excess | Bound | Over |
+|---|---|---|---|---|---|
+| `quo` | 175.1 | 158.0 | +16.0 | 3.5 | +12.5 |
+| `funcall` | 351.1 | 316.0 | +34.0 | 18.5 (A2.3's 15) | +15.5 |
+| `funcall-subr` | 217.2 | 209.0 | +7.1 | 3.5 | +3.6 |
+| `delq` | 176.1 | 151.0 | +24.0 | 3.5 | +20.5 |
+| `member` | 167.2 | 160.0 | +6.1 | 3.5 | +2.6 |
+| `point` | 70.2 | 57.0 | +12.1 | 6.5 (A3.6's 3) | +5.6 |
+
+The loop is 51.1 against 50.0 as in 5.1.  `funcall` and `funcall-subr`
+are 1.0 and 1.1 above round 468's table: round 469's binary executes
+one more alignment no-op on each path (run_verified's Return path, the
+subr arm), every real instruction unchanged (round 468's release
+measured again in the same session: 350.1 and 216.1).
+
+Classes: (a) removable by doing what GNU's C does, a stage below;
+(b) not removable without inventing something, a proposed deviation by
+name; (c) another milestone item's.  "Credit" is a piece by which
+Emaxx's path is under GNU's, which 5.7 nets; "bound" is the 3 of 5.7.
+Instructions LLVM chooses for code whose form is GNU's are (b) only
+when a form that is GNU's was built and shown ("shown"); a piece of one
+instruction left untried is "(b), unshown" and is kept out of the
+proposed deviations and the "(b) left" sums.  The review's fix pass
+built bin/s470c and bin/s470d for this (the round's log, "Fix pass").
+
+#### `quo`: +16.0 (entry 19, `quo` 30, arith_driver 70, against Fquo 26, check_number_coerce_marker 11 twice, arith_driver 55)
+
+| Piece | Emaxx | GNU | Size | Class |
+|---|---|---|---|---|
+| Q1 the entry's count test | `test; jle` (`direct_native_quo`, `rt:3126`) | none (Fquo reads `args[0]`, `G/data.c:3323`) | +2 | (b), recorded (round 465): "`/`'s entry tests its count" |
+| Q2 ACTIVE_CALL | `mov %fs; test; je` (`invoke_direct_subr`, `rt:3020-3023`) | none | +3 | bound |
+| Q3 the interpreter | the record's pointer and the shell's state, two loads (`rt:3028`; `Interpreter`, `src/lisp/eval.rs:7504`) | none (Fquo reads no thread state) | +2 | (b), new: "the interpreter of a body whose DEFUN reads no thread state" |
+| Q4 `quo` called from the entry | `push; pop`, four argument moves, `call`, the entry's `ret`, the `Result`'s `mov; mov; test; jne` (`rt:3133`, `invoke_direct_subr`'s match) | none (native code calls Fquo itself) | +12 | (a) S23, which removes 6 of Q4 and Q5 together (measured); (b) the 6 left (Q4') |
+| Q5 `quo`'s test of no argument | `test; je` (`numeric.rs:240`) | none | +2 | (a) S23 |
+| Q6 the frames and GNU's out-of-line checks | `quo`'s three pushes and pops (6) | Fquo's `endbr64`, four pushes, `sub`, `add`, four pops and two saves (13); each check called out of line, `call`, `sub`, `mov`, `add`, `ret` (5, twice) and Fquo's copy of the first's value (1) (`G/data.c:3322-3323`, 2683-2688, 3231) | -18 | credit |
+| Q7 the tag tests' form | FIXNUMP as `mov; and; cmp; jcc` in `quo`, in the check in arith_driver and at arith_driver's first value (`numeric.rs:145`, `numeric_time.rs:415`) | `lea; and; jcc` (`G/lisp.h:1304`) | +3 | (b), shown: lisp.h's subtract-and-mask form (`G/lisp.h:385-388`, 396-399) compiles to the same `and; cmp` under rustc 1.100.0 (the review's check, scratch r470rev/tag) |
+| Q8 executed padding | two `nopl` in `quo` (the float scan's loop head, before the tail jump) | none | +2 | (b), unshown (two pads of 1); they move with the binary (S23's build executes three elsewhere) |
+| Q9 argument shuffle for the tail call | four moves | three (`G/data.c:3346`) | +1 | (b), unshown (1) |
+| Q10 arith_driver's registers | the code byte's `movzbl` and spill, VAL copied to ACCUM, the interpreter spilled, two hoisted constants (the marker header, and make_int's bound in a slot: `movabs; lea; mov`) (`numeric.rs:138-150`) | the code kept in `%r12d` | +6 | (b): the interpreter's spill is 1.3 item 1's (1); the other 5 shown: GNU's form, check_number_coerce_marker out of line as data.c's (2682), takes the marker constant out of arith_driver but costs more (bin/s470c: native-quo 175.1 to 192.1, the check 13 a call against GNU's 11 and its calls) |
+| Q11 the rotated loop's jumps | `jmp` into the loop, `jmp` back to the step | falls through | +2 | (b), shown: data.c's own form, ACCUM set to XFIXNUM_RAW (val) before the FIXNUMP test (3223-3226), keeps both jumps and executes one pad more (bin/s470d: native-quo 176.1, arith_driver 71) |
+| Q12 the division's 64-to-32-bit bypass | `mov; or; shr; je` before `div` (`numeric.rs:186`) | `cqto; idiv` (`G/data.c:3253`) | +4 | (b), the x86 backend's tuning of the generic target (`idivq-to-divl`); no source form of a 64-bit division avoids it (round 465), only a target flag |
+| Q13 the switch on CODE | `mov` from the slot, `jmp *table` | the bound test, the PIC table's `lea; mov; movslq; add; notrack jmp` (`G/data.c:3242`) | -5 | credit |
+| Q14 INTEGERP after the check | `mov; and; cmp; jne` | `lea; mov; mov; and; je` (`G/lisp.h:3057`) | -1 | credit |
+| Q15 the `Result` of arith_driver | `xor %eax,%eax` (Ok), the `jmp` to the epilogue | GNU's `mov %rdx,%rax` | +1 | (b): the `Ok` tag is 1.3 item 3's (1); the `jmp` (1) unshown, against GCC's move (-1) |
+
+Sum: 2 + 3 + 2 + 12 + 2 - 18 + 3 + 2 + 1 + 6 + 2 + 4 - 5 - 1 + 1 =
++16.  Q15 is `xor` +1, `jmp` +1, GNU's move -1.
+
+Q4' (after S23): S23's build calls arith_driver from the entry, where
+Fquo tail-calls it, and tests its `Result` there: `mov; mov; jmp; test;
+jne` (5) and the entry's `ret` against Fquo's tail `jmp` (1).  The
+`Result` is 1.3 item 3's (an error is a value until the ABI boundary;
+GNU's arith_driver leaves by longjmp from inside): a deviation by name,
+"the `Result` of a body called from its entry" (6 for `quo`; every own
+and general entry that calls a body pays it).
+
+#### `funcall`: +34.0 (direct_native_funcall 57, invoke_plain_bytecode_funcall 129, run_verified 108, against Ffuncall 61, funcall_general 47, funcall_lambda 40, exec_byte_code 112)
+
+The plain path (S11): `direct_native_funcall` (`rt:4390`), its dispatch
+`plain_native_funcall` (`rt:4847`) and the byte-code arm
+`invoke_plain_bytecode_funcall` (`rt:5048`), out of line, which calls
+`funcall_closure_in_place` (`src/lisp/bytecode/vm.rs:4531`) and so
+run_verified.
+
+| Piece | Emaxx | GNU | Size | Class |
+|---|---|---|---|---|
+| F1 frames | `direct_native_funcall`'s and the arm's prologues, epilogues and argument moves (34) | Ffuncall's (14), funcall_general's (20) and funcall_lambda's (16) | -16 | credit |
+| F2 the count test | `test; jle` (`rt:4394`) | none (`G/eval.c:3086` reads `args[0]`) | +2 | (b), recorded (round 461): "`funcall`'s count test" |
+| F3 the context | ACTIVE_CALL's `mov %fs; test; je`; in the arm the record's pointer and the state, the pointer again and the environment for the machine's call, the pointer and the state after it (9) (`rt:4399`, 5050-5076) | current_thread, four loads (`G/eval.c:3078`, `G/lisp.h:3811-3812`, `G/eval.c:3095`) | +5 | bound 3; (a) S22 the pointer and the state reloaded after the call, 2 (bin/s470c) |
+| F4 quit, depth and debug-on-next-call | one gate for all three, `mov; cmp; jge` (`src/lisp/eval/core.rs:2788`), PENDING_SIGNALS (2789), the depth's increment, store and decrement (`src/lisp/eval/variables.rs:3396`, 3413) (9) | maybe_quit (5, `G/lisp.h:3945`), the depth's test and decrement (7, `G/eval.c:3078`, 3095), debug_on_next_call (2, 3090) | -5 | credit |
+| F5 the Edebug test | `mov; test; je` of `edebug-entered`'s cell (`edebug_may_be_entered`, `src/lisp/eval/symbol_cells.rs:338`, from `core.rs:2790`) | none | +3 | (c) A2.3: the evaluator's environment captured for the debugger (`capture_current_backtrace_context`, `variables.rs:3197-3235`), where GNU's debugger reads the lexical environment from the specpdl; not covered by 5.7 |
+| F6 maybe_gc | the activation's runtime, its heap, LISP_ALLOCATED_BYTES, `cmp; jae` (`NativeHeap::collection_cannot_be_due`, `rt:7320`, from `rt:5057`) (5) | `cmpq consing_until_gc; js` (`G/lisp.h:5928`) (2) | +3 | (a) S26 for 2: the existing `active_collection_cannot_be_due` (`rt:873`, ACTIVE_GC_TRIGGER, which Rust's Ffuncall reads, `core.rs:2806`), measured 5 to 3 (bin/s470c); (c) A4.3 the 1 left: the count and the trigger two words (`mov; cmp %fs:; jae`) where alloc.c's consing_until_gc is one countdown; not covered |
+| F7 the record | 18 (`variables.rs:3395-3404`) | record_in_backtrace's 19 (`G/lisp.h:3807-3815`) | -1 | credit |
+| F8 the dispatch | the symbol's test and cell, VECTORLIKEP, the header, CLOSUREP (20) and one executed `nopl` (`rt:4851-4880`) | funcall_general's (`G/eval.c:3035-3044`) and `args[0]` (3093) (27) | -6 | credit -7; (b), unshown, the pad +1 |
+| F9 the arm's call | five argument registers (ACTIVE, the function, the closure found, the arguments, the count), the `Option`'s `mov $1` and `test; jne`, the word moved twice, a `jmp` (12) (`rt:4400-4405`, 4880-4886) | two moves and `call` (`G/eval.c:3093`), funcall_general's tail `jmp` (3055) (4) | +8 | (a) S24: the `Option` +3 and the function passed for the record the arm makes +1; (b) ACTIVE passed +1 (1.3 item 1); (b), shown, the word's two moves +2 (S22's form, bin/s470c, keeps both); (b), unshown, the arguments' `lea` +1 and the `jmp` +1; credit: GNU's tail jump -1 |
+| F10 the closure's tests | `is_bytecode`: the closure's size and its code's tag (7) (`rt:5050-5056`) | funcall_lambda's CONSP, CLOSUREP again and FIXNUMP of the arglist (17) (`G/eval.c:3236`, 3245, 3251) | -10 | credit |
+| F11 the arity | the verified program's count mask, `mov; mov; shr; cmp; ja; test; je` (7) (`vm.rs:4541`) | `AREF (fun, CLOSURE_ARGLIST)`, `sar` (2) (`G/eval.c:3247`, 3252) | +5 | (c) A2.3, with F12 (the same precomputed program makes run_verified's argument handling 28 under exec_byte_code's, R); not covered |
+| F12 the verified-program lookup | 15 (`cached_entry_program`, `src/lisp/bytecode/verify.rs:332`) | none | +15 | (c) A2.3, covered by 5.7's 15 |
+| F13 the machine's call | the specpdl index and the backtrace's length loaded and spilled for the return's test (5, `vm.rs:4723-4724`), the `Left` record's address (2, 4848), six argument moves with the closure tagged again and the state loaded (8), `call`, the `Result`'s `cmp; jne` and the word moved (3), one `nopl` (`rt:5067-5072`) | funcall_lambda's four moves and tail `jmp` (5) (`G/eval.c:3252`) | +15 | (a) S22 3 of the saves (bin/s470c: the backtrace's length becomes `lea 0x1(%rbp)`, the specpdl index stays in a register); (b) the 2 saves left: `run_unfinished` (`vm.rs:4859`) finishes an activation that did not return to the lengths saved, where GNU's longjmp restores the catch's (1.3 item 3); (b) the `Result` 3 and `Left` 2 (1.3 item 3); (b), shown, two more argument moves 2 (S22's form keeps them); (b), unshown, the re-tag 1, the state 1, the pad 1 |
+| F14 the return's test | the specpdl index and the backtrace's length compared with the saved ones, `cmp; jne` twice with their loads (8) (`vm.rs:4853`) | none | +8 | (a) S22 the reloads of the saved slots, 2 (bin/s470c: 8 to 6); (b) the 6 left, new by name, "the byte-code arm tests what the activation left": GNU's form trusts the code, and a lexical program that returns with a binding left crashes GNU (below, S22); the readers that rest on the test (`variables.rs:3425-3429`, 3445-3449, 3457-3459; `vm.rs:4808`) keep it |
+| F15 the `Result` and the record's test joined | `xor; jmp; test; jne` (`rt:5076-5079`, `if let Ok(..) && leave_innermost_funcall(..)`) | none | +4 | (b) 1.3 item 3, shown: the `Result` tested again, `xor; test; je` (3), which s470c's build of Ffuncall's form (S22) keeps after `RecordedCall`; (b), unshown, the `jmp` (1), a pad in s470c |
+| F16 the exit | the backtrace, the record's index against its length `cmp; jae` (`variables.rs:3430`), the mark's `testb; jne`, the length's store (6) | specpdl's base, `testb; jne`, `subq` (4) (`G/eval.c:3096-3098`) | +2 | (a) S22: the backtrace's load and the index test, 3, go when the arm ends the call as Rust's Ffuncall does (bin/s470c), 1 under GNU's after it |
+| F17 the frame's owns-nothing test | `lea; add; cmpq; je` (4) (`leave_returned_funcall`, `variables.rs:3455`) | none | +4 | (c) A2.3: a backtrace frame can own a copy of its arguments (`variables.rs:3491-3494`), where GNU's record points at them; not covered |
+| F18 layout | two `jmp` (the arm's exits) | | +2 | (b), shown: S22's form (bin/s470c) keeps both |
+| R1 the machine's frame and state | run_verified's prologue and epilogue (15) and the state (1) (`vm.rs:2150`) | exec_byte_code's frame with GCC's stack protector (24) and current_thread's six loads (`G/bytecode.c:471-499`, 884, 1777-1781) | -14 | credit |
+| R2 the arguments | the program's count table `cmp; ja; jmp *`, the one argument's copy, the optional test (9) (7e430d-7e4331) | the args template's decode, the mandatory and rest tests, the copy loop (37) (`G/bytecode.c:523-536`) | -28 | credit, A2.3's: the verified program's precomputed entry (`verify.rs:193-197`) |
+| R3 the frame record and the stack | the program's `Option` test and the interpreter's spill (3, 7e4121-29); the `Left` argument and the activation's record for `run_unfinished` (7, 7e4116, 7e4501-1d); the activation's Rust frame built from the program (13 loads and stores, 7e412f-7e417c, and `cmpq $0,0xbb0; jne`, 2); the environment spilled (1); the stack's capacity test against its fixed size (6, 7e42bc-d5); the frame's words on the stack and in the state (14, 7e42d7-7e4309, 7e44e9-fa) (46) | the bc_frame's four stores, the stack's test against its end, the code and the constants read (25) (`G/bytecode.c:475-516`) | +21 | (c) A2.3 the `Option` test 3 and the verified machine's frame against GNU's bc_frame, 11 (36 against 25); (b) 1.3 item 3 the record for `run_unfinished` and `Left` 7; not covered |
+| R4 the dispatch | the code's data, a hoisted constant, the pc, the stack top `lea; add`, the opcode, the interpreter reloaded, `jmp *` (13) (7e4525-7e4570) | `G/bytecode.c:606`, 1763 (10) | +3 | (b), unshown (3; no form tried) |
+| R5 Return | the value popped, the state reloaded and the entry frame's base compared (6, 7e834c-68); the handler mark against the state's (3, 7eced3-e8: `bc_handlers.len() != handlers_base`, `vm.rs:2829-2840`); the caller's top and base restored from the frame's words (6) and `test; je` (2); `xor` and the store, the `Option`'s `mov $1`, `jmp` and the value's move (5) (7ecf6d-80, 7ece6f) (22) | saved_top's test, bc->fp restored, TOP (9) (`G/bytecode.c:884-885`, 1777-1780) | +13 | (b), deviation 4, the handler test 3: a handler the frame pushed and never popped, what the activation left (F14's kind, not 1.3 item 2); (b) 1.3 item 3 the `Option` tag 1; (c) A2.3 the verified machine's frame words restored and its base test against bc->fp, 7; (b), unshown, the `jmp` and the move 2; not covered |
+| R6 padding | two executed pads | one (`xchg`, 24287e) | +1 | (b), unshown |
+
+Sum: -16 + 2 + 5 - 5 + 3 + 3 - 1 - 6 + 8 - 10 + 5 + 15 + 15 + 8 + 4 + 2
++ 4 + 2 - 4 = +34, R1 to R6 being -14 - 28 + 21 + 3 + 13 + 1 = -4.
+
+#### `funcall-subr`: +7.1 (direct_native_funcall 142 with the subr arm in line, call_word_target 11, `symbol-plist`'s entry 7, against Ffuncall 61, funcall_general 47, funcall_subr 39, Fsymbol_plist 6)
+
+The subr arm is `invoke_plain_builtin_funcall` (`rt:4969`), in line in
+`direct_native_funcall`; it calls `call_word_target` (`rt:208`).  Shared
+pieces are as `funcall`'s.
+
+| Piece | Emaxx | GNU | Size | Class |
+|---|---|---|---|---|
+| S1 frames | `direct_native_funcall`'s (18), call_word_target's `sub; add` and its move (3) | Ffuncall's (14), funcall_general's (21), funcall_subr's with GCC's stack protector (18) | -32 | credit |
+| S2 the count test | as F2 | | +2 | (b), recorded |
+| S3 the context | ACTIVE_CALL's three, the record's pointer, its spill and the state; after the subr the pointer reloaded and the state (8) (`rt:4978`, 4986, 5011-5025) | current_thread, four loads | +4 | bound 3; (b) the pointer's spill across the subr, S-DERIVED's (`rt:775-790`: "a register for the loaded pointer across the callee, where none is free"), +1 |
+| S4 quit, depth and debug-on-next-call | as F4 (9) | 14 | -5 | credit |
+| S5 the Edebug test | as F5 | | +3 | (c) A2.3, not covered |
+| S6 `backtrace-eval` | `cmp $Sbacktrace_eval; je` and a `nopl` (`rt:4985`) | none | +3 | (c) A2.3 for the test (2): `backtrace-eval`'s caller's environment captured for it, S5's mechanism; (b) padding 1 |
+| S7 maybe_gc | as F6 | | +3 | (a) S26 for 2 real instructions, but no saving is counted: in bin/s470c two executed `nopl` arrive and the path stays 142; (c) A4.3 the 1 left, not covered |
+| S8 the record | 20 (with the arguments' and the count's `lea`s and the length's spill) | 19 | +1 | (b), unshown (1) |
+| S9 the dispatch | 25 and a `nop`: LLVM tests the closure's header before the subr's (3), `subr_is_allocated`'s `shl; je` for NATIVE_COMP_FUNCTION_DYNP (`rt:4862-4865`) | 27 (`G/eval.c:3035-3040`) | -1 | credit -2; (b), unshown, the pad +1 |
+| S10 the arity | UNEVALLED's `cmp; je`; MANY or above eight by `cmp; setl; cmp; setne; and`; the count against the minimum and against the maximum `cmp; seta; test; jne`; the maximum and the MANY flag spilled; after the record MANY again (`cmpb; je`) and the count against the maximum again (`cmp; jne`); call_word_target's convention `test; je` and its table's `cmp; ja; jmp *` (26) and two executed nops (`rt:4973-4985`, 4996-5009) | the minimum `movswq; cmp; jg`, the maximum `movzwl; movswq; cmp; jg; cmp $8; jg`, `cmp; jl`, the switch's bound and PIC table (18) (`G/eval.c:3139-3156`) | +10 | (a) S21, est. 8 fewer: funcall_subr's tests once, after the record, and the switch on the maximum with no convention word; (b) padding 2 |
+| S11 the call | the target, four argument registers (the convention's `xor`, the arguments reloaded), `call`, a `jmp`, the word moved; call_word_target's first word and tail `jmp` (10) | Ffuncall's two moves and `call`, funcall_subr's function, `a[0]` and tail `jmp` (6) (`G/eval.c:3093`, 3159-3161) | +4 | (a) S21: the convention word and the target passed to call_word_target, which S21's switch replaces, +2; (b), unshown, the arguments reloaded +1 and the `jmp` +1 |
+| S12 the exit | the backtrace; `.last()`'s length and empty test; the record's address `mov; shl`; the mark's `testb; jne`; the `Result`'s `xor` and `test; jne`; truncate's compare of the length with the depth plus one; the owns-nothing `cmpq; je`; the length's store from its slot (17) and a `nop` (`variables.rs:3530-3533`, 3409-3413, 3490-3504; `rt:5011-5029`) | specpdl's base, `testb; jne`, `subq` (4) (`G/eval.c:3096-3098`) | +14 | (a) S21, est. 4 fewer: the `Result` 3 and `.last()`'s length and empty test 3 go when the record is read at the depth saved, as specpdl_ref_to_ptr (count), its index test (2) kept; (b), shown, the address 2, which pairs with GNU's offset computed at the record (in S8's 19); (b), shown, truncate's compare 2: the tolerance of frames left above (S21's risks); (c) A2.3 the owns-nothing test 2 (as F17); (b), unshown, the store from the slot 1 and the pad 1 |
+| S13 `symbol-plist`'s entry | the tag `mov; and; jne`, the unbound marker `cmp $0x60; je`, the plist, `ret` (7) (`direct_native_symbol_plist`, `rt:3660`) | `endbr64`, `test; je`, lispsym's `lea`, the plist, `ret` (6) (`G/data.c:813-815`) | +1 | (b) the unbound test 2, new by name, as round 468's "bare-symbol's entry keeps the unbound test": the subr refuses the marker, which `backtrace--locals` can hand Lisp, where GNU's BARE_SYMBOL_P takes it; (b), shown, the tag's form +1 (Q7's check); credit: `endbr64` and `lea` -2 |
+
+Sum: -32 + 2 + 4 - 5 + 3 + 3 + 3 + 1 - 1 + 10 + 4 + 14 + 1 = +7.
+
+#### `delq`: +24.0 (direct_native_delq 122, against Fdelq 98)
+
+`direct_native_delq` (`rt:4518`) with `delq_body`
+(`src/lisp/primitives/dispatch/collections.rs:223`) in line; three
+mismatching cells, two tortoise steps, one quit check and regrow, the
+list's end.  The listing is round 467's final one instruction for
+instruction, and its account (round 467's log, 17d) is this one.
+
+| Piece | Emaxx | GNU | Size | Class |
+|---|---|---|---|---|
+| D1 frame | six pushes, `sub`, `add`, six pops, `ret` | the same and `endbr64` (`G/fns.c:2086`) | -1 | credit |
+| D2 ACTIVE_CALL | `mov %fs; test; je` and an executed `nopw` (`rt:4519`, `with_active`) | none | +4 | bound 3; (b), unshown, the pad 1 |
+| D3 the setup | the interpreter's pointer loaded and spilled (2), the environment loaded and spilled (2), PREV and the count in three instructions against two (+1) (`collections.rs:223-235`) | LIST kept a third time (-1) (`G/fns.c:2087-2089`) | +4 | (b): the interpreter for the flag's read and the environment for maybe_quit are 1.3 item 1's parameters (4); register assignment +1 and GNU's copy -1 |
+| D4 the cells | after the words' compare, ELT's tag and the car's tag tested for a symbol with position (`cmpl $5; je; mov; and; cmp; jne`, 6 a cell) (`lisp_eq`, `src/lisp/primitives/values.rs:402`) | the flag `cmpb symbols_with_pos_enabled; je` (2 a cell) (`G/lisp.h:1356`) | +12 | (b), recorded (round 467): "lisp_eq tests the tags before the flag"; the tag tests' `mov; and; cmp` form shown as Q7's; GNU's order reads its flag as one byte of `globals`, Emaxx's flag is three dependent loads behind the interpreter (1.3 item 1), and GNU's order was measured dearer on every cell (round 467's aea0267c and 90625f91) |
+| D5 the quit check | the interpreter's pointer reloaded from its slot (+1) | `cmpq Vquit_flag` reads a global (`G/lisp.h:3945`) | +1 | (b), recorded (round 467): "direct_native_delq keeps the interpreter in a stack slot" |
+| D6 the regrow | q loaded, doubled and stored, the count copied before `sar` (+2) | `shlq $1` in the slot | +2 | (b), shown: lisp.h 5911's chained form written as `q = max; n = max >> USHRT_WIDTH` (bin/s470c) gives the same code instruction for instruction |
+| D7 the exit | a `jmp` to the epilogue and an executed `nopl` | `mov; test; jne` | +2 | (b), unshown (a `jmp` 1 and a pad 1) |
+
+Sum: -1 + 4 + 4 + 12 + 1 + 2 + 2 = +24.  The cells' speculated
+`mov 0x10(%rsp); mov (%rax)` (round 467's +1 a cell against the base)
+pair with GCC's `lea` and ELT's move here and are no excess over GNU's.
+
+#### `member`: +6.1 (`member`'s entry 14, native_memq 99, against Fmember 22, Fmemq 85)
+
+`direct_native_member` (`rt:4109`) and `native_memq` (`rt:6340`); two
+mismatching cells, a match, one quit check and regrow.  Round 467's
+listing and account (its log, section 12) instruction for instruction.
+
+| Piece | Emaxx | GNU | Size | Class |
+|---|---|---|---|---|
+| M1 the entry | ACTIVE_CALL's three, eq_comparable_value's tag test, the call (14) | Fmember's `endbr64`, six pushes made before its tag test and undone for the tail jump to Fmemq (22) (`G/fns.c:1899-1912`) | -8 | bound 3 within it; credit |
+| M2 frame | | `endbr64` (`G/fns.c:1914`) | -1 | credit |
+| M3 the setup | the active record spilled (1), LIST moved (1), a hoisted constant spilled (+1), the Brent power and the count in slots (+1) | one more move for the tortoise (-1) | +3 | (a) S20 (measured: it removes 6 here, the record, LIST, the constant and the Brent words kept in registers, so that the setup ends 3 under GNU's) |
+| M4 the cells | the words first, then the flag's read only on a mismatch (`native_eq_word`, `rt:6039`) | the flag first on every cell | -3 | credit (recorded, round 467: "native_eq_word compares the words before the flag"); S20 removes 2 more (one load fewer a mismatching cell, the record in `%rdi`) |
+| M5 the steps, consp tests and regrow | the consp test as `mov; and; cmp` (+1 twice), q loaded, doubled and stored (+2), the count through a register (+1), the `jmp` back (+1), two executed `nopl` | `lea; test; jne`, `add %r8,%r8` | +8 | (a) S20 the regrow's 3 (measured); (b), shown, the consp form 2 (Q7's check); (b), unshown, the `jmp` 1 and the two pads 2 |
+| M6 the quit check | `runtime_maybe_quit` (`rt:7031`) in line: ACTIVE_CALL read again (`mov %fs; test; je`), the interpreter and the environment loaded, the state, the element's tag kept across it (`mov` twice), the count `decq` (15) | `cmpq Vquit_flag; je; movzbl pending_signals; test; je; sub; test; jg` (8) (`G/lisp.h:3945`, 5905-5914) | +7 | (a) S20: Fmemq's maybe_quit on the record native_memq holds, as `delq_body`'s reads the interpreter it holds (D5); measured 7 (bin/s470b) |
+
+Sum: -8 - 1 + 3 - 3 + 8 + 7 = +6.  S20 (bin/s470b; the insdiff of
+native_memq, the base against it) removes 19: the setup 6, the cells'
+flag read 2, the quit check 7, the regrow 3 and the exit's move 1; the
+walk is then 80 against Fmemq's 85 and the probe 11.9 under GNU's.
+
+#### `point`: +12.1 (direct_native_point 18, against Fpoint 6)
+
+`direct_native_point` (`rt:3955`), `native_context_entry` (`rt:3950`)
+and `point` (`src/lisp/primitives/dispatch/buffer_edit.rs:3838`).
+
+| Piece | Emaxx | GNU | Size | Class |
+|---|---|---|---|---|
+| P1 the context | ACTIVE_CALL's `test; je`, the record's pointer and the state (ACTIVE_CALL's load pairs with current_thread's) | `endbr64` (`G/editfns.c:192`) | +3 | bound |
+| P2 the buffer state's borrow test | `movabs; cmp; jae` of the RefCell's flag | none | +3 | (c) A3.6, covered by 5.7's +3 |
+| P3 make_int's range test | `movabs; add; shr $0x3e; jne` (`Value::Integer`) | XSETFASTINT, none (`G/editfns.c:194`, `G/lisp.h:1341`, 1226) | +4 | (a) S25 |
+| P4 the frame | `push %rax; pop %rcx` | none | +2 | (c) A3.6: the borrow test's panic call (P2) and make_int's bignum call (P3) are not tail calls; after S25 the panic call alone keeps it, and it goes with A3.6's RefCell test; not covered by 5.7's +3 as written (5.6's three instructions) |
+
+Sum: 3 + 3 + 4 + 2 = +12.
+
+#### The (a) pieces as stages
+
+Each stage is behaviour-neutral but S21, which records the frame
+before an arity error signals, as funcall_subr does, where the arm now
+declines to the full path, and S25 at its bound, which signals
+buffer_overflow's error where a text now grows past BUF_BYTES_MAX (no
+allocation reaches it); each is validated and measured as S11 to S19
+were; 4.1 applies.  By the excess they remove (summed over the
+probes; "measured" is a scratch build of bf6822fe with the stage's
+change alone or with one other in another probe's code, not
+committed): S20 (19, measured), S21 (14, est.), S22 (8, measured), S23
+(6, measured), S24 (4, est.), S25 (4, measured), S26 (2, measured,
+`funcall` only).  No stage adds a
+static, cache, table, tag or fast path.
+
+##### S20. Fmemq's maybe_quit on the record it holds (`member`: M3, M4, M5, M6 and the exit's move)
+
+- **GNU's form**: FOR_EACH_TAIL's maybe_quit in Fmemq
+  (`G/lisp.h:5905-5914`, 3942-3946) reads Vquit_flag and
+  pending_signals in line and calls probably_quit only when one is set.
+- **What moves**: `native_memq` (`rt:6340`) runs the quit check as
+  `delq_body`'s walk does (`collections.rs:244`): the interpreter's
+  maybe_quit through the `active` record the walk already holds, its
+  error remembered through that record, where it now calls
+  `runtime_maybe_quit` (`rt:7031`), the link table's helper for native
+  code, which finds the record again through ACTIVE_CALL.  The other
+  walks that hold the record and call the helper (`rt:5903`, 6132,
+  6243) are read for the same change and measured.
+- **Files**: `rt`.
+- **Risks**: a quit or a pending signal at the check (the debugger runs
+  Lisp, which may switch threads: the record's pointers are read again
+  after it, S-DERIVED); the error's path, `remember_helper_error` with
+  the held record, as the helper's; `inhibit-quit`.
+- **Tests**: round 467's guard (72abb3b2) and its rows of a quit pending
+  at the call (lists of 3 and 100, one under `inhibit-quit`) and of a
+  TESTFN setting `quit-flag`; rows for each other walk changed; against
+  GNU, plain and under EMAXX_GC_VERIFY=1.
+- **Expected**: `member` 167.2 to 148.1 (measured, bin/s470b; 11.9 under
+  GNU's 160.0).
+
+##### S21. The subr arm in funcall_subr's form (`funcall-subr`: S10, S11, S12)
+
+- **GNU's form**: Ffuncall records the frame (`G/eval.c:3086`) before
+  funcall_general reaches funcall_subr (3136-3192), which tests the count
+  against min_args and max_args once (3139-3147), switches on max_args
+  to `subr->function.aN` (3156-3176) or calls `aMANY` (3183-3184), and
+  signals wrong-number-of-arguments or invalid-function from inside the
+  frame (3187-3193); Ffuncall then reads its record at `count` for
+  debug-on-exit and pops it (3096-3098).
+- **What moves**: `invoke_plain_builtin_funcall` (`rt:4969`) tests the
+  count once, after `enter_plain_native_funcall`, as funcall_subr does,
+  and signals the arity errors from the frame where it now declines
+  before the record and tests the count again after it; the call
+  switches on the maximum to the fixed target, with no convention word,
+  as funcall_subr's switch; the exit reads the record at the depth the
+  record was made at, as specpdl_ref_to_ptr (count), its index test
+  kept, and pops it by `truncate_backtrace_frames` as today (not
+  `leave_innermost_funcall`, whose debug assertion, `variables.rs:3425-
+  3429`, would then be made of every subr's return: today's exit
+  tolerates frames left above the record, which `truncate_backtrace_frames`
+  drops, `variables.rs:3485-3504`, a frame a signalling byte op leaves
+  among them), and returns the word with no `Result` when the record is
+  not marked,
+  the debugger's path out of line as Ffuncall's call_debugger.  The
+  native arm (`invoke_plain_native_funcall`, `rt:4911`) shares the exit
+  and takes the same.
+- **Files**: `rt`; `src/lisp/eval/variables.rs` (only if the record's
+  read at an index needs a reader of its own).
+- **Risks**: the frames `backtrace-frames` and the debugger see at an
+  arity error (GNU's frame is recorded when it signals); special forms
+  (invalid-function) and `backtrace-eval` (its exclusion stays, S6);
+  MANY subrs and those of more than eight; a marked record (debug on
+  exit); frames left above the record at the subr's return, which the
+  exit keeps tolerating as today (above); every other declined case
+  unchanged.  Not behaviour-neutral by design at an arity error: the
+  frame is recorded when it signals, as GNU's; the guard shows GNU's
+  frames.
+- **Tests**: round 461's guard (50b4a574); a guard first of wrong counts
+  to subrs of each shape (fixed with optionals, MANY, above eight) and to
+  special forms from native `funcall`, of a subr that runs byte code which
+  signals and is caught inside the subr, with `debug-on-error` and the
+  frames at the signal, and of `backtrace-debug` marking the frame;
+  against GNU, plain and under EMAXX_GC_VERIFY=1.
+- **Expected** (est.): `funcall-subr` 217.2 to about 203 (S10 8, S11 2
+  and S12 4 fewer: the `Result` 3 and `.last()`'s length and empty test
+  3 against the index test 2; the address and truncate's compare stay,
+  less what the error's path costs in registers);
+  `funcall-native` not above 201.
+
+##### S22. The byte-code arm ends the call as Rust's Ffuncall does (`funcall`: F3's 2, F13's 3, F14's 2, F16)
+
+- **GNU's form**: Ffuncall reads its record at `count` as soon as
+  funcall_general returns, for debug-on-exit, and pops it
+  (`G/eval.c:3093-3098`): no join of results, no test of the record's
+  index.
+- **What moves**: `invoke_plain_bytecode_funcall` (`rt:5048`) calls
+  `funcall_closure_recorded` (`vm.rs:4556`) with the depth its record was
+  made at, the path Rust's Ffuncall takes: the call is ended inside
+  `run_entered_then`'s returned arm by `RecordedCall`
+  (`vm.rs:4800-4825`), whose `leave_returned_funcall` reads the record
+  unchecked, where the arm now joins the two `Result`s
+  (`rt:5076-5079`) and calls `leave_innermost_funcall`'s checked read.
+  Nothing is added.  What it removes (the insdiff of bin/s470c's arm
+  against the base's): F13's saves 3, F14's reloads 2, F16's 3 and F3's
+  reload after the call 2, less an environment spill and an executed
+  pad: 8.  F15's `xor; test; je` stays.
+- **With F14**: `RecordedCall`'s unchecked read rests on
+  `run_entered_then`'s compare (its SAFETY comment, `vm.rs:4808`), which
+  stays (F14, (b)); the two go together.
+- **Files**: `rt`.
+- **Risks**: a marked record (debug on exit) and the exit debugger's
+  error; a call whose program does not take its count
+  (`funcall_closure_otherwise`, `leave_recorded_call`); the frames at a
+  signal from the callee.
+- **Tests**: round 461's guard (50b4a574), with `backtrace-debug`
+  marking a native caller's frame, against GNU, plain and under
+  EMAXX_GC_VERIFY=1; and a row of a lexical byte-code function that
+  returns with a binding left (`make-byte-code` of the bytes 192 25 194
+  135 and the constants `[2 zz-v r]`, the compiler emitting none) from
+  native `funcall`, `funcall`, `apply` and `mapcar`, which expects no
+  value: GNU crashes on it (`G/bytecode.c:882-915`, 1773-1777;
+  `G/eval.c:3251-3252`, 3098), so the row asserts only that Emaxx
+  neither aborts nor trips a debug assertion and that the call
+  returns.
+- **Expected**: `funcall` 351.1 to about 343 (bin/s470c with S26:
+  341.1; the arm 129 to 119, of which S26's 2).
+
+Withdrawn: the return's test (F14) as a stage.  GNU's Breturn at the
+entry frame goes to `exit` (`G/bytecode.c:882-915`), which restores
+`bc->fp` and returns TOP (1773-1777) with no unbind, funcall_lambda's
+call of a lexical program is a tail call (`G/eval.c:3251-3252`), and
+Ffuncall then reads the record at `count` and drops the specpdl's top
+entry (3096-3098), which for such a program is the binding, unrestored,
+leaving the call's record above.  In this session GNU crashes on it
+(`make-byte-code` of `192 25 194 135`, constants `[2 zz-v r]`: a
+`varbind` with no `unbind`; scratch r470/fix lb3.el and lb4.el: "free():
+invalid pointer", or an abort) where the base answers `r` with the
+binding undone (`finish_returned`).  GNU has no answer to match, and
+the readers that rest on the compare would not stay sound without it
+(the debug assertions of `leave_innermost_funcall` and
+`leave_returned_funcall`, `variables.rs:3425-3429`, 3445-3449, which
+the gate profile checks, and the SAFETY comments of
+`variables.rs:3457-3459` and `vm.rs:4808`).  S22's row for such a
+program asserts only that Emaxx neither aborts nor trips an assertion
+and that the call returns; it expects no value, GNU's being a crash.
+
+##### S23. `quo` in line in its entry (`quo`: Q4, Q5)
+
+- **GNU's form**: native code calls Fquo through its freloc slot
+  (`G/comp.c`), Fquo's own body with nothing between; Fquo tail-calls
+  arith_driver (`G/data.c:3346`).
+- **What moves**: `#[inline(always)]` on `quo` (`numeric.rs:239`), as
+  `delq_body` has it (round 467): its body in line in
+  `direct_native_quo`, where LLVM calls it, and its test of no argument
+  folded under the entry's count test.  Round 465 refused the hint
+  because it broke abi.rs's
+  `each_subr_carries_the_constant_entry_of_its_name` on the gate profile
+  (for `zlib-available-p`); at bf6822fe, after S19's union, the hint
+  alone passes abi.rs's eight tests on the gate profile (scratch,
+  `cargo test --profile gate --lib native_comp::abi`).
+- **Files**: `src/lisp/primitives/dispatch/numeric.rs`.
+- **Risks**: abi.rs on the gate profile at landing (its codegen units
+  move with any change); text size; the arm's own call of `quo`.
+- **Tests**: round 465's guard (238ead58) and rows, plain and under
+  EMAXX_GC_VERIFY=1; abi.rs on the gate profile.
+- **Expected**: `quo` 175.1 to 169.1 (measured, bin/s470a: the entry 43
+  against 19 and 30); left: Q4' and the (b) pieces.
+
+##### S24. One Ffuncall path for native code (`funcall`: F9's 4)
+
+- **GNU's form**: Ffuncall (`G/eval.c:3067-3101`) takes every case where
+  it meets it (maybe_quit's probably_quit, the depth's signal, maybe_gc's
+  collection, do_debug_on_call, funcall_general's indirect_function,
+  autoload and errors, 3035-3064), and records the frame once, before
+  funcall_general; no case leaves for another implementation of
+  Ffuncall.
+- **What moves**: the plain arms stop declining after their entry: the
+  cases they hand to `invoke_native_funcall` (`rt:5134`) with nothing
+  changed are taken where Ffuncall takes them, the record made once in
+  `direct_native_funcall` before the dispatch, so that the byte-code
+  arm's `Option` (3) and the function passed for its record (1) go.  The
+  subr arm, in line, has neither (funcall-subr's pieces hold none S24
+  removes).
+- **Files**: `rt`.
+- **Risks**: large: S11's structure revisited (S11 kept the decline so
+  that a declined call leaves nothing changed for the full path); the
+  full path's work (`begin_funcall`, the evaluator's funcall_lambda for
+  an interpreted closure, the debugger) under the native entry;
+  S-DERIVED across every call that runs Lisp; a collection inside the
+  entry.  A design round before any code; a case the native entry
+  cannot take as Ffuncall does without a mechanism of its own makes the
+  4 a deviation by name.
+- **Tests**: S11's guards and S21's and S22's.
+- **Expected** (est.): `funcall` 4 fewer.
+
+##### S25. A buffer bounded as GNU bounds it, and the positions made by make_fixnum (`point`: P3)
+
+- **GNU's form**: Fpoint's XSETFASTINT (`G/editfns.c:194`;
+  `G/lisp.h:1341`, 1226) has no range test because a buffer holds at
+  most BUF_BYTES_MAX bytes (`G/buffer.h:199`), which make_gap_larger
+  tests whenever a gap grows (`G/insdel.c:458-469`, buffer_overflow
+  452-455) and fileio.c (4239, 4265, 4839) and editfns.c (1493) test
+  before a growth whose size is known first.
+- **What moves**: the growths of a buffer's text that round 466 found
+  untested (`GapText::insert_with`'s make_gap and its fallible form
+  `try_make_gap`, `src/lisp/buffer/gap.rs`; `BufferText::from_str` and
+  `replace_chars`, `src/lisp/buffer/buffer.rs`) test BUF_BYTES_MAX as
+  make_gap_larger does and signal buffer_overflow's error; then `point`,
+  `point-min` and `point-max` (`buffer_edit.rs:3838-3850`) make their
+  fixnum as make_fixnum does, with make_fixed_natnum's eassert as a
+  debug assertion.  It replaces round 466's deviation "the position
+  readers' fixnum range test".
+- **Files**: `src/lisp/buffer/gap.rs`, `src/lisp/buffer/buffer.rs`,
+  `src/lisp/primitives/dispatch/buffer_edit.rs`, `src/lisp/types.rs`
+  (make_fixnum, if no constructor without the range test exists).
+- **Risks**: every growth found (round 466's search repeated); the
+  error's text and symbol as buffer_overflow's; the assertion on the
+  gate profile.
+- **Tests**: a library test of each growth at the bound (the size's
+  test, not an allocation); round 466's guard (c4cf1489).
+- **Expected**: `point` 70.2 to 67.1 (measured, bin/s470a: the four
+  instructions go and an executed padding `nop` comes before `ret`).
+
+##### S26. maybe_gc's test through the existing trigger (`funcall`: F6; `funcall-subr`: S7)
+
+- **GNU's form**: maybe_gc compares one global, `consing_until_gc < 0`
+  (`G/lisp.h:5926-5929`).
+- **What moves**: the three plain arms (`rt:4911`, 4969, 5048) test
+  `active_collection_cannot_be_due` (`rt:873`: LISP_ALLOCATED_BYTES
+  against ACTIVE_GC_TRIGGER, the active call's trigger, which Rust's
+  Ffuncall reads, `core.rs:2806`), where they read the activation's
+  runtime and its heap (`NativeHeap::collection_cannot_be_due`,
+  `rt:7320`).  No static, thread-local or cache is added: the function
+  and its thread-local exist.
+- **Files**: `rt`.
+- **Risks**: the trigger is the active call's collector's
+  (`ACTIVE_GC`); a call whose runtime is lent or nested must read the
+  same trigger as its heap (the stage shows they agree, or keeps the
+  heap's read for that case); collections stressed (the trigger 0 sends
+  the test its full way).
+- **Tests**: a collection due at the call (a small `gc-cons-threshold`)
+  from native `funcall` of a subr, a native function and byte code,
+  under EMAXX_GC_VERIFY=1, against GNU's answers.
+- **Expected**: 2 real instructions fewer in each arm (measured,
+  bin/s470c: the read 5 to 3); `funcall` 2 fewer; no saving is counted
+  for `funcall-subr`, whose measured path stayed 142 (217.1), two
+  executed `nopl` arriving where the two went.
+
+#### The (b) pieces: proposed deviations by name
+
+A piece is (b) "shown" when a form that is GNU's was built and gave
+no fewer instructions, or when the plan's own decisions (1.3, S-DERIVED)
+are its reason; "unshown" when no form was tried, which this round
+allows only for a piece of one instruction (and R4, 3, named as such).
+Unshown pieces are in no deviation below and no "(b) left" sum.
+
+Recorded already, standing: "`/`'s entry tests its count" (Q1, 2);
+"`funcall`'s count test" (F2, S2, 2); "lisp_eq tests the tags before the
+flag" (D4, 12); "direct_native_delq keeps the interpreter in a stack
+slot" (D5, 1); "native_eq_word compares the words before the flag" (M4,
+a credit).  "`quo` out of line in the entry of `/`" (round 465) is
+replaced by S23 and Q4'; "the position readers' fixnum range test"
+(round 466) is replaced by S25.  New:
+
+1. "the `Result` of a body called from its entry" (1.3 item 3: an error
+   is a value until the ABI boundary, where GNU's callee leaves by
+   longjmp from inside): Q4' after S23 (6), Q15's `Ok` (1), F13's
+   `Result`, `Left` and the 2 saved lengths left after S22 (7), F15's
+   `Result` tested again (3), R3's record for
+   `run_unfinished` (7), R5's `Option` tag (1).
+2. "the interpreter of a body whose DEFUN reads no thread state": the
+   record's pointer and the shell's state loaded for `quo` (Q3, 2),
+   beyond the 3 that stand for current_thread's load (5.7), and the
+   interpreter spilled in arith_driver (Q10, 1); the environment loaded
+   where GNU's maybe_quit reads globals (D3 4 with the interpreter's).
+3. "S-DERIVED's pointer across a call": the record's interpreter
+   pointer spilled across the callee (S3 1).
+4. "the byte-code arm tests what the activation left": F14's 6 left
+   after S22 (GNU trusts the program and crashes on one that leaves a
+   binding, S22's note) and R5's handler test, 3 (`vm.rs:2829-2840`: a
+   handler the frame pushed and never popped must not outlive it,
+   where GNU's would keep a jmp_buf into the dead frame).
+5. "symbol-plist's entry keeps the unbound test" (S13, 2), as
+   `bare-symbol`'s (round 468).
+6. "the division's 64-to-32-bit bypass" (Q12, 4): the x86 backend's
+   tuning of the generic target (`idivq-to-divl`); no source form of a
+   64-bit division avoids it (round 465).  `.cargo/config.toml` already
+   passes x86 backend options, so a flag is possible, but it would
+   change every 64-bit division of the program, which is past D4.
+7. "LLVM's code of GNU's form, shown": `quo` Q7 3 (the tag check), Q10's
+   5 (GNU's out-of-line check dearer), Q11 as its row says; `funcall`
+   F9's moves 2, F13's moves 2, F18 2 (S22's form keeps them);
+   `funcall-subr` S13's tag 1; `delq` D4's tag tests (in its 12), D6 2
+   (lisp.h's form gives the same code); `member` M5's consp form 2.
+
+#### The (c) pieces
+
+- A2.3, covered by 5.7's 15: the verified-program lookup (F12, 15).
+- A2.3, not covered: the Edebug test (F5, S5, 3) and `backtrace-eval`'s
+  exclusion (S6, 2), the evaluator's environment captured for the
+  debugger; the frame's owns-nothing test (F17 4, S12 2), a backtrace
+  frame owning a copy of its arguments; the verified program's count
+  mask (F11, 5); the verified machine's frame (R3 14, R5 7).  R2's
+  credit (28) is the same program's.
+- A4.3, not covered: maybe_gc's 1 left after S26 (F6, S7), the count
+  and the trigger two words where consing_until_gc is one.
+- A3.6, covered by 5.7's +3: `point`'s borrow test (P2, 3).  Not
+  covered: `point`'s frame (P4, 2), which the borrow test's panic call
+  keeps after S25 and which goes with that test; the landing side may
+  count it with A3.6's exception (`point` +8 until A3.6) or record it.
+
+#### After S20 onward
+
+| Probe | After | GNU | Excess after | Bound | Over | (b) shown | (b) unshown | (c) | Meets 5.7 once the shown (b) is recorded |
+|---|---|---|---|---|---|---|---|---|---|
+| `quo` | 169.1 (S23, measured) | 158.0 | +10.0 | 3.5 | +6.5 | Q1 2, Q3 2, Q4' 6, Q10 6, Q12 4, Q7 3, Q11 2, Q15 1 (26) | Q8, Q9, Q15's `jmp` (4) | none | yes |
+| `funcall` | about 337 (S22 8 and S26 2 measured, S24 4 est.) | 316.0 | about +20 | 18.5 | about +1.5 | F2 2, F13 9, F14 6, F15 3, F9's 3, F18 2, R3 7, R5 4 (36) | F8, F9's 2, F13's 3, F15's `jmp`, R4 3, R5 2, R6 1 | F12 15 covered; F5 3, F11 5, F17 4, R3 14, R5 7, F6's 1 not covered | yes |
+| `funcall-subr` | about 203 (S21 14 est.; S26 none counted) | 209.0 | about -7 | 3.5 | none | | | | within |
+| `delq` | 176.1 | 151.0 | +24.0 | 3.5 | +20.5 | D4 12, D5 1, D3 4, D6 2 (19) | D2's pad, D7 (3) | none | only if D7's `jmp` and the two pads are recorded |
+| `member` | 148.1 (S20, measured) | 160.0 | -13.0 | 3.5 | none | | | | within |
+| `point` | 67.1 (S25, measured) | 57.0 | +9.0 | 6.5 | +2.5 | | the pad (1) | P2 covered; P4 2 not covered | only if P4 is counted with A3.6's exception or recorded, and the pad recorded |
+
+`funcall` with A2.3's credit gone: A2.3, removing the verified program,
+takes F12 (15) and F11 (5) and gives back R2's credit (28): about 337 +
+28 - 20 = 345, an excess of about 28 against a bound of 3.5 once the 15
+goes with the lookup.  5.7's 15 does not cover that; it is within the
+bound only if A2.3 also takes the verified machine's frame (R3 14, R5
+7) and its other pieces (F5 3, F17 4), and the shown (b) is recorded.
+
+"About" marks an estimate by reading the listings; the rest was
+measured on the scratch builds (bin/s470a to bin/s470d).  The landing
+side decides the stages, the names and the (c) items' exceptions.
+
+### 5.9 After S19, as decided (round 470)
+
+The landing side decided 5.8 after its review and two re-checks (the
+round's review, m2/r470-review.md in the notes).
+
+- **The stages.**  S20 to S26 are D4's remaining work, in that order,
+  each a round as S11 to S19 were, with a guard committed before the
+  change, one review and the cost condition.  S21 and S25 change an
+  answer to GNU's (S21 the frame recorded before an arity error, S25
+  buffer_overflow's error past BUF_BYTES_MAX); each carries tests that
+  compare it with GNU's.  S22's row for a function that leaves a
+  binding asserts no value (GNU crashes there): only that Emaxx returns
+  without an abort or an assertion.
+- **The deviations.**  The seven names of 5.8 are adopted.  Each is
+  recorded by name, with its instructions against GNU's lines, in the
+  entry of the stage that leaves its probe's final code, from that
+  stage's own listing, since the stages move them; the names recorded
+  before stand, and round 465's and round 466's are withdrawn when S23
+  and S25 land.  None widens a bound.
+- **The unshown pieces.**  A stage whose probe still executes an
+  unshown piece shows it (a form that is GNU's built and measured) or
+  removes it.  The executed alignment padding of the jump-erratum
+  options (.cargo/config.toml, which passes them for their measured
+  gain on the dense branches of the evaluator and the byte-code loop)
+  is one deviation of the codebase by name, "the jump-erratum padding":
+  a probe's padding is not removed by any source form without dropping
+  the options for the whole program.
+- **`point`'s frame** (P4, 2) is the borrow test's: the panic call that
+  test makes keeps it.  It counts with A3.6's exception, `point` +8
+  until A3.6, and goes with the test.
+- **A2.3.**  `funcall` meets 5.7 after S22, S24 and S26 with R2's credit
+  netted.  A2.3, which removes the verified program and with it that
+  credit, must take the verified machine's frame (R3, R5), the Edebug
+  and `backtrace-eval` tests (F5, S5, S6), the frame's owns-nothing test
+  (F17, S12) and the count mask (F11) with it, so that no probe is
+  dearer than 5.7 allows; A2.3's plan carries that condition.
+- **Closing.**  D4 is done when S20 to S26 have landed, every native
+  probe of 5.1 and 5.8 meets 5.7 with the deviations recorded by name,
+  and no unshown piece is left on a probe's path.

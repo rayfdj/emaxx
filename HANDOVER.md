@@ -255,6 +255,12 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   above 5.7's bound (`quo', `funcall', `funcall-subr', `delq', `member'
   and `point'): their excess, measured against GNU's and named piece by
   piece, decides D4's next work.
+  Round 470: the six probes' excesses named instruction by instruction
+  against GNU's lines and classed (the plan's 5.8): seven stages, S20 to
+  S26, take out what GNU's form removes (`member' 148.1 and `funcall'
+  341.1 measured on scratch builds), seven deviations by name cover what
+  it cannot, and A2.3, A4.3 and A3.6 hold the rest; the landing side
+  decided them (5.9).  S20 is next.
 - **Done: D9** (round 376).  A one-argument recursion of dynamic-binding
   byte code costs 634.0 instructions a level against GNU's 636.2 (693.0
   before); the lexical one 360.1 against 314.9, and the suite's
@@ -28290,6 +28296,99 @@ setup_process_coding_systems's check now refuses). A 13-form
   (no facts to fill at a subr's first call).  Size: .text +23,136 bytes
   (the 45 bodies, 11,933), .rodata +174,080 and .data -256,672 (the
   table).
+- **Round 470: D4 after S19, the six probes above 5.7's bound named
+  instruction by instruction and staged (M2, D4; not closed).**
+  **What**: S11 to S19 are done and six native probes are above 5.7's
+  bound.  The round writes no runtime code.  It measured the six and the
+  loop on GNU's binary and on round 469's release in one session
+  (callgrind, the minimal environment, 100,000 and 300,000 iterations,
+  GNU under a memory and a time limit), listed each side's instructions
+  of one iteration by function and by instruction, put every instruction
+  in one group of GNU's source operations, and appended 5.8 to
+  docs/plans/d4-native-subrs.md (2714674d, corrected after its review in
+  a6d6b955 and after the re-check in 72d58db8), each excess a list of
+  pieces with Emaxx's and GNU's lines, summing to the measured excess,
+  each piece classed (a) removable by GNU's form, (b) not removable
+  without inventing something, or (c) another item's.  **Measured** (a
+  unit, GNU's in brackets; the excess over GNU's, 5.7's bound): `quo'
+  175.1 (158.0) +16.0, bound 3.5; `funcall' 351.1 (316.0) +34.0, 18.5
+  with A2.3's 15; `funcall-subr' 217.2 (209.0) +7.1, 3.5; `delq' 176.1
+  (151.0) +24.0, 3.5; `member' 167.2 (160.0) +6.1, 3.5; `point' 70.2
+  (57.0) +12.1, 6.5 with A3.6's 3.  `funcall' and `funcall-subr' are 1.0
+  and 1.1 above round 468's table: round 469's binary executes one more
+  alignment no-op on each path, every real instruction unchanged.  **The
+  stages** (the (a) pieces, by the excess removed; "measured" a scratch
+  build of the stage alone): S20 Fmemq's maybe_quit on the record it
+  holds (`member' 167.2 to 148.1, measured), S21 the subr arm in
+  funcall_subr's form (`funcall-subr' about 14, the frame recorded
+  before an arity error as funcall_subr records it), S22 the byte-code
+  arm ends the call as the Rust Ffuncall does, by `RecordedCall' (8,
+  measured), S23 `quo' in line in its entry (175.1 to 169.1, measured),
+  S24 one Ffuncall path for native code (about 4), S25 a buffer bounded
+  by BUF_BYTES_MAX and the positions made by make_fixnum (`point' 70.2
+  to 67.1, measured; it replaces round 466's deviation, the position
+  readers' fixnum range test), S26 maybe_gc's test through the existing
+  trigger read (`funcall' 2; with S22, 351.1 to 341.1, measured).  No
+  stage adds a static, cache, table, tag or fast path.  **The (b)
+  pieces**, proposed deviations by name, each shown by a form that is
+  GNU's built and measured or by the plan's own decisions: "the `Result'
+  of a body called from its entry" (1.3 item 3), "the interpreter of a
+  body whose DEFUN reads no thread state", "S-DERIVED's pointer across a
+  call", "the byte-code arm tests what the activation left" (GNU trusts
+  the program: a lexical function that returns leaving a binding crashes
+  GNU, where Emaxx undoes it), "symbol-plist's entry keeps the unbound
+  test", "the division's 64-to-32-bit bypass" (the x86 backend's tuning;
+  no source form of a 64-bit division avoids it) and "LLVM's code of
+  GNU's form, shown" (lisp.h's subtract-and-mask tag test is folded by
+  LLVM into Emaxx's `and; cmp', the review's check; GNU's out-of-line
+  number check and data.c's untagging order built and dearer; lisp.h's
+  regrow form the same code).  A piece of one instruction left untried
+  is "unshown" and in no deviation.  **The (c) pieces**: A2.3's
+  verified-program lookup (15, covered by 5.7), and, not covered, the
+  Edebug and `backtrace-eval' tests, the frame's owns-nothing test, the
+  program's count mask and the verified machine's frame; A4.3's maybe_gc
+  word left after S26 (1); A3.6's borrow test in `point' (3, covered)
+  and the frame its panic call keeps (2).  **Expected after S20 to
+  S26**: `member' 148.1 and `funcall-subr' about 203, within the bound;
+  `quo' 169.1 and `funcall' about 337, within it once the shown (b) is
+  recorded; `delq' 176.1, once the shown (b) and its padding and one
+  `jmp' are; `point' 67.1, once its frame counts with A3.6's exception
+  and its padding is recorded.  **The review** (one reviewer; it
+  measured all six probes again, each within 0.1 of 5.8, and partitioned
+  `quo', `funcall' and `delq' itself, summing exactly) failed ten
+  findings, all fixed in a6d6b955 and passed on re-check: pieces blamed
+  on LLVM with no form tried (scratch builds s470c and s470d tried them;
+  the untried one-instruction pieces became "unshown"); an existing
+  form, the Rust Ffuncall's `RecordedCall' path, not tried (now S22,
+  removing the record's index test the first draft proposed as a
+  deviation); maybe_gc's read miscited and its existing
+  three-instruction form not used (now S26); the first S22, removing the
+  return test, not behaviour-neutral (GNU crashes on a program that
+  leaves a binding; withdrawn, the test a deviation); `funcall-subr''s
+  saving from S24 without basis; S20's pieces misattributed; `delq''s
+  and `funcall''s outcomes resting on unclassed pieces; wrong citations;
+  and S25's withdrawal of round 466's deviation not said.  The
+  re-check's five smaller items (what S22 removes by its own listing,
+  its guard row expecting a value GNU does not give, a deviation of
+  F14's kind misnamed, S26 counted for `funcall-subr', three wording
+  slips) were fixed in 72d58db8 and passed; the second re-check's one
+  (`funcall''s shown sum without R3's 7) was fixed in 29b61a34.
+  **Decided** (29b61a34, the plan's 5.9): S20 to S26 are D4's remaining
+  work in that order, each a round with a guard, one review and the cost
+  condition, S21 and S25 carrying tests compared with GNU's; the seven
+  names are adopted, each recorded with its instructions against GNU's
+  lines in the entry of the stage that leaves its probe's final code,
+  and none widens a bound; a stage whose probe still executes an unshown
+  piece shows or removes it; the executed padding of the jump-erratum
+  options (.cargo/config.toml) is one deviation by name, "the
+  jump-erratum padding"; `point''s frame counts with A3.6's exception
+  (`point' +8 until A3.6); A2.3 must take the verified machine's frame
+  and its tests with the program, so that no probe is dearer than 5.7
+  allows; D4 is done when S20 to S26 have landed and every native probe
+  meets 5.7 with the deviations recorded.  **Validation**: no runtime
+  code, test or generated table changed (the round's diff is the plan);
+  rustfmt and `cargo check' clean; the round audit reports no hard
+  finding.  **Cost**: none; the binary is round 469's.
 - **Round 367 is unfinished: its draft is packaged in `wip/r367/`, and
   `src/` is round 366's.**  The subject is the finding below that `nil'
   and `t' are symbols to eval_sub.  `wip/r367/impl.patch` is the change
@@ -33270,6 +33369,26 @@ ert-tests as a whole 26,307 ms against 27,211.
   The first acceptance was in round 396's run: GNU's side timed out.
 
 **Findings recorded, not fixed:**
+- **Found after the scope lock (round 470), outside the round.**
+  .cargo/config.toml's comment on the jump-erratum options says the
+  padding is "prefixes on the instructions before the jump wherever they
+  take them ..., not executed no-ops"; the round's and the review's
+  instruction-level listings show executed `nop's (`xchg %ax,%ax',
+  `nopw') before aligned jumps in every probe, where an instruction
+  before the jump could not take a prefix (rounds 463, 467 and 469
+  counted them); the comment overstates the option's effect.
+  symbol-plist, symbol-name and bare-symbol signal on the unbound
+  marker, which `backtrace--locals' can hand Lisp, where GNU's
+  BARE_SYMBOL_P accepts it (round 468 kept bare-symbol's test as a
+  deviation).  abi.rs's each_subr_carries_the_constant_entry_of_its_name
+  depends on how the gate profile splits code into units (round 470's
+  S24 build passed it; to be re-run when S24 lands).  A byte-code
+  function of lexical binding that returns with a binding it made still
+  on the stack (one `make-byte-code' builds; the compiler emits none)
+  crashes GNU 30.2 ("free(): invalid pointer": Breturn goes to `exit'
+  with no unbind, bytecode.c 882-915 and 1773-1777, and Ffuncall drops
+  specpdl's top entry, eval.c 3098), where Emaxx undoes the binding and
+  answers; round 470's plan keeps Emaxx's answer.
 - **Found after the scope lock (round 469), outside the round.**  One
   line each: `unlock-file' with a handler answers the handler's value,
   where GNU's Funlock_file (filelock.c 691-694) calls the handler and
