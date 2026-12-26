@@ -4872,20 +4872,23 @@ fn funcall_function_cell(
 /// callee (a symbol in the cell, a void cell, a list), which
 /// funcall_general follows, loads or signals for.
 ///
-/// ARMS_IN_LINE is true in Ffuncall's own entry (`direct_native_funcall'),
-/// whose native and subr arms are its code, and false in the subrs that
-/// call Ffuncall (mapcar1, Fmaphash, Fapply), whose call of it GNU makes
-/// out of line: there each arm is a call, as the byte-code arm is
-/// everywhere, so that the frame records and exits of the arms they do
-/// not take are not their functions' code and their loops keep their own
-/// registers and blocks.
+/// NATIVE_ARM_IN_LINE is true in Ffuncall's own entry
+/// (`direct_native_funcall'), whose native arm is its code, and false in
+/// the subrs that call Ffuncall (mapcar1, Fmaphash, Fapply), whose call of
+/// it GNU makes out of line: there the native arm is a call, as the
+/// byte-code arm is everywhere, so that its record, calls and exit are
+/// not their functions' code (in line, they moved those functions'
+/// registers and blocks on the byte-code arm's path: native `mapcar' of a
+/// byte-compiled function 38 instructions a unit dearer, `maphash' 10).
+/// The subr arm stays in line there, as before: out of line, its call
+/// made native `mapcar' of a subr 13 instructions an element dearer.
 ///
 /// # Safety
 /// ARGUMENTS hold the function at least and are live: `funcall''s entry
 /// tests its count first, Fapply's count is at least one, and call2's
 /// and call3's arrays hold the function.
 #[inline(always)]
-unsafe fn plain_native_funcall<const ARMS_IN_LINE: bool>(
+unsafe fn plain_native_funcall<const NATIVE_ARM_IN_LINE: bool>(
     active: &ActiveCall,
     arguments: NativeArgs,
 ) -> Option<NativeWord> {
@@ -4908,18 +4911,14 @@ unsafe fn plain_native_funcall<const ARMS_IN_LINE: bool>(
             if crate::lisp::alloc::vectors::subr_is_allocated(header) {
                 let native =
                     RegisteredNative(crate::lisp::types::NativeFunctionRef::from_raw(header));
-                if ARMS_IN_LINE {
+                if NATIVE_ARM_IN_LINE {
                     invoke_plain_native_funcall(active, function, native, call_arguments)
                 } else {
                     invoke_plain_native_funcall_apart(active, function, native, call_arguments)
                 }
             } else {
                 let subr = crate::lisp::types::BuiltinRef::from_raw(header as usize);
-                if ARMS_IN_LINE {
-                    invoke_plain_builtin_funcall(active, function, subr, call_arguments)
-                } else {
-                    invoke_plain_builtin_funcall_apart(active, function, subr, call_arguments)
-                }
+                invoke_plain_builtin_funcall(active, function, subr, call_arguments)
             }
         } else if crate::lisp::alloc::vectors::header_is(
             header,
@@ -4986,8 +4985,8 @@ fn invoke_plain_native_funcall(
 }
 
 /// `invoke_plain_native_funcall' out of line, for the subrs that call
-/// Ffuncall out of line (`plain_native_funcall's ARMS_IN_LINE false), as
-/// mapcar1 calls Ffuncall.
+/// Ffuncall out of line (`plain_native_funcall's NATIVE_ARM_IN_LINE
+/// false), as mapcar1 calls Ffuncall.
 #[inline(never)]
 fn invoke_plain_native_funcall_apart(
     active: &ActiveCall,
@@ -4996,19 +4995,6 @@ fn invoke_plain_native_funcall_apart(
     arguments: NativeArgs,
 ) -> Option<NativeWord> {
     invoke_plain_native_funcall(active, function, native, arguments)
-}
-
-/// `invoke_plain_builtin_funcall' out of line, for the subrs that call
-/// Ffuncall out of line (`plain_native_funcall's ARMS_IN_LINE false), as
-/// mapcar1 calls Ffuncall.
-#[inline(never)]
-fn invoke_plain_builtin_funcall_apart(
-    active: &ActiveCall,
-    function: Value,
-    subr: crate::lisp::types::BuiltinRef,
-    arguments: NativeArgs,
-) -> Option<NativeWord> {
-    invoke_plain_builtin_funcall(active, function, subr, arguments)
 }
 
 /// eval.c:Ffuncall's exit for a call the plain native arms recorded at
