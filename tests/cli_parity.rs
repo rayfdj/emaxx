@@ -5372,11 +5372,12 @@ fn native_byte_compiled_and_interpreted_walks_quit_as_for_each_tail_does() {
 (defun zz-h (op a b c) (condition-case e (list 'returned (zz-body a)) (error (list 'handled e))))
 (defun zz-b (op a b c) (list 'returned (zz-body a)))
 (defun zz-i (op a b c) (list 'returned (zz-body a)))
-;; The debuggers, entered at the quit: each runs Lisp (native, byte
-;; code and interpreted) and returns, so that the quit returns and the
-;; walk goes on; one re-arms the quit for the walk's next check; one
-;; joins a thread; one stores the walked element into the list's third
-;; cell; one throws and one signals.
+;; The debuggers, entered at the quit.  The first runs Lisp (native
+;; calling byte code calling interpreted) and returns, so that the quit
+;; returns and the walk goes on, and re-arms the quit for each check of
+;; a long walk; the second joins a thread and the third stores `z' into
+;; the walked list's third cell, each then returning; the fourth throws
+;; and the fifth signals.
 (defun zz-work (x) (list x (length zz-log)))
 (defun zz-work-b (x) (cons x (zz-work x)))
 (defun zz-dbg-ret (&rest args)
@@ -5399,10 +5400,12 @@ fn native_byte_compiled_and_interpreted_walks_quit_as_for_each_tail_does() {
   (lambda (_x _y) (setq zz-count (1+ zz-count)) (when (= zz-count k) (setq quit-flag t)) nil))
 (defun zz-catch (f &rest args)
   (condition-case e (apply f args) (error (list 'caught e)) (quit (list 'quit e))))
-;; The debugger entered at the quit that F's walk takes, under a
-;; handler that names `debug' for `quit' (so that the debugger is
-;; called and a quit it returns from goes on); the value, whether
-;; `quit-flag' is left set, and what the debugger logged.
+;; The debugger entered at the first quit check F's call reaches (the
+;; walk's, or one before it: eval_sub's in the interpreter, Bcall's for
+;; byte code's `plist-member'), under a handler that names `debug' for
+;; `quit' (so that the debugger is called and a quit it returns from
+;; goes on); the value, whether `quit-flag' is left set, and what the
+;; debugger logged.
 (defun zz-dcatch (dbg f &rest args)
   (setq zz-log nil)
   (let ((r (catch 'zz-dq
@@ -5416,8 +5419,9 @@ fn native_byte_compiled_and_interpreted_walks_quit_as_for_each_tail_does() {
 ;; walk's in native code; whether *Messages* has grown when the walk
 ;; returns (from the call's start: a message shown earlier, the atimer
 ;; expiring before the hash, answers alike).  Byte code's `memq' and
-;; `assq' are left out here: their walks in place test `quit-flag'
-;; alone and not `pending_signals', outside this stage.
+;; `assq' are left out here: neither makes maybe_quit's test of
+;; `pending_signals' (`memq''s walk in place tests `quit-flag' alone at
+;; its check, `assq''s before it walks), outside this stage.
 (defmacro zz-mpos () '(with-current-buffer "*Messages*" (point-max)))
 (defmacro zz-tbody ()
   '(progn (setq zz-hash (secure-hash 'sha256 zz-hstr)) (let ((r (zz-body a))) (list 'returned r (zz-mpos)))))

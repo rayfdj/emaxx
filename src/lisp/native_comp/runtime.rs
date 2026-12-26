@@ -7029,14 +7029,16 @@ fn collect_active(stack_top: *const NativeWord) -> Result<(), LispError> {
 }
 
 /// lisp.h:maybe_quit in a helper of native code that holds the active
-/// call's record ACTIVE: quit-flag and the pending signals read through
-/// that record, as `delq_body''s walk reads them through the interpreter
-/// it holds, and only when one is set probably_quit, given the record's
-/// environment, its error remembered through the record.  The debugger a
-/// quit enters runs Lisp, under which a nested call names its own
-/// pointers in the record and a thread switch writes the interpreter's
-/// shell (S-DERIVED): a caller holds no reference made from the record
-/// across this, and reads the record's pointers again after it.
+/// call's record ACTIVE: quit-flag read through the record's interpreter
+/// and the pending signals from the process-wide PENDING_SIGNALS, as
+/// GNU's pending_signals is a global (`delq_body''s walk reads them alike,
+/// quit-flag through the interpreter it holds), and only when one is set
+/// probably_quit, given the record's environment, its error remembered
+/// through the record.  The debugger a quit enters runs Lisp, under which
+/// a nested call names its own pointers in the record and a thread switch
+/// writes the interpreter's shell (S-DERIVED): a caller holds no
+/// reference made from the record across this, and reads the record's
+/// pointers again after it.
 #[inline(always)]
 fn native_maybe_quit(active: &ActiveCall) {
     if unsafe { &*active.interpreter.get() }.quit_check_clear() {
@@ -7049,8 +7051,10 @@ fn native_maybe_quit(active: &ActiveCall) {
     }
 }
 
-/// lisp.h:maybe_quit out of line, the link table's for native code,
-/// which holds no record: `native_maybe_quit' of the active call.
+/// lisp.h:maybe_quit out of line, `native_maybe_quit' of the active
+/// call: the link table's, for native code's own checks, which hold no
+/// record, and native_proper_list_length's, which tests the flags
+/// through its record first and calls it in probably_quit's place.
 extern "C" fn runtime_maybe_quit() {
     with_active(native_maybe_quit);
 }
