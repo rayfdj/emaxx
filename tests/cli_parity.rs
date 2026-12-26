@@ -5936,6 +5936,220 @@ fn each_count_native_code_passes_funcall_answers_as_gnus() {
 }
 
 #[test]
+fn native_funcall_of_a_subr_signals_its_arity_from_the_frame_as_funcall_subr() {
+    // A guard for the D4 plan's stage S21.  Native code's Ffuncall
+    // (eval.c 3067-3101) records its frame (3086) before funcall_general
+    // reaches funcall_subr (3136-3194), which tests the count against
+    // min_args and max_args once (3139-3147), calls function.aN for a
+    // maximum of at most eight (3156-3176) or aMANY for MANY or more
+    // than eight (3183-3184), and signals invalid-function for a
+    // special form and wrong-number-of-arguments for any other count
+    // (3187-3193) by xsignal from inside the frame; Ffuncall then reads
+    // its record at `count' for the debugger at its exit and pops it
+    // (3096-3098).  From one natively compiled function with no handler
+    // of its own (its native caller's condition-case has a handler-bind
+    // inside it) and from one with a condition-case of its own, each
+    // with `debug-on-error' and `debug' in the handler's conditions:
+    // `funcall', `apply', `mapcar' and `maphash' of subrs with a wrong
+    // count, fixed with optionals (`substring'), exact (`car'), of none
+    // (`point'), of eight (`completing-read'), MANY with a minimum
+    // (`max', `funcall', `make-byte-code', `call-process-region'),
+    // special forms by symbol and as the object, `backtrace-eval' (which
+    // the arm leaves to the full path, the plan's S6), and native
+    // functions with an optional, with &rest and with more than eight
+    // (GNU's aMANY takes a count above the maximum); a signal from inside
+    // a subr; byte code a subr runs that signals from a byte op and
+    // catches it inside the subr, with `debug-on-error' and with the
+    // frame marked; `backtrace-debug' marking the frame of `mapcar',
+    // `funcall', `apply', `eval' and a native function, whose debugger
+    // at the exit returns, throws and signals.  A row is what each
+    // caller answered, what the handler-bind handler and the debugger
+    // were given with the four frames below their own, and the frames
+    // left after the call; then the depth and the frames after many
+    // calls through the arms that return and that signal their arity.
+    // Spread lists of one element are left out: GNU's Fapply stores
+    // their car in the argument vector the frame of `apply' shows
+    // (2719-2723), which native code's Fapply does not.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "native-funcall-subr-arity.el",
+        r##";;; -*- lexical-binding: t -*-
+(define-error 'zz-err "zz")
+(defvar zz-log nil)
+;; A summary of a value, and of the four frames below the innermost
+;; frame of MARK, as `backtrace-frames' reads them (flags included).
+(defun zz-sh (x &optional depth)
+  (cond ((or (symbolp x) (numberp x) (stringp x)) x)
+        ((subrp x) (list 'subr (subr-name x)))
+        ((consp x) (if (> (or depth 0) 4) 'cons
+                     (cons (zz-sh (car x) (1+ (or depth 0))) (zz-sh (cdr x) (1+ (or depth 0))))))
+        (t (type-of x))))
+(defun zz-fr (mark)
+  (let ((fs (cdr (memq mark (mapcar (lambda (f) (if (eq (nth 1 f) mark) mark f))
+                                    (backtrace-frames)))))
+        (n 0) r)
+    (while (and fs (< n 4))
+      (let ((f (car fs)))
+        (push (list (car f) (zz-sh (nth 1 f))
+                    (if (car f) (mapcar #'zz-sh (nth 2 f)) (length (nth 2 f)))
+                    (nth 3 f))
+              r))
+      (setq fs (cdr fs) n (1+ n)))
+    (nreverse r)))
+;; The debugger, and a handler-bind handler: each notes what it was given
+;; and the frames below its own.  At a frame's exit the debugger's value is
+;; the call's.
+(defvar zz-dbg-exit nil)
+(defun zz-dbg (&rest args)
+  (push (list 'dbg (zz-sh args) (zz-fr 'zz-dbg)) zz-log)
+  (cond ((not (eq (car args) 'exit)) nil)
+        ((eq zz-dbg-exit 'throw) (throw 'zz-tag (list 'thrown (zz-sh (cadr args)))))
+        ((eq zz-dbg-exit 'signal) (signal 'zz-err (list (zz-sh (cadr args)))))
+        (t (list 'dbg-exit (zz-sh (cadr args))))))
+(defun zz-hb (e) (push (list 'hb (zz-sh e) (zz-fr 'zz-hb)) zz-log))
+(dolist (f '(zz-sh zz-fr zz-dbg zz-hb)) (byte-compile f))
+;; The callees that run Lisp inside a subr: byte code that marks the
+;; frame of the subr calling it for the debugger at its exit
+;; (`backtrace-debug'), that signals from a byte op and catches it, and
+;; both.
+(defun zz-bc-catch (x) (condition-case e (aref [] x) (args-out-of-range (list 'caught (zz-sh e)))))
+(defun zz-bc-catch-debug (x)
+  (condition-case e (aref [] x) ((debug args-out-of-range) (list 'caught (zz-sh e)))))
+(defun zz-bc-mark (x) (backtrace-debug 0 t 'mapcar) (list 'marked x))
+(defun zz-bc-mark-catch (x)
+  (backtrace-debug 0 t 'mapcar)
+  (list 'marked (condition-case e (aref [] x) (args-out-of-range (list 'caught (zz-sh e))))))
+(defun zz-bc-mark-funcall () (backtrace-debug 0 t 'funcall) 'marked)
+(defun zz-bc-mark-apply (&rest r) (backtrace-debug 0 t 'apply) (cons 'marked r))
+(defun zz-bc-mark-eval () (backtrace-debug 0 t 'eval) 'marked)
+(defun zz-bc-signal (x) (signal 'zz-err (list x)))
+(dolist (f '(zz-bc-catch zz-bc-catch-debug zz-bc-mark zz-bc-mark-catch zz-bc-mark-funcall
+             zz-bc-mark-apply zz-bc-mark-eval zz-bc-signal))
+  (byte-compile f))
+;; The native callers: with no handler of its own (the handler is
+;; `zz-catch''s), and with one in the same function.
+(defmacro zz-body ()
+  '(cond ((eq op 0) (funcall f))
+         ((eq op 1) (funcall f (nth 0 a)))
+         ((eq op 2) (funcall f (nth 0 a) (nth 1 a)))
+         ((eq op 3) (funcall f (nth 0 a) (nth 1 a) (nth 2 a)))
+         ((eq op 4) (funcall f (nth 0 a) (nth 1 a) (nth 2 a) (nth 3 a)))
+         ((eq op 9) (funcall f (nth 0 a) (nth 1 a) (nth 2 a) (nth 3 a) (nth 4 a)
+                             (nth 5 a) (nth 6 a) (nth 7 a) (nth 8 a)))
+         ((eq op 10) (funcall f (nth 0 a) (nth 1 a) (nth 2 a) (nth 3 a) (nth 4 a)
+                              (nth 5 a) (nth 6 a) (nth 7 a) (nth 8 a) (nth 9 a)))
+         ((eq op 'apply) (apply f a))
+         ((eq op 'mapcar) (mapcar f a))
+         ((eq op 'maphash) (maphash f a))
+         (t (error "No op %s" op))))
+(defun zz-n (op f a) (zz-body))
+(defun zz-nh (op f a) (condition-case e (zz-body) ((debug error) (list 'in (zz-sh e)))))
+(defun zz-catch (op f a)
+  (condition-case e
+      (handler-bind ((error #'zz-hb)) (zz-n op f a))
+    ((debug error) (list 'out (zz-sh e)))))
+;; Native callees: fixed with an optional, &rest, more than eight, and one
+;; that marks its own frame.
+(defun zz-n2 (a &optional b) (list 'n2 a b))
+(defun zz-nr (a &rest r) (list 'nr a r))
+(defun zz-n9 (a b &optional c d e f g h i) (list 'n9 a b c d e f g h i))
+(defun zz-nmark () (backtrace-debug 0 t 'zz-nmark) 'nmarked)
+(dolist (f '(zz-n zz-nh zz-catch zz-n2 zz-nr zz-n9 zz-nmark))
+  (native-compile f))
+(dolist (f '(zz-n zz-nh zz-catch zz-n2 zz-nr zz-n9 zz-nmark))
+  (unless (native-comp-function-p (symbol-function f)) (error "%s is not native" f)))
+(defun zz-one (caller op f a)
+  (setq zz-log nil internal-when-entered-debugger -1)
+  (let* ((debugger #'zz-dbg)
+         (debug-on-error t)
+         (n (length (backtrace-frames)))
+         (r (catch 'zz-tag (funcall caller op f a))))
+    (list (zz-sh r) (reverse zz-log) (- (length (backtrace-frames)) n))))
+(byte-compile 'zz-one)
+(defun zz-row (op f a &optional exit)
+  (let ((zz-dbg-exit exit))
+    (list op f (zz-sh a) exit (zz-one #'zz-catch op f a) (zz-one #'zz-nh op f a))))
+(let ((print-escape-newlines t)
+      (h (make-hash-table)))
+  (puthash 'k 1 h)
+  (dolist (row (list
+                ;; Fixed with optionals, exact, none, eight.
+                (zz-row 0 'substring nil)
+                (zz-row 1 'substring '("abc"))
+                (zz-row 4 'substring '("abc" 1 2 3))
+                (zz-row 0 'car nil)
+                (zz-row 2 'car '((1) 2))
+                (zz-row 1 'point '(1))
+                (zz-row 1 'completing-read '("p"))
+                (zz-row 9 'completing-read '("p" nil nil nil nil nil nil nil nil))
+                (zz-row 1 (symbol-function 'substring) '(x))
+                ;; MANY with a minimum.
+                (zz-row 0 'max nil)
+                (zz-row 2 'max '(1 2))
+                (zz-row 0 'funcall nil)
+                (zz-row 3 'make-byte-code '(0 "" []))
+                (zz-row 2 'call-process-region '(1 2))
+                ;; Special forms.
+                (zz-row 0 'progn nil)
+                (zz-row 1 'if '(t))
+                (zz-row 2 'if '(t 1))
+                (zz-row 1 'quote '(x))
+                (zz-row 3 'setq '(a 1 2))
+                (zz-row 1 (symbol-function 'if) '(t))
+                ;; backtrace-eval, which the arm leaves to the full path.
+                (zz-row 1 'backtrace-eval '(1))
+                ;; Native functions: an optional, &rest, more than eight.
+                (zz-row 0 'zz-n2 nil)
+                (zz-row 3 'zz-n2 '(1 2 3))
+                (zz-row 0 'zz-nr nil)
+                (zz-row 1 'zz-n9 '(1))
+                (zz-row 9 'zz-n9 '(1 2 3 4 5 6 7 8 9))
+                (zz-row 10 'zz-n9 '(1 2 3 4 5 6 7 8 9 10))
+                ;; Through apply, mapcar and maphash.
+                (zz-row 'apply 'substring '("abc" 1 2 3))
+                (zz-row 'apply 'if '(t 1))
+                (zz-row 'apply 'max nil)
+                (zz-row 'mapcar 'cons '(1 2))
+                (zz-row 'mapcar 'if '(1))
+                (zz-row 'maphash 'car h)
+                (zz-row 'maphash 'progn h)
+                ;; A signal inside the subr.
+                (zz-row 1 'car '(1))
+                (zz-row 2 'mapcar '(zz-bc-signal (1)))
+                ;; Byte code run by the subr signals and catches inside it.
+                (zz-row 2 'mapcar '(zz-bc-catch (1 2)))
+                (zz-row 2 'mapcar '(zz-bc-catch-debug (1)))
+                (zz-row 3 'funcall '(funcall zz-bc-catch 3))
+                ;; backtrace-debug marks the subr's frame: the debugger at its exit.
+                (zz-row 2 'mapcar '(zz-bc-mark (1 2)))
+                (zz-row 2 'mapcar '(zz-bc-mark-catch (1)))
+                (zz-row 1 'funcall '(zz-bc-mark-funcall))
+                (zz-row 3 'apply '(zz-bc-mark-apply 1 (2 3)))
+                (zz-row 1 'eval '((zz-bc-mark-eval)))
+                (zz-row 0 'zz-nmark nil)
+                ;; The debugger at the exit throws, and signals.
+                (zz-row 2 'mapcar '(zz-bc-mark (1)) 'throw)
+                (zz-row 2 'mapcar '(zz-bc-mark (1)) 'signal)
+                (zz-row 1 'funcall '(zz-bc-mark-funcall) 'throw)
+                (zz-row 0 'zz-nmark nil 'throw)
+                (zz-row 0 'zz-nmark nil 'signal)))
+    (prin1 row) (terpri))
+  ;; The depth and the frames after many calls through the arms, normal
+  ;; returns and arity errors.
+  (let ((max-lisp-eval-depth 200) (r nil))
+    (dotimes (_ 500)
+      (setq r (list (zz-n 1 'car '((ok))) (zz-n 2 'zz-n2 '(1 2)) (zz-n 'apply 'max '(1 2))))
+      (condition-case nil (zz-n 4 'substring '("abc" 1 2 3)) (error nil))
+      (condition-case nil (zz-n 1 'if '(t)) (error nil))
+      (condition-case nil (zz-n 0 'max nil) (error nil))
+      (condition-case nil (zz-n 1 'zz-n9 '(1)) (error nil)))
+    (prin1 (list 'depth r (length (backtrace-frames)))) (terpri)))
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
 fn native_delq_takes_a_quit_pending_when_its_walk_checks_for_one() {
     // fns.c's Fdelq (2075) walks LIST with FOR_EACH_TAIL (lisp.h 5874),
     // whose step calls maybe_quit each time its counter runs out, the
