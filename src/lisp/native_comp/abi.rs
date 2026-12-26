@@ -359,10 +359,14 @@ impl NativeSubr {
         &'static self,
         count: usize,
     ) -> Option<crate::lisp::primitives::DirectPrimitive> {
-        let maximum = self.max_args_word;
-        if count >= usize::from(self.min_args)
-            && (count as isize <= isize::from(maximum) || maximum == -2)
-        {
+        // funcall_subr's two tests of the maximum, `numargs <= maxargs'
+        // (the a0..a8 arm) and `maxargs == MANY' (the aMANY arm), as one
+        // comparison: with MANY -2, UNEVALLED -1 and a count never
+        // negative, COUNT is admitted when it lies under the maximum's
+        // successor taken unsigned, a fixed maximum's successor, MANY's
+        // the largest word and UNEVALLED's zero.
+        let bound = (isize::from(self.max_args_word) + 1) as usize;
+        if count >= usize::from(self.min_args) && count < bound {
             // SAFETY: a count within the range of a maximum that is a
             // count, or MANY: max_args is not UNEVALLED, so the subr holds
             // the union's `direct' (SubrFunction's invariant).
