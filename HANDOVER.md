@@ -261,6 +261,10 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   341.1 measured on scratch builds), seven deviations by name cover what
   it cannot, and A2.3, A4.3 and A3.6 hold the rest; the landing side
   decided them (5.9).  S20 is next.
+  Round 471: stage S20, native code's `memq', `assq' and `plist-member'
+  walks run lisp.h's maybe_quit on the record they hold, the two flags
+  read before probably_quit: `member' 167.1 to 147.1, 12.9 under GNU's
+  160.0, its final code's deviations recorded by name.  S21 is next.
 - **Done: D9** (round 376).  A one-argument recursion of dynamic-binding
   byte code costs 634.0 instructions a level against GNU's 636.2 (693.0
   before); the lexical one 360.1 against 314.9, and the suite's
@@ -28389,6 +28393,109 @@ setup_process_coding_systems's check now refuses). A 13-form
   code, test or generated table changed (the round's diff is the plan);
   rustfmt and `cargo check' clean; the round audit reports no hard
   finding.  **Cost**: none; the binary is round 469's.
+- **Round 471: native code's walks run Fmemq's maybe_quit on the record
+  they hold, lisp.h's two reads before probably_quit (M2, D4, the plan's
+  stage S20; not closed).**  **GNU**: Fmemq walks by FOR_EACH_TAIL
+  (fns.c 1918-1925, lisp.h 5905-5914), whose maybe_quit reads Vquit_flag
+  and pending_signals in line and calls probably_quit only when one is
+  set (lisp.h 3942-3946, eval.c probably_quit); Fassq and Fplist_member
+  walk the same way.  **Before**: `native_memq', `native_assq' and
+  `native_plist_member' held the active call's record and called
+  `runtime_maybe_quit', the link table's helper for native code, which
+  found the record again through ACTIVE_CALL (the thread-local read and
+  its null test) and loaded the environment before the interpreter's
+  maybe_quit tested the flags; `delq_body''s walk already ran maybe_quit
+  through the interpreter it holds.  **The change**: e8c2d323 adds
+  `native_maybe_quit(active)', lisp.h's maybe_quit for a helper that
+  holds the record, and native_memq calls it; `runtime_maybe_quit'
+  becomes `with_active(native_maybe_quit)', the helper kept for native
+  code's own checks, which hold no record; f64e88c3 makes native_assq
+  and native_plist_member call it, the latter's pending-error test kept
+  (native_proper_list_length already tests both flags in line through
+  its record and calls the helper only when one is set, and is left);
+  5b27f977 tests the flags (`quit_check_clear') through the record first
+  and calls `Interpreter::probably_quit' (made pub(crate)) with the
+  record's environment only when one is set, which removed the
+  environment's load LLVM had put before the test.  The references made
+  from the record live for the call alone; the walks read the record's
+  pointers again after it (S-DERIVED).  No static, cache, thread-local,
+  table or fast path was added.  **Tests**, committed before the change:
+  a cli_parity guard (1da656fa, 177 lines) of `memq', `member', `assq'
+  and `plist-member' from native code with no handler and with one, byte
+  code and the interpreter: a quit pending on short and long lists and
+  under `inhibit-quit'; the debugger entered at the quit
+  (`debug-on-quit', CONTINUABLE, eval.c 1828 and 1955) running native,
+  byte-code and interpreted Lisp and returning so the walk goes on,
+  re-arming the quit for five entries at the steps 2, 6, 14, 30 and 62,
+  joining a thread, storing into the list walked, throwing and
+  signalling; a `plist-member' predicate that sets `quit-flag'; and a
+  pending signal, a delayed message's atimer expiring during a
+  `secure-hash' before the walk.  GNU, the base and the head print the
+  same 60 lines, plain and under EMAXX_GC_VERIFY=1.  No test changed.
+  **The review** (one reviewer) passed the scope (`native_maybe_quit' is
+  lisp.h's maybe_quit and the old helper's body on a given record, the
+  environment's reference now made on the slow path only), the soundness
+  (the walks reload the record's interpreter and state after
+  probably_quit, in the disassembly, and a remembered error leaves the
+  walk by longjmp on every production frame, as GNU's quit does, the
+  base's form), the behaviour (the guard's whole output byte-identical
+  on GNU, the base and the head, and on the head under
+  EMAXX_GC_VERIFY=1), the guard (three binary-patched copies of the
+  head, each skipping one walk's check, each fail it), the cost and the
+  leftover (its own listing, 93 against GNU's 107, each piece where and
+  as classed), and failed F1, two new comments misstating the code (the
+  pending signals are the process-wide PENDING_SIGNALS, not read through
+  the record; runtime_maybe_quit has a caller that holds a record), and
+  F2, the log's evidence for callint's placement (the head is not lower
+  by function in every work directory, and memcmp does not move between
+  runs in one); the fix pass corrected those two comments and four
+  comments of the guard's Lisp program that the same check found
+  misstated (9f4af93c, comments only), and the log restates callint's
+  account; the re-check passed F1 and found F3, one more comment of the
+  guard's program that omitted a quit check native code's `plist-member'
+  reaches before its walk under its own handler (830d2234, comments
+  only), and one sentence of the log's restatement that took two PAD
+  settings for work directories, corrected; a second re-check passed
+  them.  **Validation** of the round's commits through 5b27f977, gate
+  profile, one test thread a process, run as a user other than root: the
+  grouped gate 3,917 passed, 0 failed, 2 ignored; cli 30, cli_parity 315
+  (the round's guard among them), ert_runner 3, native_comp_identity 1,
+  native_thread_continuations 18, package_lifecycle 5, runtime_ownership
+  7 and runtime_forgotten_handle 1; the doctests, 9 passing and 18 that
+  must fail to compile; the harness's own tests 59.  9f4af93c and
+  830d2234 change comments only (830d2234 in the guard's Lisp program);
+  the guard, run on its own on 830d2234's text, passes plain and under
+  EMAXX_GC_VERIFY=1.  The round audit reports no hard finding, 228
+  changed lines with 1 test and 1 assertion added.  Clippy `-D warnings'
+  and rustfmt clean.  **Cost** (callgrind, the minimal environment, the
+  base b471a, round 469's code, the head h471c, 5b27f977's):
+  `native-member' 167.1 to 147.1 (GNU 160.0 in the same session), an
+  excess of -14.0 against 5.7's bound of 3.5 (the base +5.9); every
+  other native probe within 0.1 of the base; scratch probes of `assq'
+  and `plist-member' from native code 173.1 to 163.1 (GNU 148.0) and
+  186.1 to 182.2 (GNU 173.0); probes.sh within 0.6 but mapcar-bc 7.6
+  cheaper and callint +427.6: native_memq is 405 lower in every run, and
+  what rises is unchanged code (normalized objdump), the symbol-name
+  address cache's misses (find_interned_in_buckets called 10.0 times a
+  unit on the base and 12.1 on the head in one pair of work
+  directories), whose count moves with the binary's and the stack's
+  addresses; by function the head reads from 117 under the base to 1,293
+  over it by environment (work directory and PAD), from 92 to 1,293 over
+  it at PAD 1000 by work directory alone, where the base's own runs
+  agree within 13: placement, as rounds 466 and 467 recorded.  Startup,
+  four runs each, 58,948 instructions lower.  **`member''s final code**
+  (S20 is the last stage on its path; 5.9): native_memq 79 and the entry
+  14 against Fmemq 85 and Fmember 22.  What is left over GNU's:
+  ACTIVE_CALL's `mov %fs; test; je' (3) in the entry, 5.7's bound,
+  inside the entry's credit of 8; and, recorded by name, "LLVM's code of
+  GNU's form, shown": the consp test after each step as `mov; and; cmp;
+  jne' against lisp.h's `lea; test; jne' (lisp.h 1494, fns.c 1920),
+  twice (2), and the regrow's `jmp' back to the consp test (1), where
+  GCC duplicates the test into the regrow's block (fns.c 1920; scratch
+  build s471a wrote the step as FOR_EACH_TAIL_INTERNAL's chained
+  condition and the `jmp' stayed); "the jump-erratum padding": two
+  executed `nopw 0x0(%rax,%rax,1)' before the consp test's `cmp' (2).
+  No unshown piece is left on the probe's path.
 - **Round 367 is unfinished: its draft is packaged in `wip/r367/`, and
   `src/` is round 366's.**  The subject is the finding below that `nil'
   and `t' are symbols to eval_sub.  `wip/r367/impl.patch` is the change
@@ -33343,6 +33450,35 @@ ert-tests as a whole 26,307 ms against 27,211.
   against 5.63), mule-tests (1.52 against 1.16), comp-tests (12.13
   against 11.81) and autorevert-tests (2.07 against 1.78).
 
+**On `bf6822f`** (round 469): the Rust gate (run 51922506473) failed on
+  its first attempt and passed on its one re-run.  The first attempt's
+  lightweight group died of signal 11 inside
+  `each_mapped_image_has_its_own_marks_in_sequence_and_at_once', the
+  pdumper test of each mapped image's marks, after two of the test's
+  three dumps; it is the group's 642nd test, as in the local gate's
+  order.  Ten local runs of the group under the gate's environment with
+  the gate's binary, and a memcheck run of the group past that test,
+  found nothing; the cause is unknown and the crash joins M3 as D136.
+  The re-run passed 3,917 library tests, the eight integration targets
+  (379), the binaries' tests (63) and the doc stage, nine doctests
+  passing and eighteen that must fail to compile, none failed.  The
+  frozen run (run 51922513051) matched all 7,928 outcomes with no
+  unsuccessful execution and no accepted pair
+  (`eglot-test-rust-completion-exit-function' passed on both sides,
+  7.18 s and 7.13 s).  Setup 69.0 s against 60.2 s (1.146), test bodies
+  277.9 s against 255.8 s (1.086), in all 1.098 (GNU's suite took 316 s,
+  a slower runner than round 468's 282 s); process-tests' bodies took
+  11.78 s against 1.89 s, `process-tests/multiple-threads-waiting'
+  waiting on Emaxx's side this run (9.69 s against 4 ms); without
+  process-tests the bodies read 1.048, without it and the eglot file
+  (33.65 s against 34.20 s) 1.058, as round 446's run on a runner as
+  slow read, and over the 38 files whose body took GNU more than a
+  second the median of the per-file body ratios is 1.021.  The widest
+  body gaps are tramp-tests (18.67 s against 16.19 s), comp-tests (15.24
+  against 13.77), mule-tests (2.83 against 1.90), semantic-utest-ia
+  (3.34 against 2.53), package-tests (6.65 against 5.96) and
+  electric-tests (0.87 against 0.56).
+
 **The eglot mismatch of rounds 383 to 389 is GNU's own race**, found on
   25 Nov by running the one test alone.
   `eglot-test-rust-completion-exit-function' connects twice
@@ -33369,6 +33505,23 @@ ert-tests as a whole 26,307 ms against 27,211.
   The first acceptance was in round 396's run: GNU's side timed out.
 
 **Findings recorded, not fixed:**
+- **Found after the scope lock (round 471), outside the round.**  Byte
+  code's `memq' and `assq' walks (vm.rs Bmemq's walk and
+  `assq_in_place') test `quit-flag' alone at the check, not the pending
+  signals, so a delayed message GNU's byte code shows inside the walk is
+  not shown.  Byte code's `length' of a list with a quit pending returns
+  its length and leaves the quit, where GNU's list_length quits at its
+  second step.  `assq' and `plist-member' from native code are 14.0 and
+  8.1 over GNU's count (scratch probes, round 471's log); no probe of
+  5.1 covers them.  native_plist_member tests for a pending error after
+  every quit check (6 instructions on its path), a test that can be true
+  only in the library tests' frames with no escape buffer, every
+  production frame leaving by longjmp at the check (round 471's review);
+  it is the base's form and part of `plist-member''s excess.  callint's
+  count moves by about 1,200 a unit with the work directory alone,
+  through the symbol-name address cache's misses (round 466's cache,
+  which GNU does not have), so callint's allowance of 50 cannot be
+  judged from one directory (round 471's review).
 - **Found after the scope lock (round 470), outside the round.**
   .cargo/config.toml's comment on the jump-erratum options says the
   padding is "prefixes on the instructions before the jump wherever they

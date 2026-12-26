@@ -6129,7 +6129,7 @@ fn native_assq(active: &ActiveCall, key: NativeWord, alist: NativeWord) -> Nativ
         q = q.wrapping_sub(1);
         let mut compare_tortoise = q != 0;
         if !compare_tortoise {
-            runtime_maybe_quit();
+            native_maybe_quit(active);
             n = n.wrapping_sub(1);
             compare_tortoise = n > 0;
         }
@@ -6240,7 +6240,7 @@ fn native_plist_member(
         q = q.wrapping_sub(1);
         let mut compare_tortoise = q != 0;
         if !compare_tortoise {
-            runtime_maybe_quit();
+            native_maybe_quit(active);
             if native_call_has_pending_error(active) {
                 return 0;
             }
@@ -6353,7 +6353,7 @@ fn native_memq(active: &ActiveCall, element: NativeWord, list: NativeWord) -> Na
         q = q.wrapping_sub(1);
         let mut compare_tortoise = q != 0;
         if !compare_tortoise {
-            runtime_maybe_quit();
+            native_maybe_quit(active);
             n = n.wrapping_sub(1);
             compare_tortoise = n > 0;
         }
@@ -7028,14 +7028,35 @@ fn collect_active(stack_top: *const NativeWord) -> Result<(), LispError> {
     .map(drop)
 }
 
+/// lisp.h:maybe_quit in a helper of native code that holds the active
+/// call's record ACTIVE: quit-flag read through the record's interpreter
+/// and the pending signals from the process-wide PENDING_SIGNALS, as
+/// GNU's pending_signals is a global (`delq_body''s walk reads them alike,
+/// quit-flag through the interpreter it holds), and only when one is set
+/// probably_quit, given the record's environment, its error remembered
+/// through the record.  The debugger a quit enters runs Lisp, under which
+/// a nested call names its own pointers in the record and a thread switch
+/// writes the interpreter's shell (S-DERIVED): a caller holds no
+/// reference made from the record across this, and reads the record's
+/// pointers again after it.
+#[inline(always)]
+fn native_maybe_quit(active: &ActiveCall) {
+    if unsafe { &*active.interpreter.get() }.quit_check_clear() {
+        return;
+    }
+    if let Err(error) = unsafe { &mut *active.interpreter.get() }
+        .probably_quit(unsafe { &mut *active.environment.get() })
+    {
+        remember_helper_error(active, error);
+    }
+}
+
+/// lisp.h:maybe_quit out of line, `native_maybe_quit' of the active
+/// call: the link table's, for native code's own checks, which hold no
+/// record, and native_proper_list_length's, which tests the flags
+/// through its record first and calls it in probably_quit's place.
 extern "C" fn runtime_maybe_quit() {
-    with_active(|active| {
-        if let Err(error) = unsafe { &mut *active.interpreter.get() }
-            .maybe_quit(unsafe { &mut *active.environment.get() })
-        {
-            remember_helper_error(active, error);
-        }
-    });
+    with_active(native_maybe_quit);
 }
 
 /// GNU's function relocation array: the 15 non-subr C helpers followed by
