@@ -777,7 +777,10 @@ fn bytecode_call(
         crate::lisp::eval::BcallCallee::Native(native) => {
             crate::lisp::native_comp::call_function(interp, env, native, call_args)
         }
-        crate::lisp::eval::BcallCallee::Subr(subr) => interp.call_subr(subr, call_args, env, true),
+        // SAFETY: bcall_callee takes no special form to its Subr arm.
+        crate::lisp::eval::BcallCallee::Subr(subr) => unsafe {
+            interp.call_subr(subr, call_args, env, true)
+        },
         _ => interp.funcall_body(func, call_args, env),
     };
     let result = interp.settle_call_result(backtrace_depth, result, env);
@@ -965,7 +968,8 @@ fn call_plain(
             leave_recorded_call(vm.interp, backtrace_depth, result, vm.env)
         }
         crate::lisp::eval::PlainCallee::Subr(subr) => {
-            let result = vm.interp.call_subr(subr, call_args, vm.env, true);
+            // SAFETY: plain_bcall_callee takes no special form.
+            let result = unsafe { vm.interp.call_subr(subr, call_args, vm.env, true) };
             leave_recorded_call(vm.interp, backtrace_depth, result, vm.env)
         }
     };

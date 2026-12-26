@@ -1581,7 +1581,10 @@ impl Interpreter {
                     super::PlainCallee::Native(native) => {
                         crate::lisp::native_comp::call_function(self, env, native, args)
                     }
-                    super::PlainCallee::Subr(subr) => self.call_subr(subr, args, env, true),
+                    // SAFETY: plain_bcall_callee takes no special form.
+                    super::PlainCallee::Subr(subr) => unsafe {
+                        self.call_subr(subr, args, env, true)
+                    },
                 };
                 let result = self.settle_call_result(depth, result, env);
                 self.leave_plain_funcall(depth);
@@ -1679,7 +1682,8 @@ impl Interpreter {
             super::PlainCallee::Native(native) => {
                 crate::lisp::native_comp::call_function(self, env, native, args)
             }
-            super::PlainCallee::Subr(subr) => self.call_subr(subr, args, env, true),
+            // SAFETY: plain_bcall_callee takes no special form.
+            super::PlainCallee::Subr(subr) => unsafe { self.call_subr(subr, args, env, true) },
         };
         let result = self.settle_call_result(depth, result, env);
         self.leave_plain_funcall(depth);
@@ -2135,7 +2139,8 @@ impl Interpreter {
                         if subr.descriptor().max_args()
                             != crate::lisp::native_comp::abi::NativeMaxArgs::Unevalled =>
                     {
-                        Some(self.call_subr(subr, args, env, funcall))
+                        // SAFETY: the guard's test: no special form.
+                        Some(unsafe { self.call_subr(subr, args, env, funcall) })
                     }
                     _ => None,
                 },
@@ -2148,7 +2153,8 @@ impl Interpreter {
             {
                 return None;
             }
-            return Some(self.call_subr(subr, args, env, funcall));
+            // SAFETY: the test above: no special form.
+            return Some(unsafe { self.call_subr(subr, args, env, funcall) });
         }
         if let Some(native) = function.native_function_ref() {
             return Some(crate::lisp::native_comp::call_function(
@@ -2181,16 +2187,20 @@ impl Interpreter {
 
     /// eval.c:funcall_subr: a subr (not a special form) found in the live
     /// function cell, called with its arguments.
+    ///
+    /// # Safety
+    /// SUBR's max_args is not UNEVALLED, as the caller has tested
+    /// (`NativeSubr::call_evaluating').
     #[inline(always)]
-    pub(crate) fn call_subr(
+    pub(crate) unsafe fn call_subr(
         &mut self,
         subr: crate::lisp::types::BuiltinRef,
         args: &[Value],
         env: &mut Env,
         funcall: bool,
     ) -> Result<Value, LispError> {
-        subr.descriptor()
-            .call(self, args, env)
+        // SAFETY: the caller's.
+        unsafe { subr.descriptor().call_evaluating(self, args, env) }
             .map_err(|error| Self::builtin_call_error(subr.as_str(), args.len(), funcall, error))
     }
 

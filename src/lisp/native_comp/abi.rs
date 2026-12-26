@@ -349,6 +349,36 @@ impl NativeSubr {
         }
     }
 
+    /// `call' of a subr that is no special form, from a caller that has
+    /// tested it: funcall_subr's tests (eval.c 3139-3143, 3182) with
+    /// their UNEVALLED case the caller's, at least the minimum, and at
+    /// most a fixed maximum or any count for MANY, the one negative
+    /// maximum left.
+    ///
+    /// # Safety
+    /// The subr's max_args is not UNEVALLED, as the caller has tested,
+    /// taking a special form on its own path to the invalid-function
+    /// funcall_subr signals for one (eval.c 3190-3191).
+    #[inline(always)]
+    pub(crate) unsafe fn call_evaluating(
+        &'static self,
+        interp: &mut crate::lisp::eval::Interpreter,
+        args: &[crate::lisp::types::Value],
+        env: &mut crate::lisp::types::Env,
+    ) -> Result<crate::lisp::types::Value, crate::lisp::types::LispError> {
+        let (count, maximum) = (args.len(), self.max_args_word);
+        if count >= usize::from(self.min_args)
+            && (maximum < 0 || count as isize <= isize::from(maximum))
+            // SAFETY: max_args is a count or MANY, not UNEVALLED (the
+            // caller's), so the subr holds the union's `direct'
+            // (SubrFunction's invariant).
+            && let Some(direct) = unsafe { self.entry.direct }
+        {
+            return direct(interp, args, env);
+        }
+        self.call_by_facts(interp, args, env)
+    }
+
     /// The direct entry when the subr has one and COUNT arguments lie in
     /// its range, read from its own arity words by funcall_subr's tests
     /// (eval.c 3139-3143, 3182): at least the minimum, and at most a fixed
