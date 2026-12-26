@@ -201,14 +201,10 @@ impl NativeArgs {
 /// Call the same machine-word ABI that eval.c:funcall_subr calls directly.
 /// The surrounding native activation owns non-local-exit handling; this call
 /// must not interpose another setjmp frame between Ffuncall and the subr.
-/// CONVENTION is the caller's to say: in line, so that a caller that says
-/// it with a constant calls `call_fixed_target' or `call_many_target'
-/// with no convention word.
 ///
 /// # Safety
 /// TARGET is a function of CONVENTION taking ARGUMENTS' count (MANY: any),
 /// the member of `SubrFunction' read for them, and the words are live.
-#[inline(always)]
 unsafe fn call_word_target(
     target: *const c_void,
     convention: NativeCallingConvention,
@@ -218,24 +214,40 @@ unsafe fn call_word_target(
     unsafe {
         match convention {
             NativeCallingConvention::Many => call_many_target(target, arguments),
-            NativeCallingConvention::Fixed => call_fixed_target(target, arguments.count, arguments),
+            NativeCallingConvention::Fixed => {
+                switch_on_max_args(target, arguments.count, arguments)
+            }
         }
     }
 }
 
-/// eval.c:funcall_subr's switch on max_args (3156-3176): TARGET called as
-/// `function.aN' for N, MAXIMUM, with the first MAXIMUM words of A, the
-/// caller's words or funcall_subr's argbuf.  A function of its own, as
-/// the switch is funcall_subr's, not Ffuncall's: the stack words of `a7'
-/// and `a8' are its frame's, not its callers' (in line, they grew
+/// eval.c:funcall_subr's switch on max_args (3156-3176) for the subr arm
+/// (`invoke_plain_builtin_funcall'), a function of its own, as the switch
+/// is funcall_subr's, not Ffuncall's: the stack words of `a7' and `a8'
+/// are its frame's, not its callers' (in line, they grew
 /// direct_native_funcall's frame and moved its code), and the subr is its
 /// tail call for a maximum of at most six.
 ///
 /// # Safety
-/// TARGET is a function of MAXIMUM words, at most eight, the member of
-/// `SubrFunction' read for them, and A holds MAXIMUM live words.
+/// As `switch_on_max_args'.
 #[inline(never)]
 unsafe fn call_fixed_target(target: *const c_void, maximum: usize, a: NativeArgs) -> NativeWord {
+    // SAFETY: the caller's.
+    unsafe { switch_on_max_args(target, maximum, a) }
+}
+
+/// eval.c:funcall_subr's switch on max_args (3156-3176): TARGET called as
+/// `function.aN' for N, MAXIMUM, with the first MAXIMUM words of A, the
+/// caller's words or funcall_subr's argbuf.  In line in its callers:
+/// `call_fixed_target', the subr arm's, and a native function's call
+/// (`RegisteredNative::call'), whose maximum is at most six and whose
+/// arm is in line in Ffuncall's callers.
+///
+/// # Safety
+/// TARGET is a function of MAXIMUM words, at most eight, the member of
+/// `SubrFunction' read for them, and A holds MAXIMUM live words.
+#[inline(always)]
+unsafe fn switch_on_max_args(target: *const c_void, maximum: usize, a: NativeArgs) -> NativeWord {
     let function = SubrFunction { address: target };
     // SAFETY: the caller's: FUNCTION is a function of the member read,
     // each word read below MAXIMUM.
@@ -4820,17 +4832,29 @@ impl RegisteredNative {
     }
 
     /// The target called with ARGUMENTS and nil for each omitted optional
-    /// argument, as funcall_subr pads them.
+    /// argument, as funcall_subr pads them: through funcall_subr's switch
+    /// in line when SWITCH_IN_LINE, else through `call_word_target'
+    /// (`plain_native_funcall' says where).  The maximum is at most six,
+    /// as funcall_subr's `eassume (maxargs <= 8)' says its bound.
     ///
     /// # Safety
     /// `admits' holds for the number of ARGUMENTS.
     #[inline(always)]
-    unsafe fn call(self, arguments: NativeArgs) -> NativeWord {
+    unsafe fn call<const SWITCH_IN_LINE: bool>(self, arguments: NativeArgs) -> NativeWord {
         let target = self.0.target();
         let maximum = self.0.max_args_word() as usize;
+        // SAFETY: `admits' holds, so `refresh_register_counts' found the
+        // maximum within 0..=6.
+        unsafe { std::hint::assert_unchecked(maximum <= 6) };
         if arguments.len() == maximum {
             // SAFETY: as the caller's: a fixed target of MAXIMUM arguments.
-            return unsafe { call_word_target(target, NativeCallingConvention::Fixed, arguments) };
+            return unsafe {
+                if SWITCH_IN_LINE {
+                    switch_on_max_args(target, maximum, arguments)
+                } else {
+                    call_word_target(target, NativeCallingConvention::Fixed, arguments)
+                }
+            };
         }
         let mut padded = [0; 6];
         // SAFETY: the caller's live words, which `admits' bounds by six.
@@ -4840,7 +4864,13 @@ impl RegisteredNative {
             count: maximum,
         };
         // SAFETY: as above, with the omitted arguments nil.
-        unsafe { call_word_target(target, NativeCallingConvention::Fixed, padded) }
+        unsafe {
+            if SWITCH_IN_LINE {
+                switch_on_max_args(target, maximum, padded)
+            } else {
+                call_word_target(target, NativeCallingConvention::Fixed, padded)
+            }
+        }
     }
 }
 
@@ -4872,28 +4902,24 @@ fn funcall_function_cell(
 /// callee (a symbol in the cell, a void cell, a list), which
 /// funcall_general follows, loads or signals for.
 ///
-/// NATIVE_ARM_IN_LINE is true in Ffuncall's own entry
-/// (`direct_native_funcall'), whose native arm is its code, and false in
-/// the subrs that call Ffuncall (mapcar1, Fmaphash, Fplist_member's
-/// predicate, Fapply), whose call of it GNU makes out of line: there the
-/// native arm is a call, as the byte-code arm is everywhere, so that its
-/// record, calls and exit are not their functions' code (in line, they
-/// moved those functions' registers and blocks on the byte-code arm's
-/// path: native `mapcar' of a byte-compiled function 38 instructions a
-/// unit dearer, `maphash' 10).  The subr arm stays in line there, as
-/// before: out of line, its call made native `mapcar' of a subr 13
-/// instructions an element dearer.  The trade falls on a natively
-/// compiled callee there, which pays the arm's call, its frame and what
-/// it derives again, and the switch's call: native `mapcar' and
-/// `maphash' of a native function 26 and 27 instructions an element
-/// dearer than with the base's arm in line, `apply' 9 a call.
+/// The arms are in line in every caller.  SWITCH_IN_LINE says how a
+/// native function's fixed call (`RegisteredNative::call') reaches
+/// funcall_subr's switch: in line (`switch_on_max_args') in Ffuncall's
+/// own entry (`direct_native_funcall') and in the subrs that call
+/// Ffuncall with call2's and call3's words (mapcar1, Fmaphash,
+/// Fplist_member's predicate), through `call_word_target' in Fapply, a
+/// per-call-site choice: in line there, it made native `apply' of a
+/// byte-compiled function 6 instructions a call dearer than round 471's.
+/// Native `maphash' of a byte-compiled function is one instruction an
+/// entry dearer than round 471's: the byte-code arm's answer jumps past
+/// the subr arm's entry tests, which LLVM lays before the fallback.
 ///
 /// # Safety
 /// ARGUMENTS hold the function at least and are live: `funcall''s entry
 /// tests its count first, Fapply's count is at least one, and call2's
 /// and call3's arrays hold the function.
 #[inline(always)]
-unsafe fn plain_native_funcall<const NATIVE_ARM_IN_LINE: bool>(
+unsafe fn plain_native_funcall<const SWITCH_IN_LINE: bool>(
     active: &ActiveCall,
     arguments: NativeArgs,
 ) -> Option<NativeWord> {
@@ -4916,11 +4942,12 @@ unsafe fn plain_native_funcall<const NATIVE_ARM_IN_LINE: bool>(
             if crate::lisp::alloc::vectors::subr_is_allocated(header) {
                 let native =
                     RegisteredNative(crate::lisp::types::NativeFunctionRef::from_raw(header));
-                if NATIVE_ARM_IN_LINE {
-                    invoke_plain_native_funcall(active, function, native, call_arguments)
-                } else {
-                    invoke_plain_native_funcall_apart(active, function, native, call_arguments)
-                }
+                invoke_plain_native_funcall::<SWITCH_IN_LINE>(
+                    active,
+                    function,
+                    native,
+                    call_arguments,
+                )
             } else {
                 let subr = crate::lisp::types::BuiltinRef::from_raw(header as usize);
                 invoke_plain_builtin_funcall(active, function, subr, call_arguments)
@@ -4957,7 +4984,7 @@ unsafe fn plain_native_funcall<const NATIVE_ARM_IN_LINE: bool>(
 /// call: each is made from the pointer for the statement that uses it
 /// (S-DERIVED).
 #[inline(always)]
-fn invoke_plain_native_funcall(
+fn invoke_plain_native_funcall<const SWITCH_IN_LINE: bool>(
     active: &ActiveCall,
     function: Value,
     native: RegisteredNative,
@@ -4979,7 +5006,7 @@ fn invoke_plain_native_funcall(
     let word = if fixed {
         // SAFETY: the register counts admit this many arguments for the
         // native function's fixed-arity target.
-        unsafe { native.call(arguments) }
+        unsafe { native.call::<SWITCH_IN_LINE>(arguments) }
     } else {
         // SAFETY: a MANY target, given the calling native frame's own
         // argument vector, as funcall_subr's `aMANY (numargs, args)'.
@@ -4987,20 +5014,6 @@ fn invoke_plain_native_funcall(
     };
     // SAFETY: the activation's pointers, after the call.
     Some(unsafe { leave_plain_native_funcall(active, interpreter, depth, word) })
-}
-
-/// `invoke_plain_native_funcall' out of line, for the subrs that call
-/// Ffuncall out of line (`plain_native_funcall's NATIVE_ARM_IN_LINE
-/// false: mapcar1, Fmaphash, Fplist_member, Fapply), as mapcar1 calls
-/// Ffuncall.
-#[inline(never)]
-fn invoke_plain_native_funcall_apart(
-    active: &ActiveCall,
-    function: Value,
-    native: RegisteredNative,
-    arguments: NativeArgs,
-) -> Option<NativeWord> {
-    invoke_plain_native_funcall(active, function, native, arguments)
 }
 
 /// eval.c:Ffuncall's exit for a call the plain native arms recorded at
@@ -5341,7 +5354,7 @@ fn invoke_native_funcall(active: &ActiveCall, arguments: NativeArgs) -> Option<N
         let result = match registered {
             // SAFETY: the register counts admit this many arguments for
             // the native function's fixed-arity target.
-            Some(native) => Ok(unsafe { native.call(call_arguments) }),
+            Some(native) => Ok(unsafe { native.call::<true>(call_arguments) }),
             None => match target() {
                 Some(target) => target.invoke(active, call_arguments),
                 None => {
@@ -5514,7 +5527,7 @@ fn native_funcall_in_subr<const N: usize>(
 ) -> NativeWord {
     const { assert!(N >= 1) };
     // SAFETY: N words, the function among them.
-    match unsafe { plain_native_funcall::<false>(active, NativeArgs::of(arguments)) } {
+    match unsafe { plain_native_funcall::<true>(active, NativeArgs::of(arguments)) } {
         Some(word) => word,
         None => invoke_native_funcall(active, NativeArgs::of(arguments))
             .unwrap_or_else(|| invoke_subr(funcall, arguments)),
