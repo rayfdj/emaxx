@@ -3997,6 +3997,50 @@ fn special_forms_and_frame_windows_min_size_answer_as_their_defuns_from_each_cal
     );
     assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
 }
+#[test]
+fn frame_windows_min_size_s_subr_answers_as_its_defun_from_each_caller() {
+    // frame.c's Fframe_windows_min_size (310-318), a DEFUN of 4 and 4
+    // arguments, answers make_fixnum (0).  window.el's defun replaces it
+    // in the symbol's function cell, and `defalias' keeps the subr in the
+    // symbol's `function-history' (data.c 961-982), where Lisp reaches
+    // it.  The subr taken from there: its arity, and calls of it with 4
+    // arguments and with 3 and 5 (funcall_subr's wrong-number-of-arguments
+    // with the subr, eval.c 3139-3143) from natively compiled,
+    // byte-compiled and interpreted `funcall', `apply' and `eval', and
+    // from native code's `mapcar'.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "frame-windows-min-size-subr.el",
+        r##";;; -*- lexical-binding: t -*-
+(defvar zz-s (seq-find #'subrp (get 'frame-windows-min-size 'function-history)))
+(defun zz-print (&rest x) (prin1 x) (terpri))
+(defun zz-try (f &rest a) (condition-case e (apply f a) (error (list 'err e))))
+(defun zz-nf (f a) (pcase (length a) (3 (funcall f (nth 0 a) (nth 1 a) (nth 2 a))) (4 (funcall f (nth 0 a) (nth 1 a) (nth 2 a) (nth 3 a))) (_ (funcall f (nth 0 a) (nth 1 a) (nth 2 a) (nth 3 a) (nth 4 a)))))
+(defalias 'zz-bf (byte-compile (lambda (f a) (pcase (length a) (3 (funcall f (nth 0 a) (nth 1 a) (nth 2 a))) (4 (funcall f (nth 0 a) (nth 1 a) (nth 2 a) (nth 3 a))) (_ (funcall f (nth 0 a) (nth 1 a) (nth 2 a) (nth 3 a) (nth 4 a)))))))
+(defalias 'zz-if (lambda (f a) (pcase (length a) (3 (funcall f (nth 0 a) (nth 1 a) (nth 2 a))) (4 (funcall f (nth 0 a) (nth 1 a) (nth 2 a) (nth 3 a))) (_ (funcall f (nth 0 a) (nth 1 a) (nth 2 a) (nth 3 a) (nth 4 a))))))
+(defun zz-na (f a) (apply f a))
+(defalias 'zz-ia (lambda (f a) (apply f a)))
+(defun zz-ne (form) (eval form t))
+(defalias 'zz-be (byte-compile (lambda (form) (eval form t))))
+(defalias 'zz-ie (lambda (form) (eval form t)))
+(defun zz-nm (f) (mapcar (lambda (x) (funcall f x nil nil nil)) '(nil t)))
+(dolist (f '(zz-nf zz-na zz-ne zz-nm)) (native-compile f))
+(dolist (f '(zz-nf zz-na zz-ne zz-nm))
+  (unless (native-comp-function-p (symbol-function f)) (error "%s is not native" f)))
+(dolist (f '(zz-bf zz-be))
+  (unless (byte-code-function-p (symbol-function f)) (error "%s is not byte code" f)))
+(zz-print 'subr (subrp zz-s) (subr-name zz-s) (subr-arity zz-s) (func-arity zz-s)
+          (eq zz-s (symbol-function 'frame-windows-min-size)))
+(dolist (a '((nil nil nil nil) (1 2 3 4) (nil nil nil) (1 2 3 4 5)))
+  (zz-print 'call a
+            (mapcar (lambda (c) (zz-try c zz-s a)) '(zz-nf zz-bf zz-if zz-na zz-ia))
+            (mapcar (lambda (c) (zz-try c (cons zz-s (mapcar (lambda (x) (list 'quote x)) a))))
+                    '(zz-ne zz-be zz-ie))))
+(zz-print 'mapcar (zz-try #'zz-nm zz-s))
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
 
 #[test]
 fn native_byte_compiled_and_interpreted_window_buffer_frame_and_top_child_answer_as_their_defuns() {
