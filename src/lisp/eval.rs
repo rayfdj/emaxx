@@ -61,8 +61,8 @@ pub use threads::{CondVarRef, MutexRef, ProcessRef, ThreadRef, ThreadState};
 pub(crate) mod treesit;
 mod variables;
 use bootstrap::*;
-pub(crate) use core::NativeForm;
 pub(crate) use core::is_special_form_name;
+pub(crate) use core::special_form_entry;
 mod ert;
 
 // lread.c's complete GNU 30.2 DEFVAR_LISP/DEFVAR_BOOL contract.  C-defined

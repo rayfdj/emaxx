@@ -34,6 +34,18 @@ fn decode_frame(
     Ok(id)
 }
 
+/// frame.c:Fframe_windows_min_size (310-317), the placeholder window.el's
+/// defun replaces: `return make_fixnum (0);'.  Out of line, a function of
+/// its own as a DEFUN is (`special_forms').
+#[inline(never)]
+pub(super) fn frame_windows_min_size(
+    _interp: &mut Interpreter,
+    _args: &[Value],
+    _env: &mut crate::lisp::types::Env,
+) -> Result<Value, LispError> {
+    Ok(Value::Integer(0))
+}
+
 /// frame.c:decode_any_frame: nil for the selected frame, else any frame,
 /// a dead one among them.
 pub(super) fn decode_any_frame(

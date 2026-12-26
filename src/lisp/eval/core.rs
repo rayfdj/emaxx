@@ -157,51 +157,79 @@ fn profile_leave(name: Option<String>, elapsed: std::time::Duration, path: &str)
     }
 }
 
-/// Define every form intercepted before ordinary macro/function dispatch.
+/// Define each special form's DEFUN: eval.c's Fquote, Fif and the rest,
+/// which eval_sub's UNEVALLED arm calls with the argument list
+/// unevaluated (`XSUBR (fun)->function.aUNEVALLED (args_left)', 2549),
+/// once the frame is recorded and the list counted.  Each is its subr's
+/// constant entry, found by name when the table's constants are
+/// evaluated (`special_form_entry'), as the other subrs' bodies are.
 ///
-/// This registry is deliberately limited to the generated GNU C special-form
-/// surface.  GNU Elisp macros enter through their real function cells and have
-/// no alternate evaluator arm.
-macro_rules! define_native_forms {
-    ($($variant:ident => $($name:literal)|+;)+) => {
-        #[derive(Clone, Copy)]
-        pub(crate) enum NativeForm {
-            $($variant,)+
+/// This list is limited to the generated GNU C special-form surface.
+/// GNU Elisp macros enter through their real function cells and have no
+/// body here.
+macro_rules! define_special_forms {
+    ($($function:ident => $name:literal => |$interp:ident, $args:ident, $env:ident| $body:expr;)+) => {
+        /// The special forms' DEFUNs.
+        pub(crate) mod special_forms {
+            use super::*;
+            $(
+                // Out of line, a function of its own as each DEFUN is: a
+                // small function is otherwise copied into each codegen
+                // unit that takes its address, the generated table's
+                // among them, where LLVM folds a copy into another body
+                // of the same code (`interactive''s Ok(nil) into a
+                // lifted arm's), and its address is no longer this
+                // function's (abi.rs's `one_function').
+                #[doc = concat!("The DEFUN of `", $name, "', taking its argument list unevaluated.")]
+                #[inline(never)]
+                pub(crate) fn $function(
+                    $interp: &mut Interpreter,
+                    $args: Value,
+                    $env: &mut Env,
+                ) -> Result<Value, LispError> {
+                    $body
+                }
+            )+
         }
 
-        impl NativeForm {
-            pub(crate) fn for_name(name: &str) -> Option<Self> {
-                match name {
-                    $($($name)|+ => Some(Self::$variant),)+
-                    _ => None,
+        /// The DEFUN of the special form NAME, as a constant of its name:
+        /// what an UNEVALLED subr's `function' field holds.
+        pub(crate) const fn special_form_entry(
+            name: &str,
+        ) -> Option<crate::lisp::primitives::UnevalledPrimitive> {
+            $(
+                if crate::lisp::primitives::same_name(name, $name) {
+                    return Some(special_forms::$function);
                 }
-            }
+            )+
+            None
         }
     };
 }
 
-define_native_forms! {
-    Quote => "quote";
-    If => "if";
-    And => "and";
-    Or => "or";
-    Cond => "cond";
-    Progn => "progn";
-    Prog1 => "prog1";
-    Let => "let";
-    LetStar => "let*";
-    Setq => "setq";
-    Defvar => "defvar";
-    Defconst => "defconst";
-    Function => "function";
-    Interactive => "interactive";
-    While => "while";
-    UnwindProtect => "unwind-protect";
-    ConditionCase => "condition-case";
-    Catch => "catch";
-    SaveCurrentBuffer => "save-current-buffer";
-    SaveExcursion => "save-excursion";
-    SaveRestriction => "save-restriction";
+define_special_forms! {
+    quote => "quote" => |interp, args, env| interp.sf_quote(&args, env);
+    r#if => "if" => |interp, args, env| interp.sf_if(&args, env);
+    and => "and" => |interp, args, env| interp.sf_and(&args, env);
+    or => "or" => |interp, args, env| interp.sf_or(&args, env);
+    cond => "cond" => |interp, args, env| interp.sf_cond(&args, env);
+    progn => "progn" => |interp, args, env| interp.progn_list(&args, env);
+    prog1 => "prog1" => |interp, args, env| interp.sf_prog1(&args, env);
+    r#let => "let" => |interp, args, env| interp.sf_let(&args, env);
+    let_star => "let*" => |interp, args, env| interp.sf_letstar(&args, env);
+    setq => "setq" => |interp, args, env| interp.sf_setq(&args, env);
+    defvar => "defvar" => |interp, args, env| interp.sf_defvar(&args, env);
+    defconst => "defconst" => |interp, args, env| interp.sf_defconst(&args, env);
+    function => "function" => |interp, args, env| interp.sf_function(&args, env);
+    // Finteractive: `return Qnil;'.
+    interactive => "interactive" => |_interp, _args, _env| Ok(Value::Nil);
+    r#while => "while" => |interp, args, env| interp.sf_while(&args, env);
+    unwind_protect => "unwind-protect" => |interp, args, env| interp.sf_unwind_protect(&args, env);
+    condition_case => "condition-case" => |interp, args, env| interp.sf_condition_case(&args, env);
+    catch => "catch" => |interp, args, env| interp.sf_catch(&args, env);
+    save_current_buffer => "save-current-buffer" => |interp, args, env| interp.sf_save_current_buffer(&args, env);
+    save_excursion => "save-excursion" => |interp, args, env| interp.sf_save_excursion(&args, env);
+    save_restriction => "save-restriction" => |interp, args, env| interp.sf_save_restriction(&args, env);
 }
 
 /// The cell after CELL, when its cdr is one (`CONSP (XCDR (tail))').
@@ -547,9 +575,10 @@ impl Interpreter {
                     return self.eval_fixed_subr(head, subr, maximum as usize, tail, env);
                 }
                 -1 => {
-                    if let Some(native_form) = subr.facts().native_form {
-                        return self.eval_special_form(head, subr, native_form, tail, env);
-                    }
+                    // SAFETY: max_args is UNEVALLED (the arm), so the
+                    // subr holds its union's `unevalled'.
+                    let body = unsafe { subr.descriptor().unevalled_entry() };
+                    return self.eval_special_form(head, subr, body, tail, env);
                 }
                 -2 => {
                     return self.eval_many_subr(head, subr, tail, args_cell, env);
@@ -615,7 +644,7 @@ impl Interpreter {
     /// (Fcar before and Fcdr after each evaluation, as eval_sub does, so
     /// a position past the list's end evaluates nil, and one the list
     /// grew to during an earlier argument's evaluation is evaluated too),
-    /// and the subr called through its facts.
+    /// and the subr's body called with them.
     #[inline(always)]
     fn eval_fixed_subr(
         &mut self,
@@ -679,15 +708,11 @@ impl Interpreter {
         self.set_backtrace_args(&argvals[..nargs]);
         self.capture_call_backtrace_context(|| subr == backtrace_eval_subr(), env);
         let args = argvals;
-        let result = match subr.descriptor().direct_entry() {
+        // SAFETY: max_args is 0 to 8 (eval_cons's arm), so the subr holds
+        // its union's `direct'.
+        let result = match unsafe { subr.descriptor().evaluated_entry() } {
             Some(direct) => direct(self, args, env),
-            None => primitives::call_with_facts_arity_checked(
-                self,
-                subr.as_str(),
-                subr.facts(),
-                args,
-                env,
-            ),
+            None => self.call_resolved_subr(subr, args, env),
         };
         let result = self.settle_call_result(depth, result, env);
         self.truncate_backtrace_frames(depth);
@@ -773,8 +798,8 @@ impl Interpreter {
     /// the form's head and tail, the arguments counted and the minimum checked,
     /// and at most eight evaluated in order into eight slots (Fcdr before
     /// each evaluation, as eval_sub does, so a list an earlier argument's
-    /// evaluation cut short ends the arguments there), and the subr called
-    /// through its facts with those evaluated.  More arguments take the
+    /// evaluation cut short ends the arguments there), and the subr's body
+    /// called with those evaluated.  More arguments take the
     /// general call's rooted slots.
     #[inline(always)]
     fn eval_many_subr(
@@ -838,15 +863,11 @@ impl Interpreter {
             unsafe { std::slice::from_raw_parts(argvals.as_ptr().cast::<Value>(), argnum) };
         self.set_backtrace_args(args);
         self.capture_call_backtrace_context(|| subr == backtrace_eval_subr(), env);
-        let result = match subr.descriptor().direct_entry() {
+        // SAFETY: max_args is MANY (eval_cons's arm), so the subr holds
+        // its union's `direct'.
+        let result = match unsafe { subr.descriptor().evaluated_entry() } {
             Some(direct) => direct(self, args, env),
-            None => primitives::call_with_facts_arity_checked(
-                self,
-                subr.as_str(),
-                subr.facts(),
-                args,
-                env,
-            ),
+            None => self.call_resolved_subr(subr, args, env),
         };
         let result = self.settle_call_result(depth, result, env);
         self.truncate_backtrace_frames(depth);
@@ -937,15 +958,15 @@ impl Interpreter {
         result
     }
 
-    /// `eval_call' for a form whose head holds SUBR, a special form with a
-    /// native body: the frame recorded, the arguments counted and the
-    /// minimum checked, and the body run on the unevaluated arguments.
+    /// `eval_call' for a form whose head holds SUBR, a special form whose
+    /// DEFUN is BODY: the frame recorded, the arguments counted and the
+    /// minimum checked, and BODY called with the unevaluated arguments.
     #[inline(always)]
     fn eval_special_form(
         &mut self,
         original_function: Value,
         subr: crate::lisp::types::BuiltinRef,
-        native_form: NativeForm,
+        body: crate::lisp::primitives::UnevalledPrimitive,
         original_args: Value,
         env: &mut Env,
     ) -> Result<Value, LispError> {
@@ -953,13 +974,14 @@ impl Interpreter {
         // lambda list, return it and run nothing: no frame of theirs can
         // be seen, so none is recorded, and one argument needs no count --
         // unless the debugger is to be entered at this call, on its frame.
-        if matches!(native_form, NativeForm::Quote | NativeForm::Function)
+        let quote = subr == crate::lisp::native_comp::abi::quote_subr();
+        if (quote || subr == crate::lisp::native_comp::abi::function_subr())
             && !self.debug_on_next_call()
             && let Some(args) = original_args.cons_ref()
             && args.cdr.get().is_nil()
         {
             let argument = args.car.get();
-            if matches!(native_form, NativeForm::Quote) || !argument.is_cons() {
+            if quote || !argument.is_cons() {
                 return Ok(argument);
             }
         }
@@ -981,7 +1003,7 @@ impl Interpreter {
             ]));
             return self.eval_call_argument_error(depth, true, error, env);
         }
-        let result = self.eval_native_form(native_form, &original_args, env);
+        let result = body(self, original_args, env);
         let result = self.settle_call_result(depth, result, env);
         self.truncate_backtrace_frames(depth);
         result
@@ -1068,8 +1090,8 @@ impl Interpreter {
     ) -> Result<Value, LispError> {
         // GNU resolves the function cell before evaluating any argument.
         // Keep that observable ordering while retaining a direct native
-        // verdict instead of materializing `BuiltinFunc' and throwing away
-        // the name-facts cache on every ordinary source call.
+        // verdict instead of materializing `BuiltinFunc' on every ordinary
+        // source call.
         //
         // eval_sub records the call, with its unevaluated argument forms,
         // before it resolves the function cell and while the arguments
@@ -1212,10 +1234,11 @@ impl Interpreter {
                 ]));
                 return self.eval_call_argument_error(depth, unevald_frame, error, env);
             }
-            if descriptor.max_args() == NativeMaxArgs::Unevalled
-                && let Some(native_form) = subr.facts().native_form
-            {
-                let result = self.eval_native_form(native_form, &original_args, env);
+            if descriptor.max_args_word() == -1 {
+                // SAFETY: max_args is UNEVALLED (the test), so the subr
+                // holds its union's `unevalled'.
+                let body = unsafe { descriptor.unevalled_entry() };
+                let result = body(self, original_args, env);
                 let result = self.settle_call_result(depth, result, env);
                 self.truncate_backtrace_frames(depth);
                 return result;
@@ -1322,39 +1345,6 @@ impl Interpreter {
         result
     }
 
-    /// eval_sub's UNEVALLED subr branch.  The caller has already recorded
-    /// the frame and checked the complete argument list and minimum arity.
-    fn eval_native_form(
-        &mut self,
-        form: NativeForm,
-        args: &Value,
-        env: &mut Env,
-    ) -> Result<Value, LispError> {
-        match form {
-            NativeForm::Quote => self.sf_quote(args, env),
-            NativeForm::If => self.sf_if(args, env),
-            NativeForm::And => self.sf_and(args, env),
-            NativeForm::Or => self.sf_or(args, env),
-            NativeForm::Cond => self.sf_cond(args, env),
-            NativeForm::Progn => self.progn_list(args, env),
-            NativeForm::Prog1 => self.sf_prog1(args, env),
-            NativeForm::Let => self.sf_let(args, env),
-            NativeForm::LetStar => self.sf_letstar(args, env),
-            NativeForm::Setq => self.sf_setq(args, env),
-            NativeForm::Defvar => self.sf_defvar(args, env),
-            NativeForm::Defconst => self.sf_defconst(args, env),
-            NativeForm::Function => self.sf_function(args, env),
-            NativeForm::Interactive => Ok(Value::Nil),
-            NativeForm::While => self.sf_while(args, env),
-            NativeForm::UnwindProtect => self.sf_unwind_protect(args, env),
-            NativeForm::ConditionCase => self.sf_condition_case(args, env),
-            NativeForm::Catch => self.sf_catch(args, env),
-            NativeForm::SaveCurrentBuffer => self.sf_save_current_buffer(args, env),
-            NativeForm::SaveExcursion => self.sf_save_excursion(args, env),
-            NativeForm::SaveRestriction => self.sf_save_restriction(args, env),
-        }
-    }
-
     /// `eval_call' past eight arguments: SAFE_ALLOCA_LISP's array.
     #[inline(never)]
     fn eval_call_rooted(
@@ -1433,16 +1423,11 @@ impl Interpreter {
         backtrace_argc: usize,
         env: &mut Env,
     ) -> Result<Value, LispError> {
-        // A subr eval_call resolved has had its arity checked (see
-        // `eval_call').
         let builtin = match &prepared {
-            FunctionResolution::DirectBuiltin(subr) => Some((*subr, subr.facts(), true)),
-            FunctionResolution::Resolved(func) => match func.kind() {
-                Kind::BuiltinFunc(subr) => Some((subr, subr.facts(), false)),
-                _ => None,
-            },
+            FunctionResolution::DirectBuiltin(subr) => Some(*subr),
+            FunctionResolution::Resolved(func) => func.builtin_ref(),
         };
-        if let Some((subr, facts, arity_checked)) = builtin {
+        if let Some(subr) = builtin {
             if callable.is_some() {
                 self.set_backtrace_args(&args[..backtrace_argc]);
             } else {
@@ -1452,12 +1437,9 @@ impl Interpreter {
                 );
             }
             self.capture_call_backtrace_context(|| subr == backtrace_eval_subr(), env);
-            let result = if arity_checked {
-                primitives::call_with_facts_arity_checked(self, subr.as_str(), facts, args, env)
-            } else {
-                primitives::call_with_facts(self, subr.as_str(), facts, args, env)
-            }
-            .map_err(|error| Self::builtin_call_error(subr.as_str(), backtrace_argc, false, error));
+            let result = self.call_resolved_subr(subr, args, env).map_err(|error| {
+                Self::builtin_call_error(subr.as_str(), backtrace_argc, false, error)
+            });
             let result = self.settle_call_result(depth, result, env);
             self.truncate_backtrace_frames(depth);
             return result;
@@ -1579,7 +1561,10 @@ impl Interpreter {
                     super::PlainCallee::Native(native) => {
                         crate::lisp::native_comp::call_function(self, env, native, args)
                     }
-                    super::PlainCallee::Subr(subr) => self.call_subr(subr, args, env, true),
+                    // SAFETY: plain_bcall_callee takes no special form.
+                    super::PlainCallee::Subr(subr) => unsafe {
+                        self.call_subr(subr, args, env, true)
+                    },
                 };
                 let result = self.settle_call_result(depth, result, env);
                 self.leave_plain_funcall(depth);
@@ -1677,7 +1662,8 @@ impl Interpreter {
             super::PlainCallee::Native(native) => {
                 crate::lisp::native_comp::call_function(self, env, native, args)
             }
-            super::PlainCallee::Subr(subr) => self.call_subr(subr, args, env, true),
+            // SAFETY: plain_bcall_callee takes no special form.
+            super::PlainCallee::Subr(subr) => unsafe { self.call_subr(subr, args, env, true) },
         };
         let result = self.settle_call_result(depth, result, env);
         self.leave_plain_funcall(depth);
@@ -2133,7 +2119,8 @@ impl Interpreter {
                         if subr.descriptor().max_args()
                             != crate::lisp::native_comp::abi::NativeMaxArgs::Unevalled =>
                     {
-                        Some(self.call_subr(subr, args, env, funcall))
+                        // SAFETY: the guard's test: no special form.
+                        Some(unsafe { self.call_subr(subr, args, env, funcall) })
                     }
                     _ => None,
                 },
@@ -2146,7 +2133,8 @@ impl Interpreter {
             {
                 return None;
             }
-            return Some(self.call_subr(subr, args, env, funcall));
+            // SAFETY: the test above: no special form.
+            return Some(unsafe { self.call_subr(subr, args, env, funcall) });
         }
         if let Some(native) = function.native_function_ref() {
             return Some(crate::lisp::native_comp::call_function(
@@ -2179,16 +2167,20 @@ impl Interpreter {
 
     /// eval.c:funcall_subr: a subr (not a special form) found in the live
     /// function cell, called with its arguments.
+    ///
+    /// # Safety
+    /// SUBR's max_args is not UNEVALLED, as the caller has tested
+    /// (`NativeSubr::call_evaluating').
     #[inline(always)]
-    pub(crate) fn call_subr(
+    pub(crate) unsafe fn call_subr(
         &mut self,
         subr: crate::lisp::types::BuiltinRef,
         args: &[Value],
         env: &mut Env,
         funcall: bool,
     ) -> Result<Value, LispError> {
-        subr.descriptor()
-            .call(self, args, env)
+        // SAFETY: the caller's.
+        unsafe { subr.descriptor().call_evaluating(self, args, env) }
             .map_err(|error| Self::builtin_call_error(subr.as_str(), args.len(), funcall, error))
     }
 
@@ -2273,6 +2265,30 @@ impl Interpreter {
             }
             _ => FunctionResolution::Resolved(function),
         })
+    }
+
+    /// eval.c:funcall_subr for SUBR from the interpreter's calls of a subr
+    /// it resolved (eval_call's general path, Ffuncall's and the calls
+    /// of a function value), each of which has taken a special form to
+    /// its own path first: the subr's body, its constant entry, for a
+    /// count its fields admit (min_args, max_args); any other count the
+    /// error those calls report by the subr's name, which
+    /// `builtin_call_error' turns into funcall_subr's, the subr itself,
+    /// where Ffuncall makes it.
+    #[inline(always)]
+    fn call_resolved_subr(
+        &mut self,
+        subr: crate::lisp::types::BuiltinRef,
+        args: &[Value],
+        env: &mut Env,
+    ) -> Result<Value, LispError> {
+        match subr.descriptor().direct_admitting(args.len()) {
+            Some(direct) => direct(self, args, env),
+            None => Err(LispError::WrongNumberOfArgs(
+                subr.as_str().into(),
+                args.len(),
+            )),
+        }
     }
 
     // eval.c:funcall_subr reports the resolved subr object. eval_sub
@@ -2470,14 +2486,7 @@ impl Interpreter {
                 }
             })? {
                 FunctionResolution::DirectBuiltin(subr) => {
-                    return primitives::call_with_facts(
-                        self,
-                        subr.as_str(),
-                        subr.facts(),
-                        args,
-                        env,
-                    )
-                    .map_err(|error| {
+                    return self.call_resolved_subr(subr, args, env).map_err(|error| {
                         Self::builtin_call_error(subr.as_str(), args.len(), funcall, error)
                     });
                 }
@@ -2572,7 +2581,7 @@ impl Interpreter {
                         func,
                     ])))
                 } else {
-                    primitives::call_with_facts(self, name.as_str(), name.facts(), args, env)
+                    self.call_resolved_subr(*name, args, env)
                         .map_err(|error| Self::builtin_call_error(name, args.len(), funcall, error))
                 }
             }

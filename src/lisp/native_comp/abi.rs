@@ -34,12 +34,29 @@ pub(crate) struct NativeSubr {
     native_type: usize,
     pub(crate) name: &'static str,
     index: u32,
-    facts: std::sync::OnceLock<crate::lisp::primitives::NameFacts>,
     /// The subr's body, what DEFUN's static initializer stores in its
-    /// `function' field, as Rust calls it: its definition's constant
-    /// (`SubrDefinition::entry'), none for a subr with no body of its own
-    /// (a special form, a fileio.c operation).
-    entry: Option<crate::lisp::primitives::DirectPrimitive>,
+    /// `function' field, as Rust calls it: its definition's constant, the
+    /// member `max_args' names (`SubrFunction').
+    entry: SubrFunction,
+}
+
+/// lisp.h:Lisp_Subr's `function' union (2195-2211) as Rust calls a
+/// subr's body: `unevalled', GNU's `aUNEVALLED', a special form's DEFUN
+/// taking its argument list unevaluated; `direct', GNU's fixed and MANY
+/// members as one function of the argument slice, for every other subr
+/// (none only for a subr made with no body, which no table has: every
+/// subr that evaluates its arguments has its DEFUN, and runtime.rs's
+/// arity control, never called, is made with none).  It has no tag: the member a subr holds is
+/// told by its `max_args', as GNU's callers tell it (`max_args ==
+/// UNEVALLED', eval.c 2548).  The invariant every read relies on, which
+/// NativeSubr's two constructors keep (`NativeSubr::new' for a count or
+/// MANY, `NativeSubr::special_form' for UNEVALLED, each checking the
+/// definition's maximum when the table's constant is evaluated): a subr
+/// whose max_args is UNEVALLED holds `unevalled', any other `direct'.
+#[derive(Clone, Copy)]
+union SubrFunction {
+    direct: Option<crate::lisp::primitives::DirectPrimitive>,
+    unevalled: crate::lisp::primitives::UnevalledPrimitive,
 }
 
 // lisp.h:struct Lisp_Subr on both supported HAVE_NATIVE_COMP targets.
@@ -65,8 +82,8 @@ const _: () = {
 /// the layout above and the .eln ABI read.  Only its address is taken
 /// (`get'); call_word_target reads the member a call needs.  With it the
 /// table is Sync by its fields' types: the C strings are references to
-/// static bytes, the Lisp-valued prefix raw words (nil), the body a
-/// function pointer and the dispatch metadata a OnceLock.
+/// static bytes, the Lisp-valued prefix raw words (nil) and the body a
+/// union of function pointers.
 #[repr(transparent)]
 pub(crate) struct SubrAddress(Option<unsafe extern "C" fn()>);
 
@@ -142,6 +159,23 @@ impl SubrDefinition {
             Err(_) => panic!("GNU subr names must be valid UTF-8"),
         }
     }
+
+    /// A special form's DEFUN as a constant of its name
+    /// (`special_form_entry'): what an UNEVALLED subr's `function' field
+    /// holds, its `aUNEVALLED' member.  Every UNEVALLED subr has one.
+    pub(crate) const fn special_form_entry(&self) -> crate::lisp::primitives::UnevalledPrimitive {
+        assert!(
+            matches!(self.max_args, NativeMaxArgs::Unevalled),
+            "only an UNEVALLED subr is a special form"
+        );
+        let Ok(name) = std::str::from_utf8(self.name.to_bytes()) else {
+            panic!("GNU subr names must be valid UTF-8")
+        };
+        match crate::lisp::eval::special_form_entry(name) {
+            Some(body) => body,
+            None => panic!("every UNEVALLED subr is a special form with a DEFUN"),
+        }
+    }
 }
 
 /// The subrs DEFINITIONS define, in their order, each with its body
@@ -163,11 +197,36 @@ pub(crate) const fn native_subr_table<const N: usize>(
 }
 
 impl NativeSubr {
-    /// The subr DEFINITION defines, ENTRY its body (`SubrDefinition::entry').
+    /// The subr DEFINITION defines, whose maximum is a count or MANY,
+    /// ENTRY its body (`SubrDefinition::entry'): the union's `direct'.
     pub(crate) const fn new(
         definition: SubrDefinition,
         entry: Option<crate::lisp::primitives::DirectPrimitive>,
     ) -> Self {
+        assert!(
+            !matches!(definition.max_args, NativeMaxArgs::Unevalled),
+            "an UNEVALLED subr is made by `special_form'"
+        );
+        Self::with_function(definition, SubrFunction { direct: entry })
+    }
+
+    /// The special form DEFINITION defines, whose maximum is UNEVALLED,
+    /// BODY its DEFUN (`SubrDefinition::special_form_entry'): the union's
+    /// `unevalled'.
+    pub(crate) const fn special_form(
+        definition: SubrDefinition,
+        body: crate::lisp::primitives::UnevalledPrimitive,
+    ) -> Self {
+        assert!(
+            matches!(definition.max_args, NativeMaxArgs::Unevalled),
+            "only an UNEVALLED subr is made by `special_form'"
+        );
+        Self::with_function(definition, SubrFunction { unevalled: body })
+    }
+
+    /// The subr DEFINITION defines with ENTRY, the union's member its
+    /// maximum names (`new', `special_form').
+    const fn with_function(definition: SubrDefinition, entry: SubrFunction) -> Self {
         let SubrDefinition {
             name,
             min_args,
@@ -202,7 +261,6 @@ impl NativeSubr {
             native_type: 0,
             name: name_text,
             index,
-            facts: std::sync::OnceLock::new(),
             entry,
         }
     }
@@ -222,24 +280,63 @@ impl NativeSubr {
         }
     }
 
-    pub(crate) fn facts(&'static self) -> &'static crate::lisp::primitives::NameFacts {
-        self.facts
-            .get_or_init(|| crate::lisp::primitives::compute_name_facts(self.name))
+    /// The body of a subr that evaluates its arguments, its constant
+    /// (`entry'), none for a special form, whose body takes its arguments
+    /// unevaluated.  The tests'
+    /// reader of the union; the evaluator's and the runtime's read the
+    /// member their arm's max_args names (`evaluated_entry',
+    /// `unevalled_entry', `direct_admitting').
+    #[cfg(test)]
+    pub(crate) fn direct_entry(&'static self) -> Option<crate::lisp::primitives::DirectPrimitive> {
+        if self.max_args_word == -1 {
+            return None;
+        }
+        // SAFETY: max_args is not UNEVALLED, so the subr holds the union's
+        // `direct' (SubrFunction's invariant).
+        unsafe { self.entry.direct }
     }
 
-    /// The function `call_with_facts_arity_checked' calls for this subr
-    /// straight away (its facts' direct entry, for a builtin that is no
-    /// special form): its body, a constant (`entry').
+    /// The body of a subr that evaluates its arguments, its union's
+    /// `direct', as eval_sub reads `function.aN' or `function.aMANY' in
+    /// the arm its max_args selects.
+    ///
+    /// # Safety
+    /// The subr's max_args is a count or MANY, not UNEVALLED, as the
+    /// caller has tested (SubrFunction's invariant).
     #[inline(always)]
-    pub(crate) fn direct_entry(&'static self) -> Option<crate::lisp::primitives::DirectPrimitive> {
-        self.entry
+    pub(crate) unsafe fn evaluated_entry(
+        &'static self,
+    ) -> Option<crate::lisp::primitives::DirectPrimitive> {
+        // SAFETY: the caller's.
+        unsafe { self.entry.direct }
+    }
+
+    /// A special form's DEFUN, its union's `unevalled', as eval_sub reads
+    /// `function.aUNEVALLED' (2549).
+    ///
+    /// # Safety
+    /// The subr's max_args is UNEVALLED, as the caller has tested
+    /// (SubrFunction's invariant).
+    #[inline(always)]
+    pub(crate) unsafe fn unevalled_entry(
+        &'static self,
+    ) -> crate::lisp::primitives::UnevalledPrimitive {
+        // SAFETY: the caller's.
+        unsafe { self.entry.unevalled }
     }
 
     /// eval.c:funcall_subr for ARGS: the direct entry when their count lies
-    /// in the subr's range, read from its own arity words; a count outside
-    /// it funcall_subr's error, and any other case through the name's facts
-    /// (`call_by_facts').
-    #[inline(always)]
+    /// in the subr's range, read from its own arity words; any other call
+    /// funcall_subr's error (`funcall_subr_error').  Out of line, as
+    /// native code reaches a subr's C function through its freloc slot
+    /// (comp.c 865), never in line.  The callers are runtime.rs's slow
+    /// paths: the variable entries', mapcar's, maphash's, member's and
+    /// apply's declines, which hold the subr at a constant index of the
+    /// constant table, where a call in line folds its fields and takes
+    /// its whole body into the slow path and its registers from the
+    /// entry's fast path; and `invoke_other_subr_slow', which is given
+    /// any subr.
+    #[inline(never)]
     pub(crate) fn call(
         &'static self,
         interp: &mut crate::lisp::eval::Interpreter,
@@ -248,54 +345,90 @@ impl NativeSubr {
     ) -> Result<crate::lisp::types::Value, crate::lisp::types::LispError> {
         match self.direct_admitting(args.len()) {
             Some(direct) => direct(interp, args, env),
-            None => self.call_by_facts(interp, args, env),
+            None => Err(self.funcall_subr_error(args.len())),
         }
     }
 
-    /// The direct entry when the subr has one and COUNT arguments lie in
-    /// its range, read from its own arity words.
+    /// `call' of a subr that is no special form, from a caller that has
+    /// tested it: funcall_subr's tests (eval.c 3139-3143, 3182) with
+    /// their UNEVALLED case the caller's, at least the minimum, and at
+    /// most a fixed maximum or any count for MANY, the one negative
+    /// maximum left.
+    ///
+    /// # Safety
+    /// The subr's max_args is not UNEVALLED, as the caller has tested,
+    /// taking a special form on its own path to the invalid-function
+    /// funcall_subr signals for one (eval.c 3190-3191).
     #[inline(always)]
-    pub(crate) fn direct_admitting(
-        &'static self,
-        count: usize,
-    ) -> Option<crate::lisp::primitives::DirectPrimitive> {
-        let maximum = self.max_args_word;
-        self.direct_entry().filter(|_| {
-            count >= usize::from(self.min_args) && (maximum < 0 || count <= maximum as usize)
-        })
-    }
-
-    /// `call' of a subr with no direct entry, or of ARGS outside its range:
-    /// a count outside the range of a subr that evaluates its arguments is
-    /// funcall_subr's error, which names the subr itself and the count;
-    /// any other call goes through the name's facts.  Out of line so that
-    /// the direct call's callers keep their registers.
-    #[inline(never)]
-    fn call_by_facts(
+    pub(crate) unsafe fn call_evaluating(
         &'static self,
         interp: &mut crate::lisp::eval::Interpreter,
         args: &[crate::lisp::types::Value],
         env: &mut crate::lisp::types::Env,
     ) -> Result<crate::lisp::types::Value, crate::lisp::types::LispError> {
-        let count = args.len();
-        let maximum = self.max_args_word;
-        if maximum != -1
-            && (count < usize::from(self.min_args)
-                || usize::try_from(maximum).is_ok_and(|maximum| count > maximum))
+        let (count, maximum) = (args.len(), self.max_args_word);
+        if count >= usize::from(self.min_args)
+            && (maximum < 0 || count as isize <= isize::from(maximum))
+            // SAFETY: max_args is a count or MANY, not UNEVALLED (the
+            // caller's), so the subr holds the union's `direct'
+            // (SubrFunction's invariant).
+            && let Some(direct) = unsafe { self.entry.direct }
         {
-            // eval.c:funcall_subr: xsignal2 (Qwrong_number_of_arguments,
-            // fun, make_fixnum (numargs)), FUN the subr.
-            return Err(crate::lisp::types::LispError::SignalValue(
-                crate::lisp::types::Value::list([
-                    crate::lisp::types::Value::symbol("wrong-number-of-arguments"),
-                    crate::lisp::types::Value::BuiltinFunc(BuiltinRef::from_subr(self)),
-                    crate::lisp::types::Value::Integer(
-                        i64::try_from(count).expect("a count fits a fixnum"),
-                    ),
-                ]),
-            ));
+            return direct(interp, args, env);
         }
-        crate::lisp::primitives::call_with_facts(interp, self.name, self.facts(), args, env)
+        Err(self.funcall_subr_error(args.len()))
+    }
+
+    /// The direct entry when the subr has one and COUNT arguments lie in
+    /// its range, read from its own arity words by funcall_subr's tests
+    /// (eval.c 3139-3143, 3182): at least the minimum, and at most a fixed
+    /// maximum or any number for MANY, which admits no count for
+    /// UNEVALLED.
+    #[inline(always)]
+    pub(crate) fn direct_admitting(
+        &'static self,
+        count: usize,
+    ) -> Option<crate::lisp::primitives::DirectPrimitive> {
+        // funcall_subr's two tests of the maximum, `numargs <= maxargs'
+        // (the a0..a8 arm) and `maxargs == MANY' (the aMANY arm), as one
+        // comparison: with MANY -2, UNEVALLED -1 and a count never
+        // negative, COUNT is admitted when it lies under the maximum's
+        // successor taken unsigned, a fixed maximum's successor, MANY's
+        // the largest word and UNEVALLED's zero.
+        let bound = (isize::from(self.max_args_word) + 1) as usize;
+        if count >= usize::from(self.min_args) && count < bound {
+            // SAFETY: a count within the range of a maximum that is a
+            // count, or MANY: max_args is not UNEVALLED, so the subr holds
+            // the union's `direct' (SubrFunction's invariant).
+            unsafe { self.entry.direct }
+        } else {
+            None
+        }
+    }
+
+    /// funcall_subr's error for a call of COUNT arguments it admits to no
+    /// body (eval.c 3187-3192, "Anything else is an error"):
+    /// invalid-function with the subr for a special form, else
+    /// wrong-number-of-arguments with the subr and the count.  A subr
+    /// that evaluates its arguments has a body (abi.rs's tests), so its
+    /// error is a count outside its range.  Out of line so that the
+    /// direct call's callers keep their registers.
+    #[inline(never)]
+    fn funcall_subr_error(&'static self, count: usize) -> crate::lisp::types::LispError {
+        use crate::lisp::types::Value;
+        let subr = Value::BuiltinFunc(BuiltinRef::from_subr(self));
+        crate::lisp::types::LispError::SignalValue(if self.max_args_word == -1 {
+            // xsignal1 (Qinvalid_function, fun).
+            Value::list([Value::symbol("invalid-function"), subr])
+        } else {
+            // xsignal2 (Qwrong_number_of_arguments, fun, make_fixnum
+            // (numargs)).
+            Value::list([
+                Value::symbol("wrong-number-of-arguments"),
+                subr,
+                Value::Integer(i64::try_from(count).expect("a count fits a fixnum")),
+            ])
+        })
     }
 }
 
@@ -330,10 +463,6 @@ impl BuiltinRef {
 
     pub(crate) fn descriptor(self) -> &'static NativeSubr {
         self.0
-    }
-
-    pub(crate) fn facts(self) -> &'static crate::lisp::primitives::NameFacts {
-        self.0.facts()
     }
 
     pub(crate) fn arity_value(self) -> crate::lisp::types::Value {
@@ -455,6 +584,20 @@ pub(crate) fn native_subrs() -> &'static [NativeSubr] {
 pub(crate) fn backtrace_eval_subr() -> BuiltinRef {
     use super::generated_native_subrs::{NATIVE_SUBRS, SBACKTRACE_EVAL};
     BuiltinRef(&NATIVE_SUBRS[SBACKTRACE_EVAL])
+}
+
+/// eval.c's Squote, `quote''s subr object, as `backtrace_eval_subr'.
+#[inline(always)]
+pub(crate) fn quote_subr() -> BuiltinRef {
+    use super::generated_native_subrs::{NATIVE_SUBRS, SQUOTE};
+    BuiltinRef(&NATIVE_SUBRS[SQUOTE])
+}
+
+/// eval.c's Sfunction, `function''s subr object, as `backtrace_eval_subr'.
+#[inline(always)]
+pub(crate) fn function_subr() -> BuiltinRef {
+    use super::generated_native_subrs::{NATIVE_SUBRS, SFUNCTION};
+    BuiltinRef(&NATIVE_SUBRS[SFUNCTION])
 }
 
 /// alloc.c's watchers of `gc-cons-threshold' and `gc-cons-percentage':
@@ -713,36 +856,28 @@ mod tests {
     }
 
     /// Each subr's entry as a constant of its name (`subr_entry', the
-    /// generated entries' constant, lisp.h's DEFUN static) is the body its
-    /// facts resolve at run time (`NameFacts::ordinary_direct', the
-    /// `direct' word's), the same function or none for both.
+    /// generated entries' constant, lisp.h's DEFUN static): a subr has
+    /// none only if it is a special form, whose DEFUN takes its argument
+    /// list unevaluated (`special_form_entry').
     #[test]
     fn each_subr_s_constant_entry_is_the_one_its_facts_resolve() {
         let mut entries = 0;
         let mut none = Vec::new();
         for subr in native_subrs() {
-            let constant = crate::lisp::primitives::subr_entry(subr.name);
-            match (constant, subr.facts().ordinary_direct()) {
-                (Some(constant), Some(resolved)) => {
+            match crate::lisp::primitives::subr_entry(subr.name) {
+                Some(_) => entries += 1,
+                None => {
                     assert!(
-                        std::ptr::fn_addr_eq(constant, resolved),
-                        "{}: the constant entry is another function than its facts'",
+                        subr.max_args() == NativeMaxArgs::Unevalled,
+                        "{}: a subr with no constant entry is a special form",
                         subr.name
                     );
-                    entries += 1;
+                    none.push(subr.name);
                 }
-                (None, None) => none.push(subr.name),
-                (constant, resolved) => panic!(
-                    "{}: a constant entry {}, one its facts resolve {}",
-                    subr.name,
-                    constant.is_some(),
-                    resolved.is_some()
-                ),
             }
         }
-        // UNEVALLED subrs (special forms) and fileio.c's operations, whose
-        // handler search precedes the body, have none.
-        for name in ["if", "setq", "quote", "file-name-directory", "write-region"] {
+        // UNEVALLED subrs (special forms) have none.
+        for name in ["if", "setq", "quote"] {
             assert!(none.contains(&name), "{name}");
         }
         for name in [
@@ -752,13 +887,14 @@ mod tests {
             "char-table-p",
             "logand",
             "1+",
+            "file-name-directory",
+            "write-region",
         ] {
             assert!(!none.contains(&name), "{name}");
         }
-        // The pinned Linux table: 21 special forms, 45 file-name
-        // operations and `frame-windows-min-size' have none.
+        // The pinned Linux table: the 21 special forms have none.
         #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-        assert_eq!((entries, none.len()), (1_388, 67));
+        assert_eq!((entries, none.len()), (1_434, 21));
     }
 
     // Only one table is compiled into a build, and nothing regenerates the
@@ -884,16 +1020,30 @@ mod tests {
             let path = format!("{}/src/lisp/native_comp/{file}", env!("CARGO_MANIFEST_DIR"));
             let text = std::fs::read_to_string(&path).expect("read a generated subr table");
             let entries = generated_table_entries(file);
+            // A special form's constant is its definition's DEFUN, the
+            // union's `unevalled' (`NativeSubr::special_form').
+            let mut special_forms = 0;
             for index in 0..entries.len() {
+                let special_form = text.contains(&format!(
+                    "\nconst ENTRY_{index:04}: UnevalledPrimitive = SUBR_DEFINITIONS[{index}].special_form_entry();\n"
+                ));
                 assert!(
-                    text.contains(&format!(
-                        "\nconst ENTRY_{index:04}: Option<DirectPrimitive> = SUBR_DEFINITIONS[{index}].entry();\n"
-                    )) && text.contains(&format!(
-                        "\n    NativeSubr::new(SUBR_DEFINITIONS[{index}], ENTRY_{index:04}),\n"
-                    )),
+                    if special_form {
+                        special_forms += 1;
+                        text.contains(&format!(
+                            "\n    NativeSubr::special_form(SUBR_DEFINITIONS[{index}], ENTRY_{index:04}),\n"
+                        ))
+                    } else {
+                        text.contains(&format!(
+                            "\nconst ENTRY_{index:04}: Option<DirectPrimitive> = SUBR_DEFINITIONS[{index}].entry();\n"
+                        )) && text.contains(&format!(
+                            "\n    NativeSubr::new(SUBR_DEFINITIONS[{index}], ENTRY_{index:04}),\n"
+                        ))
+                    },
                     "{file}: subr {index} takes its own definition's constant"
                 );
             }
+            assert_eq!(special_forms, 21, "{file}: the special forms");
             let (mut fixed, mut many) = (0, 0);
             for (name, (min_args, max_args, shape)) in entries {
                 if shape.contains("call_fixed_subr(") {
@@ -938,9 +1088,9 @@ mod tests {
 
     /// Each subr, of the defsubr table and alloc.c's two watchers, carries
     /// the body DEFUN fixes for its name (`subr_entry'), the one
-    /// `direct_entry' gives and the one its facts resolve: the same
-    /// function, or none for all three.  Past the table the link table has
-    /// no entry.
+    /// `direct_entry' gives: the same function, or none for both, which
+    /// only a special form has (its DEFUN is the union's `unevalled').
+    /// Past the table the link table has no entry.
     #[test]
     fn each_subr_carries_the_constant_entry_of_its_name() {
         // The constant is the generated table's codegen unit's copy of a
@@ -962,7 +1112,15 @@ mod tests {
                     assert!(one_function(constant, carried), "{}", subr.name);
                     entries += 1;
                 }
-                (None, None) => none += 1,
+                (None, None) => {
+                    // Every subr that evaluates its arguments has a body.
+                    assert!(
+                        subr.max_args() == NativeMaxArgs::Unevalled,
+                        "{}: a subr with no constant entry is a special form",
+                        subr.name
+                    );
+                    none += 1;
+                }
                 (constant, carried) => panic!(
                     "{}: its name's entry {}, the one it carries {}",
                     subr.name,
@@ -970,24 +1128,62 @@ mod tests {
                     carried.is_some()
                 ),
             }
-            // The body the `direct' word held once its facts resolved it
-            // (NameFacts::ordinary_direct), which the constant replaces.
-            assert!(
-                match (subr.direct_entry(), subr.facts().ordinary_direct()) {
-                    (Some(carried), Some(resolved)) => one_function(carried, resolved),
-                    (carried, resolved) => carried.is_none() && resolved.is_none(),
-                },
-                "{}: the body it carries is the one its facts resolve",
-                subr.name
-            );
         }
-        // The pinned Linux table's 1,388 entries and 67 subrs with none
+        // The pinned Linux table's 1,434 entries and 21 special forms
         // (the agreement test above), and the two watchers' bodies.
         #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-        assert_eq!((entries, none), (1_390, 67));
+        assert_eq!((entries, none), (1_436, 21));
         assert!(
             super::super::generated_native_subrs::native_subr_address(native_subrs().len())
                 .is_null()
         );
+    }
+
+    /// A special form holds its union's `unevalled', its name's DEFUN
+    /// (`special_form_entry'), and funcall_subr's range test admits no
+    /// count of arguments for it (eval.c 3139-3143, 3182: no count is at
+    /// most UNEVALLED, which is not MANY), so no path reads its `direct'.
+    /// Every other subr reads its constant entry through that test within
+    /// its range, and none outside it.
+    #[test]
+    fn a_special_form_admits_no_direct_call_and_holds_its_defun() {
+        let symbols = crate::test_support::FunctionSymbols::of_this_binary();
+        let mut special_forms = 0;
+        for subr in native_subrs() {
+            let maximum = subr.max_args_word();
+            if maximum == -1 {
+                special_forms += 1;
+                for count in 0..=10 {
+                    assert!(
+                        subr.direct_admitting(count).is_none(),
+                        "{} of {count}",
+                        subr.name
+                    );
+                }
+                assert!(subr.direct_entry().is_none(), "{}", subr.name);
+                // SAFETY: max_args is UNEVALLED (the test above).
+                let body = unsafe { subr.unevalled_entry() };
+                let defun = crate::lisp::eval::special_form_entry(subr.name)
+                    .expect("an UNEVALLED subr is a special form");
+                assert!(
+                    symbols.one_function(body as usize, defun as usize),
+                    "{}",
+                    subr.name
+                );
+                continue;
+            }
+            let entry = subr.direct_entry();
+            for count in 0..=10 {
+                let in_range = count >= usize::from(subr.min_args)
+                    && (maximum == -2 || count <= maximum as usize);
+                assert_eq!(
+                    subr.direct_admitting(count).map(|direct| direct as usize),
+                    entry.filter(|_| in_range).map(|direct| direct as usize),
+                    "{} of {count}",
+                    subr.name
+                );
+            }
+        }
+        assert_eq!(special_forms, 21);
     }
 }

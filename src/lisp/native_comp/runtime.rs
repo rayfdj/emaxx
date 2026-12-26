@@ -12,6 +12,10 @@ use super::abi::{
     HANDLER_JMP_OFFSET, HANDLER_NEXT_OFFSET, HANDLER_SIZE, HANDLER_VALUE_OFFSET, SYS_JMP_BUF_SIZE,
     THREAD_HANDLERLIST_OFFSET, THREAD_STATE_SIZE,
 };
+use super::generated_native_subrs::{
+    SAREF, SASET, SAUTOLOAD_DO_LOAD, SCAR, SCDR, SCHAR_TABLE_EXTRA_SLOT, SFBOUNDP, SFUNCALL,
+    SLENGTH, SNREVERSE, SSYMBOL_FUNCTION, SSYMBOL_VALUE, STYPE_OF,
+};
 use crate::lisp::eval::UnwindAction;
 use crate::lisp::primitives::{predicates, wrong_type_argument};
 #[cfg(test)]
@@ -26,10 +30,7 @@ use std::ffi::c_void;
 use std::marker::PhantomData;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use std::mem::{ManuallyDrop, MaybeUninit};
-use std::sync::{
-    OnceLock,
-    atomic::{AtomicPtr, Ordering},
-};
+use std::sync::atomic::{AtomicPtr, Ordering};
 
 pub(crate) type NativeWord = usize;
 
@@ -2956,10 +2957,10 @@ fn symbol_function_cell(word: NativeWord) -> Option<NativeWord> {
 }
 
 /// The subr at INDEX of the ABI's table called with ARGUMENTS by its own
-/// path (`invoke_other_subr'), as funcall_subr calls a subr: the general
-/// entries of a subr with no body, the UNEVALLED entries, and the cases
-/// the entries of their own decline.  Out of line, so that a caller's
-/// loop (mapcar1's) keeps its registers for the usual case.
+/// path (`invoke_other_subr'), as funcall_subr calls a subr: the
+/// UNEVALLED entries and the cases the entries of their own decline.
+/// Out of line, so that a caller's loop (mapcar1's) keeps its registers
+/// for the usual case.
 #[inline(never)]
 pub(crate) fn invoke_subr(index: usize, arguments: &[NativeWord]) -> NativeWord {
     let Some(subroutine) = super::abi::native_subrs().get(index) else {
@@ -3361,37 +3362,11 @@ unsafe fn live_values(arguments: &[NativeWord]) -> &[Value] {
     unsafe { std::slice::from_raw_parts(arguments.as_ptr().cast::<Value>(), arguments.len()) }
 }
 
-fn slow_unary_subr(
-    index: &'static OnceLock<usize>,
-    name: &'static str,
-    argument: NativeWord,
-) -> NativeWord {
-    invoke_subr(subr_index(index, name), &[argument])
+/// The subr at INDEX, one of the table's `S' constants, called with
+/// ARGUMENT by its own path (`invoke_subr').
+fn slow_unary_subr(index: usize, argument: NativeWord) -> NativeWord {
+    invoke_subr(index, &[argument])
 }
-
-/// The ABI index of the subr NAME, found once.
-fn subr_index(index: &'static OnceLock<usize>, name: &'static str) -> usize {
-    *index.get_or_init(|| {
-        super::abi::native_subrs()
-            .iter()
-            .position(|subroutine| subroutine.name == name)
-            .expect("direct native subr belongs to the configured GNU ABI")
-    })
-}
-
-static CAR_SUBR_INDEX: OnceLock<usize> = OnceLock::new();
-static CDR_SUBR_INDEX: OnceLock<usize> = OnceLock::new();
-static TYPE_OF_SUBR_INDEX: OnceLock<usize> = OnceLock::new();
-static SYMBOL_VALUE_SUBR_INDEX: OnceLock<usize> = OnceLock::new();
-static NREVERSE_SUBR_INDEX: OnceLock<usize> = OnceLock::new();
-static FUNCALL_SUBR_INDEX: OnceLock<usize> = OnceLock::new();
-static LENGTH_SUBR_INDEX: OnceLock<usize> = OnceLock::new();
-static FBOUNDP_SUBR_INDEX: OnceLock<usize> = OnceLock::new();
-static AREF_SUBR_INDEX: OnceLock<usize> = OnceLock::new();
-static CHAR_TABLE_EXTRA_SLOT_SUBR_INDEX: OnceLock<usize> = OnceLock::new();
-static ASET_SUBR_INDEX: OnceLock<usize> = OnceLock::new();
-static AUTOLOAD_DO_LOAD_SUBR_INDEX: OnceLock<usize> = OnceLock::new();
-static SYMBOL_FUNCTION_SUBR_INDEX: OnceLock<usize> = OnceLock::new();
 
 pub(super) extern "C" fn direct_native_null(value: NativeWord) -> NativeWord {
     native_boolean(value == 0)
@@ -3430,7 +3405,7 @@ pub(super) extern "C" fn direct_native_symbolp(value: NativeWord) -> NativeWord 
 pub(super) extern "C" fn direct_native_fboundp(symbol: NativeWord) -> NativeWord {
     match symbol_function_cell(symbol) {
         Some(function) => native_boolean(function != 0),
-        None => slow_unary_subr(&FBOUNDP_SUBR_INDEX, "fboundp", symbol),
+        None => slow_unary_subr(SFBOUNDP, symbol),
     }
 }
 
@@ -3463,16 +3438,12 @@ pub(super) extern "C" fn direct_native_char_table_extra_slot(
     {
         return value.word();
     }
-    invoke_subr(
-        subr_index(&CHAR_TABLE_EXTRA_SLOT_SUBR_INDEX, "char-table-extra-slot"),
-        &[table, n],
-    )
+    invoke_subr(SCHAR_TABLE_EXTRA_SLOT, &[table, n])
 }
 
 /// data.c:Fsymbol_function, as `direct_native_fboundp' reads the cell.
 pub(super) extern "C" fn direct_native_symbol_function(symbol: NativeWord) -> NativeWord {
-    symbol_function_cell(symbol)
-        .unwrap_or_else(|| slow_unary_subr(&SYMBOL_FUNCTION_SUBR_INDEX, "symbol-function", symbol))
+    symbol_function_cell(symbol).unwrap_or_else(|| slow_unary_subr(SSYMBOL_FUNCTION, symbol))
 }
 
 pub(super) extern "C" fn direct_native_car(value: NativeWord) -> NativeWord {
@@ -3481,7 +3452,7 @@ pub(super) extern "C" fn direct_native_car(value: NativeWord) -> NativeWord {
     } else if value == 0 {
         0
     } else {
-        slow_unary_subr(&CAR_SUBR_INDEX, "car", value)
+        slow_unary_subr(SCAR, value)
     }
 }
 
@@ -3499,7 +3470,7 @@ pub(super) extern "C" fn direct_native_cdr(value: NativeWord) -> NativeWord {
     } else if value == 0 {
         0
     } else {
-        slow_unary_subr(&CDR_SUBR_INDEX, "cdr", value)
+        slow_unary_subr(SCDR, value)
     }
 }
 
@@ -4222,7 +4193,7 @@ pub(super) extern "C" fn direct_native_type_of(value: NativeWord) -> NativeWord 
     if let Kind::LispRecord(record) = unsafe { Value::from_word(value) }.kind() {
         return crate::lisp::primitives::record_type_of(record).word();
     }
-    slow_unary_subr(&TYPE_OF_SUBR_INDEX, "type-of", value)
+    slow_unary_subr(STYPE_OF, value)
 }
 
 /// data.c:Faref's AREF of a vector or a record at a fixnum index within
@@ -4237,7 +4208,7 @@ pub(super) extern "C" fn direct_native_aref(array: NativeWord, index: NativeWord
     {
         return value.word();
     }
-    invoke_subr(subr_index(&AREF_SUBR_INDEX, "aref"), &[array, index])
+    invoke_subr(SAREF, &[array, index])
 }
 
 /// data.c:Faset's ASET of a vector or a record at a fixnum index within
@@ -4263,7 +4234,7 @@ pub(super) extern "C" fn direct_native_aset(
             return value;
         }
     }
-    invoke_subr(subr_index(&ASET_SUBR_INDEX, "aset"), &[array, index, value])
+    invoke_subr(SASET, &[array, index, value])
 }
 
 /// fns.c:Fgethash at the native ABI: the subr's own lookup, without its
@@ -4370,10 +4341,7 @@ pub(super) extern "C" fn direct_native_autoload_do_load(
             return fundef;
         }
     }
-    invoke_subr(
-        subr_index(&AUTOLOAD_DO_LOAD_SUBR_INDEX, "autoload-do-load"),
-        &[fundef, funname, macro_only],
-    )
+    invoke_subr(SAUTOLOAD_DO_LOAD, &[fundef, funname, macro_only])
 }
 
 pub(super) extern "C" fn direct_native_symbol_value(symbol: NativeWord) -> NativeWord {
@@ -4392,7 +4360,7 @@ pub(super) extern "C" fn direct_native_symbol_value(symbol: NativeWord) -> Nativ
         if let Some(result) = invoke_native_symbol_value(active, symbol) {
             result
         } else {
-            slow_unary_subr(&SYMBOL_VALUE_SUBR_INDEX, "symbol-value", symbol)
+            slow_unary_subr(SSYMBOL_VALUE, symbol)
         }
     })
 }
@@ -4434,25 +4402,13 @@ pub(super) unsafe extern "C" fn direct_native_funcall(
                 Some(word) => word,
                 None => invoke_native_funcall(active, words).unwrap_or_else(|| {
                     // SAFETY: as the caller's.
-                    unsafe {
-                        invoke_subr_many(
-                            subr_index(&FUNCALL_SUBR_INDEX, "funcall"),
-                            argument_count,
-                            arguments,
-                        )
-                    }
+                    unsafe { invoke_subr_many(SFUNCALL, argument_count, arguments) }
                 }),
             },
         );
     }
     // SAFETY: as the caller's.
-    unsafe {
-        invoke_subr_many(
-            subr_index(&FUNCALL_SUBR_INDEX, "funcall"),
-            argument_count,
-            arguments,
-        )
-    }
+    unsafe { invoke_subr_many(SFUNCALL, argument_count, arguments) }
 }
 
 /// eval.c:Fapply at the MANY ABI for the subr at INDEX, as native code
@@ -4606,14 +4562,13 @@ pub(super) extern "C" fn direct_native_get(symbol: NativeWord, property: NativeW
 pub(super) extern "C" fn direct_native_nreverse(sequence: NativeWord) -> NativeWord {
     with_active(|active| {
         invoke_native_nreverse(active, sequence)
-            .unwrap_or_else(|| slow_unary_subr(&NREVERSE_SUBR_INDEX, "nreverse", sequence))
+            .unwrap_or_else(|| slow_unary_subr(SNREVERSE, sequence))
     })
 }
 
 pub(super) extern "C" fn direct_native_length(sequence: NativeWord) -> NativeWord {
     with_active(|active| {
-        invoke_native_length(active, sequence)
-            .unwrap_or_else(|| slow_unary_subr(&LENGTH_SUBR_INDEX, "length", sequence))
+        invoke_native_length(active, sequence).unwrap_or_else(|| slow_unary_subr(SLENGTH, sequence))
     })
 }
 
@@ -5443,13 +5398,7 @@ fn invoke_native_mapcar(active: &ActiveCall, arguments: &[NativeWord]) -> Option
         return Some(0);
     }
 
-    static FUNCALL_SUBR_INDEX: OnceLock<usize> = OnceLock::new();
-    let funcall = *FUNCALL_SUBR_INDEX.get_or_init(|| {
-        super::abi::native_subrs()
-            .iter()
-            .position(|subroutine| subroutine.name == "funcall")
-            .expect("funcall belongs to the native ABI")
-    });
+    let funcall = SFUNCALL;
     // SAFE_ALLOCA_LISP (args, leni): up to 32 results on the stack, the
     // rest in the specpdl's vector; a callback may signal, jumping past
     // this frame.
@@ -5759,13 +5708,7 @@ fn invoke_native_maphash(active: &ActiveCall, arguments: &[NativeWord]) -> Optio
         return None;
     };
 
-    static FUNCALL_SUBR_INDEX: OnceLock<usize> = OnceLock::new();
-    let funcall = *FUNCALL_SUBR_INDEX.get_or_init(|| {
-        super::abi::native_subrs()
-            .iter()
-            .position(|subroutine| subroutine.name == "funcall")
-            .expect("funcall belongs to the native ABI")
-    });
+    let funcall = SFUNCALL;
     let mut slot = 0;
     loop {
         let capacity = table_id.capacity();
@@ -6257,7 +6200,6 @@ fn native_plist_member(
     property: NativeWord,
     predicate: NativeWord,
 ) -> NativeWord {
-    static FUNCALL_SUBR_INDEX: OnceLock<usize> = OnceLock::new();
     let mut tail = plist;
     let mut tortoise = tail;
     let mut max = 2_isize;
@@ -6274,12 +6216,7 @@ fn native_plist_member(
                 }
             }
         } else {
-            let funcall = *FUNCALL_SUBR_INDEX.get_or_init(|| {
-                super::abi::native_subrs()
-                    .iter()
-                    .position(|subroutine| subroutine.name == "funcall")
-                    .expect("funcall belongs to the native ABI")
-            });
+            let funcall = SFUNCALL;
             let result = native_funcall_in_subr(
                 active,
                 funcall,

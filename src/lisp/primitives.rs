@@ -302,11 +302,12 @@ pub(crate) fn arith_error() -> LispError {
 pub(crate) use dispatch::DirectPrimitive;
 pub(crate) use dispatch::FnvBuildHasher;
 pub(crate) use dispatch::NameFacts;
+pub(crate) use dispatch::UnevalledPrimitive;
 #[cfg(test)]
 pub(crate) use dispatch::WindowList;
 pub(crate) use dispatch::all_frames_window_cycle;
+pub(crate) use dispatch::call_with_facts;
 pub(crate) use dispatch::check_point_in_composition;
-pub(crate) use dispatch::compute_name_facts;
 pub(crate) use dispatch::echo_area_message;
 #[cfg(test)]
 pub(crate) use dispatch::echo_area_message_with_spans;
@@ -324,6 +325,7 @@ pub(crate) use dispatch::render_mode_line_glass;
 pub(crate) use dispatch::replace_buffer_in_windows_safely;
 #[cfg(test)]
 pub(crate) use dispatch::resolve_tty_face_attrs;
+pub(crate) use dispatch::same_name;
 #[cfg(test)]
 pub(crate) use dispatch::set_echo_area_message;
 pub(crate) use dispatch::set_window_buffer;
@@ -346,7 +348,6 @@ pub(crate) use dispatch::{
 };
 pub(crate) use dispatch::{begin_display_mode_lines, end_display_mode_lines, window_base_line_pos};
 pub use dispatch::{call, is_builtin};
-pub(crate) use dispatch::{call_with_facts, call_with_facts_arity_checked};
 pub(crate) use dispatch::{set_default_internal_symbol, set_internal_symbol};
 pub(crate) use search::category_member;
 pub(crate) use search::fast_string_match;

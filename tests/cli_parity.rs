@@ -3729,6 +3729,322 @@ fn native_byte_compiled_and_interpreted_vectorp_and_bare_symbol_answer_as_their_
 }
 
 #[test]
+fn file_name_operations_search_their_handlers_as_their_defuns_from_each_caller() {
+    // A guard for the D4 plan's stage S19.  Each of the 45 file-name
+    // operations among the subrs calls find_file_name_handler itself, at
+    // its own point: fileio.c's Ffile_exists_p expands its argument first
+    // (Fexpand_file_name, whose own handler runs), Fcopy_file expands
+    // both names before it searches, Ffile_name_directory checks its
+    // argument and searches before anything else, Finsert_file_contents
+    // checks the buffer before it searches; filelock.c's, dired.c's,
+    // buffer.c's, process.c's and alloc.c's searches are their DEFUNs'
+    // own.  Each operation with a handler on `file-name-handler-alist'
+    // that records what it receives and answers, one that records and
+    // signals (the expansions let through), with none, and with the
+    // handler and an argument of a wrong type after a file name; from
+    // natively compiled code, byte code and the interpreter calling it
+    // directly with its whole arity, native and byte-code `funcall' and
+    // native and interpreted `apply' with the arguments given; each with
+    // what the handler received, in order, and the buffer's size and
+    // visited file after.  Then `insert-file-contents' into a read-only
+    // buffer.  `unlock-file''s answer with a handler is not printed:
+    // Funlock_file answers nil (filelock.c 691-694), Emaxx the handler's
+    // value.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "file-name-operations-from-each-caller.el",
+        r##";;; -*- lexical-binding: t -*-
+;; Each file-name operation: (OP HANDLED-ARGS PLAIN-ARGS MIXED-ARGS SHOW).
+(defvar zz-ops
+  '((add-name-to-file ("/zz:a" "/zz:b") ("zzdir/nofile" "zzdir/b") ("/zz:a" 3))
+    (copy-file ("/zz:a" "/zz:b") ("zzdir/nofile" "zzdir/b") ("/zz:a" 3))
+    (file-name-all-completions ("f" "/zz:d/") ("f" "zzdir/") (3 "/zz:d/"))
+    (file-name-completion ("f" "/zz:d/") ("f" "zzdir/") (3 "/zz:d/"))
+    (file-newer-than-file-p ("/zz:a" "/zz:b") ("zzdir/foo" "zzdir/nofile") ("/zz:a" 3))
+    (rename-file ("/zz:a" "/zz:b") ("zzdir/nofile" "zzdir/b") ("/zz:a" 3))
+    (make-symbolic-link ("target" "/zz:l") ("foo" "zzdir/foo") (3 "/zz:l"))
+    (write-region (nil nil "/zz:w") ("abc" nil "zzdir/w" nil quiet) (nil nil "/zz:w" nil 3))
+    (directory-file-name ("/zz:d/") ("zzdir/") (3))
+    (file-name-as-directory ("/zz:d") ("zzdir") (3))
+    (file-name-directory ("/zz:d/f") ("zzdir/foo") (3))
+    (file-name-nondirectory ("/zz:d/f") ("zzdir/foo") (3))
+    (substitute-in-file-name ("/zz:d/f") ("zzdir//foo") (3))
+    (unhandled-file-name-directory ("/zz:d/f") ("zzdir/foo") (3))
+    (access-file ("/zz:a" "zz-msg") ("zzdir/nofile" "zz-msg") ("/zz:a" 3))
+    (directory-files ("/zz:d") ("zzdir") ("/zz:d" nil 3))
+    (directory-files-and-attributes ("/zz:d") ("zzdir") ("/zz:d" nil 3) zz-cars)
+    (file-accessible-directory-p ("/zz:a") ("zzdir") (3))
+    (file-acl ("/zz:a") ("zzdir/nofile") (3))
+    (file-attributes ("/zz:a") ("zzdir/nofile") ("/zz:a" 3))
+    (file-directory-p ("/zz:a") ("zzdir") (3))
+    (file-executable-p ("/zz:a") ("zzdir/foo") (3))
+    (file-exists-p ("/zz:a") ("zzdir/foo") (3))
+    (file-modes ("/zz:a") ("zzdir/nofile") ("/zz:a" 3))
+    (file-name-case-insensitive-p ("/zz:a") ("zzdir/foo") (3))
+    (file-readable-p ("/zz:a") ("zzdir/foo") (3))
+    (file-regular-p ("/zz:a") ("zzdir/foo") (3))
+    (file-selinux-context ("/zz:a") ("zzdir/nofile") (3))
+    (file-symlink-p ("/zz:a") ("zzdir/foo") (3))
+    (file-system-info ("/zz:a") ("zzdir") (3) zz-length)
+    (file-writable-p ("/zz:a") ("zzdir/foo") (3))
+    (get-file-buffer ("/zz:a") ("zzdir/foo") (3))
+    (insert-file-contents ("/zz:a") ("zzdir/foo") ("/zz:a" 3))
+    (set-file-acl ("/zz:a" nil) ("zzdir/nofile" nil) ("/zz:a" 3))
+    (set-file-modes ("/zz:a" 420) ("zzdir/foo" 420) ("/zz:a" zz))
+    (set-file-selinux-context ("/zz:a" nil) ("zzdir/nofile" nil) ("/zz:a" 3))
+    (set-file-times ("/zz:a") ("zzdir/nofile") ("/zz:a" zz))
+    (file-locked-p ("/zz:a") (3) (3))
+    (lock-file ("/zz:a") (3) (3))
+    (unlock-file ("/zz:a") (3) (3) zz-unlocked)
+    (list-system-processes () () () zz-consp)
+    (memory-info () () () zz-length)
+    (process-attributes (1) (-7) (zz) zz-consp)
+    (set-visited-file-modtime (nil) (nil) (zz))
+    (verify-visited-file-modtime (nil) (nil) (zz))))
+(defun zz-cars (r) (if (consp r) (mapcar (lambda (x) (if (consp x) (car x) x)) r) r))
+(defun zz-length (r) (if (consp r) (list 'length (length r)) r))
+(defun zz-unlocked (r) (if (eq (car-safe r) 'err) r 'answered))
+(defun zz-consp (r) (if (consp r) 'a-list r))
+;; Direct calls of each operation with its whole arity.
+(defmacro zz-calls ()
+  `(lambda (op a)
+     (cond
+      ,@(mapcar (lambda (e)
+                  (let ((max (cdr (func-arity (car e)))) (args nil) (i 0))
+                    (while (< i max) (push `(nth ,i a) args) (setq i (1+ i)))
+                    `((eq op ',(car e)) (,(car e) ,@(nreverse args)))))
+                zz-ops)
+      (t (list 'no-op op)))))
+(defalias 'zz-n (zz-calls))
+(defalias 'zz-b (zz-calls))
+(defalias 'zz-i (zz-calls))
+;; `funcall' of the operation's symbol with the given arguments alone.
+(defmacro zz-funcalls ()
+  `(lambda (f a)
+     (let ((n (length a)))
+       (cond
+        ,@(let ((cs nil) (k 0))
+            (while (<= k 7)
+              (let ((args nil) (i 0))
+                (while (< i k) (push `(nth ,i a) args) (setq i (1+ i)))
+                (push `((= n ,k) (funcall f ,@(nreverse args))) cs))
+              (setq k (1+ k)))
+            (nreverse cs))))))
+(defalias 'zz-nf (zz-funcalls))
+(defalias 'zz-bf (zz-funcalls))
+(defun zz-na (f a) (apply f a))
+(defalias 'zz-ia (lambda (f a) (apply f a)))
+(dolist (f '(zz-n zz-nf zz-na)) (native-compile f))
+(dolist (f '(zz-b zz-bf)) (byte-compile f))
+(dolist (f '(zz-n zz-nf zz-na))
+  (unless (native-comp-function-p (symbol-function f)) (error "%s is not native" f)))
+(dolist (f '(zz-b zz-bf))
+  (unless (byte-code-function-p (symbol-function f)) (error "%s is not byte code" f)))
+(dolist (f '(zz-i zz-ia))
+  (unless (interpreted-function-p (symbol-function f)) (error "%s is not interpreted" f)))
+(defvar zz-callers '(zz-n zz-b zz-i zz-nf zz-bf zz-na zz-ia))
+;; The handlers: one records each call and answers, one records and
+;; signals but lets the expansions through.
+(defvar zz-log nil)
+(defvar zz-signals nil)
+(defun zz-handler (op &rest args)
+  (push (cons op args) zz-log)
+  (cond ((eq op 'expand-file-name) (concat (car args) "-x"))
+        (zz-signals (signal 'file-error (list "zz-sig" op)))
+        ((memq op '(file-name-directory directory-file-name file-name-as-directory
+                    file-name-nondirectory substitute-in-file-name
+                    unhandled-file-name-directory file-name-completion))
+         (format "/zz:r-%s/" op))
+        (t (list 'zz-r op))))
+(push '("\\`/zz:" . zz-handler) file-name-handler-alist)
+(when (file-exists-p "zzdir") (delete-directory "zzdir" t))
+(make-directory "zzdir")
+(write-region "foo" nil "zzdir/foo" nil 'quiet)
+(defvar zz-k 0)
+(defun zz-print (&rest items)
+  (let ((print-escape-newlines t))
+    (prin1 (cons zz-k items)) (terpri) (setq zz-k (1+ zz-k))))
+;; What CALLER answers of OP of ARGS in a fresh buffer, with what the
+;; handler received and what the buffer holds after.
+(defun zz-call (caller op args handled)
+  (with-temp-buffer
+    (insert "text")
+    (when handled (setq default-directory "/zz:d/"))
+    (when (memq op '(set-visited-file-modtime verify-visited-file-modtime))
+      (setq buffer-file-name (if handled "/zz:v" nil)))
+    (setq zz-log nil)
+    (let* ((r (condition-case e (funcall caller op args)
+                (error (list 'err e))))
+           (show (nth 4 (assq op zz-ops)))
+           (out (list (if show (funcall show r) r) (reverse zz-log) (buffer-size) buffer-file-name)))
+      (setq buffer-file-name nil)
+      (set-buffer-modified-p nil)
+      out)))
+(dolist (e zz-ops)
+  (let ((op (car e)))
+    (dolist (setting '(recorded signalled plain mixed))
+      (let ((zz-signals (eq setting 'signalled))
+            (args (pcase setting ((or 'recorded 'signalled) (nth 1 e)) ('plain (nth 2 e)) ('mixed (nth 3 e)))))
+        (zz-print op setting
+                  (mapcar (lambda (c) (zz-call c op args (not (eq setting 'plain)))) zz-callers))))))
+;; Finsert_file_contents checks the buffer before it searches.
+(dolist (c zz-callers)
+  (with-temp-buffer
+    (setq buffer-read-only t zz-log nil)
+    (zz-print 'read-only c (condition-case e (funcall c 'insert-file-contents '("/zz:a")) (error (list 'err e)))
+              (reverse zz-log))))
+(delete-directory "zzdir" t)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn special_forms_and_frame_windows_min_size_answer_as_their_defuns_from_each_caller() {
+    // A guard for the D4 plan's stage S19.  eval.c's eval_sub calls an
+    // UNEVALLED subr's `function.aUNEVALLED' with the argument list
+    // unevaluated (2548-2549), once its frame is recorded and the list
+    // counted against its minimum (wrong-number-of-arguments with the
+    // form's head); funcall_subr signals invalid-function with the subr
+    // for any of them (3190-3191), from `funcall' and `apply'.  Each of
+    // the 21 special forms evaluated through natively compiled,
+    // byte-compiled and interpreted `eval' (lexical and dynamic), with
+    // forms that read their own frames, too few or too many arguments
+    // and a dotted list; `funcall' and `apply' of each by its symbol and
+    // as the subr object from native code, byte code and the interpreter.
+    // Then `frame-windows-min-size', frame.c's placeholder which
+    // window.el redefines, from the same callers.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "special-forms-from-each-caller.el",
+        r##";;; -*- lexical-binding: t -*-
+(defun zz-nf2 (f a) (pcase (length a) (0 (funcall f)) (1 (funcall f (nth 0 a))) (2 (funcall f (nth 0 a) (nth 1 a))) (_ (funcall f (nth 0 a) (nth 1 a) (nth 2 a)))))
+(defalias 'zz-bf2 (symbol-function 'zz-nf2))
+(defun zz-na2 (f a) (apply f a))
+(defalias 'zz-ia2 (lambda (f a) (apply f a)))
+(defalias 'zz-if2 (lambda (f a) (pcase (length a) (0 (funcall f)) (1 (funcall f (nth 0 a))) (2 (funcall f (nth 0 a) (nth 1 a))) (_ (funcall f (nth 0 a) (nth 1 a) (nth 2 a))))))
+(defun zz-ne (form) (eval form t))
+(defalias 'zz-be (lambda (form) (eval form t)))
+(defalias 'zz-ie (lambda (form) (eval form t)))
+(defalias 'zz-ied (lambda (form) (eval form nil)))
+(dolist (f '(zz-nf2 zz-na2 zz-ne)) (native-compile f))
+(byte-compile 'zz-be)
+(defalias 'zz-bf2 (byte-compile (lambda (f a) (pcase (length a) (0 (funcall f)) (1 (funcall f (nth 0 a))) (2 (funcall f (nth 0 a) (nth 1 a))) (_ (funcall f (nth 0 a) (nth 1 a) (nth 2 a)))))))
+(dolist (f '(zz-nf2 zz-na2 zz-ne))
+  (unless (native-comp-function-p (symbol-function f)) (error "%s is not native" f)))
+(dolist (f '(zz-be zz-bf2))
+  (unless (byte-code-function-p (symbol-function f)) (error "%s is not byte code" f)))
+(defvar zz-k 0)
+(defun zz-print (&rest items)
+  (let ((print-escape-newlines t))
+    (prin1 (cons zz-k items)) (terpri) (setq zz-k (1+ zz-k))))
+(defvar zz-v 0)
+;; The frames between the caller of `zz-frame' and `eval'.
+;; The frames between `zz-frame' and the caller's `eval', each as
+;; (EVALD FUNCTION ARGS).
+(defun zz-frame ()
+  (let ((r nil) (seen nil))
+    (dolist (f (backtrace-frames))
+      (cond ((eq (cadr f) 'zz-frame) (setq seen t))
+            ((memq (cadr f) '(eval zz-ne zz-be zz-ie zz-ied)) (setq seen nil))
+            (seen (push (list (car f) (cadr f) (nth 2 f)) r))))
+    (nreverse r)))
+;; Each special form: forms it evaluates, too few arguments, a dotted list.
+(defvar zz-forms
+  '((quote (quote 1) (quote) (quote 1 2) (quote . 1))
+    (if (if t (zz-frame) 2) (if t) (if nil 1 2 3) (if t . 1))
+    (and (and 1 (zz-frame)) nil (and nil (zz-frame)) (and 1 . 2))
+    (or (or nil (zz-frame)) nil (or (zz-frame) 2) (or nil . 2))
+    (cond (cond (nil 1) (t (zz-frame))) nil (cond (zz-frame)) (cond (nil 1) . 2))
+    (progn (progn 1 (zz-frame)) nil (progn) (progn 1 . 2))
+    (prog1 (prog1 (zz-frame) 2) (prog1) (prog1 1 2 3) (prog1 1 . 2))
+    (let (let ((x 1)) (list x (zz-frame))) (let) (let (x) x) (let ((x 1)) . 2))
+    (let* (let* ((x 1) (y x)) (list y (zz-frame))) (let*) (let* (x) x) (let* ((x 1)) . 2))
+    (setq (setq zz-v (zz-frame)) (setq zz-v) (setq) (setq zz-v . 1))
+    (defvar (defvar zz-dv (zz-frame)) (defvar) (defvar zz-dv2) (defvar zz-dv3 1 "d" 4))
+    (defconst (defconst zz-dc (zz-frame)) (defconst zz-dc) (defconst zz-dc 1 "d" 4) (defconst zz-dc . 1))
+    (function (function car) (function) (function car cdr) (function (lambda (x) x)))
+    (interactive (interactive) nil (interactive "p") (interactive 1 2))
+    (while (while (progn (setq zz-v (zz-frame)) nil)) (while) (while nil 1) (while nil . 1))
+    (unwind-protect (unwind-protect (zz-frame) 2) (unwind-protect) (unwind-protect 1) (unwind-protect 1 . 2))
+    (condition-case (condition-case nil (zz-frame) (error 6)) (condition-case x) (condition-case nil (signal 'error nil) (error 6)) (condition-case e (signal 'error '(7)) (error e)))
+    (catch (catch 'zz (zz-frame)) (catch) (catch 'zz (throw 'zz 7)) (catch 'zz . 1))
+    (save-current-buffer (save-current-buffer (zz-frame)) nil (save-current-buffer) (save-current-buffer 1 . 2))
+    (save-excursion (save-excursion (zz-frame)) nil (save-excursion) (save-excursion 1 . 2))
+    (save-restriction (save-restriction (zz-frame)) nil (save-restriction) (save-restriction 1 . 2))))
+(defun zz-try (f &rest a) (condition-case e (apply f a) (error (list 'err e))))
+(dolist (e zz-forms)
+  (let ((sf (car e)))
+    (dolist (form (cdr e))
+      (when form
+        (zz-print sf 'eval form
+                  (mapcar (lambda (c) (zz-try c form)) '(zz-ne zz-be zz-ie zz-ied)))))
+    ;; `funcall' and `apply' of the symbol and of the subr object.
+    (dolist (f (list sf (symbol-function sf)))
+      (zz-print sf 'call (symbolp f)
+                (mapcar (lambda (c) (zz-try c f '(1 2)))
+                        '(zz-nf2 zz-bf2 zz-if2 zz-na2 zz-ia2))
+                (zz-try #'funcall f) (zz-try #'apply f nil)
+                (zz-try #'func-arity f) (special-form-p f)))))
+;; window.c's (frame.c's) placeholder, which window.el redefines.
+(dolist (a '((nil nil nil nil) (nil t nil t) (nil nil safe nil)))
+  (zz-print 'frame-windows-min-size a
+            (mapcar (lambda (c) (zz-try c 'frame-windows-min-size a)) '(zz-nf2 zz-bf2 zz-na2 zz-ia2))
+            (zz-try #'apply 'frame-windows-min-size a)))
+(zz-print 'frame-windows-min-size (func-arity 'frame-windows-min-size)
+          (zz-try #'frame-windows-min-size nil nil nil nil nil))
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn frame_windows_min_size_s_subr_answers_as_its_defun_from_each_caller() {
+    // frame.c's Fframe_windows_min_size (310-318), a DEFUN of 4 and 4
+    // arguments, answers make_fixnum (0).  window.el's defun replaces it
+    // in the symbol's function cell, and `defalias' keeps the subr in the
+    // symbol's `function-history' (data.c 961-982), where Lisp reaches
+    // it.  The subr taken from there: its arity, and calls of it with 4
+    // arguments and with 3 and 5 (wrong-number-of-arguments with the
+    // subr: funcall_subr's, eval.c 3191-3193, and eval_sub's of the
+    // form's head, 2542-2546) from natively compiled, byte-compiled and
+    // interpreted `funcall', `apply' and `eval', and from native code's
+    // `mapcar'.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "frame-windows-min-size-subr.el",
+        r##";;; -*- lexical-binding: t -*-
+(defvar zz-s (seq-find #'subrp (get 'frame-windows-min-size 'function-history)))
+(defun zz-print (&rest x) (prin1 x) (terpri))
+(defun zz-try (f &rest a) (condition-case e (apply f a) (error (list 'err e))))
+(defun zz-nf (f a) (pcase (length a) (3 (funcall f (nth 0 a) (nth 1 a) (nth 2 a))) (4 (funcall f (nth 0 a) (nth 1 a) (nth 2 a) (nth 3 a))) (_ (funcall f (nth 0 a) (nth 1 a) (nth 2 a) (nth 3 a) (nth 4 a)))))
+(defalias 'zz-bf (byte-compile (lambda (f a) (pcase (length a) (3 (funcall f (nth 0 a) (nth 1 a) (nth 2 a))) (4 (funcall f (nth 0 a) (nth 1 a) (nth 2 a) (nth 3 a))) (_ (funcall f (nth 0 a) (nth 1 a) (nth 2 a) (nth 3 a) (nth 4 a)))))))
+(defalias 'zz-if (lambda (f a) (pcase (length a) (3 (funcall f (nth 0 a) (nth 1 a) (nth 2 a))) (4 (funcall f (nth 0 a) (nth 1 a) (nth 2 a) (nth 3 a))) (_ (funcall f (nth 0 a) (nth 1 a) (nth 2 a) (nth 3 a) (nth 4 a))))))
+(defun zz-na (f a) (apply f a))
+(defalias 'zz-ia (lambda (f a) (apply f a)))
+(defun zz-ne (form) (eval form t))
+(defalias 'zz-be (byte-compile (lambda (form) (eval form t))))
+(defalias 'zz-ie (lambda (form) (eval form t)))
+(defun zz-nm (f) (mapcar (lambda (x) (funcall f x nil nil nil)) '(nil t)))
+(dolist (f '(zz-nf zz-na zz-ne zz-nm)) (native-compile f))
+(dolist (f '(zz-nf zz-na zz-ne zz-nm))
+  (unless (native-comp-function-p (symbol-function f)) (error "%s is not native" f)))
+(dolist (f '(zz-bf zz-be))
+  (unless (byte-code-function-p (symbol-function f)) (error "%s is not byte code" f)))
+(zz-print 'subr (subrp zz-s) (subr-name zz-s) (subr-arity zz-s) (func-arity zz-s)
+          (eq zz-s (symbol-function 'frame-windows-min-size)))
+(dolist (a '((nil nil nil nil) (1 2 3 4) (nil nil nil) (1 2 3 4 5)))
+  (zz-print 'call a
+            (mapcar (lambda (c) (zz-try c zz-s a)) '(zz-nf zz-bf zz-if zz-na zz-ia))
+            (mapcar (lambda (c) (zz-try c (cons zz-s (mapcar (lambda (x) (list 'quote x)) a))))
+                    '(zz-ne zz-be zz-ie))))
+(zz-print 'mapcar (zz-try #'zz-nm zz-s))
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
 fn native_byte_compiled_and_interpreted_window_buffer_frame_and_top_child_answer_as_their_defuns() {
     // A guard for the D4 plan's stage S13.  window.c's Fwindow_frame
     // (339) answers decode_valid_window's w->frame, Fwindow_buffer (642)

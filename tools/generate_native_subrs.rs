@@ -235,7 +235,7 @@ fn emit(table: &Table) -> String {
         "//! Generated from GNU Emacs C `syms_of_*`/`defsubr` order.\n\
          //! Regenerate with `tools/generate_native_subrs.rs`; do not hand edit.\n\n\
          use super::abi::{NativeMaxArgs, NativeSubr, SubrDefinition};\n\
-         use crate::lisp::primitives::DirectPrimitive;\n\n",
+         use crate::lisp::primitives::{DirectPrimitive, UnevalledPrimitive};\n\n",
     );
     generated.push_str(&format!(
         "// These are inputs to comp.c:hash_native_abi for the C build whose\n\
@@ -278,31 +278,47 @@ fn emit(table: &Table) -> String {
     // Each subr's body, what its DEFUN's static `function' field holds:
     // a constant of its definition (`SubrDefinition::entry'), each its
     // own, which the subr and its general entry below both take.
-    for index in 0..registration.len() {
-        generated.push_str(&format!(
-            "const ENTRY_{index:04}: Option<DirectPrimitive> = SUBR_DEFINITIONS[{index}].entry();\n"
-        ));
+    // A special form's is its `aUNEVALLED' member, the DEFUN that takes
+    // the argument list unevaluated (`SubrDefinition::special_form_entry').
+    for (index, primitive) in registration.iter().enumerate() {
+        if primitive.max_args == -1 {
+            generated.push_str(&format!(
+                "const ENTRY_{index:04}: UnevalledPrimitive = SUBR_DEFINITIONS[{index}].special_form_entry();\n"
+            ));
+        } else {
+            generated.push_str(&format!(
+                "const ENTRY_{index:04}: Option<DirectPrimitive> = SUBR_DEFINITIONS[{index}].entry();\n"
+            ));
+        }
     }
     generated.push_str(&format!(
         "\npub(crate) static NATIVE_SUBRS: [NativeSubr; {}] = [\n",
         registration.len()
     ));
-    for index in 0..registration.len() {
+    for (index, primitive) in registration.iter().enumerate() {
+        let constructor = if primitive.max_args == -1 {
+            "special_form"
+        } else {
+            "new"
+        };
         generated.push_str(&format!(
-            "    NativeSubr::new(SUBR_DEFINITIONS[{index}], ENTRY_{index:04}),\n"
+            "    NativeSubr::{constructor}(SUBR_DEFINITIONS[{index}], ENTRY_{index:04}),\n"
         ));
     }
     generated.push_str("];\n\n");
     // The subr objects Emaxx's C-side code names, as GNU's names its
     // DEFUN's static `S' object: each entry's index in the table.
-    let backtrace_eval = registration
-        .iter()
-        .position(|primitive| primitive.name == "backtrace-eval")
-        .expect("eval.c registers backtrace-eval");
-    generated.push_str(&format!(
-        "// eval.c's Sbacktrace_eval: the index of its entry above.\n\
-         pub(crate) const SBACKTRACE_EVAL: usize = {backtrace_eval};\n\n"
-    ));
+    for (name, constant, origin) in NAMED_SUBRS {
+        let index = registration
+            .iter()
+            .position(|primitive| primitive.name == *name)
+            .unwrap_or_else(|| panic!("{origin} registers {name}"));
+        generated.push_str(&format!(
+            "// {origin}'s S{}: the index of its entry above.\n\
+             pub(crate) const {constant}: usize = {index};\n\n",
+            &constant[1..].to_lowercase()
+        ));
+    }
     generated.push_str(
         "pub(crate) fn native_subr_address(index: usize) -> *mut std::ffi::c_void {\n\
          \x20   NATIVE_SUBRS.get(index).map_or(std::ptr::null_mut(), |subr| subr.function.cast_mut())\n\
@@ -377,6 +393,28 @@ fn emit(table: &Table) -> String {
     }
     generated
 }
+
+/// The subrs Emaxx's runtime names by their DEFUN's static `S' object,
+/// each with the constant of its index the table above defines and the
+/// C file that defines it.
+const NAMED_SUBRS: &[(&str, &str, &str)] = &[
+    ("backtrace-eval", "SBACKTRACE_EVAL", "eval.c"),
+    ("quote", "SQUOTE", "eval.c"),
+    ("function", "SFUNCTION", "eval.c"),
+    ("car", "SCAR", "data.c"),
+    ("cdr", "SCDR", "data.c"),
+    ("type-of", "STYPE_OF", "data.c"),
+    ("symbol-value", "SSYMBOL_VALUE", "data.c"),
+    ("nreverse", "SNREVERSE", "fns.c"),
+    ("funcall", "SFUNCALL", "eval.c"),
+    ("length", "SLENGTH", "fns.c"),
+    ("fboundp", "SFBOUNDP", "data.c"),
+    ("aref", "SAREF", "data.c"),
+    ("char-table-extra-slot", "SCHAR_TABLE_EXTRA_SLOT", "chartab.c"),
+    ("aset", "SASET", "data.c"),
+    ("autoload-do-load", "SAUTOLOAD_DO_LOAD", "eval.c"),
+    ("symbol-function", "SSYMBOL_FUNCTION", "data.c"),
+];
 
 /// The parameter list of a generated entry of COUNT arguments, and the
 /// same arguments as it passes them on.
