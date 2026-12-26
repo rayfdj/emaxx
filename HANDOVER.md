@@ -242,6 +242,19 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   positioned paths test the type before the flag, by name.  Six probes
   are above 5.7's bound (`quo', `funcall', `funcall-subr', `delq',
   `member' and `point').  S19 is next.
+  Round 469: stage S19, every subr's body is its DEFUN's and its
+  constant entry, held in GNU's function union and read under max_args
+  (1,434 bodies, the 45 file-name operations' and
+  `frame-windows-min-size''s among them, and the 21 special forms'), and
+  `facts' and the sixteen run-time subr indexes go, so that a subr
+  learns nothing at run time; no probe of 5.1 moves by more than 1.1
+  (native code's slow paths keep calling a subr out of line), and
+  startup is 59,000 instructions lower.  `frame-windows-min-size''s
+  subr, which Lisp reaches through `function-history', answers GNU's 0
+  where it signalled.  S11 to S19 are done and six probes are still
+  above 5.7's bound (`quo', `funcall', `funcall-subr', `delq', `member'
+  and `point'): their excess, measured against GNU's and named piece by
+  piece, decides D4's next work.
 - **Done: D9** (round 376).  A one-argument recursion of dynamic-binding
   byte code costs 634.0 instructions a level against GNU's 636.2 (693.0
   before); the lexical one 360.1 against 314.9, and the suite's
@@ -28149,6 +28162,134 @@ setup_process_coding_systems's check now refuses). A 13-form
   cheaper.  Startup, four runs each: the base 111,599,487.25, the head
   111,598,504.0, 983.25 lower (the reviewer's two runs each: 579 lower).
   Text 24 bytes larger (13,614,665 to 13,614,689).
+- **Round 469: every subr has its DEFUN's body as its constant entry,
+  held in GNU's function union, and `facts' and the run-time subr
+  indexes go (M2, D4, the plan's stage S19; not closed).**  **GNU**:
+  lisp.h's struct Lisp_Subr holds its C function in a union (2195-2211)
+  whose member max_args names: eval_sub reads `function.aUNEVALLED' in
+  the UNEVALLED arm (eval.c 2548-2549) and `aN' or `aMANY' in the
+  others, and funcall_subr admits no count for UNEVALLED (3139-3143,
+  3182) and signals invalid-function with the subr for one (3190-3191).
+  Each special form is a DEFUN of its own (Fquote, Fif, ...); each
+  file-name operation calls find_file_name_handler itself, at its own
+  point (Ffile_exists_p after Fexpand_file_name, Fcopy_file after both
+  names' expansion, Ffile_name_directory after CHECK_STRING alone,
+  Finsert_file_contents after the buffer's read-only test); frame.c's
+  Fframe_windows_min_size (310-318) answers make_fixnum (0).  Native
+  code reaches a subr through its static Lisp_Subr, known when the
+  program is linked (Scar, Sfuncall, ...).  **Before**: 67 subrs had no
+  body of their own (`ENTRY_NNNN' none): the 21 special forms, told by
+  an enum learned by name into each subr's facts and matched in
+  `eval_native_form'; the 45 file-name operations, whose handler search
+  and arm the facts took from the module found by name; and
+  `frame-windows-min-size', whose subr object signalled "Unknown
+  function".  Each NativeSubr held a OnceLock of those facts, filled at
+  its first call, and native code found sixteen subrs' places in the
+  table by a search by name at their first use, each kept in a OnceLock.
+  **The change**: 7d494542 makes each special form a function of its
+  argument list, `UnevalledPrimitive' (`fn(&mut Interpreter, Value, &mut
+  Env)'), calling the evaluator's arm the match called; 10a7c427 makes
+  NativeSubr's entry `SubrFunction', a Rust union of `direct'
+  (DirectPrimitive) and `unevalled' with no tag, the member told by
+  max_args, its constructors `NativeSubr::new' and
+  `NativeSubr::special_form' each asserting the definition's maximum
+  when the table's constant is evaluated; 49477254 emits the sixteen
+  indexes as constants of the table, as SBACKTRACE_EVAL's (SCAR,
+  SFUNCALL, ...); d3d51487 makes funcall_subr's two tests of the maximum
+  one unsigned comparison (the count under the maximum's successor:
+  MANY's the largest word, UNEVALLED's zero), and e8922f42 makes the
+  UNEVALLED case its callers' where they make it (`call_evaluating',
+  unsafe, its precondition said at each of its six callers, each of
+  which takes a special form to its own path first); de8b1276 gives each
+  of the 45 file-name operations its DEFUN (its handler search, then its
+  module's arm on the names the search expanded) and
+  `frame-windows-min-size' frame.c's 0, each its subr's constant entry;
+  28ed1858 removes `facts', the facts arm of `call_by_facts',
+  `BuiltinRef::facts' and `call_with_facts_arity_checked', the readers
+  taking the constant entry and min_args/max_args, anything else
+  funcall_subr's error (eval.c 3187-3192); f66e5014 keeps native code's
+  slow paths calling a subr's entry out of line (`#[inline(never)]' on
+  NativeSubr::call), as its freloc slot does, where the constant table
+  had let LLVM put each subr's body in line in the variable entries.
+  After it, of 1,455 subrs 1,434 hold a DirectPrimitive and the 21
+  special forms their UnevalledPrimitive; none is without a body and
+  none learns anything at run time.  No static, cache, run-time table or
+  tag was added; a NativeSubr is 120 bytes (176 before), and the table,
+  immutable, is read-only data.  **Tests**, committed before the change:
+  a cli_parity guard (a86b2d32) of the 45 file-name operations with a
+  handler that records what it receives and answers, one that records
+  and signals, none, and a wrong type after a file name, from native
+  code, byte code and the interpreter, native and byte-code `funcall'
+  and native and interpreted `apply', and `insert-file-contents' into a
+  read-only buffer (187 lines); each special form through native,
+  byte-code and interpreted `eval', with forms that read their own
+  frames, wrong counts and dotted lists, and through `funcall' and
+  `apply' by symbol and as the subr from each kind of code (122 lines).
+  GNU, the base and the head print the same lines, plain and under
+  EMAXX_GC_VERIFY=1.  A library test gives every subr counts 0 to 10: a
+  special form admits none and holds its DEFUN, any other its range.  A
+  scratch mutation build showed the bodies' ordering and choice pinned
+  from all seven callers: `file-exists-p' with no handler search, rows
+  88 and 89 differ; the arm on the names as given, rows 2, 6, 22, 26,
+  58, 130 and 146.  A test added after the review (ca1f4fe0, F1) calls
+  frame-windows-min-size's subr, which `defalias' keeps in the symbol's
+  `function-history' (data.c 961-982) when window.el's defun replaces
+  it, and which the guard's rows did not reach: its arity and calls with
+  4 arguments and with 3 and 5 from native, byte-code and interpreted
+  `funcall', `apply' and `eval' and native code's `mapcar'; GNU and the
+  head print the same 6 lines, plain and under EMAXX_GC_VERIFY=1, and
+  the base signals "Unknown function" in each call with 4 arguments:
+  de8b1276 replaces that divergence with GNU's answer.  **Tests
+  revised** (the landing side's decisions A and A2): abi.rs's
+  each_subr_carries_the_constant_entry_of_its_name and
+  each_subr_s_constant_entry_is_the_one_its_facts_resolve pinned the
+  state S19 removes; each loses its comparison with `facts' (gone), pins
+  the new counts ((1,436, 21) and (1,434, 21)), and asserts that every
+  subr with no constant entry is a special form; the second's names with
+  none become the special forms alone (`file-name-directory' and
+  `write-region' move to the names with one).  No other test changed.
+  **The review** (one reviewer) passed the scope, the soundness of every
+  read of the union and of `call_evaluating''s six callers, the bodies
+  (a table of the 45 against their C functions, no mismatch the round
+  made), the behaviour (an 18-subr probe from 13 kinds of caller alike
+  on GNU, the base and the head) and the cost, and failed F1,
+  frame-windows-min-size's subr reachable from Lisp with no row
+  (ca1f4fe0), and three minor items: NativeSubr::call's comment
+  misstating its callers and two stale comments (eaddbf90, e3310109) and
+  the log's size account; the re-check passed them.  **Validation** of
+  the round's commits through f66e5014, gate profile, one test thread a
+  process, run as a user other than root: the grouped gate 3,917 passed,
+  0 failed, 2 ignored; cli 30, cli_parity 313 (the round's two guards
+  among them), ert_runner 3, native_comp_identity 1,
+  native_thread_continuations 18, package_lifecycle 5, runtime_ownership
+  7 and runtime_forgotten_handle 1; the doctests, 9 passing and 18 that
+  must fail to compile; the harness's own tests 59.  ca1f4fe0 adds one
+  cli_parity test, run on its own plain and under EMAXX_GC_VERIFY=1,
+  passing both times; eaddbf90 and e3310109 change comments only.  The
+  round audit reports no hard finding, 1,702 changed lines with 4 tests
+  added and 15 assertions added and 3 removed (abi.rs's, revised per
+  decisions A and A2).  Clippy `-D warnings' and rustfmt clean.
+  **Cost** (callgrind, the minimal environment, the base b469a, round
+  468's code, the head h469f, f66e5014's): every native probe within 1.1
+  of the base (native-local-variable-p 72.1 and 72.1, native-set-default
+  84.1 and 83.2, native-default-boundp 68.1 and 68.1,
+  native-funcall-subr, native-funcall and native-apply +0.9 to +1.1);
+  probes.sh's lex-rec 1,009.8 and dyn-rec 916.7 cheaper; mapcar-bc
+  +102.4 and apply-11 +5.1 run the base's real instructions (12,669.4
+  and 403.0 a unit) with more executed alignment padding (an `xchg
+  %ax,%ax' before the byte-code Return path's aligned compare, once a
+  closure's run); string-match +3.0, the same real instructions in
+  another order and three executed padding `nop's; callint +300.7 here
+  and +517 in the reviewer's session, by function +335.0 and +138.9
+  there (PAD min and 1000) and -1,553.8 and -27.8 in the implementer's:
+  the collector's scan and libc's work, which move with the working
+  directory, so placement, with one real instruction, a `mov' on
+  `local-variable-p''s buffer-local path from NativeSubr::call's
+  argument order (+9 a unit), within callint's 50.  Startup, four runs
+  each: the base 111,623,527.75, the head 111,564,503.25, 59,024.5 lower
+  (no facts to fill at a subr's first call).  Size: .text +23,136 bytes
+  (the 45 bodies, 11,933), .rodata +174,080 and .data -256,672 (the
+  table).
 - **Round 367 is unfinished: its draft is packaged in `wip/r367/`, and
   `src/` is round 366's.**  The subject is the finding below that `nil'
   and `t' are symbols to eval_sub.  `wip/r367/impl.patch` is the change
@@ -33107,6 +33248,39 @@ ert-tests as a whole 26,307 ms against 27,211.
   The first acceptance was in round 396's run: GNU's side timed out.
 
 **Findings recorded, not fixed:**
+- **Found after the scope lock (round 469), outside the round.**  One
+  line each: `unlock-file' with a handler answers the handler's value,
+  where GNU's Funlock_file (filelock.c 691-694) calls the handler and
+  answers nil; the round keeps the base's answer; the union's `direct'
+  keeps a none that no table's subr has (1,434 bodies and 21 special
+  forms of 1,455), which runtime.rs's
+  native_funcall_finite_max_above_eight_matches_gnu_many_dispatch (a
+  descriptor of arity (0 . 9) never called) and abi.rs's
+  each_general_entry_calls_its_own_subr_s_constant (the generated
+  constants' type) need, so its none test stays on four call paths at
+  the base's cost (`test', `je'); abi.rs's `find_builtin' keeps a
+  OnceLock HashMap of subrs by name (BY_NAME), a lookup by name that no
+  subr's call reads; the calls by name that are not a subr's call keep
+  `name_facts' (the thread-local HashMap of NameFacts filled with
+  `DispatchModule::for_name'), `call_with_facts' and
+  `call_with_facts_general', vm.rs's PRIM_FACTS and
+  native_comp/lisp.rs's call by name; the file-name operations' preamble
+  (`dispatch_file_name_handler', `file_primitive_preamble') dispatches
+  on the operation's name by string at each call, where GNU's preamble
+  is each DEFUN's own code, and the round's bodies call it as the base's
+  facts path did; `memory-info', `list-system-processes' and
+  `process-attributes' with `default-directory' nil answer, on the base
+  and the head, where GNU signals `(wrong-type-argument stringp nil)'
+  (Ffind_file_name_handler's CHECK_STRING of the directory; Emaxx's
+  candidate list skips a name that is no string); funcall_subr admits
+  any count from the minimum up for a maximum above 8 (eval.c 3143,
+  3183), where Emaxx's arity tests bound it by the maximum, and no table
+  has such a subr (runtime.rs's test descriptor alone); callint's
+  figures by function differ from session to session with the same
+  binaries (its collector's scan and libc's work move with the working
+  directory); LLVM's 32-byte alignment padding executes one to three
+  more `nop's a call on some byte-code paths (string-match's subr call:
+  the same real instructions in another order).
 - **Found after the scope lock (round 468), outside the round.**  One
   line each: the unbound marker is no symbol to Emaxx
   (`Value::is_symbol', `kind'), where `backtrace--locals' hands Lisp the
