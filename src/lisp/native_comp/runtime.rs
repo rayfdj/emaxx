@@ -4430,15 +4430,15 @@ pub(super) unsafe extern "C" fn direct_native_funcall(
             count: argument_count as usize,
         };
         // SAFETY: the caller's words, the function among them.
-        return with_active(
-            |active| match unsafe { plain_native_funcall(active, words) } {
+        return with_active(|active| {
+            match unsafe { plain_native_funcall::<true>(active, words) } {
                 Some(word) => word,
                 None => invoke_native_funcall(active, words).unwrap_or_else(|| {
                     // SAFETY: as the caller's.
                     unsafe { invoke_subr_many(SFUNCALL, argument_count, arguments) }
                 }),
-            },
-        );
+            }
+        });
     }
     // SAFETY: as the caller's.
     unsafe { invoke_subr_many(SFUNCALL, argument_count, arguments) }
@@ -4872,12 +4872,23 @@ fn funcall_function_cell(
 /// callee (a symbol in the cell, a void cell, a list), which
 /// funcall_general follows, loads or signals for.
 ///
+/// ARMS_IN_LINE is true in Ffuncall's own entry (`direct_native_funcall'),
+/// whose native and subr arms are its code, and false in the subrs that
+/// call Ffuncall (mapcar1, Fmaphash, Fapply), whose call of it GNU makes
+/// out of line: there each arm is a call, as the byte-code arm is
+/// everywhere, so that the frame records and exits of the arms they do
+/// not take are not their functions' code and their loops keep their own
+/// registers and blocks.
+///
 /// # Safety
 /// ARGUMENTS hold the function at least and are live: `funcall''s entry
 /// tests its count first, Fapply's count is at least one, and call2's
 /// and call3's arrays hold the function.
 #[inline(always)]
-unsafe fn plain_native_funcall(active: &ActiveCall, arguments: NativeArgs) -> Option<NativeWord> {
+unsafe fn plain_native_funcall<const ARMS_IN_LINE: bool>(
+    active: &ActiveCall,
+    arguments: NativeArgs,
+) -> Option<NativeWord> {
     // SAFETY: the caller's: at least the function.
     let (function_word, call_arguments) = unsafe { arguments.split_first_unchecked() };
     // SAFETY: the caller's live word.
@@ -4895,19 +4906,20 @@ unsafe fn plain_native_funcall(active: &ActiveCall, arguments: NativeArgs) -> Op
     unsafe {
         if crate::lisp::alloc::vectors::is_subr(header) {
             if crate::lisp::alloc::vectors::subr_is_allocated(header) {
-                invoke_plain_native_funcall(
-                    active,
-                    function,
-                    RegisteredNative(crate::lisp::types::NativeFunctionRef::from_raw(header)),
-                    call_arguments,
-                )
+                let native =
+                    RegisteredNative(crate::lisp::types::NativeFunctionRef::from_raw(header));
+                if ARMS_IN_LINE {
+                    invoke_plain_native_funcall(active, function, native, call_arguments)
+                } else {
+                    invoke_plain_native_funcall_apart(active, function, native, call_arguments)
+                }
             } else {
-                invoke_plain_builtin_funcall(
-                    active,
-                    function,
-                    crate::lisp::types::BuiltinRef::from_raw(header as usize),
-                    call_arguments,
-                )
+                let subr = crate::lisp::types::BuiltinRef::from_raw(header as usize);
+                if ARMS_IN_LINE {
+                    invoke_plain_builtin_funcall(active, function, subr, call_arguments)
+                } else {
+                    invoke_plain_builtin_funcall_apart(active, function, subr, call_arguments)
+                }
             }
         } else if crate::lisp::alloc::vectors::header_is(
             header,
@@ -4971,6 +4983,32 @@ fn invoke_plain_native_funcall(
     };
     // SAFETY: the activation's pointers, after the call.
     Some(unsafe { leave_plain_native_funcall(active, interpreter, depth, word) })
+}
+
+/// `invoke_plain_native_funcall' out of line, for the subrs that call
+/// Ffuncall out of line (`plain_native_funcall's ARMS_IN_LINE false), as
+/// mapcar1 calls Ffuncall.
+#[inline(never)]
+fn invoke_plain_native_funcall_apart(
+    active: &ActiveCall,
+    function: Value,
+    native: RegisteredNative,
+    arguments: NativeArgs,
+) -> Option<NativeWord> {
+    invoke_plain_native_funcall(active, function, native, arguments)
+}
+
+/// `invoke_plain_builtin_funcall' out of line, for the subrs that call
+/// Ffuncall out of line (`plain_native_funcall's ARMS_IN_LINE false), as
+/// mapcar1 calls Ffuncall.
+#[inline(never)]
+fn invoke_plain_builtin_funcall_apart(
+    active: &ActiveCall,
+    function: Value,
+    subr: crate::lisp::types::BuiltinRef,
+    arguments: NativeArgs,
+) -> Option<NativeWord> {
+    invoke_plain_builtin_funcall(active, function, subr, arguments)
 }
 
 /// eval.c:Ffuncall's exit for a call the plain native arms recorded at
@@ -5404,7 +5442,7 @@ fn invoke_native_apply(active: &ActiveCall, arguments: &[NativeWord]) -> Option<
     });
     let funcall_arguments = NativeArgs::of(words.stored());
     // SAFETY: Fapply's funcall_nargs, TOTAL, is at least one.
-    let result = unsafe { plain_native_funcall(active, funcall_arguments) }
+    let result = unsafe { plain_native_funcall::<false>(active, funcall_arguments) }
         .or_else(|| invoke_native_funcall(active, funcall_arguments));
     words.release(active);
     result
@@ -5483,7 +5521,7 @@ fn native_funcall_in_subr<const N: usize>(
 ) -> NativeWord {
     const { assert!(N >= 1) };
     // SAFETY: N words, the function among them.
-    match unsafe { plain_native_funcall(active, NativeArgs::of(arguments)) } {
+    match unsafe { plain_native_funcall::<false>(active, NativeArgs::of(arguments)) } {
         Some(word) => word,
         None => invoke_native_funcall(active, NativeArgs::of(arguments))
             .unwrap_or_else(|| invoke_subr(funcall, arguments)),
