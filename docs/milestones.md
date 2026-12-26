@@ -145,7 +145,7 @@ interval within 0.97 and 1.03).
   **Done** (round 368: 0.98 and 0.71 of GNU's time on the profile-guided
   build).
 
-## M3. Fix list (57 items; 1 done)
+## M3. Fix list (58 items; 1 done)
 
 Exit test: every item below is fixed, or verified against its own recorded
 cases and closed. D119's panic comes first. Instruction counts of the call and
@@ -253,6 +253,12 @@ reason.
   finalizers run inside it, so neither scan covers the finalizer's
   frames; a value held only in a native frame there is freed and its
   cells reused, where GNU's mark_threads takes the top afresh
+- D136: The lightweight group's test binary died of signal 11 inside
+  `each_mapped_image_has_its_own_marks_in_sequence_and_at_once' (round
+  469's CI, run 51922506473): after two of the test's three dumps; ten
+  local runs of the group under the gate's environment and a memcheck
+  run past that test found nothing, and the job's one re-run passed;
+  the cause is unknown
 - E46: Interpreted closure prints #, not #[...] (verify against the audit's
   own cases: a probe on round 366 already answers as GNU)
 - E54: Char table prints #, not #^[...] (verify against the audit's own cases:
