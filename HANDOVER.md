@@ -234,6 +234,14 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   by name, and native code's `delq' keeps the interpreter in a stack
   slot, a cell one instruction dearer than the base's, a walk dearer
   from its tenth cell.  Nine probes are above 5.7's bound.  S18 is next.
+  Round 468: stage S18, `vectorp' (71.2 to 59.2 against GNU's 58.0) and
+  `symbol-name' and `symbol-plist' of a symbol with position (84.2 to
+  75.2 against 71.0) come within 5.7's bound; `bare-symbol' (64.1
+  against 60.0, within) keeps its unbound test, a deviation by name,
+  `backtrace--locals' being able to hand Lisp the marker, and the
+  positioned paths test the type before the flag, by name.  Six probes
+  are above 5.7's bound (`quo', `funcall', `funcall-subr', `delq',
+  `member' and `point').  S19 is next.
 - **Done: D9** (round 376).  A one-argument recursion of dynamic-binding
   byte code costs 634.0 instructions a level against GNU's 636.2 (693.0
   before); the lexical one 360.1 against 314.9, and the suite's
@@ -28021,6 +28029,126 @@ setup_process_coding_systems's check now refuses). A 13-form
   lookups (heap symbols hashed by their offset from LISPSYM), and the
   round's code is lower (`delq' -213, `assoc' -529).  Text 1,712 bytes
   larger (13,612,953 to 13,614,665).
+- **Round 468: `vectorp', and `symbol-name' and `symbol-plist' of a
+  symbol with position, come within 5.7's bound, and `bare-symbol''s
+  entry keeps its unbound test (M2, D4, the plan's stage S18; not
+  closed).**  **GNU**: data.c's Fvectorp (393) is VECTORP (lisp.h:
+  VECTORLIKEP and no PSEUDOVECTOR_FLAG in the header), six instructions
+  for a word of another tag.  Fbare_symbol (832) answers a word
+  BARE_SYMBOL_P takes (the tag alone, Qunbound included) or a positioned
+  symbol's sym.  Fsymbol_name (818), Fsymbol_plist (810) and Fkeywordp
+  (380) test SYMBOLP (lisp.h 1113-1117: the flag
+  symbols_with_pos_enabled first, then SYMBOL_WITH_POS_P) and read the
+  sym by XSYMBOL_WITH_POS_SYM (1128) with no test, `eassume
+  (BARE_SYMBOL_P (sym))'.  **Before**: native code's entry of `vectorp'
+  called `predicates::vectorp' and through it `is_vector_value' out of
+  line, native-vectorp 71.2 a unit against GNU's 58.0; the positioned
+  paths of the `symbol-name' and `symbol-plist' entries tested three
+  states no maker of a symbol with position makes (the position a
+  fixnum, the sym's symbol tag, the unbound marker: round 462's
+  re-check, R1), native-symbol-name-pos and native-plist-pos 84.2
+  against 71.0, each above 5.7's bound; native-bare-symbol 64.1 against
+  60.0 and native-keywordp 67.2 against 64.0, within it.  **The
+  change**: 7aaab283 writes `predicates::vectorp', the subr's arm's
+  predicate, as `is_vector_value''s expression (`matches!(value.kind(),
+  Kind::Vector(_))'), which the entry takes in line with no attribute.
+  4a960518 drops the three tests from `native_positioned_symbol' (the
+  `symbol-name' and `symbol-plist' entries), `keywordp_of_vectorlike'
+  and the body `symbol_with_pos_words' (the arms', and
+  `remove-pos-from-symbol''s, `symbol-with-pos-pos''s and
+  `position-symbol''s, whose answers no object changes), reading the
+  sym's cell as XSYMBOL_WITH_POS_SYM does.  The search behind it:
+  `position-symbol' stores a fixnum and nil, t, a symbol or a positioned
+  symbol's sym, and signals of the unbound marker; the reader stores the
+  token's start and a symbol it made or interned; the dumper refuses the
+  object, as pdumper.c does, and the loader rejects its type; only tests
+  store into one after it is made, and native code reads the fields
+  only.  02e02028 keeps `bare-symbol''s unbound test: eval.c's
+  Fbacktrace__locals (4140) answers the unbound marker for a variable
+  let-bound in the frame and made void inside the `let', on GNU and
+  Emaxx alike, and Emaxx's subr signals of it from byte code and the
+  interpreter (`Value::is_symbol' takes no marker, where GNU's
+  BARE_SYMBOL_P does), so the entry without the test would answer where
+  they signal.  a324d4a6 corrects `vectorp''s comment (the review's F1).
+  No static, cache, table, dispatch, type or attribute was added.  **The
+  order**: the positioned paths test the type before the flag, as the
+  base did.  GNU's SYMBOLP reads the flag first, one byte of its
+  globals, where Emaxx's read is three dependent loads behind the active
+  call (8 instructions); GNU's order adds that read to every word these
+  paths decline (8 more for a word without the vectorlike tag with the
+  flag set and 6 with it clear, 8 or 1 more for a vectorlike one),
+  `keywordp' of a fixnum, which answers nil there, among them, and would
+  be dearer than the base.  **Tests**, committed before the change: a
+  cli_parity guard (55e24b27) of `vectorp' and `bare-symbol' of fifteen
+  objects and of six symbols with position, the flag nil and t, from
+  nine callers (native code with no handler and with one, byte code, the
+  interpreter, native `funcall' of the symbol and of the object, native
+  `apply' of the symbol and of the object, native `mapcar');
+  `symbol-name', `symbol-plist' and `keywordp' of twelve symbols, bare
+  and positioned, through the three callers round 462's guard lacked;
+  the frames between the debugger and the caller at `bare-symbol''s
+  signal from seven callers; 3e80e7ab adds a vector and a record whose
+  first slot is a keyword.  GNU, the base and the head print the same
+  179 lines, plain and under EMAXX_GC_VERIFY=1, and round 462's guard
+  prints GNU's 304 lines on the head.  A library row gives
+  `bare-symbol''s entry the unbound marker, which must answer as its
+  primitive.  Each exclusion was shown by a scratch mutation build:
+  `vectorp' without the header's flag test, 20 lines differ; without the
+  tag test, the process aborts; `bare-symbol''s entry without the
+  unbound test, the library row fails; the `symbol-name' and
+  `symbol-plist' path without the flag test, 12 lines (54 of round
+  462's); without SYMBOL_WITH_POS_P's header test, 4 (4);
+  `keywordp_of_vectorlike' without the flag test, 1 (4); without the
+  header test, 2 (the rows of 3e80e7ab; none before them); the body
+  without the header test, the process aborts.  The tests removed are
+  each cost only: every guard answers alike without them.  **The
+  review** (one reviewer) passed the scope, the soundness of reading the
+  sym with no test (every path that makes, copies, restores or writes a
+  symbol with position), the bodies (`vectorp' answers as GNU's on 36
+  kinds of object, both settings, five callers; the `backtrace--locals'
+  path run on both), the behaviour, the guards and the cost, and failed
+  one item, F1: `vectorp''s comment called its body lisp.h's VECTORP,
+  which `kind' is not; a324d4a6 fixes it, and the re-check passed it.
+  **Recorded by name**: "bare-symbol's entry keeps the unbound test"
+  (its 3 instructions over GNU's: `cmp', `setne', `sete' and `test'
+  against GNU's `endbr64'); "the positioned path tests the type before
+  the flag".  **Validation** of the round's commits through 3e80e7ab
+  (a324d4a6 changes a comment only), gate profile, one test thread a
+  process, run as a user other than root: the grouped gate 3,916 passed,
+  0 failed, 2 ignored; cli 30, cli_parity 311 (the round's guard among
+  them), ert_runner 3, native_comp_identity 1,
+  native_thread_continuations 18, package_lifecycle 5, runtime_ownership
+  7 and runtime_forgotten_handle 1; the doctests, 9 passing and 18 that
+  must fail to compile; the harness's own tests 59.  The round audit
+  reports no hard finding, 220 changed lines with 1 test and 1 assertion
+  added.  Clippy `-D warnings' and rustfmt clean..  **Cost** (callgrind,
+  the minimal environment, the base 4fbf3541's release b468a, the head
+  h468b, 4a960518's tree, whose executable is byte-identical to h468c's,
+  3e80e7ab's): native-vectorp 71.2 to 59.2 (GNU 58.0; 0.1 over GNU,
+  within the bound's 3.5), native-symbol-name-pos and native-plist-pos
+  84.2 to 75.2 (71.0; 3.1 over, within), native-bare-symbol 64.1
+  unchanged (60.0; 3.0 over, within: the kept unbound test),
+  native-keywordp 67.2 to 67.1 (64.0; 2.0 over, within: the name's tag
+  test and the string's mutable-guard test, 6, against GNU's `endbr64',
+  `mov', `lea' and `add', 4).  The positioned paths' 3 over GNU: the
+  flag's read, 9 instructions against GNU's `cmpb; je' (+7:
+  ACTIVE_CALL's test and branch and the interpreter pointer, 5.7's 3;
+  the recorded three-load read's two further loads; one executed padding
+  nop), the tag kept in a register +1, VECTORLIKEP -2, the header -1,
+  the sym's load -1, `endbr64' -1.  Every other native probe within 0.1
+  of the base; the slow paths cheaper or within 0.1 under each setting
+  of the flag (`vectorp' of a record 82.1 to 68.1, `keywordp' of a
+  keyword with position 102.1 to 94.1, `symbol-name' of a symbol with
+  position with the flag clear 2,611.9 to 2,607.9).  probes.sh within 2
+  but `mapcar-bc' +4.7: by function +7.7 at PAD min and -0.5 at PAD 1000
+  (the reviewer's +1.0 and +1.3), no function above 2.0 (pdumper_load,
+  once a process; the obarray walk's +1.4, literal variable names under
+  collect_active and read_eval_buffer_loop that miss the AddressNames
+  cache, round 466's placement), and over 200 and 2,000 iterations the
+  head is 3.5 and 2.6 below the base: placement; `callint' 841.5
+  cheaper.  Startup, four runs each: the base 111,599,487.25, the head
+  111,598,504.0, 983.25 lower (the reviewer's two runs each: 579 lower).
+  Text 24 bytes larger (13,614,665 to 13,614,689).
 - **Round 367 is unfinished: its draft is packaged in `wip/r367/`, and
   `src/` is round 366's.**  The subject is the finding below that `nil'
   and `t' are symbols to eval_sub.  `wip/r367/impl.patch` is the change
@@ -32959,6 +33087,28 @@ ert-tests as a whole 26,307 ms against 27,211.
   The first acceptance was in round 396's run: GNU's side timed out.
 
 **Findings recorded, not fixed:**
+- **Found after the scope lock (round 468), outside the round.**  One
+  line each: the unbound marker is no symbol to Emaxx
+  (`Value::is_symbol', `kind'), where `backtrace--locals' hands Lisp the
+  marker and GNU's `symbolp' of it is t and its `symbol-name',
+  `bare-symbol' and `position-symbol' accept it, Emaxx's subrs
+  signalling of it from byte code and the interpreter, and native
+  `symbolp' of it answers t (the tag alone) where byte code and the
+  interpreter answer nil; `vectorp' answers t of a pseudovector whose
+  type number `VectorTag::from_word' does not name (0, 7, 19 to 21, 36
+  and above), where GNU's VECTORP answers nil, and no such object is
+  made; `bare-symbol''s entry keeps a frame (`push', `pop') on its main
+  path for `invoke_subr''s slice, as GNU's Fbare_symbol has one;
+  `keywordp' of a symbol with position under the flag is 12 over GNU's
+  (94.1 against 81.0: two out-of-line calls, a frame, the second tag
+  test, the flag's loads) and `bare-symbol' of one 6 over (76.1 against
+  69.0), paths no probe of 5.1 takes; the library's
+  dump_emacs_portable_restores_context_and_reports_native_image_limit
+  failed in the implementer's session, as the gate's user under the
+  gate's environment, on the head and on the base alike (iso-2022-7bit's
+  charset list restored in another order), and passed in the non-root
+  gates of rounds 467 and 468: a restored order that depends on
+  something in the environment, not yet traced.
 - **Found after the scope lock (round 467), outside the round.**  One
   line each: native code's quit check (runtime_maybe_quit) reads
   ACTIVE_CALL from thread-local storage again and loads the interpreter
