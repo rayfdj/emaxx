@@ -2267,9 +2267,6 @@ impl Interpreter {
         })
     }
 
-    // eval.c:funcall_subr reports the resolved subr object. eval_sub
-    // reports the source callee instead. Translate before signaling to
-    // handler-bind, while the callee's backtrace frame is still live.
     /// eval.c:funcall_subr for SUBR from the interpreter's calls of a subr
     /// it resolved (eval_call's general path, Ffuncall's and the calls
     /// of a function value), each of which has taken a special form to
@@ -2294,6 +2291,9 @@ impl Interpreter {
         }
     }
 
+    // eval.c:funcall_subr reports the resolved subr object. eval_sub
+    // reports the source callee instead. Translate before signaling to
+    // handler-bind, while the callee's backtrace frame is still live.
     fn builtin_call_error(name: &str, nargs: usize, funcall: bool, error: LispError) -> LispError {
         match error.kind() {
             LispErrorKind::WrongNumberOfArgs(failed_name, count)

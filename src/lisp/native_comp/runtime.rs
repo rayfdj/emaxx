@@ -2957,9 +2957,9 @@ fn symbol_function_cell(word: NativeWord) -> Option<NativeWord> {
 }
 
 /// The subr at INDEX of the ABI's table called with ARGUMENTS by its own
-/// path (`invoke_other_subr'), as funcall_subr calls a subr: the general
-/// entries of a subr with no body, the UNEVALLED entries, and the cases
-/// the entries of their own decline.  Out of line, so that a caller's
+/// path (`invoke_other_subr'), as funcall_subr calls a subr: the
+/// UNEVALLED entries and the cases the entries of their own decline.
+/// Out of line, so that a caller's
 /// loop (mapcar1's) keeps its registers for the usual case.
 #[inline(never)]
 pub(crate) fn invoke_subr(index: usize, arguments: &[NativeWord]) -> NativeWord {
