@@ -1536,7 +1536,7 @@ replaced by S23 and Q4'; "the position readers' fixnum range test"
 | Probe | After | GNU | Excess after | Bound | Over | (b) shown | (b) unshown | (c) | Meets 5.7 once the shown (b) is recorded |
 |---|---|---|---|---|---|---|---|---|---|
 | `quo` | 169.1 (S23, measured) | 158.0 | +10.0 | 3.5 | +6.5 | Q1 2, Q3 2, Q4' 6, Q10 6, Q12 4, Q7 3, Q11 2, Q15 1 (26) | Q8, Q9, Q15's `jmp` (4) | none | yes |
-| `funcall` | about 337 (S22 8 and S26 2 measured, S24 4 est.) | 316.0 | about +20 | 18.5 | about +1.5 | F2 2, F13 9, F14 6, F15 3, F9's 3, F18 2, R5 4 (29) | F8, F9's 2, F13's 3, F15's `jmp`, R4 3, R5 2, R6 1 | F12 15 covered; F5 3, F11 5, F17 4, R3 14, R5 7, F6's 1 not covered | yes |
+| `funcall` | about 337 (S22 8 and S26 2 measured, S24 4 est.) | 316.0 | about +20 | 18.5 | about +1.5 | F2 2, F13 9, F14 6, F15 3, F9's 3, F18 2, R3 7, R5 4 (36) | F8, F9's 2, F13's 3, F15's `jmp`, R4 3, R5 2, R6 1 | F12 15 covered; F5 3, F11 5, F17 4, R3 14, R5 7, F6's 1 not covered | yes |
 | `funcall-subr` | about 203 (S21 14 est.; S26 none counted) | 209.0 | about -7 | 3.5 | none | | | | within |
 | `delq` | 176.1 | 151.0 | +24.0 | 3.5 | +20.5 | D4 12, D5 1, D3 4, D6 2 (19) | D2's pad, D7 (3) | none | only if D7's `jmp` and the two pads are recorded |
 | `member` | 148.1 (S20, measured) | 160.0 | -13.0 | 3.5 | none | | | | within |
@@ -1552,3 +1552,43 @@ bound only if A2.3 also takes the verified machine's frame (R3 14, R5
 "About" marks an estimate by reading the listings; the rest was
 measured on the scratch builds (bin/s470a to bin/s470d).  The landing
 side decides the stages, the names and the (c) items' exceptions.
+
+### 5.9 After S19, as decided (round 470)
+
+The landing side decided 5.8 after its review and two re-checks (the
+round's review, m2/r470-review.md in the notes).
+
+- **The stages.**  S20 to S26 are D4's remaining work, in that order,
+  each a round as S11 to S19 were, with a guard committed before the
+  change, one review and the cost condition.  S21 and S25 change an
+  answer to GNU's (S21 the frame recorded before an arity error, S25
+  buffer_overflow's error past BUF_BYTES_MAX); each carries tests that
+  compare it with GNU's.  S22's row for a function that leaves a
+  binding asserts no value (GNU crashes there): only that Emaxx returns
+  without an abort or an assertion.
+- **The deviations.**  The seven names of 5.8 are adopted.  Each is
+  recorded by name, with its instructions against GNU's lines, in the
+  entry of the stage that leaves its probe's final code, from that
+  stage's own listing, since the stages move them; the names recorded
+  before stand, and round 465's and round 466's are withdrawn when S23
+  and S25 land.  None widens a bound.
+- **The unshown pieces.**  A stage whose probe still executes an
+  unshown piece shows it (a form that is GNU's built and measured) or
+  removes it.  The executed alignment padding of the jump-erratum
+  options (.cargo/config.toml, which passes them for their measured
+  gain on the dense branches of the evaluator and the byte-code loop)
+  is one deviation of the codebase by name, "the jump-erratum padding":
+  a probe's padding is not removed by any source form without dropping
+  the options for the whole program.
+- **`point`'s frame** (P4, 2) is the borrow test's: the panic call that
+  test makes keeps it.  It counts with A3.6's exception, `point` +8
+  until A3.6, and goes with the test.
+- **A2.3.**  `funcall` meets 5.7 after S22, S24 and S26 with R2's credit
+  netted.  A2.3, which removes the verified program and with it that
+  credit, must take the verified machine's frame (R3, R5), the Edebug
+  and `backtrace-eval` tests (F5, S5, S6), the frame's owns-nothing test
+  (F17, S12) and the count mask (F11) with it, so that no probe is
+  dearer than 5.7 allows; A2.3's plan carries that condition.
+- **Closing.**  D4 is done when S20 to S26 have landed, every native
+  probe of 5.1 and 5.8 meets 5.7 with the deviations recorded by name,
+  and no unshown piece is left on a probe's path.
