@@ -250,9 +250,13 @@ pub(crate) fn quo(interp: &Interpreter, args: &[Value]) -> Result<Value, LispErr
         return quo_one(first);
     }
     // All of it in floating point if a divisor past the first is a float
-    // (FLOATP, by the tag).
-    if args[2..].iter().any(|value| value.is_float()) {
-        return quo_float(interp, args, first);
+    // (FLOATP, by the tag), data.c's loop from ARGNUM 2 below NARGS.
+    let mut argnum = 2;
+    while argnum < args.len() {
+        if args[argnum].is_float() {
+            return quo_float(interp, args, first);
+        }
+        argnum += 1;
     }
     arith_driver(interp, ArithOp::Div, args, first)
 }
