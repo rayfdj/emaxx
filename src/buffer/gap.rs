@@ -20,6 +20,28 @@ const GAP_BYTES_DFL: usize = 2000;
 /// buffer.c:Fget_buffer_create's BUF_GAP_SIZE of a new buffer.
 const NEW_BUFFER_GAP: usize = 20;
 
+/// buffer.h BUF_BYTES_MAX: the most bytes a buffer's text holds, min
+/// (MOST_POSITIVE_FIXNUM - 1, min (SIZE_MAX, PTRDIFF_MAX)), so that
+/// every position in it is a fixnum (editfns.c's XSETFASTINT of PT).
+/// `make_gap_larger' keeps the text, gap included, within it.
+pub(crate) const BUF_BYTES_MAX: usize = (1 << 61) - 2;
+
+/// insdel.c:make_gap_larger's test and size (458-474) for a text of
+/// CURRENT_SIZE bytes, Z_BYTE - BEG_BYTE + GAP_SIZE, whose gap must grow
+/// by NBYTES_ADDED: buffer_overflow's error (`BufferError::Overflow')
+/// when BUF_BYTES_MAX - CURRENT_SIZE < NBYTES_ADDED, else the bytes the
+/// gap grows by, NBYTES_ADDED and GAP_BYTES_DFL more as far as
+/// BUF_BYTES_MAX.  `make_gap_in' and `try_make_gap' size every growth of
+/// a text by it.
+#[inline]
+fn make_gap_larger(current_size: usize, nbytes_added: usize) -> Result<usize, BufferError> {
+    let room = BUF_BYTES_MAX - current_size;
+    if room < nbytes_added {
+        return Err(BufferError::Overflow);
+    }
+    Ok((nbytes_added + GAP_BYTES_DFL).min(room))
+}
+
 /// A buffer's text, buffer.h's struct buffer_text's beg, gpt, z,
 /// gpt_byte, z_byte and gap_size: the bytes before the gap, the gap and
 /// the bytes after it in one allocation, which a scan shares (GNU's
@@ -133,26 +155,20 @@ pub(crate) fn backward_bytes(text: &[u8], mut at: usize, n: usize) -> usize {
 
 impl GapText {
     /// A new buffer's text (Fget_buffer_create's 20-byte gap) with TEXT
-    /// inserted, the gap after it as make_gap_larger leaves it.
+    /// inserted as insert_1_both inserts it, its make_gap the growth
+    /// (`insert_with'): the gap after it as make_gap_larger leaves it,
+    /// or buffer_overflow's error past BUF_BYTES_MAX.
     pub(crate) fn from_str(text: &str) -> Result<Self, BufferError> {
-        let len = text.len();
-        let gap = if len <= NEW_BUFFER_GAP {
-            NEW_BUFFER_GAP - len
-        } else {
-            GAP_BYTES_DFL
+        let mut gap = GapText {
+            beg: Rc::new(vec![0; NEW_BUFFER_GAP]),
+            gpt: 0,
+            gpt_byte: 0,
+            z: 0,
+            z_byte: 0,
+            gap_size: NEW_BUFFER_GAP,
         };
-        let mut bytes = Vec::with_capacity(len + gap);
-        bytes.extend_from_slice(text.as_bytes());
-        bytes.resize(len + gap, 0);
-        let chars = count_chars(text.as_bytes());
-        Ok(GapText {
-            beg: Rc::new(bytes),
-            gpt: chars,
-            gpt_byte: len,
-            z: chars,
-            z_byte: len,
-            gap_size: gap,
-        })
+        gap.insert(0, 0, text, count_chars(text.as_bytes()))?;
+        Ok(gap)
     }
 
     /// Where the text's bytes are and how they lie (see `GapLayout').
@@ -602,14 +618,15 @@ impl GapText {
         *gpt = at_char;
     }
 
-    /// make_gap_larger's enlarge_buffer_text for a gap of NEEDED bytes:
-    /// the room reserved, or, when xrealloc would fail, the text's new
-    /// size, which memory_full receives (`BufferError::MemoryFull').
+    /// make_gap_larger for a gap of NEEDED bytes: its test, then
+    /// enlarge_buffer_text's room reserved, or, when xrealloc would fail,
+    /// the text's new size, which memory_full receives
+    /// (`BufferError::MemoryFull').
     fn try_make_gap(&mut self, needed: usize) -> Result<(), BufferError> {
         if self.gap_size >= needed {
             return Ok(());
         }
-        let added = needed - self.gap_size + GAP_BYTES_DFL;
+        let added = make_gap_larger(self.beg.len(), needed - self.gap_size)?;
         let new_nbytes = self
             .beg
             .len()
@@ -624,7 +641,8 @@ impl GapText {
     /// make_gap_larger: the gap of GAP_SIZE bytes at GPT_BYTE of the
     /// text's own BYTES made at least NEEDED bytes, grown by what the
     /// insertion needs and GAP_BYTES_DFL (the vector's own growth keeps
-    /// the reallocations few, as GNU leaves them to realloc).
+    /// the reallocations few, as GNU leaves them to realloc), or
+    /// buffer_overflow's error, the text unchanged, past BUF_BYTES_MAX.
     #[inline]
     fn make_gap_in(
         bytes: &mut Vec<u8>,
@@ -635,7 +653,7 @@ impl GapText {
         if *gap_size >= needed {
             return Ok(());
         }
-        let added = needed - *gap_size + GAP_BYTES_DFL;
+        let added = make_gap_larger(bytes.len(), needed - *gap_size)?;
         let gap_end = gpt_byte + *gap_size;
         if bytes.is_empty() && bytes.capacity() < added {
             // A fresh allocation, which reads as zeros without being
@@ -653,9 +671,9 @@ impl GapText {
     }
 
     /// insert_1_both's make_gap for an insertion of NEEDED bytes, without
-    /// aborting: `BufferError::MemoryFull' with the text's new size when
-    /// the room cannot be had, as enlarge_buffer_text hands it to
-    /// memory_full.
+    /// aborting: buffer_overflow's error past BUF_BYTES_MAX, or
+    /// `BufferError::MemoryFull' with the text's new size when the room
+    /// cannot be had, as enlarge_buffer_text hands it to memory_full.
     pub(crate) fn try_reserve_gap(&mut self, needed: usize) -> Result<(), BufferError> {
         self.try_make_gap(needed)
     }

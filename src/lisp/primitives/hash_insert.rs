@@ -1167,8 +1167,10 @@ fn insert_text_and_signal(
                 }
             }
         };
-        // insert_1_both's make_gap, after the before-change hooks: the
-        // failed xrealloc of enlarge_buffer_text reaches memory_full.
+        // insert_1_both's make_gap, after the before-change hooks:
+        // make_gap_larger's BUF_BYTES_MAX test signals buffer_overflow's
+        // error, and the failed xrealloc of enlarge_buffer_text reaches
+        // memory_full.
         let reserved = interp.buffer.borrow_mut().try_reserve_insertion(text.len());
         if let Err(error) = reserved {
             return Err(match error {

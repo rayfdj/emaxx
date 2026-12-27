@@ -6,6 +6,7 @@ use crate::lisp::types::{PropertyKey, PropertyName, Value};
 use std::cell::{Cell, RefCell};
 
 mod gap;
+pub(crate) use gap::BUF_BYTES_MAX;
 pub use gap::GapText;
 pub(crate) use gap::{GapLayout, RawParts, backward_bytes, count_chars, forward_bytes};
 use std::time::SystemTime;
@@ -3434,6 +3435,7 @@ impl Buffer {
     }
 
     /// insert_1_both's make_gap for an insertion of BYTES bytes:
+    /// buffer_overflow's error past BUF_BYTES_MAX, or
     /// `BufferError::MemoryFull' with the text's new size when
     /// enlarge_buffer_text cannot have it.
     pub(crate) fn try_reserve_insertion(&mut self, bytes: usize) -> Result<(), BufferError> {

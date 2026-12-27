@@ -664,7 +664,7 @@ fn gen_tempname(
 }
 
 /// buffer.h BUF_BYTES_MAX: the most bytes a buffer holds.
-pub(crate) const BUF_BYTES_MAX: i64 = (1 << 61) - 2;
+pub(crate) const BUF_BYTES_MAX: i64 = crate::buffer::BUF_BYTES_MAX as i64;
 /// fileio.c READ_BUF_SIZE (MAX_ALLOCA): the guess for a pipe or a
 /// /proc file whose size reads as zero.
 const READ_BUF_SIZE: i64 = 16 * 1024;
