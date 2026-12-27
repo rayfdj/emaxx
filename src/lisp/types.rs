@@ -3927,6 +3927,14 @@ impl From<crate::buffer::BufferError> for LispError {
     }
 }
 
+/// insdel.c:buffer_overflow's error from a growth of a buffer's text,
+/// as `BufferError::Overflow' makes it.
+impl From<crate::buffer::BufferOverflow> for LispError {
+    fn from(overflow: crate::buffer::BufferOverflow) -> Self {
+        crate::buffer::BufferError::from(overflow).into()
+    }
+}
+
 /// Depth- and length-bounded rendering of a LispError for host-side trace
 /// lines.  The derived Debug impl recurses the full payload graph, which is
 /// unbounded and cycle-blind; trace output must never be able to kill the

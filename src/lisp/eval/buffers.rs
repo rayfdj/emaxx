@@ -443,11 +443,13 @@ impl Interpreter {
         {
             self.resume_auto_hscroll();
         }
-        let nchars = self
-            .buffer
-            .borrow_mut()
-            .insert_with(s, props, before_markers, &vars)?
-            - pos;
+        // The insertion leaves point after the text (insert_1_both's
+        // adjust_point), so what it added is read from there.
+        let nchars = {
+            let mut buffer = self.buffer.borrow_mut();
+            buffer.insert_with(s, props, before_markers, &vars)?;
+            buffer.point() - pos
+        };
         self.adjust_markers_for_insert(self.current_buffer_id(), pos, nchars, before_markers);
         self.family_after_insert(&related, pos, nchars, before_markers);
         Ok(())
@@ -468,7 +470,11 @@ impl Interpreter {
         let vars = self.insertion_property_variables();
         // The insertion's adjust_markers_for_insert, a character a byte.
         self.adjust_suspend_auto_hscroll(pos, pos + bytes.len());
-        let nchars = self.buffer.borrow_mut().insert_raw_bytes(bytes, &vars)? - pos;
+        let nchars = {
+            let mut buffer = self.buffer.borrow_mut();
+            buffer.insert_raw_bytes(bytes, &vars)?;
+            buffer.point() - pos
+        };
         self.adjust_markers_for_insert(self.current_buffer_id(), pos, nchars, false);
         self.family_after_insert(&related, pos, nchars, false);
         Ok(())

@@ -26,18 +26,33 @@ const NEW_BUFFER_GAP: usize = 20;
 /// `make_gap_larger' keeps the text, gap included, within it.
 pub(crate) const BUF_BYTES_MAX: usize = (1 << 61) - 2;
 
+/// insdel.c:buffer_overflow's error (452-455), `error ("Maximum buffer
+/// size exceeded")': what make_gap_larger's test answers, and so a
+/// growth of a text (`make_gap_in', `insert_with', `insert',
+/// `GapText::from_str'), which callers that speak `BufferError' take as
+/// `BufferError::Overflow'.  enlarge_buffer_text's memory_full is
+/// `try_make_gap''s `BufferError::MemoryFull'; `make_gap_in''s vector
+/// aborts on a failed allocation instead.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BufferOverflow;
+
+impl From<BufferOverflow> for BufferError {
+    fn from(_: BufferOverflow) -> Self {
+        BufferError::Overflow
+    }
+}
+
 /// insdel.c:make_gap_larger's test and size (458-474) for a text of
 /// CURRENT_SIZE bytes, Z_BYTE - BEG_BYTE + GAP_SIZE, whose gap must grow
-/// by NBYTES_ADDED: buffer_overflow's error (`BufferError::Overflow')
-/// when BUF_BYTES_MAX - CURRENT_SIZE < NBYTES_ADDED, else the bytes the
-/// gap grows by, NBYTES_ADDED and GAP_BYTES_DFL more as far as
-/// BUF_BYTES_MAX.  `make_gap_in' and `try_make_gap' size every growth of
-/// a text by it.
+/// by NBYTES_ADDED: buffer_overflow's error when BUF_BYTES_MAX -
+/// CURRENT_SIZE < NBYTES_ADDED, else the bytes the gap grows by,
+/// NBYTES_ADDED and GAP_BYTES_DFL more as far as BUF_BYTES_MAX.
+/// `make_gap_in' and `try_make_gap' size every growth of a text by it.
 #[inline]
-fn make_gap_larger(current_size: usize, nbytes_added: usize) -> Result<usize, BufferError> {
+fn make_gap_larger(current_size: usize, nbytes_added: usize) -> Result<usize, BufferOverflow> {
     let room = BUF_BYTES_MAX - current_size;
     if room < nbytes_added {
-        return Err(BufferError::Overflow);
+        return Err(BufferOverflow);
     }
     Ok((nbytes_added + GAP_BYTES_DFL).min(room))
 }
@@ -158,7 +173,7 @@ impl GapText {
     /// inserted as insert_1_both inserts it, its make_gap the growth
     /// (`insert_with'): the gap after it as make_gap_larger leaves it,
     /// or buffer_overflow's error past BUF_BYTES_MAX.
-    pub(crate) fn from_str(text: &str) -> Result<Self, BufferError> {
+    pub(crate) fn from_str(text: &str) -> Result<Self, BufferOverflow> {
         let mut gap = GapText {
             beg: Rc::new(vec![0; NEW_BUFFER_GAP]),
             gpt: 0,
@@ -649,7 +664,7 @@ impl GapText {
         gpt_byte: usize,
         gap_size: &mut usize,
         needed: usize,
-    ) -> Result<(), BufferError> {
+    ) -> Result<(), BufferOverflow> {
         if *gap_size >= needed {
             return Ok(());
         }
@@ -686,7 +701,7 @@ impl GapText {
         at_char: usize,
         text: &str,
         chars: usize,
-    ) -> Result<(), BufferError> {
+    ) -> Result<(), BufferOverflow> {
         self.insert_with(at, at_char, text.len(), chars, |gap| {
             gap.copy_from_slice(text.as_bytes())
         })
@@ -701,7 +716,7 @@ impl GapText {
         len: usize,
         chars: usize,
         write: impl FnOnce(&mut [u8]),
-    ) -> Result<(), BufferError> {
+    ) -> Result<(), BufferOverflow> {
         if len == 0 {
             return Ok(());
         }
@@ -900,8 +915,10 @@ mod tests {
 
     /// The error RESULT answers, as condition-case sees it once the
     /// error reaches Lisp.
-    fn signalled(result: Result<(), BufferError>) -> crate::lisp::types::Value {
-        let error = result.expect_err("a growth past BUF_BYTES_MAX signals");
+    fn signalled(result: Result<(), impl Into<BufferError>>) -> crate::lisp::types::Value {
+        let error: BufferError = result
+            .map_err(Into::into)
+            .expect_err("a growth past BUF_BYTES_MAX signals");
         crate::lisp::eval::error_condition_value(&error.into())
     }
 

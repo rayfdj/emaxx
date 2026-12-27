@@ -7,7 +7,7 @@ use std::cell::{Cell, RefCell};
 
 mod gap;
 pub(crate) use gap::BUF_BYTES_MAX;
-pub use gap::GapText;
+pub use gap::{BufferOverflow, GapText};
 pub(crate) use gap::{GapLayout, RawParts, backward_bytes, count_chars, forward_bytes};
 use std::time::SystemTime;
 
@@ -634,7 +634,7 @@ fn count_raw_markers(bytes: &[u8]) -> usize {
 }
 
 impl BufferText {
-    fn from_str(text: &str) -> Result<Self, BufferError> {
+    fn from_str(text: &str) -> Result<Self, BufferOverflow> {
         Ok(Self {
             text: GapText::from_str(text)?,
             raw_markers: count_raw_markers(text.as_bytes()),
@@ -661,7 +661,7 @@ impl BufferText {
 
     /// The characters replaced by TEXT's, as a change of representation
     /// replaces them: the counts, intervals and side table kept.
-    fn replace_chars(&mut self, text: &str) -> Result<(), BufferError> {
+    fn replace_chars(&mut self, text: &str) -> Result<(), BufferOverflow> {
         let fresh = Self::from_str(text)?;
         self.text = fresh.text;
         self.raw_markers = fresh.raw_markers;
@@ -959,7 +959,7 @@ impl BufferText {
         }
     }
 
-    fn insert(&mut self, char_index: usize, text: &str) -> Result<(), BufferError> {
+    fn insert(&mut self, char_index: usize, text: &str) -> Result<(), BufferOverflow> {
         if !text.is_empty() {
             self.moving_gap_to(char_index);
         }
@@ -978,7 +978,7 @@ impl BufferText {
         char_index: usize,
         bytes: &[u8],
         high: usize,
-    ) -> Result<(), BufferError> {
+    ) -> Result<(), BufferOverflow> {
         let len = bytes.len() + 2 * high;
         if len != 0 {
             self.moving_gap_to(char_index);
@@ -1679,7 +1679,7 @@ impl Buffer {
         text: String,
         position_map: &[usize],
         extended: Vec<(usize, u32)>,
-    ) -> Result<(), BufferError> {
+    ) -> Result<(), BufferOverflow> {
         // The new text first, so that buffer_overflow's error leaves the
         // buffer as it was.
         self.text.get().borrow_mut().replace_chars(&text)?;
@@ -3425,7 +3425,7 @@ impl Buffer {
 
     /// Insert text at point and advance point past it, or answer
     /// buffer_overflow's error when the text would pass BUF_BYTES_MAX.
-    pub fn insert(&mut self, s: &str) -> Result<usize, BufferError> {
+    pub fn insert(&mut self, s: &str) -> Result<(), BufferOverflow> {
         self.insert_text(
             s,
             InsertedProperties::PLAIN,
@@ -3450,11 +3450,11 @@ impl Buffer {
         props: InsertedProperties<'_>,
         before_markers: bool,
         vars: &PropertyVariables,
-    ) -> Result<usize, BufferError> {
+    ) -> Result<(), BufferOverflow> {
         self.insert_text(s, props, before_markers, vars)
     }
 
-    pub(crate) fn insert_before_markers(&mut self, s: &str) -> Result<usize, BufferError> {
+    pub(crate) fn insert_before_markers(&mut self, s: &str) -> Result<(), BufferOverflow> {
         self.insert_text(s, InsertedProperties::PLAIN, true, &PropertyVariables::NONE)
     }
 
@@ -3529,7 +3529,7 @@ impl Buffer {
         props: InsertedProperties<'_>,
         before_markers: bool,
         vars: &PropertyVariables,
-    ) -> Result<usize, BufferError> {
+    ) -> Result<(), BufferOverflow> {
         self.insert_inserted(Inserted::Text(s), props, before_markers, vars)
     }
 
@@ -3540,7 +3540,7 @@ impl Buffer {
         &mut self,
         bytes: &[u8],
         vars: &PropertyVariables,
-    ) -> Result<usize, BufferError> {
+    ) -> Result<(), BufferOverflow> {
         debug_assert!(!self.multibyte);
         let high = crate::lisp::primitives::high_byte_count(bytes);
         self.insert_inserted(
@@ -3557,9 +3557,9 @@ impl Buffer {
         props: InsertedProperties<'_>,
         before_markers: bool,
         vars: &PropertyVariables,
-    ) -> Result<usize, BufferError> {
+    ) -> Result<(), BufferOverflow> {
         if inserted.is_empty() {
-            return Ok(self.pt);
+            return Ok(());
         }
 
         let insert_at = self.pt;
@@ -3629,7 +3629,7 @@ impl Buffer {
             text.chars_modiff = text.modiff;
         }
         self.log_edit(insert_at, insert_at, insert_at + nchars, true);
-        Ok(self.pt)
+        Ok(())
     }
 
     /// Replace [FROM, TO) by TEXT of the same length in place, EXTENDED
@@ -3644,7 +3644,7 @@ impl Buffer {
         text: &str,
         extended: &[(usize, u32)],
         noundo: bool,
-    ) -> Result<(), BufferError> {
+    ) -> Result<(), BufferOverflow> {
         if noundo {
             modiff_incr(&mut self.text.get().borrow_mut().modiff, to - from);
             {
@@ -3730,7 +3730,7 @@ impl Buffer {
         (start2, end2): (usize, usize),
         given: [(usize, usize); 2],
         leave_markers: bool,
-    ) -> Result<(), BufferError> {
+    ) -> Result<(), BufferOverflow> {
         let (len1, len2, len_mid) = (end1 - start1, end2 - start2, start2 - end1);
         let byte = |position: usize| self.marker_byte_position(position);
         let (len1_byte, len2_byte) = (byte(end1) - byte(start1), byte(end2) - byte(start2));
@@ -3892,7 +3892,7 @@ impl Buffer {
         text: &str,
         extended: &[(usize, u32)],
         vars: &PropertyVariables,
-    ) -> Result<(), BufferError> {
+    ) -> Result<(), BufferOverflow> {
         let inschars = text.chars().count();
         let to = from + 1;
         self.text.get().borrow_mut().remove(from - 1..to - 1);
@@ -3934,7 +3934,7 @@ impl Buffer {
         to: usize,
         text: &str,
         extended: &[(usize, u32)],
-    ) -> Result<(), BufferError> {
+    ) -> Result<(), BufferOverflow> {
         self.text.get().borrow_mut().remove(from - 1..to - 1);
         self.text.get().borrow_mut().insert(from - 1, text)?;
         self.text
@@ -3967,7 +3967,9 @@ impl Buffer {
     /// reinserts; with MARKERS, markers inside the old text move to FROM
     /// and those at or after TO shift (adjust_markers_for_replace), and
     /// overlays take the insertion as if made before markers at TO, then
-    /// the deletion.  Point moves as a marker would.  Returns FROM.
+    /// the deletion.  Point moves as a marker would.  Like GNU's
+    /// replace_range it answers nothing but buffer_overflow's error,
+    /// past BUF_BYTES_MAX; the caller has FROM clamped as it clamps it.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn replace_range(
         &mut self,
@@ -3978,13 +3980,13 @@ impl Buffer {
         markers: bool,
         props: InsertedProperties<'_>,
         vars: &PropertyVariables,
-    ) -> Result<usize, BufferError> {
+    ) -> Result<(), BufferOverflow> {
         let from = from.max(self.begv);
         let to = to.min(self.zv).max(from);
         let nchars_del = to - from;
         let inschars = text.chars().count();
         if nchars_del == 0 && inschars == 0 {
-            return Ok(from);
+            return Ok(());
         }
         let from0 = from - 1;
         let old_pt = self.pt;
@@ -4074,11 +4076,11 @@ impl Buffer {
             text.chars_modiff = text.modiff;
         }
         self.log_edit(from, to, from + inschars, true);
-        Ok(from)
+        Ok(())
     }
 
     /// Insert a single character at point.
-    pub fn insert_char(&mut self, c: char) -> Result<usize, BufferError> {
+    pub fn insert_char(&mut self, c: char) -> Result<(), BufferOverflow> {
         let mut buf = [0u8; 4];
         let s = c.encode_utf8(&mut buf);
         self.insert(s)
@@ -4795,7 +4797,7 @@ impl Buffer {
     /// `last_name' before writing, the overlays were refused, and the
     /// character cache is rebuilt on demand.  Its text is made whole, a
     /// growth that answers buffer_overflow's error past BUF_BYTES_MAX.
-    pub(crate) fn from_image_parts(parts: BufferImage) -> Result<Self, BufferError> {
+    pub(crate) fn from_image_parts(parts: BufferImage) -> Result<Self, BufferOverflow> {
         let mut buffer = Buffer {
             name: parts.name,
             last_name: Value::Nil,
