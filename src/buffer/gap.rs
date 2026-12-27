@@ -11,6 +11,8 @@
 use std::ptr::NonNull;
 use std::rc::Rc;
 
+use super::BufferError;
+
 /// buffer.h GAP_BYTES_DFL: what a growth of the gap adds beyond the
 /// insertion that needed it.
 const GAP_BYTES_DFL: usize = 2000;
@@ -132,7 +134,7 @@ pub(crate) fn backward_bytes(text: &[u8], mut at: usize, n: usize) -> usize {
 impl GapText {
     /// A new buffer's text (Fget_buffer_create's 20-byte gap) with TEXT
     /// inserted, the gap after it as make_gap_larger leaves it.
-    pub(crate) fn from_str(text: &str) -> Self {
+    pub(crate) fn from_str(text: &str) -> Result<Self, BufferError> {
         let len = text.len();
         let gap = if len <= NEW_BUFFER_GAP {
             NEW_BUFFER_GAP - len
@@ -143,14 +145,14 @@ impl GapText {
         bytes.extend_from_slice(text.as_bytes());
         bytes.resize(len + gap, 0);
         let chars = count_chars(text.as_bytes());
-        GapText {
+        Ok(GapText {
             beg: Rc::new(bytes),
             gpt: chars,
             gpt_byte: len,
             z: chars,
             z_byte: len,
             gap_size: gap,
-        }
+        })
     }
 
     /// Where the text's bytes are and how they lie (see `GapLayout').
@@ -602,8 +604,8 @@ impl GapText {
 
     /// make_gap_larger's enlarge_buffer_text for a gap of NEEDED bytes:
     /// the room reserved, or, when xrealloc would fail, the text's new
-    /// size, which memory_full receives.
-    fn try_make_gap(&mut self, needed: usize) -> Result<(), usize> {
+    /// size, which memory_full receives (`BufferError::MemoryFull').
+    fn try_make_gap(&mut self, needed: usize) -> Result<(), BufferError> {
         if self.gap_size >= needed {
             return Ok(());
         }
@@ -613,8 +615,10 @@ impl GapText {
             .len()
             .checked_add(added)
             .and_then(|bytes| bytes.checked_add(1))
-            .ok_or(usize::MAX)?;
-        self.bytes_mut().try_reserve(added).map_err(|_| new_nbytes)
+            .ok_or(BufferError::MemoryFull(usize::MAX))?;
+        self.bytes_mut()
+            .try_reserve(added)
+            .map_err(|_| BufferError::MemoryFull(new_nbytes))
     }
 
     /// make_gap_larger: the gap of GAP_SIZE bytes at GPT_BYTE of the
@@ -622,9 +626,14 @@ impl GapText {
     /// insertion needs and GAP_BYTES_DFL (the vector's own growth keeps
     /// the reallocations few, as GNU leaves them to realloc).
     #[inline]
-    fn make_gap_in(bytes: &mut Vec<u8>, gpt_byte: usize, gap_size: &mut usize, needed: usize) {
+    fn make_gap_in(
+        bytes: &mut Vec<u8>,
+        gpt_byte: usize,
+        gap_size: &mut usize,
+        needed: usize,
+    ) -> Result<(), BufferError> {
         if *gap_size >= needed {
-            return;
+            return Ok(());
         }
         let added = needed - *gap_size + GAP_BYTES_DFL;
         let gap_end = gpt_byte + *gap_size;
@@ -633,28 +642,36 @@ impl GapText {
             // filled.
             *bytes = vec![0; added];
             *gap_size = added;
-            return;
+            return Ok(());
         }
         let after = bytes.len() - gap_end;
         bytes.resize(bytes.len() + added, 0);
         // The text after the gap moves to the end of the larger space.
         bytes.copy_within(gap_end..gap_end + after, gap_end + added);
         *gap_size += added;
+        Ok(())
     }
 
     /// insert_1_both's make_gap for an insertion of NEEDED bytes, without
-    /// aborting: Err with the text's new size when the room cannot be
-    /// had, as enlarge_buffer_text hands it to memory_full.
-    pub(crate) fn try_reserve_gap(&mut self, needed: usize) -> Result<(), usize> {
+    /// aborting: `BufferError::MemoryFull' with the text's new size when
+    /// the room cannot be had, as enlarge_buffer_text hands it to
+    /// memory_full.
+    pub(crate) fn try_reserve_gap(&mut self, needed: usize) -> Result<(), BufferError> {
         self.try_make_gap(needed)
     }
 
     /// insert_1_both's move of the gap and copy: TEXT, of CHARS
     /// characters, inserted at byte AT, the character AT_CHAR.
-    pub(crate) fn insert(&mut self, at: usize, at_char: usize, text: &str, chars: usize) {
+    pub(crate) fn insert(
+        &mut self,
+        at: usize,
+        at_char: usize,
+        text: &str,
+        chars: usize,
+    ) -> Result<(), BufferError> {
         self.insert_with(at, at_char, text.len(), chars, |gap| {
             gap.copy_from_slice(text.as_bytes())
-        });
+        })
     }
 
     /// `insert' of LEN bytes of CHARS characters that WRITE puts in the
@@ -666,9 +683,9 @@ impl GapText {
         len: usize,
         chars: usize,
         write: impl FnOnce(&mut [u8]),
-    ) {
+    ) -> Result<(), BufferError> {
         if len == 0 {
-            return;
+            return Ok(());
         }
         debug_assert!(at <= self.len() && at_char <= self.chars());
         // The bytes taken once for the move, the growth and the copy.
@@ -682,13 +699,14 @@ impl GapText {
         } = self;
         let bytes = Rc::make_mut(beg);
         Self::move_gap_in(bytes, (gpt, gpt_byte), *gap_size, (at, at_char));
-        Self::make_gap_in(bytes, *gpt_byte, gap_size, len);
+        Self::make_gap_in(bytes, *gpt_byte, gap_size, len)?;
         write(&mut bytes[*gpt_byte..*gpt_byte + len]);
         *gpt_byte += len;
         *gap_size -= len;
         *gpt += chars;
         *z += chars;
         *z_byte += len;
+        Ok(())
     }
 
     /// del_range_2's widening of the gap over byte RANGE, the characters
@@ -740,11 +758,11 @@ mod tests {
 
     #[test]
     fn insertions_and_deletions_keep_the_text_around_the_gap() {
-        let mut gap = GapText::from_str("hello world");
-        gap.insert(5, 5, ",", 1);
+        let mut gap = GapText::from_str("hello world").expect("within BUF_BYTES_MAX");
+        gap.insert(5, 5, ",", 1).expect("within BUF_BYTES_MAX");
         assert_eq!(text(&gap), "hello, world");
         assert_eq!((gap.gap_byte(), gap.gap_char()), (6, 6));
-        gap.insert(0, 0, "\u{e9}", 1);
+        gap.insert(0, 0, "\u{e9}", 1).expect("within BUF_BYTES_MAX");
         assert_eq!(text(&gap), "\u{e9}hello, world");
         assert_eq!((gap.len(), gap.chars()), (14, 13));
         gap.delete(2..4, 1..3);
@@ -752,7 +770,8 @@ mod tests {
         gap.delete(9..12, 8..11);
         assert_eq!(text(&gap), "\u{e9}llo, wo");
         let end = gap.len();
-        gap.insert(end, gap.chars(), "!", 1);
+        gap.insert(end, gap.chars(), "!", 1)
+            .expect("within BUF_BYTES_MAX");
         assert_eq!(text(&gap), "\u{e9}llo, wo!");
         let (before, after) = gap.halves();
         assert_eq!(format!("{before}{after}"), "\u{e9}llo, wo!");
@@ -765,7 +784,7 @@ mod tests {
     fn conversions_count_across_the_gap_from_the_nearest_known_position() {
         let source = "a\u{e9}b\u{4e2d}c\u{1f600}d";
         for split in 0..=7 {
-            let mut gap = GapText::from_str(source);
+            let mut gap = GapText::from_str(source).expect("within BUF_BYTES_MAX");
             // A deletion and reinsertion that leave the gap after the
             // SPLITth character.
             let byte = source
@@ -776,7 +795,8 @@ mod tests {
             if let Some(next) = next {
                 let end = byte + next.len_utf8();
                 gap.delete(byte..end, split..split + 1);
-                gap.insert(byte, split, &source[byte..end], 1);
+                gap.insert(byte, split, &source[byte..end], 1)
+                    .expect("within BUF_BYTES_MAX");
                 gap.delete(end..end, split + 1..split + 1);
             }
             assert_eq!(text(&gap), source);
@@ -809,12 +829,27 @@ mod tests {
     fn the_gap_starts_and_grows_as_gnu_s() {
         // Fget_buffer_create's 20 bytes, then make_gap_larger's
         // GAP_BYTES_DFL beyond each insertion that needs more.
-        assert_eq!(GapText::from_str("").gap_size(), 20);
-        assert_eq!(GapText::from_str("abc").gap_size(), 17);
-        assert_eq!(GapText::from_str(&"x".repeat(100)).gap_size(), 2000);
-        let mut gap = GapText::from_str("");
+        assert_eq!(
+            GapText::from_str("")
+                .expect("within BUF_BYTES_MAX")
+                .gap_size(),
+            20
+        );
+        assert_eq!(
+            GapText::from_str("abc")
+                .expect("within BUF_BYTES_MAX")
+                .gap_size(),
+            17
+        );
+        assert_eq!(
+            GapText::from_str(&"x".repeat(100))
+                .expect("within BUF_BYTES_MAX")
+                .gap_size(),
+            2000
+        );
+        let mut gap = GapText::from_str("").expect("within BUF_BYTES_MAX");
         for n in 0..100_000 {
-            gap.insert(n, n, "x", 1);
+            gap.insert(n, n, "x", 1).expect("within BUF_BYTES_MAX");
         }
         assert_eq!((gap.len(), gap.chars()), (100_000, 100_000));
         assert!(gap.gap_size() <= GAP_BYTES_DFL);
@@ -822,10 +857,10 @@ mod tests {
 
     #[test]
     fn a_change_while_a_scan_shares_the_bytes_copies_them() {
-        let mut gap = GapText::from_str("abc");
+        let mut gap = GapText::from_str("abc").expect("within BUF_BYTES_MAX");
         let scan = gap.clone();
         assert!(gap.shared());
-        gap.insert(1, 1, "x", 1);
+        gap.insert(1, 1, "x", 1).expect("within BUF_BYTES_MAX");
         assert_eq!(text(&gap), "axbc");
         assert_eq!(text(&scan), "abc");
         assert!(!gap.shared());

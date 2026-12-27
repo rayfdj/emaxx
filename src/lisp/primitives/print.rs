@@ -663,7 +663,7 @@ pub(crate) fn deliver(
             let text = output.decoded_text();
             interp.append_message_capture(&text, false);
             if !output.has_octets() {
-                crate::lisp::primitives::echo_area_print_logged(interp, &text, env);
+                crate::lisp::primitives::echo_area_print_logged(interp, &text, env)?;
                 return Ok(());
             }
             // strout of a C string into the echo area: message_dolog of
@@ -677,11 +677,11 @@ pub(crate) fn deliver(
                         let shown: String = octets.iter().map(|&byte| char::from(byte)).collect();
                         crate::lisp::primitives::echo_area_print_logged_as(
                             interp, &logged, &shown, env,
-                        );
+                        )?;
                     }
                     Piece::Chars(block) | Piece::Strout(block) => {
                         let text = PrintOutput::from_memory(block, true).decoded_text();
-                        crate::lisp::primitives::echo_area_print_logged(interp, &text, env);
+                        crate::lisp::primitives::echo_area_print_logged(interp, &text, env)?;
                     }
                 }
             }

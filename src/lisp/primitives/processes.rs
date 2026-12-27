@@ -3603,7 +3603,7 @@ fn insert_process_output(
                 modify_current_buffer(interp, point, point, false, env, |interp, _, env| {
                     let start = interp.current_buffer().pt();
                     if !multibyte && !requires_decoding {
-                        interp.insert_current_buffer(&decode_raw_text_bytes(block));
+                        interp.insert_current_buffer(&decode_raw_text_bytes(block))?;
                         return Ok((Some(AfterChange::new(start, 0, block.len())), coding_used));
                     }
                     let restore =

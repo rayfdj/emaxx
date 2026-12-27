@@ -324,7 +324,7 @@ fn replace_match(
                 },
                 None => crate::buffer::InsertedProperties::PLAIN,
             };
-            let from = interp.replace_range_current_buffer(from, to, &text, &extended, source);
+            let from = interp.replace_range_current_buffer(from, to, &text, &extended, source)?;
             drop(newtext_state);
             if let Some(match_data) = interp.last_match_data.as_mut() {
                 regexp::update_search_regs(match_data, from, to, from + inschars);
@@ -565,7 +565,7 @@ fn apply_buffer_replacement_hunks(
                                 },
                                 None => crate::buffer::InsertedProperties::PLAIN,
                             };
-                            interp.insert_current_buffer_with(&inserted, props, false);
+                            interp.insert_current_buffer_with(&inserted, props, false)?;
                         }
                     }
                     Ok(())
@@ -969,7 +969,7 @@ define_dispatch!(
                                 break;
                             }
                             buffer.record_change(pos, 1);
-                            buffer.replace_text_in_place(pos, pos + 1, &replacement, &extended);
+                            buffer.replace_text_in_place(pos, pos + 1, &replacement, &extended)?;
                             drop(buffer);
                             interp.family_after_in_place_edit();
                         }
@@ -1004,7 +1004,7 @@ define_dispatch!(
                     // GNU substitutes characters IN PLACE: text properties
                     // and markers in the region are untouched (fill-region's
                     // newline→space pass must keep erc-button's props intact).
-                    buffer.replace_text_in_place(changed, last_changed, &replaced, &extended);
+                    buffer.replace_text_in_place(changed, last_changed, &replaced, &extended)?;
                     drop(buffer);
                     interp.family_after_in_place_edit();
                     let length = last_changed - changed;
@@ -1115,7 +1115,7 @@ define_dispatch!(
                         (start2, end2),
                         given,
                         leave_markers,
-                    );
+                    )?;
                     interp.family_after_in_place_edit();
                     // The compositions at the rearranged regions' edges,
                     // before the change is signaled.

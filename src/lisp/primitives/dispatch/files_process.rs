@@ -3167,7 +3167,7 @@ define_dispatch!(
                         .map_err(|error| LispError::Signal(error.to_string()))?;
                     interp.buffer.borrow_mut().goto_char(start);
                     let text = decode_raw_text_bytes(&output);
-                    interp.insert_current_buffer(&text);
+                    interp.insert_current_buffer(&text)?;
                     if suspended_before && !resumed {
                         interp.suspend_auto_hscroll_again();
                     } else if resumed {

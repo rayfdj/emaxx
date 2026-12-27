@@ -1020,7 +1020,8 @@ define_dispatch!(
                 }
                 {
                     let mut buffer = interp.buffer.borrow_mut();
-                    buffer.set_multibyte_representation(enabled, converted, &positions, extended);
+                    buffer
+                        .set_multibyte_representation(enabled, converted, &positions, extended)?;
                     buffer.count_unrecorded_byte_edits(converted_bytes);
                 }
                 // Its indirect buffers take its new multibyte status, and

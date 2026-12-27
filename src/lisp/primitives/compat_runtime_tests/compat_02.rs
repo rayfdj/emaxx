@@ -1461,7 +1461,8 @@ fn value_less_selected_upstream_ordered_cases_match_emacs() {
         interp
             .get_buffer_by_id_mut(id)
             .expect("live fixture buffer")
-            .insert(text);
+            .insert(text)
+            .expect("within BUF_BYTES_MAX");
     }
 
     let mark1 = interp.make_marker();

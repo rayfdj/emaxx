@@ -235,7 +235,7 @@ pub(crate) fn redisplay_safe_call(
             )
             .and_then(|message| {
                 let text = string_text(&message)?;
-                log_message_text(interp, &text, env);
+                log_message_text(interp, &text, env)?;
                 Ok(Value::Nil)
             })
         }
@@ -393,9 +393,9 @@ pub(crate) fn message3(
         clear_message(interp, env, true, true)?;
         crate::lisp::primitives::cancel_echoing(interp);
         // First flush out any partial line written with print.
-        message_log_maybe_newline(interp, env);
+        message_log_maybe_newline(interp, env)?;
         if let Some(log) = log {
-            log_message_text(interp, log, env);
+            log_message_text(interp, log, env)?;
         }
         if interp
             .forwarded_c_value("inhibit-message")
@@ -544,8 +544,8 @@ pub(crate) fn message1(
     if !batch {
         return message_with_string(interp, "%s", Value::string(text), env);
     }
-    message_log_maybe_newline(interp, env);
-    log_message_text(interp, text, env);
+    message_log_maybe_newline(interp, env)?;
+    log_message_text(interp, text, env)?;
     if interp
         .forwarded_c_value("inhibit-message")
         .is_some_and(|value| value.is_truthy())
@@ -557,8 +557,12 @@ pub(crate) fn message1(
 
 /// xdisp.c message_dolog of TEXT with NLFLAG: a line of its own (after a
 /// partial printed line it is that line's end, as add_to_log's is).
-pub(crate) fn log_message_text(interp: &mut Interpreter, text: &str, env: &Env) {
-    log_message_dolog(interp, text, true, env);
+pub(crate) fn log_message_text(
+    interp: &mut Interpreter,
+    text: &str,
+    env: &Env,
+) -> Result<(), crate::buffer::BufferError> {
+    log_message_dolog(interp, text, true, env)
 }
 
 /// xdisp.c:add_to_log: FORMAT with ARGS made a message by
@@ -579,30 +583,42 @@ pub(crate) fn add_to_log(
     message_args[1..nargs].copy_from_slice(args);
     let message = super::call(interp, "format-message", &message_args[..nargs], env)?;
     if let Some(text) = string_like(&message) {
-        log_message_text(interp, &text.text, env);
+        log_message_text(interp, &text.text, env)?;
     }
     Ok(())
 }
 
 /// xdisp.c message_log_maybe_newline: end the log line printing left open.
-pub(crate) fn message_log_maybe_newline(interp: &mut Interpreter, env: &Env) {
+pub(crate) fn message_log_maybe_newline(
+    interp: &mut Interpreter,
+    env: &Env,
+) -> Result<(), crate::buffer::BufferError> {
     if MESSAGE_LOG_NEED_NEWLINE.with(std::cell::Cell::get) {
-        log_message_dolog(interp, "", true, env);
+        log_message_dolog(interp, "", true, env)?;
     }
+    Ok(())
 }
 
 /// xdisp.c message_dolog of TEXT without NLFLAG: the log line left open
 /// (print_error_message logs the signalling function this way).
-pub(crate) fn log_message_partial(interp: &mut Interpreter, text: &str, env: &Env) {
-    log_message_dolog(interp, text, false, env);
+pub(crate) fn log_message_partial(
+    interp: &mut Interpreter,
+    text: &str,
+    env: &Env,
+) -> Result<(), crate::buffer::BufferError> {
+    log_message_dolog(interp, text, false, env)
 }
 
 /// print.c's output to the echo area (PRINTCHARFUN t, interactive):
 /// setup_echo_area_for_printing, which first ends the log line printing
 /// left open when a message has held the echo area since, then
 /// message_dolog of TEXT, its line left open, and TEXT in the echo area.
-pub(crate) fn echo_area_print_logged(interp: &mut Interpreter, text: &str, env: &Env) {
-    echo_area_print_logged_as(interp, text, text, env);
+pub(crate) fn echo_area_print_logged(
+    interp: &mut Interpreter,
+    text: &str,
+    env: &Env,
+) -> Result<(), crate::buffer::BufferError> {
+    echo_area_print_logged_as(interp, text, text, env)
 }
 
 /// `echo_area_print_logged' of a C string's bytes, which message_dolog
@@ -612,12 +628,13 @@ pub(crate) fn echo_area_print_logged_as(
     logged: &str,
     shown: &str,
     env: &Env,
-) {
+) -> Result<(), crate::buffer::BufferError> {
     if !ECHO_FROM_PRINT.with(std::cell::Cell::get) {
-        message_log_maybe_newline(interp, env);
+        message_log_maybe_newline(interp, env)?;
     }
-    log_message_partial(interp, logged, env);
+    log_message_partial(interp, logged, env)?;
     echo_area_print(shown);
+    Ok(())
 }
 
 /// xdisp.c setup_echo_area_for_printing, as print_prepare calls it for
@@ -625,14 +642,23 @@ pub(crate) fn echo_area_print_logged_as(
 /// echo area since the last print, the log line printing left open is
 /// ended and the echo area starts empty; otherwise the print goes on
 /// where the last one stopped.
-pub(crate) fn setup_echo_area_for_printing(interp: &mut Interpreter, env: &Env) {
+pub(crate) fn setup_echo_area_for_printing(
+    interp: &mut Interpreter,
+    env: &Env,
+) -> Result<(), crate::buffer::BufferError> {
     if !ECHO_FROM_PRINT.with(std::cell::Cell::get) {
-        message_log_maybe_newline(interp, env);
+        message_log_maybe_newline(interp, env)?;
     }
     echo_area_print("");
+    Ok(())
 }
 
-fn log_message_dolog(interp: &mut Interpreter, text: &str, nlflag: bool, _env: &Env) {
+fn log_message_dolog(
+    interp: &mut Interpreter,
+    text: &str,
+    nlflag: bool,
+    _env: &Env,
+) -> Result<(), crate::buffer::BufferError> {
     // message_dolog reads the two C variables (DEFVAR_LISP, so never
     // lexically bound) by their symbols.
     let buffer_name = interp
@@ -642,7 +668,7 @@ fn log_message_dolog(interp: &mut Interpreter, text: &str, nlflag: bool, _env: &
         .symbol_value_key(cached_symbol!("message-log-max"))
         .unwrap_or(Value::T);
     if log_max.is_nil() {
-        return;
+        return Ok(());
     }
     let old_windows_or_buffers_changed = interp.windows_or_buffers_changed;
     // Fget_buffer_create (Vmessages_buffer_name, Qnil).
@@ -666,7 +692,7 @@ fn log_message_dolog(interp: &mut Interpreter, text: &str, nlflag: bool, _env: &
             buffer.set_undo_list(Value::T);
             // FIXNATP: any other non-nil value keeps every line.
             let max_lines = log_max.fixnum().and_then(|max| usize::try_from(max).ok());
-            message_dolog(&mut buffer, text, nlflag, max_lines, old_point)
+            message_dolog(&mut buffer, text, nlflag, max_lines, old_point)?
         }
         None => false,
     };
@@ -679,6 +705,7 @@ fn log_message_dolog(interp: &mut Interpreter, text: &str, nlflag: bool, _env: &
     interp.windows_or_buffers_changed = old_windows_or_buffers_changed;
     interp.bset_redisplay(buffer_id);
     MESSAGE_LOG_NEED_NEWLINE.with(|flag| flag.set(!nlflag));
+    Ok(())
 }
 
 /// Append TEXT at the end of the widened log buffer; with NLFLAG a newline
@@ -695,7 +722,7 @@ fn message_dolog(
     nlflag: bool,
     max_lines: Option<usize>,
     mut old_point: Option<usize>,
-) -> bool {
+) -> Result<bool, crate::buffer::BufferError> {
     fn after_delete(position: &mut usize, from: usize, to: usize) {
         if *position > to {
             *position -= to - from;
@@ -717,18 +744,18 @@ fn message_dolog(
     buffer.goto_char(end);
     if !nlflag {
         changed(&old_point, end, end + text.chars().count());
-        buffer.insert(text);
+        buffer.insert(text)?;
         let end = buffer.size_total() + 1;
         let [point, begv, zv] = saved;
         buffer.restore_restriction(begv, if zv_at_end { end } else { zv });
         buffer.goto_char(if point_at_end { end } else { point });
-        return touched;
+        return Ok(touched);
     }
     let mut line = String::with_capacity(text.len() + 1);
     line.push_str(text);
     line.push('\n');
     changed(&old_point, end, end + line.chars().count());
-    buffer.insert(&line);
+    buffer.insert(&line)?;
     let end = buffer.size_total() + 1;
     let this_bol = buffer.line_start_at(end - 1);
     if this_bol > 1 {
@@ -753,7 +780,7 @@ fn message_dolog(
                 let at = buffer.size_total();
                 buffer.goto_char(at);
                 changed(&old_point, at, at + count.len());
-                buffer.insert_before_markers(&count);
+                buffer.insert_before_markers(&count)?;
                 for position in saved.iter_mut().chain(old_point.as_mut()) {
                     if *position >= at {
                         *position += count.len();
@@ -775,7 +802,7 @@ fn message_dolog(
     let [point, begv, zv] = saved;
     buffer.restore_restriction(begv, if zv_at_end { end } else { zv });
     buffer.goto_char(if point_at_end { end } else { point });
-    touched
+    Ok(touched)
 }
 
 /// xdisp.c message_log_check_duplicate. LINES runs from the previous line's
@@ -4115,7 +4142,7 @@ fn window_change_safe_call(
                 env,
             )?;
             let text = string_text(&message)?;
-            log_message_text(interp, &text, env);
+            log_message_text(interp, &text, env)?;
             Ok(())
         }
         Ok(_) => Ok(()),
@@ -5037,10 +5064,10 @@ pub(crate) fn print_error_message(
     // *Messages*.
     match caller.kind() {
         Kind::Symbol(caller) => {
-            log_message_partial(interp, &caller.name_text(), env);
-            log_message_partial(interp, ": ", env);
+            log_message_partial(interp, &caller.name_text(), env)?;
+            log_message_partial(interp, ": ", env)?;
         }
-        Kind::T => log_message_partial(interp, "t: ", env),
+        Kind::T => log_message_partial(interp, "t: ", env)?,
         _ => {}
     }
     let error = Value::symbol("error");
@@ -5296,7 +5323,7 @@ define_dispatch!(
                 // the echo area: CONTEXT and the message shown, the
                 // signalling function before the message in *Messages*.
                 clear_message(interp, env, true, false)?;
-                message_log_maybe_newline(interp, env);
+                message_log_maybe_newline(interp, env)?;
                 if minibuffer_quit {
                     super::call(interp, "ding", &[Value::T], env)?;
                 } else {

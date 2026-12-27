@@ -2745,7 +2745,7 @@ impl Interpreter {
                         env,
                     ) && let Some(text) = crate::lisp::primitives::string_like(&message)
                     {
-                        crate::lisp::primitives::log_message_text(self, &text.text, env);
+                        crate::lisp::primitives::log_message_text(self, &text.text, env)?;
                     }
                 }
             }
@@ -3624,11 +3624,11 @@ impl Interpreter {
                     ],
                     env,
                 );
-                message.map(|message| {
+                message.and_then(|message| {
                     if let Some(message) = primitives::string_like(&message) {
-                        primitives::log_message_text(self, &message.text, env);
+                        primitives::log_message_text(self, &message.text, env)?;
                     }
-                    Value::Nil
+                    Ok(Value::Nil)
                 })
             }
             Ok(value) => Ok(value),

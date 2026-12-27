@@ -537,7 +537,10 @@ pub(crate) fn code_conversion_restore(
 
 /// insert_from_string of SOURCE, its text properties included and none
 /// inherited, at point in the current buffer.
-fn insert_conversion_source(interp: &mut Interpreter, source: &StringLike) {
+fn insert_conversion_source(
+    interp: &mut Interpreter,
+    source: &StringLike,
+) -> Result<(), crate::buffer::BufferError> {
     let at = interp.current_buffer().pt();
     let props = match &source.props {
         Some(intervals) => crate::buffer::InsertedProperties::Intervals {
@@ -546,8 +549,9 @@ fn insert_conversion_source(interp: &mut Interpreter, source: &StringLike) {
         },
         None => crate::buffer::InsertedProperties::PLAIN,
     };
-    interp.insert_current_buffer_with(&source.text, props, false);
+    interp.insert_current_buffer_with(&source.text, props, false)?;
     interp.set_inserted_extended_chars(at, &source.extended_chars);
+    Ok(())
 }
 
 /// The current buffer's whole text, BEG to Z, with its properties.
@@ -585,7 +589,7 @@ pub(crate) fn pre_write_convert(
     // collect; an error is a root across that.
     let converted = (|| -> Result<(Value, u64), LispError> {
         interp.set_current_buffer_id(work.id)?;
-        insert_conversion_source(interp, source);
+        insert_conversion_source(interp, source)?;
         let z = interp.current_buffer().z() as i64;
         interp.safe_funcall(function, &[Value::Integer(1), Value::Integer(z)], env)?;
         let text = whole_buffer_text(interp);
@@ -685,7 +689,7 @@ pub(crate) fn decode_into_work_buffer(
                     env,
                 )?;
             }
-            None => insert_conversion_source(interp, decoded),
+            None => insert_conversion_source(interp, decoded)?,
         }
         if !post_read.is_nil() {
             let produced = decoded.text.chars().count() as i64;

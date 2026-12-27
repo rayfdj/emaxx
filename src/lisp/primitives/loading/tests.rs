@@ -125,7 +125,11 @@ fn eval_buffer_loads_unchanged_gnu_source_before_the_macroexpander_is_defined() 
     );
     let source = fs::read_to_string(gnu_root().join("test/src/comp-resources/comp-test-45603.el"))
         .expect("read unchanged GNU source");
-    interp.buffer.borrow_mut().insert(&source);
+    interp
+        .buffer
+        .borrow_mut()
+        .insert(&source)
+        .expect("within BUF_BYTES_MAX");
     super::super::call(&mut interp, "eval-buffer", &[], &mut env)
         .expect("readevalloop directly evaluates when the eager owner is undefined");
     assert!(interp.has_feature("comp-test-45603"));
@@ -149,7 +153,11 @@ fn eval_buffer_uses_the_history_suffix_to_disable_eager_macroexpansion() {
     .expect("install the deliberately failing callback");
     let source = fs::read_to_string(gnu_root().join("test/src/comp-resources/comp-test-45603.el"))
         .expect("read unchanged GNU source");
-    interp.buffer.borrow_mut().insert(&source);
+    interp
+        .buffer
+        .borrow_mut()
+        .insert(&source)
+        .expect("within BUF_BYTES_MAX");
     interp
         .buffer
         .borrow_mut()

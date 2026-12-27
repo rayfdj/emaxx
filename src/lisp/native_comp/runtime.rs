@@ -17423,7 +17423,9 @@ mod tests {
         }
         let mut interpreter = Interpreter::new();
         let mut environment = Env::new();
-        interpreter.insert_current_buffer("abcde");
+        interpreter
+            .insert_current_buffer("abcde")
+            .expect("within BUF_BYTES_MAX");
         let overlay = crate::overlay::OverlayRef::new(false, false);
         overlay.move_to(interpreter.buffer, 2, 5);
         let value = Value::Overlay(overlay);
@@ -17505,7 +17507,9 @@ mod tests {
             value.word()
         );
         interpreter.buffer.borrow_mut().goto_char(2);
-        interpreter.insert_current_buffer("λ");
+        interpreter
+            .insert_current_buffer("λ")
+            .expect("within BUF_BYTES_MAX");
         assert_eq!(overlay.bounds(), (3, 6));
     }
 
@@ -17628,7 +17632,9 @@ mod tests {
 
         let mut interpreter = Interpreter::new();
         let mut environment = Env::new();
-        interpreter.insert_current_buffer("aébc");
+        interpreter
+            .insert_current_buffer("aébc")
+            .expect("within BUF_BYTES_MAX");
         let value = interpreter.buffer_mark_marker_value();
         let Kind::Marker(marker) = value.kind() else {
             panic!("mark marker");
@@ -17698,7 +17704,9 @@ mod tests {
             .expect("execute marker-returning bytecode");
         assert_eq!(returned.word(), value.word());
         interpreter.buffer.borrow_mut().goto_char(3);
-        interpreter.insert_current_buffer("λ");
+        interpreter
+            .insert_current_buffer("λ")
+            .expect("within BUF_BYTES_MAX");
         assert_eq!(marker.position(), Some(4));
         assert_eq!(marker.byte_position(), Some(6));
         assert_eq!(interpreter.buffer.borrow().mark(), Some(4));
