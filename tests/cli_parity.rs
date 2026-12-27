@@ -4533,6 +4533,130 @@ fn native_byte_compiled_and_interpreted_quo_times_and_logand_answer_as_their_def
 }
 
 #[test]
+fn native_quo_of_many_divisors_and_after_many_signals_answers_as_fquo() {
+    // A guard for the D4 plan's stage S23, which puts Fquo's body in line
+    // in native code's entry of `/'.  data.c's Fquo (3315-3346) takes its
+    // first argument through check_number_coerce_marker (2682), answers
+    // one argument itself, scans the divisors past the first for a float
+    // (3343-3345: then floatop_arith_driver, 3112, over every argument)
+    // and else calls arith_driver (3215), which coerces and checks each
+    // divisor in order, signals `arith-error' for a zero integer divisor
+    // and goes on in a bignum or in floating point.  Round 465's guard
+    // (native_byte_compiled_and_interpreted_quo_times_and_logand_answer_as_their_defuns)
+    // names `/' with at most three words from native code; here `/' of
+    // one, two, four, five and eight words from native code with no
+    // handler of its own and with one, and of four, five and eight words
+    // from byte code and the interpreter (the subr's arm calls the same
+    // body): fixnums, a float at each place, a zero divisor before and
+    // after a float, markers (one pointing nowhere), bignums, quotients
+    // past the fixnums, non-numbers at each place and before a float.
+    // Then the frames between the debugger and the caller at a signal
+    // from inside `/', and the depth and the frames after 500 rounds of
+    // returns and signals caught by the native caller's own handler and
+    // by its caller's.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "native-quo-many.el",
+        r##";;; -*- lexical-binding: t -*-
+(defvar zz-m (with-current-buffer (get-buffer-create " zz-b")
+               (insert "abcdefghijklmnop") (copy-marker 8)))
+(defvar zz-mn (make-marker))
+(defvar zz-big (expt 2 70))
+;; Callers of `/' of one, two, four, five and eight words: natively
+;; compiled with no handler of their own (zz-nN) and with one (zz-hN),
+;; and the same of four, five and eight words byte-compiled (zz-bN) and
+;; interpreted (zz-iN).
+(defmacro zz-callers (n)
+  (let* ((args (seq-take '(a b c d e f g h) n))
+         (call `(/ ,@args)))
+    `(progn
+       (defun ,(intern (format "zz-n%d" n)) ,args ,call)
+       (defun ,(intern (format "zz-h%d" n)) ,args
+         (condition-case e ,call (error (list 'handled e))))
+       (defalias ',(intern (format "zz-b%d" n)) (lambda ,args ,call))
+       (defalias ',(intern (format "zz-i%d" n)) (lambda ,args ,call)))))
+(zz-callers 1)
+(zz-callers 2)
+(zz-callers 4)
+(zz-callers 5)
+(zz-callers 8)
+(dolist (n '(1 2 4 5 8))
+  (native-compile (intern (format "zz-n%d" n)))
+  (native-compile (intern (format "zz-h%d" n)))
+  (byte-compile (intern (format "zz-b%d" n)))
+  (dolist (k '("n" "h"))
+    (unless (native-comp-function-p (symbol-function (intern (format "zz-%s%d" k n))))
+      (error "zz-%s%d is not native" k n)))
+  (unless (byte-code-function-p (symbol-function (intern (format "zz-b%d" n))))
+    (error "zz-b%d is not byte code" n))
+  (unless (interpreted-function-p (symbol-function (intern (format "zz-i%d" n))))
+    (error "zz-i%d is not interpreted" n)))
+(defun zz-catch (f args) (condition-case e (apply f args) (error (list 'caught e))))
+(defun zz-row (args)
+  (let ((n (length args)))
+    (mapcar (lambda (k) (zz-catch (intern (format "zz-%s%d" k n)) args)) '("n" "h" "b" "i"))))
+(let ((print-escape-newlines t) (k 0))
+  (dolist (args (list
+                 ;; Four words: fixnums, a float at each place, a zero
+                 ;; divisor before and after a float, markers, bignums,
+                 ;; the quotient past the fixnums, a non-number at each
+                 ;; place and before a float.
+                 '(1000 2 5 10) '(-1000 3 7 -2) '(1000.0 2 5 10) '(1000 2.0 5 10) '(1000 2 5.0 10)
+                 '(1000 2 5 10.0) '(1000 0 5 10) '(1000 2 5 0) '(1000 0 5 10.0) '(1000 2 0 1.5)
+                 '(1000 2 5 0.0) '(0 0.0 1 1) (list zz-m 2 1 1) (list 1000 2 1 zz-m) (list 1000 2 1 zz-mn)
+                 (list zz-mn 2 1 1.0) (list zz-big 2 2 2) (list 1000 zz-big 1 1) (list zz-big 2 2 2.0)
+                 (list most-negative-fixnum -1 1 1) (list most-negative-fixnum 1 1 -1)
+                 (list most-negative-fixnum -1 -1 1) '(x 2 3 4) '(1000 x 3 4) '(1000 2 x 4) '(1000 2 3 x)
+                 '(1000 2 x 4.0) '(1000 0 x 4) '(1000 x 0 4.0) '(1000 2 3 nil) '(1000 2 "a" 4)
+                 ;; Five words.
+                 '(100000 2 5 10 10) '(100000 2 5 10 10.0) '(100000 2 5 10.0 10) '(100000 2 5 0 10)
+                 '(100000 2 5 10 0) '(100000 2 5 x 1.5) (list 100000 2 5 10 zz-m) (list zz-big 2 5 10 10)
+                 ;; Eight words.
+                 '(1 1 1 1 1 1 1 1) '(256 2 2 2 2 2 2 2) '(256 2 2 2 2 2 2 2.0) '(256 2 2 2.0 2 2 2 2)
+                 '(256 2 2 2 2 2 2 0) '(256 2 2 2 0 2 2 2.0) '(256 2 2 2 2 2 2 x) '(256 2 2 2 x 2 2 2.0)
+                 (list 256 2 2 2 2 2 2 zz-mn) (list zz-big 2 2 2 2 2 2 2)
+                 (list most-negative-fixnum -1 1 1 1 1 1 1) (list -256 2 2 2 2 2 2 zz-m)))
+    (prin1 (list k args (zz-row args)))
+    (terpri)
+    (setq k (1+ k))))
+;; The frames between the debugger and the caller at a signal from inside
+;; `/' of four, five and eight words, with debug-on-signal set so that the
+;; debugger runs inside a native caller's own handler too.
+(defun zz-dbg (&rest a)
+  (let ((fs (cdr (memq 'zz-dbg (mapcar #'cadr (backtrace-frames))))) (r nil))
+    (while (and fs (not (string-match-p "\\`zz-[nhbi][0-9]\\'" (symbol-name (car fs)))))
+      (push (car fs) r) (setq fs (cdr fs)))
+    (throw 'zz-dbg (list (cadr a) (nreverse r) (car fs)))))
+(byte-compile 'zz-dbg)
+(defun zz-frames (f args)
+  (catch 'zz-dbg
+    (let ((backtrace-on-error-noninteractive nil) (internal-when-entered-debugger -1)
+          (debug-on-signal t) (debug-on-error t) (debugger #'zz-dbg))
+      (apply f args))))
+(dolist (args (list '(1000 2 5 0) '(1000 2 x 4.0) (list 1000 2 1 zz-mn) '(100000 2 5 10 0)
+                    '(256 2 2 2 2 2 2 x) '(256 2 2 2 x 2 2 2.0)))
+  (let ((n (length args)))
+    (prin1 (list args (mapcar (lambda (k) (zz-frames (intern (format "zz-%s%d" k n)) args))
+                              '("n" "h" "b" "i")))))
+  (terpri))
+;; The depth and the frames after many signals from native `/', caught by
+;; the native caller's own handler and by its caller's, and returns.
+(let ((max-lisp-eval-depth 200) (r nil))
+  (dotimes (_ 500)
+    (setq r (list (zz-n2 7 2) (zz-h2 5 0) (zz-n4 1000 2 5 10) (zz-h4 1000 2 'x 10)
+                  (zz-h1 0) (zz-h5 100000 2 5 10 0) (zz-h8 256 2 2 2 2 2 2 zz-mn)))
+    (condition-case nil (zz-n2 5 0) (arith-error nil))
+    (condition-case nil (zz-n1 0) (arith-error nil))
+    (condition-case nil (zz-n2 zz-mn 2) (error nil))
+    (condition-case nil (zz-n4 1000 2 'x 4.0) (wrong-type-argument nil))
+    (condition-case nil (zz-n8 256 2 2 2 2 2 2 0) (arith-error nil)))
+  (prin1 (list 'depth r (length (backtrace-frames)))) (terpri))
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
 fn native_byte_compiled_and_interpreted_variable_reads_purecopy_and_point_answer_as_their_defuns() {
     // A guard for the D4 plan's stage S14.  data.c's Fboundp (714),
     // default_value (1929) under Fdefault_boundp (1973) and
