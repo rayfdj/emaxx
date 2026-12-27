@@ -207,13 +207,22 @@ impl Interpreter {
     /// real uid's account, Vuser_login_name from LOGNAME or USER, else
     /// the effective uid's account, Vuser_full_name from NAME, else the
     /// account the login name claims, with "unknown" where GNU answers
-    /// it).  emacs.c:main runs it in every process, dumped or not; a
-    /// name looked up again on every reference answered differently when
-    /// one account lookup failed under load (the 2026-09-10 gate).
+    /// it), then Voperating_system_release from uname(2)'s release
+    /// (136-146).  emacs.c:main runs it in every process, dumped or not,
+    /// so a loaded image answers this process's names and kernel, not
+    /// the dump builder's; a name looked up again on every reference
+    /// answered differently when one account lookup failed under load
+    /// (the 2026-09-10 gate).
     pub(crate) fn init_editfns(&mut self) {
         for (name, value) in editfns_identity() {
             self.set_global_binding(name, value);
         }
+        self.set_global_binding(
+            "operating-system-release",
+            primitives::uname_field(primitives::UnameField::Release)
+                .map(|release| Value::String(release.into()))
+                .unwrap_or(Value::Nil),
+        );
     }
 
     /// emacs.c:main after load_pdump: the process state the image does
