@@ -695,6 +695,8 @@ impl GapText {
 
     /// insert_1_both's move of the gap and copy: TEXT, of CHARS
     /// characters, inserted at byte AT, the character AT_CHAR.
+    // In line in `BufferText::insert', the base's placement (measured).
+    #[inline(always)]
     pub(crate) fn insert(
         &mut self,
         at: usize,
@@ -709,6 +711,8 @@ impl GapText {
 
     /// `insert' of LEN bytes of CHARS characters that WRITE puts in the
     /// gap, given that much of it.
+    // In line in `insert', so in `BufferText::insert' as at the base (measured).
+    #[inline(always)]
     pub(crate) fn insert_with(
         &mut self,
         at: usize,
@@ -732,7 +736,11 @@ impl GapText {
         } = self;
         let bytes = Rc::make_mut(beg);
         Self::move_gap_in(bytes, (gpt, gpt_byte), *gap_size, (at, at_char));
-        Self::make_gap_in(bytes, *gpt_byte, gap_size, len)?;
+        // insert_1_both's `if (GAP_SIZE < nbytes) make_gap (nbytes - GAP_SIZE)'
+        // (insdel.c 902-903): the call only when the gap must grow.
+        if *gap_size < len {
+            Self::make_gap_in(bytes, *gpt_byte, gap_size, len)?;
+        }
         write(&mut bytes[*gpt_byte..*gpt_byte + len]);
         *gpt_byte += len;
         *gap_size -= len;
