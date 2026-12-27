@@ -865,4 +865,80 @@ mod tests {
         assert_eq!(text(&scan), "abc");
         assert!(!gap.shared());
     }
+
+    /// buffer.h's BUF_BYTES_MAX, min (MOST_POSITIVE_FIXNUM - 1, min
+    /// (SIZE_MAX, PTRDIFF_MAX)) on a 64-bit build.
+    const GNU_BUF_BYTES_MAX: usize = (1 << 61) - 2;
+
+    /// What insdel.c's buffer_overflow (452-455) signals, `error
+    /// ("Maximum buffer size exceeded")', as condition-case sees it.
+    fn buffer_overflow() -> crate::lisp::types::Value {
+        use crate::lisp::types::Value;
+        Value::list([
+            Value::symbol("error"),
+            Value::string("Maximum buffer size exceeded"),
+        ])
+    }
+
+    /// The error RESULT answers, as condition-case sees it once the
+    /// error reaches Lisp.
+    fn signalled(result: Result<(), BufferError>) -> crate::lisp::types::Value {
+        let error = result.expect_err("a growth past BUF_BYTES_MAX signals");
+        crate::lisp::eval::error_condition_value(&error.into())
+    }
+
+    /// Texts of each kind a growth starts from: a new buffer's, a short
+    /// one's with the insertion inside it, and one whose gap a deletion
+    /// widened; and where in each (byte, character) the insertion goes.
+    fn grown_texts() -> Vec<(GapText, usize, usize, String)> {
+        let mut texts = Vec::new();
+        for (source, at, at_char) in [("", 0, 0), ("abc", 1, 1), ("λ€x", 5, 2)] {
+            let gap = GapText::from_str(source).expect("within BUF_BYTES_MAX");
+            texts.push((gap, at, at_char, source.to_string()));
+        }
+        let mut wide = GapText::from_str(&"y".repeat(100)).expect("within BUF_BYTES_MAX");
+        wide.delete(10..60, 10..60);
+        texts.push((wide, 30, 30, "y".repeat(50)));
+        texts
+    }
+
+    #[test]
+    fn a_gap_reserved_past_buf_bytes_max_answers_buffer_overflow_s_error() {
+        // insert_1_both's make_gap (insdel.c 903) as hash_insert.rs's
+        // insertions reserve it before they insert: make_gap_larger
+        // (458-469) signals buffer_overflow when BUF_BYTES_MAX -
+        // current_size < nbytes_added, before enlarge_buffer_text asks
+        // for anything, so a text of Z_BYTE bytes takes BUF_BYTES_MAX -
+        // Z_BYTE more at most, whatever its gap.  The sizes are only
+        // asked for: no allocation of them is made.
+        for (mut gap, _, _, source) in grown_texts() {
+            let room = GNU_BUF_BYTES_MAX - gap.len();
+            for size in [room + 1, room + 2, GNU_BUF_BYTES_MAX + 1, usize::MAX] {
+                assert_eq!(signalled(gap.try_reserve_gap(size)), buffer_overflow());
+            }
+            assert_eq!(text(&gap), source);
+        }
+    }
+
+    #[test]
+    fn an_insertion_past_buf_bytes_max_answers_buffer_overflow_s_error() {
+        // insert_1_both's, insert_from_string_1's, replace_range's and
+        // replace_range_2's make_gap (insdel.c 903, 1028, 1503, 1649):
+        // `insert_with''s make_gap, which every insertion into a buffer's
+        // text takes and `GapText::from_str' takes into a new buffer's
+        // text, tests the size before it grows the gap, and the text,
+        // its counts and its gap stay as they were.
+        for (mut gap, at, at_char, source) in grown_texts() {
+            let room = GNU_BUF_BYTES_MAX - gap.len();
+            let (len, chars) = (gap.len(), gap.chars());
+            for size in [room + 1, room + 2, GNU_BUF_BYTES_MAX + 1, usize::MAX] {
+                let grown = gap.insert_with(at, at_char, size, size, |_| {
+                    unreachable!("no gap is made past BUF_BYTES_MAX")
+                });
+                assert_eq!(signalled(grown), buffer_overflow());
+            }
+            assert_eq!(text(&gap), source);
+            assert_eq!((gap.len(), gap.chars()), (len, chars));
+        }
+    }
 }
