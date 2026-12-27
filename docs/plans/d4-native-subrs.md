@@ -1120,7 +1120,7 @@ run_verified.
 | F6 maybe_gc | the activation's runtime, its heap, LISP_ALLOCATED_BYTES, `cmp; jae` (`NativeHeap::collection_cannot_be_due`, `rt:7320`, from `rt:5057`) (5) | `cmpq consing_until_gc; js` (`G/lisp.h:5928`) (2) | +3 | (a) S26 for 2: the existing `active_collection_cannot_be_due` (`rt:873`, ACTIVE_GC_TRIGGER, which Rust's Ffuncall reads, `core.rs:2806`), measured 5 to 3 (bin/s470c); (c) A4.3 the 1 left: the count and the trigger two words (`mov; cmp %fs:; jae`) where alloc.c's consing_until_gc is one countdown; not covered |
 | F7 the record | 18 (`variables.rs:3395-3404`) | record_in_backtrace's 19 (`G/lisp.h:3807-3815`) | -1 | credit |
 | F8 the dispatch | the symbol's test and cell, VECTORLIKEP, the header, CLOSUREP (20) and one executed `nopl` (`rt:4851-4880`) | funcall_general's (`G/eval.c:3035-3044`) and `args[0]` (3093) (27) | -6 | credit -7; (b), unshown, the pad +1 |
-| F9 the arm's call | five argument registers (ACTIVE, the function, the closure found, the arguments, the count), the `Option`'s `mov $1` and `test; jne`, the word moved twice, a `jmp` (12) (`rt:4400-4405`, 4880-4886) | two moves and `call` (`G/eval.c:3093`), funcall_general's tail `jmp` (3055) (4) | +8 | (b), shown (S24's result, round 476: forms A and R built, each dearer), name 7: the `Option` +3 and the function passed for the record the arm makes +1; (b) ACTIVE passed +1 (1.3 item 1); (b), shown, the word's two moves +2 (S22's form, bin/s470c, keeps both); (b), unshown, the arguments' `lea` +1 and the `jmp` +1; credit: GNU's tail jump -1 |
+| F9 the arm's call | five argument registers (ACTIVE, the function, the closure found, the arguments, the count), the `Option`'s `mov $1` and `test; jne`, the word moved twice, a `jmp` (12) (`rt:4400-4405`, 4880-4886) | two moves and `call` (`G/eval.c:3093`), funcall_general's tail `jmp` (3055) (4) | +8 | (b), shown (S24's result, round 476: forms A and R built, each dearer), recorded by name as a trade, "the native arms' decline kept": the `Option` +3 and the function passed for the record the arm makes +1; (b) ACTIVE passed +1 (1.3 item 1); (b), shown, the word's two moves +2 (S22's form, bin/s470c, keeps both); (b), unshown, the arguments' `lea` +1 and the `jmp` +1; credit: GNU's tail jump -1 |
 | F10 the closure's tests | `is_bytecode`: the closure's size and its code's tag (7) (`rt:5050-5056`) | funcall_lambda's CONSP, CLOSUREP again and FIXNUMP of the arglist (17) (`G/eval.c:3236`, 3245, 3251) | -10 | credit |
 | F11 the arity | the verified program's count mask, `mov; mov; shr; cmp; ja; test; je` (7) (`vm.rs:4541`) | `AREF (fun, CLOSURE_ARGLIST)`, `sar` (2) (`G/eval.c:3247`, 3252) | +5 | (c) A2.3, with F12 (the same precomputed program makes run_verified's argument handling 28 under exec_byte_code's, R); not covered |
 | F12 the verified-program lookup | 15 (`cached_entry_program`, `src/lisp/bytecode/verify.rs:332`) | none | +15 | (c) A2.3, covered by 5.7's 15 |
@@ -1231,8 +1231,8 @@ were; 4.1 applies.  By the excess they remove (summed over the
 probes; "measured" is a scratch build of bf6822fe with the stage's
 change alone or with one other in another probe's code, not
 committed): S20 (19, measured), S21 (14, est.), S22 (8, measured), S23
-(6, measured), S24 (4, est.; none removed, round 476, shown under
-name 7), S25 (4, measured), S26 (2, measured,
+(6, measured), S24 (4, est.; none removed, round 476, a trade
+recorded by name), S25 (4, measured), S26 (2, measured,
 `funcall` only).  No stage adds a
 static, cache, table, tag or fast path.
 
@@ -1415,7 +1415,8 @@ and that the call returns; it expects no value, GNU's being a crash.
   4 a deviation by name.
 - **Tests**: S11's guards and S21's and S22's.
 - **Expected** (est.): `funcall` 4 fewer.  **Result** (round 476): none
-  fewer; the 4 are shown, 5.8's name 7 (S24's result, below).
+  fewer; the 4 are recorded by name, a trade, "the native arms'
+  decline kept" (S24's result, below).
 
 ###### S24's design (round 475)
 
@@ -1795,9 +1796,11 @@ the last three rows by probes.sh):
 | `native-apply-nat` | 424.1 | 415.2 (-8.9) | 416.1 (-8.0) | |
 
 Every other native probe is within 0.1 of the base on both forms.
-probes.sh: `lex-rec` +8.2 and +5.2, `replace-match` +11.2 and +3.9,
-`callint` -1,034.5 and -912.4, the rest within 2 (no fn.py was run:
-neither form lands).
+probes.sh: `native-funcall` +7.1 and +7.0, `native-apply` +7.0 and
++6.9, `lex-rec` +8.2 and +5.2, `replace-match` +11.2 and +3.9,
+`native-mapcar` -29.4 and -26.8, `callint-p` -14.0 and -9.9, `callint`
+-1,034.5 and -912.4, the rest within 2 (no fn.py was run: neither form
+lands).
 
 **Why each costs what it costs** (a call, by function).  In both forms
 the entry's tests leave the out-of-line byte-code arm for the caller's
@@ -1830,12 +1833,18 @@ of the tests (129 to 121 and 122); the subr arm's path does not move
 **The result.**  Neither form meets 5.7's condition (`funcall` and
 `apply` more than 2 over the base, `mapcar` and `maphash` far over it),
 and form A is dearer than form R on `mapcar` and `maphash`; neither
-lands.  S24's 4 are not removed: the byte-code arm's `Option` (3, its
-`mov $0x1,%eax` and the caller's `test $0x1,%al; je`) and the function
-passed for its record (1, `mov %r15,%rsi`) stay, shown by GNU's form
-(form A) and the form nearest it (form R), each built and dearer.  They
-are 5.8's name 7, "LLVM's code of GNU's form, shown": `funcall` F9's 4.
-`funcall`'s final code is S26's.
+lands.  Form A is cheaper on other probes (`funcall-native` 8.0, the
+three native callees 57.7, 70.1 and 8.9, `native-mapcar` 29.4), so
+keeping the base's form is a trade, the landing side's (round 476's
+review): `funcall`, the probe above 5.7's bound, would go 6.9 further
+above it, and `apply`, `mapcar` and `maphash` of byte code 2.9, 92.6
+and 60.0 above the base.  S24's 4 are not removed: the byte-code arm's
+`Option` (3, its `mov $0x1,%eax` and the caller's `test $0x1,%al; je`)
+and the function passed for its record (1, `mov %r15,%rsi`) stay.  They
+are the base's own structure, not LLVM's code of GNU's form, so they are
+recorded by name as that trade, "the native arms' decline kept" (4),
+shown by GNU's form (form A) and the form nearest it (form R), each built
+and measured.  `funcall`'s final code is S26's.
 
 ##### S25. A buffer bounded as GNU bounds it, and the positions made by make_fixnum (`point`: P3)
 
@@ -1933,8 +1942,7 @@ replaced by S23 and Q4'; "the position readers' fixnum range test"
    change every 64-bit division of the program, which is past D4.
 7. "LLVM's code of GNU's form, shown": `quo` Q7 3 (the tag check), Q10's
    5 (GNU's out-of-line check dearer), Q11 as its row says; `funcall`
-   F9's moves 2, F13's moves 2, F18 2 (S22's form keeps them), F9's
-   `Option` 3 and function 1 (S24's forms A and R, round 476);
+   F9's moves 2, F13's moves 2, F18 2 (S22's form keeps them);
    `funcall-subr` S13's tag 1; `delq` D4's tag tests (in its 12), D6 2
    (lisp.h's form gives the same code); `member` M5's consp form 2.
 
