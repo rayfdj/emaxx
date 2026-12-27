@@ -1856,14 +1856,14 @@ and measured.  `funcall`'s final code is S26's.
   before a growth whose size is known first.
 - **What moves**: the growths of a buffer's text that round 466 found
   untested (`GapText::insert_with`'s make_gap and its fallible form
-  `try_make_gap`, `src/lisp/buffer/gap.rs`; `BufferText::from_str` and
-  `replace_chars`, `src/lisp/buffer/buffer.rs`) test BUF_BYTES_MAX as
+  `try_make_gap`, `src/buffer/gap.rs`; `BufferText::from_str` and
+  `replace_chars`, `src/buffer.rs`) test BUF_BYTES_MAX as
   make_gap_larger does and signal buffer_overflow's error; then `point`,
   `point-min` and `point-max` (`buffer_edit.rs:3838-3850`) make their
   fixnum as make_fixnum does, with make_fixed_natnum's eassert as a
   debug assertion.  It replaces round 466's deviation "the position
   readers' fixnum range test".
-- **Files**: `src/lisp/buffer/gap.rs`, `src/lisp/buffer/buffer.rs`,
+- **Files**: `src/buffer/gap.rs`, `src/buffer.rs`,
   `src/lisp/primitives/dispatch/buffer_edit.rs`, `src/lisp/types.rs`
   (make_fixnum, if no constructor without the range test exists).
 - **Risks**: every growth found (round 466's search repeated); the
@@ -1891,6 +1891,11 @@ replacement's make_gap; `try_make_gap`, the reservation before an
 insertion (its failed allocation still memory_full's); and
 `GapText::from_str`, a new buffer's text with its string inserted
 (037f27c6, the guard a8061e6a, edac80dd, d8861fdf, 59213dd7, dbb15ad2).
+make_gap's floor of (Z - BEG) / 64 (`G/insdel.c:589`), passed to
+make_gap_larger with the insertion's need, is not taken: the gap grows
+by the need alone, as before the round, so the test is on the need,
+which differs from GNU's only for a text within a sixty-fourth of
+BUF_BYTES_MAX.
 `point`, `point-min` and `point-max` make their fixnum by XSETFASTINT,
 `Value::make_fixed_natnum` with make_fixed_natnum's eassert as a
 `debug_assert!` (caae41e5), which withdraws round 466's deviation "the
