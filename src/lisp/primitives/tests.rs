@@ -27896,31 +27896,39 @@ fn make_pipe_process_conses_process_h_s_struct() {
     // their headers (44 and 5), once its buffer, named after it, exists;
     // garbage-collect's census counts the two objects with their headers
     // (45 and 6 words) for a hundred kept alive.  GNU 30.2 --batch
-    // answers so.
+    // answers so.  The helpers are functions defined at top level, where
+    // the lexical environment binds no variable, so eval.c's Ffunction
+    // makes their closures through cconv-make-interpreted-closure
+    // without its free-variable walk and its `(lambda (fv) ...)': no
+    // dead closure exists before the first census for a stale word of
+    // the conservatively scanned stack to keep (round 473's CI found one
+    // kept so, the census one vector short).
     assert_oracle_contract_matches_interpreter(
-        r#"(let* ((cells (lambda (f)
-                          (garbage-collect)
-                          (let* ((a (memory-use-counts)) (x (funcall f))
-                                 (b (memory-use-counts)))
-                            (when (processp x) (delete-process x))
-                            (- (nth 2 b) (nth 2 a)))))
-                 (base (funcall cells (lambda () nil)))
-                 (census (lambda ()
-                           (garbage-collect)
-                           (let ((gc (garbage-collect)))
-                             (list (nth 2 (assq 'vectors gc))
-                                   (nth 2 (assq 'vector-slots gc))))))
-                 (made (lambda ()
-                         (make-pipe-process :name "r7b" :noquery t :buffer nil))))
-            (delete-process (funcall made))
-            (let* ((one (- (funcall cells made) base))
-                   (keep nil)
-                   (before (funcall census)))
-              (dotimes (_ 100) (push (funcall made) keep))
-              (let ((after (funcall census)))
-                (mapc #'delete-process keep)
-                (list one (length keep) (- (car after) (car before))
-                      (- (cadr after) (cadr before))))))"#,
+        r#"(progn
+            (defun zz-cells (f)
+              (garbage-collect)
+              (let* ((a (memory-use-counts)) (x (funcall f))
+                     (b (memory-use-counts)))
+                (when (processp x) (delete-process x))
+                (- (nth 2 b) (nth 2 a))))
+            (defun zz-census ()
+              (garbage-collect)
+              (let ((gc (garbage-collect)))
+                (list (nth 2 (assq 'vectors gc))
+                      (nth 2 (assq 'vector-slots gc)))))
+            (defun zz-made ()
+              (make-pipe-process :name "r7b" :noquery t :buffer nil))
+            (defun zz-none () nil)
+            (let ((base (zz-cells #'zz-none)))
+              (delete-process (zz-made))
+              (let* ((one (- (zz-cells #'zz-made) base))
+                     (keep nil)
+                     (before (zz-census)))
+                (dotimes (_ 100) (push (zz-made) keep))
+                (let ((after (zz-census)))
+                  (mapc #'delete-process keep)
+                  (list one (length keep) (- (car after) (car before))
+                        (- (cadr after) (cadr before)))))))"#,
         "(49 100 200 5100)",
         "process object counts",
     );
