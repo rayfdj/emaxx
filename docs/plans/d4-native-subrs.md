@@ -1415,6 +1415,346 @@ and that the call returns; it expects no value, GNU's being a crash.
 - **Tests**: S11's guards and S21's and S22's.
 - **Expected** (est.): `funcall` 4 fewer.
 
+###### S24's design (round 475)
+
+Written on 27 December 2026 in round 475, from reading 261990ea (`rt`
+lines are its own; the base release bin/b475a, eac8d1c7's, runs the
+same `rt`) and b475a's listings of `direct_native_funcall` and
+`invoke_plain_bytecode_funcall`; GNU's lines are 636f166c's.  One
+measurement: probes.sh's `native-funcall` on b475a, 380.1 a unit
+(direct_native_funcall 58, the byte-code arm 121, run_verified 143),
+round 473's path.
+
+**The inventory.**  A grep of every `None` and every call of
+`invoke_native_funcall` in `rt:4436-5535` finds six returns of None by
+which the plain path hands a call to the full path with nothing
+changed (`rt:4939`, 4970, 5005, 5096, 5102, 5225), the three calls that
+take them (Ffuncall's entry, `rt:4449`; Fapply, `rt:5452`; the subrs
+that call Ffuncall, `rt:5532`), and three returns of None by which the
+full path hands a call on: `rt:5291` and 5306, which no call takes (the
+count is at least one; `decode_live` is `Ok` always, `rt:7701-7703`),
+and 5313, debug-on-next-call, which goes from Ffuncall's entry and
+from the subrs to funcall's own subr, Rust's Ffuncall (`rt:4450-4452`,
+5533), and from Fapply through `invoke_native_apply`'s None to
+`apply`'s own subr entry (`rt:4491-4492`, `invoke_subr_entry`
+`rt:3382`), Rust's Fapply, which spreads the list again and calls
+Rust's Ffuncall.  The six returns carry twenty
+conditions:
+
+| | Condition (`rt`) | GNU (`G/eval.c`) |
+|---|---|---|
+| C1 | the cell holds a symbol, an alias (4939) | 3035-3037 indirect_function, then the same dispatch |
+| C2 | the cell is void, or the function is nil or t (4939) | 3047-3048 void-function, inside the frame |
+| C3 | a list `(lambda ...)` (4939) | 3054-3055 funcall_lambda (3236-3244, 3337) |
+| C4 | a list `(autoload ...)` (4939) | 3056-3061 Fautoload_do_load, then again from 3035 |
+| C5 | any other word that is not vectorlike: a list of another car (a macro), a number, a string (4939) | 3049-3053, 3062-3063 invalid-function, inside the frame |
+| C6 | a vectorlike neither PVEC_SUBR nor PVEC_CLOSURE: a module function; a symbol with position; a vector, a record (4970) | a module function: 3043-3044 funcall_lambda (3261-3262, funcall_module); a symbol with position while `symbols-with-pos-enabled` is non-nil: SYMBOLP (`G/lisp.h:1114-1118`) and XSYMBOL's bare symbol (1158-1166) make 3035-3037 read that symbol's cell and the call is made; with it nil, and for the rest, 3049-3050 invalid-function |
+| C7 | a dynamic native function (5005) | 3039, 3042 funcall_lambda (3265-3269, its binding, 3343) |
+| C8 | a native function of fixed maximum 7 or 8, past the register counts' six (5005; `native_functions.rs:191-203`) | 3148-3176 funcall_subr's switch, a7 and a8 |
+| C9 | a native function given a count outside its arity (5005) | 3187-3193 wrong-number-of-arguments, inside the frame |
+| C10 | a native function with no target, an image's before its relocation (5005) | none: no Lisp runs before the loader sets it (`loader.rs:1834`) |
+| C11 | quit-flag set (the gate) or a signal pending, PENDING_SIGNALS (5005, 5102, 5225; `core.rs:2788-2789`) | 3076 maybe_quit, probably_quit before the record |
+| C12 | the depth at max-lisp-eval-depth (the gate) | 3078-3084, the signal before the record |
+| C13 | the depth past the C stack's safe depth (the gate) | none: an overflow is handle_sigsegv's (`G/sysdep.c:1926`) |
+| C14 | debug-on-next-call (the gate) | 3090-3091 do_debug_on_call, after the record and maybe_gc |
+| C15 | a termination pending (the gate) | none (Emaxx's EmacsTermination) |
+| C16 | the dev profiler, EMAXX_PROFILE (the gate) | none |
+| C17 | Edebug may be entered (`core.rs:2790`) | none: A2.3's capture (F5) |
+| C18 | a collection due (5005, 5102, 5225) | 3088 maybe_gc, after the record |
+| C19 | `backtrace-eval` (5096) | 3156-3176 funcall_subr's switch, as any subr |
+| C20 | an interpreted closure (5225) | 3245-3259 funcall_lambda, its binding, 3350 Fprogn |
+
+The gate is `call_depth_gate` (`core.rs:2828-2841`).  Not a hand-on
+to the full path: `funcall`'s count test (`rt:4440`, recorded in round
+461) sends a call of no word to funcall's own subr; it stays.
+
+**Each case on one path** (form A, GNU's order).  In
+`direct_native_funcall`, after the count test and ACTIVE_CALL: (1) the
+gate, `plain_bcall_entry` and the collection test, read only and once,
+where each arm reads them now (`rt:5001-5003`, 5099-5100, 5221-5223);
+(2) when it holds, the record in line (`enter_plain_native_funcall`,
+`variables.rs:3395-3405`: the depth's increment and the frame, 3078 and
+3086); when it fails, the cold entry, out of line, made of
+`invoke_native_funcall`'s entry (`rt:5316-5337`), which answers
+`Option<usize>`: the record's index, or None with the error remembered,
+for which `direct_native_funcall` answers 0 (an index can be 0, a
+backtrace starting empty, `eval.rs:8582`; the `Option` is tested only on
+the cold route, after the cold call, as GNU's signal never returns to
+Ffuncall); (3) funcall_general in line after the record:
+`plain_native_funcall`'s cell read and header tests (`rt:4930-4972`), a
+native function, a C subr or a closure to its arm, given the record's
+index, every other word to the cold general, out of line, made of
+`invoke_native_funcall`'s dispatch and exit (`rt:5338-5404`), given what
+the dispatch read and the index; (4) the exit: the native and subr arms'
+`leave_plain_native_funcall` (`rt:5035-5047`), the byte-code arm's S22
+exit (`funcall_closure_recorded`), the cold general's own
+(`rt:5375-5404`).  The arms test nothing on the way in and record
+nothing; none answers None.  Fapply's and the subrs' calls
+(`rt:5451-5452`, 5531-5534) are the same path, their fallbacks to the
+full path, to funcall's subr and, for Fapply, to `apply`'s own subr
+entry gone (Fapply's own None, for a list that is not proper or a
+dynamic native function's padding, stays: below, outside S24).
+
+- C11, C12, C13: the cold entry's begin_funcall (`core.rs:1896-1907`):
+  maybe_quit, the depth's increment and test, the C stack's test,
+  before the record, as Ffuncall's 3076-3084.  A quit's signal or
+  throw, its debugger, excessive-lisp-nesting (signal_or_quit at the
+  depth reached, then the depth back) or the overflow's exit leave no
+  frame and the depth as it was; the error is remembered and the entry
+  answers 0, as `rt:5316-5319` does now.
+- C14, C17, C18: the cold entry after begin_funcall: the record, the
+  capture (`rt:5330`, C17, A2.3's), maybe_gc's collection through the
+  trampoline (`rt:5335-5337`, C18: Ffuncall's 3088, inside the frame),
+  then `debug_on_call_entry` (`core.rs:1769-1800`, C14: the flag
+  cleared, the frame marked, the debugger with `(lambda)`, 3090-3091
+  and 331-336).  The debugger's signal or throw is settled by
+  signal_or_quit with the frame on the backtrace, then the frame's and
+  the depth's pop, then the error remembered and 0.  C14 no longer goes
+  on (`rt:5312-5314`) to Rust's Ffuncall through funcall's subr
+  (`rt:4450-4452`, 5533) or, from Fapply, to Rust's Fapply through
+  `apply`'s own subr entry (`rt:4491-4492`); round 461's dnc-apply rows
+  check that route.
+- C15, C16: the cold entry, then the in-line dispatch: the full path
+  tests neither for a native function, a subr or byte code, and
+  funcall_body tests both for the rest (`core.rs:2207-2221`), which the
+  cold general reaches as now.
+- C1 to C6, C20, and the native arm's C7 to C10: the cold general, after
+  the record, maybe_gc and do_debug_on_call, given what the dispatch
+  read (FUN: the cell's content, or the function itself) and the
+  record's index.  It reads the original function, which GNU's signals
+  and the autoload's load name (original_fun), from the record at the
+  index (the frame holds it), so no register carries it.  It reads no
+  cell again: nothing runs between the dispatch's read and the cold
+  general, and funcall_general reads the cell once (3036); the full
+  path's second read (`rt:5338-5344`) goes.  Then funcall_general's rest
+  on FUN, with the full path's pieces (`rt:5338-5374`): a non-nil symbol
+  (C1, and C6's symbol with position while `symbols-with-pos-enabled` is
+  non-nil, by its bare symbol) walked from there, indirect_function's
+  walk (3037, `direct_funcall_target`'s walk started from FUN), what it
+  finds taken as below; nil, void-function with the original function
+  (3047-3048), not the symbol the walk started from (the evaluator's
+  walk names that one, `bindings.rs:884-886`, 904-906, so started from
+  FUN it would answer `(void-function b)` for `a` aliased to a void `b`
+  where GNU answers `(void-function a)`; the cold general signals with
+  the original function itself); a subr, byte code, or a native
+  function of C8, C9 or C10,
+  `target.invoke` (C8's call, C9's signal); a dynamic native function
+  (C7), an interpreted closure (C20), a lambda list (C3) or a module
+  function (C6), funcall_body given FUN, as funcall_lambda is given
+  `fun` (3044, 3055); an autoload (C4), funcall_body given the original
+  function, whose evaluator loads it and reads the cell again, GNU's own
+  retry (3058-3060); anything else (C5, C6's other vectorlikes),
+  invalid-function with the original function (3049-3053, 3062-3063).
+  The full path makes C2's and C5's signals through funcall_body's
+  evaluator now; the cold general makes them itself, in GNU's words, and
+  the guard's rows of their frames at the signal check them.  A signal
+  is settled by signal_or_quit where it is raised, the frame recorded
+  (handler-bind and the debugger see it, as GNU's signal_or_quit runs
+  before unwind_to_catch pops it), and one that reaches the cold general
+  unsettled is settled there, the box marking a settled one
+  (`rt:5377-5378`, 5391); a throw passes; then the pop, the depth, the
+  error remembered and 0 (`rt:5394-5404`).
+- C19: no case.  The full path captures no context for
+  `backtrace-eval` (`rt:5330` passes no name, and
+  `capture_current_backtrace_context` answers at once unless Edebug is
+  entered, `variables.rs:3228-3233`), and the arm declines whenever
+  Edebug may be entered, so both routes run it with no context captured
+  (`backtrace_frame_context`'s fallback, `variables.rs:3762-3776`): the
+  exclusion (`rt:5095-5097`) is dead, and the subr arm takes
+  `backtrace-eval` as funcall_subr does.
+- C10: no Lisp call reaches it; the cold general takes it as now.
+- A collection inside the entry: only in the cold entry, after the
+  record, through the trampoline, which spills the callee-saved
+  registers so that the conservative scan sees the words the native
+  frames hold (`rt:760-781`); the record holds the function and the
+  arguments' address (the caller's array, on the scanned stack); the
+  dispatch reads the cell after it, in GNU's order (3088, then 3035),
+  so nothing read from the cell is held across it.
+- S-DERIVED: every call that runs Lisp (a quit's debugger, the
+  collection's hooks, do_debug_on_call's debugger, the callee, the cold
+  general's funcall_body) is followed by references made again from
+  ACTIVE's pointers, one for each statement, as `invoke_native_funcall`
+  makes them now.
+
+No case needs a mechanism GNU lacks: each is taken after the one record
+by functions that exist (begin_funcall, the capture, the trampoline,
+do_debug_on_call, `direct_funcall_target`, `target.invoke`,
+funcall_body, signal_or_quit).  C13, C15, C16 and C17 are Emaxx's
+existing mechanisms, taken where the full path takes them now.  No
+static, cache, table, thread-local, tag or fast path is added, and no
+deviation is named for a mechanism.
+
+**What goes and what comes**, by b475a's listing of `funcall`'s path
+(direct_native_funcall 58, the arm 121, run_verified as 5.8's R1-R6):
+
+| Piece | Where (b475a) | On `funcall` |
+|---|---|---|
+| the `Option`: the arm's `mov $0x1,%eax`, the caller's `test $0x1,%al; je` | bbe93d; ba5f4c-ba5f4e | -3 |
+| the function passed for the arm's record, `mov %r15,%rsi` (C20's call of the cold general passes the closure, the arm's FUN, and the index; the original function is read from the record) | ba5f3a | -1 |
+| the `jmp` after the `je` (round 472's) | ba5f50 | -1 |
+| the record's index passed in the function's place | | +1 |
+| the index moved to a callee-saved register across run_verified, where the arm's record loads the length into one (`mov (%rax),%rbp`) | bbe45d | +1 |
+| the frame's offset made again for the exit's reads (`mov %rbp,%r15; shl $0x5,%r15`, now the record's, in direct_native_funcall) | bbe477-bbe47a | +2 |
+| the entry tests (less `is_bytecode`) and the record, from the arm to direct_native_funcall before the dispatch | bbe3e6-bbe44a, bbe44c-bbe49f | 0 |
+| `is_bytecode`, now the branch to C20's cold call | bbe3d1-bbe3e4 | 0 |
+| off the path: the full path's call and funcall's subr's for a count of one or more (ba5f84-ba5fad), `invoke_native_funcall`'s None (`rt:5312-5314`), the native and subr arms' own copies of the tests and the record, `backtrace-eval`'s test; and, coming, the cold entry and the cold general, made of `invoke_native_funcall` | | 0 |
+
+By reading, `funcall` -1.  The index is the price of S22's exit inside
+the out-of-line arm (`RecordedCall` reads the record at the index,
+resting on `run_entered_then`'s compare), which the plan's estimate
+left out: the arm making the index from the backtrace's length costs 5,
+and the exit moved back to direct_native_funcall undoes S22 (F13's
+saves and F16's index test, 6).  The call cannot become a tail call,
+which would take the return's join with it: direct_native_funcall is
+`extern "C"` under panic=unwind, and its listing holds the
+abort-on-unwind landing pad (ba63e0, panic_cannot_unwind), so the arm's
+call is an invoke.  The nearest built form, round 473's form E (the
+arm's tests decided before its call, no `Option`, the record kept in
+the arm), read -4 and measured +0.9 (the tests' padding in the
+dispatch, the word moved to `%r12` and back).
+
+| Probe (base) | By reading | Range |
+|---|---|---|
+| `funcall` (342.2, h473d; `native-funcall` 380.1) | -1 | -2 to +4 |
+| `funcall-subr` (191.1) | -2: `backtrace-eval`'s `cmp; je` (ba5f52-ba5f59) | -4 to 0 (judgment) |
+| `funcall-native` (188.1) | 0 | -2 to +2 (judgment) |
+| `apply` of byte code (553.1) | -1 (the arm's pieces as `funcall`'s, Fapply's dispatch in line) | -2 to +4 |
+| `mapcar` of byte code (4,656.9; ten calls a unit) | -10 a unit | -20 to +75 |
+| `maphash` of byte code (3,076.1; ten calls a unit) | -20 a unit: as `mapcar`, and round 472's `jmp` past the subr arm's tests, which come before the dispatch, may go | -30 to +30 |
+| `native-mapcar-nat`, `native-maphash-nat`, `native-apply-nat` (3,048.4, 1,396.1, 424.1) | 0 | -10 to +30 a unit: the stage's risk, the in-line Ffuncall in mapcar1, Fmaphash and Fapply's entry changing shape (one copy of the tests and the record before the dispatch, in place of one in each in-line arm) |
+| every other native probe | 0 | within 0.5 |
+
+The readings count each moved instruction on each probe's path in
+b475a's listings and in the per-element pieces of rounds 472 and 473.
+A range is the reading, down by 1 a call, and up by the departure from
+its reading of the nearest form built on the same path (round 473):
+on `funcall`'s and `apply`'s byte-code path form E, which read -4 and
+measured +0.9 on `funcall` (+4.9) and +1.0 on `apply`; in mapcar1 and
+Fmaphash form E again, which read about -4 a call and measured +4.5
+and +1.0 an element over its head (about +8.5 and +5 an element,
+mapcar1's from a third in-line copy of the tests that form A does not
+make, so that end is the method's bound, not an expectation); on the
+natively compiled callees forms C, D and E's measured changes (+30.1,
++10.0, -9.9 a unit).  No built form moved the in-line subr and native
+arms' tests or record, so `funcall-subr`'s and `funcall-native`'s
+ranges are judgment, 2 either way.  Outside the ranges: the record
+shared before the dispatch is the native arm's, with the spills its
+exit after a C call needs (ba5e96 `mov %esi,0x2c(%rsp)`, ba5eb2
+`mov %r8,0x8(%rsp)`, ba5ee4 `mov %rdx,0x20(%rsp)`, ba5f02
+`mov %rcx,0x70(%rsp)`), which LLVM may place at the shared record and
+so on the byte-code path too, up to 4 more there.  S24 may not lower
+`funcall`.
+
+**The stage.**  One stage, one round, its commits in this order: the
+guard (a Test commit); form A in one commit (the arms' contract changes
+for the three callers at once); `backtrace-eval`'s dead exclusion in its
+own commit, measured apart (`funcall-subr`); between the two,
+`backtrace-eval` goes to the cold general, as the full path takes it
+now.  Form A, GNU's order, is S24's form: it lands if it meets the
+condition and costs no more than form R on any probe.  Beside it the
+round builds form R only to measure it, not committed: the tests once
+before the dispatch, each arm keeping its record (the function passed, its own
+index), no arm declining (C7 to C10 and C20 taken after the arm's record
+by the cold general, C1 to C6 by the cold general with its own record):
+by reading `funcall` -4 (the `Option` and the `jmp`), no index passed,
+but not GNU's order (Ffuncall records before funcall_general).  If form
+A fails the condition, or costs more than form R, the round reports both
+forms' listings and figures and lands nothing of them; the choice is the
+landing side's. Form R could then land only as a trade the landing side
+decides, its order a deviation named by 5.9's rules (such as "the record
+after funcall_general's dispatch"), never as the stage's default; if
+nothing lands, the 4 are recorded under 5.8's name 7 ("LLVM's code of
+GNU's form, shown") with form A's listing, and `funcall`'s final code is
+S26's.  Files: `rt` (`direct_native_funcall`, `plain_native_funcall`,
+the three arms, `invoke_native_funcall` made into the cold entry and the
+cold general, `invoke_native_apply`, `native_funcall_in_subr`);
+`src/lisp/eval/core.rs` only if begin_funcall needs a form that leaves
+the depth's increment to the record.  Risks: the in-line Ffuncall's
+layout in mapcar1, Fmaphash and Fapply (the three natively compiled
+callees); C14's new path (the frames and the debugger's arguments,
+do_debug_on_call's mark, its debugger signalling or throwing); the
+depth's balance on every error path (no change before the record, the
+pop after it); the record's growth (`write_backtrace_frame`'s, at
+capacity) before the dispatch; S-DERIVED after each cold call; the
+native arm's spills placed at the shared record (above).  The stage also
+corrects what form A makes false: `leave_marked_native_funcall`'s
+comment (`rt:5050-5051`, "the plain arms decline while
+debug-on-next-call is set"), `plain_bcall_entry`'s (`core.rs:2779-2780`)
+and the subr arm's on `backtrace-eval` (`rt:5085-5087`); C14's frame
+becomes the native shape every other native call records, where
+`funcall_unnamed` records a borrowed one (`core.rs:1692`); and its entry
+records that S6 leaves 5.8's (c) list and 5.9's A2.3 list.  It measures
+every native probe of 5.1 and 5.8, probes.sh with its three natively
+compiled callees, and startup, for form A, form R and the base in one
+session, and `funcall`'s path piece by piece against 5.8's table.  S26
+then changes one collection test where it now changes three.
+
+**The guard.**  Rows that pin a case against GNU already:
+
+| Cases | Rows |
+|---|---|
+| C1 to C5 (aliases, void, nil, a lambda list, an autoload, a macro), C7, C14, C20 | round 461's 50b4a574: native `funcall`, `apply`, `mapcar`, `maphash` and `plist-member` of a native function (fixed, MANY, dynamic), a subr, `if`, byte code, an interpreted closure, aliases of each and of an alias, an autoload, a macro, void, the objects, a lambda list and nil, the frames read inside each callee, each with debug-on-next-call (the debugger's arguments at the call and the exit); an error is printed as `(caught ...)`, with no frames |
+| C20's signal and throw | round 459's 9823a6a8 (`native_byte_compiled_and_interpreted_calls_take_each_subr_s_own_path`): interpreted closures that signal, throw, collect and read the frames, by native `apply` and `mapcar` |
+| C9, the special forms | round 472's 030abae8: wrong counts to subrs of each shape, to native functions of two, of `&rest` and of nine arguments, and to special forms, the frames at the signal, `backtrace-debug`'s marks, 500 rounds under max-lisp-eval-depth 200 |
+| the byte-code arm's ends | round 473's e0284a38: returns, signals, throws, marks, optional and `&rest` arguments, wrong counts, dynamic binding, 500 rounds; the row of a function that leaves a binding (Emaxx alone) |
+| the count | round 461's 7807f563 and 341fc7c0 |
+
+Missing, to be the stage's guard (against GNU, plain and under
+EMAXX_GC_VERIFY=1, from native `funcall`, `apply` and `mapcar`): C8,
+native functions of seven and eight fixed arguments, each count; C6, a
+vector, a record and a symbol with position as the function, the last
+with `symbols-with-pos-enabled` nil and t (invalid-function, or the
+bare symbol's function called), the frames at the signal; C2, C3, C5,
+C20, `handler-bind`'s frames at the signal for void (a symbol, t, an
+alias to a void symbol, whose data is the alias, GNU's original_fun),
+invalid-function (a number, a string, a list whose car is no symbol, a
+malformed lambda list) and an interpreted closure that signals, throws,
+is given a wrong count and marks its frame with `backtrace-debug`, and
+a dynamic native function given a wrong count (the error's data GNU's
+`fun`), the cases whose record moves from `rt:5328` to the in-line
+record; C11, `quit-flag` set
+under `inhibit-quit` before a native funcall made with `inhibit-quit`
+nil (the quit, and no frame of the callee at `debug-on-quit`'s
+debugger), and `throw-on-input`'s throw; C12, a recursion through
+native `funcall` to max-lisp-eval-depth (excessive-lisp-nesting, a
+`handler-bind` handler's frames, the depth after); C18,
+`gc-cons-threshold` small, so that maybe_gc collects at native funcalls
+of a native function, a subr, byte code and an interpreted closure,
+`post-gc-hook` reading `backtrace-frames` (GNU's frame recorded before
+maybe_gc); C14, the debugger at the call signalling and throwing; C19,
+native `funcall` of `backtrace-eval` at frames 0 and 1 and with a base,
+over dynamic and interpreted lexical bindings (S21's guard has only its
+wrong count); C17, the same rows with `edebug-entered` t, edebug
+loaded.  C13, C15 and C16 have no row against GNU (an overflow, a
+termination, the dev profiler) and C10 no call; their paths are the
+full path's code, unchanged.
+
+**S11's reasons.**  S11 kept the decline so that a declined call
+leaves nothing changed for the full path, whose own begin_funcall and
+record would otherwise count the call twice.  That holds only while a
+second entry exists; form A has one.  The gate reads only, so the cold
+entry is taken before anything changes, and the cold general is
+entered after the one record and makes none.  S11's other conditions
+are met: funcall_general's indirect_function and error cases reach the
+same code with the same frame and depth; the frame written is the same
+(`enter_plain_native_funcall` and `push_native_backtrace_frame` write
+one shape, `variables.rs:3132-3139`, 3395-3405); the byte-code arm
+stays out of line; S-DERIVED as above; a marked frame keeps its exits.
+One is not kept as it was: debug-on-next-call leaves Rust's Ffuncall
+for do_debug_on_call at GNU's 3090, which round 461's rows and the new
+C14 rows check.  Round 472's "the subr arm's exit tests its record's
+index" stays: a C-ABI subr runs between the record and the exit, with
+no compare for an unchecked read to rest on, so form A's exit keeps it.
+
+**Outside S24** (found by the round and its review; not S24's work).
+Fapply's own None (a list that is not proper, `rt:5417`; a dynamic
+native function's padding, `rt:5426-5433`) still sends native `apply`
+to Rust's Fapply and Ffuncall (`rt:4491-4492`): a second Fapply, which
+S24 keeps.  The context captured for `backtrace-eval` depends on the
+entry: Rust's unnamed Ffuncall captures none (`core.rs:1693`), the
+named entries and Bcall do (`core.rs:709`, 865, 1439, 2063;
+`vm.rs:681`).
+
 ##### S25. A buffer bounded as GNU bounds it, and the positions made by make_fixnum (`point`: P3)
 
 - **GNU's form**: Fpoint's XSETFASTINT (`G/editfns.c:194`;
