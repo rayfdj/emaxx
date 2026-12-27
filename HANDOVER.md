@@ -280,6 +280,11 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   `/', and its float scan as data.c's loop from the third argument:
   `quo' 175.2 to 166.1 (GNU 158.0), 3.5 over 5.7's bound, no unshown
   piece left on its path.  S24 is next.
+  Round 475: S24's design: every case native code now hands to the full
+  path taken after one record in Ffuncall's order with functions that
+  exist, no deviation needed; the byte-code arm's `Option' and function
+  go but its record's index comes, so `funcall' is read at -1 (-2 to
+  +4).  S24's code is next.
 - **Done: D9** (round 376).  A one-argument recursion of dynamic-binding
   byte code costs 634.0 instructions a level against GNU's 636.2 (693.0
   before); the lexical one 360.1 against 314.9, and the suite's
@@ -28951,6 +28956,71 @@ setup_process_coding_systems's check now refuses). A 13-form
   is left on the path.  `quo' stays 3.5 over 5.7's bound, the stages
   that remain (S24 to S26) not on its path; its excess is recorded with
   D4's closing.
+- **Round 475: D4 stage S24's design, one Ffuncall path for native code
+  (M2, D4; not closed).**  **What**: the plan's S24 asks a design round
+  before any code.  The round writes no runtime code; it appends "S24's
+  design (round 475)" to docs/plans/d4-native-subrs.md (f6d2d88d,
+  corrected after its review in 6431ea8b and after the re-check in
+  b05474c8).  **The inventory**: six returns of None hand a call to
+  `invoke_native_funcall', reached from three call sites; twenty
+  conditions behind them, each with the line where eval.c's Ffuncall or
+  funcall_general meets it: an alias (3035-3037), void (3047), a lambda
+  list (3054), an autoload (3056-3061), another non-vectorlike or
+  vectorlike (3043-3053, 3062; a symbol with position split on
+  `symbols-with-pos-enabled'), a dynamic native function (3042), a
+  native function of seven or eight arguments (3148-3176) or a wrong
+  count (3187-3193), a quit or pending signal (3076), the depth
+  (3078-3084), debug-on-next-call (3090), a collection due (3088),
+  `backtrace-eval' (3156-3176), an interpreted closure (3245-3259), and
+  five with no GNU line (a null target, unreachable; the C stack's
+  depth, the termination and the profiler, as now; the Edebug capture,
+  A2.3's).  **The design** (form A, GNU's order): the entry's tests read
+  once, the record made in line in `direct_native_funcall'; on a failed
+  test a cold entry made of `invoke_native_funcall''s own entry runs
+  begin_funcall, the record, maybe_gc and do_debug_on_call and answers
+  the record's index or None with the error remembered; then the
+  dispatch, the rare cases to a cold general made of the full path's
+  dispatch and exit, given what the dispatch read and the index, reading
+  no cell again (funcall_general reads it once, 3036) and signalling
+  void-function and invalid-function with the original function, as
+  GNU's original_fun.  Every case is taken after one record with
+  functions that exist: no mechanism GNU lacks, no deviation for one.
+  S11's reason for the decline (nothing changed before the full path)
+  holds only while a second entry exists; form A has one.  **What
+  goes**: the byte-code arm's `Option' (3), the function passed for its
+  record (1) and a `jmp'; what comes: the byte-code arm given the
+  record's index, since S22 put the exit inside the arm (1 to pass, 1 to
+  hold, 2 to recompute), a tail call ruled out by the abort-on-unwind
+  landing pad.  **Estimates** (by the moved instructions in b475a's
+  listings, ranges from round 473's forms): `funcall' -1 (-2 to +4),
+  `funcall-subr' -2 (`backtrace-eval''s dead test), `funcall-native' 0,
+  `apply' of byte code -1, `mapcar' and `maphash' of byte code -10 and
+  -20 a unit, the three native callees 0 (-10 to +30, the stage's risk);
+  S24 may not lower `funcall'.  **The stage**: one round: a guard (rows
+  for a native function of seven or eight arguments, other vectorlikes
+  and a symbol with position both ways, a quit and throw-on-input, the
+  depth, post-gc-hook's frames, the debugger signalling or throwing on
+  debug-on-next-call, `backtrace-eval', the Edebug capture, and the
+  frames at the signal for void, an alias to a void symbol,
+  invalid-function, an interpreted closure and a dynamic native function
+  given a wrong count), form A, then `backtrace-eval''s dead exclusion
+  in its own commit; form R (the tests once, the records kept in the
+  arms, no decline) built only to measure: form A lands if it meets the
+  condition and costs no more than form R on any probe, else both forms'
+  figures go to the landing side, form R landing only as its trade with
+  a deviation named.  **The review** (one reviewer) passed the
+  inventory's completeness, the one record on every path in eval.c's
+  order, the soundness of signals, throws, the collection and S-DERIVED,
+  the costs named, S11's reason and the dead exclusion, and failed eight
+  items (F1 to F8: the symbol with position, Fapply's fallback, the cold
+  entry's answer, form R's landing, the ranges, C20's function, the
+  guard table, the cell read twice), all corrected; the re-check passed
+  seven and named one range figure, the void-function data of an alias
+  walk and a line reference, corrected by the landing side in b05474c8.
+  **Validation**: no runtime code, test or generated table changed (the
+  round's diff is the plan); rustfmt and `cargo check' clean; the round
+  audit reports no hard finding.  **Cost**: none; the binary is round
+  474's.
 - **Round 367 is unfinished: its draft is packaged in `wip/r367/`, and
   `src/` is round 366's.**  The subject is the finding below that `nil'
   and `t' are symbols to eval_sub.  `wip/r367/impl.patch` is the change
@@ -33998,6 +34068,12 @@ ert-tests as a whole 26,307 ms against 27,211.
   The first acceptance was in round 396's run: GNU's side timed out.
 
 **Findings recorded, not fixed:**
+- **Found after the scope lock (round 475), outside the round.**
+  Fapply's own decline (an improper list, or a dynamic native function's
+  padding) still sends native `apply' to Rust's Fapply.  Whether
+  `backtrace-eval' finds a captured context depends on the entry: Rust's
+  unnamed Ffuncall captures none (`core.rs:1692'), the named entries and
+  Bcall do.
 - **Found after the scope lock (round 474), outside the round.**  The
   unit test
   `native_gc_matches_gnu_threshold_boundary_and_half_live_adjustment'
