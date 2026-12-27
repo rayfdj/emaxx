@@ -34149,6 +34149,58 @@ ert-tests as a whole 26,307 ms against 27,211.
   package-tests (6.74 against 6.20) and electric-tests (0.93 against
   0.56).
 
+**On `82934ec`** (round 473): the frozen run (run 52069904335) matched all
+  7,928 outcomes with no unsuccessful execution and no accepted pair
+  (`eglot-test-rust-completion-exit-function' passed on both sides,
+  7.07 s and 6.98 s).  Setup 66.1 s against 60.6 s (1.091), test bodies
+  269.7 s against 256.4 s (1.052), in all 1.059 (GNU's suite took
+  317 s); process-tests' bodies took 11.45 s against 1.54 s,
+  `process-tests/multiple-threads-waiting' 9.71 s of them, round 427's
+  wait; without process-tests the bodies read 1.013, without it and the
+  eglot file 1.019, and over the 38 files whose body took GNU more than
+  a second the median of the per-file body ratios is 1.019.  The widest
+  body gaps are tramp-tests (18.66 s against 16.56 s), comp-tests (14.90
+  against 13.91), package-tests (6.37 against 5.83), semantic-utest-ia
+  (3.21 against 2.56), mule-tests (2.39 against 1.80) and electric-tests
+  (0.83 against 0.56).  The Rust gate (run 52069894620) failed, and
+  failed again on its one re-run, on one library test,
+  `make_pipe_process_conses_process_h_s_struct': its census answered 199
+  vectors and 5,098 slots where GNU's answers 200 and 5,100, every other
+  test passing (the primitives group 1,065 of 1,066; the groups after it
+  not run).  Runs of the Rust gate at round 473's commits cb2320c0 and
+  36d4a11e (runs 52081179235, 52081188841) failed alike, round 472's
+  commit passed there again (run 52086815949), and a diagnostic build of
+  82934ec4 that logs the sweeps passed (run 52087286665): the answer
+  moves with the binary's layout.  The runner's own test binary fails
+  here too with the fixture image loaded; under gdb the extra objects
+  are a dead byte-code closure, cconv's `(lambda (fv) ...)', and its
+  constants vector, named by a stale interior pointer in a slot of
+  `Interpreter::funcall_value''s live frame that the call does not
+  write, which the conservative scan takes as a root, as GNU's
+  mark_maybe_pointer would (the notes' m2/r473-ci-census.md).  Round
+  474's build passes it on the runner (below); the test's dependence on
+  no stale word naming a dead object stays, its resolution the owner's.
+
+**On `261990e`** (round 474): the Rust gate (run 52100483061) passed on
+  its first attempt: 3,918 library tests (the census test above among
+  them), the eight integration targets (384, the round's guard among
+  them), the binaries' tests (63) and the doc stage, nine doctests
+  passing and eighteen that must fail to compile, none failed.  The
+  frozen run (run 52100494528) matched all 7,928 outcomes with no
+  unsuccessful execution and no accepted pair
+  (`eglot-test-rust-completion-exit-function' passed on both sides,
+  4.49 s and 4.40 s).  Setup 42.2 s against 41.0 s (1.029), test bodies
+  218.1 s against 209.6 s (1.041), in all 1.039 (GNU's suite took
+  251 s, a faster runner than round 473's 317 s); process-tests' bodies
+  took 11.64 s against 1.75 s, `process-tests/multiple-threads-waiting'
+  9.80 s of them, round 427's wait; without process-tests the bodies read
+  0.993, without it and the eglot file 0.995, and over the 33 files whose
+  body took GNU more than a second the median of the per-file body
+  ratios is 1.009.  The widest body gaps are tramp-tests (14.21 s
+  against 12.89 s), comp-tests (9.91 against 9.39), package-tests (5.65
+  against 5.29), autorevert-tests (2.01 against 1.70), semantic-utest-ia
+  (1.79 against 1.44) and mule-tests (1.44 against 1.03).
+
 **The eglot mismatch of rounds 383 to 389 is GNU's own race**, found on
   25 Nov by running the one test alone.
   `eglot-test-rust-completion-exit-function' connects twice
