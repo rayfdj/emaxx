@@ -1923,6 +1923,12 @@ pub(crate) fn close_native_units_for_runtime(thread_cell: *mut std::ffi::c_void)
 
 /// alloc.c's `sweep_vectors'.  Returns gcstat's `total_free_vector_slots':
 /// the words of the free runs it put on the vector blocks' free lists.
+/// Diagnostic only (branch wip/r473-diag, never landed).
+pub(crate) static SWEEP_DIAG: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+/// Diagnostic only.
+pub(crate) static SWEEP_DIAG_COUNT: AtomicUsize = AtomicUsize::new(0);
+
 pub(crate) fn sweep_vectors() -> usize {
     // The byte-code entry cache of this thread forgets each closure freed
     // below, and stays in step; other threads' empty theirs.
@@ -1972,6 +1978,9 @@ pub(crate) fn sweep_vectors() -> usize {
     }
     clear_free_lists();
     let mut stats = SweepStats::default();
+    let diag = SWEEP_DIAG.load(Ordering::Relaxed);
+    let mut diag_live: std::collections::BTreeMap<(String, usize), usize> = Default::default();
+    let mut diag_freed: std::collections::BTreeMap<(String, usize), usize> = Default::default();
     let mut free_slots = 0usize;
     // When no vector in the image's blocks died, they are left unread
     // (checked builds read them and assert so).
@@ -2014,6 +2023,11 @@ pub(crate) fn sweep_vectors() -> usize {
                         image_live += 1;
                     } else {
                         stats.count(vector);
+                        if diag && (*vector).nbytes() <= 64 {
+                            *diag_live
+                                .entry((format!("{:?}", (*vector).tag()), (*vector).nbytes()))
+                                .or_default() += 1;
+                        }
                     }
                     vector = advance(vector, (*vector).nbytes());
                     continue;
@@ -2039,6 +2053,11 @@ pub(crate) fn sweep_vectors() -> usize {
                     // The footprint before the cleanup, which may write
                     // over a bool vector's length.
                     let nbytes = (*next).nbytes();
+                    if diag && (*next).tag() != VectorTag::Free && nbytes <= 64 {
+                        *diag_freed
+                            .entry((format!("{:?}", (*next).tag()), nbytes))
+                            .or_default() += 1;
+                    }
                     cleanup_vector(next);
                     total += nbytes;
                     next = advance(next, nbytes);
@@ -2085,6 +2104,20 @@ pub(crate) fn sweep_vectors() -> usize {
                 free_large_vector(vector, nbytes);
             }
         }
+    }
+    if diag {
+        let number = SWEEP_DIAG_COUNT.fetch_add(1, Ordering::Relaxed);
+        eprintln!(
+            "SWEEPDIAG {number} vectors {} slots {} records {} {} closures {} {}\n  live {:?}\n  freed {:?}",
+            stats.vectors,
+            stats.vector_slots,
+            stats.records,
+            stats.record_slots,
+            stats.closures,
+            stats.closure_slots,
+            diag_live,
+            diag_freed
+        );
     }
     LIVE_VECTORS.store(stats.vectors, Ordering::Relaxed);
     LIVE_VECTOR_SLOTS.store(stats.vector_slots, Ordering::Relaxed);

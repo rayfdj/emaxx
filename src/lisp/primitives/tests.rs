@@ -27897,6 +27897,7 @@ fn make_pipe_process_conses_process_h_s_struct() {
     // garbage-collect's census counts the two objects with their headers
     // (45 and 6 words) for a hundred kept alive.  GNU 30.2 --batch
     // answers so.
+    crate::lisp::alloc::vectors::SWEEP_DIAG.store(true, std::sync::atomic::Ordering::Relaxed);
     assert_oracle_contract_matches_interpreter(
         r#"(let* ((cells (lambda (f)
                           (garbage-collect)
@@ -27924,6 +27925,8 @@ fn make_pipe_process_conses_process_h_s_struct() {
         "(49 100 200 5100)",
         "process object counts",
     );
+    crate::lisp::alloc::vectors::SWEEP_DIAG.store(false, std::sync::atomic::Ordering::Relaxed);
+    panic!("SWEEPDIAG end: the census matched GNU's");
 }
 
 #[test]
