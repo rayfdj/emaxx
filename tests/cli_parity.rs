@@ -6555,6 +6555,506 @@ fn native_funcall_of_byte_code_that_leaves_a_binding_returns_without_an_assertio
 }
 
 #[test]
+fn native_funcall_takes_each_case_after_its_one_record_as_ffuncall() {
+    // A guard for the D4 plan's stage S24, which gives native code one
+    // Ffuncall path.  GNU's Ffuncall (eval.c 3067-3101) records its frame
+    // (3086) before funcall_general (3031-3065) reads a symbol's
+    // function cell once (3035-3037: t is a symbol, nil is not), follows
+    // an alias by indirect_function, calls a SUBRP that is no dynamic
+    // native function by funcall_subr (a native function of seven or
+    // eight arguments by its switch, 3148-3176; a wrong count signalled,
+    // 3187-3193) and a closure, a dynamic native function or a lambda
+    // list by funcall_lambda (a malformed list, a wrong count and an
+    // interpreted closure's errors signalled with `fun', 3241-3243,
+    // 3311, 3329), and signals void-function (3047-3048) or
+    // invalid-function (3049-3053, 3062-3063) with ORIGINAL_FUN, the
+    // object called, for anything else: a vector, a record, a bool
+    // vector, a number, a string, a list whose car is no symbol or
+    // another symbol, a symbol with position while
+    // `symbols-with-pos-enabled' is nil (with it t, SYMBOLP and XSYMBOL
+    // take its bare symbol, lisp.h 1114-1118, 1158-1166, and the call is
+    // made).  From one natively compiled function with no handler of its
+    // own (its caller's condition-case has a handler-bind inside it) and
+    // from one with a condition-case of its own, each with
+    // `debug-on-error': `funcall' of 0 to 9 words, `apply' and `mapcar'
+    // of native functions of seven and eight arguments, fixed and with
+    // optionals, at each count; of those objects; of void symbols, t,
+    // nil, an alias to a void symbol and an alias of that alias, a
+    // symbol whose function is t (its void cell read: void-function
+    // with the symbol), aliases to a symbol whose function is a number,
+    // and symbols whose function is a vector or a list that is no
+    // function; of interpreted closures that signal, throw, are given a wrong
+    // count and mark their frame with `backtrace-debug'; and of a native
+    // function of dynamic binding at each count.  A row is what each
+    // caller answered, what the callee, the handler-bind handler and the
+    // debugger noted with the four frames below their own, and the
+    // frames left after the call.  Spread lists of one element are left
+    // out, as in round 472's guard: GNU's Fapply stores their car in the
+    // argument vector the frame of `apply' shows (2719-2723), which
+    // native code's Fapply does not.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "native-funcall-each-case.el",
+        r##";;; -*- lexical-binding: t -*-
+(define-error 'zz-err "zz")
+(defvar zz-log nil)
+(defun zz-sh (x &optional depth)
+  (cond ((or (symbolp x) (numberp x) (stringp x)) x)
+        ((subrp x) (list 'subr (subr-name x)))
+        ((consp x) (if (> (or depth 0) 4) 'cons
+                     (cons (zz-sh (car x) (1+ (or depth 0))) (zz-sh (cdr x) (1+ (or depth 0))))))
+        (t (type-of x))))
+(defun zz-fr (mark)
+  (let ((fs (cdr (memq mark (mapcar (lambda (f) (if (eq (nth 1 f) mark) mark f))
+                                    (backtrace-frames)))))
+        (n 0) r)
+    (while (and fs (< n 4))
+      (let ((f (car fs)))
+        (push (list (car f) (zz-sh (nth 1 f))
+                    (if (car f) (mapcar #'zz-sh (nth 2 f)) (length (nth 2 f)))
+                    (nth 3 f))
+              r))
+      (setq fs (cdr fs) n (1+ n)))
+    (nreverse r)))
+(defvar zz-dbg-exit nil)
+(defun zz-dbg (&rest args)
+  (push (list 'dbg (zz-sh args) (zz-fr 'zz-dbg)) zz-log)
+  (cond ((not (eq (car args) 'exit)) nil)
+        (t (list 'dbg-exit (zz-sh (cadr args))))))
+(defun zz-hb (e) (push (list 'hb (zz-sh e) (zz-fr 'zz-hb)) zz-log))
+(defun zz-see (tag) (push (list tag (zz-fr 'zz-see)) zz-log))
+(dolist (f '(zz-sh zz-fr zz-dbg zz-hb zz-see)) (byte-compile f))
+;; Natively compiled callees of seven and eight arguments, fixed and with
+;; optionals, and a native function of dynamic binding.
+(defun zz-f7 (a b c d e f g) (zz-see 'f7) (list 'f7 a b c d e f g))
+(defun zz-f8 (a b c d e f g h) (zz-see 'f8) (list 'f8 a b c d e f g h))
+(defun zz-o7 (a &optional b c d e f g) (list 'o7 a b c d e f g))
+(defun zz-o8 (a b &optional c d e f g h) (list 'o8 a b c d e f g h))
+(let ((lexical-binding nil))
+  (eval '(defun zz-ndyn (a b) (zz-see 'ndyn) (list 'ndyn a b)) nil))
+;; Interpreted closures: one that signals, throws, takes two arguments,
+;; and marks its own frame.
+(defun zz-isig (x) (signal 'zz-err (list 'isig x)))
+(defun zz-ithrow (x) (throw 'zz-tag (list 'ithrow x)))
+(defun zz-i2 (a b) (zz-see 'i2) (list 'i2 a b))
+(defun zz-imark (x) (backtrace-debug 0 t 'zz-imark) (zz-see 'imark) (list 'imark x))
+(defun zz-b2 (a &optional b) (list 'b2 a b))
+(byte-compile 'zz-b2)
+;; Aliases: to a void symbol, an alias of that, to a symbol whose
+;; function is a number, and to a symbol whose function is t.
+(fmakunbound 'zz-void)
+(fmakunbound 'zz-void2)
+(defalias 'zz-alias-void 'zz-void2)
+(defalias 'zz-alias2-void 'zz-alias-void)
+(fset 'zz-num 42)
+(defalias 'zz-alias-num 'zz-num)
+(fset 'zz-to-t t)
+(fset 'zz-bad '(zz-other x))
+(fset 'zz-badl '((x) x))
+(fset 'zz-vec [1 2])
+;; The native callers.
+(defmacro zz-body ()
+  '(cond ((eq op 0) (funcall f))
+         ((eq op 1) (funcall f (nth 0 a)))
+         ((eq op 2) (funcall f (nth 0 a) (nth 1 a)))
+         ((eq op 3) (funcall f (nth 0 a) (nth 1 a) (nth 2 a)))
+         ((eq op 6) (funcall f (nth 0 a) (nth 1 a) (nth 2 a) (nth 3 a) (nth 4 a) (nth 5 a)))
+         ((eq op 7) (funcall f (nth 0 a) (nth 1 a) (nth 2 a) (nth 3 a) (nth 4 a) (nth 5 a)
+                             (nth 6 a)))
+         ((eq op 8) (funcall f (nth 0 a) (nth 1 a) (nth 2 a) (nth 3 a) (nth 4 a) (nth 5 a)
+                             (nth 6 a) (nth 7 a)))
+         ((eq op 9) (funcall f (nth 0 a) (nth 1 a) (nth 2 a) (nth 3 a) (nth 4 a) (nth 5 a)
+                             (nth 6 a) (nth 7 a) (nth 8 a)))
+         ((eq op 'apply) (if (cdr a) (apply f a) (apply f (car a) nil)))
+         ((eq op 'mapcar) (mapcar f a))
+         (t (error "No op %s" op))))
+(defun zz-n (op f a) (zz-body))
+(defun zz-nh (op f a) (condition-case e (zz-body) ((debug error) (list 'in (zz-sh e)))))
+(defun zz-catch (op f a)
+  (condition-case e
+      (handler-bind ((error #'zz-hb)) (zz-n op f a))
+    ((debug error) (list 'out (zz-sh e)))))
+(dolist (f '(zz-n zz-nh zz-catch zz-f7 zz-f8 zz-o7 zz-o8 zz-ndyn))
+  (native-compile f))
+(dolist (f '(zz-n zz-nh zz-catch zz-f7 zz-f8 zz-o7 zz-o8 zz-ndyn))
+  (unless (native-comp-function-p (symbol-function f)) (error "%s is not native" f)))
+(dolist (f '(zz-isig zz-ithrow zz-i2 zz-imark))
+  (unless (interpreted-function-p (symbol-function f)) (error "%s is not interpreted" f)))
+(defun zz-one (caller op f a)
+  (setq zz-log nil internal-when-entered-debugger -1)
+  (let* ((debugger #'zz-dbg)
+         (debug-on-error t)
+         (n (length (backtrace-frames)))
+         (r (catch 'zz-tag (funcall caller op f a))))
+    (list (zz-sh r) (reverse zz-log) (- (length (backtrace-frames)) n))))
+(byte-compile 'zz-one)
+(defun zz-row (op f a)
+  (list op (zz-sh f) (zz-sh a) (zz-one #'zz-catch op f a) (zz-one #'zz-nh op f a)))
+(let ((print-escape-newlines t) (sp (position-symbol 'zz-b2 5)))
+  (dolist (row (list
+                ;; Seven and eight fixed arguments, each count.
+                (zz-row 7 'zz-f7 '(1 2 3 4 5 6 7))
+                (zz-row 6 'zz-f7 '(1 2 3 4 5 6))
+                (zz-row 8 'zz-f7 '(1 2 3 4 5 6 7 8))
+                (zz-row 'apply 'zz-f7 '(1 2 3 4 5 6 7))
+                (zz-row 'mapcar 'zz-f7 '(1))
+                (zz-row 7 (symbol-function 'zz-f7) '(1 2 3 4 5 6 7))
+                (zz-row 8 'zz-f8 '(1 2 3 4 5 6 7 8))
+                (zz-row 7 'zz-f8 '(1 2 3 4 5 6 7))
+                (zz-row 9 'zz-f8 '(1 2 3 4 5 6 7 8 9))
+                (zz-row 'apply 'zz-f8 '(1 2 3 4 5 6 7 8))
+                (zz-row 0 'zz-o7 nil)
+                (zz-row 1 'zz-o7 '(1))
+                (zz-row 6 'zz-o7 '(1 2 3 4 5 6))
+                (zz-row 7 'zz-o7 '(1 2 3 4 5 6 7))
+                (zz-row 8 'zz-o7 '(1 2 3 4 5 6 7 8))
+                (zz-row 'mapcar 'zz-o7 '(1 2))
+                (zz-row 'apply 'zz-o7 '(1 2 3 4 5 6 7))
+                (zz-row 1 'zz-o8 '(1))
+                (zz-row 2 'zz-o8 '(1 2))
+                (zz-row 7 'zz-o8 '(1 2 3 4 5 6 7))
+                (zz-row 8 'zz-o8 '(1 2 3 4 5 6 7 8))
+                (zz-row 9 'zz-o8 '(1 2 3 4 5 6 7 8 9))
+                (zz-row 'mapcar 'zz-o8 '(1))
+                (zz-row 'apply 'zz-o8 '(1 2 3 4 5 6 7 8))
+                ;; Other vectorlikes, and a symbol with position.
+                (zz-row 1 [1 2] '(1))
+                (zz-row 'apply [1 2] '(1))
+                (zz-row 'mapcar [1 2] '(1))
+                (zz-row 1 (record 'zz-rec 1) '(1))
+                (zz-row 'mapcar (record 'zz-rec 1) '(1))
+                (zz-row 1 (make-bool-vector 2 t) '(1))
+                (let ((symbols-with-pos-enabled nil)) (zz-row 1 sp '(1)))
+                (let ((symbols-with-pos-enabled nil)) (zz-row 'apply sp '(1 2)))
+                (let ((symbols-with-pos-enabled nil)) (zz-row 'mapcar sp '(1)))
+                (let ((symbols-with-pos-enabled t)) (zz-row 1 sp '(1)))
+                (let ((symbols-with-pos-enabled t)) (zz-row 'apply sp '(1 2)))
+                (let ((symbols-with-pos-enabled t)) (zz-row 'mapcar sp '(1)))
+                ;; Void.
+                (zz-row 1 'zz-void '(1))
+                (zz-row 'apply 'zz-void '(1))
+                (zz-row 'mapcar 'zz-void '(1))
+                (zz-row 1 t '(1))
+                (zz-row 'mapcar t '(1))
+                (zz-row 1 nil '(1))
+                (zz-row 1 'zz-to-t '(1))
+                (zz-row 'apply 'zz-to-t '(1 2))
+                (zz-row 'mapcar 'zz-to-t '(1))
+                (zz-row 1 'zz-alias-void '(1))
+                (zz-row 'apply 'zz-alias-void '(1))
+                (zz-row 'mapcar 'zz-alias-void '(1))
+                (zz-row 1 'zz-alias2-void '(1))
+                ;; Invalid functions.
+                (zz-row 1 'zz-num '(1))
+                (zz-row 1 'zz-alias-num '(1))
+                (zz-row 'apply 'zz-alias-num '(1))
+                (zz-row 'mapcar 'zz-alias-num '(1))
+                (zz-row 1 42 '(1))
+                (zz-row 'apply 42 '(1))
+                (zz-row 'mapcar 42 '(1))
+                (zz-row 1 "str" '(1))
+                (zz-row 1 '((x) x) '(1))
+                (zz-row 'mapcar '((x) x) '(1))
+                (zz-row 1 '(zz-other x) '(1))
+                (zz-row 1 'zz-bad '(1))
+                (zz-row 'mapcar 'zz-bad '(1))
+                (zz-row 'apply 'zz-badl '(1 2))
+                (zz-row 1 'zz-vec '(1))
+                (zz-row 1 '(lambda . 1) '(1))
+                (zz-row 'apply '(lambda . 1) '(1))
+                (zz-row 'mapcar '(lambda . 1) '(1))
+                ;; Interpreted closures.
+                (zz-row 1 'zz-isig '(1))
+                (zz-row 'apply 'zz-isig '(1))
+                (zz-row 'mapcar 'zz-isig '(1))
+                (zz-row 1 (symbol-function 'zz-isig) '(1))
+                (zz-row 1 'zz-ithrow '(1))
+                (zz-row 'mapcar 'zz-ithrow '(1))
+                (zz-row 1 'zz-i2 '(1))
+                (zz-row 2 'zz-i2 '(1 2))
+                (zz-row 3 'zz-i2 '(1 2 3))
+                (zz-row 'apply 'zz-i2 '(1))
+                (zz-row 'mapcar 'zz-i2 '(1))
+                (zz-row 1 'zz-imark '(1))
+                (zz-row 'mapcar 'zz-imark '(1))
+                ;; A native function of dynamic binding, each count.
+                (zz-row 2 'zz-ndyn '(1 2))
+                (zz-row 1 'zz-ndyn '(1))
+                (zz-row 3 'zz-ndyn '(1 2 3))
+                (zz-row 'apply 'zz-ndyn '(1))
+                (zz-row 'mapcar 'zz-ndyn '(1))
+                (zz-row 1 (symbol-function 'zz-ndyn) '(1))))
+    (prin1 row) (terpri)))
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn native_funcall_takes_a_quit_the_depth_a_collection_and_the_debugger_as_ffuncall() {
+    // A guard for the D4 plan's stage S24.  GNU's Ffuncall (eval.c
+    // 3067-3101) runs maybe_quit first (3076: a quit signalled, or
+    // `throw-on-input''s tag thrown, process_quit_flag, 1776-1785, before
+    // any frame is recorded; a debugger entered for a quit lets the code
+    // go on, 1953-1956), then counts the depth and signals
+    // excessive-lisp-nesting past max-lisp-eval-depth (3078-3084), then
+    // records the frame (3086), then runs maybe_gc
+    // (3088), whose collection runs post-gc-hook with that frame
+    // recorded, then do_debug_on_call (3090-3091, 331-336), which
+    // clears debug-on-next-call, marks the frame and enters the
+    // debugger with (lambda), whose signal or throw leaves the call.
+    // From natively compiled functions: `funcall', `apply' and `mapcar'
+    // of a native function, a subr, byte code and an interpreted closure
+    // after a quit set under `inhibit-quit' (with `debug-on-quit' t and
+    // nil), after `throw-on-input''s tag set as the quit flag, after
+    // debug-on-next-call set (the debugger at the call returning,
+    // throwing and signalling), and after a list made so that a
+    // collection is due (gc-cons-percentage 0); each row is what the
+    // caller answered, what the callee, the handlers, the debugger and
+    // post-gc-hook noted with the four frames below their own, the
+    // frames left and the quit flag.  Then a recursion through native
+    // `funcall', `apply' and `mapcar' to max-lisp-eval-depth, twice:
+    // the error, its depth against max-lisp-eval-depth and the frames
+    // below a handler-bind handler, then the counts of the two runs'
+    // calls and of the frames left compared.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "native-funcall-entry.el",
+        r##";;; -*- lexical-binding: t -*-
+(define-error 'zz-err "zz")
+(defvar zz-log nil)
+(defun zz-sh (x &optional depth)
+  (cond ((or (symbolp x) (numberp x) (stringp x)) x)
+        ((subrp x) (list 'subr (subr-name x)))
+        ((consp x) (if (> (or depth 0) 4) 'cons
+                     (cons (zz-sh (car x) (1+ (or depth 0))) (zz-sh (cdr x) (1+ (or depth 0))))))
+        (t (type-of x))))
+(defun zz-fr (mark)
+  (let ((fs (cdr (memq mark (mapcar (lambda (f) (if (eq (nth 1 f) mark) mark f))
+                                    (backtrace-frames)))))
+        (n 0) r)
+    (while (and fs (< n 4))
+      (let ((f (car fs)))
+        (push (list (car f) (zz-sh (nth 1 f))
+                    (if (car f) (mapcar #'zz-sh (nth 2 f)) (length (nth 2 f)))
+                    (nth 3 f))
+              r))
+      (setq fs (cdr fs) n (1+ n)))
+    (nreverse r)))
+;; The debugger: at a call it returns, throws or signals as ZZ-DBG-CALL
+;; says; at an exit its value is the call's.
+(defvar zz-dbg-call nil)
+(defvar zz-doq t)
+(defun zz-dbg (&rest args)
+  (push (list 'dbg (zz-sh args) (zz-fr 'zz-dbg)) zz-log)
+  (cond ((eq (car args) 'exit) (list 'dbg-exit (zz-sh (cadr args))))
+        ((not (eq (car args) 'lambda)) nil)
+        ((eq zz-dbg-call 'throw) (throw 'zz-tag (list 'dbg-thrown)))
+        ((eq zz-dbg-call 'signal) (signal 'zz-err (list 'dbg-signal)))
+        (t nil)))
+(defun zz-hb (e) (push (list 'hb (zz-sh e) (zz-fr 'zz-hb)) zz-log))
+(defun zz-see (tag) (push (list tag (zz-fr 'zz-see)) zz-log))
+(dolist (f '(zz-sh zz-fr zz-dbg zz-hb zz-see)) (byte-compile f))
+;; The callees: native, a subr, byte code and an interpreted closure.
+(defun zz-nat (a &optional b) (zz-see 'nat) (list 'nat a b))
+(defun zz-bc (a &optional b) (zz-see 'bc) (list 'bc a b))
+(byte-compile 'zz-bc)
+(defun zz-int (a &optional b) (zz-see 'int) (list 'int a b))
+;; The native callers.  Each op is a call through native `funcall',
+;; `apply' or `mapcar' after a store: none, a quit set under
+;; `inhibit-quit', `throw-on-input''s tag set as the quit flag (caught by
+;; the caller), a list made to have a collection due, and
+;; debug-on-next-call.
+(defvar zz-junk nil)
+(defvar zz-armed nil)
+(defmacro zz-call ()
+  '(cond ((eq op 'funcall) (if (cdr a) (funcall f (car a) (cadr a)) (funcall f (car a))))
+         ((eq op 'apply) (if (cdr a) (apply f a) (apply f (car a) nil)))
+         ((eq op 'mapcar) (mapcar f a))
+         (t (error "No op %s" op))))
+(defun zz-n (op f a) (zz-call))
+(defun zz-nq (op f a) (let ((inhibit-quit t)) (setq quit-flag t)) (zz-call))
+(defun zz-nti (op f a)
+  (catch 'zz-in
+    (let ((throw-on-input 'zz-in))
+      (let ((inhibit-quit t)) (setq quit-flag 'zz-in))
+      (list 'returned (zz-call)))))
+(defun zz-ngc (op f a) (setq zz-junk (make-list 200000 nil)) (setq zz-armed t) (zz-call))
+(defun zz-ndnc (op f a) (setq debug-on-next-call t) (zz-call))
+;; A recursion through native `funcall', `apply' and `mapcar'.
+(defvar zz-count 0)
+(defun zz-rec (f k) (setq zz-count (1+ zz-count)) (funcall f f k))
+(defun zz-rec-apply (f k) (setq zz-count (1+ zz-count)) (apply f f k nil))
+(defun zz-rec-mapcar (f) (setq zz-count (1+ zz-count)) (mapcar f (list f)))
+(dolist (f '(zz-n zz-nq zz-nti zz-ngc zz-ndnc zz-nat zz-rec zz-rec-apply zz-rec-mapcar))
+  (native-compile f))
+(dolist (f '(zz-n zz-nq zz-nti zz-ngc zz-ndnc zz-nat zz-rec zz-rec-apply zz-rec-mapcar))
+  (unless (native-comp-function-p (symbol-function f)) (error "%s is not native" f)))
+(unless (interpreted-function-p (symbol-function 'zz-int)) (error "zz-int is not interpreted"))
+(defun zz-catch (caller op f a)
+  (condition-case e
+      (handler-bind ((error #'zz-hb)) (funcall caller op f a))
+    ((debug error) (list 'out (zz-sh e)))
+    ((debug quit) (list 'quit (zz-sh e)))))
+(defun zz-one (caller op f a)
+  (setq zz-log nil internal-when-entered-debugger -1)
+  (let* ((debugger #'zz-dbg)
+         (debug-on-error t)
+         (debug-on-quit zz-doq)
+         (n (length (backtrace-frames)))
+         (r (catch 'zz-tag (zz-catch caller op f a))))
+    (setq debug-on-next-call nil)
+    (list (zz-sh r) (reverse zz-log) (- (length (backtrace-frames)) n) quit-flag)))
+(defun zz-gc-hook ()
+  (when zz-armed
+    (setq zz-armed nil)
+    (push (list 'gc (zz-fr 'zz-gc-hook)) zz-log)))
+(defun zz-hbd (e)
+  (push (list 'hb (car e) (- (cadr e) max-lisp-eval-depth) (zz-fr 'zz-hbd)) zz-log))
+(dolist (f '(zz-catch zz-one zz-gc-hook zz-hbd)) (byte-compile f))
+(defun zz-row (caller op f a &optional call)
+  (let ((zz-dbg-call call))
+    (list caller op (zz-sh f) (zz-sh a) call (zz-one caller op f a))))
+(let ((print-escape-newlines t))
+  (dolist (row (list
+                ;; A quit at the call: the quit, its debugger (no frame of
+                ;; the callee), and nothing called.
+                (zz-row 'zz-nq 'funcall 'zz-nat '(1))
+                (zz-row 'zz-nq 'funcall 'zz-bc '(1))
+                (zz-row 'zz-nq 'funcall 'car '((1)))
+                (zz-row 'zz-nq 'funcall 'zz-int '(1))
+                (zz-row 'zz-nq 'apply 'zz-nat '(1 2))
+                (zz-row 'zz-nq 'mapcar 'zz-bc '(1 2))
+                (let ((zz-doq nil)) (zz-row 'zz-nq 'funcall 'zz-nat '(1)))
+                (let ((zz-doq nil)) (zz-row 'zz-nq 'funcall 'zz-bc '(1)))
+                (let ((zz-doq nil)) (zz-row 'zz-nq 'funcall 'car '((1))))
+                (let ((zz-doq nil)) (zz-row 'zz-nq 'funcall 'zz-int '(1)))
+                (let ((zz-doq nil)) (zz-row 'zz-nq 'apply 'zz-bc '(1 2)))
+                (let ((zz-doq nil)) (zz-row 'zz-nq 'mapcar 'zz-nat '(1 2)))
+                ;; throw-on-input's throw.
+                (zz-row 'zz-nti 'funcall 'zz-nat '(1))
+                (zz-row 'zz-nti 'funcall 'zz-bc '(1))
+                (zz-row 'zz-nti 'apply 'zz-int '(1 2))
+                (zz-row 'zz-nti 'mapcar 'car '((1) (2)))
+                ;; debug-on-next-call: the debugger at the call returns,
+                ;; throws and signals.
+                (zz-row 'zz-ndnc 'funcall 'zz-nat '(1))
+                (zz-row 'zz-ndnc 'funcall 'zz-bc '(1) 'throw)
+                (zz-row 'zz-ndnc 'funcall 'zz-nat '(1) 'throw)
+                (zz-row 'zz-ndnc 'funcall 'car '((1)) 'signal)
+                (zz-row 'zz-ndnc 'funcall 'zz-bc '(1) 'signal)
+                (zz-row 'zz-ndnc 'funcall 'zz-int '(1) 'signal)
+                (zz-row 'zz-ndnc 'apply 'zz-nat '(1 2) 'throw)
+                (zz-row 'zz-ndnc 'apply 'zz-bc '(1 2) 'signal)
+                (zz-row 'zz-ndnc 'mapcar 'zz-nat '(1 2) 'signal)
+                (zz-row 'zz-ndnc 'mapcar 'zz-int '(1 2) 'throw)))
+    (prin1 row) (terpri))
+  ;; A collection due at the call: post-gc-hook's frames.
+  (let ((gc-cons-threshold 800000) (gc-cons-percentage 0.0) (post-gc-hook (list #'zz-gc-hook)))
+    (dolist (row (list (zz-row 'zz-ngc 'funcall 'zz-nat '(1))
+                       (zz-row 'zz-ngc 'funcall 'car '((1)))
+                       (zz-row 'zz-ngc 'funcall 'zz-bc '(1))
+                       (zz-row 'zz-ngc 'funcall 'zz-int '(1))
+                       (zz-row 'zz-ngc 'apply 'zz-bc '(1 2))
+                       (zz-row 'zz-ngc 'mapcar 'zz-nat '(1))))
+      (prin1 row) (terpri)))
+  ;; The depth: a recursion through each to max-lisp-eval-depth, a
+  ;; handler-bind handler's frames, and the depth after.
+  (dolist (rec (list (lambda () (zz-rec 'zz-rec 'k))
+                     (lambda () (zz-rec-apply 'zz-rec-apply 'k))
+                     (lambda () (zz-rec-mapcar 'zz-rec-mapcar))))
+    (let ((counts nil) (n (length (backtrace-frames))))
+      (dotimes (_ 2)
+        (setq zz-count 0 zz-log nil)
+        (let ((max-lisp-eval-depth 400))
+          (condition-case e
+              (handler-bind ((excessive-lisp-nesting #'zz-hbd))
+                (funcall rec))
+            (error (push (list 'caught (car e)) zz-log))))
+        (push zz-count counts)
+        (prin1 (list 'depth (reverse zz-log))) (terpri))
+      (prin1 (list 'counts (- (car counts) (cadr counts)) (- (length (backtrace-frames)) n)))
+      (terpri))))
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
+fn native_funcall_of_backtrace_eval_evaluates_in_each_frame_as_ffuncall() {
+    // A guard for the D4 plan's stage S24.  GNU's Ffuncall (eval.c
+    // 3067-3101) calls eval.c's backtrace-eval (4118-4138) through
+    // funcall_subr as any subr: the frame NFRAMES from its own record or
+    // from BASE's (get_backtrace_frame), the specpdl unwound to it, EXP
+    // evaluated by eval_sub there and the bindings put back.  From two
+    // natively compiled functions (one with a binding of its own, one
+    // calling with no BASE), called by an interpreted function of
+    // lexical binding, one of dynamic binding and a byte-compiled one,
+    // each with bindings of its own: `backtrace-eval' by native
+    // `funcall' of a special variable, of each caller's local and of a
+    // list, at frames 0 to 4, with no base and with the native function
+    // as the base, and frames 0 and 1 from the interpreted callers'
+    // frames; an error is printed.  The same program again with Edebug
+    // loaded and `edebug-entered' t, where a native call records its
+    // caller's environment in the frame for the debugger (Emaxx's
+    // capture, A2.3's): GNU's answers are the same with and without it.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "native-funcall-backtrace-eval.el",
+        r##";;; -*- lexical-binding: t -*-
+(defvar zz-dv 'global)
+(defvar zz-edebug nil)
+(when zz-edebug (require 'edebug))
+;; The native callers of `backtrace-eval', with a binding of their own.
+(defun zz-nbe (f exp n base) (let ((zz-dv 'native-let)) (funcall f exp n base)))
+(defun zz-nbe2 (f exp n) (funcall f exp n))
+(native-compile 'zz-nbe)
+(native-compile 'zz-nbe2)
+(dolist (f '(zz-nbe zz-nbe2))
+  (unless (native-comp-function-p (symbol-function f)) (error "%s is not native" f)))
+;; Their callers: interpreted with lexical binding, interpreted with
+;; dynamic binding, and byte-compiled.
+(defun zz-ilex (f exp n base)
+  (let ((lx 'outer-lex))
+    (let ((zz-dv 'ilex-let))
+      (list lx (if (eq base 'two) (zz-nbe2 f exp n) (zz-nbe f exp n base))))))
+(let ((lexical-binding nil))
+  (eval '(defun zz-idyn (f exp n base)
+           (let ((dx 'dyn-x) (zz-dv 'idyn-let))
+             (list dx (if (eq base 'two) (zz-nbe2 f exp n) (zz-nbe f exp n base)))))
+        nil))
+(defun zz-blex (f exp n base)
+  (let ((bx 'blex))
+    (let ((zz-dv 'blex-let))
+      (list bx (if (eq base 'two) (zz-nbe2 f exp n) (zz-nbe f exp n base))))))
+(byte-compile 'zz-blex)
+(defun zz-row (caller exp n base)
+  (list caller exp n base
+        (condition-case e (funcall caller 'backtrace-eval exp n base)
+          (error (list 'error e)))))
+(let ((edebug-entered (and zz-edebug t)))
+  (dolist (caller '(zz-ilex zz-idyn zz-blex))
+    (dolist (exp '(zz-dv lx dx bx (list zz-dv (boundp 'dx))))
+      (dolist (n '(0 1 2 3 4))
+        (dolist (base '(nil zz-nbe two))
+          (prin1 (zz-row caller exp n base)) (terpri)))))
+  (dolist (base '(zz-ilex zz-idyn))
+    (dolist (n '(0 1))
+      (prin1 (zz-row (if (eq base 'zz-ilex) 'zz-ilex 'zz-idyn) '(list zz-dv) n base)) (terpri))))
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+    let edebug = corpus.write(
+        "native-funcall-backtrace-eval-edebug.el",
+        r##";;; -*- lexical-binding: t -*-
+(defvar zz-edebug t)
+(load (expand-file-name "native-funcall-backtrace-eval.el") nil t)
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &edebug]);
+}
+
+#[test]
 fn native_delq_takes_a_quit_pending_when_its_walk_checks_for_one() {
     // fns.c's Fdelq (2075) walks LIST with FOR_EACH_TAIL (lisp.h 5874),
     // whose step calls maybe_quit each time its counter runs out, the
