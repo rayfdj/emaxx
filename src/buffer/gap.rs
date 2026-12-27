@@ -651,8 +651,8 @@ impl GapText {
     /// enlarge_buffer_text's room reserved, or, when xrealloc would fail,
     /// the text's new size, which memory_full receives
     /// (`BufferError::MemoryFull').  make_gap's floor of (Z - BEG) / 64
-    /// (insdel.c 589) is not taken: the gap grows by what is needed, so
-    /// the test is on that alone.
+    /// (insdel.c 589) is not taken: make_gap_larger is given what is
+    /// needed, so the test is on that alone.
     fn try_make_gap(&mut self, needed: usize) -> Result<(), BufferError> {
         if self.gap_size >= needed {
             return Ok(());
@@ -675,8 +675,8 @@ impl GapText {
     /// the reallocations few, as GNU leaves them to realloc), or
     /// buffer_overflow's error, the text unchanged, past BUF_BYTES_MAX.
     /// make_gap's floor of (Z - BEG) / 64 (insdel.c 589) is not taken:
-    /// the gap grows by what the insertion needs, so the test is on that
-    /// alone.
+    /// make_gap_larger is given what the insertion needs, so the test is
+    /// on that alone.
     #[inline]
     fn make_gap_in(
         bytes: &mut Vec<u8>,
