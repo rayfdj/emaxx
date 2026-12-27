@@ -84,6 +84,19 @@ impl InterpreterState {
     }
 }
 
+/// indirect_function's step (data.c 2519-2520) from a function cell's
+/// content: the symbol whose cell comes next when it is SYMBOLP and not
+/// nil (t among them, lispsym's t), None when it is the function itself.
+/// `lookup_function_symbol_chain' walks the alias chain by it.
+#[inline(always)]
+fn indirect_function_step(binding: Value) -> Option<SymbolName> {
+    if binding.is_nil() {
+        None
+    } else {
+        binding.bare_symbol()
+    }
+}
+
 impl Interpreter {
     /// data.c:find_symbol_value of the symbol named NAME, as C code reads
     /// a variable it knows by name (`Fsymbol_value (intern ("name"))'): the
@@ -867,10 +880,12 @@ impl Interpreter {
         symbol: &SymbolName,
         env: &Env,
     ) -> Result<Value, LispError> {
-        // A function cell that is no symbol is the function itself; an
-        // alias chain, a void cell or a cycle takes the out-of-line walk.
+        // eval_sub's and funcall_general's `fun = XSYMBOL (fun)->u.s.function,
+        // SYMBOLP (fun)': a function cell that is no symbol is the function
+        // itself; a symbol (t too), a void cell or a cycle takes the
+        // out-of-line walk.
         match self.raw_function_binding_symbol(symbol, env) {
-            Some(binding) if binding.symbol_cell().is_none() => Ok(binding),
+            Some(binding) if !binding.is_symbol() => Ok(binding),
             _ => self.lookup_function_symbol_chain(symbol, env),
         }
     }
@@ -884,7 +899,7 @@ impl Interpreter {
         let Some(binding) = self.raw_function_binding_symbol(symbol, env) else {
             return Err(LispError::VoidFunction(Value::Symbol(*symbol)));
         };
-        let Kind::Symbol(next) = binding.kind() else {
+        let Some(next) = indirect_function_step(binding) else {
             return Ok(binding);
         };
         // data.c:Ffset refuses a cycle, so GNU's indirect_function follows
@@ -904,18 +919,18 @@ impl Interpreter {
             let Some(binding) = self.raw_function_binding_symbol(&current, env) else {
                 return Err(LispError::VoidFunction(Value::Symbol(*symbol)));
             };
-            match binding.kind() {
-                Kind::Symbol(next) => current = next,
-                other => return Ok(other.value()),
+            match indirect_function_step(binding) {
+                Some(next) => current = next,
+                None => return Ok(binding),
             }
             if tortoise_moves {
                 // The chain went on past TORTOISE, so its binding is a
                 // symbol.
                 let next = self
                     .raw_function_binding_symbol(&tortoise, env)
-                    .map(|binding| binding.kind());
-                debug_assert!(matches!(next, Some(Kind::Symbol(_))));
-                if let Some(Kind::Symbol(next)) = next {
+                    .and_then(indirect_function_step);
+                debug_assert!(next.is_some());
+                if let Some(next) = next {
                     tortoise = next;
                 }
             }
