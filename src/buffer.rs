@@ -1350,7 +1350,7 @@ impl std::fmt::Display for BufferError {
             BufferError::Overflow => write!(f, "Maximum buffer size exceeded"),
             BufferError::MemoryFull(_) => write!(
                 f,
-                "Memory exhausted--use M-x save-some-buffers then exit Emacs"
+                "Memory exhausted--use M-x save-some-buffers then exit and restart Emacs"
             ),
         }
     }

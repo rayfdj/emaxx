@@ -650,7 +650,9 @@ impl GapText {
     /// make_gap_larger for a gap of NEEDED bytes: its test, then
     /// enlarge_buffer_text's room reserved, or, when xrealloc would fail,
     /// the text's new size, which memory_full receives
-    /// (`BufferError::MemoryFull').
+    /// (`BufferError::MemoryFull').  make_gap's floor of (Z - BEG) / 64
+    /// (insdel.c 589) is not taken: the gap grows by what is needed, so
+    /// the test is on that alone.
     fn try_make_gap(&mut self, needed: usize) -> Result<(), BufferError> {
         if self.gap_size >= needed {
             return Ok(());
@@ -672,6 +674,9 @@ impl GapText {
     /// insertion needs and GAP_BYTES_DFL (the vector's own growth keeps
     /// the reallocations few, as GNU leaves them to realloc), or
     /// buffer_overflow's error, the text unchanged, past BUF_BYTES_MAX.
+    /// make_gap's floor of (Z - BEG) / 64 (insdel.c 589) is not taken:
+    /// the gap grows by what the insertion needs, so the test is on that
+    /// alone.
     #[inline]
     fn make_gap_in(
         bytes: &mut Vec<u8>,
@@ -983,9 +988,10 @@ mod tests {
         // replace_range_2's make_gap (insdel.c 903, 1028, 1503, 1649):
         // `insert_with''s make_gap, which every insertion into a buffer's
         // text takes, tests the size before it grows the gap, and the
-        // text, its counts and its gap stay as they were
-        // (`GapText::from_str' sizes a new buffer's text by the same
-        // make_gap_larger).
+        // text and its counts stay as they were, the gap moved to the
+        // insertion's position first as insert_1_both moves it (insdel.c
+        // 900-903) (`GapText::from_str' sizes a new buffer's text by the
+        // same make_gap_larger).
         for (mut gap, at, at_char, source) in grown_texts() {
             let room = GNU_BUF_BYTES_MAX - gap.len();
             let (len, chars) = (gap.len(), gap.chars());
