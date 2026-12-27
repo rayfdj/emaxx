@@ -47,7 +47,8 @@ impl From<BufferOverflow> for BufferError {
 /// by NBYTES_ADDED: buffer_overflow's error when BUF_BYTES_MAX -
 /// CURRENT_SIZE < NBYTES_ADDED, else the bytes the gap grows by,
 /// NBYTES_ADDED and GAP_BYTES_DFL more as far as BUF_BYTES_MAX.
-/// `make_gap_in' and `try_make_gap' size every growth of a text by it.
+/// `make_gap_in', `try_make_gap' and `GapText::from_str' size every
+/// growth of a text by it.
 #[inline]
 fn make_gap_larger(current_size: usize, nbytes_added: usize) -> Result<usize, BufferOverflow> {
     let room = BUF_BYTES_MAX - current_size;
@@ -170,20 +171,33 @@ pub(crate) fn backward_bytes(text: &[u8], mut at: usize, n: usize) -> usize {
 
 impl GapText {
     /// A new buffer's text (Fget_buffer_create's 20-byte gap) with TEXT
-    /// inserted as insert_1_both inserts it, its make_gap the growth
-    /// (`insert_with'): the gap after it as make_gap_larger leaves it,
-    /// or buffer_overflow's error past BUF_BYTES_MAX.
+    /// inserted as insert_1_both inserts it: its make_gap sized by
+    /// `make_gap_larger', or buffer_overflow's error past BUF_BYTES_MAX,
+    /// and the gap after it as make_gap_larger leaves it.  The bytes are
+    /// made once, TEXT copied and only the gap zeroed: GNU's
+    /// enlarge_buffer_text (xrealloc) and copy_text write TEXT's bytes
+    /// once.
     pub(crate) fn from_str(text: &str) -> Result<Self, BufferOverflow> {
-        let mut gap = GapText {
-            beg: Rc::new(vec![0; NEW_BUFFER_GAP]),
-            gpt: 0,
-            gpt_byte: 0,
-            z: 0,
-            z_byte: 0,
-            gap_size: NEW_BUFFER_GAP,
+        let len = text.len();
+        // insert_1_both's `if (GAP_SIZE < nbytes) make_gap (nbytes - GAP_SIZE)'
+        // (insdel.c 902-903) in the new text, Z_BYTE 0 and GAP_SIZE 20.
+        let allocated = if len <= NEW_BUFFER_GAP {
+            NEW_BUFFER_GAP
+        } else {
+            NEW_BUFFER_GAP + make_gap_larger(NEW_BUFFER_GAP, len - NEW_BUFFER_GAP)?
         };
-        gap.insert(0, 0, text, count_chars(text.as_bytes()))?;
-        Ok(gap)
+        let mut bytes = Vec::with_capacity(allocated);
+        bytes.extend_from_slice(text.as_bytes());
+        bytes.resize(allocated, 0);
+        let chars = count_chars(text.as_bytes());
+        Ok(GapText {
+            beg: Rc::new(bytes),
+            gpt: chars,
+            gpt_byte: len,
+            z: chars,
+            z_byte: len,
+            gap_size: allocated - len,
+        })
     }
 
     /// Where the text's bytes are and how they lie (see `GapLayout').
@@ -968,9 +982,10 @@ mod tests {
         // insert_1_both's, insert_from_string_1's, replace_range's and
         // replace_range_2's make_gap (insdel.c 903, 1028, 1503, 1649):
         // `insert_with''s make_gap, which every insertion into a buffer's
-        // text takes and `GapText::from_str' takes into a new buffer's
-        // text, tests the size before it grows the gap, and the text,
-        // its counts and its gap stay as they were.
+        // text takes, tests the size before it grows the gap, and the
+        // text, its counts and its gap stay as they were
+        // (`GapText::from_str' sizes a new buffer's text by the same
+        // make_gap_larger).
         for (mut gap, at, at_char, source) in grown_texts() {
             let room = GNU_BUF_BYTES_MAX - gap.len();
             let (len, chars) = (gap.len(), gap.chars());

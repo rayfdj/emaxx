@@ -3831,9 +3831,9 @@ pub(super) fn direct_buffer_substring_no_properties(
 // whenever an insertion grows the gap (insdel.c 903, 1028, 1259, 1503
 // and 1649 call make_gap only when GAP_SIZE is less than the bytes
 // inserted).  Emaxx's text grows only through `GapText''s make_gap_in,
-// every insertion's (`GapText::from_str''s among them), which tests it
-// as make_gap_larger does, as the reservation before an insertion
-// (try_make_gap) does too.
+// every insertion's, `GapText::from_str', a new buffer's text with its
+// string inserted, and the reservation before an insertion
+// (try_make_gap), each of which tests it as make_gap_larger does.
 
 /// editfns.c:Fpoint.
 pub(crate) fn point(interp: &Interpreter) -> Value {
