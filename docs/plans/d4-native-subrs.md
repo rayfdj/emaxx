@@ -1959,7 +1959,7 @@ replaced by S23 and Q4'; "the position readers' fixnum range test"
 | Probe | After | GNU | Excess after | Bound | Over | (b) shown | (b) unshown | (c) | Meets 5.7 once the shown (b) is recorded |
 |---|---|---|---|---|---|---|---|---|---|
 | `quo` | 169.1 (S23, measured) | 158.0 | +10.0 | 3.5 | +6.5 | Q1 2, Q3 2, Q4' 6, Q10 6, Q12 4, Q7 3, Q11 2, Q15 1 (26) | Q8, Q9, Q15's `jmp` (4) | none | yes |
-| `funcall` | about 340 (S22 8 and S26 2 measured; S24 none, round 476) | 316.0 | about +24 | 18.5 | about +5.5 | F2 2, F13 9, F14 6, F15 3, F9's 7, F18 2, R3 7, R5 4 (40) | F8, F9's 2, F13's 3, F15's `jmp`, R4 3, R5 2, R6 1 | F12 15 covered; F5 3, F11 5, F17 4, R3 14, R5 7, F6's 1 not covered | yes |
+| `funcall` | about 340 (S22 8 and S26 2 measured; S24 none, round 476) | 316.0 | about +23 | 18.5 | about +4.5 | F2 2, F13 9, F14 6, F15 3, F9's 7, F18 2, R3 7, R5 4 (40) | F8, F9's 2, F13's 3, F15's `jmp`, R4 3, R5 2, R6 1 | F12 15 covered; F5 3, F11 5, F17 4, R3 14, R5 7, F6's 1 not covered | yes |
 | `funcall-subr` | about 203 (S21 14 est.; S26 none counted) | 209.0 | about -7 | 3.5 | none | | | | within |
 | `delq` | 176.1 | 151.0 | +24.0 | 3.5 | +20.5 | D4 12, D5 1, D3 4, D6 2 (19) | D2's pad, D7 (3) | none | only if D7's `jmp` and the two pads are recorded |
 | `member` | 148.1 (S20, measured) | 160.0 | -13.0 | 3.5 | none | | | | within |
@@ -1967,7 +1967,7 @@ replaced by S23 and Q4'; "the position readers' fixnum range test"
 
 `funcall` with A2.3's credit gone: A2.3, removing the verified program,
 takes F12 (15) and F11 (5) and gives back R2's credit (28): about 340 +
-28 - 20 = 348, an excess of about 32 against a bound of 3.5 once the 15
+28 - 20 = 348, an excess of about 31 against a bound of 3.5 once the 15
 goes with the lookup.  5.7's 15 does not cover that; it is within the
 bound only if A2.3 also takes the verified machine's frame (R3 14, R5
 7) and its other pieces (F5 3, F17 4), and the shown (b) is recorded.
