@@ -2823,8 +2823,6 @@ fn run_verified(
                 0o206 => goto_if_else_pop!(false),
                 // Breturn.
                 0o207 => {
-                    let value = *slot!(0);
-                    drop_values!(1);
                     let state: &mut crate::lisp::eval::InterpreterState = vm.interp;
                     if state.bc_frames.len() <= vm.state.frames_base {
                         // No caller frame in this activation: the frame is
@@ -2834,18 +2832,24 @@ fn run_verified(
                         // keep a jmp_buf into the dead frame): the full
                         // return takes it off.
                         if state.bc_handlers.len() != vm.state.handlers_base {
+                            let value = *slot!(0);
+                            drop_values!(1);
                             // SAFETY: sp lies within the active frame.
                             state.bc_stack.top = unsafe { sp.offset_from(words) as usize } + 1;
                             leave!(FastExit::Return(value));
                         }
                         // exec_byte_code's `exit:', its return to its C
-                        // caller: `bc->fp = bc->fp->saved_fp', and the value
-                        // in registers.
+                        // caller: `bc->fp = bc->fp->saved_fp', and then
+                        // `result = TOP' returned.
                         // SAFETY: the active frame is the one the
-                        // activation's entry made.
+                        // activation's entry made; leaving it restores the
+                        // frame, base and top and writes no word, so TOP
+                        // is still the value at sp.
                         unsafe { state.bc_stack.leave_entered_frame() };
-                        return Some(value);
+                        return Some(*slot!(0));
                     }
+                    let value = *slot!(0);
+                    drop_values!(1);
                     // SAFETY: sp lies within the active frame.
                     let top = unsafe { sp.offset_from(words) as usize } + 1;
                     // With unwinding to do, the return leaves the loop, the
