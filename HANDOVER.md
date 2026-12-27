@@ -34012,13 +34012,23 @@ ert-tests as a whole 26,307 ms against 27,211.
   four-run mean can land tens above the base by chance.  Round 473's CI
   (run 52069894620 and its re-run): the Rust gate fails
   `make_pipe_process_conses_process_h_s_struct' on the runner, its
-  census 199 vectors and 5,098 slots against GNU's 200 and 5,100, where
-  every local run, of this build and of the runner's own test binary and
-  image, answers GNU's; round 472's code passed there, and so do the
-  frozen run's 7,928 outcomes; runs at round 473's own commits
-  (cb2320c0, 36d4a11e) fail alike, so the byte-code arm (92f5f4c6)
-  brings it on the runner; a regression of round 473 under diagnosis,
-  its CI note held until it is fixed.
+  census 199 vectors and 5,098 slots against GNU's 200 and 5,100; the
+  frozen run's 7,928 outcomes pass, runs at round 473's own commits
+  (cb2320c0, 36d4a11e) fail alike, and round 472's commit passes there
+  again (run 52086815949).  The census is right about the heap: the
+  runner's own test binary fails here too, on every run, with the
+  fixture image loaded (this host's build of the same code passes), and
+  under gdb the extra objects are a dead byte-code closure, cconv's
+  `(lambda (fv) ...)' made when Ffunction calls
+  `internal-make-interpreted-closure-function', as GNU's does, and its
+  constants vector, named by one stale word in a live frame of
+  `Interpreter::funcall_value' (an interior pointer at 0x70 into the
+  frame, a slot that call does not write), which the conservative scan
+  takes as a root, as alloc.c's mark_maybe_pointer would
+  (m2/r473-ci-census.md in the notes).  Its resolution (more dead-stack
+  clearing, or a census program that leaves no dead closure before its
+  first count) waits on the owner; round 473's CI note is held until
+  then.
 - **Found after the scope lock (round 473), outside the round.**  The
   older cli_parity test
   `byte_code_returning_to_c_with_a_binding_left_is_undone_where_gnu_is_undefined'
