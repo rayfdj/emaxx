@@ -1120,7 +1120,7 @@ run_verified.
 | F6 maybe_gc | the activation's runtime, its heap, LISP_ALLOCATED_BYTES, `cmp; jae` (`NativeHeap::collection_cannot_be_due`, `rt:7320`, from `rt:5057`) (5) | `cmpq consing_until_gc; js` (`G/lisp.h:5928`) (2) | +3 | (a) S26 for 2: the existing `active_collection_cannot_be_due` (`rt:873`, ACTIVE_GC_TRIGGER, which Rust's Ffuncall reads, `core.rs:2806`), measured 5 to 3 (bin/s470c); (c) A4.3 the 1 left: the count and the trigger two words (`mov; cmp %fs:; jae`) where alloc.c's consing_until_gc is one countdown; not covered |
 | F7 the record | 18 (`variables.rs:3395-3404`) | record_in_backtrace's 19 (`G/lisp.h:3807-3815`) | -1 | credit |
 | F8 the dispatch | the symbol's test and cell, VECTORLIKEP, the header, CLOSUREP (20) and one executed `nopl` (`rt:4851-4880`) | funcall_general's (`G/eval.c:3035-3044`) and `args[0]` (3093) (27) | -6 | credit -7; (b), unshown, the pad +1 |
-| F9 the arm's call | five argument registers (ACTIVE, the function, the closure found, the arguments, the count), the `Option`'s `mov $1` and `test; jne`, the word moved twice, a `jmp` (12) (`rt:4400-4405`, 4880-4886) | two moves and `call` (`G/eval.c:3093`), funcall_general's tail `jmp` (3055) (4) | +8 | (a) S24: the `Option` +3 and the function passed for the record the arm makes +1; (b) ACTIVE passed +1 (1.3 item 1); (b), shown, the word's two moves +2 (S22's form, bin/s470c, keeps both); (b), unshown, the arguments' `lea` +1 and the `jmp` +1; credit: GNU's tail jump -1 |
+| F9 the arm's call | five argument registers (ACTIVE, the function, the closure found, the arguments, the count), the `Option`'s `mov $1` and `test; jne`, the word moved twice, a `jmp` (12) (`rt:4400-4405`, 4880-4886) | two moves and `call` (`G/eval.c:3093`), funcall_general's tail `jmp` (3055) (4) | +8 | (b), shown (S24's result, round 476: forms A and R built, each dearer), name 7: the `Option` +3 and the function passed for the record the arm makes +1; (b) ACTIVE passed +1 (1.3 item 1); (b), shown, the word's two moves +2 (S22's form, bin/s470c, keeps both); (b), unshown, the arguments' `lea` +1 and the `jmp` +1; credit: GNU's tail jump -1 |
 | F10 the closure's tests | `is_bytecode`: the closure's size and its code's tag (7) (`rt:5050-5056`) | funcall_lambda's CONSP, CLOSUREP again and FIXNUMP of the arglist (17) (`G/eval.c:3236`, 3245, 3251) | -10 | credit |
 | F11 the arity | the verified program's count mask, `mov; mov; shr; cmp; ja; test; je` (7) (`vm.rs:4541`) | `AREF (fun, CLOSURE_ARGLIST)`, `sar` (2) (`G/eval.c:3247`, 3252) | +5 | (c) A2.3, with F12 (the same precomputed program makes run_verified's argument handling 28 under exec_byte_code's, R); not covered |
 | F12 the verified-program lookup | 15 (`cached_entry_program`, `src/lisp/bytecode/verify.rs:332`) | none | +15 | (c) A2.3, covered by 5.7's 15 |
@@ -1231,7 +1231,8 @@ were; 4.1 applies.  By the excess they remove (summed over the
 probes; "measured" is a scratch build of bf6822fe with the stage's
 change alone or with one other in another probe's code, not
 committed): S20 (19, measured), S21 (14, est.), S22 (8, measured), S23
-(6, measured), S24 (4, est.), S25 (4, measured), S26 (2, measured,
+(6, measured), S24 (4, est.; none removed, round 476, shown under
+name 7), S25 (4, measured), S26 (2, measured,
 `funcall` only).  No stage adds a
 static, cache, table, tag or fast path.
 
@@ -1413,7 +1414,8 @@ and that the call returns; it expects no value, GNU's being a crash.
   cannot take as Ffuncall does without a mechanism of its own makes the
   4 a deviation by name.
 - **Tests**: S11's guards and S21's and S22's.
-- **Expected** (est.): `funcall` 4 fewer.
+- **Expected** (est.): `funcall` 4 fewer.  **Result** (round 476): none
+  fewer; the 4 are shown, 5.8's name 7 (S24's result, below).
 
 ###### S24's design (round 475)
 
@@ -1755,6 +1757,86 @@ entry: Rust's unnamed Ffuncall captures none (`core.rs:1693`), the
 named entries and Bcall do (`core.rs:709`, 865, 1439, 2063;
 `vm.rs:681`).
 
+###### S24's result (round 476)
+
+Written on 27 December 2026 in round 476, from both forms built on the
+guard's commit f65d068d and measured against the base (bin/b476a,
+eac8d1c7's release) and GNU's binary in one session, the minimal
+environment, 100,000 and 300,000 iterations (the round's log,
+m2/r476-log.md in the notes; form A bin/h476a, its diff
+scratch/r476/formA-final.diff; form R bin/s476r, formR.diff; neither
+committed).
+
+**The forms.**  Form A is the design's, GNU's order: the gate,
+`plain_bcall_entry` and the collection test read once, the record made
+in line before the dispatch, in `direct_native_funcall` and in the
+in-line Ffuncall of mapcar1, Fmaphash and Fapply's entry; the cold entry
+and the cold general made of `invoke_native_funcall`; the arms given the
+record's index, none answering None.  Form R, built only to measure:
+the tests once before the dispatch, each arm keeping its record (the
+function passed, its own index), none declining, the record after
+funcall_general's dispatch.  Both take every case after one record; on
+form A the 39 native cli_parity tests, the guard's three among them,
+print GNU's answers, plain and under EMAXX_GC_VERIFY=1.
+
+**The figures** (a unit; the native probes by run.sh's callgrind runs,
+the last three rows by probes.sh):
+
+| Probe | Base | Form A | Form R | GNU |
+|---|---|---|---|---|
+| `funcall` | 342.2 | 349.1 (+6.9) | 349.1 (+6.9) | 316.0 |
+| `funcall-subr` | 191.2 | 191.2 (0) | 192.1 (+0.9) | 209.0 |
+| `funcall-native` | 188.1 | 180.1 (-8.0) | 181.2 (-6.9) | 207.0 |
+| `apply` | 553.2 | 556.1 (+2.9) | 556.1 (+2.9) | 545.0 |
+| `mapcar` | 4,657.1 | 4,749.7 (+92.6) | 4,742.0 (+84.9) | 5,777.7 |
+| `maphash` | 3,076.1 | 3,136.1 (+60.0) | 3,126.1 (+50.0) | 3,188.0 |
+| `native-mapcar-nat` | 3,048.6 | 2,990.9 (-57.7) | 2,993.9 (-54.7) | |
+| `native-maphash-nat` | 1,396.2 | 1,326.1 (-70.1) | 1,336.2 (-60.0) | |
+| `native-apply-nat` | 424.1 | 415.2 (-8.9) | 416.1 (-8.0) | |
+
+Every other native probe is within 0.1 of the base on both forms.
+probes.sh: `lex-rec` +8.2 and +5.2, `replace-match` +11.2 and +3.9,
+`callint` -1,034.5 and -912.4, the rest within 2 (no fn.py was run:
+neither form lands).
+
+**Why each costs what it costs** (a call, by function).  In both forms
+the entry's tests leave the out-of-line byte-code arm for the caller's
+in-line Ffuncall before the dispatch, and in form A the record goes with
+them.  The arm runs less: 121 to 94 in form A (the tests, the record and
+the `Option`), to 109 in form R (the tests and the `Option`).  The
+caller runs more than the arm saves: `direct_native_funcall` 58 to 92
+(A) and 77 (R), Fapply's entry 177 to 207 and 192, mapcar1 89.6 to
+125.9 and 110.1, Fmaphash 69.2 to 102.2 and 86.2.  The tests hoisted
+before the dispatch keep ACTIVE and the shell's pointer live into the
+native and subr arms' calls, whose exits need them, so LLVM spills them
+at the shared site, where the byte-code path runs them too (the risk
+the design named outside its ranges); in form A the index is spilled
+for the arm's call and the arm, given it, spills it again and makes the
+frame's offset and index + 1 anew for `run_entered_then`'s compare and
+the exit.  `funcall`'s path, form A against the base, instruction by
+instruction (acct/h476a-dnf.txt and h476a-arm.txt against b476a's): the
+`Option`, its `jmp` and the join -3; the shell's pointer and ACTIVE
+spilled at the shared record and a jump-erratum pad +2; the record's
+index spilled +1; the dispatch -1 (SUBRP tested before CLOSUREP,
+3039-3044, against the base's pad and spill); the arm's four argument
+moves, the index spilled and index + 1 made, reloaded and the frame's
+offset made again, +7 against the design's +4; +7 in all, measured
++6.9.  Form R passes no index and measures the same: what costs is the
+tests and their spills before the dispatch, not the record's place.
+The native arm, in line in `direct_native_funcall`, loses its own copy
+of the tests (129 to 121 and 122); the subr arm's path does not move
+(121, 122).
+
+**The result.**  Neither form meets 5.7's condition (`funcall` and
+`apply` more than 2 over the base, `mapcar` and `maphash` far over it),
+and form A is dearer than form R on `mapcar` and `maphash`; neither
+lands.  S24's 4 are not removed: the byte-code arm's `Option` (3, its
+`mov $0x1,%eax` and the caller's `test $0x1,%al; je`) and the function
+passed for its record (1, `mov %r15,%rsi`) stay, shown by GNU's form
+(form A) and the form nearest it (form R), each built and dearer.  They
+are 5.8's name 7, "LLVM's code of GNU's form, shown": `funcall` F9's 4.
+`funcall`'s final code is S26's.
+
 ##### S25. A buffer bounded as GNU bounds it, and the positions made by make_fixnum (`point`: P3)
 
 - **GNU's form**: Fpoint's XSETFASTINT (`G/editfns.c:194`;
@@ -1851,7 +1933,8 @@ replaced by S23 and Q4'; "the position readers' fixnum range test"
    change every 64-bit division of the program, which is past D4.
 7. "LLVM's code of GNU's form, shown": `quo` Q7 3 (the tag check), Q10's
    5 (GNU's out-of-line check dearer), Q11 as its row says; `funcall`
-   F9's moves 2, F13's moves 2, F18 2 (S22's form keeps them);
+   F9's moves 2, F13's moves 2, F18 2 (S22's form keeps them), F9's
+   `Option` 3 and function 1 (S24's forms A and R, round 476);
    `funcall-subr` S13's tag 1; `delq` D4's tag tests (in its 12), D6 2
    (lisp.h's form gives the same code); `member` M5's consp form 2.
 
@@ -1876,15 +1959,15 @@ replaced by S23 and Q4'; "the position readers' fixnum range test"
 | Probe | After | GNU | Excess after | Bound | Over | (b) shown | (b) unshown | (c) | Meets 5.7 once the shown (b) is recorded |
 |---|---|---|---|---|---|---|---|---|---|
 | `quo` | 169.1 (S23, measured) | 158.0 | +10.0 | 3.5 | +6.5 | Q1 2, Q3 2, Q4' 6, Q10 6, Q12 4, Q7 3, Q11 2, Q15 1 (26) | Q8, Q9, Q15's `jmp` (4) | none | yes |
-| `funcall` | about 337 (S22 8 and S26 2 measured, S24 4 est.) | 316.0 | about +20 | 18.5 | about +1.5 | F2 2, F13 9, F14 6, F15 3, F9's 3, F18 2, R3 7, R5 4 (36) | F8, F9's 2, F13's 3, F15's `jmp`, R4 3, R5 2, R6 1 | F12 15 covered; F5 3, F11 5, F17 4, R3 14, R5 7, F6's 1 not covered | yes |
+| `funcall` | about 340 (S22 8 and S26 2 measured; S24 none, round 476) | 316.0 | about +24 | 18.5 | about +5.5 | F2 2, F13 9, F14 6, F15 3, F9's 7, F18 2, R3 7, R5 4 (40) | F8, F9's 2, F13's 3, F15's `jmp`, R4 3, R5 2, R6 1 | F12 15 covered; F5 3, F11 5, F17 4, R3 14, R5 7, F6's 1 not covered | yes |
 | `funcall-subr` | about 203 (S21 14 est.; S26 none counted) | 209.0 | about -7 | 3.5 | none | | | | within |
 | `delq` | 176.1 | 151.0 | +24.0 | 3.5 | +20.5 | D4 12, D5 1, D3 4, D6 2 (19) | D2's pad, D7 (3) | none | only if D7's `jmp` and the two pads are recorded |
 | `member` | 148.1 (S20, measured) | 160.0 | -13.0 | 3.5 | none | | | | within |
 | `point` | 67.1 (S25, measured) | 57.0 | +9.0 | 6.5 | +2.5 | | the pad (1) | P2 covered; P4 2 not covered | only if P4 is counted with A3.6's exception or recorded, and the pad recorded |
 
 `funcall` with A2.3's credit gone: A2.3, removing the verified program,
-takes F12 (15) and F11 (5) and gives back R2's credit (28): about 337 +
-28 - 20 = 345, an excess of about 28 against a bound of 3.5 once the 15
+takes F12 (15) and F11 (5) and gives back R2's credit (28): about 340 +
+28 - 20 = 348, an excess of about 32 against a bound of 3.5 once the 15
 goes with the lookup.  5.7's 15 does not cover that; it is within the
 bound only if A2.3 also takes the verified machine's frame (R3 14, R5
 7) and its other pieces (F5 3, F17 4), and the shown (b) is recorded.
