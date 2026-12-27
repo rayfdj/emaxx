@@ -1765,6 +1765,18 @@ impl Value {
         }
     }
 
+    /// lisp.h's `make_fixed_natnum' (XSETFASTINT): the fixnum of N, which
+    /// is from 0 to most-positive-fixnum (its eassert, a debug assertion
+    /// here), made as make_fixnum makes it, with no range test.  Its
+    /// callers are editfns.c's position readers (`point', `point-min'
+    /// and `point-max'), whose positions a buffer's BUF_BYTES_MAX keeps
+    /// within a fixnum.
+    #[inline(always)]
+    pub(crate) fn make_fixed_natnum(n: i64) -> Value {
+        debug_assert!((0..=(1_i64 << 61) - 1).contains(&n));
+        Value::from_bits(((n << 2) as usize) | TAG_INT0)
+    }
+
     // lisp.h:make_int keeps the ordinary immediate path separate from
     // make_bigint. Outlining allocation also lets each Rust caller inline
     // the range check and tagged word without the bignum construction body.
