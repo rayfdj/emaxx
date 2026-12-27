@@ -3434,9 +3434,13 @@ impl InterpreterState {
         unsafe { self.leave_returned_funcall(record) }
     }
 
-    /// `leave_innermost_funcall' where the caller has just seen the
-    /// backtrace RECORD + 1 frames long: the activation entered from the
-    /// call returned with nothing of its own left (`run_entered_returned').
+    /// `leave_innermost_funcall' without its test of RECORD against the
+    /// backtrace's length, for a caller that knows RECORD is an index of
+    /// the backtrace: `leave_innermost_funcall' after that test, and
+    /// `RecordedCall''s return, where the backtrace was just seen
+    /// RECORD + 1 frames long, the activation entered from the call
+    /// having returned with nothing of its own left (`run_entered_then''s
+    /// compare).
     ///
     /// # Safety
     /// RECORD is an index of the backtrace.

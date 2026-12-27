@@ -4718,9 +4718,11 @@ fn run_entered_inline(
     args: &[Value],
     env: &mut Env,
 ) -> Result<Value, LispError> {
-    // The call is inline in the caller's frame, Ffuncall's for
-    // `funcall_closure_in_place', which funcall_general and
-    // funcall_lambda leave for exec_byte_code by tail jumps.
+    // The call is inline in its caller's frame: `funcall_closure''s,
+    // whose body `funcall_closure_in_place' is, a frame of its own below
+    // its caller's as exec_byte_code's is below Ffuncall's (funcall_general
+    // and funcall_lambda leave for it by tail jumps), or `run_entered''s,
+    // below Fbyte_code's `execute_closure'.
     let unwinds = interp.specpdl_index();
     let backtrace = interp.backtrace_frames_len();
     run_entered_above(interp, program, function, args, env, unwinds, backtrace)
