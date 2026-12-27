@@ -7055,6 +7055,119 @@ fn native_funcall_of_backtrace_eval_evaluates_in_each_frame_as_ffuncall() {
 }
 
 #[test]
+fn a_function_cell_holding_t_is_followed_as_indirect_function_follows_it() {
+    // GNU follows a function cell that holds t as it follows any symbol
+    // but nil: data.c's indirect_function (2517-2522) steps through each
+    // SYMBOLP other than nil, so a cell holding t, directly or at the end
+    // of an alias chain, leads to t's own cell, void unless `fset' fills
+    // it.  eval_sub (eval.c 2531-2535), funcall_general (3035-3037, for
+    // Ffuncall and byte code's Bcall, bytecode.c 814), Fapply (2729-2735,
+    // leaving funcall to signal) and Ffunc_arity (3376-3380) read the
+    // cell, follow a symbol by indirect_function and signal void-function
+    // with the function called (2649, 3047-3048, 3396-3397) when they
+    // reach nil; FUNCTIONP (3000-3004) and Fdocumentation (doc.c 356-358)
+    // follow it by Findirect_function.  Ffboundp and Fsymbol_function
+    // read the cell itself.  A symbol whose function is t and aliases of
+    // it, called from interpreted forms of lexical and dynamic binding,
+    // by `funcall', `apply' and `mapcar', from byte code and from native
+    // code (a call by name and by `funcall', `apply' and `mapcar'), with
+    // a handler-bind handler's frames at the signal; and given to
+    // `indirect-function', `fboundp', `symbol-function', `functionp',
+    // `commandp', `interactive-form', `func-arity' and `documentation'.
+    // Each row with t's cell void, then again after `(fset t 'car)'.
+    let corpus = Corpus::new();
+    let program = corpus.write(
+        "function-cell-holding-t.el",
+        r##";;; -*- lexical-binding: t -*-
+(fset 'zz-to-t t)
+(defalias 'zz-a2t 'zz-to-t)
+(defalias 'zz-a3t 'zz-a2t)
+(defun zz-sh (x)
+  (cond ((subrp x) (list 'subr (subr-name x)))
+        ((or (symbolp x) (numberp x) (stringp x)) x)
+        ((consp x) (cons (zz-sh (car x)) (zz-sh (cdr x))))
+        (t (type-of x))))
+(defmacro zz-try (form)
+  `(condition-case e (list 'ok (zz-sh ,form)) (error (list 'err (zz-sh e)))))
+(defun zz-bc-form-t () (zz-to-t '(1 2)))
+(defun zz-bc-form-a () (zz-a2t '(1 2)))
+(defun zz-bc-funcall (f) (funcall f '(1 2)))
+(defun zz-bc-apply (f) (apply f '((1 2))))
+(defun zz-bc-mapcar (f) (mapcar f '((1 2))))
+(dolist (f '(zz-bc-form-t zz-bc-form-a zz-bc-funcall zz-bc-apply zz-bc-mapcar))
+  (byte-compile f))
+(defun zz-nc-form-t () (zz-to-t '(1 2)))
+(defun zz-nc-form-a () (zz-a3t '(1 2)))
+(defun zz-nc-funcall (f) (funcall f '(1 2)))
+(defun zz-nc-apply (f) (apply f '((1 2))))
+(defun zz-nc-mapcar (f) (mapcar f '((1 2))))
+(dolist (f '(zz-nc-form-t zz-nc-form-a zz-nc-funcall zz-nc-apply zz-nc-mapcar))
+  (native-compile f)
+  (unless (native-comp-function-p (symbol-function f)) (error "%s is not native" f)))
+(defvar zz-seen nil)
+(defun zz-fr (mark)
+  (let ((fs (cdr (memq mark (mapcar (lambda (f) (if (eq (nth 1 f) mark) mark f))
+                                    (backtrace-frames)))))
+        (n 0) r)
+    (while (and fs (< n 3))
+      (let ((f (car fs)))
+        (push (list (car f) (zz-sh (nth 1 f)) (if (car f) (mapcar #'zz-sh (nth 2 f)) (nth 2 f)))
+              r))
+      (setq fs (cdr fs) n (1+ n)))
+    (nreverse r)))
+(defun zz-hb (e) (setq zz-seen (list (zz-sh e) (zz-fr 'zz-hb))))
+(defun zz-frames (f &rest args)
+  (setq zz-seen nil)
+  (condition-case nil (handler-bind ((error #'zz-hb)) (apply f args)) (error nil))
+  zz-seen)
+(dolist (f '(zz-sh zz-fr zz-hb zz-frames)) (byte-compile f))
+(defun zz-rows (tag)
+  (dolist (row
+           (list
+            (list 'eval-lex (zz-try (eval '(zz-to-t '(1 2)) t)) (zz-try (eval '(zz-a2t '(1 2)) t))
+                  (zz-try (eval '(zz-a3t '(1 2)) t)))
+            (list 'eval-dyn (zz-try (eval '(zz-to-t '(1 2)) nil))
+                  (zz-try (eval '(zz-a2t '(1 2)) nil)))
+            (list 'eval-t (zz-try (eval '(t '(1 2)) t)))
+            (list 'funcall (zz-try (funcall 'zz-to-t '(1 2))) (zz-try (funcall 'zz-a2t '(1 2)))
+                  (zz-try (funcall t '(1 2))))
+            (list 'apply (zz-try (apply 'zz-to-t '((1 2)))) (zz-try (apply 'zz-a3t '((1 2))))
+                  (zz-try (apply 'zz-to-t '(1 2) nil)) (zz-try (apply t '((1 2)))))
+            (list 'mapcar (zz-try (mapcar 'zz-to-t '((1 2)))) (zz-try (mapcar 'zz-a2t '((1 2)))))
+            (list 'bc (zz-try (zz-bc-form-t)) (zz-try (zz-bc-form-a))
+                  (zz-try (zz-bc-funcall 'zz-to-t)) (zz-try (zz-bc-funcall 'zz-a2t))
+                  (zz-try (zz-bc-apply 'zz-a3t)) (zz-try (zz-bc-mapcar 'zz-a2t)))
+            (list 'nc (zz-try (zz-nc-form-t)) (zz-try (zz-nc-form-a))
+                  (zz-try (zz-nc-funcall 'zz-a2t)) (zz-try (zz-nc-funcall 'zz-a3t))
+                  (zz-try (zz-nc-apply 'zz-a2t)) (zz-try (zz-nc-mapcar 'zz-a3t)))
+            (list 'frames (zz-frames #'eval '(zz-a2t '(1 2)) t)
+                  (zz-frames #'funcall 'zz-to-t '(1 2))
+                  (zz-frames #'zz-bc-form-a) (zz-frames #'zz-nc-form-a)
+                  (zz-frames #'zz-nc-funcall 'zz-a3t))
+            (list 'indirect (zz-try (indirect-function 'zz-to-t))
+                  (zz-try (indirect-function 'zz-a2t)) (zz-try (indirect-function 'zz-a3t))
+                  (zz-try (indirect-function t)) (zz-try (indirect-function 'zz-a2t t)))
+            (list 'fbound (zz-try (fboundp 'zz-to-t)) (zz-try (fboundp 'zz-a2t))
+                  (zz-try (symbol-function 'zz-to-t)) (zz-try (symbol-function 'zz-a2t))
+                  (zz-try (fboundp t)))
+            (list 'functionp (zz-try (functionp 'zz-to-t)) (zz-try (functionp 'zz-a2t))
+                  (zz-try (functionp t)) (zz-try (commandp 'zz-a2t))
+                  (zz-try (interactive-form 'zz-a2t)))
+            (list 'arity (zz-try (func-arity 'zz-to-t)) (zz-try (func-arity 'zz-a2t))
+                  (zz-try (stringp (documentation 'zz-a2t))))
+            (list 'macroexpand (zz-try (macroexpand '(zz-a2t 1)))
+                  (zz-try (macroexpand-all '(zz-a2t 1))))))
+    (prin1 (cons tag row)) (terpri)))
+(let ((print-escape-newlines t))
+  (zz-rows 'void)
+  (fset t 'car)
+  (zz-rows 'car))
+"##,
+    );
+    assert_same(&corpus, &["--batch", "-Q", "-l", &program]);
+}
+
+#[test]
 fn native_delq_takes_a_quit_pending_when_its_walk_checks_for_one() {
     // fns.c's Fdelq (2075) walks LIST with FOR_EACH_TAIL (lisp.h 5874),
     // whose step calls maybe_quit each time its counter runs out, the
