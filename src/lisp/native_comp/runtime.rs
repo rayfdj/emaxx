@@ -3148,9 +3148,10 @@ pub(crate) unsafe fn call_many_subr(
 /// data.c:Fquo for the subr at INDEX, as `call_many_subr' calls a
 /// general subr's body, but the body a function rather than the
 /// constant's pointer: of the caller's count, at least Fquo's minimum of
-/// one, and vector, `primitives::quo', the function the subr's arm also
-/// calls, as native code's call through comp.c's freloc slot reaches
-/// Fquo itself, which the compiler may put in line.  An error leaves through
+/// one, and vector, `primitives::quo' in line (the function of the
+/// subr's arm takes it in line too), as native code's call through
+/// comp.c's freloc slot reaches Fquo itself, its test of no argument
+/// folded under this entry's count test.  An error leaves through
 /// `invoke_direct_subr''s `remember_active_helper_error', as the general
 /// entry's does, after the body has returned it.  A count below one (a
 /// negative one among them) is `invoke_subr_many''s.  The vector is not

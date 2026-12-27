@@ -276,6 +276,10 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   exec_byte_code's `exit:': `funcall' 352.2 to 342.2 (GNU 316.0),
   mapcar-bc 204 and callint 83 a unit cheaper, lex-rec about 4.5 dearer,
   a trade recorded by name.  S23 is next.
+  Round 474: stage S23, Fquo's body in line in native code's entry of
+  `/', and its float scan as data.c's loop from the third argument:
+  `quo' 175.2 to 166.1 (GNU 158.0), 3.5 over 5.7's bound, no unshown
+  piece left on its path.  S24 is next.
 - **Done: D9** (round 376).  A one-argument recursion of dynamic-binding
   byte code costs 634.0 instructions a level against GNU's 636.2 (693.0
   before); the lexical one 360.1 against 314.9, and the suite's
@@ -28849,6 +28853,104 @@ setup_process_coding_systems's check now refuses). A 13-form
   that fails the condition) or removed (R5's move, by form H).  No
   unshown piece is left on the path.  S24 (F9) and S26 (F6) change it
   again, so its final code's deviations are recorded with them.
+- **Round 474: Fquo's body in line in native code's entry of `/', and
+  its float scan as data.c's loop from the third argument (M2, D4, the
+  plan's stage S23; not closed).**  **GNU**: native code calls Fquo
+  through its freloc slot (comp.c), Fquo's own body with nothing
+  between: the first argument through check_number_coerce_marker (data.c
+  3323, 2682-2688), one argument divides 1, `for (ptrdiff_t argnum = 2;
+  argnum < nargs; argnum++) if (FLOATP (args[argnum]))' puts all of it
+  in floating point (3343-3345), else the tail call of arith_driver
+  (3346).  **Before**: `direct_native_quo' tested its count, called
+  `quo' out of line and tested its `Result'; `quo' tested for no
+  argument again (Q5) and scanned args[2..] by an iterator whose loop
+  head LLVM aligned, a pad executed on the two-divisor path (Q8), and
+  tail-called arith_driver with four argument moves (Q9).  **The
+  change**: d2dab328 puts `#[inline(always)]' on `quo', as `delq_body'
+  has it (round 467): its body in line in `direct_native_quo', where
+  LLVM folds its test of no argument under the entry's `argument_count
+  >= 1' test, and in the function of the subr's arm, which keeps its own
+  test (byte code's `funcall' of `/' 5 instructions cheaper); the call
+  of arith_driver now takes three argument moves, as Fquo's does.
+  eac8d1c7 (form B, kept) writes the float scan as data.c's own loop
+  over ARGNUM from 2 below NARGS: LLVM guards it by `cmp; jb', so the
+  loop head's pad is no longer executed on two divisors and a scan of N
+  words is one instruction cheaper.  Comments of `quo' and
+  `direct_native_quo' corrected.  abi.rs's eight tests pass on the gate
+  profile with the hint (round 465 had refused it for
+  `each_subr_carries_the_constant_entry_of_its_name'; at this base it
+  does not recur, so there was no cause to fix).  No static, cache,
+  table, fast path or cold mark GNU lacks was added.  **Tests**,
+  committed before the change (940b8a5f): a cli_parity guard, native `/'
+  of one, two, four, five and eight words (fixnums, a float at each
+  place, a zero divisor before and after a float, markers, one pointing
+  nowhere, bignums, quotients past the fixnums, non-numbers at each
+  place) from native code with and without its own handler, the longer
+  ones also byte-compiled and interpreted, 51 rows; the debugger's
+  frames at a signal (6 rows); 500 rounds of returns and signals under
+  max-lisp-eval-depth 200, the depth printed; round 465's guard
+  (238ead58) pins the rest of the brief's rows.  GNU and the base print
+  the same 58 lines, plain and under EMAXX_GC_VERIFY=1.  No test
+  changed.  **The review** (one reviewer) passed all eight items with no
+  finding: the scope (three function sizes change, `quo' gone as a
+  function; nothing new), the soundness (the fold is LLVM's own proof
+  from the entry's test; no `unsafe' added), the behaviour (its own
+  94-line program and both guards' programs print alike on GNU, the base
+  and the head, and on the head under EMAXX_GC_VERIFY=1), the guard, the
+  cost, the leftover (the entry 40 and arith_driver 70 against GNU's
+  103, every piece where the log says, the sum exact, Q4' 6), the
+  unshown pieces (below) and the comments.  **Validation** of the
+  round's commits through eac8d1c7, gate profile, one test thread a
+  process, run as a user other than root: the grouped gate 3,918 passed,
+  0 failed, 2 ignored (a first gate's run, r474, lost its primitives
+  group to the memory cgroup's out-of-memory kill, the landing side
+  having run a second test process of that group beside it; the gate was
+  run again with nothing beside it); cli 30, cli_parity 319 (the round's
+  guard among them), ert_runner 3, native_comp_identity 1,
+  native_thread_continuations 18, package_lifecycle 5, runtime_ownership
+  7 and runtime_forgotten_handle 1; the doctests, 9 passing and 18 that
+  must fail to compile; the harness's own tests 59.  The round audit
+  reports no hard finding, 150 changed lines with 1 test and 1 assertion
+  added.  Clippy `-D warnings' and rustfmt clean.  **Cost** (callgrind,
+  the minimal environment, the base b474a, round 473's code, the head
+  h474b, eac8d1c7's release, its .text byte-identical to the measured
+  form B's): `quo' 175.2 to 166.1 (the hint alone 169.1, the plan's
+  figure; GNU 158.0, its base 50.0, in the same session), an excess of
+  +7.0 against 5.7's bound of 3.5 (the base +16.0); every other native
+  probe within 0.4 of the base, the three native-callee probes within
+  0.3; probes.sh within 2 but `callint-p' +11.8 (the review +14.0): by
+  fn.py +8.1 and +10.2 at PAD min and 1000 (the review +8.0 and +13.7,
+  the base against itself within 0.3), all in glibc's memcmp (+7.7 to
+  +12.2) and live_small_vector_holding, the collector's conservative
+  scan (+1.2 to +1.6), unchanged code: memcmp's calls are the same 15 a
+  unit from find_interned, of the same lengths, and 2.03 of its 16 calls
+  a unit take glibc's page-cross path, whose test reads the buffers'
+  page offsets, the binary's .data, .data.rel.ro and .bss sitting 320
+  bytes later at the head; live_small_vector_holding's code is the
+  base's instruction for instruction and walks more vectors.  The probe
+  runs no `/'.  It does not meet round 471's literal test (its sign
+  never changes across environments); its placement rests on that
+  per-instruction evidence, as round 472's `lex-rec' rested on the
+  review's builds.  `callint' 640 a unit cheaper, mapcar-bc 3.5 and
+  lex-rec 2.5.  Startup, four runs: the log's mean 1,620 under the
+  base's; the review's three four-run means +40 (inside the runs' 2,000
+  to 3,700 spread), -1,305 and -1,122, its twelve-run mean 689 under.
+  .text 320 bytes larger.  **The unshown pieces** (5.9): Q8's loop-head
+  pad is gone from the path (form B); the two `nopl' still executed in
+  the entry are jump-erratum pads, 5.9's "the jump-erratum padding".  Q9
+  is gone with the stage.  Q15's `jmp' is shown: arith_driver's `return
+  Ok(...)' is data.c's `return make_int (accum)' (3230) already, and
+  form C (bin/s474c), bignum_arith_driver out of line as data.c has it
+  (3265-3267), keeps the `jmp' and arith_driver's 70 (166.2), so it was
+  not kept.  **`quo''s path** on the final code: the entry 40 and
+  arith_driver 70 against Fquo 26, check_number_coerce_marker 11 twice
+  and arith_driver 55, +7: credits -25; the bound 3 (Q2); recorded by
+  name 16 (Q1 2, Q3 2, Q4' 6, Q10's spill of the interpreter 1, Q12 4,
+  Q15's `Ok' 1); "LLVM's code of GNU's form", shown, 11 (Q7 3, Q10 5,
+  Q11 2, Q15's `jmp' 1); the jump-erratum padding 2.  No unshown piece
+  is left on the path.  `quo' stays 3.5 over 5.7's bound, the stages
+  that remain (S24 to S26) not on its path; its excess is recorded with
+  D4's closing.
 - **Round 367 is unfinished: its draft is packaged in `wip/r367/`, and
   `src/` is round 366's.**  The subject is the finding below that `nil'
   and `t' are symbols to eval_sub.  `wip/r367/impl.patch` is the change
@@ -33896,6 +33998,37 @@ ert-tests as a whole 26,307 ms against 27,211.
   The first acceptance was in round 396's run: GNU's side timed out.
 
 **Findings recorded, not fixed:**
+- **Found after the scope lock (round 474), outside the round.**  The
+  unit test
+  `native_gc_matches_gnu_threshold_boundary_and_half_live_adjustment'
+  reads the process's allocation count, so it fails when other tests
+  allocate beside it: once in six runs of `--lib native_comp' with
+  several test threads (the gate runs one a process).  `callint-p' moves
+  by 8 to 14 instructions a unit with the binary's layout alone (glibc
+  memcmp's page-cross path, the conservative scan), so fn.py settles its
+  condition every round.  LLVM puts bignum_arith_driver inside
+  arith_driver, where data.c has it apart; no probe moves either way.
+  Startup runs of one binary spread 2,000 to 3,700 instructions, so a
+  four-run mean can land tens above the base by chance.  Round 473's CI
+  (run 52069894620 and its re-run): the Rust gate fails
+  `make_pipe_process_conses_process_h_s_struct' on the runner, its
+  census 199 vectors and 5,098 slots against GNU's 200 and 5,100; the
+  frozen run's 7,928 outcomes pass, runs at round 473's own commits
+  (cb2320c0, 36d4a11e) fail alike, and round 472's commit passes there
+  again (run 52086815949).  The census is right about the heap: the
+  runner's own test binary fails here too, on every run, with the
+  fixture image loaded (this host's build of the same code passes), and
+  under gdb the extra objects are a dead byte-code closure, cconv's
+  `(lambda (fv) ...)' made when Ffunction calls
+  `internal-make-interpreted-closure-function', as GNU's does, and its
+  constants vector, named by one stale word in a live frame of
+  `Interpreter::funcall_value' (an interior pointer at 0x70 into the
+  frame, a slot that call does not write), which the conservative scan
+  takes as a root, as alloc.c's mark_maybe_pointer would
+  (m2/r473-ci-census.md in the notes).  Its resolution (more dead-stack
+  clearing, or a census program that leaves no dead closure before its
+  first count) waits on the owner; round 473's CI note is held until
+  then.
 - **Found after the scope lock (round 473), outside the round.**  The
   older cli_parity test
   `byte_code_returning_to_c_with_a_binding_left_is_undone_where_gnu_is_undefined'
