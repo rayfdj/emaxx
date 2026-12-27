@@ -486,6 +486,31 @@ mod tests {
     }
 
     #[test]
+    fn restored_process_replaces_the_dump_builders_operating_system_release() {
+        // editfns.c:init_editfns (136-146), which emacs.c:main runs in
+        // every process after load_pdump, sets `operating-system-release'
+        // from uname(2): an image built under one kernel and loaded under
+        // another answers the second kernel's release.
+        let mut interpreter = Interpreter::new();
+        interpreter.set_global_binding(
+            "operating-system-release",
+            Value::String("zz-dump-builders-release".into()),
+        );
+        interpreter
+            .init_after_pdump_load()
+            .expect("initialize the restored process");
+        let expected = primitives::uname_field(primitives::UnameField::Release)
+            .map(|release| Value::String(release.into()))
+            .unwrap_or(Value::Nil);
+        assert_eq!(
+            interpreter
+                .symbol_value_cell("operating-system-release")
+                .expect("restored release"),
+            expected,
+        );
+    }
+
+    #[test]
     fn restored_process_replaces_build_paths_and_preserves_other_buffers() {
         // emacs.c:init_cmdargs, callproc.c:init_callproc and
         // buffer.c:init_buffer recreate these values after loading an image.
