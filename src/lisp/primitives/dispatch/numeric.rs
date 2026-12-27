@@ -227,8 +227,12 @@ fn remainder_argument(
     }
 }
 
-/// data.c:Fquo, the body of `/' that its arm and its native entry
-/// (`direct_native_quo') both call: the first argument through
+/// data.c:Fquo, the body of `/', which the function of its arm and its
+/// native entry (`direct_native_quo') take in line, the entry as native
+/// code's call through Fquo's freloc slot reaches Fquo's own body with
+/// nothing between, its test of no argument folded under the entry's
+/// count test (without the attribute LLVM calls it from the entry, and
+/// the arm's function jumps to it): the first argument through
 /// check_number_coerce_marker; one argument divides 1 (`quo_one'); a
 /// float among the divisors past the first puts all of it in floating
 /// point (`quo_float'); else arith_driver, out of line.  No argument,
@@ -236,6 +240,7 @@ fn remainder_argument(
 /// refused here too, for a call by name (`quo_without_arguments').  The
 /// three are functions of their own, out of line, so that what is left
 /// is the two-divisor path GNU's Fquo runs to arith_driver.
+#[inline(always)]
 pub(crate) fn quo(interp: &Interpreter, args: &[Value]) -> Result<Value, LispError> {
     let Some(first) = args.first() else {
         return Err(quo_without_arguments());
