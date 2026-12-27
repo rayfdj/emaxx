@@ -270,6 +270,12 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   arity error inside the frame: `funcall-subr' 217.1 to 191.1, 17.9
   under GNU's 209.0; natively compiled callees of native `mapcar',
   `maphash' and `apply' cheaper than round 471's.  S22 is next.
+  Round 473: stage S22, native Ffuncall's byte-code arm ends the call as
+  Rust's Ffuncall does, and the return of byte code to a caller outside
+  the byte-code loop reads TOP after the frame is left, as
+  exec_byte_code's `exit:': `funcall' 352.2 to 342.2 (GNU 316.0),
+  mapcar-bc 204 and callint 83 a unit cheaper, lex-rec about 4.5 dearer,
+  a trade recorded by name.  S23 is next.
 - **Done: D9** (round 376).  A one-argument recursion of dynamic-binding
   byte code costs 634.0 instructions a level against GNU's 636.2 (693.0
   before); the lexical one 360.1 against 314.9, and the suite's
@@ -28668,6 +28674,181 @@ setup_process_coding_systems's check now refuses). A 13-form
   instructions.  No unshown piece is left on the path.  S26 changes it
   again (maybe_gc), so its final code's deviations are recorded with
   S26.
+- **Round 473: native Ffuncall's byte-code arm ends the call as Rust's
+  Ffuncall does, and byte code's return to a caller outside the loop
+  reads TOP after the frame is left, as exec_byte_code's `exit:' (M2,
+  D4, the plan's stage S22; not closed).**  **GNU**: Ffuncall records
+  the frame (eval.c 3086), funcall_general reaches funcall_lambda, whose
+  call of a lexical byte-code function's exec_byte_code is a tail call
+  (3251-3252), and Ffuncall reads its record at `count' for
+  debug-on-exit as soon as funcall_general returns and pops it
+  (3093-3098): no join of results, no test of the record's index;
+  exec_byte_code's Breturn with no caller frame (a NULL `saved_top')
+  goes to `exit:', which restores `bc->fp' and then returns `result =
+  TOP' (bytecode.c 1774-1779), the value not popped first.  **Before**:
+  `invoke_plain_bytecode_funcall' called `funcall_closure_in_place',
+  whose fast entry saved the specpdl index and the backtrace's length,
+  then joined its `Result' with `leave_innermost_funcall''s checked read
+  of the record (the index against the length) and on any other end
+  called `settle_call_result' and `leave_plain_funcall'; Rust's Ffuncall
+  (`plain_funcall') already called `funcall_closure_recorded' with the
+  record's depth, its fast return ended inside `run_entered_then''s
+  returned arm by `RecordedCall', whose `leave_returned_funcall' reads
+  the record unchecked, resting on `run_entered_then''s compare.
+  run_verified's Breturn popped the value at the op's start on every
+  path.  **The change**: 92f5f4c6 makes the arm call
+  `funcall_closure_recorded' with the depth its record was made at, so
+  the fast return is ended by `RecordedCall' and every other end by
+  `leave_recorded_call', as for Rust's Ffuncall; the arm's join,
+  `leave_innermost_funcall', `settle_call_result' and
+  `leave_plain_funcall' go; the entry tests, the record, an error
+  remembered and 0, the arm out of line and `run_entered_then''s compare
+  stay.  36d4a11e (form H of the fix pass, taken by the landing side)
+  makes the return of the frame the activation's entry made leave the
+  frame and return the word at sp, which `leave_entered_frame' does not
+  write, the pop made on the two other paths (a frame whose handlers
+  remain, the return into a byte-code caller) where it was.  cb2320c0
+  corrects two comments.  No static, cache, table, fast path or cold
+  mark GNU lacks was added.  **Tests**, committed before the change
+  (e0284a38), two cli_parity tests: native `funcall', `apply' and
+  `mapcar' of byte-compiled callees that return, signal (caught by the
+  native caller's handler, by the callee's own `condition-case' with
+  `debug' and without, and with `debug-on-error' showing the frames at
+  the signal), throw, mark their own frame or the native caller's with
+  `backtrace-debug' (the exit debugger returning, throwing and
+  signalling; a marked frame then a signal or a throw), take optional
+  and &rest arguments, are given a wrong count, or bind dynamically,
+  then 500 rounds of returns, signals, wrong counts and throws under
+  max-lisp-eval-depth 200; GNU, the base and the head print the same 50
+  lines, plain and under EMAXX_GC_VERIFY=1.  The second runs the plan's
+  row of a lexical byte-code function that returns with a binding left
+  (`make-byte-code' of 192 25 194 135 with [2 zz-v r]) from native and
+  interpreted `funcall', `apply' and `mapcar' on Emaxx alone (GNU frees
+  an invalid pointer or aborts, round 470), asserting the six lines,
+  nothing on stderr and status 0, no value; the base passes it.  No test
+  changed.  **The review** (one reviewer) passed the scope (only the arm
+  differs in a normalized objdump of 10,886 functions), the soundness
+  (the references made for the call serve its exit inside
+  `funcall_closure_recorded', as `plain_funcall''s do), the behaviour
+  (the guard and a program of its own alike on GNU, the base and the
+  head), the guard and the cost, and failed four items: F1, eight
+  instructions of `funcall''s path "(b), unshown" with no form built
+  (F9's `lea' and two `jmp's, R4's three, R5's `jmp' and payload move),
+  which 5.9 requires shown or removed in the stage; F2, the second
+  pass's form C, which passed the arm the closure's header and its word
+  both, called GNU's form, where GNU's form passes the word alone; F3,
+  lex-rec's rise said to change sign across environments, which it does
+  not; F4, two comments naming a frame and a function wrongly.  The fix
+  pass built GNU's form of each: form D (the word alone, the header made
+  from it in the arm), dearer than the head on every probe it moves
+  (`funcall' +0.9, natively compiled callees of native `mapcar',
+  `maphash' and `apply' +10.0, +30.1 and +2.1 over the base: the word
+  held live through the dispatch Fmaphash, mapcar1 and Fapply hold in
+  line), so the re-tag is shown and form C's "trade" withdrawn; form E
+  (the arm's entry tests decided before its call, the arm answering the
+  word with no `Option'), one `jmp' and the test gone but native
+  `mapcar' of a natively compiled function +5.3; form F (`args + 1' made
+  at each arm's call), `funcall' -2 but the native and subr arms +3.0
+  and +4.9 and native `apply' of a natively compiled function +8.0;
+  forms G and G' (the loop's first state carried from the entry, short
+  of A2.3), R4's three staying and `funcall' +2.9 to +3.9; form H
+  (above), -2 on every return of byte code to a caller outside the loop
+  and lex-rec +4.5, a trade the landing side took (recorded below).  The
+  re-check (the same reviewer) passed F1 (each form GNU's and measured
+  again within 0.2; form E the nearest GNU form short of S24, keeping
+  S11's decline, which S24 ends, and showing the epilogue `jmp' it
+  leaves), F2 (form D's rise the word's live range through the dispatch,
+  in the same three functions and of the same sizes as form C's), F3,
+  F4, 36d4a11e (`leave_entered_frame' writes no word and nothing
+  allocates between the leave and the read; the guard's program and a
+  program of its own of 92 lines print GNU's output on h473d, plain and
+  under EMAXX_GC_VERIFY=1; a new row run on Emaxx alone, an entry frame
+  returning with a handler still pushed, takes the path where the pop
+  moved and answers as the base does) and the cost (h473d's .text
+  byte-identical to s473f's; callint +163.9 at PAD min and -30.4 at PAD
+  1000 by fn.py, in unchanged obarray lookups, run_verified -4.0:
+  placement), lex-rec's rise being the landing side's trade.  **Found by
+  the round's gate, and fixed in the round**: the non-root gate on
+  36d4a11e, run after the host's kernel changed, failed
+  operating_system_release_is_wired_to_the_uname_syscall: an image built
+  under the old kernel answered the old release.  GNU's init_editfns
+  ends by setting Voperating_system_release from uname(2) (editfns.c
+  136-146) and emacs.c:main runs it in every process, after load_pdump
+  in a dumped one; Emaxx took the value once, into the variables'
+  initial table, so its image carried the dump builder's release (the
+  release binary of 36d4a11e, built before the change, printed
+  6.18.44-fc-v5705 where GNU's, dumped on 19 December, printed this
+  kernel's 6.18.44-fc-v5796).  Not a regression of the round, nor a
+  crash, hang or data loss; it is fixed here because the gate cannot
+  pass without the fix or without rebuilding the image, which would only
+  hide it.  d8b14422 (the test, failing before the fix) sets the
+  variable as a dump would and asks init_after_pdump_load for uname's
+  release; 45bc422c makes init_editfns set it after the user names, as
+  GNU's does, and the table leave it nil, as DEFVAR_LISP does.
+  **Validation** of the round's commits through 45bc422c, gate profile,
+  one test thread a process, run as a user other than root: the grouped
+  gate 3,918 passed, 0 failed, 2 ignored (the earlier gate on 36d4a11e
+  failed one test,
+  `operating_system_release_is_wired_to_the_uname_syscall', the finding
+  above, after the container's kernel changed); cli 30, cli_parity 318
+  (the round's two tests among them), ert_runner 3, native_comp_identity
+  1, native_thread_continuations 18, package_lifecycle 5,
+  runtime_ownership 7 and runtime_forgotten_handle 1; the doctests, 9
+  passing and 18 that must fail to compile; the harness's own tests 59.
+  The round audit reports no hard finding, 427 changed lines with 3
+  tests and 3 assertions added.  Clippy `-D warnings' and rustfmt clean.
+  **Cost** (callgrind, the minimal environment, the base b473a, round
+  472's code, the head h473d, 36d4a11e's release, its .text
+  byte-identical to the fix pass's measured s473f; the final head's
+  release h473e, 45bc422c's, differs from h473d in two functions alone
+  by a normalized objdump, init_editfns and init_once_and_syms_of, which
+  only startup runs): `funcall' 352.2 to 342.2 (GNU 316.0, its base
+  50.0, in the same session), an excess of +25.1 against 5.7's bound of
+  18.5 (the base +35.1); native `apply' 563.2 to 553.1, native `mapcar'
+  4,756.9 to 4,656.9 and `maphash' 3,176.1 to 3,076.1 of byte-compiled
+  callees (ten a unit); the three natively compiled callees equal to the
+  base; every other native probe within 0.1; probes.sh within 2 but
+  native `funcall' and `apply' 9.9 and 10.0 cheaper, mapcar-bc 33,692.3
+  to 33,488.2, callint 1,160,043.7 to 1,159,960.3, killall 16.4,
+  callint-p 7.1 and apply-11 3.1 cheaper, and lex-rec 43,535.2 to
+  43,541.9 (+6.7), by fn.py +5.0 at PAD min and +5.7 at PAD 1000,
+  live_small_vector_holding +4.7 and +6.6, form H's trade (below), over
+  the head's own placement (92f5f4c6: lex-rec -1.1 and +3.2 by fn.py,
+  live_small_vector_holding 0.0 to +2.9 over eight environments and
+  never below the base, round 471's literal test not met; the placement
+  resting, as round 472's did, on the code: the arm the only function
+  changed, executed 0 times a unit in lex-rec).  Startup, four runs
+  each, in one session: the base 111,448,056 to 111,449,532, h473d
+  111,443,914 to 111,446,232, the final head 111,446,939 to 111,450,140,
+  its mean 112 over the base's and within the base's own spread
+  (45bc422c's uname call in every process, GNU's, about 3,500).
+  **Recorded by name**: "the entry frame's return read as GNU's,
+  lex-rec's scan" (a trade, the landing side's): form H, GNU's form of
+  exec_byte_code's exit, takes 2 instructions from every return of byte
+  code to a caller outside the byte-code loop (mapcar-bc 204.1, callint
+  83.4, killall 16.4, native `funcall' and `apply' 2.0 a unit cheaper)
+  and makes lex-rec about 4.5 instructions a unit dearer against the
+  head (fn.py +4.5, +4.9, +4.9 and +2.5 at PAD min, 1000, 37 and 200),
+  all in live_small_vector_holding, the collector's conservative scan,
+  whose code does not change, reading run_verified's stack slots, which
+  form H fills differently.  **`funcall''s path** on the final code
+  (h473d's listing, the re-check's): direct_native_funcall 58, the arm
+  121 (129 at the base), run_verified 106 (108 before form H, which
+  takes the early pop, the payload move and a jump-erratum `xchg' and
+  adds a copy of SP and the read of TOP), +25.1 measured against GNU's
+  Ffuncall, funcall_general, funcall_lambda and exec_byte_code.  By
+  class: credits -83; the bound 3; A2.3 covered 15; (a) 6 (S24 4, est.;
+  S26 2); (b) shown 47 (F2 2, F9 6, F13 13, F14 6, F15 3, F18 2, R3 7,
+  R4 3, R5 5); the jump-erratum padding 3 (F8, F11, F15); (c) not
+  covered 34 (F5 3, F6 1, F11 5, F17 4, R3 14, R5 7); -83 + 3 + 15 + 6 +
+  47 + 3 + 34 = 25.  The twelve instructions the review found unshown
+  are each shown by a form that is GNU's, built and measured (forms B,
+  D, E, F, G and G', each dearer than the code kept on a covered probe;
+  form F takes 2 from `funcall' at +3.0, +4.9 and +8.0 on the native and
+  subr arms and native `apply' of a natively compiled function, a trade
+  that fails the condition) or removed (R5's move, by form H).  No
+  unshown piece is left on the path.  S24 (F9) and S26 (F6) change it
+  again, so its final code's deviations are recorded with them.
 - **Round 367 is unfinished: its draft is packaged in `wip/r367/`, and
   `src/` is round 366's.**  The subject is the finding below that `nil'
   and `t' are symbols to eval_sub.  `wip/r367/impl.patch` is the change
@@ -33670,6 +33851,25 @@ ert-tests as a whole 26,307 ms against 27,211.
   1.39), package-tests (5.80 against 5.49) and flymake-tests (9.37
   against 9.14).
 
+**On `bd90a90`** (round 472): the Rust gate (run 52020471345) passed on
+  its first attempt: 3,917 library tests, the eight integration targets
+  (381, the round's guard among them), the binaries' tests (63) and the
+  doc stage, nine doctests passing and eighteen that must fail to
+  compile, none failed.  The frozen run (run 52020479271) matched all
+  7,928 outcomes with no unsuccessful execution and no accepted pair
+  (`eglot-test-rust-completion-exit-function' passed on both sides,
+  7.30 s and 7.13 s).  Setup 70.3 s against 65.8 s (1.070), test bodies
+  276.1 s against 267.6 s (1.032), in all 1.039 (GNU's suite took
+  333 s, a slower runner than round 471's 275 s); process-tests'
+  bodies took 2.14 s against 1.94 s; without process-tests the bodies
+  read 1.031, without it and the eglot file 1.039, and over the 39
+  files whose body took GNU more than a second the median of the
+  per-file body ratios is 1.023.  The widest body gaps are tramp-tests
+  (21.38 s against 18.71 s), comp-tests (15.60 against 14.52), mule-tests
+  (2.73 against 2.03), semantic-utest-ia (3.15 against 2.49),
+  package-tests (6.74 against 6.20) and electric-tests (0.93 against
+  0.56).
+
 **The eglot mismatch of rounds 383 to 389 is GNU's own race**, found on
   25 Nov by running the one test alone.
   `eglot-test-rust-completion-exit-function' connects twice
@@ -33696,6 +33896,17 @@ ert-tests as a whole 26,307 ms against 27,211.
   The first acceptance was in round 396's run: GNU's side timed out.
 
 **Findings recorded, not fixed:**
+- **Found after the scope lock (round 473), outside the round.**  The
+  older cli_parity test
+  `byte_code_returning_to_c_with_a_binding_left_is_undone_where_gnu_is_undefined'
+  asserts Emaxx's own answer to a program that returns to C with a
+  binding left, and runs GNU's binary on it, asserting that GNU dies of
+  a signal with nothing printed; round 473's row of the same kind
+  asserts no value and does not run GNU.  `callint' moves by about 170
+  instructions a unit with the environment alone (fn.py at PAD min
+  against 1000, the same binary), in obarray lookups, unchanged code; a
+  probe near its limit of 50 is settled by fn.py in more than one
+  environment.
 - **Found after the scope lock (round 472), outside the round.**  Native
   code's `apply' with a spread list of one element leaves `apply''s own
   frame with that list unspread: GNU's Fapply stores the list's car into

@@ -207,13 +207,22 @@ impl Interpreter {
     /// real uid's account, Vuser_login_name from LOGNAME or USER, else
     /// the effective uid's account, Vuser_full_name from NAME, else the
     /// account the login name claims, with "unknown" where GNU answers
-    /// it).  emacs.c:main runs it in every process, dumped or not; a
-    /// name looked up again on every reference answered differently when
-    /// one account lookup failed under load (the 2026-09-10 gate).
+    /// it), then Voperating_system_release from uname(2)'s release
+    /// (136-146).  emacs.c:main runs it in every process, dumped or not,
+    /// so a loaded image answers this process's names and kernel, not
+    /// the dump builder's; a name looked up again on every reference
+    /// answered differently when one account lookup failed under load
+    /// (the 2026-09-10 gate).
     pub(crate) fn init_editfns(&mut self) {
         for (name, value) in editfns_identity() {
             self.set_global_binding(name, value);
         }
+        self.set_global_binding(
+            "operating-system-release",
+            primitives::uname_field(primitives::UnameField::Release)
+                .map(|release| Value::String(release.into()))
+                .unwrap_or(Value::Nil),
+        );
     }
 
     /// emacs.c:main after load_pdump: the process state the image does
@@ -482,6 +491,31 @@ mod tests {
             primitives::call(&mut interpreter, "text-quoting-style", &[], &mut Env::new(),)
                 .expect("process quoting style"),
             Value::symbol(if utf8 { "curve" } else { "grave" }),
+        );
+    }
+
+    #[test]
+    fn restored_process_replaces_the_dump_builders_operating_system_release() {
+        // editfns.c:init_editfns (136-146), which emacs.c:main runs in
+        // every process after load_pdump, sets `operating-system-release'
+        // from uname(2): an image built under one kernel and loaded under
+        // another answers the second kernel's release.
+        let mut interpreter = Interpreter::new();
+        interpreter.set_global_binding(
+            "operating-system-release",
+            Value::String("zz-dump-builders-release".into()),
+        );
+        interpreter
+            .init_after_pdump_load()
+            .expect("initialize the restored process");
+        let expected = primitives::uname_field(primitives::UnameField::Release)
+            .map(|release| Value::String(release.into()))
+            .unwrap_or(Value::Nil);
+        assert_eq!(
+            interpreter
+                .symbol_value_cell("operating-system-release")
+                .expect("restored release"),
+            expected,
         );
     }
 

@@ -1624,7 +1624,7 @@ impl Interpreter {
     /// debugger's stop at the next call; no fatal signal for maybe_quit
     /// and no collection due): a byte-code closure (FUNC, or the one in
     /// its function cell) run at once, as `funcall_unnamed' would reach
-    /// it, its frame entered in this one (`funcall_closure_in_place'),
+    /// it, its frame entered in this one (`funcall_closure_recorded'),
     /// and a subr or a native-compiled function called as Bcall's
     /// `call_plain' calls them, the frame recorded around the call.
     /// None, with nothing changed, for any other case.

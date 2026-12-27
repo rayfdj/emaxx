@@ -5192,17 +5192,23 @@ unsafe fn signal_plain_funcall_arity(
 /// of CLOSURE, FUNCTION's own closure or the one in its function cell,
 /// when it is byte code, under the conditions of
 /// `invoke_plain_native_funcall', as `plain_funcall' runs one for Rust:
-/// the frame recorded, the closure's activation entered in this frame
-/// (`funcall_closure_in_place', which counts the arguments as
-/// funcall_lambda does), then Ffuncall's `backtrace_debug_on_exit
-/// (count)' and the frame's pop.  The callee can run Lisp, which can
-/// switch threads, so the interpreter and the environment are taken from
-/// the activation for each step and no reference to them is kept across
-/// the call.  Out of line, as exec_byte_code is below Ffuncall, so that
-/// the native and subr arms keep the registers they had.  The call's
-/// word, or its error remembered and 0, after the frame's pop.  None,
-/// with nothing changed, for an interpreted closure (funcall_lambda's
-/// other case) or when an entry test fails.
+/// the frame recorded, then the closure's activation entered in this
+/// frame with the record's depth (`funcall_closure_recorded', which
+/// counts the arguments as funcall_lambda does), whose ends take
+/// Ffuncall's `backtrace_debug_on_exit (count)' and the frame's pop: a
+/// return of the verified loop that left the specpdl and the backtrace
+/// as long as at its entry (`run_entered_then's compare) by
+/// `RecordedCall', which then reads the record at its index unchecked,
+/// every other end by `leave_recorded_call'.  The callee can run
+/// Lisp, which can switch threads: the references to the interpreter
+/// and the environment the call is given are made from the activation's
+/// pointers before it and serve its exit, as `plain_funcall's own do,
+/// and this frame makes none after it but for an error remembered
+/// (S-DERIVED).  Out of line, as exec_byte_code is below Ffuncall, so
+/// that the native and subr arms keep the registers they had.  The
+/// call's word, or its error remembered and 0, after the frame's pop.
+/// None, with nothing changed, for an interpreted closure
+/// (funcall_lambda's other case) or when an entry test fails.
 #[inline(never)]
 fn invoke_plain_bytecode_funcall(
     active: &ActiveCall,
@@ -5223,25 +5229,15 @@ fn invoke_plain_bytecode_funcall(
     // which keeps each word live until the call returns; byte code
     // returns to this frame.
     let values = unsafe { live_values(arguments.slice()) };
-    let result = crate::lisp::bytecode::vm::funcall_closure_in_place(
+    // The call and Ffuncall's exit of it, the record popped, as
+    // `plain_funcall's closure arm takes them.
+    let result = crate::lisp::bytecode::vm::funcall_closure_recorded(
         unsafe { &mut *active.interpreter.get() },
         closure,
         values,
         unsafe { &mut *active.environment.get() },
+        depth,
     );
-    // As `plain_funcall's closure arm: the activation leaves the call's
-    // record the innermost, which a value not marked for the debugger
-    // takes off at once.
-    if let Ok(value) = result
-        && unsafe { &mut *active.interpreter.get() }.leave_innermost_funcall(depth)
-    {
-        return Some(value.word());
-    }
-    // The exit debugger, which a marked record calls, runs Lisp too.
-    let result =
-        unsafe { &mut *active.interpreter.get() }
-            .settle_call_result(depth, result, unsafe { &mut *active.environment.get() });
-    unsafe { &mut *active.interpreter.get() }.leave_plain_funcall(depth);
     Some(match result {
         Ok(value) => value.word(),
         Err(error) => {

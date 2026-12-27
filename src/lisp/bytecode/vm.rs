@@ -2823,8 +2823,6 @@ fn run_verified(
                 0o206 => goto_if_else_pop!(false),
                 // Breturn.
                 0o207 => {
-                    let value = *slot!(0);
-                    drop_values!(1);
                     let state: &mut crate::lisp::eval::InterpreterState = vm.interp;
                     if state.bc_frames.len() <= vm.state.frames_base {
                         // No caller frame in this activation: the frame is
@@ -2834,18 +2832,24 @@ fn run_verified(
                         // keep a jmp_buf into the dead frame): the full
                         // return takes it off.
                         if state.bc_handlers.len() != vm.state.handlers_base {
+                            let value = *slot!(0);
+                            drop_values!(1);
                             // SAFETY: sp lies within the active frame.
                             state.bc_stack.top = unsafe { sp.offset_from(words) as usize } + 1;
                             leave!(FastExit::Return(value));
                         }
                         // exec_byte_code's `exit:', its return to its C
-                        // caller: `bc->fp = bc->fp->saved_fp', and the value
-                        // in registers.
+                        // caller: `bc->fp = bc->fp->saved_fp', and then
+                        // `result = TOP' returned.
                         // SAFETY: the active frame is the one the
-                        // activation's entry made.
+                        // activation's entry made; leaving it restores the
+                        // frame, base and top and writes no word, so TOP
+                        // is still the value at sp.
                         unsafe { state.bc_stack.leave_entered_frame() };
-                        return Some(value);
+                        return Some(*slot!(0));
                     }
+                    let value = *slot!(0);
+                    drop_values!(1);
                     // SAFETY: sp lies within the active frame.
                     let top = unsafe { sp.offset_from(words) as usize } + 1;
                     // With unwinding to do, the return leaves the loop, the
@@ -4522,8 +4526,8 @@ pub(crate) fn funcall_closure(
     funcall_closure_in_place(interp, closure, args, env)
 }
 
-/// `funcall_closure' in its caller's frame, Ffuncall's (`plain_funcall'):
-/// GNU's exec_byte_code runs in the frame below Ffuncall's, which
+/// `funcall_closure''s body, in line in its one caller: GNU's
+/// exec_byte_code runs in the frame below Ffuncall's, which
 /// funcall_general and funcall_lambda reach by tail jumps, and so its
 /// entry is here.  A closure whose cached program takes the arguments
 /// enters the verified loop at once; any other goes on out of line.
@@ -4546,9 +4550,10 @@ pub(crate) fn funcall_closure_in_place(
 }
 
 /// `funcall_closure_in_place' from Ffuncall's frame whose record of the
-/// call is at RECORD, the innermost (`plain_funcall'), and Ffuncall's
-/// exit of the call: `backtrace_debug_on_exit (count)', `specpdl_ptr--'
-/// and `lisp_eval_depth--'.  The backtrace the activation leaves behind
+/// call is at RECORD, the innermost (Rust's `plain_funcall' and native
+/// code's `invoke_plain_bytecode_funcall'), and Ffuncall's exit of the
+/// call: `backtrace_debug_on_exit (count)', `specpdl_ptr--' and
+/// `lisp_eval_depth--'.  The backtrace the activation leaves behind
 /// is that record's, so the test of the backtrace on its fast return is
 /// the test that RECORD is still the innermost, which the exit then
 /// reads without looking again.
@@ -4717,9 +4722,11 @@ fn run_entered_inline(
     args: &[Value],
     env: &mut Env,
 ) -> Result<Value, LispError> {
-    // The call is inline in the caller's frame, Ffuncall's for
-    // `funcall_closure_in_place', which funcall_general and
-    // funcall_lambda leave for exec_byte_code by tail jumps.
+    // The call is inline in its caller's frame: `funcall_closure''s,
+    // whose body `funcall_closure_in_place' is, a frame of its own below
+    // its caller's as exec_byte_code's is below Ffuncall's (funcall_general
+    // and funcall_lambda leave for it by tail jumps), or `run_entered''s,
+    // below Fbyte_code's `execute_closure'.
     let unwinds = interp.specpdl_index();
     let backtrace = interp.backtrace_frames_len();
     run_entered_above(interp, program, function, args, env, unwinds, backtrace)
