@@ -6559,7 +6559,8 @@ fn native_funcall_takes_each_case_after_its_one_record_as_ffuncall() {
     // A guard for the D4 plan's stage S24, which gives native code one
     // Ffuncall path.  GNU's Ffuncall (eval.c 3067-3101) records its frame
     // (3086) before funcall_general (3031-3065) reads a symbol's
-    // function cell once (3035-3037: t is a symbol, nil is not), follows
+    // function cell once (3035-3037: t is a non-nil symbol, nil is
+    // excluded by `!NILP (fun)'), follows
     // an alias by indirect_function, calls a SUBRP that is no dynamic
     // native function by funcall_subr (a native function of seven or
     // eight arguments by its switch, 3148-3176; a wrong count signalled,
@@ -6997,7 +6998,9 @@ fn native_funcall_of_backtrace_eval_evaluates_in_each_frame_as_ffuncall() {
     // frames; an error is printed.  The same program again with Edebug
     // loaded and `edebug-entered' t, where a native call records its
     // caller's environment in the frame for the debugger (Emaxx's
-    // capture, A2.3's): GNU's answers are the same with and without it.
+    // capture, A2.3's): GNU's answers are the same with and without it,
+    // so these rows pin the answers under Edebug, not whether the
+    // capture is made, which no row against GNU can show.
     let corpus = Corpus::new();
     let program = corpus.write(
         "native-funcall-backtrace-eval.el",

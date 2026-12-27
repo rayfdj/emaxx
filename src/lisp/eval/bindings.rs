@@ -85,9 +85,12 @@ impl InterpreterState {
 }
 
 /// indirect_function's step (data.c 2519-2520) from a function cell's
-/// content: the symbol whose cell comes next when it is SYMBOLP and not
-/// nil (t among them, lispsym's t), None when it is the function itself.
-/// `lookup_function_symbol_chain' walks the alias chain by it.
+/// content: the symbol whose cell comes next when it is a bare symbol
+/// (BARE_SYMBOL_P) and not nil, t among them (lispsym's t), None when it
+/// is the function itself.  GNU's SYMBOLP also takes a symbol with
+/// position while `symbols-with-pos-enabled' is non-nil; this step does
+/// not (the base did not either).  `lookup_function_symbol_chain' walks
+/// the alias chain by it.
 #[inline(always)]
 fn indirect_function_step(binding: Value) -> Option<SymbolName> {
     if binding.is_nil() {
@@ -881,9 +884,9 @@ impl Interpreter {
         env: &Env,
     ) -> Result<Value, LispError> {
         // eval_sub's and funcall_general's `fun = XSYMBOL (fun)->u.s.function,
-        // SYMBOLP (fun)': a function cell that is no symbol is the function
-        // itself; a symbol (t too), a void cell or a cycle takes the
-        // out-of-line walk.
+        // SYMBOLP (fun)', tested as BARE_SYMBOL_P: a function cell that is
+        // no bare symbol is the function itself; a bare symbol (t too), a
+        // void cell or a cycle takes the out-of-line walk.
         match self.raw_function_binding_symbol(symbol, env) {
             Some(binding) if !binding.is_symbol() => Ok(binding),
             _ => self.lookup_function_symbol_chain(symbol, env),
