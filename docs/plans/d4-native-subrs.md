@@ -1532,7 +1532,12 @@ dynamic native function's padding, stays: below, outside S24).
   non-nil, by its bare symbol) walked from there, indirect_function's
   walk (3037, `direct_funcall_target`'s walk started from FUN), what it
   finds taken as below; nil, void-function with the original function
-  (3047-3048); a subr, byte code, or a native function of C8, C9 or C10,
+  (3047-3048), not the symbol the walk started from (the evaluator's
+  walk names that one, `bindings.rs:884-886`, 904-906, so started from
+  FUN it would answer `(void-function b)` for `a` aliased to a void `b`
+  where GNU answers `(void-function a)`; the cold general signals with
+  the original function itself); a subr, byte code, or a native
+  function of C8, C9 or C10,
   `target.invoke` (C8's call, C9's signal); a dynamic native function
   (C7), an interpreted closure (C20), a lambda list (C3) or a module
   function (C6), funcall_body given FUN, as funcall_lambda is given
@@ -1614,7 +1619,7 @@ dispatch, the word moved to `%r12` and back).
 | `funcall-subr` (191.1) | -2: `backtrace-eval`'s `cmp; je` (ba5f52-ba5f59) | -4 to 0 (judgment) |
 | `funcall-native` (188.1) | 0 | -2 to +2 (judgment) |
 | `apply` of byte code (553.1) | -1 (the arm's pieces as `funcall`'s, Fapply's dispatch in line) | -2 to +4 |
-| `mapcar` of byte code (4,656.9; ten calls a unit) | -10 a unit | -20 to +70 |
+| `mapcar` of byte code (4,656.9; ten calls a unit) | -10 a unit | -20 to +75 |
 | `maphash` of byte code (3,076.1; ten calls a unit) | -20 a unit: as `mapcar`, and round 472's `jmp` past the subr arm's tests, which come before the dispatch, may go | -30 to +30 |
 | `native-mapcar-nat`, `native-maphash-nat`, `native-apply-nat` (3,048.4, 1,396.1, 424.1) | 0 | -10 to +30 a unit: the stage's risk, the in-line Ffuncall in mapcar1, Fmaphash and Fapply's entry changing shape (one copy of the tests and the record before the dispatch, in place of one in each in-line arm) |
 | every other native probe | 0 | within 0.5 |
@@ -1646,9 +1651,9 @@ for the three callers at once); `backtrace-eval`'s dead exclusion in its
 own commit, measured apart (`funcall-subr`); between the two,
 `backtrace-eval` goes to the cold general, as the full path takes it
 now.  Form A, GNU's order, is S24's form: it lands if it meets the
-condition and costs no more than form R.  Beside it the round builds
-form R only to measure it, not committed: the tests once before the
-dispatch, each arm keeping its record (the function passed, its own
+condition and costs no more than form R on any probe.  Beside it the
+round builds form R only to measure it, not committed: the tests once
+before the dispatch, each arm keeping its record (the function passed, its own
 index), no arm declining (C7 to C10 and C20 taken after the arm's record
 by the cold general, C1 to C6 by the cold general with its own record):
 by reading `funcall` -4 (the `Option` and the `jmp`), no index passed,
@@ -1677,7 +1682,7 @@ comment (`rt:5050-5051`, "the plain arms decline while
 debug-on-next-call is set"), `plain_bcall_entry`'s (`core.rs:2779-2780`)
 and the subr arm's on `backtrace-eval` (`rt:5085-5087`); C14's frame
 becomes the native shape every other native call records, where
-`funcall_unnamed` records a borrowed one (`core.rs:1691`); and its entry
+`funcall_unnamed` records a borrowed one (`core.rs:1692`); and its entry
 records that S6 leaves 5.8's (c) list and 5.9's A2.3 list.  It measures
 every native probe of 5.1 and 5.8, probes.sh with its three natively
 compiled callees, and startup, for form A, form R and the base in one
@@ -1700,7 +1705,8 @@ native functions of seven and eight fixed arguments, each count; C6, a
 vector, a record and a symbol with position as the function, the last
 with `symbols-with-pos-enabled` nil and t (invalid-function, or the
 bare symbol's function called), the frames at the signal; C2, C3, C5,
-C20, `handler-bind`'s frames at the signal for void (a symbol, t),
+C20, `handler-bind`'s frames at the signal for void (a symbol, t, an
+alias to a void symbol, whose data is the alias, GNU's original_fun),
 invalid-function (a number, a string, a list whose car is no symbol, a
 malformed lambda list) and an interpreted closure that signals, throws,
 is given a wrong count and marks its frame with `backtrace-debug`, and
