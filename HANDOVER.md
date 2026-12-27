@@ -285,6 +285,11 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   exist, no deviation needed; the byte-code arm's `Option' and function
   go but its record's index comes, so `funcall' is read at -1 (-2 to
   +4).  S24's code is next.
+  Round 476: S24's one Ffuncall path built in GNU's order (form A) and
+  beside it (form R): each makes `funcall' 6.9 and `apply' 2.9 dearer,
+  so neither lands and the 4 are a trade recorded by name; a function
+  cell holding t is now followed as indirect_function follows it, for
+  every caller.  S25 is next.
 - **Done: D9** (round 376).  A one-argument recursion of dynamic-binding
   byte code costs 634.0 instructions a level against GNU's 636.2 (693.0
   before); the lexical one 360.1 against 314.9, and the suite's
@@ -29021,6 +29026,108 @@ setup_process_coding_systems's check now refuses). A 13-form
   round's diff is the plan); rustfmt and `cargo check' clean; the round
   audit reports no hard finding.  **Cost**: none; the binary is round
   474's.
+- **Round 476: D4 stage S24's one Ffuncall path built in GNU's order and
+  measured, not landed, a trade recorded by name; a function cell
+  holding t followed as indirect_function follows it (M2, D4; not
+  closed).**  **GNU**: Ffuncall records its frame (eval.c 3086) and
+  funcall_general (3031-3065) reads a symbol's function cell once, `fun
+  = XSYMBOL (fun)->u.s.function, SYMBOLP (fun)' and indirect_function
+  (data.c 2519-2520: every non-nil symbol, t among them, is followed to
+  its own cell), signalling void-function with the symbol called when
+  the walk ends at a void cell (3047-3048); eval_sub's call of a form
+  reads it the same way.  **Before**: native `funcall' declines to the
+  full path in twenty cases (round 475's design), and the evaluator's
+  `lookup_function_symbol' took a function cell holding t as the
+  function itself, so a symbol whose function is t, or an alias chain
+  ending in t, signalled invalid-function from eval, `funcall', `apply',
+  `mapcar', byte code and native code, `func-arity' and `documentation'
+  named t in their void-function, and `functionp' answered nil after
+  `(fset t 'car)'.  **The change**: 701843ce makes
+  `lookup_function_symbol''s in-line test and its alias walk
+  (`indirect_function_step') follow every non-nil bare symbol, t among
+  them, so each caller answers GNU's; a2030c62 corrects comments (the
+  step tests BARE_SYMBOL_P, not SYMBOLP: a symbol with position in a
+  function cell while `symbols-with-pos-enabled' is non-nil is still not
+  followed, as at the base).  **S24**, as round 475's design: form A
+  (GNU's order: the entry's tests once, the record in line before the
+  dispatch, a cold entry and a cold general made of the full path) and
+  form R (the tests once, the records in the arms) were built and
+  measured (bin/h476a, bin/s476r; their diffs in the notes' scratch):
+  each takes every case after one record, but `funcall' 342.2 to 349.1
+  and `apply' 553.2 to 556.1 on both, `mapcar' and `maphash' of byte
+  code +92.6 and +60.0 (form A), while `funcall-native' 188.1 to 180.1
+  and the three native callees 57.7, 70.1 and 8.9 cheaper: the entry's
+  tests hoisted before the dispatch keep ACTIVE and the shell's pointer
+  live into the other arms, spilled at the shared site the byte-code
+  path runs too (round 475's estimate of 4 also missed the record's
+  index the arm must be given since S22).  Neither meets the condition;
+  the landing side keeps the base's form, `funcall' being the probe
+  above 5.7's bound, and records the 4 (the byte-code arm's `Option' 3
+  and the function passed for its record 1) by name as that trade, "the
+  native arms' decline kept", shown by forms A and R (the plan's "S24's
+  result (round 476)", 7643124f, d74265ce, 63ef49c3).  The subr arm's
+  dead `backtrace-eval' test (an exclusion GNU lacks, whose full path
+  captures no context either) is not removed: its removal (bin/h476x)
+  makes `funcall-subr' 1.0 and `funcall-native' 2.0 cheaper but `mapcar'
+  20.1, `maphash' 10.0, `native-mapcar-nat' 20.1 and
+  `native-maphash-nat' 19.9 dearer, all executed jump-erratum padding in
+  the in-line Ffuncalls, a trade the landing side does not take; it is
+  recorded by name, "the subr arm's dead `backtrace-eval' test kept".
+  No static, cache, table, fast path or cold mark GNU lacks was added.
+  **Tests**, committed before the change: f65d068d, three cli_parity
+  tests of native `funcall', `apply' and `mapcar' (native functions of
+  seven and eight arguments at each count; a vector, a record, a bool
+  vector and a symbol with position with `symbols-with-pos-enabled' nil
+  and t; void, t, nil and aliases to a void symbol, whose data is the
+  alias; invalid functions and malformed lambda lists; interpreted
+  closures that signal, throw, take a wrong count or mark their frame;
+  dynamic native functions at each count; a quit under `debug-on-quit'
+  nil and t and throw-on-input's throw; debug-on-next-call's debugger
+  returning, throwing and signalling; post-gc-hook's frames; the depth's
+  signal; `backtrace-eval' at frames 0 to 4, and its rows under Edebug,
+  which pin the answers there, not the capture, GNU's answers being the
+  same); fdf3f901, a function cell holding t from every caller and after
+  `(fset t 'car)'.  GNU and the head print the same, plain and under
+  EMAXX_GC_VERIFY=1; the base differed in the rows of t.  No test
+  changed.  **The review** (one reviewer) passed the scope (the t fix
+  the only source change; the chain walk's assertion the same invariant
+  under the new step), the fix's behaviour against GNU on every caller
+  (`fset' refuses a cycle through t on both), the guard, the cost, S24's
+  figures, listings and builds and the exclusion's padding, and failed
+  three items, corrected by the landing side: F1, comments calling the
+  step SYMBOLP (a2030c62; 701843ce's message says so too); F2, the
+  plan's "the rest within 2" for the forms' probes.sh (63ef49c3:
+  `native-funcall' +7.1 and +7.0, `native-apply' +7.0 and +6.9,
+  `native-mapcar' -29.4 and -26.8, `callint-p' -14.0 and -9.9); F3, the
+  Edebug rows unable to show the capture (a2030c62 says so in the
+  guard); and noted that the 4 are the base's own structure, not LLVM's
+  code of GNU's form, and keeping them a trade (63ef49c3 records it so).
+  **Validation** of the round's commits through d74265ce, gate profile,
+  one test thread a process, run as a user other than root: the grouped
+  gate 3,918 passed, 0 failed, 2 ignored; cli 30, cli_parity 323 (the
+  round's four tests among them), ert_runner 3, native_comp_identity 1,
+  native_thread_continuations 18, package_lifecycle 5, runtime_ownership
+  7 and runtime_forgotten_handle 1; the doctests, 9 passing and 18 that
+  must fail to compile; the harness's own tests 59.  a2030c62 and
+  63ef49c3 change comments and the plan only; the release of 63ef49c3
+  has .text byte-identical to 701843ce's.  abi.rs's eight tests pass on
+  the gate profile.  The round audit reports no hard finding (a
+  `debug_assert!' rewritten to the same invariant under the new step),
+  654 changed lines with 4 tests and 6 assertions added.  Clippy `-D
+  warnings' and rustfmt clean.  **Cost** (callgrind, the minimal
+  environment, the base b476a, round 474's code, the head h476f,
+  701843ce's release): every native probe within 0.3 of the base, the
+  three native callees among them; `funcall' 342.2 (GNU 316.0, its loop
+  50.0 against 51.1), an excess of +25.1 against 5.7's bound of 18.5,
+  its path the base's instruction for instruction (normalized objdump);
+  probes.sh within 2 but `mapcar-bc' +3.7 (fn.py at PAD min and 1000:
+  run noise in startup functions) and `callint' +42.9 (the review -71.7,
+  within 50); startup above the base, +5,692 (the log) and +14,186 (the
+  review), four runs each, all in unchanged code (glibc memcmp's
+  page-cross path, hash and coding functions over different data), above
+  the base in every environment, so it rests on the per-instruction kind
+  of evidence round 474 used, not round 471's test: placed as layout by
+  the landing side.  .text 416 bytes smaller.
 - **Round 367 is unfinished: its draft is packaged in `wip/r367/`, and
   `src/` is round 366's.**  The subject is the finding below that `nil'
   and `t' are symbols to eval_sub.  `wip/r367/impl.patch` is the change
@@ -34042,6 +34149,58 @@ ert-tests as a whole 26,307 ms against 27,211.
   package-tests (6.74 against 6.20) and electric-tests (0.93 against
   0.56).
 
+**On `82934ec`** (round 473): the frozen run (run 52069904335) matched all
+  7,928 outcomes with no unsuccessful execution and no accepted pair
+  (`eglot-test-rust-completion-exit-function' passed on both sides,
+  7.07 s and 6.98 s).  Setup 66.1 s against 60.6 s (1.091), test bodies
+  269.7 s against 256.4 s (1.052), in all 1.059 (GNU's suite took
+  317 s); process-tests' bodies took 11.45 s against 1.54 s,
+  `process-tests/multiple-threads-waiting' 9.71 s of them, round 427's
+  wait; without process-tests the bodies read 1.013, without it and the
+  eglot file 1.019, and over the 38 files whose body took GNU more than
+  a second the median of the per-file body ratios is 1.019.  The widest
+  body gaps are tramp-tests (18.66 s against 16.56 s), comp-tests (14.90
+  against 13.91), package-tests (6.37 against 5.83), semantic-utest-ia
+  (3.21 against 2.56), mule-tests (2.39 against 1.80) and electric-tests
+  (0.83 against 0.56).  The Rust gate (run 52069894620) failed, and
+  failed again on its one re-run, on one library test,
+  `make_pipe_process_conses_process_h_s_struct': its census answered 199
+  vectors and 5,098 slots where GNU's answers 200 and 5,100, every other
+  test passing (the primitives group 1,065 of 1,066; the groups after it
+  not run).  Runs of the Rust gate at round 473's commits cb2320c0 and
+  36d4a11e (runs 52081179235, 52081188841) failed alike, round 472's
+  commit passed there again (run 52086815949), and a diagnostic build of
+  82934ec4 that logs the sweeps passed (run 52087286665): the answer
+  moves with the binary's layout.  The runner's own test binary fails
+  here too with the fixture image loaded; under gdb the extra objects
+  are a dead byte-code closure, cconv's `(lambda (fv) ...)', and its
+  constants vector, named by a stale interior pointer in a slot of
+  `Interpreter::funcall_value''s live frame that the call does not
+  write, which the conservative scan takes as a root, as GNU's
+  mark_maybe_pointer would (the notes' m2/r473-ci-census.md).  Round
+  474's build passes it on the runner (below); the test's dependence on
+  no stale word naming a dead object stays, its resolution the owner's.
+
+**On `261990e`** (round 474): the Rust gate (run 52100483061) passed on
+  its first attempt: 3,918 library tests (the census test above among
+  them), the eight integration targets (384, the round's guard among
+  them), the binaries' tests (63) and the doc stage, nine doctests
+  passing and eighteen that must fail to compile, none failed.  The
+  frozen run (run 52100494528) matched all 7,928 outcomes with no
+  unsuccessful execution and no accepted pair
+  (`eglot-test-rust-completion-exit-function' passed on both sides,
+  4.49 s and 4.40 s).  Setup 42.2 s against 41.0 s (1.029), test bodies
+  218.1 s against 209.6 s (1.041), in all 1.039 (GNU's suite took
+  251 s, a faster runner than round 473's 317 s); process-tests' bodies
+  took 11.64 s against 1.75 s, `process-tests/multiple-threads-waiting'
+  9.80 s of them, round 427's wait; without process-tests the bodies read
+  0.993, without it and the eglot file 0.995, and over the 33 files whose
+  body took GNU more than a second the median of the per-file body
+  ratios is 1.009.  The widest body gaps are tramp-tests (14.21 s
+  against 12.89 s), comp-tests (9.91 against 9.39), package-tests (5.65
+  against 5.29), autorevert-tests (2.01 against 1.70), semantic-utest-ia
+  (1.79 against 1.44) and mule-tests (1.44 against 1.03).
+
 **The eglot mismatch of rounds 383 to 389 is GNU's own race**, found on
   25 Nov by running the one test alone.
   `eglot-test-rust-completion-exit-function' connects twice
@@ -34068,6 +34227,16 @@ ert-tests as a whole 26,307 ms against 27,211.
   The first acceptance was in round 396's run: GNU's side timed out.
 
 **Findings recorded, not fixed:**
+- **Found after the scope lock (round 476), outside the round.**  The
+  evaluator's walks other than `lookup_function_symbol' stop at a cell
+  holding t: Fmacroexpand's (`macro_position_function_symbol'),
+  command-modes' (which also skips the property on every alias of the
+  chain), and keymap.rs's `indirect_function', which answers nil for t
+  itself; the base the same.  A symbol with position in a function cell
+  is not followed while `symbols-with-pos-enabled' is non-nil, where
+  GNU's SYMBOLP follows it; and a list whose car is a positioned
+  `lambda' is no lambda there, where GNU's EQ takes the bare symbol
+  (nothing makes that call today).
 - **Found after the scope lock (round 475), outside the round.**
   Fapply's own decline (an improper list, or a dynamic native function's
   padding) still sends native `apply' to Rust's Fapply.  Whether
