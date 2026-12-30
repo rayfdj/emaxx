@@ -993,32 +993,38 @@ const UNREGISTERED: usize = usize::MAX;
 ///
 /// The buffer is written through cells (`cells', `set') or the vector's
 /// own methods, and read through `Deref''s `&[T]'; there is no `&mut [T]'
-/// to hold across a collection (see `cells'):
+/// to hold across a collection (see `cells').  The examples take the
+/// vector as a parameter, since code outside the crate makes none; the
+/// test `root_buffer_tests::cells_and_set_store_into_the_buffer' runs
+/// the first one's stores:
 ///
 /// ```
-/// let mut rooted = emaxx::lisp::RootedVec::from_vec(vec![1, 2, 3]);
-/// rooted.cells()[0].set(4);
-/// rooted.set(1, 5);
-/// assert_eq!(rooted[..], [4, 5, 3]);
-/// ```
-///
-/// ```compile_fail,E0596
-/// let mut rooted = emaxx::lisp::RootedVec::from_vec(vec![1, 2, 3]);
-/// let slice: &mut [i32] = &mut rooted[..];
-/// slice[0] = 4;
+/// fn store(mut rooted: emaxx::lisp::RootedVec<i32>) {
+///     rooted.cells()[0].set(4);
+///     rooted.set(1, 5);
+/// }
 /// ```
 ///
 /// ```compile_fail,E0596
-/// let mut rooted = emaxx::lisp::RootedVec::from_vec(vec![1, 2, 3]);
-/// for element in rooted.iter_mut() {
-///     *element += 1;
+/// fn store(mut rooted: emaxx::lisp::RootedVec<i32>) {
+///     let slice: &mut [i32] = &mut rooted[..];
+///     slice[0] = 4;
+/// }
+/// ```
+///
+/// ```compile_fail,E0596
+/// fn bump(mut rooted: emaxx::lisp::RootedVec<i32>) {
+///     for element in rooted.iter_mut() {
+///         *element += 1;
+///     }
 /// }
 /// ```
 ///
 /// ```compile_fail,E0277
-/// let mut rooted = emaxx::lisp::RootedVec::from_vec(vec![1, 2, 3]);
-/// for element in &mut rooted {
-///     *element += 1;
+/// fn bump(mut rooted: emaxx::lisp::RootedVec<i32>) {
+///     for element in &mut rooted {
+///         *element += 1;
+///     }
 /// }
 /// ```
 ///
@@ -1570,6 +1576,19 @@ mod root_buffer_tests {
         assert_eq!(units.next(), Some(()));
         assert_eq!(units.next_back(), None);
         assert_eq!(units.next(), None);
+    }
+
+    /// The stores of the first example in `RootedVec''s documentation,
+    /// run: the example takes its vector as a parameter and nothing calls
+    /// it, so its assertion is here.  The thread holds the runtime, so no
+    /// other thread's collection reads the buffer while it is stored into.
+    #[test]
+    fn cells_and_set_store_into_the_buffer() {
+        crate::lisp::runtime::ensure_held();
+        let mut rooted = RootedVec::from_vec(vec![1, 2, 3]);
+        rooted.cells()[0].set(4);
+        rooted.set(1, 5);
+        assert_eq!(rooted[..], [4, 5, 3]);
     }
 
     /// A collection while a `&mut RootedVec' is live, a protected argument
