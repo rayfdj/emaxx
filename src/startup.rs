@@ -284,7 +284,9 @@ mod tests {
         let public = c(
             &mut interpreter,
             "file-accessible-directory-p",
-            &[Value::String(root.display().to_string().into())],
+            &[Value::String(crate::lisp::types::SharedText::new(
+                root.display().to_string(),
+            ))],
         );
         std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700))
             .expect("restore test directory permissions");
@@ -394,7 +396,9 @@ mod tests {
             .join("lisp")
             .canonicalize()
             .expect("GNU Lisp source root");
-        let root_value = Value::String(root.display().to_string().into());
+        let root_value = Value::String(crate::lisp::types::SharedText::new(
+            root.display().to_string(),
+        ));
         let dump_path = Value::list([root_value]);
         // SAFETY: bootstrap environment write lock excludes other bootstraps.
         unsafe {
@@ -455,7 +459,11 @@ mod tests {
             std::fs::create_dir_all(directory).expect("create path contract directories");
         }
         std::fs::write(build.join("src/Makefile"), b"").expect("mark an out-of-tree build");
-        let directory = |path: &std::path::Path| Value::String(path.display().to_string().into());
+        let directory = |path: &std::path::Path| {
+            Value::String(crate::lisp::types::SharedText::new(
+                path.display().to_string(),
+            ))
+        };
         let mut interpreter = Interpreter::new();
         interpreter
             .set_global_binding_key(cached_symbol!("installation-directory"), directory(&build));

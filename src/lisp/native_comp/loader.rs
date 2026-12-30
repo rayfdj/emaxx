@@ -18,7 +18,9 @@ use crate::lisp::primitives::{
     check_hash_table, hash_table_lookup, hash_table_put, is_vector_value, read_from_lisp_source,
     string_like, string_storage_error, values_equal,
 };
-use crate::lisp::types::{Env, Kind, LispError, NativeFunctionRef, NativeUnitRef, Value};
+use crate::lisp::types::{
+    Env, Kind, LispError, NativeFunctionRef, NativeUnitRef, SharedText, Value,
+};
 use libloading::Library;
 use std::cell::{Cell, RefCell};
 use std::ffi::{CString, c_void};
@@ -391,7 +393,7 @@ fn load_failed(file: &Value, message: impl Into<String>) -> LispError {
     LispError::SignalValue(Value::list([
         Value::symbol("native-lisp-load-failed"),
         *file,
-        Value::String(message.into().into()),
+        Value::String(SharedText::new(message.into())),
     ]))
 }
 

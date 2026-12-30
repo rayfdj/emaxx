@@ -414,7 +414,7 @@ impl<F: FnMut(Value, Value) -> Result<bool, LispError>> MergeState<F> {
     ) -> Result<(), LispError> {
         debug_assert!(na > 0 && nb > 0 && ssa + na == ssb);
         self.needmem(na);
-        let mut temp = std::mem::take(&mut self.temp);
+        let mut temp = std::mem::replace(&mut self.temp, RootedVec::new());
         let result = self.merge_lo_with(list, temp.cells(), ssa, &mut na, &mut ssb, &mut nb);
         self.temp = temp;
         result
@@ -590,7 +590,7 @@ impl<F: FnMut(Value, Value) -> Result<bool, LispError>> MergeState<F> {
     ) -> Result<(), LispError> {
         debug_assert!(na > 0 && nb > 0 && ssa + na == ssb);
         self.needmem(nb);
-        let mut temp = std::mem::take(&mut self.temp);
+        let mut temp = std::mem::replace(&mut self.temp, RootedVec::new());
         let result = self.merge_hi_with(list, temp.cells(), ssa, na, ssb, nb);
         self.temp = temp;
         result

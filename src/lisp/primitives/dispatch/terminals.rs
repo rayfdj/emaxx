@@ -101,18 +101,19 @@ define_dispatch!(
                 interp.retire_terminal(terminal);
                 // FOR_EACH_FRAME's walk of Vframe_list, whose frames the
                 // collector marks.
-                let frames: crate::lisp::RootedVec<_> = interp
-                    .frame_states
-                    .iter()
-                    .filter(|frame| {
-                        frame.is_live()
-                            && frame
-                                .borrow()
-                                .terminal
-                                .is_some_and(|object| object.ptr_eq(&terminal))
-                    })
-                    .copied()
-                    .collect();
+                let frames = crate::lisp::RootedVec::from_iterator(
+                    interp
+                        .frame_states
+                        .iter()
+                        .filter(|frame| {
+                            frame.is_live()
+                                && frame
+                                    .borrow()
+                                    .terminal
+                                    .is_some_and(|object| object.ptr_eq(&terminal))
+                        })
+                        .copied(),
+                );
                 let result = frames.iter().try_for_each(|&frame| {
                     super::frames::delete_frame(interp, frame, true, true, env).map(|_| ())
                 });

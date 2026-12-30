@@ -145,18 +145,18 @@ fn included_ranges(
         if start < 0 || end < 0 {
             return Err(treesit_signal(
                 "treesit-range-invalid",
-                [Value::String(
-                    "RANGE is either overlapping, out-of-order or out-of-range".into(),
-                )],
+                [Value::String(SharedText::from_host_str(
+                    "RANGE is either overlapping, out-of-order or out-of-range",
+                ))],
             ));
         }
         let (start, end) = (start as usize, end as usize);
         if previous_end > start || start > end || end > buffer.point_max() {
             return Err(treesit_signal(
                 "treesit-range-invalid",
-                [Value::String(
-                    "RANGE is either overlapping, out-of-order or out-of-range".into(),
-                )],
+                [Value::String(SharedText::from_host_str(
+                    "RANGE is either overlapping, out-of-order or out-of-range",
+                ))],
             ));
         }
         let start_byte = buffer
@@ -570,7 +570,7 @@ impl Interpreter {
             let library = match unsafe { libloading::Library::new(&candidate) } {
                 Ok(library) => library,
                 Err(error) => {
-                    errors.push(Value::String(error.to_string().into()));
+                    errors.push(Value::String(SharedText::new(error.to_string())));
                     continue;
                 }
             };
@@ -578,7 +578,10 @@ impl Interpreter {
                 let constructor = library
                     .get::<unsafe extern "C" fn() -> tree_sitter::Language>(function.as_bytes())
                     .map_err(|error| {
-                        load_error("symbol-error", [Value::String(error.to_string().into())])
+                        load_error(
+                            "symbol-error",
+                            [Value::String(SharedText::new(error.to_string()))],
+                        )
                     })?;
                 constructor()
             };
@@ -805,7 +808,9 @@ impl Interpreter {
         if !parsed {
             return Err(treesit_signal(
                 "treesit-error",
-                [Value::String("Tree-sitter parser returned no tree".into())],
+                [Value::String(SharedText::from_host_str(
+                    "Tree-sitter parser returned no tree",
+                ))],
             ));
         }
         parser.need_reparse.set(false);

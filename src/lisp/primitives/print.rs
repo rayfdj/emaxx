@@ -1166,7 +1166,7 @@ pub(crate) fn invalid_syntax_in_buffer(
     }
     LispError::SignalValue(Value::list([
         Value::Symbol("invalid-read-syntax".into()),
-        Value::String(message.into()),
+        Value::String(SharedText::new(message)),
         Value::Integer(line as i64),
         column,
     ]))

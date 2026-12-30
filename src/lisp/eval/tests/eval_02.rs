@@ -56,7 +56,10 @@ fn define_derived_mode_preserves_a_predefined_abbrev_table() {
                 (abbrev-expansion
                  \"kw\" sample-preserved-mode-abbrev-table)))"
         ),
-        Value::list([Value::T, Value::String("keyword".into())])
+        Value::list([
+            Value::T,
+            Value::String(SharedText::from_host_str("keyword"))
+        ])
     );
 }
 
@@ -181,7 +184,7 @@ fn preloaded_fundamental_mode_runs_the_elisp_owned_reset_lifecycle() {
         ),
         Value::list([
             Value::symbol("fundamental-mode"),
-            Value::String("Fundamental".into()),
+            Value::String(SharedText::from_host_str("Fundamental")),
             Value::Nil,
             Value::Nil,
         ])
@@ -663,8 +666,8 @@ fn abbrev_expansion_respects_table_props_and_parent_tables() {
                     (abbrev-expansion \"FB\" child-abbrev-table)))"
         ),
         Value::list([
-            Value::String("parent".into()),
-            Value::String("FooBar".into()),
+            Value::String(SharedText::from_host_str("parent")),
+            Value::String(SharedText::from_host_str("FooBar")),
             Value::Nil,
         ])
     );
@@ -710,7 +713,7 @@ fn expand_file_name_joins_invocation_components() {
     let expected = exe.display().to_string();
     assert_eq!(
         eval_str("(expand-file-name invocation-name invocation-directory)"),
-        Value::String(expected.into())
+        Value::String(SharedText::new(expected))
     );
 }
 
@@ -726,7 +729,7 @@ fn expand_file_name_uses_dynamic_default_directory() {
         "(let ((default-directory {:?})) (expand-file-name \"child\"))",
         base
     );
-    assert_eq!(eval_str(&expr), Value::String(expected.into()));
+    assert_eq!(eval_str(&expr), Value::String(SharedText::new(expected)));
 }
 
 #[test]
@@ -863,7 +866,9 @@ fn bytecode_calls_lay_their_frames_on_one_stack_and_unwind_them_as_gnu_does() {
     );
     assert_eq!(
         result,
-        Value::String("(t (caught arith (arith-error 0) outer) (thrown (middle 1)) (caught wta wrong-type-argument outer) (middle 30 (middle 3)) (middle 30 (middle 3)) (top wrong-type-argument outer) (arity ((1 . 1) 0) outer) outer ((inner 0 (middle 0)) (unwound 0 (middle 0)) (inner 1 (middle 1)) (unwound 1 (middle 1)) (inner 2 (middle 2)) (unwound 2 (middle 2)) (inner 3 (middle 3)) (unwound 3 (middle 3)) (inner 3 (middle 3)) (unwound 3 (middle 3)) (inner x (middle x)) (unwound x (middle x))))".into())
+        Value::String(SharedText::from_host_str(
+            "(t (caught arith (arith-error 0) outer) (thrown (middle 1)) (caught wta wrong-type-argument outer) (middle 30 (middle 3)) (middle 30 (middle 3)) (top wrong-type-argument outer) (arity ((1 . 1) 0) outer) outer ((inner 0 (middle 0)) (unwound 0 (middle 0)) (inner 1 (middle 1)) (unwound 1 (middle 1)) (inner 2 (middle 2)) (unwound 2 (middle 2)) (inner 3 (middle 3)) (unwound 3 (middle 3)) (inner 3 (middle 3)) (unwound 3 (middle 3)) (inner x (middle x)) (unwound x (middle x))))"
+        ))
     );
 }
 
@@ -891,10 +896,10 @@ fn byte_compile_symbol_preserves_function_attributes() {
         Value::list([
             Value::T,
             Value::list([Value::Symbol("toto".into()), Value::Symbol("titi".into())]),
-            Value::String("P".into()),
+            Value::String(SharedText::from_host_str("P")),
             Value::T,
             Value::Integer(1),
-            Value::String("tata\n\n(fn X)".into()),
+            Value::String(SharedText::from_host_str("tata\n\n(fn X)")),
         ])
     );
 }
@@ -2029,8 +2034,10 @@ fn byte_compile_file_reports_an_unwritable_target_like_gnu() {
         result,
         Value::list([
             Value::Symbol("file-missing".into()),
-            Value::String("Opening output file".into()),
-            Value::String("Directory not writable or nonexistent".into()),
+            Value::String(SharedText::from_host_str("Opening output file")),
+            Value::String(SharedText::from_host_str(
+                "Directory not writable or nonexistent"
+            )),
             Value::T,
             Value::Nil,
         ])
@@ -2129,15 +2136,15 @@ fn read_errors_surface_as_invalid_read_syntax_with_gnu_condition_data() {
         Value::list([
             Value::list([
                 Value::Symbol("invalid-read-syntax".into()),
-                Value::String("Empty character name".into()),
+                Value::String(SharedText::from_host_str("Empty character name")),
             ]),
             Value::list([
                 Value::Symbol("invalid-read-syntax".into()),
-                Value::String("integer, radix 2".into()),
+                Value::String(SharedText::from_host_str("integer, radix 2")),
             ]),
             Value::list([
                 Value::Symbol("invalid-read-syntax".into()),
-                Value::String("nonsensical self-reference".into()),
+                Value::String(SharedText::from_host_str("nonsensical self-reference")),
             ]),
         ])
     );
@@ -2328,9 +2335,9 @@ fn byte_compile_warns_for_unused_args_and_ignored_assq_values() {
         ),
         Value::list([
             Value::T,
-            Value::String(String::new().into()),
+            Value::String(SharedText::new(String::new())),
             Value::T,
-            Value::String(String::new().into())
+            Value::String(SharedText::new(String::new()))
         ])
     );
 }
@@ -2397,7 +2404,7 @@ fn byte_compile_warns_for_dodgy_eq_and_eql_literal_args() {
             Value::T,
             Value::T,
             Value::T,
-            Value::String(String::new().into())
+            Value::String(SharedText::new(String::new()))
         ])
     );
 }
@@ -2463,7 +2470,7 @@ fn byte_compile_warns_for_dodgy_identity_member_literal_args() {
             Value::T,
             Value::T,
             Value::T,
-            Value::String(String::new().into())
+            Value::String(SharedText::new(String::new()))
         ])
     );
 }
@@ -2500,7 +2507,7 @@ fn loaded_cl_labels_keeps_nested_pcase_commas_inside_backquote_patterns() {
                             (concat "(" x " " y " " z ")")))
                        (prn3 nil nil nil)))"#,
             ),
-            Value::String("(nil nil nil)".into())
+            Value::String(SharedText::from_host_str("(nil nil nil)"))
         );
     });
 }
@@ -3368,47 +3375,47 @@ fn re_search_backward_revisits_adjacent_greedy_matches() {
             Value::list([
                 Value::Integer(34),
                 Value::Integer(35),
-                Value::String("9".into())
+                Value::String(SharedText::from_host_str("9"))
             ]),
             Value::list([
                 Value::Integer(33),
                 Value::Integer(34),
-                Value::String("8".into())
+                Value::String(SharedText::from_host_str("8"))
             ]),
             Value::list([
                 Value::Integer(32),
                 Value::Integer(33),
-                Value::String("7".into())
+                Value::String(SharedText::from_host_str("7"))
             ]),
             Value::list([
                 Value::Integer(24),
                 Value::Integer(25),
-                Value::String("6".into())
+                Value::String(SharedText::from_host_str("6"))
             ]),
             Value::list([
                 Value::Integer(23),
                 Value::Integer(24),
-                Value::String("5".into())
+                Value::String(SharedText::from_host_str("5"))
             ]),
             Value::list([
                 Value::Integer(22),
                 Value::Integer(23),
-                Value::String("4".into())
+                Value::String(SharedText::from_host_str("4"))
             ]),
             Value::list([
                 Value::Integer(9),
                 Value::Integer(10),
-                Value::String("3".into())
+                Value::String(SharedText::from_host_str("3"))
             ]),
             Value::list([
                 Value::Integer(8),
                 Value::Integer(9),
-                Value::String("2".into())
+                Value::String(SharedText::from_host_str("2"))
             ]),
             Value::list([
                 Value::Integer(7),
                 Value::Integer(8),
-                Value::String("1".into())
+                Value::String(SharedText::from_host_str("1"))
             ]),
         ])
     );
@@ -3851,7 +3858,7 @@ fn emacs_version_variable_matches_the_pinned_gnu_release() {
         eval_str_with_upstream_batch(
             "(format \"%s|%s|%s\" emacs-version emacs-major-version emacs-minor-version)"
         ),
-        Value::String("30.2|30|2".into())
+        Value::String(SharedText::from_host_str("30.2|30|2"))
     );
 }
 
@@ -3964,7 +3971,7 @@ fn locate_library_searches_configured_load_path() {
     interp.set_load_path(load_path);
     assert_eq!(
         eval_str_with(&mut interp, "(locate-library \"sample-lib\")"),
-        Value::String(library.display().to_string().into())
+        Value::String(SharedText::new(library.display().to_string()))
     );
 
     std::fs::remove_file(&library).unwrap();
@@ -4007,7 +4014,7 @@ fn autoload_registers_a_lazy_function_stub() {
         interp.lookup_function("sample-autoload", &env).unwrap(),
         Value::list([
             Value::Symbol("autoload".into()),
-            Value::String("sample-autoload".into()),
+            Value::String(SharedText::from_host_str("sample-autoload")),
             Value::Nil,
             Value::Nil,
             Value::Nil,
@@ -4029,7 +4036,7 @@ fn custom_autoload_records_expected_symbol_properties() {
         ),
         Value::list([
             Value::Symbol("noset".into()),
-            Value::list([Value::String("ps-print".into())]),
+            Value::list([Value::String(SharedText::from_host_str("ps-print"))]),
         ])
     );
 }
@@ -4073,11 +4080,11 @@ fn format_supports_float_precision_width_and_flags() {
                          (format "% .1f" 2))"#,
         ),
         Value::list([
-            Value::String("6.4".into()),
-            Value::String("  6.4".into()),
-            Value::String("006.4".into()),
-            Value::String("+1.00".into()),
-            Value::String(" 2.0".into()),
+            Value::String(SharedText::from_host_str("6.4")),
+            Value::String(SharedText::from_host_str("  6.4")),
+            Value::String(SharedText::from_host_str("006.4")),
+            Value::String(SharedText::from_host_str("+1.00")),
+            Value::String(SharedText::from_host_str(" 2.0")),
         ])
     );
 }
@@ -4097,11 +4104,11 @@ fn format_seconds_matches_fractional_upstream_cases() {
                           (format-seconds "%Y, %D, %H, %M, %z%S" 0)))"#,
             ),
             Value::list([
-                Value::String("1m 6.4s".into()),
-                Value::String("1m   6.4s".into()),
-                Value::String("1m 006.4s".into()),
-                Value::String("2m".into()),
-                Value::String("0 seconds".into()),
+                Value::String(SharedText::from_host_str("1m 6.4s")),
+                Value::String(SharedText::from_host_str("1m   6.4s")),
+                Value::String(SharedText::from_host_str("1m 006.4s")),
+                Value::String(SharedText::from_host_str("2m")),
+                Value::String(SharedText::from_host_str("0 seconds")),
             ])
         );
     });
@@ -4321,13 +4328,13 @@ fn parse_iso8601_time_string_applies_zone_offsets() {
                              (error (list 'error (car err) (cadr err)))))))"#,
             ),
             Value::list([
-                Value::String("1998-09-12 14:21:54".into()),
-                Value::String("1998-09-12 14:51:54".into()),
-                Value::String("1998-09-12 14:21:54".into()),
-                Value::String("1998-09-12 14:21:54".into()),
-                Value::String("1998-09-12 09:51:54".into()),
-                Value::String("1998-09-12 10:21:54".into()),
-                Value::String("1998-09-12 12:21:54".into()),
+                Value::String(SharedText::from_host_str("1998-09-12 14:21:54")),
+                Value::String(SharedText::from_host_str("1998-09-12 14:51:54")),
+                Value::String(SharedText::from_host_str("1998-09-12 14:21:54")),
+                Value::String(SharedText::from_host_str("1998-09-12 14:21:54")),
+                Value::String(SharedText::from_host_str("1998-09-12 09:51:54")),
+                Value::String(SharedText::from_host_str("1998-09-12 10:21:54")),
+                Value::String(SharedText::from_host_str("1998-09-12 12:21:54")),
                 Value::T,
             ])
         );
@@ -4367,9 +4374,9 @@ fn time_zone_rule_is_interpreter_local_and_setenv_tz_updates_it() {
                 "#
         ),
         Value::list([
-            Value::String("+0100 CET".into()),
-            Value::String("+0200 CEST".into()),
-            Value::String("+0000 UTC".into()),
+            Value::String(SharedText::from_host_str("+0100 CET")),
+            Value::String(SharedText::from_host_str("+0200 CEST")),
+            Value::String(SharedText::from_host_str("+0000 UTC")),
         ])
     );
 }
@@ -4568,10 +4575,10 @@ fn encode_time_obsolescent_calls_use_the_last_argument_as_zone() {
                              (encode-time '(52 27 18 10 3 2008 nil nil t))))"#,
         ),
         Value::list([
-            Value::String("2008-03-10T18:27:52".into()),
-            Value::String("2008-03-10T18:27:52".into()),
-            Value::String("2008-03-10T18:27:52".into()),
-            Value::String("2008-03-10T18:27:52".into()),
+            Value::String(SharedText::from_host_str("2008-03-10T18:27:52")),
+            Value::String(SharedText::from_host_str("2008-03-10T18:27:52")),
+            Value::String(SharedText::from_host_str("2008-03-10T18:27:52")),
+            Value::String(SharedText::from_host_str("2008-03-10T18:27:52")),
         ])
     );
 }
@@ -4669,7 +4676,11 @@ fn startup_mail_host_address_is_a_special_nil_binding() {
                          (funcall read-mail-host))
                        mail-host-address))"#,
         ),
-        Value::list([Value::Nil, Value::String("mail.example".into()), Value::Nil,])
+        Value::list([
+            Value::Nil,
+            Value::String(SharedText::from_host_str("mail.example")),
+            Value::Nil,
+        ])
     );
 }
 
@@ -4698,16 +4709,18 @@ fn user_identity_primitives_honor_dynamic_cells_and_gnu_uid_inputs() {
         ),
         Value::list([
             Value::list([
-                Value::String("Full Name".into()),
-                Value::String("Full Name".into()),
-                Value::String("login".into()),
-                Value::String("login".into()),
-                Value::String("real".into()),
+                Value::String(SharedText::from_host_str("Full Name")),
+                Value::String(SharedText::from_host_str("Full Name")),
+                Value::String(SharedText::from_host_str("login")),
+                Value::String(SharedText::from_host_str("login")),
+                Value::String(SharedText::from_host_str("real")),
             ]),
             Value::T,
             Value::T,
-            Value::String("Not an in-range integer, integral float, or cons of integers".into()),
-            Value::String("Invalid UID specification".into()),
+            Value::String(SharedText::from_host_str(
+                "Not an in-range integer, integral float, or cons of integers"
+            )),
+            Value::String(SharedText::from_host_str("Invalid UID specification")),
         ])
     );
 }
@@ -4738,7 +4751,7 @@ fn posix_tz_environment_drives_local_encode_and_decode_time() {
     );
     assert_eq!(
         interp.local_time_zone_rule,
-        Value::String("EET-2EEST,M3.5.0/3,M10.5.0/4".into())
+        Value::String(SharedText::from_host_str("EET-2EEST,M3.5.0/3,M10.5.0/4"))
     );
     let result = eval_str_with(
         &mut interp,
@@ -5074,11 +5087,11 @@ fn loaded_todo_mode_resource_state_survives_real_ert_macro() {
     );
     assert_eq!(
         window_history_probe,
-        Value::String("emaxx-window-one".into())
+        Value::String(SharedText::from_host_str("emaxx-window-one"))
     );
     interp.set_global_binding(
         "find-file-noselect-probe",
-        Value::String(noselect_file.display().to_string().into()),
+        Value::String(SharedText::new(noselect_file.display().to_string())),
     );
     assert_eq!(
         eval_str_with(
@@ -5280,12 +5293,12 @@ fn truncate_string_to_width_uses_display_columns() {
                        (truncate-string-to-width \"hi\" 2 0 nil t))))"
         ),
         Value::list([
-            Value::String("abc".into()),
-            Value::String("界".into()),
-            Value::String("a..".into()),
-            Value::String("cd".into()),
-            Value::String("h…".into()),
-            Value::String("hi".into()),
+            Value::String(SharedText::from_host_str("abc")),
+            Value::String(SharedText::from_host_str("界")),
+            Value::String(SharedText::from_host_str("a..")),
+            Value::String(SharedText::from_host_str("cd")),
+            Value::String(SharedText::from_host_str("h…")),
+            Value::String(SharedText::from_host_str("hi")),
         ])
     );
 }
@@ -5295,7 +5308,7 @@ fn current_time_string_formats_known_time_with_zone() {
     run_with_large_stack(|| {
         assert_eq!(
             eval_str("(current-time-string 0 t)"),
-            Value::String("Thu Jan  1 00:00:00 1970".into())
+            Value::String(SharedText::from_host_str("Thu Jan  1 00:00:00 1970"))
         );
     });
 }
@@ -5671,7 +5684,7 @@ fn write_region_visit_marks_the_buffer_saved() {
             Value::Nil,
             Value::T,
             Value::Nil,
-            Value::String("saved".into()),
+            Value::String(SharedText::from_host_str("saved")),
         ])
     );
 }
@@ -5697,7 +5710,7 @@ fn replace_buffer_contents_preserves_matching_text_and_source_properties() {
                 "#
         ),
         Value::list([
-            Value::String("before source after".into()),
+            Value::String(SharedText::from_host_str("before source after")),
             Value::Integer(16),
             Value::Integer(9),
             Value::Integer(7),
@@ -5722,7 +5735,11 @@ fn fine_grained_revert_uses_native_non_destructive_buffer_replacement() {
                     (delete-file path)))
                 "#
         ),
-        Value::list([Value::T, Value::String("saved contents".into()), Value::Nil,])
+        Value::list([
+            Value::T,
+            Value::String(SharedText::from_host_str("saved contents")),
+            Value::Nil,
+        ])
     );
 }
 
@@ -5783,7 +5800,7 @@ fn gnus_group_loads_against_dumped_simple_shell_state() {
                  "nnimap+email@example.com:archives/2020/03")
                 "#
         ),
-        Value::String("email@example:a/2/03".into())
+        Value::String(SharedText::from_host_str("email@example:a/2/03"))
     );
 }
 
@@ -5803,7 +5820,11 @@ fn pp_to_string_autoloads_from_clean_startup() {
                 &mut interp,
                 "(list (featurep 'pp) (pp-to-string '(a b)) (featurep 'pp))",
             ),
-            Value::list([Value::Nil, Value::String("(a b)\n".into()), Value::T,])
+            Value::list([
+                Value::Nil,
+                Value::String(SharedText::from_host_str("(a b)\n")),
+                Value::T,
+            ])
         );
     });
 }
@@ -6433,7 +6454,10 @@ fn autoloaded_handler_function_quote_resolves_on_dispatch() {
                  (handler-bind ((error #'sample-autoload-handler))
                    (error \"boom\"))))"
         ),
-        Value::list([Value::Symbol("error".into()), Value::String("boom".into())])
+        Value::list([
+            Value::Symbol("error".into()),
+            Value::String(SharedText::from_host_str("boom"))
+        ])
     );
 
     std::fs::remove_file(&target).unwrap();
@@ -7020,7 +7044,10 @@ fn buffer_name_reads_the_live_name_from_an_existing_buffer_object() {
                  (when (buffer-live-p buffer)
                    (kill-buffer buffer))))"
         ),
-        Value::list([Value::String("emaxx-new-name".into()), Value::Nil])
+        Value::list([
+            Value::String(SharedText::from_host_str("emaxx-new-name")),
+            Value::Nil
+        ])
     );
 }
 
@@ -7036,9 +7063,9 @@ fn rename_buffer_notifies_the_preloaded_uniquify_owner() {
                        notification)))"
         ),
         Value::list([
-            Value::String("emaxx-renamed".into()),
+            Value::String(SharedText::from_host_str("emaxx-renamed")),
             Value::list([
-                Value::String("emaxx-renamed".into()),
+                Value::String(SharedText::from_host_str("emaxx-renamed")),
                 Value::Symbol("unique".into()),
             ]),
         ])
@@ -7612,7 +7639,7 @@ fn core_definition_forms_have_doc_string_slots() {
 fn page_delimiter_has_standard_default() {
     assert_eq!(
         eval_str_with_upstream_batch("page-delimiter"),
-        Value::String("^\u{000c}".into())
+        Value::String(SharedText::from_host_str("^\u{000c}"))
     );
 }
 
@@ -7625,17 +7652,20 @@ fn adaptive_fill_defaults_are_bound() {
     );
     assert_eq!(
         eval_str_with_upstream_batch("adaptive-fill-regexp"),
-        Value::String("[-–!|#%;>*·•‣⁃◦ \t]*".into())
+        Value::String(SharedText::from_host_str("[-–!|#%;>*·•‣⁃◦ \t]*"))
     );
     assert_eq!(
         eval_str_with_upstream_batch("adaptive-fill-first-line-regexp"),
-        Value::String("\\`[ \t]*\\'".into())
+        Value::String(SharedText::from_host_str("\\`[ \t]*\\'"))
     );
 }
 
 #[test]
 fn null_device_matches_unix_batch_default() {
-    assert_eq!(eval_str("null-device"), Value::String("/dev/null".into()));
+    assert_eq!(
+        eval_str("null-device"),
+        Value::String(SharedText::from_host_str("/dev/null"))
+    );
 }
 
 #[test]
@@ -7645,7 +7675,7 @@ fn exec_suffixes_matches_unix_batch_default() {
     // (the CLI answers `("")' on both editors).
     assert_eq!(
         eval_str_with_upstream_batch("exec-suffixes"),
-        Value::list([Value::String(String::new().into())])
+        Value::list([Value::String(SharedText::new(String::new()))])
     );
 }
 
@@ -7681,7 +7711,10 @@ fn locate_file_searches_directories_and_suffixes() {
                           (lambda (path) (string-suffix-p \".txt\" path)))"
         ),
     );
-    assert_eq!(found, Value::String(accepted.display().to_string().into()));
+    assert_eq!(
+        found,
+        Value::String(SharedText::new(accepted.display().to_string()))
+    );
     std::fs::remove_file(rejected).unwrap();
     std::fs::remove_file(accepted).unwrap();
     std::fs::remove_dir(dir).unwrap();
@@ -7713,14 +7746,14 @@ fn locate_file_access_predicates_cover_public_and_internal_paths() {
             &mut interp,
             &format!("(locate-file \"sample-tool\" '(\"{dir_text}\") '(\"\") 'executable)"),
         ),
-        Value::String(script.display().to_string().into())
+        Value::String(SharedText::new(script.display().to_string()))
     );
     assert_eq!(
         eval_str_with(
             &mut interp,
             &format!("(locate-file-internal \"sample-tool\" '(\"{dir_text}\") '(\"\") 1)"),
         ),
-        Value::String(script.display().to_string().into())
+        Value::String(SharedText::new(script.display().to_string()))
     );
 
     std::fs::remove_file(script).unwrap();
@@ -7746,7 +7779,7 @@ fn executable_find_observes_dynamic_exec_path_and_empty_path_entries() {
     permissions.set_mode(0o755);
     std::fs::set_permissions(&script, permissions).unwrap();
     let directory = primitives::path_to_directory_string(&dir);
-    let expected = Value::String(script.display().to_string().into());
+    let expected = Value::String(SharedText::new(script.display().to_string()));
 
     assert_eq!(
         eval_str_with_upstream_batch(&format!(
@@ -8001,7 +8034,10 @@ fn compiled_interactive_metadata_is_shared_by_command_queries() {
         ),
         Value::list([
             Value::T,
-            Value::list([Value::symbol("interactive"), Value::String("P".into())]),
+            Value::list([
+                Value::symbol("interactive"),
+                Value::String(SharedText::from_host_str("P"))
+            ]),
         ])
     );
 }
@@ -8018,8 +8054,8 @@ fn native_face_variables_exist_before_lisp_libraries_load() {
                    (internal-get-lisp-face-attribute 'default :background t))"
         ),
         Value::list([
-            Value::String("unspecified-fg".into()),
-            Value::String("unspecified-bg".into()),
+            Value::String(SharedText::from_host_str("unspecified-fg")),
+            Value::String(SharedText::from_host_str("unspecified-bg")),
             Value::Symbol("unspecified".into()),
             Value::Symbol("unspecified".into()),
         ])
@@ -8053,7 +8089,7 @@ fn native_face_variables_exist_before_lisp_libraries_load() {
         Value::list([
             Value::Integer(0),
             Value::Nil,
-            Value::String("gray3".into()),
+            Value::String(SharedText::from_host_str("gray3")),
             Value::Nil,
             Value::Nil,
             Value::Nil,
@@ -8228,7 +8264,7 @@ fn prin1_to_current_buffer_keeps_saved_restriction_markers_current() {
                   (buffer-substring (point-min) (point-max)))
                 "#
         ),
-        Value::String("body\n".into())
+        Value::String(SharedText::from_host_str("body\n"))
     );
 }
 
@@ -8239,7 +8275,10 @@ fn prin1_to_string_uses_gnu_closure_reader_syntax_for_byte_code() {
             "(let ((printed (prin1-to-string (make-byte-code 0 \"\" [] 0))))
                (list (substring printed 0 2) (substring printed -1)))"
         ),
-        Value::list([Value::String("#[".into()), Value::String("]".into())])
+        Value::list([
+            Value::String(SharedText::from_host_str("#[")),
+            Value::String(SharedText::from_host_str("]"))
+        ])
     );
 }
 
@@ -8383,7 +8422,7 @@ fn subr_introspection_supports_if_special_form() {
         ),
         Value::list([
             Value::cons(Value::Integer(2), Value::Symbol("unevalled".into())),
-            Value::String("if".into()),
+            Value::String(SharedText::from_host_str("if")),
             Value::list([
                 Value::Symbol("wrong-type-argument".into()),
                 Value::Symbol("subrp".into()),

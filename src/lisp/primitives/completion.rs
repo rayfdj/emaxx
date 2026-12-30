@@ -784,7 +784,7 @@ impl CompletionElements {
                 if tail.eq_value(self.roots[1]) && tail.is_cons() {
                     return Err(LispError::SignalValue(Value::list([
                         Value::Symbol("circular-list".into()),
-                        Value::String("Circular list".into()),
+                        Value::String(SharedText::from_host_str("Circular list")),
                     ])));
                 }
                 self.steps += 1;

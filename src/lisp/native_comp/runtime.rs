@@ -14728,7 +14728,9 @@ mod tests {
         assert_eq!(
             crate::lisp::bytecode::ByteCodeObject::from_slots(&[
                 Value::Integer(257),
-                Value::String("\u{89}\u{54}\u{87}".into()),
+                Value::String(crate::lisp::types::SharedText::from_host_str(
+                    "\u{89}\u{54}\u{87}"
+                )),
                 Value::vector([]),
                 Value::Integer(3),
             ])
@@ -15370,7 +15372,9 @@ mod tests {
     fn native_constant_write_survives_heap_move_and_teardown() {
         for read_before_drop in [false, true] {
             let value = Value::cons(Value::Integer(1), Value::Nil);
-            let text = Value::String("native replacement".into());
+            let text = Value::String(crate::lisp::types::SharedText::from_host_str(
+                "native replacement",
+            ));
             {
                 let mut heap = NativeHeap::new();
                 heap.begin_call();
@@ -21023,9 +21027,8 @@ mod tests {
 
         #[inline(never)]
         fn make_values() -> (RootedVec<Value>, [usize; 7]) {
-            let roots: RootedVec<_> = (0..7)
-                .map(|index| Value::float(index as f64 + 0.5))
-                .collect();
+            let roots =
+                RootedVec::from_iterator((0..7).map(|index| Value::float(index as f64 + 0.5)));
             let hidden = std::array::from_fn(|index| roots[index].word() ^ HIDE);
             (roots, hidden)
         }
@@ -21070,7 +21073,7 @@ mod tests {
             let mut iter = if drain {
                 roots.drain(1..6)
             } else {
-                std::mem::take(&mut roots).into_iter()
+                std::mem::replace(&mut roots, RootedVec::new()).into_iter()
             };
             crate::lisp::alloc::clobber_stack();
             collect_and_check(

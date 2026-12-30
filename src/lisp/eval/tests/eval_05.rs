@@ -72,7 +72,9 @@ fn copyright_update_updates_last_notice_when_searching_from_end() {
                          (copyright-update))
                        (buffer-string)))"#
             ),
-            Value::String("Copyright 2021 FSF\nCopyright 2021, 2026 FSF\n".into())
+            Value::String(SharedText::from_host_str(
+                "Copyright 2021 FSF\nCopyright 2021, 2026 FSF\n"
+            ))
         );
     });
 }
@@ -156,7 +158,7 @@ fn cyrillic_koi8_is_a_single_byte_round_tripping_coding() {
             Value::Symbol("charset".into()),
             Value::Symbol("cyrillic-koi8-unix".into()),
             Value::Integer(7),
-            Value::String("Русский".into()),
+            Value::String(SharedText::from_host_str("Русский")),
         ])
     );
 }
@@ -180,7 +182,7 @@ fn windows_1252_is_a_preloaded_single_byte_round_tripping_coding() {
             Value::Symbol("charset".into()),
             Value::Symbol("windows-1252".into()),
             Value::Symbol("windows-1252".into()),
-            Value::String("déjà raté €".into()),
+            Value::String(SharedText::from_host_str("déjà raté €")),
             Value::T,
             Value::list([
                 Value::Integer(100),
@@ -223,7 +225,7 @@ fn windows_1251_alias_uses_the_preloaded_single_byte_codec() {
                 Value::Integer(229),
                 Value::Integer(242),
             ]),
-            Value::String("Привет".into()),
+            Value::String(SharedText::from_host_str("Привет")),
         ])
     );
 }
@@ -241,7 +243,7 @@ fn latin_1_aliases_resolve_to_iso_latin_1() {
         Value::list([
             Value::symbol("iso-latin-1"),
             Value::symbol("iso-latin-1-unix"),
-            Value::String("Hyvää päivää".into()),
+            Value::String(SharedText::from_host_str("Hyvää päivää")),
         ]),
     );
 }
@@ -259,7 +261,7 @@ fn ascii_case_table_leaves_non_ascii_letters_unchanged() {
             &mut interp,
             "(with-case-table ascii-case-table (downcase \"ABC 123 ΔΞΩΣ\"))"
         ),
-        Value::String("abc 123 ΔΞΩΣ".into()),
+        Value::String(SharedText::from_host_str("abc 123 ΔΞΩΣ")),
     );
 }
 
@@ -286,7 +288,10 @@ fn read_buffer_simulation_enforces_its_predicate_and_accepts_default() {
                         (executing-kbd-macro-index 0))
                     (read-buffer \"Buffer: \" \"#fake\" t predicate)))))"
         ),
-        Value::list([Value::String("#chan".into()), Value::String("#fake".into()),]),
+        Value::list([
+            Value::String(SharedText::from_host_str("#chan")),
+            Value::String(SharedText::from_host_str("#fake")),
+        ]),
     );
 }
 
@@ -334,7 +339,7 @@ fn warning_series_variables_have_default_bindings() {
             Value::Nil,
             Value::Nil,
             Value::Nil,
-            Value::String(" (%s)".into()),
+            Value::String(SharedText::from_host_str(" (%s)")),
             Value::Nil,
         ])
     );
@@ -353,7 +358,7 @@ fn display_warning_uses_prefix_function_and_explicit_buffer() {
                    (display-warning 'check "body" nil target)
                    (buffer-string)))"#
         ),
-        Value::String("prefix:Warning (check): body\n".into())
+        Value::String(SharedText::from_host_str("prefix:Warning (check): body\n"))
     );
 }
 
@@ -400,16 +405,16 @@ fn find_file_noselect_delegates_file_local_variable_policy_to_files_el() {
         result,
         Value::list([
             Value::list([Value::cons(
-                Value::String("s-".into()),
-                Value::String("long-".into()),
+                Value::String(SharedText::from_host_str("s-")),
+                Value::String(SharedText::from_host_str("long-")),
             )]),
             Value::list([
                 Value::cons(Value::Symbol("lexical-binding".into()), Value::T),
                 Value::cons(
                     Value::Symbol("read-symbol-shorthands".into()),
                     Value::list([Value::cons(
-                        Value::String("s-".into()),
-                        Value::String("long-".into()),
+                        Value::String(SharedText::from_host_str("s-")),
+                        Value::String(SharedText::from_host_str("long-")),
                     )]),
                 ),
             ]),
@@ -496,7 +501,7 @@ fn list_operation_type_errors_include_original_value() {
             Value::list([
                 Value::symbol("wrong-type-argument"),
                 Value::symbol("listp"),
-                Value::String("abc".into()),
+                Value::String(SharedText::from_host_str("abc")),
             ]),
         ])
     );
@@ -742,12 +747,12 @@ fn upstream_generated_idna_character_table_loads_and_indexes_nested_ranges() {
             Value::list([
                 Value::T,
                 Value::Nil,
-                Value::String("a".into()),
+                Value::String(SharedText::from_host_str("a")),
                 Value::Nil,
                 Value::symbol("ignored"),
-                Value::String("k".into()),
-                Value::String("a".into()),
-                Value::String("a".into()),
+                Value::String(SharedText::from_host_str("k")),
+                Value::String(SharedText::from_host_str("a")),
+                Value::String(SharedText::from_host_str("a")),
                 Value::symbol("ignored"),
                 Value::Nil,
             ])
@@ -788,7 +793,7 @@ fn preloaded_character_property_registry_uses_lisp_policy_and_rust_table_access(
             Value::T,
             Value::symbol("before"),
             Value::symbol("after"),
-            Value::String("Test property.".into()),
+            Value::String(SharedText::from_host_str("Test property.")),
         ])
     );
 }
@@ -867,7 +872,10 @@ fn translate_region_supports_character_vector_and_sequence_mappings() {
                         (point-min) (point-max) table)
                        (buffer-string))))"
         ),
-        Value::list([Value::Integer(6), Value::String("AB!CD!x".into()),])
+        Value::list([
+            Value::Integer(6),
+            Value::String(SharedText::from_host_str("AB!CD!x")),
+        ])
     );
 }
 
@@ -985,15 +993,15 @@ fn file_replacement_and_offset_writes_share_gnu_file_io_contracts() {
     assert_eq!(
         result,
         Value::list([
-            Value::String("foobaz".into()),
+            Value::String(SharedText::from_host_str("foobaz")),
             Value::list([
                 Value::list([file_name, Value::Integer(0)]),
-                Value::String("foo".into()),
+                Value::String(SharedText::from_host_str("foo")),
                 Value::Integer(1),
             ]),
             Value::list([
                 Value::list([file_name, Value::Integer(3)]),
-                Value::String("foo".into()),
+                Value::String(SharedText::from_host_str("foo")),
                 Value::Integer(1),
             ]),
         ])
@@ -1118,7 +1126,7 @@ fn prog_mode_is_callable_without_recording_fundamental_as_a_parent() {
         ),
         Value::list([
             Value::Symbol("prog-mode".into()),
-            Value::String("Prog".into()),
+            Value::String(SharedText::from_host_str("Prog")),
             Value::T,
             // GNU `derived-mode-p' returns the matched mode symbol.
             Value::Symbol("prog-mode".into()),
@@ -1278,7 +1286,7 @@ fn upstream_electric_layout_uses_the_c_mode_indent_contract() {
         ),
         Value::list([
             Value::symbol("c-indent-line"),
-            Value::String("int main () {\n  \n}".into()),
+            Value::String(SharedText::from_host_str("int main () {\n  \n}")),
             Value::T,
             Value::T,
             Value::T,
@@ -1331,7 +1339,7 @@ fn upstream_electric_layout_accepts_a_c_mode_style_callback() {
                     (key-binding (vector last-command-event))))
                  (buffer-string)))",
         ),
-        Value::String("int main ()\n{\n  \n}\n".into())
+        Value::String(SharedText::from_host_str("int main ()\n{\n  \n}\n"))
     );
 }
 
@@ -1398,9 +1406,9 @@ fn upstream_files_lisp_owns_remote_file_policy() {
             Value::T,
             Value::T,
             Value::list([
-                Value::String("/ftp:who@foo.com:".into()),
-                Value::String("/whatever".into()),
-                Value::String("/tmp/local-copy".into()),
+                Value::String(SharedText::from_host_str("/ftp:who@foo.com:")),
+                Value::String(SharedText::from_host_str("/whatever")),
+                Value::String(SharedText::from_host_str("/tmp/local-copy")),
             ]),
         ])
     );
@@ -1429,9 +1437,9 @@ fn upstream_nonessential_remote_probe_accepts_an_unknown_method_without_connecti
         Value::list([
             Value::T,
             Value::T,
-            Value::String("/method:host:".into()),
-            Value::String("method".into()),
-            Value::String("host".into()),
+            Value::String(SharedText::from_host_str("/method:host:")),
+            Value::String(SharedText::from_host_str("method")),
+            Value::String(SharedText::from_host_str("host")),
         ])
     );
 }
@@ -2258,7 +2266,7 @@ fn primitive_print_variables_are_dynamic_across_function_calls() {
                (let ((print-length 1))
                  (emaxx-test-prin1 '(1 2 3))))"
         ),
-        Value::String("(1 ...)".into())
+        Value::String(SharedText::from_host_str("(1 ...)"))
     );
 }
 
@@ -2302,7 +2310,7 @@ fn field_string_uses_point_and_preserves_text_properties() {
             Value::Nil,
             Value::Integer(4),
             Value::Integer(9),
-            Value::String("echo\n".into()),
+            Value::String(SharedText::from_host_str("echo\n")),
         ])
     );
 }
@@ -2399,12 +2407,12 @@ fn buffer_file_name_binding_crosses_function_calls_but_not_buffers() {
             Value::T,
             Value::list([
                 Value::list([
-                    Value::String("test".into()),
+                    Value::String(SharedText::from_host_str("test")),
                     Value::list([
                         Value::cons(Value::Symbol("position".into()), Value::Integer(2),),
                         Value::list([
                             Value::Symbol("defaults".into()),
-                            Value::String("test".into()),
+                            Value::String(SharedText::from_host_str("test")),
                         ]),
                     ]),
                 ]),
@@ -2442,7 +2450,7 @@ fn comment_region_wraps_c_style_and_prefixes_hash_comments() {
               (comment-region (point-min) (point-max))
               (buffer-string))"
         ),
-        Value::String(";; z".into())
+        Value::String(SharedText::from_host_str(";; z"))
     );
 }
 
@@ -2740,7 +2748,7 @@ fn self_insert_command_uses_last_command_event_and_runs_hook() {
                 (call-interactively 'self-insert-command))
               (buffer-string))"
         ),
-        Value::String("x!".into())
+        Value::String(SharedText::from_host_str("x!"))
     );
 }
 
@@ -2756,7 +2764,7 @@ fn self_insert_command_accepts_an_explicit_character() {
                  (list (buffer-string) seen last-command-event)))"
         ),
         Value::list([
-            Value::String("//".into()),
+            Value::String(SharedText::from_host_str("//")),
             Value::Integer('/' as i64),
             Value::Integer('/' as i64),
         ])
@@ -2780,7 +2788,7 @@ fn self_insert_command_expands_an_active_word_abbrev_before_punctuation() {
                      (self-insert-command 1 ?\s)
                      (buffer-string))))"#,
         ),
-        Value::String("expanded ".into())
+        Value::String(SharedText::from_host_str("expanded "))
     );
 }
 
@@ -2834,7 +2842,7 @@ fn execute_kbd_macro_self_insert_binding_sets_last_command_event() {
                (with-current-buffer \"*scratch*\" (erase-buffer))
                (with-temp-buffer (execute-kbd-macro (kbd \"SPC\")) (buffer-string)))"
         ),
-        Value::String(" ".into())
+        Value::String(SharedText::from_host_str(" "))
     );
 }
 
@@ -2856,7 +2864,7 @@ fn kmacro_frontier_incremental_search_exposes_each_command_loop_step() {
         ),
         Value::list([
             Value::Integer(12),
-            Value::String("Ind".into()),
+            Value::String(SharedText::from_host_str("Ind")),
             Value::list([
                 Value::Symbol("isearch-forward".into()),
                 Value::Symbol("isearch-printing-char".into()),
@@ -2905,7 +2913,7 @@ fn legacy_keymaps_accept_nil_as_an_event_without_making_it_a_valid_key_string() 
         Value::list([
             Value::symbol("nil-event"),
             Value::Nil,
-            Value::String("<nil>".into()),
+            Value::String(SharedText::from_host_str("<nil>")),
             Value::Nil,
         ])
     );
@@ -2942,7 +2950,10 @@ fn kmacro_frontier_num_input_keys_counts_prefix_events_and_macro_eof() {
                    (execute-kbd-macro (kbd "a C-u 2 b"))
                    (list (buffer-string) num-input-keys)))"#
         ),
-        Value::list([Value::String("abb".into()), Value::Integer(5)])
+        Value::list([
+            Value::String(SharedText::from_host_str("abb")),
+            Value::Integer(5)
+        ])
     );
 }
 
@@ -3068,7 +3079,7 @@ fn keyboard_macro_honors_lisp_cursor_rewinds_and_unread_event_precedence() {
                          (execute-kbd-macro "abc")
                          (list (buffer-string) unread-command-events))))"#,
             ),
-            Value::list([Value::String("bc".into()), Value::Nil])
+            Value::list([Value::String(SharedText::from_host_str("bc")), Value::Nil])
         );
     });
 }
@@ -3089,7 +3100,7 @@ fn keyboard_macro_prefix_transient_map_falls_through_to_local_binding() {
                      (execute-kbd-macro (kbd "C-u b"))
                      (buffer-string))))"#
         ),
-        Value::String("(4)".into())
+        Value::String(SharedText::from_host_str("(4)"))
     );
 }
 
@@ -3158,7 +3169,7 @@ fn execute_kbd_macro_reports_an_undefined_key_sequence() {
                   messages)
                 "#
         ),
-        Value::String("C-c C-z is undefined\n".into())
+        Value::String(SharedText::from_host_str("C-c C-z is undefined\n"))
     );
 }
 
@@ -3176,7 +3187,10 @@ fn recursive_keymap_unset_removes_the_nested_binding() {
                      (execute-kbd-macro (kbd "C-c C-c"))
                      (list (keymap-lookup map "C-c C-c") messages))))"#
         ),
-        Value::list([Value::Nil, Value::String("C-c C-c is undefined\n".into()),])
+        Value::list([
+            Value::Nil,
+            Value::String(SharedText::from_host_str("C-c C-c is undefined\n")),
+        ])
     );
 }
 
@@ -3200,7 +3214,7 @@ fn execute_kbd_macro_propagates_non_minibuffer_command_errors() {
         ),
         Value::list([
             Value::Symbol("user-error".into()),
-            Value::String("boom".into()),
+            Value::String(SharedText::from_host_str("boom")),
         ])
     );
 }
@@ -3221,7 +3235,7 @@ fn message_capture_updates_inside_nested_lexical_callbacks() {
                         (message "Padding"))
                       messages))))"#
         ),
-        Value::String("Padding\n".into())
+        Value::String(SharedText::from_host_str("Padding\n"))
     );
 }
 
@@ -3329,7 +3343,7 @@ fn call_last_kbd_macro_replays_dynamic_last_kbd_macro() {
                    (call-last-kbd-macro))
                  (buffer-string)))"
         ),
-        Value::String("ab".into())
+        Value::String(SharedText::from_host_str("ab"))
     );
 }
 
@@ -3666,7 +3680,10 @@ fn replace_match_preserves_save_excursion_point_after_region_replacement() {
                  (replace-match \"x\"))
                (list (buffer-string) (point)))"
         ),
-        Value::list([Value::String("x".into()), Value::Integer(2)])
+        Value::list([
+            Value::String(SharedText::from_host_str("x")),
+            Value::Integer(2)
+        ])
     );
 }
 
@@ -3805,7 +3822,7 @@ fn mark_sexp_stops_before_closing_string_quote() {
 fn delete_region_accepts_reversed_bounds() {
     assert_eq!(
         eval_str("(with-temp-buffer (insert \"foo\") (delete-region 2 1) (buffer-string))"),
-        Value::String("oo".into())
+        Value::String(SharedText::from_host_str("oo"))
     );
 }
 
@@ -3815,7 +3832,7 @@ fn backward_delete_char_untabify_deletes_before_point() {
         eval_str_with_upstream_batch(
             "(with-temp-buffer (insert \"foo\") (goto-char 3) (backward-delete-char-untabify 1) (buffer-string))"
         ),
-        Value::String("fo".into())
+        Value::String(SharedText::from_host_str("fo"))
     );
 }
 
@@ -3937,7 +3954,7 @@ fn atomic_change_group_rolls_back_on_throw() {
                    (throw 'done (buffer-string))))
                (buffer-string))"
         ),
-        Value::String("foo".into())
+        Value::String(SharedText::from_host_str("foo"))
     );
 }
 
@@ -4078,9 +4095,9 @@ fn cl_loop_collect_into_finally_return() {
                       finally return (apply #'vector names))",
         ),
         Value::vector([
-            Value::String("a".into()),
-            Value::String("b".into()),
-            Value::String("c".into()),
+            Value::String(SharedText::from_host_str("a")),
+            Value::String(SharedText::from_host_str("b")),
+            Value::String(SharedText::from_host_str("c")),
         ])
     );
 }
@@ -4141,7 +4158,7 @@ fn cl_loop_when_nested_collects_into_else_targets() {
             Value::list([Value::Integer(1), Value::Integer(5)]),
             Value::list([Value::Symbol("a".into())]),
             Value::list([
-                Value::String("a".into()),
+                Value::String(SharedText::from_host_str("a")),
                 Value::list([Value::Integer(3), Value::Integer(4)]),
             ]),
         ])
@@ -4534,7 +4551,7 @@ fn custom_declare_variable_keeps_compiled_custom_policy_in_elisp() {
             Value::symbol("integerp"),
             Value::T,
             Value::T,
-            Value::String("sample-".into()),
+            Value::String(SharedText::from_host_str("sample-")),
             Value::list([Value::list([
                 Value::symbol("sample-compiled-option"),
                 Value::symbol("custom-variable"),
@@ -4567,7 +4584,7 @@ fn compiled_subr_and_generic_entry_points_keep_elisp_owners() {
         ),
         Value::list([
             Value::list([Value::symbol("b"), Value::symbol("a")]),
-            Value::String("xy".into()),
+            Value::String(SharedText::from_host_str("xy")),
             Value::Integer(5),
         ])
     );
@@ -4638,21 +4655,21 @@ fn real_gnu_cl_generic_exposes_complete_method_introspection() {
                     Value::Nil,
                     Value::list([Value::Symbol("integer".into())]),
                     Value::list([
-                        Value::String("".into()),
+                        Value::String(SharedText::from_host_str("")),
                         Value::list([Value::list([
                             Value::Symbol("x".into()),
                             Value::Symbol("integer".into()),
                         ])]),
-                        Value::String("integer-doc".into()),
+                        Value::String(SharedText::from_host_str("integer-doc")),
                     ]),
                 ]),
                 Value::list([
                     Value::Nil,
                     Value::list([Value::T]),
                     Value::list([
-                        Value::String("".into()),
+                        Value::String(SharedText::from_host_str("")),
                         Value::list([Value::Symbol("x".into())]),
-                        Value::String("default-doc".into()),
+                        Value::String(SharedText::from_host_str("default-doc")),
                     ]),
                 ]),
             ]),
@@ -4675,7 +4692,7 @@ fn implicit_native_generic_keeps_gnu_documentation_sentinel() {
                (documentation 'emaxx-implicit-introspection-generic t))",
         ),
         // GNU returns the sole method's docstring here (probed on 30.2).
-        Value::String("default-doc".into())
+        Value::String(SharedText::from_host_str("default-doc"))
     );
 }
 
@@ -4781,7 +4798,7 @@ fn make_obsolete_variable_records_byte_obsolete_property() {
         Value::list([
             Value::symbol("sample-new-option"),
             Value::symbol("get"),
-            Value::String("31.1".into()),
+            Value::String(SharedText::from_host_str("31.1")),
         ])
     );
 }
@@ -5406,7 +5423,11 @@ fn dired_revert_preserves_line_when_header_length_changes() {
     );
     assert_eq!(
         result,
-        Value::list([Value::T, Value::T, Value::String("subdir".into())])
+        Value::list([
+            Value::T,
+            Value::T,
+            Value::String(SharedText::from_host_str("subdir"))
+        ])
     );
 }
 
@@ -5516,8 +5537,8 @@ fn sqlite_execute_surfaces_sql_input_errors_as_sqlite_error() {
         Value::list([
             Value::symbol("sqlite-error"),
             Value::list([
-                Value::String("SQL logic error".into()),
-                Value::String("no such function: fake".into()),
+                Value::String(SharedText::from_host_str("SQL logic error")),
+                Value::String(SharedText::from_host_str("no such function: fake")),
                 Value::Integer(1),
                 Value::Integer(1),
             ]),
@@ -5910,7 +5931,10 @@ fn ert_x_remote_temp_directory_loads_after_tramp() {
             Value::Nil,
             Value::T,
             Value::T,
-            Value::String(format!("/mock:{}:", primitives::system_name_value()).into()),
+            Value::String(SharedText::new(format!(
+                "/mock:{}:",
+                primitives::system_name_value()
+            ))),
             Value::T,
             Value::T
         ])
@@ -6014,10 +6038,10 @@ fn unicode_normalization_builtins_cover_canonical_and_compatibility_forms() {
                      (ucs-normalize-NFKD-string "LÅRSI")))"#,
         ),
         Value::list([
-            Value::String("LÅRSI".into()),
-            Value::String("LA\u{30a}RSI".into()),
-            Value::String("LÅRSI".into()),
-            Value::String("LA\u{30a}RSI".into()),
+            Value::String(SharedText::from_host_str("LÅRSI")),
+            Value::String(SharedText::from_host_str("LA\u{30a}RSI")),
+            Value::String(SharedText::from_host_str("LÅRSI")),
+            Value::String(SharedText::from_host_str("LA\u{30a}RSI")),
         ])
     );
 }
@@ -6057,7 +6081,7 @@ fn gnu_batch_runtime_loads_custom_url_view_and_widget_entry_points() {
             Value::Symbol("sample".into()),
             Value::Symbol("fallback".into()),
             Value::Nil,
-            Value::String("irc.example".into()),
+            Value::String(SharedText::from_host_str("irc.example")),
             Value::Symbol("string".into()),
             Value::T,
             Value::list([Value::list([
@@ -6208,7 +6232,7 @@ fn gnu_batch_runtime_macroexp_file_name_does_not_leak_ert_source() {
     interp.set_current_load_file(Some(test_file.into()));
     interp.set_symbol_value_key(
         cached_symbol!("current-load-list"),
-        Value::list([Value::String(test_file.into())]),
+        Value::list([Value::String(SharedText::from_host_str(test_file))]),
     );
     eval_str_with(
         &mut interp,
@@ -6257,7 +6281,7 @@ fn gnu_batch_runtime_exposes_with_temp_buffer_as_a_preloaded_macro() {
             Value::T,
             Value::Nil,
             Value::Symbol("let".into()),
-            Value::String("ok".into()),
+            Value::String(SharedText::from_host_str("ok")),
         ])
     );
 }
@@ -6450,7 +6474,10 @@ fn preloaded_completing_read_delegates_through_the_gnu_dispatch_variable() {
                       (lambda (&rest args) (length args))))
                  (completing-read \"Prompt: \" nil nil t nil nil nil t))))"
         ),
-        Value::list([Value::String("mocked".into()), Value::Integer(8)])
+        Value::list([
+            Value::String(SharedText::from_host_str("mocked")),
+            Value::Integer(8)
+        ])
     );
 }
 
@@ -6475,8 +6502,8 @@ fn preloaded_kbd_preserves_gnu_ascii_string_and_symbolic_vector_results() {
                    (vectorp (kbd \"<return>\")))"
         ),
         Value::list([
-            Value::String("\r".into()),
-            Value::String("a\r".into()),
+            Value::String(SharedText::from_host_str("\r")),
+            Value::String(SharedText::from_host_str("a\r")),
             Value::vector([Value::Symbol("return".into()),]),
             Value::vector([Value::Integer('é' as i64),]),
             Value::T,
@@ -6555,7 +6582,7 @@ fn batch_startup_preloads_gnu_environment_helpers() {
         Value::list([
             Value::T,
             Value::T,
-            Value::String("$EMAXX_UNDEFINED/x".into()),
+            Value::String(SharedText::from_host_str("$EMAXX_UNDEFINED/x")),
         ])
     );
 }
@@ -6571,10 +6598,9 @@ fn batch_startup_preloads_the_gnu_european_coding_owner() {
         crate::batch::initialize_batch_interpreter(&options).expect("initialize batch interpreter");
     interp.set_symbol_value_key(
         cached_symbol!("data-directory"),
-        Value::String(
-            crate::lisp::primitives::path_to_directory_string(&upstream_emacs_repo().join("etc"))
-                .into(),
-        ),
+        Value::String(SharedText::new(
+            crate::lisp::primitives::path_to_directory_string(&upstream_emacs_repo().join("etc")),
+        )),
     );
 
     assert_eq!(
@@ -6596,7 +6622,7 @@ fn batch_startup_preloads_the_gnu_european_coding_owner() {
             Value::symbol("iso-latin-9"),
             Value::list([Value::Integer(0xa4), Value::Integer(0xbc)]),
             Value::list([Value::Integer(b' ' as i64)]),
-            Value::String("€Œ".into()),
+            Value::String(SharedText::from_host_str("€Œ")),
         ])
     );
 }
@@ -6674,11 +6700,14 @@ fn gnu_batch_runtime_exposes_completion_table_combinators() {
             Value::list([Value::T, Value::T, Value::T, Value::T, Value::T, Value::T,]),
             Value::T,
             Value::T,
-            Value::list([Value::String("aa".into())]),
-            Value::list([Value::String("bb".into())]),
-            Value::list([Value::String("aa".into()), Value::String("ab".into())]),
-            Value::String("dir/".into()),
-            Value::String("pre-one".into()),
+            Value::list([Value::String(SharedText::from_host_str("aa"))]),
+            Value::list([Value::String(SharedText::from_host_str("bb"))]),
+            Value::list([
+                Value::String(SharedText::from_host_str("aa")),
+                Value::String(SharedText::from_host_str("ab"))
+            ]),
+            Value::String(SharedText::from_host_str("dir/")),
+            Value::String(SharedText::from_host_str("pre-one")),
         ])
     );
 }
@@ -6707,8 +6736,8 @@ fn gnu_batch_runtime_exposes_file_name_completion_table() {
         ),
         Value::list([
             Value::T,
-            Value::String("file.txt".into()),
-            Value::list([Value::String("file.txt".into())]),
+            Value::String(SharedText::from_host_str("file.txt")),
+            Value::list([Value::String(SharedText::from_host_str("file.txt"))]),
             Value::list([
                 Value::Symbol("metadata".into()),
                 Value::cons(
@@ -6741,7 +6770,7 @@ fn completion_at_point_uses_partial_completion_wildcards() {
                    (completion-at-point)
                    (buffer-string)))"#,
         ),
-        Value::String("file.el".into())
+        Value::String(SharedText::from_host_str("file.el"))
     );
 }
 
@@ -6766,7 +6795,11 @@ fn completion_at_point_displays_ambiguous_candidates_after_no_progress() {
                            shown-first
                            (not (null (get-buffer-window "*Completions*")))))))"#,
         ),
-        Value::list([Value::String("file.".into()), Value::Nil, Value::T])
+        Value::list([
+            Value::String(SharedText::from_host_str("file.")),
+            Value::Nil,
+            Value::T
+        ])
     );
 }
 
@@ -6782,16 +6815,18 @@ fn upstream_lisp_test_interpreter(test_file: &str) -> Interpreter {
     // workspace just because this faster in-process harness started there.
     interp.set_symbol_value_key(
         cached_symbol!("source-directory"),
-        Value::String(crate::lisp::primitives::path_to_directory_string(&emacs_repo).into()),
+        Value::String(SharedText::new(
+            crate::lisp::primitives::path_to_directory_string(&emacs_repo),
+        )),
     );
     let data_directory = crate::lisp::primitives::path_to_directory_string(&emacs_repo.join("etc"));
     interp.set_symbol_value_key(
         cached_symbol!("data-directory"),
-        Value::String(data_directory.clone().into()),
+        Value::String(SharedText::new(data_directory.clone())),
     );
     interp.set_symbol_value_key(
         cached_symbol!("doc-directory"),
-        Value::String(data_directory.into()),
+        Value::String(SharedText::new(data_directory)),
     );
     // GNU's test driver and the compat harness's isolated checkout both run
     // test files with a writable `default-directory'; eieio-test-persist,
@@ -6810,7 +6845,9 @@ fn upstream_lisp_test_interpreter(test_file: &str) -> Interpreter {
     std::fs::create_dir_all(&scratch_directory).expect("create upstream test scratch directory");
     interp.set_symbol_value_key(
         cached_symbol!("default-directory"),
-        Value::String(crate::lisp::primitives::path_to_directory_string(&scratch_directory).into()),
+        Value::String(SharedText::new(
+            crate::lisp::primitives::path_to_directory_string(&scratch_directory),
+        )),
     );
     // The compatibility harness passes `-l ert' before loading every test
     // file.  Emaxx also has native bootstrap ERT forms, so relying on the
@@ -6901,7 +6938,9 @@ fn upstream_descr_text_uses_unicode_property_table_descriptions() {
                 "(substring-no-properties
                    (describe-char-eldoc--format #x2026))"
             ),
-            Value::String("U+2026: Horizontal ellipsis (Po: Punctuation, Other)".into(),)
+            Value::String(SharedText::from_host_str(
+                "U+2026: Horizontal ellipsis (Po: Punctuation, Other)"
+            ),)
         );
 
         let summary = interp.run_ert_tests_with_selector(None);
@@ -7018,7 +7057,7 @@ fn upstream_electric_mode_producers_match_their_gnu_owners() {
             Value::list([
                 Value::list([
                     Value::symbol("c-indent-line"),
-                    Value::String("int main () {\n  \n}".into()),
+                    Value::String(SharedText::from_host_str("int main () {\n  \n}")),
                 ]),
                 Value::Nil,
                 Value::list([
@@ -7437,7 +7476,7 @@ fn file_name_completion_rejects_a_missing_directory_before_adding_dot_entries() 
         eval_str(&expression),
         Value::list([
             Value::Symbol("file-missing".into()),
-            Value::String("Opening directory".into()),
+            Value::String(SharedText::from_host_str("Opening directory")),
         ])
     );
 }
@@ -7464,9 +7503,9 @@ fn file_name_completion_honors_predicates_case_and_regexps_in_the_requested_dire
                    (delete-directory directory t)))"#
         ),
         Value::list([
-            Value::String("dir/".into()),
-            Value::String("dir/".into()),
-            Value::list([Value::String("file".into())]),
+            Value::String(SharedText::from_host_str("dir/")),
+            Value::String(SharedText::from_host_str("dir/")),
+            Value::list([Value::String(SharedText::from_host_str("file"))]),
         ])
     );
 }
@@ -7736,27 +7775,23 @@ fn gv_child_process_diagnostics_decode_as_multibyte_text() {
         let oracle = upstream_emacs_repo().join("src/emacs");
         interp.set_global_binding_key(
             cached_symbol!("invocation-name"),
-            Value::String(
+            Value::String(SharedText::new(
                 oracle
                     .file_name()
                     .expect("oracle executable name")
                     .to_string_lossy()
-                    .into_owned()
-                    .into(),
-            ),
+                    .into_owned(),
+            )),
         );
         interp.set_global_binding_key(
             cached_symbol!("invocation-directory"),
-            Value::String(
-                format!(
-                    "{}/",
-                    oracle
-                        .parent()
-                        .expect("oracle executable directory")
-                        .display()
-                )
-                .into(),
-            ),
+            Value::String(SharedText::new(format!(
+                "{}/",
+                oracle
+                    .parent()
+                    .expect("oracle executable directory")
+                    .display()
+            ))),
         );
         let summary = interp.run_ert_tests_with_selector(Some(&Value::Symbol(
             "gv-dont-define-expander-other-file".into(),
@@ -7860,7 +7895,9 @@ fn lisp_indentation_aligns_continued_data_with_the_first_argument() {
                 Value::T,
                 Value::Nil,
                 Value::Integer(6),
-                Value::String("(:one \"1\" :three \"3\"\n      :two \"2\")".into()),
+                Value::String(SharedText::from_host_str(
+                    "(:one \"1\" :three \"3\"\n      :two \"2\")"
+                )),
             ])
         );
     });
@@ -7909,7 +7946,11 @@ fn ewoc_footer_survives_replacing_header_and_node_text() {
                                (marker-position
                                 (ewoc-location node))))))))"#,
             ),
-            Value::list([Value::String("\n\n\n".into()), Value::T, Value::T,])
+            Value::list([
+                Value::String(SharedText::from_host_str("\n\n\n")),
+                Value::T,
+                Value::T,
+            ])
         );
     });
 }
@@ -7929,7 +7970,10 @@ fn eshell_test_interpreter(test_file: &str) -> Interpreter {
     // generator needs a source file name that string evaluation lacks
     // (GNU --eval fails identically).  A non-nil `ert-temp-file-suffix'
     // short-circuits the generator at expansion time.
-    interp.set_symbol_value_cell("ert-temp-file-suffix", Value::String("-emaxx".into()));
+    interp.set_symbol_value_cell(
+        "ert-temp-file-suffix",
+        Value::String(SharedText::from_host_str("-emaxx")),
+    );
     interp
 }
 
@@ -8085,7 +8129,7 @@ fn todo_month_edits_observe_dynamic_prefix_argument() {
     // same macro-expansion context as the loaded upstream test body.
     interp.set_symbol_value_key(
         cached_symbol!("current-load-list"),
-        Value::list([Value::String(test_file.into())]),
+        Value::list([Value::String(SharedText::new(test_file))]),
     );
     let value = eval_str_with(
         &mut interp,
@@ -8129,7 +8173,7 @@ fn todo_month_edits_observe_dynamic_prefix_argument() {
                 "Jan 1, 2020",
             ]
             .into_iter()
-            .map(|date| Value::String(date.into())),
+            .map(|date| Value::String(SharedText::from_host_str(date))),
         )
     );
 }
@@ -8148,7 +8192,7 @@ fn eshell_glob_completion_inserts_its_single_match() {
                        (write-region nil nil (expand-file-name "file.el"))
                        (eshell-insert-and-complete "echo fi*.el")))"#
             ),
-            Value::String("echo file.el ".into())
+            Value::String(SharedText::from_host_str("echo file.el "))
         );
     });
 }
@@ -8172,7 +8216,10 @@ fn eshell_ambiguous_completion_displays_candidates_on_second_attempt() {
                                      (get-buffer-window
                                       "*Completions*")))))))"#,
             ),
-            Value::list([Value::String("echo file.".into()), Value::T])
+            Value::list([
+                Value::String(SharedText::from_host_str("echo file.")),
+                Value::T
+            ])
         );
     });
 }
@@ -8192,8 +8239,8 @@ fn eshell_completes_lisp_function_names_in_forms_and_subcommands() {
                        (eshell-insert-and-complete "echo $(eshell/ech")))"#,
             ),
             Value::list([
-                Value::String("echo (eshell/echo".into()),
-                Value::String("echo $(eshell/echo".into()),
+                Value::String(SharedText::from_host_str("echo (eshell/echo")),
+                Value::String(SharedText::from_host_str("echo $(eshell/echo")),
             ])
         );
     });
@@ -8214,8 +8261,8 @@ fn eshell_completes_function_quoted_and_backquoted_lisp_symbols() {
                        (eshell-insert-and-complete "echo `system-nam")))"#,
             ),
             Value::list([
-                Value::String("echo #'system-name ".into()),
-                Value::String("echo `system-name ".into()),
+                Value::String(SharedText::from_host_str("echo #'system-name ")),
+                Value::String(SharedText::from_host_str("echo `system-name ")),
             ])
         );
     });
@@ -8244,9 +8291,15 @@ fn eshell_completes_marker_buffer_references_in_all_supported_forms() {
                            "echo hi > #<marker 1 #<buffer my-buf")))))"#,
             ),
             Value::list([
-                Value::String("echo hi > #<marker 1 my-buffer> ".into()),
-                Value::String("echo hi > #<marker 1 #<my-buffer>> ".into()),
-                Value::String("echo hi > #<marker 1 #<buffer my-buffer>> ".into()),
+                Value::String(SharedText::from_host_str(
+                    "echo hi > #<marker 1 my-buffer> "
+                )),
+                Value::String(SharedText::from_host_str(
+                    "echo hi > #<marker 1 #<my-buffer>> "
+                )),
+                Value::String(SharedText::from_host_str(
+                    "echo hi > #<marker 1 #<buffer my-buffer>> "
+                )),
             ])
         );
     });
@@ -8274,9 +8327,9 @@ fn eshell_cd_can_list_files_without_replacing_last_command_metadata() {
                                       (list tmpdir))))))"#,
             ),
             Value::list([
-                Value::String("file.txt\n".into()),
+                Value::String(SharedText::from_host_str("file.txt\n")),
                 Value::T,
-                Value::String("#<function eshell/cd>".into()),
+                Value::String(SharedText::from_host_str("#<function eshell/cd>")),
                 Value::T,
             ])
         );
@@ -8314,8 +8367,8 @@ fn eshell_external_pipeline_finishes_redirected_output_before_returning() {
                                (buffer-string)))))"#,
             ),
             Value::list([
-                Value::String(String::new().into()),
-                Value::String("rab\n".into()),
+                Value::String(SharedText::new(String::new())),
+                Value::String(SharedText::from_host_str("rab\n")),
             ])
         );
     });
@@ -8337,10 +8390,9 @@ fn eshell_external_pipeline_parser_only_shells_the_external_segment() {
                          (eshell-parse-command
                           "echo \"bar\" | rev *>temp")))))"#,
             ),
-            Value::String(
+            Value::String(SharedText::from_host_str(
                 "(eshell-execute-pipeline '((eshell-named-command \"echo\" (list (eshell-escape-arg \"bar\"))) (eshell-named-command \"sh\" (list \"-c\" \"rev >temp\"))))"
-                    .into()
-            )
+            ))
         );
     });
 }
@@ -8378,8 +8430,8 @@ fn eshell_internal_command_feeds_external_pipeline_before_returning() {
                                (buffer-string)))))"#,
             ),
             Value::list([
-                Value::String(String::new().into()),
-                Value::String(expected_file.into()),
+                Value::String(SharedText::new(String::new())),
+                Value::String(SharedText::new(expected_file)),
             ])
         );
     });
@@ -8510,7 +8562,7 @@ fn comint_password_function_survives_the_temporary_process_buffer() {
                      (emaxx-comint-password-roundtrip
                       (lambda (&rest _args) "alternate")))"#,
             ),
-            Value::String("alternate".into())
+            Value::String(SharedText::from_host_str("alternate"))
         );
     });
 }
@@ -8565,7 +8617,7 @@ fn erc_process_input_line_preserves_spaces_in_the_flood_queue() {
         assert_eq!(
             queued,
             Value::cons(
-                Value::String("PRIVMSG #chan :hi you\r\n".into()),
+                Value::String(SharedText::from_host_str("PRIVMSG #chan :hi you\r\n")),
                 Value::symbol("utf-8"),
             )
         );

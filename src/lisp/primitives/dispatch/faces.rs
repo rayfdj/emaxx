@@ -1482,12 +1482,13 @@ define_dispatch!(
                     set_face_attribute(interp, face, attribute, &args[2], true, env)?;
                     // FOR_EACH_FRAME across Finternal_set_lisp_face_attribute's
                     // Lisp: the frames are kept where the collector reads them.
-                    let frames: crate::lisp::RootedVec<_> = interp
-                        .frame_states
-                        .iter()
-                        .filter(|frame| frame.is_live())
-                        .copied()
-                        .collect();
+                    let frames = crate::lisp::RootedVec::from_iterator(
+                        interp
+                            .frame_states
+                            .iter()
+                            .filter(|frame| frame.is_live())
+                            .copied(),
+                    );
                     for &frame in frames.iter() {
                         set_face_attribute_on(interp, face, attribute, &args[2], Some(frame), env)?;
                     }

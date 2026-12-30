@@ -1708,7 +1708,9 @@ mod tests {
             primitives::call(
                 interpreter,
                 "make-symbol",
-                &[Value::String("dead".into())],
+                &[Value::String(
+                    crate::lisp::types::SharedText::from_host_str("dead"),
+                )],
                 &mut Env::new(),
             )
             .expect("make a symbol");
@@ -1720,7 +1722,9 @@ mod tests {
         let symbol = primitives::call(
             interpreter,
             "make-symbol",
-            &[Value::String("first".into())],
+            &[Value::String(
+                crate::lisp::types::SharedText::from_host_str("first"),
+            )],
             &mut Env::new(),
         )
         .expect("make a symbol");
@@ -1789,7 +1793,9 @@ mod tests {
         let symbol = primitives::call(
             interpreter,
             "make-symbol",
-            &[Value::String("kept".into())],
+            &[Value::String(
+                crate::lisp::types::SharedText::from_host_str("kept"),
+            )],
             &mut Env::new(),
         )
         .expect("make a symbol");
@@ -2181,7 +2187,9 @@ mod tests {
         let made = primitives::call(
             &mut interpreter,
             "make-symbol",
-            &[Value::String("again".into())],
+            &[Value::String(
+                crate::lisp::types::SharedText::from_host_str("again"),
+            )],
             &mut Env::new(),
         )
         .expect("make a symbol");

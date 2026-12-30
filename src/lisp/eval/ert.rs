@@ -125,8 +125,9 @@ impl Interpreter {
             .collect();
         // The bodies stay reachable while they run, though a test may
         // remove its own `ert--test' property.
-        let _bodies: crate::lisp::alloc::RootedVec<Value> =
-            tests.iter().map(|test| test.body).collect();
+        let _bodies = crate::lisp::alloc::RootedVec::<Value>::from_iterator(
+            tests.iter().map(|test| test.body),
+        );
         let mut summary = BatchSummary::default();
         self.test_results.clear();
         self.last_selected_tests = tests.iter().map(|test| test.name.clone()).collect();
@@ -191,7 +192,7 @@ impl Interpreter {
                 .call_function_value(
                     Value::Symbol("generate-new-buffer".into()),
                     Some("generate-new-buffer"),
-                    &[Value::String(" *temp*".into())],
+                    &[Value::String(SharedText::from_host_str(" *temp*"))],
                     &mut env,
                 )
                 .and_then(|buffer| self.resolve_buffer_id(&buffer));

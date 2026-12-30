@@ -152,17 +152,17 @@ pub(crate) fn set_file_times_path(
 pub(crate) fn file_error_value(message: &str, path: &str) -> Value {
     Value::list([
         Value::Symbol("file-error".into()),
-        Value::String(message.into()),
-        Value::String(path.into()),
+        Value::String(SharedText::from_host_str(message)),
+        Value::String(SharedText::from_host_str(path)),
     ])
 }
 
 pub(crate) fn file_error_with_detail_value(message: &str, detail: &str, path: &str) -> Value {
     Value::list([
         Value::Symbol("file-error".into()),
-        Value::String(message.into()),
-        Value::String(detail.into()),
-        Value::String(path.into()),
+        Value::String(SharedText::from_host_str(message)),
+        Value::String(SharedText::from_host_str(detail)),
+        Value::String(SharedText::from_host_str(path)),
     ])
 }
 
@@ -831,16 +831,16 @@ impl InsertFileSource {
             if replace.is_some_and(|replace| !replace.is_key(cached_symbol!("if-regular"))) {
                 return Err(LispError::SignalValue(Value::list([
                     Value::symbol("file-error"),
-                    Value::String("not a regular file".into()),
+                    Value::String(SharedText::from_host_str("not a regular file")),
                     filename,
                 ])));
             }
             if beg.is_some() {
                 return Err(LispError::SignalValue(Value::list([
                     Value::symbol("file-error"),
-                    Value::String(
-                        "cannot use a start position in a non-seekable file/device".into(),
-                    ),
+                    Value::String(SharedText::from_host_str(
+                        "cannot use a start position in a non-seekable file/device",
+                    )),
                     filename,
                 ])));
             }
@@ -1410,7 +1410,11 @@ fn write_region_with_coding(
     let auto_saving = auto_saving();
     let open_and_close_file = descriptor.is_none();
     if open_and_close_file && !auto_saving {
-        flock_file(interp, env, Value::String(lock_path.clone().into()))?;
+        flock_file(
+            interp,
+            env,
+            Value::String(SharedText::new(lock_path.clone())),
+        )?;
     }
     let host = host_file_name(interp, path)?;
     // fileio.c:write_region's open, lseek and write, each failure
@@ -1494,7 +1498,11 @@ fn write_region_with_coding(
         Err(error) => {
             interp.with_lisp_stack_roots(&error, |interp| {
                 if !auto_saving && open_and_close_file {
-                    let _ = funlock_file(interp, env, Value::String(lock_path.clone().into()));
+                    let _ = funlock_file(
+                        interp,
+                        env,
+                        Value::String(SharedText::new(lock_path.clone())),
+                    );
                 }
                 if opened
                     && visiting
@@ -1509,7 +1517,11 @@ fn write_region_with_coding(
     let unlock_result = if auto_saving || !open_and_close_file {
         Ok(())
     } else {
-        funlock_file(interp, env, Value::String(lock_path.clone().into()))
+        funlock_file(
+            interp,
+            env,
+            Value::String(SharedText::new(lock_path.clone())),
+        )
     };
     if write_result.is_err()
         && opened
@@ -1559,13 +1571,13 @@ fn write_region_with_coding(
         }
         record_visit_saved(interp);
         if into_visited_file {
-            funlock_file(interp, env, Value::String(lock_path.into()))?;
+            funlock_file(interp, env, Value::String(SharedText::new(lock_path)))?;
         }
     } else if visit.is_truthy() {
         // Quietly: an auto-save into the visited file saves it.
         if into_visited_file {
             interp.buffer.borrow_mut().set_unmodified();
-            funlock_file(interp, env, Value::String(lock_path.into()))?;
+            funlock_file(interp, env, Value::String(SharedText::new(lock_path)))?;
         }
         return Ok(Value::Nil);
     }
@@ -1954,7 +1966,9 @@ fn select_printer_destination<T>(
                     // signal_error (..., printcharfun).
                     return Err(LispError::SignalValue(Value::list([
                         Value::Symbol("error".into()),
-                        Value::String("Marker is outside the accessible part of the buffer".into()),
+                        Value::String(SharedText::from_host_str(
+                            "Marker is outside the accessible part of the buffer",
+                        )),
                         *stream.expect("matched Some"),
                     ])));
                 }
@@ -2359,7 +2373,7 @@ fn auto_coding_in_work_buffer(
             function,
             None,
             &[
-                Value::String(filename.to_string().into()),
+                Value::String(SharedText::new(filename.to_string())),
                 Value::Integer(sample.len() as i64),
             ],
             &mut work_env,
@@ -2411,7 +2425,7 @@ fn auto_coding_in_empty_buffer(
         function,
         None,
         &[
-            Value::String(filename.to_string().into()),
+            Value::String(SharedText::new(filename.to_string())),
             Value::Integer(bytes.len() as i64),
         ],
         &mut decide_env,
@@ -2872,7 +2886,7 @@ pub(crate) fn insert_file_contents(
             if !regular {
                 return Err(LispError::SignalValue(Value::list([
                     Value::symbol("file-error"),
-                    Value::String("not a regular file".into()),
+                    Value::String(SharedText::from_host_str("not a regular file")),
                     args[0],
                 ])));
             }

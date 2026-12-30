@@ -35,7 +35,10 @@ impl Interpreter {
         // enter through the same lifecycle as later faces.
         self.put_symbol_property("default", "face", Value::Integer(0));
         self.define_special_variable("face-filters-always-match", Value::Nil);
-        self.define_special_variable("face-default-stipple", Value::String("gray3".into()));
+        self.define_special_variable(
+            "face-default-stipple",
+            Value::String(SharedText::from_host_str("gray3")),
+        );
         self.define_special_variable("scalable-fonts-allowed", Value::Nil);
         self.define_special_variable("face-ignored-fonts", Value::Nil);
         self.define_special_variable("face-remapping-alist", Value::Nil);

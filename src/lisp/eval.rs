@@ -10,7 +10,7 @@ use std::time::SystemTime;
 
 use super::primitives;
 use super::types::{
-    EmacsTermination, Env, EnvFrame, Kind, LispError, LispErrorKind, SymbolName, Value,
+    EmacsTermination, Env, EnvFrame, Kind, LispError, LispErrorKind, SharedText, SymbolName, Value,
 };
 use crate::compat::DiscoveredTest;
 #[cfg(test)]
@@ -177,7 +177,10 @@ fn startup_global_bindings() -> Vec<(String, Value)> {
         // variable list while it is preloaded, so the list and its
         // member variables must share this native startup owner.
         ("overlay-arrow-position".into(), Value::Nil),
-        ("overlay-arrow-string".into(), Value::String("=>".into())),
+        (
+            "overlay-arrow-string".into(),
+            Value::String(SharedText::from_host_str("=>")),
+        ),
         (
             "overlay-arrow-variable-list".into(),
             Value::list([Value::symbol("overlay-arrow-position")]),
@@ -205,7 +208,10 @@ fn startup_global_bindings() -> Vec<(String, Value)> {
         ("inhibit-read-only".into(), Value::Nil),
         ("kill-emacs-hook".into(), Value::Nil),
         ("delete-terminal-functions".into(), Value::Nil),
-        ("null-device".into(), Value::String("/dev/null".into())),
+        (
+            "null-device".into(),
+            Value::String(SharedText::from_host_str("/dev/null")),
+        ),
         // coding.c syms_of_coding leaves this nil; mule-cmds.el's
         // `set-default-coding-systems' fills it in at startup.
         ("default-process-coding-system".into(), Value::Nil),
@@ -365,7 +371,7 @@ fn gnu_image_special_variables() -> [(&'static str, Value); 6] {
         ("cross-disabled-images", Value::Nil),
         (
             "x-bitmap-file-path",
-            Value::list([Value::String(".".into())]),
+            Value::list([Value::String(SharedText::from_host_str("."))]),
         ),
         ("image-cache-eviction-delay", Value::Integer(300)),
         ("image-scaling-factor", Value::symbol("auto")),
@@ -1157,7 +1163,7 @@ fn builtin_error_symbol_properties() -> Vec<(String, Vec<(String, Value)>)> {
                     ),
                     (
                         "error-message".to_string(),
-                        Value::String((*message).to_string().into()),
+                        Value::String(SharedText::new((*message).to_string())),
                     ),
                 ],
             )
@@ -4774,15 +4780,15 @@ fn tty_default_lisp_face_vector() -> Value {
     let mut attributes =
         vec![Value::Symbol(cached_symbol!("unspecified").symbol()); LFACE_VECTOR_SIZE];
     attributes[0] = Value::Symbol(cached_symbol!("face").symbol());
-    let family = Value::String("default".into());
+    let family = Value::String(SharedText::from_host_str("default"));
     attributes[1] = family;
     attributes[2] = family;
     for index in [3, 5, 6] {
         attributes[index] = Value::symbol("normal");
     }
     attributes[4] = Value::Integer(1);
-    attributes[9] = Value::String("unspecified-fg".into());
-    attributes[10] = Value::String("unspecified-bg".into());
+    attributes[9] = Value::String(SharedText::from_host_str("unspecified-fg"));
+    attributes[10] = Value::String(SharedText::from_host_str("unspecified-bg"));
     for index in [7, 8, 11, 12, 13, 14, 17, 19] {
         attributes[index] = Value::Nil;
     }
@@ -6182,7 +6188,7 @@ pub(crate) fn initial_environment_list() -> Value {
                 entry.push(b'=');
                 entry.extend_from_slice(value.as_bytes());
                 match std::str::from_utf8(&entry) {
-                    Ok(text) => Value::String(text.into()),
+                    Ok(text) => Value::String(SharedText::from_host_str(text)),
                     Err(_) => primitives::bytes_to_unibyte_value(&entry),
                 }
             })
@@ -8360,7 +8366,7 @@ impl Interpreter {
             Value::vector((0..16).map(|code| Value::cons(Value::Integer(code), Value::Nil)));
         let standard_syntax_table_id = initial_syntax_table(syntax_code_objects);
         let local_time_zone_rule = std::env::var("TZ")
-            .map(|value| Value::String(value.into()))
+            .map(|value| Value::String(SharedText::new(value)))
             .unwrap_or_else(|_| Value::Symbol("wall".into()));
         let fringe_bitmap_states = primitives::STANDARD_FRINGE_BITMAPS
             .iter()
@@ -8823,10 +8829,9 @@ impl Interpreter {
             "memory-signal-data",
             Value::list([
                 Value::symbol("error"),
-                Value::String(
-                    "Memory exhausted--use M-x save-some-buffers then exit and restart Emacs"
-                        .into(),
-                ),
+                Value::String(SharedText::from_host_str(
+                    "Memory exhausted--use M-x save-some-buffers then exit and restart Emacs",
+                )),
             ]),
         );
         // data.c exposes the symbol-position comparison switch as a native
@@ -8939,7 +8944,7 @@ impl Interpreter {
             ("dynamic-library-alist", Value::Nil),
             (
                 "emacs-copyright",
-                Value::String(primitives::EMACS_COPYRIGHT.into()),
+                Value::String(SharedText::from_host_str(primitives::EMACS_COPYRIGHT)),
             ),
             ("emulation-mode-map-alists", Value::Nil),
             ("enable-disabled-menus-and-buttons", Value::Nil),
@@ -8970,7 +8975,7 @@ impl Interpreter {
             ("integer-width", Value::Integer(65536)),
             (
                 "internal--top-level-message",
-                Value::String("Back to top level".into()),
+                Value::String(SharedText::from_host_str("Back to top level")),
             ),
             // eval.c initializes this to nil.  Unchanged GNU loadup.el sets
             // it to `cconv-make-interpreted-closure' only after loading the
@@ -8995,7 +9000,10 @@ impl Interpreter {
             ("menu-prompt-more-char", Value::Integer(32)),
             ("menu-updating-frame", Value::Nil),
             ("message-truncate-lines", Value::Nil),
-            ("messages-buffer-name", Value::String("*Messages*".into())),
+            (
+                "messages-buffer-name",
+                Value::String(SharedText::from_host_str("*Messages*")),
+            ),
             ("mouse-fine-grained-tracking", Value::Nil),
             ("mouse-leave-buffer-hook", Value::Nil),
             ("mouse-position-function", Value::Nil),
@@ -9037,7 +9045,7 @@ impl Interpreter {
             ("redisplay-skip-initial-frame", Value::T),
             (
                 "report-emacs-bug-address",
-                Value::String("bug-gnu-emacs@gnu.org".into()),
+                Value::String(SharedText::from_host_str("bug-gnu-emacs@gnu.org")),
             ),
             ("resume-tty-functions", Value::Nil),
             ("scroll-bar-adjust-thumb-portion", Value::T),
@@ -9064,7 +9072,10 @@ impl Interpreter {
             ("write-region-post-annotation-function", Value::Nil),
             ("x-max-tooltip-size", Value::Nil),
             ("x-pre-popup-menu-hook", Value::Nil),
-            ("x-resource-class", Value::String("Emacs".into())),
+            (
+                "x-resource-class",
+                Value::String(SharedText::from_host_str("Emacs")),
+            ),
             ("x-resource-name", Value::Nil),
             ("x-show-tooltip-timeout", Value::Integer(5)),
             ("x-stretch-cursor", Value::Nil),
@@ -9126,8 +9137,10 @@ impl Interpreter {
             (
                 "fontset-alias-alist",
                 Value::list([Value::cons(
-                    Value::String("-*-*-*-*-*-*-*-*-*-*-*-*-fontset-default".into()),
-                    Value::String("fontset-default".into()),
+                    Value::String(SharedText::from_host_str(
+                        "-*-*-*-*-*-*-*-*-*-*-*-*-fontset-default",
+                    )),
+                    Value::String(SharedText::from_host_str("fontset-default")),
                 )]),
             ),
         ] {
@@ -9183,10 +9196,22 @@ impl Interpreter {
         // coding.c's end-of-line mnemonics.  startup.el later replaces the
         // non-native platform labels; keep that Lisp-owned transition out of
         // the C construction layer.
-        interp.define_special_variable("eol-mnemonic-unix", Value::String(":".into()));
-        interp.define_special_variable("eol-mnemonic-dos", Value::String("\\".into()));
-        interp.define_special_variable("eol-mnemonic-mac", Value::String("/".into()));
-        interp.define_special_variable("eol-mnemonic-undecided", Value::String(":".into()));
+        interp.define_special_variable(
+            "eol-mnemonic-unix",
+            Value::String(SharedText::from_host_str(":")),
+        );
+        interp.define_special_variable(
+            "eol-mnemonic-dos",
+            Value::String(SharedText::from_host_str("\\")),
+        );
+        interp.define_special_variable(
+            "eol-mnemonic-mac",
+            Value::String(SharedText::from_host_str("/")),
+        );
+        interp.define_special_variable(
+            "eol-mnemonic-undecided",
+            Value::String(SharedText::from_host_str(":")),
+        );
         // fringe.c starts `fringe-bitmaps' empty; fringe.el pushes the
         // standard bitmaps' names and gives each its `fringe' number.
         interp.define_special_variable("fringe-bitmaps", Value::Nil);
@@ -9218,7 +9243,10 @@ impl Interpreter {
         // buffer.c init_buffer_once makes the first buffer with its slots,
         // init_buffer gives it the working directory.
         interp.fundamental_mode_name = Value::string("Fundamental");
-        interp.reset_always_local_slots(0, Value::String(primitives::default_directory().into()));
+        interp.reset_always_local_slots(
+            0,
+            Value::String(SharedText::new(primitives::default_directory())),
+        );
         // fns.c's DEFVAR_LISP `features', holding what the C code provides
         // (Fmake_var_non_special unmarks it with the others below).
         let features = interp.features_value();
@@ -9298,7 +9326,10 @@ impl Interpreter {
         // installs the real spec and its `standard-value'.  Transcribing
         // bindings.el here made the bare host claim a dumped image it does
         // not have.
-        interp.define_per_buffer_special("mode-line-format", Value::String("%-".into()));
+        interp.define_per_buffer_special(
+            "mode-line-format",
+            Value::String(SharedText::from_host_str("%-")),
+        );
         for name in ["header-line-format", "tab-line-format"] {
             interp.define_per_buffer_special(name, Value::Nil);
         }
@@ -9602,11 +9633,10 @@ impl Interpreter {
         }
         interp.define_special_variable(
             "exec-directory",
-            Value::String(
+            Value::String(SharedText::new(
                 primitives::current_invocation_directory()
-                    .unwrap_or_else(primitives::default_directory)
-                    .into(),
-            ),
+                    .unwrap_or_else(primitives::default_directory),
+            )),
         );
         crate::startup::initialize_exec_path(interp).expect("callproc.c:init_callproc's exec-path");
         // callint.c DEFVAR_KBOARD/DEFVAR_LISP variables.  Command helpers
@@ -9824,7 +9854,7 @@ impl Interpreter {
             ("record-all-keys", Value::Nil),
             (
                 "report-emacs-bug-address",
-                Value::String("bug-gnu-emacs@gnu.org".into()),
+                Value::String(SharedText::from_host_str("bug-gnu-emacs@gnu.org")),
             ),
             ("resize-mini-frames", Value::Nil),
             ("ring-bell-function", Value::Nil),
@@ -9860,7 +9890,10 @@ impl Interpreter {
                     Value::T
                 },
             ),
-            ("yes-or-no-prompt", Value::String("(yes or no) ".into())),
+            (
+                "yes-or-no-prompt",
+                Value::String(SharedText::from_host_str("(yes or no) ")),
+            ),
             // syntax.c: forward-comment's backward scan anchors its
             // recovery parse through `syntax-ppss' by default, and the
             // escaped-ender rule is a bound (buffer-local-capable) nil,
@@ -9903,10 +9936,22 @@ impl Interpreter {
         }
         for (name, value) in [
             ("next-screen-context-lines", Value::Integer(2)),
-            ("eol-mnemonic-unix", Value::String(":".into())),
-            ("eol-mnemonic-dos", Value::String("\\".into())),
-            ("eol-mnemonic-mac", Value::String("/".into())),
-            ("eol-mnemonic-undecided", Value::String(":".into())),
+            (
+                "eol-mnemonic-unix",
+                Value::String(SharedText::from_host_str(":")),
+            ),
+            (
+                "eol-mnemonic-dos",
+                Value::String(SharedText::from_host_str("\\")),
+            ),
+            (
+                "eol-mnemonic-mac",
+                Value::String(SharedText::from_host_str("/")),
+            ),
+            (
+                "eol-mnemonic-undecided",
+                Value::String(SharedText::from_host_str(":")),
+            ),
             ("recenter-redisplay", Value::Symbol("tty".into())),
             (
                 "window-combination-limit",
@@ -10065,7 +10110,7 @@ impl Interpreter {
         let value = Value::list(
             load_path
                 .into_iter()
-                .map(|path| Value::String(path.display().to_string().into())),
+                .map(|path| Value::String(SharedText::new(path.display().to_string()))),
         );
         self.set_load_path_value(value);
     }
@@ -10131,7 +10176,7 @@ impl Interpreter {
             None
         };
         if let Some((var, captured)) = live_update {
-            self.set_symbol_value_cell(&var, Value::String(captured.into()));
+            self.set_symbol_value_cell(&var, Value::String(SharedText::new(captured)));
         }
     }
 
@@ -10227,7 +10272,7 @@ pub(crate) fn error_condition_value(error: &LispError) -> Value {
             Value::Symbol(expected.clone().into()),
             match got.as_str() {
                 "nil" => Value::Nil,
-                _ => Value::String(got.clone().into()),
+                _ => Value::String(SharedText::new(got.clone())),
             },
         ]),
         // GNU's datum: the predicate symbol and the offending value itself.
@@ -10252,11 +10297,11 @@ pub(crate) fn error_condition_value(error: &LispError) -> Value {
         LispErrorKind::EndOfInput => Value::list([Value::Symbol("end-of-file".into())]),
         LispErrorKind::ReadError(message) => Value::list([
             Value::Symbol("invalid-read-syntax".into()),
-            Value::String(message.clone().into()),
+            Value::String(SharedText::new(message.clone())),
         ]),
         LispErrorKind::Signal(message) => Value::list([
             Value::Symbol("error".into()),
-            Value::String(message.clone().into()),
+            Value::String(SharedText::new(message.clone())),
         ]),
         LispErrorKind::Throw(tag, value) => {
             Value::list([Value::Symbol("no-catch".into()), *tag, *value])

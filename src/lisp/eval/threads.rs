@@ -1845,7 +1845,7 @@ impl Interpreter {
     /// a sentinel takes off the alist and drops stays until the walk has
     /// passed it.
     pub(crate) fn status_notify_order(&self) -> crate::lisp::RootedVec<ProcessRef> {
-        self.alist_processes().collect()
+        crate::lisp::RootedVec::from_iterator(self.alist_processes())
     }
 
     /// handle_child_signal's records of the children that ended, as its
@@ -2807,13 +2807,11 @@ impl Interpreter {
     /// The checks connect and run sentinels: the processes are held
     /// rooted, as status_notify_order's.
     pub(crate) fn process_ids_for_async_checks(&self) -> crate::lisp::RootedVec<ProcessRef> {
-        self.alist_processes()
-            .filter(|process| {
-                let process = process.get(self);
-                process.host.dns_request.is_some()
-                    || process.host.gnutls.initstage == super::GNUTLS_STAGE_HANDSHAKE_TRIED
-            })
-            .collect()
+        crate::lisp::RootedVec::from_iterator(self.alist_processes().filter(|process| {
+            let process = process.get(self);
+            process.host.dns_request.is_some()
+                || process.host.gnutls.initstage == super::GNUTLS_STAGE_HANDSHAKE_TRIED
+        }))
     }
 
     /// check_for_dns: None while the lookup is in progress (EAI_INPROGRESS),
@@ -4994,8 +4992,13 @@ impl Interpreter {
                             && watch.host_mask & event.mask != 0
                     })
                     .filter_map(|watch| {
-                        name.or_else(|| watch.path.clone().map(|path| Value::String(path.into())))
-                            .map(|event_name| (watch.descriptor, watch.callback, event_name))
+                        name.or_else(|| {
+                            watch
+                                .path
+                                .clone()
+                                .map(|path| Value::String(SharedText::new(path)))
+                        })
+                        .map(|event_name| (watch.descriptor, watch.callback, event_name))
                     })
                     .collect::<Vec<_>>();
                 // inotify.c keeps logical watches for one kernel descriptor
@@ -6009,11 +6012,11 @@ fn file_notify_host_error(message: &str, path: Option<&str>, error: &std::io::Er
         .map_or(rendered.as_str(), |(detail, _)| detail);
     let mut condition = vec![
         Value::Symbol("file-notify-error".into()),
-        Value::String(message.into()),
-        Value::String(detail.into()),
+        Value::String(SharedText::from_host_str(message)),
+        Value::String(SharedText::from_host_str(detail)),
     ];
     if let Some(path) = path {
-        condition.push(Value::String(path.into()));
+        condition.push(Value::String(SharedText::from_host_str(path)));
     }
     LispError::SignalValue(Value::list(condition))
 }
@@ -6026,11 +6029,11 @@ fn file_notify_host_io_error(message: &str, path: &str, error: &std::io::Error) 
         .map_or(rendered.as_str(), |(detail, _)| detail);
     let mut condition = vec![
         Value::Symbol("file-notify-error".into()),
-        Value::String(message.into()),
-        Value::String(detail.into()),
+        Value::String(SharedText::from_host_str(message)),
+        Value::String(SharedText::from_host_str(detail)),
     ];
     if !path.is_empty() {
-        condition.push(Value::String(path.into()));
+        condition.push(Value::String(SharedText::from_host_str(path)));
     }
     LispError::SignalValue(Value::list(condition))
 }

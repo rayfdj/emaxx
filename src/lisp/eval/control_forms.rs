@@ -187,9 +187,9 @@ impl Interpreter {
                     return Err(LispError::SignalValue(Value::cons(
                         Value::symbol("error"),
                         Value::cons(
-                            Value::String(
-                                String::from("`let' bindings can have only one value-form").into(),
-                            ),
+                            Value::String(SharedText::new(String::from(
+                                "`let' bindings can have only one value-form",
+                            ))),
                             *binding,
                         ),
                     )));
@@ -210,7 +210,7 @@ impl Interpreter {
         };
         let length = self.eval_list_length(varlist, env)?;
         if length > inline_values.len() {
-            let mut values = crate::lisp::alloc::RootedVec::from(vec![Value::Nil; length]);
+            let mut values = crate::lisp::alloc::RootedVec::from_vec(vec![Value::Nil; length]);
             self.let_with_values(*args, values.cells(), env)
         } else {
             let values = std::cell::Cell::from_mut(&mut inline_values[..length]);

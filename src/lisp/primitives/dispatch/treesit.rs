@@ -183,7 +183,7 @@ fn pattern_expand(
     if let Some(symbol) = pattern.symbol_cell()
         && let Some((_, expanded)) = KEYWORDS.iter().find(|(key, _)| symbol.is(*key))
     {
-        return Ok(Value::String((*expanded).into()));
+        return Ok(Value::String(SharedText::from_host_str(expanded)));
     }
     // concat3 (opening, Fmapconcat (Qtreesit_pattern_expand, pattern,
     // " "), closing): each element read as Fmapconcat reaches it and
@@ -200,11 +200,11 @@ fn pattern_expand(
         );
     }
     if let Some(string) = primitives::string_like(pattern) {
-        return Ok(Value::String(query_string(&string.text).into()));
+        return Ok(Value::String(SharedText::new(query_string(&string.text))));
     }
-    Ok(Value::String(
-        print::render_prin1_ephemeral(interp, pattern, env)?.into(),
-    ))
+    Ok(Value::String(SharedText::new(
+        print::render_prin1_ephemeral(interp, pattern, env)?,
+    )))
 }
 
 /// Ftreesit_query_expand: Fmapconcat (Qtreesit_pattern_expand, query,
@@ -239,10 +239,12 @@ fn query_error(error: tree_sitter::QueryError, source: String) -> LispError {
     };
     LispError::SignalValue(Value::list([
         Value::symbol("treesit-query-error"),
-        Value::String(description.into()),
+        Value::String(SharedText::from_host_str(description)),
         Value::Integer(error.offset.saturating_add(1) as i64),
-        Value::String(source.into()),
-        Value::String("Debug the query with `treesit-query-validate'".into()),
+        Value::String(SharedText::new(source)),
+        Value::String(SharedText::from_host_str(
+            "Debug the query with `treesit-query-validate'",
+        )),
     ]))
 }
 
@@ -364,7 +366,7 @@ fn resolve_query_node(interp: &mut Interpreter, value: &Value) -> Result<Value, 
 fn predicate_signal(kind: &str, message: &str, predicate: &Value) -> LispError {
     LispError::SignalValue(Value::list([
         Value::symbol(kind),
-        Value::String(message.into()),
+        Value::String(SharedText::from_host_str(message)),
         *predicate,
     ]))
 }
@@ -750,7 +752,7 @@ fn query_predicate_error(message: impl Into<String>) -> LispError {
     let message: String = message.into();
     LispError::SignalValue(Value::list([
         Value::symbol("treesit-query-error"),
-        Value::String(message.into()),
+        Value::String(SharedText::new(message)),
     ]))
 }
 
@@ -818,7 +820,7 @@ fn query_match_passes(
                 let capture = capture_arg(&found.captures, &predicate.args[1])?;
                 if !regexp_matches(
                     interp,
-                    &Value::String(pattern.to_string().into()),
+                    &Value::String(SharedText::new(pattern.to_string())),
                     &capture.text,
                     env,
                 )? {
@@ -1098,7 +1100,7 @@ define_dispatch!(
             "treesit-node-type" => {
                 need_args(name, args, 1)?;
                 node_or_nil(interp, &args[0], |node, _| {
-                    Value::String(node.kind().into())
+                    Value::String(SharedText::from_host_str(node.kind()))
                 })
             }
             "treesit-node-start" | "treesit-node-end" => {
@@ -1113,7 +1115,7 @@ define_dispatch!(
             "treesit-node-string" => {
                 need_args(name, args, 1)?;
                 node_or_nil(interp, &args[0], |node, _| {
-                    Value::String(node.to_sexp().into())
+                    Value::String(SharedText::new(node.to_sexp()))
                 })
             }
             "treesit-node-child-count" => {
@@ -1225,7 +1227,7 @@ define_dispatch!(
                     u32::try_from(index)
                         .ok()
                         .and_then(|index| node.field_name_for_child(index))
-                        .map(|field| Value::String(field.into()))
+                        .map(|field| Value::String(SharedText::from_host_str(field)))
                         .unwrap_or(Value::Nil)
                 })
             }

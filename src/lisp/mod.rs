@@ -546,7 +546,7 @@ pub use types::symbols::HostSymbols;
 
 use std::path::Path;
 
-use crate::lisp::types::LispError;
+use crate::lisp::types::{LispError, SharedText};
 
 /// EMAXX_TRACE_LOAD_ERRORS, latched once.  main() latches it at startup
 /// and then SCRUBS the variable from the environment: the compat harness
@@ -657,9 +657,9 @@ fn message_loading_warning(
         interp,
         "message",
         &[
-            types::Value::String("Loading `%s': %s".into()),
-            types::Value::String(path.display().to_string().into()),
-            types::Value::String(warning.into()),
+            types::Value::String(SharedText::from_host_str("Loading `%s': %s")),
+            types::Value::String(SharedText::new(path.display().to_string())),
+            types::Value::String(SharedText::new(warning)),
         ],
         env,
     )?;
@@ -835,8 +835,8 @@ fn parse_symbol_shorthands(raw_value: &str) -> Result<Vec<(String, String)>, typ
 fn read_symbol_shorthands_value(shorthands: &[(String, String)]) -> types::Value {
     types::Value::list(shorthands.iter().map(|(from, to)| {
         types::Value::cons(
-            types::Value::String(from.clone().into()),
-            types::Value::String(to.clone().into()),
+            types::Value::String(SharedText::new(from.clone())),
+            types::Value::String(SharedText::new(to.clone())),
         )
     }))
 }
@@ -1033,7 +1033,7 @@ fn read_lisp_file_bytes(
         for (name, value) in [
             (
                 "load-file-name",
-                types::Value::String(load_file.clone().into()),
+                types::Value::String(SharedText::new(load_file.clone())),
             ),
             (
                 "load-true-file-name",
@@ -1056,7 +1056,7 @@ fn read_lisp_file_bytes(
             ),
             (
                 "current-load-list",
-                types::Value::list([types::Value::String(load_file.clone().into())]),
+                types::Value::list([types::Value::String(SharedText::new(load_file.clone()))]),
             ),
             ("lread--unescaped-character-literals", types::Value::Nil),
         ] {
@@ -1165,7 +1165,7 @@ fn read_lisp_file_bytes(
             let current_load_list = interp
                 .symbol_value_key(cached_symbol!("current-load-list"))
                 .unwrap_or_else(|| {
-                    types::Value::list([types::Value::String(load_file.clone().into())])
+                    types::Value::list([types::Value::String(SharedText::new(load_file.clone()))])
                 });
             interp.commit_entire_load_history(&types::Value::string(&load_file), current_load_list);
         }
@@ -1205,7 +1205,7 @@ fn read_lisp_file_bytes(
             interp.call_function_value(
                 after_load,
                 Some("do-after-load-evaluation"),
-                &[types::Value::String(load_file.into())],
+                &[types::Value::String(SharedText::new(load_file))],
                 &mut env,
             )?;
         }

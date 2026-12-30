@@ -1420,7 +1420,7 @@ pub(crate) fn maybe_swap_for_native(
     let mut filename_env = env.clone();
     let relative = super::dispatch::comp_el_to_eln_rel_filename(
         interp,
-        &Value::String(source.display().to_string().into()),
+        &Value::String(SharedText::new(source.display().to_string())),
         &mut filename_env,
     )?;
     let version = interp
@@ -1509,8 +1509,8 @@ fn record_native_source(
         interp,
         "puthash",
         &[
-            Value::String(basename.to_string_lossy().into_owned().into()),
-            Value::String(source.display().to_string().into()),
+            Value::String(SharedText::new(basename.to_string_lossy().into_owned())),
+            Value::String(SharedText::new(source.display().to_string())),
             table,
         ],
         &mut put_env,

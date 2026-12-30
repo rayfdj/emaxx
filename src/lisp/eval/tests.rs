@@ -111,7 +111,7 @@ fn reachability_marks_deep_cons_paths_and_cycles_without_recursive_stack_growth(
     // frame of its own, cleared before the collection), is kept.
     #[inline(never)]
     fn hold(interp: &mut Interpreter, along_car: Option<bool>) -> crate::lisp::types::HashTableRef {
-        let leaf = Value::String("deep reachable leaf".into());
+        let leaf = Value::String(SharedText::from_host_str("deep reachable leaf"));
         let root = match along_car {
             Some(along_car) => {
                 let mut root = leaf;
@@ -210,7 +210,9 @@ fn a_collection_leaves_every_mark_bit_clear_and_a_new_cons_unmarked() {
     let symbol = crate::lisp::primitives::call(
         &mut interp,
         "make-symbol",
-        &[Value::String("zz-symbol-made-between".into())],
+        &[Value::String(SharedText::from_host_str(
+            "zz-symbol-made-between",
+        ))],
         &mut env,
     )
     .expect("a symbol");
@@ -312,7 +314,7 @@ fn the_sweep_of_a_dead_record_reads_no_name_string() {
     let symbol = crate::lisp::primitives::call(
         &mut interp,
         "make-symbol",
-        &[Value::String("zz-pending".into())],
+        &[Value::String(SharedText::from_host_str("zz-pending"))],
         &mut env,
     )
     .expect("a symbol");
@@ -339,7 +341,7 @@ fn make_dead_record_of_dying_type(interp: &mut Interpreter, env: &mut Env) {
     let symbol = crate::lisp::primitives::call(
         interp,
         "make-symbol",
-        &[Value::String("zz-dying".into())],
+        &[Value::String(SharedText::from_host_str("zz-dying"))],
         env,
     )
     .expect("a symbol");

@@ -1069,9 +1069,10 @@ define_dispatch!(
                     .ok_or_else(|| {
                         LispError::Signal(format!("emaxx: no GNU-derived arity for subr {symbol}"))
                     })?;
-                Ok(Value::String(
-                    format!("{symbol}{}", render_prin1(interp, &arity, env)?).into(),
-                ))
+                Ok(Value::String(SharedText::new(format!(
+                    "{symbol}{}",
+                    render_prin1(interp, &arity, env)?
+                ))))
             }
             "comp-libgccjit-version" => {
                 need_args(name, args, 0)?;

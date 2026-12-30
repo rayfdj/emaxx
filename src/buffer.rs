@@ -5991,21 +5991,34 @@ mod tests {
         assert_eq!(buf.buffer_string(), "ac");
         let entries = undo_entries(&buf);
         let (text, position) = entries[0].cons_values().expect("deletion record");
-        assert_eq!(text, Value::String("b".into()));
+        assert_eq!(
+            text,
+            Value::String(crate::lisp::types::SharedText::from_host_str("b"))
+        );
         assert_eq!(position, Value::Integer(2));
         assert_eq!(entries[1], Value::cons(Value::T, Value::Integer(0)));
         buf.goto_char(2);
         buf.delete_char(-1).unwrap();
         // Point at the end of the deleted text: the position is negative.
         let (text, position) = buf.undo_list().car().unwrap().cons_values().unwrap();
-        assert_eq!(text, Value::String("a".into()));
+        assert_eq!(
+            text,
+            Value::String(crate::lisp::types::SharedText::from_host_str("a"))
+        );
         assert_eq!(position, Value::Integer(-1));
     }
 
     #[test]
     fn deletion_record_keeps_text_properties() {
         let mut buf = Buffer::from_text("test", "abc");
-        buf.add_text_properties(2, 3, &[("markup".into(), Value::String("x".into()))]);
+        buf.add_text_properties(
+            2,
+            3,
+            &[(
+                "markup".into(),
+                Value::String(crate::lisp::types::SharedText::from_host_str("x")),
+            )],
+        );
         buf.undo_boundary().unwrap();
         buf.goto_char(2);
         buf.delete_char(1).unwrap();
@@ -6021,7 +6034,7 @@ mod tests {
         assert_eq!(spans, [(0, 1)]);
         assert_eq!(
             intervals::plist_get(intervals.plist(0), Value::Symbol("markup".into())),
-            Value::String("x".into())
+            Value::String(crate::lisp::types::SharedText::from_host_str("x"))
         );
     }
 

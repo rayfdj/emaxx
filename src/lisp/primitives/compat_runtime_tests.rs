@@ -7,9 +7,9 @@ fn make_compat_temp_file(interp: &mut Interpreter, env: &mut Env, prefix: &str) 
         interp,
         "make-temp-file-internal",
         &[
-            Value::String(absolute_prefix.display().to_string().into()),
+            Value::String(SharedText::new(absolute_prefix.display().to_string())),
             Value::Nil,
-            Value::String(String::new().into()),
+            Value::String(SharedText::new(String::new())),
             Value::Nil,
         ],
         env,

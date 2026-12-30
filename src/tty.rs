@@ -67,8 +67,13 @@ impl Drop for TerminalGuard {
 /// the windows it names, so the collector scans it: a window stays what
 /// it was while its view is kept, until the next redisplay drops the
 /// views of the windows it no longer shows.
-#[derive(Default)]
 struct WindowViews(crate::lisp::alloc::RootedVec<(crate::lisp::primitives::WindowRef, WindowView)>);
+
+impl Default for WindowViews {
+    fn default() -> Self {
+        Self(crate::lisp::alloc::RootedVec::new())
+    }
+}
 
 impl WindowViews {
     fn get(&self, window: crate::lisp::primitives::WindowRef) -> Option<&WindowView> {
@@ -8284,10 +8289,11 @@ fn redraw_with_echo_policy(
     // (fset_redisplay); one that reaches the frame unflagged still has
     // every window redisplayed.
     let windows_or_buffers_changed = {
-        let signature: crate::lisp::alloc::RootedVec<WindowEdges> = layout
-            .iter()
-            .map(|info| (info.window, info.left, info.top, info.width, info.height))
-            .collect();
+        let signature = crate::lisp::alloc::RootedVec::<WindowEdges>::from_iterator(
+            layout
+                .iter()
+                .map(|info| (info.window, info.left, info.top, info.width, info.height)),
+        );
         if signature != state.borrow().last_layout && !consider_all_windows {
             let frame = interpreter.selected_frame();
             interpreter.fset_redisplay(frame);
@@ -10215,12 +10221,13 @@ fn prepare_menu_bars(interpreter: &mut Interpreter, env: &mut Env) {
         let mut hooks_run = false;
         // FOR_EACH_FRAME across the menu bar's Lisp: the frames are kept
         // where the collector reads them.
-        let frames: crate::lisp::RootedVec<_> = interpreter
-            .frame_states
-            .iter()
-            .copied()
-            .filter(|frame| frame.is_live())
-            .collect();
+        let frames = crate::lisp::RootedVec::from_iterator(
+            interpreter
+                .frame_states
+                .iter()
+                .copied()
+                .filter(|frame| frame.is_live()),
+        );
         for &frame in frames.iter() {
             let window = frame
                 .borrow()
@@ -10431,11 +10438,12 @@ fn compose_echo_row(
             // base; notably Vertico's multiline point-max popup must not take
             // the prompt face, while its status prefix at point-min does.
             if !string.after && string.position < text_end {
-                string.base_faces = face_spans
-                    .iter()
-                    .filter(|(from, to, _)| *from <= string.position && string.position < *to)
-                    .map(|(_, _, face)| *face)
-                    .collect();
+                string.base_faces = crate::lisp::RootedVec::from_iterator(
+                    face_spans
+                        .iter()
+                        .filter(|(from, to, _)| *from <= string.position && string.position < *to)
+                        .map(|(_, _, face)| *face),
+                );
             }
         }
         // Retain all source characters until translation: hidden entries
@@ -10543,7 +10551,8 @@ fn compose_echo_row(
         );
         return (row, true, cursor);
     }
-    let (echo, spans) = crate::lisp::primitives::echo_display_message().unwrap_or_default();
+    let (echo, spans) = crate::lisp::primitives::echo_display_message()
+        .unwrap_or_else(|| (String::new(), crate::lisp::primitives::EchoSpans::new()));
     let output_cols = cols;
     let cols = echo.chars().count();
     row = PaintRow::blank(cols);
@@ -11772,8 +11781,8 @@ mod tests {
                 (1, 2, Value::symbol("underline"))
             ]
         );
-        let mut spans: crate::lisp::primitives::EchoSpans =
-            vec![(0, 2, Value::symbol("italic"))].into();
+        let mut spans =
+            crate::lisp::primitives::EchoSpans::from_vec(vec![(0, 2, Value::symbol("italic"))]);
         let rendered = apply_character_display(
             &interpreter,
             interpreter.current_buffer_id(),
@@ -11809,8 +11818,8 @@ mod tests {
         assert_eq!(cursor, Some(3));
         let active = crate::lisp::primitives::activate_minibuffer(
             &mut interpreter,
-            &Value::String("x: ".into()),
-            &Value::String("yx".into()),
+            &Value::String(crate::lisp::types::SharedText::from_host_str("x: ")),
+            &Value::String(crate::lisp::types::SharedText::from_host_str("yx")),
             Value::Nil,
             &mut env,
         )
@@ -12048,7 +12057,10 @@ mod tests {
             .char_table_set(
                 table_id,
                 u32::from('ö'),
-                Value::cons(Value::Symbol("empty-box".into()), Value::String("o".into())),
+                Value::cons(
+                    Value::Symbol("empty-box".into()),
+                    Value::String(crate::lisp::types::SharedText::from_host_str("o")),
+                ),
             )
             .expect("set text-terminal acronym");
         interpreter
@@ -12204,8 +12216,11 @@ mod tests {
         interpreter
             .eval(&form, &mut env)
             .expect("tabulated-list mode initializes");
-        let mut spans: crate::lisp::primitives::EchoSpans =
-            vec![(0, 3, Value::Symbol("bold".into()))].into();
+        let mut spans = crate::lisp::primitives::EchoSpans::from_vec(vec![(
+            0,
+            3,
+            Value::Symbol("bold".into()),
+        )]);
         let rendered = apply_character_display(
             &interpreter,
             interpreter.current_buffer_id(),
@@ -13485,8 +13500,8 @@ mod tests {
         let ordinary_window = interpreter.selected_window_ref();
         let active = crate::lisp::primitives::activate_minibuffer(
             &mut interpreter,
-            &Value::String("Prompt: ".into()),
-            &Value::String("".into()),
+            &Value::String(crate::lisp::types::SharedText::from_host_str("Prompt: ")),
+            &Value::String(crate::lisp::types::SharedText::from_host_str("")),
             Value::Nil,
             &mut env,
         )
@@ -13508,8 +13523,8 @@ mod tests {
         interpreter.set_symbol_value_key(cached_symbol!("noninteractive"), Value::Nil);
         let active = crate::lisp::primitives::activate_minibuffer(
             &mut interpreter,
-            &Value::String("Outer: ".into()),
-            &Value::String("outer".into()),
+            &Value::String(crate::lisp::types::SharedText::from_host_str("Outer: ")),
+            &Value::String(crate::lisp::types::SharedText::from_host_str("outer")),
             Value::Nil,
             &mut env,
         )
@@ -13536,8 +13551,8 @@ mod tests {
         interpreter.set_symbol_value_key(cached_symbol!("noninteractive"), Value::Nil);
         let active = crate::lisp::primitives::activate_minibuffer(
             &mut interpreter,
-            &Value::String("Prompt: ".into()),
-            &Value::String("".into()),
+            &Value::String(crate::lisp::types::SharedText::from_host_str("Prompt: ")),
+            &Value::String(crate::lisp::types::SharedText::from_host_str("")),
             Value::Nil,
             &mut env,
         )

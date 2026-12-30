@@ -1,6 +1,6 @@
 use super::coding::coding_attr;
 use super::{CodingAttrs, CodingSpec};
-use crate::lisp::types::{CharTableRef, Kind, Value};
+use crate::lisp::types::{CharTableRef, Kind, SharedText, Value};
 
 fn symbol(name: &str) -> Value {
     Value::Symbol(name.into())
@@ -21,12 +21,11 @@ fn c_defined_coding_plist(name: &str) -> Value {
                 symbol(":for-unibyte"),
                 Value::T,
                 symbol(":docstring"),
-                Value::String(
+                Value::String(SharedText::from_host_str(
                     "Do no conversion.\n\nWhen you visit a file with this coding, the file is \
                      read into a\nunibyte buffer as is, thus each byte of a file is treated as \
-                     a\ncharacter."
-                        .into(),
-                ),
+                     a\ncharacter.",
+                )),
                 symbol(":eol-type"),
                 symbol("unix"),
             ],
@@ -41,9 +40,9 @@ fn c_defined_coding_plist(name: &str) -> Value {
                 symbol(":for-unibyte"),
                 Value::Nil,
                 symbol(":docstring"),
-                Value::String(
-                    "No conversion on encoding, automatic conversion on decoding.".into(),
-                ),
+                Value::String(SharedText::from_host_str(
+                    "No conversion on encoding, automatic conversion on decoding.",
+                )),
                 symbol(":eol-type"),
                 Value::Nil,
             ],

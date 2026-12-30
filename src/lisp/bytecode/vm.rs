@@ -6767,7 +6767,9 @@ mod native_surface_tests {
         .expect("make a one-argument return function");
         // bytecode.c:exec_byte_code pushes *args, not a copy of its
         // pointed-to object. This includes shared immutable constants.
-        let argument = Value::String("shared constant".into());
+        let argument = Value::String(crate::lisp::types::SharedText::from_host_str(
+            "shared constant",
+        ));
         for _ in 0..2 {
             let returned = interp
                 .call_function_value(object, None, std::slice::from_ref(&argument), &mut env)
@@ -6806,7 +6808,9 @@ mod native_surface_tests {
         // Even compact strings retain their original identity across calls.
         // A per-call promotion passed the mutation-only assertion below but
         // silently duplicated shared compiler constants.
-        let compact = Value::String("native diagnostic".into());
+        let compact = Value::String(crate::lisp::types::SharedText::from_host_str(
+            "native diagnostic",
+        ));
         for _ in 0..2 {
             let returned = interp
                 .call_function_value(object, None, std::slice::from_ref(&compact), &mut env)

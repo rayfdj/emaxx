@@ -502,16 +502,14 @@ define_dispatch!(
                     return Ok(interp
                         .symbol_value_key(cached_symbol!("user-login-name"))
                         .unwrap_or_else(|| {
-                            Value::String(
-                                current_user_login_name()
-                                    .unwrap_or_else(|| "unknown".into())
-                                    .into(),
-                            )
+                            Value::String(SharedText::new(
+                                current_user_login_name().unwrap_or_else(|| "unknown".into()),
+                            ))
                         }));
                 }
                 let uid = legacy_unsigned_id(&args[0])?;
                 Ok(user_name_from_uid(uid)
-                    .map(|value| Value::String(value.into()))
+                    .map(|value| Value::String(SharedText::new(value)))
                     .unwrap_or(Value::Nil))
             }
             "user-real-login-name" => {
@@ -519,11 +517,9 @@ define_dispatch!(
                 Ok(interp
                     .symbol_value_key(cached_symbol!("user-real-login-name"))
                     .unwrap_or_else(|| {
-                        Value::String(
-                            current_real_user_login_name()
-                                .unwrap_or_else(|| "unknown".into())
-                                .into(),
-                        )
+                        Value::String(SharedText::new(
+                            current_real_user_login_name().unwrap_or_else(|| "unknown".into()),
+                        ))
                     }))
             }
             "system-name" => {
@@ -540,11 +536,9 @@ define_dispatch!(
                     return Ok(interp
                         .symbol_value_key(cached_symbol!("user-full-name"))
                         .unwrap_or_else(|| {
-                            Value::String(
-                                current_user_full_name()
-                                    .unwrap_or_else(|| "unknown".into())
-                                    .into(),
-                            )
+                            Value::String(SharedText::new(
+                                current_user_full_name().unwrap_or_else(|| "unknown".into()),
+                            ))
                         }));
                 };
                 let full_name = match requested.kind() {
@@ -556,7 +550,7 @@ define_dispatch!(
                     _ => return Err(LispError::Signal("Invalid UID specification".into())),
                 };
                 Ok(full_name
-                    .map(|value| Value::String(value.into()))
+                    .map(|value| Value::String(SharedText::new(value)))
                     .unwrap_or(Value::Nil))
             }
 
@@ -578,7 +572,7 @@ define_dispatch!(
                 }
                 let gid = legacy_unsigned_id(&args[0])?;
                 Ok(group_name_from_gid(i64::from(gid))?
-                    .map(|value| Value::String(value.into()))
+                    .map(|value| Value::String(SharedText::new(value)))
                     .unwrap_or(Value::Nil))
             }
             "lock-buffer" => {

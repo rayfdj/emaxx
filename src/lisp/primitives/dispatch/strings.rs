@@ -42,9 +42,9 @@ define_dispatch!(
             }
             "make-temp-name" => {
                 need_args(name, args, 1)?;
-                Ok(Value::String(
-                    make_temp_name(&string_text(&args[0])?).into(),
-                ))
+                Ok(Value::String(SharedText::new(make_temp_name(
+                    &string_text(&args[0])?,
+                ))))
             }
             "make-vector" => {
                 need_args(name, args, 2)?;
@@ -445,7 +445,9 @@ define_dispatch!(
             }
             "number-to-string" => {
                 need_args(name, args, 1)?;
-                Ok(Value::String(number_to_string(interp, &args[0])?.into()))
+                Ok(Value::String(SharedText::new(number_to_string(
+                    interp, &args[0],
+                )?)))
             }
             "format" | "format-message" => {
                 if args.is_empty() {
@@ -504,9 +506,11 @@ define_dispatch!(
                 let singular = string_text(&args[0])?;
                 let plural = string_text(&args[1])?;
                 let count = args[2].as_integer()?;
-                Ok(Value::String(
-                    (if count == 1 { singular } else { plural }).into(),
-                ))
+                Ok(Value::String(SharedText::new(if count == 1 {
+                    singular
+                } else {
+                    plural
+                })))
             }
             "char-to-string" => {
                 need_args(name, args, 1)?;
@@ -619,9 +623,9 @@ define_dispatch!(
                     let suffix = interp.call_function_value(
                         Value::symbol("substitute-command-keys"),
                         Some("substitute-command-keys"),
-                        &[Value::String(
-                            ",\n\t  is a prefix character for `backward-prefix-chars'".into(),
-                        )],
+                        &[Value::String(SharedText::from_host_str(
+                            ",\n\t  is a prefix character for `backward-prefix-chars'",
+                        ))],
                         env,
                     )?;
                     super::buffer_edit::direct_insert(interp, &[suffix], env)?;
@@ -939,7 +943,7 @@ fn encode_unicode_property_value(
                 None => {
                     return Err(LispError::SignalValue(Value::list([
                         Value::Symbol("wrong-type-argument".into()),
-                        Value::String("Unicode property value".into()),
+                        Value::String(SharedText::from_host_str("Unicode property value")),
                         *value,
                     ])));
                 }

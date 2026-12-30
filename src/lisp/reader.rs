@@ -1,4 +1,4 @@
-use super::types::{IdentityBuildHasher, Kind, LispError, StringObjectRef, Value};
+use super::types::{IdentityBuildHasher, Kind, LispError, SharedText, StringObjectRef, Value};
 mod input;
 use input::Input;
 pub(crate) use input::ReaderStream;
@@ -1688,7 +1688,7 @@ impl<'a> Reader<'a> {
                         && !has_explicit_multibyte
                         && !has_invalid_unicode
                     {
-                        return Ok(Some(Value::String("".into())));
+                        return Ok(Some(Value::String(SharedText::from_host_str(""))));
                     }
                     // A Lisp string is an object even when it has no text
                     // properties.  Keeping ordinary source literals as the
@@ -2393,7 +2393,9 @@ impl<'a> Reader<'a> {
                     self.unread_lookahead()?;
                     // lread.c's empty #: branch returns a bare fresh symbol.
                     Ok(ReadStep::Object(Value::Symbol(
-                        crate::lisp::types::SymbolName::make_symbol(Value::String("".into())),
+                        crate::lisp::types::SymbolName::make_symbol(Value::String(
+                            SharedText::from_host_str(""),
+                        )),
                     )))
                 } else {
                     self.read_atom_in_syntax(AtomSyntax::Uninterned, false)
@@ -2596,7 +2598,7 @@ impl<'a> Reader<'a> {
                     })
             };
             Value::Symbol(crate::lisp::types::SymbolName::make_symbol(
-                lisp_name.unwrap_or_else(|| Value::String(name.into())),
+                lisp_name.unwrap_or_else(|| Value::String(SharedText::from_host_str(name))),
             ))
         } else if let Input::Function(input) = &mut self.input {
             input
@@ -3079,23 +3081,38 @@ mod tests {
     #[test]
     fn strings() {
         let ordinary = read_one(r#""hello""#);
-        assert_eq!(ordinary, Value::String("hello".into()));
+        assert_eq!(ordinary, Value::String(SharedText::from_host_str("hello")));
         assert!(
             matches!(ordinary.kind(), Kind::StringObject(_)),
             "source string literals must retain Lisp object identity"
         );
-        assert_eq!(read_one(r#""a\nb""#), Value::String("a\nb".into()));
-        assert_eq!(read_one(r#""a\"b""#), Value::String("a\"b".into()));
-        assert_eq!(read_one("\"a\\\nb\""), Value::String("ab".into()));
+        assert_eq!(
+            read_one(r#""a\nb""#),
+            Value::String(SharedText::from_host_str("a\nb"))
+        );
+        assert_eq!(
+            read_one(r#""a\"b""#),
+            Value::String(SharedText::from_host_str("a\"b"))
+        );
+        assert_eq!(
+            read_one("\"a\\\nb\""),
+            Value::String(SharedText::from_host_str("ab"))
+        );
         assert_eq!(
             read_one(r#""\0\ 29""#),
-            Value::String("\x00\x32\x39".into())
+            Value::String(SharedText::from_host_str("\x00\x32\x39"))
         );
-        assert_eq!(read_one(r#""\(""#), Value::String("(".into()));
-        assert_eq!(read_one(r#""\\(""#), Value::String("\\(".into()));
+        assert_eq!(
+            read_one(r#""\(""#),
+            Value::String(SharedText::from_host_str("("))
+        );
+        assert_eq!(
+            read_one(r#""\\(""#),
+            Value::String(SharedText::from_host_str("\\("))
+        );
         assert_eq!(
             read_one(r#""\^@\^H\^?""#),
-            Value::String("\0\x08\x7f".into())
+            Value::String(SharedText::from_host_str("\0\x08\x7f"))
         );
     }
 
@@ -3318,14 +3335,26 @@ mod tests {
 
     #[test]
     fn reads_escape_character_string_literals() {
-        assert_eq!(read_one(r#""\e[33m""#), Value::String("\x1B[33m".into()));
-        assert_eq!(read_one(r#""\d""#), Value::String("\x7F".into()));
-        assert_eq!(read_one(r#""\v""#), Value::String("\x0B".into()));
+        assert_eq!(
+            read_one(r#""\e[33m""#),
+            Value::String(SharedText::from_host_str("\x1B[33m"))
+        );
+        assert_eq!(
+            read_one(r#""\d""#),
+            Value::String(SharedText::from_host_str("\x7F"))
+        );
+        assert_eq!(
+            read_one(r#""\v""#),
+            Value::String(SharedText::from_host_str("\x0B"))
+        );
     }
 
     #[test]
     fn reads_control_escape_string_literals() {
-        assert_eq!(read_one(r#""\C-x\C-f""#), Value::String("\x18\x06".into()));
+        assert_eq!(
+            read_one(r#""\C-x\C-f""#),
+            Value::String(SharedText::from_host_str("\x18\x06"))
+        );
     }
 
     #[test]
@@ -3588,9 +3617,9 @@ mod tests {
             call(
                 &mut interp,
                 "gethash",
-                &[Value::String("bla".into()), table]
+                &[Value::String(SharedText::from_host_str("bla")), table]
             ),
-            Value::String("ble".into())
+            Value::String(SharedText::from_host_str("ble"))
         );
         assert_eq!(
             call(&mut interp, "hash-table-count", &[table]),

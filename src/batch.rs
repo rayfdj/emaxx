@@ -8,7 +8,9 @@ use crate::lisp;
 use crate::lisp::eval::Interpreter;
 #[cfg(test)]
 use crate::lisp::reader::Reader;
-use crate::lisp::types::{EmacsTermination, Env, Kind, LispError, LispErrorKind, Value};
+use crate::lisp::types::{
+    EmacsTermination, Env, Kind, LispError, LispErrorKind, SharedText, Value,
+};
 
 #[derive(Clone, Debug, Default)]
 pub struct BatchRunOptions {
@@ -291,7 +293,7 @@ fn eval_command_line_expression(
     expression: &str,
     env: &mut Env,
 ) -> Result<Value, LispError> {
-    let string = Value::String(expression.into());
+    let string = Value::String(SharedText::from_host_str(expression));
     let read_data = lisp::primitives::call(interpreter, "read-from-string", &[string], env)?;
     let (form, _) = read_data
         .cons_values()
@@ -785,7 +787,7 @@ fn initialize_interpreter(
                     .args_left
                     .iter()
                     .cloned()
-                    .map(|value| Value::String(value.into())),
+                    .map(|value| Value::String(SharedText::new(value))),
             ),
         );
     }
@@ -905,8 +907,8 @@ fn configure_native_load_path_for_dump_reconstruction(
     interpreter.set_global_binding_key(
         cached_symbol!("native-comp-eln-load-path"),
         Value::list([
-            Value::String(native_directory.into()),
-            Value::String(system_native_directory.into()),
+            Value::String(SharedText::new(native_directory)),
+            Value::String(SharedText::new(system_native_directory)),
         ]),
     );
     Ok(())
@@ -1092,7 +1094,9 @@ impl FixtureImage {
         lisp::primitives::call(
             interpreter,
             "dump-emacs-portable",
-            &[Value::String(temporary.display().to_string().into())],
+            &[Value::String(SharedText::new(
+                temporary.display().to_string(),
+            ))],
             &mut crate::lisp::types::Env::new(),
         )
         .map_err(|error| format!("dump the fixture image: {error}"))?;
@@ -1868,7 +1872,7 @@ mod tests {
         let mut interpreter = Interpreter::new();
         let result = crate::startup::initialize_load_path(
             &mut interpreter,
-            Value::list([Value::String(root.display().to_string().into())]),
+            Value::list([Value::String(SharedText::new(root.display().to_string()))]),
             false,
             true,
         );
@@ -1923,8 +1927,8 @@ mod tests {
         assert_eq!(
             load_path,
             vec![
-                Value::String(expected_cache.into()),
-                Value::String(expected_system.into())
+                Value::String(SharedText::new(expected_cache)),
+                Value::String(SharedText::new(expected_system))
             ]
         );
     }
@@ -2013,7 +2017,7 @@ mod tests {
             interpreter
                 .eval(&located, &mut crate::lisp::types::Env::new())
                 .expect("locate standard Lisp fixture"),
-            Value::String(runtime_lisp.display().to_string().into())
+            Value::String(SharedText::new(runtime_lisp.display().to_string()))
         );
 
         let history = interpreter
@@ -2023,17 +2027,16 @@ mod tests {
             .expect("load history list");
         assert_eq!(
             history[0].car().expect("isolated test filename"),
-            Value::String(runtime_test.display().to_string().into())
+            Value::String(SharedText::new(runtime_test.display().to_string()))
         );
         assert_eq!(
             history[1].car().expect("remapped standard filename"),
-            Value::String(
+            Value::String(SharedText::new(
                 dump_root
                     .join("lisp/progmodes/xref.el")
                     .display()
                     .to_string()
-                    .into()
-            )
+            ))
         );
 
         fs::remove_dir_all(root).expect("remove load provenance fixture");
@@ -2239,7 +2242,7 @@ mod tests {
             let mut env = crate::lisp::types::Env::new();
             interpreter.set_symbol_value_key(
                 cached_symbol!("default-directory"),
-                Value::String(format!("{}/", root.display()).into()),
+                Value::String(SharedText::new(format!("{}/", root.display()))),
             );
             let original = interpreter
                 .symbol_value_cell("load-path")
@@ -2394,15 +2397,17 @@ mod tests {
                 Value::list([
                     Value::list([Value::T, Value::T, Value::T, Value::Integer(6)]),
                     Value::list([Value::T, Value::T, Value::Integer(9), Value::Integer(120),]),
-                    Value::list([Value::T, Value::String("alpha beta\ngamma".into()),]),
-                    Value::String(
+                    Value::list([
+                        Value::T,
+                        Value::String(SharedText::from_host_str("alpha beta\ngamma")),
+                    ]),
+                    Value::String(SharedText::from_host_str(
                         "@defun face-remap-add-relative face &rest specs\n\
                          This function adds the face spec in @var{specs} as relative remappings\n\
                          for face @var{face} in the current buffer.  The remaining arguments,\n\
                          @var{specs}, should form either a list of face names, or a property\n\
                          list of attribute/value pairs.\n"
-                            .into(),
-                    ),
+                    ),),
                 ])
             );
         });
@@ -2532,7 +2537,7 @@ mod tests {
                     .eval(&form, &mut crate::lisp::types::Env::new())
                     .expect("evaluate character category startup probe"),
                 Value::list([
-                    Value::String("Latin".into()),
+                    Value::String(SharedText::from_host_str("Latin")),
                     Value::T,
                     Value::T,
                     Value::Integer(0),
@@ -2737,9 +2742,9 @@ mod tests {
                     Value::list([Value::T, Value::T, Value::T, Value::T]),
                     Value::list([
                         Value::Integer(1),
-                        Value::String("Prompt: ".into()),
+                        Value::String(SharedText::from_host_str("Prompt: ")),
                         Value::Integer(9),
-                        Value::String(String::new().into()),
+                        Value::String(SharedText::new(String::new())),
                         Value::T,
                         Value::T,
                         Value::T,
@@ -4099,10 +4104,10 @@ FORM"##
                     Value::T,
                     Value::T,
                     Value::T,
-                    Value::String("payload".into()),
+                    Value::String(SharedText::from_host_str("payload")),
                     Value::list([
                         Value::Symbol("error".into()),
-                        Value::String("invalid selection".into()),
+                        Value::String(SharedText::from_host_str("invalid selection")),
                         Value::list([Value::Symbol("invalid".into())]),
                     ]),
                 ])
@@ -4259,14 +4264,14 @@ FORM"##
                 Value::list([
                     Value::Integer(8),
                     Value::list([
-                        Value::String("black".into()),
-                        Value::String("red".into()),
-                        Value::String("green".into()),
-                        Value::String("yellow".into()),
-                        Value::String("blue".into()),
-                        Value::String("magenta".into()),
-                        Value::String("cyan".into()),
-                        Value::String("white".into()),
+                        Value::String(SharedText::from_host_str("black")),
+                        Value::String(SharedText::from_host_str("red")),
+                        Value::String(SharedText::from_host_str("green")),
+                        Value::String(SharedText::from_host_str("yellow")),
+                        Value::String(SharedText::from_host_str("blue")),
+                        Value::String(SharedText::from_host_str("magenta")),
+                        Value::String(SharedText::from_host_str("cyan")),
+                        Value::String(SharedText::from_host_str("white")),
                     ]),
                     Value::list([Value::Integer(65535), Value::Integer(0), Value::Integer(0),]),
                     Value::T,
@@ -4534,9 +4539,9 @@ FORM"##
                 initialize_batch_interpreter(&options).expect("init batch interpreter");
             interpreter.set_symbol_value_key(
                 cached_symbol!("data-directory"),
-                Value::String(
-                    lisp::primitives::path_to_directory_string(&emacs_repo.join("etc")).into(),
-                ),
+                Value::String(SharedText::new(lisp::primitives::path_to_directory_string(
+                    &emacs_repo.join("etc"),
+                ))),
             );
             let utf16_fixture = emacs_repo
                 .join("test/lisp/international/mule-util-resources/test.utf-16le")
@@ -4647,11 +4652,11 @@ FORM"##
                     Value::T,
                     Value::T,
                     Value::Symbol("utf-7-imap-post-read-conversion".into()),
-                    Value::String("a&-bcd".into()),
-                    Value::String("a&bcd".into()),
+                    Value::String(SharedText::from_host_str("a&-bcd")),
+                    Value::String(SharedText::from_host_str("a&bcd")),
                     Value::list([Value::Integer(48), Value::Integer(66)]),
-                    Value::String("あ".into()),
-                    Value::String("あ".into()),
+                    Value::String(SharedText::from_host_str("あ")),
+                    Value::String(SharedText::from_host_str("あ")),
                     Value::list([
                         Value::Integer(254),
                         Value::Integer(255),
@@ -4664,7 +4669,7 @@ FORM"##
                         Value::Integer(191),
                         Value::Integer(97),
                     ]),
-                    Value::String("a".into()),
+                    Value::String(SharedText::from_host_str("a")),
                     Value::list([
                         Value::Symbol("utf-8-unix".into()),
                         Value::Symbol("utf-8".into()),
@@ -4681,7 +4686,7 @@ FORM"##
                         Value::Integer(0),
                         Value::Integer(1),
                     ]),
-                    Value::String("ccccccccccccccccab".into()),
+                    Value::String(SharedText::from_host_str("ccccccccccccccccab")),
                 ])
             );
         });
@@ -4823,7 +4828,11 @@ FORM"##
                 interpreter
                     .eval(&form, &mut crate::lisp::types::Env::new())
                     .expect("run Org autoloads"),
-                Value::list([Value::T, Value::T, Value::String("9.7.11".into()),])
+                Value::list([
+                    Value::T,
+                    Value::T,
+                    Value::String(SharedText::from_host_str("9.7.11")),
+                ])
             );
         });
     }

@@ -1070,7 +1070,7 @@ pub struct RootedVec<T> {
 
 impl<T> RootedVec<T> {
     /// An empty vector: no buffer, nothing registered.
-    pub const fn new() -> Self {
+    pub(crate) const fn new() -> Self {
         Self {
             inner: Vec::new(),
             slot: UNREGISTERED,
@@ -1078,17 +1078,25 @@ impl<T> RootedVec<T> {
         }
     }
 
-    pub fn with_capacity(capacity: usize) -> Self {
+    pub(crate) fn with_capacity(capacity: usize) -> Self {
         Self::from_vec(Vec::with_capacity(capacity))
     }
 
-    pub fn from_vec(inner: Vec<T>) -> Self {
+    pub(crate) fn from_vec(inner: Vec<T>) -> Self {
         let mut rooted = Self {
             inner,
             slot: UNREGISTERED,
             region: (0, 0),
         };
         rooted.refresh();
+        rooted
+    }
+
+    /// The values an iterator makes, each in the registered buffer as soon
+    /// as it is made (`extend').
+    pub(crate) fn from_iterator(iter: impl IntoIterator<Item = T>) -> Self {
+        let mut rooted = Self::new();
+        rooted.extend(iter);
         rooted
     }
 
@@ -1374,12 +1382,6 @@ impl<T> RootedVec<T> {
     }
 }
 
-impl<T> Default for RootedVec<T> {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl<T: Clone> Clone for RootedVec<T> {
     fn clone(&self) -> Self {
         Self::from_vec(self.inner.clone())
@@ -1414,22 +1416,6 @@ impl<T> std::ops::Deref for RootedVec<T> {
     type Target = [T];
     fn deref(&self) -> &[T] {
         &self.inner
-    }
-}
-
-impl<T> From<Vec<T>> for RootedVec<T> {
-    fn from(inner: Vec<T>) -> Self {
-        Self::from_vec(inner)
-    }
-}
-
-/// The values an iterator makes, each in the registered buffer as soon
-/// as it is made (`extend').
-impl<T> FromIterator<T> for RootedVec<T> {
-    fn from_iter<I: IntoIterator<Item = T>>(iter: I) -> Self {
-        let mut rooted = Self::new();
-        rooted.extend(iter);
-        rooted
     }
 }
 
@@ -1557,12 +1543,10 @@ mod root_buffer_tests {
             }
         }
         let drops = Rc::new(RefCell::new(Vec::new()));
-        let roots: RootedVec<_> = (0..5)
-            .map(|id| Probe {
-                id,
-                drops: drops.clone(),
-            })
-            .collect();
+        let roots = RootedVec::from_iterator((0..5).map(|id| Probe {
+            id,
+            drops: drops.clone(),
+        }));
         let slot = roots.slot;
         let mut iter = roots.into_iter();
         drop(iter.next().expect("front"));
@@ -1694,14 +1678,15 @@ mod root_buffer_tests {
             environment: &Env,
         ) -> RootedVec<Value> {
             if known_length {
-                (0..COUNT)
-                    .map(|index| make(index, hidden, interpreter, environment))
-                    .collect()
+                RootedVec::from_iterator(
+                    (0..COUNT).map(|index| make(index, hidden, interpreter, environment)),
+                )
             } else {
-                (0..COUNT)
-                    .filter(|_| true)
-                    .map(|index| make(index, hidden, interpreter, environment))
-                    .collect()
+                RootedVec::from_iterator(
+                    (0..COUNT)
+                        .filter(|_| true)
+                        .map(|index| make(index, hidden, interpreter, environment)),
+                )
             }
         }
         #[inline(never)]

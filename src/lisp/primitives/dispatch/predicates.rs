@@ -542,7 +542,7 @@ define_dispatch!(
                 need_args(name, args, 0)?;
                 Ok(interp
                     .minibuffer_prompt_text()
-                    .map(|prompt| Value::String(prompt.into()))
+                    .map(|prompt| Value::String(SharedText::from_host_str(prompt)))
                     .unwrap_or(Value::Nil))
             }
             "minibuffer-innermost-command-loop-p" => {

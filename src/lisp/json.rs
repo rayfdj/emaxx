@@ -1,5 +1,5 @@
 use super::eval::Interpreter;
-use super::types::{Kind, LispError, Value};
+use super::types::{Kind, LispError, SharedText, Value};
 use num_bigint::BigInt;
 use num_traits::ToPrimitive;
 
@@ -41,7 +41,7 @@ fn wrong_choice(choices: &[&str], wrong: Value) -> LispError {
     }
     LispError::SignalValue(Value::list([
         Value::symbol("error"),
-        Value::String(message.into()),
+        Value::String(SharedText::new(message)),
         wrong,
     ]))
 }
@@ -907,7 +907,9 @@ impl JsonOut<'_> {
         if self.maxdepth < 0 {
             return Err(LispError::SignalValue(Value::list([
                 Value::symbol("error"),
-                Value::String("Maximum JSON serialization depth exceeded".into()),
+                Value::String(SharedText::from_host_str(
+                    "Maximum JSON serialization depth exceeded",
+                )),
             ])));
         }
         Ok(())
@@ -950,7 +952,7 @@ impl JsonOut<'_> {
             Kind::Float(number) if !number.get().is_finite() => {
                 return Err(LispError::SignalValue(Value::list([
                     Value::symbol("error"),
-                    Value::String("JSON does not allow Inf or NaN".into()),
+                    Value::String(SharedText::from_host_str("JSON does not allow Inf or NaN")),
                     *value,
                 ])));
             }
@@ -1297,7 +1299,7 @@ mod tests {
         let mut interp = Interpreter::new();
         let serialized = serialize(
             &mut interp,
-            &Value::String("abcα".into()),
+            &Value::String(SharedText::from_host_str("abcα")),
             &Value::Symbol(":null".into()),
             &Value::Symbol(":false".into()),
         )
@@ -1333,8 +1335,8 @@ mod tests {
     #[test]
     fn serializer_custom_sentinels_use_identity_not_structural_equality() {
         let mut interp = Interpreter::new();
-        let value = Value::String("same text".into());
-        let distinct_equal_null = Value::String("same text".into());
+        let value = Value::String(SharedText::from_host_str("same text"));
+        let distinct_equal_null = Value::String(SharedText::from_host_str("same text"));
         let serialized = serialize(
             &mut interp,
             &value,
@@ -1409,7 +1411,7 @@ mod tests {
             );
             assert_eq!(
                 interp.get_symbol_property(name, "error-message"),
-                Some(Value::String(message.into()))
+                Some(Value::String(SharedText::from_host_str(message)))
             );
         }
     }

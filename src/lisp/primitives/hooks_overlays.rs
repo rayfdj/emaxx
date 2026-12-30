@@ -328,7 +328,7 @@ fn safe_run_hooks_error(
         interp,
         "message",
         &[
-            Value::String("Error in %s (%S): %S".into()),
+            Value::String(SharedText::from_host_str("Error in %s (%S): %S")),
             Value::Symbol(*hook),
             fun,
             error,
@@ -409,10 +409,10 @@ pub(crate) fn deliver_file_notification(
     let mut event = vec![
         descriptor,
         Value::list([Value::Symbol(backend_action.into())]),
-        Value::String(path.into()),
+        Value::String(SharedText::from_host_str(path)),
     ];
     if let Some(secondary_path) = secondary_path {
-        event.push(Value::String(secondary_path.into()));
+        event.push(Value::String(SharedText::from_host_str(secondary_path)));
     }
     let event = Value::list(event);
     let result = call_function_value(interp, &callback, &[event], env).map(|_| ());
@@ -459,8 +459,8 @@ pub(crate) fn file_notify_error_with_errno(
     LispError::SignalValue(Value::cons(
         Value::Symbol("file-notify-error".into()),
         Value::cons(
-            Value::String(message.into()),
-            Value::cons(Value::String(detail.into()), tail),
+            Value::String(SharedText::from_host_str(message)),
+            Value::cons(Value::String(SharedText::from_host_str(detail)), tail),
         ),
     ))
 }

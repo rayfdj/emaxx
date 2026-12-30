@@ -972,7 +972,7 @@ pub(crate) fn shared_string_copy(value: &Value) -> Result<Value, LispError> {
 
 pub(crate) fn bytes_to_unibyte_value(bytes: &[u8]) -> Value {
     if bytes.is_empty() {
-        return Value::String("".into());
+        return Value::String(SharedText::from_host_str(""));
     }
     bytes_to_shared_unibyte_value(bytes)
 }
@@ -1149,9 +1149,9 @@ pub(crate) fn base64_encode_string_value(
     let string =
         string_like(value).ok_or_else(|| LispError::WrongTypeArgument("stringp".into(), *value))?;
     let bytes = encode_base64_source_bytes(string.character_codes_iter(), string.multibyte)?;
-    Ok(Value::String(
-        encode_base64_bytes(&bytes, line_break, pad, base64url).into(),
-    ))
+    Ok(Value::String(SharedText::new(encode_base64_bytes(
+        &bytes, line_break, pad, base64url,
+    ))))
 }
 
 pub(crate) fn base64_encode_region_value(
@@ -1315,8 +1315,11 @@ pub(crate) fn base64_decode_region_value(
         .borrow()
         .buffer_substring(lo, hi)
         .map_err(|error| LispError::Signal(error.to_string()))?;
-    let decoded =
-        decode_base64_string_value(&Value::String(text.into()), base64url, ignore_invalid)?;
+    let decoded = decode_base64_string_value(
+        &Value::String(SharedText::new(text)),
+        base64url,
+        ignore_invalid,
+    )?;
     let decoded_text = string_text(&decoded)?;
     let inserted = insert_then_delete_region(interp, lo, hi, &decoded_text, env)?;
     Ok(Value::Integer(inserted as i64))

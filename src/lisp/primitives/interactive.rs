@@ -1477,7 +1477,7 @@ pub(crate) fn parse_interactive_string(
                                 env: &mut Env,
                                 visible: &CallintArgs|
          -> Result<Value, LispError> {
-            let mut args = vec![Value::String(raw_prompt.clone().into())];
+            let mut args = vec![Value::String(SharedText::new(raw_prompt.clone()))];
             visible.with_values(|visible| args.extend(visible.iter().cloned()));
             call1(interp, env, "format-message", &args)
         };
@@ -1499,7 +1499,7 @@ pub(crate) fn parse_interactive_string(
                     &[message, obarray, predicate, Value::T],
                 )?;
                 let text = crate::lisp::primitives::string_text(&name)?;
-                seen = Value::String(text.clone().into());
+                seen = Value::String(SharedText::new(text.clone()));
                 values.push(Value::Symbol(text.into()));
             }
             'b' | 'B' => {
@@ -1532,7 +1532,7 @@ pub(crate) fn parse_interactive_string(
                         Value::Symbol("minibuffer-prompt".into()),
                     ],
                 )
-                .unwrap_or_else(|_| Value::String(raw_prompt.clone().into()));
+                .unwrap_or_else(|_| Value::String(SharedText::new(raw_prompt.clone())));
                 let event = call1(interp, env, "read-char", &[message])?;
                 crate::lisp::primitives::dispatch::display::clear_message_nolog(interp, env)?;
                 if !matches!(event.kind(), Kind::Integer(_)) {
@@ -1564,7 +1564,12 @@ pub(crate) fn parse_interactive_string(
                         Value::Nil,
                         Value::Nil,
                     ),
-                    'G' => (Value::Nil, Value::Nil, Value::String("".into()), Value::Nil),
+                    'G' => (
+                        Value::Nil,
+                        Value::Nil,
+                        Value::String(SharedText::from_host_str("")),
+                        Value::Nil,
+                    ),
                     _ => (Value::Nil, Value::Nil, Value::Nil, Value::Nil),
                 };
                 let name = call1(

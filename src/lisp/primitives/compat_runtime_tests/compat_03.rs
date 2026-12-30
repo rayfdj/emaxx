@@ -8,7 +8,10 @@ fn string_version_lessp_matches_upstream_cases() {
         call(
             interp,
             "string-version-lessp",
-            &[Value::String(left.into()), Value::String(right.into())],
+            &[
+                Value::String(SharedText::from_host_str(left)),
+                Value::String(SharedText::from_host_str(right)),
+            ],
             &mut crate::lisp::types::Env::new(),
         )
         .expect("string-version-lessp")
@@ -62,9 +65,9 @@ fn string_version_lessp_matches_upstream_cases() {
         "sort",
         &[
             Value::list([
-                Value::String("foo12.png".into()),
-                Value::String("foo2.png".into()),
-                Value::String("foo1.png".into()),
+                Value::String(SharedText::from_host_str("foo12.png")),
+                Value::String(SharedText::from_host_str("foo2.png")),
+                Value::String(SharedText::from_host_str("foo1.png")),
             ]),
             Value::Symbol("string-version-lessp".into()),
         ],
@@ -74,9 +77,9 @@ fn string_version_lessp_matches_upstream_cases() {
     assert_eq!(
         sorted,
         Value::list([
-            Value::String("foo1.png".into()),
-            Value::String("foo2.png".into()),
-            Value::String("foo12.png".into()),
+            Value::String(SharedText::from_host_str("foo1.png")),
+            Value::String(SharedText::from_host_str("foo2.png")),
+            Value::String(SharedText::from_host_str("foo12.png")),
         ])
     );
 }

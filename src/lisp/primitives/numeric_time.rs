@@ -1902,7 +1902,7 @@ define_dispatch!(
                 interp.local_time_zone_rule = match tzlookup(interp, &zone)? {
                     TimeZone::Utc => Value::T,
                     TimeZone::Tz(None) => Value::symbol("wall"),
-                    TimeZone::Tz(Some(tz)) => Value::String((*tz).into()),
+                    TimeZone::Tz(Some(tz)) => Value::String(SharedText::from_host_str(&tz)),
                 };
                 Ok(Value::Nil)
             }
