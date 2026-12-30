@@ -681,6 +681,56 @@ which says what stays and why.
     cargo stage after the groups.
 - **Records:** mark A4.7, C5.1, C5.3 and D43 done with the control logs.
   A2.5 is done for thread access only; see §4 for unwinding and aliasing.
+- **What landed.**
+  - Round 395, outside the workflows: `.cargo/config.toml` back to 2
+    with the resource reason; `grouped_gate.py`'s groups at one thread
+    with the scheduling reason; `serial_grouped_gate.py`'s comment;
+    `docs/testing.md`'s account of the counts.
+  - Round 478: the two controls, one step of `compat-runner.yml` after
+    the cache's save. The lightweight control takes its names from
+    `grouped_gate.py --list-group lightweight` (new: it prints what
+    `classify_inventory` schedules in a group and runs nothing) and runs
+    them with one `--exact` invocation, so it is no cargo stage of the
+    gate, which stays as it was. `docs/testing.md` ("The parallel
+    controls"), HANDOVER's D43 entry and the honesty audit's notes on
+    rows 157 and 84. `frozen-run.yml`, `module-eglot.yml`,
+    `openpgp-linux.yml` and `loader-timeout-diagnostic.yml` are
+    unchanged, as decided; `serial_grouped_gate.py`'s comment did not
+    misstate and is unchanged.
+  - Run as the step runs them at round 478's head, both controls passed
+    three times of three (511 and 919 tests). The Stage 3 control,
+    captured in round 478 in the step's environment: on the commit
+    before Stage 3 (`617fc9fb`, round 388's end, 466 tests) one thread
+    passes all and four fail three times of three (14 tests failed;
+    the process aborted; the process died of a segmentation fault); on
+    the commit before round 395 (`6d49b233`, 470 tests) four threads
+    pass three of three, so there it does not reproduce the crash, which
+    round 389 (Stage 3) had removed.
+- **What did not.**
+  - The step cannot pass in `compat-runner.yml`'s job as that job
+    stands. Both controls boot GNU's Lisp from its built tree at
+    `../emacs`, as the gate's groups do (without it 373 of the first
+    control's 511 tests and 138 of the second's 919 fail), and the job
+    checks out Emaxx alone: Stage 3 called it "a cheap job" without that
+    reading. The step tests for the tree and fails the job without it.
+    The job needs the frozen run's checkout, cache and build of GNU, or
+    the controls a job that has them: more than the one step approved.
+  - No item is marked: `docs/milestones.md` is the landing side's, when
+    the control's logs exist. D43 also lacks a macOS run.
+  - C5.3: its gate was written twice and held back (rounds 396 and
+    398), and the owner decided the item closes on hand-checks. Round
+    478's hand-check (307 public functions listed by rustdoc, each
+    classed) found the property broken at its head. Since round 398
+    `emaxx::lisp::StringObjectRef` and `emaxx::lisp::RootedVec` were
+    made public for their doctests, and both are made and used from
+    outside the crate without a `Runtime`. A Lisp string made by
+    `StringObjectRef::new` and kept by its caller is no root of a
+    public entry's collection: in a probe written outside the crate,
+    safe code on one thread, 2,000 of 2,000 such strings read another
+    string's bytes after an entry that collected. A `RootedVec` enters
+    its buffer in the registry every collection reads, on a thread that
+    holds no runtime (by reading; a probe of it ran clean). Neither is
+    changed in round 478, which changes no source.
 
 ### Stage 9: unwinding and signals (A2.5's remaining half)
 

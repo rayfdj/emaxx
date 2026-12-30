@@ -34,7 +34,8 @@ process-test permit, since the image it starts from is the process's one
 dump.  Tests that run Lisp therefore run one at a time at any thread count,
 and the second worker overlaps them with the host-only tests; more workers
 only wait for the runtime, and starve the deadlines of the tests that run
-GNU or a subprocess.  A run at four test threads passes whole (D43).
+GNU or a subprocess.  A run at four test threads passes whole (D43);
+"The parallel controls" below are the two such runs CI makes.
 Asynchronous behavior inside each interpreter remains fully exercised.
 
 What this covers:
@@ -102,6 +103,82 @@ Use `--scope eval --repetitions 3` to stress only the five eval groups, or
 grouped runs and a complete conventional gate agree on the same tree, treat
 this as an experimental accelerator rather than replacing the authoritative
 gate.
+
+### The parallel controls
+
+The gate and every other CI step run library tests at one test thread.
+Two controls run them at four, in one test process each, to show that
+the count is a matter of scheduling and resources and not of soundness
+(D43; the plan of runtime ownership, stages 3 and 8).  They are one step
+of `.github/workflows/compat-runner.yml`, "Run the parallel controls of
+D43 at four test threads".
+
+1. D43's control, the command of the plan's stage 3 (511 tests at round
+   478: 54 of `lisp::types::`, 42 of `lisp::alloc::`, the 415 of
+   `eval_01`):
+
+   ```bash
+   cargo test --locked --profile gate --lib -j2 -- --test-threads=4 \
+     lisp::types:: lisp::alloc:: lisp::eval::tests::eval_01::
+   ```
+
+2. The gate's whole lightweight group (919 tests at round 478), selected
+   by the gate's own classification and run by one `--exact` invocation:
+
+   ```bash
+   python3 tools/grouped_gate.py --list-group lightweight > names.txt
+   mapfile -t lightweight < names.txt
+   cargo test --locked --profile gate --lib -j2 -- --test-threads=4 \
+     --exact "${lightweight[@]}"
+   ```
+
+   `--list-group NAME` builds the library test binary as the gate does,
+   classifies its inventory with the gate's `classify_inventory` and
+   prints the names scheduled in the group; it runs no test and makes
+   no artifact root.  The control takes its selection from there because a
+   list kept by hand would drift from the gate's, and because the gate
+   cannot schedule the group a second time itself: `classify_inventory`
+   refuses a test selected twice.
+
+The step fails the job when a test fails (nothing is retried), when one
+of the first control's three filters selected no test, when the listing
+fails or is empty, or when the second control's run does not report as
+many tests as the group has names.  Its logs are uploaded with the
+workflow's others from `target/compat-runner-checks/`:
+`parallel-d43.log`, `parallel-lightweight.log` and
+`parallel-lightweight-names.txt`.
+
+Both controls run in the gate's environment but for the thread count
+(`gate_environment` in `tools/grouped_gate.py`): `LANG=C`, `LC_ALL=C`
+and the shared loadup image, `EMAXX_FIXTURE_IMAGE_DIR` at
+`target/grouped-gate/fixture-images`.  Without the image every boot
+rebuilds the loadup state, and the first control takes 15 minutes
+instead of a minute and a half.  The explicit `--test-threads=4` is what
+counts: libtest takes it before `RUST_TEST_THREADS`, whether the
+variable is `.cargo/config.toml`'s 2 or a caller's 1.
+
+Like the gate's groups, both controls boot GNU's Lisp from its built
+tree at `../emacs`: without it 373 of the first control's tests and 138
+of the second's fail.  The step therefore tests for the tree first and
+fails without it.  The job of `compat-runner.yml` checks out Emaxx
+alone, so the step passes there only once that job is given the tree,
+as the frozen run's job is (its checkout of GNU, its cache and its
+build).
+
+Where each count stays, and why:
+
+| Where | Test threads | Why |
+|---|---:|---|
+| an ordinary `cargo test` (`.cargo/config.toml`) | 2 | resources: Lisp tests take the runtime in turn, the second worker overlaps them with host-only tests, and more workers starve the deadlines of tests that run GNU or a subprocess |
+| the grouped gate's groups (`tools/grouped_gate.py`) | 1 | scheduling: a group's tests run Lisp, so a second worker would only wait for the runtime and set off libtest's 60-second warnings |
+| `tools/serial_grouped_gate.py` and `frozen-run.yml` | 1, one group at a time | the frozen run times the gate (D31) |
+| the test step of `compat-runner.yml`, and `module-eglot.yml`, `openpgp-linux.yml` and `loader-timeout-diagnostic.yml` | 1 | named selections of tests, kept at one by the plan for output that reads in order |
+| the parallel controls | 4 | the control itself |
+
+Four workers buy little: on a four-core machine the second control
+takes 53 to 59 s where the serial gate's lightweight group takes 62 s
+(the first takes 84 to 92 s), since the tests that run Lisp take the
+runtime in turn.
 
 ## 2. Smoke Integration Tests
 

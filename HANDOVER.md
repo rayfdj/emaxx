@@ -37258,9 +37258,22 @@ ert-tests as a whole 26,307 ms against 27,211.
 - Library tests shared one process heap and were not thread-safe (D43):
   since round 395 the runtime serializes them, the whole library passes
   at four test threads, and an ordinary `cargo test` runs two
-  (`.cargo/config.toml`); the gate and CI stay at one for timing.  D43
-  is not marked done: the control in CI awaits the owner, and no macOS
-  run has been made.
+  (`.cargo/config.toml`); the gate and CI stay at one for timing.
+  Round 478 wrote the control in CI that the owner approved on 28
+  December 2026, one step of compat-runner.yml: the command of the
+  plan's stage 3 (511 tests) and the gate's whole lightweight group
+  (919 tests, selected by `grouped_gate.py --list-group lightweight`),
+  each at four test threads in one test process
+  (docs/testing.md, "The parallel controls").  Run as the step runs
+  them, both passed three times of three.  The first control fails
+  three times of three on the commit before the plan's stage 3
+  (617fc9fb, round 388's end, 466 tests: 14 failed, then an abort,
+  then a segmentation fault, where one thread passes all), and passes
+  three of three on the commit before round 395 (6d49b233, 470 tests):
+  round 389 had removed the crash.  D43 is not marked done: both
+  controls need GNU's built tree, which that workflow's job does not
+  check out, so the step fails there and no CI log of the controls
+  exists; and no macOS run has been made.
 - Keeping the interpreter state behind `Option` costs a test and branch per
   field access (about 18 of the 108 instructions `eval_sub` spends per list
   form). Removing the check would make a parked shell's use undefined
