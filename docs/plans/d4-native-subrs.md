@@ -1956,7 +1956,10 @@ gap's size and the two hints, each with a comment giving its reason,
 the base placement).  dbb15ad2 then made `GapText::from_str` copy its
 string once, sized by make_gap_larger, where edac80dd's insertion
 zero-filled a grown vector under the string (startup's part of the
-round).
+round).  With `GapText::from_str` no longer an insertion,
+`GapText::insert` has the one caller it had at the base and LLVM puts
+it in line by itself: the release without the two hints has the same
+.text byte for byte, so the hints were removed at the round's end.
 
 **The cost** (the head against the base, one session).  Every native
 probe within 0.2 of the base but `point`.  probes.sh, a unit:
