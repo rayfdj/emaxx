@@ -729,8 +729,42 @@ which says what stays and why.
     safe code on one thread, 2,000 of 2,000 such strings read another
     string's bytes after an entry that collected. A `RootedVec` enters
     its buffer in the registry every collection reads, on a thread that
-    holds no runtime (by reading; a probe of it ran clean). Neither is
-    changed in round 478, which changes no source.
+    holds no runtime (by reading; a probe of it ran clean). Neither was
+    changed in the round's first part, which changed no source.
+  - C5.3, round 478's second part: the property is restored. The two
+    types stay nameable from outside, since their examples take a value
+    as a parameter and so check the real methods' signatures, and no
+    constructor of either is reachable there. `SharedText::new`,
+    `RootedVec::new`, `with_capacity` and `from_vec` are the crate's
+    own; the constructing trait impls are removed (`From<String>`,
+    `From<&str>`, `From<&String>`, `FromIterator<char>` and
+    `FromIterator<&char>` for the string; `Default`, `From<Vec<T>>` and
+    `FromIterator<T>` for the vector, whose iterator body is the
+    crate's `RootedVec::from_iterator`). The crate's 1,351 sites name
+    the constructor they reached before (`SharedText::new` where the
+    bound was `From<String>`, `SharedText::from_host_str` where it was
+    `From<&str>`), so Lisp sees nothing change. No trait, token, marker
+    type, feature or static is added. What shows the property:
+    - Twelve `compile_fail` examples in the two types' documentation,
+      one a constructor, each naming its trait impl in full so that it
+      depends on that impl alone. With the constructors public all
+      twelve compiled and the doc stage failed twelve times; now the
+      stage has 9 passing examples and 30 that fail to compile, each
+      for its own reason (rustc's code and message read for all 30).
+      Rust 1.100.0's rustdoc does not check a fence's error code on the
+      stable channel, so the stage shows that an example fails, not
+      why.
+    - The hand-check redone over fresh rustdoc JSON: 295 public
+      functions (the 307 less the twelve constructors), each classed,
+      none breaking the property. The 34 remaining methods of the two
+      types each take a value of the type, and no public function
+      makes or returns one.
+    - The first part's probe, which read 2,000 swept strings from
+      outside the crate, no longer compiles there (`new` and `from_vec`
+      are private, E0624).
+
+    The hand-check's script and method are kept with the round's notes.
+    The item is the landing side's to mark.
 
 ### Stage 9: unwinding and signals (A2.5's remaining half)
 
