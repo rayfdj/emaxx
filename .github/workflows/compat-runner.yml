@@ -60,6 +60,45 @@ jobs:
             ~/.cargo/git
             emaxx/target
           key: runner-linux-1.100.0-${{ hashFiles('emaxx/Cargo.lock') }}-${{ github.sha }}
+      - name: Run the parallel controls of D43 at four test threads
+        env:
+          LANG: C
+          LC_ALL: C
+        run: |
+          # Library tests at four test threads in one test process, where
+          # the gate and the test step above run one (docs/testing.md;
+          # the plan of runtime ownership, stage 8).  That step's
+          # RUST_TEST_THREADS is its own; here Cargo gives the test
+          # process .cargo/config.toml's 2, and libtest takes an explicit
+          # --test-threads before the variable, so both controls run
+          # four.  No retry: a failed test fails the job.
+          set -euo pipefail
+          # The tests boot GNU's Lisp from its built tree beside this
+          # checkout, as the gate's groups do, in the gate's locale and
+          # from the gate's shared loadup image (tools/grouped_gate.py's
+          # gate_environment).
+          if ! test -x ../emacs/src/emacs; then
+            echo "::error::the parallel controls need GNU's built tree at ../emacs"
+            exit 1
+          fi
+          export EMAXX_FIXTURE_IMAGE_DIR="$PWD/target/grouped-gate/fixture-images"
+          checks=target/compat-runner-checks
+          mkdir -p "$checks"
+          # D43's control, the command of the plan of runtime ownership's
+          # stage 3.  Each of its three filters must have selected a test.
+          cargo test --locked --profile gate --lib -j2 -- --test-threads=4 lisp::types:: lisp::alloc:: lisp::eval::tests::eval_01:: 2>&1 | tee "$checks/parallel-d43.log"
+          for filter in lisp::types:: lisp::alloc:: lisp::eval::tests::eval_01::; do
+            grep -q "^test $filter" "$checks/parallel-d43.log"
+          done
+          # The gate's whole lightweight group, by the gate's own
+          # classification (--list-group prints what grouped_gate.py
+          # schedules there), in one test process; the run must have
+          # selected every name.
+          python3 tools/grouped_gate.py --list-group lightweight > "$checks/parallel-lightweight-names.txt"
+          mapfile -t lightweight < "$checks/parallel-lightweight-names.txt"
+          test "${#lightweight[@]}" -gt 0
+          cargo test --locked --profile gate --lib -j2 -- --test-threads=4 --exact "${lightweight[@]}" 2>&1 | tee "$checks/parallel-lightweight.log"
+          grep -qx "running ${#lightweight[@]} tests" "$checks/parallel-lightweight.log"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:

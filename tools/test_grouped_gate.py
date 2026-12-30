@@ -104,6 +104,107 @@ class GroupedGateTests(unittest.TestCase):
         for prefix in gate.CLASSIFIED_PREFIXES:
             self.assertIn(prefix, command)
 
+    def listing(self, inventory, code=0):
+        return subprocess.CompletedProcess(
+            ["/tmp/libtests"],
+            code,
+            stdout="".join(f"{name}: test\n" for name in inventory),
+            stderr="",
+        )
+
+    def test_listing_gives_the_schedule_s_own_group_and_runs_no_test(self):
+        inventory = self.inventory() + [
+            "lisp::types::tests::case",
+            "lisp::eval::roots::tests::case",
+        ]
+        groups, _ = gate.classify_inventory(sorted(inventory), "lib")
+        with (
+            mock.patch.object(
+                gate, "discover_test_binary", return_value=Path("/tmp/libtests")
+            ) as build,
+            mock.patch.object(
+                gate.subprocess, "run", return_value=self.listing(inventory)
+            ) as run,
+        ):
+            for group in groups:
+                self.assertEqual(gate.group_names(group, "gate"), groups[group])
+            self.assertEqual(
+                gate.group_names("lightweight", "gate"),
+                [
+                    "buffer::tests::case",
+                    "lisp::eval::roots::tests::case",
+                    "lisp::types::tests::case",
+                ],
+            )
+        self.assertEqual(build.call_args.args[0], "gate")
+        for call in run.call_args_list:
+            self.assertEqual(
+                call.args[0], ["/tmp/libtests", "--list", "--format=terse"]
+            )
+
+    def list_group(self, group):
+        # An artifact root that exists: a listing that went on into the
+        # gate would stop there with 2, before any build or test.
+        with tempfile.TemporaryDirectory() as directory:
+            return gate.main(["--list-group", group, "--artifact-root", directory])
+
+    def test_listing_mode_prints_the_names_and_makes_no_artifact_root(self):
+        with (
+            mock.patch.object(
+                gate, "group_names", return_value=["a::one", "b::two"]
+            ) as names,
+            mock.patch.object(gate, "write_summary") as summary,
+            mock.patch("builtins.print") as output,
+        ):
+            self.assertEqual(self.list_group("lightweight"), 0)
+        names.assert_called_once_with("lightweight", "gate")
+        summary.assert_not_called()
+        output.assert_called_once_with("a::one\nb::two")
+
+    def test_listing_fails_where_the_schedule_would(self):
+        for inventory, code, error in (
+            (self.inventory() + ["lisp::eval::tests::eval_06::case"], 0,
+             "explicit resource classification"),
+            ([name for name in self.inventory()
+              if name != "buffer::tests::case"], 0, "selected no tests"),
+            (self.inventory(), 101, "listing tests failed with 101"),
+        ):
+            with self.subTest(error=error):
+                with (
+                    mock.patch.object(
+                        gate,
+                        "discover_test_binary",
+                        return_value=Path("/tmp/libtests"),
+                    ),
+                    mock.patch.object(
+                        gate.subprocess,
+                        "run",
+                        return_value=self.listing(inventory, code),
+                    ),
+                ):
+                    with self.assertRaisesRegex(gate.GateError, error):
+                        gate.group_names("lightweight", "gate")
+                    with (
+                        mock.patch("builtins.print") as output,
+                        mock.patch.object(gate, "write_summary") as summary,
+                    ):
+                        self.assertEqual(self.list_group("lightweight"), 1)
+                    summary.assert_not_called()
+                    self.assertEqual(len(output.call_args_list), 1)
+                    self.assertIn(
+                        "GROUPED GATE LISTING FAILED",
+                        output.call_args.args[0],
+                    )
+                    self.assertIs(output.call_args.kwargs["file"], sys.stderr)
+
+    def test_listing_refuses_a_name_that_is_no_library_group(self):
+        with (
+            mock.patch("sys.stderr"),
+            self.assertRaises(SystemExit) as refused,
+        ):
+            gate.main(["--list-group", "bins"])
+        self.assertEqual(refused.exception.code, 2)
+
     def test_test_targets_come_from_cargo_metadata(self):
         manifest = str((gate.PROJECT_ROOT / "Cargo.toml").resolve())
         metadata = {
