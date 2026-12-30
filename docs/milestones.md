@@ -145,7 +145,7 @@ interval within 0.97 and 1.03).
   **Done** (round 368: 0.98 and 0.71 of GNU's time on the profile-guided
   build).
 
-## M3. Fix list (58 items; 1 done)
+## M3. Fix list (59 items; 1 done)
 
 Exit test: every item below is fixed, or verified against its own recorded
 cases and closed. D119's panic comes first. Instruction counts of the call and
@@ -243,6 +243,9 @@ reason.
 - D133: A block allocation the system refuses aborts (round 375's review):
   GNU's lisp_align_malloc signals memory_full for the blocks conses and the
   other small objects come from; Emaxx's new_block asserts
+  Also (round 477's review): a failed allocation in make_gap_in's growth
+  of a buffer's text aborts where GNU's enlarge_buffer_text signals
+  memory_full
 - D134: add-face-text-property aborts on a string whose face list's car is a
   symbol named by that same string (round 462's review): textprop.rs holds
   the string's mutable guard across add_properties, whose `is_keyword' reads
@@ -259,6 +262,12 @@ reason.
   local runs of the group under the gate's environment and a memcheck
   run past that test found nothing, and the job's one re-run passed;
   the cause is unknown
+- D137: call-process of a 42 KB ISO-2022-JP file decoded as undecided
+  gives 15,002 characters where GNU gives 15,000, and a process filter
+  reading it 15,001 with LANG unset (round 434's review): a designation
+  that ends at the first 16 KB block's end is lost, so the next block's
+  two bytes of a kanji are read as two ASCII characters (round 441's
+  review, m2/cp2022 in the notes); data loss, so it joins M3
 - E46: Interpreted closure prints #, not #[...] (verify against the audit's
   own cases: a probe on round 366 already answers as GNU)
 - E54: Char table prints #, not #^[...] (verify against the audit's own cases:
