@@ -1021,6 +1021,45 @@ const UNREGISTERED: usize = usize::MAX;
 ///     *element += 1;
 /// }
 /// ```
+///
+/// Code outside the crate must make none: a vector made there enters its
+/// buffer in the registry every collection reads, on a thread that holds
+/// no runtime.  One example a constructor, none of which may compile.
+/// `new':
+///
+/// ```compile_fail,E0624
+/// let _ = emaxx::lisp::RootedVec::<i32>::new();
+/// ```
+///
+/// `with_capacity':
+///
+/// ```compile_fail,E0624
+/// let _ = emaxx::lisp::RootedVec::<i32>::with_capacity(1);
+/// ```
+///
+/// `from_vec':
+///
+/// ```compile_fail,E0624
+/// let _ = emaxx::lisp::RootedVec::from_vec(vec![1]);
+/// ```
+///
+/// `Default':
+///
+/// ```compile_fail,E0277
+/// let _ = <emaxx::lisp::RootedVec<i32> as Default>::default();
+/// ```
+///
+/// `From<Vec<T>>':
+///
+/// ```compile_fail,E0277
+/// let _ = <emaxx::lisp::RootedVec<i32> as From<Vec<i32>>>::from(vec![1]);
+/// ```
+///
+/// `FromIterator<T>':
+///
+/// ```compile_fail,E0277
+/// let _ = <emaxx::lisp::RootedVec<i32> as FromIterator<i32>>::from_iter([1]);
+/// ```
 pub struct RootedVec<T> {
     inner: Vec<T>,
     slot: usize,
