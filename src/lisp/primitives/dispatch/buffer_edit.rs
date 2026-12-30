@@ -1020,7 +1020,8 @@ define_dispatch!(
                 }
                 {
                     let mut buffer = interp.buffer.borrow_mut();
-                    buffer.set_multibyte_representation(enabled, converted, &positions, extended);
+                    buffer
+                        .set_multibyte_representation(enabled, converted, &positions, extended)?;
                     buffer.count_unrecorded_byte_edits(converted_bytes);
                 }
                 // Its indirect buffers take its new multibyte status, and
@@ -3824,29 +3825,29 @@ pub(super) fn direct_buffer_substring_no_properties(
 // (native_comp/runtime.rs) both call.  Each reads the buffer's fields,
 // and its text for bolp and eolp, under a shared borrow it drops before
 // it returns; none signals or runs Lisp.  The DEFUNs make a position's
-// fixnum by XSETFASTINT, with no range test, since a buffer holds at
-// most BUF_BYTES_MAX bytes (buffer.h 199, within a fixnum), which
-// insdel.c's make_gap_larger (468) tests whenever an insertion grows the
-// gap (insdel.c 903, 1028, 1259, 1503 and 1649 call make_gap only when
-// GAP_SIZE is less than the bytes inserted).  Emaxx's text grows with no
-// such test (`GapText::insert_with''s make_gap, the one growth of a
-// buffer's text besides a text made whole), so a position is made by
-// `Value::Integer' (make_int), whose range test stays: a deviation by
-// name, "the position readers' fixnum range test".
+// fixnum by XSETFASTINT (`Value::make_fixed_natnum'), with no range
+// test, since a buffer holds at most BUF_BYTES_MAX bytes (buffer.h 199,
+// within a fixnum), which insdel.c's make_gap_larger (458-469) tests
+// whenever an insertion grows the gap (insdel.c 903, 1028, 1259, 1503
+// and 1649 call make_gap only when GAP_SIZE is less than the bytes
+// inserted).  Emaxx's text grows only through `GapText''s make_gap_in,
+// every insertion's, `GapText::from_str', a new buffer's text with its
+// string inserted, and the reservation before an insertion
+// (try_make_gap), each of which tests it as make_gap_larger does.
 
 /// editfns.c:Fpoint.
 pub(crate) fn point(interp: &Interpreter) -> Value {
-    Value::Integer(interp.current_buffer().pt() as i64)
+    Value::make_fixed_natnum(interp.current_buffer().pt() as i64)
 }
 
 /// editfns.c:Fpoint_min.
 pub(crate) fn point_min(interp: &Interpreter) -> Value {
-    Value::Integer(interp.current_buffer().begv() as i64)
+    Value::make_fixed_natnum(interp.current_buffer().begv() as i64)
 }
 
 /// editfns.c:Fpoint_max.
 pub(crate) fn point_max(interp: &Interpreter) -> Value {
-    Value::Integer(interp.current_buffer().zv() as i64)
+    Value::make_fixed_natnum(interp.current_buffer().zv() as i64)
 }
 
 /// editfns.c:Fbolp.

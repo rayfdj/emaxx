@@ -538,7 +538,7 @@ fn replace_character_in_place(
     push_buffer_character(&mut text, &mut extended, 0, nc, multibyte);
     let mut buffer = interp.buffer.borrow_mut();
     buffer.record_change(pos, 1);
-    buffer.replace_text_in_place(pos, pos + 1, &text, &extended);
+    buffer.replace_text_in_place(pos, pos + 1, &text, &extended)?;
     drop(buffer);
     interp.family_after_in_place_edit();
     Ok(())
@@ -574,7 +574,7 @@ pub(crate) fn replace_range_with_hooks(
             &text,
             &extended,
             crate::buffer::InsertedProperties::PLAIN,
-        );
+        )?;
         // insdel.c:replace_range's update_compositions of the new text.
         Ok((
             Some(

@@ -429,7 +429,11 @@ mod tests {
                     &key,
                     &Env::new(),
                 ));
-                active.buffer.borrow_mut().insert("shared editor state");
+                active
+                    .buffer
+                    .borrow_mut()
+                    .insert("shared editor state")
+                    .expect("within BUF_BYTES_MAX");
                 active.set_global_binding("state-shell-write", Value::Integer(23));
                 parked.state = active.state.take();
                 assert!(active.state.is_none());

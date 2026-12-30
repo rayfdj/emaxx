@@ -432,7 +432,7 @@ impl Interpreter {
         s: &str,
         props: crate::buffer::InsertedProperties<'_>,
         before_markers: bool,
-    ) {
+    ) -> Result<(), crate::buffer::BufferError> {
         let pos = self.current_buffer().pt();
         let related = self.related_buffer_ids(self.current_buffer_id());
         let vars = self.insertion_property_variables();
@@ -443,30 +443,41 @@ impl Interpreter {
         {
             self.resume_auto_hscroll();
         }
-        let nchars = self
-            .buffer
-            .borrow_mut()
-            .insert_with(s, props, before_markers, &vars)
-            - pos;
+        // The insertion leaves point after the text (insert_1_both's
+        // adjust_point), so what it added is read from there.
+        let nchars = {
+            let mut buffer = self.buffer.borrow_mut();
+            buffer.insert_with(s, props, before_markers, &vars)?;
+            buffer.point() - pos
+        };
         self.adjust_markers_for_insert(self.current_buffer_id(), pos, nchars, before_markers);
         self.family_after_insert(&related, pos, nchars, before_markers);
+        Ok(())
     }
 
-    pub fn insert_current_buffer(&mut self, s: &str) {
-        self.insert_current_buffer_with(s, crate::buffer::InsertedProperties::PLAIN, false);
+    pub fn insert_current_buffer(&mut self, s: &str) -> Result<(), crate::buffer::BufferError> {
+        self.insert_current_buffer_with(s, crate::buffer::InsertedProperties::PLAIN, false)
     }
 
     /// insert_from_gap_1 of BYTES at point in the current unibyte buffer,
     /// their characters written straight into its gap.
-    pub(crate) fn insert_current_buffer_raw_bytes(&mut self, bytes: &[u8]) {
+    pub(crate) fn insert_current_buffer_raw_bytes(
+        &mut self,
+        bytes: &[u8],
+    ) -> Result<(), crate::buffer::BufferError> {
         let pos = self.current_buffer().pt();
         let related = self.related_buffer_ids(self.current_buffer_id());
         let vars = self.insertion_property_variables();
         // The insertion's adjust_markers_for_insert, a character a byte.
         self.adjust_suspend_auto_hscroll(pos, pos + bytes.len());
-        let nchars = self.buffer.borrow_mut().insert_raw_bytes(bytes, &vars) - pos;
+        let nchars = {
+            let mut buffer = self.buffer.borrow_mut();
+            buffer.insert_raw_bytes(bytes, &vars)?;
+            buffer.point() - pos
+        };
         self.adjust_markers_for_insert(self.current_buffer_id(), pos, nchars, false);
         self.family_after_insert(&related, pos, nchars, false);
+        Ok(())
     }
 
     /// Attach non-Unicode GNU character codes to text just inserted into the
@@ -490,7 +501,7 @@ impl Interpreter {
         text: &str,
         extended: &[(usize, u32)],
         props: crate::buffer::InsertedProperties<'_>,
-    ) -> usize {
+    ) -> Result<usize, crate::buffer::BufferError> {
         let current_id = self.current_buffer_id();
         let related = self.related_buffer_ids(current_id);
         let (from, to, multibyte) = {
@@ -521,7 +532,7 @@ impl Interpreter {
         }
         self.buffer
             .borrow_mut()
-            .replace_range(from, to, text, extended, true, props, &vars);
+            .replace_range(from, to, text, extended, true, props, &vars)?;
         if related.len() > 1 {
             // replace_range's adjust_overlays_for_insert at TO, then for
             // the deletion, in each other buffer of the family.
@@ -539,7 +550,7 @@ impl Interpreter {
             }
             self.fetch_family_positions(&related);
         }
-        from
+        Ok(from)
     }
 
     pub fn delete_region_current_buffer(

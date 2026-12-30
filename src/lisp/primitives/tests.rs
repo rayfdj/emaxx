@@ -8861,7 +8861,11 @@ fn internal_char_font_accepts_gnu_characters_and_checks_position_first() {
                 if predicate == "characterp" && value == character
         ));
     }
-    interp.buffer.borrow_mut().insert("A");
+    interp
+        .buffer
+        .borrow_mut()
+        .insert("A")
+        .expect("within BUF_BYTES_MAX");
     assert_eq!(
         call(
             &mut interp,
@@ -8910,7 +8914,11 @@ fn internal_char_font_matches_the_headless_gnu_font_boundary() {
         .expect("query the headless default font"),
         Value::Nil
     );
-    interp.buffer.borrow_mut().insert("A");
+    interp
+        .buffer
+        .borrow_mut()
+        .insert("A")
+        .expect("within BUF_BYTES_MAX");
     assert_eq!(
         call(
             &mut interp,
@@ -13756,7 +13764,11 @@ fn insert_file_contents_replace_collapses_point_in_the_differing_middle() {
             .as_nanos()
     ));
     std::fs::write(&path, "alpha beta\n").expect("write replace fixture");
-    interp.buffer.borrow_mut().insert("changed alpha beta\n");
+    interp
+        .buffer
+        .borrow_mut()
+        .insert("changed alpha beta\n")
+        .expect("within BUF_BYTES_MAX");
     interp.buffer.borrow_mut().goto_char(9);
 
     call(
@@ -14029,7 +14041,9 @@ fn process_send_string_and_region_route_output_to_the_process_buffer() {
         &mut env,
     )
     .expect("second process-send-string should succeed");
-    interp.insert_current_buffer("prefix\nregion\nsuffix");
+    interp
+        .insert_current_buffer("prefix\nregion\nsuffix")
+        .expect("within BUF_BYTES_MAX");
     call(
         &mut interp,
         "process-send-region",
@@ -23791,7 +23805,11 @@ fn set_text_properties_replaces_existing_properties() {
 #[test]
 fn buffer_substring_accepts_reversed_bounds() {
     let mut interp = Interpreter::new();
-    interp.buffer.borrow_mut().insert("abcdef");
+    interp
+        .buffer
+        .borrow_mut()
+        .insert("abcdef")
+        .expect("within BUF_BYTES_MAX");
     let mut env = crate::lisp::types::Env::new();
 
     assert_eq!(
@@ -23809,7 +23827,11 @@ fn buffer_substring_accepts_reversed_bounds() {
 #[test]
 fn delete_and_extract_region_preserves_text_properties() {
     let mut interp = Interpreter::new();
-    interp.buffer.borrow_mut().insert("abcdef");
+    interp
+        .buffer
+        .borrow_mut()
+        .insert("abcdef")
+        .expect("within BUF_BYTES_MAX");
     let mut env = crate::lisp::types::Env::new();
     call(
         &mut interp,
@@ -23856,7 +23878,11 @@ fn delete_and_extract_region_preserves_text_properties() {
 #[test]
 fn buffer_substring_preserves_properties_with_reversed_bounds() {
     let mut interp = Interpreter::new();
-    interp.buffer.borrow_mut().insert("abcdef");
+    interp
+        .buffer
+        .borrow_mut()
+        .insert("abcdef")
+        .expect("within BUF_BYTES_MAX");
     let mut env = crate::lisp::types::Env::new();
     call(
         &mut interp,
@@ -26160,7 +26186,9 @@ fn native_process_callbacks_types_and_coding_flags_share_one_gnu_state_model() {
     interp
         .switch_to_buffer_id_preserving_window_history(buffer_id)
         .expect("switch to process audit buffer");
-    interp.insert_current_buffer("head");
+    interp
+        .insert_current_buffer("head")
+        .expect("within BUF_BYTES_MAX");
     let buffer = interp
         .buffer_identity_value(buffer_id)
         .expect("process audit buffer identity");
@@ -27896,31 +27924,39 @@ fn make_pipe_process_conses_process_h_s_struct() {
     // their headers (44 and 5), once its buffer, named after it, exists;
     // garbage-collect's census counts the two objects with their headers
     // (45 and 6 words) for a hundred kept alive.  GNU 30.2 --batch
-    // answers so.
+    // answers so.  The helpers are functions defined at top level, where
+    // the lexical environment binds no variable, so eval.c's Ffunction
+    // makes their closures through cconv-make-interpreted-closure
+    // without its free-variable walk and its `(lambda (fv) ...)': no
+    // dead closure exists before the first census for a stale word of
+    // the conservatively scanned stack to keep (round 473's CI found one
+    // kept so, the census one vector short).
     assert_oracle_contract_matches_interpreter(
-        r#"(let* ((cells (lambda (f)
-                          (garbage-collect)
-                          (let* ((a (memory-use-counts)) (x (funcall f))
-                                 (b (memory-use-counts)))
-                            (when (processp x) (delete-process x))
-                            (- (nth 2 b) (nth 2 a)))))
-                 (base (funcall cells (lambda () nil)))
-                 (census (lambda ()
-                           (garbage-collect)
-                           (let ((gc (garbage-collect)))
-                             (list (nth 2 (assq 'vectors gc))
-                                   (nth 2 (assq 'vector-slots gc))))))
-                 (made (lambda ()
-                         (make-pipe-process :name "r7b" :noquery t :buffer nil))))
-            (delete-process (funcall made))
-            (let* ((one (- (funcall cells made) base))
-                   (keep nil)
-                   (before (funcall census)))
-              (dotimes (_ 100) (push (funcall made) keep))
-              (let ((after (funcall census)))
-                (mapc #'delete-process keep)
-                (list one (length keep) (- (car after) (car before))
-                      (- (cadr after) (cadr before))))))"#,
+        r#"(progn
+            (defun zz-cells (f)
+              (garbage-collect)
+              (let* ((a (memory-use-counts)) (x (funcall f))
+                     (b (memory-use-counts)))
+                (when (processp x) (delete-process x))
+                (- (nth 2 b) (nth 2 a))))
+            (defun zz-census ()
+              (garbage-collect)
+              (let ((gc (garbage-collect)))
+                (list (nth 2 (assq 'vectors gc))
+                      (nth 2 (assq 'vector-slots gc)))))
+            (defun zz-made ()
+              (make-pipe-process :name "r7b" :noquery t :buffer nil))
+            (defun zz-none () nil)
+            (let ((base (zz-cells #'zz-none)))
+              (delete-process (zz-made))
+              (let* ((one (- (zz-cells #'zz-made) base))
+                     (keep nil)
+                     (before (zz-census)))
+                (dotimes (_ 100) (push (zz-made) keep))
+                (let ((after (zz-census)))
+                  (mapc #'delete-process keep)
+                  (list one (length keep) (- (car after) (car before))
+                        (- (cadr after) (cadr before)))))))"#,
         "(49 100 200 5100)",
         "process object counts",
     );
@@ -29193,7 +29229,11 @@ fn native_keyboard_macro_family_publishes_gnu_status_messages() {
 fn terminal_command_loop_records_keyboard_macro_events_and_nonmenu_event() {
     let mut interp = crate::test_support::initialized_upstream_batch_interpreter();
     let mut env = crate::lisp::types::Env::new();
-    interp.buffer.borrow_mut().insert("xy");
+    interp
+        .buffer
+        .borrow_mut()
+        .insert("xy")
+        .expect("within BUF_BYTES_MAX");
     interp.buffer.borrow_mut().goto_char(1);
     // C-f read by a recursive edit's command loop, which a timer ends with
     // a throw to `exit' once it waits for more input (without a keyboard
@@ -32935,7 +32975,11 @@ fn window_resize_apply_commits_staged_pixel_sizes() {
 fn window_text_pixel_size_measures_the_window_buffer_with_mode_lines() {
     let mut interp = Interpreter::new();
     let mut env = crate::lisp::types::Env::new();
-    interp.buffer.borrow_mut().insert("aa\nbbbb\nc\n");
+    interp
+        .buffer
+        .borrow_mut()
+        .insert("aa\nbbbb\nc\n")
+        .expect("within BUF_BYTES_MAX");
     let plain = call(&mut interp, "window-text-pixel-size", &[], &mut env).expect("size");
     assert_eq!(
         plain,
@@ -34243,7 +34287,11 @@ fn window_render_layout_reports_split_geometry_in_tree_order() {
     let mut interp = crate::test_support::initialized_gnu_window_lisp_interpreter();
     let mut env = crate::lisp::types::Env::new();
     interp.set_tty_frame_size(80, 24);
-    interp.buffer.borrow_mut().insert("alpha\nbeta\ngamma\n");
+    interp
+        .buffer
+        .borrow_mut()
+        .insert("alpha\nbeta\ngamma\n")
+        .expect("within BUF_BYTES_MAX");
     let upper = interp.selected_window_value();
     // C-x 2's shape on the 24-row tty: under the menu-bar line the
     // 22-line root splits 11/11.
@@ -34283,7 +34331,11 @@ fn window_cycling_follows_tree_order_from_the_selected_window() {
     let mut interp = crate::test_support::initialized_gnu_window_lisp_interpreter();
     let mut env = crate::lisp::types::Env::new();
     interp.set_tty_frame_size(80, 24);
-    interp.buffer.borrow_mut().insert("alpha\nbeta\n");
+    interp
+        .buffer
+        .borrow_mut()
+        .insert("alpha\nbeta\n")
+        .expect("within BUF_BYTES_MAX");
     let upper_left = interp.selected_window_value();
     // C-x 2 then C-x 3: the bottom window exists before the upper-right
     // one, so creation order and tree order disagree.
@@ -34332,7 +34384,8 @@ fn window_mode_lines_render_in_each_windows_own_context() {
     interp
         .buffer
         .borrow_mut()
-        .insert("alpha\nbeta\ngamma\ndelta\n");
+        .insert("alpha\nbeta\ngamma\ndelta\n")
+        .expect("within BUF_BYTES_MAX");
     let upper = interp.selected_window_value();
     let lower = split_window_internal_staged(&mut interp, &mut env, upper, 11, Value::Nil, 0.5)
         .expect("split");
@@ -34358,7 +34411,11 @@ fn window_mode_lines_render_in_each_windows_own_context() {
         )
         .expect("get-buffer");
         call(&mut interp, "set-buffer", &[other], &mut env).expect("set-buffer");
-        interp.buffer.borrow_mut().insert("one\ntwo\nthree\n");
+        interp
+            .buffer
+            .borrow_mut()
+            .insert("one\ntwo\nthree\n")
+            .expect("within BUF_BYTES_MAX");
         let _ = interp.set_current_buffer_id(saved);
     }
     call(
@@ -34511,7 +34568,11 @@ fn tty_ambiguous_tab_pops_the_completions_window_and_submit_dismisses_it() {
     // exit teardown's window-configuration restore removes it.
     let (mut interp, mut env) = upstream_interactive_interpreter();
     interp.set_tty_frame_size(80, 24);
-    interp.buffer.borrow_mut().insert("alpha\nbeta\n");
+    interp
+        .buffer
+        .borrow_mut()
+        .insert("alpha\nbeta\n")
+        .expect("within BUF_BYTES_MAX");
 
     // "am" TAB completes to the common prefix; the second TAB makes no
     // progress and pops *Completions*; M-v selects that window and RET
@@ -34656,7 +34717,11 @@ fn tmm_nested_menu_keeps_the_completions_window_at_its_first_line() {
     // while tmm.el scans the buffer in `with-current-buffer'.
     let (mut interp, mut env) = upstream_interactive_interpreter();
     interp.set_tty_frame_size(80, 24);
-    interp.buffer.borrow_mut().insert("alpha\nbeta\ngamma\n");
+    interp
+        .buffer
+        .borrow_mut()
+        .insert("alpha\nbeta\ngamma\n")
+        .expect("within BUF_BYTES_MAX");
     interp.load_target("tmm").expect("tmm.el loads");
 
     // Select File at the first prompt, then abort the nested prompt after
@@ -34704,7 +34769,11 @@ fn tmm_nested_menu_keeps_the_completions_window_at_its_first_line() {
 fn minibuffer_reads_select_the_minibuffer_window_and_restore_the_entry_window() {
     let (mut interp, mut env) = upstream_interactive_interpreter();
     interp.set_tty_frame_size(80, 24);
-    interp.buffer.borrow_mut().insert("alpha\nbeta\ngamma\n");
+    interp
+        .buffer
+        .borrow_mut()
+        .insert("alpha\nbeta\ngamma\n")
+        .expect("within BUF_BYTES_MAX");
     interp.buffer.borrow_mut().goto_char(7); // line 2
     let entry_window = interp.selected_window_value();
 

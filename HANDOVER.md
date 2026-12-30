@@ -290,6 +290,10 @@ Rust 1.100.0, with GNU 30.2 on this host as the oracle.
   so neither lands and the 4 are a trade recorded by name; a function
   cell holding t is now followed as indirect_function follows it, for
   every caller.  S25 is next.
+  Round 477: S25, a buffer text bounded by BUF_BYTES_MAX as
+  make_gap_larger bounds it, insertions testing the gap before make_gap,
+  and `point' 70.2 to 67.1 within 5.7; the census test's program fixed.
+  Round 478 is stage 8 of the plan of runtime ownership; S26 follows.
 - **Done: D9** (round 376).  A one-argument recursion of dynamic-binding
   byte code costs 634.0 instructions a level against GNU's 636.2 (693.0
   before); the lexical one 360.1 against 314.9, and the suite's
@@ -29128,6 +29132,139 @@ setup_process_coding_systems's check now refuses). A 13-form
   the base in every environment, so it rests on the per-instruction kind
   of evidence round 474 used, not round 471's test: placed as layout by
   the landing side.  .text 416 bytes smaller.
+- **Round 477: D4 stage S25, a buffer bounded as GNU bounds it and the
+  positions made by make_fixnum; the pipe-process census test's program
+  without a dead closure (M2, D4; not closed).**  **GNU**: Fpoint is
+  `XSETFASTINT (temp, PT)' (editfns.c 194; make_fixed_natnum, lisp.h
+  1341, whose make_fixnum, 1226, has no range test), because a buffer
+  holds at most BUF_BYTES_MAX bytes (buffer.h 199), which
+  make_gap_larger tests whenever a gap grows (insdel.c 458-469,
+  buffer_overflow 452-455, `error ("Maximum buffer size exceeded")');
+  insert_1_both and the other insertions test the gap's size before they
+  call make_gap (insdel.c 902-903, 1027-1028, 1502-1503).  **Before**: a
+  buffer text grew without that test (an insertion past it aborted,
+  "memory allocation of 2305843009213695951 bytes failed", and the
+  reservation answered memory_full's error), so `point', `point-min' and
+  `point-max' kept a fixnum range test (round 466's deviation "the
+  position readers' fixnum range test"); every insertion entered
+  make_gap_in, whose frame is set up before its first test.  **The
+  change**: the three places that enlarge a text's bytes (make_gap_in,
+  every insertion and replacement; try_make_gap, hash_insert.rs's
+  reservation; GapText::from_str, set-buffer-multibyte's new text and
+  the image's buffers) test BUF_BYTES_MAX as make_gap_larger does and
+  answer buffer_overflow's error through a growth error of their own,
+  converted where the caller speaks BufferError (037f27c6 the plumbing,
+  edac80dd the bound, d8861fdf the one-byte error and the insertions
+  answering no value, callers reading point after, as insdel.c's do);
+  set-buffer-multibyte makes its new text before any position moves, so
+  an error leaves the buffer as it was; an insertion tests the gap's
+  size before make_gap, as insert_1_both (59213dd7; its two
+  `#[inline(always)]' hints, there to keep `BufferText::insert' at the
+  base's placement, were removed at the round's end, 8713521b, the
+  release without them having the same .text byte for byte once dbb15ad2
+  left `GapText::insert' the one caller it had); a new buffer's string
+  is sized by make_gap_larger and copied once (dbb15ad2), as
+  Fget_buffer_create's text and insert_1_both write it; and the three
+  readers make their fixnum as XSETFASTINT does, make_fixed_natnum's
+  eassert a `debug_assert!' (caae41e5; its message cites editfns.c 901
+  where the line is 902, and three subjects of the round, 59213dd7's,
+  caae41e5's and 037f27c6's, are 73 to 76 characters; commits are not
+  amended).  Round 466's deviation is withdrawn.  The replace-match
+  forms (the plan's "S25's result (round 477)", f5aff17b): the Result
+  plumbing alone +98.5, the insertions answering no value +97.0, the
+  one-byte error +85.2 and with the base placement +35.1 (GNU leaves
+  make_gap by longjmp, so a test after each call is left), the same with
+  insert_1_both's gap test -16.5, landed.  No static, cache, table, fast
+  path or cold mark GNU lacks was added.  **The census test** (aea54080,
+  round 473's CI failure, m2/r473-ci-census.md in the notes): the
+  program made `(lambda ...)' forms in a let* that bound variables, so
+  cconv made byte-code closures that a stale interior pointer in
+  Interpreter::funcall_value's frame kept alive into the count; the
+  program now defines its helpers at top level, cconv's free-variable
+  walk runs 0 times where it ran 3 on GNU and Emaxx alike, and the
+  expected value, GNU's `(49 100 200 5100)', is unchanged.  **Tests**,
+  committed before the change: a8061e6a, two library tests in gap.rs
+  asking the reservation and an insertion for sizes from one past the
+  room to SIZE_MAX on four kinds of text, each answering GNU's error
+  with the text unchanged; the base answered memory_full's error and
+  aborted.  No test changed but by `expect' on the new Results; the
+  assertions' values are the base's.  **The review** (one reviewer)
+  passed the scope (the one-byte error buffer_overflow's alone, the
+  hints hints with their reasons), the readers (sound by the bound
+  alone; no path makes a position past most-positive-fixnum), the census
+  test (both programs `(49 100 200 5100)' three times each on GNU, the
+  base and the head; cconv's walks 3 and 0; round 473's cause), the
+  tests (the requested size alone, four kinds of text, GNU's error; none
+  weakened; nothing handed to GNU), the cost (`point' 70.1 to 67.2,
+  startup 12,443 below the base, callint 245 below where the log read
+  559 above, its sign changing across environments, round 471's test of
+  layout) and S25's result (the listing's 9 and the forms within 1.2),
+  and failed three items, corrected by the landing side: F1, the
+  comments and the plan calling the bound GNU's test where make_gap's
+  floor of (Z - BEG) / 64 (insdel.c 589) is not taken, which changes the
+  answer only for a text within a sixty-fourth of BUF_BYTES_MAX
+  (dfc7c09e, 033a0fb8, 4d1de28b state it); F2, the insertion test's
+  comment saying the gap stays, where it moves to the insertion first as
+  insert_1_both moves it (dfc7c09e); F3, memory_full's text without
+  alloc.c's "and restart" (dfc7c09e); and the plan's S25 paths
+  (033a0fb8).  The re-check found each corrected.  It noted that
+  replace_range's and set-buffer-multibyte's error states differ from
+  GNU's where no buffer reaches the bound, and that the hints' reason
+  was measured before dbb15ad2 removed `GapText::insert''s second
+  caller: the landing side built the release without them, found its
+  .text the same byte for byte, and removed them (8713521b).
+  **Validation** of the round's thirteen commits, gate profile, one test
+  thread a process, run as a user other than root, on 8713521b: the
+  grouped gate 3,920 passed, 0 failed, 2 ignored; cli 30, cli_parity
+  323, ert_runner 3, native_comp_identity 1, native_thread_continuations
+  18, package_lifecycle 5, runtime_ownership 7 and
+  runtime_forgotten_handle 1; the doctests, 9 passing and 18 that must
+  fail to compile; the harness's own tests 59.  Two gates before it did
+  not finish, the container having been restarted under them (in the
+  primitives group and at the start), no test having failed.  abi.rs's
+  eight tests pass on the gate profile, and the round's library tests
+  plain and under EMAXX_GC_VERIFY=1 (196 each, at dbb15ad2).  The round
+  audit reports no hard finding (three assertions of gap.rs gained
+  `expect' on the new Result, their values the base's), 1,043 changed
+  lines with 2 tests and 9 assertions added.  Clippy `-D warnings' and
+  rustfmt clean.  **Cost** (callgrind, the minimal environment, the base
+  b477a, round 476's code, the head h477c, dbb15ad2's code; the clean
+  release of f5aff17b has the same .text, and the final head's, h477f of
+  8713521b, is the same size and differs in 10,465 bytes after
+  memory_full's longer text, so the landing side measured it again:
+  `point' 70.2 to 67.1, `funcall' 342.2 on both, replace-match 30,127.6
+  to 30,111.0, startup 14,792 below the base on four runs each): every
+  native probe within 0.2 of the base but `point' 70.2 to 67.1 (GNU
+  57.0, its loop 50.0 against 51.1), an excess of +9.0: P1 the context 3
+  (5.7's bound), P2 the borrow test 3 (A3.6, covered), P4 the frame 2
+  (A3.6's exception, `point' +8 until A3.6) and one executed padding
+  `nop' before the `ret' (the jump-erratum padding by name), within 5.7;
+  `point-min' and `point-max' alike; replace-match 30,110.0 to 30,095.0;
+  startup -4,673 on four runs each (59213dd7 was +24,087, of which one
+  executed padding `nopl' in pdumper_load's and decide_file_coding's
+  loops at their new addresses and the round's zero-filled vector, which
+  dbb15ad2 removes); callint +559.0 in the log's session and -245 in the
+  review's, all of it in the obarray walk's three functions the round
+  does not touch (+476.9 at PAD min, +1,764.1 at PAD 1000), the round's
+  own functions on that path 36.7 cheaper: its sign changes across
+  sessions, round 471's test, so it is placed as layout; callint-p +9.6,
+  glibc memcmp and the stack scan (data); mapcar-bc +6.4 and lex-rec
+  +4.0, no function of the binary's code rising.  .text 160 bytes
+  larger.  **Milestones**: the owner's instruction of this round is that
+  the landing side decides by the plan what was held for the owner,
+  bringing only what the rules reserve (the CI workflows, the frozen
+  comparison, the oracle's pin, the round audit): round 452's cost
+  letter on callint (GNU's own frame and kboard checks) and lex-rec
+  (GNU's placement of the initial frame's objects) is accepted as GNU's
+  own structure, with nothing to change; call-process's ISO-2022-JP
+  miscount (rounds 434 and 441) is data loss and joins M3 as D137; round
+  425's compile-time token for a closure over a string's data is not
+  adopted, as GNU has no such token and trusts the closure, and the
+  debug build's check stays; R17a7 takes option B (the keys become GNU's
+  lispsym entries) after S26.  A failed allocation in make_gap_in's
+  growth, which aborts where GNU signals memory_full, is added to D133.
+  The owner approved stage 8's CI control of the plan of runtime
+  ownership on 28 December 2026; it is round 478.
 - **Round 367 is unfinished: its draft is packaged in `wip/r367/`, and
   `src/` is round 366's.**  The subject is the finding below that `nil'
   and `t' are symbols to eval_sub.  `wip/r367/impl.patch` is the change
@@ -34201,6 +34338,25 @@ ert-tests as a whole 26,307 ms against 27,211.
   against 5.29), autorevert-tests (2.01 against 1.70), semantic-utest-ia
   (1.79 against 1.44) and mule-tests (1.44 against 1.03).
 
+**On `76a6bf5`** (round 476): the Rust gate (run 52135508180) passed on
+  its first attempt: 3,918 library tests, the eight integration targets
+  (388, the round's four guards among them), the binaries' tests (63)
+  and the doc stage, nine doctests passing and eighteen that must fail
+  to compile, none failed.  The frozen run (run 52135520910) matched all
+  7,928 outcomes with no unsuccessful execution and no accepted pair
+  (`eglot-test-rust-completion-exit-function' passed on both sides,
+  7.15 s and 7.32 s).  Setup 69.9 s against 65.0 s (1.075), test bodies
+  285.8 s against 266.8 s (1.071), in all 1.072 (GNU's suite took
+  332 s, a slower runner than round 474's 251 s); process-tests' bodies
+  took 11.50 s against 1.94 s, `process-tests/multiple-threads-waiting'
+  9.67 s of them, round 427's wait; without process-tests the bodies
+  read 1.036, without it and the eglot file 1.042, and over the 39 files
+  whose body took GNU more than a second the median of the per-file
+  body ratios is 1.022.  The widest body gaps are tramp-tests (21.11 s
+  against 18.66 s), comp-tests (16.10 against 15.07), mule-tests (2.70
+  against 1.98), semantic-utest-ia (3.39 against 2.69), package-tests
+  (6.67 against 6.14) and electric-tests (0.94 against 0.59).
+
 **The eglot mismatch of rounds 383 to 389 is GNU's own race**, found on
   25 Nov by running the one test alone.
   `eglot-test-rust-completion-exit-function' connects twice
@@ -34227,6 +34383,21 @@ ert-tests as a whole 26,307 ms against 27,211.
   The first acceptance was in round 396's run: GNU's side timed out.
 
 **Findings recorded, not fixed:**
+- **Found after the scope lock (round 477), outside the round.**  One
+  line each: make_gap's floor of (Z - BEG) / 64 (insdel.c 589) is
+  missing from the growth itself, so `gap-size' after a growth differs
+  from GNU's, and gap.rs's growth test asserts the growth without it;
+  Bpoint, Bpoint_max and Bpoint_min in the byte-code machine (vm.rs
+  2702-2712, 3976-3987) make their fixnum by make_int where bytecode.c
+  uses make_fixed_natnum; file_io.rs 2975 passes a character count as
+  check_gap's byte count; the pipe-process census test still leaves two
+  dead processes before its first count; decode's test of file names
+  through encode-file and decode-file fails on this machine on GNU's own
+  answer, with no Emaxx code in the comparison; the executed
+  jump-erratum padding in pdumper_load's and decide_file_coding's loops
+  moves startup by up to 27,000 instructions with the binary's addresses
+  alone.  In D133's class and so added to it: a failed allocation in
+  make_gap_in's growth aborts where GNU signals memory_full.
 - **Found after the scope lock (round 476), outside the round.**  The
   evaluator's walks other than `lookup_function_symbol' stop at a cell
   holding t: Fmacroexpand's (`macro_position_function_symbol'),

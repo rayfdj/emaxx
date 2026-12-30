@@ -2736,7 +2736,11 @@ impl Loader<'_> {
             text_conversion_style: self.value_at(offset + 8 * BUFFER_TEXT_CONVERSION_STYLE)?,
             text_conversion_style_is_local: flags & BUFFER_FLAG_LOCAL_TEXT_CONVERSION_STYLE != 0,
             multibyte,
-        });
+        })
+        .map_err(|error| {
+            let error = crate::buffer::BufferError::from(error);
+            LoadError::Error(format!("buffer {id}'s text: {error}"))
+        })?;
         let Kind::Buffer(object) = self.objects[number].kind() else {
             return Err(LoadError::Error(
                 "buffer relocation has the wrong object kind".into(),

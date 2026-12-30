@@ -1232,8 +1232,8 @@ probes; "measured" is a scratch build of bf6822fe with the stage's
 change alone or with one other in another probe's code, not
 committed): S20 (19, measured), S21 (14, est.), S22 (8, measured), S23
 (6, measured), S24 (4, est.; none removed, round 476, a trade
-recorded by name), S25 (4, measured), S26 (2, measured,
-`funcall` only).  No stage adds a
+recorded by name), S25 (4, measured; removed, round 477), S26 (2,
+measured, `funcall` only).  No stage adds a
 static, cache, table, tag or fast path.
 
 ##### S20. Fmemq's maybe_quit on the record it holds (`member`: M3, M4, M5, M6 and the exit's move)
@@ -1856,14 +1856,14 @@ and measured.  `funcall`'s final code is S26's.
   before a growth whose size is known first.
 - **What moves**: the growths of a buffer's text that round 466 found
   untested (`GapText::insert_with`'s make_gap and its fallible form
-  `try_make_gap`, `src/lisp/buffer/gap.rs`; `BufferText::from_str` and
-  `replace_chars`, `src/lisp/buffer/buffer.rs`) test BUF_BYTES_MAX as
+  `try_make_gap`, `src/buffer/gap.rs`; `BufferText::from_str` and
+  `replace_chars`, `src/buffer.rs`) test BUF_BYTES_MAX as
   make_gap_larger does and signal buffer_overflow's error; then `point`,
   `point-min` and `point-max` (`buffer_edit.rs:3838-3850`) make their
   fixnum as make_fixnum does, with make_fixed_natnum's eassert as a
   debug assertion.  It replaces round 466's deviation "the position
   readers' fixnum range test".
-- **Files**: `src/lisp/buffer/gap.rs`, `src/lisp/buffer/buffer.rs`,
+- **Files**: `src/buffer/gap.rs`, `src/buffer.rs`,
   `src/lisp/primitives/dispatch/buffer_edit.rs`, `src/lisp/types.rs`
   (make_fixnum, if no constructor without the range test exists).
 - **Risks**: every growth found (round 466's search repeated); the
@@ -1873,6 +1873,114 @@ and measured.  `funcall`'s final code is S26's.
   test, not an allocation); round 466's guard (c4cf1489).
 - **Expected**: `point` 70.2 to 67.1 (measured, bin/s470a: the four
   instructions go and an executed padding `nop` comes before `ret`).
+  **Result** (round 477): 70.2 to 67.1, as expected (S25's result,
+  below).
+
+###### S25's result (round 477)
+
+Written on 27 December 2026 in round 477, from the head dbb15ad2's
+release (bin/h477c) measured against the base (bin/b477a, 63ef49c3's
+release) and GNU's binary in one session, the minimal environment,
+100,000 and 300,000 iterations (the round's log, m2/r477-log.md in the
+notes).
+
+**The change.**  Every growth of a buffer's text tests BUF_BYTES_MAX as
+make_gap_larger does (`G/insdel.c:458-474`) and answers
+buffer_overflow's error (452-455): `make_gap_in`, every insertion's and
+replacement's make_gap; `try_make_gap`, the reservation before an
+insertion (its failed allocation still memory_full's); and
+`GapText::from_str`, a new buffer's text with its string inserted
+(037f27c6, the guard a8061e6a, edac80dd, d8861fdf, 59213dd7, dbb15ad2).
+make_gap's floor of (Z - BEG) / 64 (`G/insdel.c:589`), passed to
+make_gap_larger with the insertion's need, is not taken: the gap grows
+by the need alone, as before the round, so the test is on the need,
+which differs from GNU's only for a text within a sixty-fourth of
+BUF_BYTES_MAX.
+`point`, `point-min` and `point-max` make their fixnum by XSETFASTINT,
+`Value::make_fixed_natnum` with make_fixed_natnum's eassert as a
+`debug_assert!` (caae41e5), which withdraws round 466's deviation "the
+position readers' fixnum range test", as 5.9 decided.  caae41e5's
+message cites Fpoint_max's XSETFASTINT as `G/editfns.c:901`; the line
+is 902 (Fpoint's 194, Fpoint_min's 883).  Commits are not amended, so
+the message stands with that line.
+
+**`point`.**  70.2 to 67.1 against GNU's 57.0, the loop 51.1 against
+50.0: the excess +12.1 to +9.0.  The head's `direct_native_point`
+executes 15 instructions where Fpoint executes 6 (`endbr64`,
+current_thread's load, the buffer's, PT's, `lea 0x2(,%rax,4)`, `ret`;
+`G/editfns.c:192-196`): `push %rax`; ACTIVE_CALL's load, `test`, `je`;
+the record's two loads and the buffer state's; the RefCell flag's
+`movabs`, `cmp`, `jae`; PT's load; `lea 0x2(,%rax,4)`; `pop %rcx`;
+`nop`; `ret`.
+P3, make_int's `movabs; add; shr $0x3e; jne`, is gone.  `point-min` and
+`point-max` are the same path at BEGV and ZV.  The 9 left:
+
+| Piece | Emaxx | GNU | Size | Class |
+|---|---|---|---|---|
+| P1 the context | ACTIVE_CALL's `test; je` and the record's pointer (ACTIVE_CALL's load pairs with current_thread's) | `endbr64` (`G/editfns.c:192`) | +3 | 5.7's bound |
+| P2 the buffer state's borrow test | `movabs; cmp; jae` of the RefCell's flag | none | +3 | (c) A3.6, 5.7's exception |
+| P4 the frame | `push %rax; pop %rcx`, kept by P2's panic call alone now that make_int's bignum call is gone | none | +2 | (c) A3.6, counted with A3.6's exception (5.9: `point` +8 until A3.6) |
+| the executed padding | a `nop` before the `ret`, which would end at a 32-byte boundary (`.cargo/config.toml`'s `-x86-branches-within-32B-boundaries` and `-x86-align-branch=...+ret`) | none | +1 | "the jump-erratum padding" (5.9) |
+
+Sum: 3 + 3 + 2 + 1 = +9, the measured +9.0.  5.7's bound for `point`
+is 3 and 0.5 with A3.6's exception (6.5); with 5.9's count of P4 under
+that exception (8.5) and the padding under its name, the one deviation
+of the codebase by that name (5.9), `point`'s +9.0 meets 5.7.  No GNU
+form removes the padding: it is the assembler's alignment of the `ret`
+under the erratum options, Fpoint's form (make_fixed_natnum's single
+`lea`) is what the source now is, and only dropping the options for the
+whole program removes it (5.9).
+
+**replace-match.**  caae41e5, with every growth and insertion answering
+`Result<usize, BufferError>`, made replace-match 98.5 a unit dearer
+than the base: `GapText::insert` left `BufferText::insert` (+124.0 out
+of line, -60.0 in line) once `GapText::from_str` became its second
+caller (edac80dd), and each caller tests the error after the call.  The
+forms built on caae41e5 and measured by function (fn.py,
+replace-match 2,000 and 6,000, PAD min, against the base, a unit; the
+log's scratch builds bin/f477a to bin/f477j):
+
+| Form | replace-match |
+|---|---|
+| 1, GNU's void insertions: `Result<(), BufferError>`, the callers reading point after the call (insert_1_both, insert_from_string_1, replace_range and make_gap return void) | +97.0 |
+| 2, a growth's own error of one byte, `BufferOverflow` (buffer_overflow's; the reservation keeps `BufferError` for memory_full), at the gap only | +98.1 |
+| 2, carried through `BufferText` and every `Buffer` function whose only error is the growth's | +85.2 |
+| the same, `#[inline]` on `GapText::insert`; on `insert_with` too | +94.9; +95.0 |
+| the same, `#[inline(always)]` on both | +35.1 |
+| 2 with insert_1_both's test of GAP_SIZE before make_gap (`G/insdel.c:902-903`, 1027-1028, 1502-1503), which takes `make_gap_in`'s call that does nothing (about 20 instructions an insertion) off every insertion | +35.7 |
+| the same, `#[inline]` on both | +44.5 |
+| the same, `#[inline(always)]` on both, `BufferText::insert` the base's size and count | -16.5 |
+
+The last was landed: d8861fdf (form 2) and 59213dd7 (the test of the
+gap's size and the two hints, each with a comment giving its reason,
+the base placement).  dbb15ad2 then made `GapText::from_str` copy its
+string once, sized by make_gap_larger, where edac80dd's insertion
+zero-filled a grown vector under the string (startup's part of the
+round).  With `GapText::from_str` no longer an insertion,
+`GapText::insert` has the one caller it had at the base and LLVM puts
+it in line by itself: the release without the two hints has the same
+.text byte for byte, so the hints were removed at the round's end.
+
+**The cost** (the head against the base, one session).  Every native
+probe within 0.2 of the base but `point`.  probes.sh, a unit:
+`replace-match` 30,110.0 to 30,095.0; `callint` +559.0, `callint-p`
++9.6, `mapcar-bc` +6.4, `lex-rec` +4.0, the rest within 0.2.  By
+function (fn.py, PAD min and 1000): `callint` +476.9 and +1,764.1, all
+of it the obarray walk (`StandardBuckets::lookup`,
+`find_interned_in_buckets` and `text_key` rising together, 1.2 and 1.8
+times the base's, in code the round does not touch; round 466 found
+the same, which names miss the symbol-name address cache moving with
+the binary), while the round's insertion path is cheaper
+(`make_gap_in` -80.0, `insert_inserted` +31.3,
+`insert_current_buffer_with` +16.0, `insert_text_and_signal` -8.0,
+`try_reserve_insertion` +4.0 at PAD min) and `point`'s three readers
+-42.0; `callint-p` +9.5 and +9.9, glibc's memcmp +8.0 (the same calls
+from `find_interned`, dearer a call) and the conservative scan's
+`live_small_vector_holding` +1.6; `mapcar-bc` -9.9 and +4.2, hashbrown's
+randomly seeded maps and the image's load; `lex-rec` +6.0 and -1.4,
+`live_small_vector_holding` +6.5 and +0.7.  Startup, four runs each:
+111,468,167 to 111,463,494 on average.  Text size 10,090,280 to
+10,090,440 bytes.
 
 ##### S26. maybe_gc's test through the existing trigger (`funcall`: F6; `funcall-subr`: S7)
 

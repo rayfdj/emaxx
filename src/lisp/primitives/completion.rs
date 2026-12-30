@@ -1758,10 +1758,12 @@ pub(crate) fn activate_minibuffer_with_history(
                     initial_start,
                     initial_start + initial_string.text.chars().count(),
                 );
-                interp
-                    .buffer
-                    .borrow_mut()
-                    .insert_with(&initial_string.text, props, false, &vars);
+                interp.buffer.borrow_mut().insert_with(
+                    &initial_string.text,
+                    props,
+                    false,
+                    &vars,
+                )?;
                 interp
                     .buffer
                     .borrow_mut()

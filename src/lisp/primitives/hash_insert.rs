@@ -866,7 +866,7 @@ pub(crate) fn insert_converted_text_at(
         text,
         crate::buffer::InsertedProperties::None { inherit: false },
         false,
-    );
+    )?;
     interp.set_inserted_extended_chars(start, extended_chars);
     // Each run's plist, and the list the decoding set aside, held while
     // the change hooks run.
@@ -967,7 +967,7 @@ fn insert_decoded_calls_at(
                 piece,
                 crate::buffer::InsertedProperties::None { inherit: false },
                 false,
-            );
+            )?;
             interp.set_inserted_extended_chars(at, piece_extended);
             at = interp.current_buffer().pt();
             interp.buffer.borrow_mut().goto_char(start);
@@ -1044,7 +1044,7 @@ fn insert_decoded_calls_at(
             interp
                 .buffer
                 .borrow_mut()
-                .replace_text_in_place(start, end, &replaced, &extended);
+                .replace_text_in_place(start, end, &replaced, &extended)?;
             interp.family_after_in_place_edit();
         }
         Ok(())
@@ -1167,13 +1167,18 @@ fn insert_text_and_signal(
                 }
             }
         };
-        // insert_1_both's make_gap, after the before-change hooks: the
-        // failed xrealloc of enlarge_buffer_text reaches memory_full.
+        // insert_1_both's make_gap, after the before-change hooks:
+        // make_gap_larger's BUF_BYTES_MAX test signals buffer_overflow's
+        // error, and the failed xrealloc of enlarge_buffer_text reaches
+        // memory_full.
         let reserved = interp.buffer.borrow_mut().try_reserve_insertion(text.len());
-        if let Err(nbytes) = reserved {
-            return Err(memory_full(interp, nbytes));
+        if let Err(error) = reserved {
+            return Err(match error {
+                crate::buffer::BufferError::MemoryFull(nbytes) => memory_full(interp, nbytes),
+                error => error.into(),
+            });
         }
-        interp.insert_current_buffer_with(text, source, before_markers);
+        interp.insert_current_buffer_with(text, source, before_markers)?;
         interp.set_inserted_extended_chars(start, extended_chars);
         let inserted = text.chars().count();
         let change = AfterChange::new(start, 0, inserted);
@@ -1223,14 +1228,17 @@ pub(crate) fn insert_print_buffer<R>(
             None => (text.as_str(), &extended_chars[..]),
         };
         let reserved = interp.buffer.borrow_mut().try_reserve_insertion(text.len());
-        if let Err(nbytes) = reserved {
-            return Err(memory_full(interp, nbytes));
+        if let Err(error) = reserved {
+            return Err(match error {
+                crate::buffer::BufferError::MemoryFull(nbytes) => memory_full(interp, nbytes),
+                error => error.into(),
+            });
         }
         interp.insert_current_buffer_with(
             text,
             crate::buffer::InsertedProperties::None { inherit: false },
             false,
-        );
+        )?;
         interp.set_inserted_extended_chars(start, extended_chars);
         let point = interp.current_buffer().pt();
         let pos = pos.unwrap_or(point - start);

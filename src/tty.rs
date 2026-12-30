@@ -11892,7 +11892,11 @@ mod tests {
         )
         .expect("erase scratch");
         interpreter.set_terminal_coding_system(None);
-        interpreter.buffer.borrow_mut().insert("AöB€C😀D\n");
+        interpreter
+            .buffer
+            .borrow_mut()
+            .insert("AöB€C😀D\n")
+            .expect("within BUF_BYTES_MAX");
         let context = CharacterDisplayContext::new(
             &interpreter,
             interpreter.current_buffer_id(),
@@ -11943,7 +11947,8 @@ mod tests {
         interpreter
             .buffer
             .borrow_mut()
-            .insert(&format!("a\u{1}\u{7f}{raw}\u{85}\u{a0}\u{ad}中\u{301}\n"));
+            .insert(&format!("a\u{1}\u{7f}{raw}\u{85}\u{a0}\u{ad}中\u{301}\n"))
+            .expect("within BUF_BYTES_MAX");
         let line = |interpreter: &Interpreter| {
             let context = CharacterDisplayContext::new(
                 interpreter,
@@ -12027,7 +12032,11 @@ mod tests {
             &mut crate::lisp::types::Env::new(),
         )
         .expect("erase the scratch banner");
-        interpreter.buffer.borrow_mut().insert("ö😀\n");
+        interpreter
+            .buffer
+            .borrow_mut()
+            .insert("ö😀\n")
+            .expect("within BUF_BYTES_MAX");
         let Kind::CharTable(table_id) = interpreter
             .default_toplevel_value("glyphless-char-display")
             .expect("initialized glyphless table")
@@ -12075,7 +12084,8 @@ mod tests {
         interpreter
             .buffer
             .borrow_mut()
-            .insert(&format!("{}öZ\n", "x".repeat(76)));
+            .insert(&format!("{}öZ\n", "x".repeat(76)))
+            .expect("within BUF_BYTES_MAX");
         let context = CharacterDisplayContext::new(
             &interpreter,
             interpreter.current_buffer_id(),
@@ -13364,7 +13374,11 @@ mod tests {
     #[test]
     fn hscrolled_hidden_point_uses_the_last_line_number_gutter_cell() {
         let interpreter = Interpreter::new();
-        interpreter.buffer.borrow_mut().insert("abcdef\n");
+        interpreter
+            .buffer
+            .borrow_mut()
+            .insert("abcdef\n")
+            .expect("within BUF_BYTES_MAX");
         let mut view = WindowView::default();
         let plan = plan_window_text(
             &interpreter.buffer.borrow(),
@@ -13620,7 +13634,8 @@ mod tests {
         interpreter
             .buffer
             .borrow_mut()
-            .insert(&format!("top\n{}\nbottom\n", "wide".repeat(50)));
+            .insert(&format!("top\n{}\nbottom\n", "wide".repeat(50)))
+            .expect("within BUF_BYTES_MAX");
         let buffer = interpreter.buffer.borrow();
         let spec = InvisibilitySpec::default();
         // A window 80 columns wide: 79 characters and the `\' per row.
@@ -13916,7 +13931,8 @@ mod tests {
             interpreter
                 .buffer
                 .borrow_mut()
-                .insert(&format!("line {n:02}\n"));
+                .insert(&format!("line {n:02}\n"))
+                .expect("within BUF_BYTES_MAX");
         }
         // Point far below the start: redisplay_window treats every
         // window alike, so a non-selected one recenters on its point too.
@@ -13970,7 +13986,8 @@ mod tests {
                 interpreter
                     .buffer
                     .borrow_mut()
-                    .insert(&format!("line {n}\n"));
+                    .insert(&format!("line {n}\n"))
+                    .expect("within BUF_BYTES_MAX");
             }
             let buffer = interpreter.buffer.borrow();
             let state = redisplay_window::StartState {
@@ -14061,7 +14078,8 @@ mod tests {
             interpreter
                 .buffer
                 .borrow_mut()
-                .insert(&format!("line {n:02}\n"));
+                .insert(&format!("line {n:02}\n"))
+                .expect("within BUF_BYTES_MAX");
         }
         let mut view = WindowView::default();
         let point = interpreter.buffer.borrow().line_start_of(40);
@@ -14175,14 +14193,27 @@ mod tests {
     #[test]
     fn truncating_windows_keep_one_row_per_logical_line() {
         let interpreter = Interpreter::new();
-        interpreter.buffer.borrow_mut().insert("short one\n");
-        interpreter.buffer.borrow_mut().insert(&"W".repeat(100));
-        interpreter.buffer.borrow_mut().insert("\n");
+        interpreter
+            .buffer
+            .borrow_mut()
+            .insert("short one\n")
+            .expect("within BUF_BYTES_MAX");
+        interpreter
+            .buffer
+            .borrow_mut()
+            .insert(&"W".repeat(100))
+            .expect("within BUF_BYTES_MAX");
+        interpreter
+            .buffer
+            .borrow_mut()
+            .insert("\n")
+            .expect("within BUF_BYTES_MAX");
         for n in 3..=20 {
             interpreter
                 .buffer
                 .borrow_mut()
-                .insert(&format!("line {n:02}\n"));
+                .insert(&format!("line {n:02}\n"))
+                .expect("within BUF_BYTES_MAX");
         }
         let mut view = WindowView::default();
         let plan = plan_window_text(
@@ -14839,12 +14870,16 @@ mod tests {
             .expect("isearch.el loads");
         crate::lisp::primitives::call(&mut interpreter, "erase-buffer", &[], &mut env)
             .expect("erase the scratch banner");
-        interpreter.buffer.borrow_mut().insert(
-            "alpha one
+        interpreter
+            .buffer
+            .borrow_mut()
+            .insert(
+                "alpha one
 beta word two
 gamma word three
 ",
-        );
+            )
+            .expect("within BUF_BYTES_MAX");
         interpreter.buffer.borrow_mut().goto_char(1);
 
         // C-s enters isearch; printing characters dispatch through the
@@ -14917,7 +14952,11 @@ gamma word three
             crate::batch::initialize_batch_interpreter(&options).expect("interpreter initializes");
         let mut env: Env = crate::lisp::types::Env::new();
         interpreter.set_symbol_value_key(cached_symbol!("noninteractive"), Value::Nil);
-        interpreter.buffer.borrow_mut().insert("abcdefghijklmnop\n");
+        interpreter
+            .buffer
+            .borrow_mut()
+            .insert("abcdefghijklmnop\n")
+            .expect("within BUF_BYTES_MAX");
         interpreter.buffer.borrow_mut().goto_char(1);
 
         // C-u is simple.el's universal-argument: it stores (4) in

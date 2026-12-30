@@ -6,7 +6,8 @@ use crate::lisp::types::{PropertyKey, PropertyName, Value};
 use std::cell::{Cell, RefCell};
 
 mod gap;
-pub use gap::GapText;
+pub(crate) use gap::BUF_BYTES_MAX;
+pub use gap::{BufferOverflow, GapText};
 pub(crate) use gap::{GapLayout, RawParts, backward_bytes, count_chars, forward_bytes};
 use std::time::SystemTime;
 
@@ -633,9 +634,9 @@ fn count_raw_markers(bytes: &[u8]) -> usize {
 }
 
 impl BufferText {
-    fn from_str(text: &str) -> Self {
-        Self {
-            text: GapText::from_str(text),
+    fn from_str(text: &str) -> Result<Self, BufferOverflow> {
+        Ok(Self {
+            text: GapText::from_str(text)?,
             raw_markers: count_raw_markers(text.as_bytes()),
             caches: Box::default(),
             modiff: 1,
@@ -655,16 +656,17 @@ impl BufferText {
             overlay_unchanged_modified: 1,
             intervals: None,
             extended_chars: Vec::new(),
-        }
+        })
     }
 
     /// The characters replaced by TEXT's, as a change of representation
     /// replaces them: the counts, intervals and side table kept.
-    fn replace_chars(&mut self, text: &str) {
-        let fresh = Self::from_str(text);
+    fn replace_chars(&mut self, text: &str) -> Result<(), BufferOverflow> {
+        let fresh = Self::from_str(text)?;
         self.text = fresh.text;
         self.raw_markers = fresh.raw_markers;
         self.caches = fresh.caches;
+        Ok(())
     }
 
     /// The raw-byte markers in the first BYTES bytes of the text, counted
@@ -957,20 +959,26 @@ impl BufferText {
         }
     }
 
-    fn insert(&mut self, char_index: usize, text: &str) {
+    fn insert(&mut self, char_index: usize, text: &str) -> Result<(), BufferOverflow> {
         if !text.is_empty() {
             self.moving_gap_to(char_index);
         }
         let added = ropey::str_utils::byte_to_char_idx(text, text.len());
         let raw_markers = count_raw_markers(text.as_bytes());
         let byte = self.char_to_byte(char_index);
-        self.text.insert(byte, char_index, text, added);
+        self.text.insert(byte, char_index, text, added)?;
         self.inserted(char_index, byte, added, text.len(), raw_markers);
+        Ok(())
     }
 
     /// insert_from_gap_1 of BYTES into a unibyte text, HIGH of them above
     /// 0x7F: their raw-byte characters written into the gap.
-    fn insert_raw_bytes(&mut self, char_index: usize, bytes: &[u8], high: usize) {
+    fn insert_raw_bytes(
+        &mut self,
+        char_index: usize,
+        bytes: &[u8],
+        high: usize,
+    ) -> Result<(), BufferOverflow> {
         let len = bytes.len() + 2 * high;
         if len != 0 {
             self.moving_gap_to(char_index);
@@ -979,8 +987,9 @@ impl BufferText {
         self.text
             .insert_with(byte, char_index, len, bytes.len(), |gap| {
                 crate::lisp::primitives::write_raw_byte_text(gap, bytes)
-            });
+            })?;
         self.inserted(char_index, byte, bytes.len(), len, high);
+        Ok(())
     }
 
     /// The counts after ADDED characters of LEN bytes, RAW_MARKERS of
@@ -1323,6 +1332,12 @@ pub enum BufferError {
     EndOfBuffer,
     ReadOnly, // placeholder for later
     InvalidPosition(usize),
+    /// insdel.c's buffer_overflow: a growth of a text past BUF_BYTES_MAX.
+    Overflow,
+    /// enlarge_buffer_text's failed xrealloc of a text of this many
+    /// bytes, which a caller holding the interpreter hands to alloc.c's
+    /// memory_full (`try_reserve_insertion''s callers in hash_insert.rs).
+    MemoryFull(usize),
 }
 
 impl std::fmt::Display for BufferError {
@@ -1332,6 +1347,11 @@ impl std::fmt::Display for BufferError {
             BufferError::EndOfBuffer => write!(f, "End of buffer"),
             BufferError::ReadOnly => write!(f, "Buffer is read-only"),
             BufferError::InvalidPosition(p) => write!(f, "Invalid position: {}", p),
+            BufferError::Overflow => write!(f, "Maximum buffer size exceeded"),
+            BufferError::MemoryFull(_) => write!(
+                f,
+                "Memory exhausted--use M-x save-some-buffers then exit and restart Emacs"
+            ),
         }
     }
 }
@@ -1395,7 +1415,8 @@ impl Buffer {
 
     /// An empty buffer whose BVAR (b, name) is NAME, a Lisp string.
     pub(crate) fn named(name: Value) -> Self {
-        let text = BufferText::from_str("");
+        // Fget_buffer_create's alloc_buffer_text: no growth to test.
+        let text = BufferText::from_str("").expect("an empty text is within BUF_BYTES_MAX");
         Buffer {
             name,
             last_name: Value::Nil,
@@ -1481,8 +1502,10 @@ impl Buffer {
     }
 
     /// Create a buffer from a string (useful for tests and loading files).
+    /// No caller but a test's makes one; the string is in memory, which
+    /// no address space makes as long as BUF_BYTES_MAX.
     pub fn from_text(name: &str, s: &str) -> Self {
-        let text = BufferText::from_str(s);
+        let text = BufferText::from_str(s).expect("a string in memory is within BUF_BYTES_MAX");
         let len = text.len_chars();
         let len_bytes = text.len_bytes();
         Buffer {
@@ -1656,7 +1679,10 @@ impl Buffer {
         text: String,
         position_map: &[usize],
         extended: Vec<(usize, u32)>,
-    ) {
+    ) -> Result<(), BufferOverflow> {
+        // The new text first, so that buffer_overflow's error leaves the
+        // buffer as it was.
+        self.text.get().borrow_mut().replace_chars(&text)?;
         let remap = |position: usize| {
             position_map
                 .get(position.saturating_sub(1))
@@ -1683,17 +1709,14 @@ impl Buffer {
         if let Some(intervals) = &mut self.text.get().borrow_mut().intervals {
             intervals.remap(remap);
         }
-        {
-            let mut stored = self.text.get().borrow_mut();
-            stored.extended_chars = extended;
-            stored.replace_chars(&text);
-        }
+        self.text.get().borrow_mut().extended_chars = extended;
         self.invalidate_char_cache();
         self.multibyte = enabled;
         self.text_replaced_without_record();
         // set-buffer-multibyte's TEMP_SET_PT_BOTH and SET_BUF_BEGV_BOTH
         // and SET_BUF_ZV_BOTH over the new text.
         self.refresh_position_bytes();
+        Ok(())
     }
 
     /// Total characters in the buffer (ignoring narrowing).
@@ -3400,8 +3423,9 @@ impl Buffer {
 
     // ── Insertion ──
 
-    /// Insert text at point and advance point past it.
-    pub fn insert(&mut self, s: &str) -> usize {
+    /// Insert text at point and advance point past it, or answer
+    /// buffer_overflow's error when the text would pass BUF_BYTES_MAX.
+    pub fn insert(&mut self, s: &str) -> Result<(), BufferOverflow> {
         self.insert_text(
             s,
             InsertedProperties::PLAIN,
@@ -3411,9 +3435,10 @@ impl Buffer {
     }
 
     /// insert_1_both's make_gap for an insertion of BYTES bytes:
-    /// Err with the text's new size when enlarge_buffer_text cannot have
-    /// it.
-    pub(crate) fn try_reserve_insertion(&mut self, bytes: usize) -> Result<(), usize> {
+    /// buffer_overflow's error past BUF_BYTES_MAX, or
+    /// `BufferError::MemoryFull' with the text's new size when
+    /// enlarge_buffer_text cannot have it.
+    pub(crate) fn try_reserve_insertion(&mut self, bytes: usize) -> Result<(), BufferError> {
         self.text.get().borrow_mut().text.try_reserve_gap(bytes)
     }
 
@@ -3425,11 +3450,11 @@ impl Buffer {
         props: InsertedProperties<'_>,
         before_markers: bool,
         vars: &PropertyVariables,
-    ) -> usize {
+    ) -> Result<(), BufferOverflow> {
         self.insert_text(s, props, before_markers, vars)
     }
 
-    pub(crate) fn insert_before_markers(&mut self, s: &str) -> usize {
+    pub(crate) fn insert_before_markers(&mut self, s: &str) -> Result<(), BufferOverflow> {
         self.insert_text(s, InsertedProperties::PLAIN, true, &PropertyVariables::NONE)
     }
 
@@ -3504,14 +3529,18 @@ impl Buffer {
         props: InsertedProperties<'_>,
         before_markers: bool,
         vars: &PropertyVariables,
-    ) -> usize {
+    ) -> Result<(), BufferOverflow> {
         self.insert_inserted(Inserted::Text(s), props, before_markers, vars)
     }
 
     /// insdel.c's insert_from_gap_1 of BYTES into this unibyte buffer
     /// at point, their characters' text written straight into the gap,
     /// with no text properties.
-    pub(crate) fn insert_raw_bytes(&mut self, bytes: &[u8], vars: &PropertyVariables) -> usize {
+    pub(crate) fn insert_raw_bytes(
+        &mut self,
+        bytes: &[u8],
+        vars: &PropertyVariables,
+    ) -> Result<(), BufferOverflow> {
         debug_assert!(!self.multibyte);
         let high = crate::lisp::primitives::high_byte_count(bytes);
         self.insert_inserted(
@@ -3528,9 +3557,9 @@ impl Buffer {
         props: InsertedProperties<'_>,
         before_markers: bool,
         vars: &PropertyVariables,
-    ) -> usize {
+    ) -> Result<(), BufferOverflow> {
         if inserted.is_empty() {
-            return self.pt;
+            return Ok(());
         }
 
         let insert_at = self.pt;
@@ -3547,7 +3576,7 @@ impl Buffer {
                 .get()
                 .borrow_mut()
                 .insert_raw_bytes(idx0, bytes, high),
-        }
+        }?;
         let (nchars, stored_bytes) = {
             let text = self.text.get().borrow();
             (text.len_chars() - before, text.len_bytes() - before_bytes)
@@ -3600,7 +3629,7 @@ impl Buffer {
             text.chars_modiff = text.modiff;
         }
         self.log_edit(insert_at, insert_at, insert_at + nchars, true);
-        self.pt
+        Ok(())
     }
 
     /// Replace [FROM, TO) by TEXT of the same length in place, EXTENDED
@@ -3615,7 +3644,7 @@ impl Buffer {
         text: &str,
         extended: &[(usize, u32)],
         noundo: bool,
-    ) {
+    ) -> Result<(), BufferOverflow> {
         if noundo {
             modiff_incr(&mut self.text.get().borrow_mut().modiff, to - from);
             {
@@ -3626,7 +3655,8 @@ impl Buffer {
             self.modify_text(from, to);
             self.record_change(from, to - from);
         }
-        self.replace_text_in_place(from, to, text, extended);
+        self.replace_text_in_place(from, to, text, extended)?;
+        Ok(())
     }
 
     /// insdel.c:modify_text's count of a change to [START, END), the first
@@ -3700,7 +3730,7 @@ impl Buffer {
         (start2, end2): (usize, usize),
         given: [(usize, usize); 2],
         leave_markers: bool,
-    ) {
+    ) -> Result<(), BufferOverflow> {
         let (len1, len2, len_mid) = (end1 - start1, end2 - start2, start2 - end1);
         let byte = |position: usize| self.marker_byte_position(position);
         let (len1_byte, len2_byte) = (byte(end1) - byte(start1), byte(end2) - byte(start2));
@@ -3747,7 +3777,7 @@ impl Buffer {
             let tree1 = self.copy_intervals(start1, end1);
             let tree2 = self.copy_intervals(start2, end2);
             clear(self, given_start1, given_end2);
-            self.replace_text_in_place(start1, end2, &text, &extended);
+            self.replace_text_in_place(start1, end2, &text, &extended)?;
             graft(self, &tree1, start1 + len2, len1);
             graft(self, &tree2, start1, len2);
         } else if len1_byte == len2_byte {
@@ -3758,7 +3788,7 @@ impl Buffer {
             let tree2 = self.copy_intervals(start2, end2);
             clear(self, given_start1, given_end1);
             clear(self, given_start2, given_end2);
-            self.replace_text_in_place(start1, end2, &text, &extended);
+            self.replace_text_in_place(start1, end2, &text, &extended)?;
             // GNU's positions, which assume equal lengths in characters.
             graft(self, &tree1, start2, len1);
             graft(self, &tree2, start1, len2);
@@ -3775,7 +3805,7 @@ impl Buffer {
             let tree_mid = self.copy_intervals(end1, start2);
             let tree2 = self.copy_intervals(start2, end2);
             clear(self, given_start1, given_end2);
-            self.replace_text_in_place(start1, end2, &text, &extended);
+            self.replace_text_in_place(start1, end2, &text, &extended)?;
             graft(self, &tree1, end2 - len1, len1);
             graft(self, &tree_mid, start1 + len2, len_mid);
             graft(self, &tree2, start1, len2);
@@ -3783,6 +3813,7 @@ impl Buffer {
         if !leave_markers {
             self.transpose_markers(start1, end1, start2, end2);
         }
+        Ok(())
     }
 
     /// editfns.c:transpose_markers: point and each marker in a region
@@ -3861,11 +3892,11 @@ impl Buffer {
         text: &str,
         extended: &[(usize, u32)],
         vars: &PropertyVariables,
-    ) {
+    ) -> Result<(), BufferOverflow> {
         let inschars = text.chars().count();
         let to = from + 1;
         self.text.get().borrow_mut().remove(from - 1..to - 1);
-        self.text.get().borrow_mut().insert(from - 1, text);
+        self.text.get().borrow_mut().insert(from - 1, text)?;
         self.invalidate_char_cache();
         self.adjust_extended_chars_for_delete(from, to);
         self.adjust_extended_chars_for_insert(from, inschars);
@@ -3892,6 +3923,7 @@ impl Buffer {
             text.chars_modiff = text.modiff;
         }
         self.log_edit(from, to, from + inschars, true);
+        Ok(())
     }
 
     /// [FROM, TO) replaced by TEXT of the same length where it stands,
@@ -3902,9 +3934,9 @@ impl Buffer {
         to: usize,
         text: &str,
         extended: &[(usize, u32)],
-    ) {
+    ) -> Result<(), BufferOverflow> {
         self.text.get().borrow_mut().remove(from - 1..to - 1);
-        self.text.get().borrow_mut().insert(from - 1, text);
+        self.text.get().borrow_mut().insert(from - 1, text)?;
         self.text
             .get()
             .borrow_mut()
@@ -3924,6 +3956,7 @@ impl Buffer {
         self.refresh_position_bytes();
         self.refresh_marker_byte_positions();
         self.log_edit(from, to, to, true);
+        Ok(())
     }
 
     /// insdel.c:replace_range's buffer change: [FROM, TO) replaced by
@@ -3934,7 +3967,9 @@ impl Buffer {
     /// reinserts; with MARKERS, markers inside the old text move to FROM
     /// and those at or after TO shift (adjust_markers_for_replace), and
     /// overlays take the insertion as if made before markers at TO, then
-    /// the deletion.  Point moves as a marker would.  Returns FROM.
+    /// the deletion.  Point moves as a marker would.  Like GNU's
+    /// replace_range it answers nothing but buffer_overflow's error,
+    /// past BUF_BYTES_MAX; the caller has FROM clamped as it clamps it.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn replace_range(
         &mut self,
@@ -3945,13 +3980,13 @@ impl Buffer {
         markers: bool,
         props: InsertedProperties<'_>,
         vars: &PropertyVariables,
-    ) -> usize {
+    ) -> Result<(), BufferOverflow> {
         let from = from.max(self.begv);
         let to = to.min(self.zv).max(from);
         let nchars_del = to - from;
         let inschars = text.chars().count();
         if nchars_del == 0 && inschars == 0 {
-            return from;
+            return Ok(());
         }
         let from0 = from - 1;
         let old_pt = self.pt;
@@ -3973,7 +4008,7 @@ impl Buffer {
                 .remove_text(from0..to - 1, &deleted);
         }
         if inschars > 0 {
-            self.text.get().borrow_mut().insert(from0, text);
+            self.text.get().borrow_mut().insert(from0, text)?;
         }
         self.invalidate_char_cache();
         let new_bytes =
@@ -4041,11 +4076,11 @@ impl Buffer {
             text.chars_modiff = text.modiff;
         }
         self.log_edit(from, to, from + inschars, true);
-        from
+        Ok(())
     }
 
     /// Insert a single character at point.
-    pub fn insert_char(&mut self, c: char) -> usize {
+    pub fn insert_char(&mut self, c: char) -> Result<(), BufferOverflow> {
         let mut buf = [0u8; 4];
         let s = c.encode_utf8(&mut buf);
         self.insert(s)
@@ -4119,7 +4154,13 @@ impl Buffer {
             kept
         };
         self.text.get().borrow_mut().remove(first - 1..last);
-        self.text.get().borrow_mut().insert(first - 1, &kept);
+        // The kept text is shorter than the removed, whose bytes the gap
+        // now holds: no growth.
+        self.text
+            .get()
+            .borrow_mut()
+            .insert(first - 1, &kept)
+            .expect("the gap holds the kept text");
         self.invalidate_char_cache();
         self.pt -= before(self.pt);
         match &mut self.mark {
@@ -4754,8 +4795,9 @@ impl Buffer {
 
     /// A buffer from the fields an image holds: `dump_buffer' cleared
     /// `last_name' before writing, the overlays were refused, and the
-    /// character cache is rebuilt on demand.
-    pub(crate) fn from_image_parts(parts: BufferImage) -> Self {
+    /// character cache is rebuilt on demand.  Its text is made whole, a
+    /// growth that answers buffer_overflow's error past BUF_BYTES_MAX.
+    pub(crate) fn from_image_parts(parts: BufferImage) -> Result<Self, BufferOverflow> {
         let mut buffer = Buffer {
             name: parts.name,
             last_name: Value::Nil,
@@ -4765,7 +4807,7 @@ impl Buffer {
                 save_modiff: parts.save_modiff,
                 intervals: parts.intervals,
                 extended_chars: parts.extended_chars,
-                ..BufferText::from_str(&parts.text)
+                ..BufferText::from_str(&parts.text)?
             }),
             position_markers: None,
             positions_away: false,
@@ -4804,7 +4846,7 @@ impl Buffer {
         };
         // The image holds the positions; their bytes are the text's.
         buffer.refresh_position_bytes();
-        buffer
+        Ok(buffer)
     }
 
     pub fn modified_tick(&self) -> ModCount {
@@ -5290,7 +5332,8 @@ mod tests {
             }
             if next(2) == 0 {
                 buf.goto_char(1 + next(size + 1));
-                buf.insert(["x", "\u{E0C0}y", "é\u{E081}"][next(3)]);
+                buf.insert(["x", "\u{E0C0}y", "é\u{E081}"][next(3)])
+                    .unwrap();
             } else if size > 2 {
                 let from = 1 + next(size - 1);
                 let to = (from + 1 + next(8)).min(size + 1);
@@ -5339,7 +5382,7 @@ mod tests {
             match next(3) {
                 0 => {
                     buf.goto_char(1 + next(chars + 1));
-                    buf.insert(["x", "λ𝄞", "é\n"][next(3)]);
+                    buf.insert(["x", "λ𝄞", "é\n"][next(3)]).unwrap();
                 }
                 1 => {
                     let from = 1 + next(chars - 1);
@@ -5388,7 +5431,7 @@ mod tests {
                 );
             }
             buf.goto_char(700);
-            buf.insert("λ𝄞");
+            buf.insert("λ𝄞").unwrap();
             buf.delete_region(50, 53).unwrap();
         }
     }
@@ -5512,7 +5555,7 @@ mod tests {
     fn insert_and_point_advance() {
         let mut buf = Buffer::new("test");
         assert_eq!(buf.point(), 1);
-        buf.insert("hello");
+        buf.insert("hello").unwrap();
         assert_eq!(buf.point(), 6);
         assert_eq!(buf.buffer_string(), "hello");
         assert_eq!(buf.buffer_size(), 5);
@@ -5522,7 +5565,7 @@ mod tests {
     fn insert_in_middle() {
         let mut buf = Buffer::from_text("test", "ac");
         buf.goto_char(2); // between 'a' and 'c'
-        buf.insert("b");
+        buf.insert("b").unwrap();
         assert_eq!(buf.buffer_string(), "abc");
         assert_eq!(buf.point(), 3); // after 'b'
     }
@@ -5544,11 +5587,12 @@ mod tests {
         );
 
         buf.goto_char(1);
-        buf.insert("z");
+        buf.insert("z").unwrap();
         assert!(!buf.text.get().borrow().caches.char_cache.borrow().valid);
         assert_eq!(buf.char_at(1502), Some('λ'));
 
-        buf.replace_region_in_place(1502, 1503, "Ω", &[], false);
+        buf.replace_region_in_place(1502, 1503, "Ω", &[], false)
+            .unwrap();
         assert!(!buf.text.get().borrow().caches.char_cache.borrow().valid);
         assert_eq!(buf.char_at(1502), Some('Ω'));
 
@@ -5568,7 +5612,7 @@ mod tests {
         // after them: shifted by an edit before, dropped by one over them;
         // and each counts right across the gap the edits leave.
         let mut model: Vec<char> = "aé€bc\n".repeat(400).chars().collect();
-        let mut text = BufferText::from_str(&model.iter().collect::<String>());
+        let mut text = BufferText::from_str(&model.iter().collect::<String>()).unwrap();
         let mut seed = 0x2545_f491_4f6c_dd1du64;
         let mut next = |bound: usize| {
             seed ^= seed << 13;
@@ -5589,7 +5633,7 @@ mod tests {
             let at = next(model.len());
             if round % 2 == 0 {
                 let inserted = ["x", "λ", "€é", "\n"][next(4)];
-                text.insert(at, inserted);
+                text.insert(at, inserted).unwrap();
                 for (offset, ch) in inserted.chars().enumerate() {
                     model.insert(at + offset, ch);
                 }
@@ -5642,7 +5686,7 @@ mod tests {
         let first = buf.scan_text();
         while expected.len() <= 4096 {
             buf.goto_char(3);
-            buf.insert(line);
+            buf.insert(line).unwrap();
             expected.insert_str(expected.char_indices().nth(2).expect("char").0, line);
             check(&buf, &expected);
         }
@@ -5689,7 +5733,7 @@ mod tests {
         assert!(recorded(&buf));
         assert_eq!(answers(&buf), scanned);
         buf.goto_char(40);
-        buf.insert("ab\ncd\n");
+        buf.insert("ab\ncd\n").unwrap();
         assert!(!recorded(&buf));
         let reference = Buffer::from_text("reference", &buf.full_buffer_string());
         let edited = answers(&reference);
@@ -5729,12 +5773,14 @@ mod tests {
             ],
         );
         prompt.goto_char(2);
-        prompt.insert_with(
-            "x",
-            InsertedProperties::None { inherit: true },
-            false,
-            &PropertyVariables::NONE,
-        );
+        prompt
+            .insert_with(
+                "x",
+                InsertedProperties::None { inherit: true },
+                false,
+                &PropertyVariables::NONE,
+            )
+            .unwrap();
         assert_eq!(
             prompt.text_property_at(2, PropertyName::symbol("field")),
             None
@@ -5773,12 +5819,14 @@ mod tests {
 
         let mut adjacent = adjacent_buffer();
         adjacent.goto_char(2);
-        adjacent.insert_with(
-            "x",
-            InsertedProperties::None { inherit: true },
-            false,
-            &PropertyVariables::NONE,
-        );
+        adjacent
+            .insert_with(
+                "x",
+                InsertedProperties::None { inherit: true },
+                false,
+                &PropertyVariables::NONE,
+            )
+            .unwrap();
         assert_eq!(
             adjacent.text_property_at(2, PropertyName::symbol("from-rear")),
             Some(Value::Integer(1))
@@ -5797,12 +5845,14 @@ mod tests {
         };
         let mut nonsticky = adjacent_buffer();
         nonsticky.goto_char(2);
-        nonsticky.insert_with(
-            "x",
-            InsertedProperties::None { inherit: true },
-            false,
-            &vars,
-        );
+        nonsticky
+            .insert_with(
+                "x",
+                InsertedProperties::None { inherit: true },
+                false,
+                &vars,
+            )
+            .unwrap();
         assert_eq!(
             nonsticky.text_property_at(2, PropertyName::symbol("from-rear")),
             None
@@ -5902,7 +5952,7 @@ mod tests {
     #[test]
     fn insertion_records_gnu_undo_entries() {
         let mut buf = Buffer::new("test");
-        buf.insert("hello");
+        buf.insert("hello").unwrap();
         assert_eq!(buf.buffer_string(), "hello");
         // undo.c: (BEG . END) over the first change's (t . 0).
         assert_eq!(
@@ -5917,9 +5967,9 @@ mod tests {
     #[test]
     fn adjacent_inserts_share_one_gnu_undo_record_and_public_pair() {
         let mut buf = Buffer::new("test");
-        buf.insert("a");
+        buf.insert("a").unwrap();
         let first_insert = buf.undo_list().car().expect("first undo record");
-        buf.insert("bc");
+        buf.insert("bc").unwrap();
 
         assert_eq!(undo_entries(&buf).len(), 2, "save marker plus insertion");
         let second_insert = buf.undo_list().car().expect("coalesced undo record");
@@ -5978,11 +6028,11 @@ mod tests {
     #[test]
     fn extended_character_metadata_tracks_edits_and_undo() {
         let mut buf = Buffer::new("test");
-        buf.insert("\u{e000}");
+        buf.insert("\u{e000}").unwrap();
         buf.set_inserted_extended_chars(1, &[(0, 0x3f_ffff)]);
 
         buf.goto_char(1);
-        buf.insert("x");
+        buf.insert("x").unwrap();
         assert_eq!(buf.extended_char_at(2), Some(0x3f_ffff));
         buf.delete_region(1, 2).unwrap();
         assert_eq!(buf.extended_char_at(1), Some(0x3f_ffff));
@@ -6001,7 +6051,7 @@ mod tests {
     fn modification_tracking() {
         let mut buf = Buffer::new("test");
         assert!(!buf.is_modified());
-        buf.insert("x");
+        buf.insert("x").unwrap();
         assert!(buf.is_modified());
         buf.set_unmodified();
         assert!(!buf.is_modified());
@@ -6013,7 +6063,7 @@ mod tests {
         buf.set_unmodified();
         buf.goto_char(1);
         let deleted = buf.delete_char(1).unwrap();
-        buf.insert(&deleted);
+        buf.insert(&deleted).unwrap();
 
         assert_eq!(buf.full_buffer_string(), "ab");
         assert!(buf.is_modified());
@@ -6073,7 +6123,7 @@ mod tests {
             assert_eq!(buf.point(), buf.point_max());
             check(&buf, "forward past the end");
             buf.goto_char(3);
-            buf.insert("\u{e9}\u{4e2d}");
+            buf.insert("\u{e9}\u{4e2d}").unwrap();
             check(&buf, "insert at point");
             buf.narrow_to_region(2, buf.size_total());
             check(&buf, "narrow");
@@ -6098,7 +6148,7 @@ mod tests {
             check(&buf, "widen");
             buf.restore_restriction(3, 6);
             check(&buf, "restore restriction");
-            let image = Buffer::from_image_parts(buf.image_parts());
+            let image = Buffer::from_image_parts(buf.image_parts()).unwrap();
             check(&image, "image");
             check(&buf.clone(), "clone");
         }
@@ -6182,7 +6232,7 @@ mod tests {
         assert_eq!(buf.buffer_size(), 5); // 5 chars, not 6 bytes
         assert_eq!(buf.char_at(2), Some('é'));
         buf.goto_char(3);
-        buf.insert("X");
+        buf.insert("X").unwrap();
         assert_eq!(buf.buffer_string(), "héXllo");
     }
 

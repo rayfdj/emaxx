@@ -773,13 +773,13 @@ pub(crate) fn casify_buffer_region(
                     }
                     if count == 1 && bytes(old) == bytes(new[0]) {
                         let mut buffer = interp.buffer.borrow_mut();
-                        buffer.replace_text_in_place(pos, pos + 1, &piece, &piece_extended);
+                        buffer.replace_text_in_place(pos, pos + 1, &piece, &piece_extended)?;
                     } else {
                         // replace_range_2 without MARKERS: adjust_markers_bytepos
                         // over the characters it puts.
                         interp.adjust_suspend_auto_hscroll(pos, pos + count);
                         let mut buffer = interp.buffer.borrow_mut();
-                        buffer.replace_char_unrecorded(pos, &piece, &piece_extended, &vars);
+                        buffer.replace_char_unrecorded(pos, &piece, &piece_extended, &vars)?;
                         if opoint > pos {
                             opoint = opoint + count - 1;
                         }
@@ -793,10 +793,12 @@ pub(crate) fn casify_buffer_region(
                 buffer.goto_char(opoint);
             }
         } else if cased.changed.is_some() {
-            interp
-                .buffer
-                .borrow_mut()
-                .replace_text_in_place(lo, hi, &cased.text, &cased.extended);
+            interp.buffer.borrow_mut().replace_text_in_place(
+                lo,
+                hi,
+                &cased.text,
+                &cased.extended,
+            )?;
         }
         let new_end = (hi as isize + cased.added) as usize;
         if multibyte {

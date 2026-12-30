@@ -1276,7 +1276,7 @@ fn log_redisplay_error(
                 env,
             )?;
             let text = string_text(&message)?;
-            log_message_text(interp, &text, env);
+            log_message_text(interp, &text, env)?;
             Ok(())
         }
     }

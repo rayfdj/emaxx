@@ -664,7 +664,7 @@ fn gen_tempname(
 }
 
 /// buffer.h BUF_BYTES_MAX: the most bytes a buffer holds.
-pub(crate) const BUF_BYTES_MAX: i64 = (1 << 61) - 2;
+pub(crate) const BUF_BYTES_MAX: i64 = crate::buffer::BUF_BYTES_MAX as i64;
 /// fileio.c READ_BUF_SIZE (MAX_ALLOCA): the guess for a pipe or a
 /// /proc file whose size reads as zero.
 const READ_BUF_SIZE: i64 = 16 * 1024;
@@ -1782,7 +1782,7 @@ fn print_prepared<T>(
     with_printer_destination(interp, stream, env, |interp, env| {
         if !matches!(sink, PrintSink::Buffer) {
             if matches!(sink, PrintSink::Echo) {
-                crate::lisp::primitives::setup_echo_area_for_printing(interp, env);
+                crate::lisp::primitives::setup_echo_area_for_printing(interp, env)?;
             }
             return body(interp, env, sink).map(|value| (value, None));
         }
@@ -2349,7 +2349,7 @@ fn auto_coding_in_work_buffer(
         interp.set_symbol_value_key(cached_symbol!("buffer-undo-list"), Value::T);
         call(interp, "erase-buffer", &[], &mut work_env)?;
         interp.buffer.borrow_mut().set_multibyte(false);
-        interp.insert_current_buffer(&decode_raw_text_bytes(sample));
+        interp.insert_current_buffer(&decode_raw_text_bytes(sample))?;
         {
             let mut buffer = interp.buffer.borrow_mut();
             let start = buffer.point_min();
@@ -2401,7 +2401,7 @@ fn auto_coding_in_empty_buffer(
     };
     interp.buffer.borrow_mut().set_multibyte(false);
     interp.set_symbol_value_key(cached_symbol!("buffer-undo-list"), Value::T);
-    interp.insert_current_buffer_raw_bytes(bytes);
+    interp.insert_current_buffer_raw_bytes(bytes)?;
     let inserted_tick = {
         let mut buffer = interp.buffer.borrow_mut();
         buffer.goto_char(1);
