@@ -1028,9 +1028,9 @@ const UNREGISTERED: usize = usize::MAX;
 /// }
 /// ```
 ///
-/// Code outside the crate must make none: a vector made there enters its
-/// buffer in the registry every collection reads, on a thread that holds
-/// no runtime.  One example a constructor, none of which may compile.
+/// Code outside the crate makes none: a vector made there would enter
+/// its buffer in the registry every collection reads, on a thread that
+/// holds no runtime.  One example a constructor, none of which compiles.
 /// `new':
 ///
 /// ```compile_fail,E0624

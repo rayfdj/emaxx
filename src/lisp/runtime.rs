@@ -544,7 +544,10 @@ fn invoke_owned_body<R>(body: impl FnOnce() -> R) -> R {
 /// Nested entry on the same thread retains the outer lock. Both the result
 /// and every value captured by a public caller must be owned host data:
 /// exposing a GC handle here would let it outlive its collection boundary,
-/// and the result cannot be one, since no heap handle is Send.
+/// and the result cannot be one, since no heap handle is Send.  A caller
+/// outside the crate has none to capture: no constructor of the heap
+/// handle the library re-exports, `emaxx::lisp::StringObjectRef', is
+/// reachable there (the examples in its documentation).
 pub(crate) fn with_runtime<R: Send>(body: impl FnOnce() -> R) -> R {
     if ENTERED.get().boundary {
         return body();

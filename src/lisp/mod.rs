@@ -528,11 +528,23 @@ pub(crate) mod types;
 /// share's slices of buffer text outlive no share and that raw parts of
 /// it are read only by unsafe code.
 pub use crate::buffer::ScanText;
-/// Public for the examples in its documentation, which show that its
-/// buffer is never handed out as a `&mut [T]'.
+/// Public as a type, for the examples in its documentation: they take a
+/// vector as a parameter and show that its buffer is never handed out as
+/// a `&mut [T]'.  The methods that need a vector are public with it; no
+/// constructor is reachable from outside the crate (`new',
+/// `with_capacity', `from_vec' and `from_iterator' are the crate's own,
+/// and no `Default', `From' or `FromIterator' makes one), so code outside
+/// the crate has no vector whose buffer would enter the registry every
+/// collection reads.
 pub use alloc::RootedVec;
-/// Public for the examples in its documentation, which show that no slice
-/// of a string's bytes outlives the closure or the guard it is read in.
+/// Public as a type, for the examples in its documentation: they take a
+/// string as a parameter and show that no slice of its bytes outlives
+/// the closure or the guard it is read in.  Its readers are public with
+/// it; no constructor is reachable from outside the crate (`new' is the
+/// crate's own, every other function that makes one is the crate's own
+/// or private, and no `From' or `FromIterator' makes one), so no Lisp
+/// string is made there with no `Runtime' and kept across a collection
+/// that does not see it.
 pub use alloc::StringObjectRef;
 /// Public for the examples in `dynlib_func's documentation, which show
 /// that a library's function is taken as the type its export names.

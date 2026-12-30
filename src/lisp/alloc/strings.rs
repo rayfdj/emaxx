@@ -117,10 +117,10 @@ const DATA_WORD: usize = SharedStringState::DATA_OFFSET / std::mem::size_of::<us
 /// A Lisp string by its cell's address: a handle copied without a count,
 /// which keeps nothing alive.
 ///
-/// Code outside the crate must make none: a string made there with no
-/// runtime and kept across a public entry's collection is no root of it,
-/// and is swept under its holder.  One example a constructor, none of
-/// which may compile.  `new':
+/// Code outside the crate makes none: a string made there with no
+/// runtime and kept across a public entry's collection would be no root
+/// of it, and would be swept under its holder.  One example a
+/// constructor, none of which compiles.  `new':
 ///
 /// ```compile_fail,E0624
 /// let _ = emaxx::lisp::StringObjectRef::new(String::new());
